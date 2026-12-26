@@ -9,6 +9,8 @@ import inspect
 
 import pytest
 
+from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
+from tests.value_check_rows import check_trimmed_value_reaches_the_path
 from vyos_builders.ospf.ospf_batch_builder import OspfBatchBuilder
 from vyos_mappers.ospf.ospf import OspfMapper
 from vyos_mappers.ospf.ospf_versions import get_ospf_mapper
@@ -425,7 +427,7 @@ def test_access_list_is_a_lab_number(row, acl):
 
 
 @pytest.mark.parametrize("row", ACCESS_LIST_OPS, ids=[row[0] for row in ACCESS_LIST_OPS])
-@pytest.mark.parametrize("acl", ["0", "4294967295"])
+@pytest.mark.parametrize("acl", ["0", "4294967295", "010"])
 def test_access_list_numbers_the_lab_takes(row, acl):
     op, lead, tail = (row + ((),))[:3]
     assert acl in _run("1.4", op, (*lead, acl, *tail))[0][1]
@@ -465,6 +467,31 @@ def test_enumerated_values_come_from_the_mapper_list(version, op, lead, accessor
     for value in allowed:
         assert _run(version, op, (*lead, value))[0][1][-1] == value
     for bad in ("", "bogus", allowed[0] + " x"):
-        with pytest.raises(ValueError, match=f"^{key} must be one of "):
+        with pytest.raises(ValueError, match=f"^{key} must be one of: "):
             getattr(builder, op)(*lead, bad)
     assert builder.is_empty()
+
+
+
+@pytest.mark.parametrize("op, args, tail", [
+    ("set_access_list", (" 10 ",), ["access-list", "10"]),
+    ("set_redistribute_route_map", ("bgp", " RM "), ["redistribute", "bgp", "route-map", "RM"]),
+    ("set_interface_bfd_profile", ("eth0", " BFD "), ["interface", "eth0", "bfd", "profile", "BFD"]),
+    ("set_abr_type", (" cisco ",), ["parameters", "abr-type", "cisco"]),
+])
+def test_surrounding_whitespace_is_trimmed_before_the_shared_check(op, args, tail):
+    check_trimmed_value_reaches_the_path(OspfBatchBuilder(version="1.5"), op, args, BASE + tail)
+
+
+INTERFACE_ROWS = interface_rows(OspfBatchBuilder, BOTH_CASES) + interface_rows(OspfBatchBuilder, V15_ONLY_CASES, versions=("1.5",))
+
+
+@pytest.mark.parametrize(
+    "version, method, args, index", INTERFACE_ROWS, ids=[f"{row[0]}-{row[1]}-{row[3]}" for row in INTERFACE_ROWS]
+)
+def test_interface_name_is_checked_on_every_op(version, method, args, index):
+    check_interface_argument(OspfBatchBuilder, version, method, args, index)
+
+
+def test_every_interface_op_is_in_the_interface_rows():
+    assert {row[1] for row in INTERFACE_ROWS} == interface_ops(OspfBatchBuilder)

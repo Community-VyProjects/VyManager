@@ -24,7 +24,7 @@ class RpkiMapper(BaseFeatureMapper):
     """RPKI paths shared by VyOS 1.4 and 1.5."""
 
     # Version-only cache leaf -> every path method for it (on the subclass).
-    _VERSIONED_CACHE_NODES: Dict[str, Tuple[str, ...]] = {
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
         "source-address": (
             "get_cache_source_address",
             "get_cache_source_address_delete",
@@ -38,7 +38,7 @@ class RpkiMapper(BaseFeatureMapper):
     # Version allowlist
     # ========================================================================
 
-    def versioned_cache_nodes(self) -> FrozenSet[str]:
+    def versioned_nodes(self) -> FrozenSet[str]:
         """Cache leaves only some VyOS versions have.
 
         A leaf counts when every path method for it is on this mapper.
@@ -47,12 +47,12 @@ class RpkiMapper(BaseFeatureMapper):
         """
         return frozenset(
             node
-            for node, methods in self._VERSIONED_CACHE_NODES.items()
+            for node, methods in self._VERSIONED_NODES.items()
             if all(callable(getattr(self, method, None)) for method in methods)
         )
 
-    def require_cache_node(self, node: str) -> None:
-        if node not in self.versioned_cache_nodes():
+    def require_node(self, node: str) -> None:
+        if node not in self.versioned_nodes():
             raise ValueError(f"rpki cache {node} is not supported on this device")
 
     # ========================================================================

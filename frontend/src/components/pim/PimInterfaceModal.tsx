@@ -22,6 +22,7 @@ import type { PimCapabilities, PimIgmpJoin, PimInterface } from "@/lib/api/pim";
 import {
   pimInterfaceProblem,
   pimJoinsForGroups,
+  pimJoinsWithDrafts,
   pimProblemArgs,
   pimRange,
   pimText,
@@ -30,7 +31,7 @@ import {
 } from "@/lib/api/pim-save-ops";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { listEditor } from "@/lib/multi-value-pending";
 import type { ApiError } from "@/lib/types/api";
 import type { NumberRange } from "@/lib/validators/number-range";
 
@@ -128,10 +129,7 @@ export function PimInterfaceModal({
   };
 
   /** A list edit (chip added or removed, add-box text typed) clears the last save-check error. */
-  const editList = <T,>(set: (value: T) => void) => (value: T) => {
-    set(value);
-    setError(null);
-  };
+  const editList = listEditor(() => setError(null));
 
   // IGMP joins (draft edits, saved with the form). A join group is a tag with its own source list.
   const joinGroups = igmpJoins.map((j) => j.group);
@@ -153,10 +151,7 @@ export function PimInterfaceModal({
 
   const handleSubmit = async () => {
     // A group or source typed but not added with + is saved too, not dropped.
-    const joins = pimJoinsForGroups(igmpJoins, withPendingValue(joinGroups, pendingJoinGroup)).map((join) => ({
-      ...join,
-      source_addresses: withPendingValue(join.source_addresses, pendingSource(join.group)),
-    }));
+    const joins = pimJoinsWithDrafts(igmpJoins, joinGroups, pendingJoinGroup, pendingSource);
     const iface: PimInterfaceDraft = {
       name,
       bfd,

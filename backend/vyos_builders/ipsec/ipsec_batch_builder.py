@@ -33,7 +33,7 @@ class IPSecBatchBuilder(BatchBuilder):
 
     def _versioned_path(self, node: str, method: str, *args: str) -> list:
         mapper = self.mappers[self.mapper_key]
-        mapper._require_node(node)
+        mapper.require_node(node)
         return getattr(mapper, method)(*args)
 
     # ========================================================================
@@ -938,9 +938,9 @@ class IPSecBatchBuilder(BatchBuilder):
                     "description": "Site-to-site IPSec tunnels",
                     "connection_types": mapper.connection_types(),
                     "unique": "s2s_unique" in nodes,
-                    "unique_values": mapper.unique_values(),
+                    "unique_values": mapper.unique_values() if "s2s_unique" in nodes else [],
                     "childless": "childless" in nodes,
-                    "childless_values": mapper.childless_values(),
+                    "childless_values": mapper.childless_values() if "childless" in nodes else [],
                     "ikev2_reauth_values": mapper.ikev2_reauth_values(),
                     "tunnel_protocols": mapper.tunnel_protocols(),
                     "auth_modes": mapper.s2s_auth_modes(),
@@ -955,7 +955,7 @@ class IPSecBatchBuilder(BatchBuilder):
                     "unique_values": mapper.unique_values(),
                     "bind": "ra_bind" in nodes,
                     "childless": "ra_childless" in nodes,
-                    "childless_values": mapper.childless_values(),
+                    "childless_values": mapper.childless_values() if "ra_childless" in nodes else [],
                     "ppk": "ppk" in nodes,
                 },
                 "ike_groups": {
@@ -969,7 +969,7 @@ class IPSecBatchBuilder(BatchBuilder):
                     "hash": mapper.proposal_hash_values(),
                     "dh_group": mapper.ike_dh_group_values(),
                     "prf": mapper.proposal_prf_values(),
-                    "esn": mapper.esn_values(),
+                    "esn": mapper.esn_values() if "proposal_esn" in nodes else [],
                 },
                 "esp_groups": {
                     "supported": True,
@@ -978,7 +978,7 @@ class IPSecBatchBuilder(BatchBuilder):
                     "pfs": mapper.esp_pfs_values(),
                     "encryption": mapper.proposal_encryption_values(),
                     "hash": mapper.proposal_hash_values(),
-                    "esn": mapper.esn_values(),
+                    "esn": mapper.esn_values() if "proposal_esn" in nodes else [],
                 },
                 "profiles": {
                     "supported": True,

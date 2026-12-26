@@ -10,6 +10,7 @@ import type {
 } from "./dns-forwarding";
 import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { canonicalAddress, canonicalPrefix } from "../validators/ip-address";
+import { withPendingValue } from "../multi-value-pending";
 
 // ============================================================================
 // Core helpers
@@ -96,13 +97,13 @@ function multi(
   for (const [k, value] of wanted) if (!stored.has(k)) push(ops, setOp, [...parts, value]);
 }
 
-/** Trimmed, non-empty values; `pending` is add-box text typed but not added. */
-function list(values: string[], pending = ""): string[] {
-  return [...values, pending].map(text).filter(Boolean);
+/** Trimmed, non-empty values; `pending` is add-box text typed but not added, compared by the list's `key`. */
+function list(values: string[], pending = "", key: (value: string) => string = exactKey): string[] {
+  return withPendingValue(values, pending, key).map(text).filter(Boolean);
 }
 
 /** One spelling per address or prefix (`canonicalPrefix`: IPv6 lowercased and expanded; a leading `!` kept). */
-function addressKey(value: string): string {
+export function addressKey(value: string): string {
   const trimmed = text(value);
   return trimmed.startsWith("!") ? `!${canonicalPrefix(trimmed.slice(1))}` : canonicalPrefix(trimmed);
 }
@@ -373,7 +374,7 @@ function normalizeSettings(
   pending: Partial<Record<SettingsListKey, string>> = {},
 ): SettingsDraft {
   const lists = Object.fromEntries(
-    SETTINGS_LISTS.map((key) => [key, list(draft[key], pending[key])]),
+    SETTINGS_LISTS.map((key) => [key, list(draft[key], pending[key], addressKey)]),
   ) as Record<SettingsListKey, string[]>;
   return {
     ...draft,
@@ -745,6 +746,20 @@ export interface AuthDomainDraft {
   records: AuthRecordsDraft;
 }
 
+/**
+ * The draft with row `index` of a record type patched, from the draft as it is when the edit lands:
+ * a chip editor sends a row's values and its cleared add box in one event, and neither may undo the other.
+ */
+export function authDomainRowPatched<T extends RecordType>(
+  draft: AuthDomainDraft,
+  type: T,
+  index: number,
+  patch: Partial<AuthRecordsDraft[T][number]>,
+): AuthDomainDraft {
+  const rows = (draft.records[type] as AuthRecordsDraft[T][number][]).map((row, i) => (i === index ? { ...row, ...patch } : row));
+  return { ...draft, records: { ...draft.records, [type]: rows } };
+}
+
 /** The multi-value records' list op, label and duplicate key. */
 const MULTI_RECORDS: Record<MultiRecordType, { leaf: string; label: DNSForwardingLabel; key: (v: string) => string }> = {
   a: { leaf: "address", label: "addresses", key: addressKey },
@@ -758,6 +773,11 @@ const SINGLE_RECORDS: Record<SingleRecordType, { leaf: string; label: DNSForward
   ptr: { leaf: "target", label: "target" },
   spf: { leaf: "value", label: "value" },
 };
+
+/** The compare key of a multi-value record's values. */
+export function multiRecordKey(type: MultiRecordType): (value: string) => string {
+  return MULTI_RECORDS[type].key;
+}
 
 const MULTI_TYPES = Object.keys(MULTI_RECORDS) as MultiRecordType[];
 const SINGLE_TYPES = Object.keys(SINGLE_RECORDS) as SingleRecordType[];
@@ -850,9 +870,9 @@ function blankBase(record: RecordBase): boolean {
 /** The one normalizer the auth-domain check and emit both read; untouched blank rows drop out. */
 function normalizeAuthDomain(draft: AuthDomainDraft): AuthDomainDraft {
   const r = draft.records;
-  const multiRecords = (rows: MultiRecordDraft[]) =>
+  const multiRecords = (type: MultiRecordType, rows: MultiRecordDraft[]) =>
     rows
-      .map((x) => ({ ...normalizeBase(x), values: list(x.values, x.pending), pending: "" }))
+      .map((x) => ({ ...normalizeBase(x), values: list(x.values, x.pending, multiRecordKey(type)), pending: "" }))
       .filter((x) => !(blankBase(x) && x.values.length === 0));
   const singleRecords = (rows: SingleRecordDraft[]) =>
     rows.map((x) => ({ ...normalizeBase(x), value: text(x.value) })).filter((x) => !(blankBase(x) && !x.value));
@@ -860,10 +880,10 @@ function normalizeAuthDomain(draft: AuthDomainDraft): AuthDomainDraft {
     domain: text(draft.domain),
     disabled: draft.disabled,
     records: {
-      a: multiRecords(r.a),
-      aaaa: multiRecords(r.aaaa),
-      txt: multiRecords(r.txt),
-      ns: multiRecords(r.ns),
+      a: multiRecords("a", r.a),
+      aaaa: multiRecords("aaaa", r.aaaa),
+      txt: multiRecords("txt", r.txt),
+      ns: multiRecords("ns", r.ns),
       cname: singleRecords(r.cname),
       ptr: singleRecords(r.ptr),
       spf: singleRecords(r.spf),

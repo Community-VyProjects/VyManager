@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { withPendingAddress, withPendingValue } from "../../lib/multi-value-pending";
+import { listEditor, withPendingValue } from "../../lib/multi-value-pending";
 import { canonicalAddress, canonicalPrefix } from "../../lib/validators/ip-address";
 import { wholeText } from "../../lib/validators/number-range";
 
@@ -67,6 +67,412 @@ function sources(dir: string): string[] {
     else if (/\.tsx?$/.test(name)) out.push(rel);
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Structure locks (the "chip editor structure" suite at the end of this file). Their scans walk
+// every non-test source under `src`, so a new caller is covered without being listed. The tables
+// below (MERGE_SHAPE_EXEMPT, KEYED_MERGES) are hand-listed; each is compared with a scan in both
+// directions, so a row that matches nothing and a hit that has no row both fail.
+// ---------------------------------------------------------------------------
+
+const PENDING = "src/lib/multi-value-pending.ts";
+const SOURCES = sources("src").filter((file) => !/\.test\.tsx?$/.test(file));
+
+/** Every `<MultiValueInput ... />` element of a source, each up to its closing `/>`. */
+function editors(src: string): string[] {
+  return src.match(/<MultiValueInput\s(?:(?!\/>)[\s\S])*\/>/g) ?? [];
+}
+
+/** The text between the braces of `name={...}` in a JSX element, or null when the attribute is absent. */
+function attribute(element: string, name: string): string | null {
+  const start = element.search(new RegExp(`\\b${name}=\\{`));
+  if (start < 0) return null;
+  const from = element.indexOf("{", start) + 1;
+  let depth = 1;
+  let at = from;
+  for (; depth > 0 && at < element.length; at++) {
+    if (element[at] === "{") depth++;
+    else if (element[at] === "}") depth--;
+  }
+  return element.slice(from, at - 1);
+}
+
+/** The top-level arguments of every `name(...)` call in a source. */
+function callArguments(src: string, name: string): string[][] {
+  const calls: string[][] = [];
+  const open = `${name}(`;
+  for (let at = src.indexOf(open); at >= 0; at = src.indexOf(open, at + 1)) {
+    if (/[\w.]/.test(src[at - 1] ?? "")) continue;
+    const args: string[] = [];
+    let depth = 1;
+    let arg = "";
+    for (let i = at + open.length; depth > 0 && i < src.length; i++) {
+      const c = src[i];
+      if ("([{".includes(c)) depth++;
+      else if (")]}".includes(c)) depth--;
+      if (depth === 0) break;
+      if (c === "," && depth === 1) {
+        args.push(arg.trim());
+        arg = "";
+      } else arg += c;
+    }
+    if (arg.trim()) args.push(arg.trim());
+    calls.push(args);
+  }
+  return calls;
+}
+
+/** The statement that defines `name` (a `const` or a function) in a source: its lines down to the end of the statement. */
+function definition(src: string, name: string): string | null {
+  const lines = src.split("\n");
+  const first = lines.findIndex((line) => new RegExp(`^\\s*(export )?(const|function) ${name}\\b`).test(line));
+  if (first < 0) return null;
+  const indent = lines[first].match(/^\s*/)?.[0] ?? "";
+  // A block body ends at the brace of the statement's own indent, an expression at its first `;`.
+  const block = /\{\s*$/.test(lines[first]);
+  const last = lines.findIndex((line, index) => index >= first && (block ? index > first && line.startsWith(`${indent}}`) : /;\s*$/.test(line)));
+  return lines.slice(first, last < 0 ? first + 1 : last + 1).join("\n");
+}
+
+/**
+ * What a list-edit handler of a chip editor may not be: a wrapper of its own that sets and then
+ * clears the save-check error. `listEditor` is that wrapper for every caller.
+ */
+const SETTER_WRAPPER = /\((\w+): \(\w+: [^()]*\) => void\) => \(\w+(?:: [^()]*)?\) => \{\s*\1\(\w+\);\s*setError\(null\);?\s*\}/;
+
+/** A call that clears an error state: `setError(null)`, `setIssue(null)`, `setErrors({})`, `setProblem("")`. */
+const CLEARS_ERROR = /\bset\w*(?:Error|Problem|Issue)\w*\((?:null|undefined|\{\}|""|\[\])\)/;
+
+/**
+ * Whether code clears a save-check error: by a clearing call of its own, or by calling a local
+ * helper that takes nothing and clears (`clearErrors()`, `resetError()`).
+ */
+function clearsError(src: string, code: string): boolean {
+  if (CLEARS_ERROR.test(code)) return true;
+  return [...code.matchAll(/\b([A-Za-z_]\w*)\(\)/g)].some(([, called]) => clearingHelper(src, called));
+}
+
+/** Whether `name` is a local helper that takes nothing and clears an error state. */
+function clearingHelper(src: string, name: string): boolean {
+  const body = definition(src, name);
+  return body !== null && new RegExp(`(const ${name} = \\(\\) =>|function ${name}\\(\\))`).test(body) && CLEARS_ERROR.test(body);
+}
+
+/** Problems with the `onChange` / `onDraftChange` handlers of one source's chip editors. */
+function listEditProblems(src: string): string[] {
+  const problems: string[] = [];
+  const elements = editors(src);
+  const outside = elements.reduce((rest, element) => rest.replace(element, ""), src);
+  for (const element of elements) {
+    for (const name of ["onChange", "onDraftChange"]) {
+      const handler = attribute(element, name) ?? "";
+      if (clearsError(src, handler)) problems.push(`${name} clears the error inline: ${handler}`);
+      for (const [called] of handler.matchAll(/\b[A-Za-z_]\w*\b/g)) {
+        const body = definition(src, called);
+        // The clearing helper itself is no wrapper: a handler that calls it is the inline case above.
+        if (!body || clearingHelper(src, called) || !clearsError(src, body) || new RegExp(`const ${called} = listEditor\\(`).test(body)) continue;
+        // A helper every field of the dialog goes through is not a list wrapper; one only chip editors call is.
+        const usedElsewhere = outside.replace(body, "").match(new RegExp(`\\b${called}\\b`));
+        if (!usedElsewhere) problems.push(`${name} goes through the list-only wrapper ${called}`);
+      }
+    }
+  }
+  return [...new Set(problems)];
+}
+
+/** A plain access: `state`, `state.field`, `state?.field`, `state[key]`, each with an optional `?? ""`. */
+const ACCESS = String.raw`[A-Za-z_]\w*(?:\??\.\w+|\[[^\]{}]*\])*(?:\s*\?\?\s*"")?`;
+
+/**
+ * A JSX attribute that only passes a value on: `x={state}`, `x={state.field}`, or an object built
+ * of such accesses, `x={{ eui64: state.eui64 }}`.
+ */
+const PASSED_ON = new RegExp(String.raw`\b\w+=\{\s*(?:${ACCESS}|\{\s*(?:\w+:\s*${ACCESS}\s*,?\s*)+\})\s*\}`, "g");
+
+/**
+ * The merge half of "every editor holds its add-box text": the text must be read by something other
+ * than the editor's own props, or a save drops it. `expr` is an editor's `draft` expression in `file`.
+ * Returns null when the text is read, else what is missing.
+ *
+ * How the read is looked for, by where the text lives:
+ * - state of this file (`const [x, setX] = useState`): outside the editors and the declaration, the
+ *   state is used as a whole (`x`, merged or handed to a function) or by the editor's own field
+ *   (`x.field`, `x[`). A JSX attribute that only passes it on (`drafts={x}`) does not count.
+ * - a prop of the component the editor is in: every file that renders that component and passes the
+ *   prop is checked the same way with the expression it passes.
+ * - anything else (a row of a mapped list, a form object handed down by spread): the expression's
+ *   last property name (`row.pendingExclude` -> `pendingExclude`) is read as a property, or taken by
+ *   a destructured parameter, in this file outside the editors, in a file of its folder or in a
+ *   `src/lib` module. A property inside a call's or an index's brackets is its key and is not looked for.
+ * - a helper call (`pendingSource(join.group)`), whatever its arguments, or a bare name that is
+ *   neither state nor prop: the name is used outside the editors besides its own definition.
+ * Limits: it proves a read, not that the read is a merge; add-box text kept as a field of the form
+ * object passes when the form is used at all (its merge is the save-ops normalizer's, covered by
+ * that module's tests); and a property name is matched by name, not by type.
+ */
+function addBoxTextUnread(file: string, expr: string, source?: string, depth = 0): string | null {
+  const src = source ?? read(file);
+  // What may read the text: the code outside the editors, without comments, import paths and
+  // JSX attributes that only pass a value on. Such an attribute is no read: the editor in the
+  // section that receives it is followed back to this file, where something else must read the text.
+  const outside = editors(src)
+    .reduce((rest, element) => rest.replace(element, ""), src)
+    .replace(/\/\*[\s\S]*?\*\/|\/\/.*$|\bfrom "[^"]*";$/gm, "")
+    .replace(PASSED_ON, "");
+  const text = expr.replace(/\s*\?\?\s*""\s*$/, "").trim();
+  const [, root, rest] = text.match(/^([A-Za-z_]\w*)([\s\S]*)$/) ?? [];
+  if (!root) return `${file}: cannot read the draft expression ${expr}`;
+
+  const declared = outside.match(new RegExp(`^.*const \\[${root}, \\w+\\] = useState.*$`, "m"));
+  if (declared) {
+    const code = outside.replace(declared[0], "");
+    const whole = new RegExp(`(?<![\\w.])${root}\\b(?!\\s*(?:\\.|\\[|\\?\\.|:|=(?!=)))`);
+    const field = rest.match(/^\??\.(\w+)/);
+    // A text read by a computed key (`x[key]`) is read by any of its keys or fields.
+    const own = field ? new RegExp(`(?<![\\w.])${root}\\??\\.${field[1]}\\b`) : rest.startsWith("[") ? new RegExp(`(?<![\\w.])${root}(?:\\[|\\??\\.\\w)`) : null;
+    return whole.test(code) || own?.test(code) ? null : `${file}: the state ${root} of ${expr} is only shown and set`;
+  }
+
+  const before = src.slice(0, src.indexOf(`draft={${expr}}`));
+  const component = [...before.matchAll(/^(?:export )?function ([A-Z]\w*)\(([\s\S]*?)\) \{$/gm)].pop();
+  if (component && depth < 4 && new RegExp(`\\b${root}\\b`).test(component[2])) {
+    const passed: [string, string][] = [];
+    for (const renderer of SOURCES) {
+      for (const element of read(renderer).match(new RegExp(`<${component[1]}\\s(?:(?!\\/>)[\\s\\S])*\\/>`, "g")) ?? []) {
+        const value = attribute(element, root);
+        if (value !== null) passed.push([renderer, value]);
+      }
+    }
+    if (passed.length > 0) {
+      for (const [renderer, value] of passed) {
+        // An object built in place (`drafts={{ eui64: form.drafts.x }}`) is read through the field the editor uses.
+        const field = rest.match(/^\.(\w+)$/)?.[1];
+        const built = field ? value.match(new RegExp(`^\\{[\\s\\S]*\\b${field}: ([^,}]+)[\\s\\S]*\\}$`))?.[1] : undefined;
+        const unread = addBoxTextUnread(renderer, built ?? `${value.replace(/\s*\?\?\s*""\s*$/, "")}${rest}`, undefined, depth + 1);
+        if (unread) return unread;
+      }
+      return null;
+    }
+  }
+
+  // The text's own path: what is inside a call's or an index's brackets (`helper(join.group)`,
+  // `texts[row.name]`) names its key, not the text, so a property there is not the one to look for.
+  let path = text;
+  while (/[([][^()[\]]+[)\]]/.test(path)) path = path.replace(/\([^()[\]]+\)/g, "()").replace(/\[[^()[\]]+\]/g, "[]");
+  // A helper call (`pendingSource(join.group)`) is checked as a helper, below.
+  const property = path.startsWith(`${root}(`) ? undefined : [...path.matchAll(/\.(\w+)(?![\w(])/g)].pop()?.[1];
+  if (property) {
+    // Read as a property, or taken out of a row by a destructured parameter (`({ pendingLocal, ...row }) =>`).
+    const reads = new RegExp(`\\.${property}\\b(?!\\s*=(?!=))|\\(\\{[^{}]*\\b${property}\\b[^{}]*\\}\\) =>`);
+    const folder = file.slice(0, file.lastIndexOf("/") + 1);
+    const places = [outside, ...SOURCES.filter((other) => other !== file && (other.startsWith("src/lib/") || other.startsWith(folder))).map(read)];
+    return places.some((code) => reads.test(code)) ? null : `${file}: nothing reads .${property} of ${expr}`;
+  }
+  const body = definition(src, root) ?? "";
+  return new RegExp(`\\b${root}\\b`).test(outside.replace(body, "")) ? null : `${file}: ${expr} is only shown`;
+}
+
+/** A private add-box merge, by shape. `caught` must match and `clean` must not. */
+const MERGE_SHAPES: { name: string; shape: RegExp; caught: string; clean: string }[] = [
+  {
+    name: "append when the text is not blank",
+    shape: /\.trim\(\)\s*\?\s*\[\.\.\.[\w.[\]]+,\s*[\w.[\]]+(?:\.trim\(\))?\]\s*:/,
+    caught: "(draft.trim() ? [...values, draft] : values)",
+    clean: "checked ? [...values, value] : values.filter((item) => item !== value)",
+  },
+  {
+    name: "append the held text when there is one",
+    shape: /\b(\w+)\s*\?\s*\[\.\.\.[\w.[\]]+,\s*\1\]\s*:/,
+    caught: "ranges: pending ? [...ranges, pending] : ranges",
+    clean: "checked ? [...draft.pools, name] : draft.pools.filter((item) => item !== name)",
+  },
+  {
+    name: "append the text when it is not listed",
+    shape: /!\s*[\w.[\]]+\.includes\((\w+)\)\s*\?\s*\[\.\.\.[\w.[\]]+,\s*\1\]/,
+    caught: "text && !items.includes(text) ? [...items, text] : items",
+    clean: "ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id]",
+  },
+  {
+    name: "spread the list with its add-box text",
+    shape: /\[\.\.\.[\w.[\]]+,\s*(?!\.)[\w.[\]?]*(?:[Pp]ending|[Tt]yped|[Dd]raft|Input)[\w.[\]?]*(?:\.trim\(\))?\]/,
+    caught: "[...keyed([...values, pending]).values()]",
+    clean: "[...values, value]",
+  },
+  {
+    name: "spread the list with the add-box text of its key",
+    shape: /\[\.\.\.[\w.[\]]+,\s*(?!\.)[\w.[\]?]*(?:[Pp]ending|[Tt]yped|[Dd]raft|Input)[\w.[\]?]*(?:\.trim\(\))?\]/,
+    caught: "[...values, pending[key]].map(text).filter(Boolean)",
+    clean: "[...draft.prefixes, row]",
+  },
+  {
+    name: "spread the list with the add-box text of its form",
+    shape: /\[\.\.\.[\w.[\]]+,\s*(?!\.)[\w.[\]?]*(?:[Pp]ending|[Tt]yped|[Dd]raft|Input)[\w.[\]?]*(?:\.trim\(\))?\]/,
+    caught: "addresses: [...form.addresses, drafts.addresses],",
+    clean: "[...draft.facilities, ...picked]",
+  },
+  {
+    name: "keep the list when the text is listed, else append it",
+    shape: /([\w.[\]]+)\.includes\((\w+)\)\s*\?\s*\1\s*:\s*\[\.\.\.\1,\s*\2\]/,
+    caught: "values.includes(text) ? values : [...values, text]",
+    clean: "ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id]",
+  },
+  {
+    name: "blank the text when it is listed",
+    shape: /\.includes\((?:[^()]|\([^()]*\))*\)\s*\?\s*""\s*:/,
+    caught: 'const unfinished = list.includes(text) ? "" : text;',
+    clean: 'names.includes(name) ? name : ""',
+  },
+  {
+    name: "blank the text when some listed value equals it",
+    shape: /\.some\((?:[^;?]|\?\.)*\)\s*\?\s*""\s*:\s*\w+/,
+    caught: 'draft.hostnames.some((value) => text(value) === trimmed) ? "" : trimmed',
+    clean: 'rows.some((row) => row.name === name) ? t("exists") : ""',
+  },
+  {
+    name: "blank the text when some listed value has its key",
+    shape: /\.some\((?:[^;?]|\?\.)*\)\s*\?\s*""\s*:\s*\w+/,
+    caught: 'listed.some((item) => canonicalPrefix(text(item)) === canonicalPrefix(trimmed)) ? "" : trimmed',
+    clean: "submitted.hostnames === draft.hostnames ? \"\" : typed.trim()",
+  },
+  {
+    name: "test whether the trimmed text is listed",
+    shape: /\.includes\([\w.]+\.trim\(\)\)/,
+    caught: 'draft.servers.includes(typed.trim()) ? "" : typed.trim()',
+    clean: "withPendingValue(draft.servers, typed) === draft.servers",
+  },
+  {
+    name: "a merge helper of its own",
+    shape: /\b(?:const|function)\s+(?:listWithDraft|listWithPending|withDraft|withPending|addPending)\b/,
+    caught: "const withDraft = (values: string[], draft: string) =>",
+    clean: "export function withDrafts(form: DummyForm, drafts: DummyDrafts): DummyForm {",
+  },
+];
+
+/** Text a merge shape matches that is no add-box merge: [file, matched text, why]. */
+const MERGE_SHAPE_EXEMPT: [string, string, string][] = [
+  ["src/components/authentication/RoleMappingManager.tsx", "names.includes(group) ? names : [...names, group]", "a group kept in the panel's list of names, with no add box"],
+  ["src/components/ospf/OspfAuthFields.tsx", "[...modes, draft.mode]", "the offered modes plus the stored one, the options of a select"],
+  ["src/components/ospf/OspfAreaModal.tsx", ".includes(areaId.trim())", "an area ID that already exists, not a chip list"],
+  ["src/components/service/monitoring/BlackboxModuleModal.tsx", ".includes(name.trim())", "a module name that already exists"],
+  ["src/components/vpn/ImportConfigModal.tsx", ".includes(interfaceName.trim())", "an interface name that already exists"],
+  ["src/components/vrf/CreateVrfModal.tsx", ".includes(name.trim())", "a VRF name that already exists"],
+  ["src/lib/api/tunnel-save-ops.ts", ".includes(encapsulation.trim())", "an encapsulation looked up in a fixed list"],
+  ["src/lib/validators/port-protocol.ts", ".includes(protocol.trim())", "a protocol looked up in a fixed list"],
+];
+
+/**
+ * Every save merge that compares by a key, once per editor of a list it serves; the editor gets that key:
+ * [merge file, the merge call, editor file, the editor's `values`, the editor's `compareKey`].
+ * A merge inside a helper that takes the key as a parameter names, sixth, the helper call that passes
+ * this list's key. An editor in a shared section that takes the key as a prop names, seventh, the
+ * caller's file and the prop it passes.
+ */
+type KeyedMerge = [string, string, string, string, string, string?, [string, string]?];
+const KEYED_MERGES: KeyedMerge[] = [
+  ["src/components/dashboard/router-setup.ts", "withPendingValue(draft.nameServers, draft.nameServerTyped, canonicalAddress)",
+    "src/components/dashboard/RouterSetupWizard.tsx", "draft.nameServers", "canonicalAddress"],
+  ["src/components/service/lldp/LLDPSettingsModal.tsx", "withPendingValue(draft.managementAddresses, addressDraft, canonicalAddress)",
+    "src/components/service/lldp/LLDPSettingsModal.tsx", "draft.managementAddresses", "canonicalAddress"],
+  ["src/components/service/salt-minion/SaltMinionSettingsModal.tsx", "withPendingValue(draft.masters, pendingMaster, canonicalAddress)",
+    "src/components/service/salt-minion/SaltMinionSettingsModal.tsx", "draft.masters", "canonicalAddress"],
+  ["src/components/service/ssh/SSHConnectionModal.tsx", "withPendingValue(ports, portDraft, wholeText)",
+    "src/components/service/ssh/SSHConnectionModal.tsx", "ports", "wholeText"],
+  ["src/components/service/ssh/SSHConnectionModal.tsx", "withPendingValue(listenAddresses, listenDraft, canonicalAddress)",
+    "src/components/service/ssh/SSHConnectionModal.tsx", "listenAddresses", "canonicalAddress"],
+  ["src/components/service/ssh/SSHProtectionModal.tsx", "withPendingValue(allowFrom, allowFromDraft, canonicalPrefix)",
+    "src/components/service/ssh/SSHProtectionModal.tsx", "allowFrom", "canonicalPrefix"],
+  ["src/components/sites/router-access.ts", "withPendingValue(draft.addresses, draft.typed, canonicalAddress)",
+    "src/components/sites/WanLimitFields.tsx", "draft.addresses", "canonicalAddress"],
+  // One merge, two editors: the interface patterns are the members no interface pick holds.
+  ["src/lib/api/firewall-groups-save-ops.ts", "withPendingValue(draft.members, drafts.members, members.key)",
+    "src/components/firewall/GroupModal.tsx", "patterns", "entry.members?.key"],
+  ["src/lib/api/firewall-groups-save-ops.ts", "withPendingValue(draft.members, drafts.members, members.key)",
+    "src/components/firewall/GroupModal.tsx", "draft.members", "entry.members.key"],
+  ["src/lib/api/https-save-ops.ts", "withPendingValue(form.listenAddresses, drafts.listenAddresses, canonicalPrefix)",
+    "src/components/service/https/HTTPSModal.tsx", "form.listenAddresses", "canonicalPrefix"],
+  ["src/lib/api/https-save-ops.ts", "withPendingValue(form.allowClientAddresses, drafts.allowClientAddresses, canonicalPrefix)",
+    "src/components/service/https/HTTPSModal.tsx", "form.allowClientAddresses", "canonicalPrefix"],
+  ["src/lib/api/local-route-save-ops.ts", "withPendingValue(form[key], drafts[key], canonicalPrefix)",
+    "src/components/policies/LocalRouteModal.tsx", "form[addresses]", "canonicalPrefix"],
+  ["src/lib/api/mpls-save-ops.ts", "withPendingValue(draft[f].addresses, typed[f], canonicalPrefix)",
+    "src/components/mpls/MplsLdpTargetedModal.tsx", "value.addresses", "canonicalPrefix"],
+  ["src/lib/api/nhrp-save-ops.ts", "withPendingValue(draft.multicast, draft.multicastPending, canonicalPrefix)",
+    "src/components/nhrp/NhrpTunnelModal.tsx", "draft.multicast", "canonicalPrefix"],
+  ["src/lib/api/nhrp-save-ops.ts", "withPendingValue(draft.nbmaAddresses, draft.nbmaPending, canonicalPrefix)",
+    "src/components/nhrp/NhrpNhsModal.tsx", "draft.nbmaAddresses", "canonicalPrefix"],
+  ["src/lib/api/router-advert-save-ops.ts", "withPendingValue(draft[field], pending[field], (value) => listKey(field, value))",
+    "src/components/service/router-advert/RouterAdvertInterfaceModal.tsx", "draft[field]", "(value) => listKey(field, value)"],
+  ["src/lib/api/snmp-save-ops.ts", "withPendingValue(draft.clients, typed.clients, canonicalPrefix)",
+    "src/components/service/snmp/SNMPCommunityModal.tsx", "draft.clients", "canonicalPrefix"],
+  ["src/lib/api/snmp-save-ops.ts", "withPendingValue(draft.networks, typed.networks, canonicalPrefix)",
+    "src/components/service/snmp/SNMPCommunityModal.tsx", "draft.networks", "canonicalPrefix"],
+  ["src/lib/api/ntp-save-ops.ts", "withPendingValue(draft.listenAddresses, drafts.listenAddresses, canonicalPrefix)", "src/components/service/ntp/NTPGlobalSettingsModal.tsx", "draft.listenAddresses", "canonicalPrefix"],
+  ["src/lib/api/ntp-save-ops.ts", "withPendingValue(draft.allowClients, drafts.allowClients, canonicalPrefix)", "src/components/service/ntp/NTPGlobalSettingsModal.tsx", "draft.allowClients", "canonicalPrefix"],
+  ["src/lib/api/ntp-save-ops.ts", "withPendingValue(draft.sourceAddresses, drafts.sourceAddresses, canonicalPrefix)", "src/components/service/ntp/NTPGlobalSettingsModal.tsx", "draft.sourceAddresses", "canonicalPrefix"],
+  ["src/lib/api/pim6-save-ops.ts", "withPendingValue(groups, typedGroup, canonicalPrefix)",
+    "src/components/pim6/Pim6InterfaceModal.tsx", "joinGroups", "canonicalPrefix"],
+  ["src/lib/api/pim6-save-ops.ts", "withPendingValue(join.sources, typedSource(join.group), canonicalPrefix)",
+    "src/components/pim6/Pim6InterfaceModal.tsx", "join.sources", "canonicalPrefix"],
+  ["src/lib/api/pim6-save-ops.ts", "withPendingValue(groups, typed, canonicalPrefix)",
+    "src/components/pim6/Pim6RpAddressModal.tsx", "groups", "canonicalPrefix"],
+  ["src/lib/api/dhcpv6-relay-save-ops.ts", 'withPendingValue(row.addresses, typed[row.interface] ?? "", canonicalPrefix)',
+    "src/components/service/dhcpv6-relay/DHCPv6RelayModal.tsx", "row.addresses", "canonicalPrefix"],
+  ["src/lib/api/vpp-save-ops.ts", "withPendingValue(form.addresses, drafts.addresses, canonicalPrefix)",
+    "src/components/vpp/VppModal.tsx", "draft.addresses", "canonicalPrefix"],
+  ["src/lib/api/vpp-save-ops.ts", 'withPendingValue(v.addresses, drafts.vifAddresses[i] ?? "", canonicalPrefix)',
+    "src/components/vpp/VppModal.tsx", "v.addresses", "canonicalPrefix"],
+  ["src/lib/api/vti-save-ops.ts", "withPendingValue(form.addresses, drafts.addresses, valueKey)",
+    "src/components/interfaces/VtiModal.tsx", "form.addresses", "valueKey"],
+  ["src/lib/api/vti-save-ops.ts", "withPendingValue(form.ipv6_address_eui64, drafts.ipv6_address_eui64, valueKey)",
+    "src/components/interfaces/VtiModal.tsx", "form.ipv6_address_eui64", "valueKey"],
+  ["src/lib/api/tunnel-save-ops.ts", "withPendingValue(form.addresses, drafts.addresses, valueKey)",
+    "src/components/interfaces/TunnelModal.tsx", "form.addresses", "valueKey"],
+  ["src/lib/api/tunnel-save-ops.ts", "withPendingValue(form.ipv6_address_eui64, drafts.ipv6_address_eui64, valueKey)",
+    "src/components/interfaces/TunnelModal.tsx", "form.ipv6_address_eui64", "valueKey"],
+  ["src/lib/api/bgp-save-ops.ts", "withPendingValue(form.confederation.peers, form.confederation.peersInput, wholeText)",
+    "src/components/bgp/BgpContent.tsx", "params.confederation.peers", "wholeText"],
+  // One merge for every DHCPv6 list: the module compares them all by `valueKey`.
+  ["src/lib/api/dhcpv6-server-save-ops.ts", "withPendingValue(values, pending, valueKey)",
+    "src/components/service/dhcpv6-server/DHCPv6ServerGlobalModal.tsx", "draft.nameServers", "valueKey"],
+  ["src/lib/api/dhcpv6-server-save-ops.ts", "withPendingValue(values, pending, valueKey)",
+    "src/components/service/dhcpv6-server/DHCPv6ServerOptionsEditor.tsx", "value.lists[name] ?? []", "valueKey"],
+  ["src/lib/api/dhcpv6-server-save-ops.ts", "withPendingValue(values, pending, valueKey)",
+    "src/components/service/dhcpv6-server/DHCPv6ServerStaticMappingModal.tsx", "draft.ipv6Addresses", "valueKey"],
+  ["src/lib/api/dhcpv6-server-save-ops.ts", "withPendingValue(values, pending, valueKey)",
+    "src/components/service/dhcpv6-server/DHCPv6ServerStaticMappingModal.tsx", "draft.ipv6Prefixes", "valueKey"],
+  // Helpers that take the list's key: each list is named by the helper call that passes it.
+  ["src/lib/api/dns-forwarding-save-ops.ts", "withPendingValue(values, pending, key)",
+    "src/components/service/dns-forwarding/DNSForwardingSettingsModal.tsx", "draft[key]", "addressKey",
+    "list(draft[key], pending[key], addressKey)"],
+  ["src/lib/api/dns-forwarding-save-ops.ts", "withPendingValue(values, pending, key)",
+    "src/components/service/dns-forwarding/DNSForwardingAuthDomainModal.tsx", "row.values", "multiRecordKey(type)",
+    "list(x.values, x.pending, multiRecordKey(type))"],
+  ["src/lib/api/openvpn-save-ops.ts", "withPendingValue(values, typed, key)",
+    "src/components/openvpn/OpenvpnFieldControls.tsx", "form[list]", "openvpnListKey(list)",
+    "list(f[name], f.drafts[name], openvpnListKey(name))"],
+  ["src/lib/api/openvpn-save-ops.ts", "withPendingValue(values, typed, key)",
+    "src/components/network/EthernetSubInterfaceFields.tsx", "ipv6.address_eui64", "eui64Key",
+    "list(f[name], f.drafts[name], openvpnListKey(name))",
+    ["src/components/openvpn/OpenvpnIpFields.tsx", 'eui64Key={openvpnListKey("ipv6_address_eui64")}']],
+  ["src/lib/api/openvpn-save-ops.ts", "withPendingValue(values, typed, key)",
+    "src/components/openvpn/OpenvpnServerFields.tsx", "row.subnet", "canonicalPrefix",
+    "list(row.subnet, row.subnet_draft, canonicalPrefix)"],
+  ["src/lib/api/openvpn-save-ops.ts", "withPendingValue(values, typed, key)",
+    "src/components/openvpn/OpenvpnServerFields.tsx", "row.push_route", "canonicalPrefix",
+    "list(row.push_route, row.push_route_draft, canonicalPrefix)"],
+];
+
+/** The function a key expression calls (`openvpnListKey(list)` calls `openvpnListKey`), or null for a plain name. */
+function keyFunction(key: string): string | null {
+  return key.match(/^([\w.]+)\(/)?.[1] ?? null;
+}
+
+/** Whether an editor's key is its merge's key: the same text, the same key function, or the entry the merge reads it from. */
+function sameKey(editorKey: string, mergeKey: string): boolean {
+  if (editorKey === mergeKey) return true;
+  if (keyFunction(mergeKey) !== null && keyFunction(editorKey) === keyFunction(mergeKey)) return true;
+  return mergeKey.includes(".") && editorKey.replace("?.", ".").endsWith(`.${mergeKey}`);
 }
 
 describe("multi-value input", () => {
@@ -141,10 +547,6 @@ describe("multi-value input", () => {
       ["src/components/igmp-proxy/IgmpProxySetupModal.tsx", "downstreamWhitelists", "pendingDownstreamWhitelist"],
       ["src/components/igmp-proxy/IgmpProxyInterfaceModal.tsx", "altSubnets", "pendingAltSubnet"],
       ["src/components/igmp-proxy/IgmpProxyInterfaceModal.tsx", "whitelists", "pendingWhitelist"],
-      ["src/components/pim/PimRpAddressModal.tsx", "groups", "pendingGroup"],
-      ["src/components/pim/PimInterfaceModal.tsx", "joinGroups", "pendingJoinGroup"],
-      ["src/components/pim6/Pim6RpAddressModal.tsx", "groups", "pendingGroup"],
-      ["src/components/pim6/Pim6InterfaceModal.tsx", "joinGroups", "pendingJoinGroup"],
       ["src/components/vpn/l2tp/GeneralSettingsModal.tsx", "draft.name_servers", "pendingNameServer"],
       ["src/components/vpn/l2tp/GeneralSettingsModal.tsx", "draft.wins_servers", "pendingWinsServer"],
       ["src/components/vpn/l2tp/IPPoolModal.tsx", "draft.ranges", "pendingRange"],
@@ -169,7 +571,7 @@ describe("multi-value input", () => {
       const src = read(file);
       assert.ok(src.includes(`values={${values}}`), `${file} ${values}`);
       assert.ok(src.includes(`draft={${pending}}`), `${file} ${pending}`);
-      assert.match(src, new RegExp(`withPendingValue\\(${values.replace(".", "\\.")}, (\\w+\\()?${pending}\\)?\\)`), `${file} ${pending} saved`);
+      assert.match(src, new RegExp(`withPendingValue\\(${values.replace(".", "\\.")}, (\\w+\\()?${pending}\\)?(, \\w+)?\\)`), `${file} ${pending} saved`);
       assert.ok(!/addToList|removeFromList|addAddress|addGateway|addNameServer|addRange|addVlan|addListenAddress|addServer\b|addAllowFrom|addOspfInstance|handleAdd|handleRemove|withPendingEntry|WithDraft|foldJoinDrafts|addPeer|addItem|removeItem|addCert|addMime|addDhcpReject|addEui64|BadgeArray|splitList/.test(src), file);
     }
   });
@@ -180,12 +582,6 @@ describe("multi-value input", () => {
     assert.ok(src.includes("values={tun.remote_prefixes}") && src.includes("draft={tun.pendingRemote}"));
     assert.ok(src.includes("local_prefixes: withPendingValue(row.local_prefixes, pendingLocal),"));
     assert.ok(src.includes("remote_prefixes: withPendingValue(row.remote_prefixes, typedRemote),"));
-  });
-
-  it("merges the add-box text of an address chip list with one shared helper", () => {
-    const form = { vlan_id: "10", addresses: ["192.0.2.1/24"], addressInput: " dhcp " };
-    assert.deepEqual(withPendingAddress(form), { vlan_id: "10", addresses: ["192.0.2.1/24", "dhcp"], addressInput: "" });
-    assert.deepEqual(withPendingAddress({ ...form, addressInput: "192.0.2.1/24" }).addresses, ["192.0.2.1/24"]);
   });
 
   it("draws the pseudo-ethernet chip lists through the shared ethernet sections and saves their pending text", () => {
@@ -531,5 +927,229 @@ describe("multi-value input", () => {
     const src = read("src/components/service/conntrack-sync/ConntrackSyncModal.tsx");
     assert.ok(!src.includes("getAllInterfaces"));
     assert.ok(!src.includes("interfaces={"));
+  });
+});
+
+describe("chip editor structure", () => {
+  it("has every chip editor in the project hold its add-box text", () => {
+    let count = 0;
+    for (const file of SOURCES) {
+      const src = read(file);
+      const elements = editors(src);
+      // No editor is written in a form the scan would skip.
+      assert.equal(elements.length, src.match(/<MultiValueInput\b/g)?.length ?? 0, file);
+      for (const element of elements) {
+        assert.ok(attribute(element, "draft") !== null, `${file}: no draft on ${element}`);
+        assert.ok(attribute(element, "onDraftChange") !== null, `${file}: no onDraftChange on ${element}`);
+      }
+      count += elements.length;
+    }
+    assert.ok(count > 100, `${count} editors found`);
+    // The props are required, so a caller without them does not compile either.
+    const shared = read(SHARED);
+    assert.ok(shared.includes("  draft: string;\n  onDraftChange: (draft: string) => void;"));
+    assert.ok(!/useState/.test(shared));
+    // The contract a caller's handlers have to keep is written where the props are.
+    assert.ok(shared.includes("An add calls `onChange` and then `onDraftChange(\"\")` in one event."));
+  });
+
+  it("has the add-box text of every chip editor read by a merge, not only shown and set", () => {
+    const dialog = (body: string) =>
+      `export function Sample({ onSave }: Props) {\n  const [values, setValues] = useState<string[]>([]);\n  const [typed, setTyped] = useState("");\n${body}\n  return (\n    <MultiValueInput\n      values={values}\n      onChange={setValues}\n      draft={typed}\n      onDraftChange={setTyped}\n    />\n  );\n}\n`;
+    assert.equal(addBoxTextUnread("Sample.tsx", "typed", dialog("  const save = () => onSave(values);")), "Sample.tsx: the state typed of typed is only shown and set");
+    assert.equal(addBoxTextUnread("Sample.tsx", "typed", dialog("  const save = () => onSave(withPendingValue(values, typed));")), null);
+    // Passing the state on to a section is not a read of it.
+    for (const passed of ["<Section drafts={typed} />", "<Section drafts={typed.eui64} />", "<Section drafts={{ eui64: typed.eui64 }} />", '<Section draft={typed[key] ?? ""} />']) {
+      assert.match(passed, PASSED_ON, passed);
+      assert.notEqual(addBoxTextUnread("Sample.tsx", "typed", dialog(`  const section = ${passed};`)), null, passed);
+    }
+    for (const read of ["<Section drafts={merge(form, typed)} />", "<Button onClick={() => onSave(typed)} />", "<Section drafts={{ eui64: clean(typed) }} />"]) {
+      assert.equal(addBoxTextUnread("Sample.tsx", "typed", dialog(`  const section = ${read};`)), null, read);
+    }
+    const record = dialog("  const [pending, setPending] = useState<Record<string, string>>({});\n  const clear = () => setPending({});");
+    assert.equal(addBoxTextUnread("Sample.tsx", 'pending[field] ?? ""', record), "Sample.tsx: the state pending of pending[field] ?? \"\" is only shown and set");
+    assert.equal(addBoxTextUnread("Sample.tsx", "pending.domain", record), "Sample.tsx: the state pending of pending.domain is only shown and set");
+    assert.equal(addBoxTextUnread("Sample.tsx", "pending.domain", `${record}\nconst saved = merge(form, pending);`), null);
+    assert.equal(addBoxTextUnread("Sample.tsx", "pending.domain", `${record}\nconst saved = withPendingValue(form.names, pending.domain);`), null);
+    assert.equal(addBoxTextUnread("Sample.tsx", "pending.domain", `${record}\nconst saved = withPendingValue(form.names, pending.other);`), "Sample.tsx: the state pending of pending.domain is only shown and set");
+
+    // A helper call is checked as a helper, not by a property of its argument.
+    const helper = (body: string) => dialog(`  const typedFor = (group: string) => texts[group] ?? "";\n  const groups = joins.map((join) => join.group);\n${body}`);
+    assert.equal(addBoxTextUnread("Sample.tsx", "typedFor(join.group)", helper("  const save = () => onSave(values);")), "Sample.tsx: typedFor(join.group) is only shown");
+    assert.equal(addBoxTextUnread("Sample.tsx", "typedFor(join.group)", helper('  const save = () => onSave(merge(joins, () => ""));')), "Sample.tsx: typedFor(join.group) is only shown");
+    assert.equal(addBoxTextUnread("Sample.tsx", "typedFor(join.group)", helper("  const save = () => onSave(merge(joins, typedFor));")), null);
+    assert.equal(addBoxTextUnread("Sample.tsx", 'typedFor(row.name) ?? ""', helper("  const save = () => onSave(values.map((v) => withPendingValue(v, typedFor(v.name))));")), null);
+    // A property inside an index is the key, not the text: the text's own property is looked for.
+    const rows = (body: string) => dialog(`  const names = rows.map((row) => row.name);\n${body}`);
+    assert.equal(addBoxTextUnread("Sample.tsx", 'shown.texts[row.name] ?? ""', rows("  const save = () => onSave(values);")), 'Sample.tsx: nothing reads .texts of shown.texts[row.name] ?? ""');
+    assert.equal(addBoxTextUnread("Sample.tsx", 'texts[row.name] ?? ""', rows("  const save = () => onSave(values);")), 'Sample.tsx: texts[row.name] ?? "" is only shown');
+
+    const unread: string[] = [];
+    let count = 0;
+    for (const file of SOURCES) {
+      for (const element of editors(read(file))) {
+        const problem = addBoxTextUnread(file, attribute(element, "draft") ?? "");
+        if (problem) unread.push(problem);
+        count++;
+      }
+    }
+    assert.deepEqual(unread, []);
+    assert.ok(count > 100, `${count} editors checked`);
+  });
+
+  it("clears the save-check error of a list edit through listEditor only", () => {
+    assert.ok(SETTER_WRAPPER.test("const editList = <T,>(set: (value: T) => void) => (value: T) => {\n    set(value);\n    setError(null);\n  };"));
+    assert.ok(SETTER_WRAPPER.test("const typeList = (setPending: (text: string) => void) => (text: string) => {\n  setPending(text);\n  setError(null);\n};"));
+    assert.ok(!SETTER_WRAPPER.test("const editList = listEditor(() => setError(null));"));
+    const sample = (handlers: string, body = "") =>
+      `${body}\n<MultiValueInput\n  values={values}\n  ${handlers}\n/>\n<Input onChange={(e) => update({ name: e.target.value })} />`;
+    assert.equal(listEditProblems(sample("onChange={(v) => { update({ v }); setError(null); }}\n  draft={d}\n  onDraftChange={setD}")).length, 1);
+    assert.equal(listEditProblems(sample("onChange={setV}\n  draft={d}\n  onDraftChange={(text) => {\n    setD(text);\n    setError(null);\n  }}")).length, 1);
+    const wrapper = "const updatePending = (field: string, text: string) => {\n  setPending((prev) => ({ ...prev, [field]: text }));\n  setError(null);\n};";
+    assert.equal(listEditProblems(sample('onChange={setV}\n  draft={d}\n  onDraftChange={(text) => updatePending("a", text)}', wrapper)).length, 1);
+    const curried = "const setList = (key: string) => (values: string[]) => {\n  set(key, values);\n  setError(null);\n};";
+    assert.equal(listEditProblems(sample('onChange={setList("a")}\n  draft={d}\n  onDraftChange={setD}', curried)).length, 1);
+    // The clear may go through a local helper of any name, and clear any error state.
+    const helper = "const clearErrors = () => {\n  setIssue(null);\n  setError(null);\n};";
+    const viaHelper = `${helper}\nconst setPending = (members: string) => {\n  clearErrors();\n  setDrafts({ members });\n};`;
+    assert.deepEqual(listEditProblems(sample("onChange={setV}\n  draft={d}\n  onDraftChange={setPending}", viaHelper)), ["onDraftChange goes through the list-only wrapper setPending"]);
+    assert.equal(listEditProblems(sample("onChange={setV}\n  draft={d}\n  onDraftChange={(text) => { clearErrors(); setD(text); }}", helper)).length, 1);
+    assert.equal(listEditProblems(sample("onChange={(v) => { setV(v); setProblem(null); }}\n  draft={d}\n  onDraftChange={setD}")).length, 1);
+    assert.equal(listEditProblems(sample("onChange={setV}\n  draft={d}\n  onDraftChange={(text) => { setD(text); setErrors({}); }}")).length, 1);
+    assert.deepEqual(listEditProblems(sample("onChange={setV}\n  draft={d}\n  onDraftChange={editList(setD)}", `${helper}\nconst editList = listEditor(clearErrors);`)), []);
+    // A helper the other fields use too, and an editor built from listEditor, are fine.
+    const generic = "const update = (patch: object) => {\n  setDraft((prev) => ({ ...prev, ...patch }));\n  setError(null);\n};";
+    assert.deepEqual(listEditProblems(sample("onChange={(v) => update({ v })}\n  draft={d}\n  onDraftChange={editList(setD)}", `${generic}\nconst editList = listEditor(() => setError(null));`)), []);
+
+    let used = 0;
+    for (const file of SOURCES) {
+      if (file === PENDING) continue;
+      const src = read(file);
+      assert.doesNotMatch(src, SETTER_WRAPPER, file);
+      assert.doesNotMatch(src, /\b(?:const|function) listEditor\b/, file);
+      assert.deepEqual(listEditProblems(src), [], file);
+      if (!/\blistEditor\(/.test(src)) continue;
+      assert.match(src, /import \{[^}]*\blistEditor\b[^}]*\} from "@\/lib\/multi-value-pending";/, file);
+      used++;
+    }
+    assert.ok(used > 20, `${used} files use listEditor`);
+  });
+
+  it("clears the error after the setter ran, whatever the value", () => {
+    const calls: string[] = [];
+    const editList = listEditor(() => calls.push("clear"));
+    editList((values: string[]) => calls.push(`set ${values.join("+")}`))(["a", "b"]);
+    editList((text: string) => calls.push(`type ${text}`))("c");
+    assert.deepEqual(calls, ["set a+b", "clear", "type c", "clear"]);
+  });
+
+  it("has no add-box merge of its own anywhere in the project", () => {
+    for (const { name, shape, caught, clean } of MERGE_SHAPES) {
+      assert.match(caught, shape, name);
+      assert.doesNotMatch(clean, shape, name);
+    }
+    const exempt = new Set(MERGE_SHAPE_EXEMPT.map(([file, text]) => `${file}: ${text}`));
+    const met = new Set<string>();
+    const copies: string[] = [];
+    for (const file of SOURCES) {
+      if (file === PENDING) continue;
+      const src = read(file);
+      // Several samples may share one shape: each shape is scanned once.
+      for (const { name, shape } of MERGE_SHAPES.filter((entry, index) => MERGE_SHAPES.findIndex((other) => other.shape.source === entry.shape.source) === index)) {
+        for (const [text] of src.matchAll(new RegExp(shape.source, "g"))) {
+          if (!exempt.has(`${file}: ${text}`)) copies.push(`${file}: ${name}: ${text}`);
+          met.add(`${file}: ${text}`);
+        }
+      }
+    }
+    assert.deepEqual(copies, []);
+    // An exemption that matches nothing any more is removed, not kept.
+    assert.deepEqual([...exempt].filter((entry) => !met.has(entry)), []);
+    for (const [, , why] of MERGE_SHAPE_EXEMPT) assert.ok(why.length > 0);
+  });
+
+  it("gives the editor of every list whose save merge has a compare key that same key", () => {
+    assert.ok(sameKey("canonicalPrefix", "canonicalPrefix"));
+    assert.ok(sameKey("openvpnListKey(list)", "openvpnListKey(name)"));
+    assert.ok(sameKey("entry.members?.key", "members.key"));
+    assert.ok(!sameKey("canonicalAddress", "canonicalPrefix"));
+    assert.ok(!sameKey("multiRecordKey(type)", "addressKey"));
+    assert.ok(!sameKey("eui64Key", "openvpnListKey(name)"));
+
+    const keyed: string[] = [];
+    for (const file of SOURCES) {
+      // The shared merge itself, and the editor's own add path, are not a feature's merge.
+      if (file === PENDING || file === SHARED) continue;
+      for (const args of callArguments(read(file), "withPendingValue")) {
+        if (args.length >= 3) keyed.push(`${file}: withPendingValue(${args.join(", ")})`);
+      }
+    }
+    const listed = [...new Set(KEYED_MERGES.map(([file, call]) => `${file}: ${call}`))];
+    assert.deepEqual(keyed.sort(), listed.sort());
+
+    for (const [mergeFile, call, editorFile, values, compareKey, via, through] of KEYED_MERGES) {
+      let mergeKey = callArguments(call, "withPendingValue")[0].slice(2).join(", ");
+      if (via) {
+        assert.ok(read(mergeFile).includes(via), `${mergeFile}: ${via}`);
+        mergeKey = callArguments(via, via.slice(0, via.indexOf("(")))[0].slice(2).join(", ");
+      }
+      let editorKey = compareKey;
+      if (through) {
+        const [caller, prop] = through;
+        assert.ok(prop.startsWith(`${compareKey}={`) && read(caller).includes(prop), `${caller}: ${prop}`);
+        editorKey = prop.slice(compareKey.length + 2, -1);
+      }
+      assert.ok(sameKey(editorKey, mergeKey), `${call}: ${editorKey} is not ${mergeKey}`);
+      const element = editors(read(editorFile)).find((candidate) => attribute(candidate, "values") === values);
+      assert.ok(element, `${editorFile}: no editor of ${values}`);
+      assert.equal(attribute(element, "compareKey"), compareKey, `${editorFile}: ${values}`);
+    }
+
+    // A helper that takes the key: every call that merges add-box text with a key is a listed list.
+    const helpers = new Map<string, string>();
+    for (const [mergeFile, , , , , via] of KEYED_MERGES) if (via) helpers.set(mergeFile, via.slice(0, via.indexOf("(")));
+    for (const [mergeFile, helper] of helpers) {
+      const calls = callArguments(read(mergeFile), helper)
+        .filter((args) => args.length >= 3 && !args[0].includes(":") && args[1] !== '""')
+        .map((args) => `${helper}(${args.join(", ")})`);
+      const vias = KEYED_MERGES.filter(([file]) => file === mergeFile).map(([, , , , , via]) => via);
+      assert.deepEqual([...new Set(calls)].sort(), [...new Set(vias)].sort(), mergeFile);
+    }
+
+    // No editor compares by a key its save merge does not use: one table row per keyed editor.
+    let withKey = 0;
+    for (const file of SOURCES) withKey += editors(read(file)).filter((element) => attribute(element, "compareKey") !== null).length;
+    assert.equal(withKey, KEYED_MERGES.length);
+    assert.equal(new Set(KEYED_MERGES.map(([, , editorFile, values]) => `${editorFile}: ${values}`)).size, KEYED_MERGES.length);
+
+    // A key handed to a shared section as a prop: only the listed callers pass it (the saves of the others compare exact text).
+    for (const [, , editorFile, , compareKey, , through] of KEYED_MERGES) {
+      if (!through) continue;
+      const passing = SOURCES.filter((file) => file !== editorFile && new RegExp(`\\b${compareKey}=\\{`).test(read(file)));
+      const listedCallers = KEYED_MERGES.filter((row) => row[2] === editorFile && row[4] === compareKey && row[6]).map((row) => row[6]![0]);
+      assert.deepEqual(passing.sort(), [...new Set(listedCallers)].sort(), `${compareKey} of ${editorFile}`);
+    }
+  });
+
+  it("adds a typed value by the rule the save merge uses", () => {
+    const src = read(SHARED);
+    assert.ok(src.includes('import { withPendingValue } from "@/lib/multi-value-pending";'));
+    assert.ok(src.includes("const next = withPendingValue(values, v, compareKey);"));
+    assert.ok(src.includes("if (next !== values) onChange(next);"));
+    assert.ok(!/values\.includes\(/.test(src));
+    // What the add button then does: a listed value, in any spelling of its key, is not added again.
+    const values = ["2001:db8::1"];
+    assert.equal(withPendingValue(values, "2001:DB8:0::1", canonicalAddress), values);
+    assert.equal(withPendingValue(values, "  ", canonicalAddress), values);
+    assert.deepEqual(withPendingValue(values, "2001:db8::2", canonicalAddress), ["2001:db8::1", "2001:db8::2"]);
+    assert.notEqual(withPendingValue(values, "2001:DB8:0::1"), values);
+    // The same array back, not a copy, whenever nothing is added: the editor and the typed checks compare by identity.
+    for (const key of [undefined, canonicalAddress, wholeText]) {
+      assert.equal(withPendingValue(values, "", key), values);
+      assert.equal(withPendingValue(values, " 2001:db8::1 ", key), values);
+      assert.notEqual(withPendingValue(values, "2001:db8::2", key), values);
+    }
+    const empty: string[] = [];
+    assert.equal(withPendingValue(empty, "   "), empty);
   });
 });

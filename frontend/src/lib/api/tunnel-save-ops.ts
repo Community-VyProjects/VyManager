@@ -287,8 +287,8 @@ export const NO_DRAFTS: TunnelDrafts = { addresses: "", ipv6_address_eui64: "" }
 export function withDrafts(form: TunnelForm, drafts: TunnelDrafts): TunnelForm {
   return {
     ...form,
-    addresses: withPendingValue(form.addresses, drafts.addresses),
-    ipv6_address_eui64: withPendingValue(form.ipv6_address_eui64, drafts.ipv6_address_eui64),
+    addresses: withPendingValue(form.addresses, drafts.addresses, valueKey),
+    ipv6_address_eui64: withPendingValue(form.ipv6_address_eui64, drafts.ipv6_address_eui64, valueKey),
   };
 }
 
@@ -305,7 +305,7 @@ function text(value: string | null | undefined): string {
  * `2001:DB8::1/64` and `2001:db8:0::1/64` are one value. Ops carry the typed
  * or the loaded text, so a delete names the node as the device stored it.
  */
-const valueKey = (value: string): string => canonicalPrefix(value);
+export const valueKey = (value: string): string => canonicalPrefix(value);
 
 /** Trimmed, non-empty list, de-duplicated by `valueKey` (the first spelling wins), in input order. */
 function list(values: string[]): string[] {

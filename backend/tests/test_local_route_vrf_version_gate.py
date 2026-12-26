@@ -52,7 +52,7 @@ def _args(method):
 
 def test_every_vrf_mapper_method_is_covered():
     assert len(VRF_MAPPER_METHODS) == 4
-    assert LocalRouteMapper._VERSIONED_NODES[SET_VRF] in VRF_MAPPER_METHODS
+    assert set(LocalRouteMapper._VERSIONED_NODES[SET_VRF]) == set(VRF_MAPPER_METHODS)
 
 
 # ---------------------------------------------------------------------------
@@ -86,7 +86,7 @@ def test_versioned_nodes_per_version():
 
 
 def test_missing_vrf_path_turns_the_node_off(monkeypatch):
-    monkeypatch.delattr(LocalRouteMapperV1_5, LocalRouteMapper._VERSIONED_NODES[SET_VRF])
+    monkeypatch.delattr(LocalRouteMapperV1_5, LocalRouteMapper._VERSIONED_NODES[SET_VRF][-1])
     assert get_local_route_mapper("1.5").versioned_nodes() == frozenset()
 
 
@@ -97,6 +97,18 @@ def test_require_node_rejects_on_1_4():
     ):
         get_local_route_mapper("1.4").require_node(SET_VRF)
     get_local_route_mapper("1.5").require_node(SET_VRF)
+
+
+@pytest.mark.parametrize("op", ["set_local_route_rule_set_vrf", "set_local_route6_rule_set_vrf"])
+@pytest.mark.parametrize("name", ["eth0", "lo", "1abc"])
+def test_the_version_gate_answers_before_the_name_rule(op, name):
+    """1.4 has no ``set vrf``: a name the 1.5 rule refuses still gets the not-supported error."""
+    builder = LocalRouteBatchBuilder(version="1.4")
+    with pytest.raises(ValueError, match="rule set vrf is not supported on this device$"):
+        getattr(builder, op)(10, name)
+    assert builder.get_operations() == []
+    with pytest.raises(ValueError, match="^set vrf must be a VRF name"):
+        getattr(LocalRouteBatchBuilder(version="1.5"), op)(10, name)
 
 
 # ---------------------------------------------------------------------------

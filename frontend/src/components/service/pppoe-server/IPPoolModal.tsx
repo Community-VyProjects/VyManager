@@ -19,7 +19,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Loader2, Network } from "lucide-react";
 import { pppoeServerService, PPPoEIPv4Pool } from "@/lib/api/pppoe-server";
 import { ipPoolProblem, type PPPoEIPPoolDraft } from "@/lib/api/pppoe-server-save-ops";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
 import { caughtMessage } from "@/lib/api-error";
 
 interface IPPoolModalProps {
@@ -45,6 +45,7 @@ export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, poolN
   const [pendingRange, setPendingRange] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const editList = listEditor(() => setError(null));
 
   const update = (patch: Partial<PPPoEIPPoolDraft>) => setDraft((current) => ({ ...current, ...patch }));
 
@@ -103,15 +104,9 @@ export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, poolN
             label={t("ipPool.ranges")}
             values={draft.ranges}
             placeholder={t("ipPool.rangePlaceholder")}
-            onChange={(ranges) => {
-              update({ ranges });
-              setError(null);
-            }}
+            onChange={editList((ranges: string[]) => update({ ranges }))}
             draft={pendingRange}
-            onDraftChange={(text) => {
-              setPendingRange(text);
-              setError(null);
-            }}
+            onDraftChange={editList(setPendingRange)}
             disabled={loading}
           />
 

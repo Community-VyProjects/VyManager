@@ -545,6 +545,9 @@ describe("edit", () => {
     assert.deepEqual(merged.addresses, ["10.0.0.1/24"]);
     assert.deepEqual(merged.vifs[0].addresses, ["dhcp"]);
     assert.deepEqual(withDrafts(merged, { addresses: "10.0.0.1/24", vifAddresses: ["dhcp"] }), merged);
+    // An address the list holds in another spelling is not added again: the save compares by canonicalPrefix.
+    const v6 = { ...merged, addresses: ["2001:db8::1/64"], vifs: merged.vifs.map((v) => ({ ...v, addresses: ["2001:db8::2/64"] })) };
+    assert.deepEqual(withDrafts(v6, { addresses: "2001:DB8:0::1/64", vifAddresses: [" 2001:DB8:0::2/64 "] }), v6);
   });
 });
 

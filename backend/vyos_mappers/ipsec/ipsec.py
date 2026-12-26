@@ -5,18 +5,69 @@ Handles command path generation for IPSec VPN configuration.
 Version-specific logic is in version-specific files.
 """
 
-from typing import List, Dict, Any, FrozenSet
+from typing import List, Dict, Any, FrozenSet, Tuple
 from ..base import BaseFeatureMapper
 from ..ip_protocols import IP_PROTOCOLS
 
 class IPSecMapper(BaseFeatureMapper):
     """Base mapper with common IPSec operations."""
 
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """1.5-only leaves this device has. Capabilities and ops read this set."""
-        return frozenset()
+    # Version-only node -> every path method under it (on the subclass).
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
+        "retransmission": (
+            "get_options_retransmission_attempts_path",
+            "get_options_retransmission_base_path",
+            "get_options_retransmission_timeout_path",
+        ),
+        "ppk": (
+            "get_auth_ppk_path",
+            "get_auth_ppk_id_path",
+            "get_auth_ppk_secret_path",
+            "get_auth_ppk_secret_type_path",
+            "get_s2s_peer_auth_ppk_id_path",
+            "get_s2s_peer_auth_ppk_required_path",
+            "get_ra_connection_auth_ppk_id_path",
+            "get_ra_connection_auth_ppk_required_path",
+        ),
+        "proposal_esn": (
+            "get_esp_group_proposal_esn_path",
+            "get_ike_group_proposal_esn_path",
+        ),
+        "childless": (
+            "get_s2s_peer_childless_path",
+        ),
+        "s2s_unique": (
+            "get_s2s_peer_unique_path",
+        ),
+        "always_send_cert": (
+            "get_ra_connection_auth_always_send_cert_path",
+        ),
+        "ra_bind": (
+            "get_ra_connection_bind_path",
+        ),
+        "ra_childless": (
+            "get_ra_connection_childless_path",
+        ),
+        "pool_range": (
+            "get_ra_pool_range_start_path",
+            "get_ra_pool_range_stop_path",
+        ),
+    }
 
-    def _require_node(self, node: str) -> None:
+    def versioned_nodes(self) -> FrozenSet[str]:
+        """IPsec nodes only some VyOS versions have.
+
+        A node counts when every path method below it is on this mapper.
+        Capabilities and the builder read this set instead of the version
+        string.
+        """
+        return frozenset(
+            node
+            for node, methods in self._VERSIONED_NODES.items()
+            if all(callable(getattr(self, method, None)) for method in methods)
+        )
+
+    def require_node(self, node: str) -> None:
         if node not in self.versioned_nodes():
             raise ValueError(f"ipsec {node} is not supported on this device")
 

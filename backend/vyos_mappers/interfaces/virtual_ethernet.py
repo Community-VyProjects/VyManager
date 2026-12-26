@@ -10,7 +10,7 @@ here. The leaves only 1.5 has (``netns`` on the interface,
 ``dhcpv6-options no-request-dns`` / ``no-request-domain-name`` at every level
 and ``ipv6 address interface-identifier`` on every vif, vif-s and vif-c) are
 path methods on ``virtual_ethernet_versions.v1_5.VirtualEthernetMapper_v1_5``;
-capabilities and the builder read ``versioned_interface_nodes()`` instead of
+capabilities and the builder read ``versioned_nodes()`` instead of
 the version string.
 """
 
@@ -57,7 +57,7 @@ class VirtualEthernetInterfaceMapper(BaseFeatureMapper):
         ),
     }
 
-    def versioned_interface_nodes(self) -> FrozenSet[str]:
+    def versioned_nodes(self) -> FrozenSet[str]:
         """Version-only virtual-ethernet nodes this device has."""
         return frozenset(
             node
@@ -65,8 +65,8 @@ class VirtualEthernetInterfaceMapper(BaseFeatureMapper):
             if all(callable(getattr(self, method, None)) for method in methods)
         )
 
-    def _require_interface_node(self, node: str) -> None:
-        if node not in self.versioned_interface_nodes():
+    def require_node(self, node: str) -> None:
+        if node not in self.versioned_nodes():
             raise ValueError(f"virtual-ethernet {node} is not supported on this device")
 
     # ========================================================================

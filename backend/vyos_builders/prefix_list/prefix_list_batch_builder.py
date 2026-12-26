@@ -8,12 +8,10 @@ zone index, a dotted IPv4 tail in an IPv6 prefix), an action outside the lab val
 bytes, or a quote character in a description raises ValueError before the op is queued.
 """
 
-import ipaddress
-import re
 from typing import Any, Dict, cast
 
 from vyos_builders.base import BatchBuilder
-from vyos_builders.value_checks import DESCRIPTION_MAX_LENGTH, choice
+from vyos_builders.value_checks import DESCRIPTION_MAX_LENGTH, choice, padded_number, prefix, prefix_list_name
 from vyos_builders.value_checks import description as _description
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.prefix_list.prefix_list import PrefixListMapper
@@ -26,49 +24,13 @@ RANGES: Dict[str, Dict[str, int]] = {
     "prefix_length_ipv6": {"min": 0, "max": 128},
 }
 
-# Lab tag regex of a prefix-list / prefix-list6 name.
-_NAME = re.compile(r"[-_a-zA-Z0-9]+", re.ASCII)
-# ASCII: a Unicode digit is not a number the lab takes.
-_DECIMAL = re.compile(r"\d{1,10}", re.ASCII)
-# Prefix length as the lab takes it: no leading zero (/016 is rejected).
-_PREFIX_LENGTH = re.compile(r"0|[1-9]\d{0,2}", re.ASCII)
 
-
-def _name(value: str) -> str:
-    if not _NAME.fullmatch(value):
-        raise ValueError("prefix-list name may only contain letters, digits, hyphen and underscore")
-    return value
-
-
-def _number(key: str, label: str, value: str) -> str:
-    bounds = RANGES[key]
-    if not _DECIMAL.fullmatch(value) or not bounds["min"] <= int(value) <= bounds["max"]:
-        raise ValueError(f"{label} must be a number from {bounds['min']} to {bounds['max']}")
-    return value
+def _ranged_number(key: str, label: str, value: str) -> str:
+    return padded_number(label, value, RANGES[key])
 
 
 def _length_key(list_type: str) -> str:
     return "prefix_length_ipv6" if list_type == "ipv6" else "prefix_length_ipv4"
-
-
-def _prefix(list_type: str, value: str) -> str:
-    """A network prefix of the list's family with no host bits set."""
-    family = "IPv6" if list_type == "ipv6" else "IPv4"
-    try:
-        address, sep, length = value.partition("/")
-        if not sep or "%" in address or not _PREFIX_LENGTH.fullmatch(length):
-            raise ValueError
-        # The lab ipv6-prefix validator rejects a dotted IPv4 tail
-        # (::ffff:10.0.0.0/104); the hex form ::ffff:a00:0/104 is valid.
-        if list_type == "ipv6" and "." in address:
-            raise ValueError
-        if list_type == "ipv6":
-            ipaddress.IPv6Network(value, strict=True)
-        else:
-            ipaddress.IPv4Network(value, strict=True)
-    except ValueError:
-        raise ValueError(f"prefix must be an {family} prefix with no host bits set") from None
-    return value
 
 
 class PrefixListBatchBuilder(BatchBuilder):
@@ -88,12 +50,12 @@ class PrefixListBatchBuilder(BatchBuilder):
     def _list(self, list_type: str, name: str) -> PrefixListMapper:
         mapper = self._mapper()
         mapper.get_prefix_list_path(list_type, name)
-        _name(name)
+        prefix_list_name("prefix-list name", name)
         return mapper
 
     def _rule(self, list_type: str, name: str, rule: str) -> PrefixListMapper:
         mapper = self._list(list_type, name)
-        _number("rule", "rule", rule)
+        _ranged_number("rule", "rule", rule)
         return mapper
 
     # ========================================================================
@@ -146,18 +108,18 @@ class PrefixListBatchBuilder(BatchBuilder):
 
     def set_rule_prefix(self, list_type: str, name: str, rule: str, value: str) -> "PrefixListBatchBuilder":
         mapper = self._rule(list_type, name, rule)
-        return self.add_set(mapper.get_rule_prefix(list_type, name, rule, _prefix(list_type, value)))
+        return self.add_set(mapper.get_rule_prefix(list_type, name, rule, prefix("prefix", value, "ipv6" if list_type == "ipv6" else "ipv4")))
 
     def set_rule_ge(self, list_type: str, name: str, rule: str, value: str) -> "PrefixListBatchBuilder":
         mapper = self._rule(list_type, name, rule)
-        return self.add_set(mapper.get_rule_ge(list_type, name, rule, _number(_length_key(list_type), "ge", value)))
+        return self.add_set(mapper.get_rule_ge(list_type, name, rule, _ranged_number(_length_key(list_type), "ge", value)))
 
     def delete_rule_ge(self, list_type: str, name: str, rule: str) -> "PrefixListBatchBuilder":
         return self.add_delete(self._rule(list_type, name, rule).get_rule_ge_path(list_type, name, rule))
 
     def set_rule_le(self, list_type: str, name: str, rule: str, value: str) -> "PrefixListBatchBuilder":
         mapper = self._rule(list_type, name, rule)
-        return self.add_set(mapper.get_rule_le(list_type, name, rule, _number(_length_key(list_type), "le", value)))
+        return self.add_set(mapper.get_rule_le(list_type, name, rule, _ranged_number(_length_key(list_type), "le", value)))
 
     def delete_rule_le(self, list_type: str, name: str, rule: str) -> "PrefixListBatchBuilder":
         return self.add_delete(self._rule(list_type, name, rule).get_rule_le_path(list_type, name, rule))

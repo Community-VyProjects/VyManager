@@ -27,7 +27,7 @@ import {
 } from "@/components/ui/collapsible";
 import { ChevronDown, Loader2, Plus, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
 import type { HACapabilities, VrrpGroup, VrrpSyncGroup } from "@/lib/api/high-availability";
 import {
   HA_PASSWORD_MAX,
@@ -99,10 +99,7 @@ export function VrrpGroupModal({
     setDraft((prev) => ({ ...prev, [list]: prev[list].filter((_, i) => i !== idx) }));
 
   /** A list edit (chip added or removed, add-box text typed) clears the last save-check error. */
-  const editList = <T,>(apply: (value: T) => void) => (value: T) => {
-    apply(value);
-    setError(null);
-  };
+  const editList = listEditor(() => setError(null));
 
   const problemText = (problem: HAProblem<VrrpGroupProblemKey>): string => {
     if (problem.key === "outOfRange") {

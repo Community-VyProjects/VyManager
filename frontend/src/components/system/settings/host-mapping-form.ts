@@ -1,7 +1,7 @@
 // Pure draft logic of the static host mapping dialog, kept free of React
 // so it can be unit-tested (host-mapping-form.test.ts).
 
-import { listWithDraft } from "./settings-lists";
+import { withPendingValue } from "@/lib/multi-value-pending";
 import { isIPAddress } from "@/lib/validators/ip-address";
 
 export interface HostMappingDraft {
@@ -27,8 +27,8 @@ export interface HostMappingCreate {
 export function buildHostMappingCreate(draft: HostMappingDraft): HostMappingCreate {
   return {
     hostname: draft.hostname.trim(),
-    inet: listWithDraft(draft.inet, draft.inetInput),
-    aliases: listWithDraft(draft.aliases, draft.aliasInput),
+    inet: withPendingValue(draft.inet, draft.inetInput),
+    aliases: withPendingValue(draft.aliases, draft.aliasInput),
   };
 }
 

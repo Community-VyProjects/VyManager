@@ -8,6 +8,7 @@ import type {
 import { ipv4ToNumber, isIPv4Address } from "../validators/ipv4-address";
 import { firstFreeNumber, inRange, type NumberRange } from "../validators/number-range";
 import { PORT_RANGE, isPortOrRange } from "../validators/port-multi";
+import { withPendingValue } from "../multi-value-pending";
 
 /** Lab `val_help` bounds of the CGNAT numeric leaves (ports use the shared `PORT_RANGE`). */
 export const CGNAT_SEQ_RANGE: NumberRange = { min: 1, max: 999999 };
@@ -159,6 +160,11 @@ export function externalPoolProblem(
   const badSeq = rows.find((row) => !inRange(row.seq, CGNAT_SEQ_RANGE));
   if (badSeq) return problem("seqInvalid", { range: badSeq.range, ...CGNAT_SEQ_RANGE });
   return null;
+}
+
+/** The internal pool as Save sends it: a range typed but not added is one of its ranges. */
+export function internalPoolWithDraft(fields: CGNATInternalPoolFields, typed: string): CGNATInternalPoolFields {
+  return { ...fields, ranges: withPendingValue(fields.ranges, typed) };
 }
 
 /** Internal pool values as the check and the emit read them. */

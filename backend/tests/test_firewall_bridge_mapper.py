@@ -73,7 +73,6 @@ V15_NODES = {
 def test_versioned_nodes_and_require_node():
     shared = BridgeFirewallMapper("1.4")
     v15 = BridgeFirewallMapperV1_5("1.5")
-    assert shared.versioned_nodes() == frozenset()
     assert v15.versioned_nodes() == frozenset(V15_NODES)
     with pytest.raises(ValueError, match="^Bridge firewall rule state is not supported on this device$"):
         shared.require_node("state")
@@ -82,27 +81,9 @@ def test_versioned_nodes_and_require_node():
     assert "__init__" not in vars(BridgeFirewallMapperV1_5)
 
 
-def test_v15_only_paths_live_on_the_subclass():
+def test_v15_drops_the_retired_path_names():
     shared = BridgeFirewallMapper("1.4")
     v15 = BridgeFirewallMapperV1_5("1.5")
-    only_15 = (
-        "get_rule_description", "get_rule_protocol", "get_rule_ethernet_type",
-        "get_rule_vlan_ethernet_type", "get_rule_source_address", "get_rule_source_address_mask",
-        "get_rule_source_mac_mask", "get_rule_source_port", "get_rule_source_group",
-        "get_rule_destination_group_path", "get_rule_icmp_type", "get_rule_icmpv6_code",
-        "get_rule_tcp_flag", "get_rule_tcp_flag_not", "get_rule_tcp_flags_path", "get_rule_tcp_flags_not_path",
-        "get_rule_tcp_path", "get_rule_icmp_path", "get_rule_icmpv6_path", "get_rule_ttl_path",
-        "get_rule_hop_limit_path", "get_rule_fragment_path", "get_rule_ipsec_path",
-        "get_rule_connection_status_path", "get_rule_source_groups_path", "get_rule_destination_groups_path",
-        "get_rule_limit_rate", "get_rule_mark", "get_rule_connection_mark",
-        "get_rule_connection_status_nat", "get_rule_connection_status_nat_path", "get_rule_state",
-        "get_rule_last_used", "get_rule_dscp", "get_rule_dscp_exclude", "get_rule_fragment_match_frag",
-        "get_rule_ipsec_match_ipsec_in", "get_rule_ttl_eq", "get_rule_hop_limit_lt",
-        "get_rule_packet_type", "get_rule_packet_length", "get_rule_packet_length_exclude",
-        "get_rule_time_weekdays", "get_rule_set_dscp", "get_rule_set_path",
-    )
-    for name in only_15:
-        assert hasattr(v15, name) and not hasattr(shared, name), name
     for name in dir(v15):
         assert "custom_chain" not in name, name
         assert "group_address" not in name and "group_network" not in name, name

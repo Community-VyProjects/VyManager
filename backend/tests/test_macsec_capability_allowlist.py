@@ -39,7 +39,7 @@ def _ops(builder):
 def test_v14_mapper_has_no_versioned_paths():
     mapper = get_macsec_mapper("1.4")
     assert type(mapper) is MacsecInterfaceMapper
-    assert mapper.versioned_interface_nodes() == frozenset()
+    assert mapper.versioned_nodes() == frozenset()
     for method in V15_METHODS:
         assert not hasattr(mapper, method)
 
@@ -47,7 +47,7 @@ def test_v14_mapper_has_no_versioned_paths():
 def test_v15_mapper_has_every_versioned_path():
     mapper = get_macsec_mapper("1.5")
     assert isinstance(mapper, MacsecMapper_v1_5)
-    assert mapper.versioned_interface_nodes() == NODES
+    assert mapper.versioned_nodes() == NODES
     assert "__init__" not in vars(MacsecMapper_v1_5)
 
 
@@ -71,7 +71,7 @@ def test_capability_reads_the_mapper(monkeypatch, node):
     """A handwritten version check in get_capabilities() would ignore this."""
     monkeypatch.setattr(
         MacsecInterfaceMapper,
-        "versioned_interface_nodes",
+        "versioned_nodes",
         lambda self: NODES - {node},
     )
     caps = MacsecInterfaceBuilderMixin(version="1.5").get_capabilities()
@@ -83,7 +83,7 @@ def test_capability_reads_the_mapper(monkeypatch, node):
 def test_ops_read_the_mapper(monkeypatch):
     monkeypatch.setattr(
         MacsecInterfaceMapper,
-        "versioned_interface_nodes",
+        "versioned_nodes",
         lambda self: frozenset(),
     )
     builder = MacsecInterfaceBuilderMixin(version="1.5")

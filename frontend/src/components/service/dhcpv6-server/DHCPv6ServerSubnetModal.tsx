@@ -26,6 +26,7 @@ import {
   subnetDraftFromConfig,
   subnetProblem,
   type SubnetDraft,
+  type OptionsEdit,
 } from "@/lib/api/dhcpv6-server-save-ops";
 import type { ApiError } from "@/lib/types/api";
 import { SubnetBasicFields, useProblemText } from "./DHCPv6ServerFields";
@@ -66,6 +67,10 @@ export function DHCPv6ServerSubnetModal({ open, onOpenChange, network, subnet, c
 
   const update = (patch: Partial<SubnetDraft>) => {
     setDraft((prev) => ({ ...prev, ...patch }));
+    setError(null);
+  };
+  const updateOptions = (edit: OptionsEdit) => {
+    setDraft((prev) => ({ ...prev, options: edit(prev.options) }));
     setError(null);
   };
 
@@ -127,7 +132,7 @@ export function DHCPv6ServerSubnetModal({ open, onOpenChange, network, subnet, c
                   scope="subnet"
                   capabilities={capabilities}
                   value={draft.options}
-                  onChange={(options) => update({ options })}
+                  onChange={updateOptions}
                   idPrefix="dhcpv6-subnet-option"
                 />
               </TabsContent>

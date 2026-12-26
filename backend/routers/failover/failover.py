@@ -173,7 +173,7 @@ async def failover_batch_configure(http_request: Request, body: FailoverBatchReq
                     builder, operation.op, body.destination, operation.value, separator=","
                 )
         except ValueError as exc:
-            # The mapper raises ValueError for a node this VyOS version lacks.
+            # The mapper raises ValueError for a value it refuses or a leaf this version lacks.
             raise HTTPException(status_code=400, detail=str(exc))
 
         response = await run_in_threadpool(service.execute_batch, builder)

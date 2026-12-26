@@ -301,7 +301,7 @@ async def service_monitoring_batch_configure(
             for operation in body.operations:
                 call_comma_batch_op(builder, operation.op, operation.value)
         except ValueError as e:
-            # The mapper rejects a node this device version does not have.
+            # The mapper rejects a node this device version does not have, or a value outside the lab list.
             raise HTTPException(status_code=400, detail=str(e))
 
         response = await run_in_threadpool(service.execute_batch, builder)

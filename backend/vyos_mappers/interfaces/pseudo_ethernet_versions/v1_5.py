@@ -4,7 +4,7 @@ Holds the path methods for the leaves only 1.5 has (lab ``node.def``):
 ``anycast-gateway`` on the interface, and ``dhcpv6-options no-request-dns`` /
 ``no-request-domain-name`` and ``ipv6 address interface-identifier`` on the
 interface and every vif, vif-s and vif-c. The builder already called
-``_require_interface_node`` before it reaches these, so they do not check
+``require_node`` before it reaches these, so they do not check
 again.
 """
 

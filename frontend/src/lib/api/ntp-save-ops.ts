@@ -2,6 +2,7 @@ import type { BatchOperation, NTPCapabilities, NTPConfig, NTPServer } from "./nt
 import { inRange, type NumberRange } from "@/lib/validators/number-range";
 import { canonicalPrefix, isIPAddress, isIPAddressOrFqdn } from "@/lib/validators/ip-address";
 import { isIPv6LinkLocal } from "@/lib/validators/ipv6-link-local";
+import { withPendingValue } from "@/lib/multi-value-pending";
 
 type Caps = Pick<NTPCapabilities, "features" | "ranges">;
 type Features = NTPCapabilities["features"];
@@ -116,6 +117,24 @@ export function settingsDraftFromConfig(config: NTPConfig): NTPSettingsDraft {
       interface: row.interface,
       receiveFilter: row.receive_filter ?? "",
     })),
+  };
+}
+
+/** The add-box text of the settings' address lists. */
+export type NTPSettingsDrafts = Record<"listenAddresses" | "allowClients" | "sourceAddresses", string>;
+
+/**
+ * The settings with each add-box text merged into its list, by the key the save check and the
+ * diff compare an address by. The source addresses are merged only where the device has the leaf.
+ */
+export function ntpSettingsWithDrafts(draft: NTPSettingsDraft, drafts: NTPSettingsDrafts, caps: Caps): NTPSettingsDraft {
+  return {
+    ...draft,
+    listenAddresses: withPendingValue(draft.listenAddresses, drafts.listenAddresses, canonicalPrefix),
+    allowClients: withPendingValue(draft.allowClients, drafts.allowClients, canonicalPrefix),
+    sourceAddresses: caps.features.source_address.supported
+      ? withPendingValue(draft.sourceAddresses, drafts.sourceAddresses, canonicalPrefix)
+      : draft.sourceAddresses,
   };
 }
 

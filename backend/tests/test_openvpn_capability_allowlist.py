@@ -65,7 +65,7 @@ def test_allowlist_names_every_gated_node():
 def test_shared_class_has_no_version_only_path_and_no_stub():
     for method in PATH_METHODS:
         assert method not in vars(OpenvpnInterfaceMapper), method
-    assert OpenvpnInterfaceMapper("1.4.3").versioned_interface_nodes() == frozenset()
+    assert OpenvpnInterfaceMapper("1.4.3").versioned_nodes() == frozenset()
     assert "__init__" not in vars(OpenvpnInterfaceMapper)
     assert OpenvpnInterfaceMapper.interface_type == "openvpn"
     for removed in (
@@ -78,8 +78,8 @@ def test_shared_class_has_no_version_only_path_and_no_stub():
 def test_each_version_has_only_its_own_nodes():
     v14, v15 = get_openvpn_mapper("1.4.3"), get_openvpn_mapper(ROLLING)
     assert type(v14) is OpenvpnMapper_v1_4 and type(v15) is OpenvpnMapper_v1_5
-    assert v14.versioned_interface_nodes() == frozenset(V14_NODES)
-    assert v15.versioned_interface_nodes() == frozenset(V15_NODES)
+    assert v14.versioned_nodes() == frozenset(V14_NODES)
+    assert v15.versioned_nodes() == frozenset(V15_NODES)
     for node, methods in OpenvpnInterfaceMapper._VERSIONED_NODES.items():
         for method in methods:
             assert hasattr(v14, method) is (node in V14_NODES), method

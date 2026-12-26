@@ -251,7 +251,7 @@ def test_bad_option_value_is_400(client):
     test_client, service, _app_ = client
     resp = _iface_batch(test_client, [{"op": "set_interface_ipv6_accept_dad", "value": "3"}])
     assert resp.status_code == 400, resp.text
-    assert resp.json()["detail"] == "Accept DAD must be one of 0, 1, 2"
+    assert resp.json()["detail"] == "Accept DAD must be one of: 0, 1, 2"
     assert service.executed == []
 
 

@@ -23,7 +23,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { cn } from "@/lib/utils";
 import { lbService, LBService, LBBackend, LBCapabilities } from "@/lib/api/load-balancing";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
 import type { ApiError } from "@/lib/types/api";
 
 interface FormState {
@@ -129,15 +129,7 @@ export function HAProxyServiceModal({ open, onOpenChange, service, backends, cap
     setForm((f) => ({ ...f, [key]: val }));
 
   /** A list edit (chip added or removed, add-box text typed) clears the last save error. */
-  const setList = (key: "listen_addresses" | "ssl_certificates" | "http_compression_mime_types") => (values: string[]) => {
-    set(key, values);
-    setError(null);
-  };
-
-  const setPendingValue = (key: keyof PendingValues) => (text: string) => {
-    setPending((prev) => ({ ...prev, [key]: text }));
-    setError(null);
-  };
+  const editList = listEditor(() => setError(null));
 
   const handleOpenChange = (next: boolean) => {
     if (!next && loading) return;
@@ -246,9 +238,9 @@ export function HAProxyServiceModal({ open, onOpenChange, service, backends, cap
             id="haproxy-service-listen-address"
             label={t("serviceDetail.listenAddresses")}
             values={form.listen_addresses}
-            onChange={setList("listen_addresses")}
+            onChange={editList((values: string[]) => set("listen_addresses", values))}
             draft={pending.address}
-            onDraftChange={setPendingValue("address")}
+            onDraftChange={editList((text: string) => setPending((prev) => ({ ...prev, address: text })))}
             placeholder={t("serviceModal.listenAddressPlaceholder")}
             disabled={loading}
           />
@@ -295,9 +287,9 @@ export function HAProxyServiceModal({ open, onOpenChange, service, backends, cap
                 id="haproxy-service-certificate"
                 label={t("serviceDetail.sslCertificates")}
                 values={form.ssl_certificates}
-                onChange={setList("ssl_certificates")}
+                onChange={editList((values: string[]) => set("ssl_certificates", values))}
                 draft={pending.cert}
-                onDraftChange={setPendingValue("cert")}
+                onDraftChange={editList((text: string) => setPending((prev) => ({ ...prev, cert: text })))}
                 placeholder={t("certNamePlaceholder")}
                 disabled={loading}
               />
@@ -335,9 +327,9 @@ export function HAProxyServiceModal({ open, onOpenChange, service, backends, cap
                   id="haproxy-service-mime-type"
                   label={t("serviceModal.mimeTypes")}
                   values={form.http_compression_mime_types}
-                  onChange={setList("http_compression_mime_types")}
+                  onChange={editList((values: string[]) => set("http_compression_mime_types", values))}
                   draft={pending.mime}
-                  onDraftChange={setPendingValue("mime")}
+                  onDraftChange={editList((text: string) => setPending((prev) => ({ ...prev, mime: text })))}
                   placeholder="text/html"
                   disabled={loading}
                 />

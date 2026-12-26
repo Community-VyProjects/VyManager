@@ -297,9 +297,9 @@ export function dnsDynamicEntryTypedCheck(
   capabilities: Pick<DNSDynamicCapabilities, "ranges" | "values">,
 ): DNSDynamicEntryTypedCheck {
   const submitted: DNSDynamicEntryDraft = { ...draft, hostnames: withPendingValue(draft.hostnames, typed) };
-  // Text equal to a host-name already listed adds nothing, so that value is checked as usual.
-  const trimmed = typed.trim();
-  const unchecked = draft.hostnames.some((value) => text(value) === trimmed) ? "" : trimmed;
+  // Text the merge did not add (blank, or a host-name already listed) is no unfinished value:
+  // the listed one is checked as usual.
+  const unchecked = submitted.hostnames === draft.hostnames ? "" : typed.trim();
   return {
     submitted,
     onSave: dnsDynamicEntryProblem(original, submitted, existingNames, capabilities),

@@ -20,7 +20,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Loader2, Settings } from "lucide-react";
 import { l2tpService, L2TPCapabilities, L2TPConfigResponse } from "@/lib/api/l2tp";
 import { generalProblem, L2TP_RANGES, type L2TPGeneralDraft } from "@/lib/api/l2tp-save-ops";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
 import { caughtMessage } from "@/lib/api-error";
 
 interface GeneralSettingsModalProps {
@@ -56,14 +56,7 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
   const threadKeywords = capabilities?.values.thread_count_keywords || [];
   const update = (patch: Partial<L2TPGeneralDraft>) => setDraft((current) => ({ ...current, ...patch }));
   /** A list edit drops the last save check, which may have been about that list. */
-  const editList = (patch: Partial<L2TPGeneralDraft>) => {
-    update(patch);
-    setError(null);
-  };
-  const typeList = (setPending: (text: string) => void) => (text: string) => {
-    setPending(text);
-    setError(null);
-  };
+  const editList = listEditor(() => setError(null));
 
   const handleOpenChange = (next: boolean) => {
     if (!loading) onOpenChange(next);
@@ -139,9 +132,9 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
             label={t("general.nameServers")}
             values={draft.name_servers}
             placeholder={t("examplePlaceholder", { example: "8.8.8.8" })}
-            onChange={(name_servers) => editList({ name_servers })}
+            onChange={editList((name_servers: string[]) => update({ name_servers }))}
             draft={pendingNameServer}
-            onDraftChange={typeList(setPendingNameServer)}
+            onDraftChange={editList(setPendingNameServer)}
             disabled={loading}
           />
           <MultiValueInput
@@ -149,9 +142,9 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
             label={t("general.winsServers")}
             values={draft.wins_servers}
             placeholder={t("examplePlaceholder", { example: "10.0.0.10" })}
-            onChange={(wins_servers) => editList({ wins_servers })}
+            onChange={editList((wins_servers: string[]) => update({ wins_servers }))}
             draft={pendingWinsServer}
-            onDraftChange={typeList(setPendingWinsServer)}
+            onDraftChange={editList(setPendingWinsServer)}
             disabled={loading}
           />
           <div className="grid grid-cols-2 gap-4">

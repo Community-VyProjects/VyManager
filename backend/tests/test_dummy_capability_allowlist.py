@@ -43,7 +43,7 @@ def _ops(builder):
 def test_v14_mapper_is_the_shared_class(version):
     mapper = get_dummy_mapper(version)
     assert type(mapper) is DummyInterfaceMapper
-    assert mapper.versioned_interface_nodes() == frozenset()
+    assert mapper.versioned_nodes() == frozenset()
     assert not hasattr(mapper, "get_mac")
     assert not hasattr(mapper, "get_netns")
 
@@ -59,7 +59,7 @@ def test_no_v14_version_file():
 def test_v15_mapper_emits_mac_and_netns_paths(version):
     mapper = get_dummy_mapper(version)
     assert isinstance(mapper, DummyMapper_v1_5)
-    assert mapper.versioned_interface_nodes() == frozenset({"mac", "netns"})
+    assert mapper.versioned_nodes() == frozenset({"mac", "netns"})
     assert mapper.get_mac("dum0", MAC) == ["interfaces", "dummy", "dum0", "mac", MAC]
     assert mapper.get_mac_path("dum0") == ["interfaces", "dummy", "dum0", "mac"]
     assert mapper.get_netns("dum0", NETNS) == ["interfaces", "dummy", "dum0", "netns", NETNS]
@@ -130,7 +130,7 @@ def test_mac_capability_reads_the_mapper(monkeypatch):
     """A handwritten version check in get_capabilities() would ignore this."""
     monkeypatch.setattr(
         DummyInterfaceMapper,
-        "versioned_interface_nodes",
+        "versioned_nodes",
         lambda self: frozenset(),
     )
     caps = DummyInterfaceBuilderMixin(version="1.5").get_capabilities()

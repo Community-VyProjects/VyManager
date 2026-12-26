@@ -205,7 +205,7 @@ def test_batch_value_the_builder_rejects_is_400(client):
         {"op": "set_subnet_id", "value": "LAN,2001:db8::/64,0"},
     ])
     assert resp.status_code == 400, resp.text
-    assert resp.json()["detail"] == "Subnet ID must be 1-4294967294"
+    assert resp.json()["detail"] == "Subnet ID must be a number from 1 to 4294967294"
     assert client.executed == []
 
 
@@ -214,9 +214,9 @@ def test_batch_value_the_builder_rejects_is_400(client):
     ("set_static_mapping", "LAN,2001:db8::/64,h 1", "Invalid static mapping name"),
     ("set_static_mapping", "LAN,2001:db8::/64,a,b", "Invalid static mapping name"),
     ("delete_static_mapping_duid", "LAN,2001:db8::/64,a b", "Invalid static mapping name"),
-    ("set_subnet", "LAN,2001:db8::", "Invalid subnet"),
-    ("set_subnet", "LAN,a,b", "Invalid subnet"),
-    ("set_subnet_name_server", "LAN,x,2001:db8::53", "Invalid subnet"),
+    ("set_subnet", "LAN,2001:db8::", "Subnet must be an IPv6 prefix with no host bits set"),
+    ("set_subnet", "LAN,a,b", "Subnet must be an IPv6 prefix with no host bits set"),
+    ("set_subnet_name_server", "LAN,x,2001:db8::53", "Subnet must be an IPv6 prefix with no host bits set"),
 ])
 def test_batch_bad_mapping_or_subnet_is_400(client, commit, version, op, value, detail):
     commit["version"] = version

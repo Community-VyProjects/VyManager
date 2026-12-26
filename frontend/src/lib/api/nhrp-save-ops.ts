@@ -38,6 +38,7 @@ import { first, flag, leaf, pimRange, pimText, rangeProblem } from "./pim-save-o
 import { canonicalPrefix, isIPAddress, keyed } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { parseWhole, wholeText } from "../validators/number-range";
+import { withPendingValue } from "../multi-value-pending";
 
 type Op = NhrpBatchOperation;
 type Caps = NhrpCapabilities;
@@ -110,9 +111,9 @@ function secretText(value: string): string {
   return /^[ \t\n\r\f\v]*$/.test(value) ? "" : value;
 }
 
-/** Trimmed, blank-free and deduplicated values plus the pending add-box text, in entry order. */
-function listWithPending(values: string[], pending: string): string[] {
-  return [...keyed([...values, pending]).values()];
+/** Trimmed, blank-free and deduplicated values, in entry order. */
+function uniqueList(values: string[]): string[] {
+  return [...keyed(values).values()];
 }
 
 export function nhrpTunnelDraft(tunnel: NhrpTunnel | null): NhrpTunnelDraft {
@@ -161,7 +162,7 @@ function normalizeTunnel(draft: NhrpTunnelDraft): NhrpTunnelDraft {
     holdingTime: wholeText(draft.holdingTime),
     mtu: wholeText(draft.mtu),
     networkId: wholeText(draft.networkId),
-    multicast: listWithPending(draft.multicast, draft.multicastPending),
+    multicast: uniqueList(withPendingValue(draft.multicast, draft.multicastPending, canonicalPrefix)),
     multicastPending: "",
     redirect: draft.redirect,
     shortcut: draft.shortcut,
@@ -178,7 +179,7 @@ function normalizeMap(draft: NhrpMapDraft): NhrpMapDraft {
 function normalizeNhs(draft: NhrpNhsDraft): NhrpNhsDraft {
   return {
     tunnelIp: pimText(draft.tunnelIp),
-    nbmaAddresses: listWithPending(draft.nbmaAddresses, draft.nbmaPending),
+    nbmaAddresses: uniqueList(withPendingValue(draft.nbmaAddresses, draft.nbmaPending, canonicalPrefix)),
     nbmaPending: "",
   };
 }

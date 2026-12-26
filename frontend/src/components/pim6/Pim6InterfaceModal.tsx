@@ -18,17 +18,19 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { canonicalPrefix } from "@/lib/validators/ip-address";
 import type { Pim6Capabilities, Pim6Interface, Pim6MldJoin, Pim6RangeKey } from "@/lib/api/pim6";
 import { pimProblemArgs, pimRange, pimText } from "@/lib/api/pim-save-ops";
 import {
   pim6InterfaceProblem,
   pim6JoinsForGroups,
+  pim6JoinsWithDrafts,
   type Pim6InterfaceDraft,
   type Pim6Problem,
 } from "@/lib/api/pim6-save-ops";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { listEditor } from "@/lib/multi-value-pending";
 import type { ApiError } from "@/lib/types/api";
 
 interface Pim6InterfaceModalProps {
@@ -123,10 +125,7 @@ export function Pim6InterfaceModal({
   };
 
   /** A list edit (chip added or removed, add-box text typed) clears the last save-check error. */
-  const editList = <T,>(set: (value: T) => void) => (value: T) => {
-    set(value);
-    setError(null);
-  };
+  const editList = listEditor(() => setError(null));
 
   // MLD joins (draft edits, saved with the form). A join group is a tag with its own source list.
   const joinGroups = mldJoins.map((j) => j.group);
@@ -148,10 +147,7 @@ export function Pim6InterfaceModal({
 
   const handleSubmit = async () => {
     // A group or source typed but not added with + is saved too, not dropped.
-    const joins = pim6JoinsForGroups(mldJoins, withPendingValue(joinGroups, pendingJoinGroup)).map((join) => ({
-      ...join,
-      sources: withPendingValue(join.sources, pendingSource(join.group)),
-    }));
+    const joins = pim6JoinsWithDrafts(mldJoins, joinGroups, pendingJoinGroup, pendingSource);
     const iface: Pim6InterfaceDraft = {
       name,
       dr_priority: drPriority,
@@ -344,6 +340,7 @@ export function Pim6InterfaceModal({
                 onChange={editList(setJoinGroups)}
                 draft={pendingJoinGroup}
                 onDraftChange={editList(setPendingJoinGroup)}
+                compareKey={canonicalPrefix}
                 placeholder={t("interfaceModal.groupPlaceholder")}
                 disabled={mldOff}
               />
@@ -355,6 +352,7 @@ export function Pim6InterfaceModal({
                   onChange={editList(setJoinSources(join.group))}
                   draft={pendingSource(join.group)}
                   onDraftChange={editList(setPendingSource(join.group))}
+                  compareKey={canonicalPrefix}
                   placeholder={t("interfaceModal.addSourcePlaceholder")}
                   disabled={mldOff}
                 />

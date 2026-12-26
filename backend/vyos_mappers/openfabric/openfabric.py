@@ -7,13 +7,17 @@ no OpenFabric node. The paths live on
 ``require_node`` before it reads a path, so 1.4 gets a ``ValueError``.
 
 The value checks below follow the lab validators, so a bad value is a 400
-instead of a failed commit. The 1.5 path methods call them.
+instead of a failed commit. The 1.5 path methods call them, next to the
+shared ``vyos_builders.value_checks`` (interface name, password, the domain
+name as one CLI word).
 """
 
 from __future__ import annotations
 
 import re
 from typing import Any, Dict, FrozenSet, Tuple
+
+from vyos_builders.value_checks import padded_number, word
 
 from ..base import BaseFeatureMapper
 
@@ -46,39 +50,17 @@ def net(value: str) -> str:
 
 
 def domain_name(value: str) -> str:
-    """A domain name (lab `txt`): set, every character printable. A comma
+    """A domain name (lab `txt`, no tag regex): one printable CLI word. A comma
     is rejected: the comma batch would split it off into the next argument."""
-    if not value or not value.isprintable() or "," in value:
-        raise ValueError("Invalid domain name")
+    word("domain name", value)
+    if "," in value or not value.isprintable():
+        raise ValueError("domain name must not contain a comma or a non-printable character")
     return value
 
 
-def interface_name(value: str) -> str:
-    """The lab takes a name its regex matches OR one that exists on the
-    device, so only the device can reject a name by existence. A Linux
-    interface name has no whitespace and no `/`; a comma would split in the
-    comma batch."""
-    if not value or not value.isprintable() or any(c in value for c in " /,"):
-        raise ValueError("Invalid interface name")
-    return value
-
-
-def secret(value: str) -> str:
-    """A password (lab `txt`): set, and every character printable."""
-    if not value or not value.isprintable():
-        raise ValueError("Invalid password")
-    return value
-
-
-def number(value: str, key: str) -> str:
-    """A lab `numeric --range` leaf: ASCII digits inside RANGES[key]."""
-    bounds = RANGES[key]
-    leaf = key.replace("_", "-")
-    if not value.isascii() or not value.isdigit():
-        raise ValueError(f"Invalid {leaf}")
-    if not bounds["min"] <= int(value) <= bounds["max"]:
-        raise ValueError(f"{leaf} must be {bounds['min']}-{bounds['max']}")
-    return value
+def ranged_number(value: str, key: str) -> str:
+    """A lab `numeric --range` leaf, named as the CLI spells it."""
+    return padded_number(key.replace("_", "-"), value, RANGES[key])
 
 
 class OpenfabricMapper(BaseFeatureMapper):

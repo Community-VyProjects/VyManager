@@ -7,7 +7,7 @@ here. The leaves only 1.5 has (``interrupt-coalescing``, ``switchdev``,
 ``offload rx``, ``dhcpv6-options no-request-dns`` / ``no-request-domain-name``
 and ``ipv6 address interface-identifier``) are path methods on
 ``ethernet_versions.v1_5.EthernetMapper_v1_5``; capabilities and the builder
-read ``versioned_interface_nodes()`` instead of the version string.
+read ``versioned_nodes()`` instead of the version string.
 """
 
 from typing import Any, Dict, FrozenSet, List, Tuple
@@ -109,7 +109,7 @@ class EthernetInterfaceMapper(BaseFeatureMapper):
         ),
     }
 
-    def versioned_interface_nodes(self) -> FrozenSet[str]:
+    def versioned_nodes(self) -> FrozenSet[str]:
         """Version-only ethernet nodes this device has."""
         return frozenset(
             node
@@ -117,8 +117,8 @@ class EthernetInterfaceMapper(BaseFeatureMapper):
             if all(callable(getattr(self, method, None)) for method in methods)
         )
 
-    def _require_interface_node(self, node: str) -> None:
-        if node not in self.versioned_interface_nodes():
+    def require_node(self, node: str) -> None:
+        if node not in self.versioned_nodes():
             raise ValueError(f"ethernet {node} is not supported on this device")
 
     # ========================================================================

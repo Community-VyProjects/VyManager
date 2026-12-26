@@ -28,6 +28,7 @@ import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
 import type { InterfaceName } from "@/lib/api/show";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { canonicalPrefix } from "@/lib/validators/ip-address";
 import { ArrowLeft, ChevronRight, Loader2, Plus, Trash2 } from "lucide-react";
 import { vppService, type VppAnyConfig, type VppCapabilities, type VppSubType } from "@/lib/api/vpp";
 import {
@@ -472,6 +473,7 @@ export function VppModal({
             onDraftChange={(text) =>
               setDrafts((d) => ({ ...d, vifAddresses: d.vifAddresses.map((x, j) => (j === i ? text : x)) }))
             }
+            compareKey={canonicalPrefix}
             suggestions={ctx.vifAddressKeywords}
             placeholder={example("192.0.2.1/24")}
             removeLabel={(value) => tc("removeValue", { value })}
@@ -528,6 +530,7 @@ export function VppModal({
                 onChange={(addresses) => patch({ addresses })}
                 draft={drafts.addresses}
                 onDraftChange={(addresses) => setDrafts((d) => ({ ...d, addresses }))}
+                compareKey={canonicalPrefix}
                 placeholder={example("192.0.2.1/24")}
                 removeLabel={(value) => tc("removeValue", { value })}
               />
