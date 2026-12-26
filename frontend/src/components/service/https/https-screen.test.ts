@@ -78,7 +78,9 @@ describe("HTTPS screens", () => {
       assert.ok(modal.includes(`values={form.${list}}`), list);
       assert.ok(modal.includes(`draft={drafts.${list}}`), list);
       assert.ok(modal.includes(`onDraftChange={(${list}) => setPending({ ${list} })}`), list);
-      assert.ok(saveOps.includes(`${list}: withPendingValue(form.${list}, drafts.${list}),`), list);
+      // An address list is merged by its canonical key, so a second spelling of a listed address is not added.
+      const key = list === "corsOrigins" ? "" : ", canonicalPrefix";
+      assert.ok(saveOps.includes(`${list}: withPendingValue(form.${list}, drafts.${list}${key}),`), list);
     }
     assert.doesNotMatch(modal, /<Badge|Input, set[A-Z]\w*Input|addListenAddress|addAllowClientAddress|addCorsOrigin/);
     // 1.5 CORS goes with the graphql node: turning GraphQL off drops its add-box text too.

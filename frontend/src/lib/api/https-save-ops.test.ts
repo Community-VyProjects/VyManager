@@ -496,6 +496,13 @@ describe("the dialog form", () => {
     ]);
   });
 
+  it("does not add a typed address that is already listed in another spelling", () => {
+    const listed = form({ listenAddresses: ["2001:db8::1"], allowClientAddresses: ["2001:db8::/32"] });
+    const merged = withDrafts(listed, { ...NO_DRAFTS, listenAddresses: "2001:DB8::1", allowClientAddresses: "2001:DB8::/32" });
+    assert.deepEqual(merged.listenAddresses, ["2001:db8::1"]);
+    assert.deepEqual(merged.allowClientAddresses, ["2001:db8::/32"]);
+  });
+
   it("saves text typed into an add box but never added", () => {
     const saved = withDrafts(form(), {
       listenAddresses: " 192.0.2.2 ",

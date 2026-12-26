@@ -1,7 +1,7 @@
 import type { BatchOperation, HTTPSApiKey, HTTPSCapabilities, HTTPSConfig } from "./https";
 import { withPendingValue } from "../multi-value-pending";
 import { saveIssue, type SaveIssue } from "../save-issue";
-import { canonicalPrefix } from "../validators/ip-address";
+import { canonicalPrefix, keyed } from "../validators/ip-address";
 import { firstRangeProblem, parseWhole, type NumberRange, type RangeProblem } from "../validators/number-range";
 import { isAllowClient } from "./ntp-save-ops";
 import { isListenAddress } from "./ssh-save-ops";
@@ -195,8 +195,8 @@ export function httpsKeysWithTyped(keys: HTTPSApiKey[], id: string, secret: stri
 export function withDrafts(form: HttpsForm, drafts: HttpsDrafts): HttpsForm {
   return {
     ...form,
-    listenAddresses: withPendingValue(form.listenAddresses, drafts.listenAddresses),
-    allowClientAddresses: withPendingValue(form.allowClientAddresses, drafts.allowClientAddresses),
+    listenAddresses: withPendingValue(form.listenAddresses, drafts.listenAddresses, canonicalPrefix),
+    allowClientAddresses: withPendingValue(form.allowClientAddresses, drafts.allowClientAddresses, canonicalPrefix),
     corsOrigins: withPendingValue(form.corsOrigins, drafts.corsOrigins),
     keys: httpsKeysWithTyped(form.keys, drafts.keyId, drafts.keySecret),
   };
@@ -348,40 +348,34 @@ export function httpsConfigured(config: HTTPSConfig): boolean {
   );
 }
 
-/** Each value under its compare key; the first spelling of a key is the one kept. */
-function byKey(values: string[], key: (value: string) => string): Map<string, string> {
-  const map = new Map<string, string>();
-  for (const value of values) {
-    if (!map.has(key(value))) map.set(key(value), value);
-  }
-  return map;
+/** The values of a list that has one spelling per value, each under itself. */
+function exact(values: string[]): Map<string, string> {
+  return new Map(values.map((value) => [value, value]));
 }
 
 /**
  * A multi leaf: deletes for the stored values that left, sets for the new ones, and the node delete
- * when the list was emptied. Values are compared by `key` (an address by its canonical form, so
- * `2001:DB8::1` is the stored `2001:db8::1`); a delete names the stored spelling.
+ * when the list was emptied. Each list comes as compare key to value: `exact` for a list with one
+ * spelling per value, the shared `keyed` for addresses and prefixes (`2001:DB8::1` is the stored
+ * `2001:db8::1`). A delete names the stored spelling.
  */
 function diffList(
   ops: BatchOperation[],
-  before: string[],
-  after: string[],
+  stored: Map<string, string>,
+  wanted: Map<string, string>,
   setOp: string,
   deleteOp: string,
   deleteAllOp: string,
-  key: (value: string) => string = (value) => value,
 ): void {
-  if (after.length === 0 && before.length > 0) {
+  if (wanted.size === 0 && stored.size > 0) {
     ops.push({ op: deleteAllOp });
     return;
   }
-  const stored = byKey(before, key);
-  const wanted = byKey(after, key);
-  for (const [k, value] of stored) {
-    if (!wanted.has(k)) ops.push({ op: deleteOp, value });
+  for (const [key, value] of stored) {
+    if (!wanted.has(key)) ops.push({ op: deleteOp, value });
   }
-  for (const [k, value] of wanted) {
-    if (!stored.has(k)) ops.push({ op: setOp, value });
+  for (const [key, value] of wanted) {
+    if (!stored.has(key)) ops.push({ op: setOp, value });
   }
 }
 
@@ -492,8 +486,8 @@ function diffGraphql(
   const wasCors = corsIndependent || was.enabled ? was.cors_allow_origins : [];
   diffList(
     ops,
-    wasCors,
-    now.cors_allow_origins,
+    exact(wasCors),
+    exact(now.cors_allow_origins),
     "set_api_cors_allow_origin",
     "delete_api_cors_allow_origin",
     "delete_api_cors_allow_origins",
@@ -520,14 +514,14 @@ export function buildHttpsSaveOps(
   }
 
   const ops: BatchOperation[] = [];
-  diffList(ops, before.listen_addresses, after.listen_addresses,
-    "set_listen_address", "delete_listen_address", "delete_listen_addresses", canonicalPrefix);
-  diffList(ops, before.allow_client_addresses, after.allow_client_addresses,
-    "set_allow_client_address", "delete_allow_client_address", "delete_allow_client_addresses", canonicalPrefix);
+  diffList(ops, keyed(before.listen_addresses), keyed(after.listen_addresses),
+    "set_listen_address", "delete_listen_address", "delete_listen_addresses");
+  diffList(ops, keyed(before.allow_client_addresses), keyed(after.allow_client_addresses),
+    "set_allow_client_address", "delete_allow_client_address", "delete_allow_client_addresses");
   diffValue(ops, num(before.port), num(after.port), "set_port", "delete_port");
   diffValue(ops, num(before.request_body_size_limit), num(after.request_body_size_limit),
     "set_request_body_size_limit", "delete_request_body_size_limit");
-  diffList(ops, before.tls_versions, after.tls_versions,
+  diffList(ops, exact(before.tls_versions), exact(after.tls_versions),
     "set_tls_version", "delete_tls_version", "delete_tls_versions");
   diffValue(ops, text(before.vrf), text(after.vrf), "set_vrf", "delete_vrf");
   diffFlag(ops, before.enable_http_redirect, after.enable_http_redirect,
