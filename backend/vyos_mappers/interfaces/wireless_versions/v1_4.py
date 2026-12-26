@@ -2,7 +2,7 @@
 
 Holds what only 1.4 has (lab ``node.def``): the per-interface ``country-code``
 and its value list. 1.5 keeps the regulatory domain in ``system wireless
-country-code``. The builder already called ``_require_interface_node`` before
+country-code``. The builder already called ``require_node`` before
 it reaches these paths, so they do not check again.
 """
 

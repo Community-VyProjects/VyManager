@@ -2,7 +2,7 @@
 
 Provides all batch operations for RPKI (Resource Public Key Infrastructure)
 configuration. Covers: cache server management and global interval settings.
-The mapper allowlist (versioned_cache_nodes) decides which version-only cache
+The mapper allowlist (versioned_nodes) decides which version-only cache
 leaves this device has; a 1.5-only op raises ValueError on 1.4.
 """
 
@@ -81,7 +81,7 @@ class RpkiBatchBuilder(BatchBuilder):
     def _versioned_path(self, node: str, method: str, *args: Any) -> List[str]:
         """Path for a cache leaf only one VyOS version has; ValueError elsewhere."""
         mapper = self.m
-        mapper.require_cache_node(node)
+        mapper.require_node(node)
         return getattr(mapper, method)(*args)
 
     # ========================================================================
@@ -109,7 +109,7 @@ class RpkiBatchBuilder(BatchBuilder):
                     "description": "Retry interval to reconnect to cache server",
                 },
                 "cache_source_address": {
-                    "supported": "source-address" in self.m.versioned_cache_nodes(),
+                    "supported": "source-address" in self.m.versioned_nodes(),
                     "description": "Source address for cache server connections",
                 },
                 "ssh_transport": {

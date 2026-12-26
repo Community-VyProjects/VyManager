@@ -969,7 +969,7 @@ class IPSecBatchBuilder(BatchBuilder):
                     "hash": mapper.proposal_hash_values(),
                     "dh_group": mapper.ike_dh_group_values(),
                     "prf": mapper.proposal_prf_values(),
-                    "esn": mapper.esn_values(),
+                    "esn": mapper.esn_values() if "proposal_esn" in nodes else [],
                 },
                 "esp_groups": {
                     "supported": True,
@@ -978,7 +978,7 @@ class IPSecBatchBuilder(BatchBuilder):
                     "pfs": mapper.esp_pfs_values(),
                     "encryption": mapper.proposal_encryption_values(),
                     "hash": mapper.proposal_hash_values(),
-                    "esn": mapper.esn_values(),
+                    "esn": mapper.esn_values() if "proposal_esn" in nodes else [],
                 },
                 "profiles": {
                     "supported": True,

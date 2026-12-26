@@ -109,8 +109,8 @@ def test_source_address_paths_live_only_on_the_subclass():
     for name in ("get_cache_source_address", "get_cache_source_address_delete"):
         assert not hasattr(RpkiMapper, name)
         assert name in RpkiMapperV1_5.__dict__
-    assert RpkiMapper("1.4").versioned_cache_nodes() == frozenset()
-    assert RpkiMapperV1_5("1.5").versioned_cache_nodes() == frozenset({"source-address"})
+    assert RpkiMapper("1.4").versioned_nodes() == frozenset()
+    assert RpkiMapperV1_5("1.5").versioned_nodes() == frozenset({"source-address"})
 
 
 def test_no_empty_version_files():

@@ -47,7 +47,7 @@ class MacsecInterfaceBuilderMixin(BatchBuilder):
     def _versioned_path(self, node: str, method: str, *args: str) -> List[str]:
         """Path of a 1.5-only leaf; ValueError when this device lacks it."""
         mapper = self._mapper()
-        mapper._require_interface_node(node)
+        mapper.require_node(node)
         return getattr(mapper, method)(*args)
 
     # ========================================================================
@@ -56,7 +56,7 @@ class MacsecInterfaceBuilderMixin(BatchBuilder):
 
     def get_capabilities(self) -> Dict[str, Any]:
         mapper = self._mapper()
-        nodes = mapper.versioned_interface_nodes()
+        nodes = mapper.versioned_nodes()
         return {
             "version": self.version,
             "features": {

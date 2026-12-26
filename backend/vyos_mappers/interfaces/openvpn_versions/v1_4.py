@@ -3,7 +3,7 @@
 Holds what only 1.4 has (lab ``node.def``): ``encryption ncp-ciphers`` and its
 value list, the longer ``encryption cipher`` list (``des``, ``bf128``,
 ``bf256``), the ``server topology`` value order and its ``net30`` default. The
-builder already called ``_require_interface_node`` before it reaches these
+builder already called ``require_node`` before it reaches these
 paths, so they do not check again.
 """
 
