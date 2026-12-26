@@ -9,7 +9,7 @@ installing a rule: an address of the other family, a number out of range, a
 protocol or table name the device does not route by.
 """
 
-from typing import Any, Dict, cast
+from typing import Any, Dict, List, cast
 
 from vyos_builders.base import BatchBuilder
 from vyos_builders.value_checks import address_or_prefix, number, vrf_name, word
@@ -49,8 +49,8 @@ class LocalRouteBatchBuilder(BatchBuilder):
     def m(self) -> LocalRouteMapper:
         return cast(LocalRouteMapper, self.mappers[self.mapper_key])
 
-    def _versioned_path(self, node: str, method: str, *args: Any) -> Any:
-        """Mapper method of a rule node only one VyOS version has; ValueError elsewhere."""
+    def _versioned_path(self, node: str, method: str, *args: Any) -> List[str]:
+        """Path for a rule node only one VyOS version has; ValueError elsewhere."""
         mapper = self.m
         mapper.require_node(node)
         return getattr(mapper, method)(*args)
@@ -77,7 +77,7 @@ class LocalRouteBatchBuilder(BatchBuilder):
             raise ValueError(f"{exc}, or {', '.join(names)}") from None
 
     def _vrf(self, value: str) -> str:
-        return vrf_name("set vrf", value, self._versioned_path(SET_VRF, "vrf_name_characters"))
+        return vrf_name("set vrf", value, self.m.vrf_name_characters())
 
     def restore_rule(self, rule_type: str, rule_number: int, tree: Any) -> "LocalRouteBatchBuilder":
         """Recreate a rule under a new number from its config subtree (reorder)."""

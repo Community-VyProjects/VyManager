@@ -397,40 +397,68 @@ GATED_BUILDERS: Tuple[Tuple[Any, str], ...] = (
     (MacsecInterfaceMapper, "interfaces/macsec.py"),
     (VxlanMapper, "vxlan/vxlan_batch_builder.py"),
 )
-GATES = ("_versioned_path", "_group_path")
+# Gated reads of a shared method the table does not name (#2324), beside the #2321 names.
+UNLISTED_GATED: Dict[str, Tuple[Tuple[str, str], ...]] = {
+    "high_availability/high_availability_batch_builder.py": (
+        ("vrrp group health-check timeout", "get_vrrp_group_health_check_path"),
+        ("vrrp sync-group health-check timeout", "get_vrrp_sync_group_health_check_path"),
+    ),
+}
 
 
-def _builder_pairs(builder_file: str) -> Set[Tuple[str, str]]:
+def _forwarding_gates(functions: List[ast.FunctionDef]) -> Dict[str, Tuple[str, int]]:
+    """Helpers that pass one of their own parameters to ``_versioned_path``
+    as the method under a literal node (the bridge builder's ``_group_path``):
+    helper name -> (node, position of that parameter in a call)."""
+    helpers: Dict[str, Tuple[str, int]] = {}
+    for function in functions:
+        parameters = [argument.arg for argument in function.args.args][1:]
+        for call in ast.walk(function):
+            if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr == BUILDER_GATE):
+                continue
+            node, method = call.args[0], call.args[1]
+            if (
+                function.name != BUILDER_GATE
+                and isinstance(node, ast.Constant)
+                and isinstance(node.value, str)
+                and isinstance(method, ast.Name)
+                and method.id in parameters
+            ):
+                helpers[function.name] = (node.value, parameters.index(method.id))
+    return helpers
+
+
+def _builder_pairs(builder_file: str, strict: bool = True) -> Set[Tuple[str, str]]:
     """Every ``(node, path method)`` the builder reads through its gate.
 
-    The bridge builder's ``_group_path(method, ...)`` is the ``group`` node.
-    A call whose node or method is not a string literal fails, except the
-    forwarding call inside a gate helper itself.
+    With ``strict``, a call whose node or method is not a string literal
+    fails, except the forwarding call inside a gate helper itself.
     """
     pairs: Set[Tuple[str, str]] = set()
     tree = ast.parse((BUILDERS / builder_file).read_text())
     functions = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)]
+    helpers = _forwarding_gates(functions)
     for function in functions:
         for call in ast.walk(function):
             if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)):
                 continue
-            if call.func.attr == "_group_path":
-                node, method = ast.Constant("group"), call.args[0]
-            elif call.func.attr == "_versioned_path":
+            if call.func.attr in helpers:
+                helper_node, position = helpers[call.func.attr]
+                node, method = ast.Constant(helper_node), call.args[position]
+            elif call.func.attr == BUILDER_GATE:
                 node, method = call.args[0], call.args[1]
             else:
                 continue
-            literal = (
+            if (
                 isinstance(node, ast.Constant)
                 and isinstance(method, ast.Constant)
                 and isinstance(node.value, str)
                 and isinstance(method.value, str)
-            )
-            if not literal:
-                assert function.name in GATES, f"{builder_file}:{call.lineno} gates a computed name"
-                continue
-            assert isinstance(node, ast.Constant) and isinstance(method, ast.Constant)
-            pairs.add((str(node.value), str(method.value)))
+            ):
+                pairs.add((node.value, method.value))
+            else:
+                gate_helper = function.name == BUILDER_GATE or function.name in helpers
+                assert gate_helper or not strict, f"{builder_file}:{call.lineno} gates a computed name"
     return pairs
 
 
@@ -438,6 +466,38 @@ def _builder_pairs(builder_file: str) -> Set[Tuple[str, str]]:
 def test_table_names_every_path_method_the_builder_gates(shared, builder_file):
     listed = {(node, method) for node, entry in getattr(shared, TABLE).items() for method in _methods(entry)}
     assert _builder_pairs(builder_file) == listed
+
+
+def _table_owner(builder_file: str) -> Any:
+    """The table owner a builder file gates on: ``x/x_batch_builder.py`` and
+    ``interfaces/x.py`` read ``vyos_mappers.x.x`` and ``vyos_mappers.interfaces.x``."""
+    path = Path(builder_file)
+    module = ".".join(("vyos_mappers", *path.parent.parts, path.stem.removesuffix("_batch_builder")))
+    owners = [owner for owner, _subs in FAMILIES if owner.__module__ == module]
+    assert len(owners) == 1, f"{builder_file}: no single table owner in {module}"
+    return owners[0]
+
+
+def _gating_builder_files() -> List[str]:
+    return [
+        path.relative_to(BUILDERS).as_posix()
+        for path in _python_files(BUILDERS)
+        if re.search(r"self\._versioned_path\(", path.read_text())
+    ]
+
+
+@pytest.mark.parametrize("builder_file", _gating_builder_files())
+def test_every_gated_method_of_every_builder_is_a_table_row(builder_file):
+    owner = _table_owner(builder_file)
+    table = getattr(owner, TABLE)
+    listed = {(node, method) for node, entry in table.items() for method in _methods(entry)}
+    known = set(UNLISTED_GATED.get(builder_file, ()))
+    for sub in _subclasses(owner):
+        known |= {(node, method) for node in table for method in INCOMPLETE_TABLES.get(sub.__name__, ())}
+    gated = _builder_pairs(builder_file, strict=False)
+    assert {node for node, _method in gated} <= set(table)
+    assert sorted(gated - listed - known) == []
+    assert set(UNLISTED_GATED.get(builder_file, ())) <= gated - listed
 
 
 def test_every_builder_gates_through_versioned_path():
@@ -476,7 +536,7 @@ IPSEC_CAPABILITIES: Dict[str, Callable[[Dict[str, Any]], List[Any]]] = {
     "ppk": lambda f: [f["ipsec"]["ppk"], f["site_to_site"]["ppk"], f["remote_access"]["ppk"]],
     "proposal_esn": lambda f: [f["ike_groups"]["esn"], f["esp_groups"]["esn"]],
     "childless": lambda f: [f["site_to_site"]["childless"], f["site_to_site"]["childless_values"]],
-    "s2s_unique": lambda f: [f["site_to_site"]["unique"]],
+    "s2s_unique": lambda f: [f["site_to_site"]["unique"], f["site_to_site"]["unique_values"]],
     "always_send_cert": lambda f: [f["always_send_cert"]["supported"]],
     "ra_bind": lambda f: [f["remote_access"]["bind"]],
     "ra_childless": lambda f: [f["remote_access"]["childless"], f["remote_access"]["childless_values"]],

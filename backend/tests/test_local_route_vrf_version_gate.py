@@ -52,7 +52,7 @@ def _args(method):
 
 def test_every_vrf_mapper_method_is_covered():
     assert len(VRF_MAPPER_METHODS) == 4
-    assert set(LocalRouteMapper._VERSIONED_NODES[SET_VRF]) == set(VRF_MAPPER_METHODS) | {"vrf_name_characters"}
+    assert set(LocalRouteMapper._VERSIONED_NODES[SET_VRF]) == set(VRF_MAPPER_METHODS)
 
 
 # ---------------------------------------------------------------------------

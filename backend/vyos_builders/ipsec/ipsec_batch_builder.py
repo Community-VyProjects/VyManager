@@ -938,7 +938,7 @@ class IPSecBatchBuilder(BatchBuilder):
                     "description": "Site-to-site IPSec tunnels",
                     "connection_types": mapper.connection_types(),
                     "unique": "s2s_unique" in nodes,
-                    "unique_values": mapper.unique_values(),
+                    "unique_values": mapper.unique_values() if "s2s_unique" in nodes else [],
                     "childless": "childless" in nodes,
                     "childless_values": mapper.childless_values() if "childless" in nodes else [],
                     "ikev2_reauth_values": mapper.ikev2_reauth_values(),
