@@ -8,8 +8,7 @@
   "noInstance": {
     "title": "No VyOS Instance Connected",
     "message": "You need to connect to a VyOS instance before accessing this page. Please select an instance from the Site Manager.",
-    "unreachable": "This router is unreachable. Check the API and try again.",
-    "connect": "Connect to Instance"
+    "unreachable": "This router is unreachable. Check the API and try again."
   },
   "interfaceForm": {
     "createTitle": "Create New Interface",

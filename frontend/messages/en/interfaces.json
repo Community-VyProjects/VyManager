@@ -5,7 +5,8 @@
     "loadFailed": "Failed to load interface data",
     "loading": "Loading interfaces...",
     "failedToLoadInterfaces": "Failed to load interfaces",
-    "tryAgain": "Try Again"
+    "tryAgain": "Try Again",
+    "noTypes": "None of the interface types you may view is available on this device."
   },
   "types": {
     "bonding": "Bonding",

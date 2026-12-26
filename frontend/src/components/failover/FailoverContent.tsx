@@ -26,7 +26,6 @@ import {
   ArrowRight,
   Cable,
 } from "lucide-react";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import {
   failoverService,
   type FailoverConfig,
@@ -40,6 +39,7 @@ import { FeatureGroup } from "@/lib/api/user-management";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { FailoverRouteModal } from "./FailoverRouteModal";
+import { PageLoading } from "@/components/layout/PageStates";
 
 /** True when any of the values contains the trimmed, lowercased query. */
 function matches(query: string, ...values: (string | null | undefined)[]): boolean {
@@ -171,11 +171,7 @@ export function FailoverContent() {
   // ==========================================================================
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <LoadingSpinner />
-      </div>
-    );
+    return <PageLoading />;
   }
 
   if (error && !config) {

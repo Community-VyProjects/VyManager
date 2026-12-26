@@ -1,12 +1,15 @@
 "use client";
 
-import { AppLayout } from "@/components/layout/AppLayout";
+import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
+import { FeatureGroup } from "@/lib/api/user-management";
 import { DNSDynamicContent } from "@/components/service/dns-dynamic/DNSDynamicContent";
 
 export default function DNSDynamicPage() {
+  const navTitle = useNavTitle();
   return (
-    <AppLayout>
+    <ReadGate feature={FeatureGroup.DNS_DYNAMIC} page={navTitle("DNS Dynamic")}>
       <DNSDynamicContent />
-    </AppLayout>
+    </ReadGate>
   );
 }

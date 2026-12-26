@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
+import ts from "typescript";
 
+import type { FeatureGroup } from "@/lib/api/user-management";
 import { answeredMessage } from "./api-error";
+import { INTERFACE_TYPE_FEATURES, canWriteInterfaceType, offeredInterfaceTypes, shownInterfaceType, type InterfaceType } from "./interface-types";
 import { Loads, RefusedReads, isRefused } from "./refused-reads";
 
 const refusal = { message: "Permission denied", status: 403 };
@@ -98,17 +101,17 @@ describe("a load of the interfaces page that fails for another reason", () => {
   });
 });
 
-// The interfaces page's component, without its comments.
-function interfacesPageInner(): string {
+// The interfaces page's screen (the component the read gate mounts), without its comments.
+function interfacesScreen(): string {
   const page = readFileSync("src/app/network/interfaces/page.tsx", "utf8")
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/^\s*\/\/.*$/gm, "");
-  return page.slice(page.indexOf("function InterfacesPageInner"), page.indexOf("export default function"));
+  return page.slice(page.indexOf("function InterfacesScreen"), page.indexOf("function InterfacesPageInner"));
 }
 
 describe("the interfaces page after a load that failed", () => {
   // The lists, totals and capabilities in state are then those of an earlier load, or none.
-  const inner = interfacesPageInner();
+  const inner = interfacesScreen();
   const layout = inner.indexOf("\n  return (\n    <AppLayout>\n      <div");
 
   it("shows the error with a way to try again, and nothing of the page that shows or uses those lists", () => {
@@ -167,7 +170,7 @@ describe("the interfaces page after a load that failed", () => {
 });
 
 describe("the interfaces page sidebar header", () => {
-  const inner = interfacesPageInner();
+  const inner = interfacesScreen();
   const title = inner.indexOf('{t("page.title")}');
   const header = inner.slice(title, inner.indexOf("<Separator />", title));
 
@@ -190,18 +193,19 @@ describe("the interfaces page sidebar header", () => {
 });
 
 describe("the interfaces page's list of types", () => {
-  // A type is offered to a user who may read it: the group its backend routes ask for, or
-  // INTERFACES, which gives every group under it. WireGuard is under VPN, so INTERFACES does
-  // not give it; L2TPv3 has no group of its own. The VLANs are read with ethernet and bonding.
-  const own = (group: string) => `(canRead(FeatureGroup.${group}) || canRead(FeatureGroup.INTERFACES))`;
-  const gates: Record<string, string> = {
+  // A type is offered to a user who may read it: the group its backend routes ask for. The table
+  // names INTERFACES only for L2TPv3, which has no group of its own: a user who holds INTERFACES
+  // holds every group under it, from the backend. WireGuard is under VPN, so INTERFACES does not
+  // give it. The VLANs are read with ethernet and bonding.
+  const own = (group: string) => [group];
+  const features: Record<string, string[]> = {
     bonding: own("BONDING"),
     bridge: own("BRIDGE"),
     dummy: own("DUMMY"),
     ethernet: own("ETHERNET"),
     geneve: own("GENEVE"),
     input: own("INPUT_IFACE"),
-    l2tpv3: "canRead(FeatureGroup.INTERFACES)",
+    l2tpv3: ["INTERFACES"],
     loopback: own("LOOPBACK"),
     macsec: own("MACSEC"),
     pppoe: own("PPPOE"),
@@ -209,44 +213,268 @@ describe("the interfaces page's list of types", () => {
     sstpc: own("SSTPC"),
     tunnel: own("TUNNEL"),
     "virtual-ethernet": own("VIRTUAL_ETHERNET"),
-    vlan: "(canRead(FeatureGroup.ETHERNET) || canRead(FeatureGroup.BONDING) || canRead(FeatureGroup.INTERFACES))",
-    vpp: `${own("VPP")} && vppCapabilities?.supported`,
+    vlan: ["ETHERNET", "BONDING"],
+    vpp: own("VPP"),
     vti: own("VTI"),
     vxlan: own("VXLAN"),
-    wireguard: "canRead(FeatureGroup.WIREGUARD)",
+    wireguard: ["WIREGUARD"],
     wireless: own("WIRELESS"),
     wwan: own("WWAN"),
   };
-  // Hidden once the backend refused its read. A refused VPP read leaves no capabilities, so its gate above already takes the tile away.
-  const hidden: Record<string, string | null> = {
-    vlan: 'hidden={refusedTypes.has("ethernet") && refusedTypes.has("bonding")}',
-    vpp: null,
-  };
+  // A user's answer as the backend gives it: INTERFACES comes with every group under it.
+  const underInterfaces = [...new Set(Object.values(features).flat())].filter((group) => group !== "WIREGUARD");
+  const reader = (...granted: string[]) => (feature: FeatureGroup) =>
+    granted.includes(feature) || (granted.includes("INTERFACES") && underInterfaces.includes(feature));
+  const none: ReadonlySet<InterfaceType> = new Set();
+  const everyType = Object.keys(features) as InterfaceType[];
 
-  const inner = interfacesPageInner();
-  const title = inner.indexOf('{t("page.title")}');
-  const list = inner.slice(title, inner.indexOf("</ScrollArea>", title));
-  const picks = [...list.matchAll(/onClick=\{\(\) => setSelectedType\("([a-z0-9-]+)"\)\}/g)];
-
-  it("has one tile for every type, and no other", () => {
-    assert.ok(title > 0);
-    assert.deepEqual(picks.map((pick) => pick[1]).sort(), Object.keys(gates).sort());
+  it("goes by one table: each type with the features whose read permission shows it", () => {
+    assert.deepEqual(INTERFACE_TYPE_FEATURES, features);
+    // The list's order is the table's.
+    assert.deepEqual(Object.keys(INTERFACE_TYPE_FEATURES), Object.keys(features));
   });
 
-  for (const pick of picks) {
-    const type = pick[1];
-    it(`offers ${type} to a user who may read it, and hides it once its read was refused`, () => {
-      const at = pick.index ?? -1;
-      const button = list.lastIndexOf("<button", at);
-      // The button's opening tag ends at the ">" on a line of its own.
-      const tag = list.slice(button, button + list.slice(button).search(/\n\s*>\n/));
-      assert.ok(button > 0 && tag.includes(pick[0]), "the tile's button is the one that picks the type");
+  it("offers a user the types they may read, and VPP only on a router that has it", () => {
+    assert.deepEqual(offeredInterfaceTypes(reader("TUNNEL"), true, none), ["tunnel"]);
+    assert.deepEqual(offeredInterfaceTypes(reader("WIREGUARD"), true, none), ["wireguard"]);
+    assert.deepEqual(offeredInterfaceTypes(reader("BONDING"), true, none), ["bonding", "vlan"]);
+    assert.deepEqual(offeredInterfaceTypes(reader("ETHERNET"), true, none), ["ethernet", "vlan"]);
+    assert.deepEqual(offeredInterfaceTypes(reader("INTERFACES"), true, none), everyType.filter((type) => type !== "wireguard"));
+    assert.deepEqual(offeredInterfaceTypes(reader("INTERFACES", "WIREGUARD"), false, none), everyType.filter((type) => type !== "vpp"));
+    assert.deepEqual(offeredInterfaceTypes(reader("VPP"), true, none), ["vpp"]);
+    assert.deepEqual(offeredInterfaceTypes(reader("VPP"), false, none), []);
+    assert.deepEqual(offeredInterfaceTypes(reader(), true, none), []);
+    // The table asks the type's own group: the parent alone, without the groups the backend passes on, shows L2TPv3 only.
+    assert.deepEqual(offeredInterfaceTypes((feature) => feature === "INTERFACES", true, none), ["l2tpv3"]);
+  });
+
+  it("leaves out a type once the backend refused its read, the VLANs only when it refused both of theirs", () => {
+    const all = reader("INTERFACES", "WIREGUARD");
+    assert.deepEqual(offeredInterfaceTypes(all, true, new Set<InterfaceType>(["dummy", "wireguard"])), everyType.filter((type) => type !== "dummy" && type !== "wireguard"));
+    assert.deepEqual(offeredInterfaceTypes(reader("ETHERNET", "BONDING"), true, new Set<InterfaceType>(["ethernet"])), ["bonding", "vlan"]);
+    assert.deepEqual(offeredInterfaceTypes(reader("ETHERNET", "BONDING"), true, new Set<InterfaceType>(["bonding"])), ["ethernet", "vlan"]);
+    assert.deepEqual(offeredInterfaceTypes(reader("ETHERNET", "BONDING"), true, new Set<InterfaceType>(["ethernet", "bonding"])), []);
+    // A refused VLAN read is not a kind of its own: the VLANs stay while one of their reads answered.
+    assert.deepEqual(offeredInterfaceTypes(reader("ETHERNET"), true, new Set<InterfaceType>(["vlan"])), ["ethernet", "vlan"]);
+  });
+
+  it("opens on a type the user is offered: the link's when offered, else Ethernet, else the first offered", () => {
+    const full = offeredInterfaceTypes(reader("INTERFACES"), true, none);
+    assert.equal(shownInterfaceType(full, null, "", null), "ethernet");
+    assert.equal(shownInterfaceType(full, "tunnel", "type=tunnel", null), "tunnel");
+    // A type the link names that this user is not offered, or that is no type, is not shown.
+    assert.equal(shownInterfaceType(full, "wireguard", "type=wireguard", null), "ethernet");
+    assert.equal(shownInterfaceType(full, "ethernets", "type=ethernets", null), "ethernet");
+    // A reader of one kind lands on it, not on an Ethernet pane with no Ethernet tile.
+    const tunnel = offeredInterfaceTypes(reader("TUNNEL"), true, none);
+    assert.equal(shownInterfaceType(tunnel, null, "", null), "tunnel");
+    assert.equal(shownInterfaceType(tunnel, "ethernet", "type=ethernet", null), "tunnel");
+    assert.equal(shownInterfaceType(offeredInterfaceTypes(reader("WIREGUARD"), true, none), null, "", null), "wireguard");
+    assert.equal(shownInterfaceType(offeredInterfaceTypes(reader("BONDING", "WWAN"), true, none), null, "", null), "bonding");
+    // VPP on a router without it is not shown; with nothing else to show there is no type.
+    assert.equal(shownInterfaceType(offeredInterfaceTypes(reader("VPP", "DUMMY"), false, none), "vpp", "type=vpp", null), "dummy");
+    assert.equal(shownInterfaceType(offeredInterfaceTypes(reader("VPP"), false, none), "vpp", "type=vpp", null), null);
+    assert.equal(shownInterfaceType(offeredInterfaceTypes(reader("VPP"), true, none), null, "", null), "vpp");
+  });
+
+  it("keeps a click on a type until the link changes, and never onto a type that is not offered", () => {
+    const full = offeredInterfaceTypes(reader("INTERFACES"), true, none);
+    assert.equal(shownInterfaceType(full, "tunnel", "type=tunnel", { link: "type=tunnel", id: "dummy" }), "dummy");
+    assert.equal(shownInterfaceType(full, "vlan", "type=vlan&vlanSubTab=vif-s", { link: "type=vlan", id: "dummy" }), "vlan");
+    assert.equal(shownInterfaceType(full, null, "", { link: "", id: "wireguard" }), "ethernet");
+  });
+
+  it("lets a user change a type by the write permission of the group that shows it, a VLAN by its parent's", () => {
+    for (const type of everyType) {
+      if (type === "vlan") continue;
+      assert.equal(features[type].length, 1, type);
+      const [group] = features[type];
+      assert.equal(canWriteInterfaceType(reader(group), type, "ethernet"), true, type);
+      // No other single group writes it: not the parent (but for L2TPv3, whose group it is), not a neighbour's.
+      const others = [...new Set([...Object.values(features).flat(), "INTERFACES", "VPN"])].filter((other) => other !== group);
+      for (const other of others) assert.equal(canWriteInterfaceType((feature) => feature === other, type, "ethernet"), false, `${type} by ${other}`);
+    }
+    assert.equal(canWriteInterfaceType(reader("ETHERNET"), "vlan", "ethernet"), true);
+    assert.equal(canWriteInterfaceType(reader("ETHERNET"), "vlan", "bonding"), false);
+    assert.equal(canWriteInterfaceType(reader("BONDING"), "vlan", "bonding"), true);
+    assert.equal(canWriteInterfaceType(reader("BONDING"), "vlan", "ethernet"), false);
+    // A holder of INTERFACES holds every group under it, and so writes every type but WireGuard.
+    for (const type of everyType) assert.equal(canWriteInterfaceType(reader("INTERFACES"), type, "ethernet"), type !== "wireguard", type);
+  });
+
+  // The screen itself, parsed: its list of types and the type it shows.
+  const source = ts.createSourceFile("page.tsx", readFileSync("src/app/network/interfaces/page.tsx", "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const screen = source.statements.filter(ts.isFunctionDeclaration).find((declaration) => declaration.name?.text === "InterfacesScreen");
+  const textOf = (node: ts.Node) => node.getText().replace(/\s+/g, " ");
+  const under = <T extends ts.Node>(node: ts.Node, is: (candidate: ts.Node) => candidate is T): T[] => {
+    const found: T[] = [];
+    const walk = (child: ts.Node) => {
+      if (is(child)) found.push(child);
+      ts.forEachChild(child, walk);
+    };
+    walk(node);
+    return found;
+  };
+
+  it("has one tile for every type of the table, shown when the type is offered and by no check of its own", () => {
+    assert.ok(screen?.body);
+    const picks = under(screen.body, ts.isJsxAttribute).filter(
+      (attribute) => attribute.name.getText() === "onClick" && /^\{\(\) => setSelectedType\(/.test(textOf(attribute.initializer ?? attribute)),
+    );
+    const tiles: string[] = [];
+    for (const pick of picks) {
+      const type = /^\{\(\) => setSelectedType\("([a-z0-9-]+)"\)\}$/.exec(textOf(pick.initializer ?? pick))?.[1];
+      assert.ok(type, textOf(pick));
+      tiles.push(type);
+      // The tile is a button, with no visibility of its own.
+      const tag = pick.parent.parent;
+      assert.ok(ts.isJsxOpeningElement(tag) && tag.tagName.getText() === "button", `${type}: a button`);
+      assert.ok(!tag.attributes.properties.some((attribute) => ts.isJsxAttribute(attribute) && attribute.name.getText() === "hidden"), `${type}: no hidden of its own`);
+      // It is rendered under the one condition that the type is offered.
+      const element = tag.parent;
+      const wrapped = ts.isParenthesizedExpression(element.parent) ? element.parent : element;
+      const condition = wrapped.parent;
       assert.ok(
-        list.slice(0, button).trimEnd().endsWith(`{${gates[type]} && (`),
-        `the ${type} tile is under ${gates[type]}`,
+        ts.isBinaryExpression(condition) && condition.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken && condition.right === wrapped,
+        `${type}: rendered under a condition`,
       );
-      const expected = type in hidden ? hidden[type] : `hidden={refusedTypes.has("${type}")}`;
-      assert.deepEqual(tag.match(/\bhidden=\{.*\}$/gm) ?? [], expected === null ? [] : [expected], `the ${type} tile's hidden`);
-    });
-  }
+      assert.equal(textOf(condition.left), `offeredTypes.includes("${type}")`, `${type}: under the offer`);
+      assert.ok(ts.isJsxExpression(condition.parent), `${type}: under that condition alone`);
+    }
+    assert.deepEqual(tiles, Object.keys(INTERFACE_TYPE_FEATURES));
+  });
+
+  it("derives the offer and the shown type from the table, the permissions, the router's VPP answer and the refused reads", () => {
+    assert.ok(screen?.body);
+    const declared = Object.fromEntries(
+      screen.body.statements
+        .filter(ts.isVariableStatement)
+        .flatMap((statement) => [...statement.declarationList.declarations])
+        .map((declaration) => [declaration.name.getText(), declaration.initializer ? textOf(declaration.initializer) : ""]),
+    );
+    assert.equal(declared.offeredTypes, "offeredInterfaceTypes(canRead, vppCapabilities?.supported === true, refusedTypes)");
+    assert.equal(declared.askedType, 'searchParams.get("type")');
+    assert.equal(declared.linkKey, "searchParams.toString()");
+    assert.equal(declared.vppUnanswered, 'loading && askedType === "vpp"');
+    assert.equal(declared.selectedType, "vppUnanswered ? null : shownInterfaceType(offeredTypes, askedType, linkKey, typePick)");
+    assert.equal(declared.setSelectedType, "(id: InterfaceType) => setTypePick({ link: linkKey, id })");
+    assert.equal(declared["[typePick, setTypePick]"], "useState<SectionPick<InterfaceType> | null>(null)");
+    // The shown type is set nowhere else: no effect copies the link into it.
+    const calls = under(screen.body, ts.isCallExpression).map((call) => call.expression.getText());
+    assert.equal(calls.filter((name) => name === "setTypePick").length, 1);
+    assert.equal(calls.filter((name) => name === "offeredInterfaceTypes").length, 1);
+    assert.equal(calls.filter((name) => name === "shownInterfaceType").length, 1);
+    // No tile's visibility is decided on a refused read beside the offer.
+    // (Its state's declaration, then the one use.)
+    assert.deepEqual(under(screen.body, ts.isIdentifier).filter((name) => name.text === "refusedTypes").map((name) => textOf(name.parent)), [
+      "refusedTypes",
+      "offeredInterfaceTypes(canRead, vppCapabilities?.supported === true, refusedTypes)",
+    ]);
+  });
+
+  it("asks what the user may change through the table alone: the screen names no feature, and each pane's buttons go by that pane's type", () => {
+    assert.ok(screen?.body);
+    const declared = Object.fromEntries(
+      screen.body.statements
+        .filter(ts.isVariableStatement)
+        .flatMap((statement) => [...statement.declarationList.declarations])
+        .map((declaration) => [declaration.name.getText(), declaration.initializer ? textOf(declaration.initializer) : ""]),
+    );
+    assert.equal(declared.canWriteType, "(type: InterfaceType) => canWriteInterfaceType(canWrite, type, vlanParent)");
+    assert.equal(declared.canWriteVlanParentType, 'canWriteType("vlan")');
+    assert.equal(declared.canWriteSelectedType, "() => selectedType !== null && canWriteType(selectedType)");
+    // The permission questions are asked in those places and the offer, and nowhere by a feature's name.
+    const uses = (name: string) => under(screen.body!, ts.isIdentifier).filter((identifier) => identifier.text === name).map((identifier) => textOf(identifier.parent));
+    assert.deepEqual(uses("canWrite"), ["canWriteInterfaceType(canWrite, type, vlanParent)"]);
+    assert.deepEqual(uses("canRead"), ["offeredInterfaceTypes(canRead, vppCapabilities?.supported === true, refusedTypes)"]);
+    assert.deepEqual(under(screen.body, ts.isPropertyAccessExpression).filter((access) => access.expression.getText() === "FeatureGroup").map(textOf), []);
+    // A pane is one arm of the choice on the shown type. Every control of a pane that opens an edit or a delete
+    // sits directly under that pane's own question, and under nothing wider; the VLAN rows, drawn outside the
+    // panes, under their parent's.
+    const paneOf = (from: ts.Node) => {
+      for (let node = from; node.parent && node !== screen.body; node = node.parent) {
+        const choice = node.parent;
+        if (!ts.isConditionalExpression(choice) || choice.whenTrue !== node) continue;
+        const shown = /^selectedType === "([a-z0-9-]+)"$/.exec(textOf(choice.condition))?.[1];
+        if (shown) return shown;
+      }
+      return null;
+    };
+    const gateOf = (from: ts.Node) => {
+      for (let node = from; node.parent && node !== screen.body; node = node.parent) {
+        const condition = node.parent;
+        if (ts.isBinaryExpression(condition) && condition.right === node && /canWrite/.test(textOf(condition.left))) {
+          return condition.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken ? textOf(condition.left) : textOf(condition);
+        }
+      }
+      return null;
+    };
+    const opens = /\b(open[A-Z]\w*(Modal|Vif)|openDelete\w*|setEditing[A-Z]\w*)\(/;
+    const gated: Record<string, Set<string>> = {};
+    for (const attribute of under(screen.body, ts.isJsxAttribute)) {
+      if (attribute.name.getText() !== "onClick" || !attribute.initializer || !opens.test(textOf(attribute.initializer))) continue;
+      // The create button starts one of every type; it is disabled by the shown type's question (below).
+      if (textOf(attribute.initializer).includes("handleCreateVlan()")) continue;
+      const pane = paneOf(attribute);
+      const gate = gateOf(attribute);
+      assert.equal(gate, pane ? `canWriteType("${pane}")` : "canWriteVlanParentType", `${pane ?? "a VLAN row"}: ${textOf(attribute)}`);
+      (gated[pane ?? "vlan"] ??= new Set()).add(/openDelete/.test(textOf(attribute.initializer)) ? "delete" : "edit");
+    }
+    // Every type with rows of its own has both, so the walk found them (WireGuard's are on its own page).
+    assert.deepEqual(
+      Object.fromEntries(Object.entries(gated).map(([pane, kinds]) => [pane, [...kinds].sort()])),
+      Object.fromEntries(everyType.filter((type) => type !== "wireguard").map((type) => [type, ["delete", "edit"]])),
+    );
+    // No question is asked about a type anywhere but as such a gate, whole: none is widened or joined to another.
+    for (const call of under(screen.body, ts.isCallExpression)) {
+      if (call.expression.getText() !== "canWriteType" || ts.isVariableDeclaration(call.parent)) continue;
+      if (textOf(call) === "canWriteType(selectedType)") continue;
+      const condition = call.parent;
+      assert.ok(ts.isBinaryExpression(condition) && condition.left === call && condition.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken && ts.isJsxExpression(condition.parent), textOf(condition));
+      assert.equal(textOf(call), `canWriteType("${paneOf(call)}")`);
+    }
+    // The other two are used where they were: the create button and the delete confirm go by the shown type,
+    // the VLAN rows by their parent.
+    const usesOf = (name: string) => under(screen.body!, ts.isIdentifier).filter((identifier) => identifier.text === name && !ts.isVariableDeclaration(identifier.parent));
+    const statementOf = (from: ts.Node) => {
+      let node = from;
+      while (!ts.isJsxAttribute(node) && !ts.isIfStatement(node) && node.parent) node = node.parent;
+      return textOf(node);
+    };
+    assert.deepEqual(usesOf("canWriteSelectedType").map(statementOf).sort(), [
+      "disabled={!canWriteSelectedType() || refreshing}",
+      "if (!canWriteSelectedType()) return;",
+    ]);
+    const vlanUses = usesOf("canWriteVlanParentType");
+    assert.ok(vlanUses.length > 0);
+    for (const use of vlanUses) {
+      const condition = use.parent;
+      assert.ok(ts.isBinaryExpression(condition) && condition.left === use && condition.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken && ts.isJsxExpression(condition.parent), textOf(condition).slice(0, 120));
+      assert.equal(paneOf(use), null, "a VLAN gate inside another type's pane");
+    }
+    // The create button is the one that starts a new interface of the shown type.
+    const create = under(screen.body, ts.isJsxAttribute).filter((attribute) => attribute.name.getText() === "onClick" && textOf(attribute).includes("handleCreateVlan()"));
+    assert.equal(create.length, 1);
+    const createTag = create[0].parent.parent;
+    assert.ok(ts.isJsxOpeningElement(createTag) && createTag.attributes.properties.some((attribute) => textOf(attribute) === "disabled={!canWriteSelectedType() || refreshing}"));
+  });
+
+  it("shows no pane when there is no type to show: a spinner while the load runs, then that this device has none of the user's types", () => {
+    assert.ok(screen?.body);
+    const guards = screen.body.statements.filter(ts.isIfStatement);
+    const guard = guards.find((statement) => textOf(statement.expression) === "!error && selectedType === null");
+    assert.ok(guard && ts.isBlock(guard.thenStatement) && guard.thenStatement.statements.length === 1, "one return under the guard");
+    // Ahead of the failed-load view and of the page's layout.
+    assert.ok(guards.indexOf(guard) < guards.findIndex((statement) => textOf(statement.expression) === "error"));
+    const [returned] = guard.thenStatement.statements;
+    assert.ok(ts.isReturnStatement(returned) && returned.expression);
+    const shown = under(returned.expression, ts.isConditionalExpression).map((choice) => [textOf(choice.condition), textOf(choice.whenTrue), textOf(choice.whenFalse)]);
+    assert.deepEqual(shown, [
+      ["loading", "( <PageLoading /> )", '( <div className="flex items-center justify-center h-full"> <p className="text-sm text-muted-foreground">{t("page.noTypes")}</p> </div> )'],
+    ]);
+    for (const locale of ["en", "zh-CN"]) {
+      const catalog = JSON.parse(readFileSync(`messages/${locale}/interfaces.json`, "utf8"));
+      assert.ok(typeof catalog.page.noTypes === "string" && catalog.page.noTypes.trim() !== "", `${locale} page.noTypes`);
+    }
+  });
 });

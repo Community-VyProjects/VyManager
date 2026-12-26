@@ -76,7 +76,6 @@
   },
   "content": {
     "loadFailed": "加载 DHCPv6 服务器配置失败",
-    "loading": "正在加载 DHCPv6 服务器配置...",
     "errorTitle": "加载 DHCPv6 服务器出错",
     "title": "DHCPv6 服务器",
     "noNetworks": "未配置共享网络",

@@ -3,6 +3,10 @@
 export const dynamic = 'force-dynamic';
 
 import { AppLayout } from "@/components/layout/AppLayout";
+import { PageLoading } from "@/components/layout/PageStates";
+import { ReadGate, type Granted } from "@/components/layout/ReadGate";
+import { PAGE_FEATURES } from "@/lib/page-features";
+import { useNavTitle } from "@/i18n/nav-title";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
@@ -74,12 +78,12 @@ import { ComprehensiveVLANModal, type VlanRow } from "@/components/network/Compr
 import { TransceiverDiagnosticsDialog } from "@/components/network/TransceiverDiagnosticsDialog";
 import { opticColumnLabel, opticDiagnosticsAvailable, opticSeverity } from "@/lib/optic-status";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
-import { usePermissions } from "@/hooks/usePermissions";
 import { answeredMessage } from "@/lib/api-error";
 import { Loads, RefusedReads } from "@/lib/refused-reads";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { canWriteInterfaceType, offeredInterfaceTypes, shownInterfaceType, type InterfaceType } from "@/lib/interface-types";
+import type { SectionPick } from "@/lib/query-tabs";
 
-type InterfaceType = "ethernet" | "vlan" | "wireguard" | "vxlan" | "tunnel" | "bonding" | "bridge" | "dummy" | "geneve" | "input" | "l2tpv3" | "loopback" | "macsec" | "pppoe" | "pseudo-ethernet" | "sstpc" | "virtual-ethernet" | "vpp" | "vti" | "wireless" | "wwan";
 type VlanSubTab = "vif" | "vif-s" | "vif-c";
 /** What the page delete confirm removes: a configured interface of one kind, a VLAN of a parent, or a VPP interface. */
 type DeleteSubject =
@@ -103,7 +107,7 @@ interface VIFCWithParent extends VIFCConfig {
   fullName: string;
 }
 
-function InterfacesPageInner() {
+function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canWrite">) {
   const searchParams = useSearchParams();
   const t = useTranslations("interfaces");
   const tc = useTranslations("common");
@@ -136,41 +140,14 @@ function InterfacesPageInner() {
   // The kinds whose read the backend refused this user (403): left out of the list of types.
   const [refusedTypes, setRefusedTypes] = useState<ReadonlySet<InterfaceType>>(new Set());
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedType, setSelectedType] = useState<InterfaceType>("ethernet");
+  // A click on a type holds until the link changes.
+  const [typePick, setTypePick] = useState<SectionPick<InterfaceType> | null>(null);
   const [vlanSubTab, setVlanSubTab] = useState<VlanSubTab>("vif");
   const [vlanParent, setVlanParent] = useState<"ethernet" | "bonding">("ethernet");
 
   useEffect(() => {
-    const requestedType = searchParams.get("type") as InterfaceType | null;
+    const requestedType = searchParams.get("type");
     const requestedVlanSubTab = searchParams.get("vlanSubTab") as VlanSubTab | null;
-
-    const validTypes: InterfaceType[] = [
-      "ethernet",
-      "vlan",
-      "wireguard",
-      "vxlan",
-      "tunnel",
-      "bonding",
-      "bridge",
-      "dummy",
-      "geneve",
-      "input",
-      "l2tpv3",
-      "loopback",
-      "macsec",
-      "pppoe",
-      "pseudo-ethernet",
-      "sstpc",
-      "virtual-ethernet",
-      "vpp",
-      "vti",
-      "wireless",
-      "wwan",
-    ];
-
-    if (requestedType && validTypes.includes(requestedType)) {
-      setSelectedType(requestedType);
-    }
 
     if (requestedType === "vlan" && requestedVlanSubTab && ["vif", "vif-s", "vif-c"].includes(requestedVlanSubTab)) {
       setVlanSubTab(requestedVlanSubTab);
@@ -524,57 +501,21 @@ function InterfacesPageInner() {
     });
   };
 
-  const { canWrite, canRead } = usePermissions();
+  // The types the list shows and the type the page opens on go by one table (lib/interface-types).
+  const offeredTypes = offeredInterfaceTypes(canRead, vppCapabilities?.supported === true, refusedTypes);
+  const askedType = searchParams.get("type");
+  // The whole link: a click holds until any of it changes.
+  const linkKey = searchParams.toString();
+  // Until the router has said whether it has VPP, a link to VPP waits instead of opening elsewhere first.
+  const vppUnanswered = loading && askedType === "vpp";
+  // Always a type the list offers; null while that link waits, or when this router offers the user none.
+  const selectedType = vppUnanswered ? null : shownInterfaceType(offeredTypes, askedType, linkKey, typePick);
+  const setSelectedType = (id: InterfaceType) => setTypePick({ link: linkKey, id });
 
-  const canWriteVlanParentType =
-    vlanParent === "bonding"
-      ? canWrite(FeatureGroup.BONDING) || canWrite(FeatureGroup.INTERFACES)
-      : canWrite(FeatureGroup.ETHERNET) || canWrite(FeatureGroup.INTERFACES);
-
-  const canWriteSelectedType = () => {
-    switch (selectedType) {
-      case "vxlan":
-        return canWrite(FeatureGroup.VXLAN);
-      case "tunnel":
-        return canWrite(FeatureGroup.TUNNEL) || canWrite(FeatureGroup.INTERFACES);
-      case "pppoe":
-        return canWrite(FeatureGroup.PPPOE) || canWrite(FeatureGroup.INTERFACES);
-      case "pseudo-ethernet":
-        return canWrite(FeatureGroup.PSEUDO_ETHERNET) || canWrite(FeatureGroup.INTERFACES);
-      case "sstpc":
-        return canWrite(FeatureGroup.SSTPC) || canWrite(FeatureGroup.INTERFACES);
-      case "virtual-ethernet":
-        return canWrite(FeatureGroup.VIRTUAL_ETHERNET) || canWrite(FeatureGroup.INTERFACES);
-      case "bonding":
-        return canWrite(FeatureGroup.BONDING) || canWrite(FeatureGroup.INTERFACES);
-      case "bridge":
-        return canWrite(FeatureGroup.BRIDGE) || canWrite(FeatureGroup.INTERFACES);
-      case "dummy":
-        return canWrite(FeatureGroup.DUMMY) || canWrite(FeatureGroup.INTERFACES);
-      case "ethernet":
-        return canWrite(FeatureGroup.ETHERNET) || canWrite(FeatureGroup.INTERFACES);
-      case "geneve":
-        return canWrite(FeatureGroup.GENEVE) || canWrite(FeatureGroup.INTERFACES);
-      case "input":
-        return canWrite(FeatureGroup.INPUT_IFACE) || canWrite(FeatureGroup.INTERFACES);
-      case "loopback":
-        return canWrite(FeatureGroup.LOOPBACK) || canWrite(FeatureGroup.INTERFACES);
-      case "macsec":
-        return canWrite(FeatureGroup.MACSEC) || canWrite(FeatureGroup.INTERFACES);
-      case "vpp":
-        return canWrite(FeatureGroup.VPP) || canWrite(FeatureGroup.INTERFACES);
-      case "vti":
-        return canWrite(FeatureGroup.VTI) || canWrite(FeatureGroup.INTERFACES);
-      case "wireless":
-        return canWrite(FeatureGroup.WIRELESS) || canWrite(FeatureGroup.INTERFACES);
-      case "wwan":
-        return canWrite(FeatureGroup.WWAN) || canWrite(FeatureGroup.INTERFACES);
-      case "vlan":
-        return canWriteVlanParentType;
-      default:
-        return canWrite(FeatureGroup.INTERFACES);
-    }
-  };
+  // What the user may change goes by the same table: the type's own group, a VLAN by the parent it hangs on.
+  const canWriteType = (type: InterfaceType) => canWriteInterfaceType(canWrite, type, vlanParent);
+  const canWriteVlanParentType = canWriteType("vlan");
+  const canWriteSelectedType = () => selectedType !== null && canWriteType(selectedType);
 
   const loadData = async (refresh = false) => {
     const overtaken = loads.begin();
@@ -1427,6 +1368,22 @@ function InterfacesPageInner() {
     ALL_VPP_SUB_TYPES.map((st) => [st, { items: filterVppIface<VppAnyConfig>(vppRows[st]), label: vppSubTypeLabel(st) }]),
   ) as Record<VppSubType, { items: VppAnyConfig[]; label: string }>;
 
+  // No type to show (and no failed load, which has its own view below): the spinner while the first
+  // load runs, then the one case left, a user none of whose types this router offers.
+  if (!error && selectedType === null) {
+    return (
+      <AppLayout>
+        {loading ? (
+          <PageLoading />
+        ) : (
+          <div className="flex items-center justify-center h-full">
+            <p className="text-sm text-muted-foreground">{t("page.noTypes")}</p>
+          </div>
+        )}
+      </AppLayout>
+    );
+  }
+
   // A load failed: the lists, totals and capabilities in state are those of an earlier load (or
   // none), so nothing that shows or uses them is rendered until a load succeeds.
   if (error) {
@@ -1497,10 +1454,9 @@ function InterfacesPageInner() {
             ) : (
               <div className="space-y-1 py-3">
                 {/* Bonding */}
-                {(canRead(FeatureGroup.BONDING) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("bonding") && (
                 <button
                   onClick={() => setSelectedType("bonding")}
-                  hidden={refusedTypes.has("bonding")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "bonding"
@@ -1534,10 +1490,9 @@ function InterfacesPageInner() {
                 )}
 
                 {/* Bridge */}
-                {(canRead(FeatureGroup.BRIDGE) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("bridge") && (
                 <button
                   onClick={() => setSelectedType("bridge")}
-                  hidden={refusedTypes.has("bridge")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "bridge"
@@ -1571,10 +1526,9 @@ function InterfacesPageInner() {
                 )}
 
                 {/* Dummy */}
-                {(canRead(FeatureGroup.DUMMY) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("dummy") && (
                 <button
                   onClick={() => setSelectedType("dummy")}
-                  hidden={refusedTypes.has("dummy")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "dummy"
@@ -1608,10 +1562,9 @@ function InterfacesPageInner() {
                 )}
 
                 {/* Ethernet */}
-                {(canRead(FeatureGroup.ETHERNET) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("ethernet") && (
                 <button
                   onClick={() => setSelectedType("ethernet")}
-                  hidden={refusedTypes.has("ethernet")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "ethernet"
@@ -1645,10 +1598,9 @@ function InterfacesPageInner() {
                 )}
 
                 {/* GENEVE */}
-                {(canRead(FeatureGroup.GENEVE) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("geneve") && (
                 <button
                   onClick={() => setSelectedType("geneve")}
-                  hidden={refusedTypes.has("geneve")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "geneve"
@@ -1682,10 +1634,9 @@ function InterfacesPageInner() {
                 )}
 
                 {/* Input */}
-                {(canRead(FeatureGroup.INPUT_IFACE) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("input") && (
                 <button
                   onClick={() => setSelectedType("input")}
-                  hidden={refusedTypes.has("input")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "input"
@@ -1719,10 +1670,9 @@ function InterfacesPageInner() {
                 )}
 
                 {/* L2TPv3 */}
-                {canRead(FeatureGroup.INTERFACES) && (
+                {offeredTypes.includes("l2tpv3") && (
                 <button
                   onClick={() => setSelectedType("l2tpv3")}
-                  hidden={refusedTypes.has("l2tpv3")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "l2tpv3"
@@ -1756,10 +1706,9 @@ function InterfacesPageInner() {
                 )}
 
                 {/* Loopback */}
-                {(canRead(FeatureGroup.LOOPBACK) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("loopback") && (
                 <button
                   onClick={() => setSelectedType("loopback")}
-                  hidden={refusedTypes.has("loopback")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "loopback"
@@ -1793,10 +1742,9 @@ function InterfacesPageInner() {
                 )}
 
                 {/* MACsec */}
-                {(canRead(FeatureGroup.MACSEC) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("macsec") && (
                 <button
                   onClick={() => setSelectedType("macsec")}
-                  hidden={refusedTypes.has("macsec")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "macsec"
@@ -1830,10 +1778,9 @@ function InterfacesPageInner() {
                 )}
 
                 {/* PPPoE */}
-                {(canRead(FeatureGroup.PPPOE) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("pppoe") && (
                   <button
                     onClick={() => setSelectedType("pppoe")}
-                    hidden={refusedTypes.has("pppoe")}
                     className={cn(
                       "w-full text-left rounded-lg px-3 py-3 transition-all",
                       selectedType === "pppoe"
@@ -1867,10 +1814,9 @@ function InterfacesPageInner() {
                 )}
 
                 {/* Pseudo-Ethernet */}
-                {(canRead(FeatureGroup.PSEUDO_ETHERNET) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("pseudo-ethernet") && (
                   <button
                     onClick={() => setSelectedType("pseudo-ethernet")}
-                    hidden={refusedTypes.has("pseudo-ethernet")}
                     className={cn(
                       "w-full text-left rounded-lg px-3 py-3 transition-all",
                       selectedType === "pseudo-ethernet"
@@ -1904,10 +1850,9 @@ function InterfacesPageInner() {
                 )}
 
                 {/* SSTPC */}
-                {(canRead(FeatureGroup.SSTPC) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("sstpc") && (
                   <button
                     onClick={() => setSelectedType("sstpc")}
-                    hidden={refusedTypes.has("sstpc")}
                     className={cn(
                       "w-full text-left rounded-lg px-3 py-3 transition-all",
                       selectedType === "sstpc"
@@ -1941,10 +1886,9 @@ function InterfacesPageInner() {
                 )}
 
                 {/* Tunnel */}
-                {(canRead(FeatureGroup.TUNNEL) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("tunnel") && (
                 <button
                   onClick={() => setSelectedType("tunnel")}
-                  hidden={refusedTypes.has("tunnel")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "tunnel"
@@ -1978,10 +1922,9 @@ function InterfacesPageInner() {
                 )}
 
                 {/* Virtual Ethernet */}
-                {(canRead(FeatureGroup.VIRTUAL_ETHERNET) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("virtual-ethernet") && (
                   <button
                     onClick={() => setSelectedType("virtual-ethernet")}
-                    hidden={refusedTypes.has("virtual-ethernet")}
                     className={cn(
                       "w-full text-left rounded-lg px-3 py-3 transition-all",
                       selectedType === "virtual-ethernet"
@@ -2015,10 +1958,9 @@ function InterfacesPageInner() {
                 )}
 
                 {/* VLAN: the VLANs of the ethernet and bonding interfaces */}
-                {(canRead(FeatureGroup.ETHERNET) || canRead(FeatureGroup.BONDING) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("vlan") && (
                 <button
                   onClick={() => setSelectedType("vlan")}
-                  hidden={refusedTypes.has("ethernet") && refusedTypes.has("bonding")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "vlan"
@@ -2052,7 +1994,7 @@ function InterfacesPageInner() {
                 )}
 
                 {/* VPP — only shown when capabilities confirm VyOS 1.5+ support */}
-                {(canRead(FeatureGroup.VPP) || canRead(FeatureGroup.INTERFACES)) && vppCapabilities?.supported && (
+                {offeredTypes.includes("vpp") && (
                   <button
                     onClick={() => setSelectedType("vpp")}
                     className={cn(
@@ -2088,10 +2030,9 @@ function InterfacesPageInner() {
                 )}
 
                 {/* VTI */}
-                {(canRead(FeatureGroup.VTI) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("vti") && (
                 <button
                   onClick={() => setSelectedType("vti")}
-                  hidden={refusedTypes.has("vti")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "vti"
@@ -2125,10 +2066,9 @@ function InterfacesPageInner() {
                 )}
 
                 {/* VXLAN */}
-                {(canRead(FeatureGroup.VXLAN) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("vxlan") && (
                 <button
                   onClick={() => setSelectedType("vxlan")}
-                  hidden={refusedTypes.has("vxlan")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "vxlan"
@@ -2164,10 +2104,9 @@ function InterfacesPageInner() {
                 )}
 
                 {/* WireGuard */}
-                {canRead(FeatureGroup.WIREGUARD) && (
+                {offeredTypes.includes("wireguard") && (
                 <button
                   onClick={() => setSelectedType("wireguard")}
-                  hidden={refusedTypes.has("wireguard")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "wireguard"
@@ -2203,10 +2142,9 @@ function InterfacesPageInner() {
                 )}
 
                 {/* Wireless */}
-                {(canRead(FeatureGroup.WIRELESS) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("wireless") && (
                 <button
                   onClick={() => setSelectedType("wireless")}
-                  hidden={refusedTypes.has("wireless")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "wireless"
@@ -2240,10 +2178,9 @@ function InterfacesPageInner() {
                 )}
 
                 {/* WWAN */}
-                {(canRead(FeatureGroup.WWAN) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("wwan") && (
                 <button
                   onClick={() => setSelectedType("wwan")}
-                  hidden={refusedTypes.has("wwan")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "wwan"
@@ -2627,14 +2564,13 @@ function InterfacesPageInner() {
                                       size="sm"
                                       onClick={openOptic}
                                       className="h-7 w-7 p-0"
-                                      disabled={!canRead(FeatureGroup.ETHERNET) && !canRead(FeatureGroup.INTERFACES)}
                                       title={t("actions.viewDiagnostics")}
                                       aria-label={t("actions.viewDiagnostics")}
                                     >
                                       <Signal className="h-3.5 w-3.5" />
                                     </Button>
                                   ) : null}
-                                  {(canWrite(FeatureGroup.ETHERNET) || canWrite(FeatureGroup.INTERFACES)) && (
+                                  {canWriteType("ethernet") && (
                                     <>
                                       <Button
                                         variant="ghost"
@@ -2738,7 +2674,7 @@ function InterfacesPageInner() {
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {canWrite(FeatureGroup.VXLAN) && (
+                                {canWriteType("vxlan") && (
                                   <>
                                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openVxlanModal(vx)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
@@ -2820,7 +2756,7 @@ function InterfacesPageInner() {
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {(canWrite(FeatureGroup.TUNNEL) || canWrite(FeatureGroup.INTERFACES)) && (
+                                {canWriteType("tunnel") && (
                                   <>
                                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openTunnelModal(tun)} aria-label={tc("edit")} disabled={refreshing}>
                                       <Pencil className="h-3.5 w-3.5" />
@@ -2900,7 +2836,7 @@ function InterfacesPageInner() {
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {(canWrite(FeatureGroup.DUMMY) || canWrite(FeatureGroup.INTERFACES)) && (
+                                {canWriteType("dummy") && (
                                   <>
                                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openDummyModal(dum)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
@@ -2974,7 +2910,7 @@ function InterfacesPageInner() {
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {(canWrite(FeatureGroup.GENEVE) || canWrite(FeatureGroup.INTERFACES)) && (
+                                {canWriteType("geneve") && (
                                   <>
                                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openGeneveModal(gnv)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
@@ -3045,7 +2981,7 @@ function InterfacesPageInner() {
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {canWrite(FeatureGroup.INTERFACES) && (
+                                {canWriteType("l2tpv3") && (
                                   <>
                                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openL2tpv3Modal(iface)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
@@ -3112,7 +3048,7 @@ function InterfacesPageInner() {
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {(canWrite(FeatureGroup.INPUT_IFACE) || canWrite(FeatureGroup.INTERFACES)) && (
+                                {canWriteType("input") && (
                                   <>
                                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingInput(ifb)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
@@ -3180,7 +3116,7 @@ function InterfacesPageInner() {
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {(canWrite(FeatureGroup.LOOPBACK) || canWrite(FeatureGroup.INTERFACES)) && (
+                                {canWriteType("loopback") && (
                                   <>
                                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingLoopback(lo)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
@@ -3272,7 +3208,7 @@ function InterfacesPageInner() {
                               </TableCell>
                               <TableCell>
                                 <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                  {(canWrite(FeatureGroup.MACSEC) || canWrite(FeatureGroup.INTERFACES)) && (
+                                  {canWriteType("macsec") && (
                                     <>
                                       <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openMacsecModal(iface)} aria-label={tc("edit")}>
                                         <Pencil className="h-3.5 w-3.5" />
@@ -3359,7 +3295,7 @@ function InterfacesPageInner() {
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {(canWrite(FeatureGroup.PPPOE) || canWrite(FeatureGroup.INTERFACES)) && (
+                                {canWriteType("pppoe") && (
                                   <>
                                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openPppoeModal(iface)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
@@ -3462,7 +3398,7 @@ function InterfacesPageInner() {
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {(canWrite(FeatureGroup.PSEUDO_ETHERNET) || canWrite(FeatureGroup.INTERFACES)) && (
+                                {canWriteType("pseudo-ethernet") && (
                                   <>
                                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openPseudoEthernetModal(iface)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
@@ -3539,7 +3475,7 @@ function InterfacesPageInner() {
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {(canWrite(FeatureGroup.SSTPC) || canWrite(FeatureGroup.INTERFACES)) && (
+                                {canWriteType("sstpc") && (
                                   <>
                                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingSstpc(iface)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
@@ -3645,7 +3581,7 @@ function InterfacesPageInner() {
                               </TableCell>
                               <TableCell>
                                 <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                  {(canWrite(FeatureGroup.VIRTUAL_ETHERNET) || canWrite(FeatureGroup.INTERFACES)) && (
+                                  {canWriteType("virtual-ethernet") && (
                                     <>
                                       <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openVirtualEthernetModal(iface)} aria-label={tc("edit")} disabled={refreshing}>
                                         <Pencil className="h-3.5 w-3.5" />
@@ -3819,7 +3755,7 @@ function InterfacesPageInner() {
                                   )}
                                   <TableCell>
                                     <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                      {(canWrite(FeatureGroup.VPP) || canWrite(FeatureGroup.INTERFACES)) && (
+                                      {canWriteType("vpp") && (
                                         <>
                                           <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openVppModal({ data: iface, subType })} aria-label={tc("edit")}>
                                             <Pencil className="h-3.5 w-3.5" />
@@ -3909,7 +3845,7 @@ function InterfacesPageInner() {
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {(canWrite(FeatureGroup.BONDING) || canWrite(FeatureGroup.INTERFACES)) && (
+                                {canWriteType("bonding") && (
                                   <>
                                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openBondingModal(bond)} aria-label={tc("edit")} disabled={refreshing}>
                                       <Pencil className="h-3.5 w-3.5" />
@@ -4020,7 +3956,7 @@ function InterfacesPageInner() {
                                 </TableCell>
                                 <TableCell>
                                   <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                    {(canWrite(FeatureGroup.BRIDGE) || canWrite(FeatureGroup.INTERFACES)) && (
+                                    {canWriteType("bridge") && (
                                       <>
                                         <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openBridgeModal(br)} aria-label={tc("edit")} disabled={refreshing}>
                                           <Pencil className="h-3.5 w-3.5" />
@@ -4039,7 +3975,7 @@ function InterfacesPageInner() {
                                     <div className="mx-4 mb-3 mt-1 rounded-lg border bg-muted/30">
                                       <div className="flex items-center justify-between px-4 py-2 border-b">
                                         <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">{t("bridge.vifSubInterfaces", { count: vifCount })}</span>
-                                        {(canWrite(FeatureGroup.BRIDGE) || canWrite(FeatureGroup.INTERFACES)) && (
+                                        {canWriteType("bridge") && (
                                           <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => openBridgeVif(br, null)} disabled={refreshing || !br.enable_vlan}>
                                             <Plus className="h-3 w-3 mr-1" /> {t("bridge.addVif")}
                                           </Button>
@@ -4083,7 +4019,7 @@ function InterfacesPageInner() {
                                                 </TableCell>
                                                 <TableCell className="py-2 pr-3">
                                                   <div className="flex gap-1 opacity-0 group-hover/vif:opacity-100 transition-opacity justify-end">
-                                                    {(canWrite(FeatureGroup.BRIDGE) || canWrite(FeatureGroup.INTERFACES)) && (
+                                                    {canWriteType("bridge") && (
                                                       <>
                                                         <Button
                                                           variant="ghost"
@@ -4197,7 +4133,7 @@ function InterfacesPageInner() {
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {(canWrite(FeatureGroup.VTI) || canWrite(FeatureGroup.INTERFACES)) && (
+                                {canWriteType("vti") && (
                                   <>
                                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openVtiModal(vti)} aria-label={tc("edit")} disabled={refreshing}>
                                       <Pencil className="h-3.5 w-3.5" />
@@ -4289,7 +4225,7 @@ function InterfacesPageInner() {
                               </TableCell>
                               <TableCell>
                                 <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                  {(canWrite(FeatureGroup.WIRELESS) || canWrite(FeatureGroup.INTERFACES)) && (
+                                  {canWriteType("wireless") && (
                                     <>
                                       <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openWirelessModal(iface)} aria-label={tc("edit")} disabled={refreshing}>
                                         <Pencil className="h-3.5 w-3.5" />
@@ -4372,7 +4308,7 @@ function InterfacesPageInner() {
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {(canWrite(FeatureGroup.WWAN) || canWrite(FeatureGroup.INTERFACES)) && (
+                                {canWriteType("wwan") && (
                                   <>
                                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openWwanModal(iface)} aria-label={tc("edit")} disabled={refreshing}>
                                       <Pencil className="h-3.5 w-3.5" />
@@ -4750,6 +4686,15 @@ function InterfacesPageInner() {
         action={currentDelete ?? deleteState?.opened ?? null}
       />
     </AppLayout>
+  );
+}
+
+function InterfacesPageInner() {
+  const navTitle = useNavTitle();
+  return (
+    <ReadGate feature={PAGE_FEATURES[FeatureGroup.INTERFACES]} page={navTitle("Interfaces")}>
+      {({ canRead, canWrite }) => <InterfacesScreen canRead={canRead} canWrite={canWrite} />}
+    </ReadGate>
   );
 }
 

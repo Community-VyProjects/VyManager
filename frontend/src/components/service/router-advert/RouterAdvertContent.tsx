@@ -22,7 +22,6 @@ import {
   ChevronDown,
   ChevronRight,
 } from "lucide-react";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import {
   routerAdvertService,
   type RouterAdvertCapabilities,
@@ -35,6 +34,7 @@ import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-
 import { RouterAdvertInterfaceModal } from "./RouterAdvertInterfaceModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { PageLoading } from "@/components/layout/PageStates";
 
 /** What a page confirm was opened for. */
 type ConfirmSubject = { kind: "deleteInterface"; name: string } | { kind: "removeService" };
@@ -109,11 +109,7 @@ export function RouterAdvertContent() {
   };
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <LoadingSpinner />
-      </div>
-    );
+    return <PageLoading />;
   }
 
   if (!config || !capabilities) {

@@ -11,8 +11,6 @@
   "example": "e.g., {value}",
   "page": {
     "loadFailed": "Failed to load VRF configuration",
-    "accessDenied": "Access Denied",
-    "noPermission": "You do not have permission to view VRF configuration.",
     "errorLoading": "Error Loading Configuration",
     "instancesTitle": "VRF Instances",
     "subtitle": "Virtual Routing & Forwarding",

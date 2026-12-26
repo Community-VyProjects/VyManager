@@ -17,7 +17,6 @@ import {
   Network,
   Trash2,
 } from "lucide-react";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import {
@@ -31,6 +30,7 @@ import { caughtMessage } from "@/lib/api-error";
 import { SaltMinionSettingsModal } from "./SaltMinionSettingsModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { PageLoading } from "@/components/layout/PageStates";
 
 export function SaltMinionContent() {
   const t = useTranslations("saltMinion");
@@ -106,11 +106,7 @@ export function SaltMinionContent() {
   };
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <LoadingSpinner />
-      </div>
-    );
+    return <PageLoading />;
   }
 
   if (!config || !capabilities || !intervalRange) {

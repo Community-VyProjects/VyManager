@@ -1,12 +1,15 @@
 "use client";
 
-import { AppLayout } from "@/components/layout/AppLayout";
+import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
+import { FeatureGroup } from "@/lib/api/user-management";
 import { QoSContent } from "@/components/qos/QoSContent";
 
 export default function QoSPage() {
+  const navTitle = useNavTitle();
   return (
-    <AppLayout>
+    <ReadGate feature={FeatureGroup.QOS} page={navTitle("QoS")}>
       <QoSContent />
-    </AppLayout>
+    </ReadGate>
   );
 }

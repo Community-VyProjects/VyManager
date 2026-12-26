@@ -1,12 +1,14 @@
 "use client";
 
 import { AppLayout } from "@/components/layout/AppLayout";
+import { PageLoading } from "@/components/layout/PageStates";
+import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Plus, RefreshCw, AlertCircle, Search, Shield, Pencil, Trash2, Link2 } from "lucide-react";
@@ -22,7 +24,6 @@ import {
 import type { FirewallGroup, GroupsConfigResponse, FirewallGroupsCapabilities, GroupType } from "@/lib/api/types/firewall-groups";
 import { answeredRun, caughtMessage } from "@/lib/api-error";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { usePermissions } from "@/hooks/usePermissions";
 import { cn } from "@/lib/utils";
 import { GroupModal } from "@/components/firewall/GroupModal";
 
@@ -89,12 +90,9 @@ const GROUP_TYPE_CLASSES: Record<
   },
 };
 
-export default function FirewallGroupsPage() {
+function FirewallGroupsScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("firewallGroups");
   const tc = useTranslations("common");
-  const { canRead, canWrite, isLoading: permissionsLoading } = usePermissions();
-  const hasRead = canRead(FeatureGroup.FIREWALL_GROUPS);
-  const hasWrite = canWrite(FeatureGroup.FIREWALL_GROUPS);
 
   const [groups, setGroups] = useState<GroupsConfigResponse | null>(null);
   const [capabilities, setCapabilities] = useState<FirewallGroupsCapabilities | null>(null);
@@ -149,9 +147,8 @@ export default function FirewallGroupsPage() {
   }, [applyConfig, t]);
 
   useEffect(() => {
-    if (permissionsLoading || !hasRead) return;
     void loadData();
-  }, [loadData, permissionsLoading, hasRead]);
+  }, [loadData]);
 
   const retry = () => {
     setLoading(true);
@@ -196,26 +193,10 @@ export default function FirewallGroupsPage() {
     return matchesType && texts.some((text) => text.toLowerCase().includes(query));
   });
 
-  if (!hasRead && !permissionsLoading) {
+  if (loading) {
     return (
       <AppLayout>
-        <div className="flex h-full items-center justify-center">
-          <div className="text-center max-w-md">
-            <AlertCircle className="h-12 w-12 text-destructive mx-auto mb-4" />
-            <h2 className="text-xl font-semibold mb-2">{t("page.accessDenied")}</h2>
-            <p className="text-muted-foreground">{t("page.noPermission")}</p>
-          </div>
-        </div>
-      </AppLayout>
-    );
-  }
-
-  if (loading || permissionsLoading) {
-    return (
-      <AppLayout>
-        <div className="flex h-full items-center justify-center">
-          <LoadingSpinner />
-        </div>
+        <PageLoading />
       </AppLayout>
     );
   }
@@ -598,5 +579,14 @@ export default function FirewallGroupsPage() {
         />
       )}
     </AppLayout>
+  );
+}
+
+export default function FirewallGroupsPage() {
+  const navTitle = useNavTitle();
+  return (
+    <ReadGate feature={FeatureGroup.FIREWALL_GROUPS} page={navTitle("Groups")}>
+      {({ hasWrite }) => <FirewallGroupsScreen hasWrite={hasWrite} />}
+    </ReadGate>
   );
 }

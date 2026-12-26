@@ -6,11 +6,12 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -35,12 +36,12 @@ import { familyLabel, reorderMoveCount, sectionType } from "@/lib/rule-list";
 import { answeredRun, caughtMessage } from "@/lib/api-error";
 import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { usePermissions } from "@/hooks/usePermissions";
 import { cn } from "@/lib/utils";
 import { LocalRouteModal } from "@/components/policies/LocalRouteModal";
 import { LocalRouteRuleRow } from "@/components/policies/LocalRouteRuleRow";
 import { ruleSearchText } from "@/components/policies/local-route-form";
 import { RuleReorderBanner } from "@/components/policies/RuleReorderBanner";
+import { PageLoading } from "@/components/layout/PageStates";
 
 const RULE_TYPES = ["ipv4", "ipv6"] as const satisfies readonly LocalRouteType[];
 
@@ -63,12 +64,10 @@ interface PendingReorder {
   rules: LocalRouteRule[];
 }
 
-function LocalRoutePageInner() {
+function LocalRouteScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("localRoute");
   const tc = useTranslations("common");
   const searchParams = useSearchParams();
-  const { canWrite } = usePermissions();
-  const hasWrite = canWrite(FeatureGroup.LOCAL_ROUTE);
 
   const [rules, setRules] = useState<Record<LocalRouteType, LocalRouteRule[]>>({ ipv4: [], ipv6: [] });
   const [capabilities, setCapabilities] = useState<LocalRouteCapabilitiesResponse | null>(null);
@@ -230,9 +229,7 @@ function LocalRoutePageInner() {
   if (loading) {
     return (
       <AppLayout>
-        <div className="flex items-center justify-center h-full">
-          <LoadingSpinner />
-        </div>
+        <PageLoading />
       </AppLayout>
     );
   }
@@ -411,6 +408,15 @@ function LocalRoutePageInner() {
         />
       )}
     </AppLayout>
+  );
+}
+
+function LocalRoutePageInner() {
+  const navTitle = useNavTitle();
+  return (
+    <ReadGate feature={FeatureGroup.LOCAL_ROUTE} page={navTitle("Local Route")}>
+      {({ hasWrite }) => <LocalRouteScreen hasWrite={hasWrite} />}
+    </ReadGate>
   );
 }
 

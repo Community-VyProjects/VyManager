@@ -18,12 +18,12 @@ import {
   AlertCircle, ArrowLeft, Database, Loader2, Pencil, Plus, RefreshCw,
   Server, Shield, Trash2,
 } from "lucide-react";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { lbService, LBConfig, LBCapabilities, LBBackendRule } from "@/lib/api/load-balancing";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { HAProxyBackendModal } from "./HAProxyBackendModal";
 import { HAProxyRuleModal } from "./HAProxyRuleModal";
+import { PageLoading } from "@/components/layout/PageStates";
 
 // ============================================================================
 // Helpers
@@ -156,11 +156,7 @@ export function HAProxyBackendDetail({ backendName }: Props) {
   };
 
   if (loading) {
-    return (
-      <div className="flex h-full items-center justify-center">
-        <LoadingSpinner />
-      </div>
-    );
+    return <PageLoading />;
   }
 
   const backend = config?.reverse_proxy.backends.find((b) => b.name === backendName);
