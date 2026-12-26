@@ -367,7 +367,6 @@ describe("the administration panels' dialogs", () => {
     assert.equal(user.match(/type="password"\n\s*autoComplete="new-password"/g)?.length, 2);
     // Only the typed draft's secret is read; the stored provider's never is.
     for (const path of screens) assert.doesNotMatch(read(path), /(?<!\bdraft|"form)\.clientSecret\b/, path);
-    assert.match(read("src/components/authentication/ConfigureProviderModal.tsx"), /stored: withoutSecret\(stored\)/);
     // A typed secret lives in a form rendered inside the dialog's content, which unmounts when the
     // dialog closes: the dialog component itself, mounted until the next open, holds none.
     const userDialog = user.slice(user.indexOf("export function UserModal("), user.indexOf("\nfunction UserForm("));

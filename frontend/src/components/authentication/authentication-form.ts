@@ -54,16 +54,6 @@ export function catalogueEntryFor(config: OAuthProviderConfig, customDescription
   );
 }
 
-/**
- * A provider as the screens keep it. The backend's single-provider answer carries the stored
- * client secret; nothing shows it, so it is dropped as soon as the answer arrives.
- */
-export function withoutSecret(config: OAuthProviderConfig): OAuthProviderConfig {
-  const kept = { ...config };
-  delete kept.clientSecret;
-  return kept;
-}
-
 export interface ProviderDraft {
   /** The name on the login page and the provider's card. */
   displayName: string;
