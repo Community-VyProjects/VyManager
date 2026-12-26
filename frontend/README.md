@@ -317,11 +317,14 @@ npx tsc --noEmit --watch
 ### Linting
 
 ```bash
-# Run linter
+# ESLint only
+npm run lint:eslint
+
+# ESLint, then every test file
 npm run lint
 
 # Fix auto-fixable issues
-npx eslint --fix
+npm run lint:eslint -- --fix
 ```
 
 ## 📱 Responsive Design

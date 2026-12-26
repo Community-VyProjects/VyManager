@@ -6,7 +6,7 @@ sidebar_position: 2
 
 # Tests
 
-Every pull request runs both suites. Each one also reads the other side's source files, so run both before you push.
+Every pull request runs both suites. Each one also reads the other side's source files, so run both before you push. The pull request check also runs ESLint (`npm run lint:eslint`). An image is tagged only from a commit that passes the backend tests, the frontend tests and ESLint: the image workflows run them again on every push to `beta` or `test-publish`, every release tag and every night.
 
 ## Backend
 
