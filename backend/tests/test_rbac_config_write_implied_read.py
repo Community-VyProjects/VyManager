@@ -217,7 +217,7 @@ def test_a_user_with_no_grant_holds_nothing():
 
 def test_a_system_administrator_writes_every_feature_there_is():
     """The full-access path skips the derivation, so it names nothing itself: a feature left out of a list
-    (TUNNEL once was) is refused by its routes."""
+    (TUNNEL once was) is hidden in the interface, though the routes let a site ADMIN through unasked."""
     permissions = _resolved(_Conn(site_role="ADMIN"))
     assert permissions == {feature: PermissionLevel.WRITE for feature in FeatureGroup}
 

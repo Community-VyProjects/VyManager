@@ -705,9 +705,9 @@ async def get_user_permissions(
         db_pool: Database connection pool, or an org-scoped connection
         user_id: User ID
         instance_id: Instance ID
-        org_id: Acting organization. Accepted and threaded through so
-            callers can pass it today; resolution stays org-agnostic until
-            org enforcement turns on (single-org semantics).
+        org_id: Acting organization. Accepted so callers can pass it, and not
+            read: under organization enforcement the organization is the
+            instance's own, looked up from the instance.
 
     Returns:
         Dictionary mapping feature groups to permission levels
@@ -946,7 +946,7 @@ def _apply_parent_child_permissions(permissions: Dict[FeatureGroup, PermissionLe
     - FIREWALL → FIREWALL_GROUPS, FIREWALL_POLICIES, FIREWALL_ZONES,
                  FIREWALL_GLOBAL_OPTIONS, FIREWALL_BRIDGE, FIREWALL_FLOWTABLES
     - NETWORK → INTERFACES, DHCP, VRF, LOAD_BALANCING, NAT, NAT64, NAT66
-    - INTERFACES → every interface type (see the list below)
+    - INTERFACES → every interface type but WireGuard and OpenVPN, which are under VPN (see the list below)
     - VPN → every VPN feature (see the list below)
     - SERVICE → every service feature (see the list below)
     - ROUTING → UNICAST_PROTOCOLS

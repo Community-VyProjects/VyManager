@@ -34,9 +34,9 @@ For OPERATOR and VIEWER grants, `user_feature_permissions` rows list the allowed
 
 Parents propagate to children: granting `ROUTING` grants `UNICAST_PROTOCOLS` and through it `BGP`, `OSPF` and the other unicast protocols at the same level. Permission levels are `NONE`, `READ`, `WRITE`.
 
-A user who may write `CONFIGURATION` (save the running configuration) also reads what a save covers: `FIREWALL`, `NAT`, `DHCP`, `INTERFACES`, `STATIC_ROUTES`, `ROUTING_POLICIES` and `SYSTEM`, and with the three parents among them every firewall page, every routing-policy page and every interface type. It is never more than `READ`.
+A user who may write `CONFIGURATION` (save the running configuration) also reads what a save covers: `FIREWALL`, `NAT`, `DHCP`, `INTERFACES`, `STATIC_ROUTES`, `ROUTING_POLICIES` and `SYSTEM`, and with the three parents among them every firewall page, every routing-policy page and every interface type under `INTERFACES`. It is never more than `READ`.
 
-Every interface type except L2TPv3 has its own feature group (`ETHERNET`, `BONDING`, `TUNNEL`, `VPP`, `WWAN` and the rest; L2TPv3 goes by `INTERFACES` itself). The endpoint checks the dedicated group, and `INTERFACES` is its parent: a role holding `INTERFACES` holds every interface type's group at the same level, so granting only `INTERFACES` still covers every interface type.
+Every interface type except L2TPv3 has its own feature group (`ETHERNET`, `BONDING`, `TUNNEL`, `VPP`, `WWAN` and the rest; L2TPv3 goes by `INTERFACES` itself). The endpoint checks the dedicated group, and `INTERFACES` is its parent: a role holding `INTERFACES` holds those groups at the same level, so granting only `INTERFACES` covers them. The two exceptions are WireGuard and OpenVPN interfaces, whose groups (`WIREGUARD`, `OPENVPN`) are under `VPN` and not under `INTERFACES`.
 
 ## Enforcement
 

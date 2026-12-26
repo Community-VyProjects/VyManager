@@ -388,27 +388,75 @@ describe("the interfaces page's list of types", () => {
     assert.deepEqual(uses("canWrite"), ["canWriteInterfaceType(canWrite, type, vlanParent)"]);
     assert.deepEqual(uses("canRead"), ["offeredInterfaceTypes(canRead, vppCapabilities?.supported === true, refusedTypes)"]);
     assert.deepEqual(under(screen.body, ts.isPropertyAccessExpression).filter((access) => access.expression.getText() === "FeatureGroup").map(textOf), []);
-    // A pane is one arm of the choice on the shown type; the buttons of its rows ask about that type.
-    const asked: Record<string, Set<string>> = {};
-    for (const call of under(screen.body, ts.isCallExpression)) {
-      if (call.expression.getText() !== "canWriteType" || !ts.isStringLiteral(call.arguments[0])) continue;
-      const type = call.arguments[0].text;
-      if (type === "vlan") continue;
-      let pane = "";
-      for (let node: ts.Node = call; node.parent && node !== screen.body; node = node.parent) {
+    // A pane is one arm of the choice on the shown type. Every control of a pane that opens an edit or a delete
+    // sits directly under that pane's own question, and under nothing wider; the VLAN rows, drawn outside the
+    // panes, under their parent's.
+    const paneOf = (from: ts.Node) => {
+      for (let node = from; node.parent && node !== screen.body; node = node.parent) {
         const choice = node.parent;
-        if (!ts.isConditionalExpression(choice)) continue;
+        if (!ts.isConditionalExpression(choice) || choice.whenTrue !== node) continue;
         const shown = /^selectedType === "([a-z0-9-]+)"$/.exec(textOf(choice.condition))?.[1];
-        if (shown && choice.whenTrue === node) pane = shown;
-        // The last arm of the chain is the type no condition names.
-        else if (shown && choice.whenFalse === node && !pane) pane = "the last arm";
-        if (pane) break;
+        if (shown) return shown;
       }
-      (asked[pane] ??= new Set()).add(type);
+      return null;
+    };
+    const gateOf = (from: ts.Node) => {
+      for (let node = from; node.parent && node !== screen.body; node = node.parent) {
+        const condition = node.parent;
+        if (ts.isBinaryExpression(condition) && condition.right === node && /canWrite/.test(textOf(condition.left))) {
+          return condition.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken ? textOf(condition.left) : textOf(condition);
+        }
+      }
+      return null;
+    };
+    const opens = /\b(open[A-Z]\w*(Modal|Vif)|openDelete\w*|setEditing[A-Z]\w*)\(/;
+    const gated: Record<string, Set<string>> = {};
+    for (const attribute of under(screen.body, ts.isJsxAttribute)) {
+      if (attribute.name.getText() !== "onClick" || !attribute.initializer || !opens.test(textOf(attribute.initializer))) continue;
+      // The create button starts one of every type; it is disabled by the shown type's question (below).
+      if (textOf(attribute.initializer).includes("handleCreateVlan()")) continue;
+      const pane = paneOf(attribute);
+      const gate = gateOf(attribute);
+      assert.equal(gate, pane ? `canWriteType("${pane}")` : "canWriteVlanParentType", `${pane ?? "a VLAN row"}: ${textOf(attribute)}`);
+      (gated[pane ?? "vlan"] ??= new Set()).add(/openDelete/.test(textOf(attribute.initializer)) ? "delete" : "edit");
     }
-    const panes = Object.fromEntries(Object.entries(asked).map(([pane, types]) => [pane, [...types]]));
-    const expected = Object.fromEntries(everyType.filter((type) => type !== "vlan" && type !== "wireguard").map((type) => [type, [type]]));
-    assert.deepEqual(panes, expected);
+    // Every type with rows of its own has both, so the walk found them (WireGuard's are on its own page).
+    assert.deepEqual(
+      Object.fromEntries(Object.entries(gated).map(([pane, kinds]) => [pane, [...kinds].sort()])),
+      Object.fromEntries(everyType.filter((type) => type !== "wireguard").map((type) => [type, ["delete", "edit"]])),
+    );
+    // No question is asked about a type anywhere but as such a gate, whole: none is widened or joined to another.
+    for (const call of under(screen.body, ts.isCallExpression)) {
+      if (call.expression.getText() !== "canWriteType" || ts.isVariableDeclaration(call.parent)) continue;
+      if (textOf(call) === "canWriteType(selectedType)") continue;
+      const condition = call.parent;
+      assert.ok(ts.isBinaryExpression(condition) && condition.left === call && condition.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken && ts.isJsxExpression(condition.parent), textOf(condition));
+      assert.equal(textOf(call), `canWriteType("${paneOf(call)}")`);
+    }
+    // The other two are used where they were: the create button and the delete confirm go by the shown type,
+    // the VLAN rows by their parent.
+    const usesOf = (name: string) => under(screen.body!, ts.isIdentifier).filter((identifier) => identifier.text === name && !ts.isVariableDeclaration(identifier.parent));
+    const statementOf = (from: ts.Node) => {
+      let node = from;
+      while (!ts.isJsxAttribute(node) && !ts.isIfStatement(node) && node.parent) node = node.parent;
+      return textOf(node);
+    };
+    assert.deepEqual(usesOf("canWriteSelectedType").map(statementOf).sort(), [
+      "disabled={!canWriteSelectedType() || refreshing}",
+      "if (!canWriteSelectedType()) return;",
+    ]);
+    const vlanUses = usesOf("canWriteVlanParentType");
+    assert.ok(vlanUses.length > 0);
+    for (const use of vlanUses) {
+      const condition = use.parent;
+      assert.ok(ts.isBinaryExpression(condition) && condition.left === use && condition.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken && ts.isJsxExpression(condition.parent), textOf(condition).slice(0, 120));
+      assert.equal(paneOf(use), null, "a VLAN gate inside another type's pane");
+    }
+    // The create button is the one that starts a new interface of the shown type.
+    const create = under(screen.body, ts.isJsxAttribute).filter((attribute) => attribute.name.getText() === "onClick" && textOf(attribute).includes("handleCreateVlan()"));
+    assert.equal(create.length, 1);
+    const createTag = create[0].parent.parent;
+    assert.ok(ts.isJsxOpeningElement(createTag) && createTag.attributes.properties.some((attribute) => textOf(attribute) === "disabled={!canWriteSelectedType() || refreshing}"));
   });
 
   it("shows no pane when there is no type to show: a spinner while the load runs, then that this device has none of the user's types", () => {
