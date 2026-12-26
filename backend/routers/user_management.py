@@ -7,7 +7,7 @@ ADMIN only.
 import os
 
 from fastapi import Depends, APIRouter, HTTPException, Request
-from org_scope import assert_row_in_acting_org, org_conn_admin
+from org_scope import assert_row_in_acting_org, org_conn_admin, org_id_from_state
 import revocation_bus
 from pydantic import BaseModel, Field, EmailStr
 from typing import List, Dict, Optional
@@ -148,25 +148,18 @@ async def get_my_permissions(request: Request, conn: asyncpg.Connection = Depend
     if not user:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
-    # Get user's active session to find which instance they're connected to
-    active_session = await conn.fetchrow(
-        """
-        SELECT "instanceId"
-        FROM active_sessions
-        WHERE "userId" = $1
-        LIMIT 1
-        """,
-        user["id"]
-    )
-
-    if not active_session:
-        # User has no active session - return empty permissions
+    # Active instance resolved by SessionMiddleware (cookie session or token
+    # X-VyOS-Instance-Id header), matching require_permission and /vyos/permissions.
+    instance = getattr(request.state, "instance", None)
+    if not instance:
         return MyPermissionsResponse(has_active_session=False, permissions={})
 
-    instance_id = active_session["instanceId"]
+    instance_id = instance["id"]
 
     # Get user's permissions for this instance
-    permissions = await get_user_permissions(conn, user["id"], instance_id)
+    permissions = await get_user_permissions(
+        conn, user["id"], instance_id, org_id=org_id_from_state(request)
+    )
 
     # Convert enum values to strings for JSON serialization
     permissions_dict = {
