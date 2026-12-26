@@ -39,9 +39,14 @@ const then = (first: string, second: string) => `${first}${SAME_STATEMENT}${seco
 /** Either of two orders. */
 const either = (a: string, b: string) => `(?:${a}|${b})`;
 
-/** A number written out, on the right of a `<` or of a `>`. */
-const BELOW = String.raw`${LESS}\s*\d+\b`;
-const ABOVE = String.raw`${MORE}\s*\d+\b`;
+/** A number written out, compared from either side: the value below it (`n < 5`, `5 > n`) or above it (`n > 5`, `5 < n`). */
+const BELOW = String.raw`(?:${LESS}\s*\d+\b|\b\d+\s*${MORE}\s*[\w.]+)`;
+const ABOVE = String.raw`(?:${MORE}\s*\d+\b|\b\d+\s*${LESS}\s*[\w.]+)`;
+/** Either of them, and a compare with either named bound. */
+const WRITTEN = either(BELOW, ABOVE);
+const NAMED = either(against("min"), against("max"));
+/** `||` or `&&` straight after a compare. */
+const JOINED = String.raw`\s*(?:\|\||&&)`;
 
 /** A text parsed into a number on the spot, with one level of brackets in its argument. */
 const PARSE = String.raw`\b(?:Number|parseInt|parseFloat|parseWhole)\(`;
@@ -76,13 +81,22 @@ const COPIES = {
   // side (`n >= r.min && n <= r.max`, `n > r.max || n < r.min`, `r.min <= n && n <= r.max`);
   bounds: new RegExp(either(then(against("min"), against("max")), then(against("max"), against("min"))), "g"),
   // the same compare against two bounds written as numbers: outside them (`p < 1 || p > 65535`,
-  // `p <= 0 || p > 65535`, `p > 65535 || p < 1`),
+  // `p <= 0 || p > 65535`, `p > 65535 || p < 1`, `p < 1 || 65535 < p`),
   literalOutside: new RegExp(either(then(String.raw`${BELOW}\s*\|\|`, ABOVE), then(String.raw`${ABOVE}\s*\|\|`, BELOW)), "g"),
-  // or inside them (`n >= 1 && n <= 65535`, `n >= 1 && n < 65536`, `n <= 65535 && n >= 1`);
+  // or inside them (`n >= 1 && n <= 65535`, `n >= 1 && n < 65536`, `n <= 65535 && n >= 1`, `1 <= n && n <= 65535`);
   literalInside: new RegExp(either(then(String.raw`${ABOVE}\s*&&`, BELOW), then(String.raw`${BELOW}\s*&&`, ABOVE)), "g"),
-  // a text parsed and compared on the spot (`Number(v) >= min`, `parseInt(v, 10) < 1`), which is how
-  // a check of one bound alone is written; two parsed numbers compared with each other are an ordering;
-  parsed: new RegExp(String.raw`${PARSED}\s*(?:${LESS}|${MORE})(?!\s*${PARSE})(?:\s*[\w.]+)?`, "g"),
+  // one bound written as a number and the other named (`n < 1 || n > range.max`, `n >= range.min && n <= 65535`);
+  mixed: new RegExp(either(then(`${WRITTEN}${JOINED}`, NAMED), then(`${NAMED}${JOINED}`, WRITTEN)), "g"),
+  // a text parsed and compared on the spot, from either side (`Number(v) >= min`, `parseInt(v, 10) < 1`,
+  // `1 > Number(v)`), which is how a check of one bound alone is written; two parsed numbers compared
+  // with each other are an ordering;
+  parsed: new RegExp(
+    either(
+      String.raw`${PARSED}\s*(?:${LESS}|${MORE})(?!\s*${PARSE})(?:\s*[\w.]+)?`,
+      String.raw`\b[\w.]+\s*(?:${LESS}|${MORE})\s*${PARSED}`,
+    ),
+    "g",
+  ),
   // a lower bound alone after a not-a-number test of the same value (`isNaN(n) || n <= 0`); with an
   // upper bound after it (`isNaN(n) || n < 1 || n > 9`) the pair is `literalOutside` and is left to it.
   floor: new RegExp(
@@ -335,6 +349,17 @@ describe("shared whole-number range check and range type", () => {
       ["literalInside parsed", "return Number(v) >= 1 && Number(v) < 65536;"],
       ["literalInside", "return port <= 65535 && port >= 1;"],
       ["literalInside", "return port > 0 && port < 65536;"],
+      // The number written on the left of the value.
+      ["literalOutside", "if (n < 1 || 65535 < n) return false;"],
+      ["literalOutside", "if (1 > n || n > 65535) return false;"],
+      ["literalInside", "return 1 <= n && n <= 65535;"],
+      // One bound written as a number, the other named.
+      ["mixed", "if (n < 1 || n > range.max) return false;"],
+      ["mixed", "return n >= range.min && n <= 65535;"],
+      ["mixed", "return n >= 1 && n <= caps.max;"],
+      ["mixed", "if (n > limits.portMax || n < 1) return false;"],
+      ["parsed", "if (1 > Number(v)) return false;"],
+      ["parsed", "return min <= parseInt(v, 10);"],
       // One bound alone: the removed `minimumIssue` body under any name, and a floor after a parse.
       ["parsed", "if (!v || (/^\\d+$/.test(v) && Number(v) >= min)) return null;"],
       ["parsed", "if (Number(v) < 1) return false;"],
@@ -384,6 +409,10 @@ describe("shared whole-number range check and range type", () => {
       "return n >= BigInt(bounds.min) && n <= bigMax(bounds);",
       "if (arp.targets.length > r.arp_monitor_targets.max) {",
       // One literal bound alone, an arrow, a shift, and bounds in two statements.
+      "if (rows.length > 0 && names.length > 0) return rows;",
+      "if (n < 1) return false;\nif (n > range.max) return false;",
+      "const ok = Number(a) <= Number(b);",
+      "const wide = columns.filter((column) => 3 > column.span).length;",
       "if (prefix < 0) return false;\nif (prefix > 128) return false;",
       "const big = rows.filter((row) => row.id > 100);",
       "return left > 0 ? right < 5 : false;",
