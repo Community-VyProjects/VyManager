@@ -7,7 +7,8 @@ Permission Resolution:
 1. Get all user's roles for the instance (from user_instance_roles table)
 2. For each role, determine permissions:
    - ADMIN on the instance: WRITE on every VyOS feature of it
-   - Any other role: the rows of user_feature_permissions for that grant
+   - Any other role: the rows of user_feature_permissions for that grant;
+     the rows of a VIEWER grant give READ at most
 3. Combine permissions (WRITE > READ > NONE)
 4. Apply special rules (WRITE on CONFIGURATION implies READ on the features a save shows)
 5. Pass each parent feature's permission, granted or implied, on to its children
@@ -674,9 +675,10 @@ async def _apply_instance_grant(conn, role, assignment_id, permissions):
             feature = FeatureGroup(fp["feature"])
         except ValueError:
             continue
-        if fp["canEdit"]:
+        # A VIEWER grant is read-only, whatever its rows store.
+        if fp["canEdit"] and role != "VIEWER":
             permissions[feature] = PermissionLevel.WRITE
-        elif fp["canView"] and permissions[feature] != PermissionLevel.WRITE:
+        elif (fp["canView"] or fp["canEdit"]) and permissions[feature] != PermissionLevel.WRITE:
             permissions[feature] = PermissionLevel.READ
 
 

@@ -211,6 +211,21 @@ def test_two_grants_of_one_feature_keep_the_higher_level_in_either_order(order):
     assert _held(permissions) == {FeatureGroup.SNMP: PermissionLevel.WRITE, FeatureGroup.NTP: PermissionLevel.READ}
 
 
+def test_the_can_edit_rows_of_a_viewer_grant_give_read_only():
+    """A VIEWER grant never resolves above READ (#2289), on the children of a parent too."""
+    permissions = _resolved(_Conn(grants=[("VIEWER", {"FIREWALL": (True, True), "SNMP": (True, False)})]))
+    assert _held(permissions) == {
+        feature: PermissionLevel.READ for feature in [FeatureGroup.FIREWALL, *FIREWALL_CHILDREN, FeatureGroup.SNMP]
+    }
+
+
+@pytest.mark.parametrize("order", [0, 1], ids=["operator first", "viewer first"])
+def test_a_viewer_grant_does_not_lower_the_write_of_another_grant(order):
+    grants = [("OPERATOR", {"SNMP": (True, True)}), ("VIEWER", {"SNMP": (True, True)})]
+    permissions = _resolved(_Conn(grants=grants if order == 0 else grants[::-1]))
+    assert _held(permissions) == {FeatureGroup.SNMP: PermissionLevel.WRITE}
+
+
 def test_a_user_with_no_grant_holds_nothing():
     assert _held(_resolved(_Conn())) == {}
 
