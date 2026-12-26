@@ -46,7 +46,7 @@ class FeaturePermissionRule(BaseModel):
 
 class RoleMappingInput(BaseModel):
     """Create/update body. Every field is optional so PUT can patch a subset;
-    create enforces the required shape through _validate_grant."""
+    both check the rule as it will be stored through _grant_shape_error."""
 
     claimValue: Optional[str] = None
     siteRole: Optional[str] = None
@@ -105,15 +105,7 @@ async def _require_provider(conn: asyncpg.Connection, provider_id: str) -> None:
         raise HTTPException(status_code=404, detail="Provider not found")
 
 
-def _read_only_rows_error(instance_role: Optional[str], feature_rows: List[Dict[str, Any]]) -> Optional[str]:
-    """The refusal of edit rows for a read-only role, or None."""
-    if read_only_grant_refuses(instance_role, (row["canEdit"] for row in feature_rows)):
-        return f"A {instance_role} grant is read-only: none of its featurePermissions can have canEdit set"
-    return None
-
-
-async def _validate_grant(
-    conn: asyncpg.Connection,
+def _grant_shape_error(
     claim_value: Any,
     site_role: Optional[str],
     instance_id: Optional[str],
@@ -121,7 +113,7 @@ async def _validate_grant(
     instance_role: Optional[str],
     feature_rows: List[Dict[str, Any]],
 ) -> Optional[str]:
-    """Return an error string if the grant shape is invalid, otherwise None."""
+    """Return an error string if the rule's shape is invalid, otherwise None. Reads nothing."""
     if not claim_value or not isinstance(claim_value, str):
         return "claimValue is required"
     if site_role and site_role not in _SITE_ROLES:
@@ -132,11 +124,17 @@ async def _validate_grant(
         return "A grant targets an instance or a site, not both"
     if (instance_id or site_id) and not instance_role:
         return "instanceRole is required for an instance/site grant"
-    error = _read_only_rows_error(instance_role, feature_rows)
-    if error:
-        return error
+    if read_only_grant_refuses(instance_role, (row["canEdit"] for row in feature_rows)):
+        return f"A {instance_role} grant is read-only: none of its featurePermissions can have canEdit set"
     if not site_role and not instance_id and not site_id:
         return "A rule must grant a site role and/or an instance/site role"
+    return None
+
+
+async def _target_error(
+    conn: asyncpg.Connection, instance_id: Optional[str], site_id: Optional[str]
+) -> Optional[str]:
+    """Return an error string if a new rule's site or instance does not exist, otherwise None."""
     if site_id and not await conn.fetchval("SELECT 1 FROM sites WHERE id = $1", site_id):
         return "Site not found"
     if instance_id and not await conn.fetchval(
@@ -183,10 +181,10 @@ async def create_role_mapping(
     priority = body.priority if isinstance(body.priority, int) else 0
 
     feature_permissions = _fp_bind(body.featurePermissions)
-    error = await _validate_grant(
-        conn, body.claimValue, site_role, instance_id, site_id, instance_role,
+    error = _grant_shape_error(
+        body.claimValue, site_role, instance_id, site_id, instance_role,
         grant_feature_rows(None, _stored_rows(feature_permissions)),
-    )
+    ) or await _target_error(conn, instance_id, site_id)
     if error:
         raise HTTPException(status_code=400, detail=error)
 
@@ -236,13 +234,6 @@ async def update_role_mapping(
     if not existing or existing["providerId"] != provider_id:
         raise HTTPException(status_code=404, detail="Mapping not found")
 
-    if body.siteRole and body.siteRole not in _SITE_ROLES:
-        raise HTTPException(status_code=400, detail=f"Invalid siteRole: {body.siteRole}")
-    if body.instanceRole and body.instanceRole not in _INSTANCE_ROLES:
-        raise HTTPException(
-            status_code=400, detail=f"Invalid instanceRole: {body.instanceRole}"
-        )
-
     claim_value = body.claimValue if body.claimValue is not None else existing["claimValue"]
     site_role = (body.siteRole or None) if body.siteRole is not None else existing["siteRole"]
     instance_id = (
@@ -266,10 +257,12 @@ async def update_role_mapping(
         feature_permissions = json.dumps(
             grant_feature_rows(existing["instanceRole"], _stored_rows(existing["featurePermissions"]))
         )
-    # The rows as they will be stored, against the role as it will be stored: either may be the
-    # kept one (a role changed to a read-only one over stored edit rows).
-    error = _read_only_rows_error(
-        instance_role, grant_feature_rows(None, _stored_rows(feature_permissions))
+    # The rule as it will be stored, checked whole: a field left unset keeps a value the sent
+    # ones may not go with (a role changed to a read-only one over stored edit rows). Its target
+    # is not looked up: a rule whose instance or site is gone can still be edited.
+    error = _grant_shape_error(
+        claim_value, site_role, instance_id, site_id, instance_role,
+        grant_feature_rows(None, _stored_rows(feature_permissions)),
     )
     if error:
         raise HTTPException(status_code=400, detail=error)

@@ -318,6 +318,18 @@ def test_the_instance_list_merges_the_grants_that_reach_it_as_the_resolver_does(
     )
 
 
+def test_the_instance_list_orders_the_merged_features_by_name(as_administrator):
+    assert _instance_users(("OPERATOR", [("SNMP", True, True)]), ("VIEWER", [("NAT", False, True), ("VRF", False, True)])) == (
+        "OPERATOR", [("NAT", False, True), ("SNMP", True, True), ("VRF", False, True)],
+    )
+
+
+@pytest.mark.parametrize("order", [0, 1], ids=["operator first", "editor first"])
+def test_operator_is_the_name_shown_for_a_user_who_also_holds_its_old_name(as_administrator, order):
+    grants = [("OPERATOR", [("NAT", False, True)]), ("EDITOR", [("SNMP", True, True)])]
+    assert _instance_users(*(grants if order == 0 else grants[::-1]))[0] == "OPERATOR"
+
+
 def test_the_old_name_of_operator_outranks_viewer_in_the_instance_list(as_administrator):
     assert _instance_users(("VIEWER", [("NAT", False, True)]), ("EDITOR", [("SNMP", True, True)])) == (
         "EDITOR", [("NAT", False, True), ("SNMP", True, True)],
@@ -460,12 +472,34 @@ def test_an_update_keeps_a_rule_without_rows_without_rows_and_looks_no_target_up
     assert conn.looked_up == []
 
 
-@pytest.mark.parametrize("field, value", [("siteRole", "OWNER"), ("instanceRole", "ROOT")])
-def test_an_update_refuses_a_role_that_does_not_exist(as_administrator, field, value):
+@pytest.mark.parametrize("sent, detail", [
+    ({"siteRole": "OWNER"}, "Invalid siteRole: OWNER"),
+    ({"instanceRole": "ROOT"}, "Invalid instanceRole: ROOT"),
+    ({"claimValue": ""}, "claimValue is required"),
+    ({"siteId": "s1"}, "A grant targets an instance or a site, not both"),
+    ({"instanceRole": ""}, "instanceRole is required for an instance/site grant"),
+    ({"instanceId": "", "instanceRole": ""}, "A rule must grant a site role and/or an instance/site role"),
+])
+def test_an_update_refuses_what_would_leave_a_rule_a_create_refuses(as_administrator, sent, detail):
+    """The rule as it will be stored: the sent fields with the kept ones."""
     conn = _MappingConn(existing=_mapping_row())
     with pytest.raises(HTTPException) as refused:
-        _update(conn, **{field: value})
-    assert (refused.value.status_code, refused.value.detail) == (400, f"Invalid {field}: {value}")
+        _update(conn, **sent)
+    assert (refused.value.status_code, refused.value.detail) == (400, detail)
+    assert (conn.written, conn.looked_up) == (None, [])
+
+
+@pytest.mark.parametrize("target, detail", [({"instanceId": "gone"}, "Instance not found"), ({"siteId": "gone"}, "Site not found")])
+def test_a_rule_is_not_created_for_a_target_that_does_not_exist(as_administrator, target, detail):
+    class _NoTarget(_MappingConn):
+        async def fetchval(self, query, *args):
+            return 1 if "oauth_providers" in query else None
+
+    conn = _NoTarget()
+    body = _rule(claimValue="ops", instanceRole="OPERATOR", **target)
+    with pytest.raises(HTTPException) as refused:
+        asyncio.run(oauth_config.create_role_mapping("idp", body, _request(), conn))
+    assert (refused.value.status_code, refused.value.detail) == (400, detail)
     assert conn.written is None
 
 

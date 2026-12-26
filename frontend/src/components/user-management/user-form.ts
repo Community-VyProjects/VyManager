@@ -119,8 +119,9 @@ const ROLE_VALUE_KEYS: Record<string, RoleValueKey> = {
   VIEWER: "roleValues.VIEWER",
 };
 
+/** The label of a stored role. EDITOR, the old name of OPERATOR, is labelled as OPERATOR. */
 export function roleValueKey(role: string): RoleValueKey | null {
-  return ROLE_VALUE_KEYS[role] ?? null;
+  return ROLE_VALUE_KEYS[editorRole(role)] ?? null;
 }
 
 export function buildUserCreate(draft: UserDraft): CreateUserRequest {

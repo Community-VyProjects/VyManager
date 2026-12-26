@@ -691,7 +691,8 @@ async def get_instance_users(request: Request, instance_id: str, conn: asyncpg.C
         user = users.setdefault(grant["user_id"], {
             "user_name": grant["user_name"], "user_email": grant["user_email"], "role": role, "features": {},
         })
-        if GRANT_ROLE_RANK.get(role, 0) > GRANT_ROLE_RANK.get(user["role"], 0):
+        # Of two names of one rank (OPERATOR and its old name EDITOR), OPERATOR is shown.
+        if (GRANT_ROLE_RANK.get(role, 0), role == "OPERATOR") > (GRANT_ROLE_RANK.get(user["role"], 0), user["role"] == "OPERATOR"):
             user["role"] = role
         if role == "ADMIN":
             continue

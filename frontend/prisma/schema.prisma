@@ -522,7 +522,7 @@ model OAuthRoleMapping {
   instanceId         String?
   siteId             String?
   instanceRole       InstanceRole?
-  featurePermissions Json? // [{ feature, canEdit, canView }] for OPERATOR/VIEWER
+  featurePermissions Json? // [{ feature, canEdit, canView }] for every instanceRole but ADMIN; a VIEWER rule holds view rows only
 
   priority Int @default(0) // Tie-breaker / ordering hint
 

@@ -265,7 +265,9 @@ describe("role labels", () => {
     assert.equal(roleValueKey("ADMIN"), "roleValues.ADMIN");
     assert.equal(roleValueKey("OPERATOR"), "roleValues.OPERATOR");
     assert.equal(roleValueKey("VIEWER"), "roleValues.VIEWER");
-    assert.equal(roleValueKey("EDITOR"), null);
+    // The old name of OPERATOR, which stored grants and rules can still carry.
+    assert.equal(roleValueKey("EDITOR"), "roleValues.OPERATOR");
+    assert.equal(roleValueKey("ROOT"), null);
   });
 
   it("explains the chosen site role", () => {
