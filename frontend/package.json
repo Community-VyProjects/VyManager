@@ -151,7 +151,7 @@
     "@xterm/xterm": "^6.0.0",
     "bcryptjs": "^2.4.3",
     "better-auth": "^1.7.15",
-    "better-call": "1.4.4",
+    "better-call": "1.4.6",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "dotenv": "^17.4.2",
@@ -168,11 +168,11 @@
     "zustand": "^5.0.2"
   },
   "devDependencies": {
-    "@formatjs/icu-messageformat-parser": "3.5.18",
+    "@formatjs/icu-messageformat-parser": "3.5.23",
     "@tailwindcss/postcss": "^4",
     "@types/bcryptjs": "^2.4.6",
     "@types/jsdom": "^30.0.0",
-    "@types/node": "24.13.4",
+    "@types/node": "24.19.5",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@typescript-eslint/eslint-plugin": "^8.49.0",
@@ -186,10 +186,11 @@
     "typescript": "^5.9.3"
   },
   "overrides": {
-    "deepmerge-ts": "8.0.2",
-    "@formatjs/icu-messageformat-parser": "3.5.18",
+    "deepmerge-ts": "8.0.3",
+    "@formatjs/icu-messageformat-parser": "3.5.23",
     "zod": "4.6.7",
     "minimatch": "11.0.10",
-    "effect": "3.22.1"
+    "effect": "3.22.6",
+    "eslint-plugin-react-hooks": "7.0.1"
   }
 }
