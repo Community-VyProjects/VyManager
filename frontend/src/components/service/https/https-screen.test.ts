@@ -38,7 +38,7 @@ describe("HTTPS screens", () => {
   it("checks the form in the save-ops file and only translates the answer", () => {
     assert.match(
       modal,
-      /const issue = httpsProblem\(form, drafts, ranges\);\n\s*if \(issue\) \{\n\s*setError\(\n\s*"field" in issue\n\s*\? tc\("rangeError", \{ field: numberLabels\[issue\.field\], \.\.\.issue\.range \}\)\n\s*: t\(`modal\.errors\.\$\{issue\.problem\}`\),\n\s*\);\n\s*return;/,
+      /const issue = httpsProblem\(form, drafts, ranges\);\n\s*if \(issue\) \{\n\s*setError\(\n\s*"field" in issue\n\s*\? tc\("rangeError", \{ field: numberLabels\[issue\.field\], \.\.\.issue\.range \}\)\n\s*: t\(`modal\.errors\.\$\{issue\.problem\}`, issue\.params\),\n\s*\);\n\s*return;/,
     );
     // The check hands back the shared range problem itself: no message key per field.
     assert.match(saveOps, /const bad = firstRangeProblem\(httpsNumbers\(form\), ranges\);\n\s*if \(bad\) return bad;/);
@@ -162,13 +162,18 @@ describe("HTTPS screens", () => {
   });
 
   it("has every error key in both locales and none the screens stopped reading", () => {
-    const keys = ["keyIdUnique", "keyIdComma", "keySecretMasked", "keyIncomplete", "configurationFailed"];
+    const keys = [
+      "keyIdUnique", "keyIdComma", "keySecretMasked", "keyIncomplete",
+      "listenAddressInvalid", "allowClientInvalid", "configurationFailed",
+    ];
     const en = leafKeys(messages("en"));
     assert.deepEqual(leafKeys(messages("zh-CN")), en);
     assert.deepEqual(en.filter((key) => key.startsWith("modal.errors.")), keys.map((key) => `modal.errors.${key}`));
 
-    // A key problem is read through `modal.errors.${issue.problem}`; every other key is read by name.
-    const problems = /export type HttpsKeyProblem = ([^;]+);/.exec(saveOps)?.[1].match(/\w+/g) ?? [];
+    // A key or address problem is read through `modal.errors.${issue.problem}`; every other key is read by name.
+    const problems = ["HttpsKeyProblem", "HttpsAddressProblem"].flatMap(
+      (type) => new RegExp(`export type ${type} = ([^;]+);`).exec(saveOps)?.[1].match(/\w+/g) ?? [],
+    );
     assert.deepEqual([...problems].sort(), keys.filter((key) => key !== "configurationFailed").sort());
     const read = new Set([...(modal + content).matchAll(/\bt\("([\w.]+)"/g)].map((match) => match[1]));
     for (const problem of problems) read.add(`modal.errors.${problem}`);

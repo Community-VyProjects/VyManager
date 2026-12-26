@@ -31,6 +31,8 @@
       "keyIdComma": "API 密钥 ID 不能包含逗号。",
       "keySecretMasked": "请输入密钥本身，而不是掩码。",
       "keyIncomplete": "请同时输入密钥 ID 和密钥，或将两者都清空。",
+      "listenAddressInvalid": "监听地址 {address} 不是有效的 IPv4 或 IPv6 地址。",
+      "allowClientInvalid": "允许的客户端 {address} 不是有效的 IPv4/IPv6 地址或前缀。",
       "configurationFailed": "配置失败"
     },
     "description": "配置 HTTPS 管理接口、证书和 API 访问。",

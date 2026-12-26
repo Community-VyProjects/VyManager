@@ -452,6 +452,50 @@ describe("the dialog form", () => {
     });
   });
 
+  it("refuses a listen address the lab validator would refuse, added or still typed", () => {
+    const invalid = (address: string) => ({ problem: "listenAddressInvalid", params: { address } });
+    for (const ok of ["192.0.2.1", "2001:db8::1", "fe80::1", "fe80::1%eth0", " 192.0.2.1 "]) {
+      assert.equal(httpsProblem(form({ listenAddresses: [ok] }), NO_DRAFTS, RANGES), null, ok);
+    }
+    for (const bad of ["abc", "192.0.2.1/24", "192.0.2.256", "010.0.0.1", "example.com"]) {
+      assert.deepEqual(httpsProblem(form({ listenAddresses: ["192.0.2.1", bad] }), NO_DRAFTS, RANGES), invalid(bad), bad);
+    }
+    assert.deepEqual(
+      httpsProblem(form({ listenAddresses: [] }), { ...NO_DRAFTS, listenAddresses: " nope " }, RANGES),
+      invalid("nope"),
+    );
+  });
+
+  it("refuses an allowed client that is neither an address nor an address with a prefix length", () => {
+    const invalid = (address: string) => ({ problem: "allowClientInvalid", params: { address } });
+    // The lab `ip-cidr` validator takes host bits (10.0.0.1/8 on 1.4 and 1.5).
+    for (const ok of ["10.0.0.1", "10.0.0.0/8", "10.0.0.1/8", "2001:db8::1/32", "::/0", "0.0.0.0/0"]) {
+      assert.equal(httpsProblem(form({ allowClientAddresses: [ok] }), NO_DRAFTS, RANGES), null, ok);
+    }
+    for (const bad of ["abc", "10.0.0.0/33", "010.0.0.0/8", "10.0.0.0/08", "fe80::1%eth0", "10.0.0.0/8/1"]) {
+      assert.deepEqual(httpsProblem(form({ allowClientAddresses: [bad] }), NO_DRAFTS, RANGES), invalid(bad), bad);
+    }
+    assert.deepEqual(
+      httpsProblem(form({ allowClientAddresses: [] }), { ...NO_DRAFTS, allowClientAddresses: "10.0.0.0/40" }, RANGES),
+      invalid("10.0.0.0/40"),
+    );
+  });
+
+  it("reads an address typed in another spelling as the stored one, and deletes by the stored spelling", () => {
+    const stored = { ...LOADED, listen_addresses: ["2001:db8::1"], allow_client_addresses: ["2001:db8::/32", "10.0.0.0/8"] };
+    const same = httpsFormConfig({
+      ...httpsForm(stored),
+      listenAddresses: ["2001:DB8:0::1"],
+      allowClientAddresses: ["2001:DB8::/32", "10.0.0.0/8"],
+    });
+    assert.deepEqual(buildHttpsSaveOps(stored, same, V15), []);
+    const changed = httpsFormConfig({ ...httpsForm(stored), allowClientAddresses: ["2001:DB8::/32", "192.0.2.0/24"] });
+    assert.deepEqual(buildHttpsSaveOps(stored, changed, V15), [
+      { op: "delete_allow_client_address", value: "10.0.0.0/8" },
+      { op: "set_allow_client_address", value: "192.0.2.0/24" },
+    ]);
+  });
+
   it("saves text typed into an add box but never added", () => {
     const saved = withDrafts(form(), {
       listenAddresses: " 192.0.2.2 ",

@@ -109,7 +109,7 @@ export function HTTPSModal({ open, onClose, onSuccess, config, capabilities }: H
       setError(
         "field" in issue
           ? tc("rangeError", { field: numberLabels[issue.field], ...issue.range })
-          : t(`modal.errors.${issue.problem}`),
+          : t(`modal.errors.${issue.problem}`, issue.params),
       );
       return;
     }

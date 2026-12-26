@@ -31,6 +31,8 @@
       "keyIdComma": "API key ID cannot contain a comma.",
       "keySecretMasked": "Enter the secret key itself, not the mask.",
       "keyIncomplete": "Enter both a key ID and a secret key, or clear both.",
+      "listenAddressInvalid": "Listen address {address} is not a valid IPv4 or IPv6 address.",
+      "allowClientInvalid": "Allowed client {address} is not a valid IPv4/IPv6 address or prefix.",
       "configurationFailed": "Configuration failed"
     },
     "description": "Configure the HTTPS management interface, certificates, and API access.",

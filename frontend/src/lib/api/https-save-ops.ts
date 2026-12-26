@@ -1,7 +1,10 @@
 import type { BatchOperation, HTTPSApiKey, HTTPSCapabilities, HTTPSConfig } from "./https";
 import { withPendingValue } from "../multi-value-pending";
 import { saveIssue, type SaveIssue } from "../save-issue";
+import { canonicalPrefix } from "../validators/ip-address";
 import { firstRangeProblem, parseWhole, type NumberRange, type RangeProblem } from "../validators/number-range";
+import { isAllowClient } from "./ntp-save-ops";
+import { isListenAddress } from "./ssh-save-ops";
 
 /** API keys load from GET /config as this mask; the save never sends it. */
 export const MASKED_SECRET = "***";
@@ -209,17 +212,30 @@ function httpsNumbers(form: HttpsForm): Record<HttpsNumberField, string> {
   };
 }
 
+export type HttpsAddressProblem = "listenAddressInvalid" | "allowClientInvalid";
+
+/** The first filled value of a list the lab validator of its leaf refuses. */
+function firstRefused(values: string[], valid: (value: string) => boolean): string | undefined {
+  return cleanList(values).find((value) => !valid(value));
+}
+
 /**
- * Why the form with its add-box text cannot be saved: the numeric leaf that is not a whole number
- * inside its served range (with that range), or a key message key.
+ * Why the form with its add-box text cannot be saved: a numeric field outside its bounds, or a
+ * message key with the values it names. Both labs take a `listen-address` as `ip-address` or
+ * `ipv6-link-local`, and an `allow-client address` as `ip-address` or `ip-cidr` (host bits allowed).
  */
 export function httpsProblem(
   form: HttpsForm,
   drafts: HttpsDrafts,
   ranges: HttpsRanges,
-): RangeProblem<HttpsNumberField> | SaveIssue<HttpsKeyProblem> {
+): RangeProblem<HttpsNumberField> | SaveIssue<HttpsKeyProblem | HttpsAddressProblem> {
   const bad = firstRangeProblem(httpsNumbers(form), ranges);
   if (bad) return bad;
+  const typed = withDrafts(form, drafts);
+  const listen = firstRefused(typed.listenAddresses, isListenAddress);
+  if (listen !== undefined) return saveIssue("listenAddressInvalid", { address: listen });
+  const client = firstRefused(typed.allowClientAddresses, isAllowClient);
+  if (client !== undefined) return saveIssue("allowClientInvalid", { address: client });
   // The save diffs the keys through a map by id.
   const ids = form.keys.map((key) => key.id.trim());
   if (new Set(ids).size !== ids.length) return saveIssue("keyIdUnique");
@@ -332,6 +348,20 @@ export function httpsConfigured(config: HTTPSConfig): boolean {
   );
 }
 
+/** Each value under its compare key; the first spelling of a key is the one kept. */
+function byKey(values: string[], key: (value: string) => string): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const value of values) {
+    if (!map.has(key(value))) map.set(key(value), value);
+  }
+  return map;
+}
+
+/**
+ * A multi leaf: deletes for the stored values that left, sets for the new ones, and the node delete
+ * when the list was emptied. Values are compared by `key` (an address by its canonical form, so
+ * `2001:DB8::1` is the stored `2001:db8::1`); a delete names the stored spelling.
+ */
 function diffList(
   ops: BatchOperation[],
   before: string[],
@@ -339,16 +369,19 @@ function diffList(
   setOp: string,
   deleteOp: string,
   deleteAllOp: string,
+  key: (value: string) => string = (value) => value,
 ): void {
   if (after.length === 0 && before.length > 0) {
     ops.push({ op: deleteAllOp });
     return;
   }
-  for (const value of before) {
-    if (!after.includes(value)) ops.push({ op: deleteOp, value });
+  const stored = byKey(before, key);
+  const wanted = byKey(after, key);
+  for (const [k, value] of stored) {
+    if (!wanted.has(k)) ops.push({ op: deleteOp, value });
   }
-  for (const value of after) {
-    if (!before.includes(value)) ops.push({ op: setOp, value });
+  for (const [k, value] of wanted) {
+    if (!stored.has(k)) ops.push({ op: setOp, value });
   }
 }
 
@@ -488,9 +521,9 @@ export function buildHttpsSaveOps(
 
   const ops: BatchOperation[] = [];
   diffList(ops, before.listen_addresses, after.listen_addresses,
-    "set_listen_address", "delete_listen_address", "delete_listen_addresses");
+    "set_listen_address", "delete_listen_address", "delete_listen_addresses", canonicalPrefix);
   diffList(ops, before.allow_client_addresses, after.allow_client_addresses,
-    "set_allow_client_address", "delete_allow_client_address", "delete_allow_client_addresses");
+    "set_allow_client_address", "delete_allow_client_address", "delete_allow_client_addresses", canonicalPrefix);
   diffValue(ops, num(before.port), num(after.port), "set_port", "delete_port");
   diffValue(ops, num(before.request_body_size_limit), num(after.request_body_size_limit),
     "set_request_body_size_limit", "delete_request_body_size_limit");

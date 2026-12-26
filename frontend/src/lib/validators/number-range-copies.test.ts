@@ -20,10 +20,14 @@ const read = (file: string) => readFileSync(join(FRONTEND, file), "utf8");
 /** The one home of the check and the type. */
 const HOME = "src/lib/validators/number-range.ts";
 
-/** A bound's name: `min`, a name that ends in it (`priorityMin`, `mtu_min`, `PORT_MIN`), or a bracket key (`range["min"]`). */
+/**
+ * A bound's name: `min`, a name that ends in it (`priorityMin`, `mtu_min`, `PORT_MIN`) or starts
+ * with it (`minPort`, `MIN_PORT`), or a bracket key (`range["min"]`).
+ */
 const boundName = (name: "min" | "max") => {
   const capital = name === "min" ? "Min" : "Max";
-  return String.raw`(?:${name}|\w+(?:${capital}|_${name}|_${name.toUpperCase()})|\w+\[["']${name}["']\])`;
+  const upper = name.toUpperCase();
+  return String.raw`(?:${name}(?:[A-Z]\w*)?|${upper}_\w+|\w+(?:${capital}|_${name}|_${upper})|\w+\[["']${name}["']\])`;
 };
 /** A bound read through any path (`range.min`, `caps?.ranges.mtu.max`) or as a local (`min`); never a call (`Math.max(`). */
 const bound = (name: "min" | "max") => String.raw`\b(?:\w+[?!]?\.)*${boundName(name)}(?![\w(]|\s+\()`;
@@ -192,6 +196,9 @@ const EXEMPT: Row[] = [
     ["src/lib/api-error.ts", "> 0 && res.status < 500"],
     ["src/lib/table-layout.ts", ">= 400 && status < 500"],
   ]),
+  ...rows("mixed", "the age of a two-factor challenge in milliseconds, not a typed number", [
+    ["src/lib/two-factor.ts", ">= 0 && nowMs - created <= maxAgeMs"],
+  ]),
   ...rows("literalInside", "how many of three linked fields are filled, not a typed number", [
     ["src/lib/api/bgp-save-ops.ts", "> 0 && rest < 3"],
   ]),
@@ -359,6 +366,11 @@ describe("shared whole-number range check and range type", () => {
       ["mixed", "return n >= range.min && n <= 65535;"],
       ["mixed", "return n >= 1 && n <= caps.max;"],
       ["mixed", "if (n > limits.portMax || n < 1) return false;"],
+      // A bound named with min or max in front.
+      ["bounds", "if (port < MIN_PORT || port > MAX_PORT) return false;"],
+      ["bounds", "return n >= minPort && n <= maxPort;"],
+      ["bounds", "return n >= MIN_MTU && n <= MAX_MTU;"],
+      ["mixed", "if (n < 1 || n > MAX_PORT) return false;"],
       ["mixed", "return range.min <= n && n <= 65535;"],
       ["mixed", "return min <= n && n <= 65535;"],
       ["mixed", "if (range.min > n || n > 65535) return false;"],
