@@ -431,7 +431,7 @@ async def websocket_console(websocket: WebSocket):
             Continuously verify:
             - session still exists
             - session not expired
-            - active instance still exists
+            - still connected to this instance, by this login (``still_acts_on``)
             - user still has SSH_CONSOLE WRITE permission
             """
 
@@ -479,22 +479,23 @@ async def websocket_console(websocket: WebSocket):
 
                             return
 
-                    # On a connection scoped to the instance's organization: still
-                    # connected to this instance, by this login and with a grant that
-                    # reaches it (the rule every stream is held to), then the permission.
+                    # On a connection scoped to the instance's organization: the
+                    # permission first (a removed grant closes as "Permissions revoked",
+                    # as the revocation watch closes it), then still connected to this
+                    # instance by this login (the rule every stream is held to).
                     async with ws_org_conn(
                             websocket, user_id, instance_id) as conn:
-                        still_connected = await still_acts_on(
-                            conn, websocket, user_id, instance_id)
-                        still_allowed = still_connected and await check_permission(
+                        still_allowed = await check_permission(
                             conn,
                             user_id,
                             instance_id,
                             FeatureGroup.SSH_CONSOLE,
                             PermissionLevel.WRITE,
                         )
+                        still_connected = still_allowed and await still_acts_on(
+                            conn, websocket, user_id, instance_id)
 
-                    if not still_connected:
+                    if still_allowed and not still_connected:
                         logger.warning(
                             "Console: active instance removed for user %s",
                             user_id,

@@ -57,6 +57,13 @@ def token_allows_instance(request: Request, instance_id: str, site_id: str) -> b
     return instance_id in allowed_instances or site_id in allowed_sites
 
 
+def no_instance_hint(request) -> str:
+    """What a client without an instance has to do: a browser connects, a token names one."""
+    if uses_api_token(request):
+        return "Name the instance in the X-VyOS-Instance-Id header."
+    return "Please connect to an instance first."
+
+
 def active_instance(request: Request) -> Optional[Dict[str, Any]]:
     """The instance this request acts on, or None: the one answer for everything that asks.
 
@@ -73,15 +80,35 @@ def uses_api_token(request: Request) -> bool:
     return getattr(request.state, "auth_method", None) == "api_token"
 
 
+def login_token(request) -> Optional[str]:
+    """The session token of the login this request's cookie carries, or None."""
+    cookie_token = get_session_cookie(request)
+    return verify_session_cookie(cookie_token) if cookie_token else None
+
+
 def session_row_is_of_this_login(stored_token: Optional[str], request) -> bool:
     """Whether an ``active_sessions`` row was made by the login this request carries.
 
     A row made by another login of the same user (a sign-in on a new device) is not this
     browser's connection. A row or a request without a token is taken as it is.
     """
-    cookie_token = get_session_cookie(request)
-    current = verify_session_cookie(cookie_token) if cookie_token else None
+    current = login_token(request)
     return not (stored_token and current and stored_token != current)
+
+
+async def _login_is_live(conn, request) -> bool:
+    """Whether the login this request's cookie carries still exists and has not expired."""
+    token = login_token(request)
+    if not token:
+        return False
+    live = await conn.fetchval(
+        """
+        SELECT 1 FROM sessions
+        WHERE token = $1 AND "expiresAt" > (NOW() AT TIME ZONE 'UTC')
+        """,
+        token,
+    )
+    return live is not None
 
 
 async def _token_is_live(conn, request) -> bool:
@@ -103,10 +130,11 @@ async def _token_is_live(conn, request) -> bool:
 async def still_acts_on(conn, request, user_id: str, instance_id: str) -> bool:
     """Whether the request would still be given this instance: for a stream that outlives its first answer.
 
-    The rules the middleware and the sign-in go by, asked again. For both kinds of client
+    The rules the sign-in and the middleware go by, asked again. For both kinds of client
     the user's grants must still reach the instance (``granted_instance``, with the role
-    read again). A browser must also still be connected to it by this login; a token
-    client's token must still allow the instance and be neither revoked nor expired.
+    read again) and what they signed in with must still be good: a browser's login neither
+    revoked nor expired, and still connected to the instance by that login; a token neither
+    revoked nor expired, and still allowing the instance.
     ``request`` is the stream's own request or WebSocket.
     """
     role = await conn.fetchval("SELECT role FROM users WHERE id = $1", user_id)
@@ -118,6 +146,8 @@ async def still_acts_on(conn, request, user_id: str, instance_id: str) -> bool:
             token_allows_instance(request, granted["instance_id"], granted["site_id"])
             and await _token_is_live(conn, request)
         )
+    if not await _login_is_live(conn, request):
+        return False
     row = await conn.fetchrow(
         'SELECT "sessionToken" FROM active_sessions WHERE "userId" = $1 AND "instanceId" = $2',
         user_id,
@@ -179,11 +209,13 @@ _INSTANCE_COLUMNS = SERVICE_SELECT + """,
 
 async def granted_instance(conn, user_id: str, user_site_role, instance_id: str):
     """
-    The row of a specific instance, for a token client that names it.
+    The row of a specific instance, if this user may be given it.
 
     Returns the instance row only if the user is a site ADMIN or holds a
     user_instance_roles grant (per-instance or whole-site) on it; otherwise
-    None. This is where per-user RBAC gates which devices a token may reach.
+    None. The one lookup of that rule by instance id: for a token client that
+    names the instance, for a browser that connects to it, and for a stream
+    that asks again (``still_acts_on``).
     """
     if user_site_role == "ADMIN":
         return await conn.fetchrow(

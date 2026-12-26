@@ -149,6 +149,7 @@ async def banner_events(request: Request):
         if by_token:
             _token_streams[instance_id] += 1
         clock = RecheckClock()
+        waiting: set = set()
         try:
             # Send initial state immediately on connect
             initial = await _gather_banner_state(request)
@@ -159,8 +160,9 @@ async def banner_events(request: Request):
                 # recheck deadline — whichever comes first.
                 get_event = asyncio.ensure_future(queue.get())
                 get_revoke = asyncio.ensure_future(revocations.get())
+                waiting = {get_event, get_revoke}
                 done, pending = await asyncio.wait(
-                    {get_event, get_revoke}, timeout=clock.remaining(),
+                    waiting, timeout=clock.remaining(),
                     return_when=asyncio.FIRST_COMPLETED)
                 for fut in pending:
                     fut.cancel()
@@ -185,6 +187,10 @@ async def banner_events(request: Request):
         except asyncio.CancelledError:
             pass  # Client disconnected; finally unsubscribes.
         finally:
+            # A client that left during the wait leaves both reads pending on queues
+            # nobody will write to again.
+            for fut in waiting:
+                fut.cancel()
             event_manager.unsubscribe(instance_id, queue)
             revocation_bus.unsubscribe(revocations)
             if by_token:

@@ -16,6 +16,7 @@ import pytest
 from fastapi import HTTPException
 
 import fastapi_permissions
+import session_vyos_service
 from middleware import session as session_middleware
 from middleware.session import SessionMiddleware, active_instance, still_acts_on, uses_api_token
 from rbac_permissions import FeatureGroup, PermissionLevel
@@ -39,7 +40,8 @@ MAY_TOUCH_SESSION_ROWS = {
     "routers/monitoring/monitoring.py:_authenticate_websocket": "WebSocket sign-in, as the console",
     "routers/events.py:_get_instance_ids_with_active_sessions": "the poller, which has no request: which instances have a browser connected at all",
 }
-# The only callers of the helpers that answer without a request.
+# Who may call each function that touches the rows or answers the shared questions: a handler
+# cannot learn its instance, or redo a lookup, through one of them.
 MAY_CALL = {
     "_get_instance_ids_with_active_sessions": {"routers/events.py:_watched_instance_ids"},
     "_watched_instance_ids": {"routers/events.py:start_banner_poller"},
@@ -53,6 +55,16 @@ MAY_CALL = {
         "routers/show.py:dashboard_session_closed.still_holds",
         "routers/console/console.py:websocket_console.monitor_auth",
     },
+    "_resolve_cookie_instance": {"middleware/session.py:SessionMiddleware.dispatch"},
+    "_resolve_instance_for_user": {"middleware/session.py:SessionMiddleware.dispatch"},
+    "get_current_session": set(),
+    "connect_to_instance": {"routers/session/session.py:connect_local"},
+    "disconnect_from_instance": set(),
+    "_authenticate_websocket": {
+        "routers/console/console.py:websocket_console",
+        "routers/monitoring/monitoring.py:websocket_monitor",
+    },
+    "cleanup_inactive_sessions": {"app.py:lifespan"},
 }
 
 
@@ -122,17 +134,21 @@ def test_the_shared_lookups_are_called_only_where_listed():
     assert callers == MAY_CALL
 
 
-def test_the_token_grant_lookup_is_written_once():
-    """The join that says a user's grants reach an instance, by id, is ``granted_instance`` alone."""
-    reach = re.compile(r'uir\."instanceId"\s*=\s*i\.id\s+OR\s+uir\."siteId"\s*=\s*i\."siteId"')
-    by_id = re.compile(r"WHERE\s+i\.id\s*=\s*\$\d")
+def test_whose_grants_reach_one_instance_is_asked_only_where_listed():
+    """By instance id: may this user be given it, with which levels, and who has it at all."""
+    grants = re.compile(r'user_instance_roles[\s\S]*"instanceId"[\s\S]*"siteId"|"instanceId"[\s\S]*"siteId"[\s\S]*user_instance_roles')
+    one_instance = re.compile(r'(?:\bi\.id|"instanceId")\s*=\s*\$\d')
     found = set()
     for relative, tree in _sources():
         for name, function in _functions(tree):
             for node in _own_nodes(function):
-                if isinstance(node, ast.Constant) and isinstance(node.value, str) and reach.search(node.value) and by_id.search(node.value):
+                if isinstance(node, ast.Constant) and isinstance(node.value, str) and grants.search(node.value) and one_instance.search(node.value):
                     found.add(f"{relative}:{name}")
-    assert found == {"middleware/session.py:granted_instance"}
+    assert found == {
+        "middleware/session.py:granted_instance",        # may this user be given the instance
+        "rbac_permissions.py:get_user_permissions",      # with which level on each feature
+        "routers/user_management.py:get_instance_users",  # the administrators' list of everyone who has it
+    }
 
 
 def test_the_levels_of_a_request_are_read_in_one_place():
@@ -150,10 +166,28 @@ def test_the_levels_of_a_request_are_read_in_one_place():
 @pytest.mark.parametrize("relative", [
     "fastapi_permissions.py", "session_vyos_service.py", "routers/events.py", "routers/show.py",
     "routers/user_management.py", "routers/console/console.py", "routers/monitoring/monitoring.py",
+    "routers/session/session.py",
 ])
 def test_the_modules_under_the_structure_read_the_request_through_it(relative):
     source = (BACKEND / relative).read_text()
-    assert not re.search(r'getattr\(request\.state, "(?:instance|auth_method)"|request\.state\.instance[\[.]', source)
+    assert not re.search(r'state\.(?:instance|auth_method)\b|state, "(?:instance|auth_method)"', source)
+
+
+def test_the_console_recheck_asks_the_shared_rule_on_the_scoped_connection():
+    """The recheck sits inside the WebSocket handler; its call is pinned here."""
+    tree = ast.parse((BACKEND / "routers/console/console.py").read_text())
+    (monitor,) = [function for name, function in _functions(tree) if name == "websocket_console.monitor_auth"]
+    (scoped,) = [
+        node for node in ast.walk(monitor)
+        if isinstance(node, ast.AsyncWith) and "ws_org_conn(websocket, user_id, instance_id)" in ast.unparse(node.items[0])
+    ]
+    (call,) = [node for node in ast.walk(scoped) if _called(node) == "still_acts_on"]
+    assert [ast.unparse(arg) for arg in call.args] == ["conn", "websocket", "user_id", "instance_id"]
+    body = ast.unparse(monitor)
+    assert "still_connected = still_allowed and await still_acts_on(" in body
+    closes = body.index("if still_allowed and (not still_connected):")
+    assert "'reason': 'Active instance removed'" in body[closes:closes + 400]
+    assert "return" in body[closes:closes + 400]
 
 
 # ---------------------------------------------------------------------------
@@ -297,15 +331,14 @@ def test_a_token_is_told_it_has_no_connection_whatever_its_owners_browser_holds(
     assert conn.queries == []
 
 
-@pytest.mark.parametrize("call", [
-    lambda request: session_router.connect_to_instance(request, session_router.ConnectRequest(instance_id="inst-named")),
-    lambda request: session_router.disconnect_from_instance(request, _Conn()),
-], ids=["connect", "disconnect"])
-def test_a_token_cannot_make_or_end_its_owners_connection(call):
+def test_a_token_cannot_make_its_owners_connection():
+    body = session_router.ConnectRequest(instance_id="inst-named")
     with pytest.raises(HTTPException) as refused:
-        asyncio.run(call(_request(token=True)))
+        asyncio.run(session_router.connect_to_instance(_request(token=True), body))
     assert refused.value.status_code == 403
     assert "X-VyOS-Instance-Id" in refused.value.detail
+    # A browser is not refused by it.
+    assert fastapi_permissions.reject_api_token(_request()) is None
 
 
 def test_a_browser_connects_through_the_one_grant_lookup(monkeypatch):
@@ -320,6 +353,51 @@ def test_a_browser_connects_through_the_one_grant_lookup(monkeypatch):
     with pytest.raises(HTTPException) as refused:
         asyncio.run(session_router.connect_to_instance(_request(), session_router.ConnectRequest(instance_id="inst-x")))
     assert (refused.value.status_code, asked) == (404, [("user-1", "VIEWER", "inst-x")])
+
+
+@pytest.mark.parametrize("call", [
+    lambda request: session_router.get_current_session(request, None),
+    lambda request: session_router.connect_local(request),
+], ids=["current", "connect-local"])
+def test_a_token_is_answered_before_any_connection_is_opened(monkeypatch, call):
+    """A connection would ask a token of a member of several organizations to name one."""
+    def no_connection(*args, **kwargs):
+        raise AssertionError("a connection was opened for a token")
+
+    monkeypatch.setattr(session_router, "org_unit_of_work", no_connection)
+    monkeypatch.setattr(session_router.appliance_mode, "is_appliance", lambda: True)
+    try:
+        assert asyncio.run(call(_request(token=True))) is None
+    except HTTPException as refused:
+        assert refused.status_code == 403
+
+
+def test_a_token_cannot_end_its_owners_connection_and_is_refused_before_a_connection_opens():
+    (route,) = [route for route in session_router.router.routes if route.path == "/session/disconnect"]
+    calls = [dependency.call for dependency in route.dependant.dependencies]
+    assert calls.index(session_router.reject_api_token) < calls.index(session_router.org_conn_admin)
+
+
+@pytest.mark.parametrize("token, hint", [
+    (False, "Please connect to an instance first."),
+    (True, "Name the instance in the X-VyOS-Instance-Id header."),
+])
+def test_a_request_without_an_instance_is_told_what_its_kind_of_client_does(monkeypatch, resolver, token, hint):
+    request = _request(instance=None, token=token)
+    checks = [
+        lambda: fastapi_permissions.require_permission(request, FeatureGroup.NAT, PermissionLevel.READ),
+        lambda: fastapi_permissions.require_every_permission(request, [FeatureGroup.NAT], PermissionLevel.READ),
+        lambda: fastapi_permissions.require_any_read_permission(request),
+        lambda: fastapi_permissions.require_any_write_permission(request),
+    ]
+    for check in checks:
+        with pytest.raises(HTTPException) as refused:
+            asyncio.run(check())
+        assert (refused.value.status_code, refused.value.detail) == (404, f"No active VyOS instance. {hint}")
+    with pytest.raises(HTTPException) as refused:
+        session_vyos_service.get_session_vyos_service(request)
+    assert refused.value.status_code == 400
+    assert ("X-VyOS-Instance-Id" in refused.value.detail["message"]) is token
 
 
 # ---------------------------------------------------------------------------
@@ -349,20 +427,25 @@ def _cookie_request(monkeypatch, login):
     return _request()
 
 
-@pytest.mark.parametrize("row, login, granted, expected", [
-    ({"sessionToken": "login-a"}, "login-a", GRANTED, True),
-    (None, "login-a", GRANTED, False),                              # disconnected, or connected elsewhere
-    ({"sessionToken": "login-b"}, "login-a", GRANTED, False),       # the row of a login on another device
-    ({"sessionToken": None}, "login-a", GRANTED, True),
-    ({"sessionToken": "login-a"}, None, GRANTED, True),
-    ({"sessionToken": "login-a"}, "login-a", None, False),          # the grant was removed, the row was not
+@pytest.mark.parametrize("row, login, live, granted, expected", [
+    ({"sessionToken": "login-a"}, "login-a", 1, GRANTED, True),
+    (None, "login-a", 1, GRANTED, False),                              # disconnected, or connected elsewhere
+    ({"sessionToken": "login-b"}, "login-a", 1, GRANTED, False),       # the row of a login on another device
+    ({"sessionToken": None}, "login-a", 1, GRANTED, True),
+    ({"sessionToken": "login-a"}, "login-a", None, GRANTED, False),    # the login was revoked, or has expired
+    ({"sessionToken": "login-a"}, None, 1, GRANTED, False),            # no login in the cookie at all
+    ({"sessionToken": "login-a"}, "login-a", 1, None, False),          # the grant was removed, the row was not
 ])
-def test_a_browser_stream_holds_its_instance_as_the_middleware_would_give_it(monkeypatch, grants, row, login, granted, expected):
+def test_a_browser_stream_holds_its_instance_as_the_sign_in_would_give_it(monkeypatch, grants, row, login, live, granted, expected):
     grants["granted"] = granted
-    conn = _Conn(users="VIEWER", active_sessions=row)
+    conn = _Conn(users="VIEWER", sessions=live, active_sessions=row)
     assert asyncio.run(still_acts_on(conn, _cookie_request(monkeypatch, login), "user-1", "inst-named")) is expected
     assert grants["asked"] == [("user-1", "VIEWER", "inst-named")]
-    if granted:
+    logins = [(query, args) for query, args in conn.queries if " sessions " in f" {query} "]
+    if granted and login:
+        ((query, args),) = logins
+        assert args == (login,) and '"expiresAt" >' in query
+    if expected:
         assert conn.queries[-1][1] == ("user-1", "inst-named")
 
 
@@ -373,7 +456,7 @@ def test_the_middleware_drops_a_row_of_another_login_by_the_same_rule(monkeypatc
     assert session_middleware.session_row_is_of_this_login(None, request) is True
     source = (BACKEND / "middleware/session.py").read_text()
     assert source.count("session_row_is_of_this_login(") == 3  # defined, the middleware, the recheck
-    assert source.count("verify_session_cookie(") == 1
+    assert source.count("verify_session_cookie(") == 1  # in login_token alone
 
 
 @pytest.mark.parametrize("granted, limits, live, expected", [
@@ -483,7 +566,7 @@ class _Due:
 @pytest.fixture
 def banner(monkeypatch):
     """The banner stream with its access check answering from ``state["revoked"]``; each wait is a deadline."""
-    state = {"revoked": True, "subscribed": [], "unsubscribed": []}
+    state = {"revoked": True, "subscribed": [], "unsubscribed": [], "listening": []}
 
     async def allow(request, feature):
         return None
@@ -508,7 +591,15 @@ def banner(monkeypatch):
     monkeypatch.setattr(events, "RecheckClock", _Due)
     monkeypatch.setattr(events, "_token_streams", events.Counter())
     monkeypatch.setattr(events.event_manager, "subscribe", subscribe)
+    def listen():
+        queue = asyncio.Queue()
+        state["listening"].append(queue)
+        return queue
+
     monkeypatch.setattr(events.event_manager, "unsubscribe", lambda instance_id, queue: state["unsubscribed"].append(queue))
+    monkeypatch.setattr(events.revocation_bus, "subscribe", listen)
+    monkeypatch.setattr(events.revocation_bus, "unsubscribe", lambda queue: state["listening"].remove(queue))
+    state["tick"] = tick
     monkeypatch.setattr(events.asyncio, "wait", tick)
     return state
 
@@ -520,7 +611,7 @@ def test_a_banner_stream_that_never_starts_leaves_nothing_behind(banner):
         await response.body_iterator.aclose()
 
     asyncio.run(scenario())
-    assert (banner["subscribed"], dict(events._token_streams)) == ([], {})
+    assert (banner["subscribed"], banner["listening"], dict(events._token_streams)) == ([], [], {})
 
 
 def test_token_and_browser_streams_of_one_instance_are_counted_apart(banner):
@@ -541,3 +632,28 @@ def test_token_and_browser_streams_of_one_instance_are_counted_apart(banner):
 
     assert asyncio.run(scenario()) == [1, 1, None]
     assert len(banner["subscribed"]) == len(banner["unsubscribed"]) == 2
+    assert banner["listening"] == []
+
+
+def test_a_client_that_leaves_during_the_wait_leaves_no_read_pending(monkeypatch, banner):
+    banner["revoked"] = False
+    started = []
+
+    async def wait(waiting, timeout=None, return_when=None):
+        started.extend(waiting)
+        await asyncio.sleep(3600)
+
+    monkeypatch.setattr(events.asyncio, "wait", wait)
+
+    async def scenario():
+        stream = (await events.banner_events(_request())).body_iterator
+        await anext(stream)
+        reading = asyncio.ensure_future(anext(stream))
+        while not started:
+            await asyncio.sleep(0)
+        reading.cancel()
+        await asyncio.gather(reading, return_exceptions=True)
+        await asyncio.sleep(0)
+        return [read.cancelled() for read in started]
+
+    assert asyncio.run(scenario()) == [True, True]

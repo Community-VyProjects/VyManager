@@ -278,7 +278,13 @@ async def get_onboarding_status(request: Request, conn: asyncpg.Connection = Dep
 
 
 @router.get("/current", response_model=Optional[ActiveSessionResponse])
-async def get_current_session(request: Request, conn: asyncpg.Connection = Depends(org_conn_admin)):
+async def get_current_session(
+    request: Request,
+    org_id: Optional[str] = Query(
+        None,
+        description="Organization to act in; defaults to your sole organization.",
+    ),
+):
     """
     Get the user's current active session (which instance they're connected to).
 
@@ -292,31 +298,32 @@ async def get_current_session(request: Request, conn: asyncpg.Connection = Depen
     user_id = user["id"]
 
     # A token client has no connection: it names its instance in each request. The row
-    # of its owner's browser is not its own, so it is told there is none.
+    # of its owner's browser is not its own, so it is told there is none, before any
+    # connection is opened (which would ask a member of several organizations for one).
     if uses_api_token(request):
         return None
 
-    # Get database pool from app state
     try:
-        # Get active session with instance and site details
-        session = await conn.fetchrow(
-            """
-            SELECT
-                a.id as session_id,
-                a."instanceId" as instance_id,
-                a."connectedAt" as connected_at,
-                i.name as instance_name,
-                i.host,
-                i.port,
-                i."siteId" as site_id,
-                s.name as site_name
-            FROM active_sessions a
-            JOIN instances i ON a."instanceId" = i.id
-            JOIN sites s ON i."siteId" = s.id
-            WHERE a."userId" = $1
-            """,
-            user_id,
-        )
+        async with org_unit_of_work(request, org_id) as conn:
+            # Get active session with instance and site details
+            session = await conn.fetchrow(
+                """
+                SELECT
+                    a.id as session_id,
+                    a."instanceId" as instance_id,
+                    a."connectedAt" as connected_at,
+                    i.name as instance_name,
+                    i.host,
+                    i.port,
+                    i."siteId" as site_id,
+                    s.name as site_name
+                FROM active_sessions a
+                JOIN instances i ON a."instanceId" = i.id
+                JOIN sites s ON i."siteId" = s.id
+                WHERE a."userId" = $1
+                """,
+                user_id,
+            )
 
         if not session:
             return None
@@ -331,6 +338,8 @@ async def get_current_session(request: Request, conn: asyncpg.Connection = Depen
             connected_at=session["connected_at"],
         )
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.exception("Unhandled error")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -466,6 +475,7 @@ async def connect_local(request: Request):
     """Connect to the seeded appliance instance. 404 when not in appliance mode."""
     if not appliance_mode.is_appliance():
         raise HTTPException(status_code=404, detail="Not an appliance deployment")
+    reject_api_token(request)
     async with org_unit_of_work(request) as conn:
         instance_id = await appliance_mode.local_instance_id(conn)
     if not instance_id:
@@ -491,7 +501,7 @@ async def connect_local(request: Request):
 # ============================================================================
 
 
-@router.post("/disconnect", response_model=ApiResponse)
+@router.post("/disconnect", response_model=ApiResponse, dependencies=[Depends(reject_api_token)])
 async def disconnect_from_instance(request: Request, conn: asyncpg.Connection = Depends(org_conn_admin)):
     """
     Disconnect from the current VyOS instance.
@@ -502,7 +512,6 @@ async def disconnect_from_instance(request: Request, conn: asyncpg.Connection = 
     if not hasattr(request.state, "user") or not request.state.user:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
-    reject_api_token(request)
     user = request.state.user
     user_id = user["id"]
 

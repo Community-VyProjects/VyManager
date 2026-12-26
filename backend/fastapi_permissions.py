@@ -12,7 +12,7 @@ from fastapi import Request, HTTPException
 from typing import Any, Dict, Optional, Sequence
 
 import candidate_state
-from middleware.session import active_instance, uses_api_token
+from middleware.session import active_instance, no_instance_hint, uses_api_token
 from org_scope import org_id_from_state, request_scoped_conn
 from rbac_permissions import is_admin as _is_admin
 from rbac_permissions import (
@@ -47,6 +47,11 @@ def reject_read_only_token(
     """403 if this request was authenticated with a read-only API token."""
     if is_read_only_token(request):
         raise HTTPException(status_code=403, detail=detail)
+
+
+def no_instance(request: Request) -> HTTPException:
+    """The 404 of a check on a request without an instance, saying what that client has to do."""
+    return HTTPException(status_code=404, detail=f"No active VyOS instance. {no_instance_hint(request)}")
 
 
 def reject_api_token(request: Request) -> None:
@@ -111,10 +116,7 @@ async def require_permission(
             return
 
         if not instance:
-            raise HTTPException(
-                status_code=404,
-                detail="No active VyOS instance. Please connect to an instance first."
-            )
+            raise no_instance(request)
 
         has_permission = await check_permission(
             db_pool=conn,
@@ -172,10 +174,7 @@ async def require_every_permission(
     async with request_scoped_conn(request) as conn:
         if not await is_super_admin(conn, user["id"]):
             if not instance:
-                raise HTTPException(
-                    status_code=404,
-                    detail="No active VyOS instance. Please connect to an instance first.",
-                )
+                raise no_instance(request)
             permissions = await instance_permissions(request, conn, instance)
             enough = {level, PermissionLevel.WRITE}
             missing = [feature for feature in features if permissions.get(feature) not in enough]
@@ -208,10 +207,7 @@ async def require_any_read_permission(request: Request) -> None:
         if await is_super_admin(conn, user["id"]):
             return
         if not instance:
-            raise HTTPException(
-                status_code=404,
-                detail="No active VyOS instance. Please connect to an instance first.",
-            )
+            raise no_instance(request)
         permissions = await instance_permissions(request, conn, instance)
 
     if not any(
@@ -236,10 +232,7 @@ async def require_any_write_permission(request: Request) -> None:
         if await is_super_admin(conn, user["id"]):
             return
         if not instance:
-            raise HTTPException(
-                status_code=404,
-                detail="No active VyOS instance. Please connect to an instance first.",
-            )
+            raise no_instance(request)
         permissions = await instance_permissions(request, conn, instance)
 
     if PermissionLevel.WRITE not in permissions.values():

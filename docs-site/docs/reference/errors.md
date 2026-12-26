@@ -14,7 +14,7 @@ Errors raised by the API use FastAPI's standard envelope:
 { "detail": "Insufficient permissions. Write access to Firewall required." }
 ```
 
-`detail` is usually a string. A few endpoints return a structured detail, for example when no instance is connected:
+`detail` is usually a string. A few endpoints return a structured detail, for example when no instance is connected (an API token client is told to name the instance in the `X-VyOS-Instance-Id` header instead: it cannot connect):
 
 ```json
 {
