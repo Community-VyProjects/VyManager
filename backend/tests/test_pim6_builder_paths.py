@@ -105,6 +105,10 @@ def test_every_op_has_a_golden_path():
     ("set_rp_keep_alive_timer", ("65536",)),
     ("set_packets", ("256",)),
     ("set_packets", ("0x3",)),
+    # A leading zero is refused (the shared number check).
+    ("set_packets", ("010",)),
+    # The lab ipv6-address validator refuses a dotted IPv4 tail.
+    ("set_rp_address", ("::ffff:192.0.2.1",)),
     ("set_packets", ("\u0663",)),
     ("set_interface_dr_priority", ("eth0", "4294967296")),
     ("set_interface_dr_priority", ("eth0", "0")),
@@ -142,10 +146,7 @@ def test_every_op_has_a_golden_path():
     ("set_interface_mld_join_source", ("eth0", G, "192.0.2.1")),
     ("delete_interface_mld_join_source", ("eth0", G, "bad")),
     # names
-    ("set_interface", ("eth0.1.2.3",)),
-    ("set_interface", ("eth0x1",)),
     ("set_interface", ("eth 0",)),
-    ("set_interface", ("foo0",)),
     ("set_interface", ("",)),
     ("delete_interface_mld", ("eth0,x",)),
     ("set_rp_address_prefix_list6", (RP, "PL.1")),
@@ -161,10 +162,45 @@ def test_bad_value_raises_before_any_op(method, args):
 
 @pytest.mark.parametrize("iface", [
     "eth0", "eth0.10", "eth0.100.10", "bond0.5.6", "br1", "bond0", "wg0", "dum0", "lo", "pod-web_1", "vtun3", "vpptap0",
+    # The lab takes its regex OR any existing interface.
+    "pim6reg", "eth0.1.2.3", "eth0x1", "foo0",
 ])
 def test_lab_interface_names_are_accepted(iface):
     builder = Pim6BatchBuilder("1.4").set_interface(iface)
     assert builder.get_operations() == [{"op": "set", "path": BASE + ["interface", iface]}]
+
+
+BAD_INTERFACE_NAMES = ["eth 0", "eth0,x", "eth'0", 'eth"0', "eth\n0", "eth0\x00", " eth0", ""]
+# Every op whose first parameter is the interface, with its golden arguments.
+INTERFACE_OPS = [
+    (method, args)
+    for method, args, _op, _path in CASES
+    if list(inspect.signature(getattr(Pim6BatchBuilder, method)).parameters)[1:2] == ["iface"]
+]
+
+
+def test_interface_ops_cover_set_and_delete():
+    assert {method.split("_", 1)[0] for method, _args in INTERFACE_OPS} == {"set", "delete"}
+    assert len(INTERFACE_OPS) >= 28
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+@pytest.mark.parametrize("bad", BAD_INTERFACE_NAMES)
+@pytest.mark.parametrize("method, args", INTERFACE_OPS, ids=[method for method, _args in INTERFACE_OPS])
+def test_every_interface_op_refuses_a_name_that_is_not_one_cli_word(version, bad, method, args):
+    builder = Pim6BatchBuilder(version)
+    with pytest.raises(ValueError, match="^interface must be an interface name$"):
+        getattr(builder, method)(bad, *args[1:])
+    assert builder.get_operations() == []
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+@pytest.mark.parametrize("iface", ["pim6reg", "eth0.100", "pod-test"])
+@pytest.mark.parametrize("method, args", INTERFACE_OPS, ids=[method for method, _args in INTERFACE_OPS])
+def test_every_interface_op_takes_any_existing_interface(version, iface, method, args):
+    builder = Pim6BatchBuilder(version)
+    getattr(builder, method)(iface, *args[1:])
+    assert builder.get_operations()[0]["path"][:4] == BASE + ["interface", iface]
 
 
 @pytest.mark.parametrize("prefix", ["ff00::/8", "ff0e::/16", "ff3e::/32", "ff0e::1:3/128"])

@@ -151,9 +151,9 @@ def test_interface_value_lists_come_from_the_mapper(version):
         {"op": "set", "path": ["protocols", "babel", "interface", "eth0", "type", "wired"]},
         {"op": "set", "path": ["protocols", "babel", "interface", "eth0", "split-horizon", "disable"]},
     ]
-    with pytest.raises(ValueError, match="type bogus is not supported"):
+    with pytest.raises(ValueError, match="^type must be one of: auto, wired, wireless$"):
         builder.set_interface_type("eth0", "bogus")
-    with pytest.raises(ValueError, match="split-horizon poison-reverse is not supported"):
+    with pytest.raises(ValueError, match="^split-horizon must be one of: default, enable, disable$"):
         builder.set_interface_split_horizon("eth0", "poison-reverse")
 
 
@@ -167,9 +167,6 @@ def test_channel_takes_a_keyword_or_1_to_254(version):
     assert [op["path"][-1] for op in builder.get_operations()] == [
         "interfering", "non-interfering", "1", "254",
     ]
-    for bad in ("0", "255"):
-        with pytest.raises(ValueError, match="channel must be a number from 1 to 254"):
-            builder.set_interface_channel("eth0", bad)
-    for bad in ("-1", "auto", "", "١٢", "²"):
-        with pytest.raises(ValueError, match="is not supported"):
+    for bad in ("0", "255", "010", "-1", "auto", "", "١٢", "²"):
+        with pytest.raises(ValueError, match="^channel must be a number from 1 to 254$"):
             builder.set_interface_channel("eth0", bad)

@@ -37,9 +37,10 @@ Lab commit rules no op enforces (the caller sends the ops together):
 
 from __future__ import annotations
 
-import ipaddress
 import re
 from typing import Any, Dict, FrozenSet, List, Tuple
+
+from vyos_builders.value_checks import ip_address, number
 
 from ..base import BaseFeatureMapper
 
@@ -63,42 +64,6 @@ _TUNNEL_NAME = re.compile(r"tun[0-9]+")
 # whitespace class is ASCII only: "ääää" (8 bytes) commits, "äääää" does not.
 _PASS_PHRASE = re.compile(r"[^ \t\n\r\f\v]+")
 PASS_PHRASE_MAX_BYTES = 8
-
-
-def address(value: str, label: str) -> str:
-    """A leaf the lab commits with one IPv4 or IPv6 address."""
-    try:
-        if "%" in value:
-            raise ValueError
-        ipaddress.ip_address(value)
-    except ValueError:
-        raise ValueError(f"Invalid {label}") from None
-    return value
-
-
-def ipv4_address(value: str, label: str) -> str:
-    """A leaf the lab commits with an IPv4 address only.
-
-    The template validator also passes IPv6, but FRR rejects the commit.
-    """
-    try:
-        ipaddress.IPv4Address(value)
-    except ValueError:
-        raise ValueError(f"Invalid {label}") from None
-    return value
-
-
-def number(value: str, label: str, bounds: Dict[str, int]) -> str:
-    """An integer leaf: ASCII digits inside the range the lab commits.
-
-    ``label`` reads as it does mid-sentence ("MTU", "network ID"); only its
-    first letter is raised where it starts the message.
-    """
-    if not value.isascii() or not value.isdigit():
-        raise ValueError(f"Invalid {label}")
-    if not bounds["min"] <= int(value) <= bounds["max"]:
-        raise ValueError(f"{label[0].upper()}{label[1:]} must be {bounds['min']}-{bounds['max']}")
-    return value
 
 
 class NhrpMapper(BaseFeatureMapper):
@@ -202,7 +167,7 @@ class NhrpMapper(BaseFeatureMapper):
 
     def _hold_time(self, seconds: str) -> str:
         bounds = self.ranges().get("holding_time")
-        return number(seconds, "holding time", bounds) if bounds else seconds
+        return number("Holding time", seconds, bounds) if bounds else seconds
 
     def _map_tunnel_ip(self, tunnel_ip: str) -> str:
         """The map tag value; 1.4 commits it with or without a prefix length."""
@@ -216,7 +181,7 @@ class NhrpMapper(BaseFeatureMapper):
         if value in self.multicast_values():
             return value
         if self.multicast_address():
-            return address(value, "multicast value")
+            return ip_address("Multicast value", value)
         raise ValueError("Invalid multicast value")
 
     # ========================================================================

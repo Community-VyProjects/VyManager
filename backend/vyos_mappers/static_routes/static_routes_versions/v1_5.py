@@ -10,6 +10,8 @@ methods do not re-check the node: the builder already called
 
 from typing import List, Optional
 
+from vyos_builders.value_checks import interface_name
+
 from ..static_routes import ROOT, StaticRoutesMapper
 
 
@@ -65,7 +67,7 @@ class StaticRoutesMapperV1_5(StaticRoutesMapper):
         return self.get_mroute_next_hop_root(prefix) + [next_hop]
 
     def get_mroute_interface(self, prefix: str, interface: str) -> List[str]:
-        return self.get_mroute_interface_root(prefix) + [interface]
+        return self.get_mroute_interface_root(prefix) + [interface_name("interface", interface)]
 
     def get_mroute_next_hop_disable(self, prefix: str, next_hop: str) -> List[str]:
         return self.get_mroute_next_hop(prefix, next_hop) + ["disable"]

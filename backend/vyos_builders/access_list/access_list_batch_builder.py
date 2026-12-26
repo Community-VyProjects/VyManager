@@ -11,12 +11,10 @@ not have (access-list6 has no destination, host or inverse-mask) raises
 ValueError before the op is queued.
 """
 
-import ipaddress
-import re
 from typing import Any, Dict, cast
 
 from vyos_builders.base import BatchBuilder
-from vyos_builders.value_checks import DESCRIPTION_MAX_LENGTH, choice, word
+from vyos_builders.value_checks import DESCRIPTION_MAX_LENGTH, choice, ipv4_address, number, prefix, word
 from vyos_builders.value_checks import description as _description
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.access_list.access_list import AccessListMapper
@@ -28,17 +26,9 @@ RANGES: Dict[str, Dict[str, int]] = {
     "ipv4_list": {"min": 0, "max": 4294967295},
 }
 
-# ASCII: a Unicode digit is not a number the lab takes.
-_DECIMAL = re.compile(r"\d{1,10}", re.ASCII)
-# Prefix length as the lab takes it: no leading zero.
-_PREFIX_LENGTH = re.compile(r"0|[1-9]\d{0,2}", re.ASCII)
-
 
 def _number(key: str, label: str, value: str) -> str:
-    bounds = RANGES[key]
-    if not _DECIMAL.fullmatch(value) or not bounds["min"] <= int(value) <= bounds["max"]:
-        raise ValueError(f"{label} must be a number from {bounds['min']} to {bounds['max']}")
-    return value
+    return number(label, value, RANGES[key])
 
 
 def _name(list_type: str, value: str) -> str:
@@ -46,28 +36,6 @@ def _name(list_type: str, value: str) -> str:
         return _number("ipv4_list", "access-list number", value)
     # access-list6 is a free txt tag.
     return word("access-list6 name", value)
-
-
-def _ipv4_address(value: str) -> str:
-    try:
-        ipaddress.IPv4Address(value)
-    except ValueError:
-        raise ValueError("address must be an IPv4 address") from None
-    return value
-
-
-def _ipv6_prefix(value: str) -> str:
-    """An IPv6 prefix with no host bits set, as the lab ipv6-prefix validator takes it."""
-    try:
-        address, sep, length = value.partition("/")
-        # No zone index, and no dotted IPv4 tail (::ffff:10.0.0.0/104 is
-        # rejected; the hex form ::ffff:a00:0/104 is valid).
-        if not sep or "%" in address or "." in address or not _PREFIX_LENGTH.fullmatch(length):
-            raise ValueError
-        ipaddress.IPv6Network(value, strict=True)
-    except ValueError:
-        raise ValueError("network must be an IPv6 prefix with no host bits set") from None
-    return value
 
 
 class AccessListBatchBuilder(BatchBuilder):
@@ -106,9 +74,9 @@ class AccessListBatchBuilder(BatchBuilder):
         # The leaf check runs first, so a leaf the list type lacks is named as such.
         path = mapper.get_rule_endpoint_leaf_path(list_type, name, rule, endpoint, leaf)
         if leaf == "network" and list_type == "ipv6":
-            value = _ipv6_prefix(value)
+            value = prefix("network", value, "ipv6")
         else:
-            value = _ipv4_address(value)
+            value = ipv4_address("address", value)
         return self.add_set(path + [value])
 
     def _delete_leaf(self, list_type: str, name: str, rule: str, endpoint: str, leaf: str) -> "AccessListBatchBuilder":

@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.interface_name_ops import check_interface_argument, interface_arguments, interface_ops
 from vyos_builders.isis.isis_batch_builder import IsisBatchBuilder
 from vyos_mappers.base import CommandMapperRegistry
 from vyos_mappers.isis import isis_versions
@@ -384,7 +385,9 @@ def test_isis_capabilities_read_mapper_allowlists():
 ])
 def test_builder_rejects_values_the_lab_does_not_allow(version, method, args):
     builder = IsisBatchBuilder(version=version)
-    with pytest.raises(ValueError, match="not supported on this device"):
+    gated = version == "1.4" and "srv6" in method
+    expected = "^segment-routing srv6 is not supported on this device$" if gated else " must be one of: "
+    with pytest.raises(ValueError, match=expected):
         getattr(builder, method)(*args)
     assert builder.get_operations() == []
 
@@ -393,3 +396,19 @@ def test_isis_14_builder_rejects_nhrp():
     builder = IsisBatchBuilder(version="1.4")
     with pytest.raises(ValueError, match="not supported"):
         builder.set_redistribute_ipv4("nhrp", "level-1")
+
+
+INTERFACE_ROWS = [
+    (version, *row) for version in ("1.4", "1.5") for row in interface_arguments(IsisBatchBuilder, COMMON_CASES)
+] + [("1.5", *row) for row in interface_arguments(IsisBatchBuilder, V15_ONLY_CASES)]
+
+
+@pytest.mark.parametrize(
+    "version, method, args, index", INTERFACE_ROWS, ids=[f"{row[0]}-{row[1]}-{row[3]}" for row in INTERFACE_ROWS]
+)
+def test_interface_name_is_checked_on_every_op(version, method, args, index):
+    check_interface_argument(IsisBatchBuilder, version, method, args, index)
+
+
+def test_every_interface_op_is_in_the_interface_rows():
+    assert {row[1] for row in INTERFACE_ROWS} == interface_ops(IsisBatchBuilder)

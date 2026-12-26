@@ -11,16 +11,13 @@ import re
 from typing import Any, Dict, Self, cast
 
 from vyos_builders.base import BatchBuilder
-from vyos_builders.value_checks import DESCRIPTION_MAX_LENGTH, choice, unquoted, word
+from vyos_builders.value_checks import DESCRIPTION_MAX_LENGTH, choice, number, unquoted, word
 from vyos_builders.value_checks import description as _description
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.policy_list import KIND_SPEC, POLICY_LIST_KINDS, PolicyListMapper
 
 # Lab syntax bounds (the same for every family, on 1.4 and 1.5).
 RANGES: Dict[str, Dict[str, int]] = {"rule": {"min": 1, "max": 65535}}
-
-# ASCII: a Unicode digit is not a number the lab takes.
-_DECIMAL = re.compile(r"\d{1,10}", re.ASCII)
 
 
 class PolicyListBatchBuilder(BatchBuilder):
@@ -51,10 +48,7 @@ class PolicyListBatchBuilder(BatchBuilder):
         return name
 
     def _rule(self, rule: str) -> str:
-        bounds = RANGES["rule"]
-        if not _DECIMAL.fullmatch(rule) or not bounds["min"] <= int(rule) <= bounds["max"]:
-            raise ValueError(f"rule must be a number from {bounds['min']} to {bounds['max']}")
-        return rule
+        return number("rule", rule, RANGES["rule"])
 
     def _regex(self, value: str) -> str:
         fmt = self.mapper.regex_format()

@@ -107,3 +107,57 @@ def test_every_builder_op_has_a_golden_row():
     }
     rows = {row[0] for row in COMMON_CASES + V15_ONLY_CASES}
     assert ops == rows
+
+
+BAD_INTERFACE_NAMES = ["eth 0", "eth0,x", "eth'0", 'eth"0', "eth\n0", "eth0\x00", ""]
+
+
+def _interface_positions(method):
+    """Argument positions of a builder op that hold an interface name."""
+    names = list(inspect.signature(getattr(FailoverBatchBuilder, method)).parameters)[1:]
+    return [
+        index
+        for index, name in enumerate(names)
+        if name in ("interface", "dhcp_interface") or (name == "value" and method.endswith("_interface"))
+    ]
+
+
+def _interface_rows(version):
+    """(method, args, position) for every interface argument of every golden row of the version."""
+    return [
+        (method, args, position)
+        for method, args, _op, _path in COMMON_CASES + ([] if version == "1.4" else V15_ONLY_CASES)
+        for position in _interface_positions(method)
+    ]
+
+
+def test_interface_rows_cover_the_lab_interface_leaves():
+    for version, minimum in (("1.5", 20),):
+        methods = {method for method, _args, _position in _interface_rows(version)}
+        assert len(methods) >= minimum, sorted(methods)
+        assert {method.split("_", 1)[0] for method in methods} == {"set", "delete"}
+    assert {
+        "set_next_hop_interface", "set_dhcp_interface", "delete_dhcp_interface", "set_dhcp_interface_interface",
+        "set_dhcp_interface_check_target_interface", "set_next_hop_check_target_interface",
+        "delete_dhcp_interface_onlink",
+    } <= {method for method, _args, _position in _interface_rows("1.5")}
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+@pytest.mark.parametrize("bad", BAD_INTERFACE_NAMES)
+def test_every_interface_argument_refuses_a_name_that_is_not_one_cli_word(version, bad):
+    for method, args, position in _interface_rows(version):
+        builder = FailoverBatchBuilder(version)
+        changed = args[:position] + (bad,) + args[position + 1:]
+        with pytest.raises(ValueError, match="must be an interface name$"):
+            getattr(builder, method)(*changed)
+        assert builder.get_operations() == [], method
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+@pytest.mark.parametrize("iface", ["pim6reg", "eth0.100", "pod-test"])
+def test_every_interface_argument_takes_any_existing_interface(version, iface):
+    for method, args, position in _interface_rows(version):
+        builder = FailoverBatchBuilder(version)
+        getattr(builder, method)(*(args[:position] + (iface,) + args[position + 1:]))
+        assert iface in builder.get_operations()[0]["path"], method

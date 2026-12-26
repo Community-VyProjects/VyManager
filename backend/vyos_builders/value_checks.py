@@ -155,6 +155,8 @@ def choice(label: str, value: str, allowed: tuple[str, ...]) -> str:
 
 # ASCII digits with no leading zero: the lab takes `010`, but `ip` reads it as octal 8.
 _DECIMAL = re.compile(r"0|[1-9]\d{0,9}", re.ASCII)
+# ASCII digits, leading zeros included.
+_PADDED_DECIMAL = re.compile(r"\d{1,10}", re.ASCII)
 # Prefix length without a leading zero.
 _PREFIX_LENGTH = re.compile(r"0|[1-9]\d{0,2}", re.ASCII)
 
@@ -162,6 +164,18 @@ _PREFIX_LENGTH = re.compile(r"0|[1-9]\d{0,2}", re.ASCII)
 def number(label: str, value: str, bounds: Mapping[str, int]) -> str:
     """A plain decimal (no leading zero) inside the inclusive ``min``/``max`` bounds."""
     if not _DECIMAL.fullmatch(value) or not bounds["min"] <= int(value) <= bounds["max"]:
+        raise ValueError(f"{label} must be a number from {bounds['min']} to {bounds['max']}")
+    return value
+
+
+def padded_number(label: str, value: str, bounds: Mapping[str, int]) -> str:
+    """A decimal that may carry leading zeros, inside the inclusive bounds.
+
+    Both labs take ``010`` on a numeric leaf, and a numeric tag is stored in
+    the spelling it was created with, so an op that names an existing tag has
+    to accept that spelling.
+    """
+    if not _PADDED_DECIMAL.fullmatch(value) or not bounds["min"] <= int(value) <= bounds["max"]:
         raise ValueError(f"{label} must be a number from {bounds['min']} to {bounds['max']}")
     return value
 
@@ -329,4 +343,16 @@ def clock_time(label: str, value: str) -> str:
     """``HH:MM`` or ``HH:MM:SS``; the lab takes an hour up to 29 at set."""
     if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?", value, re.ASCII):
         raise ValueError(f"{label} must be a time such as 08:30 or 08:30:00")
+    return value
+
+
+def ipv6_address(label: str, value: str) -> str:
+    """An IPv6 address as the lab ``ipv6-address`` validator takes it: no
+    prefix length, no zone index and no dotted IPv4 tail."""
+    try:
+        if "%" in value or "." in value:
+            raise ValueError
+        ipaddress.IPv6Address(value)
+    except ValueError:
+        raise ValueError(f"{label} must be an IPv6 address") from None
     return value

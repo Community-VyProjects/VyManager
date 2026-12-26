@@ -5,19 +5,20 @@ IPv6) configuration: global timers, rendezvous points, and per-interface PIMv6
 and MLD settings.
 
 The protocols pim6 templates are the same on VyOS 1.4 and 1.5. A number
-outside the lab range, a malformed IPv6 address or prefix (host bits set), a
-bad interface name, an rp group outside ff00::/8, an mld join group that is
-not a multicast address, or a malformed prefix-list6 name raises ValueError
-before the op is queued.
+outside the lab range, a malformed IPv6 address or prefix (host bits set), an
+rp group outside ff00::/8, an mld join group that is not a multicast address,
+or a malformed prefix-list6 name raises ValueError before the op is queued;
+the mapper checks the interface name. The checks are the shared ones of
+``vyos_builders.value_checks``, on the trimmed value.
 """
 
 import ipaddress
-import re
 from typing import Any, Dict, cast
 
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.pim6.pim6 import Pim6Mapper
 from vyos_builders.base import BatchBuilder
+from vyos_builders.value_checks import ipv6_address, number, prefix, prefix_list_name
 
 # Lab syntax bounds (protocols pim6, identical on 1.4 and 1.5).
 RANGES: Dict[str, Dict[str, int]] = {
@@ -33,59 +34,22 @@ RANGES: Dict[str, Dict[str, int]] = {
     "mld_version": {"min": 1, "max": 2},
 }
 
-# ASCII: a Unicode digit (٣, ３０) is not a number the lab takes.
-_DECIMAL = re.compile(r"\d{1,10}", re.ASCII)
-# Prefix length as the lab takes it: no leading zero (/016 is rejected).
-_PREFIX_LENGTH = re.compile(r"0|[1-9]\d{0,2}", re.ASCII)
-# Interface name, from the protocols pim6 interface node.def regex with up to
-# two VLAN suffixes so QinQ (eth0.100.10) passes. The labs validate it
-# differently: 1.4 checks /sys/class/net at set time, and its type list lacks
-# vpptap/vpptun; 1.5's start-anchored regex alone passes at set time and
-# verify_interface_exists runs at commit. Existence is left to the device.
-_INTERFACE = re.compile(
-    r"(bond|br|dum|en|ersp|eth|gnv|ifb|ipoe|lan|l2tp|l2tpeth|macsec|peth|ppp|pppoe|pptp|sstp|sstpc|tun"
-    r"|veth|vpptap|vpptun|vti|vtun|vxlan|wg|wlan|wwan)[0-9]+(\.\d+){0,2}|pod-[-_a-zA-Z0-9]{1,11}|lo",
-    re.ASCII,
-)
-# rp address prefix-list6 takes a `policy prefix-list6` name, which the lab
-# limits to [-_a-zA-Z0-9]+.
-_PREFIX_LIST_NAME = re.compile(r"[-_a-zA-Z0-9]+", re.ASCII)
-
 _MULTICAST = ipaddress.IPv6Network("ff00::/8")
 
 
 def _number(key: str, value: str) -> str:
-    """value when it is a decimal inside RANGES[key], else ValueError."""
-    bounds = RANGES[key]
-    text = str(value).strip()
-    if not _DECIMAL.fullmatch(text) or not bounds["min"] <= int(text) <= bounds["max"]:
-        raise ValueError(f"{key} must be a number from {bounds['min']} to {bounds['max']}")
-    return text
+    return number(key, str(value).strip(), RANGES[key])
 
 
 def _ipv6(label: str, value: str) -> str:
-    text = str(value).strip()
-    try:
-        # The lab rejects a zone index (fe80::1%eth0).
-        if "%" in text:
-            raise ValueError
-        ipaddress.IPv6Address(text)
-    except ValueError:
-        raise ValueError(f"{label} must be an IPv6 address") from None
-    return text
+    return ipv6_address(label, str(value).strip())
 
 
 def _multicast_group(value: str) -> str:
     """rp group: an IPv6 prefix with no host bits inside ff00::/8 (lab verify)."""
     text = str(value).strip()
     try:
-        address, sep, length = text.partition("/")
-        if not sep or "%" in address or not _PREFIX_LENGTH.fullmatch(length):
-            raise ValueError
-        ipaddress.IPv6Address(address)
-        # strict: a prefix with host bits set (ff0e::1/16) is rejected.
-        network = ipaddress.IPv6Network(text, strict=True)
-        if not network.subnet_of(_MULTICAST):
+        if not ipaddress.IPv6Network(prefix("rp group", text, "ipv6")).subnet_of(_MULTICAST):
             raise ValueError
     except ValueError:
         raise ValueError("rp group must be an IPv6 multicast prefix inside ff00::/8 with no host bits set") from None
@@ -100,18 +64,9 @@ def _join_group(value: str) -> str:
     return text
 
 
-def _interface(value: str) -> str:
-    text = str(value).strip()
-    if not _INTERFACE.fullmatch(text):
-        raise ValueError("interface name is not valid")
-    return text
-
-
+# rp address prefix-list6 takes a `policy prefix-list6` name.
 def _prefix_list6(value: str) -> str:
-    text = str(value).strip()
-    if not _PREFIX_LIST_NAME.fullmatch(text):
-        raise ValueError("prefix-list6 name may only contain letters, digits, hyphen and underscore")
-    return text
+    return prefix_list_name("prefix-list6 name", str(value).strip())
 
 
 class Pim6BatchBuilder(BatchBuilder):
@@ -218,106 +173,106 @@ class Pim6BatchBuilder(BatchBuilder):
     # ========================================================================
 
     def set_interface(self, iface: str) -> "Pim6BatchBuilder":
-        return self.add_set(self.m.get_interface(_interface(iface)))
+        return self.add_set(self.m.get_interface(iface))
 
     def delete_interface(self, iface: str) -> "Pim6BatchBuilder":
-        return self.add_delete(self.m.get_interface(_interface(iface)))
+        return self.add_delete(self.m.get_interface(iface))
 
     def set_interface_dr_priority(self, iface: str, value: str) -> "Pim6BatchBuilder":
-        return self.add_set(self.m.get_interface_dr_priority(_interface(iface), _number("dr_priority", value)))
+        return self.add_set(self.m.get_interface_dr_priority(iface, _number("dr_priority", value)))
 
     def delete_interface_dr_priority(self, iface: str) -> "Pim6BatchBuilder":
-        return self.add_delete(self.m.get_interface_dr_priority_delete(_interface(iface)))
+        return self.add_delete(self.m.get_interface_dr_priority_delete(iface))
 
     def set_interface_hello(self, iface: str, value: str) -> "Pim6BatchBuilder":
-        return self.add_set(self.m.get_interface_hello(_interface(iface), _number("hello", value)))
+        return self.add_set(self.m.get_interface_hello(iface, _number("hello", value)))
 
     def delete_interface_hello(self, iface: str) -> "Pim6BatchBuilder":
-        return self.add_delete(self.m.get_interface_hello_delete(_interface(iface)))
+        return self.add_delete(self.m.get_interface_hello_delete(iface))
 
     def set_interface_no_bsm(self, iface: str) -> "Pim6BatchBuilder":
-        return self.add_set(self.m.get_interface_no_bsm(_interface(iface)))
+        return self.add_set(self.m.get_interface_no_bsm(iface))
 
     def delete_interface_no_bsm(self, iface: str) -> "Pim6BatchBuilder":
-        return self.add_delete(self.m.get_interface_no_bsm(_interface(iface)))
+        return self.add_delete(self.m.get_interface_no_bsm(iface))
 
     def set_interface_no_unicast_bsm(self, iface: str) -> "Pim6BatchBuilder":
-        return self.add_set(self.m.get_interface_no_unicast_bsm(_interface(iface)))
+        return self.add_set(self.m.get_interface_no_unicast_bsm(iface))
 
     def delete_interface_no_unicast_bsm(self, iface: str) -> "Pim6BatchBuilder":
-        return self.add_delete(self.m.get_interface_no_unicast_bsm(_interface(iface)))
+        return self.add_delete(self.m.get_interface_no_unicast_bsm(iface))
 
     def set_interface_passive(self, iface: str) -> "Pim6BatchBuilder":
-        return self.add_set(self.m.get_interface_passive(_interface(iface)))
+        return self.add_set(self.m.get_interface_passive(iface))
 
     def delete_interface_passive(self, iface: str) -> "Pim6BatchBuilder":
-        return self.add_delete(self.m.get_interface_passive(_interface(iface)))
+        return self.add_delete(self.m.get_interface_passive(iface))
 
     # ========================================================================
     # Interface MLD Operations
     # ========================================================================
 
     def set_interface_mld(self, iface: str) -> "Pim6BatchBuilder":
-        return self.add_set(self.m.get_interface_mld(_interface(iface)))
+        return self.add_set(self.m.get_interface_mld(iface))
 
     def delete_interface_mld(self, iface: str) -> "Pim6BatchBuilder":
-        return self.add_delete(self.m.get_interface_mld(_interface(iface)))
+        return self.add_delete(self.m.get_interface_mld(iface))
 
     def set_interface_mld_disable(self, iface: str) -> "Pim6BatchBuilder":
-        return self.add_set(self.m.get_interface_mld_disable(_interface(iface)))
+        return self.add_set(self.m.get_interface_mld_disable(iface))
 
     def delete_interface_mld_disable(self, iface: str) -> "Pim6BatchBuilder":
-        return self.add_delete(self.m.get_interface_mld_disable(_interface(iface)))
+        return self.add_delete(self.m.get_interface_mld_disable(iface))
 
     def set_interface_mld_interval(self, iface: str, value: str) -> "Pim6BatchBuilder":
-        return self.add_set(self.m.get_interface_mld_interval(_interface(iface), _number("mld_interval", value)))
+        return self.add_set(self.m.get_interface_mld_interval(iface, _number("mld_interval", value)))
 
     def delete_interface_mld_interval(self, iface: str) -> "Pim6BatchBuilder":
-        return self.add_delete(self.m.get_interface_mld_interval_delete(_interface(iface)))
+        return self.add_delete(self.m.get_interface_mld_interval_delete(iface))
 
     def set_interface_mld_last_member_query_count(self, iface: str, value: str) -> "Pim6BatchBuilder":
         return self.add_set(self.m.get_interface_mld_last_member_query_count(
-            _interface(iface), _number("last_member_query_count", value)))
+            iface, _number("last_member_query_count", value)))
 
     def delete_interface_mld_last_member_query_count(self, iface: str) -> "Pim6BatchBuilder":
-        return self.add_delete(self.m.get_interface_mld_last_member_query_count_delete(_interface(iface)))
+        return self.add_delete(self.m.get_interface_mld_last_member_query_count_delete(iface))
 
     # last-member-query-interval and max-response-time are lab leaves, but on 1.4
     # and 1.5 any set value crashes the FRR render (pim6d.frr.j2 floor-divides
     # the string), so no set commits. The screen only emits their deletes.
     def set_interface_mld_last_member_query_interval(self, iface: str, value: str) -> "Pim6BatchBuilder":
         return self.add_set(self.m.get_interface_mld_last_member_query_interval(
-            _interface(iface), _number("last_member_query_interval", value)))
+            iface, _number("last_member_query_interval", value)))
 
     def delete_interface_mld_last_member_query_interval(self, iface: str) -> "Pim6BatchBuilder":
-        return self.add_delete(self.m.get_interface_mld_last_member_query_interval_delete(_interface(iface)))
+        return self.add_delete(self.m.get_interface_mld_last_member_query_interval_delete(iface))
 
     def set_interface_mld_max_response_time(self, iface: str, value: str) -> "Pim6BatchBuilder":
         return self.add_set(self.m.get_interface_mld_max_response_time(
-            _interface(iface), _number("max_response_time", value)))
+            iface, _number("max_response_time", value)))
 
     def delete_interface_mld_max_response_time(self, iface: str) -> "Pim6BatchBuilder":
-        return self.add_delete(self.m.get_interface_mld_max_response_time_delete(_interface(iface)))
+        return self.add_delete(self.m.get_interface_mld_max_response_time_delete(iface))
 
     def set_interface_mld_version(self, iface: str, value: str) -> "Pim6BatchBuilder":
-        return self.add_set(self.m.get_interface_mld_version(_interface(iface), _number("mld_version", value)))
+        return self.add_set(self.m.get_interface_mld_version(iface, _number("mld_version", value)))
 
     def delete_interface_mld_version(self, iface: str) -> "Pim6BatchBuilder":
-        return self.add_delete(self.m.get_interface_mld_version_delete(_interface(iface)))
+        return self.add_delete(self.m.get_interface_mld_version_delete(iface))
 
     def set_interface_mld_join(self, iface: str, group: str) -> "Pim6BatchBuilder":
-        return self.add_set(self.m.get_interface_mld_join(_interface(iface), _join_group(group)))
+        return self.add_set(self.m.get_interface_mld_join(iface, _join_group(group)))
 
     def delete_interface_mld_join(self, iface: str, group: str) -> "Pim6BatchBuilder":
-        return self.add_delete(self.m.get_interface_mld_join(_interface(iface), _join_group(group)))
+        return self.add_delete(self.m.get_interface_mld_join(iface, _join_group(group)))
 
     def set_interface_mld_join_source(self, iface: str, group: str, source: str) -> "Pim6BatchBuilder":
         return self.add_set(self.m.get_interface_mld_join_source(
-            _interface(iface), _join_group(group), _ipv6("mld join source", source)))
+            iface, _join_group(group), _ipv6("mld join source", source)))
 
     def delete_interface_mld_join_source(self, iface: str, group: str, source: str) -> "Pim6BatchBuilder":
         return self.add_delete(self.m.get_interface_mld_join_source(
-            _interface(iface), _join_group(group), _ipv6("mld join source", source)))
+            iface, _join_group(group), _ipv6("mld join source", source)))
 
     # ========================================================================
     # Delete Entire PIMv6

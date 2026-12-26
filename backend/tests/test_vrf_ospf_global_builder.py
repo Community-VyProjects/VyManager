@@ -219,3 +219,22 @@ def test_15_leaf_gate_reads_the_mapper_not_the_version(monkeypatch):
     assert _run("1.4", "set_vrf_ospf_interface_retransmit_window", "eth0,50") == [
         ("set", PREFIX + ["interface", "eth0", "retransmit-window", "50"]),
     ]
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+@pytest.mark.parametrize("verb", ["set", "delete"])
+@pytest.mark.parametrize("name", ["eth 0", "eth0,eth1", "eth'0", 'eth"0', "eth0\x07"])
+def test_interface_name_is_checked_below_a_vrf(version, verb, name):
+    """The VRF op runs the global builder, so the global mapper checks the name."""
+    builder = VrfBatchBuilder(version)
+    with pytest.raises(ValueError, match="^interface must be an interface name$"):
+        getattr(builder, f"{verb}_vrf_ospf_interface")("T-V", name)
+    assert builder.get_operations() == []
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+@pytest.mark.parametrize("verb", ["set", "delete"])
+def test_existing_interface_outside_the_template_regex_passes_below_a_vrf(version, verb):
+    builder = VrfBatchBuilder(version)
+    getattr(builder, f"{verb}_vrf_ospf_interface")("T-V", "pim6reg")
+    assert builder.get_operations() == [{"op": verb, "path": PREFIX + ["interface", "pim6reg"]}]

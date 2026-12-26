@@ -12,11 +12,12 @@ log-level values, description length) raise ``ValueError`` too, so the router
 answers 400 before anything is sent.
 """
 
-import ipaddress
 import re
 from typing import Any, Dict, List, Optional, Sequence, cast
 
 from vyos_builders.base import BatchBuilder
+from vyos_builders.value_checks import number as number_value
+from vyos_builders.value_checks import prefix
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.dhcpv6_server.dhcpv6_server import (
     ADDRESS_RANGE_NODE,
@@ -75,14 +76,8 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
         return getattr(self.m, method)(*args)
 
     def _number(self, key: str, value: str) -> str:
-        """A numeric leaf: ASCII digits inside the lab range."""
-        label = _LABELS[key]
-        bounds = self.m.ranges()[key]
-        if not value.isascii() or not value.isdigit():
-            raise ValueError(f"Invalid {label}")
-        if not bounds["min"] <= int(value) <= bounds["max"]:
-            raise ValueError(f"{label} must be {bounds['min']}-{bounds['max']}")
-        return value
+        """A numeric leaf inside the lab range of this device."""
+        return number_value(_LABELS[key], value, self.m.ranges()[key])
 
     @staticmethod
     def _name(value: str, label: str) -> str:
@@ -106,14 +101,7 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
     @staticmethod
     def _subnet(subnet: str) -> str:
         """The subnet tag: an IPv6 network ``addr/len`` with no host bits (the lab ipv6-prefix validator)."""
-        length = subnet.rpartition("/")[2]
-        if "%" in subnet or "," in subnet or not length.isascii() or not length.isdigit() or length != str(int(length)):
-            raise ValueError("Invalid subnet")
-        try:
-            ipaddress.IPv6Network(subnet)
-        except ValueError:
-            raise ValueError("Invalid subnet") from None
-        return subnet
+        return prefix("Subnet", subnet, "ipv6")
 
     def _option(
         self,

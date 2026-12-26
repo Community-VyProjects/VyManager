@@ -23,15 +23,12 @@ import ipaddress
 import re
 from typing import List
 
+from vyos_builders.value_checks import interface_name
+
 from ..suricata import SuricataMapper
 
 BASE = ["service", "suricata"]
 
-# The interface leaf passes validate-value when either its regex or
-# interface-exists passes (any existing interface, QinQ and host names
-# included), so only a shape that cannot reach the CLI as one word is refused:
-# printable ASCII without a comma or a quote. \Z so a trailing newline cannot pass.
-_INTERFACE = re.compile(r"(?:(?![,'\"])[\x21-\x7e])+\Z")
 _GROUP_NAME = re.compile(r"^[a-z0-9-]+\Z")
 _FILENAME = re.compile(r"^[^\x00-\x1f\x7f-\x9f\u2028\u2029,]+\Z")
 # Lab port-range validator: a range is ^[0-9]{1,5}-[0-9]{1,5}$; any other
@@ -98,9 +95,7 @@ class SuricataMapperV1_5(SuricataMapper):
         return list(BASE)
 
     def get_interface(self, name: str) -> List[str]:
-        if not _INTERFACE.match(name):
-            raise ValueError("Invalid interface name")
-        return BASE + ["interface", name]
+        return BASE + ["interface", interface_name("interface", name)]
 
     def get_interface_delete(self, name: str) -> List[str]:
         return self.get_interface(name)

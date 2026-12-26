@@ -9,6 +9,8 @@ redistribute ipv4 nhrp exist only on VyOS 1.5; the subclass in
 
 from typing import Any, Dict, FrozenSet, List, Tuple
 
+from vyos_builders.value_checks import choice, interface_name
+
 from ..base import BaseFeatureMapper
 
 BASE = ["protocols", "isis"]
@@ -169,8 +171,7 @@ class IsisMapper(BaseFeatureMapper):
 
     @staticmethod
     def _require_choice(kind: str, value: str, allowed: List[str]) -> None:
-        if value not in allowed:
-            raise ValueError(f"{kind} {value} is not supported on this device")
+        choice(kind, value, tuple(allowed))
 
     def _route_level(self, level: str) -> str:
         self._require_choice("level", level, self._ROUTE_LEVELS)
@@ -387,7 +388,7 @@ class IsisMapper(BaseFeatureMapper):
     # -----------------------------------------------------------------------
 
     def _interface(self, iface: str) -> List[str]:
-        return BASE + ["interface", iface]
+        return BASE + ["interface", interface_name("interface", iface)]
 
     def get_interface_path(self, iface: str) -> List[str]:
         return self._interface(iface)

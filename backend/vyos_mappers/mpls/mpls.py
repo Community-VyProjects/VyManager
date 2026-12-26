@@ -9,6 +9,9 @@ without it.
 """
 
 from typing import Any, Dict, List
+
+from vyos_builders.value_checks import interface_name
+
 from ..base import BaseFeatureMapper
 
 BASE = ["protocols", "mpls"]
@@ -35,7 +38,7 @@ class MplsMapper(BaseFeatureMapper):
     # -----------------------------------------------------------------------
 
     def get_interface_path(self, iface: str) -> List[str]:
-        return BASE + ["interface", iface]
+        return BASE + ["interface", interface_name("interface", iface)]
 
     # -----------------------------------------------------------------------
     # Global — Parameters
@@ -70,11 +73,14 @@ class MplsMapper(BaseFeatureMapper):
     # LDP — Interfaces
     # -----------------------------------------------------------------------
 
+    def _ldp_interface(self, iface: str) -> List[str]:
+        return LDP + ["interface", interface_name("ldp interface", iface)]
+
     def get_ldp_interface_path(self, iface: str) -> List[str]:
-        return LDP + ["interface", iface]
+        return self._ldp_interface(iface)
 
     def get_ldp_interface_disable_hello_path(self, iface: str) -> List[str]:
-        return LDP + ["interface", iface, "disable-establish-hello"]
+        return self._ldp_interface(iface) + ["disable-establish-hello"]
 
     # -----------------------------------------------------------------------
     # LDP — Neighbors

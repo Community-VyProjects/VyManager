@@ -21,6 +21,9 @@ import binascii
 import re
 from typing import Any, Dict, FrozenSet, List, Tuple
 
+from vyos_builders.value_checks import DESCRIPTION_MAX_LENGTH, choice, number
+from vyos_builders.value_checks import description as description_value
+
 from ..base import BaseFeatureMapper
 
 BASE = ["interfaces", "wireguard"]
@@ -61,9 +64,7 @@ RANGES: Dict[str, Dict[str, int]] = {
 IPV6_MIN_MTU = 1280
 
 # Lab regexes: description ``.{0,255}``, peer ``[^ ]{1,100}``.
-DESCRIPTION_MAX = 255
 PEER_NAME_MAX = 100
-_DESCRIPTION = re.compile(r".{0,255}")
 _PEER_NAME = re.compile(r"[^ ]{1,100}")
 
 # Lab key validator: ``base64 --decoded-len 32``.
@@ -82,17 +83,8 @@ _LABELS: Dict[str, str] = {
 }
 
 
-def number(value: str, label: str, bounds: Dict[str, int]) -> str:
-    """A numeric leaf: ASCII digits inside the lab range."""
-    if not value.isascii() or not value.isdigit():
-        raise ValueError(f"Invalid {label.lower()}")
-    if not bounds["min"] <= int(value) <= bounds["max"]:
-        raise ValueError(f"{label} must be {bounds['min']}-{bounds['max']}")
-    return value
-
-
 def _n(value: str, key: str) -> str:
-    return number(value, _LABELS[key], RANGES[key])
+    return number(_LABELS[key], value, RANGES[key])
 
 
 def _key(value: str, label: str) -> str:
@@ -109,18 +101,6 @@ def _adjust_mss(value: str) -> str:
     """``clamp-mss-to-pmtu`` or a number in the lab range."""
     if value not in ADJUST_MSS_VALUES:
         _n(value, "adjust_mss")
-    return value
-
-
-def _choice(value: str, label: str, allowed: Tuple[str, ...]) -> str:
-    if value not in allowed:
-        raise ValueError(f"{label} must be one of {', '.join(allowed)}")
-    return value
-
-
-def _description(value: str) -> str:
-    if not _DESCRIPTION.fullmatch(value):
-        raise ValueError(f"Description must be at most {DESCRIPTION_MAX} characters on one line")
     return value
 
 
@@ -187,7 +167,7 @@ class WireGuardMapper(BaseFeatureMapper):
     def limits(self) -> Dict[str, int]:
         """Lengths, key size and the IPv6 MTU floor both labs enforce."""
         return {
-            "description_max": DESCRIPTION_MAX,
+            "description_max": DESCRIPTION_MAX_LENGTH,
             "peer_name_max": PEER_NAME_MAX,
             "ipv6_min_mtu": IPV6_MIN_MTU,
             "key_bytes": KEY_BYTES,
@@ -205,7 +185,7 @@ class WireGuardMapper(BaseFeatureMapper):
         return BASE + [interface, "address", address]
 
     def get_interface_description(self, interface: str, description: str) -> List[str]:
-        return BASE + [interface, "description", _description(description)]
+        return BASE + [interface, "description", description_value(description)]
 
     def get_interface_description_delete(self, interface: str) -> List[str]:
         return BASE + [interface, "description"]
@@ -315,7 +295,7 @@ class WireGuardMapper(BaseFeatureMapper):
     def get_interface_ip_source_validation(self, interface: str, mode: str) -> List[str]:
         return BASE + [
             interface, "ip", "source-validation",
-            _choice(mode, "Source validation", SOURCE_VALIDATION_VALUES),
+            choice("Source validation", mode, SOURCE_VALIDATION_VALUES),
         ]
 
     def get_interface_ip_source_validation_delete(self, interface: str) -> List[str]:
@@ -326,7 +306,7 @@ class WireGuardMapper(BaseFeatureMapper):
     # ========================================================================
 
     def get_interface_ipv6_accept_dad(self, interface: str, value: str) -> List[str]:
-        return BASE + [interface, "ipv6", "accept-dad", _choice(value, "Accept DAD", ACCEPT_DAD_VALUES)]
+        return BASE + [interface, "ipv6", "accept-dad", choice("Accept DAD", value, ACCEPT_DAD_VALUES)]
 
     def get_interface_ipv6_accept_dad_delete(self, interface: str) -> List[str]:
         return BASE + [interface, "ipv6", "accept-dad"]
@@ -365,7 +345,7 @@ class WireGuardMapper(BaseFeatureMapper):
     def get_interface_ipv6_source_validation(self, interface: str, mode: str) -> List[str]:
         return BASE + [
             interface, "ipv6", "source-validation",
-            _choice(mode, "Source validation", SOURCE_VALIDATION_VALUES),
+            choice("Source validation", mode, SOURCE_VALIDATION_VALUES),
         ]
 
     def get_interface_ipv6_source_validation_delete(self, interface: str) -> List[str]:
@@ -420,7 +400,7 @@ class WireGuardMapper(BaseFeatureMapper):
         return self.get_peer_path(interface, peer) + ["persistent-keepalive"]
 
     def get_peer_description(self, interface: str, peer: str, description: str) -> List[str]:
-        return self.get_peer_path(interface, peer) + ["description", _description(description)]
+        return self.get_peer_path(interface, peer) + ["description", description_value(description)]
 
     def get_peer_description_delete(self, interface: str, peer: str) -> List[str]:
         return self.get_peer_path(interface, peer) + ["description"]

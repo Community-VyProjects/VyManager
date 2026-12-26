@@ -402,3 +402,59 @@ def test_gates_read_the_mapper_not_the_version(monkeypatch):
     builder = StaticRoutesBatchBuilder(version="1.4")
     builder.set_ipv4_route_next_hop_segments("198.51.100.0/24", "192.0.2.1", "fc00::1")
     assert builder.get_operations()[0]["path"][-2:] == ["segments", "fc00::1"]
+
+
+BAD_INTERFACE_NAMES = ["eth 0", "eth0,x", "eth'0", 'eth"0', "eth\n0", "eth0\x00", ""]
+
+
+def _interface_positions(method):
+    """Argument positions of a builder op that hold an interface name."""
+    names = list(inspect.signature(getattr(StaticRoutesBatchBuilder, method)).parameters)[1:]
+    return [
+        index
+        for index, name in enumerate(names)
+        if name in ("interface", "dhcp_interface") or (name == "value" and method.endswith("_interface"))
+    ]
+
+
+def _interface_rows(version):
+    """(method, args, position) for every interface argument of every golden row of the version."""
+    return [
+        (method, args, position)
+        for method, args, _op, _path in CASES_BOTH + (CASES_1_4 if version == "1.4" else CASES_1_5)
+        for position in _interface_positions(method)
+    ]
+
+
+def test_interface_rows_cover_the_lab_interface_leaves():
+    for version, minimum in (("1.4", 40), ("1.5", 40)):
+        methods = {method for method, _args, _position in _interface_rows(version)}
+        assert len(methods) >= minimum, sorted(methods)
+        assert {method.split("_", 1)[0] for method in methods} == {"set", "delete"}
+    assert {
+        "set_ipv4_route_interface", "set_ipv4_route_dhcp_interface", "set_ipv4_route_next_hop_interface",
+        "set_ipv6_route_interface", "set_ipv6_route_next_hop_interface", "set_table_ipv4_route_interface",
+        "set_table_ipv4_route_dhcp_interface", "set_table_ipv6_route_next_hop_interface", "set_arp_interface",
+        "set_arp_entry", "set_mroute_interface", "set_neighbor_proxy_arp", "set_neighbor_proxy_nd",
+        "delete_mroute_interface", "delete_arp_interface",
+    } <= {method for method, _args, _position in _interface_rows("1.5")}
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+@pytest.mark.parametrize("bad", BAD_INTERFACE_NAMES)
+def test_every_interface_argument_refuses_a_name_that_is_not_one_cli_word(version, bad):
+    for method, args, position in _interface_rows(version):
+        builder = StaticRoutesBatchBuilder(version)
+        changed = args[:position] + (bad,) + args[position + 1:]
+        with pytest.raises(ValueError, match="must be an interface name$"):
+            getattr(builder, method)(*changed)
+        assert builder.get_operations() == [], method
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+@pytest.mark.parametrize("iface", ["pim6reg", "eth0.100", "pod-test"])
+def test_every_interface_argument_takes_any_existing_interface(version, iface):
+    for method, args, position in _interface_rows(version):
+        builder = StaticRoutesBatchBuilder(version)
+        getattr(builder, method)(*(args[:position] + (iface,) + args[position + 1:]))
+        assert iface in builder.get_operations()[0]["path"], method

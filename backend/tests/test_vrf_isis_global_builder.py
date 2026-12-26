@@ -343,3 +343,22 @@ def test_bare_node_is_configured(bare):
     assert isis["raw_config"] == {}
     assert isis["config"]["enabled"] is True
     assert isis["config"]["interfaces"] == []
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+@pytest.mark.parametrize("verb", ["set", "delete"])
+@pytest.mark.parametrize("name", ["eth 0", "eth0,eth1", "eth'0", 'eth"0', "eth0\x07"])
+def test_interface_name_is_checked_below_a_vrf(version, verb, name):
+    """The VRF op runs the global builder, so the global mapper checks the name."""
+    builder = VrfBatchBuilder(version)
+    with pytest.raises(ValueError, match="^interface must be an interface name$"):
+        getattr(builder, f"{verb}_vrf_isis_interface")(VRF, name)
+    assert builder.get_operations() == []
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+@pytest.mark.parametrize("verb", ["set", "delete"])
+def test_existing_interface_outside_the_template_regex_passes_below_a_vrf(version, verb):
+    builder = VrfBatchBuilder(version)
+    getattr(builder, f"{verb}_vrf_isis_interface")(VRF, "pim6reg")
+    assert builder.get_operations() == [{"op": verb, "path": PREFIX + ["protocols", "isis"] + ["interface", "pim6reg"]}]

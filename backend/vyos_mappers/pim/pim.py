@@ -3,7 +3,8 @@ PIM Command Mapper
 
 Handles command path generation for protocols pim configuration.
 The protocols pim templates are the same on VyOS 1.4 and 1.5, so one class
-holds every command and the registry returns it for both.
+holds every command and the registry returns it for both. An interface name
+that cannot be one CLI word raises ValueError.
 
 Config tree:
   protocols pim/
@@ -47,6 +48,8 @@ Config tree:
 
 from typing import Any, Dict, List
 
+from vyos_builders.value_checks import interface_name
+
 from ..base import BaseFeatureMapper
 from .config_parse import parse_config as parse_pim_config
 
@@ -59,6 +62,9 @@ class PimMapper(BaseFeatureMapper):
 
     def _base(self) -> List[str]:
         return ["protocols", "pim"]
+
+    def _interface(self, iface: str) -> List[str]:
+        return self._base() + ["interface", interface_name("interface", iface)]
 
     # ========================================================================
     # Global Paths
@@ -170,74 +176,74 @@ class PimMapper(BaseFeatureMapper):
     # ========================================================================
 
     def get_interface(self, iface: str) -> List[str]:
-        return self._base() + ["interface", iface]
+        return self._interface(iface)
 
     def get_interface_bfd(self, iface: str) -> List[str]:
-        return self._base() + ["interface", iface, "bfd"]
+        return self._interface(iface) + ["bfd"]
 
     def get_interface_bfd_profile(self, iface: str, value: str) -> List[str]:
-        return self._base() + ["interface", iface, "bfd", "profile", value]
+        return self._interface(iface) + ["bfd", "profile", value]
 
     def get_interface_bfd_profile_delete(self, iface: str) -> List[str]:
-        return self._base() + ["interface", iface, "bfd", "profile"]
+        return self._interface(iface) + ["bfd", "profile"]
 
     def get_interface_dr_priority(self, iface: str, value: str) -> List[str]:
-        return self._base() + ["interface", iface, "dr-priority", value]
+        return self._interface(iface) + ["dr-priority", value]
 
     def get_interface_dr_priority_delete(self, iface: str) -> List[str]:
-        return self._base() + ["interface", iface, "dr-priority"]
+        return self._interface(iface) + ["dr-priority"]
 
     def get_interface_hello(self, iface: str, value: str) -> List[str]:
-        return self._base() + ["interface", iface, "hello", value]
+        return self._interface(iface) + ["hello", value]
 
     def get_interface_hello_delete(self, iface: str) -> List[str]:
-        return self._base() + ["interface", iface, "hello"]
+        return self._interface(iface) + ["hello"]
 
     def get_interface_no_bsm(self, iface: str) -> List[str]:
-        return self._base() + ["interface", iface, "no-bsm"]
+        return self._interface(iface) + ["no-bsm"]
 
     def get_interface_no_unicast_bsm(self, iface: str) -> List[str]:
-        return self._base() + ["interface", iface, "no-unicast-bsm"]
+        return self._interface(iface) + ["no-unicast-bsm"]
 
     def get_interface_passive(self, iface: str) -> List[str]:
-        return self._base() + ["interface", iface, "passive"]
+        return self._interface(iface) + ["passive"]
 
     def get_interface_source_address(self, iface: str, value: str) -> List[str]:
-        return self._base() + ["interface", iface, "source-address", value]
+        return self._interface(iface) + ["source-address", value]
 
     def get_interface_source_address_delete(self, iface: str) -> List[str]:
-        return self._base() + ["interface", iface, "source-address"]
+        return self._interface(iface) + ["source-address"]
 
     # ========================================================================
     # Interface IGMP Paths
     # ========================================================================
 
     def get_interface_igmp(self, iface: str) -> List[str]:
-        return self._base() + ["interface", iface, "igmp"]
+        return self._interface(iface) + ["igmp"]
 
     def get_interface_igmp_disable(self, iface: str) -> List[str]:
-        return self._base() + ["interface", iface, "igmp", "disable"]
+        return self._interface(iface) + ["igmp", "disable"]
 
     def get_interface_igmp_join(self, iface: str, group: str) -> List[str]:
-        return self._base() + ["interface", iface, "igmp", "join", group]
+        return self._interface(iface) + ["igmp", "join", group]
 
     def get_interface_igmp_join_source(self, iface: str, group: str, source: str) -> List[str]:
-        return self._base() + ["interface", iface, "igmp", "join", group, "source-address", source]
+        return self._interface(iface) + ["igmp", "join", group, "source-address", source]
 
     def get_interface_igmp_query_interval(self, iface: str, value: str) -> List[str]:
-        return self._base() + ["interface", iface, "igmp", "query-interval", value]
+        return self._interface(iface) + ["igmp", "query-interval", value]
 
     def get_interface_igmp_query_interval_delete(self, iface: str) -> List[str]:
-        return self._base() + ["interface", iface, "igmp", "query-interval"]
+        return self._interface(iface) + ["igmp", "query-interval"]
 
     def get_interface_igmp_query_max_response_time(self, iface: str, value: str) -> List[str]:
-        return self._base() + ["interface", iface, "igmp", "query-max-response-time", value]
+        return self._interface(iface) + ["igmp", "query-max-response-time", value]
 
     def get_interface_igmp_query_max_response_time_delete(self, iface: str) -> List[str]:
-        return self._base() + ["interface", iface, "igmp", "query-max-response-time"]
+        return self._interface(iface) + ["igmp", "query-max-response-time"]
 
     def get_interface_igmp_version(self, iface: str, value: str) -> List[str]:
-        return self._base() + ["interface", iface, "igmp", "version", value]
+        return self._interface(iface) + ["igmp", "version", value]
 
     def get_interface_igmp_version_delete(self, iface: str) -> List[str]:
-        return self._base() + ["interface", iface, "igmp", "version"]
+        return self._interface(iface) + ["igmp", "version"]

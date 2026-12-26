@@ -10,12 +10,20 @@ that need the whole rule (an action, goto/continue above the rule number,
 exclusive leaves) are the client's: the builder sees one op at a time.
 """
 
-import ipaddress
-import re
 from typing import Any, Dict, List, Tuple, cast
 
 from vyos_builders.base import BatchBuilder
-from vyos_builders.value_checks import DESCRIPTION_MAX_LENGTH, choice, vrf_name, word
+from vyos_builders.value_checks import (
+    DESCRIPTION_MAX_LENGTH,
+    choice,
+    ip_address,
+    ipv4_address,
+    ipv6_address,
+    number,
+    route_map_name,
+    vrf_name,
+    word,
+)
 from vyos_builders.value_checks import description as _description
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.route_map.route_map import (
@@ -61,37 +69,26 @@ RANGES: Dict[str, Dict[str, int]] = {
     "evpn_rd_asn4_value": {"min": 0, "max": 65535},
 }
 
-# Lab route-map name regex.
-_NAME = re.compile(r"[-_a-zA-Z0-9][\w\-\.\+]*", re.ASCII)
-# ASCII: a Unicode digit is not a number the lab takes.
-_DECIMAL = re.compile(r"\d{1,10}", re.ASCII)
-_AS_LIST = re.compile(r"\d{1,10}(?: \d{1,10})*", re.ASCII)
-_METRIC = re.compile(r"[+-]?(?:\d{1,10}|rtt)", re.ASCII)
-_COMMUNITY = re.compile(r"(\d{1,5}):(\d{1,5})", re.ASCII)
-_LARGE_COMMUNITY = re.compile(r"(\d{1,10}):(\d{1,10}):(\d{1,10})", re.ASCII)
-
-
-def _in_range(label: str, value: str, low: int, high: int) -> str:
-    if not _DECIMAL.fullmatch(value) or not low <= int(value) <= high:
-        raise ValueError(f"{label} must be a number from {low} to {high}")
-    return value
-
 
 def _number(key: str, label: str, value: str) -> str:
-    bounds = RANGES[key]
-    return _in_range(label, value, bounds["min"], bounds["max"])
+    return number(label, value, RANGES[key])
 
 
 def _part(key: str, value: str) -> bool:
-    bounds = RANGES[key]
-    return bounds["min"] <= int(value) <= bounds["max"]
+    """Whether one part of a composite value is a number inside RANGES[key]."""
+    try:
+        number(key, value, RANGES[key])
+    except ValueError:
+        return False
+    return True
 
 
-def _name(value: str, label: str = "route-map name") -> str:
-    if not _NAME.fullmatch(value):
-        raise ValueError(f"{label} must start with a letter, digit, hyphen or underscore "
-                         "and contain only letters, digits, hyphens, underscores, dots and plus signs")
-    return value
+def _is_ipv4(value: str) -> bool:
+    try:
+        ipv4_address("address", value)
+    except ValueError:
+        return False
+    return True
 
 
 def _route_distinguisher(value: str) -> str:
@@ -101,19 +98,11 @@ def _route_distinguisher(value: str) -> str:
     65536-4294967295, NN 0-65535) or ``IPv4:NN`` (NN 0-65535).
     """
     head, sep, tail = value.rpartition(":")
-    ok = False
-    if sep and _DECIMAL.fullmatch(tail):
-        if _DECIMAL.fullmatch(head):
-            ok = (_part("extcommunity_asn", head) and _part("extcommunity_asn_value", tail)) or (
-                _part("evpn_rd_asn4", head) and _part("evpn_rd_asn4_value", tail)
-            )
-        else:
-            try:
-                ipaddress.IPv4Address(head)
-                ok = _part("extcommunity_ip_value", tail)
-            except ValueError:
-                ok = False
-    if not ok:
+    if not sep or not (
+        (_part("extcommunity_asn", head) and _part("extcommunity_asn_value", tail))
+        or (_part("evpn_rd_asn4", head) and _part("evpn_rd_asn4_value", tail))
+        or (_is_ipv4(head) and _part("extcommunity_ip_value", tail))
+    ):
         raise ValueError(
             f"match evpn rd must be ASN:NN (0-65535:0-{U32_MAX}), ASN4:NN (65536-{U32_MAX}:0-65535) "
             "or IPv4:NN (0-65535)"
@@ -121,37 +110,9 @@ def _route_distinguisher(value: str) -> str:
     return value
 
 
-def _ipv4(label: str, value: str) -> str:
-    try:
-        ipaddress.IPv4Address(value)
-    except ValueError:
-        raise ValueError(f"{label} must be an IPv4 address") from None
-    return value
-
-
-def _ipv6(label: str, value: str) -> str:
-    try:
-        if "%" in value:
-            raise ValueError
-        ipaddress.IPv6Address(value)
-    except ValueError:
-        raise ValueError(f"{label} must be an IPv6 address") from None
-    return value
-
-
-def _ip(label: str, value: str) -> str:
-    try:
-        if "%" in value:
-            raise ValueError
-        ipaddress.ip_address(value)
-    except ValueError:
-        raise ValueError(f"{label} must be an IPv4 or IPv6 address") from None
-    return value
-
-
 def _as_list(label: str, value: str) -> str:
     """One value holding space-separated AS numbers (the lab rejects commas)."""
-    if not _AS_LIST.fullmatch(value) or not all(_part("as_number", asn) for asn in value.split(" ")):
+    if not all(_part("as_number", asn) for asn in value.split(" ")):
         raise ValueError(f"{label} must be AS numbers from 1 to {U32_MAX} separated by spaces")
     return value
 
@@ -162,17 +123,15 @@ def _ip_access_list(label: str, value: str) -> str:
 
 
 def _metric(value: str) -> str:
-    digits = value.lstrip("+-")
-    if not _METRIC.fullmatch(value) or (digits != "rtt" and not _part("metric", digits)):
+    amount = value[1:] if value[:1] in ("+", "-") else value
+    if amount != "rtt" and not _part("metric", amount):
         raise ValueError(f"set metric must be [+-]0-{U32_MAX} or [+-]rtt")
     return value
 
 
 def _bandwidth(value: str, keywords: Tuple[str, ...]) -> str:
-    if value in keywords:
-        return value
-    bounds = RANGES["extcommunity_bandwidth"]
-    if not _DECIMAL.fullmatch(value) or not bounds["min"] <= int(value) <= bounds["max"]:
+    if value not in keywords and not _part("extcommunity_bandwidth", value):
+        bounds = RANGES["extcommunity_bandwidth"]
         raise ValueError(
             f"set extcommunity bandwidth must be {bounds['min']}-{bounds['max']} or one of: {', '.join(keywords)}"
         )
@@ -182,17 +141,10 @@ def _bandwidth(value: str, keywords: Tuple[str, ...]) -> str:
 def _extcommunity(label: str, value: str) -> str:
     """``ASN:NN`` (0-65535:0-4294967295) or ``IPv4:NN`` (0-65535)."""
     head, sep, tail = value.rpartition(":")
-    ok = False
-    if sep and _DECIMAL.fullmatch(tail):
-        if _DECIMAL.fullmatch(head):
-            ok = _part("extcommunity_asn", head) and _part("extcommunity_asn_value", tail)
-        else:
-            try:
-                ipaddress.IPv4Address(head)
-                ok = _part("extcommunity_ip_value", tail)
-            except ValueError:
-                ok = False
-    if not ok:
+    if not sep or not (
+        (_part("extcommunity_asn", head) and _part("extcommunity_asn_value", tail))
+        or (_is_ipv4(head) and _part("extcommunity_ip_value", tail))
+    ):
         raise ValueError(f"{label} must be ASN:NN (0-65535:0-{U32_MAX}) or IPv4:NN (0-65535)")
     return value
 
@@ -200,15 +152,15 @@ def _extcommunity(label: str, value: str) -> str:
 def _community(label: str, value: str, well_known: Tuple[str, ...]) -> str:
     if value in well_known:
         return value
-    match = _COMMUNITY.fullmatch(value)
-    if not match or not all(_part("community_part", part) for part in match.groups()):
+    parts = value.split(":")
+    if len(parts) != 2 or not all(_part("community_part", part) for part in parts):
         raise ValueError(f"{label} must be AA:NN (0-65535:0-65535) or a well-known community")
     return value
 
 
 def _large_community(label: str, value: str) -> str:
-    match = _LARGE_COMMUNITY.fullmatch(value)
-    if not match or not all(_part("large_community_part", part) for part in match.groups()):
+    parts = value.split(":")
+    if len(parts) != 3 or not all(_part("large_community_part", part) for part in parts):
         raise ValueError(f"{label} must be GA:LD1:LD2 with each part 0-{U32_MAX}")
     return value
 
@@ -228,7 +180,7 @@ class RouteMapBatchBuilder(BatchBuilder):
         return cast(RouteMapMapper, self.mappers[self.mapper_key])
 
     def _map(self, name: str) -> RouteMapMapper:
-        _name(name)
+        route_map_name("route-map name", name)
         return self._mapper()
 
     def _rule(self, name: str, rule: str) -> RouteMapMapper:
@@ -288,7 +240,7 @@ class RouteMapBatchBuilder(BatchBuilder):
         return self.add_delete(self._rule(name, rule).get_rule_action_path(name, rule))
 
     def set_rule_call(self, name: str, rule: str, call_map: str) -> "RouteMapBatchBuilder":
-        return self.add_set(self._rule(name, rule).get_rule_call(name, rule, _name(call_map, "call")))
+        return self.add_set(self._rule(name, rule).get_rule_call(name, rule, route_map_name("call", call_map)))
 
     def delete_rule_call(self, name: str, rule: str) -> "RouteMapBatchBuilder":
         return self.add_delete(self._rule(name, rule).get_rule_call_path(name, rule))
@@ -398,7 +350,7 @@ class RouteMapBatchBuilder(BatchBuilder):
         return self.add_delete(self._rule(name, rule).get_match_origin_path(name, rule))
 
     def set_match_peer(self, name: str, rule: str, peer: str) -> "RouteMapBatchBuilder":
-        return self.add_set(self._rule(name, rule).get_match_peer(name, rule, _ip("match peer", peer)))
+        return self.add_set(self._rule(name, rule).get_match_peer(name, rule, ip_address("match peer", peer)))
 
     def delete_match_peer(self, name: str, rule: str) -> "RouteMapBatchBuilder":
         return self.add_delete(self._rule(name, rule).get_match_peer_path(name, rule))
@@ -465,7 +417,7 @@ class RouteMapBatchBuilder(BatchBuilder):
     def set_match_evpn_vni(self, name: str, rule: str, vni: str) -> "RouteMapBatchBuilder":
         mapper = self._rule(name, rule)
         low, high = mapper.evpn_vni_range()
-        return self.add_set(mapper.get_match_evpn_vni(name, rule, _in_range("match evpn vni", vni, low, high)))
+        return self.add_set(mapper.get_match_evpn_vni(name, rule, number("match evpn vni", vni, {"min": low, "max": high})))
 
     def delete_match_evpn_vni(self, name: str, rule: str) -> "RouteMapBatchBuilder":
         return self.add_delete(self._rule(name, rule).get_match_evpn_vni_path(name, rule))
@@ -548,7 +500,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_match_ip_nexthop_address(self, name: str, rule: str, address: str) -> "RouteMapBatchBuilder":
         mapper = self._rule(name, rule)
-        value = _ipv4("match ip nexthop address", address)
+        value = ipv4_address("match ip nexthop address", address)
         return self.add_set(mapper.get_match_ip_nexthop_address(name, rule, value))
 
     def delete_match_ip_nexthop_address(self, name: str, rule: str) -> "RouteMapBatchBuilder":
@@ -592,7 +544,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_match_ipv6_nexthop_address(self, name: str, rule: str, address: str) -> "RouteMapBatchBuilder":
         mapper = self._rule(name, rule)
-        value = _ipv6("match ipv6 nexthop address", address)
+        value = ipv6_address("match ipv6 nexthop address", address)
         return self.add_set(mapper.get_match_ipv6_nexthop_address(name, rule, value))
 
     def delete_match_ipv6_nexthop_address(self, name: str, rule: str) -> "RouteMapBatchBuilder":
@@ -882,7 +834,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_aggregator_ip(self, name: str, rule: str, ip: str) -> "RouteMapBatchBuilder":
         mapper = self._rule(name, rule)
-        return self.add_set(mapper.get_set_aggregator_ip(name, rule, _ipv4("set aggregator ip", ip)))
+        return self.add_set(mapper.get_set_aggregator_ip(name, rule, ipv4_address("set aggregator ip", ip)))
 
     def delete_set_aggregator_ip(self, name: str, rule: str) -> "RouteMapBatchBuilder":
         return self.add_delete(self._rule(name, rule).get_set_aggregator_ip_path(name, rule))
@@ -904,7 +856,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_originator_id(self, name: str, rule: str, originator_id: str) -> "RouteMapBatchBuilder":
         mapper = self._rule(name, rule)
-        value = _ipv4("set originator-id", originator_id)
+        value = ipv4_address("set originator-id", originator_id)
         return self.add_set(mapper.get_set_originator_id(name, rule, value))
 
     def delete_set_originator_id(self, name: str, rule: str) -> "RouteMapBatchBuilder":
@@ -926,7 +878,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_ip_nexthop(self, name: str, rule: str, nexthop: str) -> "RouteMapBatchBuilder":
         mapper = self._rule(name, rule)
-        return self.add_set(mapper.get_set_ip_nexthop(name, rule, _ipv4("set ip-next-hop", nexthop)))
+        return self.add_set(mapper.get_set_ip_nexthop(name, rule, ipv4_address("set ip-next-hop", nexthop)))
 
     def set_ip_nexthop_peer_address(self, name: str, rule: str) -> "RouteMapBatchBuilder":
         return self.add_set(self._rule(name, rule).get_set_ip_nexthop_peer_address(name, rule))
@@ -943,7 +895,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_ipv6_nexthop_global(self, name: str, rule: str, nexthop: str) -> "RouteMapBatchBuilder":
         mapper = self._rule(name, rule)
-        value = _ipv6("set ipv6-next-hop global", nexthop)
+        value = ipv6_address("set ipv6-next-hop global", nexthop)
         return self.add_set(mapper.get_set_ipv6_nexthop_global(name, rule, value))
 
     def delete_set_ipv6_nexthop_global(self, name: str, rule: str) -> "RouteMapBatchBuilder":
@@ -951,7 +903,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_ipv6_nexthop_local(self, name: str, rule: str, nexthop: str) -> "RouteMapBatchBuilder":
         mapper = self._rule(name, rule)
-        value = _ipv6("set ipv6-next-hop local", nexthop)
+        value = ipv6_address("set ipv6-next-hop local", nexthop)
         return self.add_set(mapper.get_set_ipv6_nexthop_local(name, rule, value))
 
     def delete_set_ipv6_nexthop_local(self, name: str, rule: str) -> "RouteMapBatchBuilder":
@@ -989,7 +941,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_evpn_gateway_ipv4(self, name: str, rule: str, gateway: str) -> "RouteMapBatchBuilder":
         mapper = self._rule(name, rule)
-        value = _ipv4("set evpn gateway ipv4", gateway)
+        value = ipv4_address("set evpn gateway ipv4", gateway)
         return self.add_set(mapper.get_set_evpn_gateway_ipv4(name, rule, value))
 
     def delete_set_evpn_gateway_ipv4(self, name: str, rule: str) -> "RouteMapBatchBuilder":
@@ -997,7 +949,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_evpn_gateway_ipv6(self, name: str, rule: str, gateway: str) -> "RouteMapBatchBuilder":
         mapper = self._rule(name, rule)
-        value = _ipv6("set evpn gateway ipv6", gateway)
+        value = ipv6_address("set evpn gateway ipv6", gateway)
         return self.add_set(mapper.get_set_evpn_gateway_ipv6(name, rule, value))
 
     def delete_set_evpn_gateway_ipv6(self, name: str, rule: str) -> "RouteMapBatchBuilder":
@@ -1029,7 +981,7 @@ class RouteMapBatchBuilder(BatchBuilder):
         return self.add_delete(self._rule(name, rule).get_set_metric_type_path(name, rule))
 
     def set_src(self, name: str, rule: str, src: str) -> "RouteMapBatchBuilder":
-        return self.add_set(self._rule(name, rule).get_set_src(name, rule, _ip("set src", src)))
+        return self.add_set(self._rule(name, rule).get_set_src(name, rule, ip_address("set src", src)))
 
     def delete_set_src(self, name: str, rule: str) -> "RouteMapBatchBuilder":
         return self.add_delete(self._rule(name, rule).get_set_src_path(name, rule))
@@ -1037,7 +989,7 @@ class RouteMapBatchBuilder(BatchBuilder):
     def set_table(self, name: str, rule: str, table: str) -> "RouteMapBatchBuilder":
         mapper = self._rule(name, rule)
         low, high = mapper.table_range()
-        return self.add_set(mapper.get_set_table(name, rule, _in_range("set table", table, low, high)))
+        return self.add_set(mapper.get_set_table(name, rule, number("set table", table, {"min": low, "max": high})))
 
     def delete_set_table(self, name: str, rule: str) -> "RouteMapBatchBuilder":
         return self.add_delete(self._rule(name, rule).get_set_table_path(name, rule))

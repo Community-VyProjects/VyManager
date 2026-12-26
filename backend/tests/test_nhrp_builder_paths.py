@@ -253,11 +253,11 @@ def test_pass_phrase_accepted(version, secret):
 
 
 @pytest.mark.parametrize("value, message", [
-    ("0", "Holding time must be 1-65000"),
-    ("65001", "Holding time must be 1-65000"),
-    ("ten", "Invalid holding time"),
-    ("-1", "Invalid holding time"),
-    ("٣", "Invalid holding time"),
+    ("0", "Holding time must be a number from 1 to 65000"),
+    ("65001", "Holding time must be a number from 1 to 65000"),
+    ("ten", "Holding time must be a number from 1 to 65000"),
+    ("-1", "Holding time must be a number from 1 to 65000"),
+    ("٣", "Holding time must be a number from 1 to 65000"),
 ])
 def test_1_5_hold_time_range(value, message):
     builder = NhrpBatchBuilder(version="1.5")
@@ -272,9 +272,9 @@ def test_1_4_hold_time_has_no_lab_validator():
 
 
 @pytest.mark.parametrize("value, message", [
-    ("67", "MTU must be 68-16000"),
-    ("16001", "MTU must be 68-16000"),
-    ("big", "Invalid MTU"),
+    ("67", "MTU must be a number from 68 to 16000"),
+    ("16001", "MTU must be a number from 68 to 16000"),
+    ("big", "MTU must be a number from 68 to 16000"),
 ])
 def test_mtu_range(value, message):
     with pytest.raises(ValueError, match=f"^{message}$"):
@@ -284,12 +284,14 @@ def test_mtu_range(value, message):
 
 
 @pytest.mark.parametrize("value, message", [
-    ("0", "Network ID must be 1-4294967295"),
-    ("4294967296", "Network ID must be 1-4294967295"),
-    ("abc", "Invalid network ID"),
-    ("-1", "Invalid network ID"),
-    ("1.5", "Invalid network ID"),
-    ("٣", "Invalid network ID"),
+    ("0", "Network ID must be a number from 1 to 4294967295"),
+    ("4294967296", "Network ID must be a number from 1 to 4294967295"),
+    ("abc", "Network ID must be a number from 1 to 4294967295"),
+    # The lab takes a leading zero; the shared number check refuses it.
+    ("007", "Network ID must be a number from 1 to 4294967295"),
+    ("-1", "Network ID must be a number from 1 to 4294967295"),
+    ("1.5", "Network ID must be a number from 1 to 4294967295"),
+    ("٣", "Network ID must be a number from 1 to 4294967295"),
 ])
 def test_network_id_range(value, message):
     """The 1.5 commit rejects these; the template has no validator."""
@@ -299,7 +301,7 @@ def test_network_id_range(value, message):
     assert builder.get_operations() == []
 
 
-@pytest.mark.parametrize("value", ["1", "007", "4294967295"])
+@pytest.mark.parametrize("value", ["1", "7", "4294967295"])
 def test_network_id_accepted(value):
     assert _run("1.5", "set_network_id", ("tun0", value)) == [("set", TUN + ["network-id", value])]
 
@@ -328,7 +330,9 @@ def test_1_5_multicast_is_multi():
 ])
 def test_multicast_value_follows_the_lab(version, value):
     builder = NhrpBatchBuilder(version=version)
-    with pytest.raises(ValueError, match="^Invalid multicast value$"):
+    # 1.4 takes two keywords; 1.5 takes ``dynamic`` or an address.
+    detail = "Invalid multicast value" if version == "1.4" else "Multicast value must be an IPv4 or IPv6 address"
+    with pytest.raises(ValueError, match=f"^{detail}$"):
         builder.set_multicast("tun0", value)
     assert builder.get_operations() == []
 
@@ -346,27 +350,27 @@ def test_multicast_delete_does_not_check_the_value(version, value, set_rejects):
     ]
     builder = NhrpBatchBuilder(version=version)
     if set_rejects:
-        with pytest.raises(ValueError, match="^Invalid multicast value$"):
+        with pytest.raises(ValueError, match="^Multicast value must be an IPv4 or IPv6 address$"):
             builder.set_multicast("tun0", value)
     else:
         builder.set_multicast("tun0", value)
 
 
 @pytest.mark.parametrize("method, args, message", [
-    ("set_map", ("tun0", "10.0.0.0/24"), "Invalid map tunnel IP"),
-    ("set_map", ("tun0", "local"), "Invalid map tunnel IP"),
-    ("set_map", ("tun0", "2001:db8::1"), "Invalid map tunnel IP"),
-    ("set_map_nbma", ("tun0", "host", "192.0.2.1"), "Invalid map tunnel IP"),
-    ("set_map_nbma", ("tun0", "2001:db8::1", "192.0.2.1"), "Invalid map tunnel IP"),
-    ("set_map_nbma", ("tun0", "10.0.0.1", "dynamic"), "Invalid map NBMA address"),
-    ("set_map_nbma", ("tun0", "10.0.0.1", "hub.example.com"), "Invalid map NBMA address"),
-    ("set_map_nbma", ("tun0", "10.0.0.1", "2001:db8::2"), "Invalid map NBMA address"),
-    ("set_nhs", ("tun0", "local"), "Invalid NHS tunnel IP"),
-    ("set_nhs", ("tun0", "2001:db8::3"), "Invalid NHS tunnel IP"),
-    ("set_nhs_nbma", ("tun0", "nope", "192.0.2.3"), "Invalid NHS tunnel IP"),
-    ("set_nhs_nbma", ("tun0", "2001:db8::3", "192.0.2.3"), "Invalid NHS tunnel IP"),
-    ("set_nhs_nbma", ("tun0", "dynamic", "dynamic"), "Invalid NHS NBMA address"),
-    ("set_nhs_nbma", ("tun0", "10.0.0.3", "192.0.2.0/24"), "Invalid NHS NBMA address"),
+    ("set_map", ("tun0", "10.0.0.0/24"), "Map tunnel IP must be an IPv4 address"),
+    ("set_map", ("tun0", "local"), "Map tunnel IP must be an IPv4 address"),
+    ("set_map", ("tun0", "2001:db8::1"), "Map tunnel IP must be an IPv4 address"),
+    ("set_map_nbma", ("tun0", "host", "192.0.2.1"), "Map tunnel IP must be an IPv4 address"),
+    ("set_map_nbma", ("tun0", "2001:db8::1", "192.0.2.1"), "Map tunnel IP must be an IPv4 address"),
+    ("set_map_nbma", ("tun0", "10.0.0.1", "dynamic"), "Map NBMA address must be an IPv4 address"),
+    ("set_map_nbma", ("tun0", "10.0.0.1", "hub.example.com"), "Map NBMA address must be an IPv4 address"),
+    ("set_map_nbma", ("tun0", "10.0.0.1", "2001:db8::2"), "Map NBMA address must be an IPv4 address"),
+    ("set_nhs", ("tun0", "local"), "NHS tunnel IP must be an IPv4 address"),
+    ("set_nhs", ("tun0", "2001:db8::3"), "NHS tunnel IP must be an IPv4 address"),
+    ("set_nhs_nbma", ("tun0", "nope", "192.0.2.3"), "NHS tunnel IP must be an IPv4 address"),
+    ("set_nhs_nbma", ("tun0", "2001:db8::3", "192.0.2.3"), "NHS tunnel IP must be an IPv4 address"),
+    ("set_nhs_nbma", ("tun0", "dynamic", "dynamic"), "NHS NBMA address must be an IPv4 or IPv6 address"),
+    ("set_nhs_nbma", ("tun0", "10.0.0.3", "192.0.2.0/24"), "NHS NBMA address must be an IPv4 or IPv6 address"),
 ])
 def test_1_5_addresses_follow_the_lab_commit(method, args, message):
     builder = NhrpBatchBuilder(version="1.5")

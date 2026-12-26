@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.interface_name_ops import BAD_NAMES, check_interface_argument, interface_arguments, interface_ops
 from vyos_builders.bfd.bfd_batch_builder import BfdBatchBuilder
 
 PEER = "192.0.2.1"
@@ -339,3 +340,29 @@ def test_bfd_batch_execute_runs_off_the_event_loop():
         ):
             offloaded.append(node)
     assert len(offloaded) == 1, "execute_batch must go through run_in_threadpool"
+
+
+INTERFACE_ROWS = [(version, *row) for version in ("1.4", "1.5") for row in interface_arguments(BfdBatchBuilder, CASES)]
+
+
+@pytest.mark.parametrize(
+    "version, method, args, index", INTERFACE_ROWS, ids=[f"{row[0]}-{row[1]}-{row[3]}" for row in INTERFACE_ROWS]
+)
+def test_interface_name_is_checked_on_every_op(version, method, args, index):
+    # The mapper skips an empty name: delete_peer_source_interface builds its
+    # path with one and drops it. The router refuses an empty value before that.
+    names = tuple(name for name in BAD_NAMES if name)
+    check_interface_argument(BfdBatchBuilder, version, method, args, index, bad_names=names)
+
+
+def test_every_interface_op_is_in_the_interface_rows():
+    assert {row[1] for row in INTERFACE_ROWS} == interface_ops(BfdBatchBuilder) == {"set_peer_source_interface"}
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_source_interface_delete_takes_no_name(version):
+    builder = BfdBatchBuilder(version=version)
+    builder.delete_peer_source_interface(PEER)
+    assert builder.get_operations() == [
+        {"op": "delete", "path": ["protocols", "bfd", "peer", PEER, "source", "interface"]}
+    ]

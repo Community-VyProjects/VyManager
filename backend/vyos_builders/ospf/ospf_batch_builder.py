@@ -10,47 +10,29 @@ ldp-sync, mpls-te, summary-address, segment-routing, aggregation, capability.
 Handles version-specific differences through the mapper layer.
 """
 
-import re
 from typing import Any, Dict, List, cast
+
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.ospf.ospf import OspfMapper
 from vyos_builders.base import BatchBuilder
+from vyos_builders.value_checks import bfd_profile_name, choice, number, route_map_name
 
-# route-map node.def syntax (redistribute <proto|table> route-map and
-# default-information originate route-map).
-_ROUTE_MAP_NAME = re.compile(r"[-_a-zA-Z0-9][\w\-\.\+]*", re.ASCII)
 # area export-list / import-list and the access-list tag name an IPv4
 # access-list by number: the lab takes 0-4294967295.
-_ACCESS_LIST_NUMBER = re.compile(r"\d{1,10}", re.ASCII)
-_ACCESS_LIST_MAX = 4294967295
-# interface bfd profile names a `protocols bfd profile`, which the lab limits
-# to [-_a-zA-Z0-9]{1,32}. The ospf leaf itself is free text, so a name no
-# profile can have would commit and point at nothing.
-_BFD_PROFILE_NAME = re.compile(r"[-_a-zA-Z0-9]{1,32}", re.ASCII)
+ACCESS_LIST_NUMBER = {"min": 0, "max": 4294967295}
 
 
 def _route_map(value: str) -> str:
-    text = str(value).strip()
-    if not _ROUTE_MAP_NAME.fullmatch(text):
-        raise ValueError(
-            "route_map name must start with a letter, digit, hyphen or underscore and contain only "
-            "letters, digits, hyphen, underscore, dot and plus"
-        )
-    return text
+    return route_map_name("route_map name", str(value).strip())
 
 
 def _access_list(value: str) -> str:
-    text = str(value).strip()
-    if not _ACCESS_LIST_NUMBER.fullmatch(text) or int(text) > _ACCESS_LIST_MAX:
-        raise ValueError(f"access-list must be a number from 0 to {_ACCESS_LIST_MAX}")
-    return text
+    return number("access-list", str(value).strip(), ACCESS_LIST_NUMBER)
 
 
 def _bfd_profile(value: str) -> str:
-    text = str(value).strip()
-    if not _BFD_PROFILE_NAME.fullmatch(text):
-        raise ValueError("bfd profile name must be 1-32 letters, digits, hyphens or underscores")
-    return text
+    # The ospf leaf itself is free text; the name is a `protocols bfd profile`.
+    return bfd_profile_name("bfd profile name", str(value).strip())
 
 
 class OspfBatchBuilder(BatchBuilder):
@@ -74,10 +56,7 @@ class OspfBatchBuilder(BatchBuilder):
     @staticmethod
     def _one_of(key: str, value: str, allowed: List[str]) -> str:
         """``value`` when it is one of the lab ``allowed:`` values; ValueError otherwise."""
-        text = str(value).strip()
-        if text not in allowed:
-            raise ValueError(f"{key} must be one of {', '.join(allowed)}")
-        return text
+        return choice(key, str(value).strip(), tuple(allowed))
 
     # ========================================================================
     # Parameters

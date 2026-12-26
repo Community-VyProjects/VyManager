@@ -2,7 +2,8 @@
 
 ``protocols openfabric`` exists only on 1.5. Path methods do not re-check the
 node: the builder already called ``require_node``. They do check every
-name and value with the shared module's lab validators. Value leaves have a
+name and value with the lab validators of the shared mapper module and of
+``vyos_builders.value_checks``. Value leaves have a
 ``*_delete_path`` without the value, so a delete never carries a dummy.
 
 Leaves under ``protocols openfabric``:
@@ -33,7 +34,9 @@ from __future__ import annotations
 
 from typing import List
 
-from ..openfabric import OpenfabricMapper, domain_name, interface_name, net, number, secret
+from vyos_builders.value_checks import interface_name, secret
+
+from ..openfabric import OpenfabricMapper, domain_name, net, number
 
 BASE = ["protocols", "openfabric"]
 
@@ -43,7 +46,7 @@ def _domain(domain: str) -> List[str]:
 
 
 def _interface(domain: str, iface: str) -> List[str]:
-    return _domain(domain) + ["interface", interface_name(iface)]
+    return _domain(domain) + ["interface", interface_name("interface", iface)]
 
 
 class OpenfabricMapperV1_5(OpenfabricMapper):
@@ -105,10 +108,10 @@ class OpenfabricMapperV1_5(OpenfabricMapper):
 
     # ── Domain password ───────────────────────────────────────────────────
     def get_domain_password_md5_path(self, domain: str, password: str) -> List[str]:
-        return _domain(domain) + ["domain-password", "md5", secret(password)]
+        return _domain(domain) + ["domain-password", "md5", secret("password", password)]
 
     def get_domain_password_plaintext_path(self, domain: str, password: str) -> List[str]:
-        return _domain(domain) + ["domain-password", "plaintext-password", secret(password)]
+        return _domain(domain) + ["domain-password", "plaintext-password", secret("password", password)]
 
     def get_domain_password_path(self, domain: str) -> List[str]:
         return _domain(domain) + ["domain-password"]
@@ -161,12 +164,12 @@ class OpenfabricMapperV1_5(OpenfabricMapper):
 
     # ── Interface password ────────────────────────────────────────────────
     def get_domain_interface_password_md5_path(self, domain: str, iface: str, password: str) -> List[str]:
-        return _interface(domain, iface) + ["password", "md5", secret(password)]
+        return _interface(domain, iface) + ["password", "md5", secret("password", password)]
 
     def get_domain_interface_password_plaintext_path(
         self, domain: str, iface: str, password: str
     ) -> List[str]:
-        return _interface(domain, iface) + ["password", "plaintext-password", secret(password)]
+        return _interface(domain, iface) + ["password", "plaintext-password", secret("password", password)]
 
     def get_domain_interface_password_path(self, domain: str, iface: str) -> List[str]:
         return _interface(domain, iface) + ["password"]

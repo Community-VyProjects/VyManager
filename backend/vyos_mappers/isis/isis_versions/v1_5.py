@@ -2,6 +2,8 @@
 
 from typing import FrozenSet, List, Tuple
 
+from vyos_builders.value_checks import interface_name
+
 from ..isis import BASE, IsisMapper
 
 
@@ -37,17 +39,22 @@ class IsisMapperV1_5(IsisMapper):
     def _fast_reroute(self, iface: str) -> List[str]:
         return self._interface(iface) + ["fast-reroute"]
 
+    def _lfa_exclude(self, iface: str, level: str, excl_iface: str) -> List[str]:
+        return self._fast_reroute(iface) + [
+            "lfa", level, "exclude", "interface", interface_name("fast-reroute lfa exclude interface", excl_iface),
+        ]
+
     def get_interface_lfa_level1_path(self, iface: str) -> List[str]:
         return self._fast_reroute(iface) + ["lfa", "level-1", "enable"]
 
     def get_interface_lfa_level1_exclude_path(self, iface: str, excl_iface: str) -> List[str]:
-        return self._fast_reroute(iface) + ["lfa", "level-1", "exclude", "interface", excl_iface]
+        return self._lfa_exclude(iface, "level-1", excl_iface)
 
     def get_interface_lfa_level2_path(self, iface: str) -> List[str]:
         return self._fast_reroute(iface) + ["lfa", "level-2", "enable"]
 
     def get_interface_lfa_level2_exclude_path(self, iface: str, excl_iface: str) -> List[str]:
-        return self._fast_reroute(iface) + ["lfa", "level-2", "exclude", "interface", excl_iface]
+        return self._lfa_exclude(iface, "level-2", excl_iface)
 
     def get_interface_remote_lfa_level1_path(self, iface: str) -> List[str]:
         return self._fast_reroute(iface) + ["remote-lfa", "level-1"]
@@ -111,7 +118,7 @@ class IsisMapperV1_5(IsisMapper):
         return self.get_sr_srv6_path() + ["locator"]
 
     def get_sr_srv6_interface_path(self, iface: str) -> List[str]:
-        return self.get_sr_srv6_path() + ["interface", iface]
+        return self.get_sr_srv6_path() + ["interface", interface_name("segment-routing srv6 interface", iface)]
 
     def get_sr_srv6_interface_delete_path(self) -> List[str]:
         return self.get_sr_srv6_path() + ["interface"]

@@ -12,14 +12,20 @@ not take raises ValueError before the op is queued. The mapper refuses a
 redistribute source the lab has no node for.
 """
 
-import ipaddress
-import re
-import unicodedata
 from typing import Any, Dict, cast
 
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.ospfv3.ospfv3 import Ospfv3Mapper
 from vyos_builders.base import BatchBuilder
+from vyos_builders.value_checks import (
+    bfd_profile_name,
+    choice,
+    ipv4_address,
+    number,
+    prefix as prefix_value,
+    route_map_name,
+    word,
+)
 
 # Lab syntax bounds (protocols ospfv3, identical on 1.4 and 1.5).
 RANGES: Dict[str, Dict[str, int]] = {
@@ -39,93 +45,44 @@ RANGES: Dict[str, Dict[str, int]] = {
     "priority": {"min": 0, "max": 255},
 }
 
-# ASCII: a Unicode digit (٣, ３０) is not a number the lab takes.
-_DECIMAL = re.compile(r"\d{1,10}", re.ASCII)
-# Prefix length as the lab takes it: no leading zero (/032 is rejected).
-_PREFIX_LENGTH = re.compile(r"0|[1-9]\d{0,2}", re.ASCII)
-# route-map node.def syntax (redistribute <proto> route-map and
-# default-information originate route-map).
-_ROUTE_MAP_NAME = re.compile(r"[-_a-zA-Z0-9][\w\-\.\+]*", re.ASCII)
-# interface bfd profile names a `protocols bfd profile`, which the lab limits
-# to [-_a-zA-Z0-9]{1,32}. The ospfv3 leaf itself is free text, so a name no
-# profile can have would commit and point at nothing.
-_BFD_PROFILE_NAME = re.compile(r"[-_a-zA-Z0-9]{1,32}", re.ASCII)
-
 
 def _number(key: str, value: str) -> str:
-    """value when it is a decimal inside RANGES[key], else ValueError."""
-    bounds = RANGES[key]
-    text = str(value).strip()
-    if not _DECIMAL.fullmatch(text) or not bounds["min"] <= int(text) <= bounds["max"]:
-        raise ValueError(f"{key} must be a number from {bounds['min']} to {bounds['max']}")
-    return text
+    return number(key, str(value).strip(), RANGES[key])
 
 
 def _ipv4(label: str, value: str) -> str:
-    text = str(value).strip()
-    try:
-        ipaddress.IPv4Address(text)
-    except ValueError:
-        raise ValueError(f"{label} must be an IPv4 address") from None
-    return text
+    return ipv4_address(label, str(value).strip())
 
 
 def _area_id(value: str) -> str:
     """Area ID: 0-4294967295 or an IPv4 address (lab: numeric or ip-address)."""
     text = str(value).strip()
-    if _DECIMAL.fullmatch(text):
-        bounds = RANGES["area_id"]
-        if bounds["min"] <= int(text) <= bounds["max"]:
-            return text
-    else:
-        try:
-            ipaddress.IPv4Address(text)
-        except ValueError:
-            raise ValueError("area_id must be 0-4294967295 or an IPv4 address") from None
-        return text
-    raise ValueError("area_id must be 0-4294967295 or an IPv4 address")
+    try:
+        return number("area_id", text, RANGES["area_id"])
+    except ValueError:
+        pass
+    try:
+        return ipv4_address("area_id", text)
+    except ValueError:
+        raise ValueError("area_id must be 0-4294967295 or an IPv4 address") from None
 
 
 def _ipv6_prefix(value: str) -> str:
-    text = str(value).strip()
-    try:
-        address, sep, length = text.partition("/")
-        # The lab rejects a zone index (fe80::%eth0/64), a dotted IPv4 tail
-        # (::ffff:10.0.0.0/104) and /032.
-        if not sep or "%" in address or "." in address or not _PREFIX_LENGTH.fullmatch(length):
-            raise ValueError
-        # strict: the lab rejects a prefix with host bits set (2001:db8::1/48).
-        ipaddress.IPv6Network(text, strict=True)
-    except ValueError:
-        raise ValueError("range must be an IPv6 prefix with no host bits set") from None
-    return text
+    return prefix_value("range", str(value).strip(), "ipv6")
 
 
 def _route_map(value: str) -> str:
-    text = str(value).strip()
-    if not _ROUTE_MAP_NAME.fullmatch(text):
-        raise ValueError(
-            "route_map name must start with a letter, digit, hyphen or underscore and contain only "
-            "letters, digits, hyphen, underscore, dot and plus"
-        )
-    return text
+    return route_map_name("route_map name", str(value).strip())
 
 
 def _access_list(value: str) -> str:
-    # access-list6 is a free txt tag on the lab (a comma is a valid name);
-    # whitespace splits the FRR command and a control character cannot be
-    # part of a CLI word.
-    text = str(value).strip()
-    if not text or any(ch.isspace() or unicodedata.category(ch) == "Cc" for ch in text):
-        raise ValueError("access-list6 name must not be empty or contain whitespace or control characters")
-    return text
+    # access-list6 is a free txt tag on the lab (a comma is a valid name).
+    return word("access-list6 name", str(value).strip())
 
 
 def _bfd_profile(value: str) -> str:
-    text = str(value).strip()
-    if not _BFD_PROFILE_NAME.fullmatch(text):
-        raise ValueError("bfd profile name must be 1-32 letters, digits, hyphens or underscores")
-    return text
+    # The ospfv3 leaf itself is free text; the name is a `protocols bfd profile`.
+    return bfd_profile_name("bfd profile name", str(value).strip())
 
 
 class Ospfv3BatchBuilder(BatchBuilder):
@@ -141,15 +98,10 @@ class Ospfv3BatchBuilder(BatchBuilder):
         return cast(Ospfv3Mapper, self.mappers[self.mapper_key])
 
     def _metric_type(self, value: str) -> str:
-        text = str(value).strip()
-        if text not in self.m.metric_types():
-            raise ValueError(f"metric_type must be one of {', '.join(self.m.metric_types())}")
-        return text
+        return choice("metric_type", str(value).strip(), tuple(self.m.metric_types()))
 
     def _network(self, value: str) -> str:
-        if value not in self.m.network_types():
-            raise ValueError(f"network must be one of {', '.join(self.m.network_types())}")
-        return value
+        return choice("network", value, tuple(self.m.network_types()))
 
     # ========================================================================
     # Parameters

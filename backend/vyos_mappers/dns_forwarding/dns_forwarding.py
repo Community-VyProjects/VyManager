@@ -17,6 +17,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, FrozenSet, List, Tuple
 
+from vyos_builders.value_checks import choice, number
+
 from ..base import BaseFeatureMapper
 
 BASE = ["service", "dns", "forwarding"]
@@ -55,7 +57,7 @@ RANGES: Dict[str, Dict[str, int]] = {
     "srv_weight": {"min": 0, "max": 65535},
 }
 
-_LABELS: Dict[str, str] = {
+LABELS: Dict[str, str] = {
     "port": "Port",
     "cache_size": "Cache size",
     "negative_ttl": "Negative TTL",
@@ -81,25 +83,8 @@ _LABELS: Dict[str, str] = {
 }
 
 
-def number(value: str, key: str, bounds: Dict[str, int]) -> str:
-    """A numeric leaf: ASCII digits inside the lab range."""
-    label = _LABELS[key]
-    if not value.isascii() or not value.isdigit():
-        raise ValueError(f"Invalid {label.lower()}")
-    if not bounds["min"] <= int(value) <= bounds["max"]:
-        raise ValueError(f"{label} must be {bounds['min']}-{bounds['max']}")
-    return value
-
-
-def choice(value: str, values: List[str], label: str) -> str:
-    """An enumerated leaf: one of the lab `allowed:` values."""
-    if value not in values:
-        raise ValueError(f"Invalid {label}")
-    return value
-
-
 def _n(value: str, key: str) -> str:
-    return number(value, key, RANGES[key])
+    return number(LABELS[key], value, RANGES[key])
 
 
 class DNSForwardingMapper(BaseFeatureMapper):
@@ -266,7 +251,7 @@ class DNSForwardingMapper(BaseFeatureMapper):
         return BASE + ["cache-size"]
 
     def get_dnssec(self, mode: str) -> List[str]:
-        return BASE + ["dnssec", choice(mode, self.dnssec_values(), "DNSSEC mode")]
+        return BASE + ["dnssec", choice("DNSSEC mode", mode, tuple(self.dnssec_values()))]
 
     def get_dnssec_delete(self) -> List[str]:
         return BASE + ["dnssec"]

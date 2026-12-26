@@ -175,34 +175,37 @@ def test_capabilities_on_1_4_follow_a_mapper_with_the_paths(monkeypatch):
         ("set_net", ("49.0001.1921.6800.1001.00\n",), "Invalid NET"),
         ("set_net", ("4g.0001.1921.6800.1001.00",), "Invalid NET"),
         ("set_net", ("49.0001.0001.0001.0001.0001.0001.0001.0001.0001.0001.00",), "Invalid NET"),
-        ("set_domain_fabric_tier", ("fab1", "15"), "fabric-tier must be 0-14"),
-        ("set_domain_fabric_tier", ("fab1", "-1"), "Invalid fabric-tier"),
-        ("set_domain_lsp_gen_interval", ("fab1", "0"), "lsp-gen-interval must be 1-120"),
-        ("set_domain_lsp_gen_interval", ("fab1", "121"), "lsp-gen-interval must be 1-120"),
-        ("set_domain_lsp_refresh_interval", ("fab1", "65236"), "lsp-refresh-interval must be 1-65235"),
-        ("set_domain_max_lsp_lifetime", ("fab1", "359"), "max-lsp-lifetime must be 360-65535"),
-        ("set_domain_max_lsp_lifetime", ("fab1", "65536"), "max-lsp-lifetime must be 360-65535"),
-        ("set_domain_spf_interval", ("fab1", "1.5"), "Invalid spf-interval"),
-        ("set_domain_spf_interval", ("fab1", "\u0661\u0660"), "Invalid spf-interval"),
-        ("set_domain_interface_csnp_interval", ("fab1", "eth1", "0"), "csnp-interval must be 1-600"),
-        ("set_domain_interface_hello_interval", ("fab1", "eth1", "601"), "hello-interval must be 1-600"),
-        ("set_domain_interface_hello_multiplier", ("fab1", "eth1", "1"), "hello-multiplier must be 2-100"),
-        ("set_domain_interface_psnp_interval", ("fab1", "eth1", "121"), "psnp-interval must be 0-120"),
-        ("set_domain_interface_metric", ("fab1", "eth1", "16777216"), "metric must be 0-16777215"),
-        ("set_domain_interface_metric", ("fab1", "eth1", " 5"), "Invalid metric"),
+        ("set_domain_fabric_tier", ("fab1", "15"), "fabric-tier must be a number from 0 to 14"),
+        ("set_domain_fabric_tier", ("fab1", "-1"), "fabric-tier must be a number from 0 to 14"),
+        ("set_domain_lsp_gen_interval", ("fab1", "0"), "lsp-gen-interval must be a number from 1 to 120"),
+        ("set_domain_lsp_gen_interval", ("fab1", "121"), "lsp-gen-interval must be a number from 1 to 120"),
+        ("set_domain_lsp_refresh_interval", ("fab1", "65236"), "lsp-refresh-interval must be a number from 1 to 65235"),
+        ("set_domain_max_lsp_lifetime", ("fab1", "359"), "max-lsp-lifetime must be a number from 360 to 65535"),
+        ("set_domain_max_lsp_lifetime", ("fab1", "65536"), "max-lsp-lifetime must be a number from 360 to 65535"),
+        ("set_domain_spf_interval", ("fab1", "1.5"), "spf-interval must be a number from 1 to 120"),
+        ("set_domain_spf_interval", ("fab1", "\u0661\u0660"), "spf-interval must be a number from 1 to 120"),
+        ("set_domain_interface_csnp_interval", ("fab1", "eth1", "0"), "csnp-interval must be a number from 1 to 600"),
+        ("set_domain_interface_hello_interval", ("fab1", "eth1", "601"), "hello-interval must be a number from 1 to 600"),
+        ("set_domain_interface_hello_multiplier", ("fab1", "eth1", "1"), "hello-multiplier must be a number from 2 to 100"),
+        ("set_domain_interface_psnp_interval", ("fab1", "eth1", "121"), "psnp-interval must be a number from 0 to 120"),
+        ("set_domain_interface_metric", ("fab1", "eth1", "16777216"), "metric must be a number from 0 to 16777215"),
+        ("set_domain_interface_metric", ("fab1", "eth1", " 5"), "metric must be a number from 0 to 16777215"),
         ("set_domain", ("",), "Invalid domain name"),
         ("set_domain", ("fab,1",), "Invalid domain name"),
         ("delete_domain", ("fab,1",), "Invalid domain name"),
         ("set_domain_interface", ("fab,1", "eth1"), "Invalid domain name"),
-        ("set_domain_interface", ("fab1", "eth1,eth2"), "Invalid interface name"),
-        ("set_domain_interface_metric", ("fab1", "eth,1", "5"), "Invalid interface name"),
+        ("set_domain_interface", ("fab1", "eth1,eth2"), "interface must be an interface name"),
+        ("set_domain_interface_metric", ("fab1", "eth,1", "5"), "interface must be an interface name"),
         ("set_domain", ("fab\n1",), "Invalid domain name"),
         ("delete_domain", ("fab\u20281",), "Invalid domain name"),
-        ("set_domain_interface", ("fab1", "eth 1"), "Invalid interface name"),
-        ("set_domain_interface", ("fab1", "../eth1"), "Invalid interface name"),
-        ("delete_domain_interface", ("fab1", "eth1\n"), "Invalid interface name"),
-        ("set_domain_password_md5", ("fab1", "pw\n"), "Invalid password"),
-        ("set_domain_interface_password_plaintext", ("fab1", "eth1", ""), "Invalid password"),
+        ("set_domain_interface", ("fab1", "eth 1"), "interface must be an interface name"),
+        ("set_domain_interface", ("fab1", "eth'1"), "interface must be an interface name"),
+        ("set_domain_interface", ("fab1", ""), "interface must be an interface name"),
+        ("set_domain_interface_metric", ("fab1", "eth1", "05"), "metric must be a number from 0 to 16777215"),
+        ("set_domain_password_md5", ("fab1", "pw'x"), "password must not contain a quote character"),
+        ("delete_domain_interface", ("fab1", "eth1\n"), "interface must be an interface name"),
+        ("set_domain_password_md5", ("fab1", "pw\n"), "password must not be empty or contain control characters"),
+        ("set_domain_interface_password_plaintext", ("fab1", "eth1", ""), "password must not be empty or contain control characters"),
     ],
 )
 def test_openfabric_rejects_values_the_device_rejects(method, args, detail):
@@ -217,13 +220,13 @@ def test_value_checks_live_on_the_mapper():
     mapper = OpenfabricMapperV1_5("1.5")
     with pytest.raises(ValueError, match="^Invalid domain name$"):
         mapper.get_domain_path("a,b")
-    with pytest.raises(ValueError, match="^Invalid interface name$"):
+    with pytest.raises(ValueError, match="^interface must be an interface name$"):
         mapper.get_domain_interface_path("fab1", "eth1,x")
-    with pytest.raises(ValueError, match="^metric must be 0-16777215$"):
+    with pytest.raises(ValueError, match="^metric must be a number from 0 to 16777215$"):
         mapper.get_domain_interface_metric_path("fab1", "eth1", "16777216")
     with pytest.raises(ValueError, match="^Invalid NET$"):
         mapper.get_net_path("49")
-    with pytest.raises(ValueError, match="^Invalid password$"):
+    with pytest.raises(ValueError, match="^password must not be empty or contain control characters$"):
         mapper.get_domain_password_md5_path("fab1", "")
     own = {name for name in vars(OpenfabricBatchBuilder) if name.startswith("_") and not name.startswith("__")}
     assert own == {"_versioned_path"}
@@ -283,3 +286,20 @@ def test_removed_version_files_stay_removed():
     assert not (package / "v1_4.py").exists()
     assert sorted(p.name for p in package.glob("*.py")) == ["__init__.py", "v1_5.py"]
     assert "MergedMapper" not in inspect.getsource(openfabric_versions)
+
+
+@pytest.mark.parametrize("bad", ["eth 0", "eth0,x", "eth'0", 'eth"0', "eth\n0", "eth0\x00", ""])
+@pytest.mark.parametrize("method", ["set_domain_interface", "delete_domain_interface"])
+def test_interface_node_refuses_a_name_that_is_not_one_cli_word(method, bad):
+    builder = OpenfabricBatchBuilder(version="1.5")
+    with pytest.raises(ValueError, match="^interface must be an interface name$"):
+        getattr(builder, method)("fab1", bad)
+    assert builder.get_operations() == []
+
+
+@pytest.mark.parametrize("iface", ["pim6reg", "eth0.100", "pod-test"])
+@pytest.mark.parametrize("method", ["set_domain_interface", "delete_domain_interface"])
+def test_interface_node_takes_any_existing_interface(method, iface):
+    builder = OpenfabricBatchBuilder(version="1.5")
+    getattr(builder, method)("fab1", iface)
+    assert builder.get_operations()[0]["path"][-2:] == ["interface", iface]

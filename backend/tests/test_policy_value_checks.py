@@ -233,13 +233,12 @@ def test_vrf_name_characters_come_from_the_mapper(monkeypatch):
         builder.set_match_source_vrf("RM-1", "10", "abd")
 
 
-@pytest.mark.parametrize("rule", ["0000000010", "10"])
-def test_rule_number_takes_ten_digits_like_the_client_range_check(rule):
-    # The browser's shared range check reads up to ten digits as the number they spell.
-    builder = PrefixListBatchBuilder(VERSION).create_rule("ipv4", "PL", rule)
-    assert builder.get_operations()[0]["path"][-1] == rule
+@pytest.mark.parametrize("rule", ["010", "0000000010", "00000000010"])
+def test_rule_number_with_a_leading_zero_is_refused(rule):
+    # The shared number check: `010` is a different tag from `10` on the device.
+    assert PrefixListBatchBuilder(VERSION).create_rule("ipv4", "PL", "10").get_operations()[0]["path"][-1] == "10"
     with pytest.raises(ValueError, match="^rule must be a number from 1 to 65535$"):
-        PrefixListBatchBuilder(VERSION).create_rule("ipv4", "PL", "00000000010")
+        PrefixListBatchBuilder(VERSION).create_rule("ipv4", "PL", rule)
 
 
 # ---------------------------------------------------------------- the action text follows the mapper

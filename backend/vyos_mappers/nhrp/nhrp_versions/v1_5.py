@@ -20,7 +20,9 @@ tunnel IP, but FRR rejects that commit, so those are IPv4 only here.
 
 from typing import Dict, List
 
-from ..nhrp import NhrpMapper, address, ipv4_address, number
+from vyos_builders.value_checks import ip_address, ipv4_address, number
+
+from ..nhrp import NhrpMapper
 
 # Lab `allowed:` lines.
 MULTICAST_VALUES = ("dynamic",)
@@ -73,10 +75,10 @@ class NhrpMapperV1_5(NhrpMapper):
     # ========================================================================
 
     def _map_tunnel_ip(self, tunnel_ip: str) -> str:
-        return ipv4_address(tunnel_ip, "map tunnel IP")
+        return ipv4_address("Map tunnel IP", tunnel_ip)
 
     def _map_nbma(self, nbma: str) -> str:
-        return nbma if nbma in MAP_NBMA_VALUES else ipv4_address(nbma, "map NBMA address")
+        return nbma if nbma in MAP_NBMA_VALUES else ipv4_address("Map NBMA address", nbma)
 
     # ========================================================================
     # NHS
@@ -84,14 +86,14 @@ class NhrpMapperV1_5(NhrpMapper):
 
     def get_nhs_path(self, tunnel: str, tunnel_ip: str) -> List[str]:
         if tunnel_ip not in NHS_TUNNEL_IP_VALUES:
-            ipv4_address(tunnel_ip, "NHS tunnel IP")
+            ipv4_address("NHS tunnel IP", tunnel_ip)
         return self.get_nhs_delete_path(tunnel, tunnel_ip)
 
     def get_nhs_delete_path(self, tunnel: str, tunnel_ip: str) -> List[str]:
         return self.get_nhs_base_path(tunnel) + ["tunnel-ip", tunnel_ip]
 
     def get_nhs_nbma_path(self, tunnel: str, tunnel_ip: str, nbma: str) -> List[str]:
-        return self.get_nhs_path(tunnel, tunnel_ip) + ["nbma", address(nbma, "NHS NBMA address")]
+        return self.get_nhs_path(tunnel, tunnel_ip) + ["nbma", ip_address("NHS NBMA address", nbma)]
 
     def get_nhs_nbma_delete_path(self, tunnel: str, tunnel_ip: str, nbma: str) -> List[str]:
         return self.get_nhs_nbma_base_path(tunnel, tunnel_ip) + [nbma]
@@ -107,7 +109,7 @@ class NhrpMapperV1_5(NhrpMapper):
     # ========================================================================
 
     def get_mtu_path(self, tunnel: str, mtu: str) -> List[str]:
-        return self.get_mtu_base_path(tunnel) + [number(mtu, "MTU", RANGES["mtu"])]
+        return self.get_mtu_base_path(tunnel) + [number("MTU", mtu, RANGES["mtu"])]
 
     def get_mtu_base_path(self, tunnel: str) -> List[str]:
         return self.get_tunnel_path(tunnel) + ["mtu"]
@@ -118,7 +120,7 @@ class NhrpMapperV1_5(NhrpMapper):
 
     def get_network_id_path(self, tunnel: str, network_id: str) -> List[str]:
         return self.get_network_id_base_path(tunnel) + [
-            number(network_id, "network ID", RANGES["network_id"])
+            number("Network ID", network_id, RANGES["network_id"])
         ]
 
     def get_network_id_base_path(self, tunnel: str) -> List[str]:

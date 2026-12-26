@@ -5,6 +5,9 @@ protocols bfd is the same on VyOS 1.4 and 1.5. One class holds the commands.
 """
 
 from typing import Any, Dict, List
+
+from vyos_builders.value_checks import interface_name
+
 from ..base import BaseFeatureMapper
 
 
@@ -65,7 +68,9 @@ class BfdMapper(BaseFeatureMapper):
         return ["protocols", "bfd", "peer", peer, "source", "address", address]
 
     def get_peer_source_interface(self, peer: str, interface: str) -> List[str]:
-        return ["protocols", "bfd", "peer", peer, "source", "interface", interface]
+        # The delete op builds this path with an empty value and drops it.
+        name = interface_name("source interface", interface) if interface else interface
+        return ["protocols", "bfd", "peer", peer, "source", "interface", name]
 
     def get_peer_vrf(self, peer: str, vrf: str) -> List[str]:
         return ["protocols", "bfd", "peer", peer, "vrf", vrf]

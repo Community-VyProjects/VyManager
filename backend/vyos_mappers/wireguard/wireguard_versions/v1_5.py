@@ -12,7 +12,9 @@ as ``interface-address`` (1.4: ``ip-host``), which takes an IPv6 network address
 
 from typing import Dict, List
 
-from ..wireguard import BASE, WireGuardMapper, number
+from vyos_builders.value_checks import number
+
+from ..wireguard import BASE, WireGuardMapper
 
 # Lab `numeric --range` validators of the 1.5-only leaves.
 RANGES_V1_5: Dict[str, Dict[str, int]] = {
@@ -41,7 +43,7 @@ class WireGuardMapperV1_5(WireGuardMapper):
         return BASE + [
             interface,
             "max-dns-retry",
-            number(retries, "Max DNS retry", RANGES_V1_5["max_dns_retry"]),
+            number("Max DNS retry", retries, RANGES_V1_5["max_dns_retry"]),
         ]
 
     def get_interface_max_dns_retry_delete(self, interface: str) -> List[str]:

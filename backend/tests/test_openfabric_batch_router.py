@@ -193,7 +193,7 @@ def test_batch_value_the_builder_rejects_is_400(client):
         {"op": "set_domain_max_lsp_lifetime", "value": "fab1,300"},
     ])
     assert resp.status_code == 400, resp.text
-    assert resp.json()["detail"] == "max-lsp-lifetime must be 360-65535"
+    assert resp.json()["detail"] == "max-lsp-lifetime must be a number from 360 to 65535"
     assert client.executed == []
 
 

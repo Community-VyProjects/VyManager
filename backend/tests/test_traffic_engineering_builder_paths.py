@@ -85,31 +85,34 @@ def test_1_4_rejects_every_op(version, method, args, op, path):
         ("set_admin_group", ("a_b",), "Admin group names must be letters, digits, and hyphens"),
         ("set_admin_group", ("",), "Admin group names must be letters, digits, and hyphens"),
         ("set_admin_group", ("gold\n",), "Admin group names must be letters, digits, and hyphens"),
-        ("set_admin_group_bit_position", ("gold", "32"), "Bit position must be 0-31"),
-        ("set_admin_group_bit_position", ("gold", "+1"), "Bit position must be 0-31"),
-        ("set_admin_group_bit_position", ("gold", "١"), "Bit position must be 0-31"),
-        ("set_admin_group_bit_position", ("gold", ""), "Bit position must be 0-31"),
-        ("set_interface", ("",), "Invalid interface name"),
-        ("set_interface", ("eth0 ",), "Invalid interface name"),
-        ("set_interface", ("eth0,1",), "Invalid interface name"),
-        ("set_interface", ("eth0'",), "Invalid interface name"),
-        ("set_interface", ('eth0"',), "Invalid interface name"),
-        ("set_interface", ("eth0\n",), "Invalid interface name"),
-        ("set_interface", ("eth\x000",), "Invalid interface name"),
-        ("set_interface", ("eth0\x1c",), "Invalid interface name"),
-        ("set_interface", ("eth0\x7f",), "Invalid interface name"),
-        ("set_interface", ("eth0\u00a0",), "Invalid interface name"),
-        ("set_interface", ("eth0\u2028",), "Invalid interface name"),
-        ("set_interface", ("eth0.\u0661\u0660",), "Invalid interface name"),
+        ("set_admin_group_bit_position", ("gold", "32"), "Bit position must be a number from 0 to 31"),
+        ("set_admin_group_bit_position", ("gold", "+1"), "Bit position must be a number from 0 to 31"),
+        ("set_admin_group_bit_position", ("gold", "١"), "Bit position must be a number from 0 to 31"),
+        ("set_admin_group_bit_position", ("gold", ""), "Bit position must be a number from 0 to 31"),
+        # The lab takes a leading zero; the shared number check refuses it.
+        ("set_admin_group_bit_position", ("gold", "07"), "Bit position must be a number from 0 to 31"),
+        ("set_interface_metric", ("eth0", "0001"), "Metric must be a number from 1 to 4294967295"),
+        ("set_interface", ("",), "interface must be an interface name"),
+        ("set_interface", ("eth0 ",), "interface must be an interface name"),
+        ("set_interface", ("eth0,1",), "interface must be an interface name"),
+        ("set_interface", ("eth0'",), "interface must be an interface name"),
+        ("set_interface", ('eth0"',), "interface must be an interface name"),
+        ("set_interface", ("eth0\n",), "interface must be an interface name"),
+        ("set_interface", ("eth\x000",), "interface must be an interface name"),
+        ("set_interface", ("eth0\x1c",), "interface must be an interface name"),
+        ("set_interface", ("eth0\x7f",), "interface must be an interface name"),
+        ("set_interface", ("eth0\u00a0",), "interface must be an interface name"),
+        ("set_interface", ("eth0\u2028",), "interface must be an interface name"),
+        ("set_interface", ("eth0.\u0661\u0660",), "interface must be an interface name"),
         ("set_interface_admin_group", ("eth0", "a,b"), "Admin group names must be letters, digits, and hyphens"),
-        ("set_interface_max_bandwidth", ("eth0", "0"), "Max bandwidth must be 1-4294967295"),
-        ("set_interface_max_bandwidth", ("eth0", "4294967296"), "Max bandwidth must be 1-4294967295"),
+        ("set_interface_max_bandwidth", ("eth0", "0"), "Max bandwidth must be a number from 1 to 4294967295"),
+        ("set_interface_max_bandwidth", ("eth0", "4294967296"), "Max bandwidth must be a number from 1 to 4294967295"),
         (
             "set_interface_max_reservable_bandwidth",
             ("eth0", "1.5"),
-            "Max reservable bandwidth must be 1-4294967295",
+            "Max reservable bandwidth must be a number from 1 to 4294967295",
         ),
-        ("set_interface_metric", ("eth0", "-1"), "Metric must be 1-4294967295"),
+        ("set_interface_metric", ("eth0", "-1"), "Metric must be a number from 1 to 4294967295"),
     ],
 )
 def test_rejects_values_the_device_rejects(method, args, detail):
@@ -122,11 +125,10 @@ def test_rejects_values_the_device_rejects(method, args, detail):
 @pytest.mark.parametrize(
     "method, args",
     [
-        # The lab numeric validator takes leading zeros. The interface tag
-        # takes any existing interface (regex OR interface-exists): QinQ and
-        # host interfaces outside the regex included.
-        ("set_admin_group_bit_position", ("gold", "07")),
-        ("set_interface_metric", ("eth0", "0001")),
+        # The interface tag takes any existing interface (regex OR
+        # interface-exists): QinQ and host interfaces outside the regex included.
+        ("set_admin_group_bit_position", ("gold", "7")),
+        ("set_interface", ("pim6reg",)),
         ("set_interface", ("pod-web_1",)),
         ("set_interface", ("eth0.10.20",)),
         ("set_interface", ("tailscale0",)),
@@ -225,3 +227,20 @@ def test_every_builder_op_has_a_golden_row():
         if name.startswith(("set_", "delete_", "create_"))
     }
     assert ops == {case[0] for case in CASES}
+
+
+@pytest.mark.parametrize("bad", ["eth 0", "eth0,x", "eth'0", 'eth"0', "eth\n0", "eth0\x00", ""])
+@pytest.mark.parametrize("method", ["set_interface", "delete_interface"])
+def test_interface_node_refuses_a_name_that_is_not_one_cli_word(method, bad):
+    builder = TrafficEngineeringBatchBuilder(version="1.5")
+    with pytest.raises(ValueError, match="^interface must be an interface name$"):
+        getattr(builder, method)(bad)
+    assert builder.get_operations() == []
+
+
+@pytest.mark.parametrize("iface", ["pim6reg", "eth0.100", "pod-test"])
+@pytest.mark.parametrize("method", ["set_interface", "delete_interface"])
+def test_interface_node_takes_any_existing_interface(method, iface):
+    builder = TrafficEngineeringBatchBuilder(version="1.5")
+    getattr(builder, method)(iface)
+    assert builder.get_operations()[0]["path"][-2:] == ["interface", iface]

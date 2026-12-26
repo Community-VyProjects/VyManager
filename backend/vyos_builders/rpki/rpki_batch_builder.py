@@ -6,13 +6,13 @@ The mapper allowlist (versioned_cache_nodes) decides which version-only cache
 leaves this device has; a 1.5-only op raises ValueError on 1.4.
 """
 
-import ipaddress
 import re
 from typing import Any, Dict, List, cast
 
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.rpki.rpki import RpkiMapper
 from vyos_builders.base import BatchBuilder
+from vyos_builders.value_checks import fqdn, ipv4_address, ipv6_address, number
 
 # Lab syntax bounds (protocols rpki, identical on 1.4 and 1.5).
 RANGES: Dict[str, Dict[str, int]] = {
@@ -30,10 +30,6 @@ DEFAULTS: Dict[str, int] = {
     "retry_interval": 600,
 }
 
-# ASCII: a Unicode digit is not a number the lab takes.
-_DECIMAL = re.compile(r"[0-9]{1,10}", re.ASCII)
-# cache <ADDR> takes ip-address or fqdn; the lab fqdn validator is this regex.
-_FQDN = re.compile(r"[A-Za-z0-9][-.A-Za-z0-9]*", re.ASCII)
 # ssh username: the lab regex is [[:ascii:]]{1,128}.
 _USERNAME = re.compile(r"[\x00-\x7f]{1,128}", re.ASCII)
 
@@ -49,41 +45,23 @@ _LEAF_NAMES: Dict[str, str] = {
 
 
 def _number(key: str, value: str) -> str:
-    """value when it is a decimal inside RANGES[key], else ValueError."""
-    bounds = RANGES[key]
-    text = str(value)
-    if not _DECIMAL.fullmatch(text) or not bounds["min"] <= int(text) <= bounds["max"]:
-        raise ValueError(f"rpki {_LEAF_NAMES[key]} must be a number from {bounds['min']} to {bounds['max']}")
-    return text
+    return number(f"rpki {_LEAF_NAMES[key]}", str(value), RANGES[key])
 
 
 def _cache_address(address: str) -> str:
     """address when the lab cache tag (ip-address or fqdn) takes it, else ValueError.
 
-    The lab ip-address check refuses a zone index and a dotted IPv4 tail in an
-    IPv6 address; an IPv4 address passes the fqdn regex.
+    An IPv4 address passes the fqdn regex.
     """
     text = str(address)
-    if ":" in text:
-        try:
-            ipaddress.IPv6Address(text)
-            valid = "%" not in text and "." not in text
-        except ValueError:
-            valid = False
-    else:
-        valid = bool(_FQDN.fullmatch(text))
-    if not valid:
-        raise ValueError("rpki cache address must be an IP address or a hostname")
-    return text
+    try:
+        return ipv6_address("address", text) if ":" in text else fqdn("address", text)
+    except ValueError:
+        raise ValueError("rpki cache address must be an IP address or a hostname") from None
 
 
 def _ipv4(value: str) -> str:
-    text = str(value)
-    try:
-        ipaddress.IPv4Address(text)
-    except ValueError:
-        raise ValueError("rpki cache source-address must be an IPv4 address") from None
-    return text
+    return ipv4_address("rpki cache source-address", str(value))
 
 
 class RpkiBatchBuilder(BatchBuilder):

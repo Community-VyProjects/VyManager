@@ -6,19 +6,20 @@ list, rendezvous points, SPT switchover, SSM, and per-interface PIM and IGMP
 settings.
 
 The protocols pim templates are the same on VyOS 1.4 and 1.5. A number
-outside the lab range, a malformed IPv4 address or prefix (host bits set), a
-bad interface name, an rp group outside 224.0.0.0/4, or a malformed list or
-profile name raises ValueError
-before the op is queued.
+outside the lab range, a malformed IPv4 address or prefix (host bits set), an
+rp group outside 224.0.0.0/4, or a malformed list or profile name raises
+ValueError before the op is queued; the mapper checks the interface name. The
+checks are the shared ones of ``vyos_builders.value_checks``, on the trimmed
+value.
 """
 
 import ipaddress
-import re
 from typing import Any, Dict, cast
 
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.pim.pim import PimMapper
 from vyos_builders.base import BatchBuilder
+from vyos_builders.value_checks import bfd_profile_name, ipv4_address, number, prefix, prefix_list_name
 
 # Lab syntax bounds (protocols pim, identical on 1.4 and 1.5).
 RANGES: Dict[str, Dict[str, int]] = {
@@ -33,44 +34,13 @@ RANGES: Dict[str, Dict[str, int]] = {
     "igmp_version": {"min": 2, "max": 3},
 }
 
-# ASCII: a Unicode digit (٣, ３０) is not a number the lab takes.
-_DECIMAL = re.compile(r"\d{1,10}", re.ASCII)
-# Prefix length as the lab takes it: no leading zero (/032 is rejected).
-_PREFIX_LENGTH = re.compile(r"0|[1-9]\d?", re.ASCII)
-# Interface name, from the protocols pim interface node.def regex with up to
-# two VLAN suffixes so QinQ (eth0.100.10) passes. The labs validate it
-# differently: 1.4 checks /sys/class/net at set time, and its type list lacks
-# vpptap/vpptun; 1.5's start-anchored regex alone passes at set time and
-# verify_interface_exists runs at commit. Existence is left to the device.
-_INTERFACE = re.compile(
-    r"(bond|br|dum|en|ersp|eth|gnv|ifb|ipoe|lan|l2tp|l2tpeth|macsec|peth|ppp|pppoe|pptp|sstp|sstpc|tun"
-    r"|veth|vpptap|vpptun|vti|vtun|vxlan|wg|wlan|wwan)[0-9]+(\.\d+){0,2}|pod-[-_a-zA-Z0-9]{1,11}|lo",
-    re.ASCII,
-)
-# register-accept-list, spt-switchover and ssm take a `policy prefix-list`
-# name, which the lab limits to [-_a-zA-Z0-9]+.
-_PREFIX_LIST_NAME = re.compile(r"[-_a-zA-Z0-9]+", re.ASCII)
-# interface bfd profile takes a `protocols bfd profile` name. The leaf has no
-# validator; reject a blank, whitespace or a comma so the op names one profile.
-_PROFILE_NAME = re.compile(r"[^\s,]+")
-
 
 def _number(key: str, value: str) -> str:
-    """value when it is a decimal inside RANGES[key], else ValueError."""
-    bounds = RANGES[key]
-    text = str(value).strip()
-    if not _DECIMAL.fullmatch(text) or not bounds["min"] <= int(text) <= bounds["max"]:
-        raise ValueError(f"{key} must be a number from {bounds['min']} to {bounds['max']}")
-    return text
+    return number(key, str(value).strip(), RANGES[key])
 
 
 def _ipv4(label: str, value: str) -> str:
-    text = str(value).strip()
-    try:
-        ipaddress.IPv4Address(text)
-    except ValueError:
-        raise ValueError(f"{label} must be an IPv4 address") from None
-    return text
+    return ipv4_address(label, str(value).strip())
 
 
 _MULTICAST = ipaddress.IPv4Network("224.0.0.0/4")
@@ -80,13 +50,7 @@ def _multicast_group(value: str) -> str:
     """rp group: an IPv4 prefix with no host bits inside 224.0.0.0/4 (lab verify)."""
     text = str(value).strip()
     try:
-        address, sep, length = text.partition("/")
-        if not sep or not _PREFIX_LENGTH.fullmatch(length):
-            raise ValueError
-        ipaddress.IPv4Address(address)
-        # strict: a prefix with host bits set (224.0.0.1/4) is rejected.
-        network = ipaddress.IPv4Network(text, strict=True)
-        if not network.subnet_of(_MULTICAST):
+        if not ipaddress.IPv4Network(prefix("rp group", text, "ipv4")).subnet_of(_MULTICAST):
             raise ValueError
     except ValueError:
         raise ValueError("rp group must be an IPv4 multicast prefix inside 224.0.0.0/4 with no host bits set") from None
@@ -104,25 +68,14 @@ def _join_group(value: str) -> str:
     return text
 
 
-def _interface(value: str) -> str:
-    text = str(value).strip()
-    if not _INTERFACE.fullmatch(text):
-        raise ValueError("interface name is not valid")
-    return text
-
-
+# register-accept-list, spt-switchover and ssm take a `policy prefix-list` name.
 def _prefix_list(value: str) -> str:
-    text = str(value).strip()
-    if not _PREFIX_LIST_NAME.fullmatch(text):
-        raise ValueError("prefix-list name may only contain letters, digits, hyphen and underscore")
-    return text
+    return prefix_list_name("prefix-list name", str(value).strip())
 
 
+# interface bfd profile takes a `protocols bfd profile` name.
 def _profile(value: str) -> str:
-    text = str(value).strip()
-    if not _PROFILE_NAME.fullmatch(text):
-        raise ValueError("bfd profile name must not be blank or contain whitespace or a comma")
-    return text
+    return bfd_profile_name("bfd profile name", str(value).strip())
 
 
 class PimBatchBuilder(BatchBuilder):
@@ -291,109 +244,109 @@ class PimBatchBuilder(BatchBuilder):
     # ========================================================================
 
     def set_interface(self, iface: str) -> "PimBatchBuilder":
-        return self.add_set(self.m.get_interface(_interface(iface)))
+        return self.add_set(self.m.get_interface(iface))
 
     def delete_interface(self, iface: str) -> "PimBatchBuilder":
-        return self.add_delete(self.m.get_interface(_interface(iface)))
+        return self.add_delete(self.m.get_interface(iface))
 
     def set_interface_bfd(self, iface: str) -> "PimBatchBuilder":
-        return self.add_set(self.m.get_interface_bfd(_interface(iface)))
+        return self.add_set(self.m.get_interface_bfd(iface))
 
     def delete_interface_bfd(self, iface: str) -> "PimBatchBuilder":
-        return self.add_delete(self.m.get_interface_bfd(_interface(iface)))
+        return self.add_delete(self.m.get_interface_bfd(iface))
 
     def set_interface_bfd_profile(self, iface: str, value: str) -> "PimBatchBuilder":
-        return self.add_set(self.m.get_interface_bfd_profile(_interface(iface), _profile(value)))
+        return self.add_set(self.m.get_interface_bfd_profile(iface, _profile(value)))
 
     def delete_interface_bfd_profile(self, iface: str) -> "PimBatchBuilder":
-        return self.add_delete(self.m.get_interface_bfd_profile_delete(_interface(iface)))
+        return self.add_delete(self.m.get_interface_bfd_profile_delete(iface))
 
     def set_interface_dr_priority(self, iface: str, value: str) -> "PimBatchBuilder":
-        return self.add_set(self.m.get_interface_dr_priority(_interface(iface), _number("dr_priority", value)))
+        return self.add_set(self.m.get_interface_dr_priority(iface, _number("dr_priority", value)))
 
     def delete_interface_dr_priority(self, iface: str) -> "PimBatchBuilder":
-        return self.add_delete(self.m.get_interface_dr_priority_delete(_interface(iface)))
+        return self.add_delete(self.m.get_interface_dr_priority_delete(iface))
 
     def set_interface_hello(self, iface: str, value: str) -> "PimBatchBuilder":
-        return self.add_set(self.m.get_interface_hello(_interface(iface), _number("hello", value)))
+        return self.add_set(self.m.get_interface_hello(iface, _number("hello", value)))
 
     def delete_interface_hello(self, iface: str) -> "PimBatchBuilder":
-        return self.add_delete(self.m.get_interface_hello_delete(_interface(iface)))
+        return self.add_delete(self.m.get_interface_hello_delete(iface))
 
     def set_interface_no_bsm(self, iface: str) -> "PimBatchBuilder":
-        return self.add_set(self.m.get_interface_no_bsm(_interface(iface)))
+        return self.add_set(self.m.get_interface_no_bsm(iface))
 
     def delete_interface_no_bsm(self, iface: str) -> "PimBatchBuilder":
-        return self.add_delete(self.m.get_interface_no_bsm(_interface(iface)))
+        return self.add_delete(self.m.get_interface_no_bsm(iface))
 
     def set_interface_no_unicast_bsm(self, iface: str) -> "PimBatchBuilder":
-        return self.add_set(self.m.get_interface_no_unicast_bsm(_interface(iface)))
+        return self.add_set(self.m.get_interface_no_unicast_bsm(iface))
 
     def delete_interface_no_unicast_bsm(self, iface: str) -> "PimBatchBuilder":
-        return self.add_delete(self.m.get_interface_no_unicast_bsm(_interface(iface)))
+        return self.add_delete(self.m.get_interface_no_unicast_bsm(iface))
 
     def set_interface_passive(self, iface: str) -> "PimBatchBuilder":
-        return self.add_set(self.m.get_interface_passive(_interface(iface)))
+        return self.add_set(self.m.get_interface_passive(iface))
 
     def delete_interface_passive(self, iface: str) -> "PimBatchBuilder":
-        return self.add_delete(self.m.get_interface_passive(_interface(iface)))
+        return self.add_delete(self.m.get_interface_passive(iface))
 
     def set_interface_source_address(self, iface: str, value: str) -> "PimBatchBuilder":
         return self.add_set(
-            self.m.get_interface_source_address(_interface(iface), _ipv4("source-address", value)))
+            self.m.get_interface_source_address(iface, _ipv4("source-address", value)))
 
     def delete_interface_source_address(self, iface: str) -> "PimBatchBuilder":
-        return self.add_delete(self.m.get_interface_source_address_delete(_interface(iface)))
+        return self.add_delete(self.m.get_interface_source_address_delete(iface))
 
     # ========================================================================
     # Interface IGMP Operations
     # ========================================================================
 
     def set_interface_igmp(self, iface: str) -> "PimBatchBuilder":
-        return self.add_set(self.m.get_interface_igmp(_interface(iface)))
+        return self.add_set(self.m.get_interface_igmp(iface))
 
     def delete_interface_igmp(self, iface: str) -> "PimBatchBuilder":
-        return self.add_delete(self.m.get_interface_igmp(_interface(iface)))
+        return self.add_delete(self.m.get_interface_igmp(iface))
 
     def set_interface_igmp_disable(self, iface: str) -> "PimBatchBuilder":
-        return self.add_set(self.m.get_interface_igmp_disable(_interface(iface)))
+        return self.add_set(self.m.get_interface_igmp_disable(iface))
 
     def delete_interface_igmp_disable(self, iface: str) -> "PimBatchBuilder":
-        return self.add_delete(self.m.get_interface_igmp_disable(_interface(iface)))
+        return self.add_delete(self.m.get_interface_igmp_disable(iface))
 
     def set_interface_igmp_join(self, iface: str, group: str) -> "PimBatchBuilder":
-        return self.add_set(self.m.get_interface_igmp_join(_interface(iface), _join_group(group)))
+        return self.add_set(self.m.get_interface_igmp_join(iface, _join_group(group)))
 
     def delete_interface_igmp_join(self, iface: str, group: str) -> "PimBatchBuilder":
-        return self.add_delete(self.m.get_interface_igmp_join(_interface(iface), _join_group(group)))
+        return self.add_delete(self.m.get_interface_igmp_join(iface, _join_group(group)))
 
     def set_interface_igmp_join_source(self, iface: str, group: str, source: str) -> "PimBatchBuilder":
         return self.add_set(self.m.get_interface_igmp_join_source(
-            _interface(iface), _join_group(group), _ipv4("source-address", source)))
+            iface, _join_group(group), _ipv4("source-address", source)))
 
     def delete_interface_igmp_join_source(self, iface: str, group: str, source: str) -> "PimBatchBuilder":
         return self.add_delete(self.m.get_interface_igmp_join_source(
-            _interface(iface), _join_group(group), _ipv4("source-address", source)))
+            iface, _join_group(group), _ipv4("source-address", source)))
 
     def set_interface_igmp_query_interval(self, iface: str, value: str) -> "PimBatchBuilder":
         return self.add_set(
-            self.m.get_interface_igmp_query_interval(_interface(iface), _number("query_interval", value)))
+            self.m.get_interface_igmp_query_interval(iface, _number("query_interval", value)))
 
     def delete_interface_igmp_query_interval(self, iface: str) -> "PimBatchBuilder":
-        return self.add_delete(self.m.get_interface_igmp_query_interval_delete(_interface(iface)))
+        return self.add_delete(self.m.get_interface_igmp_query_interval_delete(iface))
 
     def set_interface_igmp_query_max_response_time(self, iface: str, value: str) -> "PimBatchBuilder":
         return self.add_set(self.m.get_interface_igmp_query_max_response_time(
-            _interface(iface), _number("query_max_response_time", value)))
+            iface, _number("query_max_response_time", value)))
 
     def delete_interface_igmp_query_max_response_time(self, iface: str) -> "PimBatchBuilder":
-        return self.add_delete(self.m.get_interface_igmp_query_max_response_time_delete(_interface(iface)))
+        return self.add_delete(self.m.get_interface_igmp_query_max_response_time_delete(iface))
 
     def set_interface_igmp_version(self, iface: str, value: str) -> "PimBatchBuilder":
-        return self.add_set(self.m.get_interface_igmp_version(_interface(iface), _number("igmp_version", value)))
+        return self.add_set(self.m.get_interface_igmp_version(iface, _number("igmp_version", value)))
 
     def delete_interface_igmp_version(self, iface: str) -> "PimBatchBuilder":
-        return self.add_delete(self.m.get_interface_igmp_version_delete(_interface(iface)))
+        return self.add_delete(self.m.get_interface_igmp_version_delete(iface))
 
     # ========================================================================
     # Delete Entire PIM
