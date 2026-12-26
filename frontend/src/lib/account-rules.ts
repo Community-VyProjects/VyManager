@@ -5,10 +5,8 @@
 
 import { z } from "zod";
 
-/** The shortest password; the backend's `CreateUserRequest` has the same limit. */
+/** The shortest and the longest password; the backend's `CreateUserRequest` has the same limits. */
 export const PASSWORD_MIN = 8;
-
-/** The longest password. */
 export const PASSWORD_MAX = 128;
 
 /** Both lengths, as the values the password messages name (`{min}`, `{max}`). */

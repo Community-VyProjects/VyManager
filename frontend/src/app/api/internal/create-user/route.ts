@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { timingSafeEqual } from "crypto";
 import { getAuth } from "@/lib/auth";
-import { PASSWORD_MIN } from "@/lib/account-rules";
-import { createCredentialAccount, runCredentialTransaction } from "@/lib/credential-account";
+import { AccountRefusal, createCredentialAccount, runCredentialTransaction } from "@/lib/credential-account";
 import { ApiError } from "@/lib/types/api";
 
 /**
@@ -57,13 +56,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (password.length < PASSWORD_MIN) {
-      return NextResponse.json(
-        { error: `Password must be at least ${PASSWORD_MIN} characters` },
-        { status: 400 }
-      );
-    }
-
     // signUpEmail inserts a session while autoSignIn stays on. First-user
     // signup still needs that session, so admin provisioning writes the
     // credential account directly. The adapter does not roll that write
@@ -98,6 +90,10 @@ export async function POST(request: NextRequest) {
       },
     });
   } catch (error) {
+    if (error instanceof AccountRefusal) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
+
     // Check for specific error types
     if ((error as ApiError).message?.includes("already exists") || (error as ApiError).message?.includes("duplicate")) {
       return NextResponse.json(

@@ -72,18 +72,21 @@ function uniqueConflict(error: unknown): boolean {
   );
 }
 
+/** The account asked for breaks a rule: the caller's mistake, not a failure to create it. */
+export class AccountRefusal extends Error {}
+
 export async function createCredentialAccount(
   input: { email: string; password: string; name: string },
   deps: CredentialAccountDeps,
 ): Promise<CreatedCredentialUser> {
   if (!accountEmailValid(input.email)) {
-    throw new Error("Invalid email");
+    throw new AccountRefusal("Invalid email");
   }
   if (input.password.length < deps.minPasswordLength) {
-    throw new Error("Password too short");
+    throw new AccountRefusal("Password too short");
   }
   if (input.password.length > deps.maxPasswordLength) {
-    throw new Error("Password too long");
+    throw new AccountRefusal("Password too long");
   }
 
   const email = input.email.toLowerCase();

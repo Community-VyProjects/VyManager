@@ -220,7 +220,7 @@ describe("the password rule", () => {
 
   it("mirrors the backend's request models", { skip: !existsSync("../backend") }, () => {
     const models = readFileSync("../backend/routers/user_management.py", "utf8");
-    assert.match(models, new RegExp(`password: str = Field\\(\\.\\.\\., min_length=${PASSWORD_MIN}\\)`));
+    assert.match(models, new RegExp(`password: str = Field\\(\\.\\.\\., min_length=${PASSWORD_MIN}, max_length=${PASSWORD_MAX}\\)`));
     // An update with any password is refused, which is why the edit dialog has no password field.
     assert.match(models, /if body\.password is not None:[\s\S]{0,160}?status_code=400,\s*detail="Password updates not supported/);
   });
@@ -247,6 +247,11 @@ describe("a refused save", () => {
     ]) {
       assert.equal(saveRefusalKey(err), null);
     }
+  });
+
+  it("is what the dialog shows, before the backend's own text", () => {
+    const modal = readFileSync("src/components/user-management/UserModal.tsx", "utf8");
+    assert.match(modal, /const refusal = saveRefusalKey\(err\);\s*setError\(refusal \? t\(refusal\) : answeredMessage\(err,/);
   });
 
   it("reads the text both save routes answer with", { skip: !existsSync("../backend") }, () => {
