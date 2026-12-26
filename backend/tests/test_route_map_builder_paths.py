@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.value_check_rows import check_padded_number_reaches_the_path
 from vyos_builders.route_map.route_map_batch_builder import (
     DESCRIPTION_MAX_LENGTH,
     RANGES,
@@ -769,10 +770,7 @@ def test_mapper_does_not_read_the_version():
     ("set_tag", ("RM", "10", "010")),
 ])
 def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
-    # Both labs take `010` on a numeric leaf, and a numeric tag keeps the spelling it was created with.
-    builder = RouteMapBatchBuilder("1.5")
-    getattr(builder, method)(*args)
-    assert builder.get_operations()[0]["path"][-1] == args[-1]
+    check_padded_number_reaches_the_path(RouteMapBatchBuilder("1.5"), method, args)
 
 
 @pytest.mark.parametrize("value", ["eth0,eth1", "eth'0", 'eth"0', "eth 0", " eth0", "eth\n0", "eth0\x07", "eth\u00e9", ""])
@@ -790,3 +788,23 @@ def test_match_interface_takes_any_existing_interface(value):
     for version in (V14, "1.5"):
         builder = RouteMapBatchBuilder(version).set_match_interface(N, "10", value)
         assert builder.get_operations()[0]["path"][-2:] == ["interface", value]
+
+
+# The lab ipv6-address and ip-address validators refuse an IPv6 address with a dotted IPv4 tail.
+@pytest.mark.parametrize("value", ["::ffff:192.0.2.1", "64:ff9b::192.0.2.1"])
+@pytest.mark.parametrize("method, refusal", [
+    ("set_match_ipv6_nexthop_address", "match ipv6 nexthop address must be an IPv6 address"),
+    ("set_ipv6_nexthop_global", "set ipv6-next-hop global must be an IPv6 address"),
+    ("set_ipv6_nexthop_local", "set ipv6-next-hop local must be an IPv6 address"),
+    ("set_evpn_gateway_ipv6", "set evpn gateway ipv6 must be an IPv6 address"),
+    ("set_match_peer", "match peer must be an IPv4 or IPv6 address"),
+    ("set_src", "set src must be an IPv4 or IPv6 address"),
+])
+def test_an_ipv6_address_with_a_dotted_ipv4_tail_is_refused(method, refusal, value):
+    for version in (V14, "1.5"):
+        builder = RouteMapBatchBuilder(version)
+        with pytest.raises(ValueError, match=f"^{refusal}$"):
+            getattr(builder, method)(N, "10", value)
+        assert builder.get_operations() == []
+        getattr(builder, method)(N, "10", "2001:db8::1")
+        assert builder.get_operations()[0]["path"][-1] == "2001:db8::1"

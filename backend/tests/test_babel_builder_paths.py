@@ -9,6 +9,7 @@ import inspect
 import pytest
 
 from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
+from tests.value_check_rows import check_padded_number_reaches_the_path
 from vyos_builders.babel import BabelBatchBuilder
 from vyos_mappers.babel.babel import RANGES
 
@@ -212,7 +213,4 @@ def test_every_interface_op_is_in_the_interface_rows():
     ("set_distribute_list_ipv4_access_list_in", ("010",)),
 ])
 def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
-    # Both labs take `010` on a numeric leaf, and a numeric tag keeps the spelling it was created with.
-    builder = BabelBatchBuilder("1.5")
-    getattr(builder, method)(*args)
-    assert builder.get_operations()[0]["path"][-1] == args[-1]
+    check_padded_number_reaches_the_path(BabelBatchBuilder("1.5"), method, args)

@@ -12,6 +12,7 @@ import ipaddress
 from typing import Any, Dict, FrozenSet, List, Tuple
 
 from vyos_builders.value_checks import (
+    bfd_profile_name,
     description,
     interface_name,
     ip_address,
@@ -750,7 +751,7 @@ class BgpMapper(BaseFeatureMapper):
         return self._neighbor(neighbor) + ["bfd", "check-control-plane-failure"]
 
     def get_neighbor_bfd_profile(self, neighbor: str, value: str) -> List[str]:
-        return self._neighbor(neighbor) + ["bfd", "profile", word("bfd profile", value)]
+        return self._neighbor(neighbor) + ["bfd", "profile", bfd_profile_name("bfd profile", value)]
 
     def get_neighbor_bfd_profile_delete(self, neighbor: str) -> List[str]:
         return self._neighbor(neighbor) + ["bfd", "profile"]
@@ -1230,7 +1231,7 @@ class BgpMapper(BaseFeatureMapper):
         return self._peer_group(name) + ["bfd", "check-control-plane-failure"]
 
     def get_peer_group_bfd_profile(self, name: str, value: str) -> List[str]:
-        return self._peer_group(name) + ["bfd", "profile", word("bfd profile", value)]
+        return self._peer_group(name) + ["bfd", "profile", bfd_profile_name("bfd profile", value)]
 
     def get_peer_group_bfd_profile_delete(self, name: str) -> List[str]:
         return self._peer_group(name) + ["bfd", "profile"]

@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
+from tests.value_check_rows import check_padded_number_reaches_the_path
 from vyos_builders.openfabric import OpenfabricBatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.openfabric import OpenfabricMapper, openfabric_versions
@@ -307,7 +308,4 @@ def test_every_interface_op_is_in_the_interface_rows():
     ("set_domain_fabric_tier", ("fab1", "03")),
 ])
 def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
-    # Both labs take `010` on a numeric leaf, and a numeric tag keeps the spelling it was created with.
-    builder = OpenfabricBatchBuilder(version="1.5")
-    getattr(builder, method)(*args)
-    assert builder.get_operations()[0]["path"][-1] == args[-1]
+    check_padded_number_reaches_the_path(OpenfabricBatchBuilder(version="1.5"), method, args)

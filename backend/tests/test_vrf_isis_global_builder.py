@@ -362,3 +362,17 @@ def test_existing_interface_outside_the_template_regex_passes_below_a_vrf(versio
     builder = VrfBatchBuilder(version)
     getattr(builder, f"{verb}_vrf_isis_interface")(VRF, "pim6reg")
     assert builder.get_operations() == [{"op": verb, "path": PREFIX + ["protocols", "isis"] + ["interface", "pim6reg"]}]
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+@pytest.mark.parametrize("op, value, refusal", [
+    ("set_vrf_isis_interface_bfd_profile", "eth0,core.1", "^bfd profile must be 1-32 letters, digits, hyphens or underscores$"),
+    ("set_vrf_isis_redistribute_ipv4_route_map", "bgp,level-1,RM 1", "^route-map must start with a letter, digit, hyphen or underscore"),
+    ("set_vrf_isis_default_info_ipv6_route_map", "level-2,.RM", "^route-map must start with a letter, digit, hyphen or underscore"),
+])
+def test_profile_and_route_map_names_are_checked_below_a_vrf(version, op, value, refusal):
+    """The VRF op runs the global builder, so the global mapper checks the name."""
+    builder = VrfBatchBuilder(version)
+    with pytest.raises(ValueError, match=refusal):
+        getattr(builder, op)(VRF, value)
+    assert builder.get_operations() == []

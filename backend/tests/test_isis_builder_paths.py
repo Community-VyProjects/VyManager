@@ -9,7 +9,15 @@ from pathlib import Path
 
 import pytest
 
-from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
+from tests.interface_name_ops import VERSIONS, check_interface_argument, interface_ops, interface_rows
+from tests.value_check_rows import (
+    BAD_BFD_PROFILE_NAMES,
+    BAD_ROUTE_MAP_NAMES,
+    BFD_PROFILE_REFUSAL,
+    ROUTE_MAP_REFUSAL,
+    argument_rows,
+    check_refused_argument,
+)
 from vyos_builders.isis.isis_batch_builder import IsisBatchBuilder
 from vyos_mappers.base import CommandMapperRegistry
 from vyos_mappers.isis import isis_versions
@@ -410,3 +418,50 @@ def test_interface_name_is_checked_on_every_op(version, method, args, index):
 
 def test_every_interface_op_is_in_the_interface_rows():
     assert {row[1] for row in INTERFACE_ROWS} == interface_ops(IsisBatchBuilder)
+
+
+# The names of other objects an IS-IS leaf takes.
+PROFILE_ROWS = argument_rows(IsisBatchBuilder, COMMON_CASES, ("profile",), VERSIONS)
+ROUTE_MAP_ROWS = argument_rows(IsisBatchBuilder, COMMON_CASES, ("route_map",), VERSIONS)
+
+
+@pytest.mark.parametrize(
+    "version, method, args, index", PROFILE_ROWS, ids=[f"{row[0]}-{row[1]}" for row in PROFILE_ROWS]
+)
+def test_bfd_profile_name_is_checked(version, method, args, index):
+    check_refused_argument(
+        lambda: IsisBatchBuilder(version=version), method, args, index, BAD_BFD_PROFILE_NAMES, "^bfd profile" + BFD_PROFILE_REFUSAL
+    )
+
+
+@pytest.mark.parametrize(
+    "version, method, args, index", ROUTE_MAP_ROWS, ids=[f"{row[0]}-{row[1]}" for row in ROUTE_MAP_ROWS]
+)
+def test_route_map_name_is_checked(version, method, args, index):
+    check_refused_argument(
+        lambda: IsisBatchBuilder(version=version), method, args, index, BAD_ROUTE_MAP_NAMES, "^route-map" + ROUTE_MAP_REFUSAL
+    )
+
+
+def test_every_op_that_names_a_profile_or_route_map_is_in_the_name_rows():
+    named = {
+        name
+        for name, func in inspect.getmembers(IsisBatchBuilder, inspect.isfunction)
+        if name.startswith(("set_", "delete_")) and {"profile", "route_map"} & set(inspect.signature(func).parameters)
+    }
+    assert {row[1] for row in PROFILE_ROWS + ROUTE_MAP_ROWS} == named == {
+        "set_interface_bfd_profile",
+        "set_redistribute_ipv4_route_map",
+        "set_redistribute_ipv6_route_map",
+        "set_default_info_ipv4_route_map",
+        "set_default_info_ipv6_route_map",
+    }
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+def test_lab_profile_and_route_map_names_reach_the_path(version):
+    builder = IsisBatchBuilder(version=version)
+    builder.set_interface_bfd_profile("eth0", "a" * 32)
+    builder.set_redistribute_ipv4_route_map("bgp", "level-1", "RM.v4+x")
+    builder.set_default_info_ipv6_route_map("level-2", "_rm-6")
+    assert [operation["path"][-1] for operation in builder.get_operations()] == ["a" * 32, "RM.v4+x", "_rm-6"]

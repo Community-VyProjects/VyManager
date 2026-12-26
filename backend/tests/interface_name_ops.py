@@ -1,25 +1,31 @@
-"""Interface-name checks for the golden rows of a routing builder test."""
+"""Interface-name checks for the golden rows of a routing builder test, and the
+rule that says which parameter of a builder op or mapper path method holds an
+interface name (the project lock in ``test_value_checks_shared.py`` reads it too)."""
 
 import inspect
+import re
 
 import pytest
 
-# Parameter names the routing builders give an interface name.
-INTERFACE_PARAMETERS = ("iface", "interface", "dhcp_interface", "excl_iface")
-# An op that sets an interface leaf takes the name as its value: ``set_..._interface(..., value)``.
-INTERFACE_LEAF_SUFFIX = "_interface"
+# Parameter names the routing builders and mappers give an interface name.
+INTERFACE_PARAMETERS = ("iface", "interface", "dhcp_interface", "interface_name", "excl_iface")
+# A method of an interface leaf takes the name as its value: ``set_..._interface(..., value)``,
+# and the mapper's ``get_..._interface_delete(..., value)`` / ``..._interface_path(..., value)``.
+# A further leaf below an interface (``..._interface_distance``) takes that leaf's value instead.
+INTERFACE_LEAF = re.compile(r"_interface(?:_delete|_path)*\Z")
 
 VERSIONS = ("1.4", "1.5")
 
-# A space (inside and leading), a comma, a quote, a line break, control characters and an empty name.
-BAD_NAMES = ("eth 0", " eth0", "eth0,eth1", "eth'0", 'eth"0', "eth\n0", "eth0\x00", "eth0\x07", "")
+# A space (inside and leading), a comma, a quote, a line break, control characters (DEL too),
+# a non-ASCII letter and an empty name.
+BAD_NAMES = ("eth 0", " eth0", "eth0,eth1", "eth'0", 'eth"0', "eth\n0", "eth0\x00", "eth0\x07", "eth\x7f", "eth\u00e9", "")
 # pim6reg exists on both labs outside the template regex; the labs take it.
 GOOD_NAMES = ("pim6reg", "eth0.100", "pod-test")
 
 
 def names_an_interface(method, parameter):
-    """Whether this parameter of a builder op holds an interface name."""
-    return parameter in INTERFACE_PARAMETERS or (parameter == "value" and method.endswith(INTERFACE_LEAF_SUFFIX))
+    """Whether this parameter of a builder op or mapper path method holds an interface name."""
+    return parameter in INTERFACE_PARAMETERS or (parameter == "value" and INTERFACE_LEAF.search(method) is not None)
 
 
 def interface_ops(builder_cls):

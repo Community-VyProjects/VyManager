@@ -137,9 +137,9 @@ def test_a_blank_item_name_is_422(client, service, item_name):
     [
         ("1.4", "_", "set_watchdog_timeout", "30", "system watchdog is not supported on this device"),
         ("1.5", "_", "set_conntrack_timeout_icmp", "30", "system conntrack timeout icmp is not supported on this device"),
-        ("1.5", "_", "set_option_keyboard_layout", "be", "Invalid keyboard layout: be"),
-        ("1.4", "_", "set_lcd_model", "mtc-s16209x", "Invalid LCD model: mtc-s16209x"),
-        ("1.5", "ip", "set_conntrack_ignore_rule", "10", "Invalid conntrack rule family: ip"),
+        ("1.5", "_", "set_option_keyboard_layout", "be", "keyboard layout must be one of: "),
+        ("1.4", "_", "set_lcd_model", "mtc-s16209x", "LCD model must be one of: "),
+        ("1.5", "ip", "set_conntrack_ignore_rule", "10", "conntrack rule family must be one of: ipv4, ipv6"),
         # A set outside the lab range (ValueError from ``_in_range``) is a 400 too.
         (
             "1.5",
@@ -156,7 +156,12 @@ def test_a_mapper_value_error_is_400_and_nothing_is_sent(monkeypatch, version, i
     stub = SystemService(version=version)
     response = _batch(system_client(monkeypatch, stub), item, ("set_hostname", "edge1"), (op, value))
     assert response.status_code == 400
-    assert response.json()["detail"] == detail
+    # A list refusal names the lab values after the prefix; the refused value is not among them.
+    if detail.endswith(": "):
+        listed = response.json()["detail"].removeprefix(detail).split(", ")
+        assert len(listed) > 1 and value not in listed
+    else:
+        assert response.json()["detail"] == detail
     assert stub.batches == []
 
 

@@ -16,7 +16,7 @@ that defines it; ``versioned_nodes()`` is the set of those the device has.
 from abc import abstractmethod
 from typing import Any, Dict, FrozenSet, List, Optional
 
-from vyos_builders.value_checks import interface_name
+from vyos_builders.value_checks import bfd_profile_name, interface_name
 
 from ..base import BaseFeatureMapper
 
@@ -182,7 +182,10 @@ class StaticRoutesMapper(BaseFeatureMapper):
     def get_route_next_hop_bfd_profile(
         self, family: str, table: Optional[str], destination: str, next_hop: str, value: str
     ) -> List[str]:
-        return self.get_route_next_hop_bfd(family, table, destination, next_hop) + ["profile", value]
+        return self.get_route_next_hop_bfd(family, table, destination, next_hop) + [
+            "profile",
+            bfd_profile_name("bfd profile", value),
+        ]
 
     def get_route_next_hop_bfd_profile_delete(
         self, family: str, table: Optional[str], destination: str, next_hop: str

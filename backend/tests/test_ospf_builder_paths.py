@@ -10,6 +10,7 @@ import inspect
 import pytest
 
 from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
+from tests.value_check_rows import check_trimmed_value_reaches_the_path
 from vyos_builders.ospf.ospf_batch_builder import OspfBatchBuilder
 from vyos_mappers.ospf.ospf import OspfMapper
 from vyos_mappers.ospf.ospf_versions import get_ospf_mapper
@@ -479,7 +480,7 @@ def test_enumerated_values_come_from_the_mapper_list(version, op, lead, accessor
     ("set_abr_type", (" cisco ",), ["parameters", "abr-type", "cisco"]),
 ])
 def test_surrounding_whitespace_is_trimmed_before_the_shared_check(op, args, tail):
-    assert _run("1.5", op, args) == [("set", BASE + tail)]
+    check_trimmed_value_reaches_the_path(OspfBatchBuilder(version="1.5"), op, args, BASE + tail)
 
 
 INTERFACE_ROWS = interface_rows(OspfBatchBuilder, BOTH_CASES) + interface_rows(OspfBatchBuilder, V15_ONLY_CASES, versions=("1.5",))

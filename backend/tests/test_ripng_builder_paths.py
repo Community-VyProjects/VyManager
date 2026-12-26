@@ -9,6 +9,7 @@ import inspect
 import pytest
 
 from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
+from tests.value_check_rows import check_padded_number_reaches_the_path, check_trimmed_value_reaches_the_path
 from vyos_builders.ripng.ripng_batch_builder import RANGES, RipNgBatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.ripng import RipNgMapper
@@ -305,9 +306,7 @@ def test_access_list_name_rejects_blank_whitespace_and_control_characters(name):
     ("set_distribute_list_prefix_list_in", (" PL6 ",), DL + ["prefix-list", "in", "PL6"]),
 ])
 def test_surrounding_whitespace_is_trimmed_before_the_shared_check(method, args, path):
-    builder = RipNgBatchBuilder("1.5")
-    getattr(builder, method)(*args)
-    assert builder.get_operations() == [{"op": "set", "path": BASE + path}]
+    check_trimmed_value_reaches_the_path(RipNgBatchBuilder("1.5"), method, args, BASE + path)
 
 
 INTERFACE_ROWS = interface_rows(RipNgBatchBuilder, CASES)
@@ -329,7 +328,4 @@ def test_every_interface_op_is_in_the_interface_rows():
     ("set_timers_update", ("030",)),
 ])
 def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
-    # Both labs take `010` on a numeric leaf, and a numeric tag keeps the spelling it was created with.
-    builder = RipNgBatchBuilder("1.5")
-    getattr(builder, method)(*args)
-    assert builder.get_operations()[0]["path"][-1] == args[-1]
+    check_padded_number_reaches_the_path(RipNgBatchBuilder("1.5"), method, args)

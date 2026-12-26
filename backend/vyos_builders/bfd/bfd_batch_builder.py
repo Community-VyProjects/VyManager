@@ -98,7 +98,7 @@ class BfdBatchBuilder(BatchBuilder):
         return self.add_set(path)
 
     def delete_peer_profile(self, peer: str) -> "BfdBatchBuilder":
-        return self._delete_value_leaf(self.m.get_peer_profile(peer, ""))
+        return self.add_delete(self.m.get_peer_profile_delete(peer))
 
     def set_peer_shutdown(self, peer: str) -> "BfdBatchBuilder":
         path = self.m.get_peer_shutdown(peer)
@@ -113,14 +113,14 @@ class BfdBatchBuilder(BatchBuilder):
         return self.add_set(path)
 
     def delete_peer_source_address(self, peer: str) -> "BfdBatchBuilder":
-        return self._delete_value_leaf(self.m.get_peer_source_address(peer, ""))
+        return self.add_delete(self.m.get_peer_source_address_delete(peer))
 
     def set_peer_source_interface(self, peer: str, interface: str) -> "BfdBatchBuilder":
         path = self.m.get_peer_source_interface(peer, interface)
         return self.add_set(path)
 
     def delete_peer_source_interface(self, peer: str) -> "BfdBatchBuilder":
-        return self._delete_value_leaf(self.m.get_peer_source_interface(peer, ""))
+        return self.add_delete(self.m.get_peer_source_interface_delete(peer))
 
     def set_peer_vrf(self, peer: str, vrf: str) -> "BfdBatchBuilder":
         path = self.m.get_peer_vrf(peer, vrf)

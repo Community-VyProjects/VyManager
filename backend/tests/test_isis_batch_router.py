@@ -222,3 +222,22 @@ def test_bad_interface_name_is_400(client, operation):
     assert resp.status_code == 400, resp.text
     assert resp.json()["detail"] == "interface must be an interface name"
     assert executed == []
+
+
+@pytest.mark.parametrize("operation, detail", [
+    (
+        {"op": "set_interface_bfd_profile", "value": "eth0,core.1"},
+        "bfd profile must be 1-32 letters, digits, hyphens or underscores",
+    ),
+    (
+        {"op": "set_redistribute_ipv4_route_map", "value": "bgp,level-1,RM 1"},
+        "route-map must start with a letter, digit, hyphen or underscore and contain only "
+        "letters, digits, hyphen, underscore, dot and plus",
+    ),
+])
+def test_bad_profile_or_route_map_name_is_400(client, operation, detail):
+    test_client, executed = client
+    resp = _post(test_client, [{"op": "set_overload_bit"}, operation])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == detail
+    assert executed == []

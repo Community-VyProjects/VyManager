@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from routers.dhcpv6_server.dhcpv6_server import DHCPv6ServerConfig
+from tests.value_check_rows import check_padded_number_reaches_the_path
 from vyos_builders.dhcpv6_server.dhcpv6_server_batch_builder import DHCPv6ServerBatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.dhcpv6_server import dhcpv6_server_versions
@@ -25,6 +26,10 @@ from vyos_mappers.dhcpv6_server.dhcpv6_server_versions import (
 )
 
 ROLLING = "2026.09.23-0027-rolling"
+NAME_REFUSAL = (
+    " must start with a letter, digit, hyphen or underscore and contain only "
+    "letters, digits, hyphen, underscore, dot and plus"
+)
 BASE = ["service", "dhcpv6-server"]
 LAN = BASE + ["shared-network-name", "LAN"]
 SUB = LAN + ["subnet", "2001:db8::/64"]
@@ -406,19 +411,22 @@ def test_capabilities_on_1_4_follow_a_mapper_with_the_paths(monkeypatch):
         ("1.5", "set_subnet_pd_prefix_excluded_prefix_length", S + ("2001:db8:10::", "32"),
          "Excluded prefix length must be a number from 33 to 128"),
         ("1.4", "set_subnet_pd_start_prefix_length", S + ("2001:db8:10::", "31"), "Prefix length must be a number from 32 to 64"),
-        ("1.5", "set_log_level", ("trace",), "Invalid log level"),
-        ("1.4", "set_shared_network", (".lan",), "Invalid shared network name"),
-        ("1.4", "set_shared_network", ("lan\n",), "Invalid shared network name"),
-        ("1.5", "set_subnet", ("bad name", "2001:db8::/64"), "Invalid shared network name"),
-        ("1.5", "set_subnet_range", S + ("r 1",), "Invalid range name"),
-        ("1.5", "set_subnet_range_name_server", S + ("r,1", "2001:db8::53"), "Invalid range name"),
-        ("1.4", "set_subnet_nis_domain", S + ("nis domain",), "Invalid NIS domain"),
-        ("1.5", "set_network_nisplus_domain", N + (".x",), "Invalid NIS+ domain"),
+        ("1.5", "set_log_level", ("trace",), "Log level must be one of: fatal, error, warn, info, debug"),
+        ("1.4", "set_shared_network", (".lan",), "shared network name" + NAME_REFUSAL),
+        ("1.4", "set_shared_network", ("lan\n",), "shared network name" + NAME_REFUSAL),
+        ("1.5", "set_subnet", ("bad name", "2001:db8::/64"), "shared network name" + NAME_REFUSAL),
+        ("1.5", "set_subnet_range", S + ("r 1",), "range name" + NAME_REFUSAL),
+        ("1.5", "set_subnet_range_name_server", S + ("r,1", "2001:db8::53"), "range name" + NAME_REFUSAL),
+        ("1.4", "set_subnet_nis_domain", S + ("nis domain",), "NIS domain" + NAME_REFUSAL),
+        ("1.5", "set_network_nisplus_domain", N + (".x",), "NIS+ domain" + NAME_REFUSAL),
         ("1.4", "set_static_mapping_duid", M + ("000:1",), "Invalid DUID"),
         ("1.5", "set_static_mapping_duid", M + ("0:1",), "Invalid DUID"),
-        ("1.4", "set_network_description", N + ("x" * 256,), "Description must be one line of at most 255 bytes"),
-        ("1.5", "set_network_description", N + ("中" * 86,), "Description must be one line of at most 255 bytes"),
-        ("1.5", "set_network_description", N + ("a\nb",), "Description must be one line of at most 255 bytes"),
+        ("1.4", "set_network_description", N + ("x" * 256,), "description must be one line of at most 255 bytes"),
+        ("1.5", "set_network_description", N + ("中" * 86,), "description must be one line of at most 255 bytes"),
+        ("1.5", "set_network_description", N + ("a\nb",), "description must be one line of at most 255 bytes"),
+        ("1.4", "set_network_description", N + ("a\rb",), "description must be one line of at most 255 bytes"),
+        ("1.5", "set_network_description", N + ("Bob's",), "description must not contain a quote character"),
+        ("1.4", "set_network_description", N + ('say "x"',), "description must not contain a quote character"),
         *[
             (version, method, S + (bad,) + rest, "Invalid static mapping name")
             for version, bad in (("1.4", "h 1"), ("1.4", "a,b"), ("1.5", "h 1"), ("1.5", "a,b"), ("1.5", "-h"))
@@ -432,7 +440,7 @@ def test_capabilities_on_1_4_follow_a_mapper_with_the_paths(monkeypatch):
         *[
             (version, method, ("LAN", bad) + rest, "Subnet must be an IPv6 prefix with no host bits set")
             for version in ("1.4", "1.5")
-            for bad in ("2001:db8::", "x", "a,b", "2001:db8::/129", "fe80::%eth0/64", "2001:db8::/64\n", "2001:db8::1/64", "2001:db8::/064", "2001:db8::/")
+            for bad in ("2001:db8::", "x", "a,b", "2001:db8::/129", "fe80::%eth0/64", "::ffff:1.2.3.0/120", "2001:db8::/64\n", "2001:db8::1/64", "2001:db8::/064", "2001:db8::/")
             for method, rest in (
                 ("set_subnet", ()),
                 ("set_subnet_lease_default", ("60",)),
@@ -547,7 +555,4 @@ def test_parse_reaches_the_router_model():
     ("set_subnet_lease_default", ("LAN", "2001:db8::/64", "03600")),
 ])
 def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
-    # Both labs take `010` on a numeric leaf, and a numeric tag keeps the spelling it was created with.
-    builder = DHCPv6ServerBatchBuilder(version="1.5")
-    getattr(builder, method)(*args)
-    assert builder.get_operations()[0]["path"][-1] == args[-1]
+    check_padded_number_reaches_the_path(DHCPv6ServerBatchBuilder(version="1.5"), method, args)

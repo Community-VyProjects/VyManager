@@ -9,6 +9,7 @@ import inspect
 import pytest
 
 from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
+from tests.value_check_rows import check_padded_number_reaches_the_path
 from vyos_builders.pim6.pim6_batch_builder import RANGES, Pim6BatchBuilder
 
 BASE = ["protocols", "pim6"]
@@ -195,7 +196,7 @@ def test_multicast_prefix_without_host_bits_is_accepted(prefix):
     assert builder.get_operations() == [{"op": "set", "path": BASE + ["rp", "address", RP, "group", prefix]}]
 
 
-@pytest.mark.parametrize("group", ["ff0e::1/16", "2001:db8::/32"])
+@pytest.mark.parametrize("group", ["ff0e::1/16", "2001:db8::/32", "ff0e::1.2.3.0/120", "ff0e::0.0.0.0/96"])
 def test_bad_rp_group_names_the_problem(group):
     with pytest.raises(ValueError, match="multicast prefix inside ff00::/8 with no host bits"):
         Pim6BatchBuilder("1.4").set_rp_address_group(RP, group)
@@ -257,7 +258,4 @@ def test_builder_ops_take_named_parameters_for_comma_dispatch():
     ("set_interface_hello", ("eth0", "030")),
 ])
 def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
-    # Both labs take `010` on a numeric leaf, and a numeric tag keeps the spelling it was created with.
-    builder = Pim6BatchBuilder("1.5")
-    getattr(builder, method)(*args)
-    assert builder.get_operations()[0]["path"][-1] == args[-1]
+    check_padded_number_reaches_the_path(Pim6BatchBuilder("1.5"), method, args)

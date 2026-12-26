@@ -9,7 +9,7 @@ redistribute ipv4 nhrp exist only on VyOS 1.5; the subclass in
 
 from typing import Any, Dict, FrozenSet, List, Tuple
 
-from vyos_builders.value_checks import choice, interface_name
+from vyos_builders.value_checks import bfd_profile_name, choice, interface_name, route_map_name
 
 from ..base import BaseFeatureMapper
 
@@ -169,13 +169,8 @@ class IsisMapper(BaseFeatureMapper):
         """
         return False
 
-    @staticmethod
-    def _require_choice(kind: str, value: str, allowed: List[str]) -> None:
-        choice(kind, value, tuple(allowed))
-
     def _route_level(self, level: str) -> str:
-        self._require_choice("level", level, self._ROUTE_LEVELS)
-        return level
+        return choice("level", level, tuple(self._ROUTE_LEVELS))
 
     # -----------------------------------------------------------------------
     # Delete the entire IS-IS process
@@ -199,14 +194,14 @@ class IsisMapper(BaseFeatureMapper):
     # -----------------------------------------------------------------------
 
     def get_level_path(self, level: str) -> List[str]:
-        self._require_choice("level", level, self.level_values())
+        choice("level", level, tuple(self.level_values()))
         return BASE + ["level", level]
 
     def get_level_delete_path(self) -> List[str]:
         return BASE + ["level"]
 
     def get_metric_style_path(self, style: str) -> List[str]:
-        self._require_choice("metric-style", style, self.metric_style_values())
+        choice("metric-style", style, tuple(self.metric_style_values()))
         return BASE + ["metric-style", style]
 
     def get_metric_style_delete_path(self) -> List[str]:
@@ -234,7 +229,7 @@ class IsisMapper(BaseFeatureMapper):
         return BASE + ["log-adjacency-changes"]
 
     def get_topology_path(self, topology: str) -> List[str]:
-        self._require_choice("topology", topology, self.topology_values())
+        choice("topology", topology, tuple(self.topology_values()))
         return BASE + ["topology", topology]
 
     def get_topology_delete_path(self) -> List[str]:
@@ -360,7 +355,7 @@ class IsisMapper(BaseFeatureMapper):
 
     def get_frr_lfa_priority_limit_name_path(self, priority: str) -> List[str]:
         """``priority-limit <priority>``; deleting its last level leaves this bare node."""
-        self._require_choice("priority-limit", priority, self.lfa_priority_limit_values())
+        choice("priority-limit", priority, tuple(self.lfa_priority_limit_values()))
         return BASE + ["fast-reroute", "lfa", "local", "priority-limit", priority]
 
     def get_frr_lfa_priority_limit_path(self, priority: str, level: str) -> List[str]:
@@ -368,7 +363,7 @@ class IsisMapper(BaseFeatureMapper):
 
     def get_frr_lfa_tiebreaker_index_name_path(self, tb_type: str, index: str) -> List[str]:
         """``tiebreaker <type> index <n>``; a bare one still holds index n in verify."""
-        self._require_choice("tiebreaker", tb_type, self.lfa_tiebreaker_values())
+        choice("tiebreaker", tb_type, tuple(self.lfa_tiebreaker_values()))
         return BASE + ["fast-reroute", "lfa", "local", "tiebreaker", tb_type, "index", index]
 
     def get_frr_lfa_tiebreaker_index_path(
@@ -394,7 +389,7 @@ class IsisMapper(BaseFeatureMapper):
         return self._interface(iface)
 
     def get_interface_circuit_type_path(self, iface: str, circuit_type: str) -> List[str]:
-        self._require_choice("circuit-type", circuit_type, self.circuit_type_values())
+        choice("circuit-type", circuit_type, tuple(self.circuit_type_values()))
         return self._interface(iface) + ["circuit-type", circuit_type]
 
     def get_interface_circuit_type_delete_path(self, iface: str) -> List[str]:
@@ -463,7 +458,7 @@ class IsisMapper(BaseFeatureMapper):
         return self._interface(iface) + ["bfd"]
 
     def get_interface_bfd_profile_path(self, iface: str, profile: str) -> List[str]:
-        return self._interface(iface) + ["bfd", "profile", profile]
+        return self._interface(iface) + ["bfd", "profile", bfd_profile_name("bfd profile", profile)]
 
     def get_interface_bfd_profile_delete_path(self, iface: str) -> List[str]:
         return self._interface(iface) + ["bfd", "profile"]
@@ -511,7 +506,7 @@ class IsisMapper(BaseFeatureMapper):
         return self._redistribute(af, protocol, level) + ["metric"]
 
     def get_redistribute_route_map_path(self, af: str, protocol: str, level: str, route_map: str) -> List[str]:
-        return self._redistribute(af, protocol, level) + ["route-map", route_map]
+        return self._redistribute(af, protocol, level) + ["route-map", route_map_name("route-map", route_map)]
 
     def get_redistribute_route_map_delete_path(self, af: str, protocol: str, level: str) -> List[str]:
         return self._redistribute(af, protocol, level) + ["route-map"]
@@ -538,7 +533,7 @@ class IsisMapper(BaseFeatureMapper):
         return self.get_default_info_path(af, level) + ["metric"]
 
     def get_default_info_route_map_path(self, af: str, level: str, route_map: str) -> List[str]:
-        return self.get_default_info_path(af, level) + ["route-map", route_map]
+        return self.get_default_info_path(af, level) + ["route-map", route_map_name("route-map", route_map)]
 
     def get_default_info_route_map_delete_path(self, af: str, level: str) -> List[str]:
         return self.get_default_info_path(af, level) + ["route-map"]

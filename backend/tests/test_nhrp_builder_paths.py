@@ -325,6 +325,7 @@ def test_1_5_multicast_is_multi():
     ("1.5", "192.0.2.0/24"),
     ("1.5", "hub.example.com"),
     ("1.5", "fe80::1%eth0"),
+    ("1.5", "::ffff:192.0.2.1"),
 ])
 def test_multicast_value_follows_the_lab(version, value):
     builder = NhrpBatchBuilder(version=version)
@@ -339,7 +340,8 @@ def test_multicast_value_follows_the_lab(version, value):
 @pytest.mark.parametrize("value, set_rejects", [
     ("fe80::1%eth0", True),
     ("not-an-address", True),
-    ("::ffff:192.0.2.1", False),
+    ("::ffff:192.0.2.1", True),
+    ("2001:db8::1", False),
 ])
 def test_multicast_delete_does_not_check_the_value(version, value, set_rejects):
     """The multi-value leaf's delete names a stored value, so it is sent unchecked."""
@@ -439,3 +441,11 @@ def test_delete_paths_are_new_lists():
     second = NhrpBatchBuilder(version="1.5")
     second.delete_nhrp()
     assert _ops(second) == [("delete", ROOT)]
+
+
+@pytest.mark.parametrize("value", ["::ffff:192.0.2.1", "64:ff9b::192.0.2.1", "fe80::1%eth0"])
+def test_1_5_nhs_nbma_refuses_what_the_lab_ip_address_validator_refuses(value):
+    builder = NhrpBatchBuilder(version="1.5")
+    with pytest.raises(ValueError, match="^NHS NBMA address must be an IPv4 or IPv6 address$"):
+        builder.set_nhs_nbma("tun0", "dynamic", value)
+    assert builder.get_operations() == []

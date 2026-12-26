@@ -95,9 +95,10 @@ def ipv4_address(label: str, value: str) -> str:
 
 
 def ip_address(label: str, value: str) -> str:
-    """An IPv4 or IPv6 address: no prefix length, no zone index."""
+    """An IPv4 or IPv6 address as the lab ``ip-address`` validator takes it:
+    no prefix length, no zone index and no dotted IPv4 tail in an IPv6 value."""
     try:
-        if "%" in value:
+        if "%" in value or (":" in value and "." in value):
             raise ValueError
         ipaddress.ip_address(value)
     except ValueError:
@@ -146,8 +147,14 @@ def description(value: str) -> str:
     return unquoted("description", value)
 
 
+# A longer list (the time zones) is counted in the text, not written out.
+_LISTED_CHOICES = 300
+
+
 def choice(label: str, value: str, allowed: tuple[str, ...]) -> str:
     if value not in allowed:
+        if len(allowed) > _LISTED_CHOICES:
+            raise ValueError(f"{label} must be one of the {len(allowed)} allowed values")
         raise ValueError(f"{label} must be one of: {', '.join(allowed)}")
     return value
 
@@ -172,9 +179,11 @@ def padded_number(label: str, value: str, bounds: Mapping[str, int]) -> str:
 
     Both labs take ``010`` on a numeric leaf, and a numeric tag is stored in
     the spelling it was created with, so an op that names an existing tag has
-    to accept that spelling.
+    to accept that spelling. At most ten digits, or the digit count of
+    the upper bound when that is larger.
     """
-    if not _PADDED_DECIMAL.fullmatch(value) or not bounds["min"] <= int(value) <= bounds["max"]:
+    wide = value.isascii() and value.isdigit() and len(value) <= len(str(bounds["max"]))
+    if not (_PADDED_DECIMAL.fullmatch(value) or wide) or not bounds["min"] <= int(value) <= bounds["max"]:
         raise ValueError(f"{label} must be a number from {bounds['min']} to {bounds['max']}")
     return value
 

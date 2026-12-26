@@ -354,9 +354,9 @@ def test_ui_schema_round_trip_uses_the_1_5_nodes():
         assert emitted[-1] == sample
         seen.add(field["op"])
     assert seen == set(wanted)
-    with pytest.raises(ValueError, match="unsupported"):
+    with pytest.raises(ValueError, match="^dynamic-dns-update field must be one of: send-updates, "):
         builder.set_vrf_dhcp_shared_network_ddns_field("blue", "NET,not-a-field,1")
-    with pytest.raises(ValueError, match="unsupported"):
+    with pytest.raises(ValueError, match="^option must be one of: default-router, "):
         builder.delete_vrf_dhcp_subnet_option("blue", "LAN,10.0.0.0/24,not-a-node")
 
 

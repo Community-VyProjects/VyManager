@@ -9,7 +9,7 @@ called ``require_node``.
 
 from typing import List, Optional
 
-from vyos_builders.value_checks import interface_name
+from vyos_builders.value_checks import bfd_profile_name, interface_name
 
 from ..static_routes import ROOT, StaticRoutesMapper
 
@@ -32,7 +32,7 @@ class StaticRoutesMapperV1_4(StaticRoutesMapper):
     ) -> List[str]:
         return self.get_route_next_hop_bfd_multi_hop_source(
             family, table, destination, next_hop, source
-        ) + ["profile", value]
+        ) + ["profile", bfd_profile_name("bfd profile", value)]
 
     def get_route_next_hop_bfd_multi_hop_source_profile_delete(
         self, family: str, table: Optional[str], destination: str, next_hop: str, source: str

@@ -491,22 +491,24 @@ def test_batch_answers_400_for_a_value_outside_the_lab_list(monkeypatch):
     service = SystemService("1.4")
     response = _batch(system_client(monkeypatch, service), "_", ("add_conntrack_module", "rtsp"))
     assert response.status_code == 400
-    assert response.json()["detail"] == "Invalid conntrack module: rtsp"
+    detail = response.json()["detail"]
+    assert detail.startswith("conntrack module must be one of: ") and "rtsp" not in detail
     assert service.batches == []
 
 
 @pytest.mark.parametrize(
-    "version, item, op, value, detail",
+    "version, item, op, value, refused",
     [
-        ("1.4", "ipv4", "set_conntrack_ignore_rule_protocol", "10,tcp_udp", "Invalid conntrack ignore protocol: tcp_udp"),
-        ("1.5", "ipv4", "set_conntrack_ignore_rule_protocol", "10,bogus", "Invalid conntrack ignore protocol: bogus"),
+        ("1.4", "ipv4", "set_conntrack_ignore_rule_protocol", "10,tcp_udp", "tcp_udp"),
+        ("1.5", "ipv4", "set_conntrack_ignore_rule_protocol", "10,bogus", "bogus"),
     ],
 )
-def test_batch_answers_400_for_an_ignore_protocol_outside_the_lab_list(monkeypatch, version, item, op, value, detail):
+def test_batch_answers_400_for_an_ignore_protocol_outside_the_lab_list(monkeypatch, version, item, op, value, refused):
     service = SystemService(version)
     response = _batch(system_client(monkeypatch, service), item, (op, value))
     assert response.status_code == 400
-    assert response.json()["detail"] == detail
+    listed = response.json()["detail"].removeprefix("conntrack ignore protocol must be one of: ").split(", ")
+    assert "tcp" in listed and refused not in listed
     assert service.batches == []
 
 
@@ -576,7 +578,8 @@ def test_the_other_versions_performance_profile_is_a_400(monkeypatch, version, p
     service = SystemService(version)
     response = _batch(system_client(monkeypatch, service), "_", ("set_hostname", "edge1"), ("set_performance", profile))
     assert response.status_code == 400
-    assert response.json()["detail"] == f"Invalid performance profile: {profile}"
+    listed = response.json()["detail"].removeprefix("performance profile must be one of: ").split(", ")
+    assert len(listed) > 1 and profile not in listed
     assert service.batches == []
 
 

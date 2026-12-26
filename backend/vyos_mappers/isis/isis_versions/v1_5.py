@@ -2,7 +2,7 @@
 
 from typing import FrozenSet, List, Tuple
 
-from vyos_builders.value_checks import interface_name
+from vyos_builders.value_checks import choice, interface_name
 
 from ..isis import BASE, IsisMapper
 
@@ -127,7 +127,7 @@ class IsisMapperV1_5(IsisMapper):
         return self.get_sr_srv6_node_msd_delete_path(msd_type) + [val]
 
     def get_sr_srv6_node_msd_delete_path(self, msd_type: str) -> List[str]:
-        self._require_choice("node-msd", msd_type, self.srv6_node_msd_types())
+        choice("node-msd", msd_type, tuple(self.srv6_node_msd_types()))
         return self.get_sr_srv6_path() + ["node-msd", msd_type]
 
     # -----------------------------------------------------------------------

@@ -10,6 +10,7 @@ import inspect
 import pytest
 
 from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
+from tests.value_check_rows import check_padded_number_reaches_the_path, check_trimmed_value_reaches_the_path
 from vyos_builders.ospfv3.ospfv3_batch_builder import RANGES, Ospfv3BatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.ospfv3 import Ospfv3Mapper
@@ -341,9 +342,7 @@ def test_range_prefix_with_zone_or_padded_length_is_rejected(prefix):
     ("set_redistribute_metric_type", ("bgp", " 2 "), ["redistribute", "bgp", "metric-type", "2"]),
 ])
 def test_surrounding_whitespace_is_trimmed_before_the_shared_check(method, args, path):
-    builder = Ospfv3BatchBuilder("1.5")
-    getattr(builder, method)(*args)
-    assert builder.get_operations() == [{"op": "set", "path": BASE + path}]
+    check_trimmed_value_reaches_the_path(Ospfv3BatchBuilder("1.5"), method, args, BASE + path)
 
 
 INTERFACE_ROWS = interface_rows(Ospfv3BatchBuilder, CASES)
@@ -366,7 +365,4 @@ def test_every_interface_op_is_in_the_interface_rows():
     ("set_interface_area", ("eth0", "00")),
 ])
 def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
-    # Both labs take `010` on a numeric leaf, and a numeric tag keeps the spelling it was created with.
-    builder = Ospfv3BatchBuilder("1.5")
-    getattr(builder, method)(*args)
-    assert builder.get_operations()[0]["path"][-1] == args[-1]
+    check_padded_number_reaches_the_path(Ospfv3BatchBuilder("1.5"), method, args)

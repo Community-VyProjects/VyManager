@@ -8,6 +8,7 @@ import inspect
 
 import pytest
 
+from tests.value_check_rows import check_padded_number_reaches_the_path
 from vyos_builders.prefix_list.prefix_list_batch_builder import (
     DESCRIPTION_MAX_LENGTH,
     RANGES,
@@ -190,7 +191,4 @@ def test_ranges_match_the_lab():
     ("set_rule_ge", ("ipv4", "PL", "010", "024")),
 ])
 def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
-    # Both labs take `010` on a numeric leaf, and a numeric tag keeps the spelling it was created with.
-    builder = PrefixListBatchBuilder("1.5")
-    getattr(builder, method)(*args)
-    assert builder.get_operations()[0]["path"][-1] == args[-1]
+    check_padded_number_reaches_the_path(PrefixListBatchBuilder("1.5"), method, args)

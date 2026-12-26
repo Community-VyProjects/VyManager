@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from routers.dns_forwarding.dns_forwarding import DNSForwardingConfig
+from tests.value_check_rows import check_padded_number_reaches_the_path
 from vyos_builders.dns_forwarding.dns_forwarding_batch_builder import (
     DNSForwardingBatchBuilder,
 )
@@ -493,7 +494,4 @@ def test_parse_reaches_the_router_model():
     ("set_port", ("053",)),
 ])
 def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
-    # Both labs take `010` on a numeric leaf, and a numeric tag keeps the spelling it was created with.
-    builder = DNSForwardingBatchBuilder(version="1.5")
-    getattr(builder, method)(*args)
-    assert builder.get_operations()[0]["path"][-1] == args[-1]
+    check_padded_number_reaches_the_path(DNSForwardingBatchBuilder(version="1.5"), method, args)

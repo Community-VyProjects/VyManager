@@ -9,7 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.interface_name_ops import BAD_NAMES, check_interface_argument, interface_ops, interface_rows
+from tests.interface_name_ops import VERSIONS, check_interface_argument, interface_ops, interface_rows
+from tests.value_check_rows import BAD_BFD_PROFILE_NAMES, BFD_PROFILE_REFUSAL, argument_rows, check_refused_argument
 from vyos_builders.bfd.bfd_batch_builder import BfdBatchBuilder
 
 PEER = "192.0.2.1"
@@ -349,20 +350,52 @@ INTERFACE_ROWS = interface_rows(BfdBatchBuilder, CASES)
     "version, method, args, index", INTERFACE_ROWS, ids=[f"{row[0]}-{row[1]}-{row[3]}" for row in INTERFACE_ROWS]
 )
 def test_interface_name_is_checked_on_every_op(version, method, args, index):
-    # The mapper skips an empty name: delete_peer_source_interface builds its
-    # path with one and drops it. The router refuses an empty value before that.
-    names = tuple(name for name in BAD_NAMES if name)
-    check_interface_argument(BfdBatchBuilder, version, method, args, index, bad_names=names)
+    check_interface_argument(BfdBatchBuilder, version, method, args, index)
 
 
 def test_every_interface_op_is_in_the_interface_rows():
     assert {row[1] for row in INTERFACE_ROWS} == interface_ops(BfdBatchBuilder) == {"set_peer_source_interface"}
 
 
-@pytest.mark.parametrize("version", ["1.4", "1.5"])
-def test_source_interface_delete_takes_no_name(version):
+@pytest.mark.parametrize("version", VERSIONS)
+@pytest.mark.parametrize("leaf", ["profile", "source_address", "source_interface"])
+def test_a_peer_value_leaf_delete_names_no_value(version, leaf):
     builder = BfdBatchBuilder(version=version)
-    builder.delete_peer_source_interface(PEER)
+    getattr(builder, f"delete_peer_{leaf}")(PEER)
     assert builder.get_operations() == [
-        {"op": "delete", "path": ["protocols", "bfd", "peer", PEER, "source", "interface"]}
+        {"op": "delete", "path": ["protocols", "bfd", "peer", PEER, *leaf.split("_")]}
+    ]
+
+
+PROFILE_ROWS = argument_rows(BfdBatchBuilder, CASES, ("profile",), VERSIONS)
+
+
+@pytest.mark.parametrize(
+    "version, method, args, index", PROFILE_ROWS, ids=[f"{row[0]}-{row[1]}" for row in PROFILE_ROWS]
+)
+def test_profile_name_is_checked_on_every_op(version, method, args, index):
+    check_refused_argument(
+        lambda: BfdBatchBuilder(version=version), method, args, index, BAD_BFD_PROFILE_NAMES, "^profile" + BFD_PROFILE_REFUSAL
+    )
+
+
+def test_every_profile_op_is_in_the_profile_rows():
+    named = {
+        name
+        for name, func in inspect.getmembers(BfdBatchBuilder, inspect.isfunction)
+        if name.startswith(("set_", "delete_")) and "profile" in inspect.signature(func).parameters
+    }
+    assert {row[1] for row in PROFILE_ROWS} == named
+    assert {"set_profile", "delete_profile", "delete_profile_minimum_ttl", "set_peer_profile"} <= named
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+@pytest.mark.parametrize("name", ["a", "core-1_A", "a" * 32])
+def test_a_lab_profile_name_reaches_the_path(version, name):
+    builder = BfdBatchBuilder(version=version)
+    builder.set_profile(name).set_peer_profile(PEER, name).delete_profile_passive(name)
+    assert [operation["path"] for operation in builder.get_operations()] == [
+        ["protocols", "bfd", "profile", name],
+        ["protocols", "bfd", "peer", PEER, "profile", name],
+        ["protocols", "bfd", "profile", name, "passive"],
     ]

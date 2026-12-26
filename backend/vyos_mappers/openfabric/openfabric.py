@@ -56,7 +56,7 @@ def domain_name(value: str) -> str:
     return value
 
 
-def number(value: str, key: str) -> str:
+def ranged_number(value: str, key: str) -> str:
     """A lab `numeric --range` leaf, named as the CLI spells it."""
     return padded_number(key.replace("_", "-"), value, RANGES[key])
 

@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import List
 
-from vyos_builders.value_checks import fqdn, interface_name, ipv4_address, ipv6_address, padded_number
+from vyos_builders.value_checks import choice, fqdn, interface_name, ip_address, padded_number
 
 from ..salt_minion import INTERVAL_MAX, INTERVAL_MIN, SaltMinionMapper
 
@@ -45,10 +45,7 @@ def _is_ip_address(value: str) -> bool:
     (`::ffff:192.0.2.1`) are rejected there.
     """
     try:
-        if ":" in value:
-            ipv6_address("address", value)
-        else:
-            ipv4_address("address", value)
+        ip_address("address", value)
     except ValueError:
         return False
     return True
@@ -76,9 +73,7 @@ class SaltMinionMapperV1_4(SaltMinionMapper):
     # ------------------------------------------------------------------
 
     def get_hash(self, value: str) -> List[str]:
-        if value not in self.hash_values():
-            raise ValueError("Invalid hash algorithm")
-        return BASE + ["hash", value]
+        return BASE + ["hash", choice("hash", value, tuple(self.hash_values()))]
 
     def get_hash_delete(self) -> List[str]:
         return BASE + ["hash"]

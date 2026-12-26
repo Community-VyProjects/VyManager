@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from routers.salt_minion.salt_minion import SaltMinionConfig
+from tests.value_check_rows import check_padded_number_reaches_the_path
 from vyos_builders.salt_minion import SaltMinionBatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.salt_minion import SaltMinionMapper, salt_minion_versions
@@ -88,8 +89,8 @@ def test_capabilities_follow_the_device():
 @pytest.mark.parametrize(
     "method, args, detail",
     [
-        ("set_hash", ("sha128",), "Invalid hash algorithm"),
-        ("set_hash", ("SHA256",), "Invalid hash algorithm"),
+        ("set_hash", ("sha128",), "hash must be one of: md5, sha1, sha224, sha256, sha384, sha512"),
+        ("set_hash", ("SHA256",), "hash must be one of: md5, sha1, sha224, sha256, sha384, sha512"),
         ("set_interval", ("0",), "Interval in minutes must be a number from 1 to 1440"),
         ("set_interval", ("1441",), "Interval in minutes must be a number from 1 to 1440"),
         ("set_interval", ("-5",), "Interval in minutes must be a number from 1 to 1440"),
@@ -222,7 +223,4 @@ def test_parse_reaches_the_router_model():
     ("set_interval", ("010",)),
 ])
 def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
-    # Both labs take `010` on a numeric leaf, and a numeric tag keeps the spelling it was created with.
-    builder = SaltMinionBatchBuilder(version="1.4")
-    getattr(builder, method)(*args)
-    assert builder.get_operations()[0]["path"][-1] == args[-1]
+    check_padded_number_reaches_the_path(SaltMinionBatchBuilder(version="1.4"), method, args)

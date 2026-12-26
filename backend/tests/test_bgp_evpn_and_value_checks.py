@@ -7,6 +7,7 @@ lines, the same on 1.4 and 1.5 and below ``vrf name <v> protocols bgp``.
 import pytest
 
 from routers.bgp.bgp import BgpAddressFamilyEvpn, BgpConfig
+from tests.value_check_rows import BAD_BFD_PROFILE_NAMES
 from vyos_builders.bgp.bgp_batch_builder import BgpBatchBuilder
 from vyos_builders.vrf.vrf_batch_builder import VrfBatchBuilder
 from vyos_mappers.bgp.bgp import BgpMapper
@@ -752,6 +753,7 @@ def test_source_interface_needs_an_ip_neighbor(neighbor):
 
 
 WORD = "must not be empty or contain whitespace or control characters"
+BFD_PROFILE = "bfd profile must be 1-32 letters, digits, hyphens or underscores"
 
 #: (path method, args before the value, good value, bad values, error text)
 CHECKED_VALUES = [
@@ -762,7 +764,8 @@ CHECKED_VALUES = [
     ("get_af_l2vpn_evpn_advertise_ipv6_unicast_route_map", (), "RM", ["", "R M"],
      f"advertise ipv6 unicast route-map {WORD}"),
     ("get_neighbor_peer_group", ("192.0.2.1",), "PG", ["", "P G"], f"peer-group {WORD}"),
-    ("get_neighbor_bfd_profile", ("192.0.2.1",), "FAST", ["F AST"], f"bfd profile {WORD}"),
+    ("get_neighbor_bfd_profile", ("192.0.2.1",), "FAST", list(BAD_BFD_PROFILE_NAMES), BFD_PROFILE),
+    ("get_peer_group_bfd_profile", ("PG",), "a" * 32, list(BAD_BFD_PROFILE_NAMES), BFD_PROFILE),
     ("get_peer_group_af_route_map_import", ("PG", "ipv4-unicast"), "RM", ["R M"], f"route-map import {WORD}"),
     ("get_neighbor_af_prefix_list_export", ("192.0.2.1", "ipv4-unicast"), "PL", ["P L"], f"prefix-list export {WORD}"),
     ("get_neighbor_af_filter_list_import", ("192.0.2.1", "ipv4-unicast"), "AS", ["A S"], f"filter-list import {WORD}"),
@@ -784,9 +787,9 @@ CHECKED_VALUES = [
     ("get_parameters_cluster_id", (), "192.0.2.1", ["192.0.2", "1"], "parameters cluster-id must be an IPv4 address"),
     ("get_af_nexthop_vpn_export", ("ipv4-unicast",), "192.0.2.7", ["192.0.2.7/32", "fe80::1%eth0", "x"],
      "nexthop vpn export must be an IPv4 or IPv6 address"),
-    ("get_af_nexthop_vpn_export", ("ipv6-unicast",), "2001:db8::7", ["2001:db8::/64"],
+    ("get_af_nexthop_vpn_export", ("ipv6-unicast",), "2001:db8::7", ["2001:db8::/64", "::ffff:192.0.2.1"],
      "nexthop vpn export must be an IPv4 or IPv6 address"),
-    ("get_bmp_target_address", ("T1",), "2001:db8::9", ["host.example", ""],
+    ("get_bmp_target_address", ("T1",), "2001:db8::9", ["host.example", "", "::ffff:192.0.2.1"],
      "bmp target address must be an IPv4 or IPv6 address"),
     ("get_neighbor_update_source", ("192.0.2.1",), "203.0.113.77", ["dum 0", "", "dum'0"],
      "update-source must be an IP address or an interface name"),

@@ -23,7 +23,7 @@ import ipaddress
 import re
 from typing import List
 
-from vyos_builders.value_checks import interface_name
+from vyos_builders.value_checks import PORT, choice, interface_name, padded_number
 
 from ..suricata import SuricataMapper
 
@@ -160,17 +160,13 @@ class SuricataMapperV1_5(SuricataMapper):
         return BASE + ["log", "eve", "filename"]
 
     def get_log_eve_filetype(self, filetype: str) -> List[str]:
-        if filetype not in self.eve_filetype_values():
-            raise ValueError("Invalid log destination")
-        return BASE + ["log", "eve", "filetype", filetype]
+        return BASE + ["log", "eve", "filetype", choice("log destination", filetype, tuple(self.eve_filetype_values()))]
 
     def get_log_eve_filetype_delete(self) -> List[str]:
         return BASE + ["log", "eve", "filetype"]
 
     def get_log_eve_type(self, event_type: str) -> List[str]:
-        if event_type not in self.eve_type_values():
-            raise ValueError("Invalid log type")
-        return BASE + ["log", "eve", "type", event_type]
+        return BASE + ["log", "eve", "type", choice("log type", event_type, tuple(self.eve_type_values()))]
 
     def get_log_eve_type_delete(self, event_type: str) -> List[str]:
         return self.get_log_eve_type(event_type)
@@ -213,19 +209,14 @@ class SuricataMapperV1_5(SuricataMapper):
     @staticmethod
     def _port_number(text: str) -> int:
         # The lab port-range validator takes leading zeros (080 is port 80).
-        if not text.isascii() or not text.isdigit():
-            raise ValueError("Invalid port or port range")
-        number = int(text)
-        if not 1 <= number <= 65535:
-            raise ValueError("Invalid port or port range")
-        return number
+        return int(padded_number("port", text, PORT))
 
     @staticmethod
     def _port(value: str) -> str:
         """Port, start-end range, or /etc/services name, optionally prefixed by !.
 
         Mirrors the lab port-range validator: a range is 1-5 digits on each
-        side, a bare number is any digit string, and anything else must be a
+        side, a bare number is a digit string (ten digits at most here), and anything else must be a
         service name (the device checks it against /etc/services on commit).
         """
         _reject_comma(value, "port or port range")

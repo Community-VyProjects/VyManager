@@ -8,23 +8,21 @@ lacks raises ``ValueError``. Option leaves go through the mapper's
 ``option_path``, which raises ``ValueError`` for a leaf the scope lacks on this
 device. Values the lab validators reject (numeric ranges, the shared-network,
 range, static-mapping, NIS domain and DUID regexes, the subnet IPv6 prefix,
-log-level values, description length) raise ``ValueError`` too, so the router
-answers 400 before anything is sent.
+log-level values, the one-line 255-byte description without a quote) raise
+``ValueError`` too, so the router answers 400 before anything is sent.
 """
 
 import re
 from typing import Any, Dict, List, Optional, Sequence, cast
 
 from vyos_builders.base import BatchBuilder
-from vyos_builders.value_checks import padded_number
-from vyos_builders.value_checks import prefix
+from vyos_builders.value_checks import choice, description, padded_number, prefix, route_map_name
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.dhcpv6_server.dhcpv6_server import (
     ADDRESS_RANGE_NODE,
     DISABLE_ROUTE_AUTOINSTALL_NODE,
     LISTEN_INTERFACE_NODE,
     LOG_LEVEL_NODE,
-    NAME_PATTERN,
     NETWORK_INTERFACE_NODE,
     OPTION_SCOPES,
     PD_PREFIX_NODE,
@@ -79,18 +77,14 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
         """A numeric leaf inside the lab range of this device."""
         return padded_number(_LABELS[key], value, self.m.ranges()[key])
 
+    # The shared-network, range and NIS domain names have the lab route-map name regex.
     @staticmethod
-    def _name(value: str, label: str) -> str:
-        """A name the lab checks with NAME_PATTERN."""
-        if not re.fullmatch(NAME_PATTERN, value, re.ASCII):
-            raise ValueError(f"Invalid {label}")
-        return value
+    def _net(name: str) -> str:
+        return route_map_name("shared network name", name)
 
-    def _net(self, name: str) -> str:
-        return self._name(name, "shared network name")
-
-    def _range(self, range_id: str) -> str:
-        return self._name(range_id, "range name")
+    @staticmethod
+    def _range(range_id: str) -> str:
+        return route_map_name("range name", range_id)
 
     def _mapping(self, mapping: str) -> str:
         """A static-mapping name the lab checks with the mapper's MAPPING_PATTERN."""
@@ -124,7 +118,7 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
             if leaf in _NUMERIC_OPTIONS:
                 self._number(_NUMERIC_OPTIONS[leaf], value)
             if leaf in _NAMED_OPTIONS:
-                self._name(value, _NAMED_OPTIONS[leaf])
+                route_map_name(_NAMED_OPTIONS[leaf], value)
         return self.add_set(path) if verb == "set" else self.add_delete(path)
 
     # -------------------------------------------------------------------------
@@ -218,8 +212,7 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
 
     def set_log_level(self, level: str) -> "DHCPv6ServerBatchBuilder":
         path = self._versioned_path(LOG_LEVEL_NODE, "get_log_level", level)
-        if level not in self.m.log_level_values():
-            raise ValueError("Invalid log level")
+        choice("Log level", level, self.m.log_level_values())
         return self.add_set(path)
 
     def delete_log_level(self) -> "DHCPv6ServerBatchBuilder":
@@ -236,10 +229,7 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_shared_network(self._net(name)))
 
     def set_network_description(self, name: str, desc: str) -> "DHCPv6ServerBatchBuilder":
-        # The lab validator counts UTF-8 bytes.
-        if len(desc.encode("utf-8")) > 255 or "\n" in desc:
-            raise ValueError("Description must be one line of at most 255 bytes")
-        return self.add_set(self.m.get_shared_network_description(self._net(name), desc))
+        return self.add_set(self.m.get_shared_network_description(self._net(name), description(desc)))
 
     def delete_network_description(self, name: str) -> "DHCPv6ServerBatchBuilder":
         return self.add_delete(self.m.get_shared_network_description_delete(self._net(name)))

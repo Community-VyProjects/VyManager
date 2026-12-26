@@ -9,7 +9,8 @@ import inspect
 
 import pytest
 
-from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
+from tests.interface_name_ops import BAD_NAMES, VERSIONS, check_interface_argument, interface_ops, interface_rows
+from tests.value_check_rows import BAD_BFD_PROFILE_NAMES, BFD_PROFILE_REFUSAL, check_refused_argument
 from vyos_builders.static_routes.static_routes_batch_builder import StaticRoutesBatchBuilder
 from vyos_builders.vrf.vrf_batch_builder import VrfBatchBuilder
 from vyos_mappers import CommandMapperRegistry
@@ -435,3 +436,89 @@ def test_interface_rows_cover_the_lab_interface_leaves():
         "set_arp_entry", "set_mroute_interface", "set_neighbor_proxy_arp", "set_neighbor_proxy_nd",
         "delete_mroute_interface", "delete_arp_interface",
     } <= {row[1] for row in INTERFACE_ROWS if row[0] == "1.5"}
+
+
+# Set ops whose last argument names a BFD profile (the 1.4 multi-hop source profile too).
+PROFILE_ROWS = [
+    (version, method, tuple(args))
+    for cases, versions in ((CASES_BOTH, VERSIONS), (CASES_1_4, ("1.4",)))
+    for version in versions
+    for method, args, *_ in cases
+    if method.startswith("set_") and method.endswith("_profile")
+]
+
+
+@pytest.mark.parametrize("version, method, args", PROFILE_ROWS, ids=[f"{row[0]}-{row[1]}" for row in PROFILE_ROWS])
+def test_bfd_profile_name_is_checked_on_every_op(version, method, args):
+    check_refused_argument(
+        lambda: StaticRoutesBatchBuilder(version),
+        method,
+        args,
+        len(args) - 1,
+        BAD_BFD_PROFILE_NAMES,
+        "^bfd profile" + BFD_PROFILE_REFUSAL,
+    )
+
+
+def test_every_bfd_profile_op_is_in_the_profile_rows():
+    named = {
+        name
+        for name, _func in inspect.getmembers(StaticRoutesBatchBuilder, inspect.isfunction)
+        if name.startswith("set_") and name.endswith("_profile")
+    }
+    assert {row[1] for row in PROFILE_ROWS} == named
+    assert len(named) == 8
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+def test_a_lab_bfd_profile_name_reaches_the_path(version):
+    builder = StaticRoutesBatchBuilder(version)
+    builder.set_ipv6_route_next_hop_bfd_profile("2001:db8:100::/48", "2001:db8::1", "a" * 32)
+    assert builder.get_operations()[0]["path"][-2:] == ["profile", "a" * 32]
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+@pytest.mark.parametrize("op, value", [
+    ("set_vrf_static_route_next_hop_bfd_profile", "198.51.100.0/24,192.0.2.1,core.1"),
+    ("set_vrf_static_route6_next_hop_bfd_profile", "2001:db8:100::/48,2001:db8::1,core 1"),
+])
+def test_bfd_profile_name_is_checked_below_a_vrf(version, op, value):
+    """The VRF op runs the global builder, so the global mapper checks the name."""
+    builder = VrfBatchBuilder(version)
+    with pytest.raises(ValueError, match="^bfd profile" + BFD_PROFILE_REFUSAL):
+        getattr(builder, op)("blue", value)
+    assert builder.get_operations() == []
+
+
+# VRF static ops that name an interface: the value before the name, and the path words around it.
+VRF_INTERFACE_OPS = [
+    ("vrf_static_route_interface", "198.51.100.0/24,", ["route", "198.51.100.0/24", "interface"]),
+    ("vrf_static_route_dhcp_interface", "198.51.100.0/24,", ["route", "198.51.100.0/24", "dhcp-interface"]),
+    (
+        "vrf_static_route_next_hop_interface",
+        "198.51.100.0/24,192.0.2.1,",
+        ["route", "198.51.100.0/24", "next-hop", "192.0.2.1", "interface"],
+    ),
+    ("vrf_static_route6_interface", "2001:db8:100::/48,", ["route6", "2001:db8:100::/48", "interface"]),
+    (
+        "vrf_static_route6_next_hop_interface",
+        "2001:db8:100::/48,2001:db8::1,",
+        ["route6", "2001:db8:100::/48", "next-hop", "2001:db8::1", "interface"],
+    ),
+]
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+@pytest.mark.parametrize("op, head, words", VRF_INTERFACE_OPS, ids=[row[0] for row in VRF_INTERFACE_OPS])
+def test_interface_name_is_checked_below_a_vrf(version, op, head, words):
+    # An empty name never reaches the builder: the VRF dispatch refuses the short value first.
+    for name in (name for name in BAD_NAMES if name):
+        builder = VrfBatchBuilder(version)
+        with pytest.raises(ValueError, match=" must be an interface name$"):
+            getattr(builder, f"set_{op}")("blue", head + name)
+        assert builder.get_operations() == []
+    builder = VrfBatchBuilder(version)
+    getattr(builder, f"set_{op}")("blue", head + "pim6reg")
+    assert builder.get_operations() == [
+        {"op": "set", "path": ["vrf", "name", "blue", "protocols", "static", *words, "pim6reg"]}
+    ]
