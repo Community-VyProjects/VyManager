@@ -16,7 +16,7 @@ import { oauthConfigService, type OAuthProviderConfig } from "@/lib/api/oauth";
 import { answeredMessage } from "@/lib/api-error";
 import { ProviderIcon, useProviderDescription } from "./ProviderIcon";
 import { ProviderConfigForm } from "./ProviderConfigForm";
-import { catalogueEntryFor, withoutSecret } from "./authentication-form";
+import { catalogueEntryFor } from "./authentication-form";
 
 interface ConfigureProviderModalProps {
   open: boolean;
@@ -50,7 +50,7 @@ export function ConfigureProviderModal({ open, onOpenChange, config, onSaved }: 
     oauthConfigService
       .getProvider(config.providerId)
       .then((stored) => {
-        if (!stale) setLoad({ reload, stored: withoutSecret(stored), error: null });
+        if (!stale) setLoad({ reload, stored, error: null });
       })
       .catch((err: unknown) => {
         if (!stale) setLoad({ reload, stored: null, error: answeredMessage(err, t("form.loadProviderFailed")) });

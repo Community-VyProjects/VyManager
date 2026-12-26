@@ -24,7 +24,6 @@ import {
   siteRoleRule,
   stillListed,
   takenTargetIds,
-  withoutSecret,
 } from "./authentication-form";
 
 const known = (providerId: string) => {
@@ -89,14 +88,6 @@ describe("the provider catalogue", () => {
       iconKey: "custom",
     });
   });
-
-  it("drops the stored secret from the provider it keeps", () => {
-    const answer = stored({ clientSecret: "s3cret" });
-    const kept = withoutSecret(answer);
-    assert.equal("clientSecret" in kept, false);
-    assert.equal(kept.clientId, "client-1");
-    assert.equal(answer.clientSecret, "s3cret");
-  });
 });
 
 describe("a provider draft", () => {
@@ -113,10 +104,10 @@ describe("a provider draft", () => {
     });
   });
 
-  it("starts an edit from the stored fields and never from the stored secret", () => {
+  it("starts an edit from the stored fields and never with a secret", () => {
     const draft = providerDraftFrom(
       known("keycloak"),
-      stored({ providerId: "keycloak", clientSecret: "s3cret", discoveryUrl: "https://kc.example.com/d", scopes: null }),
+      stored({ providerId: "keycloak", discoveryUrl: "https://kc.example.com/d", scopes: null }),
     );
     assert.deepEqual(draft, {
       displayName: "Google",

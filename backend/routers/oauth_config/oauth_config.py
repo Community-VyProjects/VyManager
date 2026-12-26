@@ -319,10 +319,9 @@ def _iso(value: Any) -> Any:
     return value.isoformat() if isinstance(value, datetime) else value
 
 
-def _serialize_provider(row: asyncpg.Record, include_secret: bool = False) -> Dict[str, Any]:
-    """Shape a provider row for the frontend. The client secret is only ever
-    returned on the single-item GET (for editing), never on lists or writes."""
-    data = {
+def _serialize_provider(row: asyncpg.Record) -> Dict[str, Any]:
+    """Shape a provider row for the frontend. The client secret is never returned."""
+    return {
         "id": row["id"],
         "providerId": row["providerId"],
         "displayName": row["displayName"],
@@ -339,9 +338,6 @@ def _serialize_provider(row: asyncpg.Record, include_secret: bool = False) -> Di
         "createdAt": _iso(row["createdAt"]),
         "updatedAt": _iso(row["updatedAt"]),
     }
-    if include_secret:
-        data["clientSecret"] = row["clientSecret"]
-    return data
 
 
 @router.get("")
@@ -435,14 +431,14 @@ async def get_provider(
     request: Request,
     conn: asyncpg.Connection = Depends(org_conn_admin),
 ):
-    """Get a single provider, including its client secret for editing."""
+    """Get a single provider (never includes its client secret)."""
     await require_super_admin(request)
     row = await conn.fetchrow(
         'SELECT * FROM oauth_providers WHERE "providerId" = $1', provider_id
     )
     if not row:
         raise HTTPException(status_code=404, detail="Provider not found")
-    return {"provider": _serialize_provider(row, include_secret=True)}
+    return {"provider": _serialize_provider(row)}
 
 
 @router.put("/{provider_id}")
