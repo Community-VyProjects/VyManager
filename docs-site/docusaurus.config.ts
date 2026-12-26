@@ -5,9 +5,22 @@ import type * as Preset from '@docusaurus/preset-classic';
 
 // This runs in Node.js - Don't use client-side code here (browser APIs, JSX...)
 
-const commitSha =
-  process.env.GITHUB_SHA ||
-  execFileSync('git', ['rev-parse', 'HEAD'], {encoding: 'utf8'}).trim();
+// The commit this build was made from. A source archive or a Docker context
+// has no git checkout; the site still builds there, without the footer link.
+function builtFromCommit(): string | null {
+  try {
+    return execFileSync('git', ['rev-parse', 'HEAD'], {
+      cwd: __dirname,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+  } catch {
+    console.warn('No git commit found; the footer will not show one.');
+    return null;
+  }
+}
+
+const commitSha = builtFromCommit();
 
 const config: Config = {
   title: 'VyManager',
@@ -93,10 +106,14 @@ const config: Config = {
               label: 'GitHub',
               href: 'https://github.com/Community-VyProjects/VyManager',
             },
-            {
-              label: `Latest commit (${commitSha.slice(0, 7)})`,
-              href: `https://github.com/Community-VyProjects/VyManager/commit/${commitSha}`,
-            },
+            ...(commitSha
+              ? [
+                  {
+                    label: `Built from ${commitSha.slice(0, 7)}`,
+                    href: `https://github.com/Community-VyProjects/VyManager/commit/${commitSha}`,
+                  },
+                ]
+              : []),
           ],
         },
       ],
