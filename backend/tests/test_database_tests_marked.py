@@ -6,6 +6,7 @@ tests/database_tests.py.
 """
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -13,6 +14,7 @@ from tests.database_tests import (
     READS_DATABASE_URL,
     TESTS,
     VARIABLE,
+    fail_unmarked_database_skip,
     skip_reason_names_database,
     unmarked_database_skip,
     uses_database,
@@ -27,6 +29,23 @@ def test_a_module_that_reads_the_database_url_uses_the_database():
     # Reads it only through the conftest.py of its folder.
     assert uses_database(TESTS / "adversarial/test_canary.py")
     assert not uses_database(Path(__file__))
+
+
+def test_a_module_that_imports_one_uses_the_database_too():
+    """as_actor comes from test_candidate_state.py, which reads the variable."""
+    assert uses_database(TESTS / "test_config_revisions.py")
+    assert not uses_database(TESTS / "test_nat_builder_paths.py")
+
+
+def test_only_a_module_the_scan_reaches_reads_the_variable():
+    """A helper pulled in some other way would hide a database test from the mark."""
+    readers = [
+        str(path.relative_to(TESTS))
+        for path in sorted(TESTS.rglob("*.py"))
+        if READS_DATABASE_URL.search(path.read_text())
+        and not (path.name.startswith("test_") or path.name == "conftest.py")
+    ]
+    assert readers == []
 
 
 # Built from the name, so this module does not itself read as a database module.
@@ -63,6 +82,31 @@ def test_an_unmarked_skip_for_want_of_the_database_is_a_failure():
     assert not unmarked_database_skip(True, True, reason)
     assert not unmarked_database_skip(False, True, "Skipped: refused below a VRF on 1.4")
     assert not unmarked_database_skip(False, False, reason)
+
+
+def _skip_report(item):
+    call = pytest.CallInfo.from_call(lambda: pytest.skip(f"needs {VARIABLE}"), when="setup")
+    return pytest.TestReport.from_item_and_call(item, call)
+
+
+def test_the_report_of_an_unmarked_database_skip_becomes_a_failure(request):
+    """Through a real skip report, so a change to its text format is noticed."""
+    report = _skip_report(request.node)
+    assert report.skipped
+    fail_unmarked_database_skip(request.node, report)
+    assert report.failed and "is not marked `db`" in report.longrepr
+
+    marked = SimpleNamespace(nodeid="x", get_closest_marker=lambda name: object())
+    report = _skip_report(request.node)
+    fail_unmarked_database_skip(marked, report)
+    assert report.skipped
+
+
+def test_conftest_runs_that_check_on_every_report(request):
+    hooks = request.config.pluginmanager.hook.pytest_runtest_makereport.get_hookimpls()
+    ours = [impl for impl in hooks if impl.function.__module__.split(".")[-1] == "conftest" and impl.hookwrapper]
+    assert len(ours) == 1
+    assert "fail_unmarked_database_skip" in ours[0].function.__code__.co_names
 
 
 def test_every_marked_test_is_one_the_rules_name(request):

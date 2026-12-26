@@ -12,14 +12,14 @@ import vyos_service
 from pyvyos.core.device import VyDevice
 from utils import api_cert
 from pyvyos.core.rest_client import ApiResponse
-from tests.database_tests import skip_reason_names_database, unmarked_database_skip, uses_database
+from tests.database_tests import fail_unmarked_database_skip, skip_reason_names_database, uses_database
 
 
 def pytest_configure(config):
     config.addinivalue_line(
         "markers",
-        "db: set on every test of a module that reads DATABASE_URL. Those tests share one database, "
-        "so they run one at a time (-m db); the rest can run on parallel workers (-m 'not db').",
+        "db: the test uses the shared database (tests/database_tests.py has the rules). Those tests "
+        "run one at a time (-m db); the rest can run on parallel workers (-m 'not db').",
     )
 
 
@@ -32,20 +32,8 @@ def pytest_collection_modifyitems(items):
 
 @pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_makereport(item, call):
-    """A database test the `db` mark missed fails instead of skipping.
-
-    It would skip in the parallel half (no DATABASE_URL) and be left out of
-    `-m db`, so nothing would ever run it.
-    """
     outcome = yield
-    report = outcome.get_result()
-    marked = item.get_closest_marker("db") is not None
-    if unmarked_database_skip(marked, report.skipped, str(report.longrepr)):
-        report.outcome = "failed"
-        report.longrepr = (
-            f"{item.nodeid} skips without DATABASE_URL but is not marked `db`: read the variable in the "
-            "test module or a conftest.py, or name it in the skipif reason (tests/database_tests.py)."
-        )
+    fail_unmarked_database_skip(item, outcome.get_result())
 
 
 def _reset_router_state() -> None:
