@@ -18,8 +18,6 @@ VARIABLE = "DATABASE_URL"
 READS_DATABASE_URL = re.compile(r"""(environ\.get\(|environ\[|getenv\()\s*["']DATABASE_URL["']|["']DATABASE_URL["']\s+(not\s+)?in\s""")
 
 
-
-
 def _module_file(package: Path, dotted: str) -> list[Path]:
     """The file of `dotted` below a folder: a module, or a package's __init__."""
     target = package.joinpath(*dotted.split(".")) if dotted else package
@@ -30,26 +28,34 @@ def imported_test_files(source: Path) -> set[Path]:
     """Files under tests/ that a module imports, in every form of import.
 
     `import tests.a`, `from tests.a import x`, `from tests import a`,
-    `from tests.pkg import a` and the relative forms: each imported name may be
-    a module, so it is looked up as one.
+    `from tests.pkg import a`, the relative forms, and the bare form pytest
+    allows for a file in the same folder or in tests/ (`from helper import x`).
+    Each imported name may be a module, so it is looked up as one.
     """
     found: set[Path] = set()
+
+    def look_up(package: Path, module: str, names=()) -> None:
+        found.update(_module_file(package, module))
+        for name in names:
+            found.update(_module_file(package, f"{module}.{name}" if module else name))
+
+    def absolute(module: str, names=()) -> None:
+        if module == "tests" or module.startswith("tests."):
+            look_up(TESTS, module.partition(".")[2], names)
+        else:
+            for folder in (source.parent, TESTS):
+                look_up(folder, module, names)
+
     for node in ast.walk(ast.parse(source.read_text())):
         if isinstance(node, ast.Import):
             for alias in node.names:
-                if alias.name == "tests" or alias.name.startswith("tests."):
-                    found.update(_module_file(TESTS, alias.name.partition(".")[2]))
+                absolute(alias.name)
         elif isinstance(node, ast.ImportFrom):
-            module = node.module or ""
+            names = [alias.name for alias in node.names]
             if node.level:
-                package = source.parents[node.level - 1]
-            elif module == "tests" or module.startswith("tests."):
-                package, module = TESTS, module.partition(".")[2]
+                look_up(source.parents[node.level - 1], node.module or "", names)
             else:
-                continue
-            found.update(_module_file(package, module))
-            for alias in node.names:
-                found.update(_module_file(package, f"{module}.{alias.name}" if module else alias.name))
+                absolute(node.module or "", names)
     return {path for path in found if path.is_file() and path.is_relative_to(TESTS)}
 
 

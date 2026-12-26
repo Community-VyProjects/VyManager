@@ -52,6 +52,7 @@ def test_every_form_of_import_is_followed(tmp_path, monkeypatch):
     _write(tmp_path, "reader.py", f'import os\nURL = os.environ.get("{VARIABLE}")\n')
     _write(tmp_path, "pkg/__init__.py", "")
     _write(tmp_path, "pkg/deep.py", "from tests import reader\n")
+    _write(tmp_path, "pkg/beside.py", "import deep\n")
     _write(tmp_path, "plain.py", "import os\nfrom tests import nothing_here\n")
     forms = {
         "from_module": "from tests.reader import URL\n",
@@ -61,6 +62,10 @@ def test_every_form_of_import_is_followed(tmp_path, monkeypatch):
         "relative": "from . import reader\n",
         "relative_module": "from .reader import URL\n",
         "inside_a_function": "def f():\n    from tests import reader\n",
+        "bare": "from reader import URL\n",
+        "bare_import": "import reader\n",
+        # pkg/beside.py imports the file next to it by its bare name.
+        "bare_in_a_subfolder": "from tests.pkg import beside\n",
     }
     for name, text in forms.items():
         assert database_tests._reads_database_url(_write(tmp_path, f"test_{name}.py", text)), name
