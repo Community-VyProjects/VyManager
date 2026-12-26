@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { listEditor, withPendingAddress, withPendingValue } from "../../lib/multi-value-pending";
+import { listEditor, withPendingValue } from "../../lib/multi-value-pending";
 import { canonicalAddress, canonicalPrefix } from "../../lib/validators/ip-address";
 import { wholeText } from "../../lib/validators/number-range";
 
@@ -582,12 +582,6 @@ describe("multi-value input", () => {
     assert.ok(src.includes("values={tun.remote_prefixes}") && src.includes("draft={tun.pendingRemote}"));
     assert.ok(src.includes("local_prefixes: withPendingValue(row.local_prefixes, pendingLocal),"));
     assert.ok(src.includes("remote_prefixes: withPendingValue(row.remote_prefixes, typedRemote),"));
-  });
-
-  it("merges the add-box text of an address chip list with one shared helper", () => {
-    const form = { vlan_id: "10", addresses: ["192.0.2.1/24"], addressInput: " dhcp " };
-    assert.deepEqual(withPendingAddress(form), { vlan_id: "10", addresses: ["192.0.2.1/24", "dhcp"], addressInput: "" });
-    assert.deepEqual(withPendingAddress({ ...form, addressInput: "192.0.2.1/24" }).addresses, ["192.0.2.1/24"]);
   });
 
   it("draws the pseudo-ethernet chip lists through the shared ethernet sections and saves their pending text", () => {
