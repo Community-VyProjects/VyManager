@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "postinstall": "node scripts/ensure-minimatch-callable.js",
-    "prelint": "node scripts/ensure-minimatch-callable.js",
+    "prelint:eslint": "node scripts/ensure-minimatch-callable.js",
     "prebuild": "node scripts/ensure-minimatch-callable.js && node --test scripts/ensure-minimatch-callable.test.js",
     "lint:eslint": "eslint --cache --cache-strategy content --cache-location node_modules/.cache/eslint/",
     "lint": "npm run lint:eslint && npm test",
