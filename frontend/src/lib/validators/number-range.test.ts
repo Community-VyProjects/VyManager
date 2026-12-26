@@ -64,7 +64,23 @@ describe("inRange", () => {
     assert.equal(inRange("-1", RANGE), false);
     assert.equal(inRange("+1", RANGE), false);
     assert.equal(inRange("4294967296", U32), false);
-    assert.equal(inRange("12345678901", { min: 0, max: Number.MAX_SAFE_INTEGER }), false);
+  });
+
+  it("reads 10 digits, or as many as a wider max has", () => {
+    const wide = { min: 1024, max: 26843545600000 };
+    assert.equal(inRange("26843545600000", wide), true);
+    assert.equal(inRange("26843545600001", wide), false);
+    assert.equal(inRange("000000000001024", wide), false);
+    assert.equal(inRange("0000001024", U32), true);
+    assert.equal(inRange("00000001024", U32), false);
+    assert.equal(inRange("12345678901", { min: 0, max: Number.MAX_SAFE_INTEGER }), true);
+    assert.equal(inRange("99999999999999999", { min: 0, max: Number.MAX_SAFE_INTEGER }), false);
+  });
+
+  it("takes a lower bound alone as a range with no max", () => {
+    const atLeast = { min: 1, max: Number.POSITIVE_INFINITY };
+    for (const ok of ["", "1", "9999999999"]) assert.equal(inRange(ok, atLeast), true, ok);
+    for (const bad of ["0", "1.5", "-1", "12345678901"]) assert.equal(inRange(bad, atLeast), false, bad);
   });
 });
 
@@ -85,6 +101,15 @@ describe("firstRangeProblem", () => {
     assert.equal(firstRangeProblem({ port: "80", size: "0" }, ranges), null);
     assert.deepEqual(firstRangeProblem({ port: "0", size: "2048" }, ranges), { field: "port", range: ranges.port });
     assert.deepEqual(firstRangeProblem({ port: "80", size: "2048" }, ranges), { field: "size", range: ranges.size });
+  });
+
+  it("does not check a field that has no range", () => {
+    const ranges: Partial<Record<"port" | "size", { min: number; max: number }>> = { size: { min: 0, max: 1024 } };
+    assert.equal(firstRangeProblem({ port: "abc", size: "1" }, ranges), null);
+    assert.deepEqual(firstRangeProblem({ port: "abc", size: "2048" }, { port: undefined, ...ranges }), {
+      field: "size",
+      range: { min: 0, max: 1024 },
+    });
   });
 });
 

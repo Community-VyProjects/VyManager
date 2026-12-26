@@ -25,14 +25,20 @@ export function wholeOrNull(value: string | number | null | undefined): string |
   return wholeText(value) || null;
 }
 
+/** Digits `inRange` reads for a leaf of at most u32, and for a range with no upper bound. */
+const U32_DIGITS = 10;
+
 /**
  * True for an empty value or a plain decimal integer inside the range. At most 10 digits (the lab
- * u32 leaves), so a sign, point, exponent or overlong value never passes; surrounding spaces are ignored.
+ * u32 leaves), or as many as a wider `range.max` has, so a sign, point, exponent or overlong value
+ * never passes; surrounding spaces are ignored. A leaf with only a lower bound takes
+ * `max: Number.POSITIVE_INFINITY`.
  */
 export function inRange(value: string, range: NumberRange): boolean {
   const trimmed = value.trim();
   if (!trimmed) return true;
-  if (!/^\d{1,10}$/.test(trimmed)) return false;
+  const digits = Number.isFinite(range.max) ? Math.max(U32_DIGITS, String(Math.trunc(range.max)).length) : U32_DIGITS;
+  if (!/^\d+$/.test(trimmed) || trimmed.length > digits) return false;
   const n = Number(trimmed);
   return n >= range.min && n <= range.max;
 }
@@ -66,13 +72,17 @@ export function firstFreeNumber(used: Iterable<number>, first: number, range: Nu
 
 export type RangeProblem<F extends string> = { field: F; range: NumberRange } | null;
 
-/** First field whose text is outside its range. Empty text is unset and passes. */
+/**
+ * First field whose text is outside its range. Empty text is unset and passes; a field with no
+ * range (a leaf this device does not serve bounds for) is not checked.
+ */
 export function firstRangeProblem<F extends string>(
   values: Record<F, string>,
-  ranges: Record<F, NumberRange>,
+  ranges: Partial<Record<F, NumberRange>>,
 ): RangeProblem<F> {
   for (const field of Object.keys(ranges) as F[]) {
-    if (!inRange(values[field], ranges[field])) return { field, range: ranges[field] };
+    const range = ranges[field];
+    if (range && !inRange(values[field], range)) return { field, range };
   }
   return null;
 }
