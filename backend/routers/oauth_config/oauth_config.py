@@ -19,7 +19,7 @@ from pydantic import BaseModel
 
 from org_scope import org_conn, org_conn_admin
 from fastapi_permissions import require_super_admin
-from rbac_permissions import grant_feature_rows, grant_role_is_read_only
+from rbac_permissions import grant_feature_rows, read_only_grant_refuses
 
 router = APIRouter(prefix="/oauth-config", tags=["oauth-config"])
 
@@ -61,7 +61,7 @@ def _serialize(row: asyncpg.Record) -> Dict[str, Any]:
     """Shape a row to the RoleMapping the frontend expects (camelCase keys,
     parsed featurePermissions, ISO timestamps)."""
     fp = _stored_rows(row["featurePermissions"])
-    if isinstance(fp, list) and all(isinstance(rule, dict) for rule in fp):
+    if fp is not None:
         # As the grant holds them: a read-only role shows no edit row, also one stored earlier.
         fp = grant_feature_rows(row["instanceRole"], fp)
     created = row["createdAt"]
@@ -105,6 +105,13 @@ async def _require_provider(conn: asyncpg.Connection, provider_id: str) -> None:
         raise HTTPException(status_code=404, detail="Provider not found")
 
 
+def _read_only_rows_error(instance_role: Optional[str], feature_rows: List[Dict[str, Any]]) -> Optional[str]:
+    """The refusal of edit rows for a read-only role, or None."""
+    if read_only_grant_refuses(instance_role, (row["canEdit"] for row in feature_rows)):
+        return f"A {instance_role} grant is read-only: none of its featurePermissions can have canEdit set"
+    return None
+
+
 async def _validate_grant(
     conn: asyncpg.Connection,
     claim_value: Any,
@@ -112,7 +119,7 @@ async def _validate_grant(
     instance_id: Optional[str],
     site_id: Optional[str],
     instance_role: Optional[str],
-    feature_rows: Any,
+    feature_rows: List[Dict[str, Any]],
 ) -> Optional[str]:
     """Return an error string if the grant shape is invalid, otherwise None."""
     if not claim_value or not isinstance(claim_value, str):
@@ -125,10 +132,9 @@ async def _validate_grant(
         return "A grant targets an instance or a site, not both"
     if (instance_id or site_id) and not instance_role:
         return "instanceRole is required for an instance/site grant"
-    if grant_role_is_read_only(instance_role) and any(
-        isinstance(row, dict) and row.get("canEdit") for row in feature_rows or []
-    ):
-        return f"A {instance_role} grant is read-only: none of its featurePermissions can have canEdit set"
+    error = _read_only_rows_error(instance_role, feature_rows)
+    if error:
+        return error
     if not site_role and not instance_id and not site_id:
         return "A rule must grant a site role and/or an instance/site role"
     if site_id and not await conn.fetchval("SELECT 1 FROM sites WHERE id = $1", site_id):
@@ -179,7 +185,7 @@ async def create_role_mapping(
     feature_permissions = _fp_bind(body.featurePermissions)
     error = await _validate_grant(
         conn, body.claimValue, site_role, instance_id, site_id, instance_role,
-        _stored_rows(feature_permissions),
+        grant_feature_rows(None, _stored_rows(feature_permissions)),
     )
     if error:
         raise HTTPException(status_code=400, detail=error)
@@ -230,6 +236,13 @@ async def update_role_mapping(
     if not existing or existing["providerId"] != provider_id:
         raise HTTPException(status_code=404, detail="Mapping not found")
 
+    if body.siteRole and body.siteRole not in _SITE_ROLES:
+        raise HTTPException(status_code=400, detail=f"Invalid siteRole: {body.siteRole}")
+    if body.instanceRole and body.instanceRole not in _INSTANCE_ROLES:
+        raise HTTPException(
+            status_code=400, detail=f"Invalid instanceRole: {body.instanceRole}"
+        )
+
     claim_value = body.claimValue if body.claimValue is not None else existing["claimValue"]
     site_role = (body.siteRole or None) if body.siteRole is not None else existing["siteRole"]
     instance_id = (
@@ -242,18 +255,21 @@ async def update_role_mapping(
         else existing["instanceRole"]
     )
     priority = body.priority if isinstance(body.priority, int) else existing["priority"]
-    # Only rewrite the JSON column when the caller supplies it; otherwise keep
-    # the stored jsonb text as-is.
-    feature_permissions = (
-        _fp_bind(body.featurePermissions)
-        if body.featurePermissions is not None
-        else existing["featurePermissions"]
-    )
-    # The rule as it will be stored, checked whole: a field left unset keeps a value the changed
-    # ones may not go with (a role changed to a read-only one over stored edit rows).
-    error = await _validate_grant(
-        conn, claim_value, site_role, instance_id, site_id, instance_role,
-        _stored_rows(feature_permissions),
+    # A rule that is sent no rows keeps the ones its stored role held. A row that an earlier
+    # version stored with canEdit for a read-only role is listed as a view row, so it stays one:
+    # it neither refuses an update of another field nor turns into an edit row under a new role.
+    if body.featurePermissions is not None:
+        feature_permissions = _fp_bind(body.featurePermissions)
+    elif existing["featurePermissions"] is None:
+        feature_permissions = None
+    else:
+        feature_permissions = json.dumps(
+            grant_feature_rows(existing["instanceRole"], _stored_rows(existing["featurePermissions"]))
+        )
+    # The rows as they will be stored, against the role as it will be stored: either may be the
+    # kept one (a role changed to a read-only one over stored edit rows).
+    error = _read_only_rows_error(
+        instance_role, grant_feature_rows(None, _stored_rows(feature_permissions))
     )
     if error:
         raise HTTPException(status_code=400, detail=error)
@@ -285,7 +301,7 @@ async def update_role_mapping(
     except asyncpg.UniqueViolationError:
         raise HTTPException(
             status_code=409,
-            detail="A rule for this claim value and instance already exists",
+            detail="A rule for this claim value and target already exists",
         )
     return {"mapping": _serialize(row)}
 

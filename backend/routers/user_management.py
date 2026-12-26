@@ -17,8 +17,9 @@ import httpx
 
 from rbac_permissions import (
     get_user_permissions,
-    grant_role_is_read_only,
+    GRANT_ROLE_RANK,
     grant_row_flags,
+    read_only_grant_refuses,
 )
 from fastapi_permissions import require_super_admin
 
@@ -518,7 +519,7 @@ async def assign_user_to_instances(request: Request, body: AssignUserRequest, co
     # Validate role
     if body.role not in ["ADMIN", "OPERATOR", "VIEWER"]:
         raise HTTPException(status_code=400, detail="role must be ADMIN, OPERATOR, or VIEWER")
-    if grant_role_is_read_only(body.role) and any(perm.can_edit for perm in body.feature_permissions or []):
+    if read_only_grant_refuses(body.role, (perm.can_edit for perm in body.feature_permissions or [])):
         raise HTTPException(status_code=400, detail=f"A {body.role} grant is read-only: none of its features can have can_edit set")
 
     # Verify user exists
@@ -651,78 +652,63 @@ async def get_instance_users(request: Request, instance_id: str, conn: asyncpg.C
     if not instance_exists:
         raise HTTPException(status_code=404, detail="Instance not found")
 
-    # Get users with access and their instance roles
-    # Include per-instance grants, whole-site grants, and implicit site admins.
-    # The ordering matches the runtime permission resolver: the highest role wins.
-    users_data = await conn.fetch(
+    # Every grant that reaches the instance (its own and its site's) and every site administrator.
+    # A user's grants are merged below the way the permission resolver merges them.
+    grants = await conn.fetch(
         """
-        WITH matching_access AS (
-            SELECT
-                u.id as user_id,
-                u.name as user_name,
-                u.email as user_email,
-                uir.role as instance_role,
-                uir.id as assignment_id,
-                false as is_site_admin
-            FROM users u
-            JOIN user_instance_roles uir ON u.id = uir."userId"
-            JOIN instances i ON i.id = $1
-            WHERE uir."instanceId" = i.id
-               OR uir."siteId" = i."siteId"
+        SELECT
+            u.id as user_id,
+            u.name as user_name,
+            u.email as user_email,
+            uir.role as instance_role,
+            uir.id as assignment_id
+        FROM users u
+        JOIN user_instance_roles uir ON u.id = uir."userId"
+        JOIN instances i ON i.id = $1
+        WHERE uir."instanceId" = i.id
+           OR uir."siteId" = i."siteId"
 
-            UNION ALL
+        UNION ALL
 
-            SELECT
-                u.id as user_id,
-                u.name as user_name,
-                u.email as user_email,
-                'ADMIN' as instance_role,
-                NULL as assignment_id,
-                true as is_site_admin
-            FROM users u
-            WHERE u.role = 'ADMIN'
-        ),
-        effective_access AS (
-            SELECT DISTINCT ON (user_id)
-                user_id,
-                user_name,
-                user_email,
-                instance_role,
-                assignment_id
-            FROM matching_access
-            ORDER BY
-                user_id,
-                CASE instance_role
-                    WHEN 'ADMIN' THEN 3
-                    WHEN 'OPERATOR' THEN 2
-                    WHEN 'VIEWER' THEN 1
-                    ELSE 0
-                END DESC,
-                is_site_admin DESC
-        )
-        SELECT user_id, user_name, user_email,
-               instance_role, assignment_id
-        FROM effective_access
+        SELECT
+            u.id as user_id,
+            u.name as user_name,
+            u.email as user_email,
+            'ADMIN' as instance_role,
+            NULL as assignment_id
+        FROM users u
+        WHERE u.role = 'ADMIN'
+
         ORDER BY user_name NULLS LAST, user_email
         """,
         instance_id
     )
 
-    result = []
-    for user in users_data:
-        role = user["instance_role"]
-        feature_permissions = None
+    # Per user: the highest role, and each feature at the most any of the grants holds it at.
+    users: Dict[str, dict] = {}
+    for grant in grants:
+        role = grant["instance_role"]
+        user = users.setdefault(grant["user_id"], {
+            "user_name": grant["user_name"], "user_email": grant["user_email"], "role": role, "features": {},
+        })
+        if GRANT_ROLE_RANK.get(role, 0) > GRANT_ROLE_RANK.get(user["role"], 0):
+            user["role"] = role
+        if role == "ADMIN":
+            continue
+        for item in await _grant_feature_items(conn, role, grant["assignment_id"]):
+            held = user["features"].setdefault(item.feature, item)
+            held.can_edit = held.can_edit or item.can_edit
+            held.can_view = held.can_view or item.can_view
 
-        # For OPERATOR/VIEWER roles, fetch feature permissions
-        if role in ["OPERATOR", "VIEWER"]:
-            feature_permissions = await _grant_feature_items(conn, role, user["assignment_id"]) or None
-
-        result.append(InstanceUserListItem(
-            user_id=user["user_id"],
+    return [
+        InstanceUserListItem(
+            user_id=user_id,
             user_name=user["user_name"],
             user_email=user["user_email"],
-            role=role,
-            feature_permissions=feature_permissions
-        ))
-
-    return result
+            role=user["role"],
+            # An ADMIN holds every feature and lists none.
+            feature_permissions=None if user["role"] == "ADMIN" or not user["features"]
+            else sorted(user["features"].values(), key=lambda item: item.feature),
+        )
+        for user_id, user in users.items()
+    ]

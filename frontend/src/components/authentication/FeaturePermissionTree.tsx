@@ -16,7 +16,7 @@ import {
   getFeatureAndDescendants,
 } from "@/lib/feature-permissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { grantOffersFeature, presetFeaturePerms } from "./authentication-form";
+import { allowTicked, grantOffersFeature, presetFeaturePerms, viewTicked } from "./authentication-form";
 
 const FLAT_CATEGORIES = getFlatFeatureCategories();
 
@@ -87,7 +87,9 @@ export function FeaturePermissionTree({
   const applyAll = (mode: "view" | "edit" | "clear") => onChange(mode === "clear" ? {} : presetFeaturePerms(mode));
 
   const togglePerm = (feature: string, key: "canEdit" | "canView") => {
-    const newVal = !(value[feature]?.[key] ?? false);
+    // What the box shows is what a click turns over.
+    const shown = key === "canView" ? viewTicked(value[feature], readOnly) : value[feature]?.canEdit ?? false;
+    const newVal = !shown;
     const next: FeaturePermsMap = { ...value };
     for (const f of getFeatureAndDescendants(feature as FeatureGroup)) {
       const cur = next[f] ?? { canEdit: false, canView: false };
@@ -100,7 +102,7 @@ export function FeaturePermissionTree({
   };
 
   const toggleBinary = (feature: string) => {
-    const allowed = value[feature]?.canView ?? false;
+    const allowed = allowTicked(value[feature]);
     onChange({
       ...value,
       [feature]: allowed
@@ -170,7 +172,7 @@ export function FeaturePermissionTree({
                         {item.binary ? (
                           <label className="flex items-center gap-1.5 cursor-pointer text-xs text-muted-foreground">
                             <Checkbox
-                              checked={p.canView}
+                              checked={allowTicked(p)}
                               onCheckedChange={() => toggleBinary(key)}
                               disabled={disabled}
                               aria-label={t("tree.allowNamed", { feature })}
@@ -181,7 +183,7 @@ export function FeaturePermissionTree({
                           <div className="flex items-center gap-4">
                             <label className="flex items-center gap-1.5 cursor-pointer text-xs text-muted-foreground">
                               <Checkbox
-                                checked={p.canView}
+                                checked={viewTicked(p, readOnly)}
                                 onCheckedChange={() => togglePerm(key, "canView")}
                                 disabled={disabled}
                                 aria-label={t("tree.viewNamed", { feature })}

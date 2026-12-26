@@ -676,13 +676,29 @@ def grant_row_flags(role: Optional[str], can_edit: Any, can_view: Any) -> Tuple[
     return bool(can_edit), bool(can_view)
 
 
+def read_only_grant_refuses(role: Optional[str], edit_flags: Any) -> bool:
+    """Whether a grant of `role` may not be stored with these edit flags, one per feature row."""
+    return grant_role_is_read_only(role) and any(edit_flags)
+
+
 def grant_feature_rows(role: Optional[str], rows: Any) -> List[Dict[str, Any]]:
-    """`rows` (dicts with feature, canEdit and canView) as a grant of `role` holds them."""
+    """`rows` (dicts with feature, canEdit and canView) as a grant of `role` holds them.
+
+    The role-mapping column once took any JSON: an entry that is no row of a
+    feature grants nothing and is left out, for every reader alike.
+    """
     held = []
-    for row in rows or []:
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict) or not isinstance(row.get("feature"), str):
+            continue
         can_edit, can_view = grant_row_flags(role, row.get("canEdit"), row.get("canView"))
         held.append({**row, "canEdit": can_edit, "canView": can_view})
     return held
+
+
+# Which role a user is shown with when several grants reach one instance. EDITOR is the
+# deprecated name of OPERATOR.
+GRANT_ROLE_RANK = {"ADMIN": 3, "OPERATOR": 2, "EDITOR": 2, "VIEWER": 1}
 
 
 async def _apply_instance_grant(conn, role, assignment_id, permissions):

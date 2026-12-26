@@ -6,8 +6,10 @@ import { getFlatFeatureCategories } from "@/lib/feature-permissions";
 import {
   SITE_ROLE_NONE,
   addableProviders,
+  allowTicked,
   catalogueEntryFor,
   discoveryExample,
+  editorRole,
   featurePermsFrom,
   grantFeatures,
   grantIsReadOnly,
@@ -28,6 +30,7 @@ import {
   siteRoleRule,
   stillListed,
   takenTargetIds,
+  viewTicked,
   withoutSecret,
 } from "./authentication-form";
 
@@ -426,6 +429,10 @@ describe("the grant editor's choice", () => {
     });
     // A rule without an instance role is edited as the least one.
     assert.equal(mappingGrantSeed(rule({ instanceId: "i1" })).role, "VIEWER");
+    // A rule stored under OPERATOR's old name is edited as OPERATOR, with its features.
+    const old = mappingGrantSeed(rule({ instanceId: "i1", instanceRole: "EDITOR" as RoleMapping["instanceRole"], featurePermissions: features }));
+    assert.deepEqual([old.role, grantUsesFeatures(old.role), grantFeatures(old.role, featurePermsFrom(old.features))], ["OPERATOR", true, features]);
+    for (const role of ["ADMIN", "OPERATOR", "VIEWER"]) assert.equal(editorRole(role), role);
   });
 
   it("round-trips the features through the tree", () => {
@@ -444,7 +451,8 @@ describe("the grant editor's choice", () => {
       // An edit row without view, as the API can hold one.
       SNMP: { canEdit: true, canView: false },
       VRF: { canEdit: false, canView: false },
-      // The "Allow" features, as their toggle sets them and as a view preset once left them.
+      // The "Allow" features: one allowed, and one with the view row that allows nothing (an
+      // earlier view preset stored those, and a stored VIEWER row for one is listed as one).
       SSH_CONSOLE: { canEdit: true, canView: true },
       MONITORING: { canEdit: false, canView: true },
     };
@@ -453,14 +461,42 @@ describe("the grant editor's choice", () => {
       { feature: "NAT", canEdit: false, canView: true },
       { feature: "SNMP", canEdit: false, canView: true },
     ]);
-    // The same ticks under OPERATOR are sent as they are.
+    // The same ticks under OPERATOR are sent as they are, but for the view row that allows nothing.
     assert.deepEqual(grantFeatures("OPERATOR", ticked), [
       { feature: "FIREWALL", canEdit: true, canView: true },
       { feature: "NAT", canEdit: false, canView: true },
       { feature: "SNMP", canEdit: true, canView: false },
       { feature: "SSH_CONSOLE", canEdit: true, canView: true },
-      { feature: "MONITORING", canEdit: false, canView: true },
     ]);
+  });
+
+  it("allows an Allow feature by its edit flag alone, and sends an allowed one with both flags", () => {
+    assert.equal(allowTicked(undefined), false);
+    assert.equal(allowTicked({ canEdit: false }), false);
+    assert.equal(allowTicked({ canEdit: true }), true);
+    // A grant listed from a stored VIEWER grant that held the console, changed to OPERATOR: the
+    // box is not ticked, and nothing is sent for it until it is.
+    const seeded = featurePermsFrom([{ feature: "SSH_CONSOLE", canEdit: false, canView: true }]);
+    assert.equal(allowTicked(seeded.SSH_CONSOLE), false);
+    assert.deepEqual(grantFeatures("OPERATOR", seeded), []);
+    assert.deepEqual(grantFeatures("OPERATOR", { SSH_CONSOLE: { canEdit: true, canView: false } }), [
+      { feature: "SSH_CONSOLE", canEdit: true, canView: true },
+    ]);
+  });
+
+  it("shows the View box of a read-only grant ticked for every row a save sends as a view row", () => {
+    const rows = [
+      { canEdit: false, canView: false },
+      { canEdit: false, canView: true },
+      { canEdit: true, canView: false },
+      { canEdit: true, canView: true },
+    ];
+    assert.deepEqual(rows.map((row) => viewTicked(row, false)), [false, true, false, true]);
+    assert.deepEqual(rows.map((row) => viewTicked(row, true)), [false, true, true, true]);
+    assert.equal(viewTicked(undefined, true), false);
+    for (const row of rows) {
+      assert.equal(grantFeatures("VIEWER", { NAT: row }).length === 1, viewTicked(row, true));
+    }
   });
 
   it("offers a read-only grant every feature but the Allow ones", () => {
@@ -494,6 +530,12 @@ describe("the grant editor's choice", () => {
     assert.match(tree, /\{!readOnly && \(\s*<label\b[^>]*>\s*<Checkbox\s+checked=\{p\.canEdit\}/);
     assert.match(tree, /grantOffersFeature\(i\.feature, readOnly\) &&/);
     assert.match(tree, /onChange\(mode === "clear" \? \{\} : presetFeaturePerms\(mode\)\)/);
+    // The boxes show, and a click turns over, what the decisions above say.
+    assert.match(tree, /checked=\{allowTicked\(p\)\}\s*onCheckedChange=\{\(\) => toggleBinary\(key\)\}/);
+    assert.match(tree, /const allowed = allowTicked\(value\[feature\]\);/);
+    assert.match(tree, /checked=\{viewTicked\(p, readOnly\)\}\s*onCheckedChange=\{\(\) => togglePerm\(key, "canView"\)\}/);
+    assert.match(tree, /key === "canView" \? viewTicked\(value\[feature\], readOnly\) :/);
+    assert.doesNotMatch(tree, /checked=\{p\.canView\}/);
   });
 
   it("leaves out a feature with nothing ticked", () => {
@@ -512,7 +554,8 @@ describe("the grant editor's choice", () => {
 
   it("mirrors how the backend reads a missing feature list", { skip: !existsSync("../backend") }, () => {
     const handler = readFileSync("../backend/routers/oauth_config/oauth_config.py", "utf8");
-    assert.match(handler, /_fp_bind\(body\.featurePermissions\)\s+if body\.featurePermissions is not None\s+else existing\["featurePermissions"\]/);
+    assert.match(handler, /if body\.featurePermissions is not None:\s+feature_permissions = _fp_bind\(body\.featurePermissions\)\s+elif existing\["featurePermissions"\] is None:/);
+    assert.match(handler, /grant_feature_rows\(existing\["instanceRole"\], _stored_rows\(existing\["featurePermissions"\]\)\)/);
   });
 });
 

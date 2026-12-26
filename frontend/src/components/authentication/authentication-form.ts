@@ -286,6 +286,14 @@ export interface GrantChoice {
   features: GrantFeature[];
 }
 
+/**
+ * A stored role as the editor offers it. EDITOR is the deprecated name of OPERATOR, which stored
+ * grants and rules can still carry: the editor has no item for it, and would send it without features.
+ */
+export function editorRole(role: string): InstanceRoleValue {
+  return role === "EDITOR" ? "OPERATOR" : (role as InstanceRoleValue);
+}
+
 /** A role mapping rule as the editor's seed. */
 export function mappingGrantSeed(
   rule: Pick<RoleMapping, "siteId" | "instanceId" | "instanceRole" | "featurePermissions">,
@@ -293,7 +301,7 @@ export function mappingGrantSeed(
   return {
     targetType: rule.siteId ? "site" : "instance",
     targetId: rule.siteId ?? rule.instanceId ?? "",
-    role: rule.instanceRole ?? "VIEWER",
+    role: editorRole(rule.instanceRole ?? "VIEWER"),
     features: rule.featurePermissions ?? [],
   };
 }
@@ -325,20 +333,41 @@ export function presetFeaturePerms(mode: "view" | "edit"): FeaturePermsMap {
   );
 }
 
+/** Whether an "Allow" feature is allowed: its edit flag alone decides, a view row for one allows nothing. */
+export function allowTicked(perm: { canEdit: boolean } | undefined): boolean {
+  return perm?.canEdit ?? false;
+}
+
+/**
+ * Whether the tree shows a feature's View box ticked. A read-only grant holds a row with either
+ * flag as a view row (an edit row without view can come from the API), so it shows it ticked.
+ */
+export function viewTicked(perm: { canEdit: boolean; canView: boolean } | undefined, readOnly: boolean): boolean {
+  if (!perm) return false;
+  return perm.canView || (readOnly && perm.canEdit);
+}
+
 /**
  * The feature list a save sends: the ticked features, and an empty list for ADMIN. The list is
  * always sent, never left out: the role mapping update keeps the stored set for a missing one, so
  * a grant changed to ADMIN would keep its old features. A read-only grant sends every ticked
  * feature as a view row and none of the "Allow" features, whatever was ticked under another role.
+ * An allowed "Allow" feature is sent with both flags, and one that is not allowed is not sent.
  */
 export function grantFeatures(role: InstanceRoleValue, perms: FeaturePermsMap): GrantFeature[] {
   if (!grantUsesFeatures(role)) return [];
   const readOnly = grantIsReadOnly(role);
-  return Object.entries(perms)
-    .filter(([feature, perm]) => (perm.canEdit || perm.canView) && grantOffersFeature(feature, readOnly))
-    .map(([feature, perm]) =>
-      readOnly ? { feature, canEdit: false, canView: true } : { feature, canEdit: perm.canEdit, canView: perm.canView },
-    );
+  const rows: GrantFeature[] = [];
+  for (const [feature, perm] of Object.entries(perms)) {
+    if (isBinaryFeature(feature)) {
+      if (!readOnly && allowTicked(perm)) rows.push({ feature, canEdit: true, canView: true });
+    } else if (readOnly) {
+      if (viewTicked(perm, true)) rows.push({ feature, canEdit: false, canView: true });
+    } else if (perm.canEdit || perm.canView) {
+      rows.push({ feature, canEdit: perm.canEdit, canView: perm.canView });
+    }
+  }
+  return rows;
 }
 
 /** The editor's tree state for a seed's features. */

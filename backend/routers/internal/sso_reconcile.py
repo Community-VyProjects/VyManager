@@ -22,7 +22,7 @@ import asyncpg
 from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel
 
-from rbac_permissions import grant_feature_rows
+from rbac_permissions import GRANT_ROLE_RANK as INSTANCE_ROLE_RANK, grant_feature_rows
 from sso_jwt_verify import (
     TokenInvalid,
     VerificationUnavailable,
@@ -37,7 +37,6 @@ router = APIRouter(prefix="/internal", tags=["internal"])
 SSO_ASSIGNED_BY = "sso"
 DEFAULT_GROUPS_CLAIM = "groups"
 SITE_ROLE_RANK = {"ADMIN": 2, "VIEWER": 1}
-INSTANCE_ROLE_RANK = {"ADMIN": 3, "OPERATOR": 2, "EDITOR": 2, "VIEWER": 1}
 
 
 class SsoReconcileRequest(BaseModel):

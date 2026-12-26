@@ -23,7 +23,7 @@ import {
   type UserInstanceAssignment,
   type UserListItem,
 } from "@/lib/api/user-management";
-import type { GrantSeed } from "@/components/authentication/authentication-form";
+import { editorRole, type GrantSeed } from "@/components/authentication/authentication-form";
 
 const emptyToNull = (value: string): string | null => value.trim() || null;
 
@@ -272,7 +272,7 @@ export function assignmentGrantSeed(
   return {
     targetType: grant.is_site_grant ? "site" : "instance",
     targetId: grant.is_site_grant ? grant.site_id : grant.instance_id ?? "",
-    role: `${grant.role}`,
+    role: editorRole(`${grant.role}`),
     features: (grant.feature_permissions ?? []).map((item) => ({
       feature: item.feature,
       canEdit: item.can_edit,

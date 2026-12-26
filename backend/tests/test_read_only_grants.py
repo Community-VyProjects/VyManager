@@ -23,6 +23,7 @@ from rbac_permissions import (
     grant_feature_rows,
     grant_role_is_read_only,
     grant_row_flags,
+    read_only_grant_refuses,
 )
 from routers import user_management
 from routers.internal.sso_reconcile import resolve_role_mapping
@@ -64,6 +65,23 @@ def test_the_rows_of_a_grant_keep_their_other_fields_and_their_order():
     ]
     assert rows[0]["canEdit"] is True, "the stored rows are not changed in place"
     assert grant_feature_rows("VIEWER", None) == []
+
+
+@pytest.mark.parametrize("role", ["VIEWER", "OPERATOR", None])
+def test_what_is_no_row_of_a_feature_grants_nothing_for_any_reader(role):
+    """The role-mapping column once took any JSON."""
+    stored = ["NAT", None, 3, {"canEdit": True, "canView": True}, {"feature": 7, "canEdit": True}, VIEW, {"feature": "SNMP"}]
+    assert grant_feature_rows(role, stored) == [VIEW, {"feature": "SNMP", "canEdit": False, "canView": False}]
+    for column in ({"feature": "NAT", "canEdit": True, "canView": True}, "NAT", 3):
+        assert grant_feature_rows(role, column) == []
+
+
+def test_a_read_only_grant_is_refused_any_edit_flag_and_another_grant_none():
+    assert read_only_grant_refuses("VIEWER", [False, True]) is True
+    assert read_only_grant_refuses("VIEWER", [False, False]) is False
+    assert read_only_grant_refuses("VIEWER", iter([])) is False
+    for role in ["OPERATOR", "EDITOR", "ADMIN", None]:
+        assert read_only_grant_refuses(role, [True]) is False, role
 
 
 # ---------------------------------------------------------------------------
@@ -226,51 +244,92 @@ def test_an_operator_grant_stores_its_edit_rows(as_administrator):
 
 
 class _ListConn:
-    """One grant of `role` with stored rows, for both grant lists of user management."""
+    """The grants that reach one instance, each (role, stored rows), for both grant lists."""
 
-    def __init__(self, role, rows):
-        self.role = role
-        self.rows = rows
+    def __init__(self, *grants, site_admin=False):
+        self.grants = grants
+        self.site_admin = site_admin
 
     async def fetchval(self, query, *args):
         return args[0]
 
     async def fetch(self, query, *args):
         if "FROM user_feature_permissions" in query:
-            assert args == ("grant-1",)
-            return [{"feature": feature, "canEdit": edit, "canView": view} for feature, edit, view in self.rows]
-        if "WITH matching_access" in query:
-            return [{
-                "user_id": "user", "user_name": None, "user_email": "user@t.test",
-                "instance_role": self.role, "assignment_id": "grant-1",
-            }]
+            assert "ORDER BY feature" in query
+            rows = self.grants[int(args[0].removeprefix("grant-"))][1]
+            return [{"feature": feature, "canEdit": edit, "canView": view} for feature, edit, view in sorted(rows)]
+        if "UNION ALL" in query:
+            reaching = [
+                {"user_id": "user", "user_name": None, "user_email": "user@t.test",
+                 "instance_role": role, "assignment_id": f"grant-{index}"}
+                for index, (role, _) in enumerate(self.grants)
+            ]
+            if self.site_admin:
+                reaching.append({"user_id": "user", "user_name": None, "user_email": "user@t.test",
+                                 "instance_role": "ADMIN", "assignment_id": None})
+            return reaching
         assert "FROM user_instance_roles uir" in query, query
         return [{
-            "id": "grant-1", "user_id": "user", "instance_id": "instance", "instance_name": "r1",
-            "site_id": "site", "site_name": "Site", "is_site_grant": False, "role": self.role,
+            "id": f"grant-{index}", "user_id": "user", "instance_id": "instance", "instance_name": "r1",
+            "site_id": "site", "site_name": "Site", "is_site_grant": False, "role": role,
             "assigned_at": datetime(2026, 1, 1), "assigned_by": "admin",
-        }]
+        } for index, (role, _) in enumerate(self.grants)]
 
 
 STORED = [("FIREWALL", True, True), ("NAT", False, True), ("SNMP", True, False)]
 
 
+def _shown(items):
+    return None if items is None else [(item.feature, item.can_edit, item.can_view) for item in items]
+
+
+def _instance_users(*grants, **kwargs):
+    (user,) = asyncio.run(user_management.get_instance_users(_request(), "instance", _ListConn(*grants, **kwargs)))
+    return user.role, _shown(user.feature_permissions)
+
+
 @pytest.mark.parametrize("role, shown", [
     ("VIEWER", [("FIREWALL", False, True), ("NAT", False, True), ("SNMP", False, True)]),
     ("OPERATOR", STORED),
+    ("EDITOR", STORED),
 ])
 def test_both_grant_lists_show_the_rows_as_the_grant_holds_them(as_administrator, role, shown):
-    conn = _ListConn(role, STORED)
-    of_user = asyncio.run(user_management.get_user_assignments(_request(), "user", conn))
-    of_instance = asyncio.run(user_management.get_instance_users(_request(), "instance", conn))
-    for listed in (of_user[0].feature_permissions, of_instance[0].feature_permissions):
-        assert [(item.feature, item.can_edit, item.can_view) for item in listed] == shown
+    conn = _ListConn((role, STORED))
+    (of_user,) = asyncio.run(user_management.get_user_assignments(_request(), "user", conn))
+    assert (of_user.role, _shown(of_user.feature_permissions)) == (role, shown)
+    assert _instance_users((role, STORED)) == (role, shown)
 
 
 def test_a_grant_without_rows_lists_none_for_the_instance(as_administrator):
-    conn = _ListConn("VIEWER", [])
+    conn = _ListConn(("VIEWER", []))
     assert asyncio.run(user_management.get_user_assignments(_request(), "user", conn))[0].feature_permissions == []
-    assert asyncio.run(user_management.get_instance_users(_request(), "instance", conn))[0].feature_permissions is None
+    assert _instance_users(("VIEWER", [])) == ("VIEWER", None)
+
+
+@pytest.mark.parametrize("order", [0, 1], ids=["operator first", "viewer first"])
+def test_the_instance_list_merges_the_grants_that_reach_it_as_the_resolver_does(as_administrator, order):
+    """An instance grant and a site grant: the higher role, and each feature at the most either holds."""
+    grants = [
+        ("OPERATOR", [("FIREWALL", True, True), ("NAT", False, True), ("NTP", True, False)]),
+        ("VIEWER", [("FIREWALL", False, True), ("NAT", True, True), ("NTP", False, True), ("SNMP", True, False)]),
+    ]
+    assert _instance_users(*(grants if order == 0 else grants[::-1])) == (
+        "OPERATOR", [("FIREWALL", True, True), ("NAT", False, True), ("NTP", True, True), ("SNMP", False, True)],
+    )
+
+
+def test_the_old_name_of_operator_outranks_viewer_in_the_instance_list(as_administrator):
+    assert _instance_users(("VIEWER", [("NAT", False, True)]), ("EDITOR", [("SNMP", True, True)])) == (
+        "EDITOR", [("NAT", False, True), ("SNMP", True, True)],
+    )
+
+
+@pytest.mark.parametrize("grants, site_admin", [
+    ([("ADMIN", [("NAT", True, True)]), ("VIEWER", [("SNMP", False, True)])], False),
+    ([("VIEWER", [("SNMP", False, True)])], True),
+])
+def test_an_administrator_of_the_instance_or_the_site_lists_no_features(as_administrator, grants, site_admin):
+    assert _instance_users(*grants, site_admin=site_admin) == ("ADMIN", None)
 
 
 # ---------------------------------------------------------------------------
@@ -292,8 +351,10 @@ class _MappingConn:
     def __init__(self, existing=None):
         self.existing = existing
         self.written = None
+        self.looked_up = []
 
     async def fetchval(self, query, *args):
+        self.looked_up.append(query)
         return 1
 
     async def fetchrow(self, query, *args):
@@ -371,6 +432,43 @@ def test_an_update_that_sends_neither_keeps_an_operator_rule_and_its_rows(as_adm
     assert (mapping["instanceRole"], mapping["featurePermissions"], mapping["priority"]) == ("OPERATOR", [EDIT, VIEW], 5)
 
 
+LEGACY = json.dumps([EDIT, VIEW])
+HELD = [{"feature": "FIREWALL", "canEdit": False, "canView": True}, VIEW]
+
+
+def test_another_field_of_a_viewer_rule_stored_with_an_edit_row_can_be_updated(as_administrator):
+    """The rule is listed as view rows, so it is one that holds them: nothing to refuse."""
+    conn = _MappingConn(existing=_mapping_row(instanceRole="VIEWER", featurePermissions=LEGACY))
+    mapping = _update(conn, priority=5)["mapping"]
+    assert (mapping["instanceRole"], mapping["featurePermissions"], mapping["priority"]) == ("VIEWER", HELD, 5)
+    assert json.loads(conn.written[6]) == HELD
+
+
+def test_a_viewer_rule_stored_with_an_edit_row_changed_to_operator_keeps_view_rows(as_administrator):
+    """What was listed as view does not turn into edit because only the role was sent."""
+    conn = _MappingConn(existing=_mapping_row(instanceRole="VIEWER", featurePermissions=LEGACY))
+    mapping = _update(conn, instanceRole="OPERATOR")["mapping"]
+    assert (mapping["instanceRole"], mapping["featurePermissions"]) == ("OPERATOR", HELD)
+    assert json.loads(conn.written[6]) == HELD
+
+
+def test_an_update_keeps_a_rule_without_rows_without_rows_and_looks_no_target_up(as_administrator):
+    conn = _MappingConn(existing=_mapping_row(instanceId=None, instanceRole=None, siteRole="VIEWER", featurePermissions=None))
+    assert _update(conn, priority=2)["mapping"]["featurePermissions"] is None
+    assert conn.written[6] is None
+    # A rule whose instance or site is gone can still be edited: an update checks no target.
+    assert conn.looked_up == []
+
+
+@pytest.mark.parametrize("field, value", [("siteRole", "OWNER"), ("instanceRole", "ROOT")])
+def test_an_update_refuses_a_role_that_does_not_exist(as_administrator, field, value):
+    conn = _MappingConn(existing=_mapping_row())
+    with pytest.raises(HTTPException) as refused:
+        _update(conn, **{field: value})
+    assert (refused.value.status_code, refused.value.detail) == (400, f"Invalid {field}: {value}")
+    assert conn.written is None
+
+
 def test_a_viewer_rule_stored_with_an_edit_row_is_listed_as_view_rows():
     listed = oauth_config._serialize(_mapping_row(instanceRole="VIEWER"))
     assert listed["featurePermissions"] == [{"feature": "FIREWALL", "canEdit": False, "canView": True}, VIEW]
@@ -378,8 +476,10 @@ def test_a_viewer_rule_stored_with_an_edit_row_is_listed_as_view_rows():
     # A rule of a site role alone has no rows, and an unreadable column lists none.
     assert oauth_config._serialize(_mapping_row(instanceRole=None, featurePermissions=None))["featurePermissions"] is None
     assert oauth_config._serialize(_mapping_row(featurePermissions="{not json"))["featurePermissions"] is None
-    # Rows of another shape, which the column once took, are listed as they are.
-    assert oauth_config._serialize(_mapping_row(instanceRole="VIEWER", featurePermissions='["NAT"]'))["featurePermissions"] == ["NAT"]
+    # What is no row of a feature, which the column once took, is not listed; the rows beside it are.
+    mixed = json.dumps(["NAT", EDIT])
+    assert oauth_config._serialize(_mapping_row(instanceRole="VIEWER", featurePermissions=mixed))["featurePermissions"] == [HELD[0]]
+    assert oauth_config._serialize(_mapping_row(featurePermissions='{"feature": "NAT"}'))["featurePermissions"] == []
 
 
 @pytest.mark.parametrize("rows", [
@@ -423,6 +523,12 @@ def test_the_edit_rows_of_a_viewer_rule_do_not_write_under_another_rule_of_the_s
     (grant,) = resolved["instanceGrants" if target == "instanceId" else "siteGrants"]
     assert grant["instanceRole"] == "OPERATOR"
     assert _by_feature(grant) == {"FIREWALL": (False, True), "SNMP": (False, True), "NAT": (True, True)}
+
+
+def test_a_login_passes_over_what_is_no_row_of_a_feature_in_a_stored_rule():
+    rules = [_sso_rule("OPERATOR", ["NAT", {"canEdit": True}, EDIT], instanceId="i1"), _sso_rule("VIEWER", "NAT", instanceId="i1")]
+    (grant,) = resolve_role_mapping(True, rules, ["staff"])["instanceGrants"]
+    assert (grant["instanceRole"], _by_feature(grant)) == ("OPERATOR", {"FIREWALL": (True, True)})
 
 
 def test_two_operator_rules_of_one_target_still_add_up():
