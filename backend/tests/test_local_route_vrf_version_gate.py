@@ -99,6 +99,18 @@ def test_require_node_rejects_on_1_4():
     get_local_route_mapper("1.5").require_node(SET_VRF)
 
 
+@pytest.mark.parametrize("op", ["set_local_route_rule_set_vrf", "set_local_route6_rule_set_vrf"])
+@pytest.mark.parametrize("name", ["eth0", "lo", "1abc"])
+def test_the_version_gate_answers_before_the_name_rule(op, name):
+    """1.4 has no ``set vrf``: a name the 1.5 rule refuses still gets the not-supported error."""
+    builder = LocalRouteBatchBuilder(version="1.4")
+    with pytest.raises(ValueError, match="rule set vrf is not supported on this device$"):
+        getattr(builder, op)(10, name)
+    assert builder.get_operations() == []
+    with pytest.raises(ValueError, match="^set vrf must be a VRF name"):
+        getattr(LocalRouteBatchBuilder(version="1.5"), op)(10, name)
+
+
 # ---------------------------------------------------------------------------
 # Mapper and builder: emitted on 1.5, rejected on 1.4 with nothing queued
 # ---------------------------------------------------------------------------
