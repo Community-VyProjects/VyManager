@@ -2,7 +2,7 @@
  * OpenFabric diff saves: every emit and save check in openfabric-save-ops.ts,
  * plus the service posting nothing for an empty diff and throwing on a
  * refused commit.
- * Run: npx tsx --test src/lib/api/openfabric-save-ops.test.ts
+ * Run: node --import tsx --test src/lib/api/openfabric-save-ops.test.ts
  */
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
