@@ -17,8 +17,8 @@ import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import type { PimRpAddress } from "@/lib/api/pim";
-import { pimProblemArgs, pimRpProblem, type PimProblem } from "@/lib/api/pim-save-ops";
-import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
+import { pimProblemArgs, pimRpGroupsWithDraft, pimRpProblem, type PimProblem } from "@/lib/api/pim-save-ops";
+import { listEditor } from "@/lib/multi-value-pending";
 import type { ApiError } from "@/lib/types/api";
 
 interface PimRpAddressModalProps {
@@ -64,7 +64,7 @@ export function PimRpAddressModal({
 
   const handleSubmit = async () => {
     // A group typed but not added with + is saved too, not dropped.
-    const saved = withPendingValue(groups, pendingGroup);
+    const saved = pimRpGroupsWithDraft(groups, pendingGroup);
     const rp: PimRpAddress = { address: address.trim(), groups: saved };
     const others = configuredRps.filter((r) => r.address !== existingRp?.address);
     const problem = pimRpProblem(existingRp ?? null, rp, others, configuredInterfaces);

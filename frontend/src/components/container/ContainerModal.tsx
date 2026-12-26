@@ -55,6 +55,7 @@ import {
   VOLUME_BASE,
   type ContainerDrafts,
   type ContainerForm,
+  type ContainerPortRow,
   type ContainerProblem,
 } from "@/lib/api/container-save-ops";
 import { AttachmentMacSelect } from "./AttachmentMacSelect";
@@ -135,8 +136,8 @@ export function ContainerModal({
   const set = (patch: Partial<ContainerForm>) => setDraft((d) => ({ ...d, ...patch }));
   const setHealth = (patch: Partial<ContainerHealthCheck>) =>
     setDraft((d) => ({ ...d, health_check: { ...(d.health_check ?? {}), ...patch } }));
-  // A port row's chip editor writes twice in one event, so its edits start from the latest form.
-  const patchPort = (index: number, patch: Parameters<typeof containerPortPatched>[2]) =>
+  // Every field of a port row is patched from the latest form: its chip editor writes twice in one event.
+  const patchPort = (index: number, patch: Partial<ContainerPortRow>) =>
     setDraft((d) => containerPortPatched(d, index, patch));
   const setAttachment = (patch: Partial<ContainerNetworkAttachment>) =>
     setDraft((d) => (d.networks[0] ? { ...d, networks: [{ ...d.networks[0], ...patch }] } : d));
@@ -581,9 +582,9 @@ export function ContainerModal({
                   removeLabel={t("modal.removeRow")}
                   disabled={saving}
                 >
-                  {(row, index, update) => (
+                  {(row, index) => (
                     <>
-                      <Input aria-label={t("modal.portNamePlaceholder")} value={row.name} onChange={(e) => update({ name: e.target.value })} placeholder={t("modal.portNamePlaceholder")} className="font-mono self-end" />
+                      <Input aria-label={t("modal.portNamePlaceholder")} value={row.name} onChange={(e) => patchPort(index, { name: e.target.value })} placeholder={t("modal.portNamePlaceholder")} className="font-mono self-end" />
                       <div className="space-y-1">
                         <Label htmlFor={`c-port-proto-${index}`} className="text-xs">{t("modal.protocol")}</Label>
                         <NamedListSelect
@@ -591,12 +592,12 @@ export function ContainerModal({
                           disabled={saving}
                           value={row.protocol ?? ""}
                           names={values.port_protocols || []}
-                          onValueChange={(v) => update({ protocol: v })}
+                          onValueChange={(v) => patchPort(index, { protocol: v })}
                           noneLabel={t("modal.defaultOption")}
                         />
                       </div>
-                      <Input aria-label={t("modal.hostPort")} value={row.source ?? ""} onChange={(e) => update({ source: e.target.value })} placeholder={t("modal.hostPort")} className="font-mono" />
-                      <Input aria-label={t("modal.containerPort")} value={row.destination ?? ""} onChange={(e) => update({ destination: e.target.value })} placeholder={t("modal.containerPort")} className="font-mono" />
+                      <Input aria-label={t("modal.hostPort")} value={row.source ?? ""} onChange={(e) => patchPort(index, { source: e.target.value })} placeholder={t("modal.hostPort")} className="font-mono" />
+                      <Input aria-label={t("modal.containerPort")} value={row.destination ?? ""} onChange={(e) => patchPort(index, { destination: e.target.value })} placeholder={t("modal.containerPort")} className="font-mono" />
                       <div className="col-span-2">
                         <MultiValueInput
                           label={t("modal.listenAddresses")}

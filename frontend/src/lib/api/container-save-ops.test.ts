@@ -669,6 +669,12 @@ describe("containerWithDrafts / networkWithDrafts", () => {
     assert.ok(modal.includes("setDraft((d) => containerPortPatched(d, index, patch));"));
     assert.ok(modal.includes("onChange={(listen_addresses) => patchPort(index, { listen_addresses })}"));
     assert.ok(modal.includes("onDraftChange={(pendingListen) => patchPort(index, { pendingListen })}"));
+    // Every field of a port row goes the same way: the row editor's own update is not used.
+    const ports = modal.slice(modal.indexOf('title={t("modal.portMappings")}'));
+    const rows = ports.slice(0, ports.indexOf("</RowList>"));
+    assert.ok(rows.includes("{(row, index) => ("));
+    assert.equal(rows.match(/patchPort\(index, \{/g)?.length, 6);
+    assert.doesNotMatch(rows, /(?<![\w.])update\(/);
   });
 
   it("drops the attachment text when the container has no attachment", () => {

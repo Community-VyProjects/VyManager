@@ -387,7 +387,7 @@ export function emptyContainer(name = ""): ContainerInstance {
 }
 
 /** A port row of the container editor: it holds the add-box text of its own listen addresses. */
-type ContainerPortRow = ContainerPort & { pendingListen?: string };
+export type ContainerPortRow = ContainerPort & { pendingListen?: string };
 
 /** The container as the editor holds it. */
 export type ContainerForm = Omit<ContainerInstance, "ports"> & { ports: ContainerPortRow[] };

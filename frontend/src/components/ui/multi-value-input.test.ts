@@ -181,6 +181,15 @@ function listEditProblems(src: string): string[] {
   return [...new Set(problems)];
 }
 
+/** A plain access: `state`, `state.field`, `state?.field`, `state[key]`, each with an optional `?? ""`. */
+const ACCESS = String.raw`[A-Za-z_]\w*(?:\??\.\w+|\[[^\]{}]*\])*(?:\s*\?\?\s*"")?`;
+
+/**
+ * A JSX attribute that only passes a value on: `x={state}`, `x={state.field}`, or an object built
+ * of such accesses, `x={{ eui64: state.eui64 }}`.
+ */
+const PASSED_ON = new RegExp(String.raw`\b\w+=\{\s*(?:${ACCESS}|\{\s*(?:\w+:\s*${ACCESS}\s*,?\s*)+\})\s*\}`, "g");
+
 /**
  * The merge half of "every editor holds its add-box text": the text must be read by something other
  * than the editor's own props, or a save drops it. `expr` is an editor's `draft` expression in `file`.
@@ -188,7 +197,8 @@ function listEditProblems(src: string): string[] {
  *
  * How the read is looked for, by where the text lives:
  * - state of this file (`const [x, setX] = useState`): outside the editors and the declaration, the
- *   state is used as a whole (`x`, passed on or merged) or by the editor's own field (`x.field`, `x[`).
+ *   state is used as a whole (`x`, merged or handed to a function) or by the editor's own field
+ *   (`x.field`, `x[`). A JSX attribute that only passes it on (`drafts={x}`) does not count.
  * - a prop of the component the editor is in: every file that renders that component and passes the
  *   prop is checked the same way with the expression it passes.
  * - anything else (a row of a mapped list, a form object handed down by spread): the expression's
@@ -202,10 +212,13 @@ function listEditProblems(src: string): string[] {
  */
 function addBoxTextUnread(file: string, expr: string, source?: string, depth = 0): string | null {
   const src = source ?? read(file);
-  // What may read the text: the code outside the editors, without comments and import paths.
+  // What may read the text: the code outside the editors, without comments, import paths and
+  // JSX attributes that only pass a value on. Such an attribute is no read: the editor in the
+  // section that receives it is followed back to this file, where something else must read the text.
   const outside = editors(src)
     .reduce((rest, element) => rest.replace(element, ""), src)
-    .replace(/\/\*[\s\S]*?\*\/|\/\/.*$|\bfrom "[^"]*";$/gm, "");
+    .replace(/\/\*[\s\S]*?\*\/|\/\/.*$|\bfrom "[^"]*";$/gm, "")
+    .replace(PASSED_ON, "");
   const text = expr.replace(/\s*\?\?\s*""\s*$/, "").trim();
   const [, root, rest] = text.match(/^([A-Za-z_]\w*)([\s\S]*)$/) ?? [];
   if (!root) return `${file}: cannot read the draft expression ${expr}`;
@@ -528,8 +541,6 @@ describe("multi-value input", () => {
       ["src/components/igmp-proxy/IgmpProxySetupModal.tsx", "downstreamWhitelists", "pendingDownstreamWhitelist"],
       ["src/components/igmp-proxy/IgmpProxyInterfaceModal.tsx", "altSubnets", "pendingAltSubnet"],
       ["src/components/igmp-proxy/IgmpProxyInterfaceModal.tsx", "whitelists", "pendingWhitelist"],
-      ["src/components/pim/PimRpAddressModal.tsx", "groups", "pendingGroup"],
-      ["src/components/pim/PimInterfaceModal.tsx", "joinGroups", "pendingJoinGroup"],
       ["src/components/vpn/l2tp/GeneralSettingsModal.tsx", "draft.name_servers", "pendingNameServer"],
       ["src/components/vpn/l2tp/GeneralSettingsModal.tsx", "draft.wins_servers", "pendingWinsServer"],
       ["src/components/vpn/l2tp/IPPoolModal.tsx", "draft.ranges", "pendingRange"],
@@ -947,6 +958,14 @@ describe("chip editor structure", () => {
       `export function Sample({ onSave }: Props) {\n  const [values, setValues] = useState<string[]>([]);\n  const [typed, setTyped] = useState("");\n${body}\n  return (\n    <MultiValueInput\n      values={values}\n      onChange={setValues}\n      draft={typed}\n      onDraftChange={setTyped}\n    />\n  );\n}\n`;
     assert.equal(addBoxTextUnread("Sample.tsx", "typed", dialog("  const save = () => onSave(values);")), "Sample.tsx: the state typed of typed is only shown and set");
     assert.equal(addBoxTextUnread("Sample.tsx", "typed", dialog("  const save = () => onSave(withPendingValue(values, typed));")), null);
+    // Passing the state on to a section is not a read of it.
+    for (const passed of ["<Section drafts={typed} />", "<Section drafts={typed.eui64} />", "<Section drafts={{ eui64: typed.eui64 }} />", '<Section draft={typed[key] ?? ""} />']) {
+      assert.match(passed, PASSED_ON, passed);
+      assert.notEqual(addBoxTextUnread("Sample.tsx", "typed", dialog(`  const section = ${passed};`)), null, passed);
+    }
+    for (const read of ["<Section drafts={merge(form, typed)} />", "<Button onClick={() => onSave(typed)} />", "<Section drafts={{ eui64: clean(typed) }} />"]) {
+      assert.equal(addBoxTextUnread("Sample.tsx", "typed", dialog(`  const section = ${read};`)), null, read);
+    }
     const record = dialog("  const [pending, setPending] = useState<Record<string, string>>({});\n  const clear = () => setPending({});");
     assert.equal(addBoxTextUnread("Sample.tsx", 'pending[field] ?? ""', record), "Sample.tsx: the state pending of pending[field] ?? \"\" is only shown and set");
     assert.equal(addBoxTextUnread("Sample.tsx", "pending.domain", record), "Sample.tsx: the state pending of pending.domain is only shown and set");

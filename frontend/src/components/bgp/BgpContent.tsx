@@ -2051,7 +2051,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                     <div className="grid grid-cols-2 gap-4">
                       {numberParam(
                         "bgp-param-confederation-id", t("content.params.confederationIdentifier"), params.confederation.identifier, "asn",
-                        (identifier) => updateParams({ confederation: { ...params.confederation, identifier } }),
+                        (identifier) => updateParams(bgpConfederationPatch({ identifier })),
                       )}
                       {paramsEditing ? (
                         <MultiValueInput
