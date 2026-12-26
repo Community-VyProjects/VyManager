@@ -204,6 +204,23 @@ describe("POST /api/internal/create-user", { concurrency: false }, () => {
     assert.equal(sessionCreates, 0);
   });
 
+  it("answers 400 for an email or a password no account can have", async () => {
+    resetStore();
+    const { POST } = await import("./route");
+    const refusals = [
+      { email: "a!b@example.com", password: "correct-horse", error: "Invalid email" },
+      { email: "new@example.com", password: "x".repeat(7), error: "Password too short" },
+      { email: "new@example.com", password: "x".repeat(129), error: "Password too long" },
+    ];
+    for (const { error, ...body } of refusals) {
+      const response = await POST(post(body));
+      assert.equal(response.status, 400, error);
+      assert.deepEqual(await response.json(), { error });
+    }
+    assert.equal(users.length, 0);
+    assert.equal(transactionCalls, 0);
+  });
+
   it("returns the created user when an after-commit hook throws", async () => {
     resetStore();
     failAfterCommit = true;

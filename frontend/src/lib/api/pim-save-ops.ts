@@ -10,6 +10,7 @@ import { isIPv4Prefix } from "../validators/ipv4-prefix";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv4Multicast } from "../validators/multicast-address";
 import { ANY_WHOLE, inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { withPendingValue } from "../multi-value-pending";
 
 type Op = PimBatchOperation;
 type Scalar = string | number | null | undefined;
@@ -346,6 +347,28 @@ export function pimInterfaceProblem(
  */
 export function pimJoinsForGroups(joins: PimIgmpJoin[], groups: string[]): PimIgmpJoin[] {
   return groups.map((group) => joins.find((j) => j.group === group) ?? { group, source_addresses: [] });
+}
+
+/**
+ * The joins as Save sends them: the edited join groups with the group still in the add box, and
+ * each group's sources with the source still in its add box (`typedSource(group)`). The save
+ * compares a group or a source as typed text, so the typed text is merged without a key.
+ */
+export function pimJoinsWithDrafts(
+  joins: PimIgmpJoin[],
+  groups: string[],
+  typedGroup: string,
+  typedSource: (group: string) => string,
+): PimIgmpJoin[] {
+  return pimJoinsForGroups(joins, withPendingValue(groups, typedGroup)).map((join) => ({
+    ...join,
+    source_addresses: withPendingValue(join.source_addresses, typedSource(join.group)),
+  }));
+}
+
+/** An RP address' groups with the group still in the add box. */
+export function pimRpGroupsWithDraft(groups: string[], typed: string): string[] {
+  return withPendingValue(groups, typed);
 }
 
 function joinMap(joins: PimIgmpJoin[] | undefined): Map<string, Set<string>> {

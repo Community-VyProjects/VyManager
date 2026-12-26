@@ -213,7 +213,7 @@ def test_batch_unknown_op_is_400(client):
     assert executed == []
 
 
-@pytest.mark.parametrize("op", ["add_set", "get_capabilities", "_mapper", "_require_interface_node"])
+@pytest.mark.parametrize("op", ["add_set", "get_capabilities", "_mapper", "_versioned_path"])
 def test_batch_internal_op_is_400(client, op):
     test_client, executed = client
     resp = _batch(test_client, [{"op": op}])

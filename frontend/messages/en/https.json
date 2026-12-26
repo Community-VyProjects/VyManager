@@ -8,7 +8,6 @@
     "notConfigured": "HTTPS is not configured",
     "notConfiguredHelp": "Configure the HTTPS management interface to enable secure access.",
     "network": "Network",
-    "port": "Port",
     "withDefault": "{value} (default)",
     "listenAddresses": "Listen Addresses",
     "allDefault": "All (default)",
@@ -31,13 +30,10 @@
       "keyIdUnique": "API key ID must be unique.",
       "keyIdComma": "API key ID cannot contain a comma.",
       "keySecretMasked": "Enter the secret key itself, not the mask.",
-      "portRange": "Port must be between {min} and {max}.",
-      "bodySizeRange": "Request body size limit must be between {min} and {max} MB.",
-      "expirationRange": "JWT token expiration must be between {min} and {max} seconds.",
-      "secretLengthRange": "JWT secret length must be between {min} and {max} bytes.",
-      "keyIdsUnique": "API key IDs must be unique.",
-      "configurationFailed": "Configuration failed",
-      "unexpected": "An unexpected error occurred."
+      "keyIncomplete": "Enter both a key ID and a secret key, or clear both.",
+      "listenAddressInvalid": "Listen address {address} is not a valid IPv4 or IPv6 address.",
+      "allowClientInvalid": "Allowed client {address} is not a valid IPv4/IPv6 address or prefix.",
+      "configurationFailed": "Configuration failed"
     },
     "description": "Configure the HTTPS management interface, certificates, and API access.",
     "tabs": {
@@ -48,11 +44,9 @@
     "allowedClientPlaceholder": "e.g. 10.0.0.0/8",
     "bodySizeLimitMb": "Request Body Size Limit (MB)",
     "redirectHttp": "Redirect HTTP to HTTPS",
-    "loadingPki": "Loading PKI data…",
     "keyId": "Key ID",
     "secretKey": "Secret Key",
     "addNewKey": "Add New Key",
-    "secretKeyPlaceholder": "Secret key",
     "enableRest": "Enable REST API",
     "debugLogging": "Debug Logging",
     "strictPath": "Strict Path Checking",
@@ -61,6 +55,7 @@
     "authType": "Authentication Type",
     "tokenExpiration": "Token Expiration (seconds)",
     "secretLength": "Secret Length (bytes)",
-    "corsOrigins": "CORS Allow Origins"
+    "corsOrigins": "CORS Allow Origins",
+    "corsOriginPlaceholder": "e.g. https://app.example.com"
   }
 }

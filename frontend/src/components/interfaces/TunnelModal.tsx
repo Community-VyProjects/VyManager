@@ -52,6 +52,7 @@ import {
   type TunnelForm,
   type TunnelProblem,
   type TunnelProblemKey,
+  valueKey,
 } from "@/lib/api/tunnel-save-ops";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import { FLOWLABEL_INHERIT } from "@/lib/validators/flowlabel";
@@ -347,6 +348,7 @@ export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, other
                 onChange={(addresses) => update({ addresses })}
                 draft={drafts.addresses}
                 onDraftChange={(addresses) => setDrafts((d) => ({ ...d, addresses }))}
+                compareKey={valueKey}
                 placeholder="192.0.2.1/30"
                 addLabel={tc("addValue", { label: t("addresses.ipAddresses") })}
                 removeLabel={(value) => tc("removeValue", { value })}
@@ -359,6 +361,7 @@ export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, other
                 onChange={(ipv6_address_eui64) => update({ ipv6_address_eui64 })}
                 draft={drafts.ipv6_address_eui64}
                 onDraftChange={(ipv6_address_eui64) => setDrafts((d) => ({ ...d, ipv6_address_eui64 }))}
+                compareKey={valueKey}
                 placeholder="2001:db8::/64"
                 addLabel={tc("addValue", { label: t("addresses.eui64Prefixes") })}
                 removeLabel={(value) => tc("removeValue", { value })}

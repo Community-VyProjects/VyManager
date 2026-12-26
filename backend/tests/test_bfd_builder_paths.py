@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.interface_name_ops import VERSIONS, check_interface_argument, interface_ops, interface_rows
+from tests.value_check_rows import BAD_BFD_PROFILE_NAMES, BFD_PROFILE_REFUSAL, argument_rows, check_refused_argument, named
 from vyos_builders.bfd.bfd_batch_builder import BfdBatchBuilder
 
 PEER = "192.0.2.1"
@@ -339,3 +341,88 @@ def test_bfd_batch_execute_runs_off_the_event_loop():
         ):
             offloaded.append(node)
     assert len(offloaded) == 1, "execute_batch must go through run_in_threadpool"
+
+
+INTERFACE_ROWS = interface_rows(BfdBatchBuilder, CASES)
+
+
+@pytest.mark.parametrize(
+    "version, method, args, index", INTERFACE_ROWS, ids=[f"{row[0]}-{row[1]}-{row[3]}" for row in INTERFACE_ROWS]
+)
+def test_interface_name_is_checked_on_every_op(version, method, args, index):
+    check_interface_argument(BfdBatchBuilder, version, method, args, index)
+
+
+def test_every_interface_op_is_in_the_interface_rows():
+    assert {row[1] for row in INTERFACE_ROWS} == interface_ops(BfdBatchBuilder) == {"set_peer_source_interface"}
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+@pytest.mark.parametrize("leaf", ["profile", "source_address", "source_interface"])
+def test_a_peer_value_leaf_delete_names_no_value(version, leaf):
+    builder = BfdBatchBuilder(version=version)
+    getattr(builder, f"delete_peer_{leaf}")(PEER)
+    assert builder.get_operations() == [
+        {"op": "delete", "path": ["protocols", "bfd", "peer", PEER, *leaf.split("_")]}
+    ]
+
+
+# Every leaf that holds one value: its set op takes the owner and the value.
+VALUE_LEAVES = sorted(
+    name.removeprefix("set_")
+    for name, func in inspect.getmembers(BfdBatchBuilder, inspect.isfunction)
+    if name.startswith("set_") and len(inspect.signature(func).parameters) == 3
+)
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+@pytest.mark.parametrize("leaf", VALUE_LEAVES)
+def test_a_value_leaf_delete_reads_the_value_less_mapper_path(monkeypatch, version, leaf):
+    """The delete never builds the set path with a dummy value, so the set path can check its value."""
+    builder = BfdBatchBuilder(version=version)
+
+    def no_dummy_value(*args):
+        raise AssertionError(f"delete_{leaf} built the set path with {args}")
+
+    monkeypatch.setattr(builder.m, f"get_{leaf}", no_dummy_value)
+    getattr(builder, f"delete_{leaf}")("core")
+    assert builder.get_operations() == [{"op": "delete", "path": getattr(builder.m, f"get_{leaf}_delete")("core")}]
+
+
+def test_every_value_leaf_is_in_the_value_leaf_rows():
+    assert len(VALUE_LEAVES) == 14
+    assert {"peer_vrf", "peer_minimum_ttl", "peer_interval_receive", "profile_interval_echo_interval"} <= set(VALUE_LEAVES)
+
+
+PROFILE_ROWS = argument_rows(BfdBatchBuilder, CASES, named("profile"), VERSIONS)
+
+
+@pytest.mark.parametrize(
+    "version, method, args, index", PROFILE_ROWS, ids=[f"{row[0]}-{row[1]}" for row in PROFILE_ROWS]
+)
+def test_profile_name_is_checked_on_every_op(version, method, args, index):
+    check_refused_argument(
+        lambda: BfdBatchBuilder(version=version), method, args, index, BAD_BFD_PROFILE_NAMES, "^profile" + BFD_PROFILE_REFUSAL
+    )
+
+
+def test_every_profile_op_is_in_the_profile_rows():
+    named = {
+        name
+        for name, func in inspect.getmembers(BfdBatchBuilder, inspect.isfunction)
+        if name.startswith(("set_", "delete_")) and "profile" in inspect.signature(func).parameters
+    }
+    assert {row[1] for row in PROFILE_ROWS} == named
+    assert {"set_profile", "delete_profile", "delete_profile_minimum_ttl", "set_peer_profile"} <= named
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+@pytest.mark.parametrize("name", ["a", "core-1_A", "a" * 32])
+def test_a_lab_profile_name_reaches_the_path(version, name):
+    builder = BfdBatchBuilder(version=version)
+    builder.set_profile(name).set_peer_profile(PEER, name).delete_profile_passive(name)
+    assert [operation["path"] for operation in builder.get_operations()] == [
+        ["protocols", "bfd", "profile", name],
+        ["protocols", "bfd", "peer", PEER, "profile", name],
+        ["protocols", "bfd", "profile", name, "passive"],
+    ]

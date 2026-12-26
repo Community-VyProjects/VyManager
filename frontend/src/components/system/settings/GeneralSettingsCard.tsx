@@ -6,7 +6,7 @@ import { Label } from "@/components/ui/label";
 import { systemSettingsService, type SystemConfig, type SystemCapabilities } from "@/lib/api/system-settings";
 import { generalOps, type GeneralValues } from "@/lib/api/system-save-ops";
 import { EditableCard, ListField, TextField, ValuesField, useCardDraft } from "./EditableCard";
-import { listWithDraft } from "./settings-lists";
+import { withPendingValue } from "@/lib/multi-value-pending";
 
 interface Props {
   config: SystemConfig;
@@ -38,8 +38,8 @@ function generalDraft(config: SystemConfig): GeneralDraft {
 function withTyped(draft: GeneralDraft): GeneralValues {
   return {
     ...draft,
-    nameServers: listWithDraft(draft.nameServers, draft.nameServerInput),
-    domainSearch: listWithDraft(draft.domainSearch, draft.domainSearchInput),
+    nameServers: withPendingValue(draft.nameServers, draft.nameServerInput),
+    domainSearch: withPendingValue(draft.domainSearch, draft.domainSearchInput),
   };
 }
 

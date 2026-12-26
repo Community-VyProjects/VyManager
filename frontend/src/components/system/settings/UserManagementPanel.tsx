@@ -33,7 +33,7 @@ import { UserModal } from "./UserModal";
 import { SshKeyModal } from "./SshKeyModal";
 import { OperatorGroupModal } from "./OperatorGroupModal";
 import { EditableCard, TextField, useCardDraft, useSettingsSave } from "./EditableCard";
-import { rangeProblem } from "./settings-ranges";
+import { firstRangeProblem } from "@/lib/validators/number-range";
 
 interface Props {
   config: SystemConfig;
@@ -71,11 +71,13 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
     opsOf: loginSettingsOps,
     save: (before, after) => systemSettingsService.saveLoginSettings(before, after),
     check: (draft) => {
-      const range = rangeProblem([
-        [t("users.sessionTimeout"), draft.timeout, capabilities.ranges.login_timeout],
-        [t("users.maxLoginSessions"), draft.maxSessions, capabilities.ranges.max_login_session],
-      ]);
-      return range ? tc("rangeError", { ...range }) : null;
+      const bad = firstRangeProblem(
+        { timeout: draft.timeout, maxSessions: draft.maxSessions },
+        { timeout: capabilities.ranges.login_timeout, maxSessions: capabilities.ranges.max_login_session },
+      );
+      if (!bad) return null;
+      const labels = { timeout: t("users.sessionTimeout"), maxSessions: t("users.maxLoginSessions") };
+      return tc("rangeError", { field: labels[bad.field], ...bad.range });
     },
     savedToast: t("users.loginSaved"),
     onRefresh,

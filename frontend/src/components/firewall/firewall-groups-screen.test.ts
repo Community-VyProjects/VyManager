@@ -55,7 +55,7 @@ describe("the firewall groups screen", () => {
     const boxes = modal.match(/<MultiValueInput\n(?:(?!\/>)[\s\S])*\/>/g) ?? [];
     assert.equal(boxes.length, 2);
     for (const box of boxes) {
-      assert.match(box, /draft=\{drafts\.members\}\n\s*onDraftChange=\{setPending\}/);
+      assert.match(box, /draft=\{drafts\.members\}\n\s*onDraftChange=\{editList\(\(members: string\) => setDrafts\(\{ members \}\)\)\}/);
       assert.match(box, /disabled=\{saving\}/);
     }
     assert.match(modal, /<InterfaceMultiSelect\n/);

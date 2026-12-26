@@ -9,7 +9,7 @@ import {
 import { ipOps, ipValues, ipv6Ops, ipv6Values } from "@/lib/api/system-save-ops";
 import { EditableCard, FlagField, ListField, TextField, useCardDraft } from "./EditableCard";
 import { EntryListCard } from "./EntryListCard";
-import { rangeProblem } from "./settings-ranges";
+import { firstRangeProblem } from "@/lib/validators/number-range";
 
 interface Props {
   config: SystemConfig;
@@ -30,11 +30,13 @@ export function IpSettingsPanel({ config, capabilities, isReadOnly, onRefresh }:
     opsOf: ipOps,
     save: (before, after) => systemSettingsService.saveIpSettings(before, after),
     check: (draft) => {
-      const range = rangeProblem([
-        [t("ip.tcpMssBase"), draft.tcpMssBase, capabilities.ranges.ip_tcp_mss_base],
-        [t("ip.tcpMssFloor"), draft.tcpMssFloor, capabilities.ranges.ip_tcp_mss_floor],
-      ]);
-      return range ? tc("rangeError", { ...range }) : null;
+      const bad = firstRangeProblem(
+        { tcpMssBase: draft.tcpMssBase, tcpMssFloor: draft.tcpMssFloor },
+        { tcpMssBase: capabilities.ranges.ip_tcp_mss_base, tcpMssFloor: capabilities.ranges.ip_tcp_mss_floor },
+      );
+      if (!bad) return null;
+      const labels = { tcpMssBase: t("ip.tcpMssBase"), tcpMssFloor: t("ip.tcpMssFloor") };
+      return tc("rangeError", { field: labels[bad.field], ...bad.range });
     },
     savedToast: t("ip.ipSaved"),
     onRefresh,
@@ -121,8 +123,8 @@ export function IpSettingsPanel({ config, capabilities, isReadOnly, onRefresh }:
         canEdit={canEdit}
         nameField={{ kind: "text", numeric: true, placeholder: tc("rangePlaceholder", { ...importTableRange }) }}
         checkAdd={(table) => {
-          const range = rangeProblem([[t("ip.table"), table, importTableRange]]);
-          return range ? tc("rangeError", { ...range }) : null;
+          const bad = firstRangeProblem({ table }, { table: importTableRange });
+          return bad ? tc("rangeError", { field: t("ip.table"), ...bad.range }) : null;
         }}
         onAdd={(table) => systemSettingsService.addIpImportTable(table)}
         onRemove={(table) => systemSettingsService.deleteIpImportTable(table)}

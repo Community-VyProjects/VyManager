@@ -80,7 +80,7 @@ export const IPSEC_RANGES = {
   /** ike-group dead-peer-detection interval and timeout. */
   dpdInterval: { min: 2, max: 86400 },
   dpdTimeout: { min: 2, max: 86400 },
-  /** esp-group life-bytes and life-packets (wider than u32: see `bigRangeIssue`). */
+  /** esp-group life-bytes and life-packets (wider than u32). */
   lifeBytes: { min: 1024, max: 26843545600000 },
   lifePackets: { min: 1000, max: 26843545600000 },
   /** ike-group and esp-group proposal numbers. */
@@ -235,14 +235,6 @@ function addedValues(before: string[] | null | undefined, after: string[]): stri
 /** First trimmed value that appears twice, or null. */
 function firstDuplicate(values: string[]): string | null {
   return values.find((value, index) => values.indexOf(value) !== index) ?? null;
-}
-
-/** A filled value outside a range wider than u32 (life-bytes, life-packets), as a keyed issue. */
-function bigRangeIssue<K extends string>(problem: K, value: string, range: NumberRange): SaveIssue<K> | null {
-  const v = text(value);
-  if (!v) return null;
-  if (/^\d{1,14}$/.test(v) && Number(v) >= range.min && Number(v) <= range.max) return null;
-  return saveIssue(problem, { min: range.min, max: range.max });
 }
 
 /** The next row number not used by a row on screen nor by a stored row (`min` when there is none). */
@@ -516,8 +508,8 @@ export function espGroupProblem(
     }
   }
   return rangeIssue("lifetimeRange", draft.lifetime, IPSEC_RANGES.espLifetime)
-    ?? bigRangeIssue("lifeBytesRange", draft.life_bytes, IPSEC_RANGES.lifeBytes)
-    ?? bigRangeIssue("lifePacketsRange", draft.life_packets, IPSEC_RANGES.lifePackets)
+    ?? rangeIssue("lifeBytesRange", draft.life_bytes, IPSEC_RANGES.lifeBytes)
+    ?? rangeIssue("lifePacketsRange", draft.life_packets, IPSEC_RANGES.lifePackets)
     ?? proposalProblem(draft.proposals, current?.proposals);
 }
 

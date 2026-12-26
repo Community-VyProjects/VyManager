@@ -190,11 +190,23 @@ describe("problem", () => {
     assert.equal(key({ id: "5" }, ["5"]), "idExists");
     assert.equal(key({ id: " 05" }, ["5"]), "idExists");
     assert.deepEqual(broadcastRelayProblem(draft({ id: "0" }), RANGES)?.values, { min: 1, max: 99 });
+    for (const id of ["   ", "12abc", "+5", "0x5", "10000000000"]) assert.equal(key({ id }), "idRange", id);
+    // The check reads the id the emit sends: spaces and leading zeros are not part of it.
+    assert.equal(key({ id: " 007 " }), null);
+    assert.equal(key({ id: "00000000005" }), null);
+    assert.equal(normalizeBroadcastRelayDraft(draft({ id: " 007 " })).id, "7");
+    assert.equal(normalizeBroadcastRelayDraft(draft({ id: " 7a " })).id, "7a");
   });
 
   it("requires a port in range", () => {
     for (const port of ["", "0", "65536", "1e2", "8.5"]) assert.equal(key({ port }), "portRange", port);
     assert.equal(key({ port: "65535" }), null);
+    for (const port of ["   ", "12abc", "-1", "+5", "0x50", "99999999999", "1".repeat(30)]) assert.equal(key({ port }), "portRange", port);
+    assert.deepEqual(broadcastRelayProblem(draft({ port: "0" }), RANGES)?.values, { min: 1, max: 65535 });
+    // The check reads the port the emit sends: a whole number, and nothing for any other text.
+    assert.equal(key({ port: " 0067 " }), null);
+    assert.equal(normalizeBroadcastRelayDraft(draft({ port: " 0067 " })).port, 67);
+    for (const port of ["", "  ", "12abc", "8.5", "1e2"]) assert.equal(normalizeBroadcastRelayDraft(draft({ port })).port, null, port);
   });
 
   it("requires two interfaces even when the instance is disabled", () => {

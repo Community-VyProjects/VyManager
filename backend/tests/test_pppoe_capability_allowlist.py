@@ -43,7 +43,7 @@ def test_allowlist_names_every_gated_node():
 def test_v14_mapper_is_the_shared_class_without_the_1_5_paths():
     mapper = get_pppoe_mapper("1.4.3")
     assert type(mapper) is PppoeInterfaceMapper
-    assert mapper.versioned_interface_nodes() == frozenset()
+    assert mapper.versioned_nodes() == frozenset()
     for method in PATH_METHODS:
         assert not hasattr(mapper, method), method
 
@@ -51,7 +51,7 @@ def test_v14_mapper_is_the_shared_class_without_the_1_5_paths():
 def test_v15_mapper_has_every_1_5_path():
     mapper = get_pppoe_mapper("2026.09.23-0027-rolling")
     assert isinstance(mapper, PppoeMapper_v1_5)
-    assert mapper.versioned_interface_nodes() == frozenset(NODES)
+    assert mapper.versioned_nodes() == frozenset(NODES)
     assert mapper.get_address(IFACE, "dhcpv6") == ["interfaces", "pppoe", IFACE, "address", "dhcpv6"]
 
 

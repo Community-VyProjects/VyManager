@@ -41,8 +41,11 @@ class L2TPv3InterfaceBuilderMixin(BatchBuilder):
     def _mapper(self) -> L2TPv3InterfaceMapper:
         return cast(L2TPv3InterfaceMapper, self.mappers[self.interface_mapper_key])
 
-    def _require_interface_node(self, node: str) -> None:
-        self._mapper()._require_interface_node(node)
+    def _versioned_path(self, node: str, method: str, *args: str) -> List[str]:
+        """Path of a leaf under a version-only node; ValueError when the device lacks it."""
+        mapper = self._mapper()
+        mapper.require_node(node)
+        return getattr(mapper, method)(*args)
 
     # ========================================================================
     # Capabilities
@@ -50,7 +53,7 @@ class L2TPv3InterfaceBuilderMixin(BatchBuilder):
 
     def get_capabilities(self) -> Dict[str, Any]:
         mapper = self._mapper()
-        nodes = mapper.versioned_interface_nodes()
+        nodes = mapper.versioned_nodes()
         return {
             "version": self.version,
             "features": {
@@ -348,14 +351,10 @@ class L2TPv3InterfaceBuilderMixin(BatchBuilder):
         return self.add_delete(path)
 
     def set_ipv6_address_interface_identifier(self, interface: str, identifier: str) -> "L2TPv3InterfaceBuilderMixin":
-        self._require_interface_node("ipv6_address_interface_identifier")
-        path = getattr(self._mapper(), "get_ipv6_address_interface_identifier")(interface, identifier)
-        return self.add_set(path)
+        return self.add_set(self._versioned_path("ipv6_address_interface_identifier", "get_ipv6_address_interface_identifier", interface, identifier))
 
     def delete_ipv6_address_interface_identifier(self, interface: str) -> "L2TPv3InterfaceBuilderMixin":
-        self._require_interface_node("ipv6_address_interface_identifier")
-        path = getattr(self._mapper(), "get_ipv6_address_interface_identifier_path")(interface)
-        return self.add_delete(path)
+        return self.add_delete(self._versioned_path("ipv6_address_interface_identifier", "get_ipv6_address_interface_identifier_path", interface))
 
     def set_ipv6_address_no_default_link_local(self, interface: str) -> "L2TPv3InterfaceBuilderMixin":
         path = self._mapper().get_ipv6_address_no_default_link_local(interface)

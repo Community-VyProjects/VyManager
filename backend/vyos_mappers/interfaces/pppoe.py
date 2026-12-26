@@ -32,7 +32,7 @@ class PppoeInterfaceMapper(BaseFeatureMapper):
         super().__init__(version)
         self.interface_type = "pppoe"
 
-    def versioned_interface_nodes(self) -> FrozenSet[str]:
+    def versioned_nodes(self) -> FrozenSet[str]:
         """1.5-only pppoe leaves this device has.
 
         A leaf counts when every path method below it is on this mapper.
@@ -45,8 +45,8 @@ class PppoeInterfaceMapper(BaseFeatureMapper):
             if all(callable(getattr(self, method, None)) for method in methods)
         )
 
-    def _require_interface_node(self, node: str) -> None:
-        if node not in self.versioned_interface_nodes():
+    def require_node(self, node: str) -> None:
+        if node not in self.versioned_nodes():
             raise ValueError(f"pppoe {node} is not supported on this device")
 
     # ========================================================================

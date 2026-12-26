@@ -29,7 +29,7 @@ import type { ApiError } from "@/lib/types/api";
 import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
 import { IGMP_DEFAULT_ROLE } from "./igmp-proxy-form";
 import { IGMP_THRESHOLD, igmpThreshold } from "@/lib/api/igmp-proxy-save-ops";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
 import { NONE_SENTINEL } from "@/lib/named-list-select-options";
 
 interface IgmpProxyInterfaceModalProps {
@@ -89,10 +89,7 @@ export function IgmpProxyInterfaceModal({
   };
 
   /** A list edit (chip added or removed, add-box text typed) clears the last save-check error. */
-  const editList = <T,>(set: (value: T) => void) => (value: T) => {
-    set(value);
-    setError(null);
-  };
+  const editList = listEditor(() => setError(null));
 
   const validateForm = (alt: string[], wl: string[]): string | null => {
     if (!name) {

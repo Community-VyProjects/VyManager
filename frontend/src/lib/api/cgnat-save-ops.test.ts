@@ -5,6 +5,7 @@ import {
   externalPoolProblem,
   internalPoolOps,
   internalPoolProblem,
+  internalPoolWithDraft,
   isCGNATRange,
   logAllocationOps,
   nextCGNATRuleNumber,
@@ -150,6 +151,16 @@ describe("internal pool problems", () => {
       internalPoolProblem({ ...fields, ranges: ["100.64.0.1/32", " 100.64.0.1/32"] }, null),
       { key: "rangeDuplicate", values: { range: "100.64.0.1/32" } },
     );
+  });
+});
+
+describe("internal pool add box", () => {
+  it("merges the typed range once, trimmed, and ignores a blank or listed one", () => {
+    const fields = internalFields(INTERNAL);
+    assert.deepEqual(internalPoolWithDraft({ ...fields, ranges: ["100.64.0.0/24"] }, " 100.64.1.0/24 ").ranges, ["100.64.0.0/24", "100.64.1.0/24"]);
+    assert.deepEqual(internalPoolWithDraft(fields, "  "), fields);
+    assert.deepEqual(internalPoolWithDraft({ ...fields, ranges: ["100.64.0.0/24"] }, "100.64.0.0/24 ").ranges, ["100.64.0.0/24"]);
+    assert.deepEqual(internalPoolProblem(internalPoolWithDraft({ ...fields, ranges: [] }, "100.64.0.0/40"), null), { key: "rangeInvalid", values: { range: "100.64.0.0/40" } });
   });
 });
 

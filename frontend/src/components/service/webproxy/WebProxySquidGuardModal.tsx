@@ -27,7 +27,7 @@ import {
   squidGuardProblem,
   type SquidGuardDraft,
 } from "@/lib/api/webproxy-save-ops";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
 import { caughtMessage } from "@/lib/api-error";
 
 interface Props {
@@ -75,10 +75,7 @@ export function WebProxySquidGuardModal({ open, onOpenChange, squidguard, caps, 
     setError(null);
   };
 
-  const updatePending = (field: ListField, text: string) => {
-    setPending((prev) => ({ ...prev, [field]: text }));
-    setError(null);
-  };
+  const editList = listEditor(() => setError(null));
 
   const handleOpenChange = (next: boolean) => {
     if (!next && loading) return;
@@ -129,7 +126,7 @@ export function WebProxySquidGuardModal({ open, onOpenChange, squidguard, caps, 
       values={draft[field]}
       onChange={(values) => update({ [field]: values } as Pick<SquidGuardDraft, ListField>)}
       draft={pending[field]}
-      onDraftChange={(text) => updatePending(field, text)}
+      onDraftChange={editList((text: string) => setPending((prev) => ({ ...prev, [field]: text })))}
       placeholder={placeholder}
       disabled={loading}
     />

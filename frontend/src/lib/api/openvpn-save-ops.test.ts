@@ -16,6 +16,7 @@ import {
   openvpnDraftPatch,
   openvpnForm,
   openvpnLimit,
+  openvpnListKey,
   openvpnProblem,
   openvpnProblems,
   openvpnRange,
@@ -2160,6 +2161,24 @@ describe("save checks", () => {
       values: { address: "10.255.0.1" },
     });
     assert.equal(key(loaded, CAPS14, (f) => { f.device_type = "tap"; f.local_addresses[0].subnet_mask = "255.255.255.0"; f.remote_address = []; }), undefined);
+  });
+
+  it("ignores add-box text that is a listed address in another spelling", () => {
+    const listed = edit(server(), (f) => {
+      f.server_name_servers = ["2001:db8::53"];
+      f.ipv6_address_eui64 = ["2001:db8:1::/64"];
+      f.server_clients = [{ ...NEW_CLIENT, name: "c1", subnet: ["2001:db8:30::/64"], push_route: ["2001:db8:20::/64"] }];
+    });
+    const typed: OpenvpnForm = {
+      ...listed,
+      drafts: { ...listed.drafts, server_name_servers: "2001:DB8:0::53", ipv6_address_eui64: " 2001:DB8:1:0::/64 " },
+      server_clients: listed.server_clients.map((row) => ({ ...row, subnet_draft: "2001:DB8:30:0::/64", push_route_draft: "2001:DB8:20:0::/64" })),
+    };
+    assert.deepEqual(saved(server(), typed, CAPS15), saved(server(), listed, CAPS15));
+    assert.ok(saved(server(), listed, CAPS15).length > 0);
+    assert.equal(openvpnListKey("server_name_servers")("2001:DB8:0::53"), openvpnListKey("server_name_servers")("2001:db8::53"));
+    // Free text is compared as typed.
+    assert.notEqual(openvpnListKey("openvpn_options")("--Float"), openvpnListKey("openvpn_options")("--float"));
   });
 
   it("client remote host", () => {

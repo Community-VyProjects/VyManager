@@ -11,6 +11,8 @@
  * update that has one and points to the password reset flow.
  */
 
+import { accountEmailValid, PASSWORD_MAX, PASSWORD_MIN } from "@/lib/account-rules";
+import { answeredMessage } from "@/lib/api-error";
 import {
   userManagementService,
   UserManagementService,
@@ -21,7 +23,7 @@ import {
   type UserInstanceAssignment,
   type UserListItem,
 } from "@/lib/api/user-management";
-import type { GrantSeed } from "@/components/authentication/authentication-form";
+import { editorRole, type GrantSeed } from "@/components/authentication/authentication-form";
 
 const emptyToNull = (value: string): string | null => value.trim() || null;
 
@@ -53,32 +55,25 @@ export function userDraftFrom(user: UserListItem): UserDraft {
   };
 }
 
-/** The shortest password the backend's `CreateUserRequest` accepts. */
-export const PASSWORD_MIN = 8;
-
 /** Message keys (namespace `userManagement`) returned by the validators. */
 export type UserFormError =
   | "form.emailRequired"
   | "form.emailInvalid"
   | "form.passwordTooShort"
+  | "form.passwordTooLong"
   | "form.passwordMismatch";
 
 /**
- * The shape the backend's `EmailStr` needs at least: one `@` between a name and a domain with a
- * dot, and no blank. The form is `noValidate`, so this stands in for the browser's own check; the
- * backend still has the last word on anything finer.
- */
-const EMAIL_SHAPE = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
-
-/**
  * What create and edit both check. An edit has no password fields, so this is all it checks.
- * The shape is asked of an email the save would send: one the user already has (`storedEmail`,
- * such as an SSO account's `root@localhost`) is not sent again and never blocks an edit.
+ * The email check is the one Better Auth runs when an account is created and on every sign-in, so
+ * an edit cannot save an address its user could not sign in with. It is asked of an email the save
+ * would send: one the user already has (`storedEmail`, such as an SSO account's `root@localhost`)
+ * is not sent again and never blocks an edit.
  */
 export function validateUserShared(draft: UserDraft, storedEmail?: string): UserFormError | null {
   const email = draft.email.trim();
   if (!email) return "form.emailRequired";
-  if (email !== storedEmail && !EMAIL_SHAPE.test(email)) return "form.emailInvalid";
+  if (email !== storedEmail && !accountEmailValid(email)) return "form.emailInvalid";
   return null;
 }
 
@@ -86,8 +81,22 @@ export function validateUserCreate(draft: UserDraft): UserFormError | null {
   const shared = validateUserShared(draft);
   if (shared) return shared;
   if (draft.password.length < PASSWORD_MIN) return "form.passwordTooShort";
+  if (draft.password.length > PASSWORD_MAX) return "form.passwordTooLong";
   if (draft.password !== draft.confirmPassword) return "form.passwordMismatch";
   return null;
+}
+
+/**
+ * The form's own message for a refused save, or null when it has none. Another user has the email,
+ * or the backend's `EmailStr` refused it: that check also refuses domains the form lets through,
+ * such as `.local`, and answers with a 422 list naming the field.
+ */
+export function saveRefusalKey(err: unknown): "form.emailTaken" | "form.emailInvalid" | null {
+  if (answeredMessage(err, "") === "Email already exists") return "form.emailTaken";
+  const { status, details } = (err ?? {}) as { status?: unknown; details?: { detail?: unknown } | null };
+  const items = status === 422 && Array.isArray(details?.detail) ? details.detail : [];
+  const onEmail = items.some((item: { loc?: unknown } | null) => Array.isArray(item?.loc) && item.loc.at(-1) === "email");
+  return onEmail ? "form.emailInvalid" : null;
 }
 
 /**
@@ -110,8 +119,9 @@ const ROLE_VALUE_KEYS: Record<string, RoleValueKey> = {
   VIEWER: "roleValues.VIEWER",
 };
 
+/** The label of a stored role. EDITOR, the old name of OPERATOR, is labelled as OPERATOR. */
 export function roleValueKey(role: string): RoleValueKey | null {
-  return ROLE_VALUE_KEYS[role] ?? null;
+  return ROLE_VALUE_KEYS[editorRole(role)] ?? null;
 }
 
 export function buildUserCreate(draft: UserDraft): CreateUserRequest {
@@ -263,7 +273,7 @@ export function assignmentGrantSeed(
   return {
     targetType: grant.is_site_grant ? "site" : "instance",
     targetId: grant.is_site_grant ? grant.site_id : grant.instance_id ?? "",
-    role: `${grant.role}`,
+    role: editorRole(`${grant.role}`),
     features: (grant.feature_permissions ?? []).map((item) => ({
       feature: item.feature,
       canEdit: item.can_edit,

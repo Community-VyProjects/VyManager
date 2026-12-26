@@ -11,6 +11,7 @@ import {
 import type { IpForm, Ipv6Form } from "@/lib/api/ethernet-save-ops";
 import {
   openvpnDraftPatch,
+  openvpnListKey,
   openvpnShows,
   type OpenvpnForm,
 } from "@/lib/api/openvpn-save-ops";
@@ -104,6 +105,7 @@ export function OpenvpnIpFields({ form, update, capabilities, disabled }: Openvp
       disabled={disabled}
       drafts={{ eui64: form.drafts.ipv6_address_eui64 }}
       onDraftsChange={({ eui64 }) => update(openvpnDraftPatch("ipv6_address_eui64", eui64))}
+      eui64Key={openvpnListKey("ipv6_address_eui64")}
       defaultTexts={defaultTexts}
     />
   );

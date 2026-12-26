@@ -182,7 +182,7 @@ def test_batch_value_the_mapper_rejects_is_400(client):
         {"op": "set_ttl_percent", "value": "101"},
     ])
     assert resp.status_code == 400, resp.text
-    assert resp.json()["detail"] == "TTL percent must be 0-100"
+    assert resp.json()["detail"] == "TTL percent must be a number from 0 to 100"
     assert client.executed == []
 
 

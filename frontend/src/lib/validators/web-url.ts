@@ -1,5 +1,7 @@
 import { isIPv4Address } from "./ipv4-address";
 import { isIPv6Address } from "./ipv6-address";
+import { inRange } from "./number-range";
+import { PORT_RANGE } from "./port-multi";
 
 /**
  * `http://` or `https://` in any case, optional non-empty user info, a host (bracketed IPv6, or
@@ -29,7 +31,7 @@ export function isWebUrl(value: string): boolean {
   const m = WEB_URL.exec(value);
   if (!m) return false;
   const [, host, port] = m;
-  if (port !== undefined && (Number(port) < 1 || Number(port) > 65535)) return false;
+  if (port !== undefined && !inRange(port, PORT_RANGE)) return false;
   if (host.startsWith("[")) return isIPv6Host(host.slice(1, -1));
   if (/^\d+(?:\.\d+){3}$/.test(host)) return isIPv4Address(host);
   return host.split(".").every((label) => HOST_LABEL.test(label));

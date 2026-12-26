@@ -26,7 +26,9 @@
   "form": {
     "emailRequired": "邮箱为必填项",
     "emailInvalid": "请输入邮箱地址，例如 name@example.com",
+    "emailTaken": "该邮箱已被其他用户使用",
     "passwordTooShort": "密码至少需要 {min} 个字符",
+    "passwordTooLong": "密码最多 {max} 个字符",
     "passwordMismatch": "两次输入的密码不一致",
     "updateFailed": "更新用户失败",
     "createFailed": "创建用户失败",

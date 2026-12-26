@@ -29,6 +29,7 @@ import {
   scopeOptionLeaves,
   type AddressRangeDraft,
   type ClassicRangeKind,
+  type OptionsEdit,
 } from "@/lib/api/dhcpv6-server-save-ops";
 import type { ApiError } from "@/lib/types/api";
 import { SubnetPicker, TextField, useProblemText } from "./DHCPv6ServerFields";
@@ -74,6 +75,10 @@ export function DHCPv6ServerAddressRangeModal({
 
   const update = (patch: Partial<AddressRangeDraft>) => {
     setDraft((prev) => ({ ...prev, ...patch }));
+    setError(null);
+  };
+  const updateOptions = (edit: OptionsEdit) => {
+    setDraft((prev) => ({ ...prev, options: edit(prev.options) }));
     setError(null);
   };
 
@@ -226,7 +231,7 @@ export function DHCPv6ServerAddressRangeModal({
                   scope="range"
                   capabilities={capabilities}
                   value={draft.options}
-                  onChange={(options) => update({ options })}
+                  onChange={updateOptions}
                   idPrefix="dhcpv6-range-option"
                 />
               </TabsContent>

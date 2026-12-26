@@ -13,6 +13,7 @@ import {
   MODE_SITE_TO_SITE,
   openvpnDefault,
   openvpnDraftPatch,
+  openvpnListKey,
   openvpnRange,
   type OpenvpnDrafts,
   type OpenvpnForm,
@@ -169,6 +170,7 @@ export function ChipField({
       onChange={(values) => update({ [list]: values } as Partial<OpenvpnForm>)}
       draft={form.drafts[list]}
       onDraftChange={(typed) => update(openvpnDraftPatch(list, typed))}
+      compareKey={openvpnListKey(list)}
       placeholder={placeholder}
       addLabel={tc("addValue", { label })}
       removeLabel={(value) => tc("removeValue", { value })}

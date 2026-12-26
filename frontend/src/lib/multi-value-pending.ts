@@ -3,6 +3,9 @@
  * but not added is saved too, trimmed, once, and a blank box changes nothing. `key` is the
  * compare key of a list whose values have more than one spelling (an IPv6 address, a domain),
  * so a typed value already listed in another spelling is not added twice.
+ *
+ * When nothing is added the SAME array is returned, not a copy: the chip editor's add button and
+ * the save checks read `merged === values` as "the typed text added nothing".
  */
 export function withPendingValue(
   values: string[],
@@ -16,9 +19,14 @@ export function withPendingValue(
 }
 
 /**
- * A sub-form that keeps its address chips and their add-box text in its own state
- * (`addresses`, `addressInput`), as it is kept: the typed address is merged and the box cleared.
+ * Wraps the setters of a chip list and of its add-box text so that an edit also drops the
+ * last save-check error, which may have been about that list:
+ * `const editList = listEditor(() => setError(null))`, then `onChange={editList(setValues)}`
+ * and `onDraftChange={editList(setPending)}`.
  */
-export function withPendingAddress<T extends { addresses: string[]; addressInput: string }>(form: T): T {
-  return { ...form, addresses: withPendingValue(form.addresses, form.addressInput), addressInput: "" };
+export function listEditor(clearError: () => void): <T>(set: (value: T) => void) => (value: T) => void {
+  return (set) => (value) => {
+    set(value);
+    clearError();
+  };
 }

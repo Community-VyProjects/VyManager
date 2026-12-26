@@ -8,6 +8,7 @@ import inspect
 
 import pytest
 
+from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
 from vyos_builders.failover.failover_batch_builder import FailoverBatchBuilder
 
 ROLLING = "2026.09.23-0027-rolling"
@@ -107,3 +108,30 @@ def test_every_builder_op_has_a_golden_row():
     }
     rows = {row[0] for row in COMMON_CASES + V15_ONLY_CASES}
     assert ops == rows
+
+
+INTERFACE_ROWS = interface_rows(FailoverBatchBuilder, COMMON_CASES) + interface_rows(
+    FailoverBatchBuilder, V15_ONLY_CASES, versions=("1.5",)
+)
+
+
+@pytest.mark.parametrize(
+    "version, method, args, index", INTERFACE_ROWS, ids=[f"{row[0]}-{row[1]}-{row[3]}" for row in INTERFACE_ROWS]
+)
+def test_interface_name_is_checked_on_every_op(version, method, args, index):
+    check_interface_argument(FailoverBatchBuilder, version, method, args, index)
+
+
+def test_every_interface_op_is_in_the_interface_rows():
+    assert {row[1] for row in INTERFACE_ROWS} == interface_ops(FailoverBatchBuilder)
+
+
+def test_interface_rows_cover_the_lab_interface_leaves():
+    methods = {row[1] for row in INTERFACE_ROWS if row[0] == "1.5"}
+    assert len(methods) >= 20, sorted(methods)
+    assert {method.split("_", 1)[0] for method in methods} == {"set", "delete"}
+    assert {
+        "set_next_hop_interface", "set_dhcp_interface", "delete_dhcp_interface", "set_dhcp_interface_interface",
+        "set_dhcp_interface_check_target_interface", "set_next_hop_check_target_interface",
+        "delete_dhcp_interface_onlink",
+    } <= methods

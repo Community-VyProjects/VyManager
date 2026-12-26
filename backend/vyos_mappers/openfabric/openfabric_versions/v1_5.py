@@ -2,7 +2,8 @@
 
 ``protocols openfabric`` exists only on 1.5. Path methods do not re-check the
 node: the builder already called ``require_node``. They do check every
-name and value with the shared module's lab validators. Value leaves have a
+name and value with the lab validators of the shared mapper module and of
+``vyos_builders.value_checks``. Value leaves have a
 ``*_delete_path`` without the value, so a delete never carries a dummy.
 
 Leaves under ``protocols openfabric``:
@@ -33,7 +34,9 @@ from __future__ import annotations
 
 from typing import List
 
-from ..openfabric import OpenfabricMapper, domain_name, interface_name, net, number, secret
+from vyos_builders.value_checks import interface_name, secret
+
+from ..openfabric import OpenfabricMapper, domain_name, net, ranged_number
 
 BASE = ["protocols", "openfabric"]
 
@@ -43,7 +46,7 @@ def _domain(domain: str) -> List[str]:
 
 
 def _interface(domain: str, iface: str) -> List[str]:
-    return _domain(domain) + ["interface", interface_name(iface)]
+    return _domain(domain) + ["interface", interface_name("interface", iface)]
 
 
 class OpenfabricMapperV1_5(OpenfabricMapper):
@@ -65,7 +68,7 @@ class OpenfabricMapperV1_5(OpenfabricMapper):
         return _domain(domain)
 
     def get_domain_fabric_tier_path(self, domain: str, tier: str) -> List[str]:
-        return _domain(domain) + ["fabric-tier", number(tier, "fabric_tier")]
+        return _domain(domain) + ["fabric-tier", ranged_number(tier, "fabric_tier")]
 
     def get_domain_fabric_tier_delete_path(self, domain: str) -> List[str]:
         return _domain(domain) + ["fabric-tier"]
@@ -80,35 +83,35 @@ class OpenfabricMapperV1_5(OpenfabricMapper):
         return _domain(domain) + ["set-overload-bit"]
 
     def get_domain_lsp_gen_interval_path(self, domain: str, value: str) -> List[str]:
-        return _domain(domain) + ["lsp-gen-interval", number(value, "lsp_gen_interval")]
+        return _domain(domain) + ["lsp-gen-interval", ranged_number(value, "lsp_gen_interval")]
 
     def get_domain_lsp_gen_interval_delete_path(self, domain: str) -> List[str]:
         return _domain(domain) + ["lsp-gen-interval"]
 
     def get_domain_lsp_refresh_interval_path(self, domain: str, value: str) -> List[str]:
-        return _domain(domain) + ["lsp-refresh-interval", number(value, "lsp_refresh_interval")]
+        return _domain(domain) + ["lsp-refresh-interval", ranged_number(value, "lsp_refresh_interval")]
 
     def get_domain_lsp_refresh_interval_delete_path(self, domain: str) -> List[str]:
         return _domain(domain) + ["lsp-refresh-interval"]
 
     def get_domain_max_lsp_lifetime_path(self, domain: str, value: str) -> List[str]:
-        return _domain(domain) + ["max-lsp-lifetime", number(value, "max_lsp_lifetime")]
+        return _domain(domain) + ["max-lsp-lifetime", ranged_number(value, "max_lsp_lifetime")]
 
     def get_domain_max_lsp_lifetime_delete_path(self, domain: str) -> List[str]:
         return _domain(domain) + ["max-lsp-lifetime"]
 
     def get_domain_spf_interval_path(self, domain: str, value: str) -> List[str]:
-        return _domain(domain) + ["spf-interval", number(value, "spf_interval")]
+        return _domain(domain) + ["spf-interval", ranged_number(value, "spf_interval")]
 
     def get_domain_spf_interval_delete_path(self, domain: str) -> List[str]:
         return _domain(domain) + ["spf-interval"]
 
     # ── Domain password ───────────────────────────────────────────────────
     def get_domain_password_md5_path(self, domain: str, password: str) -> List[str]:
-        return _domain(domain) + ["domain-password", "md5", secret(password)]
+        return _domain(domain) + ["domain-password", "md5", secret("password", password)]
 
     def get_domain_password_plaintext_path(self, domain: str, password: str) -> List[str]:
-        return _domain(domain) + ["domain-password", "plaintext-password", secret(password)]
+        return _domain(domain) + ["domain-password", "plaintext-password", secret("password", password)]
 
     def get_domain_password_path(self, domain: str) -> List[str]:
         return _domain(domain) + ["domain-password"]
@@ -127,31 +130,31 @@ class OpenfabricMapperV1_5(OpenfabricMapper):
         return _interface(domain, iface) + ["address-family"]
 
     def get_domain_interface_csnp_interval_path(self, domain: str, iface: str, value: str) -> List[str]:
-        return _interface(domain, iface) + ["csnp-interval", number(value, "csnp_interval")]
+        return _interface(domain, iface) + ["csnp-interval", ranged_number(value, "csnp_interval")]
 
     def get_domain_interface_csnp_interval_delete_path(self, domain: str, iface: str) -> List[str]:
         return _interface(domain, iface) + ["csnp-interval"]
 
     def get_domain_interface_hello_interval_path(self, domain: str, iface: str, value: str) -> List[str]:
-        return _interface(domain, iface) + ["hello-interval", number(value, "hello_interval")]
+        return _interface(domain, iface) + ["hello-interval", ranged_number(value, "hello_interval")]
 
     def get_domain_interface_hello_interval_delete_path(self, domain: str, iface: str) -> List[str]:
         return _interface(domain, iface) + ["hello-interval"]
 
     def get_domain_interface_hello_multiplier_path(self, domain: str, iface: str, value: str) -> List[str]:
-        return _interface(domain, iface) + ["hello-multiplier", number(value, "hello_multiplier")]
+        return _interface(domain, iface) + ["hello-multiplier", ranged_number(value, "hello_multiplier")]
 
     def get_domain_interface_hello_multiplier_delete_path(self, domain: str, iface: str) -> List[str]:
         return _interface(domain, iface) + ["hello-multiplier"]
 
     def get_domain_interface_psnp_interval_path(self, domain: str, iface: str, value: str) -> List[str]:
-        return _interface(domain, iface) + ["psnp-interval", number(value, "psnp_interval")]
+        return _interface(domain, iface) + ["psnp-interval", ranged_number(value, "psnp_interval")]
 
     def get_domain_interface_psnp_interval_delete_path(self, domain: str, iface: str) -> List[str]:
         return _interface(domain, iface) + ["psnp-interval"]
 
     def get_domain_interface_metric_path(self, domain: str, iface: str, value: str) -> List[str]:
-        return _interface(domain, iface) + ["metric", number(value, "metric")]
+        return _interface(domain, iface) + ["metric", ranged_number(value, "metric")]
 
     def get_domain_interface_metric_delete_path(self, domain: str, iface: str) -> List[str]:
         return _interface(domain, iface) + ["metric"]
@@ -161,12 +164,12 @@ class OpenfabricMapperV1_5(OpenfabricMapper):
 
     # ── Interface password ────────────────────────────────────────────────
     def get_domain_interface_password_md5_path(self, domain: str, iface: str, password: str) -> List[str]:
-        return _interface(domain, iface) + ["password", "md5", secret(password)]
+        return _interface(domain, iface) + ["password", "md5", secret("password", password)]
 
     def get_domain_interface_password_plaintext_path(
         self, domain: str, iface: str, password: str
     ) -> List[str]:
-        return _interface(domain, iface) + ["password", "plaintext-password", secret(password)]
+        return _interface(domain, iface) + ["password", "plaintext-password", secret("password", password)]
 
     def get_domain_interface_password_path(self, domain: str, iface: str) -> List[str]:
         return _interface(domain, iface) + ["password"]

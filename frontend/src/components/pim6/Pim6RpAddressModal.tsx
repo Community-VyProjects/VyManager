@@ -17,10 +17,11 @@ import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { canonicalPrefix } from "@/lib/validators/ip-address";
 import type { Pim6RpAddress } from "@/lib/api/pim6";
 import { pimProblemArgs } from "@/lib/api/pim-save-ops";
-import { pim6RpProblem, type Pim6Problem } from "@/lib/api/pim6-save-ops";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { pim6RpGroupsWithDraft, pim6RpProblem, type Pim6Problem } from "@/lib/api/pim6-save-ops";
+import { listEditor } from "@/lib/multi-value-pending";
 import type { ApiError } from "@/lib/types/api";
 
 interface Pim6RpAddressModalProps {
@@ -63,14 +64,11 @@ export function Pim6RpAddressModal({
   };
 
   /** A list edit (chip added or removed, add-box text typed) clears the last save-check error. */
-  const editList = <T,>(set: (value: T) => void) => (value: T) => {
-    set(value);
-    setError(null);
-  };
+  const editList = listEditor(() => setError(null));
 
   const handleSubmit = async () => {
     // A group typed but not added with + is saved too, not dropped.
-    const saved = withPendingValue(groups, pendingGroup);
+    const saved = pim6RpGroupsWithDraft(groups, pendingGroup);
     // Groups are required; the prefix-list6 is an optional extra next to them.
     const rp: Pim6RpAddress = {
       address: address.trim(),
@@ -131,6 +129,7 @@ export function Pim6RpAddressModal({
             onChange={editList(setGroups)}
             draft={pendingGroup}
             onDraftChange={editList(setPendingGroup)}
+            compareKey={canonicalPrefix}
             placeholder={t("rpModal.groupPlaceholder")}
             disabled={loading}
           />

@@ -262,7 +262,7 @@ def test_bad_operation_is_400_and_nothing_runs(client, operation, detail):
         ({"op": "set_vrf", "value": "RED"}, "policy route set vrf is not supported on this device"),
         ({"op": "set_match_tcp_mss", "value": "1400"}, "policy route tcp mss is not supported on this device"),
         ({"op": "set_match_source_geoip_asn", "value": "64500"}, "policy route geoip is not supported on this device"),
-        ({"op": "set_match_ipsec", "value": "match-ipsec-in"}, "policy route ipsec match-ipsec-in is not supported on this device"),
+        ({"op": "set_match_ipsec", "value": "match-ipsec-in"}, "ipsec must be one of: match-ipsec, match-none"),
     ],
 )
 def test_version_gate_is_400_on_1_4(client_14, operation, detail):

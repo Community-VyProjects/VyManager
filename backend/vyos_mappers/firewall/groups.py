@@ -6,7 +6,7 @@ only on 1.5; its path methods live on the 1.5 subclass in
 ``groups_versions/v1_5.py``.
 """
 
-from typing import Any, Dict, FrozenSet, List, Mapping
+from typing import Any, Dict, FrozenSet, List, Mapping, Tuple
 
 from ..base import BaseFeatureMapper
 
@@ -42,13 +42,31 @@ class FirewallGroupsMapper(BaseFeatureMapper):
     # Core
     # ========================================================================
 
+    # Version-only group type -> every path method under it (on the subclass).
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
+        "remote-group": (
+            "get_remote_group",
+            "get_remote_group_description",
+            "get_remote_group_description_path",
+            "get_remote_group_url",
+            "get_remote_group_url_path",
+            "get_remote_group_interval",
+            "get_remote_group_interval_path",
+        ),
+    }
+
     def versioned_nodes(self) -> FrozenSet[str]:
         """Group type nodes only one VyOS version has.
 
-        Each one has its path methods on the version subclass. Capabilities
-        and the builder read this set instead of the version string.
+        A node counts when every path method below it is on this mapper.
+        Capabilities and the builder read this set instead of the version
+        string.
         """
-        return frozenset()
+        return frozenset(
+            node
+            for node, methods in self._VERSIONED_NODES.items()
+            if all(callable(getattr(self, method, None)) for method in methods)
+        )
 
     def require_node(self, node: str) -> None:
         if node not in self.versioned_nodes():

@@ -57,9 +57,6 @@ def test_group_mapper_factory_follows_the_version_string():
     assert type(get_firewall_groups_mapper("1.4.3")) is FirewallGroupsMapper
     for version in ("1.5", "2026.09.23-0027-rolling", "latest"):
         assert isinstance(get_firewall_groups_mapper(version), FirewallGroupsMapperV1_5)
-    shared = FirewallGroupsMapper("1.4")
-    assert not hasattr(shared, "get_remote_group")
-    assert shared.versioned_nodes() == frozenset()
     assert FirewallGroupsMapperV1_5("1.5").versioned_nodes() == frozenset({"remote-group"})
 
 

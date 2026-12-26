@@ -45,14 +45,14 @@ FEATURE_NODES = {
 def test_v14_mapper_is_the_shared_class(version):
     mapper = get_ethernet_mapper(version)
     assert type(mapper) is EthernetInterfaceMapper
-    assert mapper.versioned_interface_nodes() == frozenset()
+    assert mapper.versioned_nodes() == frozenset()
 
 
 @pytest.mark.parametrize("version", ["1.5", ROLLING, "latest", ""])
 def test_v15_mapper_has_every_versioned_node(version):
     mapper = get_ethernet_mapper(version)
     assert isinstance(mapper, EthernetMapper_v1_5)
-    assert mapper.versioned_interface_nodes() == V15_NODES
+    assert mapper.versioned_nodes() == V15_NODES
 
 
 def test_registry_sends_a_rolling_version_to_the_subclass():
@@ -108,7 +108,7 @@ def test_each_flag_reads_its_own_node(monkeypatch, key, node):
     """A handwritten version check in get_capabilities() would ignore this."""
     monkeypatch.setattr(
         EthernetInterfaceMapper,
-        "versioned_interface_nodes",
+        "versioned_nodes",
         lambda self: V15_NODES - {node},
     )
     caps = EthernetInterfaceBuilderMixin(version=ROLLING).get_capabilities()
@@ -119,7 +119,7 @@ def test_each_flag_reads_its_own_node(monkeypatch, key, node):
 def test_removing_a_path_method_turns_the_node_off(monkeypatch):
     monkeypatch.delattr(EthernetMapper_v1_5, "get_vif_c_ipv6_address_interface_identifier_path")
     mapper = EthernetMapper_v1_5(ROLLING)
-    assert "ipv6 address interface-identifier" not in mapper.versioned_interface_nodes()
+    assert "ipv6 address interface-identifier" not in mapper.versioned_nodes()
     builder = EthernetInterfaceBuilderMixin(version=ROLLING)
     with pytest.raises(ValueError, match="not supported on this device"):
         builder.set_ipv6_address_interface_identifier("eth0", "::1:2")

@@ -5,7 +5,7 @@ Handles L2TPv3 (Layer 2 Tunnel Protocol Version 3) interface commands.
 Command paths live here; the config walk is ``l2tpv3_config_parse``.
 """
 
-from typing import FrozenSet, List, Dict, Any
+from typing import FrozenSet, List, Dict, Any, Tuple
 from ..base import BaseFeatureMapper
 
 # The lab tag regex for `interfaces l2tpv3 <name>` (same on 1.4 and 1.5).
@@ -15,24 +15,33 @@ L2TPV3_NAME_PATTERN = r"l2tpeth[0-9]+"
 class L2TPv3InterfaceMapper(BaseFeatureMapper):
     """L2TPv3 interface mapper with all L2TPv3 interface operations."""
 
+    # Version-only node -> every path method under it (on the subclass).
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
+        "ipv6_address_interface_identifier": (
+            "get_ipv6_address_interface_identifier",
+            "get_ipv6_address_interface_identifier_path",
+        ),
+    }
+
     def __init__(self, version: str):
         super().__init__(version)
         self.interface_type = "l2tpv3"
 
-    def versioned_interface_nodes(self) -> FrozenSet[str]:
+    def versioned_nodes(self) -> FrozenSet[str]:
         """1.5-only l2tpv3 leaves this device has.
 
-        IPv6 address interface-identifier lives on the 1.5 subclass as a
-        path method. Capabilities and builders read this set instead of the
-        version string.
+        A leaf counts when every path method below it is on this mapper.
+        Capabilities and the builder read this set instead of the version
+        string.
         """
-        nodes = []
-        if callable(getattr(self, "get_ipv6_address_interface_identifier", None)):
-            nodes.append("ipv6_address_interface_identifier")
-        return frozenset(nodes)
+        return frozenset(
+            node
+            for node, methods in self._VERSIONED_NODES.items()
+            if all(callable(getattr(self, method, None)) for method in methods)
+        )
 
-    def _require_interface_node(self, node: str) -> None:
-        if node not in self.versioned_interface_nodes():
+    def require_node(self, node: str) -> None:
+        if node not in self.versioned_nodes():
             raise ValueError(f"l2tpv3 {node} is not supported on this device")
 
     # ========================================================================

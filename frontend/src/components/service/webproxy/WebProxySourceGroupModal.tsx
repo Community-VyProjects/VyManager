@@ -18,7 +18,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import type { SquidGuardSourceGroup } from "@/lib/api/webproxy";
 import { sourceGroupProblem, type SourceGroupField } from "@/lib/api/webproxy-save-ops";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
 import { caughtMessage } from "@/lib/api-error";
 
 interface Props {
@@ -58,10 +58,7 @@ export function WebProxySourceGroupModal({ open, onOpenChange, sourceGroup, exis
     setError(null);
   };
 
-  const updatePending = (field: ListField, text: string) => {
-    setPending((prev) => ({ ...prev, [field]: text }));
-    setError(null);
-  };
+  const editList = listEditor(() => setError(null));
 
   const handleOpenChange = (next: boolean) => {
     if (!next && loading) return;
@@ -106,7 +103,7 @@ export function WebProxySourceGroupModal({ open, onOpenChange, sourceGroup, exis
       values={form[field]}
       onChange={(values) => update({ [field]: values } as Pick<SquidGuardSourceGroup, ListField>)}
       draft={pending[field]}
-      onDraftChange={(text) => updatePending(field, text)}
+      onDraftChange={editList((text: string) => setPending((prev) => ({ ...prev, [field]: text })))}
       placeholder={placeholder}
       disabled={loading}
     />

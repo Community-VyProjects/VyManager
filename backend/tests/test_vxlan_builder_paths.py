@@ -5,7 +5,7 @@
 ``VyOS 1.4.3``. The ``interfaces vxlan`` node.def lists match except for
 ``ipv6 address interface-identifier`` and ``vlan-to-vni <id> description``,
 which exist only on 1.5. Those path methods live on the 1.5 subclass;
-capabilities and builder ops read ``versioned_interface_nodes()``.
+capabilities and builder ops read ``versioned_nodes()``.
 """
 
 import inspect
@@ -219,7 +219,7 @@ def test_v14_string_gets_the_shared_class(version):
     mapper = get_vxlan_mapper(version)
     assert type(mapper) is VxlanMapper
     assert type(CommandMapperRegistry.get_mapper("vxlan", version)) is VxlanMapper
-    assert mapper.versioned_interface_nodes() == frozenset()
+    assert mapper.versioned_nodes() == frozenset()
     assert not hasattr(mapper, "get_ipv6_address_interface_identifier")
     assert not hasattr(mapper, "get_vlan_to_vni_description")
 
@@ -229,7 +229,7 @@ def test_other_strings_get_the_v15_class(version):
     mapper = get_vxlan_mapper(version)
     assert type(mapper) is VxlanMapperV1_5
     assert type(CommandMapperRegistry.get_mapper("vxlan", version)) is VxlanMapperV1_5
-    assert mapper.versioned_interface_nodes() == V15_NODES
+    assert mapper.versioned_nodes() == V15_NODES
     assert mapper.version == version
 
 
@@ -310,7 +310,7 @@ def test_capabilities_turn_on_when_the_1_4_mapper_gains_the_path(monkeypatch):
 def test_node_needs_every_path_method(monkeypatch, removed):
     """A node with a set path but no delete path is not advertised."""
     monkeypatch.delattr(VxlanMapperV1_5, removed)
-    nodes = get_vxlan_mapper(ROLLING).versioned_interface_nodes()
+    nodes = get_vxlan_mapper(ROLLING).versioned_nodes()
     assert len(nodes) == 1
     assert removed.replace("get_", "").replace("_path", "") not in nodes
 

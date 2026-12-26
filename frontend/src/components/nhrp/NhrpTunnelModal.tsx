@@ -18,6 +18,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { canonicalPrefix } from "@/lib/validators/ip-address";
 import { NumberField } from "@/components/ui/number-field";
 import { caughtMessage } from "@/lib/api-error";
 import { nhrpService, type NhrpCapabilities, type NhrpConfig, type NhrpTunnel } from "@/lib/api/nhrp";
@@ -214,6 +215,7 @@ export function NhrpTunnelModal({
               onChange={(values) => update("multicast", values)}
               draft={draft.multicastPending}
               onDraftChange={(pending) => update("multicastPending", pending)}
+              compareKey={canonicalPrefix}
               suggestions={capabilities.values.multicast}
               placeholder={capabilities.multicast_address ? t("eg", { value: "192.0.2.1" }) : undefined}
               addLabel={tc("addValue", { label: t("shared.multicast") })}

@@ -6,8 +6,13 @@ import type { DHCPv6OptionScope, DHCPv6ServerCapabilities } from "@/lib/api/dhcp
 import {
   OPTION_LEAVES,
   isMultiOption,
+  optionListEdit,
+  optionPendingEdit,
+  optionValueEdit,
   scopeOptionLeaves,
   type OptionsDraft,
+  type OptionsEdit,
+  valueKey,
 } from "@/lib/api/dhcpv6-server-save-ops";
 import { NumberField } from "@/components/ui/number-field";
 import { TextField } from "./DHCPv6ServerFields";
@@ -16,7 +21,8 @@ interface Props {
   scope: DHCPv6OptionScope;
   capabilities: DHCPv6ServerCapabilities;
   value: OptionsDraft;
-  onChange: (value: OptionsDraft) => void;
+  /** Takes an edit and applies it to the options it holds then, not to the ones this render shows. */
+  onChange: (edit: OptionsEdit) => void;
   /** Prefix of the control ids, unique in the modal. */
   idPrefix: string;
   disabled?: boolean;
@@ -33,11 +39,6 @@ export function DHCPv6ServerOptionsEditor({ scope, capabilities, value, onChange
   const leaves = scopeOptionLeaves(capabilities, scope);
   if (leaves.length === 0) return null;
 
-  const setValue = (name: string, next: string) => onChange({ ...value, values: { ...value.values, [name]: next } });
-  const setList = (name: string, next: string[]) => onChange({ ...value, lists: { ...value.lists, [name]: next } });
-  const setPending = (name: string, next: string) =>
-    onChange({ ...value, pending: { ...value.pending, [name]: next } });
-
   return (
     <div className="grid grid-cols-2 gap-4">
       {leaves.map((name) => {
@@ -51,9 +52,10 @@ export function DHCPv6ServerOptionsEditor({ scope, capabilities, value, onChange
                 id={id}
                 label={label}
                 values={value.lists[name] ?? []}
-                onChange={(next) => setList(name, next)}
+                onChange={(next) => onChange(optionListEdit(name, next))}
                 draft={value.pending[name] ?? ""}
-                onDraftChange={(next) => setPending(name, next)}
+                onDraftChange={(next) => onChange(optionPendingEdit(name, next))}
+                compareKey={valueKey}
                 addLabel={tc("addValue", { label })}
                 removeLabel={(v) => tc("removeValue", { value: v })}
                 disabled={disabled}
@@ -69,7 +71,7 @@ export function DHCPv6ServerOptionsEditor({ scope, capabilities, value, onChange
               id={id}
               label={label}
               value={value.values[name] ?? ""}
-              onChange={(next) => setValue(name, next)}
+              onChange={(next) => onChange(optionValueEdit(name, next))}
               range={capabilities.ranges.info_refresh_time}
               disabled={disabled}
             />
@@ -81,7 +83,7 @@ export function DHCPv6ServerOptionsEditor({ scope, capabilities, value, onChange
             id={id}
             label={label}
             value={value.values[name] ?? ""}
-            onChange={(next) => setValue(name, next)}
+            onChange={(next) => onChange(optionValueEdit(name, next))}
             disabled={disabled}
           />
         );
