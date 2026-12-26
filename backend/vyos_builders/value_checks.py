@@ -48,6 +48,37 @@ def interface_name(label: str, value: str) -> str:
     return value
 
 
+# Lab tag regexes of the objects other features name (the same on 1.4 and 1.5).
+_ROUTE_MAP_NAME = re.compile(r"[-_a-zA-Z0-9][\w\-\.\+]*", re.ASCII)
+_PREFIX_LIST_NAME = re.compile(r"[-_a-zA-Z0-9]+", re.ASCII)
+_BFD_PROFILE_NAME = re.compile(r"[-_a-zA-Z0-9]{1,32}", re.ASCII)
+
+
+def route_map_name(label: str, value: str) -> str:
+    """A `policy route-map` name."""
+    if not _ROUTE_MAP_NAME.fullmatch(value):
+        raise ValueError(
+            f"{label} must start with a letter, digit, hyphen or underscore and contain only "
+            "letters, digits, hyphen, underscore, dot and plus"
+        )
+    return value
+
+
+def prefix_list_name(label: str, value: str) -> str:
+    """A `policy prefix-list` or `prefix-list6` name."""
+    if not _PREFIX_LIST_NAME.fullmatch(value):
+        raise ValueError(f"{label} may only contain letters, digits, hyphen and underscore")
+    return value
+
+
+def bfd_profile_name(label: str, value: str) -> str:
+    """A `protocols bfd profile` name. The leaves that take one are free text
+    on the lab, so a name no profile can have would commit and point at nothing."""
+    if not _BFD_PROFILE_NAME.fullmatch(value):
+        raise ValueError(f"{label} must be 1-32 letters, digits, hyphens or underscores")
+    return value
+
+
 def secret(label: str, value: str) -> str:
     """A password or key: set, every character printable, and no quote."""
     if not value or not value.isprintable():
