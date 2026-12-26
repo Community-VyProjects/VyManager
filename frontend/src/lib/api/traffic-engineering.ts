@@ -8,6 +8,7 @@ import {
   type TeInterfaceFields,
   type TeRangeKey,
 } from "./traffic-engineering-save-ops";
+import type { NumberRange } from "@/lib/validators/number-range";
 
 // ============================================================================
 // TypeScript Interfaces
@@ -41,7 +42,7 @@ export interface TrafficEngineeringCapabilities {
     interface_params: { supported: boolean; description: string };
   };
   /** Lab val_help bounds, served by the builder; empty on 1.4. */
-  ranges: Partial<Record<TeRangeKey, { min: number; max: number }>>;
+  ranges: Partial<Record<TeRangeKey, NumberRange>>;
   instance_name?: string;
   instance_id?: string;
 }

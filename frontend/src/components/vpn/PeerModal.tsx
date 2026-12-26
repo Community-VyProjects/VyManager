@@ -31,7 +31,6 @@ import {
   type WireGuardCapabilities,
   type WireGuardInterface,
   type WireGuardPeer,
-  type WireGuardRange,
 } from "@/lib/api/wireguard";
 import {
   MASKED_SECRET,
@@ -45,6 +44,7 @@ import {
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import { useWireGuardProblemText } from "./wireguard-problem";
+import type { NumberRange } from "@/lib/validators/number-range";
 
 interface PeerModalProps {
   open: boolean;
@@ -84,7 +84,7 @@ export function PeerModal({
   const [showPresharedKey, setShowPresharedKey] = useState(false);
 
   const lockedName = lockedIdentity(existing, (p) => p.name, name);
-  const rangeHint = (range: WireGuardRange | undefined) => (range ? tc("rangePlaceholder", { ...range }) : undefined);
+  const rangeHint = (range: NumberRange | undefined) => (range ? tc("rangePlaceholder", range) : undefined);
 
   // A close while the save runs would drop a failed save's error.
   const handleOpenChange = (next: boolean) => {

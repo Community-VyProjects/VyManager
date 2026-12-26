@@ -70,6 +70,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import type { NumberRange } from "@/lib/validators/number-range";
 
 /** Access-list or prefix-list names per address family. */
 type FamilyNames = Record<BabelAddressFamily, string[]>;
@@ -430,7 +431,7 @@ export function BabelContent() {
     id: string,
     label: string,
     field: "diversity_factor" | "resend_delay" | "smoothing_half_life",
-    range: { min: number; max: number } | null,
+    range: NumberRange | null,
   ) => (
     <div>
       <Label htmlFor={id} className="text-sm">{label}</Label>

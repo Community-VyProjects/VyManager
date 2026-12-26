@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
+import type { NumberRange } from "@/lib/validators/number-range";
 
 // ============================================================================
 // Interfaces
@@ -232,7 +233,7 @@ export interface ServiceMonitoringCapabilities {
       supported: boolean;
       log_level_values: string[];
       event_types: string[];
-      queue_size: { min: number; max: number };
+      queue_size: NumberRange;
     };
   };
 }

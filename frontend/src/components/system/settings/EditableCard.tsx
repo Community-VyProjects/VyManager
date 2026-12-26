@@ -21,7 +21,7 @@ import { beginSave } from "@/lib/pending-signal";
 import { caughtMessage } from "@/lib/api-error";
 import type { VyOSResponse } from "@/lib/api/system-settings";
 import { failedSaveMessage } from "@/lib/failed-save-message";
-import type { NumberBounds } from "./settings-ranges";
+import type { NumberRange } from "@/lib/validators/number-range";
 
 /** The save runner of `useSettingsSave`, handed to dialogs and rows that share one busy state. */
 export type SettingsRun = ReturnType<typeof useSettingsSave>["run"];
@@ -236,7 +236,7 @@ export function TextField({
   onChange: (value: string) => void;
   placeholder?: string;
   /** A whole number in these bounds: a numeric keypad (never ``type="number"``), the bounds as placeholder. */
-  bounds?: NumberBounds;
+  bounds?: NumberRange;
   /** A banner: a text area, shown with its line breaks. */
   multiline?: boolean;
   type?: "text" | "password";

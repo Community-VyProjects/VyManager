@@ -854,7 +854,22 @@ describe("PPP options", () => {
 
   it("checks the ranges, the LCP minimums and the interface ids from the capability keywords", () => {
     assert.equal(pppOptionsProblem(emptyPpp(), pppDraft({ min_mtu: "67" }), true, KEYWORDS)?.problem, "minMtuRange");
-    assert.equal(pppOptionsProblem(emptyPpp(), pppDraft({ lcp_echo_interval: "0" }), true, KEYWORDS)?.problem, "lcpEchoIntervalMin");
+    // The LCP echo leaves are positive with no upper bound: the messages name `{min}` alone.
+    const atLeast = { min: 1, max: Number.POSITIVE_INFINITY };
+    assert.deepEqual(L2TP_RANGES.lcpEcho, atLeast);
+    const lcp = (patch: Parameters<typeof pppDraft>[0]) => pppOptionsProblem(emptyPpp(), pppDraft(patch), true, KEYWORDS);
+    assert.deepEqual(lcp({ lcp_echo_interval: "0" }), { problem: "lcpEchoIntervalMin", params: atLeast });
+    assert.deepEqual(lcp({ lcp_echo_failure: "0" }), { problem: "lcpEchoFailureMin", params: atLeast });
+    assert.deepEqual(lcp({ lcp_echo_timeout: "-1" }), { problem: "lcpEchoTimeoutMin", params: atLeast });
+    for (const bad of ["abc", "12abc", "1.5", "1e3", "+5", "0x10"]) {
+      assert.deepEqual(lcp({ lcp_echo_failure: bad }), { problem: "lcpEchoFailureMin", params: atLeast }, bad);
+    }
+    assert.equal(lcp({ lcp_echo_failure: "1", lcp_echo_interval: "30", lcp_echo_timeout: "999999999" }), null);
+    // A blank is unset; surrounding spaces are not part of the number.
+    assert.equal(lcp({ lcp_echo_failure: "", lcp_echo_interval: "   ", lcp_echo_timeout: " 3 " }), null);
+    // The shared check reads at most ten digits.
+    assert.equal(lcp({ lcp_echo_timeout: "9999999999" }), null);
+    assert.deepEqual(lcp({ lcp_echo_timeout: "10000000000" }), { problem: "lcpEchoTimeoutMin", params: atLeast });
     assert.equal(pppOptionsProblem(emptyPpp(), pppDraft({ ipv6_interface_id: "1:2:3:4" }), true, KEYWORDS), null);
     assert.equal(pppOptionsProblem(emptyPpp(), pppDraft({ ipv6_interface_id: "a:b:c:d" }), true, KEYWORDS)?.problem, "interfaceIdInvalid");
     assert.equal(pppOptionsProblem(emptyPpp(), pppDraft({ ipv6_peer_interface_id: "ipv4-addr" }), true, KEYWORDS), null);

@@ -3,7 +3,7 @@
  * the capabilities `ranges`; a blank field means "unset".
  */
 
-import { inRange, type NumberBounds } from "./settings-ranges";
+import { firstFreeNumber, inRange, type NumberRange } from "@/lib/validators/number-range";
 
 /** A tag name (host, file, user, collector): not blank, no whitespace. */
 export function validName(text: string): boolean {
@@ -26,7 +26,7 @@ export function validPortList(text: string): boolean {
 }
 
 /** NetFlow `engine-id`: a number in `whole`, or `<a>:<b>` with each part in `part`; no leading zero (lab regex). */
-export function validEngineId(text: string, bounds: { whole: NumberBounds; part: NumberBounds }): boolean {
+export function validEngineId(text: string, bounds: { whole: NumberRange; part: NumberRange }): boolean {
   const value = text.trim();
   if (value === "") return true;
   const number = "(0|[1-9][0-9]*)";
@@ -97,13 +97,9 @@ export function conntrackIgnoreProblem(draft: {
 export function nextRuleNumber(
   rules: { ip_version: string; rule_id: number }[],
   family: string,
-  bounds: NumberBounds,
+  bounds: NumberRange,
 ): number {
   const numbers = new Set(rules.filter((rule) => rule.ip_version === family).map((rule) => rule.rule_id));
   const next = numbers.size === 0 ? bounds.min : Math.max(bounds.min, ...numbers) + 1;
-  if (next <= bounds.max) return next;
-  for (let candidate = bounds.min; candidate <= bounds.max; candidate++) {
-    if (!numbers.has(candidate)) return candidate;
-  }
-  return next;
+  return firstFreeNumber(numbers, next, bounds) ?? firstFreeNumber(numbers, bounds.min, bounds) ?? next;
 }

@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import { collectorValues } from "@/lib/api/system-save-ops";
 import {
   collectorProblem,
@@ -71,6 +74,10 @@ describe("log and flow form checks", () => {
     // The lab regex refuses a leading zero in either form.
     assert.equal(validEngineId("007", ENGINE_ID), false);
     assert.equal(validEngineId("01:2", ENGINE_ID), false);
+    // The shared range check behind it: digits only, and no longer than the widest bound.
+    assert.equal(validEngineId("1:256", ENGINE_ID), false);
+    assert.equal(validEngineId("1e2", ENGINE_ID), false);
+    assert.equal(validEngineId("42949672950", ENGINE_ID), false);
     assert.equal(validToken("192.0.2.1"), true);
     assert.equal(validToken("a b"), false);
     assert.equal(validToken("a,b"), false);
@@ -89,5 +96,36 @@ describe("log and flow form checks", () => {
     assert.equal(nextRuleNumber([rule("ipv4", 1), rule("ipv4", 5)], "ipv4", range), 2);
     const full = [1, 2, 3, 4, 5].map((id) => rule("ipv4", id));
     assert.equal(nextRuleNumber(full, "ipv4", range), 6);
+    // A stored number below the range still counts as the highest: one past the range minimum.
+    assert.equal(nextRuleNumber([rule("ipv4", 0)], "ipv4", range), 2);
+    assert.equal(nextRuleNumber([rule("ipv4", 0), rule("ipv4", 5)], "ipv4", range), 1);
   });
+});
+
+// Every system settings range check is the shared one (`@/lib/validators/number-range`): no private
+// range helper or range type in the folder or in its API client.
+describe("system settings range checks", () => {
+  const dir = dirname(fileURLToPath(import.meta.url));
+  const files = readdirSync(dir);
+  const sources = files.filter((name) => /\.tsx?$/.test(name) && !name.endsWith(".test.ts"));
+  const SHARED = /import (type )?\{[^}]*\} from "@\/lib\/validators\/number-range";/;
+
+  it("keeps no settings copy of the range helpers", () => {
+    assert.deepEqual(files.filter((name) => /range/i.test(name)), []);
+    const client = readFileSync(join(dir, "../../../lib/api/system-settings.ts"), "utf8");
+    assert.doesNotMatch(client, /(interface|type) NumberRange\b/);
+    assert.match(client, /import type \{ NumberRange \} from "\.\.\/validators\/number-range";/);
+  });
+
+  for (const file of sources) {
+    it(`${file} declares no range type or range check of its own`, () => {
+      const source = readFileSync(join(dir, file), "utf8");
+      assert.doesNotMatch(source, /\{\s*min: number;\s*max: number;?\s*\}/);
+      assert.doesNotMatch(source, /(function|const) (inRange|outOfRange|rangeProblem|firstRangeProblem)\b/);
+      assert.doesNotMatch(source, /(Number|parseInt)\([^)]*\) [<>]=? /);
+      const uses = /\b(inRange|firstRangeProblem)\(|\bNumberRange\b/.test(source);
+      assert.equal(SHARED.test(source), uses, "range checks and the range type come from the shared validators");
+      if (source.includes('tc("rangeError"')) assert.match(source, /firstRangeProblem\(/);
+    });
+  }
 });

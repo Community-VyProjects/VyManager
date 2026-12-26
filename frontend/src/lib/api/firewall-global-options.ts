@@ -1,6 +1,7 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
 import { globalOptionsSaveOps, type GlobalOptionsDraft } from "./firewall-global-options-save-ops";
+import type { NumberRange } from "@/lib/validators/number-range";
 
 // ==================== Type Definitions ====================
 
@@ -82,10 +83,7 @@ interface ValueFeature extends FeatureFlag {
   values: string[];
 }
 
-interface RangeFeature extends FeatureFlag {
-  min: number;
-  max: number;
-}
+type RangeFeature = FeatureFlag & NumberRange;
 
 export interface FirewallGlobalOptionsCapabilities {
   version: string;

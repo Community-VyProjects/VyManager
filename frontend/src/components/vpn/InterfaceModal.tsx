@@ -37,7 +37,6 @@ import {
   wireguardService,
   type WireGuardCapabilities,
   type WireGuardInterface,
-  type WireGuardRange,
 } from "@/lib/api/wireguard";
 import {
   NO_INTERFACE_DRAFTS,
@@ -56,6 +55,7 @@ import { caughtMessage } from "@/lib/api-error";
 import { copyText } from "@/lib/clipboard";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import { useWireGuardProblemText } from "./wireguard-problem";
+import type { NumberRange } from "@/lib/validators/number-range";
 
 interface InterfaceModalProps {
   open: boolean;
@@ -105,7 +105,7 @@ export function InterfaceModal({
   // An interface cannot mirror to itself.
   const ownName = lockedName.value.trim();
   const notSelf = (iface: { name: string }) => iface.name !== ownName;
-  const rangeHint = (range: WireGuardRange | undefined) => (range ? tc("rangePlaceholder", { ...range }) : undefined);
+  const rangeHint = (range: NumberRange | undefined) => (range ? tc("rangePlaceholder", range) : undefined);
 
   // A close while the save runs would drop a failed save's error.
   const handleOpenChange = (next: boolean) => {
@@ -162,7 +162,7 @@ export function InterfaceModal({
     onSuccess();
   };
 
-  const numberInput = (id: string, value: string, onChange: (value: string) => void, range?: WireGuardRange) => (
+  const numberInput = (id: string, value: string, onChange: (value: string) => void, range?: NumberRange) => (
     <Input
       id={id}
       inputMode="numeric"
@@ -177,7 +177,7 @@ export function InterfaceModal({
     label: string,
     value: string,
     onChange: (value: string) => void,
-    range?: WireGuardRange,
+    range?: NumberRange,
   ) => (
     <div className="space-y-2">
       <Label htmlFor={id}>{label}</Label>

@@ -75,7 +75,7 @@ import {
   validEngineId,
   validToken,
 } from "./log-flow-form";
-import { rangeProblem, type NumberBounds } from "./settings-ranges";
+import { firstRangeProblem, type NumberRange } from "@/lib/validators/number-range";
 
 interface Props {
   config: SystemConfig;
@@ -113,7 +113,7 @@ interface CollectorModalProps {
   /** NetFlow server source-address / source-interface leaves this device has (1.5). */
   serverNodes: NetflowServerNodes;
   /** Absent where the device lacks the leaf (the card is hidden there). */
-  portRange: NumberBounds | undefined;
+  portRange: NumberRange | undefined;
   /** Set when a new collector cannot be saved yet (its tree needs an interface first). */
   blocked: string | null;
   saving: boolean;
@@ -168,9 +168,9 @@ function CollectorModal({
       setError(blocked);
       return;
     }
-    const range = portRange ? rangeProblem([[tc("port"), draft.port, portRange]]) : null;
-    if (range) {
-      setError(tc("rangeError", { ...range }));
+    const bad = firstRangeProblem({ port: draft.port }, { port: portRange });
+    if (bad) {
+      setError(tc("rangeError", { field: tc("port"), ...bad.range }));
       return;
     }
     if (sourceAddressField && !validToken(draft.sourceAddress)) {
@@ -339,13 +339,28 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
       if (netflowNodes.sourceAddress && !validToken(draft.sourceAddress)) {
         return tc("noSpacesOrCommas", { field: tc("sourceAddress") });
       }
-      const range = rangeProblem([
-        [t("flow.maxFlows"), draft.maxFlows, ranges.netflow_max_flows],
-        [t("flow.samplingRate"), draft.samplingRate, ranges.netflow_sampling_rate],
-        [t("flow.activeTimeout"), draft.activeTimeout, netflowNodes.activeTimeout ? ranges.netflow_active_timeout : undefined],
-        [t("flow.inactiveTimeout"), draft.inactiveTimeout, netflowNodes.inactiveTimeout ? ranges.netflow_inactive_timeout : undefined],
-      ]);
-      return range ? tc("rangeError", { ...range }) : null;
+      const bad = firstRangeProblem(
+        {
+          maxFlows: draft.maxFlows,
+          samplingRate: draft.samplingRate,
+          activeTimeout: draft.activeTimeout,
+          inactiveTimeout: draft.inactiveTimeout,
+        },
+        {
+          maxFlows: ranges.netflow_max_flows,
+          samplingRate: ranges.netflow_sampling_rate,
+          activeTimeout: netflowNodes.activeTimeout ? ranges.netflow_active_timeout : undefined,
+          inactiveTimeout: netflowNodes.inactiveTimeout ? ranges.netflow_inactive_timeout : undefined,
+        },
+      );
+      if (!bad) return null;
+      const labels = {
+        maxFlows: t("flow.maxFlows"),
+        samplingRate: t("flow.samplingRate"),
+        activeTimeout: t("flow.activeTimeout"),
+        inactiveTimeout: t("flow.inactiveTimeout"),
+      };
+      return tc("rangeError", { field: labels[bad.field], ...bad.range });
     },
     savedToast: t("flow.netflowSaved"),
     onRefresh,
@@ -363,8 +378,8 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
       const problem = faSflowProblem(draft, faSflowServers.length);
       if (problem) return t(`flow.${problem}`);
       if (!validToken(draft.agentAddress)) return tc("noSpacesOrCommas", { field: t("flow.agentAddress") });
-      const range = faSflowRateRange ? rangeProblem([[t("flow.samplingRate"), draft.samplingRate, faSflowRateRange]]) : null;
-      return range ? tc("rangeError", { ...range }) : null;
+      const bad = firstRangeProblem({ samplingRate: draft.samplingRate }, { samplingRate: faSflowRateRange });
+      return bad ? tc("rangeError", { field: t("flow.samplingRate"), ...bad.range }) : null;
     },
     savedToast: t("flow.faSflowSaved"),
     onRefresh,
@@ -381,12 +396,21 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
       const problem = sflowProblem(draft, sflowServers.length);
       if (problem) return t(`flow.${problem}`);
       if (!validToken(draft.agentAddress)) return tc("noSpacesOrCommas", { field: t("flow.agentAddress") });
-      const range = rangeProblem([
-        [t("flow.dropMonitorLimit"), draft.dropMonitorLimit, ranges.sflow_drop_monitor_limit],
-        [t("flow.polling"), draft.polling, ranges.sflow_polling],
-        [t("flow.samplingRate"), draft.samplingRate, ranges.sflow_sampling_rate],
-      ]);
-      return range ? tc("rangeError", { ...range }) : null;
+      const bad = firstRangeProblem(
+        { dropMonitorLimit: draft.dropMonitorLimit, polling: draft.polling, samplingRate: draft.samplingRate },
+        {
+          dropMonitorLimit: ranges.sflow_drop_monitor_limit,
+          polling: ranges.sflow_polling,
+          samplingRate: ranges.sflow_sampling_rate,
+        },
+      );
+      if (!bad) return null;
+      const labels = {
+        dropMonitorLimit: t("flow.dropMonitorLimit"),
+        polling: t("flow.polling"),
+        samplingRate: t("flow.samplingRate"),
+      };
+      return tc("rangeError", { field: labels[bad.field], ...bad.range });
     },
     savedToast: t("flow.sflowSaved"),
     onRefresh,
@@ -405,7 +429,7 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
   };
   const serversOf = (kind: CollectorKind): (NetflowServer | SflowServer)[] =>
     ({ netflow: netflowServers, sflow: sflowServers, faSflow: faSflowServers })[kind];
-  const portRangeOf = (kind: CollectorKind): NumberBounds | undefined =>
+  const portRangeOf = (kind: CollectorKind): NumberRange | undefined =>
     ({
       netflow: ranges.netflow_server_port,
       sflow: ranges.sflow_server_port,

@@ -31,13 +31,12 @@
       "keyIdUnique": "API 密钥 ID 必须唯一。",
       "keyIdComma": "API 密钥 ID 不能包含逗号。",
       "keySecretMasked": "请输入密钥本身，而不是掩码。",
+      "keyIncomplete": "请同时输入密钥 ID 和密钥，或将两者都清空。",
       "portRange": "端口必须在 {min} 到 {max} 之间。",
       "bodySizeRange": "请求体大小限制必须在 {min} 到 {max} MB 之间。",
       "expirationRange": "JWT 令牌有效期必须在 {min} 到 {max} 秒之间。",
       "secretLengthRange": "JWT 密钥长度必须在 {min} 到 {max} 字节之间。",
-      "keyIdsUnique": "API 密钥 ID 必须唯一。",
-      "configurationFailed": "配置失败",
-      "unexpected": "发生意外错误。"
+      "configurationFailed": "配置失败"
     },
     "description": "配置 HTTPS 管理接口、证书和 API 访问。",
     "tabs": {
@@ -48,11 +47,10 @@
     "allowedClientPlaceholder": "例如 10.0.0.0/8",
     "bodySizeLimitMb": "请求体大小限制 (MB)",
     "redirectHttp": "将 HTTP 重定向到 HTTPS",
-    "loadingPki": "正在加载 PKI 数据…",
+    "loadPkiFailed": "加载 PKI 证书失败",
     "keyId": "密钥 ID",
     "secretKey": "密钥",
     "addNewKey": "添加新密钥",
-    "secretKeyPlaceholder": "密钥",
     "enableRest": "启用 REST API",
     "debugLogging": "调试日志",
     "strictPath": "严格路径检查",

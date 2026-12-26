@@ -873,10 +873,10 @@ function keyOk(value: string, caps: Caps): boolean {
   return bytes === undefined || isWireGuardKey(value, bytes);
 }
 
-/** A numeric leaf outside its capability range (unchecked until they load). */
-function outOfRange(value: string, caps: Caps, key: RangeKey): NumberRange | null {
+/** The capability range a numeric leaf is outside of, or null (unchecked until capabilities load). */
+function refusingRange(value: string, caps: Caps, key: RangeKey): NumberRange | null {
   const range = wireguardRange(caps, key);
-  return value && range && !inRange(value, range) ? range : null;
+  return range && !inRange(value, range) ? range : null;
 }
 
 /** Description `.{0,N}`, counted in code points. */
@@ -901,7 +901,7 @@ function nameProblem(name: string, existingNames: string[]): WireGuardProblem | 
 
 /** Listen port range, and a port another WireGuard interface already listens on. */
 function listenPortProblem(port: string, caps: Caps, others: WireGuardInterface[]): WireGuardProblem | null {
-  const range = outOfRange(port, caps, "port");
+  const range = refusingRange(port, caps, "port");
   if (range) return problem("portRange", { ...range });
   const owner = port ? others.find((o) => text(o.port) === port) : undefined;
   if (owner) return problem("portInUse", { port, name: owner.name });
@@ -970,7 +970,7 @@ export function interfaceProblem(
   }
   // An MTU the user changed is range-checked; an untouched stored one never blocks a save.
   if (n.mtu !== stored.mtu) {
-    const range = outOfRange(n.mtu, caps, "mtu");
+    const range = refusingRange(n.mtu, caps, "mtu");
     if (range) return problem("mtuRange", { ...range });
   }
   // Both labs: below the IPv6 minimum MTU the interface needs IPv6 off, that
@@ -982,7 +982,7 @@ export function interfaceProblem(
     if (v6) return problem("mtuIpv6Address", { min: ipv6Min });
   }
   if (n.fwmark !== stored.fwmark) {
-    const range = outOfRange(n.fwmark, caps, "fwmark");
+    const range = refusingRange(n.fwmark, caps, "fwmark");
     if (range) return problem("fwmarkRange", { ...range });
   }
   if (n.mss !== stored.mss) {
@@ -990,7 +990,7 @@ export function interfaceProblem(
     if (mss) return mss;
   }
   if (n.maxDnsRetry !== stored.maxDnsRetry) {
-    const range = outOfRange(n.maxDnsRetry, caps, "max_dns_retry");
+    const range = refusingRange(n.maxDnsRetry, caps, "max_dns_retry");
     if (range) return problem("maxDnsRetryRange", { ...range });
   }
   if ((n.mirrorIngress || n.mirrorEgress) && n.redirect) return problem("mirrorWithRedirect");
@@ -1006,7 +1006,7 @@ export function interfaceProblem(
 function ipOptionsProblem(n: NormInterface, stored: NormInterface, caps: Caps): WireGuardProblem | null {
   // A value the user changed is range-checked; an untouched stored one never blocks a save.
   if (n.ip.arpCacheTimeout !== stored.ip.arpCacheTimeout) {
-    const arp = outOfRange(n.ip.arpCacheTimeout, caps, "arp_cache_timeout");
+    const arp = refusingRange(n.ip.arpCacheTimeout, caps, "arp_cache_timeout");
     if (arp) return problem("arpCacheTimeoutRange", { ...arp });
   }
   const v6 = n.ipv6;
@@ -1015,11 +1015,11 @@ function ipOptionsProblem(n: NormInterface, stored: NormInterface, caps: Caps): 
     if (mss) return mss;
   }
   if (v6.baseReachableTime !== stored.ipv6.baseReachableTime) {
-    const reachable = outOfRange(v6.baseReachableTime, caps, "base_reachable_time");
+    const reachable = refusingRange(v6.baseReachableTime, caps, "base_reachable_time");
     if (reachable) return problem("baseReachableTimeRange", { ...reachable });
   }
   if (v6.dadTransmits !== stored.ipv6.dadTransmits) {
-    const dad = outOfRange(v6.dadTransmits, caps, "dad_transmits");
+    const dad = refusingRange(v6.dadTransmits, caps, "dad_transmits");
     if (dad) return problem("dadTransmitsRange", { ...dad });
   }
   // 1.4 commits a prefix with interface-id bits that 1.5 refuses, so only an
@@ -1077,9 +1077,9 @@ export function peerProblem(
   }
   const description = descriptionProblem(n.description, caps, "peerDescriptionTooLong", name);
   if (description) return description;
-  const port = outOfRange(n.port, caps, "peer_port");
+  const port = refusingRange(n.port, caps, "peer_port");
   if (port) return problem("peerPortRange", { name, ...port });
-  const keepalive = outOfRange(n.persistentKeepalive, caps, "persistent_keepalive");
+  const keepalive = refusingRange(n.persistentKeepalive, caps, "persistent_keepalive");
   if (keepalive) return problem("keepaliveRange", { name, ...keepalive });
   // A host name on a device without `peer host-name` (an import) would be dropped.
   if (text(form.hostName) && !hostNameSupported(caps)) return problem("hostNameUnsupported", { name });
@@ -1155,7 +1155,7 @@ export function clientConfigProblem(
   if (!text(iface.port)) {
     const port = text(input.endpointPort);
     if (!port) return problem("serverPortRequired");
-    const range = outOfRange(port, caps, "port");
+    const range = refusingRange(port, caps, "port");
     if (range) return problem("portRange", { ...range });
   }
   if (!text(input.address)) return problem("clientAddressRequired");

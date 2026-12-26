@@ -15,8 +15,9 @@ import {
   Globe,
 } from "lucide-react";
 import { httpsService, HTTPSCapabilities, HTTPSConfig } from "@/lib/api/https";
-import { httpsConfigured, httpsRange, httpsRestContainer, httpsTlsDefaults } from "@/lib/api/https-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { httpsConfigured, httpsDefault, httpsRestContainer, httpsTlsDefaults } from "@/lib/api/https-save-ops";
+import { caughtMessage } from "@/lib/api-error";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { HTTPSModal } from "./HTTPSModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
@@ -33,6 +34,13 @@ export function HTTPSContent() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
+  const [modalKey, setModalKey] = useState(0);
+
+  // A new key remounts the dialog, so it opens on the config on screen.
+  const openModal = () => {
+    setModalKey((key) => key + 1);
+    setModalOpen(true);
+  };
 
   const loadData = useCallback(async (refresh = false) => {
     try {
@@ -48,7 +56,7 @@ export function HTTPSContent() {
         setError(t("content.loadFailed"));
       }
     } catch (err) {
-      setError((err as ApiError).message || t("content.loadFailed"));
+      setError(caughtMessage(err, t("content.loadFailed")));
     } finally {
       setLoading(false);
     }
@@ -80,7 +88,7 @@ export function HTTPSContent() {
   const capsReady = capabilities !== null;
   const restContainer = httpsRestContainer(capabilities);
   const tlsDefaults = httpsTlsDefaults(capabilities);
-  const portDefault = httpsRange(capabilities, "port", "min", "max", "default").default;
+  const portDefault = httpsDefault(capabilities, "port");
 
   return (
     <>
@@ -110,7 +118,7 @@ export function HTTPSContent() {
                 {tc("refresh")}
               </Button>
               {hasWritePermission && capsReady && (
-                <Button size="sm" onClick={() => setModalOpen(true)}>
+                <Button size="sm" onClick={openModal}>
                   <Pencil className="h-4 w-4 mr-2" />
                   {configured ? t("content.editConfiguration") : t("content.configureHttps")}
                 </Button>
@@ -119,8 +127,8 @@ export function HTTPSContent() {
           </div>
 
           {error && (
-            <div className="mt-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm whitespace-pre-wrap">
-              {error}
+            <div className="mt-4">
+              <FormErrorLine message={error} />
             </div>
           )}
         </div>
@@ -136,7 +144,7 @@ export function HTTPSContent() {
                   {t("content.notConfiguredHelp")}
                 </p>
                 {hasWritePermission && capsReady && (
-                  <Button size="sm" onClick={() => setModalOpen(true)}>
+                  <Button size="sm" onClick={openModal}>
                     {t("content.configureHttps")}
                   </Button>
                 )}
@@ -184,7 +192,7 @@ export function HTTPSContent() {
                     </div>
                     {config!.vrf && (
                       <div className="flex items-center gap-2">
-                        <span className="text-muted-foreground w-32 shrink-0">VRF</span>
+                        <span className="text-muted-foreground w-32 shrink-0">{tc("vrf")}</span>
                         <Badge variant="outline" className="font-mono text-xs">{config!.vrf}</Badge>
                       </div>
                     )}
@@ -316,6 +324,7 @@ export function HTTPSContent() {
       </div>
 
       <HTTPSModal
+        key={modalKey}
         open={modalOpen}
         onClose={() => setModalOpen(false)}
         onSuccess={handleSuccess}

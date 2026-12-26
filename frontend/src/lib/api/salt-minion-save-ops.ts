@@ -61,7 +61,7 @@ export function isSaltMasterAddress(value: string): boolean {
 export type SaltMinionProblem =
   | { key: "masterInvalid"; values: { master: string } }
   | { key: "masterDuplicate"; values: { master: string } }
-  | { key: "intervalRange"; values: { min: number; max: number } };
+  | { key: "intervalRange"; values: NumberRange };
 
 /** Blocks a save the lab validators would reject. */
 export function saltMinionProblem(

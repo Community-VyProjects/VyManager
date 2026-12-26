@@ -23,7 +23,7 @@ import {
 import { EditableCard, FlagField, ListField, TextField, useCardDraft } from "./EditableCard";
 import type { AdvancedCardProps } from "./SystemOptionCards";
 import { lcdProblem, maskedSecretProblem, proxyProblem } from "./advanced-form";
-import { rangeProblem } from "./settings-ranges";
+import { firstRangeProblem } from "@/lib/validators/number-range";
 
 export function WatchdogCard({ config, capabilities, canEdit, onRefresh }: AdvancedCardProps) {
   const { ranges } = capabilities;
@@ -34,12 +34,21 @@ export function WatchdogCard({ config, capabilities, canEdit, onRefresh }: Advan
     opsOf: watchdogOps,
     save: (before, after) => systemSettingsService.saveWatchdog(before, after),
     check: (draft) => {
-      const range = rangeProblem([
-        [tc("timeoutSeconds"), draft.timeout, ranges.watchdog_timeout],
-        [t("watchdog.rebootTimeout"), draft.rebootTimeout, ranges.watchdog_reboot_timeout],
-        [t("watchdog.shutdownTimeout"), draft.shutdownTimeout, ranges.watchdog_shutdown_timeout],
-      ]);
-      return range ? tc("rangeError", { ...range }) : null;
+      const bad = firstRangeProblem(
+        { timeout: draft.timeout, rebootTimeout: draft.rebootTimeout, shutdownTimeout: draft.shutdownTimeout },
+        {
+          timeout: ranges.watchdog_timeout,
+          rebootTimeout: ranges.watchdog_reboot_timeout,
+          shutdownTimeout: ranges.watchdog_shutdown_timeout,
+        },
+      );
+      if (!bad) return null;
+      const labels = {
+        timeout: tc("timeoutSeconds"),
+        rebootTimeout: t("watchdog.rebootTimeout"),
+        shutdownTimeout: t("watchdog.shutdownTimeout"),
+      };
+      return tc("rangeError", { field: labels[bad.field], ...bad.range });
     },
     savedToast: t("watchdog.saved"),
     onRefresh,
@@ -117,8 +126,8 @@ export function FrrCard({ config, capabilities, canEdit, onRefresh }: AdvancedCa
     opsOf: frrOps,
     save: (before, after) => systemSettingsService.saveFrr(before, after),
     check: (draft) => {
-      const range = rangeProblem([[t("frr.descriptors"), draft.descriptors, capabilities.ranges.frr_descriptors]]);
-      return range ? tc("rangeError", { ...range }) : null;
+      const bad = firstRangeProblem({ descriptors: draft.descriptors }, { descriptors: capabilities.ranges.frr_descriptors });
+      return bad ? tc("rangeError", { field: t("frr.descriptors"), ...bad.range }) : null;
     },
     savedToast: t("frr.saved"),
     onRefresh,
@@ -223,13 +232,28 @@ export function LogsCard({ config, capabilities, canEdit, onRefresh }: AdvancedC
     opsOf: logsOps,
     save: (before, after) => systemSettingsService.saveLogs(before, after),
     check: (draft) => {
-      const range = rangeProblem([
-        [t("logs.field", { log: "atop", field: t("logs.maxSize") }), draft.atopMaxSize, ranges.logrotate_atop_max_size],
-        [t("logs.field", { log: "atop", field: t("logs.rotateCount") }), draft.atopRotate, ranges.logrotate_atop_rotate],
-        [t("logs.field", { log: "messages", field: t("logs.maxSize") }), draft.messagesMaxSize, ranges.logrotate_messages_max_size],
-        [t("logs.field", { log: "messages", field: t("logs.rotateCount") }), draft.messagesRotate, ranges.logrotate_messages_rotate],
-      ]);
-      return range ? tc("rangeError", { ...range }) : null;
+      const bad = firstRangeProblem(
+        {
+          atopMaxSize: draft.atopMaxSize,
+          atopRotate: draft.atopRotate,
+          messagesMaxSize: draft.messagesMaxSize,
+          messagesRotate: draft.messagesRotate,
+        },
+        {
+          atopMaxSize: ranges.logrotate_atop_max_size,
+          atopRotate: ranges.logrotate_atop_rotate,
+          messagesMaxSize: ranges.logrotate_messages_max_size,
+          messagesRotate: ranges.logrotate_messages_rotate,
+        },
+      );
+      if (!bad) return null;
+      const labels = {
+        atopMaxSize: t("logs.field", { log: "atop", field: t("logs.maxSize") }),
+        atopRotate: t("logs.field", { log: "atop", field: t("logs.rotateCount") }),
+        messagesMaxSize: t("logs.field", { log: "messages", field: t("logs.maxSize") }),
+        messagesRotate: t("logs.field", { log: "messages", field: t("logs.rotateCount") }),
+      };
+      return tc("rangeError", { field: labels[bad.field], ...bad.range });
     },
     savedToast: t("logs.saved"),
     onRefresh,
@@ -314,8 +338,8 @@ export function ProxyCard({ config, capabilities, canEdit, onRefresh }: Advanced
       if (maskedSecretProblem(loaded.password, draft.password, SECRET_MASK)) return t("proxy.passwordMask");
       const problem = proxyProblem(draft);
       if (problem) return t(`proxy.${problem}`);
-      const range = rangeProblem([[tc("port"), draft.port, capabilities.ranges.proxy_port]]);
-      return range ? tc("rangeError", { ...range }) : null;
+      const bad = firstRangeProblem({ port: draft.port }, { port: capabilities.ranges.proxy_port });
+      return bad ? tc("rangeError", { field: tc("port"), ...bad.range }) : null;
     },
     savedToast: t("proxy.saved"),
     onRefresh,

@@ -4,13 +4,14 @@
  */
 
 import { z } from "zod";
+import type { NumberRange } from "./validators/number-range";
 
 /** The shortest and the longest password; the backend's `CreateUserRequest` has the same limits. */
 export const PASSWORD_MIN = 8;
 export const PASSWORD_MAX = 128;
 
 /** Both lengths, as the values the password messages name (`{min}`, `{max}`). */
-export const PASSWORD_BOUNDS: { min: number; max: number } = { min: PASSWORD_MIN, max: PASSWORD_MAX };
+export const PASSWORD_BOUNDS: NumberRange = { min: PASSWORD_MIN, max: PASSWORD_MAX };
 
 /** Whether an account can have the address: the check Better Auth runs on a sign-up and on every sign-in. */
 export function accountEmailValid(email: string): boolean {

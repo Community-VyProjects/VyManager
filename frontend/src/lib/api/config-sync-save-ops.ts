@@ -108,8 +108,8 @@ export type ConfigSyncProblem =
   | { key: "addressRequired" }
   | { key: "keyRequired" }
   | { key: "keyIsMask" }
-  | { key: "portRange"; values: { min: number; max: number } }
-  | { key: "timeoutRange"; values: { min: number; max: number } }
+  | { key: "portRange"; values: NumberRange }
+  | { key: "timeoutRange"; values: NumberRange }
   | { key: "sectionRequired" };
 
 /**
