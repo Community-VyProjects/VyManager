@@ -336,6 +336,9 @@ describe("the administration panels' dialogs", () => {
     assert.match(sheet, /<SheetDescription\b/);
     assert.match(sheet, /<div className="flex-1 min-h-0 overflow-y-auto">/);
     assert.doesNotMatch(sheet, /\bScrollArea\b/);
+    // A role stored under OPERATOR's old name gets the operator's badge, as it gets its label.
+    assert.match(sheet, /const roleStyle = ROLE_STYLES\[editorRole\(user\.role\)\] \|\| ROLE_STYLES\.VIEWER;/);
+    assert.equal(sheet.match(/ROLE_STYLES\[/g)?.length, 1);
   });
 
   it("lock every field while a save runs", () => {

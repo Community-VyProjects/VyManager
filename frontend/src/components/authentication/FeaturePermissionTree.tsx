@@ -16,9 +16,9 @@ import {
   getFeatureAndDescendants,
 } from "@/lib/feature-permissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { allowTicked, grantOffersFeature, presetFeaturePerms, viewTicked } from "./authentication-form";
 
 const FLAT_CATEGORIES = getFlatFeatureCategories();
-const ALL_FEATURES = FLAT_CATEGORIES.flatMap((c) => c.items.map((i) => i.feature));
 
 // Category names come from lib/feature-permissions; map them to message keys for display.
 const CATEGORY_KEYS: Record<string, "categories.vyosConfiguration" | "categories.systemGeneral"> = {
@@ -40,15 +40,28 @@ interface FeaturePermissionTreeProps {
    * those as well.
    */
   disabled?: boolean;
+  /**
+   * The grant's role is read-only: the tree offers view alone, so neither the edit column, the
+   * "all edit" preset nor an "Allow" feature. What was ticked under another role stays in `value`
+   * and comes back with that role; `grantFeatures` decides what a save sends.
+   */
+  readOnly?: boolean;
 }
 
 /**
  * Compact feature-permission picker: quick presets (all view / all edit /
  * clear), a search filter, and a collapsible category tree (view/edit, or a
  * single "Allow" for binary features). Checking a parent cascades to children.
+ * For a read-only role it offers view alone.
  * Shared by the SSO and user-access grant editors.
  */
-export function FeaturePermissionTree({ value, onChange, labelledBy, disabled = false }: FeaturePermissionTreeProps) {
+export function FeaturePermissionTree({
+  value,
+  onChange,
+  labelledBy,
+  disabled = false,
+  readOnly = false,
+}: FeaturePermissionTreeProps) {
   const t = useTranslations("authentication");
   const tc = useTranslations("common");
   const featureName = (f: FeatureGroup) => t(`features.${f}` as const);
@@ -63,20 +76,20 @@ export function FeaturePermissionTree({ value, onChange, labelledBy, disabled = 
       FLAT_CATEGORIES.map((cat) => ({
         ...cat,
         items: cat.items.filter(
-          (i) => !q || t(`features.${i.feature}` as const).toLowerCase().includes(q)
+          (i) =>
+            grantOffersFeature(i.feature, readOnly) &&
+            (!q || t(`features.${i.feature}` as const).toLowerCase().includes(q))
         ),
       })).filter((cat) => cat.items.length > 0),
-    [q, t]
+    [q, t, readOnly]
   );
 
-  const applyAll = (mode: "view" | "edit" | "clear") => {
-    if (mode === "clear") return onChange({});
-    const flags = mode === "edit" ? { canEdit: true, canView: true } : { canEdit: false, canView: true };
-    onChange(Object.fromEntries(ALL_FEATURES.map((f) => [f, { ...flags }])));
-  };
+  const applyAll = (mode: "view" | "edit" | "clear") => onChange(mode === "clear" ? {} : presetFeaturePerms(mode));
 
   const togglePerm = (feature: string, key: "canEdit" | "canView") => {
-    const newVal = !(value[feature]?.[key] ?? false);
+    // What the box shows is what a click turns over.
+    const shown = key === "canView" ? viewTicked(value[feature], readOnly) : value[feature]?.canEdit ?? false;
+    const newVal = !shown;
     const next: FeaturePermsMap = { ...value };
     for (const f of getFeatureAndDescendants(feature as FeatureGroup)) {
       const cur = next[f] ?? { canEdit: false, canView: false };
@@ -89,7 +102,7 @@ export function FeaturePermissionTree({ value, onChange, labelledBy, disabled = 
   };
 
   const toggleBinary = (feature: string) => {
-    const allowed = value[feature]?.canView ?? false;
+    const allowed = allowTicked(value[feature]);
     onChange({
       ...value,
       [feature]: allowed
@@ -105,9 +118,11 @@ export function FeaturePermissionTree({ value, onChange, labelledBy, disabled = 
           <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => applyAll("view")} disabled={disabled}>
             {t("tree.allView")}
           </Button>
-          <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => applyAll("edit")} disabled={disabled}>
-            {t("tree.allEdit")}
-          </Button>
+          {!readOnly && (
+            <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => applyAll("edit")} disabled={disabled}>
+              {t("tree.allEdit")}
+            </Button>
+          )}
           <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => applyAll("clear")} disabled={disabled}>
             {tc("clear")}
           </Button>
@@ -157,7 +172,7 @@ export function FeaturePermissionTree({ value, onChange, labelledBy, disabled = 
                         {item.binary ? (
                           <label className="flex items-center gap-1.5 cursor-pointer text-xs text-muted-foreground">
                             <Checkbox
-                              checked={p.canView}
+                              checked={allowTicked(p)}
                               onCheckedChange={() => toggleBinary(key)}
                               disabled={disabled}
                               aria-label={t("tree.allowNamed", { feature })}
@@ -168,22 +183,24 @@ export function FeaturePermissionTree({ value, onChange, labelledBy, disabled = 
                           <div className="flex items-center gap-4">
                             <label className="flex items-center gap-1.5 cursor-pointer text-xs text-muted-foreground">
                               <Checkbox
-                                checked={p.canView}
+                                checked={viewTicked(p, readOnly)}
                                 onCheckedChange={() => togglePerm(key, "canView")}
                                 disabled={disabled}
                                 aria-label={t("tree.viewNamed", { feature })}
                               />
                               {t("tree.view")}
                             </label>
-                            <label className="flex items-center gap-1.5 cursor-pointer text-xs text-muted-foreground">
-                              <Checkbox
-                                checked={p.canEdit}
-                                onCheckedChange={() => togglePerm(key, "canEdit")}
-                                disabled={disabled}
-                                aria-label={t("tree.editNamed", { feature })}
-                              />
-                              {tc("edit")}
-                            </label>
+                            {!readOnly && (
+                              <label className="flex items-center gap-1.5 cursor-pointer text-xs text-muted-foreground">
+                                <Checkbox
+                                  checked={p.canEdit}
+                                  onCheckedChange={() => togglePerm(key, "canEdit")}
+                                  disabled={disabled}
+                                  aria-label={t("tree.editNamed", { feature })}
+                                />
+                                {tc("edit")}
+                              </label>
+                            )}
                           </div>
                         )}
                       </div>

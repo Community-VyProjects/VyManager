@@ -265,7 +265,9 @@ describe("role labels", () => {
     assert.equal(roleValueKey("ADMIN"), "roleValues.ADMIN");
     assert.equal(roleValueKey("OPERATOR"), "roleValues.OPERATOR");
     assert.equal(roleValueKey("VIEWER"), "roleValues.VIEWER");
-    assert.equal(roleValueKey("EDITOR"), null);
+    // The old name of OPERATOR, which stored grants and rules can still carry.
+    assert.equal(roleValueKey("EDITOR"), "roleValues.OPERATOR");
+    assert.equal(roleValueKey("ROOT"), null);
   });
 
   it("explains the chosen site role", () => {
@@ -469,6 +471,17 @@ describe("a user's grants", () => {
       assignmentGrantSeed({ is_site_grant: true, site_id: "s2", instance_id: null, role: InstanceRole.ADMIN, feature_permissions: [] }),
       { targetType: "site", targetId: "s2", role: "ADMIN", features: [] },
     );
+    // EDITOR is the stored old name of OPERATOR: the editor has no item for it, and a save under
+    // it would remove the grant and have the create refused.
+    const old = assignmentGrantSeed({
+      is_site_grant: false,
+      site_id: "s1",
+      instance_id: "i1",
+      role: "EDITOR" as InstanceRole,
+      feature_permissions: [{ feature: FeatureGroup.FIREWALL, can_edit: true, can_view: true }],
+    });
+    assert.equal(old.role, "OPERATOR");
+    assert.equal(old.features.length, 1);
   });
 
   it("are read-only when the SSO group mapping made them", () => {

@@ -352,3 +352,12 @@ export function getFlatFeatureCategories(): FlatFeatureCategory[] {
     return { name: cat.name, description: cat.description, items };
   });
 }
+
+const BINARY_FEATURES = new Set<string>(
+  getFlatFeatureCategories().flatMap((category) => category.items.filter((item) => item.binary).map((item) => item.feature)),
+);
+
+/** A feature granted whole by one "Allow" toggle. Its routes ask for write, so holding it is write-level access. */
+export function isBinaryFeature(feature: string): boolean {
+  return BINARY_FEATURES.has(feature);
+}
