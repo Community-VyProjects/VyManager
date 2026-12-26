@@ -48,7 +48,11 @@ BUILDERS = BACKEND / "vyos_builders"
 ROUTERS = BACKEND / "routers"
 
 ALLOWLIST = "versioned_nodes"
+GATE = "require_node"
 TABLE = "_VERSIONED_NODES"
+ALLOWLIST_NAMES = re.compile(r"_?versioned_\w*nodes")
+GATE_NAMES = re.compile(r"_?require_\w*node")
+BUILDER_GATE = "_versioned_path"
 
 # Classes that define ``versioned_nodes`` without a path-method table. The
 # VRF nodes are whole feature trees run through the global builders, so VRF
@@ -59,21 +63,157 @@ EXEMPT = {
     ("vrf/vrf_versions/v1_5.py", "VrfMapperV1_5"),
 }
 
-# Version subclasses with a public method the shared class lacks and the
-# table does not name (#2321). Remove a class here when its table is complete.
-INCOMPLETE_TABLES = {
-    "BgpMapperV1_5",
-    "DHCPServerMapperV1_4",
-    "DHCPServerMapperV1_5",
-    "L2TPMapperV1_5",
-    "LoadBalancingMapperV1_5",
-    "LocalRouteMapperV1_5",
-    "NAT66MapperV1_5",
-    "OspfMapperV1_5",
-    "RouteMapMapperV1_5",
-    "ServiceMonitoringMapperV1_5",
-    "StaticRoutesMapperV1_4",
-    "StaticRoutesMapperV1_5",
+# Public methods a version subclass has, the shared class lacks and the table
+# does not name (#2321). Remove a name when its row, or the shared class, has it.
+INCOMPLETE_TABLES: Dict[str, Tuple[str, ...]] = {
+    "BgpMapperV1_5": (
+        "get_bmp_target_source_interface_delete",
+        "get_neighbor_bfd_strict_hold_time_delete",
+        "get_parameters_as_notation_delete",
+        "get_parameters_input_queue_limit_delete",
+        "get_parameters_output_queue_limit_delete",
+        "get_parameters_update_delay_establish_wait_delete",
+        "get_parameters_update_delay_max_delay_delete",
+        "get_peer_group_bfd_strict_hold_time_delete",
+    ),
+    "DHCPServerMapperV1_4": (
+        "get_host_decl_name_path",
+        "get_subnet_enable_failover_path",
+    ),
+    "DHCPServerMapperV1_5": (
+        "get_client_class_circuit_id",
+        "get_client_class_circuit_id_path",
+        "get_client_class_disable",
+        "get_client_class_disable_path",
+        "get_client_class_path",
+        "get_client_class_remote_id",
+        "get_client_class_remote_id_path",
+        "get_ddns_domain_dns_server_address",
+        "get_ddns_domain_dns_server_path",
+        "get_ddns_domain_dns_server_port",
+        "get_ddns_domain_dns_server_port_path",
+        "get_ddns_domain_key_name",
+        "get_ddns_domain_key_name_path",
+        "get_ddns_domain_path",
+        "get_ddns_scalar_path",
+        "get_ddns_send_updates_path",
+        "get_ddns_tsig_key_algorithm",
+        "get_ddns_tsig_key_path",
+        "get_ddns_tsig_key_secret",
+        "get_failover_ca_certificate_path",
+        "get_failover_certificate_path",
+        "get_listen_interface_path",
+        "get_static_mapping_description_path",
+        "get_static_mapping_duid_path",
+        "get_subnet_disable_path",
+    ),
+    "L2TPMapperV1_5": (
+        "get_ppp_ipv6_peer_interface_id_secret_delete_path",
+    ),
+    "LoadBalancingMapperV1_5": (
+        "get_rp_backend_server_check_port_delete_path",
+        "get_rp_service_http_compression_algorithm_delete_path",
+        "get_rp_service_http_compression_algorithm_path",
+        "get_rp_service_http_compression_mime_type_path",
+        "get_rp_service_rule_wildcard_domain_path",
+        "get_rp_service_timeout_client_path",
+        "get_rp_timeout_check_delete_path",
+        "get_rp_timeout_check_path",
+        "get_rp_timeout_client_delete_path",
+        "get_rp_timeout_client_path",
+        "get_rp_timeout_connect_delete_path",
+        "get_rp_timeout_connect_path",
+        "get_rp_timeout_server_delete_path",
+        "get_rp_timeout_server_path",
+        "get_wan_rule_destination_group_address_path",
+        "get_wan_rule_destination_group_delete_path",
+        "get_wan_rule_destination_group_domain_path",
+        "get_wan_rule_destination_group_network_path",
+        "get_wan_rule_destination_group_port_path",
+        "get_wan_rule_source_group_delete_path",
+        "get_wan_rule_source_group_domain_path",
+        "get_wan_rule_source_group_network_path",
+        "get_wan_rule_source_group_port_path",
+    ),
+    "NAT66MapperV1_5": (
+        "get_destination_rule_destination_group_path",
+        "get_destination_rule_source_group_path",
+        "get_source_rule_destination_group_path",
+        "get_source_rule_source_group_path",
+    ),
+    "OspfMapperV1_5": (
+        "get_area_virtual_link_retransmit_window_delete",
+        "get_interface_retransmit_window_delete",
+    ),
+    "RouteMapMapperV1_5": (
+        "get_match_rpki_extcommunity",
+        "get_match_source_peer",
+    ),
+    "ServiceMonitoringMapperV1_5": (
+        "get_network_event_all_events_delete",
+        "get_network_event_event",
+        "get_network_event_log_level",
+        "get_network_event_log_level_delete",
+        "get_network_event_queue_size",
+        "get_network_event_queue_size_delete",
+        "get_prometheus_blackbox_dns_query_name",
+        "get_prometheus_blackbox_dns_query_name_delete",
+        "get_prometheus_blackbox_dns_query_type",
+        "get_prometheus_blackbox_dns_query_type_delete",
+        "get_prometheus_blackbox_exporter",
+        "get_prometheus_blackbox_exporter_all_listen_addresses_delete",
+        "get_prometheus_blackbox_exporter_listen_address",
+        "get_prometheus_blackbox_exporter_port",
+        "get_prometheus_blackbox_exporter_port_delete",
+        "get_prometheus_blackbox_exporter_vrf",
+        "get_prometheus_blackbox_exporter_vrf_delete",
+        "get_prometheus_blackbox_module",
+        "get_prometheus_blackbox_module_ip_protocol_fallback",
+        "get_prometheus_blackbox_module_preferred_ip_protocol",
+        "get_prometheus_blackbox_module_preferred_ip_protocol_delete",
+        "get_prometheus_blackbox_module_timeout",
+        "get_prometheus_blackbox_module_timeout_delete",
+        "get_prometheus_frr_exporter",
+        "get_prometheus_frr_exporter_all_listen_addresses_delete",
+        "get_prometheus_frr_exporter_all_ospf_instances_delete",
+        "get_prometheus_frr_exporter_bgp_option",
+        "get_prometheus_frr_exporter_bgp_peer_description",
+        "get_prometheus_frr_exporter_bgp_peer_description_delete",
+        "get_prometheus_frr_exporter_collector",
+        "get_prometheus_frr_exporter_listen_address",
+        "get_prometheus_frr_exporter_ospf_instance",
+        "get_prometheus_frr_exporter_port",
+        "get_prometheus_frr_exporter_port_delete",
+        "get_prometheus_frr_exporter_vrf",
+        "get_prometheus_frr_exporter_vrf_delete",
+        "get_prometheus_node_exporter",
+        "get_prometheus_node_exporter_all_listen_addresses_delete",
+        "get_prometheus_node_exporter_listen_address",
+        "get_prometheus_node_exporter_port",
+        "get_prometheus_node_exporter_port_delete",
+        "get_prometheus_node_exporter_textfile_collector",
+        "get_prometheus_node_exporter_vrf",
+        "get_prometheus_node_exporter_vrf_delete",
+        "get_telegraf_all_global_tags_delete",
+        "get_telegraf_global_tag",
+        "get_zabbix_auth_mode",
+        "get_zabbix_auth_mode_delete",
+        "get_zabbix_auth_psk_id",
+        "get_zabbix_auth_psk_id_delete",
+        "get_zabbix_auth_psk_secret",
+        "get_zabbix_auth_psk_secret_delete",
+        "get_zabbix_vrf",
+    ),
+    "StaticRoutesMapperV1_4": (
+        "get_route_next_hop_bfd_multi_hop_source_profile_delete",
+    ),
+    "StaticRoutesMapperV1_5": (
+        "get_mroute_interface_disable",
+        "get_mroute_next_hop_disable",
+        "get_route_interface_segments",
+        "get_route_interface_segments_delete",
+        "get_route_next_hop_segments_delete",
+    ),
 }
 
 
@@ -114,22 +254,20 @@ def test_every_allowlist_method_reads_a_table():
 
 
 def test_the_allowlist_has_one_set_of_names():
-    """No ``versioned_interface_nodes``, private ``_require_*node`` or module-level table."""
+    """No ``versioned_interface_nodes``, ``require_cache_node``, private gate or module-level table."""
     other_names = []
     for path in _python_files(MAPPERS, BUILDERS, ROUTERS):
         tree = ast.parse(path.read_text())
         where = path.relative_to(BACKEND).as_posix()
         for node in ast.walk(tree):
-            if isinstance(node, ast.FunctionDef) and (
-                (re.fullmatch(r"_?versioned_\w*nodes", node.name) and node.name != ALLOWLIST)
-                or re.fullmatch(r"_require_\w*node", node.name)
-            ):
-                other_names.append((where, node.name))
-            elif isinstance(node, ast.Attribute) and (
-                (re.fullmatch(r"_?versioned_\w*nodes", node.attr) and node.attr != ALLOWLIST)
-                or re.fullmatch(r"_require_\w*node", node.attr)
-            ):
-                other_names.append((where, node.attr))
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                name = node.name
+            elif isinstance(node, ast.Attribute):
+                name = node.attr
+            else:
+                continue
+            if (ALLOWLIST_NAMES.fullmatch(name) and name != ALLOWLIST) or (GATE_NAMES.fullmatch(name) and name != GATE):
+                other_names.append((where, name))
         for stmt in tree.body:
             targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target] if isinstance(stmt, ast.AnnAssign) else []
             for target in targets:
@@ -145,8 +283,10 @@ def test_the_exempt_vrf_allowlist_has_no_path_methods():
         name for name, member in vars(VrfMapperV1_5).items() if inspect.isfunction(member) and not hasattr(VrfMapper, name)
     ]
     assert only_1_5 == []
-    assert not hasattr(VrfMapper, "require_node")
-    assert "mappers[\"vrf\"].require_feature(" in (BUILDERS / "vrf" / "vrf_protocol.py").read_text()
+    assert not hasattr(VrfMapper, GATE)
+    with pytest.raises(ValueError, match="^vrf service dhcp-server is not supported on this device$"):
+        VrfMapper("1.4").require_feature("dhcp")
+    VrfMapperV1_5("1.5").require_feature("dhcp")
 
 
 # ----------------------------------------------------------------------------
@@ -198,9 +338,10 @@ def test_the_walk_finds_the_mapper_families():
 @pytest.mark.parametrize("owner, subclasses", FAMILIES, ids=FAMILY_IDS)
 def test_only_the_shared_class_defines_the_allowlist(owner, subclasses):
     assert ALLOWLIST in vars(owner)
+    assert GATE in vars(owner)
     for sub in subclasses:
-        assert ALLOWLIST not in vars(sub), sub.__name__
-        assert TABLE not in vars(sub), sub.__name__
+        for name in (ALLOWLIST, GATE, TABLE):
+            assert name not in vars(sub), (sub.__name__, name)
 
 
 @pytest.mark.parametrize("owner, subclasses", FAMILIES, ids=FAMILY_IDS)
@@ -219,9 +360,8 @@ def test_a_missing_path_method_takes_its_node_off_the_allowlist(owner, subclasse
                             patch.delattr(holder, method)
                     mapper = cls("1.5")
                     assert node not in mapper.versioned_nodes(), (cls.__name__, node, method)
-                    if hasattr(mapper, "require_node"):
-                        with pytest.raises(ValueError):
-                            mapper.require_node(node)
+                    with pytest.raises(ValueError):
+                        mapper.require_node(node)
     assert reported == set(table), "a table row no version reports"
 
 
@@ -234,15 +374,13 @@ def test_the_table_names_every_method_only_a_version_subclass_has(owner, subclas
             for name, member in vars(sub).items()
             if inspect.isfunction(member) and not name.startswith("_") and not hasattr(owner, name) and name not in listed
         )
-        if sub.__name__ in INCOMPLETE_TABLES:
-            assert unlisted, f"{sub.__name__} is complete: take it out of INCOMPLETE_TABLES"
-        else:
-            assert unlisted == [], sub.__name__
+        assert unlisted == sorted(INCOMPLETE_TABLES.get(sub.__name__, ())), sub.__name__
 
 
 def test_incomplete_tables_names_real_classes():
     known = {sub.__name__ for _owner, subs in FAMILIES for sub in subs}
-    assert INCOMPLETE_TABLES <= known
+    assert set(INCOMPLETE_TABLES) <= known
+    assert all(INCOMPLETE_TABLES.values())
 
 
 # ----------------------------------------------------------------------------
@@ -300,8 +438,33 @@ def _builder_pairs(builder_file: str) -> Set[Tuple[str, str]]:
 def test_table_names_every_path_method_the_builder_gates(shared, builder_file):
     listed = {(node, method) for node, entry in getattr(shared, TABLE).items() for method in _methods(entry)}
     assert _builder_pairs(builder_file) == listed
-    source = (BUILDERS / builder_file).read_text()
-    assert "getattr(self._mapper()" not in source
+
+
+def test_every_builder_gates_through_versioned_path():
+    """``require_node`` is called only inside ``_versioned_path(self, node, method, ...)``,
+    and no builder reads a mapper method by a literal name beside it."""
+    offenders = []
+    for path in _python_files(BUILDERS):
+        where = path.relative_to(BACKEND).as_posix()
+        for function in ast.walk(ast.parse(path.read_text())):
+            if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            for call in ast.walk(function):
+                if not isinstance(call, ast.Call):
+                    continue
+                if isinstance(call.func, ast.Attribute) and call.func.attr == GATE:
+                    parameters = [argument.arg for argument in function.args.args]
+                    if function.name != BUILDER_GATE or parameters[:3] != ["self", "node", "method"]:
+                        offenders.append((where, function.name, GATE))
+                elif (
+                    isinstance(call.func, ast.Name)
+                    and call.func.id == "getattr"
+                    and len(call.args) >= 2
+                    and isinstance(call.args[1], ast.Constant)
+                    and str(call.args[1].value).startswith("get_")
+                ):
+                    offenders.append((where, function.name, f"getattr {call.args[1].value}"))
+    assert offenders == []
 
 
 # ----------------------------------------------------------------------------
@@ -312,11 +475,11 @@ IPSEC_CAPABILITIES: Dict[str, Callable[[Dict[str, Any]], List[Any]]] = {
     "retransmission": lambda f: [f["retransmission_options"]["supported"]],
     "ppk": lambda f: [f["ipsec"]["ppk"], f["site_to_site"]["ppk"], f["remote_access"]["ppk"]],
     "proposal_esn": lambda f: [f["ike_groups"]["esn"], f["esp_groups"]["esn"]],
-    "childless": lambda f: [f["site_to_site"]["childless"]],
+    "childless": lambda f: [f["site_to_site"]["childless"], f["site_to_site"]["childless_values"]],
     "s2s_unique": lambda f: [f["site_to_site"]["unique"]],
     "always_send_cert": lambda f: [f["always_send_cert"]["supported"]],
     "ra_bind": lambda f: [f["remote_access"]["bind"]],
-    "ra_childless": lambda f: [f["remote_access"]["childless"]],
+    "ra_childless": lambda f: [f["remote_access"]["childless"], f["remote_access"]["childless_values"]],
     "pool_range": lambda f: [f["pool_range"]["supported"]],
 }
 

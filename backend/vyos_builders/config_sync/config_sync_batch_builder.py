@@ -22,7 +22,7 @@ The section names and their children are the mapper's ``section_tree()``.
 1.5 mapper subclass. Capabilities and ops read that allowlist.
 """
 
-from typing import Any, Dict, cast
+from typing import Any, Dict, List, cast
 from vyos_mappers import CommandMapperRegistry
 from vyos_builders.base import BatchBuilder
 from vyos_mappers.config_sync.config_parse import MASKED_SECRET
@@ -41,6 +41,11 @@ class ConfigSyncBatchBuilder(BatchBuilder):
     def __init__(self, version: str):
         super().__init__(version)
         self.m = cast(ConfigSyncMapper, CommandMapperRegistry.get_mapper("config_sync", version))
+
+    def _versioned_path(self, node: str, method: str, *args: Any) -> List[str]:
+        """Path for a node only one VyOS version has; ValueError elsewhere."""
+        self.m.require_node(node)
+        return getattr(self.m, method)(*args)
 
     # -----------------------------------------------------------------------
     # Capabilities
@@ -155,12 +160,8 @@ class ConfigSyncBatchBuilder(BatchBuilder):
 
     def set_section_system_login(self) -> "ConfigSyncBatchBuilder":
         """Narrow section system to user login. Absent on 1.4."""
-        self.m.require_node("system_login")
-        path = getattr(self.m, "get_section_system_login")()
-        return self.add_set(path)
+        return self.add_set(self._versioned_path("system_login", "get_section_system_login"))
 
     def delete_section_system_login(self) -> "ConfigSyncBatchBuilder":
         """Drop user login from section system. Absent on 1.4."""
-        self.m.require_node("system_login")
-        path = getattr(self.m, "get_section_system_login_delete")()
-        return self.add_delete(path)
+        return self.add_delete(self._versioned_path("system_login", "get_section_system_login_delete"))

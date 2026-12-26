@@ -940,7 +940,7 @@ class IPSecBatchBuilder(BatchBuilder):
                     "unique": "s2s_unique" in nodes,
                     "unique_values": mapper.unique_values(),
                     "childless": "childless" in nodes,
-                    "childless_values": mapper.childless_values(),
+                    "childless_values": mapper.childless_values() if "childless" in nodes else [],
                     "ikev2_reauth_values": mapper.ikev2_reauth_values(),
                     "tunnel_protocols": mapper.tunnel_protocols(),
                     "auth_modes": mapper.s2s_auth_modes(),
@@ -955,7 +955,7 @@ class IPSecBatchBuilder(BatchBuilder):
                     "unique_values": mapper.unique_values(),
                     "bind": "ra_bind" in nodes,
                     "childless": "ra_childless" in nodes,
-                    "childless_values": mapper.childless_values(),
+                    "childless_values": mapper.childless_values() if "ra_childless" in nodes else [],
                     "ppk": "ppk" in nodes,
                 },
                 "ike_groups": {

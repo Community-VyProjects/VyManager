@@ -52,7 +52,7 @@ def _args(method):
 
 def test_every_vrf_mapper_method_is_covered():
     assert len(VRF_MAPPER_METHODS) == 4
-    assert LocalRouteMapper._VERSIONED_NODES[SET_VRF] in VRF_MAPPER_METHODS
+    assert set(LocalRouteMapper._VERSIONED_NODES[SET_VRF]) == set(VRF_MAPPER_METHODS) | {"vrf_name_characters"}
 
 
 # ---------------------------------------------------------------------------
@@ -86,7 +86,7 @@ def test_versioned_nodes_per_version():
 
 
 def test_missing_vrf_path_turns_the_node_off(monkeypatch):
-    monkeypatch.delattr(LocalRouteMapperV1_5, LocalRouteMapper._VERSIONED_NODES[SET_VRF])
+    monkeypatch.delattr(LocalRouteMapperV1_5, LocalRouteMapper._VERSIONED_NODES[SET_VRF][-1])
     assert get_local_route_mapper("1.5").versioned_nodes() == frozenset()
 
 

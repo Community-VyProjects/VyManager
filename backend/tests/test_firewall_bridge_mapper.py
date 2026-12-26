@@ -81,7 +81,7 @@ def test_versioned_nodes_and_require_node():
     assert "__init__" not in vars(BridgeFirewallMapperV1_5)
 
 
-def test_v15_only_paths_live_on_the_subclass():
+def test_v15_drops_the_retired_path_names():
     shared = BridgeFirewallMapper("1.4")
     v15 = BridgeFirewallMapperV1_5("1.5")
     for name in dir(v15):

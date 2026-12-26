@@ -30,20 +30,28 @@ SET_VRF = "set vrf"
 class LocalRouteMapper(BaseFeatureMapper):
     """Local route policy commands both VyOS versions have."""
 
-    _VERSIONED_NODES: Dict[str, str] = {
-        SET_VRF: "get_local_route_rule_set_vrf",
+    # Version-only rule node -> every mapper method under it (on the subclass).
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
+        SET_VRF: (
+            "vrf_name_characters",
+            "get_local_route_rule_set_vrf",
+            "get_local_route_rule_set_vrf_path",
+            "get_local_route6_rule_set_vrf",
+            "get_local_route6_rule_set_vrf_path",
+        ),
     }
 
     def versioned_nodes(self) -> FrozenSet[str]:
         """Version-only rule nodes this device has.
 
-        Each one is a path method on the version subclass. Capabilities and
-        the builder read this set instead of the version string.
+        A node counts when every method below it is on this mapper.
+        Capabilities and the builder read this set instead of the version
+        string.
         """
         return frozenset(
             node
-            for node, method in self._VERSIONED_NODES.items()
-            if callable(getattr(self, method, None))
+            for node, methods in self._VERSIONED_NODES.items()
+            if all(callable(getattr(self, method, None)) for method in methods)
         )
 
     def require_node(self, node: str) -> None:
