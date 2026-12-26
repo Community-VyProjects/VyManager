@@ -2,9 +2,9 @@
 
 A test that needs Postgres skips when DATABASE_URL is unset. conftest.py marks
 such tests `db`: every test of a module that reads the variable (itself, in a
-`tests.` module it imports, or in a conftest.py above it), and every test whose
-skipif reason names it. A test that skips for want of the
-variable without that mark would run in neither half of the PR check, so
+module under tests/ it imports in any form of import, or in a conftest.py above
+it), and every test whose skipif reason names it. A test that skips for want of
+the variable without that mark would run in neither half of the PR check, so
 conftest.py turns that skip into a failure.
 """
 
