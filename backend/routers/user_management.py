@@ -7,7 +7,7 @@ ADMIN only.
 import os
 
 from fastapi import Depends, APIRouter, HTTPException, Request
-from org_scope import assert_row_in_acting_org, org_conn_admin, org_id_from_state
+from org_scope import assert_row_in_acting_org, org_conn_admin
 import revocation_bus
 from pydantic import BaseModel, Field, EmailStr
 from typing import List, Dict, Optional
@@ -16,12 +16,12 @@ import asyncpg
 import httpx
 
 from rbac_permissions import (
-    get_user_permissions,
     GRANT_ROLE_RANK,
     grant_row_flags,
     read_only_grant_refuses,
 )
-from fastapi_permissions import require_super_admin
+from fastapi_permissions import instance_permissions, require_super_admin
+from middleware.session import active_instance
 
 router = APIRouter(prefix="/user-management", tags=["user-management"])
 
@@ -169,18 +169,13 @@ async def get_my_permissions(request: Request, conn: asyncpg.Connection = Depend
     if not user:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
-    # Active instance resolved by SessionMiddleware (cookie session or token
-    # X-VyOS-Instance-Id header), matching require_permission and /vyos/permissions.
-    instance = getattr(request.state, "instance", None)
+    # The instance and the levels the permission checks of this request go by.
+    instance = active_instance(request)
     if not instance:
         return MyPermissionsResponse(has_active_session=False, permissions={})
 
     instance_id = instance["id"]
-
-    # Get user's permissions for this instance
-    permissions = await get_user_permissions(
-        conn, user["id"], instance_id, org_id=org_id_from_state(request)
-    )
+    permissions = await instance_permissions(request, conn, instance)
 
     # Convert enum values to strings for JSON serialization
     permissions_dict = {

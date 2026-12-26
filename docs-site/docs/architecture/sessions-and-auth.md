@@ -42,7 +42,7 @@ The row also stores the login session token it was created under. If the same us
 
 Non-browser clients authenticate with a personal access token in the `Authorization: Bearer vym_...` header. The middleware hashes the presented token and looks it up in `api_tokens`; revoked or expired tokens are rejected, and `lastUsedAt` is updated on use. A valid token attaches the owner's identity to the request exactly like a cookie session, so RBAC and audit behave identically.
 
-Token clients have no `active_sessions` row. They select the target router per request with the `X-VyOS-Instance-Id` header; the middleware validates that the token's owner has a grant on that instance, and additionally that the token's own scope allows it. Tokens carry:
+Token clients have no `active_sessions` row. They select the target router per request with the `X-VyOS-Instance-Id` header; the middleware validates that the token's owner has a grant on that instance, and additionally that the token's own scope allows it. Everything the request then does goes by that instance, as it goes by the connected instance for a browser: the permission checks, both permission lists, the console and monitoring status, and the banner and dashboard streams, which stay open while the grant and the token's scope still reach the instance. Tokens carry:
 
 - **scopes** — a token whose scopes include `read` is read-only: write operations are rejected even if the owner is an admin
 - **allowedInstanceIds / allowedSiteIds** — optional restriction to specific instances or sites; empty means any instance the owner can reach

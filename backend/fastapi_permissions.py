@@ -9,9 +9,10 @@ on their active VyOS instance.
 import contextlib
 
 from fastapi import Request, HTTPException
-from typing import Any, Optional, Sequence
+from typing import Any, Dict, Optional, Sequence
 
 import candidate_state
+from middleware.session import active_instance
 from org_scope import org_id_from_state, request_scoped_conn
 from rbac_permissions import is_admin as _is_admin
 from rbac_permissions import (
@@ -84,7 +85,7 @@ async def require_permission(
     # the browser cookie session, or (for token clients) the X-VyOS-Instance-Id
     # header validated against the user's grants. Checked before touching the
     # database so a missing instance stays a 404 and never costs a connection.
-    instance = getattr(request.state, "instance", None)
+    instance = active_instance(request)
 
     # One unit of work: the whole permission check runs on one org-scoped
     # connection (the handler's org_conn transaction when one is open,
@@ -123,6 +124,17 @@ async def require_permission(
     _note_passed(feature, level)
 
 
+async def instance_permissions(request: Request, conn: Any, instance: Any) -> Dict[FeatureGroup, PermissionLevel]:
+    """The signed-in user's level on each feature of the request's instance (``active_instance``).
+
+    What the checks here decide by, and what the routes that list a user's own
+    permissions answer with, so the two cannot differ.
+    """
+    return await get_user_permissions(
+        conn, request.state.user["id"], instance["id"], org_id=org_id_from_state(request),
+    )
+
+
 def _note_passed(feature: FeatureGroup, level: PermissionLevel) -> None:
     """Keep the groups a request was allowed to write: a change it stages carries them (see candidate_state)."""
     if level == PermissionLevel.WRITE:
@@ -143,7 +155,7 @@ async def require_every_permission(
     if level == PermissionLevel.WRITE:
         reject_read_only_token(request)
 
-    instance = getattr(request.state, "instance", None)
+    instance = active_instance(request)
     async with request_scoped_conn(request) as conn:
         if not await is_super_admin(conn, user["id"]):
             if not instance:
@@ -151,9 +163,7 @@ async def require_every_permission(
                     status_code=404,
                     detail="No active VyOS instance. Please connect to an instance first.",
                 )
-            permissions = await get_user_permissions(
-                conn, user["id"], instance["id"], org_id=org_id_from_state(request),
-            )
+            permissions = await instance_permissions(request, conn, instance)
             enough = {level, PermissionLevel.WRITE}
             missing = [feature for feature in features if permissions.get(feature) not in enough]
             if missing:
@@ -180,7 +190,7 @@ async def require_any_read_permission(request: Request) -> None:
     if not user:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
-    instance = getattr(request.state, "instance", None)
+    instance = active_instance(request)
     async with request_scoped_conn(request) as conn:
         if await is_super_admin(conn, user["id"]):
             return
@@ -189,12 +199,7 @@ async def require_any_read_permission(request: Request) -> None:
                 status_code=404,
                 detail="No active VyOS instance. Please connect to an instance first.",
             )
-        permissions = await get_user_permissions(
-            conn,
-            user["id"],
-            instance["id"],
-            org_id=org_id_from_state(request),
-        )
+        permissions = await instance_permissions(request, conn, instance)
 
     if not any(
         level in (PermissionLevel.READ, PermissionLevel.WRITE)
@@ -213,7 +218,7 @@ async def require_any_write_permission(request: Request) -> None:
     if not user:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
-    instance = getattr(request.state, "instance", None)
+    instance = active_instance(request)
     async with request_scoped_conn(request) as conn:
         if await is_super_admin(conn, user["id"]):
             return
@@ -222,12 +227,7 @@ async def require_any_write_permission(request: Request) -> None:
                 status_code=404,
                 detail="No active VyOS instance. Please connect to an instance first.",
             )
-        permissions = await get_user_permissions(
-            conn,
-            user["id"],
-            instance["id"],
-            org_id=org_id_from_state(request),
-        )
+        permissions = await instance_permissions(request, conn, instance)
 
     if PermissionLevel.WRITE not in permissions.values():
         raise HTTPException(
@@ -308,7 +308,7 @@ async def get_user_feature_permissions(request: Request) -> dict:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
     # Active instance resolved by SessionMiddleware (cookie session or token header).
-    instance = getattr(request.state, "instance", None)
+    instance = active_instance(request)
     if not instance:
         raise HTTPException(
             status_code=404,
@@ -317,10 +317,7 @@ async def get_user_feature_permissions(request: Request) -> dict:
 
     # Get all permissions (one unit of work, org-scoped)
     async with request_scoped_conn(request) as conn:
-        permissions = await get_user_permissions(
-            conn, user["id"], instance["id"],
-            org_id=org_id_from_state(request),
-        )
+        permissions = await instance_permissions(request, conn, instance)
 
     # Convert to JSON-serializable format
     return {

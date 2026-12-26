@@ -208,10 +208,11 @@ def test_no_session_denies_configuration_read(monkeypatch):
     async def should_not_run(*args, **kwargs):
         raise AssertionError("permission checked without a session")
 
-    monkeypatch.setattr(events, "_has_active_session", no_session)
+    monkeypatch.setattr(events, "still_acts_on", no_session)
     monkeypatch.setattr(events, "check_permission", should_not_run)
 
-    assert _run(events.configuration_read_allowed(object(), "user", "inst", None)) is False
+    request = SimpleNamespace(state=SimpleNamespace())
+    assert _run(events.configuration_read_allowed(object(), request, "user", "inst")) is False
 
 
 def test_banner_closes_when_the_recheck_fails():
@@ -224,7 +225,6 @@ def test_banner_closes_when_the_recheck_fails():
 
 
 def test_dashboard_closes_when_the_session_check_raises(monkeypatch):
-    from routers import events
     from routers import show
 
     class Connection:
@@ -237,9 +237,10 @@ def test_dashboard_closes_when_the_session_check_raises(monkeypatch):
     async def boom(*args):
         raise RuntimeError("database unavailable")
 
-    monkeypatch.setattr(events, "_has_active_session", boom)
+    monkeypatch.setattr(show, "request_scoped_conn", lambda request: Connection())
+    monkeypatch.setattr(show, "still_acts_on", boom)
 
-    assert _run(show.dashboard_session_closed(lambda: Connection(), "user", "inst")) is True
+    assert _run(show.dashboard_session_closed(SimpleNamespace(state=SimpleNamespace()), "user", "inst")) is True
 
 
 def test_banner_stays_open_only_when_read_holds():
@@ -310,7 +311,7 @@ def test_dashboard_stream_ends_when_session_check_raises(monkeypatch):
     monkeypatch.setattr("routers.show._get_broadcaster", lambda service: Broadcaster())
     monkeypatch.setattr("routers.show.asyncio.wait_for", timeout_now)
     monkeypatch.setattr("routers.show.request_scoped_conn", lambda request: Connection())
-    monkeypatch.setattr("routers.events._has_active_session", boom)
+    monkeypatch.setattr("routers.show.still_acts_on", boom)
 
     async def scenario():
         response = await dashboard_stream(Request(), interest=[])

@@ -36,7 +36,7 @@ def test_my_permissions_uses_request_state_instance(monkeypatch):
             FeatureGroup.NAT: PermissionLevel.WRITE,
         }
 
-    monkeypatch.setattr(user_management, "get_user_permissions", fake_get_user_permissions)
+    monkeypatch.setattr("fastapi_permissions.get_user_permissions", fake_get_user_permissions)
 
     request = _make_request(
         user={"id": "user-1"},
@@ -60,7 +60,7 @@ def test_my_permissions_without_active_instance_returns_empty(monkeypatch, insta
     async def fail_get_user_permissions(*args, **kwargs):
         raise AssertionError("get_user_permissions should not be called without an instance")
 
-    monkeypatch.setattr(user_management, "get_user_permissions", fail_get_user_permissions)
+    monkeypatch.setattr("fastapi_permissions.get_user_permissions", fail_get_user_permissions)
 
     request = _make_request(user={"id": "user-1"}, instance=instance)
     response = asyncio.run(user_management.get_my_permissions(request, _FailIfQueriedConn()))
