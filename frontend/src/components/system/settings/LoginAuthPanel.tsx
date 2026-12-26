@@ -30,7 +30,7 @@ import {
 } from "@/lib/api/system-save-ops";
 import { AuthServerModal, type AuthProtocol } from "./AuthServerModal";
 import { EditableCard, ListField, TextField, ValuesField, VrfField, useCardDraft, useSettingsSave } from "./EditableCard";
-import { listWithDraft } from "./settings-lists";
+import { withPendingValue } from "@/lib/multi-value-pending";
 import { firstRangeProblem } from "@/lib/validators/number-range";
 
 interface Props {
@@ -50,7 +50,7 @@ interface RadiusDraft extends RadiusGlobalValues {
 
 /** A source address typed but not yet added with "+" or Enter still counts. */
 function withTyped(draft: RadiusDraft): RadiusGlobalValues {
-  return { ...draft, sourceAddresses: listWithDraft(draft.sourceAddresses, draft.sourceInput) };
+  return { ...draft, sourceAddresses: withPendingValue(draft.sourceAddresses, draft.sourceInput) };
 }
 
 export function LoginAuthPanel({ config, capabilities, isReadOnly, onRefresh }: Props) {

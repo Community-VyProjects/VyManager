@@ -8,6 +8,7 @@ import {
   isMultiOption,
   scopeOptionLeaves,
   type OptionsDraft,
+  valueKey,
 } from "@/lib/api/dhcpv6-server-save-ops";
 import { NumberField } from "@/components/ui/number-field";
 import { TextField } from "./DHCPv6ServerFields";
@@ -54,6 +55,7 @@ export function DHCPv6ServerOptionsEditor({ scope, capabilities, value, onChange
                 onChange={(next) => setList(name, next)}
                 draft={value.pending[name] ?? ""}
                 onDraftChange={(next) => setPending(name, next)}
+                compareKey={valueKey}
                 addLabel={tc("addValue", { label })}
                 removeLabel={(v) => tc("removeValue", { value: v })}
                 disabled={disabled}

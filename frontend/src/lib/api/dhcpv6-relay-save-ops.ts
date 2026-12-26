@@ -146,7 +146,7 @@ export function dhcpv6RelayTypedCheck(
     ...draft,
     upstream: draft.upstream.map((row) => ({
       ...row,
-      addresses: withPendingValue(row.addresses, typed[row.interface] ?? ""),
+      addresses: withPendingValue(row.addresses, typed[row.interface] ?? "", canonicalPrefix),
     })),
   };
   // Text equal to an address already in its row adds nothing, so that address is checked as usual.

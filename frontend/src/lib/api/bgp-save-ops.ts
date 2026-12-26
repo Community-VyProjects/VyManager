@@ -1223,7 +1223,7 @@ function normalParameters(form: BgpParametersForm): BgpParametersForm {
     dampening: whole(form.dampening),
     confederation: {
       identifier: wholeText(form.confederation.identifier),
-      peers: wholeList(withPendingValue(form.confederation.peers, wholeText(form.confederation.peersInput))),
+      peers: wholeList(withPendingValue(form.confederation.peers, form.confederation.peersInput, wholeText)),
       peersInput: "",
     },
   };

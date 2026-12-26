@@ -21,7 +21,7 @@ import { NumberField } from "@/components/ui/number-field";
 import { sshService, type SSHCapabilities, type SSHConfig } from "@/lib/api/ssh";
 import { sshProblem, type SSHRangeField, type SSHRanges } from "@/lib/api/ssh-save-ops";
 import { caughtMessage } from "@/lib/api-error";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
 import { canonicalPrefix } from "@/lib/validators/ip-address";
 import { useSSHProblemMessage } from "./ssh-form";
 
@@ -58,10 +58,7 @@ export function SSHProtectionModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const edit = <T,>(setter: (value: T) => void) => (value: T) => {
-    setter(value);
-    setError(null);
-  };
+  const edit = listEditor(() => setError(null));
 
   const handleOpenChange = (next: boolean) => {
     if (!next && submitting) return;
@@ -160,6 +157,7 @@ export function SSHProtectionModal({
               onChange={edit(setAllowFrom)}
               draft={allowFromDraft}
               onDraftChange={edit(setAllowFromDraft)}
+              compareKey={canonicalPrefix}
               addLabel={tc("addValue", { label: t("content.allowFrom") })}
               removeLabel={(value) => tc("removeValue", { value })}
               disabled={!dpEnabled}

@@ -22,7 +22,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import type { ApiError } from "@/lib/types/api";
 import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
 import { IGMP_THRESHOLD, igmpThreshold } from "@/lib/api/igmp-proxy-save-ops";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
 
 interface IgmpProxySetupModalProps {
   open: boolean;
@@ -71,10 +71,7 @@ export function IgmpProxySetupModal({
   };
 
   /** A list edit (chip added or removed, add-box text typed) clears the last save-check error. */
-  const editList = <T,>(set: (value: T) => void) => (value: T) => {
-    set(value);
-    setError(null);
-  };
+  const editList = listEditor(() => setError(null));
 
   const validateForm = (upAlt: string[], upWl: string[], downWl: string[]): string | null => {
     if (!upstreamName) {

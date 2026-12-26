@@ -21,14 +21,19 @@ import {
   mplsLdpTargetedDraft,
   mplsLdpTargetedProblem,
   mplsLdpTargetedSaveOps,
+  mplsLdpTargetedWithPending,
+  NO_TARGETED_PENDING,
   normalizeLdpTargetedDraft,
   type MplsFamily,
   type MplsLdpTargetedDraft,
+  type MplsLdpTargetedPending,
   type MplsTargetedDraft,
 } from "@/lib/api/mpls-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { NumberField } from "@/components/ui/number-field";
+import { listEditor } from "@/lib/multi-value-pending";
+import { canonicalPrefix } from "@/lib/validators/ip-address";
 
 interface Props {
   open: boolean;
@@ -43,11 +48,15 @@ export function MplsLdpTargetedModal({ open, onOpenChange, ldp, ranges, onSucces
   const t = useTranslations("mpls");
   const tc = useTranslations("common");
   const [draft, setDraft] = useState<MplsLdpTargetedDraft>(() => mplsLdpTargetedDraft(ldp));
+  const [pending, setPending] = useState<MplsLdpTargetedPending>(NO_TARGETED_PENDING);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const problem = mplsLdpTargetedProblem(ldp, draft, ranges);
-  const hasChanges = mplsLdpTargetedSaveOps(ldp, normalizeLdpTargetedDraft(draft)).length > 0;
+  // An address typed but not added is checked and saved too.
+  const saved = mplsLdpTargetedWithPending(draft, pending);
+  const problem = mplsLdpTargetedProblem(ldp, saved, ranges);
+  const hasChanges = mplsLdpTargetedSaveOps(ldp, normalizeLdpTargetedDraft(saved)).length > 0;
+  const editList = listEditor(() => setError(null));
 
   const update = (family: MplsFamily, patch: Partial<MplsTargetedDraft>) => {
     setDraft((prev) => ({ ...prev, [family]: { ...prev[family], ...patch } }));
@@ -64,7 +73,7 @@ export function MplsLdpTargetedModal({ open, onOpenChange, ldp, ranges, onSucces
     setSaving(true);
     setError(null);
     try {
-      await mplsService.saveLdpTargeted(ldp, normalizeLdpTargetedDraft(draft));
+      await mplsService.saveLdpTargeted(ldp, normalizeLdpTargetedDraft(saved));
       onSuccess();
       onOpenChange(false);
     } catch (err) {
@@ -102,6 +111,9 @@ export function MplsLdpTargetedModal({ open, onOpenChange, ldp, ranges, onSucces
                   label={t("targetedModal.addresses", { family: label })}
                   values={value.addresses}
                   onChange={(addresses) => update(family, { addresses })}
+                  draft={pending[family]}
+                  onDraftChange={editList((text: string) => setPending((prev) => ({ ...prev, [family]: text })))}
+                  compareKey={canonicalPrefix}
                   placeholder={family === "ipv4" ? t("general.ipv4Placeholder") : t("general.ipv6Placeholder")}
                 />
 

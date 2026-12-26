@@ -427,7 +427,7 @@ export function InterfacesField({
 
 /**
  * A multi-value text leaf: the shared chip editor while editing. `pending` is the text typed but not
- * yet added; the card folds it into the list when it saves (`listWithDraft`).
+ * yet added; the card folds it into the list when it saves (`withPendingValue`).
  */
 export function ValuesField({
   id,

@@ -18,6 +18,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { canonicalPrefix } from "@/lib/validators/ip-address";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { NumberField } from "@/components/ui/number-field";
 import { Loader2, Plus, Trash2, Globe, Network, Shield, Key, Code2 } from "lucide-react";
@@ -192,6 +193,7 @@ export function HTTPSModal({ open, onClose, onSuccess, config, capabilities }: H
               onChange={(listenAddresses) => update({ listenAddresses })}
               draft={drafts.listenAddresses}
               onDraftChange={(listenAddresses) => setPending({ listenAddresses })}
+              compareKey={canonicalPrefix}
               placeholder={t("modal.listenPlaceholder")}
               disabled={loading}
             />
@@ -203,6 +205,7 @@ export function HTTPSModal({ open, onClose, onSuccess, config, capabilities }: H
               onChange={(allowClientAddresses) => update({ allowClientAddresses })}
               draft={drafts.allowClientAddresses}
               onDraftChange={(allowClientAddresses) => setPending({ allowClientAddresses })}
+              compareKey={canonicalPrefix}
               placeholder={t("modal.allowedClientPlaceholder")}
               disabled={loading}
             />

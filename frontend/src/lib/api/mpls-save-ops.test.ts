@@ -25,6 +25,7 @@ import {
   mplsLdpTargetedDraft,
   mplsLdpTargetedProblem,
   mplsLdpTargetedSaveOps,
+  mplsLdpTargetedWithPending,
   mplsParametersDraft,
   mplsParametersProblem,
   mplsParametersSaveOps,
@@ -33,6 +34,7 @@ import {
   normalizeLdpNeighborDraft,
   normalizeLdpSetupDraft,
   normalizeLdpTargetedDraft,
+  NO_TARGETED_PENDING,
   normalizeParametersDraft,
   type MplsLdpFiltersDraft,
   type MplsLdpGeneralDraft,
@@ -769,6 +771,35 @@ describe("targeted neighbors", () => {
 // ---------------------------------------------------------------------------
 // Whole-feature deletes and the client
 // ---------------------------------------------------------------------------
+
+describe("targeted neighbor add boxes", () => {
+  it("merges each family's typed address once, trimmed", () => {
+    const draft = mplsLdpTargetedDraft(emptyLdp());
+    draft.ipv4.addresses = ["192.0.2.1"];
+    const saved = mplsLdpTargetedWithPending(draft, { ipv4: " 192.0.2.2 ", ipv6: " 2001:db8::1 " });
+    assert.deepEqual(saved.ipv4.addresses, ["192.0.2.1", "192.0.2.2"]);
+    assert.deepEqual(saved.ipv6.addresses, ["2001:db8::1"]);
+    assert.deepEqual(mplsLdpTargetedWithPending(draft, NO_TARGETED_PENDING), draft);
+  });
+
+  it("ignores a blank box and an address already listed in another spelling", () => {
+    const draft = mplsLdpTargetedDraft(emptyLdp());
+    draft.ipv4.addresses = ["192.0.2.1"];
+    draft.ipv6.addresses = ["2001:db8::1"];
+    assert.deepEqual(mplsLdpTargetedWithPending(draft, { ipv4: "192.0.2.1", ipv6: "2001:DB8:0::1" }), draft);
+    assert.deepEqual(mplsLdpTargetedWithPending(draft, { ipv4: "  ", ipv6: "" }), draft);
+  });
+
+  it("has a typed-only address saved and checked", () => {
+    const ldp = emptyLdp();
+    const typed = mplsLdpTargetedWithPending(mplsLdpTargetedDraft(ldp), { ipv4: "192.0.2.9", ipv6: "" });
+    assert.deepEqual(record(mplsLdpTargetedSaveOps(ldp, normalizeLdpTargetedDraft(typed))).map((op) => op.op), [
+      "set_ldp_targeted_neighbor_ipv4_address",
+    ]);
+    const bad = mplsLdpTargetedWithPending(mplsLdpTargetedDraft(ldp), { ipv4: "2001:db8::1", ipv6: "" });
+    assert.equal(mplsLdpTargetedProblem(ldp, bad, RANGES)?.key, "targetedAddressInvalid");
+  });
+});
 
 describe("deletes", () => {
   it("removes LDP and MPLS", () => {

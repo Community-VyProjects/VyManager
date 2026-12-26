@@ -2060,6 +2060,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                           onChange={(peers) => updateParams({ confederation: { ...params.confederation, peers } })}
                           draft={params.confederation.peersInput}
                           onDraftChange={(peersInput) => updateParams({ confederation: { ...params.confederation, peersInput } })}
+                          compareKey={wholeText}
                           placeholder={t("eg", { value: "65001" })}
                           addLabel={tc("addValue", { label: t("content.params.confederationPeers") })}
                           removeLabel={(value) => tc("removeValue", { value })}

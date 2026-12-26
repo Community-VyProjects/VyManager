@@ -316,6 +316,12 @@ describe("global settings", () => {
     assert.deepEqual(globalOps(stored, globalDraftFromConfig(stored), V15), []);
   });
 
+  it("ignores a typed name server that is a listed one in another spelling", () => {
+    const draft = { ...globalDraftFromConfig(stored), pendingNameServer: " 2001:DB8:0::2 " };
+    assert.deepEqual(globalOps(stored, draft, V15), []);
+    assert.equal(globalProblem(stored, draft, V15), null);
+  });
+
   it("diffs every leaf on 1.5 and clears each with its delete", () => {
     const draft = {
       ...globalDraftFromConfig(stored),
@@ -381,6 +387,9 @@ describe("shared networks", () => {
     draft.subnet.subnet = "2001:db8::/64";
     draft.subnet.subnetId = nextSubnetId(cfg);
     draft.subnet.interface = "eth1";
+    assert.equal(networkCreateProblem(cfg, draft, V15), null);
+    // An option value typed in another spelling of a listed one is not a second value.
+    draft.options.pending["name-server"] = "2001:DB8:0::53";
     assert.equal(networkCreateProblem(cfg, draft, V15), null);
     assert.deepEqual(networkCreateOps(cfg, draft, V15), [
       { op: "set_shared_network", value: "LAN" },
@@ -862,6 +871,10 @@ describe("static mappings", () => {
       staticMappingProblem(cfg, sub, null, { ...add, mac: "aa:bb:cc:dd:ee:ff", pendingAddress: "2001:db8::5" }, V15),
       null,
     );
+    // A listed address or prefix typed in another spelling is not a second value, so no duplicate is raised.
+    const listed = { ...add, mac: "aa:bb:cc:dd:ee:ff", ipv6Addresses: ["2001:db8::5"], ipv6Prefixes: ["2001:db8:1::/64"] };
+    assert.equal(staticMappingProblem(cfg, sub, null, listed, V15), staticMappingProblem(cfg, sub, null, { ...listed, pendingAddress: "2001:DB8:0::5", pendingPrefix: "2001:DB8:1:0::/64" }, V15));
+    assert.notEqual(staticMappingProblem(cfg, sub, null, { ...listed, pendingAddress: "2001:DB8:0::5", pendingPrefix: "2001:DB8:1:0::/64" }, V15)?.key, "duplicate");
     assert.equal(staticMappingProblem({ ...cfg, disabled: true }, sub, null, add, V15), null);
     assert.equal(staticMappingProblem(cfg, sub, null, { ...add, name: "host1" }, V15)?.key, "exists");
     assert.equal(staticMappingProblem(cfg, sub, null, { ...add, name: "Host1", mac: "a", pendingAddress: "2001:db8::5" }, V15), null);

@@ -43,6 +43,7 @@ import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "../validators/int
 import { isFqdn, isIPAddress, isIPPrefix } from "../validators/ip-address";
 import { isIPv4Address, ipv4ToNumber } from "../validators/ipv4-address";
 import { isIPv6LinkLocal } from "../validators/ipv6-link-local";
+import { withPendingValue } from "../multi-value-pending";
 
 /** Placeholder the API returns instead of a stored secret. */
 export const MASKED_SECRET = "***";
@@ -229,20 +230,18 @@ export interface InterfaceDrafts {
 
 export const NO_INTERFACE_DRAFTS: InterfaceDrafts = { addresses: "", eui64: "" };
 
-const withDraft = (values: string[], draft: string) => (draft.trim() ? [...values, draft] : values);
-
-/** The interface form with each pending add-box text appended to its list. */
+/** The interface form with each pending add-box text merged into its list. */
 export function interfaceWithDrafts(form: InterfaceForm, drafts: InterfaceDrafts): InterfaceForm {
   return {
     ...form,
-    addresses: withDraft(form.addresses, drafts.addresses),
-    ipv6: { ...form.ipv6, eui64: withDraft(form.ipv6.eui64, drafts.eui64) },
+    addresses: withPendingValue(form.addresses, drafts.addresses),
+    ipv6: { ...form.ipv6, eui64: withPendingValue(form.ipv6.eui64, drafts.eui64) },
   };
 }
 
-/** The peer form with the pending allowed-ips add-box text appended. */
+/** The peer form with the pending allowed-ips add-box text merged in. */
 export function peerWithDraft(form: PeerForm, allowedIpsDraft: string): PeerForm {
-  return { ...form, allowedIps: withDraft(form.allowedIps, allowedIpsDraft) };
+  return { ...form, allowedIps: withPendingValue(form.allowedIps, allowedIpsDraft) };
 }
 
 // ============================================================================

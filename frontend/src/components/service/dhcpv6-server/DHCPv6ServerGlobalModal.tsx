@@ -26,6 +26,7 @@ import {
   globalDraftFromConfig,
   globalProblem,
   type GlobalDraft,
+  valueKey,
 } from "@/lib/api/dhcpv6-server-save-ops";
 import type { ApiError } from "@/lib/types/api";
 import { NumberField } from "@/components/ui/number-field";
@@ -106,6 +107,7 @@ export function DHCPv6ServerGlobalModal({ open, onOpenChange, config, capabiliti
             onChange={(nameServers) => update({ nameServers })}
             draft={draft.pendingNameServer}
             onDraftChange={(pendingNameServer) => update({ pendingNameServer })}
+            compareKey={valueKey}
             addLabel={tc("addValue", { label: nameServersLabel })}
             removeLabel={(v) => tc("removeValue", { value: v })}
           />

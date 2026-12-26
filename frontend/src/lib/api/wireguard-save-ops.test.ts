@@ -552,10 +552,10 @@ describe("drafts", () => {
   it("merges the text left in an add box into the saved list", () => {
     const form = interfaceForm(iface());
     const merged = interfaceWithDrafts(form, { addresses: " 10.0.9.1/24 ", eui64: "2001:db8::/64" });
-    assert.deepEqual(merged.addresses, ["10.0.0.1/24", " 10.0.9.1/24 "]);
+    assert.deepEqual(merged.addresses, ["10.0.0.1/24", "10.0.9.1/24"]);
     assert.deepEqual(merged.ipv6.eui64, ["2001:db8::/64"]);
     assert.deepEqual(interfaceWithDrafts(form, NO_INTERFACE_DRAFTS), form);
-    assert.deepEqual(peerWithDraft(peerForm(peer()), " 10.0.0.9/32").allowedIps, ["10.0.0.2/32", " 10.0.0.9/32"]);
+    assert.deepEqual(peerWithDraft(peerForm(peer()), " 10.0.0.9/32").allowedIps, ["10.0.0.2/32", "10.0.0.9/32"]);
     assert.deepEqual(peerWithDraft(peerForm(peer()), "  ").allowedIps, ["10.0.0.2/32"]);
   });
 

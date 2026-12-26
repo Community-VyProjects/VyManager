@@ -22,7 +22,7 @@ import { NumberField } from "@/components/ui/number-field";
 import { sshService, type SSHCapabilities, type SSHConfig } from "@/lib/api/ssh";
 import { sshProblem, type SSHRanges } from "@/lib/api/ssh-save-ops";
 import { caughtMessage } from "@/lib/api-error";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
 import { canonicalAddress } from "@/lib/validators/ip-address";
 import { wholeText } from "@/lib/validators/number-range";
 import { useSSHProblemMessage } from "./ssh-form";
@@ -62,10 +62,7 @@ export function SSHConnectionModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const edit = <T,>(setter: (value: T) => void) => (value: T) => {
-    setter(value);
-    setError(null);
-  };
+  const edit = listEditor(() => setError(null));
 
   const handleOpenChange = (next: boolean) => {
     if (!next && submitting) return;
@@ -118,6 +115,7 @@ export function SSHConnectionModal({
             onChange={edit(setPorts)}
             draft={portDraft}
             onDraftChange={edit(setPortDraft)}
+            compareKey={wholeText}
             addLabel={tc("addValue", { label: t("content.ports") })}
             removeLabel={(value) => tc("removeValue", { value })}
           />
@@ -132,6 +130,7 @@ export function SSHConnectionModal({
             onChange={edit(setListenAddresses)}
             draft={listenDraft}
             onDraftChange={edit(setListenDraft)}
+            compareKey={canonicalAddress}
             addLabel={tc("addValue", { label: t("content.listenAddresses") })}
             removeLabel={(value) => tc("removeValue", { value })}
           />

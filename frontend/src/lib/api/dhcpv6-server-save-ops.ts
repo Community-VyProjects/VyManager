@@ -13,6 +13,7 @@ import type {
 } from "./dhcpv6-server";
 import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { canonicalPrefix } from "../validators/ip-address";
+import { withPendingValue } from "../multi-value-pending";
 
 // ============================================================================
 // Core helpers
@@ -78,13 +79,13 @@ function multi(
   for (const [k, value] of wanted) if (!stored.has(k)) push(ops, setOp, [...parts, value]);
 }
 
-/** Trimmed, non-empty values; `pending` is add-box text typed but not added. */
+/** Trimmed, non-empty values; `pending` is add-box text typed but not added, compared by `valueKey`. */
 function list(values: string[], pending = ""): string[] {
-  return [...values, pending].map(text).filter(Boolean);
+  return withPendingValue(values, pending, valueKey).map(text).filter(Boolean);
 }
 
 /** One spelling per address, prefix or name: IPv6 lowercased and expanded, names lowercased. */
-function valueKey(value: string): string {
+export function valueKey(value: string): string {
   return canonicalPrefix(text(value));
 }
 

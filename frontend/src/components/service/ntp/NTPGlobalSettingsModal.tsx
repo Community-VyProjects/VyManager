@@ -19,6 +19,7 @@ import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { canonicalPrefix } from "@/lib/validators/ip-address";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Loader2, X } from "lucide-react";
 import { ntpService, type NTPCapabilities, type NTPConfig } from "@/lib/api/ntp";
@@ -31,7 +32,7 @@ import {
 } from "@/lib/api/ntp-save-ops";
 import { thrownMessage } from "@/lib/api-error";
 import { ALL_INTERFACES, useLeapSecondLabels, useTimestampLabels } from "./ntp-form";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
 
 interface NTPGlobalSettingsModalProps {
   open: boolean;
@@ -59,6 +60,7 @@ export function NTPGlobalSettingsModal({
   const [sourceDraft, setSourceDraft] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const editList = listEditor(() => setError(null));
 
   const features = capabilities.features;
   const stratumRange = ntpRange(capabilities, "local_stratum");
@@ -94,10 +96,10 @@ export function NTPGlobalSettingsModal({
   const handleSubmit = async () => {
     const next: NTPSettingsDraft = {
       ...draft,
-      listenAddresses: withPendingValue(draft.listenAddresses, listenDraft),
-      allowClients: withPendingValue(draft.allowClients, allowDraft),
+      listenAddresses: withPendingValue(draft.listenAddresses, listenDraft, canonicalPrefix),
+      allowClients: withPendingValue(draft.allowClients, allowDraft, canonicalPrefix),
       sourceAddresses: features.source_address.supported
-        ? withPendingValue(draft.sourceAddresses, sourceDraft)
+        ? withPendingValue(draft.sourceAddresses, sourceDraft, canonicalPrefix)
         : draft.sourceAddresses,
     };
     const problem = ntpSettingsProblem(config, next, capabilities);
@@ -134,10 +136,8 @@ export function NTPGlobalSettingsModal({
             values={draft.listenAddresses}
             onChange={(listenAddresses) => update({ listenAddresses })}
             draft={listenDraft}
-            onDraftChange={(text) => {
-              setListenDraft(text);
-              setError(null);
-            }}
+            onDraftChange={editList(setListenDraft)}
+            compareKey={canonicalPrefix}
           />
 
           <MultiValueInput
@@ -147,10 +147,8 @@ export function NTPGlobalSettingsModal({
             values={draft.allowClients}
             onChange={(allowClients) => update({ allowClients })}
             draft={allowDraft}
-            onDraftChange={(text) => {
-              setAllowDraft(text);
-              setError(null);
-            }}
+            onDraftChange={editList(setAllowDraft)}
+            compareKey={canonicalPrefix}
           />
 
           <Separator />
@@ -246,10 +244,8 @@ export function NTPGlobalSettingsModal({
               values={draft.sourceAddresses}
               onChange={(sourceAddresses) => update({ sourceAddresses })}
               draft={sourceDraft}
-              onDraftChange={(text) => {
-                setSourceDraft(text);
-                setError(null);
-              }}
+              onDraftChange={editList(setSourceDraft)}
+              compareKey={canonicalPrefix}
             />
           )}
 

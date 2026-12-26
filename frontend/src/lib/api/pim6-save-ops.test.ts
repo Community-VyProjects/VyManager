@@ -31,6 +31,8 @@ import {
   type Pim6Interface,
   type Pim6RpAddress,
 } from "./pim6";
+import { withPendingValue } from "../multi-value-pending";
+import { canonicalPrefix } from "../validators/ip-address";
 
 const CAPS: Pick<Pim6Capabilities, "ranges"> = {
   ranges: {
@@ -548,11 +550,11 @@ describe("screens", () => {
 
   it("adds a typed-but-not-added value on save or blocks it", () => {
     const modal = read("Pim6InterfaceModal.tsx");
-    assert.ok(modal.includes("pim6JoinsForGroups(mldJoins, withPendingValue(joinGroups, pendingJoinGroup))"));
-    assert.ok(modal.includes("sources: withPendingValue(join.sources, pendingSource(join.group)),"));
+    assert.ok(modal.includes("pim6JoinsForGroups(mldJoins, withPendingValue(joinGroups, pendingJoinGroup, canonicalPrefix))"));
+    assert.ok(modal.includes("sources: withPendingValue(join.sources, pendingSource(join.group), canonicalPrefix),"));
     assert.ok(modal.includes("values={join.sources}"));
     assert.ok(modal.includes("draft={pendingSource(join.group)}"));
-    assert.ok(read("Pim6RpAddressModal.tsx").includes("const saved = withPendingValue(groups, pendingGroup);"));
+    assert.ok(read("Pim6RpAddressModal.tsx").includes("const saved = withPendingValue(groups, pendingGroup, canonicalPrefix);"));
     // A removed join group takes its source add-box text with it, so adding it back starts empty.
     assert.ok(modal.includes("setPendingSources((prev) => Object.fromEntries(Object.entries(prev).filter(([group]) => groups.includes(group))));"));
     // A join group is free text (`constructor`), so its add-box text is only read as an own key.
@@ -713,5 +715,19 @@ describe("padded whole numbers", () => {
     assert.deepEqual(pim6RpOps({ ...RP_LIST, prefix_list6: "007" }, { ...RP_LIST, prefix_list6: "7" }), [
       { op: "set_rp_address_prefix_list6", value: `${RP_LIST.address},7` },
     ]);
+  });
+});
+
+describe("PIM6 add boxes", () => {
+  it("add nothing for a listed group or source typed in another spelling, so Save sees no duplicate", () => {
+    const base = ifaceDraft().mld!;
+    const groups = withPendingValue([G], "FF0E:0::1:3", canonicalPrefix);
+    const sources = withPendingValue([S1], "2001:DB8:0::10", canonicalPrefix);
+    assert.deepEqual([groups, sources], [[G], [S1]]);
+    assert.equal(pim6InterfaceProblem(IFACE, ifaceDraft({ mld: { ...base, joins: groups.map((group) => ({ group, sources })) } }), CAPS), null);
+    const rpGroups = withPendingValue(RP_GROUPS.groups, "FF0E:0::/16", canonicalPrefix);
+    assert.equal(rpGroups, RP_GROUPS.groups);
+    assert.equal(pim6RpProblem(null, { ...RP_GROUPS, groups: rpGroups }, []), null);
+    assert.deepEqual(pim6RpProblem(null, { ...RP_GROUPS, groups: withPendingValue(RP_GROUPS.groups, "FF0E:0::/16") }, []), { key: "groupExists" });
   });
 });

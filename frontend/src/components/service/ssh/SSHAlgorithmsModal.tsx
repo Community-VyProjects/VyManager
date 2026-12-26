@@ -19,6 +19,7 @@ import { sshProblem, type SSHRanges } from "@/lib/api/ssh-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { SSHAlgorithmSelect } from "./SSHAlgorithmSelect";
 import { useSSHProblemMessage } from "./ssh-form";
+import { listEditor } from "@/lib/multi-value-pending";
 
 interface SSHAlgorithmsModalProps {
   open: boolean;
@@ -51,10 +52,7 @@ export function SSHAlgorithmsModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const edit = (setter: (value: string[]) => void) => (value: string[]) => {
-    setter(value);
-    setError(null);
-  };
+  const edit = listEditor(() => setError(null));
 
   const handleOpenChange = (next: boolean) => {
     if (!next && submitting) return;

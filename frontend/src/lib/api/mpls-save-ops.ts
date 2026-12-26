@@ -14,6 +14,7 @@ import { flag, leaf } from "./pim-save-ops";
 import { canonicalPrefix, isFamilyAddress } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv6Address } from "../validators/ipv6-address";
+import { withPendingValue } from "../multi-value-pending";
 
 /** What GET /config returns for a stored neighbor password. Never sent back. */
 export const MASKED_SECRET = "***";
@@ -228,6 +229,23 @@ export function mplsLdpTargetedDraft(ldp: MplsLdpConfig): MplsLdpTargetedDraft {
       hello_interval: text(stored.hello_interval),
     };
   };
+  return { ipv4: family("ipv4"), ipv6: family("ipv6") };
+}
+
+/** The add-box text of each family's address list. */
+export type MplsLdpTargetedPending = Record<MplsFamily, string>;
+
+export const NO_TARGETED_PENDING: MplsLdpTargetedPending = { ipv4: "", ipv6: "" };
+
+/** The draft with each family's add-box text merged into its addresses, compared as the save check compares them. */
+export function mplsLdpTargetedWithPending(
+  draft: MplsLdpTargetedDraft,
+  pending: MplsLdpTargetedPending,
+): MplsLdpTargetedDraft {
+  const family = (f: MplsFamily): MplsTargetedDraft => ({
+    ...draft[f],
+    addresses: withPendingValue(draft[f].addresses, pending[f], canonicalPrefix),
+  });
   return { ipv4: family("ipv4"), ipv6: family("ipv6") };
 }
 

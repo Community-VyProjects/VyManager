@@ -20,6 +20,8 @@ import {
 } from "./ntp-save-ops";
 import { ntpService, type BatchOperation, type NTPCapabilities, type NTPConfig, type NTPServer } from "./ntp";
 import { apiClient } from "./client";
+import { withPendingValue } from "../multi-value-pending";
+import { canonicalPrefix } from "../validators/ip-address";
 
 const FEATURE = { supported: true, description: "" };
 const OFF = { supported: false, description: "" };
@@ -528,6 +530,20 @@ describe("client", () => {
       });
     } finally {
       stub.restore();
+    }
+  });
+});
+
+describe("NTP address add boxes", () => {
+  it("add nothing for a listed address typed in another spelling, so Save sees no duplicate", () => {
+    // The modal merges each add box by the key the save check and the diff compare by.
+    for (const list of ["listenAddresses", "allowClients", "sourceAddresses"] as const) {
+      const listed = list === "allowClients" ? ["2001:db8::/32"] : ["2001:db8::1"];
+      const typed = listed[0].toUpperCase().replace("::", ":0::");
+      const merged = withPendingValue(listed, typed, canonicalPrefix);
+      assert.equal(merged, listed, list);
+      assert.notEqual(ntpSettingsProblem(STORED, settings({ [list]: merged }), V15)?.key, "addressDuplicate", list);
+      assert.equal(ntpSettingsProblem(STORED, settings({ [list]: withPendingValue(listed, typed) }), V15)?.key, "addressDuplicate", list);
     }
   });
 });

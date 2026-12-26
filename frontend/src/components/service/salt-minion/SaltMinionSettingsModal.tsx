@@ -32,7 +32,7 @@ import {
 } from "@/lib/api/salt-minion-save-ops";
 import type { NumberRange } from "@/lib/validators/number-range";
 import { canonicalAddress } from "@/lib/validators/ip-address";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
 import { caughtMessage } from "@/lib/api-error";
 
 interface SaltMinionSettingsModalProps {
@@ -59,6 +59,7 @@ export function SaltMinionSettingsModal({
   const [pendingMaster, setPendingMaster] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const editList = listEditor(() => setError(null));
 
   const update = (patch: Partial<SaltMinionDraft>) => {
     setDraft((prev) => ({ ...prev, ...patch }));
@@ -109,10 +110,8 @@ export function SaltMinionSettingsModal({
             values={draft.masters}
             onChange={(masters) => update({ masters })}
             draft={pendingMaster}
-            onDraftChange={(text) => {
-              setPendingMaster(text);
-              setError(null);
-            }}
+            onDraftChange={editList(setPendingMaster)}
+            compareKey={canonicalAddress}
             disabled={submitting}
           />
 

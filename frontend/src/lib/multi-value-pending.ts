@@ -22,3 +22,16 @@ export function withPendingValue(
 export function withPendingAddress<T extends { addresses: string[]; addressInput: string }>(form: T): T {
   return { ...form, addresses: withPendingValue(form.addresses, form.addressInput), addressInput: "" };
 }
+
+/**
+ * Wraps the setters of a chip list and of its add-box text so that an edit also drops the
+ * last save-check error, which may have been about that list:
+ * `const editList = listEditor(() => setError(null))`, then `onChange={editList(setValues)}`
+ * and `onDraftChange={editList(setPending)}`.
+ */
+export function listEditor(clearError: () => void): <T>(set: (value: T) => void) => (value: T) => void {
+  return (set) => (value) => {
+    set(value);
+    clearError();
+  };
+}

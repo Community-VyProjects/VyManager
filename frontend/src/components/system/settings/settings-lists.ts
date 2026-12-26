@@ -10,12 +10,3 @@ import { wholeText } from "@/lib/validators/number-range";
 export function entryText(text: string, numeric: boolean): string {
   return numeric ? wholeText(text) : text.trim();
 }
-
-/**
- * Fold a typed-but-not-added value into the list. A blank draft, or one
- * already in the list, leaves the list as is.
- */
-export function listWithDraft(items: string[], draft: string): string[] {
-  const text = draft.trim();
-  return text && !items.includes(text) ? [...items, text] : items;
-}

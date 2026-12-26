@@ -215,6 +215,23 @@ describe("settings", () => {
     ]);
   });
 
+  it("ignores add-box text that is a listed value in another spelling, negation included", () => {
+    for (const listed of ["2001:db8::/32", "!2001:db8::/32"]) {
+      const draft = settings({ allowFrom: ["192.0.2.0/24", listed] });
+      const pending = { allowFrom: listed.toUpperCase().replace("::", ":0::") };
+      assert.deepEqual(settingsOps(STORED, draft, V15, pending), settingsOps(STORED, draft, V15));
+      assert.deepEqual(settingsProblem(STORED, draft, V15, pending), settingsProblem(STORED, draft, V15));
+    }
+    // A negated prefix is not the plain one.
+    const both = settingsOps(STORED, settings({ allowFrom: ["192.0.2.0/24", "2001:db8::/32"] }), V15, { allowFrom: "!2001:db8::/32" });
+    assert.ok(both.some((op) => op.value === "!2001:db8::/32"));
+    // Record values: an address by its canonical form, a name server by its lowercased name.
+    assert.deepEqual(authDomainOps(AUTH, auth((d) => {
+      d.records.aaaa[0].pending = "2001:DB8:0::1";
+      d.records.ns[0].pending = d.records.ns[0].values[0].toUpperCase();
+    })), []);
+  });
+
   it("sets, replaces and deletes single leaves and flags", () => {
     assert.deepEqual(
       settingsOps(STORED, settings({ port: "", cacheSize: "100", dnssec: "", system: true, noServeRfc1918: false }), V15),

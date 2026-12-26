@@ -145,6 +145,7 @@ export function GroupModal({ open, onOpenChange, onSuccess, group, config, capab
             onChange={(next) => set({ members: joinInterfaceMembers(names, next) })}
             draft={drafts.members}
             onDraftChange={setPending}
+            compareKey={entry.members?.key}
             placeholder={t("memberPlaceholders.interfaceGroup")}
             disabled={saving}
           />
@@ -334,6 +335,7 @@ export function GroupModal({ open, onOpenChange, onSuccess, group, config, capab
                     onChange={(members) => set({ members })}
                     draft={drafts.members}
                     onDraftChange={setPending}
+                    compareKey={entry.members.key}
                     placeholder={t(`memberPlaceholders.${entry.message}`)}
                     disabled={saving}
                   />

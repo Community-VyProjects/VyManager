@@ -18,7 +18,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import type { PimRpAddress } from "@/lib/api/pim";
 import { pimProblemArgs, pimRpProblem, type PimProblem } from "@/lib/api/pim-save-ops";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
 import type { ApiError } from "@/lib/types/api";
 
 interface PimRpAddressModalProps {
@@ -60,10 +60,7 @@ export function PimRpAddressModal({
   };
 
   /** A list edit (chip added or removed, add-box text typed) clears the last save-check error. */
-  const editList = <T,>(set: (value: T) => void) => (value: T) => {
-    set(value);
-    setError(null);
-  };
+  const editList = listEditor(() => setError(null));
 
   const handleSubmit = async () => {
     // A group typed but not added with + is saved too, not dropped.

@@ -36,6 +36,7 @@ import {
   staticMappingProblem,
   type MappingIdentity,
   type StaticMappingDraft,
+  valueKey,
 } from "@/lib/api/dhcpv6-server-save-ops";
 import type { ApiError } from "@/lib/types/api";
 import { SubnetPicker, TextField, useProblemText } from "./DHCPv6ServerFields";
@@ -183,6 +184,7 @@ export function DHCPv6ServerStaticMappingModal({
             onChange={(ipv6Addresses) => update({ ipv6Addresses })}
             draft={draft.pendingAddress}
             onDraftChange={(pendingAddress) => update({ pendingAddress })}
+            compareKey={valueKey}
             addLabel={tc("addValue", { label: addressesLabel })}
             removeLabel={(v) => tc("removeValue", { value: v })}
           />
@@ -193,6 +195,7 @@ export function DHCPv6ServerStaticMappingModal({
             onChange={(ipv6Prefixes) => update({ ipv6Prefixes })}
             draft={draft.pendingPrefix}
             onDraftChange={(pendingPrefix) => update({ pendingPrefix })}
+            compareKey={valueKey}
             addLabel={tc("addValue", { label: prefixesLabel })}
             removeLabel={(v) => tc("removeValue", { value: v })}
           />

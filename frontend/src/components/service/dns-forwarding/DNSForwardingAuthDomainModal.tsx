@@ -37,6 +37,7 @@ import {
   type MultiRecordType,
   type RecordType,
   type SingleRecordType,
+  multiRecordKey,
 } from "@/lib/api/dns-forwarding-save-ops";
 import type { ApiError } from "@/lib/types/api";
 import { NumberField } from "@/components/ui/number-field";
@@ -256,6 +257,7 @@ export function DNSForwardingAuthDomainModal({
         onChange={(values) => patchRow(type, index, { values })}
         draft={row.pending}
         onDraftChange={(pending) => patchRow(type, index, { pending })}
+        compareKey={multiRecordKey(type)}
         addLabel={tc("addValue", { label })}
         removeLabel={(value) => tc("removeValue", { value })}
       />

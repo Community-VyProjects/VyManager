@@ -251,6 +251,8 @@ interface IpFieldsProps {
   disabled: boolean;
   drafts: Pick<SubDrafts, "eui64">;
   onDraftsChange: (patch: Pick<SubDrafts, "eui64">) => void;
+  /** The compare key of the EUI-64 prefixes, for a caller whose save compares them by one. */
+  eui64Key?: (value: string) => string;
   defaultTexts?: IpDefaultTexts;
 }
 
@@ -263,7 +265,7 @@ function adjustMssPlaceholder(t: T, caps: IpLeafCapabilities | null): string | u
   });
 }
 
-export function IpFields({ idPrefix, form, onChange, caps, disabled, drafts, onDraftsChange, defaultTexts }: IpFieldsProps) {
+export function IpFields({ idPrefix, form, onChange, caps, disabled, drafts, onDraftsChange, eui64Key, defaultTexts }: IpFieldsProps) {
   const t = useTranslations("ethernet");
   const tc = useTranslations("common");
   const ip = form.ip;
@@ -328,6 +330,7 @@ export function IpFields({ idPrefix, form, onChange, caps, disabled, drafts, onD
           onChange={(address_eui64) => setIpv6({ address_eui64 })}
           draft={drafts.eui64}
           onDraftChange={(eui64) => onDraftsChange({ eui64 })}
+          compareKey={eui64Key}
           placeholder="2001:db8::/64"
           addLabel={tc("addValue", { label: eui64Label })}
           removeLabel={(value) => tc("removeValue", { value })}

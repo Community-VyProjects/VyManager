@@ -30,7 +30,7 @@ import {
 } from "@/lib/api/pim-save-ops";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
 import type { ApiError } from "@/lib/types/api";
 import type { NumberRange } from "@/lib/validators/number-range";
 
@@ -128,10 +128,7 @@ export function PimInterfaceModal({
   };
 
   /** A list edit (chip added or removed, add-box text typed) clears the last save-check error. */
-  const editList = <T,>(set: (value: T) => void) => (value: T) => {
-    set(value);
-    setError(null);
-  };
+  const editList = listEditor(() => setError(null));
 
   // IGMP joins (draft edits, saved with the form). A join group is a tag with its own source list.
   const joinGroups = igmpJoins.map((j) => j.group);

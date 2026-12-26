@@ -610,6 +610,10 @@ describe("parameters", () => {
     const typed = { ...form, confederation: { ...form.confederation, peersInput: " 065103 " } };
     assert.deepEqual(bgpParametersOps(parameters({ confederation }), typed), [{ op: "set_parameters_confederation_peers", value: "65103" }]);
     assert.equal(bgpParametersProblem(bgpConfig({ parameters: parameters({ confederation }) }), typed, RANGES), null);
+    // A listed peer typed with a leading zero is that peer: nothing is sent.
+    const padded = { ...form, confederation: { ...form.confederation, peersInput: "065101" } };
+    assert.deepEqual(bgpParametersOps(parameters({ confederation }), padded), []);
+    assert.equal(bgpParametersProblem(bgpConfig({ parameters: parameters({ confederation }) }), padded, RANGES), null);
     const bad = { ...form, confederation: { ...form.confederation, peersInput: "0" } };
     assert.deepEqual(bgpParametersProblem(bgpConfig(), bad, RANGES), {
       key: "content.params.confederationPeerInvalid", values: { value: "0", min: 1, max: 4294967294 },
