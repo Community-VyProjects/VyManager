@@ -1,6 +1,6 @@
 fastapi==0.168.4
 # FastAPI imports this and cannot run without it; nothing here uses it (telemetry is off in app.py).
-# Pinned because 1.46.0 breaks every request of an app built with FastAPI's defaults, as the tests build theirs.
+# Pinned so a new release cannot reach the tests and the image unseen: 1.46.0 broke every request on FastAPI 0.162.
 opentelemetry-api==1.45.2
 starlette==1.11.2
 uvicorn[standard]==0.58.0

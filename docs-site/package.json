@@ -52,7 +52,7 @@
     ]
   },
   "engines": {
-    "node": ">=20.0"
+    "node": ">=22.0"
   },
   "overrides": {
     "tinypool": "2.2.0",
@@ -61,7 +61,7 @@
     "launch-editor": "2.14.2",
     "fast-uri": "3.1.9",
     "postcss-selector-parser": "7.2.1",
-    "qs": "6.17.2",
+    "qs": "6.16.3",
     "serialize-javascript": "7.1.6",
     "js-yaml@4": "4.3.3",
     "uuid": "11.1.1",
