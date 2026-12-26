@@ -1382,3 +1382,13 @@ describe("the read gate", () => {
     }
   });
 });
+
+describe("the settings page's power actions", () => {
+  it("are offered only with POWER write", () => {
+    const page = readFileSync("src/app/settings/page.tsx", "utf8");
+    assert.match(page, /\{\(\{ hasWrite \}\) => <SettingsScreen hasWrite=\{hasWrite\} \/>\}/);
+    for (const name of ["Reboot", "Poweroff"]) {
+      assert.match(page, new RegExp(`\\{hasWrite && \\(\\s*<CardContent>\\s*<Button[^>]*?onClick=\\{\\(\\) => set${name}ModalOpen\\(true\\)\\}`), name);
+    }
+  });
+});
