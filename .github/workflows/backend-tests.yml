@@ -11,9 +11,10 @@ on:
   # No paths filter: the tests read files all over the repository (backend
   # sources, the installer, compose files, docs), so any change can break them.
   pull_request:
-  push:
-    branches:
-      - beta
+  # The image workflows call this before they tag an image: on every push to
+  # beta or test-publish, every release tag and every night. So there is no
+  # push trigger here.
+  workflow_call:
 
 jobs:
   pytest:
