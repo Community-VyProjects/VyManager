@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
 from vyos_builders.traffic_engineering import TrafficEngineeringBatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.traffic_engineering import TrafficEngineeringMapper, traffic_engineering_versions
@@ -89,9 +90,6 @@ def test_1_4_rejects_every_op(version, method, args, op, path):
         ("set_admin_group_bit_position", ("gold", "+1"), "Bit position must be a number from 0 to 31"),
         ("set_admin_group_bit_position", ("gold", "١"), "Bit position must be a number from 0 to 31"),
         ("set_admin_group_bit_position", ("gold", ""), "Bit position must be a number from 0 to 31"),
-        # The lab takes a leading zero; the shared number check refuses it.
-        ("set_admin_group_bit_position", ("gold", "07"), "Bit position must be a number from 0 to 31"),
-        ("set_interface_metric", ("eth0", "0001"), "Metric must be a number from 1 to 4294967295"),
         ("set_interface", ("",), "interface must be an interface name"),
         ("set_interface", ("eth0 ",), "interface must be an interface name"),
         ("set_interface", ("eth0,1",), "interface must be an interface name"),
@@ -125,9 +123,11 @@ def test_rejects_values_the_device_rejects(method, args, detail):
 @pytest.mark.parametrize(
     "method, args",
     [
-        # The interface tag takes any existing interface (regex OR
-        # interface-exists): QinQ and host interfaces outside the regex included.
-        ("set_admin_group_bit_position", ("gold", "7")),
+        # The lab numeric validator takes leading zeros. The interface tag
+        # takes any existing interface (regex OR interface-exists): QinQ and
+        # host interfaces outside the regex included.
+        ("set_admin_group_bit_position", ("gold", "07")),
+        ("set_interface_metric", ("eth0", "0001")),
         ("set_interface", ("pim6reg",)),
         ("set_interface", ("pod-web_1",)),
         ("set_interface", ("eth0.10.20",)),
@@ -229,18 +229,15 @@ def test_every_builder_op_has_a_golden_row():
     assert ops == {case[0] for case in CASES}
 
 
-@pytest.mark.parametrize("bad", ["eth 0", "eth0,x", "eth'0", 'eth"0', "eth\n0", "eth0\x00", ""])
-@pytest.mark.parametrize("method", ["set_interface", "delete_interface"])
-def test_interface_node_refuses_a_name_that_is_not_one_cli_word(method, bad):
-    builder = TrafficEngineeringBatchBuilder(version="1.5")
-    with pytest.raises(ValueError, match="^interface must be an interface name$"):
-        getattr(builder, method)(bad)
-    assert builder.get_operations() == []
+INTERFACE_ROWS = interface_rows(TrafficEngineeringBatchBuilder, CASES, versions=("1.5",))
 
 
-@pytest.mark.parametrize("iface", ["pim6reg", "eth0.100", "pod-test"])
-@pytest.mark.parametrize("method", ["set_interface", "delete_interface"])
-def test_interface_node_takes_any_existing_interface(method, iface):
-    builder = TrafficEngineeringBatchBuilder(version="1.5")
-    getattr(builder, method)(iface)
-    assert builder.get_operations()[0]["path"][-2:] == ["interface", iface]
+@pytest.mark.parametrize(
+    "version, method, args, index", INTERFACE_ROWS, ids=[f"{row[0]}-{row[1]}-{row[3]}" for row in INTERFACE_ROWS]
+)
+def test_interface_name_is_checked_on_every_op(version, method, args, index):
+    check_interface_argument(TrafficEngineeringBatchBuilder, version, method, args, index)
+
+
+def test_every_interface_op_is_in_the_interface_rows():
+    assert {row[1] for row in INTERFACE_ROWS} == interface_ops(TrafficEngineeringBatchBuilder)

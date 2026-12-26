@@ -293,3 +293,23 @@ def test_routes_check_the_bfd_permission(monkeypatch, method, path, kind):
     resp = getattr(TestClient(app), method)(path, **kwargs)
     assert resp.status_code == 403, resp.text
     assert seen == [(kind, FeatureGroup.BFD)]
+
+
+@pytest.mark.parametrize("name", ["eth 0", "eth'0", 'eth"0', "eth0,x", "eth\u00e9"])
+def test_bad_source_interface_name_is_400(client, name):
+    """The mapper's ValueError is a 400 with its text, and nothing is committed."""
+    test_client, service = client
+    resp = _post(test_client, [
+        {"op": "set_peer", "value": "192.0.2.1"},
+        {"op": "set_peer_source_interface", "value": f"192.0.2.1,{name}"},
+    ])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "source interface must be an interface name"
+    assert service.executed == []
+
+
+def test_source_interface_delete_takes_no_name(client):
+    test_client, service = client
+    resp = _post(test_client, [{"op": "delete_peer_source_interface", "value": "192.0.2.1"}])
+    assert resp.status_code == 200, resp.text
+    assert service.executed == [[{"op": "delete", "path": BASE + ["peer", "192.0.2.1", "source", "interface"]}]]

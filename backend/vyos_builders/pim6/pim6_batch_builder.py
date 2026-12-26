@@ -18,7 +18,7 @@ from typing import Any, Dict, cast
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.pim6.pim6 import Pim6Mapper
 from vyos_builders.base import BatchBuilder
-from vyos_builders.value_checks import ipv6_address, number, prefix, prefix_list_name
+from vyos_builders.value_checks import ipv6_address, padded_number, prefix, prefix_list_name
 
 # Lab syntax bounds (protocols pim6, identical on 1.4 and 1.5).
 RANGES: Dict[str, Dict[str, int]] = {
@@ -38,7 +38,7 @@ _MULTICAST = ipaddress.IPv6Network("ff00::/8")
 
 
 def _number(key: str, value: str) -> str:
-    return number(key, str(value).strip(), RANGES[key])
+    return padded_number(key, str(value).strip(), RANGES[key])
 
 
 def _ipv6(label: str, value: str) -> str:

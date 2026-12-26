@@ -15,7 +15,7 @@ from typing import Any, Dict, List, cast
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.ospf.ospf import OspfMapper
 from vyos_builders.base import BatchBuilder
-from vyos_builders.value_checks import bfd_profile_name, choice, number, route_map_name
+from vyos_builders.value_checks import bfd_profile_name, choice, padded_number, route_map_name
 
 # area export-list / import-list and the access-list tag name an IPv4
 # access-list by number: the lab takes 0-4294967295.
@@ -27,7 +27,7 @@ def _route_map(value: str) -> str:
 
 
 def _access_list(value: str) -> str:
-    return number("access-list", str(value).strip(), ACCESS_LIST_NUMBER)
+    return padded_number("access-list", str(value).strip(), ACCESS_LIST_NUMBER)
 
 
 def _bfd_profile(value: str) -> str:

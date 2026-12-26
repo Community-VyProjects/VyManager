@@ -8,6 +8,7 @@ import inspect
 
 import pytest
 
+from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
 from vyos_builders.pim.pim_batch_builder import RANGES, PimBatchBuilder
 
 BASE = ["protocols", "pim"]
@@ -167,9 +168,6 @@ def test_every_op_has_a_golden_path():
     # A `protocols bfd profile` name is [-_a-zA-Z0-9]{1,32} on both labs.
     ("set_interface_bfd_profile", ("eth0", "a.b")),
     ("set_interface_bfd_profile", ("eth0", "x" * 33)),
-    # A leading zero is refused (the shared number check).
-    ("set_packets", ("010",)),
-    ("set_interface_hello", ("eth0", "030")),
 ])
 def test_bad_value_raises_before_any_op(method, args):
     builder = PimBatchBuilder("1.5")
@@ -188,37 +186,24 @@ def test_lab_interface_names_are_accepted(iface):
     assert builder.get_operations() == [{"op": "set", "path": BASE + ["interface", iface]}]
 
 
-BAD_INTERFACE_NAMES = ["eth 0", "eth0,x", "eth'0", 'eth"0', "eth\n0", "eth0\x00", " eth0", ""]
-# Every op whose first parameter is the interface, with its golden arguments.
-INTERFACE_OPS = [
-    (method, args)
-    for method, args, _op, _path in CASES
-    if list(inspect.signature(getattr(PimBatchBuilder, method)).parameters)[1:2] == ["iface"]
-]
+INTERFACE_ROWS = interface_rows(PimBatchBuilder, CASES)
 
 
-def test_interface_ops_cover_set_and_delete():
-    assert {method.split("_", 1)[0] for method, _args in INTERFACE_OPS} == {"set", "delete"}
-    assert len(INTERFACE_OPS) >= 30
+@pytest.mark.parametrize(
+    "version, method, args, index", INTERFACE_ROWS, ids=[f"{row[0]}-{row[1]}-{row[3]}" for row in INTERFACE_ROWS]
+)
+def test_interface_name_is_checked_on_every_op(version, method, args, index):
+    check_interface_argument(PimBatchBuilder, version, method, args, index)
 
 
-@pytest.mark.parametrize("version", ["1.4", "1.5"])
-@pytest.mark.parametrize("bad", BAD_INTERFACE_NAMES)
-@pytest.mark.parametrize("method, args", INTERFACE_OPS, ids=[method for method, _args in INTERFACE_OPS])
-def test_every_interface_op_refuses_a_name_that_is_not_one_cli_word(version, bad, method, args):
-    builder = PimBatchBuilder(version)
-    with pytest.raises(ValueError, match="^interface must be an interface name$"):
-        getattr(builder, method)(bad, *args[1:])
-    assert builder.get_operations() == []
+def test_every_interface_op_is_in_the_interface_rows():
+    assert {row[1] for row in INTERFACE_ROWS} == interface_ops(PimBatchBuilder)
 
 
-@pytest.mark.parametrize("version", ["1.4", "1.5"])
-@pytest.mark.parametrize("iface", ["pim6reg", "eth0.100", "pod-test"])
-@pytest.mark.parametrize("method, args", INTERFACE_OPS, ids=[method for method, _args in INTERFACE_OPS])
-def test_every_interface_op_takes_any_existing_interface(version, iface, method, args):
-    builder = PimBatchBuilder(version)
-    getattr(builder, method)(iface, *args[1:])
-    assert builder.get_operations()[0]["path"][:4] == BASE + ["interface", iface]
+def test_interface_rows_cover_set_and_delete():
+    methods = {row[1] for row in INTERFACE_ROWS}
+    assert {method.split("_", 1)[0] for method in methods} == {"set", "delete"}
+    assert len(methods) >= 30
 
 
 @pytest.mark.parametrize("prefix", ["224.0.0.0/4", "239.1.1.0/24", "232.1.1.1/32", "239.255.255.255/32"])
@@ -285,3 +270,14 @@ def test_builder_ops_take_named_parameters_for_comma_dispatch():
     builder = PimBatchBuilder("1.5")
     assert list(inspect.signature(builder.set_interface_igmp_join_source).parameters) == ["iface", "group", "source"]
     assert list(inspect.signature(builder.set_rp_address_group).parameters) == ["address", "group"]
+
+
+@pytest.mark.parametrize("method, args", [
+    ("set_packets", ("010",)),
+    ("set_interface_hello", ("eth0", "030")),
+])
+def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
+    # Both labs take `010` on a numeric leaf, and a numeric tag keeps the spelling it was created with.
+    builder = PimBatchBuilder("1.5")
+    getattr(builder, method)(*args)
+    assert builder.get_operations()[0]["path"][-1] == args[-1]

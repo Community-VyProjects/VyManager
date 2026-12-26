@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
 from vyos_builders.openfabric import OpenfabricBatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.openfabric import OpenfabricMapper, openfabric_versions
@@ -201,7 +202,6 @@ def test_capabilities_on_1_4_follow_a_mapper_with_the_paths(monkeypatch):
         ("set_domain_interface", ("fab1", "eth 1"), "interface must be an interface name"),
         ("set_domain_interface", ("fab1", "eth'1"), "interface must be an interface name"),
         ("set_domain_interface", ("fab1", ""), "interface must be an interface name"),
-        ("set_domain_interface_metric", ("fab1", "eth1", "05"), "metric must be a number from 0 to 16777215"),
         ("set_domain_password_md5", ("fab1", "pw'x"), "password must not contain a quote character"),
         ("delete_domain_interface", ("fab1", "eth1\n"), "interface must be an interface name"),
         ("set_domain_password_md5", ("fab1", "pw\n"), "password must not be empty or contain control characters"),
@@ -288,18 +288,26 @@ def test_removed_version_files_stay_removed():
     assert "MergedMapper" not in inspect.getsource(openfabric_versions)
 
 
-@pytest.mark.parametrize("bad", ["eth 0", "eth0,x", "eth'0", 'eth"0', "eth\n0", "eth0\x00", ""])
-@pytest.mark.parametrize("method", ["set_domain_interface", "delete_domain_interface"])
-def test_interface_node_refuses_a_name_that_is_not_one_cli_word(method, bad):
-    builder = OpenfabricBatchBuilder(version="1.5")
-    with pytest.raises(ValueError, match="^interface must be an interface name$"):
-        getattr(builder, method)("fab1", bad)
-    assert builder.get_operations() == []
+INTERFACE_ROWS = interface_rows(OpenfabricBatchBuilder, V15_CASES, versions=("1.5",))
 
 
-@pytest.mark.parametrize("iface", ["pim6reg", "eth0.100", "pod-test"])
-@pytest.mark.parametrize("method", ["set_domain_interface", "delete_domain_interface"])
-def test_interface_node_takes_any_existing_interface(method, iface):
+@pytest.mark.parametrize(
+    "version, method, args, index", INTERFACE_ROWS, ids=[f"{row[0]}-{row[1]}-{row[3]}" for row in INTERFACE_ROWS]
+)
+def test_interface_name_is_checked_on_every_op(version, method, args, index):
+    check_interface_argument(OpenfabricBatchBuilder, version, method, args, index)
+
+
+def test_every_interface_op_is_in_the_interface_rows():
+    assert {row[1] for row in INTERFACE_ROWS} == interface_ops(OpenfabricBatchBuilder)
+
+
+@pytest.mark.parametrize("method, args", [
+    ("set_domain_interface_metric", ("fab1", "eth1", "05")),
+    ("set_domain_fabric_tier", ("fab1", "03")),
+])
+def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
+    # Both labs take `010` on a numeric leaf, and a numeric tag keeps the spelling it was created with.
     builder = OpenfabricBatchBuilder(version="1.5")
-    getattr(builder, method)("fab1", iface)
-    assert builder.get_operations()[0]["path"][-2:] == ["interface", iface]
+    getattr(builder, method)(*args)
+    assert builder.get_operations()[0]["path"][-1] == args[-1]

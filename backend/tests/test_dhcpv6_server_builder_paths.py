@@ -540,3 +540,14 @@ def test_parse_reaches_the_router_model():
     assert parsed.configured is True
     assert parsed.log_level == "debug"
     assert parsed.preference == 10
+
+
+@pytest.mark.parametrize("method, args", [
+    ("set_preference", ("010",)),
+    ("set_subnet_lease_default", ("LAN", "2001:db8::/64", "03600")),
+])
+def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
+    # Both labs take `010` on a numeric leaf, and a numeric tag keeps the spelling it was created with.
+    builder = DHCPv6ServerBatchBuilder(version="1.5")
+    getattr(builder, method)(*args)
+    assert builder.get_operations()[0]["path"][-1] == args[-1]

@@ -9,7 +9,7 @@ import inspect
 
 import pytest
 
-from tests.interface_name_ops import check_interface_argument, interface_arguments, interface_ops
+from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
 from vyos_builders.ospfv3.ospfv3_batch_builder import RANGES, Ospfv3BatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.ospfv3 import Ospfv3Mapper
@@ -220,10 +220,6 @@ def test_paths_the_labs_lack_have_no_op(method):
     ("set_interface_bfd_profile", ("eth0", "P.1")),
     ("set_interface_bfd_profile", ("eth0", "P" * 33)),
     ("set_interface_bfd_profile", ("eth0", "")),
-    # A leading zero: the lab takes it, the shared number check does not.
-    ("set_interface_cost", ("eth0", "010")),
-    ("set_area", ("010",)),
-    ("set_interface_area", ("eth0", "00")),
     # Both labs refuse a quote in any value at set.
     ("set_area_export_list", ("1", "A'CL")),
     ("set_area_import_list", ("1", 'A"CL')),
@@ -350,9 +346,7 @@ def test_surrounding_whitespace_is_trimmed_before_the_shared_check(method, args,
     assert builder.get_operations() == [{"op": "set", "path": BASE + path}]
 
 
-INTERFACE_ROWS = [
-    (version, *row) for version in ("1.4", "1.5") for row in interface_arguments(Ospfv3BatchBuilder, CASES)
-]
+INTERFACE_ROWS = interface_rows(Ospfv3BatchBuilder, CASES)
 
 
 @pytest.mark.parametrize(
@@ -364,3 +358,15 @@ def test_interface_name_is_checked_on_every_op(version, method, args, index):
 
 def test_every_interface_op_is_in_the_interface_rows():
     assert {row[1] for row in INTERFACE_ROWS} == interface_ops(Ospfv3BatchBuilder)
+
+
+@pytest.mark.parametrize("method, args", [
+    ("set_interface_cost", ("eth0", "010")),
+    ("set_area", ("010",)),
+    ("set_interface_area", ("eth0", "00")),
+])
+def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
+    # Both labs take `010` on a numeric leaf, and a numeric tag keeps the spelling it was created with.
+    builder = Ospfv3BatchBuilder("1.5")
+    getattr(builder, method)(*args)
+    assert builder.get_operations()[0]["path"][-1] == args[-1]

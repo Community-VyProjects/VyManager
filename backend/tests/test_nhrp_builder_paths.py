@@ -287,8 +287,6 @@ def test_mtu_range(value, message):
     ("0", "Network ID must be a number from 1 to 4294967295"),
     ("4294967296", "Network ID must be a number from 1 to 4294967295"),
     ("abc", "Network ID must be a number from 1 to 4294967295"),
-    # The lab takes a leading zero; the shared number check refuses it.
-    ("007", "Network ID must be a number from 1 to 4294967295"),
     ("-1", "Network ID must be a number from 1 to 4294967295"),
     ("1.5", "Network ID must be a number from 1 to 4294967295"),
     ("٣", "Network ID must be a number from 1 to 4294967295"),
@@ -301,7 +299,7 @@ def test_network_id_range(value, message):
     assert builder.get_operations() == []
 
 
-@pytest.mark.parametrize("value", ["1", "7", "4294967295"])
+@pytest.mark.parametrize("value", ["1", "007", "4294967295"])
 def test_network_id_accepted(value):
     assert _run("1.5", "set_network_id", ("tun0", value)) == [("set", TUN + ["network-id", value])]
 

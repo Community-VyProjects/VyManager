@@ -16,7 +16,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, FrozenSet, Tuple
 
-from vyos_builders.value_checks import number as number_value
+from vyos_builders.value_checks import padded_number
 
 from ..base import BaseFeatureMapper
 
@@ -58,7 +58,7 @@ def domain_name(value: str) -> str:
 
 def number(value: str, key: str) -> str:
     """A lab `numeric --range` leaf, named as the CLI spells it."""
-    return number_value(key.replace("_", "-"), value, RANGES[key])
+    return padded_number(key.replace("_", "-"), value, RANGES[key])
 
 
 class OpenfabricMapper(BaseFeatureMapper):

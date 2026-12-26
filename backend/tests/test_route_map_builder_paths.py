@@ -754,3 +754,39 @@ def test_versions_package_has_no_1_4_file():
 def test_mapper_does_not_read_the_version():
     for cls in (RouteMapMapper, RouteMapMapperV1_5):
         assert not re.search(r"self\.version\b", inspect.getsource(cls))
+
+
+@pytest.mark.parametrize("method, args", [
+    ("delete_rule", ("RM", "010")),
+    ("set_metric", ("RM", "010", "+010")),
+    ("set_community_add", ("RM", "10", "0100:010")),
+    ("set_large_community_add", ("RM", "10", "0100:010:01")),
+    ("set_as_path_prepend", ("RM", "10", "065001 065002")),
+    ("set_extcommunity_rt", ("RM", "10", "0100:010")),
+    ("set_extcommunity_bandwidth", ("RM", "10", "0100")),
+    ("set_table", ("RM", "10", "010")),
+    ("set_match_evpn_vni", ("RM", "10", "0100")),
+    ("set_tag", ("RM", "10", "010")),
+])
+def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
+    # Both labs take `010` on a numeric leaf, and a numeric tag keeps the spelling it was created with.
+    builder = RouteMapBatchBuilder("1.5")
+    getattr(builder, method)(*args)
+    assert builder.get_operations()[0]["path"][-1] == args[-1]
+
+
+@pytest.mark.parametrize("value", ["eth0,eth1", "eth'0", 'eth"0', "eth 0", " eth0", "eth\n0", "eth0\x07", "eth\u00e9", ""])
+def test_match_interface_refuses_a_name_that_is_not_one_cli_word(value):
+    for version in (V14, "1.5"):
+        builder = RouteMapBatchBuilder(version)
+        with pytest.raises(ValueError, match="^match interface must be an interface name$"):
+            builder.set_match_interface(N, "10", value)
+        assert builder.get_operations() == []
+
+
+@pytest.mark.parametrize("value", ["pim6reg", "eth0.100", "pod-test", "eth99"])
+def test_match_interface_takes_any_existing_interface(value):
+    # The lab leaf takes its regex OR any existing interface (pim6reg, both labs).
+    for version in (V14, "1.5"):
+        builder = RouteMapBatchBuilder(version).set_match_interface(N, "10", value)
+        assert builder.get_operations()[0]["path"][-2:] == ["interface", value]

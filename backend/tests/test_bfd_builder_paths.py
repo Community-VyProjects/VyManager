@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.interface_name_ops import BAD_NAMES, check_interface_argument, interface_arguments, interface_ops
+from tests.interface_name_ops import BAD_NAMES, check_interface_argument, interface_ops, interface_rows
 from vyos_builders.bfd.bfd_batch_builder import BfdBatchBuilder
 
 PEER = "192.0.2.1"
@@ -342,7 +342,7 @@ def test_bfd_batch_execute_runs_off_the_event_loop():
     assert len(offloaded) == 1, "execute_batch must go through run_in_threadpool"
 
 
-INTERFACE_ROWS = [(version, *row) for version in ("1.4", "1.5") for row in interface_arguments(BfdBatchBuilder, CASES)]
+INTERFACE_ROWS = interface_rows(BfdBatchBuilder, CASES)
 
 
 @pytest.mark.parametrize(

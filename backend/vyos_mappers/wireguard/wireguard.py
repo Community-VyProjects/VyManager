@@ -8,8 +8,9 @@ mapper and holds every path both versions have. The 1.5-only leaves
 ``ValueError``.
 
 Value checks follow the lab validators: numeric leaves take ASCII digits in
-the lab range, keys are Base64 of 32 bytes, descriptions and peer names keep
-the lab length regex, enumerated leaves take their lab values (`allowed:` or
+the lab range, keys are Base64 of 32 bytes, a description is one line of at
+most 255 bytes without a quote (the shared check), a peer name keeps the lab
+length regex, enumerated leaves take their lab values (`allowed:` or
 the ``accept-dad`` val_help). Addresses, host names, interface and VRF names
 are left to the device.
 """
@@ -21,7 +22,7 @@ import binascii
 import re
 from typing import Any, Dict, FrozenSet, List, Tuple
 
-from vyos_builders.value_checks import DESCRIPTION_MAX_LENGTH, choice, number
+from vyos_builders.value_checks import DESCRIPTION_MAX_LENGTH, choice, padded_number
 from vyos_builders.value_checks import description as description_value
 
 from ..base import BaseFeatureMapper
@@ -63,7 +64,7 @@ RANGES: Dict[str, Dict[str, int]] = {
 # ``ipv6 address no-default-link-local`` and no IPv6 address.
 IPV6_MIN_MTU = 1280
 
-# Lab regexes: description ``.{0,255}``, peer ``[^ ]{1,100}``.
+# Lab regex of a peer name: ``[^ ]{1,100}``.
 PEER_NAME_MAX = 100
 _PEER_NAME = re.compile(r"[^ ]{1,100}")
 
@@ -84,7 +85,7 @@ _LABELS: Dict[str, str] = {
 
 
 def _n(value: str, key: str) -> str:
-    return number(_LABELS[key], value, RANGES[key])
+    return padded_number(_LABELS[key], value, RANGES[key])
 
 
 def _key(value: str, label: str) -> str:

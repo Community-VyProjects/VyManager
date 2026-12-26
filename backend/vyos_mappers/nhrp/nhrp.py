@@ -40,7 +40,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, FrozenSet, List, Tuple
 
-from vyos_builders.value_checks import ip_address, number
+from vyos_builders.value_checks import ip_address, padded_number
 
 from ..base import BaseFeatureMapper
 
@@ -167,7 +167,7 @@ class NhrpMapper(BaseFeatureMapper):
 
     def _hold_time(self, seconds: str) -> str:
         bounds = self.ranges().get("holding_time")
-        return number("Holding time", seconds, bounds) if bounds else seconds
+        return padded_number("Holding time", seconds, bounds) if bounds else seconds
 
     def _map_tunnel_ip(self, tunnel_ip: str) -> str:
         """The map tag value; 1.4 commits it with or without a prefix length."""

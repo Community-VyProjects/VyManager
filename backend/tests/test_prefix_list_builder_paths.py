@@ -183,3 +183,14 @@ def test_ranges_match_the_lab():
         "prefix_length_ipv4": {"min": 0, "max": 32},
         "prefix_length_ipv6": {"min": 0, "max": 128},
     }
+
+
+@pytest.mark.parametrize("method, args", [
+    ("create_rule", ("ipv4", "PL", "010")),
+    ("set_rule_ge", ("ipv4", "PL", "010", "024")),
+])
+def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
+    # Both labs take `010` on a numeric leaf, and a numeric tag keeps the spelling it was created with.
+    builder = PrefixListBatchBuilder("1.5")
+    getattr(builder, method)(*args)
+    assert builder.get_operations()[0]["path"][-1] == args[-1]

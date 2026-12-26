@@ -5,12 +5,21 @@ import inspect
 import pytest
 
 # Parameter names the routing builders give an interface name.
-INTERFACE_PARAMETERS = ("iface", "interface", "excl_iface")
+INTERFACE_PARAMETERS = ("iface", "interface", "dhcp_interface", "excl_iface")
+# An op that sets an interface leaf takes the name as its value: ``set_..._interface(..., value)``.
+INTERFACE_LEAF_SUFFIX = "_interface"
 
-# A space, a comma, a quote, a control character and an empty name.
-BAD_NAMES = ("eth 0", "eth0,eth1", "eth'0", 'eth"0', "eth0\x07", "")
+VERSIONS = ("1.4", "1.5")
+
+# A space (inside and leading), a comma, a quote, a line break, control characters and an empty name.
+BAD_NAMES = ("eth 0", " eth0", "eth0,eth1", "eth'0", 'eth"0', "eth\n0", "eth0\x00", "eth0\x07", "")
 # pim6reg exists on both labs outside the template regex; the labs take it.
 GOOD_NAMES = ("pim6reg", "eth0.100", "pod-test")
+
+
+def names_an_interface(method, parameter):
+    """Whether this parameter of a builder op holds an interface name."""
+    return parameter in INTERFACE_PARAMETERS or (parameter == "value" and method.endswith(INTERFACE_LEAF_SUFFIX))
 
 
 def interface_ops(builder_cls):
@@ -19,7 +28,7 @@ def interface_ops(builder_cls):
         name
         for name, func in inspect.getmembers(builder_cls, inspect.isfunction)
         if name.startswith(("set_", "delete_", "create_"))
-        and set(INTERFACE_PARAMETERS) & set(inspect.signature(func).parameters)
+        and any(names_an_interface(name, parameter) for parameter in inspect.signature(func).parameters)
     }
 
 
@@ -29,9 +38,14 @@ def interface_arguments(builder_cls, cases):
     for method, args, *_ in cases:
         parameters = list(inspect.signature(getattr(builder_cls, method)).parameters)[1:]
         for index, name in enumerate(parameters[: len(args)]):
-            if name in INTERFACE_PARAMETERS:
+            if names_an_interface(method, name):
                 rows.append((method, tuple(args), index))
     return list(dict.fromkeys(rows))
+
+
+def interface_rows(builder_cls, cases, versions=VERSIONS):
+    """``(version, method, args, index)`` for each interface argument of the golden rows, on each version."""
+    return [(version, *row) for version in versions for row in interface_arguments(builder_cls, cases)]
 
 
 def check_interface_argument(builder_cls, version, method, args, index, bad_names=BAD_NAMES):

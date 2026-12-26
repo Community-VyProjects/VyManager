@@ -396,3 +396,14 @@ def test_value_error_is_caught_only_around_the_op_loop():
             func = call.func
             called = getattr(func, "attr", None) or getattr(func, "id", None)
             assert called != "execute_batch", "ValueError handler must not wrap execute_batch"
+
+
+@pytest.mark.parametrize("method, args", [
+    ("set_interface_port", ("wg0", "051820")),
+    ("set_interface_max_dns_retry", ("wg0", "03")),
+])
+def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
+    # Both labs take `010` on a numeric leaf, and a numeric tag keeps the spelling it was created with.
+    builder = WireGuardBatchBuilder(version="1.5")
+    getattr(builder, method)(*args)
+    assert builder.get_operations()[0]["path"][-1] == args[-1]

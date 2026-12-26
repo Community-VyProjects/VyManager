@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, FrozenSet, List, Tuple
 
-from vyos_builders.value_checks import choice, number
+from vyos_builders.value_checks import choice, padded_number
 
 from ..base import BaseFeatureMapper
 
@@ -84,7 +84,7 @@ LABELS: Dict[str, str] = {
 
 
 def _n(value: str, key: str) -> str:
-    return number(LABELS[key], value, RANGES[key])
+    return padded_number(LABELS[key], value, RANGES[key])
 
 
 class DNSForwardingMapper(BaseFeatureMapper):

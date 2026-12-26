@@ -8,7 +8,7 @@ Edit the table directly if the mapper changes.
 import pytest
 
 from tests.dispatchable_ops import dispatchable_ops
-from tests.interface_name_ops import check_interface_argument, interface_arguments, interface_ops
+from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
 from vyos_builders.mpls.mpls_batch_builder import MplsBatchBuilder
 
 
@@ -134,9 +134,7 @@ def test_every_mpls_op_has_a_golden_case():
     assert set(names) == dispatchable_ops(MplsBatchBuilder(version="1.5"))
 
 
-INTERFACE_ROWS = [
-    (version, *row) for version in ("1.4", "1.5") for row in interface_arguments(MplsBatchBuilder, COMMON_CASES)
-]
+INTERFACE_ROWS = interface_rows(MplsBatchBuilder, COMMON_CASES)
 
 
 @pytest.mark.parametrize(

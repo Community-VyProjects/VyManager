@@ -208,3 +208,14 @@ def test_ssh_username_is_1_to_128_ascii(username):
     assert builder.get_operations() == []
     builder.set_cache_ssh_username(ADDR, "x" * 128)
     assert _ops(builder) == [("set", CACHE + ["ssh", "username", "x" * 128])]
+
+
+@pytest.mark.parametrize("method, args", [
+    ("set_cache_port", ("192.0.2.1", "0323")),
+    ("set_polling_period", ("0300",)),
+])
+def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
+    # Both labs take `010` on a numeric leaf, and a numeric tag keeps the spelling it was created with.
+    builder = RpkiBatchBuilder("1.5")
+    getattr(builder, method)(*args)
+    assert builder.get_operations()[0]["path"][-1] == args[-1]

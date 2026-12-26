@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.interface_name_ops import check_interface_argument, interface_arguments, interface_ops
+from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
 from vyos_builders.isis.isis_batch_builder import IsisBatchBuilder
 from vyos_mappers.base import CommandMapperRegistry
 from vyos_mappers.isis import isis_versions
@@ -398,9 +398,7 @@ def test_isis_14_builder_rejects_nhrp():
         builder.set_redistribute_ipv4("nhrp", "level-1")
 
 
-INTERFACE_ROWS = [
-    (version, *row) for version in ("1.4", "1.5") for row in interface_arguments(IsisBatchBuilder, COMMON_CASES)
-] + [("1.5", *row) for row in interface_arguments(IsisBatchBuilder, V15_ONLY_CASES)]
+INTERFACE_ROWS = interface_rows(IsisBatchBuilder, COMMON_CASES) + interface_rows(IsisBatchBuilder, V15_ONLY_CASES, versions=("1.5",))
 
 
 @pytest.mark.parametrize(

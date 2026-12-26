@@ -8,7 +8,7 @@ import inspect
 
 import pytest
 
-from tests.interface_name_ops import check_interface_argument, interface_arguments, interface_ops
+from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
 from vyos_builders.ripng.ripng_batch_builder import RANGES, RipNgBatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.ripng import RipNgMapper
@@ -145,9 +145,6 @@ def test_every_lab_redistribute_source_has_metric_and_route_map_deletes(protocol
     ("delete_redistribute", ("rip",)),
     ("delete_redistribute_metric", ("isis",)),
     ("delete_redistribute_route_map", ("nhrp",)),
-    # A leading zero: the lab takes it, the shared number check does not.
-    ("set_default_metric", ("01",)),
-    ("set_timers_update", ("030",)),
     # Both labs refuse a quote in any value at set.
     ("set_distribute_list_access_list_in", ("A'CL",)),
     ("set_distribute_list_interface_access_list_out", ("eth0", 'A"CL')),
@@ -313,9 +310,7 @@ def test_surrounding_whitespace_is_trimmed_before_the_shared_check(method, args,
     assert builder.get_operations() == [{"op": "set", "path": BASE + path}]
 
 
-INTERFACE_ROWS = [
-    (version, *row) for version in ("1.4", "1.5") for row in interface_arguments(RipNgBatchBuilder, CASES)
-]
+INTERFACE_ROWS = interface_rows(RipNgBatchBuilder, CASES)
 
 
 @pytest.mark.parametrize(
@@ -327,3 +322,14 @@ def test_interface_name_is_checked_on_every_op(version, method, args, index):
 
 def test_every_interface_op_is_in_the_interface_rows():
     assert {row[1] for row in INTERFACE_ROWS} == interface_ops(RipNgBatchBuilder)
+
+
+@pytest.mark.parametrize("method, args", [
+    ("set_default_metric", ("01",)),
+    ("set_timers_update", ("030",)),
+])
+def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
+    # Both labs take `010` on a numeric leaf, and a numeric tag keeps the spelling it was created with.
+    builder = RipNgBatchBuilder("1.5")
+    getattr(builder, method)(*args)
+    assert builder.get_operations()[0]["path"][-1] == args[-1]

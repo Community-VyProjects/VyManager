@@ -486,3 +486,14 @@ def test_parse_reaches_the_router_model():
     assert parsed.configured is True
     assert parsed.listen_addresses == ["127.0.0.1"]
     assert parsed.ttl_percent == 10
+
+
+@pytest.mark.parametrize("method, args", [
+    ("set_cache_size", ("0100",)),
+    ("set_port", ("053",)),
+])
+def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
+    # Both labs take `010` on a numeric leaf, and a numeric tag keeps the spelling it was created with.
+    builder = DNSForwardingBatchBuilder(version="1.5")
+    getattr(builder, method)(*args)
+    assert builder.get_operations()[0]["path"][-1] == args[-1]

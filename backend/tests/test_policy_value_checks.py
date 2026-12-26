@@ -160,8 +160,8 @@ def test_access_list6_name_refuses_a_quote(quote):
 @pytest.mark.parametrize("quote", QUOTES)
 def test_route_map_word_names_its_leaf(quote):
     builder = RouteMapBatchBuilder(VERSION)
-    with pytest.raises(ValueError, match="^match interface must not contain a quote character$"):
-        builder.set_match_interface("RM-1", "10", f"eth{quote}0")
+    with pytest.raises(ValueError, match="^match as-path must not contain a quote character$"):
+        builder.set_match_as_path("RM-1", "10", f"AS{quote}1")
     assert builder.get_operations() == []
 
 
@@ -233,12 +233,44 @@ def test_vrf_name_characters_come_from_the_mapper(monkeypatch):
         builder.set_match_source_vrf("RM-1", "10", "abd")
 
 
-@pytest.mark.parametrize("rule", ["010", "0000000010", "00000000010"])
-def test_rule_number_with_a_leading_zero_is_refused(rule):
-    # The shared number check: `010` is a different tag from `10` on the device.
-    assert PrefixListBatchBuilder(VERSION).create_rule("ipv4", "PL", "10").get_operations()[0]["path"][-1] == "10"
+@pytest.mark.parametrize("rule", ["0000000010", "10"])
+def test_rule_number_takes_ten_digits_like_the_client_range_check(rule):
+    # The browser's shared range check reads up to ten digits as the number they spell.
+    builder = PrefixListBatchBuilder(VERSION).create_rule("ipv4", "PL", rule)
+    assert builder.get_operations()[0]["path"][-1] == rule
     with pytest.raises(ValueError, match="^rule must be a number from 1 to 65535$"):
-        PrefixListBatchBuilder(VERSION).create_rule("ipv4", "PL", rule)
+        PrefixListBatchBuilder(VERSION).create_rule("ipv4", "PL", "00000000010")
+
+
+BOUNDS = {"min": 1, "max": 65535}
+
+
+@pytest.mark.parametrize("value", ["1", "10", "010", "0000000010", "65535", "0000065535"])
+def test_padded_number_takes_leading_zeros(value):
+    assert value_checks.padded_number("rule", value, BOUNDS) == value
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["", "00000000010", "\u0661\u0660", "\uff11\uff10", "\u00b2", "+10", "-10", " 10", "10 ", "10\n", "1.0", "0x10", "1e3"],
+)
+def test_padded_number_refuses_what_is_not_one_to_ten_ascii_digits(value):
+    with pytest.raises(ValueError, match="^rule must be a number from 1 to 65535$"):
+        value_checks.padded_number("rule", value, BOUNDS)
+
+
+@pytest.mark.parametrize("value", ["0", "000", "65536", "0065536", "4294967296"])
+def test_padded_number_enforces_the_bounds(value):
+    with pytest.raises(ValueError, match="^rule must be a number from 1 to 65535$"):
+        value_checks.padded_number("rule", value, BOUNDS)
+
+
+@pytest.mark.parametrize("value", ["010", "00", "0000000010"])
+def test_number_refuses_the_leading_zero_padded_number_takes(value):
+    bounds = {"min": 0, "max": 65535}
+    assert value_checks.padded_number("table", value, bounds) == value
+    with pytest.raises(ValueError, match="^table must be a number from 0 to 65535$"):
+        value_checks.number("table", value, bounds)
 
 
 # ---------------------------------------------------------------- the action text follows the mapper

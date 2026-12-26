@@ -11,7 +11,7 @@ bytes, or a quote character in a description raises ValueError before the op is 
 from typing import Any, Dict, cast
 
 from vyos_builders.base import BatchBuilder
-from vyos_builders.value_checks import DESCRIPTION_MAX_LENGTH, choice, number, prefix, prefix_list_name
+from vyos_builders.value_checks import DESCRIPTION_MAX_LENGTH, choice, padded_number, prefix, prefix_list_name
 from vyos_builders.value_checks import description as _description
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.prefix_list.prefix_list import PrefixListMapper
@@ -26,7 +26,7 @@ RANGES: Dict[str, Dict[str, int]] = {
 
 
 def _number(key: str, label: str, value: str) -> str:
-    return number(label, value, RANGES[key])
+    return padded_number(label, value, RANGES[key])
 
 
 def _length_key(list_type: str) -> str:

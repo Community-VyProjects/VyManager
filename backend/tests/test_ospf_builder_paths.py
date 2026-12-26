@@ -9,7 +9,7 @@ import inspect
 
 import pytest
 
-from tests.interface_name_ops import check_interface_argument, interface_arguments, interface_ops
+from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
 from vyos_builders.ospf.ospf_batch_builder import OspfBatchBuilder
 from vyos_mappers.ospf.ospf import OspfMapper
 from vyos_mappers.ospf.ospf_versions import get_ospf_mapper
@@ -416,7 +416,7 @@ def test_route_map_name_the_lab_takes(op, lead, name):
 
 
 @pytest.mark.parametrize("row", ACCESS_LIST_OPS, ids=[row[0] for row in ACCESS_LIST_OPS])
-@pytest.mark.parametrize("acl", ["", "ACL", "-1", "4294967296", "1 2", "\u0663", "010"])
+@pytest.mark.parametrize("acl", ["", "ACL", "-1", "4294967296", "1 2", "\u0663"])
 def test_access_list_is_a_lab_number(row, acl):
     op, lead, tail = (row + ((),))[:3]
     builder = OspfBatchBuilder(version="1.4")
@@ -426,7 +426,7 @@ def test_access_list_is_a_lab_number(row, acl):
 
 
 @pytest.mark.parametrize("row", ACCESS_LIST_OPS, ids=[row[0] for row in ACCESS_LIST_OPS])
-@pytest.mark.parametrize("acl", ["0", "4294967295"])
+@pytest.mark.parametrize("acl", ["0", "4294967295", "010"])
 def test_access_list_numbers_the_lab_takes(row, acl):
     op, lead, tail = (row + ((),))[:3]
     assert acl in _run("1.4", op, (*lead, acl, *tail))[0][1]
@@ -482,9 +482,7 @@ def test_surrounding_whitespace_is_trimmed_before_the_shared_check(op, args, tai
     assert _run("1.5", op, args) == [("set", BASE + tail)]
 
 
-INTERFACE_ROWS = [
-    (version, *row) for version in ("1.4", "1.5") for row in interface_arguments(OspfBatchBuilder, BOTH_CASES)
-] + [("1.5", *row) for row in interface_arguments(OspfBatchBuilder, V15_ONLY_CASES)]
+INTERFACE_ROWS = interface_rows(OspfBatchBuilder, BOTH_CASES) + interface_rows(OspfBatchBuilder, V15_ONLY_CASES, versions=("1.5",))
 
 
 @pytest.mark.parametrize(

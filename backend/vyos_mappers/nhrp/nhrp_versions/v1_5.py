@@ -20,7 +20,7 @@ tunnel IP, but FRR rejects that commit, so those are IPv4 only here.
 
 from typing import Dict, List
 
-from vyos_builders.value_checks import ip_address, ipv4_address, number
+from vyos_builders.value_checks import ip_address, ipv4_address, padded_number
 
 from ..nhrp import NhrpMapper
 
@@ -109,7 +109,7 @@ class NhrpMapperV1_5(NhrpMapper):
     # ========================================================================
 
     def get_mtu_path(self, tunnel: str, mtu: str) -> List[str]:
-        return self.get_mtu_base_path(tunnel) + [number("MTU", mtu, RANGES["mtu"])]
+        return self.get_mtu_base_path(tunnel) + [padded_number("MTU", mtu, RANGES["mtu"])]
 
     def get_mtu_base_path(self, tunnel: str) -> List[str]:
         return self.get_tunnel_path(tunnel) + ["mtu"]
@@ -120,7 +120,7 @@ class NhrpMapperV1_5(NhrpMapper):
 
     def get_network_id_path(self, tunnel: str, network_id: str) -> List[str]:
         return self.get_network_id_base_path(tunnel) + [
-            number("Network ID", network_id, RANGES["network_id"])
+            padded_number("Network ID", network_id, RANGES["network_id"])
         ]
 
     def get_network_id_base_path(self, tunnel: str) -> List[str]:

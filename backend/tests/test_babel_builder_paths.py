@@ -8,7 +8,7 @@ import inspect
 
 import pytest
 
-from tests.interface_name_ops import check_interface_argument, interface_arguments, interface_ops
+from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
 from vyos_builders.babel import BabelBatchBuilder
 from vyos_mappers.babel.babel import RANGES
 
@@ -160,10 +160,6 @@ def test_every_op_has_a_golden_path():
     ("set_distribute_list_ipv6_iface_prefix_list_out", ("eth0", "P L")),
     ("set_redistribute_ipv4", ("ospfv3",)),
     ("delete_redistribute_ipv6", ("rip",)),
-    # A leading zero: the lab takes it, the shared number check does not.
-    ("set_interface_rxcost", ("eth0", "010")),
-    ("set_interface_channel", ("eth0", "010")),
-    ("set_distribute_list_ipv4_access_list_in", ("010",)),
     # Both labs refuse a quote in any value at set.
     ("set_distribute_list_ipv6_access_list_in", ("A'CL",)),
     ("set_distribute_list_ipv6_iface_access_list_out", ("eth0", 'A"CL')),
@@ -196,9 +192,7 @@ def test_capabilities_serve_a_copy_of_the_ranges(version):
     assert RANGES["rxcost"]["max"] == 65534
 
 
-INTERFACE_ROWS = [
-    (version, *row) for version in ("1.4", "1.5") for row in interface_arguments(BabelBatchBuilder, CASES)
-] + [("1.5", *row) for row in interface_arguments(BabelBatchBuilder, CASES_1_5)]
+INTERFACE_ROWS = interface_rows(BabelBatchBuilder, CASES) + interface_rows(BabelBatchBuilder, CASES_1_5, versions=("1.5",))
 
 
 @pytest.mark.parametrize(
@@ -210,3 +204,15 @@ def test_interface_name_is_checked_on_every_op(version, method, args, index):
 
 def test_every_interface_op_is_in_the_interface_rows():
     assert {row[1] for row in INTERFACE_ROWS} == interface_ops(BabelBatchBuilder)
+
+
+@pytest.mark.parametrize("method, args", [
+    ("set_interface_rxcost", ("eth0", "010")),
+    ("set_interface_channel", ("eth0", "010")),
+    ("set_distribute_list_ipv4_access_list_in", ("010",)),
+])
+def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
+    # Both labs take `010` on a numeric leaf, and a numeric tag keeps the spelling it was created with.
+    builder = BabelBatchBuilder("1.5")
+    getattr(builder, method)(*args)
+    assert builder.get_operations()[0]["path"][-1] == args[-1]

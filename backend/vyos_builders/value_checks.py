@@ -1,5 +1,4 @@
-"""Lab value checks shared by the builders and mappers that take client values
-(policy, firewall, BGP).
+"""Lab value checks shared by the builders and mappers that take client values.
 
 Each check raises ValueError before the op is queued, so the batch router
 answers 400 with the text instead of the device refusing the set.
@@ -155,7 +154,7 @@ def choice(label: str, value: str, allowed: tuple[str, ...]) -> str:
 
 # ASCII digits with no leading zero: the lab takes `010`, but `ip` reads it as octal 8.
 _DECIMAL = re.compile(r"0|[1-9]\d{0,9}", re.ASCII)
-# ASCII digits, leading zeros included.
+# ASCII digits, leading zeros included; ten at most, as the client range check allows.
 _PADDED_DECIMAL = re.compile(r"\d{1,10}", re.ASCII)
 # Prefix length without a leading zero.
 _PREFIX_LENGTH = re.compile(r"0|[1-9]\d{0,2}", re.ASCII)

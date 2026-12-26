@@ -16,7 +16,7 @@ import re
 from typing import Any, Dict, List, Optional, Sequence, cast
 
 from vyos_builders.base import BatchBuilder
-from vyos_builders.value_checks import number as number_value
+from vyos_builders.value_checks import padded_number
 from vyos_builders.value_checks import prefix
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.dhcpv6_server.dhcpv6_server import (
@@ -77,7 +77,7 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
 
     def _number(self, key: str, value: str) -> str:
         """A numeric leaf inside the lab range of this device."""
-        return number_value(_LABELS[key], value, self.m.ranges()[key])
+        return padded_number(_LABELS[key], value, self.m.ranges()[key])
 
     @staticmethod
     def _name(value: str, label: str) -> str:

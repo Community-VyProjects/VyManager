@@ -17,6 +17,7 @@ from vyos_builders.value_checks import (
     ip_address,
     ipv4_address,
     number,
+    padded_number,
     prefix as prefix_value,
     secret,
     word,
@@ -218,12 +219,9 @@ class BgpMapper(BaseFeatureMapper):
         """A numeric tag that already exists, in its stored spelling.
 
         The CLI stores ``0100`` as its own tag, so a path that names an
-        existing tag takes any ASCII digits whose value is inside the range.
+        existing tag takes leading zeros.
         """
-        bounds = self.ranges()[key]
-        if not (value.isascii() and value.isdigit()) or not bounds["min"] <= int(value) <= bounds["max"]:
-            raise ValueError(f"{label} must be a number from {bounds['min']} to {bounds['max']}")
-        return value
+        return padded_number(label, value, self.ranges()[key])
 
     def export_keywords(self) -> List[str]:
         """Keywords ``label vpn export`` and the ``sid ... export`` leaves take

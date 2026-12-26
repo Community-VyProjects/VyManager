@@ -258,3 +258,13 @@ def test_ranges_match_the_lab():
         "rule": {"min": 1, "max": 65535},
         "ipv4_list": {"min": 0, "max": 4294967295},
     }
+
+
+@pytest.mark.parametrize("method, args", [
+    ("create_rule", ("ipv4", "010", "0000000010")),
+])
+def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
+    # Both labs take `010` on a numeric leaf, and a numeric tag keeps the spelling it was created with.
+    builder = AccessListBatchBuilder("1.5")
+    getattr(builder, method)(*args)
+    assert builder.get_operations()[0]["path"][-1] == args[-1]

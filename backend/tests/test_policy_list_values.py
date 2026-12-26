@@ -133,7 +133,7 @@ def test_a_rule_number_outside_the_lab_range_is_refused(kind, version, rule):
 
 @pytest.mark.parametrize("version", VERSIONS)
 @pytest.mark.parametrize("kind", KINDS)
-@pytest.mark.parametrize("rule", ["1", "65535"])
+@pytest.mark.parametrize("rule", ["1", "65535", "010"])
 def test_the_rule_range_bounds_are_taken(kind, version, rule):
     builder = BUILDERS[kind](version)
     builder.set_rule("L1", rule)

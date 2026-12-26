@@ -10,7 +10,7 @@ without it.
 
 from typing import Any, Dict, List
 
-from vyos_builders.value_checks import interface_name
+from vyos_builders.value_checks import interface_name, ipv4_address
 
 from ..base import BaseFeatureMapper
 
@@ -86,26 +86,29 @@ class MplsMapper(BaseFeatureMapper):
     # LDP — Neighbors
     # -----------------------------------------------------------------------
 
+    def _ldp_neighbor(self, address: str) -> List[str]:
+        return LDP + ["neighbor", ipv4_address("neighbor", address)]
+
     def get_ldp_neighbor_path(self, address: str) -> List[str]:
-        return LDP + ["neighbor", address]
+        return self._ldp_neighbor(address)
 
     def get_ldp_neighbor_password_path(self, address: str, password: str) -> List[str]:
-        return LDP + ["neighbor", address, "password", password]
+        return self._ldp_neighbor(address) + ["password", password]
 
     def get_ldp_neighbor_password_delete_path(self, address: str) -> List[str]:
-        return LDP + ["neighbor", address, "password"]
+        return self._ldp_neighbor(address) + ["password"]
 
     def get_ldp_neighbor_session_holdtime_path(self, address: str, val: str) -> List[str]:
-        return LDP + ["neighbor", address, "session-holdtime", val]
+        return self._ldp_neighbor(address) + ["session-holdtime", val]
 
     def get_ldp_neighbor_session_holdtime_delete_path(self, address: str) -> List[str]:
-        return LDP + ["neighbor", address, "session-holdtime"]
+        return self._ldp_neighbor(address) + ["session-holdtime"]
 
     def get_ldp_neighbor_ttl_security_path(self, address: str, val: str) -> List[str]:
-        return LDP + ["neighbor", address, "ttl-security", val]
+        return self._ldp_neighbor(address) + ["ttl-security", val]
 
     def get_ldp_neighbor_ttl_security_delete_path(self, address: str) -> List[str]:
-        return LDP + ["neighbor", address, "ttl-security"]
+        return self._ldp_neighbor(address) + ["ttl-security"]
 
     # -----------------------------------------------------------------------
     # LDP — Discovery

@@ -14,7 +14,7 @@ ValueError before the op is queued.
 from typing import Any, Dict, cast
 
 from vyos_builders.base import BatchBuilder
-from vyos_builders.value_checks import DESCRIPTION_MAX_LENGTH, choice, ipv4_address, number, prefix, word
+from vyos_builders.value_checks import DESCRIPTION_MAX_LENGTH, choice, ipv4_address, padded_number, prefix, word
 from vyos_builders.value_checks import description as _description
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.access_list.access_list import AccessListMapper
@@ -28,7 +28,7 @@ RANGES: Dict[str, Dict[str, int]] = {
 
 
 def _number(key: str, label: str, value: str) -> str:
-    return number(label, value, RANGES[key])
+    return padded_number(label, value, RANGES[key])
 
 
 def _name(list_type: str, value: str) -> str:

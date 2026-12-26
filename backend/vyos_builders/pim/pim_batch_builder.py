@@ -19,7 +19,7 @@ from typing import Any, Dict, cast
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.pim.pim import PimMapper
 from vyos_builders.base import BatchBuilder
-from vyos_builders.value_checks import bfd_profile_name, ipv4_address, number, prefix, prefix_list_name
+from vyos_builders.value_checks import bfd_profile_name, ipv4_address, padded_number, prefix, prefix_list_name
 
 # Lab syntax bounds (protocols pim, identical on 1.4 and 1.5).
 RANGES: Dict[str, Dict[str, int]] = {
@@ -36,7 +36,7 @@ RANGES: Dict[str, Dict[str, int]] = {
 
 
 def _number(key: str, value: str) -> str:
-    return number(key, str(value).strip(), RANGES[key])
+    return padded_number(key, str(value).strip(), RANGES[key])
 
 
 def _ipv4(label: str, value: str) -> str:

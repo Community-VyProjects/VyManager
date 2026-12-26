@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.interface_name_ops import check_interface_argument, interface_arguments, interface_ops
+from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
 from vyos_mappers.segment_routing import SegmentRoutingMapper, segment_routing_versions
 from vyos_mappers.segment_routing.segment_routing_versions import (
     SegmentRoutingMapperV1_5,
@@ -83,11 +83,7 @@ INTERFACE_CASES = [
     ("delete_interface_hmac", ("eth0",)),
     ("delete_interface", ("eth0",)),
 ]
-INTERFACE_ROWS = [
-    (version, *row)
-    for version in ("1.4", "1.5")
-    for row in interface_arguments(SegmentRoutingBatchBuilder, INTERFACE_CASES)
-]
+INTERFACE_ROWS = interface_rows(SegmentRoutingBatchBuilder, INTERFACE_CASES)
 
 
 @pytest.mark.parametrize(

@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import List
 
-from vyos_builders.value_checks import fqdn, interface_name, ipv4_address, ipv6_address, number
+from vyos_builders.value_checks import fqdn, interface_name, ipv4_address, ipv6_address, padded_number
 
 from ..salt_minion import INTERVAL_MAX, INTERVAL_MIN, SaltMinionMapper
 
@@ -90,7 +90,7 @@ class SaltMinionMapperV1_4(SaltMinionMapper):
         return BASE + ["id"]
 
     def get_interval(self, value: str) -> List[str]:
-        return BASE + ["interval", number("Interval in minutes", value, {"min": INTERVAL_MIN, "max": INTERVAL_MAX})]
+        return BASE + ["interval", padded_number("Interval in minutes", value, {"min": INTERVAL_MIN, "max": INTERVAL_MAX})]
 
     def get_interval_delete(self) -> List[str]:
         return BASE + ["interval"]

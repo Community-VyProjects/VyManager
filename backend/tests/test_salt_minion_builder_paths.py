@@ -114,7 +114,6 @@ def test_capabilities_follow_the_device():
         ("set_source_interface", ("eth0,x",), "source-interface must be an interface name"),
         ("set_source_interface", ("eth'0",), "source-interface must be an interface name"),
         ("set_source_interface", ("",), "source-interface must be an interface name"),
-        ("set_interval", ("010",), "Interval in minutes must be a number from 1 to 1440"),
     ],
 )
 def test_salt_minion_rejects_values_the_device_rejects(method, args, detail):
@@ -217,3 +216,13 @@ def test_parse_reaches_the_router_model():
     assert parsed.interval == 30
     assert parsed.masters == ["salt.example.com", "192.0.2.10"]
     assert parsed.source_interface == "eth0"
+
+
+@pytest.mark.parametrize("method, args", [
+    ("set_interval", ("010",)),
+])
+def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
+    # Both labs take `010` on a numeric leaf, and a numeric tag keeps the spelling it was created with.
+    builder = SaltMinionBatchBuilder(version="1.4")
+    getattr(builder, method)(*args)
+    assert builder.get_operations()[0]["path"][-1] == args[-1]
