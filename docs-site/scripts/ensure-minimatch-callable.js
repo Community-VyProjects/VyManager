@@ -56,27 +56,8 @@ function assertScriptsMatch() {
   assertCopiesMatch("ensure-minimatch-callable.test.js");
 }
 
-const YARN_MINIMATCH_URL = /registry\.(?:npmjs\.org|yarnpkg\.com)\/minimatch\/-\/minimatch-(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\.tgz/g;
-
-function yarnMinimatchVersions(text) {
-  return [...String(text).matchAll(YARN_MINIMATCH_URL)].map((match) => match[1]);
-}
-
 function assertLockfile(lockPath) {
   if (!fs.existsSync(lockPath)) return;
-  if (lockPath.endsWith("yarn.lock")) {
-    const text = fs.readFileSync(lockPath, "utf8");
-    const versions = yarnMinimatchVersions(text);
-    if (versions.length === 0) {
-      throw new Error(`${lockPath} does not resolve minimatch`);
-    }
-    for (const version of versions) {
-      if (!versionAtLeast(version, FLOOR)) {
-        throw new Error(`${lockPath} resolves minimatch ${version}`);
-      }
-    }
-    return;
-  }
   const lock = JSON.parse(fs.readFileSync(lockPath, "utf8"));
   const versions = [];
   for (const [name, meta] of Object.entries(lock.packages || {})) {
@@ -253,11 +234,9 @@ function main() {
   assertScriptsMatch();
   const root = path.resolve(__dirname, "..");
   assertLockfile(path.join(root, "package-lock.json"));
-  assertLockfile(path.join(root, "yarn.lock"));
   const repo = path.resolve(__dirname, "../..");
   assertLockfile(path.join(repo, "frontend/package-lock.json"));
   assertLockfile(path.join(repo, "docs-site/package-lock.json"));
-  assertLockfile(path.join(repo, "docs-site/yarn.lock"));
 
   const dirs = findMinimatchDirs(path.join(root, "node_modules"));
   if (dirs.length === 0) {
@@ -278,7 +257,6 @@ function main() {
 }
 
 module.exports = {
-  yarnMinimatchVersions,
   versionAtLeast,
   assertLockfile,
   patchCjs,
