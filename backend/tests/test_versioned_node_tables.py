@@ -339,6 +339,9 @@ def test_the_walk_finds_the_mapper_families():
 def test_only_the_shared_class_defines_the_allowlist(owner, subclasses):
     assert ALLOWLIST in vars(owner)
     assert GATE in vars(owner)
+    for entry in getattr(owner, TABLE).values():
+        for method in _methods(entry):
+            assert method not in vars(owner), f"{method} is on the shared class: its node is not version-only"
     for sub in subclasses:
         for name in (ALLOWLIST, GATE, TABLE):
             assert name not in vars(sub), (sub.__name__, name)
@@ -397,6 +400,27 @@ GATED_BUILDERS: Tuple[Tuple[Any, str], ...] = (
     (MacsecInterfaceMapper, "interfaces/macsec.py"),
     (VxlanMapper, "vxlan/vxlan_batch_builder.py"),
 )
+# Builder ops whose gate call builds the node name; each one is read below so
+# the list cannot grow unseen. DHCP server gates ``dynamic-dns-update <kind>``
+# and its scalar leaves by an f-string node.
+COMPUTED_GATES: Dict[str, Tuple[str, ...]] = {
+    "dhcp_server/dhcp_server_batch_builder.py": tuple(
+        f"dhcp_server/dhcp_server_batch_builder.py:{op}"
+        for op in (
+            "delete_ddns_domain",
+            "delete_ddns_domain_dns_server",
+            "delete_ddns_domain_dns_server_port",
+            "delete_ddns_domain_key_name",
+            "delete_ddns_scalar",
+            "set_ddns_domain",
+            "set_ddns_domain_dns_server_address",
+            "set_ddns_domain_dns_server_port",
+            "set_ddns_domain_key_name",
+            "set_ddns_scalar",
+        )
+    ),
+}
+
 # Gated reads of a shared method the table does not name (#2324), beside the #2321 names.
 UNLISTED_GATED: Dict[str, Tuple[Tuple[str, str], ...]] = {
     "high_availability/high_availability_batch_builder.py": (
@@ -406,59 +430,80 @@ UNLISTED_GATED: Dict[str, Tuple[Tuple[str, str], ...]] = {
 }
 
 
-def _forwarding_gates(functions: List[ast.FunctionDef]) -> Dict[str, Tuple[str, int]]:
-    """Helpers that pass one of their own parameters to ``_versioned_path``
-    as the method under a literal node (the bridge builder's ``_group_path``):
-    helper name -> (node, position of that parameter in a call)."""
-    helpers: Dict[str, Tuple[str, int]] = {}
+Source = Tuple[str, Any]  # ("value", text) or ("parameter", position in a call)
+
+
+def _text(expression: ast.expr, module: Any) -> Any:
+    """The string an argument stands for: a literal, or a module constant
+    (``VPP_NODE``, ``mapper_module.NODE``). None when it is computed."""
+    if isinstance(expression, ast.Constant):
+        value: Any = expression.value
+    elif isinstance(expression, ast.Name):
+        value = getattr(module, expression.id, None)
+    elif isinstance(expression, ast.Attribute) and isinstance(expression.value, ast.Name):
+        value = getattr(getattr(module, expression.value.id, None), expression.attr, None)
+    else:
+        value = None
+    return value if isinstance(value, str) else None
+
+
+def _forwarding_gates(functions: List[ast.FunctionDef], module: Any) -> Dict[str, Tuple[Source, Source]]:
+    """Helpers that hand their own parameters on to ``_versioned_path`` as the
+    node or the method (the bridge and NAT66 ``_group_path``):
+    helper name -> where a call to it carries the node and the method."""
+    helpers: Dict[str, Tuple[Source, Source]] = {}
     for function in functions:
+        if function.name == BUILDER_GATE:
+            continue
         parameters = [argument.arg for argument in function.args.args][1:]
         for call in ast.walk(function):
             if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr == BUILDER_GATE):
                 continue
-            node, method = call.args[0], call.args[1]
-            if (
-                function.name != BUILDER_GATE
-                and isinstance(node, ast.Constant)
-                and isinstance(node.value, str)
-                and isinstance(method, ast.Name)
-                and method.id in parameters
-            ):
-                helpers[function.name] = (node.value, parameters.index(method.id))
+            sources: List[Source] = []
+            for argument in call.args[:2]:
+                if isinstance(argument, ast.Name) and argument.id in parameters:
+                    sources.append(("parameter", parameters.index(argument.id)))
+                elif _text(argument, module) is not None:
+                    sources.append(("value", _text(argument, module)))
+            if len(sources) == 2 and any(kind == "parameter" for kind, _where in sources):
+                helpers[function.name] = (sources[0], sources[1])
     return helpers
 
 
-def _builder_pairs(builder_file: str, strict: bool = True) -> Set[Tuple[str, str]]:
-    """Every ``(node, path method)`` the builder reads through its gate.
-
-    With ``strict``, a call whose node or method is not a string literal
-    fails, except the forwarding call inside a gate helper itself.
-    """
+def _gated_reads(builder_file: str) -> Tuple[Set[Tuple[str, str]], List[str]]:
+    """Every ``(node, path method)`` the builder reads through its gate, and
+    the gate calls whose node or method is computed (``file:function``)."""
+    module = importlib.import_module("vyos_builders." + builder_file.removesuffix(".py").replace("/", "."))
     pairs: Set[Tuple[str, str]] = set()
+    computed: List[str] = []
     tree = ast.parse((BUILDERS / builder_file).read_text())
     functions = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)]
-    helpers = _forwarding_gates(functions)
+    helpers = _forwarding_gates(functions, module)
     for function in functions:
+        if function.name == BUILDER_GATE or function.name in helpers:
+            continue
         for call in ast.walk(function):
             if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)):
                 continue
             if call.func.attr in helpers:
-                helper_node, position = helpers[call.func.attr]
-                node, method = ast.Constant(helper_node), call.args[position]
+                found = [
+                    _text(call.args[where], module) if kind == "parameter" else where
+                    for kind, where in helpers[call.func.attr]
+                ]
             elif call.func.attr == BUILDER_GATE:
-                node, method = call.args[0], call.args[1]
+                found = [_text(call.args[0], module), _text(call.args[1], module)]
             else:
                 continue
-            if (
-                isinstance(node, ast.Constant)
-                and isinstance(method, ast.Constant)
-                and isinstance(node.value, str)
-                and isinstance(method.value, str)
-            ):
-                pairs.add((node.value, method.value))
+            if None in found:
+                computed.append(f"{builder_file}:{function.name}")
             else:
-                gate_helper = function.name == BUILDER_GATE or function.name in helpers
-                assert gate_helper or not strict, f"{builder_file}:{call.lineno} gates a computed name"
+                pairs.add((found[0], found[1]))
+    return pairs, sorted(set(computed))
+
+
+def _builder_pairs(builder_file: str) -> Set[Tuple[str, str]]:
+    pairs, computed = _gated_reads(builder_file)
+    assert computed == [], "a gate call with a computed name"
     return pairs
 
 
@@ -494,7 +539,8 @@ def test_every_gated_method_of_every_builder_is_a_table_row(builder_file):
     known = set(UNLISTED_GATED.get(builder_file, ()))
     for sub in _subclasses(owner):
         known |= {(node, method) for node in table for method in INCOMPLETE_TABLES.get(sub.__name__, ())}
-    gated = _builder_pairs(builder_file, strict=False)
+    gated, computed = _gated_reads(builder_file)
+    assert computed == sorted(COMPUTED_GATES.get(builder_file, ())), builder_file
     assert {node for node, _method in gated} <= set(table)
     assert sorted(gated - listed - known) == []
     assert set(UNLISTED_GATED.get(builder_file, ())) <= gated - listed

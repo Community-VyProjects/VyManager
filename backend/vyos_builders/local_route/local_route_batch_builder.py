@@ -269,7 +269,8 @@ class LocalRouteBatchBuilder(BatchBuilder):
         self, rule_number: int, vrf: str
     ) -> "LocalRouteBatchBuilder":
         """Set IPv4 rule VRF (VyOS 1.5+)."""
-        path = self._versioned_path(SET_VRF, "get_local_route_rule_set_vrf", rule_number, self._vrf(vrf))
+        path = self._versioned_path(SET_VRF, "get_local_route_rule_set_vrf", rule_number, vrf)
+        self._vrf(vrf)
         return self.add_set(path)
 
     def delete_local_route_rule_set_vrf(
@@ -463,7 +464,8 @@ class LocalRouteBatchBuilder(BatchBuilder):
         self, rule_number: int, vrf: str
     ) -> "LocalRouteBatchBuilder":
         """Set IPv6 rule VRF (VyOS 1.5+)."""
-        path = self._versioned_path(SET_VRF, "get_local_route6_rule_set_vrf", rule_number, self._vrf(vrf))
+        path = self._versioned_path(SET_VRF, "get_local_route6_rule_set_vrf", rule_number, vrf)
+        self._vrf(vrf)
         return self.add_set(path)
 
     def delete_local_route6_rule_set_vrf(
