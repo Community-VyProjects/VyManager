@@ -1,5 +1,6 @@
-import * as z from "zod";
 import { runWithTransaction } from "@better-auth/core/context";
+
+import { accountEmailValid } from "./account-rules";
 
 /**
  * Admin provisioning of an email/password account.
@@ -75,7 +76,7 @@ export async function createCredentialAccount(
   input: { email: string; password: string; name: string },
   deps: CredentialAccountDeps,
 ): Promise<CreatedCredentialUser> {
-  if (!z.email().safeParse(input.email).success) {
+  if (!accountEmailValid(input.email)) {
     throw new Error("Invalid email");
   }
   if (input.password.length < deps.minPasswordLength) {

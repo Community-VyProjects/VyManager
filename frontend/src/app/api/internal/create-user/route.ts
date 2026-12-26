@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { timingSafeEqual } from "crypto";
 import { getAuth } from "@/lib/auth";
+import { PASSWORD_MIN } from "@/lib/account-rules";
 import { createCredentialAccount, runCredentialTransaction } from "@/lib/credential-account";
 import { ApiError } from "@/lib/types/api";
 
@@ -56,9 +57,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (password.length < 8) {
+    if (password.length < PASSWORD_MIN) {
       return NextResponse.json(
-        { error: "Password must be at least 8 characters" },
+        { error: `Password must be at least ${PASSWORD_MIN} characters` },
         { status: 400 }
       );
     }

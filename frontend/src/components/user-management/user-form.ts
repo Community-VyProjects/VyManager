@@ -11,8 +11,7 @@
  * update that has one and points to the password reset flow.
  */
 
-import { z } from "zod";
-
+import { accountEmailValid, PASSWORD_MAX, PASSWORD_MIN } from "@/lib/account-rules";
 import { answeredMessage } from "@/lib/api-error";
 import {
   userManagementService,
@@ -56,12 +55,6 @@ export function userDraftFrom(user: UserListItem): UserDraft {
   };
 }
 
-/** The shortest password the backend's `CreateUserRequest` accepts. */
-export const PASSWORD_MIN = 8;
-
-/** The longest password the account route accepts: Better Auth's default `maxPasswordLength`. */
-export const PASSWORD_MAX = 128;
-
 /** Message keys (namespace `userManagement`) returned by the validators. */
 export type UserFormError =
   | "form.emailRequired"
@@ -80,7 +73,7 @@ export type UserFormError =
 export function validateUserShared(draft: UserDraft, storedEmail?: string): UserFormError | null {
   const email = draft.email.trim();
   if (!email) return "form.emailRequired";
-  if (email !== storedEmail && !z.email().safeParse(email).success) return "form.emailInvalid";
+  if (email !== storedEmail && !accountEmailValid(email)) return "form.emailInvalid";
   return null;
 }
 
@@ -93,9 +86,17 @@ export function validateUserCreate(draft: UserDraft): UserFormError | null {
   return null;
 }
 
-/** The form's own message for a refused save, or null when it has none: another user has the email. */
-export function saveRefusalKey(err: unknown): "form.emailTaken" | null {
-  return answeredMessage(err, "") === "Email already exists" ? "form.emailTaken" : null;
+/**
+ * The form's own message for a refused save, or null when it has none. Another user has the email,
+ * or the backend's `EmailStr` refused it: that check also refuses domains the form lets through,
+ * such as `.local`, and answers with a 422 list naming the field.
+ */
+export function saveRefusalKey(err: unknown): "form.emailTaken" | "form.emailInvalid" | null {
+  if (answeredMessage(err, "") === "Email already exists") return "form.emailTaken";
+  const { status, details } = (err ?? {}) as { status?: unknown; details?: { detail?: unknown } | null };
+  const items = status === 422 && Array.isArray(details?.detail) ? details.detail : [];
+  const onEmail = items.some((item: { loc?: unknown } | null) => Array.isArray(item?.loc) && item.loc.at(-1) === "email");
+  return onEmail ? "form.emailInvalid" : null;
 }
 
 /**

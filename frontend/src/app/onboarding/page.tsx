@@ -29,10 +29,9 @@ import { BackupRestoreModal } from "@/components/session/BackupRestoreModal";
 import { HttpWarning } from "@/components/sites/HttpWarning";
 import { PrepareRouterBlock } from "@/components/sites/PrepareRouterBlock";
 import { RouterAccessPanel } from "@/components/sites/RouterAccessPanel";
+import { accountEmailValid, PASSWORD_BOUNDS } from "@/lib/account-rules";
 import {
-  adminEmailValid,
   NOTHING_CREATED,
-  PASSWORD_BOUNDS,
   runSetup,
   signUpRefusalKey,
   type SetupProgress,
@@ -143,7 +142,7 @@ export default function OnboardingPage() {
       return;
     }
 
-    if (!adminEmailValid(adminData.email)) {
+    if (!accountEmailValid(adminData.email)) {
       setError(t("errors.invalidEmail"));
       return;
     }

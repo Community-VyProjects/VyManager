@@ -428,17 +428,19 @@ async def update_user(request: Request, user_id: str, body: UpdateUserRequest, c
         param_count += 1
 
     if body.email is not None:
+        # Better Auth stores and looks up emails in lower case: one saved with capitals could not sign in.
+        email = body.email.lower()
         # Check if new email already exists
         email_exists = await conn.fetchval(
             "SELECT id FROM users WHERE email = $1 AND id != $2",
-            body.email,
+            email,
             user_id
         )
         if email_exists:
             raise HTTPException(status_code=400, detail="Email already exists")
 
         updates.append(f'email = ${param_count}')
-        params.append(body.email)
+        params.append(email)
         param_count += 1
 
     if body.site_role is not None:

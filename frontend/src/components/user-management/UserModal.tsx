@@ -17,11 +17,10 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Loader2, Lock } from "lucide-react";
 import { SiteRole, type UserListItem } from "@/lib/api/user-management";
+import { PASSWORD_BOUNDS } from "@/lib/account-rules";
 import { answeredMessage } from "@/lib/api-error";
 import { modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import {
-  PASSWORD_MAX,
-  PASSWORD_MIN,
   buildUserUpdate,
   changeTouchesCaller,
   emptyUserDraft,
@@ -114,7 +113,7 @@ function UserForm({ existing, callerId, onCallerChanged, onSaved, onCancel, onBu
 
     const validationError = existing ? validateUserShared(draft, existing.email) : validateUserCreate(draft);
     if (validationError) {
-      setError(t(validationError, { min: PASSWORD_MIN, max: PASSWORD_MAX }));
+      setError(t(validationError, PASSWORD_BOUNDS));
       return;
     }
 
@@ -205,7 +204,7 @@ function UserForm({ existing, callerId, onCallerChanged, onSaved, onCancel, onBu
                 value={draft.password}
                 onChange={(event) => patch({ password: event.target.value })}
               />
-              <p className="text-xs text-muted-foreground">{t("form.passwordHint", { min: PASSWORD_MIN })}</p>
+              <p className="text-xs text-muted-foreground">{t("form.passwordHint", PASSWORD_BOUNDS)}</p>
             </div>
 
             <div className="space-y-2">

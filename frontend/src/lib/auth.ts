@@ -12,6 +12,7 @@ import {
 } from "./sso-role-mapping";
 import { publishedOAuthRedirectURI } from "./oauth-callback";
 import { betterAuthIpAddress } from "./login-rate-limit";
+import { PASSWORD_MAX, PASSWORD_MIN } from "./account-rules";
 
 const prisma = new PrismaClient();
 
@@ -288,6 +289,8 @@ async function buildAuth() {
     emailAndPassword: {
       enabled: true,
       requireEmailVerification: false,
+      minPasswordLength: PASSWORD_MIN,
+      maxPasswordLength: PASSWORD_MAX,
     },
     user: {
       // Declares the existing `role` column to Better Auth so the SSO role

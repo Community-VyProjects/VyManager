@@ -11,9 +11,8 @@ import {
   type UserListItem,
 } from "@/lib/api/user-management";
 import { existsSync, readFileSync } from "node:fs";
+import { PASSWORD_MAX, PASSWORD_MIN } from "@/lib/account-rules";
 import {
-  PASSWORD_MAX,
-  PASSWORD_MIN,
   accessConfirmSubjectPresent,
   assignmentGrantSeed,
   assignmentTargets,
@@ -230,9 +229,22 @@ describe("the password rule", () => {
 describe("a refused save", () => {
   const refused = (detail: unknown, status = 400) => ({ message: "refused", status, details: { detail } });
 
-  it("has the form's own message for an email another user has, and none for anything else", () => {
+  it("has the form's own message for a taken or refused email, and none for anything else", () => {
     assert.equal(saveRefusalKey(refused("Email already exists")), "form.emailTaken");
-    for (const err of [refused("Failed to create user", 500), refused([{ msg: "Email already exists" }], 422), refused(""), new Error("Email already exists"), null]) {
+    // The body FastAPI answers for `jane@lab.local`, which the form lets through.
+    const onField = (field: string) => [{ type: "value_error", loc: ["body", field], msg: "refused" }];
+    assert.equal(saveRefusalKey(refused(onField("email"), 422)), "form.emailInvalid");
+    assert.equal(saveRefusalKey(refused([...onField("name"), ...onField("email")], 422)), "form.emailInvalid");
+    for (const err of [
+      refused("Failed to create user", 500),
+      refused(onField("password"), 422),
+      refused(onField("email"), 500),
+      refused([{ msg: "Email already exists" }, null], 422),
+      refused(""),
+      { status: 422, details: null },
+      new Error("Email already exists"),
+      null,
+    ]) {
       assert.equal(saveRefusalKey(err), null);
     }
   });
