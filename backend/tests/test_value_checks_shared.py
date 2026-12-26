@@ -3,7 +3,9 @@
 1. No builder or mapper module keeps its own copy of a regex the shared module
    compiles.
 2. No builder or mapper module keeps a private copy of a shared check under the
-   check's name or under a name the removed copies had, or of a shared constant.
+   check's name or under a name the removed copies had, or of a shared constant;
+   a function named after a shared check binds that check and no other; and no
+   function writes out the description length check or a decimal range check.
 3. Every routing mapper path method that takes an interface name refuses a
    name that cannot be one CLI word, with the shared ``interface_name`` text.
 
@@ -14,13 +16,18 @@ arguments by parameter name.
 Limits of the regex scan: it reads a pattern written as a string literal in a ``re`` call, or as a module- or
 class-level string constant whose name a ``re`` call of a builder or mapper module is given. It does not read a
 pattern built at run time, or one that reaches the ``re`` call under another name (a local variable, an alias).
+
+Limits of the function scans: one function is read at a time, so a check split over two functions is not seen;
+a character count (``len(x) > 255``) and an ``int()`` of a value the function does not test for digits are not
+copies to them. An inline membership test (``if value not in allowed: raise``) is not seen (filed as #2315).
 """
 
 import ast
 import functools
 import inspect
+import re
 from pathlib import Path
-from typing import Any, Callable, Dict, FrozenSet, Iterator, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, FrozenSet, Iterator, List, Optional, Set, Tuple, TypeGuard
 
 import pytest
 
@@ -103,17 +110,21 @@ def normalised(pattern: str) -> str:
     return _without_anchors(pattern)
 
 
+def _is_regex_call(node: ast.AST) -> TypeGuard[ast.Call]:
+    """A ``re.compile`` / ``fullmatch`` / ``match`` / ``search`` call that has a first argument."""
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr in REGEX_CALLS
+        and isinstance(node.func.value, ast.Name)
+        and node.func.value.id == "re"
+        and bool(node.args)
+    )
+
+
 def _regex_calls(tree: ast.AST) -> Iterator[ast.Call]:
-    """Every ``re.compile`` / ``fullmatch`` / ``match`` / ``search`` call that has a first argument."""
     for node in ast.walk(tree):
-        if (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and node.func.attr in REGEX_CALLS
-            and isinstance(node.func.value, ast.Name)
-            and node.func.value.id == "re"
-            and node.args
-        ):
+        if _is_regex_call(node):
             yield node
 
 
@@ -281,13 +292,23 @@ COPY_EXEMPTIONS: List[Tuple[str, str, str]] = [
     (
         "vyos_builders/system/system_batch_builder.py",
         "_in_range",
-        "the lab numeric validator takes any count of leading zeros and beta accepts them; "
-        "padded_number stops at ten digits or the digit count of the bound",
+        "the lab numeric validator takes any count of leading zeros and beta accepts them, with bounds up to "
+        "twenty digits; padded_number stops at ten digits: #2312",
     ),
     (
         "vyos_builders/route/route_batch_builder.py",
         "DESCRIPTION_MAX_LENGTH",
         "a real copy in a builder outside this change, with its own description check: #2312",
+    ),
+    (
+        "vyos_mappers/qos/qos.py",
+        "_class_table",
+        "a real hand-written decimal range check (the class id) in a mapper outside this change: #2312",
+    ),
+    (
+        "vyos_mappers/qos/qos.py",
+        "get_precedence",
+        "a real hand-written decimal range check (the precedence id) in a mapper outside this change: #2312",
     ),
 ]
 
@@ -312,30 +333,52 @@ def shared_names() -> Tuple[FrozenSet[str], FrozenSet[str]]:
     return frozenset(checks), frozenset(constants)
 
 
-def private_copies(source: str) -> List[Tuple[int, str]]:
-    """Line and name of each function or constant that stands in for a shared one.
+def _functions(tree: ast.AST) -> Iterator[ast.FunctionDef]:
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef):
+            yield node
 
-    A function named after a shared check (with or without a leading
-    underscore), or after a removed copy, has to be a thin binder: its body
-    uses a function imported from the shared module. A module does not assign
-    a constant the shared module defines.
-    """
-    checks, constants = shared_names()
-    watched = checks | {f"_{name}" for name in checks} | REMOVED_COPY_NAMES
-    tree = _parsed(source)
-    imported = {
-        alias.asname or alias.name
+
+def shared_imports(tree: ast.AST) -> Dict[str, str]:
+    """Local name -> shared name of everything the module imports from the shared module."""
+    return {
+        alias.asname or alias.name: alias.name
         for node in ast.walk(tree)
         if isinstance(node, ast.ImportFrom) and node.module == SHARED_MODULE
         for alias in node.names
     }
+
+
+def shared_uses(function: ast.FunctionDef, imports: Dict[str, str]) -> Set[str]:
+    """Shared names the function reads."""
+    return {imports[node.id] for node in ast.walk(function) if isinstance(node, ast.Name) and node.id in imports}
+
+
+def private_copies(source: str) -> List[Tuple[int, str]]:
+    """Line and name of each function or constant that stands in for a shared one.
+
+    A function named after a shared check (with or without a leading
+    underscore) has to bind that check: its body reads the shared function of
+    its own name, so a ``number`` that wraps ``padded_number`` is a copy. A
+    function named after a removed copy has to read some shared function. A
+    module does not assign a constant the shared module defines.
+    """
+    checks, constants = shared_names()
+    tree = _parsed(source)
+    imports = shared_imports(tree)
     found = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef) and node.name in watched:
-            used = {inner.id for inner in ast.walk(node) if isinstance(inner, ast.Name)}
-            if not used & imported:
-                found.append((node.lineno, node.name))
-    _functions, assigned = _public_names(tree)
+    for function in _functions(tree):
+        uses = shared_uses(function, imports)
+        named_after = function.name.removeprefix("_")
+        if named_after in checks:
+            bound = named_after in uses
+        elif function.name in REMOVED_COPY_NAMES:
+            bound = bool(uses)
+        else:
+            continue
+        if not bound:
+            found.append((function.lineno, function.name))
+    _functions_defined, assigned = _public_names(tree)
     found += [(0, name) for name in sorted(assigned & constants)]
     return found
 
@@ -352,7 +395,21 @@ def test_private_copies_reports_a_copy_and_passes_a_thin_binder():
     assert private_copies(member) == [(2, "_one_of")]
     assert private_copies("DESCRIPTION_MAX_LENGTH = 255\nPORT = {}\n") == [(0, "DESCRIPTION_MAX_LENGTH"), (0, "PORT")]
     assert private_copies(binder) == private_copies(aliased) == []
+    # Named after one shared check and bound to another (OpenFabric ``number`` as it was): a copy of the name.
+    misnamed = (
+        f"from {SHARED_MODULE} import padded_number\n\nRANGES = {{}}\n\n"
+        "def number(value, key):\n    return padded_number(key, value, RANGES[key])\n"
+    )
+    assert private_copies(misnamed) == [(5, "number")]
+    assert private_copies(misnamed.replace("def number(", "def _number(")) == [(5, "_number")]
+    assert private_copies(misnamed.replace("def number(", "def ranged_number(")) == []
+    assert private_copies(misnamed.replace("def number(", "def _padded_number(")) == []
     assert private_copies("def _other(value, allowed):\n    return value in allowed\n") == []
+
+
+def private_checks(source: str) -> List[Tuple[int, str]]:
+    """Every finding of the three function scans in one module."""
+    return private_copies(source) + inline_description_checks(source) + hand_written_decimal_checks(source)
 
 
 def test_no_module_keeps_a_private_copy_of_a_shared_check():
@@ -360,12 +417,305 @@ def test_no_module_keeps_a_private_copy_of_a_shared_check():
     copies = [
         (path.relative_to(BACKEND).as_posix(), line, name)
         for path in project_modules()
-        for line, name in private_copies(path.read_text())
+        for line, name in private_checks(path.read_text())
     ]
-    offenders = [f"{path}:{line} {name}" for path, line, name in copies if (path, name) not in exempt]
+    offenders = sorted({f"{path}:{line} {name}" for path, line, name in copies if (path, name) not in exempt})
     assert offenders == [], "call the function in vyos_builders/value_checks.py; a helper may only bind a table or label to it"
     stale = exempt - {(path, name) for path, _line, name in copies}
     assert stale == set(), "exemption rows that match nothing"
+    assert all(reason for _path, _name, reason in COPY_EXEMPTIONS)
+
+
+# ---------------------------------------------------------------------------
+# 2b. No inline description check, no hand-written decimal check
+# ---------------------------------------------------------------------------
+
+DESCRIPTION_LIMIT, DESCRIPTION_LIMIT_NAME = 255, "DESCRIPTION_MAX_LENGTH"
+DIGIT_TESTS = ("isdigit", "isdecimal", "isnumeric")
+NUMBER_CHECKS = frozenset({"number", "padded_number"})
+# A pattern that is digits alone: digit classes, a literal 0, alternation, groups and counts.
+_DIGITS_ALONE = re.compile(r"(?:\\d|\[0-9\]|\[1-9\]|0|\||\(\?:|\(|\)|[+*?]|\{\d+(?:,\d*)?\})+")
+
+
+def _is_description_bound(node: ast.expr) -> bool:
+    """The number 255, or the constant under its name (bare or as an attribute)."""
+    if isinstance(node, ast.Constant):
+        return type(node.value) is int and node.value == DESCRIPTION_LIMIT
+    name = node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute) else None
+    return name == DESCRIPTION_LIMIT_NAME
+
+
+def _is_encoded_length(node: ast.expr) -> bool:
+    """``len(<x>.encode(...))``."""
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "len"
+        and len(node.args) == 1
+        and isinstance(node.args[0], ast.Call)
+        and isinstance(node.args[0].func, ast.Attribute)
+        and node.args[0].func.attr == "encode"
+    )
+
+
+def _assigned(function: ast.FunctionDef) -> Iterator[Tuple[str, ast.expr]]:
+    """Name and value of every plain ``name = value`` in the function."""
+    for node in ast.walk(function):
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            yield node.targets[0].id, node.value
+        elif isinstance(node, ast.NamedExpr):
+            yield node.target.id, node.value
+
+
+def _comparisons(function: ast.FunctionDef) -> Iterator[List[ast.expr]]:
+    """The operands of every comparison in the function."""
+    for node in ast.walk(function):
+        if isinstance(node, ast.Compare):
+            yield [node.left, *node.comparators]
+
+
+def inline_description_checks(source: str) -> List[Tuple[int, str]]:
+    """Line and name of each function that compares the encoded length of a value (written in
+    the comparison or kept in a variable first) with the description limit, 255 or
+    ``DESCRIPTION_MAX_LENGTH`` on either side, and does not call the shared ``description``."""
+    tree = _parsed(source)
+    imports = shared_imports(tree)
+    found = []
+    for function in _functions(tree):
+        if "description" in shared_uses(function, imports):
+            continue
+        lengths = {name for name, value in _assigned(function) if _is_encoded_length(value)}
+
+        def is_length(node: ast.expr) -> bool:
+            return _is_encoded_length(node) or (isinstance(node, ast.Name) and node.id in lengths)
+
+        if any(
+            any(map(is_length, operands)) and any(map(_is_description_bound, operands))
+            for operands in _comparisons(function)
+        ):
+            found.append((function.lineno, function.name))
+    return found
+
+
+def _is_digit_pattern(node: ast.expr) -> bool:
+    return (
+        isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and _DIGITS_ALONE.fullmatch(normalised(node.value)) is not None
+    )
+
+
+def _digit_patterns(tree: ast.Module) -> Set[str]:
+    """Module-level names of compiled patterns that match digits alone."""
+    names = set()
+    for node in tree.body:
+        value = node.value if isinstance(node, (ast.Assign, ast.AnnAssign)) else None
+        if value is None or not _is_regex_call(value) or not _is_digit_pattern(value.args[0]):
+            continue
+        for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
+            if isinstance(target, ast.Name):
+                names.add(target.id)
+    return names
+
+
+def _digit_tested(function: ast.FunctionDef, patterns: Set[str]) -> List[str]:
+    """Dump of every expression the function tests for being digits: ``<x>.isdigit()`` (or
+    ``isdecimal`` / ``isnumeric``), ``re.fullmatch(<digits>, <x>)`` and ``<DIGITS>.fullmatch(<x>)``."""
+    tested = []
+    for node in ast.walk(function):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
+            continue
+        if node.func.attr in DIGIT_TESTS and not node.args:
+            tested.append(node.func.value)
+        elif node.func.attr in REGEX_CALLS and node.func.attr != "compile":
+            owner = node.func.value
+            if isinstance(owner, ast.Name) and owner.id == "re" and len(node.args) >= 2:
+                first = node.args[0]
+                if _is_digit_pattern(first) or (isinstance(first, ast.Name) and first.id in patterns):
+                    tested.append(node.args[1])
+            elif isinstance(owner, ast.Name) and owner.id in patterns and node.args:
+                tested.append(node.args[0])
+    return [ast.dump(expression) for expression in tested]
+
+
+def _int_of(node: ast.expr) -> Optional[str]:
+    """Dump of ``<x>`` when the node is ``int(<x>)``."""
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "int" and len(node.args) == 1:
+        return ast.dump(node.args[0])
+    return None
+
+
+def hand_written_decimal_checks(source: str) -> List[Tuple[int, str]]:
+    """Line and name of each function that tests a value for digits, compares ``int()`` of the
+    same value (written in the comparison or kept in a variable first), and calls neither the
+    shared ``number`` nor ``padded_number``."""
+    tree = _parsed(source)
+    imports = shared_imports(tree)
+    patterns = _digit_patterns(tree)
+    found = []
+    for function in _functions(tree):
+        if shared_uses(function, imports) & NUMBER_CHECKS:
+            continue
+        parsed = {name: _int_of(value) for name, value in _assigned(function)}
+        compared = {
+            parsed.get(operand.id) if isinstance(operand, ast.Name) else _int_of(operand)
+            for operands in _comparisons(function)
+            for operand in operands
+        }
+        if compared & set(_digit_tested(function, patterns)):
+            found.append((function.lineno, function.name))
+    return found
+
+
+# The checks this branch moved onto the shared module, as they were written on beta, and other
+# spellings of the same checks: (what it is, the scan that reads it, source, the functions reported).
+BETA_DHCPV6_DESCRIPTION = """
+class Builder:
+    def set_network_description(self, name, desc):
+        # The lab validator counts UTF-8 bytes.
+        if len(desc.encode("utf-8")) > 255 or "\\n" in desc:
+            raise ValueError("Description must be one line of at most 255 bytes")
+        return self.add_set(self.m.get_shared_network_description(self._net(name), desc))
+"""
+BETA_SYSTEM_PROTOCOL = """
+class Builder:
+    def _protocol(self, proto):
+        if proto.isascii() and proto.isdigit() and int(proto) <= 255:
+            return proto
+        return self._one_of(proto, self.mapper.conntrack_ignore_protocols(), "conntrack ignore protocol")
+"""
+SYSTEM_IN_RANGE = """
+class Builder:
+    def _in_range(self, value, key, label):
+        low, high = self.mapper.value_ranges()[key]
+        if not (value.isascii() and value.isdigit()) or not low <= int(value) <= high:
+            raise ValueError(f"Invalid {label}: {value} (expected {low}-{high})")
+        return value
+"""
+BETA_OPENFABRIC_NUMBER = """
+def ranged(value, key):
+    bounds = RANGES[key]
+    if not value.isascii() or not value.isdigit():
+        raise ValueError("Invalid")
+    if not bounds["min"] <= int(value) <= bounds["max"]:
+        raise ValueError("out of range")
+    return value
+"""
+WRITTEN_OUT_CHECKS: List[Tuple[str, Callable[[str], List[Tuple[int, str]]], str, List[str]]] = [
+    ("dhcpv6 description on beta", inline_description_checks, BETA_DHCPV6_DESCRIPTION, ["set_network_description"]),
+    (
+        "description against the named limit",
+        inline_description_checks,
+        "LIMIT = 1\ndef check(value):\n    return len(value.encode()) <= DESCRIPTION_MAX_LENGTH\n",
+        ["check"],
+    ),
+    (
+        "description with the limit first",
+        inline_description_checks,
+        "def check(value):\n    if value_checks.DESCRIPTION_MAX_LENGTH < len(value.encode('utf-8')):\n        raise ValueError\n",
+        ["check"],
+    ),
+    (
+        "description length kept in a variable",
+        inline_description_checks,
+        "def check(value):\n    size = len(value.encode('utf-8'))\n    if size > 255:\n        raise ValueError\n",
+        ["check"],
+    ),
+    (
+        "description beside another shared check",
+        inline_description_checks,
+        f"from {SHARED_MODULE} import description, unquoted\n\ndef check(value):\n"
+        "    if len(value.encode()) > 255:\n        raise ValueError\n    return unquoted('description', value)\n",
+        ["check"],
+    ),
+    ("system protocol on beta", hand_written_decimal_checks, BETA_SYSTEM_PROTOCOL, ["_protocol"]),
+    ("system range check", hand_written_decimal_checks, SYSTEM_IN_RANGE, ["_in_range"]),
+    ("openfabric number on beta, in two statements", hand_written_decimal_checks, BETA_OPENFABRIC_NUMBER, ["ranged"]),
+    (
+        "isdecimal, the bound first",
+        hand_written_decimal_checks,
+        "def check(v):\n    return v.isdecimal() and 255 >= int(v)\n",
+        ["check"],
+    ),
+    (
+        "digits by a pattern in the call",
+        hand_written_decimal_checks,
+        "import re\n\ndef check(v):\n    if not re.fullmatch(r'[0-9]+', v) or int(v) > 255:\n        raise ValueError\n",
+        ["check"],
+    ),
+    (
+        "digits by a compiled pattern",
+        hand_written_decimal_checks,
+        "import re\n_DIGITS = re.compile(r'\\d{1,5}')\n\ndef check(v):\n    return bool(_DIGITS.fullmatch(v)) and 1 <= int(v) <= 65535\n",
+        ["check"],
+    ),
+    (
+        "the number kept in a variable",
+        hand_written_decimal_checks,
+        "def check(v):\n    if not v.isdigit():\n        raise ValueError\n    n = int(v)\n    if n > 255:\n        raise ValueError\n",
+        ["check"],
+    ),
+    (
+        "a decimal check beside another shared check",
+        hand_written_decimal_checks,
+        f"from {SHARED_MODULE} import choice\n\ndef check(v, names):\n"
+        "    if v.isdigit() and int(v) <= 255:\n        return v\n    return choice('protocol', v, names)\n",
+        ["check"],
+    ),
+]
+# Not a written-out check: the shared function is called, the limit or the value is another one, or nothing is compared.
+NOT_WRITTEN_OUT: List[Tuple[str, Callable[[str], List[Tuple[int, str]]], str]] = [
+    (
+        "the shared description beside a length",
+        inline_description_checks,
+        f"from {SHARED_MODULE} import description\n\ndef check(value):\n"
+        "    if len(value.encode()) > 255:\n        raise ValueError\n    return description(value)\n",
+    ),
+    (
+        "another byte limit (the NHRP pass phrase)",
+        inline_description_checks,
+        "def check(secret):\n    size = len(secret.encode('utf-8', 'surrogatepass'))\n    return size > PASS_PHRASE_MAX_BYTES\n",
+    ),
+    ("a byte limit of 63", inline_description_checks, "def check(v):\n    return len(v.encode()) > 63\n"),
+    ("255 that is no length", inline_description_checks, "def check(v):\n    v.encode()\n    return int(v) > 255\n"),
+    (
+        "a binder of the shared padded_number",
+        hand_written_decimal_checks,
+        f"from {SHARED_MODULE} import choice, padded_number\n\ndef check(v, names):\n"
+        "    if v.isascii() and v.isdigit():\n        return padded_number('protocol', v, IP_PROTOCOL)\n"
+        "    return choice('protocol', v, names)\n",
+    ),
+    (
+        "the shared number after a digit test",
+        hand_written_decimal_checks,
+        f"from {SHARED_MODULE} import number as _strict\n\ndef check(v):\n"
+        "    if v.isdecimal() and int(v) >= 0:\n        return _strict('protocol', v, BOUNDS)\n    return v\n",
+    ),
+    ("a digit test with no bound", hand_written_decimal_checks, "def check(v):\n    return v if v.isdigit() else None\n"),
+    (
+        "int of another value",
+        hand_written_decimal_checks,
+        "def check(v, other):\n    return v.isdigit() and int(other) < 5\n",
+    ),
+    (
+        "a pattern that is not digits alone",
+        hand_written_decimal_checks,
+        "import re\n\ndef check(v):\n    return re.fullmatch(r'tun[0-9]+', v) and int(v[3:]) < 5\n",
+    ),
+    ("an int with no digit test", hand_written_decimal_checks, "def check(v):\n    return int(v) < 5\n"),
+]
+
+
+@pytest.mark.parametrize(
+    "scan, source, names", [row[1:] for row in WRITTEN_OUT_CHECKS], ids=[row[0] for row in WRITTEN_OUT_CHECKS]
+)
+def test_the_scan_catches_a_written_out_check(scan, source, names):
+    assert [name for _line, name in scan(source)] == names
+
+
+@pytest.mark.parametrize("scan, source", [row[1:] for row in NOT_WRITTEN_OUT], ids=[row[0] for row in NOT_WRITTEN_OUT])
+def test_the_scan_leaves_another_check_alone(scan, source):
+    assert scan(source) == []
 
 
 # ---------------------------------------------------------------------------

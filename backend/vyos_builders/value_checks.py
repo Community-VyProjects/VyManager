@@ -1,7 +1,9 @@
 """Lab value checks shared by the builders and mappers that take client values.
 
 Each check raises ValueError before the op is queued, so the batch router
-answers 400 with the text instead of the device refusing the set.
+answers 400 with the text instead of the device refusing the set. The public
+constants are the lab bounds and patterns more than one feature reads
+(capabilities serve them to the screen).
 """
 
 import datetime
@@ -48,8 +50,11 @@ def interface_name(label: str, value: str) -> str:
 
 
 # Lab tag regexes of the objects other features name (the same on 1.4 and 1.5).
+# The prefix-list one is also the tag regex of an extcommunity-list and a
+# large-community-list name; capabilities serve its text to the screen.
+PREFIX_LIST_NAME_PATTERN = r"[-_a-zA-Z0-9]+"
 _ROUTE_MAP_NAME = re.compile(r"[-_a-zA-Z0-9][\w\-\.\+]*", re.ASCII)
-_PREFIX_LIST_NAME = re.compile(r"[-_a-zA-Z0-9]+", re.ASCII)
+_PREFIX_LIST_NAME = re.compile(PREFIX_LIST_NAME_PATTERN, re.ASCII)
 _BFD_PROFILE_NAME = re.compile(r"[-_a-zA-Z0-9]{1,32}", re.ASCII)
 
 
@@ -179,11 +184,9 @@ def padded_number(label: str, value: str, bounds: Mapping[str, int]) -> str:
 
     Both labs take ``010`` on a numeric leaf, and a numeric tag is stored in
     the spelling it was created with, so an op that names an existing tag has
-    to accept that spelling. At most ten digits, or the digit count of
-    the upper bound when that is larger.
+    to accept that spelling. At most ten digits, whatever the bounds.
     """
-    wide = value.isascii() and value.isdigit() and len(value) <= len(str(bounds["max"]))
-    if not (_PADDED_DECIMAL.fullmatch(value) or wide) or not bounds["min"] <= int(value) <= bounds["max"]:
+    if not _PADDED_DECIMAL.fullmatch(value) or not bounds["min"] <= int(value) <= bounds["max"]:
         raise ValueError(f"{label} must be a number from {bounds['min']} to {bounds['max']}")
     return value
 
@@ -257,6 +260,8 @@ def prefix(label: str, value: str, family: Literal["ipv4", "ipv6"]) -> str:
 
 
 PORT = {"min": 1, "max": 65535}
+# IP protocol numbers the lab ``ip-protocol`` validator takes.
+IP_PROTOCOL = {"min": 0, "max": 255}
 # A name of the router's /etc/services; whether it is listed there is the device's check.
 _SERVICE_NAME = re.compile(r"[a-z][a-z0-9_-]*", re.ASCII | re.IGNORECASE)
 

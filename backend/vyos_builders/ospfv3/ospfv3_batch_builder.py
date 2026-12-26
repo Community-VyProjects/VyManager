@@ -46,7 +46,7 @@ RANGES: Dict[str, Dict[str, int]] = {
 }
 
 
-def _number(key: str, value: str) -> str:
+def _ranged_number(key: str, value: str) -> str:
     return padded_number(key, str(value).strip(), RANGES[key])
 
 
@@ -204,38 +204,38 @@ class Ospfv3BatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_interface_area_delete(iface))
 
     def set_interface_cost(self, iface: str, value: str) -> "Ospfv3BatchBuilder":
-        return self.add_set(self.m.get_interface_cost(iface, _number("cost", value)))
+        return self.add_set(self.m.get_interface_cost(iface, _ranged_number("cost", value)))
 
     def delete_interface_cost(self, iface: str) -> "Ospfv3BatchBuilder":
         return self.add_delete(self.m.get_interface_cost_delete(iface))
 
     def set_interface_priority(self, iface: str, value: str) -> "Ospfv3BatchBuilder":
-        return self.add_set(self.m.get_interface_priority(iface, _number("priority", value)))
+        return self.add_set(self.m.get_interface_priority(iface, _ranged_number("priority", value)))
 
     def delete_interface_priority(self, iface: str) -> "Ospfv3BatchBuilder":
         return self.add_delete(self.m.get_interface_priority_delete(iface))
 
     def set_interface_hello_interval(self, iface: str, value: str) -> "Ospfv3BatchBuilder":
-        return self.add_set(self.m.get_interface_hello_interval(iface, _number("hello_interval", value)))
+        return self.add_set(self.m.get_interface_hello_interval(iface, _ranged_number("hello_interval", value)))
 
     def delete_interface_hello_interval(self, iface: str) -> "Ospfv3BatchBuilder":
         return self.add_delete(self.m.get_interface_hello_interval_delete(iface))
 
     def set_interface_dead_interval(self, iface: str, value: str) -> "Ospfv3BatchBuilder":
-        return self.add_set(self.m.get_interface_dead_interval(iface, _number("dead_interval", value)))
+        return self.add_set(self.m.get_interface_dead_interval(iface, _ranged_number("dead_interval", value)))
 
     def delete_interface_dead_interval(self, iface: str) -> "Ospfv3BatchBuilder":
         return self.add_delete(self.m.get_interface_dead_interval_delete(iface))
 
     def set_interface_retransmit_interval(self, iface: str, value: str) -> "Ospfv3BatchBuilder":
         return self.add_set(
-            self.m.get_interface_retransmit_interval(iface, _number("retransmit_interval", value)))
+            self.m.get_interface_retransmit_interval(iface, _ranged_number("retransmit_interval", value)))
 
     def delete_interface_retransmit_interval(self, iface: str) -> "Ospfv3BatchBuilder":
         return self.add_delete(self.m.get_interface_retransmit_interval_delete(iface))
 
     def set_interface_transmit_delay(self, iface: str, value: str) -> "Ospfv3BatchBuilder":
-        return self.add_set(self.m.get_interface_transmit_delay(iface, _number("transmit_delay", value)))
+        return self.add_set(self.m.get_interface_transmit_delay(iface, _ranged_number("transmit_delay", value)))
 
     def delete_interface_transmit_delay(self, iface: str) -> "Ospfv3BatchBuilder":
         return self.add_delete(self.m.get_interface_transmit_delay_delete(iface))
@@ -271,13 +271,13 @@ class Ospfv3BatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_interface_mtu_ignore_delete(iface))
 
     def set_interface_ifmtu(self, iface: str, value: str) -> "Ospfv3BatchBuilder":
-        return self.add_set(self.m.get_interface_ifmtu(iface, _number("ifmtu", value)))
+        return self.add_set(self.m.get_interface_ifmtu(iface, _ranged_number("ifmtu", value)))
 
     def delete_interface_ifmtu(self, iface: str) -> "Ospfv3BatchBuilder":
         return self.add_delete(self.m.get_interface_ifmtu_delete(iface))
 
     def set_interface_instance_id(self, iface: str, value: str) -> "Ospfv3BatchBuilder":
-        return self.add_set(self.m.get_interface_instance_id(iface, _number("instance_id", value)))
+        return self.add_set(self.m.get_interface_instance_id(iface, _ranged_number("instance_id", value)))
 
     def delete_interface_instance_id(self, iface: str) -> "Ospfv3BatchBuilder":
         return self.add_delete(self.m.get_interface_instance_id_delete(iface))
@@ -290,7 +290,7 @@ class Ospfv3BatchBuilder(BatchBuilder):
         return self.add_set(self.m.get_redistribute(protocol))
 
     def set_redistribute_metric(self, protocol: str, value: str) -> "Ospfv3BatchBuilder":
-        return self.add_set(self.m.get_redistribute_metric(protocol, _number("metric", value)))
+        return self.add_set(self.m.get_redistribute_metric(protocol, _ranged_number("metric", value)))
 
     def delete_redistribute_metric(self, protocol: str) -> "Ospfv3BatchBuilder":
         return self.add_delete(self.m.get_redistribute_metric_delete(protocol))
@@ -324,7 +324,7 @@ class Ospfv3BatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_default_information_originate_always_delete())
 
     def set_default_information_originate_metric(self, value: str) -> "Ospfv3BatchBuilder":
-        return self.add_set(self.m.get_default_information_originate_metric(_number("metric", value)))
+        return self.add_set(self.m.get_default_information_originate_metric(_ranged_number("metric", value)))
 
     def delete_default_information_originate_metric(self) -> "Ospfv3BatchBuilder":
         return self.add_delete(self.m.get_default_information_originate_metric_delete())
@@ -349,25 +349,25 @@ class Ospfv3BatchBuilder(BatchBuilder):
     # ========================================================================
 
     def set_distance_global(self, value: str) -> "Ospfv3BatchBuilder":
-        return self.add_set(self.m.get_distance_global(_number("distance", value)))
+        return self.add_set(self.m.get_distance_global(_ranged_number("distance", value)))
 
     def delete_distance_global(self) -> "Ospfv3BatchBuilder":
         return self.add_delete(self.m.get_distance_global_delete())
 
     def set_distance_ospfv3_external(self, value: str) -> "Ospfv3BatchBuilder":
-        return self.add_set(self.m.get_distance_ospfv3_external(_number("distance", value)))
+        return self.add_set(self.m.get_distance_ospfv3_external(_ranged_number("distance", value)))
 
     def delete_distance_ospfv3_external(self) -> "Ospfv3BatchBuilder":
         return self.add_delete(self.m.get_distance_ospfv3_external_delete())
 
     def set_distance_ospfv3_inter_area(self, value: str) -> "Ospfv3BatchBuilder":
-        return self.add_set(self.m.get_distance_ospfv3_inter_area(_number("distance", value)))
+        return self.add_set(self.m.get_distance_ospfv3_inter_area(_ranged_number("distance", value)))
 
     def delete_distance_ospfv3_inter_area(self) -> "Ospfv3BatchBuilder":
         return self.add_delete(self.m.get_distance_ospfv3_inter_area_delete())
 
     def set_distance_ospfv3_intra_area(self, value: str) -> "Ospfv3BatchBuilder":
-        return self.add_set(self.m.get_distance_ospfv3_intra_area(_number("distance", value)))
+        return self.add_set(self.m.get_distance_ospfv3_intra_area(_ranged_number("distance", value)))
 
     def delete_distance_ospfv3_intra_area(self) -> "Ospfv3BatchBuilder":
         return self.add_delete(self.m.get_distance_ospfv3_intra_area_delete())
@@ -380,7 +380,7 @@ class Ospfv3BatchBuilder(BatchBuilder):
     # ========================================================================
 
     def set_auto_cost_reference_bandwidth(self, value: str) -> "Ospfv3BatchBuilder":
-        return self.add_set(self.m.get_auto_cost_reference_bandwidth(_number("reference_bandwidth", value)))
+        return self.add_set(self.m.get_auto_cost_reference_bandwidth(_ranged_number("reference_bandwidth", value)))
 
     def delete_auto_cost_reference_bandwidth(self) -> "Ospfv3BatchBuilder":
         return self.add_delete(self.m.get_auto_cost_reference_bandwidth_delete())
@@ -409,7 +409,7 @@ class Ospfv3BatchBuilder(BatchBuilder):
         return self.add_set(self.m.get_graceful_restart())
 
     def set_graceful_restart_grace_period(self, value: str) -> "Ospfv3BatchBuilder":
-        return self.add_set(self.m.get_graceful_restart_grace_period(_number("grace_period", value)))
+        return self.add_set(self.m.get_graceful_restart_grace_period(_ranged_number("grace_period", value)))
 
     def delete_graceful_restart_grace_period(self) -> "Ospfv3BatchBuilder":
         return self.add_delete(self.m.get_graceful_restart_grace_period_delete())
@@ -441,7 +441,7 @@ class Ospfv3BatchBuilder(BatchBuilder):
 
     def set_graceful_restart_helper_supported_grace_time(self, value: str) -> "Ospfv3BatchBuilder":
         return self.add_set(
-            self.m.get_graceful_restart_helper_supported_grace_time(_number("supported_grace_time", value)))
+            self.m.get_graceful_restart_helper_supported_grace_time(_ranged_number("supported_grace_time", value)))
 
     def delete_graceful_restart_helper_supported_grace_time(self) -> "Ospfv3BatchBuilder":
         return self.add_delete(self.m.get_graceful_restart_helper_supported_grace_time_delete())

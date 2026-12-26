@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import List
 
-from vyos_builders.value_checks import choice, fqdn, interface_name, ip_address, padded_number
+from vyos_builders.value_checks import choice, fqdn, interface_name, ip_address, padded_number, secret
 
 from ..salt_minion import INTERVAL_MAX, INTERVAL_MIN, SaltMinionMapper
 
@@ -25,17 +25,6 @@ BASE = ["service", "salt-minion"]
 
 # Lab `allowed:` line for hash.
 HASH_VALUES = ("md5", "sha1", "sha224", "sha256", "sha384", "sha512")
-
-
-def _text(value: str, label: str) -> str:
-    """A free-text leaf: set, and every character printable.
-
-    The 1.4 conf script writes `id` unescaped into the minion YAML, where a
-    line separator (U+2028, U+0085) starts a new key.
-    """
-    if not value or not value.isprintable():
-        raise ValueError(f"Invalid {label}")
-    return value
 
 
 def _is_ip_address(value: str) -> bool:
@@ -79,7 +68,10 @@ class SaltMinionMapperV1_4(SaltMinionMapper):
         return BASE + ["hash"]
 
     def get_id(self, value: str) -> List[str]:
-        return BASE + ["id", _text(value, "minion ID")]
+        """Lab `txt`: the shared free-text rule (set, printable, no quote). The
+        1.4 conf script writes `id` unescaped into the minion YAML, where a
+        line separator (U+2028, U+0085) starts a new key."""
+        return BASE + ["id", secret("minion ID", value)]
 
     def get_id_delete(self) -> List[str]:
         return BASE + ["id"]
@@ -91,7 +83,7 @@ class SaltMinionMapperV1_4(SaltMinionMapper):
         return BASE + ["interval"]
 
     def get_master_key(self, value: str) -> List[str]:
-        return BASE + ["master-key", _text(value, "master key URL")]
+        return BASE + ["master-key", secret("master key URL", value)]
 
     def get_master_key_delete(self) -> List[str]:
         return BASE + ["master-key"]

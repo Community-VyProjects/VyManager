@@ -367,6 +367,33 @@ def test_a_peer_value_leaf_delete_names_no_value(version, leaf):
     ]
 
 
+# Every leaf that holds one value: its set op takes the owner and the value.
+VALUE_LEAVES = sorted(
+    name.removeprefix("set_")
+    for name, func in inspect.getmembers(BfdBatchBuilder, inspect.isfunction)
+    if name.startswith("set_") and len(inspect.signature(func).parameters) == 3
+)
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+@pytest.mark.parametrize("leaf", VALUE_LEAVES)
+def test_a_value_leaf_delete_reads_the_value_less_mapper_path(monkeypatch, version, leaf):
+    """The delete never builds the set path with a dummy value, so the set path can check its value."""
+    builder = BfdBatchBuilder(version=version)
+
+    def no_dummy_value(*args):
+        raise AssertionError(f"delete_{leaf} built the set path with {args}")
+
+    monkeypatch.setattr(builder.m, f"get_{leaf}", no_dummy_value)
+    getattr(builder, f"delete_{leaf}")("core")
+    assert builder.get_operations() == [{"op": "delete", "path": getattr(builder.m, f"get_{leaf}_delete")("core")}]
+
+
+def test_every_value_leaf_is_in_the_value_leaf_rows():
+    assert len(VALUE_LEAVES) == 14
+    assert {"peer_vrf", "peer_minimum_ttl", "peer_interval_receive", "profile_interval_echo_interval"} <= set(VALUE_LEAVES)
+
+
 PROFILE_ROWS = argument_rows(BfdBatchBuilder, CASES, ("profile",), VERSIONS)
 
 

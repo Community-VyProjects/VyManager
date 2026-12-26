@@ -37,8 +37,6 @@ KIND_SPEC = {
 
 # Lab ``allowed:`` of a rule's ``action`` (every family, both versions).
 RULE_ACTIONS: Tuple[str, ...] = ("permit", "deny")
-# Lab tag regex of an extcommunity-list and a large-community-list name.
-ALPHANUMERIC_NAME = "[-_a-zA-Z0-9]+"
 
 
 class PolicyListMapper(BaseFeatureMapper):

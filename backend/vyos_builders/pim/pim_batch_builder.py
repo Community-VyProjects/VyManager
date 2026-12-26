@@ -35,7 +35,7 @@ RANGES: Dict[str, Dict[str, int]] = {
 }
 
 
-def _number(key: str, value: str) -> str:
+def _ranged_number(key: str, value: str) -> str:
     return padded_number(key, str(value).strip(), RANGES[key])
 
 
@@ -135,13 +135,13 @@ class PimBatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_ecmp_rebalance())
 
     def set_join_prune_interval(self, value: str) -> "PimBatchBuilder":
-        return self.add_set(self.m.get_join_prune_interval(_number("timer", value)))
+        return self.add_set(self.m.get_join_prune_interval(_ranged_number("timer", value)))
 
     def delete_join_prune_interval(self) -> "PimBatchBuilder":
         return self.add_delete(self.m.get_join_prune_interval_delete())
 
     def set_keep_alive_timer(self, value: str) -> "PimBatchBuilder":
-        return self.add_set(self.m.get_keep_alive_timer(_number("timer", value)))
+        return self.add_set(self.m.get_keep_alive_timer(_ranged_number("timer", value)))
 
     def delete_keep_alive_timer(self) -> "PimBatchBuilder":
         return self.add_delete(self.m.get_keep_alive_timer_delete())
@@ -153,13 +153,13 @@ class PimBatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_no_v6_secondary())
 
     def set_packets(self, value: str) -> "PimBatchBuilder":
-        return self.add_set(self.m.get_packets(_number("packets", value)))
+        return self.add_set(self.m.get_packets(_ranged_number("packets", value)))
 
     def delete_packets(self) -> "PimBatchBuilder":
         return self.add_delete(self.m.get_packets_delete())
 
     def set_register_suppress_time(self, value: str) -> "PimBatchBuilder":
-        return self.add_set(self.m.get_register_suppress_time(_number("timer", value)))
+        return self.add_set(self.m.get_register_suppress_time(_ranged_number("timer", value)))
 
     def delete_register_suppress_time(self) -> "PimBatchBuilder":
         return self.add_delete(self.m.get_register_suppress_time_delete())
@@ -169,7 +169,7 @@ class PimBatchBuilder(BatchBuilder):
     # ========================================================================
 
     def set_igmp_watermark_warning(self, value: str) -> "PimBatchBuilder":
-        return self.add_set(self.m.get_igmp_watermark_warning(_number("watermark_warning", value)))
+        return self.add_set(self.m.get_igmp_watermark_warning(_ranged_number("watermark_warning", value)))
 
     def delete_igmp_watermark_warning(self) -> "PimBatchBuilder":
         return self.add_delete(self.m.get_igmp_watermark_warning_delete())
@@ -207,7 +207,7 @@ class PimBatchBuilder(BatchBuilder):
             self.m.get_rp_address_group(_ipv4("rp address", address), _multicast_group(group)))
 
     def set_rp_keep_alive_timer(self, value: str) -> "PimBatchBuilder":
-        return self.add_set(self.m.get_rp_keep_alive_timer(_number("timer", value)))
+        return self.add_set(self.m.get_rp_keep_alive_timer(_ranged_number("timer", value)))
 
     def delete_rp_keep_alive_timer(self) -> "PimBatchBuilder":
         return self.add_delete(self.m.get_rp_keep_alive_timer_delete())
@@ -262,13 +262,13 @@ class PimBatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_interface_bfd_profile_delete(iface))
 
     def set_interface_dr_priority(self, iface: str, value: str) -> "PimBatchBuilder":
-        return self.add_set(self.m.get_interface_dr_priority(iface, _number("dr_priority", value)))
+        return self.add_set(self.m.get_interface_dr_priority(iface, _ranged_number("dr_priority", value)))
 
     def delete_interface_dr_priority(self, iface: str) -> "PimBatchBuilder":
         return self.add_delete(self.m.get_interface_dr_priority_delete(iface))
 
     def set_interface_hello(self, iface: str, value: str) -> "PimBatchBuilder":
-        return self.add_set(self.m.get_interface_hello(iface, _number("hello", value)))
+        return self.add_set(self.m.get_interface_hello(iface, _ranged_number("hello", value)))
 
     def delete_interface_hello(self, iface: str) -> "PimBatchBuilder":
         return self.add_delete(self.m.get_interface_hello_delete(iface))
@@ -330,20 +330,20 @@ class PimBatchBuilder(BatchBuilder):
 
     def set_interface_igmp_query_interval(self, iface: str, value: str) -> "PimBatchBuilder":
         return self.add_set(
-            self.m.get_interface_igmp_query_interval(iface, _number("query_interval", value)))
+            self.m.get_interface_igmp_query_interval(iface, _ranged_number("query_interval", value)))
 
     def delete_interface_igmp_query_interval(self, iface: str) -> "PimBatchBuilder":
         return self.add_delete(self.m.get_interface_igmp_query_interval_delete(iface))
 
     def set_interface_igmp_query_max_response_time(self, iface: str, value: str) -> "PimBatchBuilder":
         return self.add_set(self.m.get_interface_igmp_query_max_response_time(
-            iface, _number("query_max_response_time", value)))
+            iface, _ranged_number("query_max_response_time", value)))
 
     def delete_interface_igmp_query_max_response_time(self, iface: str) -> "PimBatchBuilder":
         return self.add_delete(self.m.get_interface_igmp_query_max_response_time_delete(iface))
 
     def set_interface_igmp_version(self, iface: str, value: str) -> "PimBatchBuilder":
-        return self.add_set(self.m.get_interface_igmp_version(iface, _number("igmp_version", value)))
+        return self.add_set(self.m.get_interface_igmp_version(iface, _ranged_number("igmp_version", value)))
 
     def delete_interface_igmp_version(self, iface: str) -> "PimBatchBuilder":
         return self.add_delete(self.m.get_interface_igmp_version_delete(iface))

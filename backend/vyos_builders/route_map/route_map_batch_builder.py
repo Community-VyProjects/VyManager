@@ -72,7 +72,7 @@ RANGES: Dict[str, Dict[str, int]] = {
 }
 
 
-def _number(key: str, label: str, value: str) -> str:
+def _ranged_number(key: str, label: str, value: str) -> str:
     return padded_number(label, value, RANGES[key])
 
 
@@ -121,7 +121,7 @@ def _as_list(label: str, value: str) -> str:
 
 def _ip_access_list(label: str, value: str) -> str:
     """An IPv4 access-list number: any u32 (ASCII digits)."""
-    return _number("ip_access_list", label, value)
+    return _ranged_number("ip_access_list", label, value)
 
 
 def _metric(value: str) -> str:
@@ -187,7 +187,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def _rule(self, name: str, rule: str) -> RouteMapMapper:
         mapper = self._map(name)
-        _number("rule", "rule", rule)
+        _ranged_number("rule", "rule", rule)
         return mapper
 
     def _versioned_path(self, node: str, method: str, *args: Any) -> List[str]:
@@ -249,14 +249,14 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_rule_continue(self, name: str, rule: str, continue_rule: str) -> "RouteMapBatchBuilder":
         mapper = self._rule(name, rule)
-        return self.add_set(mapper.get_rule_continue(name, rule, _number("continue", "continue", continue_rule)))
+        return self.add_set(mapper.get_rule_continue(name, rule, _ranged_number("continue", "continue", continue_rule)))
 
     def delete_rule_continue(self, name: str, rule: str) -> "RouteMapBatchBuilder":
         return self.add_delete(self._rule(name, rule).get_rule_continue_path(name, rule))
 
     def set_rule_on_match_goto(self, name: str, rule: str, goto_rule: str) -> "RouteMapBatchBuilder":
         mapper = self._rule(name, rule)
-        value = _number("on_match_goto", "on-match goto", goto_rule)
+        value = _ranged_number("on_match_goto", "on-match goto", goto_rule)
         return self.add_set(mapper.get_rule_on_match_goto(name, rule, value))
 
     def delete_rule_on_match_goto(self, name: str, rule: str) -> "RouteMapBatchBuilder":
@@ -331,7 +331,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_match_local_preference(self, name: str, rule: str, local_pref: str) -> "RouteMapBatchBuilder":
         mapper = self._rule(name, rule)
-        value = _number("match_local_preference", "match local-preference", local_pref)
+        value = _ranged_number("match_local_preference", "match local-preference", local_pref)
         return self.add_set(mapper.get_match_local_preference(name, rule, value))
 
     def delete_match_local_preference(self, name: str, rule: str) -> "RouteMapBatchBuilder":
@@ -339,7 +339,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_match_metric(self, name: str, rule: str, metric: str) -> "RouteMapBatchBuilder":
         mapper = self._rule(name, rule)
-        return self.add_set(mapper.get_match_metric(name, rule, _number("match_metric", "match metric", metric)))
+        return self.add_set(mapper.get_match_metric(name, rule, _ranged_number("match_metric", "match metric", metric)))
 
     def delete_match_metric(self, name: str, rule: str) -> "RouteMapBatchBuilder":
         return self.add_delete(self._rule(name, rule).get_match_metric_path(name, rule))
@@ -450,7 +450,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_match_ip_address_prefix_len(self, name: str, rule: str, prefix_len: str) -> "RouteMapBatchBuilder":
         mapper = self._rule(name, rule)
-        value = _number("ip_prefix_len", "match ip address prefix-len", prefix_len)
+        value = _ranged_number("ip_prefix_len", "match ip address prefix-len", prefix_len)
         return self.add_set(mapper.get_match_ip_address_prefix_len(name, rule, value))
 
     def delete_match_ip_address_prefix_len(self, name: str, rule: str) -> "RouteMapBatchBuilder":
@@ -478,7 +478,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_match_ipv6_address_prefix_len(self, name: str, rule: str, prefix_len: str) -> "RouteMapBatchBuilder":
         mapper = self._rule(name, rule)
-        value = _number("ipv6_prefix_len", "match ipv6 address prefix-len", prefix_len)
+        value = _ranged_number("ipv6_prefix_len", "match ipv6 address prefix-len", prefix_len)
         return self.add_set(mapper.get_match_ipv6_address_prefix_len(name, rule, value))
 
     def delete_match_ipv6_address_prefix_len(self, name: str, rule: str) -> "RouteMapBatchBuilder":
@@ -510,7 +510,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_match_ip_nexthop_prefix_len(self, name: str, rule: str, prefix_len: str) -> "RouteMapBatchBuilder":
         mapper = self._rule(name, rule)
-        value = _number("ip_prefix_len", "match ip nexthop prefix-len", prefix_len)
+        value = _ranged_number("ip_prefix_len", "match ip nexthop prefix-len", prefix_len)
         return self.add_set(mapper.get_match_ip_nexthop_prefix_len(name, rule, value))
 
     def delete_match_ip_nexthop_prefix_len(self, name: str, rule: str) -> "RouteMapBatchBuilder":
@@ -624,7 +624,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_match_tag(self, name: str, rule: str, tag: str) -> "RouteMapBatchBuilder":
         mapper = self._rule(name, rule)
-        return self.add_set(mapper.get_match_tag(name, rule, _number("match_tag", "match tag", tag)))
+        return self.add_set(mapper.get_match_tag(name, rule, _ranged_number("match_tag", "match tag", tag)))
 
     def delete_match_tag(self, name: str, rule: str) -> "RouteMapBatchBuilder":
         return self.add_delete(self._rule(name, rule).get_match_tag_path(name, rule))
@@ -658,7 +658,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_as_path_prepend_last_as(self, name: str, rule: str, count: str) -> "RouteMapBatchBuilder":
         mapper = self._rule(name, rule)
-        value = _number("as_path_prepend_last_as", "set as-path prepend-last-as", count)
+        value = _ranged_number("as_path_prepend_last_as", "set as-path prepend-last-as", count)
         return self.add_set(mapper.get_set_as_path_prepend_last_as(name, rule, value))
 
     def delete_set_as_path_prepend_last_as(self, name: str, rule: str) -> "RouteMapBatchBuilder":
@@ -828,7 +828,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_aggregator_as(self, name: str, rule: str, as_number: str) -> "RouteMapBatchBuilder":
         mapper = self._rule(name, rule)
-        value = _number("aggregator_as", "set aggregator as", as_number)
+        value = _ranged_number("aggregator_as", "set aggregator as", as_number)
         return self.add_set(mapper.get_set_aggregator_as(name, rule, value))
 
     def delete_set_aggregator_as(self, name: str, rule: str) -> "RouteMapBatchBuilder":
@@ -843,7 +843,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_local_preference(self, name: str, rule: str, local_pref: str) -> "RouteMapBatchBuilder":
         mapper = self._rule(name, rule)
-        value = _number("local_preference", "set local-preference", local_pref)
+        value = _ranged_number("local_preference", "set local-preference", local_pref)
         return self.add_set(mapper.get_set_local_preference(name, rule, value))
 
     def delete_set_local_preference(self, name: str, rule: str) -> "RouteMapBatchBuilder":
@@ -866,7 +866,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_weight(self, name: str, rule: str, weight: str) -> "RouteMapBatchBuilder":
         mapper = self._rule(name, rule)
-        return self.add_set(mapper.get_set_weight(name, rule, _number("weight", "set weight", weight)))
+        return self.add_set(mapper.get_set_weight(name, rule, _ranged_number("weight", "set weight", weight)))
 
     def delete_set_weight(self, name: str, rule: str) -> "RouteMapBatchBuilder":
         return self.add_delete(self._rule(name, rule).get_set_weight_path(name, rule))
@@ -963,7 +963,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_distance(self, name: str, rule: str, distance: str) -> "RouteMapBatchBuilder":
         mapper = self._rule(name, rule)
-        return self.add_set(mapper.get_set_distance(name, rule, _number("distance", "set distance", distance)))
+        return self.add_set(mapper.get_set_distance(name, rule, _ranged_number("distance", "set distance", distance)))
 
     def delete_set_distance(self, name: str, rule: str) -> "RouteMapBatchBuilder":
         return self.add_delete(self._rule(name, rule).get_set_distance_path(name, rule))
@@ -998,7 +998,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_tag(self, name: str, rule: str, tag: str) -> "RouteMapBatchBuilder":
         mapper = self._rule(name, rule)
-        return self.add_set(mapper.get_set_tag(name, rule, _number("tag", "set tag", tag)))
+        return self.add_set(mapper.get_set_tag(name, rule, _ranged_number("tag", "set tag", tag)))
 
     def delete_set_tag(self, name: str, rule: str) -> "RouteMapBatchBuilder":
         return self.add_delete(self._rule(name, rule).get_set_tag_path(name, rule))

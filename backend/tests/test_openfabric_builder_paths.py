@@ -192,14 +192,22 @@ def test_capabilities_on_1_4_follow_a_mapper_with_the_paths(monkeypatch):
         ("set_domain_interface_psnp_interval", ("fab1", "eth1", "121"), "psnp-interval must be a number from 0 to 120"),
         ("set_domain_interface_metric", ("fab1", "eth1", "16777216"), "metric must be a number from 0 to 16777215"),
         ("set_domain_interface_metric", ("fab1", "eth1", " 5"), "metric must be a number from 0 to 16777215"),
-        ("set_domain", ("",), "Invalid domain name"),
-        ("set_domain", ("fab,1",), "Invalid domain name"),
-        ("delete_domain", ("fab,1",), "Invalid domain name"),
-        ("set_domain_interface", ("fab,1", "eth1"), "Invalid domain name"),
+        ("set_domain", ("",), "domain name must not be empty or contain whitespace or control characters"),
+        ("set_domain", ("fab,1",), "domain name must not contain a comma or a non-printable character"),
+        ("delete_domain", ("fab,1",), "domain name must not contain a comma or a non-printable character"),
+        ("set_domain_interface", ("fab,1", "eth1"), "domain name must not contain a comma or a non-printable character"),
+        ("set_domain", ("fab\u200b1",), "domain name must not contain a comma or a non-printable character"),
         ("set_domain_interface", ("fab1", "eth1,eth2"), "interface must be an interface name"),
         ("set_domain_interface_metric", ("fab1", "eth,1", "5"), "interface must be an interface name"),
-        ("set_domain", ("fab\n1",), "Invalid domain name"),
-        ("delete_domain", ("fab\u20281",), "Invalid domain name"),
+        ("set_domain", ("fab\n1",), "domain name must not be empty or contain whitespace or control characters"),
+        ("delete_domain", ("fab\u20281",), "domain name must not be empty or contain whitespace or control characters"),
+        ("set_domain", ("fab 1",), "domain name must not be empty or contain whitespace or control characters"),
+        ("delete_domain", ("fab 1",), "domain name must not be empty or contain whitespace or control characters"),
+        ("set_domain", ("fab\x071",), "domain name must not be empty or contain whitespace or control characters"),
+        ("set_domain_interface", ("fab\x7f", "eth1"), "domain name must not be empty or contain whitespace or control characters"),
+        ("set_domain", ("fab'1",), "domain name must not contain a quote character"),
+        ("delete_domain", ('fab"1',), "domain name must not contain a quote character"),
+        ("set_domain_fabric_tier", ("fab'1", "3"), "domain name must not contain a quote character"),
         ("set_domain_interface", ("fab1", "eth 1"), "interface must be an interface name"),
         ("set_domain_interface", ("fab1", "eth'1"), "interface must be an interface name"),
         ("set_domain_interface", ("fab1", ""), "interface must be an interface name"),
@@ -216,10 +224,17 @@ def test_openfabric_rejects_values_the_device_rejects(method, args, detail):
     assert builder.get_operations() == []
 
 
+@pytest.mark.parametrize("name", ["fab1", "Fab-1.core_A", "f\u00e4b", "1"])
+def test_a_domain_name_of_one_cli_word_reaches_the_path(name):
+    builder = OpenfabricBatchBuilder(version="1.5")
+    builder.set_domain(name).delete_domain(name)
+    assert [operation["path"] for operation in builder.get_operations()] == [BASE + ["domain", name]] * 2
+
+
 def test_value_checks_live_on_the_mapper():
     """The mapper path methods check values; the builder only resolves paths."""
     mapper = OpenfabricMapperV1_5("1.5")
-    with pytest.raises(ValueError, match="^Invalid domain name$"):
+    with pytest.raises(ValueError, match="^domain name must not contain a comma or a non-printable character$"):
         mapper.get_domain_path("a,b")
     with pytest.raises(ValueError, match="^interface must be an interface name$"):
         mapper.get_domain_interface_path("fab1", "eth1,x")

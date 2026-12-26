@@ -36,7 +36,7 @@ performance profile.
 from typing import Any, Dict, List, Sequence, Tuple, cast
 
 from vyos_builders.base import BatchBuilder
-from vyos_builders.value_checks import choice, padded_number
+from vyos_builders.value_checks import IP_PROTOCOL, choice, padded_number
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.system.archive_location import MASKED_SECRET
 from vyos_mappers.system.system import (
@@ -88,9 +88,6 @@ from vyos_mappers.system.system import (
     SystemMapper,
 )
 from vyos_mappers.system.time_zones import TIME_ZONES
-
-# IP protocol numbers the lab ``ip-protocol`` validator takes.
-IP_PROTOCOL = {"min": 0, "max": 255}
 
 # The item_name a client sends for a global op (the builder ignores it).
 GLOBAL_ITEM = "_"

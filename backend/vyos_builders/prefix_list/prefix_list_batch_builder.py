@@ -25,7 +25,7 @@ RANGES: Dict[str, Dict[str, int]] = {
 }
 
 
-def _number(key: str, label: str, value: str) -> str:
+def _ranged_number(key: str, label: str, value: str) -> str:
     return padded_number(label, value, RANGES[key])
 
 
@@ -55,7 +55,7 @@ class PrefixListBatchBuilder(BatchBuilder):
 
     def _rule(self, list_type: str, name: str, rule: str) -> PrefixListMapper:
         mapper = self._list(list_type, name)
-        _number("rule", "rule", rule)
+        _ranged_number("rule", "rule", rule)
         return mapper
 
     # ========================================================================
@@ -112,14 +112,14 @@ class PrefixListBatchBuilder(BatchBuilder):
 
     def set_rule_ge(self, list_type: str, name: str, rule: str, value: str) -> "PrefixListBatchBuilder":
         mapper = self._rule(list_type, name, rule)
-        return self.add_set(mapper.get_rule_ge(list_type, name, rule, _number(_length_key(list_type), "ge", value)))
+        return self.add_set(mapper.get_rule_ge(list_type, name, rule, _ranged_number(_length_key(list_type), "ge", value)))
 
     def delete_rule_ge(self, list_type: str, name: str, rule: str) -> "PrefixListBatchBuilder":
         return self.add_delete(self._rule(list_type, name, rule).get_rule_ge_path(list_type, name, rule))
 
     def set_rule_le(self, list_type: str, name: str, rule: str, value: str) -> "PrefixListBatchBuilder":
         mapper = self._rule(list_type, name, rule)
-        return self.add_set(mapper.get_rule_le(list_type, name, rule, _number(_length_key(list_type), "le", value)))
+        return self.add_set(mapper.get_rule_le(list_type, name, rule, _ranged_number(_length_key(list_type), "le", value)))
 
     def delete_rule_le(self, list_type: str, name: str, rule: str) -> "PrefixListBatchBuilder":
         return self.add_delete(self._rule(list_type, name, rule).get_rule_le_path(list_type, name, rule))

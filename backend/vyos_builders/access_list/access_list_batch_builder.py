@@ -27,13 +27,13 @@ RANGES: Dict[str, Dict[str, int]] = {
 }
 
 
-def _number(key: str, label: str, value: str) -> str:
+def _ranged_number(key: str, label: str, value: str) -> str:
     return padded_number(label, value, RANGES[key])
 
 
 def _name(list_type: str, value: str) -> str:
     if list_type == "ipv4":
-        return _number("ipv4_list", "access-list number", value)
+        return _ranged_number("ipv4_list", "access-list number", value)
     # access-list6 is a free txt tag.
     return word("access-list6 name", value)
 
@@ -60,7 +60,7 @@ class AccessListBatchBuilder(BatchBuilder):
 
     def _rule(self, list_type: str, name: str, rule: str) -> AccessListMapper:
         mapper = self._list(list_type, name)
-        _number("rule", "rule", rule)
+        _ranged_number("rule", "rule", rule)
         return mapper
 
     def _set_leaf(self, list_type: str, name: str, rule: str, endpoint: str, leaf: str) -> "AccessListBatchBuilder":

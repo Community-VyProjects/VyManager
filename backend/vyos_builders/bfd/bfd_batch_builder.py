@@ -5,7 +5,7 @@ Provides all batch operations for BFD (Bidirectional Forwarding Detection) confi
 protocols bfd is the same on VyOS 1.4 and 1.5, so every op reads the one mapper.
 """
 
-from typing import Any, Dict, List, cast
+from typing import Any, Dict, cast
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.bfd import BfdMapper
 from vyos_builders.base import BatchBuilder
@@ -17,10 +17,6 @@ class BfdBatchBuilder(BatchBuilder):
     def __init__(self, version: str):
         super().__init__(version)
         self.m = cast(BfdMapper, CommandMapperRegistry.get_mapper("bfd", version))
-
-    def _delete_value_leaf(self, path: List[str]) -> "BfdBatchBuilder":
-        """Delete a single-value leaf: its set path without the value."""
-        return self.add_delete(path[:-1])
 
     # ========================================================================
     # Peer Operations
@@ -47,35 +43,35 @@ class BfdBatchBuilder(BatchBuilder):
         return self.add_set(path)
 
     def delete_peer_interval_echo_interval(self, peer: str) -> "BfdBatchBuilder":
-        return self._delete_value_leaf(self.m.get_peer_interval_echo_interval(peer, ""))
+        return self.add_delete(self.m.get_peer_interval_echo_interval_delete(peer))
 
     def set_peer_interval_multiplier(self, peer: str, value: str) -> "BfdBatchBuilder":
         path = self.m.get_peer_interval_multiplier(peer, value)
         return self.add_set(path)
 
     def delete_peer_interval_multiplier(self, peer: str) -> "BfdBatchBuilder":
-        return self._delete_value_leaf(self.m.get_peer_interval_multiplier(peer, ""))
+        return self.add_delete(self.m.get_peer_interval_multiplier_delete(peer))
 
     def set_peer_interval_receive(self, peer: str, value: str) -> "BfdBatchBuilder":
         path = self.m.get_peer_interval_receive(peer, value)
         return self.add_set(path)
 
     def delete_peer_interval_receive(self, peer: str) -> "BfdBatchBuilder":
-        return self._delete_value_leaf(self.m.get_peer_interval_receive(peer, ""))
+        return self.add_delete(self.m.get_peer_interval_receive_delete(peer))
 
     def set_peer_interval_transmit(self, peer: str, value: str) -> "BfdBatchBuilder":
         path = self.m.get_peer_interval_transmit(peer, value)
         return self.add_set(path)
 
     def delete_peer_interval_transmit(self, peer: str) -> "BfdBatchBuilder":
-        return self._delete_value_leaf(self.m.get_peer_interval_transmit(peer, ""))
+        return self.add_delete(self.m.get_peer_interval_transmit_delete(peer))
 
     def set_peer_minimum_ttl(self, peer: str, value: str) -> "BfdBatchBuilder":
         path = self.m.get_peer_minimum_ttl(peer, value)
         return self.add_set(path)
 
     def delete_peer_minimum_ttl(self, peer: str) -> "BfdBatchBuilder":
-        return self._delete_value_leaf(self.m.get_peer_minimum_ttl(peer, ""))
+        return self.add_delete(self.m.get_peer_minimum_ttl_delete(peer))
 
     def set_peer_multihop(self, peer: str) -> "BfdBatchBuilder":
         path = self.m.get_peer_multihop(peer)
@@ -127,7 +123,7 @@ class BfdBatchBuilder(BatchBuilder):
         return self.add_set(path)
 
     def delete_peer_vrf(self, peer: str) -> "BfdBatchBuilder":
-        return self._delete_value_leaf(self.m.get_peer_vrf(peer, ""))
+        return self.add_delete(self.m.get_peer_vrf_delete(peer))
 
     # ========================================================================
     # Profile Operations
@@ -154,35 +150,35 @@ class BfdBatchBuilder(BatchBuilder):
         return self.add_set(path)
 
     def delete_profile_interval_echo_interval(self, profile: str) -> "BfdBatchBuilder":
-        return self._delete_value_leaf(self.m.get_profile_interval_echo_interval(profile, ""))
+        return self.add_delete(self.m.get_profile_interval_echo_interval_delete(profile))
 
     def set_profile_interval_multiplier(self, profile: str, value: str) -> "BfdBatchBuilder":
         path = self.m.get_profile_interval_multiplier(profile, value)
         return self.add_set(path)
 
     def delete_profile_interval_multiplier(self, profile: str) -> "BfdBatchBuilder":
-        return self._delete_value_leaf(self.m.get_profile_interval_multiplier(profile, ""))
+        return self.add_delete(self.m.get_profile_interval_multiplier_delete(profile))
 
     def set_profile_interval_receive(self, profile: str, value: str) -> "BfdBatchBuilder":
         path = self.m.get_profile_interval_receive(profile, value)
         return self.add_set(path)
 
     def delete_profile_interval_receive(self, profile: str) -> "BfdBatchBuilder":
-        return self._delete_value_leaf(self.m.get_profile_interval_receive(profile, ""))
+        return self.add_delete(self.m.get_profile_interval_receive_delete(profile))
 
     def set_profile_interval_transmit(self, profile: str, value: str) -> "BfdBatchBuilder":
         path = self.m.get_profile_interval_transmit(profile, value)
         return self.add_set(path)
 
     def delete_profile_interval_transmit(self, profile: str) -> "BfdBatchBuilder":
-        return self._delete_value_leaf(self.m.get_profile_interval_transmit(profile, ""))
+        return self.add_delete(self.m.get_profile_interval_transmit_delete(profile))
 
     def set_profile_minimum_ttl(self, profile: str, value: str) -> "BfdBatchBuilder":
         path = self.m.get_profile_minimum_ttl(profile, value)
         return self.add_set(path)
 
     def delete_profile_minimum_ttl(self, profile: str) -> "BfdBatchBuilder":
-        return self._delete_value_leaf(self.m.get_profile_minimum_ttl(profile, ""))
+        return self.add_delete(self.m.get_profile_minimum_ttl_delete(profile))
 
     def set_profile_passive(self, profile: str) -> "BfdBatchBuilder":
         path = self.m.get_profile_passive(profile)

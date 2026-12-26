@@ -8,7 +8,8 @@ no OpenFabric node. The paths live on
 
 The value checks below follow the lab validators, so a bad value is a 400
 instead of a failed commit. The 1.5 path methods call them, next to the
-shared ``vyos_builders.value_checks`` (interface name, password).
+shared ``vyos_builders.value_checks`` (interface name, password, the domain
+name as one CLI word).
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, FrozenSet, Tuple
 
-from vyos_builders.value_checks import padded_number
+from vyos_builders.value_checks import padded_number, word
 
 from ..base import BaseFeatureMapper
 
@@ -49,10 +50,11 @@ def net(value: str) -> str:
 
 
 def domain_name(value: str) -> str:
-    """A domain name (lab `txt`): set, every character printable. A comma
+    """A domain name (lab `txt`, no tag regex): one printable CLI word. A comma
     is rejected: the comma batch would split it off into the next argument."""
-    if not value or not value.isprintable() or "," in value:
-        raise ValueError("Invalid domain name")
+    word("domain name", value)
+    if "," in value or not value.isprintable():
+        raise ValueError("domain name must not contain a comma or a non-printable character")
     return value
 
 

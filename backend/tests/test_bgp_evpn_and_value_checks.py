@@ -7,7 +7,7 @@ lines, the same on 1.4 and 1.5 and below ``vrf name <v> protocols bgp``.
 import pytest
 
 from routers.bgp.bgp import BgpAddressFamilyEvpn, BgpConfig
-from tests.value_check_rows import BAD_BFD_PROFILE_NAMES
+from tests.value_check_rows import BAD_BFD_PROFILE_NAMES, BFD_PROFILE_REFUSAL
 from vyos_builders.bgp.bgp_batch_builder import BgpBatchBuilder
 from vyos_builders.vrf.vrf_batch_builder import VrfBatchBuilder
 from vyos_mappers.bgp.bgp import BgpMapper
@@ -753,7 +753,7 @@ def test_source_interface_needs_an_ip_neighbor(neighbor):
 
 
 WORD = "must not be empty or contain whitespace or control characters"
-BFD_PROFILE = "bfd profile must be 1-32 letters, digits, hyphens or underscores"
+BFD_PROFILE = "bfd profile" + BFD_PROFILE_REFUSAL.removesuffix("$")
 
 #: (path method, args before the value, good value, bad values, error text)
 CHECKED_VALUES = [

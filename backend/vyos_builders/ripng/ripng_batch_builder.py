@@ -33,7 +33,7 @@ RANGES: Dict[str, Dict[str, int]] = {
 }
 
 
-def _number(key: str, value: str) -> str:
+def _ranged_number(key: str, value: str) -> str:
     return padded_number(key, str(value).strip(), RANGES[key])
 
 
@@ -127,7 +127,7 @@ class RipNgBatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_default_information_originate_delete())
 
     def set_default_metric(self, value: str) -> "RipNgBatchBuilder":
-        return self.add_set(self.m.get_default_metric(_number("metric", value)))
+        return self.add_set(self.m.get_default_metric(_ranged_number("metric", value)))
 
     def delete_default_metric(self) -> "RipNgBatchBuilder":
         return self.add_delete(self.m.get_default_metric_delete())
@@ -266,7 +266,7 @@ class RipNgBatchBuilder(BatchBuilder):
         return self.add_set(self.m.get_redistribute(protocol))
 
     def set_redistribute_metric(self, protocol: str, value: str) -> "RipNgBatchBuilder":
-        return self.add_set(self.m.get_redistribute_metric(protocol, _number("metric", value)))
+        return self.add_set(self.m.get_redistribute_metric(protocol, _ranged_number("metric", value)))
 
     def delete_redistribute_metric(self, protocol: str) -> "RipNgBatchBuilder":
         return self.add_delete(self.m.get_redistribute_metric_delete(protocol))
@@ -285,19 +285,19 @@ class RipNgBatchBuilder(BatchBuilder):
     # ========================================================================
 
     def set_timers_update(self, value: str) -> "RipNgBatchBuilder":
-        return self.add_set(self.m.get_timers_update(_number("timer", value)))
+        return self.add_set(self.m.get_timers_update(_ranged_number("timer", value)))
 
     def delete_timers_update(self) -> "RipNgBatchBuilder":
         return self.add_delete(self.m.get_timers_update_delete())
 
     def set_timers_timeout(self, value: str) -> "RipNgBatchBuilder":
-        return self.add_set(self.m.get_timers_timeout(_number("timer", value)))
+        return self.add_set(self.m.get_timers_timeout(_ranged_number("timer", value)))
 
     def delete_timers_timeout(self) -> "RipNgBatchBuilder":
         return self.add_delete(self.m.get_timers_timeout_delete())
 
     def set_timers_garbage_collection(self, value: str) -> "RipNgBatchBuilder":
-        return self.add_set(self.m.get_timers_garbage_collection(_number("timer", value)))
+        return self.add_set(self.m.get_timers_garbage_collection(_ranged_number("timer", value)))
 
     def delete_timers_garbage_collection(self) -> "RipNgBatchBuilder":
         return self.add_delete(self.m.get_timers_garbage_collection_delete())

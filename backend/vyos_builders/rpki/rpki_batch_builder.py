@@ -44,7 +44,7 @@ _LEAF_NAMES: Dict[str, str] = {
 }
 
 
-def _number(key: str, value: str) -> str:
+def _ranged_number(key: str, value: str) -> str:
     return padded_number(f"rpki {_LEAF_NAMES[key]}", str(value), RANGES[key])
 
 
@@ -132,13 +132,13 @@ class RpkiBatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_cache_delete(_cache_address(address)))
 
     def set_cache_port(self, address: str, port: str) -> "RpkiBatchBuilder":
-        return self.add_set(self.m.get_cache_port(_cache_address(address), _number("port", port)))
+        return self.add_set(self.m.get_cache_port(_cache_address(address), _ranged_number("port", port)))
 
     def delete_cache_port(self, address: str) -> "RpkiBatchBuilder":
         return self.add_delete(self.m.get_cache_port_delete(_cache_address(address)))
 
     def set_cache_preference(self, address: str, preference: str) -> "RpkiBatchBuilder":
-        path = self.m.get_cache_preference(_cache_address(address), _number("preference", preference))
+        path = self.m.get_cache_preference(_cache_address(address), _ranged_number("preference", preference))
         return self.add_set(path)
 
     def delete_cache_preference(self, address: str) -> "RpkiBatchBuilder":
@@ -176,19 +176,19 @@ class RpkiBatchBuilder(BatchBuilder):
     # ========================================================================
 
     def set_expire_interval(self, value: str) -> "RpkiBatchBuilder":
-        return self.add_set(self.m.get_expire_interval(_number("expire_interval", value)))
+        return self.add_set(self.m.get_expire_interval(_ranged_number("expire_interval", value)))
 
     def delete_expire_interval(self) -> "RpkiBatchBuilder":
         return self.add_delete(self.m.get_expire_interval_delete())
 
     def set_polling_period(self, value: str) -> "RpkiBatchBuilder":
-        return self.add_set(self.m.get_polling_period(_number("polling_period", value)))
+        return self.add_set(self.m.get_polling_period(_ranged_number("polling_period", value)))
 
     def delete_polling_period(self) -> "RpkiBatchBuilder":
         return self.add_delete(self.m.get_polling_period_delete())
 
     def set_retry_interval(self, value: str) -> "RpkiBatchBuilder":
-        return self.add_set(self.m.get_retry_interval(_number("retry_interval", value)))
+        return self.add_set(self.m.get_retry_interval(_ranged_number("retry_interval", value)))
 
     def delete_retry_interval(self) -> "RpkiBatchBuilder":
         return self.add_delete(self.m.get_retry_interval_delete())

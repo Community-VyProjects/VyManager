@@ -8,7 +8,6 @@ validator, and 1.5 widened it; a single or double quote is refused in every
 value (name, description, regex) at set.
 """
 
-import re
 from types import SimpleNamespace
 
 import pytest
@@ -19,11 +18,11 @@ from vyos_builders.as_path_list.as_path_list_batch_builder import AsPathListBatc
 from vyos_builders.community_list.community_list_batch_builder import CommunityListBatchBuilder
 from vyos_builders.extcommunity_list.extcommunity_list_batch_builder import ExtCommunityListBatchBuilder
 from vyos_builders.large_community_list.large_community_list_batch_builder import LargeCommunityListBatchBuilder
-from vyos_builders.value_checks import prefix_list_name
+from vyos_builders.value_checks import PREFIX_LIST_NAME_PATTERN
 from vyos_mappers.base import CommandMapperRegistry
 from vyos_mappers.large_community_list import LargeCommunityListMapper
 from vyos_mappers.large_community_list.large_community_list_versions import LargeCommunityListMapper_v1_5
-from vyos_mappers.policy_list import KIND_SPEC
+import vyos_mappers.policy_list as policy_list
 
 ROUTER = "routers.policy_list.policy_list"
 BUILDERS = {
@@ -43,7 +42,7 @@ REGEX = {
 
 
 def _list_ops(kind):
-    ident = KIND_SPEC[kind]["ident"]
+    ident = policy_list.KIND_SPEC[kind]["ident"]
     return f"set_{ident}", f"delete_{ident}", f"set_{ident}_description", f"delete_{ident}_description"
 
 
@@ -265,14 +264,14 @@ def test_the_wider_large_community_validator_lives_on_the_1_5_subclass():
 @pytest.mark.parametrize("kind", KINDS)
 def test_capabilities_serve_the_rules_the_builder_applies(kind, version):
     builder = BUILDERS[kind](version)
-    mapper = CommandMapperRegistry.get_mapper(KIND_SPEC[kind]["ident"], version)
+    mapper = CommandMapperRegistry.get_mapper(policy_list.KIND_SPEC[kind]["ident"], version)
     named = kind in ("extcommunity-list", "large-community-list")
     assert builder.get_capabilities() == {
         "version": version,
         "values": {"rule_actions": ["permit", "deny"]},
         "ranges": {"rule": {"min": 1, "max": 65535}},
         "description_max_length": 255,
-        "name_pattern": "[-_a-zA-Z0-9]+" if named else None,
+        "name_pattern": PREFIX_LIST_NAME_PATTERN if named else None,
         "regex_format": mapper.regex_format() if kind == "large-community-list" else None,
     }
 
@@ -290,15 +289,14 @@ def test_a_family_tag_regex_is_checked_by_the_shared_prefix_list_name(monkeypatc
     assert seen == [(f"{kind} name", "L1")]
 
 
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
 @pytest.mark.parametrize("kind", ["extcommunity-list", "large-community-list"])
-@pytest.mark.parametrize("name", ["L1", "a-b_C", "-", "", "a.b", "a b", "L1\n", "l\u00e9"])
-def test_the_served_name_pattern_takes_what_the_shared_check_takes(kind, name):
-    pattern = BUILDERS[kind]("1.5").mapper.name_pattern
-    try:
-        taken = prefix_list_name("name", name) == name
-    except ValueError:
-        taken = False
-    assert (re.fullmatch(pattern, name, re.ASCII) is not None) is taken
+def test_capabilities_serve_the_shared_prefix_list_name_pattern(kind, version):
+    """One spelling: the text the shared check compiles is the text the screen gets."""
+    builder = BUILDERS[kind](version)
+    assert type(builder.mapper).name_pattern is PREFIX_LIST_NAME_PATTERN
+    assert builder.get_capabilities()["name_pattern"] is PREFIX_LIST_NAME_PATTERN
+    assert not hasattr(policy_list, "ALPHANUMERIC_NAME")
 
 
 def test_capabilities_read_the_action_list_from_the_mapper(monkeypatch):

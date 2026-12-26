@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from routers.dhcpv6_server.dhcpv6_server import DHCPv6ServerConfig
-from tests.value_check_rows import check_padded_number_reaches_the_path
+from tests.value_check_rows import ROUTE_MAP_REFUSAL, check_padded_number_reaches_the_path
 from vyos_builders.dhcpv6_server.dhcpv6_server_batch_builder import DHCPv6ServerBatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.dhcpv6_server import dhcpv6_server_versions
@@ -26,10 +26,6 @@ from vyos_mappers.dhcpv6_server.dhcpv6_server_versions import (
 )
 
 ROLLING = "2026.09.23-0027-rolling"
-NAME_REFUSAL = (
-    " must start with a letter, digit, hyphen or underscore and contain only "
-    "letters, digits, hyphen, underscore, dot and plus"
-)
 BASE = ["service", "dhcpv6-server"]
 LAN = BASE + ["shared-network-name", "LAN"]
 SUB = LAN + ["subnet", "2001:db8::/64"]
@@ -412,13 +408,6 @@ def test_capabilities_on_1_4_follow_a_mapper_with_the_paths(monkeypatch):
          "Excluded prefix length must be a number from 33 to 128"),
         ("1.4", "set_subnet_pd_start_prefix_length", S + ("2001:db8:10::", "31"), "Prefix length must be a number from 32 to 64"),
         ("1.5", "set_log_level", ("trace",), "Log level must be one of: fatal, error, warn, info, debug"),
-        ("1.4", "set_shared_network", (".lan",), "shared network name" + NAME_REFUSAL),
-        ("1.4", "set_shared_network", ("lan\n",), "shared network name" + NAME_REFUSAL),
-        ("1.5", "set_subnet", ("bad name", "2001:db8::/64"), "shared network name" + NAME_REFUSAL),
-        ("1.5", "set_subnet_range", S + ("r 1",), "range name" + NAME_REFUSAL),
-        ("1.5", "set_subnet_range_name_server", S + ("r,1", "2001:db8::53"), "range name" + NAME_REFUSAL),
-        ("1.4", "set_subnet_nis_domain", S + ("nis domain",), "NIS domain" + NAME_REFUSAL),
-        ("1.5", "set_network_nisplus_domain", N + (".x",), "NIS+ domain" + NAME_REFUSAL),
         ("1.4", "set_static_mapping_duid", M + ("000:1",), "Invalid DUID"),
         ("1.5", "set_static_mapping_duid", M + ("0:1",), "Invalid DUID"),
         ("1.4", "set_network_description", N + ("x" * 256,), "description must be one line of at most 255 bytes"),
@@ -453,6 +442,25 @@ def test_capabilities_on_1_4_follow_a_mapper_with_the_paths(monkeypatch):
 def test_builder_rejects_values_the_device_rejects(version, method, args, detail):
     builder = DHCPv6ServerBatchBuilder(version=version)
     with pytest.raises(ValueError, match=f"^{re.escape(detail)}$"):
+        getattr(builder, method)(*args)
+    assert builder.get_operations() == []
+
+
+@pytest.mark.parametrize(
+    "version, method, args, label",
+    [
+        ("1.4", "set_shared_network", (".lan",), "shared network name"),
+        ("1.4", "set_shared_network", ("lan\n",), "shared network name"),
+        ("1.5", "set_subnet", ("bad name", "2001:db8::/64"), "shared network name"),
+        ("1.5", "set_subnet_range", S + ("r 1",), "range name"),
+        ("1.5", "set_subnet_range_name_server", S + ("r,1", "2001:db8::53"), "range name"),
+        ("1.4", "set_subnet_nis_domain", S + ("nis domain",), "NIS domain"),
+        ("1.5", "set_network_nisplus_domain", N + (".x",), "NIS+ domain"),
+    ],
+)
+def test_builder_refuses_a_name_the_route_map_regex_refuses(version, method, args, label):
+    builder = DHCPv6ServerBatchBuilder(version=version)
+    with pytest.raises(ValueError, match=f"^{re.escape(label)}{ROUTE_MAP_REFUSAL}"):
         getattr(builder, method)(*args)
     assert builder.get_operations() == []
 

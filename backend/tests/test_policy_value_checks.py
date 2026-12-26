@@ -16,6 +16,8 @@ from tests.test_prefix_list_builder_paths import CASES as PREFIX_CASES
 from tests.test_prefix_list_builder_paths import IPV6_CASES as PREFIX_IPV6_CASES
 from tests.test_route_map_builder_paths import CASES as ROUTE_MAP_CASES
 from tests.test_route_map_builder_paths import V15_CASES as ROUTE_MAP_V15_CASES
+import vyos_builders.firewall.family_batch_builder as family_batch_builder
+import vyos_builders.system.system_batch_builder as system_batch_builder
 import vyos_builders.value_checks as value_checks
 from vyos_builders.access_list.access_list_batch_builder import AccessListBatchBuilder
 from vyos_builders.prefix_list.prefix_list_batch_builder import PrefixListBatchBuilder
@@ -252,24 +254,20 @@ def test_padded_number_enforces_the_bounds(value):
 WIDE = {"min": 0, "max": 18446744073709551615}
 
 
-@pytest.mark.parametrize("value", ["0", "007", "18446744073709551615", "00000000000000000042", "4294967296"])
-def test_padded_number_takes_as_many_digits_as_a_wider_upper_bound_has(value):
-    assert value_checks.padded_number("shmmax", value, WIDE) == value
-
-
-@pytest.mark.parametrize(
-    "value", ["", "18446744073709551616", "000000000000000000042", "\uff11" * 20, "-1", "1" * 21, "1844674407370955161\n"]
-)
-def test_padded_number_with_a_wider_bound_stops_at_its_digit_count(value):
-    with pytest.raises(ValueError, match="^shmmax must be a number from 0 to 18446744073709551615$"):
-        value_checks.padded_number("shmmax", value, WIDE)
-
-
-def test_padded_number_keeps_ten_digits_for_a_bound_of_ten_digits_or_fewer():
-    for bounds in (BOUNDS, {"min": 0, "max": 4294967295}):
+def test_padded_number_stops_at_ten_digits_whatever_the_bounds():
+    for bounds in (BOUNDS, {"min": 0, "max": 4294967295}, WIDE):
         assert value_checks.padded_number("rule", "0000000010", bounds) == "0000000010"
-        with pytest.raises(ValueError):
-            value_checks.padded_number("rule", "00000000010", bounds)
+        for value in ("00000000010", "10000000000", "18446744073709551615"):
+            with pytest.raises(ValueError, match=f"^rule must be a number from {bounds['min']} to {bounds['max']}$"):
+                value_checks.padded_number("rule", value, bounds)
+
+
+def test_the_ip_protocol_bounds_are_the_shared_ones():
+    """The lab ``ip-protocol`` validator takes 0-255; the conntrack and firewall builders read one table."""
+    assert value_checks.IP_PROTOCOL == {"min": 0, "max": 255}
+    assert system_batch_builder.IP_PROTOCOL is value_checks.IP_PROTOCOL
+    assert family_batch_builder.IP_PROTOCOL is value_checks.IP_PROTOCOL
+    assert not hasattr(family_batch_builder, "_PROTOCOL_NUMBER")
 
 
 @pytest.mark.parametrize("value", ["010", "00", "0000000010"])

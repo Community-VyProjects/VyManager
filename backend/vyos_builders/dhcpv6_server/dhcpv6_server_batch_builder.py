@@ -70,10 +70,10 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
         """
         self.m.require_node(node)
         if number is not None:
-            self._number(number, args[-1])
+            self._ranged_number(number, args[-1])
         return getattr(self.m, method)(*args)
 
-    def _number(self, key: str, value: str) -> str:
+    def _ranged_number(self, key: str, value: str) -> str:
         """A numeric leaf inside the lab range of this device."""
         return padded_number(_LABELS[key], value, self.m.ranges()[key])
 
@@ -116,7 +116,7 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
         path = self.m.option_path(scope, anchors, leaf, value)
         if value is not None and verb == "set":
             if leaf in _NUMERIC_OPTIONS:
-                self._number(_NUMERIC_OPTIONS[leaf], value)
+                self._ranged_number(_NUMERIC_OPTIONS[leaf], value)
             if leaf in _NAMED_OPTIONS:
                 route_map_name(_NAMED_OPTIONS[leaf], value)
         return self.add_set(path) if verb == "set" else self.add_delete(path)
@@ -185,7 +185,7 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_global_disable())
 
     def set_preference(self, value: str) -> "DHCPv6ServerBatchBuilder":
-        return self.add_set(self.m.get_global_preference(self._number("preference", value)))
+        return self.add_set(self.m.get_global_preference(self._ranged_number("preference", value)))
 
     def delete_preference(self) -> "DHCPv6ServerBatchBuilder":
         return self.add_delete(self.m.get_global_preference_delete())
@@ -283,7 +283,7 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
 
     def set_subnet_lease_default(self, name: str, subnet: str, value: str) -> "DHCPv6ServerBatchBuilder":
         return self.add_set(
-            self.m.get_subnet_lease_default(self._net(name), self._subnet(subnet), self._number("lease_time", value))
+            self.m.get_subnet_lease_default(self._net(name), self._subnet(subnet), self._ranged_number("lease_time", value))
         )
 
     def delete_subnet_lease_default(self, name: str, subnet: str) -> "DHCPv6ServerBatchBuilder":
@@ -291,7 +291,7 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
 
     def set_subnet_lease_minimum(self, name: str, subnet: str, value: str) -> "DHCPv6ServerBatchBuilder":
         return self.add_set(
-            self.m.get_subnet_lease_minimum(self._net(name), self._subnet(subnet), self._number("lease_time", value))
+            self.m.get_subnet_lease_minimum(self._net(name), self._subnet(subnet), self._ranged_number("lease_time", value))
         )
 
     def delete_subnet_lease_minimum(self, name: str, subnet: str) -> "DHCPv6ServerBatchBuilder":
@@ -299,7 +299,7 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
 
     def set_subnet_lease_maximum(self, name: str, subnet: str, value: str) -> "DHCPv6ServerBatchBuilder":
         return self.add_set(
-            self.m.get_subnet_lease_maximum(self._net(name), self._subnet(subnet), self._number("lease_time", value))
+            self.m.get_subnet_lease_maximum(self._net(name), self._subnet(subnet), self._ranged_number("lease_time", value))
         )
 
     def delete_subnet_lease_maximum(self, name: str, subnet: str) -> "DHCPv6ServerBatchBuilder":

@@ -37,7 +37,7 @@ RANGES: Dict[str, Dict[str, int]] = {
 _MULTICAST = ipaddress.IPv6Network("ff00::/8")
 
 
-def _number(key: str, value: str) -> str:
+def _ranged_number(key: str, value: str) -> str:
     return padded_number(key, str(value).strip(), RANGES[key])
 
 
@@ -108,25 +108,25 @@ class Pim6BatchBuilder(BatchBuilder):
     # ========================================================================
 
     def set_join_prune_interval(self, value: str) -> "Pim6BatchBuilder":
-        return self.add_set(self.m.get_join_prune_interval(_number("timer", value)))
+        return self.add_set(self.m.get_join_prune_interval(_ranged_number("timer", value)))
 
     def delete_join_prune_interval(self) -> "Pim6BatchBuilder":
         return self.add_delete(self.m.get_join_prune_interval_delete())
 
     def set_keep_alive_timer(self, value: str) -> "Pim6BatchBuilder":
-        return self.add_set(self.m.get_keep_alive_timer(_number("timer", value)))
+        return self.add_set(self.m.get_keep_alive_timer(_ranged_number("timer", value)))
 
     def delete_keep_alive_timer(self) -> "Pim6BatchBuilder":
         return self.add_delete(self.m.get_keep_alive_timer_delete())
 
     def set_packets(self, value: str) -> "Pim6BatchBuilder":
-        return self.add_set(self.m.get_packets(_number("packets", value)))
+        return self.add_set(self.m.get_packets(_ranged_number("packets", value)))
 
     def delete_packets(self) -> "Pim6BatchBuilder":
         return self.add_delete(self.m.get_packets_delete())
 
     def set_register_suppress_time(self, value: str) -> "Pim6BatchBuilder":
-        return self.add_set(self.m.get_register_suppress_time(_number("timer", value)))
+        return self.add_set(self.m.get_register_suppress_time(_ranged_number("timer", value)))
 
     def delete_register_suppress_time(self) -> "Pim6BatchBuilder":
         return self.add_delete(self.m.get_register_suppress_time_delete())
@@ -163,7 +163,7 @@ class Pim6BatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_rp_address_prefix_list6_delete(_ipv6("rp address", address)))
 
     def set_rp_keep_alive_timer(self, value: str) -> "Pim6BatchBuilder":
-        return self.add_set(self.m.get_rp_keep_alive_timer(_number("timer", value)))
+        return self.add_set(self.m.get_rp_keep_alive_timer(_ranged_number("timer", value)))
 
     def delete_rp_keep_alive_timer(self) -> "Pim6BatchBuilder":
         return self.add_delete(self.m.get_rp_keep_alive_timer_delete())
@@ -179,13 +179,13 @@ class Pim6BatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_interface(iface))
 
     def set_interface_dr_priority(self, iface: str, value: str) -> "Pim6BatchBuilder":
-        return self.add_set(self.m.get_interface_dr_priority(iface, _number("dr_priority", value)))
+        return self.add_set(self.m.get_interface_dr_priority(iface, _ranged_number("dr_priority", value)))
 
     def delete_interface_dr_priority(self, iface: str) -> "Pim6BatchBuilder":
         return self.add_delete(self.m.get_interface_dr_priority_delete(iface))
 
     def set_interface_hello(self, iface: str, value: str) -> "Pim6BatchBuilder":
-        return self.add_set(self.m.get_interface_hello(iface, _number("hello", value)))
+        return self.add_set(self.m.get_interface_hello(iface, _ranged_number("hello", value)))
 
     def delete_interface_hello(self, iface: str) -> "Pim6BatchBuilder":
         return self.add_delete(self.m.get_interface_hello_delete(iface))
@@ -225,14 +225,14 @@ class Pim6BatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_interface_mld_disable(iface))
 
     def set_interface_mld_interval(self, iface: str, value: str) -> "Pim6BatchBuilder":
-        return self.add_set(self.m.get_interface_mld_interval(iface, _number("mld_interval", value)))
+        return self.add_set(self.m.get_interface_mld_interval(iface, _ranged_number("mld_interval", value)))
 
     def delete_interface_mld_interval(self, iface: str) -> "Pim6BatchBuilder":
         return self.add_delete(self.m.get_interface_mld_interval_delete(iface))
 
     def set_interface_mld_last_member_query_count(self, iface: str, value: str) -> "Pim6BatchBuilder":
         return self.add_set(self.m.get_interface_mld_last_member_query_count(
-            iface, _number("last_member_query_count", value)))
+            iface, _ranged_number("last_member_query_count", value)))
 
     def delete_interface_mld_last_member_query_count(self, iface: str) -> "Pim6BatchBuilder":
         return self.add_delete(self.m.get_interface_mld_last_member_query_count_delete(iface))
@@ -242,20 +242,20 @@ class Pim6BatchBuilder(BatchBuilder):
     # the string), so no set commits. The screen only emits their deletes.
     def set_interface_mld_last_member_query_interval(self, iface: str, value: str) -> "Pim6BatchBuilder":
         return self.add_set(self.m.get_interface_mld_last_member_query_interval(
-            iface, _number("last_member_query_interval", value)))
+            iface, _ranged_number("last_member_query_interval", value)))
 
     def delete_interface_mld_last_member_query_interval(self, iface: str) -> "Pim6BatchBuilder":
         return self.add_delete(self.m.get_interface_mld_last_member_query_interval_delete(iface))
 
     def set_interface_mld_max_response_time(self, iface: str, value: str) -> "Pim6BatchBuilder":
         return self.add_set(self.m.get_interface_mld_max_response_time(
-            iface, _number("max_response_time", value)))
+            iface, _ranged_number("max_response_time", value)))
 
     def delete_interface_mld_max_response_time(self, iface: str) -> "Pim6BatchBuilder":
         return self.add_delete(self.m.get_interface_mld_max_response_time_delete(iface))
 
     def set_interface_mld_version(self, iface: str, value: str) -> "Pim6BatchBuilder":
-        return self.add_set(self.m.get_interface_mld_version(iface, _number("mld_version", value)))
+        return self.add_set(self.m.get_interface_mld_version(iface, _ranged_number("mld_version", value)))
 
     def delete_interface_mld_version(self, iface: str) -> "Pim6BatchBuilder":
         return self.add_delete(self.m.get_interface_mld_version_delete(iface))
