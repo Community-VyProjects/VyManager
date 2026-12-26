@@ -2,6 +2,27 @@ import { defineConfig, globalIgnores } from "eslint/config";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
 import noUntranslatedText from "./eslint-rules/no-untranslated-text.mjs";
+import { createHash } from "node:crypto";
+import { readFileSync, readdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+
+// `eslint --cache` keeps a file's result until the file or this config changes.
+// The rule also reads messages/, so its source and every catalog are part of
+// the plugin version: an edit to either one lints every file again.
+function ruleInputsHash() {
+  const hash = createHash("sha256");
+  const inputs = readdirSync(join(here, "messages"), { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".json"))
+    .map((entry) => join(entry.parentPath, entry.name))
+    .sort();
+  for (const file of [join(here, "eslint-rules", "no-untranslated-text.mjs"), ...inputs]) {
+    hash.update(file.slice(here.length)).update(readFileSync(file));
+  }
+  return hash.digest("hex");
+}
 
 const eslintConfig = defineConfig([
   ...nextVitals,
@@ -17,7 +38,12 @@ const eslintConfig = defineConfig([
       "src/components/routing/DeleteTableRouteModal.tsx",
       "src/components/firewall/zones/ZonePolicyModal.tsx",
     ],
-    plugins: { vymanager: { rules: { "no-untranslated-text": noUntranslatedText } } },
+    plugins: {
+      vymanager: {
+        meta: { name: "vymanager", version: ruleInputsHash() },
+        rules: { "no-untranslated-text": noUntranslatedText },
+      },
+    },
     rules: {
       "vymanager/no-untranslated-text": [
         "error",

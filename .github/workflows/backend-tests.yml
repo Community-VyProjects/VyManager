@@ -76,9 +76,16 @@ jobs:
           GOLDEN_PERMISSIONS_MODE: capture
         run: python -m pytest tests/test_permission_golden.py -q
 
-      - name: Run backend test suite
+      - name: Run the tests that need no database, on every core
+        # DATABASE_URL is unset so these run as they do on a machine with no
+        # database. worksteal hands the slow installer cases to idle workers.
         working-directory: backend
-        run: python -m pytest tests -q
+        run: env -u DATABASE_URL python -m pytest tests -q -m "not db" -n auto --dist worksteal
+
+      - name: Run the database tests one at a time
+        # They share the one Postgres above (conftest.py marks them `db`).
+        working-directory: backend
+        run: python -m pytest tests -q -m db
 
       - name: Security tests must have run (no silent skips)
         working-directory: backend

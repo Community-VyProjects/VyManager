@@ -12,6 +12,21 @@ import vyos_service
 from pyvyos.core.device import VyDevice
 from utils import api_cert
 from pyvyos.core.rest_client import ApiResponse
+from tests.database_tests import uses_database
+
+
+def pytest_configure(config):
+    config.addinivalue_line(
+        "markers",
+        "db: set on every test of a module that reads DATABASE_URL. Those tests share one database, "
+        "so they run one at a time (-m db); the rest can run on parallel workers (-m 'not db').",
+    )
+
+
+def pytest_collection_modifyitems(items):
+    for item in items:
+        if uses_database(item.path):
+            item.add_marker(pytest.mark.db)
 
 
 def _reset_router_state() -> None:

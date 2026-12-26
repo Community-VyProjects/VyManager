@@ -4,7 +4,7 @@ Global, routing-table and VRF routes all use StaticRouteModal with a scope;
 ARP entries, multicast routes, neighbor proxy entries and routing tables
 each have one modal taking existing?: T | null. Every emit lives in
 frontend/src/lib/api/static-routes-save-ops.ts (tested by
-`npm run test:static-routes-save`).
+`static-routes-save-ops.test.ts`, which `npm test` runs).
 """
 
 from pathlib import Path

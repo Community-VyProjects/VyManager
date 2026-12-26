@@ -48,8 +48,7 @@ def test_modals_use_shared_mode_helpers():
 def test_create_and_update_behaviour_is_covered_by_the_tsx_test():
     """Every emit and save check lives in one save-ops module with its own tests.
 
-    Run them with: npm run test:wireguard-save
-    (tsx --test src/lib/api/wireguard-save-ops.test.ts).
+    Run them with: npx tsx --test src/lib/api/wireguard-save-ops.test.ts
     """
     save_ops = REPO / "frontend/src/lib/api/wireguard-save-ops.ts"
     assert save_ops.exists()
