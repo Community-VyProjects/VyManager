@@ -1,18 +1,19 @@
-name: Frontend auth tests
+name: Frontend checks
 
 on:
   # No paths filter: the tests read files all over the repository (backend
   # sources, the installer, compose files, docs), so any change can break them.
   pull_request:
-  # The image workflows call this before they tag an image, on every push to
-  # beta, every release tag and every night. So there is no push trigger here.
+  # The image workflows call this before they tag an image: on every push to
+  # beta or test-publish, every release tag and every night. So there is no
+  # push trigger here.
   workflow_call:
 
 permissions:
   contents: read
 
 jobs:
-  auth-tests:
+  frontend-tests:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -33,7 +34,7 @@ jobs:
         working-directory: frontend
         run: npm test
 
-  lint:
+  frontend-lint:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -52,4 +53,4 @@ jobs:
 
       - name: Run ESLint
         working-directory: frontend
-        run: npx eslint
+        run: npm run lint:eslint

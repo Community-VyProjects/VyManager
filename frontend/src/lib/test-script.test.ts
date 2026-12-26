@@ -1,8 +1,9 @@
-// Every frontend test file runs from one script, locally and in the PR check.
+// The frontend checks are one list, locally and in CI.
 //
 // `npm test` globs the test files, so a new one needs no script of its own, no
 // `lint` entry and no workflow step. A per-feature script beside it would be a
-// second list that a new test file can be left out of.
+// second list that a new test file can be left out of. The PR check runs the
+// same two scripts `npm run lint` runs, and an image is tagged only after them.
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -53,31 +54,48 @@ test("no test file sits outside the globs", () => {
   assert.deepEqual(found.filter((file) => !globbed(file)), []);
 });
 
+function workflowFile(name: string): string {
+  return fs.readFileSync(path.join(frontend, "..", ".github/workflows", name), "utf8").replace(/\r/g, "");
+}
+
+// The lines of one top-level job, without its `  <id>:` line.
+function job(workflow: string, id: string): string {
+  const start = workflow.indexOf(`\n  ${id}:\n`);
+  assert.notEqual(start, -1, `job ${id}`);
+  const body = workflow.slice(start + id.length + 5);
+  const next = body.search(/\n  [\w-]+:\n/);
+  return next === -1 ? body : body.slice(0, next + 1);
+}
+
 test("there is no second list of test files", () => {
   assert.deepEqual(Object.keys(scripts).filter((name) => name.startsWith("test:") || name === "check:messages"), []);
-  assert.ok(scripts.lint.endsWith("&& npm test"));
+  assert.equal(scripts.lint, "npm run lint:eslint && npm test");
   // A cached eslint result is kept for a file whose content did not change.
-  assert.ok(scripts.lint.startsWith("eslint --cache --cache-strategy content "));
+  assert.ok(scripts["lint:eslint"].startsWith("eslint --cache --cache-strategy content "));
 });
 
-test("the PR check runs the same script", () => {
-  const workflow = fs.readFileSync(path.join(frontend, "..", ".github/workflows/frontend-auth-tests.yml"), "utf8");
-  const runs = workflow.split("\n").map((line) => line.trim()).filter((line) => line.startsWith("run:"));
-  assert.deepEqual(runs, ["run: npm ci", "run: npm test", "run: npm ci", "run: npx eslint"]);
+test("the PR check runs the two scripts `npm run lint` runs", () => {
+  const workflow = workflowFile("frontend-checks.yml");
+  const runs = (id: string) => job(workflow, id).split("\n").map((line) => line.trim()).filter((line) => line.startsWith("run:"));
+  assert.deepEqual(runs("frontend-tests"), ["run: npm ci", "run: npm test"]);
+  assert.deepEqual(runs("frontend-lint"), ["run: npm ci", "run: npm run lint:eslint"]);
+  assert.ok(workflow.includes("\n  pull_request:\n"));
 });
 
-test("an image is tagged only after both suites pass", () => {
+test("an image is tagged only after the backend tests and the frontend checks pass", () => {
+  const called = { "backend-tests": "backend-tests.yml", "frontend-checks": "frontend-checks.yml" };
   for (const image of ["backend", "frontend"]) {
-    const workflow = fs
-      .readFileSync(path.join(frontend, "..", `.github/workflows/docker-publish-${image}.yml`), "utf8")
-      .replace(/\r/g, "");
-    for (const suite of ["backend-tests.yml", "frontend-auth-tests.yml"]) {
-      assert.ok(workflow.includes(`    uses: ./.github/workflows/${suite}\n`), `${image} calls ${suite}`);
-      const called = fs.readFileSync(path.join(frontend, "..", ".github/workflows", suite), "utf8");
-      assert.ok(called.includes("\n  workflow_call:\n"), `${suite} can be called`);
+    const workflow = workflowFile(`docker-publish-${image}.yml`);
+    for (const [id, file] of Object.entries(called)) {
+      assert.ok(job(workflow, id).includes(`    uses: ./.github/workflows/${file}\n`), `${image}: ${id} calls ${file}`);
+      assert.ok(workflowFile(file).includes("\n  workflow_call:\n"), `${file} can be called`);
     }
-    const merge = workflow.slice(workflow.indexOf("\n  merge:\n"));
+    const merge = job(workflow, "merge");
+    // A plain condition: with always() or !cancelled() the job would run past a failed check.
+    assert.ok(merge.includes("\n    if: github.event_name != 'pull_request'\n"), image);
+    assert.equal(merge.match(/^    if:/gm)?.length, 1, image);
     const needs = merge.slice(merge.indexOf("    needs:\n"), merge.indexOf("    permissions:\n"));
-    assert.equal(needs, "    needs:\n      - build\n      - backend-tests\n      - frontend-tests\n", image);
+    assert.equal(needs, "    needs:\n      - build\n      - backend-tests\n      - frontend-checks\n", image);
+    assert.ok(workflow.includes("\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n"), image);
   }
 });

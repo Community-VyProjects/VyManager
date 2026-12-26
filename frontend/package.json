@@ -9,7 +9,8 @@
     "postinstall": "node scripts/ensure-minimatch-callable.js",
     "prelint": "node scripts/ensure-minimatch-callable.js",
     "prebuild": "node scripts/ensure-minimatch-callable.js && node --test scripts/ensure-minimatch-callable.test.js",
-    "lint": "eslint --cache --cache-strategy content --cache-location node_modules/.cache/eslint/ && npm test",
+    "lint:eslint": "eslint --cache --cache-strategy content --cache-location node_modules/.cache/eslint/",
+    "lint": "npm run lint:eslint && npm test",
     "test": "node --experimental-test-module-mocks --import tsx --test \"src/**/*.test.ts\" \"eslint-rules/*.test.mjs\" \"scripts/*.test.js\""
   },
   "prisma": {
