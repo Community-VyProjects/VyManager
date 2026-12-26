@@ -382,7 +382,9 @@ def test_a_connection_needs_a_grant_unless_the_user_is_an_administrator(role, jo
     assert asyncio.run(session_middleware.granted_connection(conn, "user-1", role)) == CONNECTED
     ((query, args),) = conn.queries
     assert ("JOIN user_instance_roles" in query) is joins_grants
-    assert args == ("user-1",) and 'a."sessionToken" as session_token' in query
+    assert args == ("user-1",)
+    # The columns the middleware and the route read beside the instance's own.
+    assert 'a."sessionToken" as session_token' in query and 'a."connectedAt" as connected_at' in query
 
 
 def test_a_token_cannot_make_its_owners_connection():
