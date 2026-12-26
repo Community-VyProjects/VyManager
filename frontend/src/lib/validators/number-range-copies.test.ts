@@ -21,13 +21,13 @@ const read = (file: string) => readFileSync(join(FRONTEND, file), "utf8");
 const HOME = "src/lib/validators/number-range.ts";
 
 /**
- * A bound's name: `min`, a name that ends in it (`priorityMin`, `mtu_min`, `PORT_MIN`) or starts
- * with it (`minPort`, `MIN_PORT`), or a bracket key (`range["min"]`).
+ * A bound's name: `min`, a name that ends in it (`priorityMin`, `mtu_min`, `PORT_MIN`), starts
+ * with it (`minPort`, `MIN_PORT`) or holds it as a word (`IPV6_MIN_MTU`), or a bracket key (`range["min"]`).
  */
 const boundName = (name: "min" | "max") => {
   const capital = name === "min" ? "Min" : "Max";
   const upper = name.toUpperCase();
-  return String.raw`(?:${name}(?:[A-Z]\w*)?|${upper}_\w+|\w+(?:${capital}|_${name}|_${upper})|\w+\[["']${name}["']\])`;
+  return String.raw`(?:${name}(?:[A-Z]\w*)?|(?:\w+_)?${upper}_\w+|\w+(?:${capital}|_${name}|_${upper})|\w+\[["']${name}["']\])`;
 };
 /** A bound read through any path (`range.min`, `caps?.ranges.mtu.max`) or as a local (`min`); never a call (`Math.max(`). */
 const bound = (name: "min" | "max") => String.raw`\b(?:\w+[?!]?\.)*${boundName(name)}(?![\w(]|\s+\()`;
@@ -195,6 +195,9 @@ const EXEMPT: Row[] = [
   ...rows("literalInside", "the class of an HTTP status, not a typed number", [
     ["src/lib/api-error.ts", "> 0 && res.status < 500"],
     ["src/lib/table-layout.ts", ">= 400 && status < 500"],
+  ]),
+  ...rows("mixed", "the length of a pass phrase in bytes, not a typed number", [
+    ["src/lib/api/nhrp-save-ops.ts", ">= 1 && bytes <= PASS_PHRASE_MAX_BYTES"],
   ]),
   ...rows("mixed", "the age of a two-factor challenge in milliseconds, not a typed number", [
     ["src/lib/two-factor.ts", ">= 0 && nowMs - created <= maxAgeMs"],
@@ -371,6 +374,10 @@ describe("shared whole-number range check and range type", () => {
       ["bounds", "return n >= minPort && n <= maxPort;"],
       ["bounds", "return n >= MIN_MTU && n <= MAX_MTU;"],
       ["mixed", "if (n < 1 || n > MAX_PORT) return false;"],
+      // A constant with MIN or MAX as a word inside its name.
+      ["mixed", "if (mtu < IPV6_MIN_MTU || mtu > 9000) return false;"],
+      ["bounds", "return mtu >= IPV6_MIN_MTU && mtu <= ETH_MAX_MTU;"],
+      ["mixed", "return seconds >= 1 && seconds <= ISIS_MAX_LSP_LIFETIME;"],
       ["mixed", "return range.min <= n && n <= 65535;"],
       ["mixed", "return min <= n && n <= 65535;"],
       ["mixed", "if (range.min > n || n > 65535) return false;"],
