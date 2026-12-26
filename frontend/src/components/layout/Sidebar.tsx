@@ -20,7 +20,6 @@ import { useSession } from "@/lib/auth-client";
 import { signOutFully } from "@/lib/logout";
 import { useSessionStore } from "@/store/session-store";
 import { usePermissions } from "@/hooks/usePermissions";
-import { FeatureGroup } from "@/lib/api/user-management";
 import { ThemeSelector } from "@/components/ui/theme-selector";
 import { LanguageSelector } from "@/components/ui/language-selector";
 import { SearchCommand } from "@/components/search/SearchCommand";
@@ -111,55 +110,6 @@ export function Sidebar() {
         const visibleChildren = item.children.filter((child) => {
           // If no permission required, always show
           if (!child.requiredPermission) return true;
-
-          // Special cases for Firewall sub-features: show if user has FIREWALL OR the specific permission
-          if (child.requiredPermission === FeatureGroup.FIREWALL_POLICIES) {
-            return canRead(FeatureGroup.FIREWALL) || canRead(FeatureGroup.FIREWALL_POLICIES);
-          }
-          if (child.requiredPermission === FeatureGroup.FIREWALL_BRIDGE) {
-            return canRead(FeatureGroup.FIREWALL) || canRead(FeatureGroup.FIREWALL_BRIDGE);
-          }
-          if (child.requiredPermission === FeatureGroup.FIREWALL_GROUPS) {
-            return canRead(FeatureGroup.FIREWALL) || canRead(FeatureGroup.FIREWALL_GROUPS);
-          }
-          if (child.requiredPermission === FeatureGroup.FIREWALL_ZONES) {
-            return canRead(FeatureGroup.FIREWALL) || canRead(FeatureGroup.FIREWALL_ZONES);
-          }
-          if (child.requiredPermission === FeatureGroup.FIREWALL_GLOBAL_OPTIONS) {
-            return canRead(FeatureGroup.FIREWALL) || canRead(FeatureGroup.FIREWALL_GLOBAL_OPTIONS);
-          }
-          if (child.requiredPermission === FeatureGroup.FIREWALL_FLOWTABLES) {
-            return canRead(FeatureGroup.FIREWALL) || canRead(FeatureGroup.FIREWALL_FLOWTABLES);
-          }
-
-          // Special cases for Routing Policies: show if user has ROUTING_POLICIES OR the specific permission
-          if (child.requiredPermission === FeatureGroup.ACCESS_LIST) {
-            return canRead(FeatureGroup.ROUTING_POLICIES) || canRead(FeatureGroup.ACCESS_LIST);
-          }
-          if (child.requiredPermission === FeatureGroup.PREFIX_LIST) {
-            return canRead(FeatureGroup.ROUTING_POLICIES) || canRead(FeatureGroup.PREFIX_LIST);
-          }
-          if (child.requiredPermission === FeatureGroup.ROUTE_POLICY) {
-            return canRead(FeatureGroup.ROUTING_POLICIES) || canRead(FeatureGroup.ROUTE_POLICY);
-          }
-          if (child.requiredPermission === FeatureGroup.ROUTE_MAP) {
-            return canRead(FeatureGroup.ROUTING_POLICIES) || canRead(FeatureGroup.ROUTE_MAP);
-          }
-          if (child.requiredPermission === FeatureGroup.LOCAL_ROUTE) {
-            return canRead(FeatureGroup.ROUTING_POLICIES) || canRead(FeatureGroup.LOCAL_ROUTE);
-          }
-          if (child.requiredPermission === FeatureGroup.BGP_AS_PATH) {
-            return canRead(FeatureGroup.ROUTING_POLICIES) || canRead(FeatureGroup.BGP_AS_PATH);
-          }
-          if (child.requiredPermission === FeatureGroup.BGP_COMMUNITY) {
-            return canRead(FeatureGroup.ROUTING_POLICIES) || canRead(FeatureGroup.BGP_COMMUNITY);
-          }
-          if (child.requiredPermission === FeatureGroup.BGP_EXTENDED_COMMUNITY) {
-            return canRead(FeatureGroup.ROUTING_POLICIES) || canRead(FeatureGroup.BGP_EXTENDED_COMMUNITY);
-          }
-          if (child.requiredPermission === FeatureGroup.BGP_LARGE_COMMUNITY) {
-            return canRead(FeatureGroup.ROUTING_POLICIES) || canRead(FeatureGroup.BGP_LARGE_COMMUNITY);
-          }
 
           // The features that open the entry's page: its own, or any one of several.
           return pageFeatures(child.requiredPermission).some(canRead);

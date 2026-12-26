@@ -817,9 +817,7 @@ describe("a page behind one read permission", () => {
   it("shows a menu entry of several features by the same list that opens its page", () => {
     const { source } = parse(readFileSync("src/components/layout/Sidebar.tsx", "utf8"));
     assert.equal(importedNames(source).pageFeatures, "@/lib/page-features");
-    // An entry with children and one without: both filters ask the shared list. Sidebar itself names no feature
-    // of that list, key or member: the ones it still names (the firewall and routing-policy parents and their
-    // children) are in no listed group.
+    // An entry with children and one without: both filters ask the shared list, and Sidebar itself names no feature.
     assert.equal(callsOf(source).filter((name) => name === "pageFeatures").length, 2);
     // Each asks it the same way: any one of the features shows the entry, as any one opens the page.
     const asked: string[] = [];
@@ -835,8 +833,7 @@ describe("a page behind one read permission", () => {
       ts.forEachChild(node, collect);
     };
     collect(source);
-    // Nothing else decides by the entry's feature: beside the shared list it is only compared (the firewall and
-    // routing-policy parents) or asked whether there is one.
+    // Nothing else decides by the entry's feature: beside the shared list it is only asked whether there is one.
     const reads: string[] = [];
     const comparedWith: string[] = [];
     const uses = (node: ts.Node) => {
@@ -851,15 +848,10 @@ describe("a page behind one read permission", () => {
     };
     uses(source);
     assert.deepEqual(reads, ["!child.requiredPermission", "item.requiredPermission && !pageFeatures(item.requiredPermission).some(canRead)"]);
-    // The entries compared are the children of those two parents and no other (#2285): a further parent clause
-    // would show a page to a reader its gate refuses.
-    assert.deepEqual(
-      comparedWith.sort(),
-      [
-        ...["BRIDGE", "FLOWTABLES", "GLOBAL_OPTIONS", "GROUPS", "POLICIES", "ZONES"].map((name) => `FeatureGroup.FIREWALL_${name}`),
-        ...["ACCESS_LIST", "BGP_AS_PATH", "BGP_COMMUNITY", "BGP_EXTENDED_COMMUNITY", "BGP_LARGE_COMMUNITY", "LOCAL_ROUTE", "PREFIX_LIST", "ROUTE_MAP", "ROUTE_POLICY"].map((name) => `FeatureGroup.${name}`),
-      ].sort(),
-    );
+    // No entry is compared: a clause for one entry or one parent feature would show a page to a reader its gate
+    // refuses. A parent permission reaches the menu the way it reaches the page, as the children's own grant
+    // from the backend.
+    assert.deepEqual(comparedWith, []);
     assert.ok(statements.includes("return pageFeatures(child.requiredPermission).some(canRead);"));
     assert.ok(statements.includes("item.requiredPermission && !pageFeatures(item.requiredPermission).some(canRead)"));
     const named = new Set<string>();
@@ -868,9 +860,25 @@ describe("a page behind one read permission", () => {
       ts.forEachChild(node, walk);
     };
     walk(source);
-    const groups = menuGroups();
-    assert.ok(named.size > 0, "the walk finds the features Sidebar names");
-    for (const [key, members] of Object.entries(groups)) for (const member of [key, ...members]) assert.ok(!named.has(member), `Sidebar names ${member} itself`);
+    assert.deepEqual([...named], [], "Sidebar names a feature itself");
+    // Nor can it ask about one another way: it takes the one question from the permissions, and uses it only as
+    // those two arguments. The filter of an entry's children is those two statements and no clause more.
+    const taken: string[] = [];
+    const questions: string[] = [];
+    const childFilters: string[][] = [];
+    const ask = (node: ts.Node) => {
+      if (ts.isVariableDeclaration(node) && node.initializer && textOf(node.initializer) === "usePermissions()") taken.push(textOf(node.name));
+      if (ts.isIdentifier(node) && node.text === "canRead" && !ts.isBindingElement(node.parent)) questions.push(textOf(node.parent));
+      if (ts.isArrowFunction(node) && node.parameters.length === 1 && textOf(node.parameters[0]) === "child" && textOf(node).includes("requiredPermission")) {
+        childFilters.push(ts.isBlock(node.body) ? node.body.statements.map(textOf) : [textOf(node.body)]);
+      }
+      ts.forEachChild(node, ask);
+    };
+    ask(source);
+    assert.deepEqual(taken, ["{ canRead }"]);
+    assert.deepEqual(questions, ["pageFeatures(child.requiredPermission).some(canRead)", "pageFeatures(item.requiredPermission).some(canRead)"]);
+    assert.deepEqual(childFilters, [["if (!child.requiredPermission) return true;", "return pageFeatures(child.requiredPermission).some(canRead);"]]);
+    assert.equal(importedNames(source).FeatureGroup, undefined);
   });
 
   it("offers the interface types by the features that open the Interfaces page: the screen's table names exactly that list", () => {
@@ -886,8 +894,8 @@ describe("a page behind one read permission", () => {
     }
     // A kind added to the screen but not to the list, and a kind taken off the screen, both fail.
     const text = readFileSync(TYPE_TABLE, "utf8");
-    const added = text.replace("  wwan: [FeatureGroup.WWAN, FeatureGroup.INTERFACES],", "  wwan: [FeatureGroup.WWAN, FeatureGroup.INTERFACES],\n  openvpn: [FeatureGroup.OPENVPN],");
-    const removed = text.replace("  wwan: [FeatureGroup.WWAN, FeatureGroup.INTERFACES],\n", "");
+    const added = text.replace("  wwan: [FeatureGroup.WWAN],", "  wwan: [FeatureGroup.WWAN],\n  openvpn: [FeatureGroup.OPENVPN],");
+    const removed = text.replace("  wwan: [FeatureGroup.WWAN],\n", "");
     for (const mutated of [added, removed]) {
       assert.notEqual(mutated, text);
       assert.notDeepEqual([...new Set(Object.values(interfaceTypeFeatures(mutated)).flat())].sort(), listed);
