@@ -1,4 +1,4 @@
-"""GET /user-management/users: the instances each user's grants reach."""
+"""The users of user management: the instances their grants reach, and the email an edit saves."""
 
 import asyncio
 import base64
@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import os
 
+import asyncpg
 import pytest
 
 requires_db = pytest.mark.skipif(
@@ -56,30 +57,89 @@ async def _seed(conn):
                 " VALUES (gen_random_uuid()::text,$1,$2,$3,'VIEWER',NOW(),'uc_admin')", user, site, instance)
 
 
-@requires_db
-def test_instance_count_covers_whole_site_grants(monkeypatch):
-    import asyncpg
-    import session_cookie
-    from app import app
-    from fastapi.testclient import TestClient
-
-    monkeypatch.setattr(session_cookie, "_secret", SECRET)
-
-    async def run(step):
+def _run(step):
+    async def connected():
         conn = await asyncpg.connect(os.environ["DATABASE_URL"])
         try:
             await step(conn)
         finally:
             await conn.close()
 
+    asyncio.run(connected())
+
+
+def _sql(statement):
+    _run(lambda conn: conn.execute(statement))
+
+
+@pytest.fixture
+def client(monkeypatch):
+    """The app with the seeded users, called as their administrator."""
+    import session_cookie
+    from app import app
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setattr(session_cookie, "_secret", SECRET)
+
     signature = base64.b64encode(hmac.new(SECRET, b"uc_token", hashlib.sha256).digest()).decode()
-    asyncio.run(run(_seed))
+    _run(_seed)
     try:
-        with TestClient(app) as client:
-            client.cookies.set("better-auth.session_token", f"uc_token.{signature}")
-            users = client.get("/user-management/users").json()
-        # One row per user, however many instances the grants join to.
-        shown = [(user["id"], user["instance_count"]) for user in users if user["id"] in GRANTS]
-        assert sorted(shown) == sorted((user, reached) for user, (_, _, reached) in GRANTS.items())
+        with TestClient(app) as test_client:
+            test_client.cookies.set("better-auth.session_token", f"uc_token.{signature}")
+            yield test_client
     finally:
-        asyncio.run(run(_cleanup))
+        _run(_cleanup)
+
+
+@requires_db
+def test_instance_count_covers_whole_site_grants(client):
+    users = client.get("/user-management/users").json()
+    # One row per user, however many instances the grants join to.
+    shown = [(user["id"], user["instance_count"]) for user in users if user["id"] in GRANTS]
+    assert sorted(shown) == sorted((user, reached) for user, (_, _, reached) in GRANTS.items())
+
+
+@requires_db
+def test_an_edit_saves_the_email_in_the_case_the_sign_in_looks_up(client):
+    def edit(user, email):
+        return client.put(f"/user-management/users/{user}", json={"email": email})
+
+    saved = edit("uc_none", "Jane.Doe@Example.com")
+    assert (saved.status_code, saved.json()["email"]) == (200, "jane.doe@example.com")
+    # Another user's email is taken in any letter case; the user's own is not.
+    taken = edit("uc_site", "JANE.DOE@example.com")
+    assert (taken.status_code, taken.json()["detail"]) == (400, "Email already exists")
+    assert edit("uc_none", "JANE.DOE@example.com").json()["email"] == "jane.doe@example.com"
+
+
+@requires_db
+def test_an_edit_does_not_take_an_email_stored_with_capitals(client):
+    # Edits once saved the letter case as typed.
+    _sql("UPDATE users SET email = 'New.Case@example.com' WHERE id = 'uc_site'")
+    taken = client.put("/user-management/users/uc_none", json={"email": "new.case@example.com"})
+    assert (taken.status_code, taken.json()["detail"]) == (400, "Email already exists")
+
+
+@requires_db
+def test_an_email_taken_after_the_check_is_answered_as_taken(client):
+    # The unique index refuses what the check could not see: another save that got there first.
+    _sql("UPDATE users SET email = 'race@example.com' WHERE id = 'uc_site'")
+    real = asyncpg.Connection.fetchval
+
+    async def blind(self, query, *args, **kwargs):
+        if "lower(email)" in query:
+            return None
+        return await real(self, query, *args, **kwargs)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(asyncpg.Connection, "fetchval", blind)
+        taken = client.put("/user-management/users/uc_none", json={"email": "race@example.com"})
+    assert (taken.status_code, taken.json()["detail"]) == (400, "Email already exists")
+
+
+@requires_db
+def test_a_refused_email_is_answered_with_a_list_that_names_the_field(client):
+    # What the user form's `saveRefusalKey` reads.
+    refused = client.put("/user-management/users/uc_none", json={"email": "jane@lab.local"})
+    assert refused.status_code == 422
+    assert [item["loc"][-1] for item in refused.json()["detail"]] == ["email"]

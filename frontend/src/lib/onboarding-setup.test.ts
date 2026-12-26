@@ -3,9 +3,7 @@ import { describe, it } from "node:test";
 import { readFileSync } from "node:fs";
 
 import {
-  adminEmailValid,
   NOTHING_CREATED,
-  PASSWORD_BOUNDS,
   runSetup,
   signUpRefusalKey,
   type SetupProgress,
@@ -183,15 +181,10 @@ describe("the first-run setup", () => {
     assert.equal(signUpRefusalKey({ code: "constructor" }), "createAccountFailed");
     assert.equal(signUpRefusalKey({}), "createAccountFailed");
 
-    assert.deepEqual(PASSWORD_BOUNDS, { min: 8, max: 128 });
     const page = readFileSync("src/app/onboarding/page.tsx", "utf8");
     // The account step checks the address as the sign-up request does, so a bad one is refused
     // there with its own message and never comes back as a refused request body.
-    for (const email of ["admin@example.c", "a..b@example.com", "admin@exa_mple.com", "ädmin@example.com", "admin", " admin@example.com", ""]) {
-      assert.equal(adminEmailValid(email), false, email);
-    }
-    assert.equal(adminEmailValid("admin@example.com"), true);
-    assert.match(page, /if \(!adminEmailValid\(adminData\.email\)\) \{\n\s*setError\(t\("errors\.invalidEmail"\)\);/);
+    assert.match(page, /if \(!accountEmailValid\(adminData\.email\)\) \{\n\s*setError\(t\("errors\.invalidEmail"\)\);/);
     assert.match(page, /email: adminData\.email,/);
     assert.doesNotMatch(page, /emailRegex/);
     // The account step refuses both lengths before any request, with the bounds the messages name.

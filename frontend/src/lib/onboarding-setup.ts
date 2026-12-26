@@ -6,10 +6,6 @@
  * failed at a later step cannot start over. It continues from what is already created.
  */
 
-import { z } from "zod";
-
-import { PASSWORD_MIN } from "@/components/user-management/user-form";
-
 /** What earlier attempts of this page already created. */
 export interface SetupProgress {
   account: boolean;
@@ -18,20 +14,6 @@ export interface SetupProgress {
 }
 
 export const NOTHING_CREATED: SetupProgress = { account: false, signedIn: false, siteId: null };
-
-/**
- * The password lengths the account sign-up takes: the shortest the user forms accept and Better
- * Auth's default longest (`maxPasswordLength`). The password messages name them (`{min}`, `{max}`).
- */
-export const PASSWORD_BOUNDS: { min: number; max: number } = { min: PASSWORD_MIN, max: 128 };
-
-/**
- * Whether the sign-up takes the address: the check Better Auth runs on the request (`z.email()`),
- * so the account step refuses a bad address itself, before anything is sent.
- */
-export function adminEmailValid(email: string): boolean {
-  return z.email().safeParse(email).success;
-}
 
 /** Why the sign-up was refused, as the message key (`onboarding.errors.*`) that says so. */
 export type SignUpRefusalKey =

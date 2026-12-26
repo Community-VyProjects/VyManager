@@ -11,8 +11,8 @@ import {
   type UserListItem,
 } from "@/lib/api/user-management";
 import { existsSync, readFileSync } from "node:fs";
+import { PASSWORD_MAX, PASSWORD_MIN } from "@/lib/account-rules";
 import {
-  PASSWORD_MIN,
   accessConfirmSubjectPresent,
   assignmentGrantSeed,
   assignmentTargets,
@@ -22,6 +22,7 @@ import {
   grantsLeftToSave,
   isSsoGrant,
   roleValueKey,
+  saveRefusalKey,
   shownSiteRole,
   siteRoleHintKey,
   submitUserCreate,
@@ -180,19 +181,25 @@ describe("the password rule", () => {
     assert.equal(validateUserCreate(draft("")), "form.passwordTooShort");
   });
 
+  it("takes a password of the longest length and refuses one longer", () => {
+    assert.equal(validateUserCreate(draft("x".repeat(PASSWORD_MAX))), null);
+    assert.equal(validateUserCreate(draft("x".repeat(PASSWORD_MAX + 1))), "form.passwordTooLong");
+    assert.equal(validateUserCreate(draft("x".repeat(PASSWORD_MAX + 1), "other")), "form.passwordTooLong");
+  });
+
   it("is not checked on an edit, which has no password fields", () => {
     assert.equal(validateUserShared(draft("short", "other")), null);
     assert.equal(validateUserShared({ ...draft(""), email: "  " }), "form.emailRequired");
     assert.equal(validateUserCreate({ ...draft("x".repeat(PASSWORD_MIN)), email: "" }), "form.emailRequired");
   });
 
-  it("refuses an email the backend's EmailStr would answer with a 422 list", () => {
+  it("refuses an email the backend or the sign-in would refuse", () => {
     const withEmail = (email: string) => ({ ...draft("x".repeat(PASSWORD_MIN)), email });
-    for (const email of ["jane", "jane@", "@example.com", "jane@example", "jane@@example.com", "jane doe@example.com", "jane@example..com", "jane@.com", "jane@example."]) {
+    for (const email of ["jane", "jane@", "@example.com", "jane@example", "jane@@example.com", "jane doe@example.com", "jane@example..com", "jane@.com", "jane@example.", "jane@example.c", ".jane@example.com", "a!b@example.com", "用户@例子.中国"]) {
       assert.equal(validateUserShared(withEmail(email)), "form.emailInvalid", email);
       assert.equal(validateUserCreate(withEmail(email)), "form.emailInvalid", email);
     }
-    for (const email of ["jane@example.com", "  jane@example.com  ", "j.doe+lab@mail.example.co.uk", "用户@例子.中国"]) {
+    for (const email of ["jane@example.com", "  jane@example.com  ", "j.doe+lab@mail.example.co.uk", "o'brien@example.com"]) {
       assert.equal(validateUserShared(withEmail(email)), null, email);
     }
   });
@@ -213,9 +220,43 @@ describe("the password rule", () => {
 
   it("mirrors the backend's request models", { skip: !existsSync("../backend") }, () => {
     const models = readFileSync("../backend/routers/user_management.py", "utf8");
-    assert.match(models, new RegExp(`password: str = Field\\(\\.\\.\\., min_length=${PASSWORD_MIN}\\)`));
+    assert.match(models, new RegExp(`password: str = Field\\(\\.\\.\\., min_length=${PASSWORD_MIN}, max_length=${PASSWORD_MAX}\\)`));
     // An update with any password is refused, which is why the edit dialog has no password field.
     assert.match(models, /if body\.password is not None:[\s\S]{0,160}?status_code=400,\s*detail="Password updates not supported/);
+  });
+});
+
+describe("a refused save", () => {
+  const refused = (detail: unknown, status = 400) => ({ message: "refused", status, details: { detail } });
+
+  it("has the form's own message for a taken or refused email, and none for anything else", () => {
+    assert.equal(saveRefusalKey(refused("Email already exists")), "form.emailTaken");
+    // The body FastAPI answers for `jane@lab.local`, which the form lets through.
+    const onField = (field: string) => [{ type: "value_error", loc: ["body", field], msg: "refused" }];
+    assert.equal(saveRefusalKey(refused(onField("email"), 422)), "form.emailInvalid");
+    assert.equal(saveRefusalKey(refused([...onField("name"), ...onField("email")], 422)), "form.emailInvalid");
+    for (const err of [
+      refused("Failed to create user", 500),
+      refused(onField("password"), 422),
+      refused(onField("email"), 500),
+      refused([{ msg: "Email already exists" }, null], 422),
+      refused(""),
+      { status: 422, details: null },
+      new Error("Email already exists"),
+      null,
+    ]) {
+      assert.equal(saveRefusalKey(err), null);
+    }
+  });
+
+  it("is what the dialog shows, before the backend's own text", () => {
+    const modal = readFileSync("src/components/user-management/UserModal.tsx", "utf8");
+    assert.match(modal, /const refusal = saveRefusalKey\(err\);\s*setError\(refusal \? t\(refusal\) : answeredMessage\(err,/);
+  });
+
+  it("reads the text both save routes answer with", { skip: !existsSync("../backend") }, () => {
+    assert.match(readFileSync("../backend/routers/user_management.py", "utf8"), /detail="Email already exists"/);
+    assert.match(readFileSync("src/app/api/internal/create-user/route.ts", "utf8"), /error: "Email already exists"/);
   });
 });
 

@@ -55,7 +55,7 @@ class CreateUserRequest(BaseModel):
     """Request to create a new user"""
     name: Optional[str] = None
     email: EmailStr
-    password: str = Field(..., min_length=8)
+    password: str = Field(..., min_length=8, max_length=128)
     site_role: str = Field(..., description="Site role: ADMIN or VIEWER")
 
 
@@ -428,17 +428,19 @@ async def update_user(request: Request, user_id: str, body: UpdateUserRequest, c
         param_count += 1
 
     if body.email is not None:
+        # Better Auth stores and looks up emails in lower case: one saved with capitals could not sign in.
+        email = body.email.lower()
         # Check if new email already exists
         email_exists = await conn.fetchval(
-            "SELECT id FROM users WHERE email = $1 AND id != $2",
-            body.email,
+            "SELECT id FROM users WHERE lower(email) = $1 AND id != $2 LIMIT 1",
+            email,
             user_id
         )
         if email_exists:
             raise HTTPException(status_code=400, detail="Email already exists")
 
         updates.append(f'email = ${param_count}')
-        params.append(body.email)
+        params.append(email)
         param_count += 1
 
     if body.site_role is not None:
@@ -457,7 +459,11 @@ async def update_user(request: Request, user_id: str, body: UpdateUserRequest, c
         updates.append(f'"updatedAt" = NOW()')
         params.append(user_id)
         query = f"UPDATE users SET {', '.join(updates)} WHERE id = ${param_count}"
-        await conn.execute(query, *params)
+        try:
+            await conn.execute(query, *params)
+        except asyncpg.UniqueViolationError:
+            # Another save took the email after the check above.
+            raise HTTPException(status_code=400, detail="Email already exists")
 
     # Fetch updated user
     user = await conn.fetchrow(
