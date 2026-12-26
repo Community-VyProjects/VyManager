@@ -12,6 +12,28 @@ import vyos_service
 from pyvyos.core.device import VyDevice
 from utils import api_cert
 from pyvyos.core.rest_client import ApiResponse
+from tests.database_tests import fail_unmarked_database_skip, skip_reason_names_database, uses_database
+
+
+def pytest_configure(config):
+    config.addinivalue_line(
+        "markers",
+        "db: the test uses the shared database (tests/database_tests.py has the rules). Those tests "
+        "run one at a time (-m db); the rest can run on parallel workers (-m 'not db').",
+    )
+
+
+def pytest_collection_modifyitems(items):
+    for item in items:
+        reasons = [mark.kwargs.get("reason", "") for mark in item.iter_markers("skipif")]
+        if uses_database(item.path) or skip_reason_names_database(reasons):
+            item.add_marker(pytest.mark.db)
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    outcome = yield
+    fail_unmarked_database_skip(item, outcome.get_result())
 
 
 def _reset_router_state() -> None:
