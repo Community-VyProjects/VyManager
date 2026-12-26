@@ -9,6 +9,7 @@ import ast
 import asyncio
 import inspect
 import re
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -30,9 +31,9 @@ SESSION_ROWS = re.compile(r"\b(?:FROM|JOIN|INTO|UPDATE)\s+active_sessions\b")
 
 # Every function that reads or writes ``active_sessions``, and why it may.
 MAY_TOUCH_SESSION_ROWS = {
-    "middleware/session.py:SessionMiddleware._resolve_cookie_instance": "decides the instance of a browser request",
+    "middleware/session.py:granted_connection": "the instance a browser is connected to, if its grants reach it",
+    "middleware/session.py:SessionMiddleware._resolve_cookie_instance": "drops the row of another login, notes activity",
     "middleware/session.py:still_acts_on": "whether a stream still holds the instance it was opened for",
-    "routers/session/session.py:get_current_session": "the browser's own connection, shown to it",
     "routers/session/session.py:connect_to_instance": "writes the row",
     "routers/session/session.py:disconnect_from_instance": "removes the row",
     "app.py:cleanup_inactive_sessions": "removes the rows of sessions that timed out",
@@ -56,6 +57,18 @@ MAY_CALL = {
         "routers/console/console.py:websocket_console.monitor_auth",
     },
     "_resolve_cookie_instance": {"middleware/session.py:SessionMiddleware.dispatch"},
+    "granted_connection": {
+        "middleware/session.py:SessionMiddleware._resolve_cookie_instance",
+        "routers/session/session.py:get_current_session",
+    },
+    "login_token": {
+        "middleware/session.py:session_row_is_of_this_login",
+        "middleware/session.py:_login_is_live",
+        "routers/session/session.py:connect_to_instance",
+        "routers/session/session.py:get_active_auth_sessions",
+        "routers/session/session.py:revoke_auth_session",
+        "routers/session/session.py:logout_auth_session",
+    },
     "_resolve_instance_for_user": {"middleware/session.py:SessionMiddleware.dispatch"},
     "get_current_session": set(),
     "connect_to_instance": {"routers/session/session.py:connect_local"},
@@ -325,10 +338,51 @@ def test_a_status_read_without_an_instance_is_not_found(monkeypatch, module, han
 # The browser's connection is not a token's
 # ---------------------------------------------------------------------------
 
-def test_a_token_is_told_it_has_no_connection_whatever_its_owners_browser_holds():
-    conn = _Conn(active_sessions={"instance_id": "inst-browser"})
-    assert asyncio.run(session_router.get_current_session(_request(token=True), conn)) is None
-    assert conn.queries == []
+def test_a_token_is_told_it_has_no_connection_whatever_its_owners_browser_holds(monkeypatch):
+    def no_connection(*args, **kwargs):
+        raise AssertionError("a connection was opened for a token")
+
+    monkeypatch.setattr(session_router, "org_unit_of_work", no_connection)
+    assert asyncio.run(session_router.get_current_session(_request(token=True), None)) is None
+
+
+CONNECTED = {
+    "instance_id": "inst-named", "instance_name": "edge", "site_id": "site-1", "site_name": "Lab",
+    "host": "a.lab", "port": 443, "connected_at": datetime(2026, 1, 1), "session_token": "login-a",
+}
+
+
+@pytest.mark.parametrize("row, login, shown", [
+    (CONNECTED, "login-a", "inst-named"),
+    (None, "login-a", None),                 # not connected, or the grant no longer reaches the instance
+    (CONNECTED, "login-b", None),            # the row of a login on another device
+])
+def test_a_browser_is_shown_the_connection_the_middleware_would_give_it(monkeypatch, row, login, shown):
+    asked, opened = [], []
+
+    async def connection(conn, user_id, role):
+        asked.append((user_id, role))
+        return row
+
+    def work(request, org_id):
+        opened.append(org_id)
+        return _Conn(users="VIEWER")
+
+    monkeypatch.setattr(session_router, "granted_connection", connection)
+    monkeypatch.setattr(session_router, "org_unit_of_work", work)
+    answer = asyncio.run(session_router.get_current_session(_cookie_request(monkeypatch, login), "org-b"))
+    assert (answer.instance_id if answer else None) == shown
+    # The organization the caller named reaches the unit of work; the role is read, not assumed.
+    assert (opened, asked) == (["org-b"], [("user-1", "VIEWER")])
+
+
+@pytest.mark.parametrize("role, joins_grants", [("ADMIN", False), ("VIEWER", True), (None, True)])
+def test_a_connection_needs_a_grant_unless_the_user_is_an_administrator(role, joins_grants):
+    conn = _Conn(active_sessions=CONNECTED)
+    assert asyncio.run(session_middleware.granted_connection(conn, "user-1", role)) == CONNECTED
+    ((query, args),) = conn.queries
+    assert ("JOIN user_instance_roles" in query) is joins_grants
+    assert args == ("user-1",) and 'a."sessionToken" as session_token' in query
 
 
 def test_a_token_cannot_make_its_owners_connection():
@@ -356,9 +410,8 @@ def test_a_browser_connects_through_the_one_grant_lookup(monkeypatch):
 
 
 @pytest.mark.parametrize("call", [
-    lambda request: session_router.get_current_session(request, None),
     lambda request: session_router.connect_local(request),
-], ids=["current", "connect-local"])
+], ids=["connect-local"])
 def test_a_token_is_answered_before_any_connection_is_opened(monkeypatch, call):
     """A connection would ask a token of a member of several organizations to name one."""
     def no_connection(*args, **kwargs):
@@ -366,10 +419,9 @@ def test_a_token_is_answered_before_any_connection_is_opened(monkeypatch, call):
 
     monkeypatch.setattr(session_router, "org_unit_of_work", no_connection)
     monkeypatch.setattr(session_router.appliance_mode, "is_appliance", lambda: True)
-    try:
-        assert asyncio.run(call(_request(token=True))) is None
-    except HTTPException as refused:
-        assert refused.status_code == 403
+    with pytest.raises(HTTPException) as refused:
+        asyncio.run(call(_request(token=True)))
+    assert refused.value.status_code == 403
 
 
 def test_a_token_cannot_end_its_owners_connection_and_is_refused_before_a_connection_opens():
@@ -389,6 +441,7 @@ def test_a_request_without_an_instance_is_told_what_its_kind_of_client_does(monk
         lambda: fastapi_permissions.require_every_permission(request, [FeatureGroup.NAT], PermissionLevel.READ),
         lambda: fastapi_permissions.require_any_read_permission(request),
         lambda: fastapi_permissions.require_any_write_permission(request),
+        lambda: fastapi_permissions.get_user_feature_permissions(request),
     ]
     for check in checks:
         with pytest.raises(HTTPException) as refused:
@@ -396,8 +449,9 @@ def test_a_request_without_an_instance_is_told_what_its_kind_of_client_does(monk
         assert (refused.value.status_code, refused.value.detail) == (404, f"No active VyOS instance. {hint}")
     with pytest.raises(HTTPException) as refused:
         session_vyos_service.get_session_vyos_service(request)
-    assert refused.value.status_code == 400
-    assert ("X-VyOS-Instance-Id" in refused.value.detail["message"]) is token
+    assert (refused.value.status_code, refused.value.detail["message"]) == (400, hint)
+    assert "No active VyOS instance" not in (BACKEND / "fastapi_permissions.py").read_text().replace(
+        'detail=f"No active VyOS instance. {no_instance_hint(request)}"', "")
 
 
 # ---------------------------------------------------------------------------
@@ -457,6 +511,7 @@ def test_the_middleware_drops_a_row_of_another_login_by_the_same_rule(monkeypatc
     source = (BACKEND / "middleware/session.py").read_text()
     assert source.count("session_row_is_of_this_login(") == 3  # defined, the middleware, the recheck
     assert source.count("verify_session_cookie(") == 1  # in login_token alone
+    assert "session_cookie" not in (BACKEND / "routers/session/session.py").read_text()
 
 
 @pytest.mark.parametrize("granted, limits, live, expected", [

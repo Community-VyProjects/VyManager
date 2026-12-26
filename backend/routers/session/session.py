@@ -24,10 +24,16 @@ import json
 import os
 from vyos_service import certificate_refused
 from session_vyos_service import instance_service, mark_changed, retire_marked
-from middleware.session import granted_instance, service_instance, uses_api_token
+from middleware.session import (
+    granted_connection,
+    granted_instance,
+    login_token,
+    service_instance,
+    session_row_is_of_this_login,
+    uses_api_token,
+)
 from utils import api_cert
 from utils.ssh import forget_replaced_router_pin
-from session_cookie import get_session_cookie, verify_session_cookie
 import appliance_mode
 import commit_confirm_state
 import device_keys
@@ -305,25 +311,13 @@ async def get_current_session(
 
     try:
         async with org_unit_of_work(request, org_id) as conn:
-            # Get active session with instance and site details
-            session = await conn.fetchrow(
-                """
-                SELECT
-                    a.id as session_id,
-                    a."instanceId" as instance_id,
-                    a."connectedAt" as connected_at,
-                    i.name as instance_name,
-                    i.host,
-                    i.port,
-                    i."siteId" as site_id,
-                    s.name as site_name
-                FROM active_sessions a
-                JOIN instances i ON a."instanceId" = i.id
-                JOIN sites s ON i."siteId" = s.id
-                WHERE a."userId" = $1
-                """,
-                user_id,
-            )
+            # The connection as the middleware would give it to a request: the user's
+            # grants still reach the instance, and this login made the row.
+            role = await conn.fetchval("SELECT role FROM users WHERE id = $1", user_id)
+            session = await granted_connection(conn, user_id, role)
+
+        if session and not session_row_is_of_this_login(session["session_token"], request):
+            session = None
 
         if not session:
             return None
@@ -424,8 +418,7 @@ async def connect_to_instance(request: Request, body: ConnectRequest):
 
         # Get current auth session token from cookie and verify its signature
         # This allows us to track which auth session created this VyOS connection
-        cookie_token = get_session_cookie(request)
-        current_session_token = verify_session_cookie(cookie_token) if cookie_token else None
+        current_session_token = login_token(request)
 
         # Create or update active session (upsert)
         # Generate a 32-character ID similar to CUIDs used elsewhere in the database
@@ -1987,12 +1980,8 @@ async def get_active_auth_sessions(request: Request, conn: asyncpg.Connection = 
     user = request.state.user
     user_id = user["id"]
 
-    # Get current session token from cookie
-    cookie_token = get_session_cookie(request)
-
-    # Better-auth stores compound tokens in the format: {session_id}.{base64(HMAC-SHA256)}
-    # Verify the signature and extract the session ID
-    current_token = verify_session_cookie(cookie_token) if cookie_token else None
+    # The session token of this login, from its verified cookie
+    current_token = login_token(request)
 
     try:
         # Get all active sessions for this user from better-auth's session table
@@ -2058,9 +2047,8 @@ async def revoke_auth_session(request: Request, body: RevokeSessionRequest, conn
     user = request.state.user
     user_id = user["id"]
 
-    # Get current session token to prevent self-logout; verify its signature
-    cookie_token = get_session_cookie(request)
-    current_token = verify_session_cookie(cookie_token) if cookie_token else None
+    # Get current session token to prevent self-logout
+    current_token = login_token(request)
 
     if body.session_token == current_token:
         raise HTTPException(
@@ -2119,8 +2107,7 @@ async def logout_auth_session(
     user = getattr(request.state, "user", None)
     if not user:
         raise HTTPException(status_code=401, detail="Not authenticated")
-    cookie_token = get_session_cookie(request)
-    current_token = verify_session_cookie(cookie_token) if cookie_token else None
+    current_token = login_token(request)
     if current_token:
         await conn.execute(
             'DELETE FROM sessions WHERE token = $1 AND "userId" = $2',

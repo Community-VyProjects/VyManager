@@ -66,10 +66,7 @@ def require_session_instance(request: Request) -> dict:
             status_code=400,
             detail={
                 "error": "No active instance",
-                "message": (
-                    no_instance_hint(request) if uses_api_token(request)
-                    else "You must connect to a VyOS instance first."
-                ),
+                "message": no_instance_hint(request),
                 "redirect": appliance_mode.no_instance_redirect(),
             },
         )

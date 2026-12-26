@@ -20,7 +20,8 @@ Errors raised by the API use FastAPI's standard envelope:
 {
   "detail": {
     "error": "No active instance",
-    "message": "You must connect to a VyOS instance first. Use POST /session/connect."
+    "message": "Please connect to an instance first.",
+    "redirect": "/sites"
   }
 }
 ```

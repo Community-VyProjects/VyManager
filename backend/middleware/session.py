@@ -247,6 +247,54 @@ async def granted_instance(conn, user_id: str, user_site_role, instance_id: str)
     )
 
 
+async def granted_connection(conn, user_id: str, user_site_role):
+    """
+    The row of the instance a user's browser is connected to, if their grants still reach it.
+
+    The ``active_sessions`` row joined to its instance, with the login that made it
+    (``session_token``). The one read of that rule: for the middleware, and for the route
+    that shows the browser its connection.
+    """
+    # Site ADMINs don't need user_instance_roles entries - they get ADMIN role automatically
+    if user_site_role == "ADMIN":
+        return await conn.fetchrow(
+            f"""
+            SELECT {_INSTANCE_COLUMNS},
+                a."sessionToken" as session_token,
+                a."connectedAt" as connected_at,
+                'ADMIN' as user_role
+            FROM active_sessions a
+            JOIN instances i ON a."instanceId" = i.id
+            JOIN sites s ON i."siteId" = s.id
+            LEFT JOIN organizations o ON o.id = s."orgId"
+            WHERE a."userId" = $1
+            """,
+            user_id,
+        )
+    # Regular users need explicit instance-level role assignment
+    return await conn.fetchrow(
+        f"""
+        SELECT {_INSTANCE_COLUMNS},
+            a."sessionToken" as session_token,
+            a."connectedAt" as connected_at,
+            uir.role as user_role
+        FROM active_sessions a
+        JOIN instances i ON a."instanceId" = i.id
+        JOIN sites s ON i."siteId" = s.id
+        LEFT JOIN organizations o ON o.id = s."orgId"
+        JOIN user_instance_roles uir
+            ON (uir."instanceId" = i.id OR uir."siteId" = i."siteId")
+            AND uir."userId" = $1
+        WHERE a."userId" = $1
+        ORDER BY CASE uir.role
+            WHEN 'ADMIN' THEN 3 WHEN 'OPERATOR' THEN 2 WHEN 'VIEWER' THEN 1 ELSE 0
+        END DESC
+        LIMIT 1
+        """,
+        user_id,
+    )
+
+
 class SessionMiddleware(BaseHTTPMiddleware):
     """
     Middleware to resolve active VyOS instance for authenticated users.
@@ -274,43 +322,7 @@ class SessionMiddleware(BaseHTTPMiddleware):
 
     async def _resolve_cookie_instance(self, conn, request: Request, path: str, user_id: str, user_site_role):
         """Resolve the user's single active instance from active_sessions (browser cookie flow)."""
-        # Site ADMINs don't need user_instance_roles entries - they get ADMIN role automatically
-        if user_site_role == "ADMIN":
-            session = await conn.fetchrow(
-                f"""
-                SELECT {_INSTANCE_COLUMNS},
-                    a."sessionToken" as session_token,
-                    'ADMIN' as user_role
-                FROM active_sessions a
-                JOIN instances i ON a."instanceId" = i.id
-                JOIN sites s ON i."siteId" = s.id
-                LEFT JOIN organizations o ON o.id = s."orgId"
-                WHERE a."userId" = $1
-                """,
-                user_id,
-            )
-        else:
-            # Regular users need explicit instance-level role assignment
-            session = await conn.fetchrow(
-                f"""
-                SELECT {_INSTANCE_COLUMNS},
-                    a."sessionToken" as session_token,
-                    uir.role as user_role
-                FROM active_sessions a
-                JOIN instances i ON a."instanceId" = i.id
-                JOIN sites s ON i."siteId" = s.id
-                LEFT JOIN organizations o ON o.id = s."orgId"
-                JOIN user_instance_roles uir
-                    ON (uir."instanceId" = i.id OR uir."siteId" = i."siteId")
-                    AND uir."userId" = $1
-                WHERE a."userId" = $1
-                ORDER BY CASE uir.role
-                    WHEN 'ADMIN' THEN 3 WHEN 'OPERATOR' THEN 2 WHEN 'VIEWER' THEN 1 ELSE 0
-                END DESC
-                LIMIT 1
-                """,
-                user_id,
-            )
+        session = await granted_connection(conn, user_id, user_site_role)
 
         # If the active session belongs to a different auth session (login from a
         # new device), clear it so the user must reconnect to an instance.

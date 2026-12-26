@@ -316,10 +316,7 @@ async def get_user_feature_permissions(request: Request) -> dict:
     # Active instance resolved by SessionMiddleware (cookie session or token header).
     instance = active_instance(request)
     if not instance:
-        raise HTTPException(
-            status_code=404,
-            detail="No active VyOS instance"
-        )
+        raise no_instance(request)
 
     # Get all permissions (one unit of work, org-scoped)
     async with request_scoped_conn(request) as conn:
