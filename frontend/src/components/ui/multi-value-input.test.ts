@@ -204,8 +204,9 @@ const PASSED_ON = new RegExp(String.raw`\b\w+=\{\s*(?:${ACCESS}|\{\s*(?:\w+:\s*$
  * - anything else (a row of a mapped list, a form object handed down by spread): the expression's
  *   last property name (`row.pendingExclude` -> `pendingExclude`) is read as a property, or taken by
  *   a destructured parameter, in this file outside the editors, in a file of its folder or in a
- *   `src/lib` module; a helper call (`pendingSource(group)`)
- *   is used outside the editors besides its definition.
+ *   `src/lib` module. A property inside a call's or an index's brackets is its key and is not looked for.
+ * - a helper call (`pendingSource(join.group)`), whatever its arguments, or a bare name that is
+ *   neither state nor prop: the name is used outside the editors besides its own definition.
  * Limits: it proves a read, not that the read is a merge; add-box text kept as a field of the form
  * object passes when the form is used at all (its merge is the save-ops normalizer's, covered by
  * that module's tests); and a property name is matched by name, not by type.
@@ -255,7 +256,12 @@ function addBoxTextUnread(file: string, expr: string, source?: string, depth = 0
     }
   }
 
-  const property = [...text.matchAll(/\.(\w+)(?![\w(])/g)].pop()?.[1];
+  // The text's own path: what is inside a call's or an index's brackets (`helper(join.group)`,
+  // `texts[row.name]`) names its key, not the text, so a property there is not the one to look for.
+  let path = text;
+  while (/[([][^()[\]]+[)\]]/.test(path)) path = path.replace(/\([^()[\]]+\)/g, "()").replace(/\[[^()[\]]+\]/g, "[]");
+  // A helper call (`pendingSource(join.group)`) is checked as a helper, below.
+  const property = path.startsWith(`${root}(`) ? undefined : [...path.matchAll(/\.(\w+)(?![\w(])/g)].pop()?.[1];
   if (property) {
     // Read as a property, or taken out of a row by a destructured parameter (`({ pendingLocal, ...row }) =>`).
     const reads = new RegExp(`\\.${property}\\b(?!\\s*=(?!=))|\\(\\{[^{}]*\\b${property}\\b[^{}]*\\}\\) =>`);
@@ -972,6 +978,17 @@ describe("chip editor structure", () => {
     assert.equal(addBoxTextUnread("Sample.tsx", "pending.domain", `${record}\nconst saved = merge(form, pending);`), null);
     assert.equal(addBoxTextUnread("Sample.tsx", "pending.domain", `${record}\nconst saved = withPendingValue(form.names, pending.domain);`), null);
     assert.equal(addBoxTextUnread("Sample.tsx", "pending.domain", `${record}\nconst saved = withPendingValue(form.names, pending.other);`), "Sample.tsx: the state pending of pending.domain is only shown and set");
+
+    // A helper call is checked as a helper, not by a property of its argument.
+    const helper = (body: string) => dialog(`  const typedFor = (group: string) => texts[group] ?? "";\n  const groups = joins.map((join) => join.group);\n${body}`);
+    assert.equal(addBoxTextUnread("Sample.tsx", "typedFor(join.group)", helper("  const save = () => onSave(values);")), "Sample.tsx: typedFor(join.group) is only shown");
+    assert.equal(addBoxTextUnread("Sample.tsx", "typedFor(join.group)", helper('  const save = () => onSave(merge(joins, () => ""));')), "Sample.tsx: typedFor(join.group) is only shown");
+    assert.equal(addBoxTextUnread("Sample.tsx", "typedFor(join.group)", helper("  const save = () => onSave(merge(joins, typedFor));")), null);
+    assert.equal(addBoxTextUnread("Sample.tsx", 'typedFor(row.name) ?? ""', helper("  const save = () => onSave(values.map((v) => withPendingValue(v, typedFor(v.name))));")), null);
+    // A property inside an index is the key, not the text: the text's own property is looked for.
+    const rows = (body: string) => dialog(`  const names = rows.map((row) => row.name);\n${body}`);
+    assert.equal(addBoxTextUnread("Sample.tsx", 'shown.texts[row.name] ?? ""', rows("  const save = () => onSave(values);")), 'Sample.tsx: nothing reads .texts of shown.texts[row.name] ?? ""');
+    assert.equal(addBoxTextUnread("Sample.tsx", 'texts[row.name] ?? ""', rows("  const save = () => onSave(values);")), 'Sample.tsx: texts[row.name] ?? "" is only shown');
 
     const unread: string[] = [];
     let count = 0;

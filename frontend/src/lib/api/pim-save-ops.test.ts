@@ -369,6 +369,12 @@ describe("interfaces", () => {
     // A blank box, or text that is already listed, adds nothing.
     assert.deepEqual(pimJoinsWithDrafts(joins, ["239.1.1.1"], "  ", typedSource({})), joins);
     assert.deepEqual(pimJoinsWithDrafts(joins, ["239.1.1.1"], " 239.1.1.1", typedSource({ "239.1.1.1": "192.0.2.1 " })), joins);
+    // No compare key: another spelling of a listed group or source is a value of its own.
+    assert.deepEqual(pimJoinsWithDrafts(joins, ["239.1.1.1"], "239.1.1.01", typedSource({ "239.1.1.1": "192.0.2.01" })), [
+      { group: "239.1.1.1", source_addresses: ["192.0.2.1", "192.0.2.01"] },
+      { group: "239.1.1.01", source_addresses: [] },
+    ]);
+    assert.deepEqual(pimRpGroupsWithDraft(["239.0.0.0/8"], "239.00.0.0/8"), ["239.0.0.0/8", "239.00.0.0/8"]);
     const groups = ["239.0.0.0/8"];
     assert.deepEqual(pimRpGroupsWithDraft(groups, " 224.0.0.0/4 "), ["239.0.0.0/8", "224.0.0.0/4"]);
     assert.equal(pimRpGroupsWithDraft(groups, " 239.0.0.0/8 "), groups);
