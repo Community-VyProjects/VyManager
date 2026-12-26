@@ -79,7 +79,9 @@ test("the PR check runs the two scripts `npm run lint` runs", () => {
   const runs = (id: string) => job(workflow, id).split("\n").map((line) => line.trim()).filter((line) => line.startsWith("run:"));
   assert.deepEqual(runs("frontend-tests"), ["run: npm ci", "run: npm test"]);
   assert.deepEqual(runs("frontend-lint"), ["run: npm ci", "run: npm run lint:eslint"]);
-  assert.ok(workflow.includes("\n  pull_request:\n"));
+  for (const file of ["frontend-checks.yml", "backend-tests.yml"]) {
+    assert.ok(workflowFile(file).includes("\n  pull_request:\n"), `${file} runs on pull requests`);
+  }
 });
 
 test("an image is tagged only after the backend tests and the frontend checks pass", () => {
@@ -96,6 +98,13 @@ test("an image is tagged only after the backend tests and the frontend checks pa
     assert.equal(merge.match(/^    if:/gm)?.length, 1, image);
     const needs = merge.slice(merge.indexOf("    needs:\n"), merge.indexOf("    permissions:\n"));
     assert.equal(needs, "    needs:\n      - build\n      - backend-tests\n      - frontend-checks\n", image);
-    assert.ok(workflow.includes("\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n"), image);
+    // One group per ref: a per-event or per-run key would let an older commit be tagged last.
+    assert.ok(
+      workflow.includes(
+        "\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.ref }}\n" +
+          "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n",
+      ),
+      image,
+    );
   }
 });

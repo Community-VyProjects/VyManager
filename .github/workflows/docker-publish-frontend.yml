@@ -20,10 +20,11 @@ on:
     branches: [ "beta", "test-publish" ]
 
 # Runs for one ref finish in the order they started, so an older commit cannot
-# be tagged after a newer one. A nightly run is its own group. A pull request
-# only builds, so a new push replaces the run before it.
+# be tagged after a newer one. The nightly run is on beta and tags the same
+# image as a push to beta, so it waits in the same group. A pull request only
+# builds, so a new push replaces the run before it.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
