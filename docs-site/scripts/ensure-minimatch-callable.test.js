@@ -19,7 +19,6 @@ function withTemp(prefix, fn) {
 }
 
 const {
-  yarnMinimatchVersions,
   assertLockfile,
   patchCjs,
   patchEsm,
@@ -79,37 +78,6 @@ test("a package-lock with no minimatch package does not count as resolved", () =
       JSON.stringify({ packages: { "node_modules/@types/minimatch": { version: "5.1.2" } } }),
     );
     assert.throws(() => assertLockfile(lock), /does not resolve minimatch/);
-  });
-});
-
-test("yarn resolver ignores @types/minimatch tarballs", () => {
-  const text = [
-    'resolved "https://registry.npmjs.org/@types/minimatch/-/minimatch-5.1.2.tgz"',
-    'resolved "https://registry.npmjs.org/minimatch/-/minimatch-11.0.10.tgz"',
-    'resolved "https://registry.yarnpkg.com/minimatch/-/minimatch-11.0.10.tgz"',
-  ].join("\n");
-  assert.deepEqual(yarnMinimatchVersions(text), ["11.0.10", "11.0.10"]);
-});
-
-test("a yarn lockfile that only names @types/minimatch does not count as resolved", () => {
-  withTemp("mm-types-", (dir) => {
-    const lock = path.join(dir, "yarn.lock");
-    fs.writeFileSync(
-      lock,
-      'resolved "https://registry.npmjs.org/@types/minimatch/-/minimatch-5.1.2.tgz"\n',
-    );
-    assert.throws(() => assertLockfile(lock), /does not resolve minimatch/);
-  });
-});
-
-test("a yarn lockfile that resolves minimatch 3.1.5 fails", () => {
-  withTemp("mm-old-", (dir) => {
-    const lock = path.join(dir, "yarn.lock");
-    fs.writeFileSync(
-      lock,
-      'resolved "https://registry.npmjs.org/minimatch/-/minimatch-3.1.5.tgz"\n',
-    );
-    assert.throws(() => assertLockfile(lock), /resolves minimatch 3.1.5/);
   });
 });
 

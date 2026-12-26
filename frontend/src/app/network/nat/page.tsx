@@ -1,6 +1,9 @@
 "use client";
 
 import { AppLayout } from "@/components/layout/AppLayout";
+import { PageLoading } from "@/components/layout/PageStates";
+import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   Table,
@@ -57,7 +60,6 @@ import { NATRuleRow, natTranslationText } from "@/components/network/NATRuleRow"
 import { NATReorderBanner } from "@/components/network/NATReorderBanner";
 import { natGroupLabel } from "@/components/network/nat-groups";
 import { CGNATView } from "@/components/network/CGNATView";
-import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 
 const RULE_TYPES: ReorderNATType[] = ["source", "destination", "static", "cgnat"];
@@ -74,15 +76,11 @@ interface ConfirmSubject {
   number: number;
 }
 
-function NATPageInner() {
+function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGroups: boolean }) {
   const t = useTranslations("nat");
   const tc = useTranslations("common");
   const locale = useLocale();
   const searchParams = useSearchParams();
-  const { canRead, canWrite, isLoading: permissionsLoading } = usePermissions();
-  const hasWrite = canWrite(FeatureGroup.NAT);
-  // Without firewall-group read access the group pickers list no names (stored values still show).
-  const canReadGroups = canRead(FeatureGroup.FIREWALL_GROUPS);
   const [config, setConfig] = useState<NATConfigResponse | null>(null);
   const [capabilities, setCapabilities] = useState<NATCapabilities | null>(null);
   const [capabilitiesError, setCapabilitiesError] = useState<string | null>(null);
@@ -174,11 +172,9 @@ function NATPageInner() {
     return fetchConfig(true);
   };
 
-  // The groups read depends on the permissions, so the first load waits for them.
   useEffect(() => {
-    if (permissionsLoading) return;
     void fetchConfig(false);
-  }, [fetchConfig, permissionsLoading]);
+  }, [fetchConfig]);
 
   const pickType = (type: ReorderNATType) => setTypePick({ type, query: requestedType });
 
@@ -195,7 +191,6 @@ function NATPageInner() {
   const cgnatPools = (config?.cgnat?.external_pools?.length ?? 0) + (config?.cgnat?.internal_pools?.length ?? 0);
   const fqdnSupported = capabilities?.features?.fqdn?.supported ?? false;
   const totalRules = totalSourceRules + totalDestinationRules + totalStaticRules + cgnatRules;
-  const groups = canReadGroups ? groupsConfig : null;
 
   const listType: ListNATType | null = selectedType === "cgnat" ? null : selectedType;
   const pendingOrder = reorder ? reorder.rules : null;
@@ -402,29 +397,10 @@ function NATPageInner() {
     rule.translation?.address === "masquerade"
   ).length;
 
-  // Check permissions
-  if (permissionsLoading) {
+  if (loading && !config) {
     return (
       <AppLayout>
-        <div className="flex h-full items-center justify-center">
-          <LoadingSpinner />
-        </div>
-      </AppLayout>
-    );
-  }
-
-  if (!canRead(FeatureGroup.NAT)) {
-    return (
-      <AppLayout>
-        <div className="flex h-full items-center justify-center">
-          <div className="text-center max-w-md">
-            <AlertCircle className="h-12 w-12 text-destructive mx-auto mb-4" />
-            <h2 className="text-xl font-semibold mb-2">{t("page.accessDenied")}</h2>
-            <p className="text-muted-foreground">
-              {t("page.accessDeniedMessage")}
-            </p>
-          </div>
-        </div>
+        <PageLoading />
       </AppLayout>
     );
   }
@@ -717,7 +693,7 @@ function NATPageInner() {
 
             <div className="space-y-2 mb-4">
               <FormErrorLine message={capabilitiesError} />
-              {canReadGroups && selectedType !== "static" && <FormErrorLine message={groupsError} />}
+              {selectedType !== "static" && <FormErrorLine message={groupsError} />}
               {hasWrite && config && nextRuleNumber === null && (
                 <FormErrorLine
                   message={t("problems.ruleNumbersExhausted", { min: NAT_FIRST_RULE, max: NAT_RANGES.rule.max })}
@@ -910,7 +886,7 @@ function NATPageInner() {
                                 actionsDisabled={writeBusy}
                                 editDisabled={ruleDialogBlocked}
                                 dragDisabled={loading || savingReorder}
-                                groups={groups}
+                                groups={groupsConfig}
                               />
                             ))
                           )}
@@ -1086,6 +1062,15 @@ function NATPageInner() {
         action={confirmSubject && pageConfirm(confirmSubject)}
       />
     </AppLayout>
+  );
+}
+
+function NATPageInner() {
+  const navTitle = useNavTitle();
+  return (
+    <ReadGate feature={FeatureGroup.NAT} page={navTitle("NAT")}>
+      {({ hasWrite, canRead }) => <NATScreen hasWrite={hasWrite} canReadGroups={canRead(FeatureGroup.FIREWALL_GROUPS)} />}
+    </ReadGate>
   );
 }
 

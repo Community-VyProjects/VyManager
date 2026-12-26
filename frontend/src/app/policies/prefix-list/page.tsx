@@ -6,6 +6,8 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
 import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -15,7 +17,6 @@ import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { Plus, Search, RefreshCw, AlertCircle, ListFilter, Trash2, Pencil } from "lucide-react";
 import {
@@ -39,13 +40,13 @@ import { actionMessageKey, familyLabel, reorderMoveCount, sectionType } from "@/
 import { answeredRun, caughtMessage } from "@/lib/api-error";
 import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { usePermissions } from "@/hooks/usePermissions";
 import { cn } from "@/lib/utils";
 import { CreatePrefixListModal } from "@/components/policies/CreatePrefixListModal";
 import { EditPrefixListModal } from "@/components/policies/EditPrefixListModal";
 import { PrefixListRuleModal } from "@/components/policies/PrefixListRuleModal";
 import { PrefixListRuleRow } from "@/components/policies/PrefixListRuleRow";
 import { RuleReorderBanner } from "@/components/policies/RuleReorderBanner";
+import { PageLoading } from "@/components/layout/PageStates";
 
 type ModalKind = "createList" | "editList" | "createRule" | "editRule";
 
@@ -75,12 +76,10 @@ interface PendingReorder {
   rules: PrefixListRule[];
 }
 
-function PrefixListPageInner() {
+function PrefixListScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("prefixList");
   const tc = useTranslations("common");
   const searchParams = useSearchParams();
-  const { canWrite } = usePermissions();
-  const hasWrite = canWrite(FeatureGroup.PREFIX_LIST);
 
   const [ipv4Lists, setIpv4Lists] = useState<PrefixList[]>([]);
   const [ipv6Lists, setIpv6Lists] = useState<PrefixList[]>([]);
@@ -301,9 +300,7 @@ function PrefixListPageInner() {
   if (loading) {
     return (
       <AppLayout>
-        <div className="flex items-center justify-center h-full">
-          <LoadingSpinner />
-        </div>
+        <PageLoading />
       </AppLayout>
     );
   }
@@ -627,6 +624,15 @@ function PrefixListPageInner() {
         />
       )}
     </AppLayout>
+  );
+}
+
+function PrefixListPageInner() {
+  const navTitle = useNavTitle();
+  return (
+    <ReadGate feature={FeatureGroup.PREFIX_LIST} page={navTitle("Prefix List")}>
+      {({ hasWrite }) => <PrefixListScreen hasWrite={hasWrite} />}
+    </ReadGate>
   );
 }
 

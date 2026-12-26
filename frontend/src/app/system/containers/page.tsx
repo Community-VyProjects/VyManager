@@ -3,14 +3,17 @@
 export const dynamic = "force-dynamic";
 
 import { Suspense } from "react";
-import { AppLayout } from "@/components/layout/AppLayout";
+import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
+import { FeatureGroup } from "@/lib/api/user-management";
 import { ContainerContent } from "@/components/container/ContainerContent";
 
 function ContainersPageInner() {
+  const navTitle = useNavTitle();
   return (
-    <AppLayout>
+    <ReadGate feature={FeatureGroup.CONTAINER} page={navTitle("Containers")}>
       <ContainerContent />
-    </AppLayout>
+    </ReadGate>
   );
 }
 

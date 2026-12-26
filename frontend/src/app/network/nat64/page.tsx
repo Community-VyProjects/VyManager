@@ -3,6 +3,9 @@
 import { useState, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { PageLoading } from "@/components/layout/PageStates";
+import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
 import { Card, CardContent } from "@/components/ui/card";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
@@ -21,7 +24,6 @@ import { Separator } from "@/components/ui/separator";
 import {
   Plus,
   RefreshCw,
-  AlertCircle,
   Globe,
   ChevronRight,
   Pencil,
@@ -45,7 +47,6 @@ import { cn } from "@/lib/utils";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { NAT64RuleDialog } from "@/components/network/NAT64RuleDialog";
 import { NAT64PoolDialog } from "@/components/network/NAT64PoolDialog";
-import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { answeredMessage } from "@/lib/api-error";
 
@@ -55,8 +56,7 @@ type ConfirmSubject =
   | { kind: "pool"; rule: number; pool: number }
   | { kind: "toggle"; rule: number; disable: boolean };
 
-export default function NAT64Page() {
-  const { canRead, canWrite, isLoading: permissionsLoading } = usePermissions();
+function NAT64Screen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("nat64");
   const tc = useTranslations("common");
   const [config, setConfig] = useState<NAT64ConfigResponse | null>(null);
@@ -95,28 +95,27 @@ export default function NAT64Page() {
   }, [fetchConfig]);
 
   const rules = config?.source_rules ?? [];
-  const hasWriteAccess = canWrite(FeatureGroup.NAT64);
   // The rule on screen comes from the config each render, so a reload shows its new pools.
   const selectedRule = rules.find((r) => r.rule_number === selectedNumber) ?? null;
   const nextRuleNumber = nextNAT64RuleNumber(rules);
   const nextPoolNumber = selectedRule ? nextNAT64PoolNumber(selectedRule) : null;
 
   const openRuleDialog = (rule: NAT64SourceRule | null) => {
-    if (!hasWriteAccess) return;
+    if (!hasWrite) return;
     setEditingRule(rule);
     setDialogKey((key) => key + 1);
     setRuleDialogOpen(true);
   };
 
   const openPoolDialog = (pool: NAT64TranslationPool | null) => {
-    if (!hasWriteAccess) return;
+    if (!hasWrite) return;
     setEditingPool(pool);
     setDialogKey((key) => key + 1);
     setPoolDialogOpen(true);
   };
 
   const openConfirm = (subject: ConfirmSubject) => {
-    if (!hasWriteAccess) return;
+    if (!hasWrite) return;
     setConfirmSubject(subject);
     setConfirmOpen(true);
   };
@@ -170,29 +169,10 @@ export default function NAT64Page() {
     (confirmSubject?.kind !== "toggle" || confirmRule.disable !== confirmSubject.disable);
   if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
-  // Permission checks
-  if (permissionsLoading) {
+  if (loading && !config) {
     return (
       <AppLayout>
-        <div className="flex h-full items-center justify-center">
-          <LoadingSpinner />
-        </div>
-      </AppLayout>
-    );
-  }
-
-  if (!canRead(FeatureGroup.NAT64)) {
-    return (
-      <AppLayout>
-        <div className="flex h-full items-center justify-center">
-          <div className="text-center max-w-md">
-            <AlertCircle className="h-12 w-12 text-destructive mx-auto mb-4" />
-            <h2 className="text-xl font-semibold mb-2">{t("page.accessDenied")}</h2>
-            <p className="text-muted-foreground">
-              {t("page.accessDeniedMessage")}
-            </p>
-          </div>
-        </div>
+        <PageLoading />
       </AppLayout>
     );
   }
@@ -222,7 +202,7 @@ export default function NAT64Page() {
                 </Button>
               </div>
             </div>
-            {hasWriteAccess && (
+            {hasWrite && (
               <Button
                 className="w-full gap-2"
                 size="sm"
@@ -233,7 +213,7 @@ export default function NAT64Page() {
                 {t("page.addRule")}
               </Button>
             )}
-            {hasWriteAccess && config && nextRuleNumber === null && (
+            {hasWrite && config && nextRuleNumber === null && (
               <div className="mt-2">
                 <FormErrorLine
                   message={t("page.ruleNumbersExhausted", { min: NAT64_FIRST_RULE, max: NAT64_NUMBER_RANGE.max })}
@@ -353,7 +333,7 @@ export default function NAT64Page() {
                       </p>
                     )}
                   </div>
-                  {hasWriteAccess && (
+                  {hasWrite && (
                     <div className="flex items-center gap-2">
                       <Button
                         variant="outline"
@@ -426,7 +406,7 @@ export default function NAT64Page() {
               <div className="p-6">
                 <div className="flex items-center justify-between mb-4">
                   <h3 className="text-base font-semibold">{t("page.translationPools")}</h3>
-                  {hasWriteAccess && (
+                  {hasWrite && (
                     <Button
                       size="sm"
                       onClick={() => openPoolDialog(null)}
@@ -437,7 +417,7 @@ export default function NAT64Page() {
                     </Button>
                   )}
                 </div>
-                {hasWriteAccess && nextPoolNumber === null && (
+                {hasWrite && nextPoolNumber === null && (
                   <div className="mb-4">
                     <FormErrorLine
                       message={t("page.poolNumbersExhausted", { min: NAT64_FIRST_POOL, max: NAT64_NUMBER_RANGE.max })}
@@ -454,7 +434,7 @@ export default function NAT64Page() {
                         <TableHead>{t("page.protocol")}</TableHead>
                         <TableHead>{tc("description")}</TableHead>
                         <TableHead className="w-[100px]">{tc("status")}</TableHead>
-                        {hasWriteAccess && (
+                        {hasWrite && (
                           <TableHead className="w-[100px]">
                             <span className="sr-only">{tc("actions")}</span>
                           </TableHead>
@@ -465,7 +445,7 @@ export default function NAT64Page() {
                       {selectedRule.translation_pools.length === 0 ? (
                         <TableRow>
                           <TableCell
-                            colSpan={hasWriteAccess ? 7 : 6}
+                            colSpan={hasWrite ? 7 : 6}
                             className="text-center text-muted-foreground py-8"
                           >
                             {t("page.noPools")}
@@ -533,7 +513,7 @@ export default function NAT64Page() {
                                 </Badge>
                               )}
                             </TableCell>
-                            {hasWriteAccess && (
+                            {hasWrite && (
                               <TableCell>
                                 <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                                   <Button
@@ -588,7 +568,7 @@ export default function NAT64Page() {
       </div>
 
       {/* Dialogs: mounted for writers only, remounted on every open */}
-      {hasWriteAccess && (
+      {hasWrite && (
         <NAT64RuleDialog
           key={`rule-${dialogKey}`}
           open={ruleDialogOpen}
@@ -598,7 +578,7 @@ export default function NAT64Page() {
           onSuccess={() => void reload()}
         />
       )}
-      {hasWriteAccess && selectedRule && (
+      {hasWrite && selectedRule && (
         <NAT64PoolDialog
           key={`pool-${dialogKey}`}
           open={poolDialogOpen}
@@ -616,5 +596,14 @@ export default function NAT64Page() {
         action={confirmSubject && pageConfirm(confirmSubject)}
       />
     </AppLayout>
+  );
+}
+
+export default function NAT64Page() {
+  const navTitle = useNavTitle();
+  return (
+    <ReadGate feature={FeatureGroup.NAT64} page={navTitle("NAT64")}>
+      {({ hasWrite }) => <NAT64Screen hasWrite={hasWrite} />}
+    </ReadGate>
   );
 }

@@ -13,7 +13,6 @@ requests==2.34.2
 asyncpg==0.32.0
 python-multipart==0.0.37
 bcrypt==5.1.0
-passlib==1.9.6
 email-validator==2.4.0
 asyncssh==2.25.0
 cryptography==50.0.0

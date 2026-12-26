@@ -659,7 +659,9 @@ def test_session_http_exception_passes_through(monkeypatch, client, method, path
         raise HTTPException(status_code=400, detail="No active VyOS session")
 
     # The session resolves before any key generation: a slow generator never runs.
-    monkeypatch.setattr(f"{MODULE}.dh.generate_parameters", _must_not_run)
+    # Replace the module, not its function: cryptography wraps dh to warn about its
+    # deprecation, and pytest's undo then deletes the function instead of restoring it.
+    monkeypatch.setattr(f"{MODULE}.dh", SimpleNamespace(generate_parameters=_must_not_run))
     monkeypatch.setattr(f"{MODULE}.rsa.generate_private_key", _must_not_run)
     monkeypatch.setattr(f"{MODULE}.get_session_vyos_service", deny)
     kwargs = {"json": body} if body is not None else {}

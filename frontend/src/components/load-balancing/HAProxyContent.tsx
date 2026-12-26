@@ -22,7 +22,6 @@ import {
   AlertCircle, Database, Globe, Info, Loader2, Pencil, Plus,
   RefreshCw, Search, Server, Shield, Trash2, Zap,
 } from "lucide-react";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import {
   lbService, LBConfig, LBCapabilities, LBBackend, LBService,
 } from "@/lib/api/load-balancing";
@@ -31,6 +30,7 @@ import { FeatureGroup } from "@/lib/api/user-management";
 import { HAProxyBackendModal } from "./HAProxyBackendModal";
 import { HAProxyServiceModal } from "./HAProxyServiceModal";
 import { HAProxyQuickSetupModal } from "./HAProxyQuickSetupModal";
+import { PageLoading } from "@/components/layout/PageStates";
 
 // ============================================================================
 // Delete Dialog
@@ -160,11 +160,7 @@ export function HAProxyContent() {
   );
 
   if (loading) {
-    return (
-      <div className="flex h-full items-center justify-center">
-        <LoadingSpinner />
-      </div>
-    );
+    return <PageLoading />;
   }
 
   return (

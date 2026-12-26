@@ -7,6 +7,9 @@ import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { PageLoading } from "@/components/layout/PageStates";
+import { ReadGate, type Granted } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Server, Users, FileText, Shield, Map, Settings2, Network, Clock, Activity, History } from "lucide-react";
@@ -17,7 +20,6 @@ import {
 } from "@/lib/api/system-settings";
 import { caughtMessage } from "@/lib/api-error";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { usePermissions } from "@/hooks/usePermissions";
 import { GeneralSettingsCard } from "@/components/system/settings/GeneralSettingsCard";
 import { UserManagementPanel } from "@/components/system/settings/UserManagementPanel";
 import { SyslogPanel } from "@/components/system/settings/SyslogPanel";
@@ -31,16 +33,14 @@ import { FlowAccountingPanel } from "@/components/system/settings/FlowAccounting
 import { CommitHistoryPanel } from "@/components/config/CommitHistoryPanel";
 import { historyShown, settingsTab } from "@/components/config/commit-history";
 
-function SystemSettingsPageInner() {
+function SystemSettingsScreen({ hasWrite, canRead }: Pick<Granted, "hasWrite" | "canRead">) {
   const t = useTranslations("systemGeneral");
   const searchParams = useSearchParams();
   const [config, setConfig] = useState<SystemConfig | null>(null);
   const [capabilities, setCapabilities] = useState<SystemCapabilities | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const { canRead, canWrite } = usePermissions();
-
-  const isReadOnly = !canWrite(FeatureGroup.SYSTEM);
+  const isReadOnly = !hasWrite;
   const showsHistory = historyShown(canRead);
   // The URL picks the tab and a click picks another; each change of the URL picks again.
   const urlTab = searchParams.get("tab") ?? "general";
@@ -85,6 +85,14 @@ function SystemSettingsPageInner() {
     void load();
   }, [load]);
 
+  if (loading) {
+    return (
+      <AppLayout>
+        <PageLoading />
+      </AppLayout>
+    );
+  }
+
   return (
     <AppLayout>
       <div className="p-8 space-y-6">
@@ -103,10 +111,6 @@ function SystemSettingsPageInner() {
             </p>
           )}
         </div>
-
-        {loading && (
-          <p className="text-sm text-muted-foreground">{t("page.loading")}</p>
-        )}
 
         <FormErrorLine message={error} />
 
@@ -252,6 +256,15 @@ function SystemSettingsPageInner() {
         )}
       </div>
     </AppLayout>
+  );
+}
+
+function SystemSettingsPageInner() {
+  const navTitle = useNavTitle();
+  return (
+    <ReadGate feature={FeatureGroup.SYSTEM} page={navTitle("System")}>
+      {({ hasWrite, canRead }) => <SystemSettingsScreen hasWrite={hasWrite} canRead={canRead} />}
+    </ReadGate>
   );
 }
 

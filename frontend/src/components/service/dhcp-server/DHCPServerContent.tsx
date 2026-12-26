@@ -64,6 +64,7 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { dhcpServerTabFromSearch } from "@/lib/query-tabs";
 import { confirmSubjectPresent, pageConfirmAction, type ConfirmSubject } from "./dhcp-page-confirm";
+import { PageLoading } from "@/components/layout/PageStates";
 
 function formatLease(
   seconds: string,
@@ -340,14 +341,7 @@ export function DHCPServerContent() {
   const totalActiveLeases = leases.filter((l) => l.state === "active").length;
 
   if (!config && !error) {
-    return (
-        <div className="flex items-center justify-center h-full">
-          <div className="text-center space-y-4">
-            <Loader2 className="h-12 w-12 animate-spin text-primary mx-auto" />
-            <p className="text-muted-foreground">{t("page.loading")}</p>
-          </div>
-        </div>
-    );
+    return <PageLoading />;
   }
 
   if (!config) {

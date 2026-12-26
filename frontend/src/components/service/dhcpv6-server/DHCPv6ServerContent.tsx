@@ -23,7 +23,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import {
   Plus,
@@ -68,6 +67,7 @@ import { DHCPv6ServerSubnetModal } from "./DHCPv6ServerSubnetModal";
 import { DHCPv6ServerAddressRangeModal } from "./DHCPv6ServerAddressRangeModal";
 import { DHCPv6ServerPrefixDelegationModal } from "./DHCPv6ServerPrefixDelegationModal";
 import { DHCPv6ServerStaticMappingModal } from "./DHCPv6ServerStaticMappingModal";
+import { PageLoading } from "@/components/layout/PageStates";
 
 /** A page-level change that waits for Cancel/Apply. */
 type Pending =
@@ -215,11 +215,7 @@ export function DHCPv6ServerContent() {
   };
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <LoadingSpinner message={t("content.loading")} />
-      </div>
-    );
+    return <PageLoading />;
   }
 
   if (!config || !caps) {

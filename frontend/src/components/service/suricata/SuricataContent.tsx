@@ -6,7 +6,6 @@ import { useTranslations } from "next-intl";
 import { RefreshCw, ShieldAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { PageConfirmDialog } from "@/components/ui/page-confirm-dialog";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
@@ -24,6 +23,7 @@ import {
 import { SuricataEditor } from "./SuricataEditor";
 import { useIssueText } from "./SuricataFields";
 import { SuricataSetup } from "./SuricataSetup";
+import { PageLoading } from "@/components/layout/PageStates";
 
 export function SuricataContent() {
   const t = useTranslations("suricata");
@@ -111,11 +111,7 @@ export function SuricataContent() {
   }
 
   if (loading && !original) {
-    return (
-      <div className="flex h-full items-center justify-center">
-        <LoadingSpinner />
-      </div>
-    );
+    return <PageLoading />;
   }
 
   if (error && !original) {

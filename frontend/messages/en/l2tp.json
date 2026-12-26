@@ -31,10 +31,7 @@
     "ipv6Pool": "Failed to delete the IPv6 pool"
   },
   "page": {
-    "accessDenied": "Access Denied",
-    "noPermission": "You do not have permission to view L2TP configuration.",
     "loadConfigFailed": "Failed to load L2TP configuration",
-    "loadingConfig": "Loading L2TP configuration...",
     "title": "L2TP Remote Access",
     "configured": "Configured",
     "subtitle": "Manage L2TP/IPsec remote access VPN server",

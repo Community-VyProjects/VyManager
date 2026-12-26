@@ -14,13 +14,13 @@ import {
   Key,
   Globe,
 } from "lucide-react";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { httpsService, HTTPSCapabilities, HTTPSConfig } from "@/lib/api/https";
 import { httpsConfigured, httpsRange, httpsRestContainer, httpsTlsDefaults } from "@/lib/api/https-save-ops";
 import type { ApiError } from "@/lib/types/api";
 import { HTTPSModal } from "./HTTPSModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { PageLoading } from "@/components/layout/PageStates";
 
 export function HTTPSContent() {
   const t = useTranslations("https");
@@ -64,11 +64,7 @@ export function HTTPSContent() {
   };
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <LoadingSpinner />
-      </div>
-    );
+    return <PageLoading />;
   }
 
   if (error && !config) {

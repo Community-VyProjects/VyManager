@@ -1,6 +1,9 @@
 "use client";
 
 import { AppLayout } from "@/components/layout/AppLayout";
+import { PageLoading } from "@/components/layout/PageStates";
+import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   Table,
@@ -40,19 +43,15 @@ import {
   type FlowtablesCapabilities,
 } from "@/lib/api/firewall-flowtables";
 import { cn } from "@/lib/utils";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { FlowtableModal } from "@/components/firewall/FlowtableModal";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
-import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { answeredRun, caughtMessage } from "@/lib/api-error";
 
-export default function FlowtablesPage() {
+function FlowtablesScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("firewallFlowtables");
   const tc = useTranslations("common");
-  const { canWrite } = usePermissions();
-  const hasWrite = canWrite(FeatureGroup.FIREWALL_FLOWTABLES);
   // Data state
   const [config, setConfig] = useState<FlowtablesConfigResponse | null>(null);
   const [capabilities, setCapabilities] = useState<FlowtablesCapabilities | null>(null);
@@ -155,6 +154,14 @@ export default function FlowtablesPage() {
     return "bg-blue-500/10 text-blue-500 border-blue-500/20";
   };
 
+  if (loading) {
+    return (
+      <AppLayout>
+        <PageLoading />
+      </AppLayout>
+    );
+  }
+
   return (
     <AppLayout>
       <div className="flex flex-col h-full">
@@ -177,7 +184,7 @@ export default function FlowtablesPage() {
                 variant="outline"
                 size="icon"
                 onClick={() => void reload()}
-                disabled={loading || refreshing}
+                disabled={refreshing}
                 aria-label={tc("refresh")}
               >
                 <RefreshCw className={cn("h-4 w-4", refreshing && "animate-spin")} />
@@ -214,9 +221,7 @@ export default function FlowtablesPage() {
         {/* Content */}
         <div className="flex-1 overflow-auto p-6 space-y-4">
           {config && <FormErrorLine message={error} />}
-          {loading ? (
-            <LoadingSpinner message={t("page.loading")} />
-          ) : !config ? (
+          {!config ? (
             <div className="flex items-center justify-center h-full">
               <Card className="border-destructive max-w-md">
                 <CardContent className="flex items-center gap-4 py-8">
@@ -368,5 +373,14 @@ export default function FlowtablesPage() {
         />
       )}
     </AppLayout>
+  );
+}
+
+export default function FlowtablesPage() {
+  const navTitle = useNavTitle();
+  return (
+    <ReadGate feature={FeatureGroup.FIREWALL_FLOWTABLES} page={navTitle("Flowtables")}>
+      {({ hasWrite }) => <FlowtablesScreen hasWrite={hasWrite} />}
+    </ReadGate>
   );
 }

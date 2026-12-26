@@ -6,6 +6,9 @@ import { useCallback, useEffect, useState, Suspense, type ReactNode } from "reac
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
+import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -18,7 +21,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Lock, Plus, RefreshCw, Loader2, Pencil, Trash2, Users, Server, Network, Key } from "lucide-react";
+import { Lock, Plus, RefreshCw, Pencil, Trash2, Users, Server, Network, Key } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { cn } from "@/lib/utils";
@@ -38,7 +41,6 @@ import {
   type L2TPDeleteSubject,
 } from "@/lib/api/l2tp-save-ops";
 import { caughtMessage } from "@/lib/api-error";
-import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import {
   GeneralSettingsModal,
@@ -80,13 +82,10 @@ type ModalName =
 
 const mono = (chunks: ReactNode) => <span className="font-mono font-semibold">{chunks}</span>;
 
-function L2TPPageInner() {
+function L2TPScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("l2tp");
   const tc = useTranslations("common");
   const searchParams = useSearchParams();
-  const { canRead, canWrite, isLoading: permissionsLoading } = usePermissions();
-  const hasRead = canRead(FeatureGroup.L2TP);
-  const hasWrite = canWrite(FeatureGroup.L2TP);
 
   // `loading` covers the first load and Retry; `refreshing` covers the reload
   // after a save, so open dialogs stay mounted while it runs.
@@ -181,45 +180,15 @@ function L2TPPageInner() {
   };
 
   useEffect(() => {
-    if (!hasRead) return;
     void loadData(false);
-  }, [hasRead, loadData]);
+  }, [loadData]);
 
   const onSuccess = () => void reload();
-
-  // While permissions load, `!config` below shows the loading spinner.
-  if (!hasRead && !permissionsLoading) {
-    return (
-      <AppLayout>
-        <div className="flex items-center justify-center h-[calc(100vh-200px)]">
-          <div className="text-center space-y-4">
-            <Lock className="h-12 w-12 text-muted-foreground mx-auto" />
-            <p className="text-lg font-medium">{t("page.accessDenied")}</p>
-            <p className="text-sm text-muted-foreground">{t("page.noPermission")}</p>
-          </div>
-        </div>
-      </AppLayout>
-    );
-  }
 
   if (!config) {
     return (
       <AppLayout>
-        <div className="flex items-center justify-center h-[calc(100vh-200px)]">
-          {loading ? (
-            <div className="text-center space-y-4">
-              <Loader2 className="h-12 w-12 animate-spin text-primary mx-auto" />
-              <p className="text-muted-foreground">{t("page.loadingConfig")}</p>
-            </div>
-          ) : (
-            <div className="flex flex-col items-center gap-4">
-              <FormErrorLine message={error} />
-              <Button onClick={retry}>
-                <RefreshCw className="h-4 w-4 mr-2" /> {tc("retry")}
-              </Button>
-            </div>
-          )}
-        </div>
+        {loading ? <PageLoading /> : <PageLoadFailed message={error} onRetry={retry} />}
       </AppLayout>
     );
   }
@@ -995,6 +964,15 @@ function EmptyState({ icon: Icon, label }: { icon: React.ComponentType<{ classNa
       <Icon className="h-12 w-12 text-muted-foreground/30 mx-auto mb-4" />
       <p className="text-muted-foreground">{label}</p>
     </div>
+  );
+}
+
+function L2TPPageInner() {
+  const navTitle = useNavTitle();
+  return (
+    <ReadGate feature={FeatureGroup.L2TP} page={navTitle("L2TP")}>
+      {({ hasWrite }) => <L2TPScreen hasWrite={hasWrite} />}
+    </ReadGate>
   );
 }
 

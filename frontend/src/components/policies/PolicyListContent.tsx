@@ -10,7 +10,6 @@ import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { Plus, Search, RefreshCw, AlertCircle, ListFilter, Trash2, Pencil } from "lucide-react";
 import {
@@ -41,6 +40,7 @@ import { PolicyListRuleModal } from "./PolicyListRuleModal";
 import { PolicyListRuleRow } from "./PolicyListRuleRow";
 import { RuleReorderBanner } from "./RuleReorderBanner";
 import { KIND_FEATURE, KIND_MESSAGES } from "./policy-list-kinds";
+import { PageLoading } from "@/components/layout/PageStates";
 
 type ModalKind = "createList" | "editList" | "createRule" | "editRule";
 
@@ -262,11 +262,7 @@ export function PolicyListContent({ kind }: { kind: PolicyListKind }) {
   const ruleIds = filteredRules.map((r) => r.rule_number);
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <LoadingSpinner />
-      </div>
-    );
+    return <PageLoading />;
   }
 
   if (loadError !== null) {

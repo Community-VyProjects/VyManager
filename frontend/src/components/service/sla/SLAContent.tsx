@@ -13,7 +13,6 @@ import {
   Trash2,
   XCircle,
 } from "lucide-react";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { slaService, SLACapabilities, SLAConfig, SLAServerConfig } from "@/lib/api/sla";
@@ -21,6 +20,7 @@ import { caughtMessage } from "@/lib/api-error";
 import { SLASettingsModal } from "./SLASettingsModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { PageLoading } from "@/components/layout/PageStates";
 
 interface ServerCardProps {
   title: string;
@@ -142,11 +142,7 @@ export function SLAContent() {
   };
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <LoadingSpinner />
-      </div>
-    );
+    return <PageLoading />;
   }
 
   if (!config || !capabilities) {

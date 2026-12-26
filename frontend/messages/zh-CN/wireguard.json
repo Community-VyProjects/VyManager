@@ -85,9 +85,6 @@
   },
   "page": {
     "loadFailed": "加载 WireGuard 配置失败",
-    "accessDenied": "拒绝访问",
-    "noPermission": "你没有查看 WireGuard 配置的权限。",
-    "loadingConfig": "正在加载 WireGuard 配置...",
     "loadFailedTitle": "加载配置失败",
     "newTunnel": "新建隧道",
     "importConfFile": "导入 .conf 文件",

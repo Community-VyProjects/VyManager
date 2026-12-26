@@ -3,6 +3,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { PageLoading } from "@/components/layout/PageStates";
+import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -29,7 +32,6 @@ import {
   Lock,
   Plus,
   RefreshCw,
-  Loader2,
   AlertCircle,
   Server,
   Users,
@@ -49,7 +51,6 @@ import {
 } from "@/lib/api/openvpn";
 import { MODE_CLIENT, MODE_SERVER, MODE_SITE_TO_SITE, openvpnValues } from "@/lib/api/openvpn-save-ops";
 import { caughtMessage } from "@/lib/api-error";
-import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { OpenvpnDetailsDrawer } from "@/components/openvpn/OpenvpnDetailsDrawer";
 import { OpenvpnWizard } from "@/components/openvpn/OpenvpnWizard";
@@ -94,13 +95,10 @@ function remoteText(iface: OpenvpnInterface): string {
   return others.length > 0 ? `${endpoint} +${others.length}` : endpoint;
 }
 
-export default function OpenvpnPage() {
+function OpenvpnScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("openvpn");
   const tc = useTranslations("common");
   const modeLabel = useOpenvpnModeLabel();
-  const { canRead, canWrite, isLoading: permissionsLoading } = usePermissions();
-  const hasRead = canRead(FeatureGroup.OPENVPN);
-  const hasWrite = canWrite(FeatureGroup.OPENVPN);
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -155,9 +153,9 @@ export default function OpenvpnPage() {
   };
 
   useEffect(() => {
-    if (hasRead) void loadData(false);
+    void loadData(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- load once on mount; a language switch re-renders via router.refresh()
-  }, [hasRead]);
+  }, []);
 
   const openWizard = () => {
     setWizardKey((key) => key + 1);
@@ -222,30 +220,10 @@ export default function OpenvpnPage() {
   const subjectPresent = confirmSubject !== null && existingNames.includes(confirmSubject.name);
   if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
-  // While permissions load, `loading && !config` below shows the loading view.
-  if (!hasRead && !permissionsLoading) {
-    return (
-      <AppLayout>
-        <div className="flex items-center justify-center h-[calc(100vh-200px)]">
-          <div className="text-center space-y-4">
-            <Lock className="h-12 w-12 text-muted-foreground mx-auto" />
-            <p className="text-lg font-medium">{t("page.accessDenied")}</p>
-            <p className="text-sm text-muted-foreground">{t("page.noPermission")}</p>
-          </div>
-        </div>
-      </AppLayout>
-    );
-  }
-
   if (loading && !config) {
     return (
       <AppLayout>
-        <div className="flex items-center justify-center h-[calc(100vh-200px)]">
-          <div className="text-center space-y-4">
-            <Loader2 className="h-12 w-12 animate-spin text-primary mx-auto" />
-            <p className="text-muted-foreground">{t("page.loading")}</p>
-          </div>
-        </div>
+        <PageLoading />
       </AppLayout>
     );
   }
@@ -523,5 +501,14 @@ export default function OpenvpnPage() {
         action={confirmSubject && pageConfirm(confirmSubject)}
       />
     </AppLayout>
+  );
+}
+
+export default function OpenvpnPage() {
+  const navTitle = useNavTitle();
+  return (
+    <ReadGate feature={FeatureGroup.OPENVPN} page={navTitle("OpenVPN")}>
+      {({ hasWrite }) => <OpenvpnScreen hasWrite={hasWrite} />}
+    </ReadGate>
   );
 }

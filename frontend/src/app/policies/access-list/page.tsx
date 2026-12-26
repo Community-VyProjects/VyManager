@@ -6,6 +6,8 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
 import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -15,7 +17,6 @@ import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { Plus, Search, RefreshCw, AlertCircle, ListFilter, Trash2, Pencil } from "lucide-react";
 import {
@@ -40,13 +41,13 @@ import { answeredRun, caughtMessage } from "@/lib/api-error";
 import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
 import { endpointParts } from "@/components/policies/access-list-rule-form";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { usePermissions } from "@/hooks/usePermissions";
 import { cn } from "@/lib/utils";
 import { CreateAccessListModal } from "@/components/policies/CreateAccessListModal";
 import { EditAccessListModal } from "@/components/policies/EditAccessListModal";
 import { AccessListRuleModal } from "@/components/policies/AccessListRuleModal";
 import { AccessListRuleRow } from "@/components/policies/AccessListRuleRow";
 import { RuleReorderBanner } from "@/components/policies/RuleReorderBanner";
+import { PageLoading } from "@/components/layout/PageStates";
 
 type ModalKind = "createList" | "editList" | "createRule" | "editRule";
 
@@ -76,13 +77,11 @@ interface PendingReorder {
   rules: AccessListRule[];
 }
 
-function AccessListPageInner() {
+function AccessListScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("accessList");
   const tr = useTranslations("accessList.row");
   const tc = useTranslations("common");
   const searchParams = useSearchParams();
-  const { canWrite } = usePermissions();
-  const hasWrite = canWrite(FeatureGroup.ACCESS_LIST);
 
   const [ipv4Lists, setIpv4Lists] = useState<AccessList[]>([]);
   const [ipv6Lists, setIpv6Lists] = useState<AccessList[]>([]);
@@ -306,9 +305,7 @@ function AccessListPageInner() {
   if (loading) {
     return (
       <AppLayout>
-        <div className="flex items-center justify-center h-full">
-          <LoadingSpinner />
-        </div>
+        <PageLoading />
       </AppLayout>
     );
   }
@@ -632,6 +629,15 @@ function AccessListPageInner() {
         />
       )}
     </AppLayout>
+  );
+}
+
+function AccessListPageInner() {
+  const navTitle = useNavTitle();
+  return (
+    <ReadGate feature={FeatureGroup.ACCESS_LIST} page={navTitle("Access List")}>
+      {({ hasWrite }) => <AccessListScreen hasWrite={hasWrite} />}
+    </ReadGate>
   );
 }
 

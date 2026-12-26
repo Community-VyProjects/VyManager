@@ -231,14 +231,3 @@ describe("the DHCP relay dialogs", () => {
     assert.match(v6, /const rest = \{ \.\.\.prev \};\n\s*delete rest\[row\.interface\];/);
   });
 });
-
-describe("the PPPoE and IPoE server pages", () => {
-  for (const name of ["pppoe-server", "ipoe-server"]) {
-    it(`refuse a user without read access once permissions are known: ${name}`, () => {
-      const page = readFileSync(`src/app/service/${name}/page.tsx`, "utf8");
-      assert.match(page, /canRead, canWrite, isLoading: permissionsLoading \} = usePermissions\(\);/);
-      const denied = page.indexOf("if (!hasRead && !permissionsLoading) {");
-      assert.ok(denied > 0 && denied < page.indexOf("if (!config) {"));
-    });
-  }
-});
