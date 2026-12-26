@@ -22,7 +22,6 @@ import { Loader2, Settings } from "lucide-react";
 import { pppoeServerService, PPPoECapabilities, PPPoEPppOptions } from "@/lib/api/pppoe-server";
 import {
   CALLING_SID,
-  PPPOE_MINIMUMS,
   PPPOE_RANGES,
   pppOptionsProblem,
   type PPPoEPppOptionsDraft,
@@ -80,7 +79,7 @@ export function PPPOptionsModal({ open, onOpenChange, onSuccess, current, capabi
   const showSecret = secretSupported && draft.ipv6_peer_interface_id.trim() === CALLING_SID;
   const mppeLabels = mppeModeLabels(t);
   // The LCP echo leaves are `numeric --positive`: a lower bound and no upper one.
-  const atLeast = t("pppOptions.atLeastPlaceholder", { min: PPPOE_MINIMUMS.lcpEcho });
+  const atLeast = t("pppOptions.atLeastPlaceholder", { min: PPPOE_RANGES.lcpEcho.min });
   const update = (patch: Partial<PPPoEPppOptionsDraft>) => setDraft((d) => ({ ...d, ...patch }));
 
   const handleOpenChange = (next: boolean) => {

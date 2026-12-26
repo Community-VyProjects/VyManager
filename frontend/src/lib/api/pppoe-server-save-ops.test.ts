@@ -17,6 +17,7 @@ import {
   localUserOps,
   localUserProblem,
   MASKED_SECRET,
+  PPPOE_RANGES,
   pppOptionsOps,
   pppOptionsProblem,
   radiusServerOps,
@@ -668,11 +669,22 @@ describe("pppOptionsOps", () => {
     assert.equal(check({ min_mtu: "68" }), null);
     assert.deepEqual(check({ mru: "65536" }), { problem: "mruRange", params: { min: 68, max: 65535 } });
     assert.equal(check({ mru: "65535" }), null);
-    assert.deepEqual(check({ lcp_echo_failure: "0" }), { problem: "lcpEchoFailureMin", params: { min: 1 } });
-    assert.deepEqual(check({ lcp_echo_interval: "-5" }), { problem: "lcpEchoIntervalMin", params: { min: 1 } });
-    assert.deepEqual(check({ lcp_echo_timeout: "1.5" }), { problem: "lcpEchoTimeoutMin", params: { min: 1 } });
-    // Positive has no upper bound.
+    // Positive has no upper bound: the messages name `{min}` alone.
+    const atLeast = { min: 1, max: Number.POSITIVE_INFINITY };
+    assert.deepEqual(PPPOE_RANGES.lcpEcho, atLeast);
+    assert.deepEqual(check({ lcp_echo_failure: "0" }), { problem: "lcpEchoFailureMin", params: atLeast });
+    assert.deepEqual(check({ lcp_echo_interval: "-5" }), { problem: "lcpEchoIntervalMin", params: atLeast });
+    assert.deepEqual(check({ lcp_echo_timeout: "1.5" }), { problem: "lcpEchoTimeoutMin", params: atLeast });
+    for (const bad of ["abc", "12abc", "1e3", "+5", "0x10"]) {
+      assert.deepEqual(check({ lcp_echo_failure: bad }), { problem: "lcpEchoFailureMin", params: atLeast }, bad);
+    }
     assert.equal(check({ lcp_echo_failure: "1", lcp_echo_interval: "30", lcp_echo_timeout: "999999999" }), null);
+    // A blank is unset; surrounding spaces are not part of the number.
+    assert.equal(check({ lcp_echo_failure: "", lcp_echo_interval: "   ", lcp_echo_timeout: " 3 " }), null);
+    // No upper bound: a number of any length passes, as it did before the shared check.
+    assert.equal(check({ lcp_echo_timeout: "9999999999" }), null);
+    assert.equal(check({ lcp_echo_timeout: "10000000000" }), null);
+    assert.equal(check({ lcp_echo_timeout: "99999999999999999999" }), null);
   });
 
   it("checks the 1.5 secret and sets a typed one", () => {

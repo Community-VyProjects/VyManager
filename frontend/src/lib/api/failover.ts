@@ -1,6 +1,7 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
 import { createRouteOps, deleteRouteOps, updateRouteOps, type FailoverForm } from "./failover-save-ops";
+import type { NumberRange } from "@/lib/validators/number-range";
 
 // ============================================================================
 // TypeScript Interfaces
@@ -54,10 +55,7 @@ export interface FailoverValuesFeature extends FailoverFeatureFlag {
   values: string[];
 }
 
-export interface FailoverRangeFeature extends FailoverFeatureFlag {
-  min: number;
-  max: number;
-}
+export type FailoverRangeFeature = FailoverFeatureFlag & NumberRange;
 
 export interface FailoverCapabilities {
   version: string;

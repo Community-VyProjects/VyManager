@@ -1,4 +1,10 @@
-import type { BatchOperation, HTTPSCapabilities, HTTPSConfig } from "./https";
+import type { BatchOperation, HTTPSApiKey, HTTPSCapabilities, HTTPSConfig } from "./https";
+import { withPendingValue } from "../multi-value-pending";
+import { saveIssue, type SaveIssue } from "../save-issue";
+import { canonicalPrefix, keyed } from "../validators/ip-address";
+import { firstRangeProblem, parseWhole, type NumberRange, type RangeProblem } from "../validators/number-range";
+import { isAllowClient } from "./ntp-save-ops";
+import { isListenAddress } from "./ssh-save-ops";
 
 /** API keys load from GET /config as this mask; the save never sends it. */
 export const MASKED_SECRET = "***";
@@ -34,29 +40,240 @@ export function httpsTlsDefaults(capabilities: Capabilities): string[] {
   return stringList(feature(capabilities, "tls_version")?.defaults);
 }
 
-export interface HttpsRange {
-  min?: number;
-  max?: number;
-  default?: number;
+/** The numeric leaves of the form. */
+export type HttpsNumberField = "port" | "bodySize" | "expiration" | "secretLength";
+
+type Bound = "min" | "max" | "default";
+
+/** Where capabilities serve each numeric leaf: the feature and the prefix of its bound keys. */
+const NUMBER_LEAVES: Record<HttpsNumberField, { feature: string; prefix: string }> = {
+  port: { feature: "port", prefix: "" },
+  bodySize: { feature: "request_body_size_limit", prefix: "" },
+  expiration: { feature: "api_graphql_auth", prefix: "token_expiration_" },
+  secretLength: { feature: "api_graphql_auth", prefix: "secret_length_" },
+};
+
+const NUMBER_FIELDS = Object.keys(NUMBER_LEAVES) as HttpsNumberField[];
+
+export type HttpsRanges = Record<HttpsNumberField, NumberRange>;
+
+function served(capabilities: Capabilities, field: HttpsNumberField, bound: Bound): number | null {
+  const leaf = NUMBER_LEAVES[field];
+  const value = feature(capabilities, leaf.feature)?.[`${leaf.prefix}${bound}`];
+  return typeof value === "number" ? value : null;
 }
 
-/** A numeric range from capabilities, e.g. ("port", "min", "max", "default"). */
-export function httpsRange(
-  capabilities: Capabilities,
-  name: string,
-  minKey: string,
-  maxKey: string,
-  defaultKey: string,
-): HttpsRange {
-  const node = feature(capabilities, name);
-  const read = (key: string) => (typeof node?.[key] === "number" ? (node[key] as number) : undefined);
-  return { min: read(minKey), max: read(maxKey), default: read(defaultKey) };
+/** The served bounds of every numeric leaf; null until capabilities serve them all (no save without them). */
+export function httpsRanges(capabilities: Capabilities): HttpsRanges | null {
+  const ranges: Partial<HttpsRanges> = {};
+  for (const field of NUMBER_FIELDS) {
+    const min = served(capabilities, field, "min");
+    const max = served(capabilities, field, "max");
+    if (min === null || max === null) return null;
+    ranges[field] = { min, max };
+  }
+  return ranges as HttpsRanges;
+}
+
+/** The value the device uses while a numeric leaf is unset. */
+export function httpsDefault(capabilities: Capabilities, field: HttpsNumberField): number | null {
+  return served(capabilities, field, "default");
 }
 
 export interface HttpsSaveOptions {
   capsReady?: boolean;
   corsIndependent?: boolean;
   restContainer?: boolean;
+}
+
+export const EMPTY_HTTPS_CONFIG: HTTPSConfig = {
+  listen_addresses: [],
+  allow_client_addresses: [],
+  port: null,
+  request_body_size_limit: null,
+  tls_versions: [],
+  vrf: null,
+  enable_http_redirect: false,
+  certificates: {},
+  api: {
+    keys: [],
+    graphql: { enabled: false, introspection: false, authentication: {}, cors_allow_origins: [] },
+    rest: { enabled: false, debug: false, strict: false },
+  },
+};
+
+/** The config as the dialog edits it: numeric leaves are the typed text. */
+export interface HttpsForm {
+  listenAddresses: string[];
+  allowClientAddresses: string[];
+  port: string;
+  bodySize: string;
+  httpRedirect: boolean;
+  tlsVersions: string[];
+  vrf: string;
+  certificate: string;
+  caCertificate: string;
+  dhParams: string;
+  keys: HTTPSApiKey[];
+  restEnabled: boolean;
+  restDebug: boolean;
+  restStrict: boolean;
+  graphqlEnabled: boolean;
+  graphqlIntrospection: boolean;
+  graphqlAuthType: string;
+  expiration: string;
+  secretLength: string;
+  corsOrigins: string[];
+}
+
+export function httpsForm(config: HTTPSConfig): HttpsForm {
+  const { rest, graphql } = config.api;
+  return {
+    listenAddresses: [...config.listen_addresses],
+    allowClientAddresses: [...config.allow_client_addresses],
+    port: num(config.port),
+    bodySize: num(config.request_body_size_limit),
+    httpRedirect: config.enable_http_redirect,
+    tlsVersions: [...config.tls_versions],
+    vrf: config.vrf ?? "",
+    certificate: config.certificates.certificate ?? "",
+    caCertificate: config.certificates.ca_certificate ?? "",
+    dhParams: config.certificates.dh_params ?? "",
+    keys: config.api.keys.map((key) => ({ ...key })),
+    restEnabled: rest.enabled,
+    restDebug: rest.debug,
+    restStrict: rest.strict,
+    graphqlEnabled: graphql.enabled,
+    graphqlIntrospection: graphql.introspection,
+    graphqlAuthType: graphql.authentication.auth_type ?? "",
+    expiration: num(graphql.authentication.expiration),
+    secretLength: num(graphql.authentication.secret_length),
+    corsOrigins: [...graphql.cors_allow_origins],
+  };
+}
+
+/** Text typed into an add box but never added; merged into the form on save. */
+export interface HttpsDrafts {
+  listenAddresses: string;
+  allowClientAddresses: string;
+  corsOrigins: string;
+  keyId: string;
+  keySecret: string;
+}
+
+export const NO_DRAFTS: HttpsDrafts = {
+  listenAddresses: "",
+  allowClientAddresses: "",
+  corsOrigins: "",
+  keyId: "",
+  keySecret: "",
+};
+
+export type HttpsKeyProblem = "keyIncomplete" | "keyIdUnique" | "keyIdComma" | "keySecretMasked";
+
+/**
+ * Why the key in the add boxes cannot join the list; two blank boxes are no key. The batch joins
+ * `id,secret`, so the id takes no comma, and the save skips the mask, so a typed mask would never be set.
+ */
+export function httpsNewKeyProblem(keys: HTTPSApiKey[], id: string, secret: string): HttpsKeyProblem | null {
+  const newId = id.trim();
+  const newSecret = secret.trim();
+  if (!newId && !newSecret) return null;
+  if (!newId || !newSecret) return "keyIncomplete";
+  if (keys.some((key) => key.id.trim() === newId)) return "keyIdUnique";
+  if (newId.includes(",")) return "keyIdComma";
+  return newSecret === MASKED_SECRET ? "keySecretMasked" : null;
+}
+
+/** The keys with the one in the add boxes; unchanged while the boxes are blank or `httpsNewKeyProblem` refuses it. */
+export function httpsKeysWithTyped(keys: HTTPSApiKey[], id: string, secret: string): HTTPSApiKey[] {
+  if (!id.trim() || httpsNewKeyProblem(keys, id, secret)) return keys;
+  return [...keys, { id: id.trim(), key: secret.trim() }];
+}
+
+/** The form with each pending add-box text appended to its list. */
+export function withDrafts(form: HttpsForm, drafts: HttpsDrafts): HttpsForm {
+  return {
+    ...form,
+    listenAddresses: withPendingValue(form.listenAddresses, drafts.listenAddresses, canonicalPrefix),
+    allowClientAddresses: withPendingValue(form.allowClientAddresses, drafts.allowClientAddresses, canonicalPrefix),
+    corsOrigins: withPendingValue(form.corsOrigins, drafts.corsOrigins),
+    keys: httpsKeysWithTyped(form.keys, drafts.keyId, drafts.keySecret),
+  };
+}
+
+/** The numeric leaves as the save reads them: the token leaves are unset while GraphQL is off. */
+function httpsNumbers(form: HttpsForm): Record<HttpsNumberField, string> {
+  return {
+    port: form.port,
+    bodySize: form.bodySize,
+    expiration: form.graphqlEnabled ? form.expiration : "",
+    secretLength: form.graphqlEnabled ? form.secretLength : "",
+  };
+}
+
+export type HttpsAddressProblem = "listenAddressInvalid" | "allowClientInvalid";
+
+/** The first filled value of a list the lab validator of its leaf refuses. */
+function firstRefused(values: string[], valid: (value: string) => boolean): string | undefined {
+  return cleanList(values).find((value) => !valid(value));
+}
+
+/**
+ * Why the form with its add-box text cannot be saved: a numeric field outside its bounds, or a
+ * message key with the values it names. Both labs take a `listen-address` as `ip-address` or
+ * `ipv6-link-local`, and an `allow-client address` as `ip-address` or `ip-cidr` (host bits allowed).
+ */
+export function httpsProblem(
+  form: HttpsForm,
+  drafts: HttpsDrafts,
+  ranges: HttpsRanges,
+): RangeProblem<HttpsNumberField> | SaveIssue<HttpsKeyProblem | HttpsAddressProblem> {
+  const bad = firstRangeProblem(httpsNumbers(form), ranges);
+  if (bad) return bad;
+  const typed = withDrafts(form, drafts);
+  const listen = firstRefused(typed.listenAddresses, isListenAddress);
+  if (listen !== undefined) return saveIssue("listenAddressInvalid", { address: listen });
+  const client = firstRefused(typed.allowClientAddresses, isAllowClient);
+  if (client !== undefined) return saveIssue("allowClientInvalid", { address: client });
+  // The save diffs the keys through a map by id.
+  const ids = form.keys.map((key) => key.id.trim());
+  if (new Set(ids).size !== ids.length) return saveIssue("keyIdUnique");
+  const key = httpsNewKeyProblem(form.keys, drafts.keyId, drafts.keySecret);
+  return key && saveIssue(key);
+}
+
+/** The config a checked form saves. Blank numeric text is an unset leaf. */
+export function httpsFormConfig(form: HttpsForm): HTTPSConfig {
+  const numbers = httpsNumbers(form);
+  return {
+    listen_addresses: form.listenAddresses,
+    allow_client_addresses: form.allowClientAddresses,
+    port: parseWhole(numbers.port),
+    request_body_size_limit: parseWhole(numbers.bodySize),
+    tls_versions: form.tlsVersions,
+    vrf: form.vrf || null,
+    enable_http_redirect: form.httpRedirect,
+    certificates: {
+      certificate: form.certificate || null,
+      ca_certificate: form.caCertificate || null,
+      dh_params: form.dhParams || null,
+    },
+    api: {
+      keys: form.keys,
+      rest: { enabled: form.restEnabled, debug: form.restDebug, strict: form.restStrict },
+      graphql: {
+        enabled: form.graphqlEnabled,
+        introspection: form.graphqlIntrospection,
+        authentication: {
+          auth_type: form.graphqlEnabled ? form.graphqlAuthType || null : null,
+          expiration: parseWhole(numbers.expiration),
+          secret_length: parseWhole(numbers.secretLength),
+        },
+        cors_allow_origins: form.corsOrigins,
+      },
+    },
+  };
 }
 
 function cleanList(values: string[]): string[] {
@@ -131,23 +348,34 @@ export function httpsConfigured(config: HTTPSConfig): boolean {
   );
 }
 
+/** The values of a list that has one spelling per value, each under itself. */
+function exact(values: string[]): Map<string, string> {
+  return new Map(values.map((value) => [value, value]));
+}
+
+/**
+ * A multi leaf: deletes for the stored values that left, sets for the new ones, and the node delete
+ * when the list was emptied. Each list comes as compare key to value: `exact` for a list with one
+ * spelling per value, the shared `keyed` for addresses and prefixes (`2001:DB8::1` is the stored
+ * `2001:db8::1`). A delete names the stored spelling.
+ */
 function diffList(
   ops: BatchOperation[],
-  before: string[],
-  after: string[],
+  stored: Map<string, string>,
+  wanted: Map<string, string>,
   setOp: string,
   deleteOp: string,
   deleteAllOp: string,
 ): void {
-  if (after.length === 0 && before.length > 0) {
+  if (wanted.size === 0 && stored.size > 0) {
     ops.push({ op: deleteAllOp });
     return;
   }
-  for (const value of before) {
-    if (!after.includes(value)) ops.push({ op: deleteOp, value });
+  for (const [key, value] of stored) {
+    if (!wanted.has(key)) ops.push({ op: deleteOp, value });
   }
-  for (const value of after) {
-    if (!before.includes(value)) ops.push({ op: setOp, value });
+  for (const [key, value] of wanted) {
+    if (!stored.has(key)) ops.push({ op: setOp, value });
   }
 }
 
@@ -258,8 +486,8 @@ function diffGraphql(
   const wasCors = corsIndependent || was.enabled ? was.cors_allow_origins : [];
   diffList(
     ops,
-    wasCors,
-    now.cors_allow_origins,
+    exact(wasCors),
+    exact(now.cors_allow_origins),
     "set_api_cors_allow_origin",
     "delete_api_cors_allow_origin",
     "delete_api_cors_allow_origins",
@@ -286,14 +514,14 @@ export function buildHttpsSaveOps(
   }
 
   const ops: BatchOperation[] = [];
-  diffList(ops, before.listen_addresses, after.listen_addresses,
+  diffList(ops, keyed(before.listen_addresses), keyed(after.listen_addresses),
     "set_listen_address", "delete_listen_address", "delete_listen_addresses");
-  diffList(ops, before.allow_client_addresses, after.allow_client_addresses,
+  diffList(ops, keyed(before.allow_client_addresses), keyed(after.allow_client_addresses),
     "set_allow_client_address", "delete_allow_client_address", "delete_allow_client_addresses");
   diffValue(ops, num(before.port), num(after.port), "set_port", "delete_port");
   diffValue(ops, num(before.request_body_size_limit), num(after.request_body_size_limit),
     "set_request_body_size_limit", "delete_request_body_size_limit");
-  diffList(ops, before.tls_versions, after.tls_versions,
+  diffList(ops, exact(before.tls_versions), exact(after.tls_versions),
     "set_tls_version", "delete_tls_version", "delete_tls_versions");
   diffValue(ops, text(before.vrf), text(after.vrf), "set_vrf", "delete_vrf");
   diffFlag(ops, before.enable_http_redirect, after.enable_http_redirect,

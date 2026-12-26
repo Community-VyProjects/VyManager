@@ -20,6 +20,7 @@ const CALLERS = [
   "src/components/vrf/schema/SchemaEditor.tsx",
   "src/components/service/conntrack-sync/ConntrackSyncModal.tsx",
   "src/components/service/dhcp-server/DHCPServerSettingsModal.tsx",
+  "src/components/service/https/HTTPSModal.tsx",
   "src/components/service/ipoe-server/GeneralSettingsModal.tsx",
   "src/components/service/ipoe-server/IPPoolModal.tsx",
   "src/components/service/ipoe-server/InterfaceModal.tsx",

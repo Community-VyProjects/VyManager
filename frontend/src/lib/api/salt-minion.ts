@@ -1,6 +1,7 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
 import { saltMinionDeleteOps, saltMinionOps, type SaltMinionDraft } from "./salt-minion-save-ops";
+import type { NumberRange } from "@/lib/validators/number-range";
 
 export interface SaltMinionConfig {
   /** `service salt-minion` exists (a bare node with every leaf deleted counts). */
@@ -19,7 +20,7 @@ export interface SaltMinionCapabilities {
     salt_minion: { supported: boolean; description: string };
     hash: { supported: boolean; description: string; values: string[]; default: string };
     id: { supported: boolean; description: string };
-    interval: { supported: boolean; description: string; range: { min: number; max: number }; default: number };
+    interval: { supported: boolean; description: string; range: NumberRange; default: number };
     master_key: { supported: boolean; description: string };
     master: { supported: boolean; description: string; multi_value: boolean };
     source_interface: { supported: boolean; description: string };

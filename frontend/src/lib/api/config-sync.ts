@@ -1,6 +1,7 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
 import { configSyncDeleteOps, configSyncOps, type ConfigSyncDraft } from "./config-sync-save-ops";
+import type { NumberRange } from "@/lib/validators/number-range";
 
 export interface ConfigSyncSecondary {
   address: string | null;
@@ -20,7 +21,7 @@ export interface ConfigSyncConfig {
 }
 
 interface ConfigSyncRangeCapability {
-  range: { min: number; max: number };
+  range: NumberRange;
   default: number;
 }
 

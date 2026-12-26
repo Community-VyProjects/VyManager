@@ -12,6 +12,7 @@ import {
   type PeerForm,
   type WireGuardBatch,
 } from "./wireguard-save-ops";
+import type { NumberRange } from "@/lib/validators/number-range";
 
 // ============================================================================
 // TypeScript Interfaces
@@ -91,12 +92,6 @@ export interface WireGuardFeature {
   description: string;
 }
 
-/** Inclusive lab bounds of a numeric leaf. */
-export interface WireGuardRange {
-  min: number;
-  max: number;
-}
-
 export interface WireGuardCapabilities {
   version: string;
   features: {
@@ -113,16 +108,16 @@ export interface WireGuardCapabilities {
     accept_dad: string[];
   };
   ranges: {
-    port: WireGuardRange;
-    mtu: WireGuardRange;
-    fwmark: WireGuardRange;
-    arp_cache_timeout: WireGuardRange;
-    base_reachable_time: WireGuardRange;
-    dad_transmits: WireGuardRange;
-    peer_port: WireGuardRange;
-    persistent_keepalive: WireGuardRange;
+    port: NumberRange;
+    mtu: NumberRange;
+    fwmark: NumberRange;
+    arp_cache_timeout: NumberRange;
+    base_reachable_time: NumberRange;
+    dad_transmits: NumberRange;
+    peer_port: NumberRange;
+    persistent_keepalive: NumberRange;
     /** 1.5 only. */
-    max_dns_retry?: WireGuardRange;
+    max_dns_retry?: NumberRange;
   };
   limits: {
     description_max: number;

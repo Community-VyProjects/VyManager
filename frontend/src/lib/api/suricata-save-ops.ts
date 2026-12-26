@@ -9,6 +9,8 @@
  */
 
 import { isIPAddress, isIPPrefix } from "../validators/ip-address";
+import { inRange, wholeText } from "../validators/number-range";
+import { PORT_RANGE } from "../validators/port-multi";
 
 export interface SuricataMember {
   value: string;
@@ -96,16 +98,15 @@ const INTERFACE_NAME = /^(?:(?![,'"])[\x21-\x7e])+$/;
 const GROUP_NAME = /^[a-z0-9-]+$/;
 // Lab port-range validator: a range is 1-5 digits on each side; any other
 // non-numeric value is an /etc/services name.
-const PORT_RANGE = /^[0-9]{1,5}-[0-9]{1,5}$/;
+const PORT_SPAN = /^[0-9]{1,5}-[0-9]{1,5}$/;
 const SERVICE_NAME = /^(?=[a-z0-9-]*[a-z])[a-z0-9][a-z0-9-]*$/;
 // Control characters and line separators the mapper refuses in a log file name.
 const LOG_FILENAME_CONTROL = /[\x00-\x1f\x7f-\x9f\u2028\u2029]/;
 
-function portNumber(text: string): number | null {
-  // The device takes leading zeros (080 is port 80).
-  if (!/^[0-9]+$/.test(text)) return null;
-  const number = Number(text);
-  return number >= 1 && number <= 65535 ? number : null;
+/** The port a run of digits names, or null outside the port range. The device takes any leading zeros (080 is port 80). */
+function portNumber(digits: string): number | null {
+  const port = wholeText(digits);
+  return inRange(port, PORT_RANGE) ? Number(port) : null;
 }
 
 function member(value: string, exclude = false): SuricataMember {
@@ -205,7 +206,7 @@ export function isAddress(value: string): boolean {
 
 /** A port, a start-end range, or an /etc/services name, as the lab port-range validator takes. */
 export function isPort(value: string): boolean {
-  if (PORT_RANGE.test(value)) {
+  if (PORT_SPAN.test(value)) {
     const [startText, endText] = value.split("-");
     const start = portNumber(startText);
     const end = portNumber(endText);

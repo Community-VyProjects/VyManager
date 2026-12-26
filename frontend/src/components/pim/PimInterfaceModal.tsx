@@ -32,6 +32,7 @@ import { InterfaceSelect } from "@/components/ui/interface-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { withPendingValue } from "@/lib/multi-value-pending";
 import type { ApiError } from "@/lib/types/api";
+import type { NumberRange } from "@/lib/validators/number-range";
 
 interface PimInterfaceModalProps {
   open: boolean;
@@ -117,7 +118,7 @@ export function PimInterfaceModal({
   const igmpVersions = versionRange
     ? Array.from({ length: versionRange.max - versionRange.min + 1 }, (_, i) => String(versionRange.min + i))
     : [];
-  const rangeText = (range: { min: number; max: number } | null) => (range ? `${range.min}-${range.max}` : "");
+  const rangeText = (range: NumberRange | null) => (range ? tc("rangePlaceholder", range) : "");
 
   const problemText = (problem: PimProblem) => t(`validation.${problem.key}`, pimProblemArgs(problem));
 

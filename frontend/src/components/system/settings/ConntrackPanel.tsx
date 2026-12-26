@@ -98,7 +98,7 @@ import {
   validPortList,
   validToken,
 } from "./log-flow-form";
-import { rangeProblem, type NumberBounds } from "./settings-ranges";
+import { firstRangeProblem, type NumberRange } from "@/lib/validators/number-range";
 
 interface Props {
   config: SystemConfig;
@@ -211,9 +211,9 @@ interface RuleModalProps {
   tcpStates: string[];
   udpStates: string[];
   /** Timeout state value bounds (capabilities `ranges`). */
-  timeoutRange: NumberBounds;
+  timeoutRange: NumberRange;
   /** Rule number bounds (capabilities `ranges`). */
-  ruleRange: NumberBounds;
+  ruleRange: NumberRange;
   saving: boolean;
   run: SettingsRun;
 }
@@ -266,9 +266,9 @@ function ConntrackRuleModal({
       setError(t("rule.descriptionTooLong", { max: DESCRIPTION_MAX }));
       return;
     }
-    const ruleProblem = rangeProblem([[t("ruleId"), draft.rule, ruleRange]]);
+    const ruleProblem = firstRangeProblem({ rule: draft.rule }, { rule: ruleRange });
     if (ruleProblem) {
-      setError(tc("rangeError", { ...ruleProblem }));
+      setError(tc("rangeError", { field: t("ruleId"), ...ruleProblem.range }));
       return;
     }
     const tokens: [string, string][] = [
@@ -300,9 +300,12 @@ function ConntrackRuleModal({
         setError(t("rule.stateRequired"));
         return;
       }
-      const problem = rangeProblem(states.map((state): [string, string, NumberBounds] => [state, draft.states[state] ?? "", timeoutRange]));
+      const problem = firstRangeProblem(
+        Object.fromEntries(states.map((state) => [state, draft.states[state] ?? ""])),
+        Object.fromEntries(states.map((state) => [state, timeoutRange])),
+      );
       if (problem) {
-        setError(tc("rangeError", { ...problem }));
+        setError(tc("rangeError", { field: problem.field, ...problem.range }));
         return;
       }
     }
@@ -493,12 +496,21 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
     opsOf: conntrackSizesOps,
     save: (before, after) => systemSettingsService.saveConntrackSizes(before, after),
     check: (draft) => {
-      const range = rangeProblem([
-        [t("sizes.tableSize"), draft.tableSize, ranges.conntrack_table_size],
-        [t("sizes.hashSize"), draft.hashSize, ranges.conntrack_hash_size],
-        [t("sizes.expectTableSize"), draft.expectTableSize, ranges.conntrack_expect_table_size],
-      ]);
-      return range ? tc("rangeError", { ...range }) : null;
+      const bad = firstRangeProblem(
+        { tableSize: draft.tableSize, hashSize: draft.hashSize, expectTableSize: draft.expectTableSize },
+        {
+          tableSize: ranges.conntrack_table_size,
+          hashSize: ranges.conntrack_hash_size,
+          expectTableSize: ranges.conntrack_expect_table_size,
+        },
+      );
+      if (!bad) return null;
+      const labels = {
+        tableSize: t("sizes.tableSize"),
+        hashSize: t("sizes.hashSize"),
+        expectTableSize: t("sizes.expectTableSize"),
+      };
+      return tc("rangeError", { field: labels[bad.field], ...bad.range });
     },
     savedToast: t("sizes.saved"),
     onRefresh,
@@ -508,11 +520,13 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
     opsOf: conntrackTcpOps,
     save: (before, after) => systemSettingsService.saveConntrackTcp(before, after),
     check: (draft) => {
-      const range = rangeProblem([
-        [t("tcp.halfOpen"), draft.tcpHalfOpen, ranges.conntrack_tcp_half_open],
-        [t("tcp.maxRetrans"), draft.tcpMaxRetrans, ranges.conntrack_tcp_max_retrans],
-      ]);
-      return range ? tc("rangeError", { ...range }) : null;
+      const bad = firstRangeProblem(
+        { tcpHalfOpen: draft.tcpHalfOpen, tcpMaxRetrans: draft.tcpMaxRetrans },
+        { tcpHalfOpen: ranges.conntrack_tcp_half_open, tcpMaxRetrans: ranges.conntrack_tcp_max_retrans },
+      );
+      if (!bad) return null;
+      const labels = { tcpHalfOpen: t("tcp.halfOpen"), tcpMaxRetrans: t("tcp.maxRetrans") };
+      return tc("rangeError", { field: labels[bad.field], ...bad.range });
     },
     savedToast: t("tcp.saved"),
     onRefresh,
@@ -525,8 +539,8 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
     opsOf: conntrackLogOps,
     save: (before, after) => systemSettingsService.saveConntrackLog(before, after),
     check: (draft) => {
-      const range = rangeProblem([[t("log.queueSize"), draft.queueSize, queueSizeRange]]);
-      return range ? tc("rangeError", { ...range }) : null;
+      const bad = firstRangeProblem({ queueSize: draft.queueSize }, { queueSize: queueSizeRange });
+      return bad ? tc("rangeError", { field: t("log.queueSize"), ...bad.range }) : null;
     },
     savedToast: t("log.saved"),
     onRefresh,
@@ -565,21 +579,19 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
     opsOf: conntrackTimeoutsOps,
     save: (before, after) => systemSettingsService.saveConntrackTimeouts(before, after),
     check: (draft) => {
-      const range = rangeProblem([
-        [t("states.icmp"), draft.icmp, ranges.conntrack_timeout],
-        [t("states.other"), draft.other, ranges.conntrack_timeout],
-        ...tcpStates.map((state): [string, string, NumberBounds] => [
-          t("global.tcpState", { state }),
-          draft.tcp[state] ?? "",
-          ranges.conntrack_timeout,
-        ]),
-        ...udpTimeoutStates.map((state): [string, string, NumberBounds] => [
-          t("global.udpState", { state }),
-          draft.udp[state] ?? "",
-          ranges.conntrack_timeout,
-        ]),
-      ]);
-      return range ? tc("rangeError", { ...range }) : null;
+      const fields = [
+        { key: "icmp", label: t("states.icmp"), text: draft.icmp },
+        { key: "other", label: t("states.other"), text: draft.other },
+        ...tcpStates.map((state) => ({ key: `tcp ${state}`, label: t("global.tcpState", { state }), text: draft.tcp[state] ?? "" })),
+        ...udpTimeoutStates.map((state) => ({ key: `udp ${state}`, label: t("global.udpState", { state }), text: draft.udp[state] ?? "" })),
+      ];
+      const bad = firstRangeProblem(
+        Object.fromEntries(fields.map(({ key, text }) => [key, text])),
+        Object.fromEntries(fields.map(({ key }) => [key, ranges.conntrack_timeout])),
+      );
+      if (!bad) return null;
+      const labels: Record<string, string> = Object.fromEntries(fields.map(({ key, label }) => [key, label]));
+      return tc("rangeError", { field: labels[bad.field], ...bad.range });
     },
     savedToast: t("global.saved"),
     onRefresh,

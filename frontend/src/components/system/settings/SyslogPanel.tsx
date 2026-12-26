@@ -45,7 +45,7 @@ import {
 } from "@/lib/api/system-save-ops";
 import { SyslogRemoteModal } from "./SyslogRemoteModal";
 import { EditableCard, FlagField, TextField, useCardDraft, useSettingsSave, type SettingsRun } from "./EditableCard";
-import { rangeProblem } from "./settings-ranges";
+import { firstRangeProblem } from "@/lib/validators/number-range";
 
 interface Props {
   config: SystemConfig;
@@ -392,8 +392,8 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
     opsOf: (before, after) => syslogSettingsOps(before, after, markerDisableNode),
     save: (before, after) => systemSettingsService.saveSyslogSettings(before, after, markerDisableNode),
     check: (draft) => {
-      const range = rangeProblem([[t("syslog.markerInterval"), draft.markerInterval, markerIntervalRange]]);
-      return range ? tc("rangeError", { ...range }) : null;
+      const bad = firstRangeProblem({ markerInterval: draft.markerInterval }, { markerInterval: markerIntervalRange });
+      return bad ? tc("rangeError", { field: t("syslog.markerInterval"), ...bad.range }) : null;
     },
     savedToast: t("syslog.settingsSaved"),
     onRefresh,

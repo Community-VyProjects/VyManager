@@ -1,6 +1,7 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
 import { conntrackSyncSaveOps, type ConntrackSyncDraft } from "./conntrack-sync-save-ops";
+import type { NumberRange } from "@/lib/validators/number-range";
 
 export interface ConntrackSyncInterface {
   name: string;
@@ -34,11 +35,6 @@ export interface ConntrackSyncConfig {
   vrrp_sync_groups: string[];
 }
 
-export interface ConntrackSyncRange {
-  min: number;
-  max: number;
-}
-
 interface Supported {
   supported: boolean;
 }
@@ -47,18 +43,18 @@ export interface ConntrackSyncFeatures {
   accept_protocol: Supported & { options: string[] };
   disable_external_cache: Supported;
   disable_syslog: Supported;
-  event_listen_queue_size: Supported & ConntrackSyncRange & { default: number };
+  event_listen_queue_size: Supported & NumberRange & { default: number };
   expect_sync: Supported & { options: string[] };
   failover_vrrp: Supported;
   ignore_address: Supported;
   interface: Supported;
   interface_peer: Supported & { families: string[] };
-  interface_port: Supported & ConntrackSyncRange;
+  interface_port: Supported & NumberRange;
   listen_address: Supported & { families: string[] };
   mcast_group: Supported & { default: string; families: string[] };
-  purge_timeout: Supported & ConntrackSyncRange & { default: number };
+  purge_timeout: Supported & NumberRange & { default: number };
   startup_resync: Supported;
-  sync_queue_size: Supported & ConntrackSyncRange & { default: number };
+  sync_queue_size: Supported & NumberRange & { default: number };
 }
 
 export interface ConntrackSyncCapabilities {

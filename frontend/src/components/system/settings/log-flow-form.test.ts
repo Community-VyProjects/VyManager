@@ -71,6 +71,10 @@ describe("log and flow form checks", () => {
     // The lab regex refuses a leading zero in either form.
     assert.equal(validEngineId("007", ENGINE_ID), false);
     assert.equal(validEngineId("01:2", ENGINE_ID), false);
+    // The shared range check behind it: digits only, and no longer than the widest bound.
+    assert.equal(validEngineId("1:256", ENGINE_ID), false);
+    assert.equal(validEngineId("1e2", ENGINE_ID), false);
+    assert.equal(validEngineId("42949672950", ENGINE_ID), false);
     assert.equal(validToken("192.0.2.1"), true);
     assert.equal(validToken("a b"), false);
     assert.equal(validToken("a,b"), false);
@@ -89,5 +93,8 @@ describe("log and flow form checks", () => {
     assert.equal(nextRuleNumber([rule("ipv4", 1), rule("ipv4", 5)], "ipv4", range), 2);
     const full = [1, 2, 3, 4, 5].map((id) => rule("ipv4", id));
     assert.equal(nextRuleNumber(full, "ipv4", range), 6);
+    // A stored number below the range still counts as the highest: one past the range minimum.
+    assert.equal(nextRuleNumber([rule("ipv4", 0)], "ipv4", range), 2);
+    assert.equal(nextRuleNumber([rule("ipv4", 0), rule("ipv4", 5)], "ipv4", range), 1);
   });
 });

@@ -65,15 +65,9 @@ export const L2TP_RANGES = {
   rateLimit: { min: 1, max: 10000000 },
   /** ppp-options ipv6-peer-interface-id-secret length (1.5). */
   peerInterfaceIdSecret: { min: 16, max: 128 },
+  /** ppp-options lcp-echo-failure, lcp-echo-interval, lcp-echo-timeout: lab `numeric --positive`, no upper bound. */
+  lcpEcho: { min: 1, max: Number.POSITIVE_INFINITY },
 } as const satisfies Record<string, NumberRange>;
-
-/**
- * Lower bounds of leaves the lab validates as `numeric --positive` (no upper
- * bound): ppp-options lcp-echo-failure, lcp-echo-interval, lcp-echo-timeout.
- */
-export const L2TP_MINIMUMS = {
-  lcpEcho: 1,
-} as const satisfies Record<string, number>;
 
 /** limits connection-limit: lab regex `[0-9]+/(min|sec)`, matched whole. */
 export const CONNECTION_LIMIT_PATTERN = /^[0-9]+\/(min|sec)$/;
@@ -127,16 +121,6 @@ function list(values: (string | null | undefined)[] | null | undefined): string[
     if (v && !out.includes(v)) out.push(v);
   }
   return out;
-}
-
-/**
- * A filled value that is not a whole number of at least `min`, as a keyed issue. For the
- * `numeric --positive` leaves, which have no upper bound, so the shared `rangeIssue` does not fit.
- */
-function minimumIssue<K extends string>(problem: K, value: string | null | undefined, min: number): SaveIssue<K> | null {
-  const v = text(value);
-  if (!v || (/^\d+$/.test(v) && Number(v) >= min)) return null;
-  return saveIssue(problem, { min });
 }
 
 /** Single-value leaf: set when changed, delete when cleared. */
@@ -1099,9 +1083,9 @@ export function pppOptionsProblem(
   const bounded = rangeIssue("minMtuRange", draft.min_mtu, L2TP_RANGES.pppMinMtu)
     ?? rangeIssue("mruRange", draft.mru, L2TP_RANGES.pppMru)
     ?? rangeIssue("interfaceCacheRange", draft.interface_cache, L2TP_RANGES.interfaceCache)
-    ?? minimumIssue("lcpEchoFailureMin", draft.lcp_echo_failure, L2TP_MINIMUMS.lcpEcho)
-    ?? minimumIssue("lcpEchoIntervalMin", draft.lcp_echo_interval, L2TP_MINIMUMS.lcpEcho)
-    ?? minimumIssue("lcpEchoTimeoutMin", draft.lcp_echo_timeout, L2TP_MINIMUMS.lcpEcho);
+    ?? rangeIssue("lcpEchoFailureMin", draft.lcp_echo_failure, L2TP_RANGES.lcpEcho)
+    ?? rangeIssue("lcpEchoIntervalMin", draft.lcp_echo_interval, L2TP_RANGES.lcpEcho)
+    ?? rangeIssue("lcpEchoTimeoutMin", draft.lcp_echo_timeout, L2TP_RANGES.lcpEcho);
   if (bounded) return bounded;
   const interfaceId = changedValue(current.ipv6_interface_id, draft.ipv6_interface_id);
   if (interfaceId && !isInterfaceId(interfaceId, keywords.interfaceId)) {

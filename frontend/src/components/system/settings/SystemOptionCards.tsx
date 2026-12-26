@@ -6,7 +6,7 @@ import { kernelOps, kernelValues, leafText, systemOptionOps, systemOptionValues 
 import { EditableCard, FlagField, InterfaceField, ListField, TextField, useCardDraft } from "./EditableCard";
 import { EntryListCard } from "./EntryListCard";
 import { AUTO_LIMIT, bigMax, optionalAutoOrRange, optionalCpuSet, systemOptionProblem } from "./advanced-form";
-import { rangeProblem } from "./settings-ranges";
+import { firstRangeProblem } from "@/lib/validators/number-range";
 
 export interface AdvancedCardProps {
   config: SystemConfig;
@@ -26,10 +26,11 @@ export function SystemOptionsCard({ config, capabilities, canEdit, onRefresh }: 
     check: (draft) => {
       const problem = systemOptionProblem(draft);
       if (problem) return t(`opts.${problem}`);
-      const range = rangeProblem([
-        [t("opts.rebootOnUpgradeFailure"), draft.rebootOnUpgradeFailure, capabilities.ranges.reboot_on_upgrade_failure],
-      ]);
-      return range ? tc("rangeError", { ...range }) : null;
+      const bad = firstRangeProblem(
+        { rebootOnUpgradeFailure: draft.rebootOnUpgradeFailure },
+        { rebootOnUpgradeFailure: capabilities.ranges.reboot_on_upgrade_failure },
+      );
+      return bad ? tc("rangeError", { field: t("opts.rebootOnUpgradeFailure"), ...bad.range }) : null;
     },
     savedToast: t("opts.saved"),
     onRefresh,
@@ -303,8 +304,8 @@ export function HugepagesCard({ config, capabilities, canEdit, onRefresh }: Adva
   const configured = config.options?.kernel?.memory?.hugepage_sizes ?? [];
   const countProblem = (count: string) => {
     if (!count) return t("errors.required", { field: t("hugepages.count") });
-    const range = rangeProblem([[t("hugepages.count"), count, countRange]]);
-    return range ? tc("rangeError", { ...range }) : null;
+    const bad = firstRangeProblem({ count }, { count: countRange });
+    return bad ? tc("rangeError", { field: t("hugepages.count"), ...bad.range }) : null;
   };
   return (
     <EntryListCard

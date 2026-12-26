@@ -9,6 +9,7 @@ import {
   type RpkiTimerFields,
   type RpkiTimerKey,
 } from "./rpki-save-ops";
+import type { NumberRange } from "@/lib/validators/number-range";
 
 // ============================================================================
 // TypeScript Interfaces
@@ -47,7 +48,7 @@ export interface RpkiCapabilities {
     ssh_transport: { supported: boolean; description: string };
   };
   /** Lab syntax bounds, served by the builder. */
-  ranges: Partial<Record<RpkiRangeKey, { min: number; max: number }>>;
+  ranges: Partial<Record<RpkiRangeKey, NumberRange>>;
   /** Lab defaults applied when a timer is unset. */
   defaults: Partial<Record<RpkiTimerKey, number>>;
   instance_name?: string;

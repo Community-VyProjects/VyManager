@@ -56,6 +56,7 @@ import {
 import { thrownMessage } from "@/lib/api-error";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import { VPP_PROBLEM_TAB, nextVppName, vppTabs, type VppTab } from "./vpp-form";
+import type { NumberRange } from "@/lib/validators/number-range";
 
 interface VppModalProps {
   open: boolean;
@@ -203,7 +204,7 @@ export function VppModal({
   };
 
   const example = (value: string) => t("form.examplePlaceholder", { value });
-  const range = (r: { min: number; max: number }) => tc("rangePlaceholder", r);
+  const range = (r: NumberRange) => tc("rangePlaceholder", r);
 
   const textField = (
     st: VppSubType,
