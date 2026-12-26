@@ -649,7 +649,7 @@ def test_a_client_that_leaves_during_the_wait_leaves_no_read_pending(monkeypatch
         stream = (await events.banner_events(_request())).body_iterator
         await anext(stream)
         reading = asyncio.ensure_future(anext(stream))
-        while not started:
+        while not started and not reading.done():
             await asyncio.sleep(0)
         reading.cancel()
         await asyncio.gather(reading, return_exceptions=True)
