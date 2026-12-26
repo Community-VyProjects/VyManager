@@ -89,10 +89,6 @@ SHARED_OPTION_LEAVES: Dict[str, Tuple[str, ...]] = {
     STATIC_MAPPING: (),
 }
 
-# Lab regexes (node.def `--regex`), matched with fullmatch.
-# shared-network-name, range, nis-domain and nisplus-domain on both labs.
-NAME_PATTERN = r"[-_a-zA-Z0-9][\w\-\.\+]*"
-
 # Lab `numeric --range` validators both labs share.
 RANGES: Dict[str, Dict[str, int]] = {
     "preference": {"min": 0, "max": 255},

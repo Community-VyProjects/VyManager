@@ -12,6 +12,8 @@ exist only on 1.5; those paths live on
 
 from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
+from vyos_builders.value_checks import choice
+
 from ..base import BaseFeatureMapper
 from ..ip_protocols import IP_PROTOCOLS, PROTOCOL_KEYWORDS
 
@@ -147,11 +149,6 @@ class RouteMapper(BaseFeatureMapper):
     def geoip_country_codes(self) -> Tuple[str, ...]:
         """``geoip country-code`` exists only on 1.5."""
         return ()
-
-    def _require_value(self, kind: str, value: str, allowed: Tuple[str, ...]) -> str:
-        if value not in allowed:
-            raise ValueError(f"policy route {kind} {value} is not supported on this device")
-        return value
 
     # ========================================================================
     # Config read
@@ -540,17 +537,17 @@ class RouteMapper(BaseFeatureMapper):
 
     def get_match_tcp_flag(self, policy_type: str, name: str, rule: str, flag: str) -> List[str]:
         """``tcp flags <flag>``: a valueless flag; set and delete share the path."""
-        flag = self._require_value("tcp flag", flag, self.tcp_flag_values())
+        flag = choice("tcp flag", flag, self.tcp_flag_values())
         return self._rule(policy_type, name, rule) + ["tcp", "flags", flag]
 
     def get_match_tcp_flag_not(self, policy_type: str, name: str, rule: str, flag: str) -> List[str]:
         """``tcp flags not <flag>``: a valueless flag; set and delete share the path."""
-        flag = self._require_value("tcp flag", flag, self.tcp_flag_values())
+        flag = choice("tcp flag", flag, self.tcp_flag_values())
         return self._rule(policy_type, name, rule) + ["tcp", "flags", "not", flag]
 
     def get_match_fragment(self, policy_type: str, name: str, rule: str, leaf: str) -> List[str]:
         """A ``fragment`` child flag; set and delete share the path."""
-        leaf = self._require_value("fragment", leaf, self.fragment_values())
+        leaf = choice("fragment", leaf, self.fragment_values())
         return self._rule(policy_type, name, rule) + ["fragment", leaf]
 
     def get_match_fragment_path(self, policy_type: str, name: str, rule: str) -> List[str]:
@@ -558,29 +555,29 @@ class RouteMapper(BaseFeatureMapper):
 
     def get_match_ipsec(self, policy_type: str, name: str, rule: str, leaf: str) -> List[str]:
         """An ``ipsec`` child flag; set and delete share the path."""
-        leaf = self._require_value("ipsec", leaf, self.ipsec_values())
+        leaf = choice("ipsec", leaf, self.ipsec_values())
         return self._rule(policy_type, name, rule) + ["ipsec", leaf]
 
     def get_match_ipsec_path(self, policy_type: str, name: str, rule: str) -> List[str]:
         return self._rule(policy_type, name, rule) + ["ipsec"]
 
     def get_match_ttl(self, policy_type: str, name: str, rule: str, op: str, value: str) -> List[str]:
-        op = self._require_value("ttl", op, self.compare_op_values())
+        op = choice("ttl", op, self.compare_op_values())
         return self._family_rule(policy_type, name, rule, "route") + ["ttl", op, value]
 
     def get_match_ttl_path(self, policy_type: str, name: str, rule: str, op: str) -> List[str]:
-        op = self._require_value("ttl", op, self.compare_op_values())
+        op = choice("ttl", op, self.compare_op_values())
         return self._family_rule(policy_type, name, rule, "route") + ["ttl", op]
 
     def get_match_ttl_node_path(self, policy_type: str, name: str, rule: str) -> List[str]:
         return self._family_rule(policy_type, name, rule, "route") + ["ttl"]
 
     def get_match_hop_limit(self, policy_type: str, name: str, rule: str, op: str, value: str) -> List[str]:
-        op = self._require_value("hop-limit", op, self.compare_op_values())
+        op = choice("hop-limit", op, self.compare_op_values())
         return self._family_rule(policy_type, name, rule, "route6") + ["hop-limit", op, value]
 
     def get_match_hop_limit_path(self, policy_type: str, name: str, rule: str, op: str) -> List[str]:
-        op = self._require_value("hop-limit", op, self.compare_op_values())
+        op = choice("hop-limit", op, self.compare_op_values())
         return self._family_rule(policy_type, name, rule, "route6") + ["hop-limit", op]
 
     def get_match_hop_limit_node_path(self, policy_type: str, name: str, rule: str) -> List[str]:

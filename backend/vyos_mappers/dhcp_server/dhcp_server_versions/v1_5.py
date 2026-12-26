@@ -7,12 +7,11 @@ the static-mapping hardware address is ``mac``. These leaves exist only here:
 ``ca-certificate``, the Kea ``dynamic-dns-update`` children, and
 ``client-class``.
 """
-import re
 from typing import Any, Dict, List, Tuple
 
-from ..dhcp_server import DHCPServerMapper
+from vyos_builders.value_checks import route_map_name
 
-_CLIENT_CLASS_NAME = re.compile(r"^[-_a-zA-Z0-9][\w\-\.\+]*$")
+from ..dhcp_server import DHCPServerMapper
 
 
 class DHCPServerMapperV1_5(DHCPServerMapper):
@@ -176,9 +175,8 @@ class DHCPServerMapperV1_5(DHCPServerMapper):
         return cleaned
 
     def get_client_class(self, name: str) -> List[str]:
-        if not _CLIENT_CLASS_NAME.match(name or ""):
-            raise ValueError("Invalid client-class name")
-        return ["service", "dhcp-server", "client-class", name]
+        # The lab client-class tag regex is the route-map name regex.
+        return ["service", "dhcp-server", "client-class", route_map_name("client-class name", name or "")]
 
     def get_client_class_path(self, name: str) -> List[str]:
         return self.get_client_class(name)

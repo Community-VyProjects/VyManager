@@ -12,6 +12,8 @@ subclass (``zones_versions.v1_5``) moves them under ``member interface`` and
 import re
 from typing import Any, Dict, FrozenSet, List, Set, Tuple
 
+from vyos_builders.value_checks import choice
+
 from ..base import BaseFeatureMapper
 
 DEFAULT_FIREWALL_NODE = "default-firewall"
@@ -39,12 +41,6 @@ def multi_values(value: Any) -> List[str]:
     if isinstance(value, dict):
         return list(value.keys())
     return []
-
-
-def _choice(value: str, label: str, allowed: Tuple[str, ...]) -> str:
-    if value not in allowed:
-        raise ValueError(f"{label} must be one of: {', '.join(allowed)}")
-    return value
 
 
 class FirewallZonesMapper(BaseFeatureMapper):
@@ -122,7 +118,7 @@ class FirewallZonesMapper(BaseFeatureMapper):
     def get_zone_default_action(self, zone_name: str, action: str) -> List[str]:
         return self.get_zone(zone_name) + [
             "default-action",
-            _choice(action, "default-action", _DEFAULT_ACTIONS),
+            choice("default-action", action, _DEFAULT_ACTIONS),
         ]
 
     def get_zone_default_action_path(self, zone_name: str) -> List[str]:
@@ -185,7 +181,7 @@ class FirewallZonesMapper(BaseFeatureMapper):
 
     def get_zone_intra_zone_action(self, zone_name: str, action: str) -> List[str]:
         return self.get_zone_intra_zone_action_path(zone_name) + [
-            _choice(action, "intra-zone-filtering action", _INTRA_ZONE_ACTIONS)
+            choice("intra-zone-filtering action", action, _INTRA_ZONE_ACTIONS)
         ]
 
     def get_zone_intra_zone_action_path(self, zone_name: str) -> List[str]:

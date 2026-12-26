@@ -140,8 +140,12 @@ async def segment_routing_batch_configure(http_request: Request, body: SegmentRo
         service = get_session_vyos_service(http_request)
         builder = SegmentRoutingBatchBuilder(version=service.get_version())
 
-        for operation in body.operations:
-            call_comma_batch_op(builder, operation.op, operation.value)
+        try:
+            for operation in body.operations:
+                call_comma_batch_op(builder, operation.op, operation.value)
+        except ValueError as exc:
+            # The mapper raises ValueError for an interface name the lab refuses.
+            raise HTTPException(status_code=400, detail=str(exc))
 
         response = await run_in_threadpool(service.execute_batch, builder)
 

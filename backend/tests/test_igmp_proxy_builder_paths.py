@@ -10,6 +10,7 @@ import inspect
 
 import pytest
 
+from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
 from vyos_builders.igmp_proxy.igmp_proxy_batch_builder import IgmpProxyBatchBuilder
 from vyos_mappers.igmp_proxy import IgmpProxyMapper
 
@@ -69,3 +70,17 @@ def test_capabilities_carry_no_version_info(version):
     assert "version_info" not in capabilities
     assert capabilities["version"] == version
     assert all(feature["supported"] for feature in capabilities["features"].values())
+
+
+INTERFACE_ROWS = interface_rows(IgmpProxyBatchBuilder, COMMON_CASES)
+
+
+@pytest.mark.parametrize(
+    "version, method, args, index", INTERFACE_ROWS, ids=[f"{row[0]}-{row[1]}-{row[3]}" for row in INTERFACE_ROWS]
+)
+def test_interface_name_is_checked_on_every_op(version, method, args, index):
+    check_interface_argument(IgmpProxyBatchBuilder, version, method, args, index)
+
+
+def test_every_interface_op_is_in_the_interface_rows():
+    assert {row[1] for row in INTERFACE_ROWS} == interface_ops(IgmpProxyBatchBuilder)

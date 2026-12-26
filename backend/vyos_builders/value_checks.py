@@ -1,8 +1,9 @@
-"""Lab value checks shared by the builders and mappers that take client values
-(policy, firewall, BGP).
+"""Lab value checks shared by the builders and mappers that take client values.
 
 Each check raises ValueError before the op is queued, so the batch router
-answers 400 with the text instead of the device refusing the set.
+answers 400 with the text instead of the device refusing the set. The public
+constants are the lab bounds and patterns more than one feature reads
+(capabilities serve them to the screen).
 """
 
 import datetime
@@ -48,8 +49,44 @@ def interface_name(label: str, value: str) -> str:
     return value
 
 
+# Lab tag regexes of the objects other features name (the same on 1.4 and 1.5).
+# The prefix-list one is also the tag regex of an extcommunity-list and a
+# large-community-list name; capabilities serve its text to the screen.
+PREFIX_LIST_NAME_PATTERN = r"[-_a-zA-Z0-9]+"
+_ROUTE_MAP_NAME = re.compile(r"[-_a-zA-Z0-9][\w\-\.\+]*", re.ASCII)
+_PREFIX_LIST_NAME = re.compile(PREFIX_LIST_NAME_PATTERN, re.ASCII)
+_BFD_PROFILE_NAME = re.compile(r"[-_a-zA-Z0-9]{1,32}", re.ASCII)
+
+
+def route_map_name(label: str, value: str) -> str:
+    """A `policy route-map` name."""
+    if not _ROUTE_MAP_NAME.fullmatch(value):
+        raise ValueError(
+            f"{label} must start with a letter, digit, hyphen or underscore and contain only "
+            "letters, digits, hyphen, underscore, dot and plus"
+        )
+    return value
+
+
+def prefix_list_name(label: str, value: str) -> str:
+    """A `policy prefix-list` or `prefix-list6` name."""
+    if not _PREFIX_LIST_NAME.fullmatch(value):
+        raise ValueError(f"{label} may only contain letters, digits, hyphen and underscore")
+    return value
+
+
+def bfd_profile_name(label: str, value: str) -> str:
+    """A `protocols bfd profile` name. The leaves that take one are free text
+    on the lab, so a name no profile can have would commit and point at nothing."""
+    if not _BFD_PROFILE_NAME.fullmatch(value):
+        raise ValueError(f"{label} must be 1-32 letters, digits, hyphens or underscores")
+    return value
+
+
 def secret(label: str, value: str) -> str:
-    """A password or key: set, every character printable, and no quote."""
+    """Free text the lab takes as one value: set, every character printable,
+    and no quote. Used for passwords, keys and other free text (the
+    salt-minion ``id`` and ``master-key``)."""
     if not value or not value.isprintable():
         raise ValueError(f"{label} must not be empty or contain control characters")
     return unquoted(label, value)
@@ -65,9 +102,10 @@ def ipv4_address(label: str, value: str) -> str:
 
 
 def ip_address(label: str, value: str) -> str:
-    """An IPv4 or IPv6 address: no prefix length, no zone index."""
+    """An IPv4 or IPv6 address as the lab ``ip-address`` validator takes it:
+    no prefix length, no zone index and no dotted IPv4 tail in an IPv6 value."""
     try:
-        if "%" in value:
+        if "%" in value or (":" in value and "." in value):
             raise ValueError
         ipaddress.ip_address(value)
     except ValueError:
@@ -116,14 +154,22 @@ def description(value: str) -> str:
     return unquoted("description", value)
 
 
+# A longer list (the time zones) is counted in the text, not written out.
+_LISTED_CHOICES = 300
+
+
 def choice(label: str, value: str, allowed: tuple[str, ...]) -> str:
     if value not in allowed:
+        if len(allowed) > _LISTED_CHOICES:
+            raise ValueError(f"{label} must be one of the {len(allowed)} allowed values")
         raise ValueError(f"{label} must be one of: {', '.join(allowed)}")
     return value
 
 
 # ASCII digits with no leading zero: the lab takes `010`, but `ip` reads it as octal 8.
 _DECIMAL = re.compile(r"0|[1-9]\d{0,9}", re.ASCII)
+# ASCII digits, leading zeros included; ten at most, as the client range check allows.
+_PADDED_DECIMAL = re.compile(r"\d{1,10}", re.ASCII)
 # Prefix length without a leading zero.
 _PREFIX_LENGTH = re.compile(r"0|[1-9]\d{0,2}", re.ASCII)
 
@@ -131,6 +177,18 @@ _PREFIX_LENGTH = re.compile(r"0|[1-9]\d{0,2}", re.ASCII)
 def number(label: str, value: str, bounds: Mapping[str, int]) -> str:
     """A plain decimal (no leading zero) inside the inclusive ``min``/``max`` bounds."""
     if not _DECIMAL.fullmatch(value) or not bounds["min"] <= int(value) <= bounds["max"]:
+        raise ValueError(f"{label} must be a number from {bounds['min']} to {bounds['max']}")
+    return value
+
+
+def padded_number(label: str, value: str, bounds: Mapping[str, int]) -> str:
+    """A decimal that may carry leading zeros, inside the inclusive bounds.
+
+    Both labs take ``010`` on a numeric leaf, and a numeric tag is stored in
+    the spelling it was created with, so an op that names an existing tag has
+    to accept that spelling. At most ten digits, whatever the bounds.
+    """
+    if not _PADDED_DECIMAL.fullmatch(value) or not bounds["min"] <= int(value) <= bounds["max"]:
         raise ValueError(f"{label} must be a number from {bounds['min']} to {bounds['max']}")
     return value
 
@@ -204,6 +262,8 @@ def prefix(label: str, value: str, family: Literal["ipv4", "ipv6"]) -> str:
 
 
 PORT = {"min": 1, "max": 65535}
+# IP protocol numbers the lab ``ip-protocol`` validator takes.
+IP_PROTOCOL = {"min": 0, "max": 255}
 # A name of the router's /etc/services; whether it is listed there is the device's check.
 _SERVICE_NAME = re.compile(r"[a-z][a-z0-9_-]*", re.ASCII | re.IGNORECASE)
 
@@ -298,4 +358,16 @@ def clock_time(label: str, value: str) -> str:
     """``HH:MM`` or ``HH:MM:SS``; the lab takes an hour up to 29 at set."""
     if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?", value, re.ASCII):
         raise ValueError(f"{label} must be a time such as 08:30 or 08:30:00")
+    return value
+
+
+def ipv6_address(label: str, value: str) -> str:
+    """An IPv6 address as the lab ``ipv6-address`` validator takes it: no
+    prefix length, no zone index and no dotted IPv4 tail."""
+    try:
+        if "%" in value or "." in value:
+            raise ValueError
+        ipaddress.IPv6Address(value)
+    except ValueError:
+        raise ValueError(f"{label} must be an IPv6 address") from None
     return value

@@ -176,3 +176,27 @@ def test_session_lookup_400_is_not_a_500(monkeypatch, method, path, json):
     resp = getattr(test_client, method)(path, **({"json": json} if json else {}))
     assert resp.status_code == 400, resp.text
     assert resp.json()["detail"] == "No active VyOS session"
+
+
+@pytest.mark.parametrize("name", ["eth 0", "eth'0", 'eth"0', "eth\u00e9"])
+@pytest.mark.parametrize("op, tail", [
+    ("set_interface_hmac", ",drop"),
+    ("delete_interface_hmac", ""),
+    ("set_interface_srv6", ""),
+    ("delete_interface", ""),
+])
+def test_batch_bad_interface_name_is_400(client, name, op, tail):
+    """The mapper's ValueError is a 400 with its text, and nothing is committed."""
+    test_client, executed = client
+    resp = _post(test_client, [{"op": "set_locator", "value": "loc1"}, {"op": op, "value": f"{name}{tail}"}])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "interface must be an interface name"
+    assert executed == []
+
+
+def test_batch_one_arg_interface_op_refuses_a_comma(client):
+    test_client, executed = client
+    resp = _post(test_client, [{"op": "delete_interface", "value": "eth0,eth1"}])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "interface must be an interface name"
+    assert executed == []

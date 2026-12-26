@@ -8,6 +8,8 @@ import inspect
 
 import pytest
 
+from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
+from tests.value_check_rows import check_padded_number_reaches_the_path, check_trimmed_value_reaches_the_path
 from vyos_builders.pim6.pim6_batch_builder import RANGES, Pim6BatchBuilder
 
 BASE = ["protocols", "pim6"]
@@ -105,6 +107,8 @@ def test_every_op_has_a_golden_path():
     ("set_rp_keep_alive_timer", ("65536",)),
     ("set_packets", ("256",)),
     ("set_packets", ("0x3",)),
+    # The lab ipv6-address validator refuses a dotted IPv4 tail.
+    ("set_rp_address", ("::ffff:192.0.2.1",)),
     ("set_packets", ("\u0663",)),
     ("set_interface_dr_priority", ("eth0", "4294967296")),
     ("set_interface_dr_priority", ("eth0", "0")),
@@ -142,10 +146,7 @@ def test_every_op_has_a_golden_path():
     ("set_interface_mld_join_source", ("eth0", G, "192.0.2.1")),
     ("delete_interface_mld_join_source", ("eth0", G, "bad")),
     # names
-    ("set_interface", ("eth0.1.2.3",)),
-    ("set_interface", ("eth0x1",)),
     ("set_interface", ("eth 0",)),
-    ("set_interface", ("foo0",)),
     ("set_interface", ("",)),
     ("delete_interface_mld", ("eth0,x",)),
     ("set_rp_address_prefix_list6", (RP, "PL.1")),
@@ -161,10 +162,32 @@ def test_bad_value_raises_before_any_op(method, args):
 
 @pytest.mark.parametrize("iface", [
     "eth0", "eth0.10", "eth0.100.10", "bond0.5.6", "br1", "bond0", "wg0", "dum0", "lo", "pod-web_1", "vtun3", "vpptap0",
+    # The lab takes its regex OR any existing interface.
+    "pim6reg", "eth0.1.2.3", "eth0x1", "foo0",
 ])
 def test_lab_interface_names_are_accepted(iface):
     builder = Pim6BatchBuilder("1.4").set_interface(iface)
     assert builder.get_operations() == [{"op": "set", "path": BASE + ["interface", iface]}]
+
+
+INTERFACE_ROWS = interface_rows(Pim6BatchBuilder, CASES)
+
+
+@pytest.mark.parametrize(
+    "version, method, args, index", INTERFACE_ROWS, ids=[f"{row[0]}-{row[1]}-{row[3]}" for row in INTERFACE_ROWS]
+)
+def test_interface_name_is_checked_on_every_op(version, method, args, index):
+    check_interface_argument(Pim6BatchBuilder, version, method, args, index)
+
+
+def test_every_interface_op_is_in_the_interface_rows():
+    assert {row[1] for row in INTERFACE_ROWS} == interface_ops(Pim6BatchBuilder)
+
+
+def test_interface_rows_cover_set_and_delete():
+    methods = {row[1] for row in INTERFACE_ROWS}
+    assert {method.split("_", 1)[0] for method in methods} == {"set", "delete"}
+    assert len(methods) >= 28
 
 
 @pytest.mark.parametrize("prefix", ["ff00::/8", "ff0e::/16", "ff3e::/32", "ff0e::1:3/128"])
@@ -173,7 +196,7 @@ def test_multicast_prefix_without_host_bits_is_accepted(prefix):
     assert builder.get_operations() == [{"op": "set", "path": BASE + ["rp", "address", RP, "group", prefix]}]
 
 
-@pytest.mark.parametrize("group", ["ff0e::1/16", "2001:db8::/32"])
+@pytest.mark.parametrize("group", ["ff0e::1/16", "2001:db8::/32", "ff0e::1.2.3.0/120", "ff0e::0.0.0.0/96"])
 def test_bad_rp_group_names_the_problem(group):
     with pytest.raises(ValueError, match="multicast prefix inside ff00::/8 with no host bits"):
         Pim6BatchBuilder("1.4").set_rp_address_group(RP, group)
@@ -228,3 +251,23 @@ def test_builder_ops_take_named_parameters_for_comma_dispatch():
     assert list(inspect.signature(builder.set_rp_address_group).parameters) == ["address", "group"]
     assert list(inspect.signature(builder.set_rp_address_prefix_list6).parameters) == ["address", "value"]
     assert list(inspect.signature(builder.delete_rp_address_prefix_list6).parameters) == ["address"]
+
+
+@pytest.mark.parametrize("method, args", [
+    ("set_packets", ("010",)),
+    ("set_interface_hello", ("eth0", "030")),
+])
+def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
+    check_padded_number_reaches_the_path(Pim6BatchBuilder("1.5"), method, args)
+
+
+# One row per builder helper that trims: number, IPv6 address, rp group, mld join group, prefix-list6.
+@pytest.mark.parametrize("method, args, path", [
+    ("set_packets", (" 10 ",), ["packets", "10"]),
+    ("set_rp_address", (f" {RP} ",), ["rp", "address", RP]),
+    ("set_rp_address_group", (RP, f" {NET} "), ["rp", "address", RP, "group", NET]),
+    ("set_interface_mld_join", ("eth0", f" {G} "), I + ["mld", "join", G]),
+    ("set_rp_address_prefix_list6", (RP, " RP-PL6 "), ["rp", "address", RP, "prefix-list6", "RP-PL6"]),
+])
+def test_surrounding_whitespace_is_trimmed_before_the_shared_check(method, args, path):
+    check_trimmed_value_reaches_the_path(Pim6BatchBuilder("1.5"), method, args, BASE + path)

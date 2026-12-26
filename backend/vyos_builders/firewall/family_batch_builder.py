@@ -29,6 +29,7 @@ from vyos_mappers.firewall.family import (
 )
 from vyos_builders.base import BatchBuilder
 from vyos_builders.value_checks import (
+    IP_PROTOCOL,
     address_or_prefix,
     address_or_range,
     choice,
@@ -43,7 +44,6 @@ from vyos_builders.value_checks import (
     word,
 )
 
-_PROTOCOL_NUMBER = {"min": 0, "max": 255}
 _ETHERTYPE = {"min": 0, "max": 65535}
 
 
@@ -177,7 +177,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
         if value == "!all":
             raise ValueError("protocol all cannot be inverted")
         if value.isdecimal():
-            return number("protocol", value, _PROTOCOL_NUMBER)
+            return number("protocol", value, IP_PROTOCOL)
         choice("protocol", value.removeprefix("!"), self._m().protocol_values())
         return value
 

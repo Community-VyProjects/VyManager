@@ -130,9 +130,9 @@ def test_batch_splits_values_onto_builder_args(client):
 
 def test_one_arg_value_keeps_a_comma(client):
     test_client, service = client
-    resp = _post(test_client, [{"op": "set_profile", "value": "a,b"}])
+    resp = _post(test_client, [{"op": "set_peer", "value": "a,b"}])
     assert resp.status_code == 200, resp.text
-    assert service.executed == [[{"op": "set", "path": BASE + ["profile", "a,b"]}]]
+    assert service.executed == [[{"op": "set", "path": BASE + ["peer", "a,b"]}]]
 
 
 @pytest.mark.parametrize("operation", [
@@ -293,3 +293,47 @@ def test_routes_check_the_bfd_permission(monkeypatch, method, path, kind):
     resp = getattr(TestClient(app), method)(path, **kwargs)
     assert resp.status_code == 403, resp.text
     assert seen == [(kind, FeatureGroup.BFD)]
+
+
+@pytest.mark.parametrize("name", ["eth 0", "eth'0", 'eth"0', "eth0,x", "eth\u00e9"])
+def test_bad_source_interface_name_is_400(client, name):
+    """The mapper's ValueError is a 400 with its text, and nothing is committed."""
+    test_client, service = client
+    resp = _post(test_client, [
+        {"op": "set_peer", "value": "192.0.2.1"},
+        {"op": "set_peer_source_interface", "value": f"192.0.2.1,{name}"},
+    ])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "source interface must be an interface name"
+    assert service.executed == []
+
+
+def test_source_interface_delete_takes_no_name(client):
+    test_client, service = client
+    resp = _post(test_client, [{"op": "delete_peer_source_interface", "value": "192.0.2.1"}])
+    assert resp.status_code == 200, resp.text
+    assert service.executed == [[{"op": "delete", "path": BASE + ["peer", "192.0.2.1", "source", "interface"]}]]
+
+
+def test_empty_source_interface_name_is_400(client):
+    test_client, service = client
+    resp = _post(test_client, [{"op": "set_peer_source_interface", "value": "192.0.2.1,"}])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "Operation set_peer_source_interface requires 2 values"
+    assert service.executed == []
+
+
+@pytest.mark.parametrize("operation", [
+    {"op": "set_profile", "value": "core.1"},
+    {"op": "set_profile", "value": "a,b"},
+    {"op": "delete_profile", "value": "core 1"},
+    {"op": "set_profile_minimum_ttl", "value": "cor\u00e9,2"},
+    {"op": "set_peer_profile", "value": "192.0.2.1," + "a" * 33},
+])
+def test_bad_profile_name_is_400(client, operation):
+    """A name outside the lab tag regex of ``protocols bfd profile`` never reaches the device."""
+    test_client, service = client
+    resp = _post(test_client, [{"op": "set_peer", "value": "192.0.2.1"}, operation])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "profile must be 1-32 letters, digits, hyphens or underscores"
+    assert service.executed == []

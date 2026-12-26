@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from routers.dns_forwarding.dns_forwarding import DNSForwardingConfig
+from tests.value_check_rows import check_padded_number_reaches_the_path
 from vyos_builders.dns_forwarding.dns_forwarding_batch_builder import (
     DNSForwardingBatchBuilder,
 )
@@ -415,37 +416,37 @@ def test_capabilities_on_1_4_follow_a_mapper_with_the_paths(monkeypatch):
 @pytest.mark.parametrize(
     "version, method, args, detail",
     [
-        ("1.4", "set_port", ("0",), "Port must be 1-65535"),
-        ("1.4", "set_port", ("65536",), "Port must be 1-65535"),
-        ("1.4", "set_port", ("\uff15\uff13",), "Invalid port"),
-        ("1.4", "set_port", ("-1",), "Invalid port"),
-        ("1.4", "set_cache_size", ("1.5",), "Invalid cache size"),
-        ("1.4", "set_negative_ttl", ("7201",), "Negative TTL must be 0-7200"),
-        ("1.4", "set_timeout", ("9",), "Timeout must be 10-60000"),
-        ("1.4", "set_serve_stale_extension", ("65536",), "Serve-stale extension must be 0-65535"),
-        ("1.4", "set_name_server_port", ("192.0.2.53", "0"), "Name server port must be 1-65535"),
-        ("1.4", "set_domain_name_server_port", (DOMAIN, "192.0.2.53", "x"), "Invalid name server port"),
-        ("1.4", "set_options_ecs_ipv4_bits", ("33",), "ECS IPv4 bits must be 0-32"),
-        ("1.4", "set_dnssec", ("strict",), "Invalid DNSSEC mode"),
-        ("1.4", "set_auth_a_ttl", (DOMAIN, HOST, "2147483648"), "TTL must be 0-2147483647"),
-        ("1.4", "set_auth_mx_server_priority", (DOMAIN, HOST, "mx", "0"), "MX priority must be 1-999"),
-        ("1.4", "set_auth_naptr_rule", (DOMAIN, HOST, "65536"), "NAPTR rule must be 0-65535"),
-        ("1.4", "delete_auth_naptr_rule", (DOMAIN, HOST, "a"), "Invalid naptr rule"),
-        ("1.4", "set_auth_naptr_rule_order", (DOMAIN, HOST, "1", "65536"), "NAPTR order must be 0-65535"),
-        ("1.4", "set_auth_naptr_rule_preference", (DOMAIN, HOST, "1", "-1"), "Invalid naptr preference"),
-        ("1.4", "set_auth_srv_entry", (DOMAIN, HOST, "65536"), "SRV entry must be 0-65535"),
-        ("1.4", "set_auth_srv_entry_port", (DOMAIN, HOST, "1", "65536"), "SRV port must be 0-65535"),
-        ("1.4", "set_auth_srv_entry_priority", (DOMAIN, HOST, "1", "x"), "Invalid srv priority"),
-        ("1.4", "set_auth_srv_entry_weight", (DOMAIN, HOST, "1", "65536"), "SRV weight must be 0-65535"),
-        ("1.5", "set_minimum_ttl_override", ("2147483648",), "Minimum TTL override must be 0-2147483647"),
-        ("1.5", "set_ttl_percent", ("101",), "TTL percent must be 0-100"),
-        ("1.5", "set_nothing_below_nxdomain", ("maybe",), "Invalid nothing-below-nxdomain value"),
-        ("1.5", "set_zone_cache_dnssec", ("example.net", "off"), "Invalid zone-cache DNSSEC mode"),
-        ("1.5", "set_zone_cache_zonemd", ("example.net", "off"), "Invalid zone-cache ZONEMD mode"),
-        ("1.5", "set_zone_cache_max_zone_size", ("example.net", "1025"), "Max zone size must be 0-1024"),
-        ("1.5", "set_zone_cache_refresh_interval", ("example.net", "31536001"), "Refresh interval must be 0-31536000"),
-        ("1.5", "set_zone_cache_retry_interval", ("example.net", "0"), "Retry interval must be 1-86400"),
-        ("1.5", "set_zone_cache_timeout", ("example.net", "3601"), "Zone cache timeout must be 1-3600"),
+        ("1.4", "set_port", ("0",), "Port must be a number from 1 to 65535"),
+        ("1.4", "set_port", ("65536",), "Port must be a number from 1 to 65535"),
+        ("1.4", "set_port", ("\uff15\uff13",), "Port must be a number from 1 to 65535"),
+        ("1.4", "set_port", ("-1",), "Port must be a number from 1 to 65535"),
+        ("1.4", "set_cache_size", ("1.5",), "Cache size must be a number from 0 to 2147483647"),
+        ("1.4", "set_negative_ttl", ("7201",), "Negative TTL must be a number from 0 to 7200"),
+        ("1.4", "set_timeout", ("9",), "Timeout must be a number from 10 to 60000"),
+        ("1.4", "set_serve_stale_extension", ("65536",), "Serve-stale extension must be a number from 0 to 65535"),
+        ("1.4", "set_name_server_port", ("192.0.2.53", "0"), "Name server port must be a number from 1 to 65535"),
+        ("1.4", "set_domain_name_server_port", (DOMAIN, "192.0.2.53", "x"), "Name server port must be a number from 1 to 65535"),
+        ("1.4", "set_options_ecs_ipv4_bits", ("33",), "ECS IPv4 bits must be a number from 0 to 32"),
+        ("1.4", "set_dnssec", ("strict",), "DNSSEC mode must be one of: off, process-no-validate, process, log-fail, validate"),
+        ("1.4", "set_auth_a_ttl", (DOMAIN, HOST, "2147483648"), "TTL must be a number from 0 to 2147483647"),
+        ("1.4", "set_auth_mx_server_priority", (DOMAIN, HOST, "mx", "0"), "MX priority must be a number from 1 to 999"),
+        ("1.4", "set_auth_naptr_rule", (DOMAIN, HOST, "65536"), "NAPTR rule must be a number from 0 to 65535"),
+        ("1.4", "delete_auth_naptr_rule", (DOMAIN, HOST, "a"), "NAPTR rule must be a number from 0 to 65535"),
+        ("1.4", "set_auth_naptr_rule_order", (DOMAIN, HOST, "1", "65536"), "NAPTR order must be a number from 0 to 65535"),
+        ("1.4", "set_auth_naptr_rule_preference", (DOMAIN, HOST, "1", "-1"), "NAPTR preference must be a number from 0 to 65535"),
+        ("1.4", "set_auth_srv_entry", (DOMAIN, HOST, "65536"), "SRV entry must be a number from 0 to 65535"),
+        ("1.4", "set_auth_srv_entry_port", (DOMAIN, HOST, "1", "65536"), "SRV port must be a number from 0 to 65535"),
+        ("1.4", "set_auth_srv_entry_priority", (DOMAIN, HOST, "1", "x"), "SRV priority must be a number from 0 to 65535"),
+        ("1.4", "set_auth_srv_entry_weight", (DOMAIN, HOST, "1", "65536"), "SRV weight must be a number from 0 to 65535"),
+        ("1.5", "set_minimum_ttl_override", ("2147483648",), "Minimum TTL override must be a number from 0 to 2147483647"),
+        ("1.5", "set_ttl_percent", ("101",), "TTL percent must be a number from 0 to 100"),
+        ("1.5", "set_nothing_below_nxdomain", ("maybe",), "nothing-below-nxdomain value must be one of: no, dnssec, yes"),
+        ("1.5", "set_zone_cache_dnssec", ("example.net", "off"), "zone-cache DNSSEC mode must be one of: ignore, validate, require"),
+        ("1.5", "set_zone_cache_zonemd", ("example.net", "off"), "zone-cache ZONEMD mode must be one of: ignore, validate, require"),
+        ("1.5", "set_zone_cache_max_zone_size", ("example.net", "1025"), "Max zone size must be a number from 0 to 1024"),
+        ("1.5", "set_zone_cache_refresh_interval", ("example.net", "31536001"), "Refresh interval must be a number from 0 to 31536000"),
+        ("1.5", "set_zone_cache_retry_interval", ("example.net", "0"), "Retry interval must be a number from 1 to 86400"),
+        ("1.5", "set_zone_cache_timeout", ("example.net", "3601"), "Zone cache timeout must be a number from 1 to 3600"),
     ],
 )
 def test_dns_forwarding_rejects_values_the_device_rejects(version, method, args, detail):
@@ -486,3 +487,18 @@ def test_parse_reaches_the_router_model():
     assert parsed.configured is True
     assert parsed.listen_addresses == ["127.0.0.1"]
     assert parsed.ttl_percent == 10
+
+
+@pytest.mark.parametrize("method, args", [
+    ("set_cache_size", ("0100",)),
+    ("set_port", ("053",)),
+    # The leaves only 1.5 has.
+    ("set_minimum_ttl_override", ("010",)),
+    ("set_ttl_percent", ("010",)),
+    ("set_zone_cache_max_zone_size", ("example.net", "010")),
+    ("set_zone_cache_refresh_interval", ("example.net", "03600")),
+    ("set_zone_cache_retry_interval", ("example.net", "060")),
+    ("set_zone_cache_timeout", ("example.net", "010")),
+])
+def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
+    check_padded_number_reaches_the_path(DNSForwardingBatchBuilder(version="1.5"), method, args)

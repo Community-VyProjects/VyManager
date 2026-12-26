@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from routers.salt_minion.salt_minion import SaltMinionConfig
+from tests.value_check_rows import check_padded_number_reaches_the_path
 from vyos_builders.salt_minion import SaltMinionBatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.salt_minion import SaltMinionMapper, salt_minion_versions
@@ -88,19 +89,24 @@ def test_capabilities_follow_the_device():
 @pytest.mark.parametrize(
     "method, args, detail",
     [
-        ("set_hash", ("sha128",), "Invalid hash algorithm"),
-        ("set_hash", ("SHA256",), "Invalid hash algorithm"),
-        ("set_interval", ("0",), "Interval must be 1-1440 minutes"),
-        ("set_interval", ("1441",), "Interval must be 1-1440 minutes"),
-        ("set_interval", ("-5",), "Invalid interval"),
-        ("set_interval", ("1.5",), "Invalid interval"),
-        ("set_interval", ("\u0661\u0660",), "Invalid interval"),
-        ("set_id", ("edge\n1",), "Invalid minion ID"),
-        ("set_id", ("edge\u2028startup_states: highstate",), "Invalid minion ID"),
-        ("set_id", ("edge\u0085x",), "Invalid minion ID"),
-        ("set_id", ("edge\tx",), "Invalid minion ID"),
-        ("set_master_key", ("https://x\n",), "Invalid master key URL"),
-        ("set_master_key", ("https://x\u2028y",), "Invalid master key URL"),
+        ("set_hash", ("sha128",), "hash must be one of: md5, sha1, sha224, sha256, sha384, sha512"),
+        ("set_hash", ("SHA256",), "hash must be one of: md5, sha1, sha224, sha256, sha384, sha512"),
+        ("set_interval", ("0",), "Interval in minutes must be a number from 1 to 1440"),
+        ("set_interval", ("1441",), "Interval in minutes must be a number from 1 to 1440"),
+        ("set_interval", ("-5",), "Interval in minutes must be a number from 1 to 1440"),
+        ("set_interval", ("1.5",), "Interval in minutes must be a number from 1 to 1440"),
+        ("set_interval", ("\u0661\u0660",), "Interval in minutes must be a number from 1 to 1440"),
+        ("set_id", ("edge\n1",), "minion ID must not be empty or contain control characters"),
+        ("set_id", ("edge\u2028startup_states: highstate",), "minion ID must not be empty or contain control characters"),
+        ("set_id", ("edge\u0085x",), "minion ID must not be empty or contain control characters"),
+        ("set_id", ("edge\tx",), "minion ID must not be empty or contain control characters"),
+        ("set_master_key", ("https://x\n",), "master key URL must not be empty or contain control characters"),
+        ("set_master_key", ("https://x\u2028y",), "master key URL must not be empty or contain control characters"),
+        ("set_id", ("",), "minion ID must not be empty or contain control characters"),
+        ("set_id", ("edge'1",), "minion ID must not contain a quote character"),
+        ("set_id", ('edge"1',), "minion ID must not contain a quote character"),
+        ("set_master_key", ("https://x/'k'",), "master key URL must not contain a quote character"),
+        ("set_master_key", ('https://x/"k"',), "master key URL must not contain a quote character"),
         ("set_master", ("-salt",), "Invalid Salt master address"),
         ("set_master", ("salt.example.com\n",), "Invalid Salt master address"),
         ("set_master", ("salt_master",), "Invalid Salt master address"),
@@ -109,9 +115,11 @@ def test_capabilities_follow_the_device():
         ("set_master", ("64:ff9b::192.0.2.1",), "Invalid Salt master address"),
         ("set_master", ("10.0.0.1,10.0.0.2",), "Invalid Salt master address"),
         ("delete_master", ("a b",), "Invalid Salt master address"),
-        ("set_source_interface", ("eth0\n",), "Invalid interface name"),
-        ("set_source_interface", ("eth0 x",), "Invalid interface name"),
-        ("set_source_interface", ("../eth0",), "Invalid interface name"),
+        ("set_source_interface", ("eth0\n",), "source-interface must be an interface name"),
+        ("set_source_interface", ("eth0 x",), "source-interface must be an interface name"),
+        ("set_source_interface", ("eth0,x",), "source-interface must be an interface name"),
+        ("set_source_interface", ("eth'0",), "source-interface must be an interface name"),
+        ("set_source_interface", ("",), "source-interface must be an interface name"),
     ],
 )
 def test_salt_minion_rejects_values_the_device_rejects(method, args, detail):
@@ -214,3 +222,10 @@ def test_parse_reaches_the_router_model():
     assert parsed.interval == 30
     assert parsed.masters == ["salt.example.com", "192.0.2.10"]
     assert parsed.source_interface == "eth0"
+
+
+@pytest.mark.parametrize("method, args", [
+    ("set_interval", ("010",)),
+])
+def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
+    check_padded_number_reaches_the_path(SaltMinionBatchBuilder(version="1.4"), method, args)

@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.value_check_rows import check_padded_number_reaches_the_path
 from vyos_builders.rpki.rpki_batch_builder import DEFAULTS, RANGES, RpkiBatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.rpki.rpki import RpkiMapper
@@ -208,3 +209,11 @@ def test_ssh_username_is_1_to_128_ascii(username):
     assert builder.get_operations() == []
     builder.set_cache_ssh_username(ADDR, "x" * 128)
     assert _ops(builder) == [("set", CACHE + ["ssh", "username", "x" * 128])]
+
+
+@pytest.mark.parametrize("method, args", [
+    ("set_cache_port", ("192.0.2.1", "0323")),
+    ("set_polling_period", ("0300",)),
+])
+def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
+    check_padded_number_reaches_the_path(RpkiBatchBuilder("1.5"), method, args)

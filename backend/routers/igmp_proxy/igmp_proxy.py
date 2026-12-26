@@ -148,24 +148,28 @@ async def igmp_proxy_batch_configure(http_request: Request, body: IgmpProxyBatch
         service = get_session_vyos_service(http_request)
         builder = IgmpProxyBatchBuilder(version=service.get_version())
 
-        for group in body.groups:
-            for operation in group.operations:
-                method = resolve_batch_method(builder, operation.op)
-                if list(inspect.signature(method).parameters)[:1] == ["interface"]:
-                    # Interface ops: the group's interface, then the op value.
-                    if group.interface is None:
-                        raise HTTPException(
-                            status_code=400,
-                            detail=f"Operation {operation.op} requires an interface",
-                        )
-                    call_item_batch_op(builder, operation.op, group.interface, operation.value)
-                else:
-                    if group.interface is not None:
-                        raise HTTPException(
-                            status_code=400,
-                            detail=f"Operation {operation.op} takes no interface",
-                        )
-                    call_comma_batch_op(builder, operation.op, operation.value)
+        try:
+            for group in body.groups:
+                for operation in group.operations:
+                    method = resolve_batch_method(builder, operation.op)
+                    if list(inspect.signature(method).parameters)[:1] == ["interface"]:
+                        # Interface ops: the group's interface, then the op value.
+                        if group.interface is None:
+                            raise HTTPException(
+                                status_code=400,
+                                detail=f"Operation {operation.op} requires an interface",
+                            )
+                        call_item_batch_op(builder, operation.op, group.interface, operation.value)
+                    else:
+                        if group.interface is not None:
+                            raise HTTPException(
+                                status_code=400,
+                                detail=f"Operation {operation.op} takes no interface",
+                            )
+                        call_comma_batch_op(builder, operation.op, operation.value)
+        except ValueError as exc:
+            # The mapper raises ValueError for an interface name the lab refuses.
+            raise HTTPException(status_code=400, detail=str(exc))
 
         if builder.is_empty():
             return VyOSResponse(success=True, data={"message": "No operations to execute"})

@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
+from tests.value_check_rows import check_padded_number_reaches_the_path
 from vyos_builders.traffic_engineering import TrafficEngineeringBatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.traffic_engineering import TrafficEngineeringMapper, traffic_engineering_versions
@@ -85,31 +87,31 @@ def test_1_4_rejects_every_op(version, method, args, op, path):
         ("set_admin_group", ("a_b",), "Admin group names must be letters, digits, and hyphens"),
         ("set_admin_group", ("",), "Admin group names must be letters, digits, and hyphens"),
         ("set_admin_group", ("gold\n",), "Admin group names must be letters, digits, and hyphens"),
-        ("set_admin_group_bit_position", ("gold", "32"), "Bit position must be 0-31"),
-        ("set_admin_group_bit_position", ("gold", "+1"), "Bit position must be 0-31"),
-        ("set_admin_group_bit_position", ("gold", "١"), "Bit position must be 0-31"),
-        ("set_admin_group_bit_position", ("gold", ""), "Bit position must be 0-31"),
-        ("set_interface", ("",), "Invalid interface name"),
-        ("set_interface", ("eth0 ",), "Invalid interface name"),
-        ("set_interface", ("eth0,1",), "Invalid interface name"),
-        ("set_interface", ("eth0'",), "Invalid interface name"),
-        ("set_interface", ('eth0"',), "Invalid interface name"),
-        ("set_interface", ("eth0\n",), "Invalid interface name"),
-        ("set_interface", ("eth\x000",), "Invalid interface name"),
-        ("set_interface", ("eth0\x1c",), "Invalid interface name"),
-        ("set_interface", ("eth0\x7f",), "Invalid interface name"),
-        ("set_interface", ("eth0\u00a0",), "Invalid interface name"),
-        ("set_interface", ("eth0\u2028",), "Invalid interface name"),
-        ("set_interface", ("eth0.\u0661\u0660",), "Invalid interface name"),
+        ("set_admin_group_bit_position", ("gold", "32"), "Bit position must be a number from 0 to 31"),
+        ("set_admin_group_bit_position", ("gold", "+1"), "Bit position must be a number from 0 to 31"),
+        ("set_admin_group_bit_position", ("gold", "١"), "Bit position must be a number from 0 to 31"),
+        ("set_admin_group_bit_position", ("gold", ""), "Bit position must be a number from 0 to 31"),
+        ("set_interface", ("",), "interface must be an interface name"),
+        ("set_interface", ("eth0 ",), "interface must be an interface name"),
+        ("set_interface", ("eth0,1",), "interface must be an interface name"),
+        ("set_interface", ("eth0'",), "interface must be an interface name"),
+        ("set_interface", ('eth0"',), "interface must be an interface name"),
+        ("set_interface", ("eth0\n",), "interface must be an interface name"),
+        ("set_interface", ("eth\x000",), "interface must be an interface name"),
+        ("set_interface", ("eth0\x1c",), "interface must be an interface name"),
+        ("set_interface", ("eth0\x7f",), "interface must be an interface name"),
+        ("set_interface", ("eth0\u00a0",), "interface must be an interface name"),
+        ("set_interface", ("eth0\u2028",), "interface must be an interface name"),
+        ("set_interface", ("eth0.\u0661\u0660",), "interface must be an interface name"),
         ("set_interface_admin_group", ("eth0", "a,b"), "Admin group names must be letters, digits, and hyphens"),
-        ("set_interface_max_bandwidth", ("eth0", "0"), "Max bandwidth must be 1-4294967295"),
-        ("set_interface_max_bandwidth", ("eth0", "4294967296"), "Max bandwidth must be 1-4294967295"),
+        ("set_interface_max_bandwidth", ("eth0", "0"), "Max bandwidth must be a number from 1 to 4294967295"),
+        ("set_interface_max_bandwidth", ("eth0", "4294967296"), "Max bandwidth must be a number from 1 to 4294967295"),
         (
             "set_interface_max_reservable_bandwidth",
             ("eth0", "1.5"),
-            "Max reservable bandwidth must be 1-4294967295",
+            "Max reservable bandwidth must be a number from 1 to 4294967295",
         ),
-        ("set_interface_metric", ("eth0", "-1"), "Metric must be 1-4294967295"),
+        ("set_interface_metric", ("eth0", "-1"), "Metric must be a number from 1 to 4294967295"),
     ],
 )
 def test_rejects_values_the_device_rejects(method, args, detail):
@@ -127,6 +129,7 @@ def test_rejects_values_the_device_rejects(method, args, detail):
         # host interfaces outside the regex included.
         ("set_admin_group_bit_position", ("gold", "07")),
         ("set_interface_metric", ("eth0", "0001")),
+        ("set_interface", ("pim6reg",)),
         ("set_interface", ("pod-web_1",)),
         ("set_interface", ("eth0.10.20",)),
         ("set_interface", ("tailscale0",)),
@@ -225,3 +228,25 @@ def test_every_builder_op_has_a_golden_row():
         if name.startswith(("set_", "delete_", "create_"))
     }
     assert ops == {case[0] for case in CASES}
+
+
+INTERFACE_ROWS = interface_rows(TrafficEngineeringBatchBuilder, CASES, versions=("1.5",))
+
+
+@pytest.mark.parametrize(
+    "version, method, args, index", INTERFACE_ROWS, ids=[f"{row[0]}-{row[1]}-{row[3]}" for row in INTERFACE_ROWS]
+)
+def test_interface_name_is_checked_on_every_op(version, method, args, index):
+    check_interface_argument(TrafficEngineeringBatchBuilder, version, method, args, index)
+
+
+def test_every_interface_op_is_in_the_interface_rows():
+    assert {row[1] for row in INTERFACE_ROWS} == interface_ops(TrafficEngineeringBatchBuilder)
+
+
+@pytest.mark.parametrize("method, args", [
+    ("set_interface_max_bandwidth", ("eth0", "0100")),
+    ("set_interface_max_reservable_bandwidth", ("eth0", "0100")),
+])
+def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
+    check_padded_number_reaches_the_path(TrafficEngineeringBatchBuilder(version="1.5"), method, args)

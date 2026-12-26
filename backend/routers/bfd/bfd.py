@@ -206,8 +206,12 @@ async def bfd_batch_configure(http_request: Request, body: BfdBatchRequest):
         service = get_session_vyos_service(http_request)
         builder = BfdBatchBuilder(version=service.get_version())
 
-        for operation in body.operations:
-            call_comma_batch_op(builder, operation.op, operation.value)
+        try:
+            for operation in body.operations:
+                call_comma_batch_op(builder, operation.op, operation.value)
+        except ValueError as exc:
+            # The mapper raises ValueError for a value it refuses or a leaf this version lacks.
+            raise HTTPException(status_code=400, detail=str(exc))
 
         response = await run_in_threadpool(service.execute_batch, builder)
         return VyOSResponse(

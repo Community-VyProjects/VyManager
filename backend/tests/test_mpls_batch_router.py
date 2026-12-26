@@ -1,4 +1,4 @@
-"""MPLS router: comma-split ops, object-name checks, missing values, failed commits.
+"""MPLS router: comma-split ops, the mapper's object-name checks as 400s, missing values, failed commits.
 
 A stub service records what each handler sends. Device calls must run off the
 event loop: the app middleware records the loop thread and the stub compares
@@ -146,23 +146,40 @@ def test_value_on_zero_arg_op_is_400(client):
     assert client.executed == []
 
 
-@pytest.mark.parametrize("op, value", [
-    ("set_ldp_neighbor", "192.0.2.256"),
-    ("set_ldp_neighbor", "192.0.2.01"),
-    ("set_ldp_neighbor", "192.0.2.2,"),
-    ("delete_ldp_neighbor", "2001:db8::1"),
-    ("set_ldp_neighbor_password", "host,secret"),
-    ("delete_ldp_neighbor_ttl_security", "192.0.2.2 "),
-    ("set_interface", "eth0 "),
-    ("set_interface", "eth0,eth1"),
-    ("delete_interface", "eth'0"),
-    ("set_ldp_interface", "eth0,"),
-    ("delete_ldp_interface_disable_hello", 'eth"0'),
+NEIGHBOR = "neighbor must be an IPv4 address"
+INTERFACE = "interface must be an interface name"
+LDP_INTERFACE = "ldp interface must be an interface name"
+
+
+@pytest.mark.parametrize("op, value, detail", [
+    ("set_ldp_neighbor", "192.0.2.256", NEIGHBOR),
+    ("set_ldp_neighbor", "192.0.2.01", NEIGHBOR),
+    ("set_ldp_neighbor", "192.0.2.2,", NEIGHBOR),
+    ("set_ldp_neighbor", "192.0.2", NEIGHBOR),
+    ("set_ldp_neighbor", "\u0661\u0669\u0662.0.2.2", NEIGHBOR),
+    ("delete_ldp_neighbor", "2001:db8::1", NEIGHBOR),
+    ("delete_ldp_neighbor", "192.0.2.2,192.0.2.3", NEIGHBOR),
+    ("set_ldp_neighbor_password", "host,secret", NEIGHBOR),
+    ("delete_ldp_neighbor_password", "host", NEIGHBOR),
+    ("set_ldp_neighbor_session_holdtime", "192.0.2.2/32,30", NEIGHBOR),
+    ("delete_ldp_neighbor_session_holdtime", " 192.0.2.2", NEIGHBOR),
+    ("set_ldp_neighbor_ttl_security", "192.0.2.2 ,254", NEIGHBOR),
+    ("delete_ldp_neighbor_ttl_security", "192.0.2.2 ", NEIGHBOR),
+    ("set_interface", "eth0 ", INTERFACE),
+    ("set_interface", "eth0,eth1", INTERFACE),
+    ("set_interface", "eth\u00e9", INTERFACE),
+    ("delete_interface", "eth'0", INTERFACE),
+    ("delete_interface", "eth0,eth1", INTERFACE),
+    ("set_ldp_interface", "eth0,", LDP_INTERFACE),
+    ("delete_ldp_interface", "eth 0", LDP_INTERFACE),
+    ("set_ldp_interface_disable_hello", "eth'0", LDP_INTERFACE),
+    ("delete_ldp_interface_disable_hello", 'eth"0', LDP_INTERFACE),
 ])
-def test_object_name_outside_the_lab_rule_is_400(client, op, value):
-    resp = _post(client, [{"op": op, "value": value}])
+def test_object_name_outside_the_lab_rule_is_400(client, op, value, detail):
+    """The mapper checks the name; its ValueError is a 400 and nothing is committed."""
+    resp = _post(client, [{"op": "set_ldp_router_id", "value": "192.0.2.1"}, {"op": op, "value": value}])
     assert resp.status_code == 400, resp.text
-    assert resp.json()["detail"] == f"Invalid name in operation '{op}'."
+    assert resp.json()["detail"] == detail
     assert client.executed == []
 
 
@@ -171,6 +188,9 @@ def test_object_name_outside_the_lab_rule_is_400(client, op, value):
     ("set_ldp_neighbor_session_holdtime", "192.0.2.2,15"),
     ("set_interface", "eth0.10.20"),
     ("set_ldp_interface", "tailscale0"),
+    ("delete_ldp_interface", "pim6reg"),
+    ("delete_ldp_neighbor", "10.0.0.255"),
+    ("delete_interface", "pod-test"),
     ("set_ldp_router_id", "192.0.2.9"),
 ])
 def test_lab_valid_names_pass(client, op, value):

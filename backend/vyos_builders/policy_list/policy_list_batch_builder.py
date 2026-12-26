@@ -11,16 +11,13 @@ import re
 from typing import Any, Dict, Self, cast
 
 from vyos_builders.base import BatchBuilder
-from vyos_builders.value_checks import DESCRIPTION_MAX_LENGTH, choice, unquoted, word
+from vyos_builders.value_checks import DESCRIPTION_MAX_LENGTH, choice, padded_number, prefix_list_name, unquoted, word
 from vyos_builders.value_checks import description as _description
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.policy_list import KIND_SPEC, POLICY_LIST_KINDS, PolicyListMapper
 
 # Lab syntax bounds (the same for every family, on 1.4 and 1.5).
 RANGES: Dict[str, Dict[str, int]] = {"rule": {"min": 1, "max": 65535}}
-
-# ASCII: a Unicode digit is not a number the lab takes.
-_DECIMAL = re.compile(r"\d{1,10}", re.ASCII)
 
 
 class PolicyListBatchBuilder(BatchBuilder):
@@ -41,20 +38,15 @@ class PolicyListBatchBuilder(BatchBuilder):
         self.mapper = cast(PolicyListMapper, CommandMapperRegistry.get_mapper(self.ident, version))
 
     def _name(self, name: str) -> str:
-        pattern = self.mapper.name_pattern
-        if pattern is None:
+        if self.mapper.name_pattern is None:
             # No lab tag validator: set takes any text, but a name with a
             # space fails the commit on both labs.
             return word(f"{self.kind} name", name)
-        if not re.fullmatch(pattern, name, re.ASCII):
-            raise ValueError(f"{self.kind} name may only contain letters, digits, hyphen and underscore")
-        return name
+        # The one tag regex a family has is the prefix-list name regex.
+        return prefix_list_name(f"{self.kind} name", name)
 
     def _rule(self, rule: str) -> str:
-        bounds = RANGES["rule"]
-        if not _DECIMAL.fullmatch(rule) or not bounds["min"] <= int(rule) <= bounds["max"]:
-            raise ValueError(f"rule must be a number from {bounds['min']} to {bounds['max']}")
-        return rule
+        return padded_number("rule", rule, RANGES["rule"])
 
     def _regex(self, value: str) -> str:
         fmt = self.mapper.regex_format()

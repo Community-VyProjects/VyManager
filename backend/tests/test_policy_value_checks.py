@@ -4,11 +4,9 @@ Both labs (1.4 and 1.5) refuse a single or double quote in any config value at
 set, and the policy description regex ``.{0,255}`` counts bytes: 255 ASCII and
 85 three-byte characters pass, 256 and 86 do not (prefix-list, prefix-list6,
 access-list, access-list6 and route-map, list and rule level). One module
-holds those checks; the builders import it instead of keeping a copy.
+holds those checks; ``test_value_checks_shared.py`` locks that no builder or
+mapper keeps a copy.
 """
-
-import ast
-from pathlib import Path
 
 import pytest
 
@@ -18,19 +16,13 @@ from tests.test_prefix_list_builder_paths import CASES as PREFIX_CASES
 from tests.test_prefix_list_builder_paths import IPV6_CASES as PREFIX_IPV6_CASES
 from tests.test_route_map_builder_paths import CASES as ROUTE_MAP_CASES
 from tests.test_route_map_builder_paths import V15_CASES as ROUTE_MAP_V15_CASES
+import vyos_builders.firewall.family_batch_builder as family_batch_builder
+import vyos_builders.system.system_batch_builder as system_batch_builder
 import vyos_builders.value_checks as value_checks
 from vyos_builders.access_list.access_list_batch_builder import AccessListBatchBuilder
 from vyos_builders.prefix_list.prefix_list_batch_builder import PrefixListBatchBuilder
 from vyos_builders.route_map.route_map_batch_builder import RouteMapBatchBuilder
 
-BUILDERS = Path(__file__).resolve().parents[1] / "vyos_builders"
-SHARED_USERS = (
-    "access_list/access_list_batch_builder.py",
-    "local_route/local_route_batch_builder.py",
-    "policy_list/policy_list_batch_builder.py",
-    "prefix_list/prefix_list_batch_builder.py",
-    "route_map/route_map_batch_builder.py",
-)
 QUOTES = ("'", '"')
 VERSION = "1.5"
 
@@ -68,19 +60,13 @@ def test_choice_names_the_allowed_values():
         value_checks.choice("action", "accept", ("permit", "deny"))
 
 
-@pytest.mark.parametrize("path", SHARED_USERS)
-def test_policy_builders_keep_no_copy_of_a_shared_check(path):
-    tree = ast.parse((BUILDERS / path).read_text())
-    defined = {node.name for node in tree.body if isinstance(node, ast.FunctionDef)}
-    assigned = {
-        target.id
-        for node in tree.body
-        if isinstance(node, (ast.Assign, ast.AnnAssign))
-        for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
-        if isinstance(target, ast.Name)
-    }
-    assert not defined & {"_unquoted", "unquoted", "_description", "description", "_choice", "choice"}
-    assert "DESCRIPTION_MAX_LENGTH" not in assigned
+def test_choice_counts_a_long_list_instead_of_writing_it_out():
+    zones = tuple(f"Zone/{number}" for number in range(301))
+    assert value_checks.choice("time zone", "Zone/7", zones) == "Zone/7"
+    with pytest.raises(ValueError, match="^time zone must be one of the 301 allowed values$"):
+        value_checks.choice("time zone", "Mars/Olympus", zones)
+    with pytest.raises(ValueError, match="^time zone must be one of: Zone/0, "):
+        value_checks.choice("time zone", "Mars/Olympus", zones[:300])
 
 
 # ---------------------------------------------------------------- descriptions per builder
@@ -160,8 +146,8 @@ def test_access_list6_name_refuses_a_quote(quote):
 @pytest.mark.parametrize("quote", QUOTES)
 def test_route_map_word_names_its_leaf(quote):
     builder = RouteMapBatchBuilder(VERSION)
-    with pytest.raises(ValueError, match="^match interface must not contain a quote character$"):
-        builder.set_match_interface("RM-1", "10", f"eth{quote}0")
+    with pytest.raises(ValueError, match="^match as-path must not contain a quote character$"):
+        builder.set_match_as_path("RM-1", "10", f"AS{quote}1")
     assert builder.get_operations() == []
 
 
@@ -242,6 +228,56 @@ def test_rule_number_takes_ten_digits_like_the_client_range_check(rule):
         PrefixListBatchBuilder(VERSION).create_rule("ipv4", "PL", "00000000010")
 
 
+BOUNDS = {"min": 1, "max": 65535}
+
+
+@pytest.mark.parametrize("value", ["1", "10", "010", "0000000010", "65535", "0000065535"])
+def test_padded_number_takes_leading_zeros(value):
+    assert value_checks.padded_number("rule", value, BOUNDS) == value
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["", "00000000010", "\u0661\u0660", "\uff11\uff10", "\u00b2", "+10", "-10", " 10", "10 ", "10\n", "1.0", "0x10", "1e3"],
+)
+def test_padded_number_refuses_what_is_not_one_to_ten_ascii_digits(value):
+    with pytest.raises(ValueError, match="^rule must be a number from 1 to 65535$"):
+        value_checks.padded_number("rule", value, BOUNDS)
+
+
+@pytest.mark.parametrize("value", ["0", "000", "65536", "0065536", "4294967296"])
+def test_padded_number_enforces_the_bounds(value):
+    with pytest.raises(ValueError, match="^rule must be a number from 1 to 65535$"):
+        value_checks.padded_number("rule", value, BOUNDS)
+
+
+WIDE = {"min": 0, "max": 18446744073709551615}
+
+
+def test_padded_number_stops_at_ten_digits_whatever_the_bounds():
+    for bounds in (BOUNDS, {"min": 0, "max": 4294967295}, WIDE):
+        assert value_checks.padded_number("rule", "0000000010", bounds) == "0000000010"
+        for value in ("00000000010", "10000000000", "18446744073709551615"):
+            with pytest.raises(ValueError, match=f"^rule must be a number from {bounds['min']} to {bounds['max']}$"):
+                value_checks.padded_number("rule", value, bounds)
+
+
+def test_the_ip_protocol_bounds_are_the_shared_ones():
+    """The lab ``ip-protocol`` validator takes 0-255; the conntrack and firewall builders read one table."""
+    assert value_checks.IP_PROTOCOL == {"min": 0, "max": 255}
+    assert system_batch_builder.IP_PROTOCOL is value_checks.IP_PROTOCOL
+    assert family_batch_builder.IP_PROTOCOL is value_checks.IP_PROTOCOL
+    assert not hasattr(family_batch_builder, "_PROTOCOL_NUMBER")
+
+
+@pytest.mark.parametrize("value", ["010", "00", "0000000010"])
+def test_number_refuses_the_leading_zero_padded_number_takes(value):
+    bounds = {"min": 0, "max": 65535}
+    assert value_checks.padded_number("table", value, bounds) == value
+    with pytest.raises(ValueError, match="^table must be a number from 0 to 65535$"):
+        value_checks.number("table", value, bounds)
+
+
 # ---------------------------------------------------------------- the action text follows the mapper
 
 
@@ -298,6 +334,30 @@ def test_ip_address_takes_either_family(value):
 def test_ip_address_refuses_a_prefix_a_zone_and_a_name(value):
     with pytest.raises(ValueError, match="^nexthop must be an IPv4 or IPv6 address$"):
         value_checks.ip_address("nexthop", value)
+
+
+# The lab ip-address and ipv6-address validators refuse an IPv6 address written with a dotted IPv4 tail.
+DOTTED_TAILS = ["::ffff:192.0.2.1", "::192.0.2.1", "64:ff9b::192.0.2.1", "2001:db8::1.2.3.4"]
+
+
+@pytest.mark.parametrize("value", DOTTED_TAILS)
+def test_ip_address_refuses_a_dotted_ipv4_tail(value):
+    with pytest.raises(ValueError, match="^nexthop must be an IPv4 or IPv6 address$"):
+        value_checks.ip_address("nexthop", value)
+
+
+@pytest.mark.parametrize("value", ["2001:db8::1", "::", "::1", "fe80::1", "::ffff:c000:201", "2001:DB8::A"])
+def test_ipv6_address_takes_an_address(value):
+    assert value_checks.ipv6_address("nexthop", value) == value
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["", "192.0.2.1", "2001:db8::/64", "2001:db8::1/128", "fe80::1%eth0", " ::1", "::1\n", "2001:db8::g", "host", *DOTTED_TAILS],
+)
+def test_ipv6_address_refuses_a_prefix_a_zone_ipv4_and_a_dotted_tail(value):
+    with pytest.raises(ValueError, match="^nexthop must be an IPv6 address$"):
+        value_checks.ipv6_address("nexthop", value)
 
 
 def test_secret_is_set_printable_and_unquoted():

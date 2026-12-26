@@ -12,11 +12,13 @@ import ipaddress
 from typing import Any, Dict, FrozenSet, List, Tuple
 
 from vyos_builders.value_checks import (
+    bfd_profile_name,
     description,
     interface_name,
     ip_address,
     ipv4_address,
     number,
+    padded_number,
     prefix as prefix_value,
     secret,
     word,
@@ -218,12 +220,9 @@ class BgpMapper(BaseFeatureMapper):
         """A numeric tag that already exists, in its stored spelling.
 
         The CLI stores ``0100`` as its own tag, so a path that names an
-        existing tag takes any ASCII digits whose value is inside the range.
+        existing tag takes leading zeros.
         """
-        bounds = self.ranges()[key]
-        if not (value.isascii() and value.isdigit()) or not bounds["min"] <= int(value) <= bounds["max"]:
-            raise ValueError(f"{label} must be a number from {bounds['min']} to {bounds['max']}")
-        return value
+        return padded_number(label, value, self.ranges()[key])
 
     def export_keywords(self) -> List[str]:
         """Keywords ``label vpn export`` and the ``sid ... export`` leaves take
@@ -752,7 +751,7 @@ class BgpMapper(BaseFeatureMapper):
         return self._neighbor(neighbor) + ["bfd", "check-control-plane-failure"]
 
     def get_neighbor_bfd_profile(self, neighbor: str, value: str) -> List[str]:
-        return self._neighbor(neighbor) + ["bfd", "profile", word("bfd profile", value)]
+        return self._neighbor(neighbor) + ["bfd", "profile", bfd_profile_name("bfd profile", value)]
 
     def get_neighbor_bfd_profile_delete(self, neighbor: str) -> List[str]:
         return self._neighbor(neighbor) + ["bfd", "profile"]
@@ -1232,7 +1231,7 @@ class BgpMapper(BaseFeatureMapper):
         return self._peer_group(name) + ["bfd", "check-control-plane-failure"]
 
     def get_peer_group_bfd_profile(self, name: str, value: str) -> List[str]:
-        return self._peer_group(name) + ["bfd", "profile", word("bfd profile", value)]
+        return self._peer_group(name) + ["bfd", "profile", bfd_profile_name("bfd profile", value)]
 
     def get_peer_group_bfd_profile_delete(self, name: str) -> List[str]:
         return self._peer_group(name) + ["bfd", "profile"]

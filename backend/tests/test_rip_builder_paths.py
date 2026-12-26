@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
 from vyos_builders.rip.rip_batch_builder import RipBatchBuilder
 from vyos_mappers.rip.rip import RipMapper
 from vyos_mappers.rip.rip_versions import get_rip_mapper
@@ -247,3 +248,17 @@ def test_unknown_redistribute_source_is_rejected_on_both_versions():
     for version in ("1.4", "1.5"):
         with pytest.raises(ValueError, match="redistribute rip is not supported on this device"):
             _ops(version, "set_redistribute", ("rip",))
+
+
+INTERFACE_ROWS = interface_rows(RipBatchBuilder, COMMON_CASES) + interface_rows(RipBatchBuilder, V15_ONLY_CASES, versions=("1.5",))
+
+
+@pytest.mark.parametrize(
+    "version, method, args, index", INTERFACE_ROWS, ids=[f"{row[0]}-{row[1]}-{row[3]}" for row in INTERFACE_ROWS]
+)
+def test_interface_name_is_checked_on_every_op(version, method, args, index):
+    check_interface_argument(RipBatchBuilder, version, method, args, index)
+
+
+def test_every_interface_op_is_in_the_interface_rows():
+    assert {row[1] for row in INTERFACE_ROWS} == interface_ops(RipBatchBuilder)

@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from routers.dhcpv6_server.dhcpv6_server import DHCPv6ServerConfig
+from tests.value_check_rows import ROUTE_MAP_REFUSAL, check_padded_number_reaches_the_path
 from vyos_builders.dhcpv6_server.dhcpv6_server_batch_builder import DHCPv6ServerBatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.dhcpv6_server import dhcpv6_server_versions
@@ -390,35 +391,31 @@ def test_capabilities_on_1_4_follow_a_mapper_with_the_paths(monkeypatch):
 @pytest.mark.parametrize(
     "version, method, args, detail",
     [
-        ("1.4", "set_preference", ("256",), "Preference must be 0-255"),
-        ("1.4", "set_preference", ("\uff15",), "Invalid Preference"),
-        ("1.4", "set_preference", ("-1",), "Invalid Preference"),
-        ("1.4", "set_subnet_lease_default", S + ("0",), "Lease time must be 1-4294967295"),
-        ("1.5", "set_subnet_lease_maximum", S + ("4294967296",), "Lease time must be 1-4294967295"),
-        ("1.4", "set_subnet_lease_minimum", S + ("1.5",), "Invalid Lease time"),
-        ("1.4", "set_network_info_refresh_time", N + ("0",), "Info refresh time must be 1-4294967295"),
-        ("1.5", "set_static_mapping_info_refresh_time", M + ("x",), "Invalid Info refresh time"),
-        ("1.5", "set_subnet_id", S + ("0",), "Subnet ID must be 1-4294967294"),
-        ("1.5", "set_subnet_id", S + ("4294967295",), "Subnet ID must be 1-4294967294"),
-        ("1.5", "set_subnet_pd_prefix_delegated_length", S + ("2001:db8:10::", "31"), "Delegated length must be 32-96"),
-        ("1.5", "set_subnet_pd_prefix_delegated_length", S + ("2001:db8:10::", "97"), "Delegated length must be 32-96"),
-        ("1.5", "set_subnet_pd_prefix_length", S + ("2001:db8:10::", "65"), "Prefix length must be 32-64"),
+        ("1.4", "set_preference", ("256",), "Preference must be a number from 0 to 255"),
+        ("1.4", "set_preference", ("\uff15",), "Preference must be a number from 0 to 255"),
+        ("1.4", "set_preference", ("-1",), "Preference must be a number from 0 to 255"),
+        ("1.4", "set_subnet_lease_default", S + ("0",), "Lease time must be a number from 1 to 4294967295"),
+        ("1.5", "set_subnet_lease_maximum", S + ("4294967296",), "Lease time must be a number from 1 to 4294967295"),
+        ("1.4", "set_subnet_lease_minimum", S + ("1.5",), "Lease time must be a number from 1 to 4294967295"),
+        ("1.4", "set_network_info_refresh_time", N + ("0",), "Info refresh time must be a number from 1 to 4294967295"),
+        ("1.5", "set_static_mapping_info_refresh_time", M + ("x",), "Info refresh time must be a number from 1 to 4294967295"),
+        ("1.5", "set_subnet_id", S + ("0",), "Subnet ID must be a number from 1 to 4294967294"),
+        ("1.5", "set_subnet_id", S + ("4294967295",), "Subnet ID must be a number from 1 to 4294967294"),
+        ("1.5", "set_subnet_pd_prefix_delegated_length", S + ("2001:db8:10::", "31"), "Delegated length must be a number from 32 to 96"),
+        ("1.5", "set_subnet_pd_prefix_delegated_length", S + ("2001:db8:10::", "97"), "Delegated length must be a number from 32 to 96"),
+        ("1.5", "set_subnet_pd_prefix_length", S + ("2001:db8:10::", "65"), "Prefix length must be a number from 32 to 64"),
         ("1.5", "set_subnet_pd_prefix_excluded_prefix_length", S + ("2001:db8:10::", "32"),
-         "Excluded prefix length must be 33-128"),
-        ("1.4", "set_subnet_pd_start_prefix_length", S + ("2001:db8:10::", "31"), "Prefix length must be 32-64"),
-        ("1.5", "set_log_level", ("trace",), "Invalid log level"),
-        ("1.4", "set_shared_network", (".lan",), "Invalid shared network name"),
-        ("1.4", "set_shared_network", ("lan\n",), "Invalid shared network name"),
-        ("1.5", "set_subnet", ("bad name", "2001:db8::/64"), "Invalid shared network name"),
-        ("1.5", "set_subnet_range", S + ("r 1",), "Invalid range name"),
-        ("1.5", "set_subnet_range_name_server", S + ("r,1", "2001:db8::53"), "Invalid range name"),
-        ("1.4", "set_subnet_nis_domain", S + ("nis domain",), "Invalid NIS domain"),
-        ("1.5", "set_network_nisplus_domain", N + (".x",), "Invalid NIS+ domain"),
+         "Excluded prefix length must be a number from 33 to 128"),
+        ("1.4", "set_subnet_pd_start_prefix_length", S + ("2001:db8:10::", "31"), "Prefix length must be a number from 32 to 64"),
+        ("1.5", "set_log_level", ("trace",), "Log level must be one of: fatal, error, warn, info, debug"),
         ("1.4", "set_static_mapping_duid", M + ("000:1",), "Invalid DUID"),
         ("1.5", "set_static_mapping_duid", M + ("0:1",), "Invalid DUID"),
-        ("1.4", "set_network_description", N + ("x" * 256,), "Description must be one line of at most 255 bytes"),
-        ("1.5", "set_network_description", N + ("中" * 86,), "Description must be one line of at most 255 bytes"),
-        ("1.5", "set_network_description", N + ("a\nb",), "Description must be one line of at most 255 bytes"),
+        ("1.4", "set_network_description", N + ("x" * 256,), "description must be one line of at most 255 bytes"),
+        ("1.5", "set_network_description", N + ("中" * 86,), "description must be one line of at most 255 bytes"),
+        ("1.5", "set_network_description", N + ("a\nb",), "description must be one line of at most 255 bytes"),
+        ("1.4", "set_network_description", N + ("a\rb",), "description must be one line of at most 255 bytes"),
+        ("1.5", "set_network_description", N + ("Bob's",), "description must not contain a quote character"),
+        ("1.4", "set_network_description", N + ('say "x"',), "description must not contain a quote character"),
         *[
             (version, method, S + (bad,) + rest, "Invalid static mapping name")
             for version, bad in (("1.4", "h 1"), ("1.4", "a,b"), ("1.5", "h 1"), ("1.5", "a,b"), ("1.5", "-h"))
@@ -430,9 +427,9 @@ def test_capabilities_on_1_4_follow_a_mapper_with_the_paths(monkeypatch):
             )
         ],
         *[
-            (version, method, ("LAN", bad) + rest, "Invalid subnet")
+            (version, method, ("LAN", bad) + rest, "Subnet must be an IPv6 prefix with no host bits set")
             for version in ("1.4", "1.5")
-            for bad in ("2001:db8::", "x", "a,b", "2001:db8::/129", "fe80::%eth0/64", "2001:db8::/64\n", "2001:db8::1/64", "2001:db8::/064", "2001:db8::/")
+            for bad in ("2001:db8::", "x", "a,b", "2001:db8::/129", "fe80::%eth0/64", "::ffff:1.2.3.0/120", "2001:db8::/64\n", "2001:db8::1/64", "2001:db8::/064", "2001:db8::/")
             for method, rest in (
                 ("set_subnet", ()),
                 ("set_subnet_lease_default", ("60",)),
@@ -445,6 +442,25 @@ def test_capabilities_on_1_4_follow_a_mapper_with_the_paths(monkeypatch):
 def test_builder_rejects_values_the_device_rejects(version, method, args, detail):
     builder = DHCPv6ServerBatchBuilder(version=version)
     with pytest.raises(ValueError, match=f"^{re.escape(detail)}$"):
+        getattr(builder, method)(*args)
+    assert builder.get_operations() == []
+
+
+@pytest.mark.parametrize(
+    "version, method, args, label",
+    [
+        ("1.4", "set_shared_network", (".lan",), "shared network name"),
+        ("1.4", "set_shared_network", ("lan\n",), "shared network name"),
+        ("1.5", "set_subnet", ("bad name", "2001:db8::/64"), "shared network name"),
+        ("1.5", "set_subnet_range", S + ("r 1",), "range name"),
+        ("1.5", "set_subnet_range_name_server", S + ("r,1", "2001:db8::53"), "range name"),
+        ("1.4", "set_subnet_nis_domain", S + ("nis domain",), "NIS domain"),
+        ("1.5", "set_network_nisplus_domain", N + (".x",), "NIS+ domain"),
+    ],
+)
+def test_builder_refuses_a_name_the_route_map_regex_refuses(version, method, args, label):
+    builder = DHCPv6ServerBatchBuilder(version=version)
+    with pytest.raises(ValueError, match=f"^{re.escape(label)}{ROUTE_MAP_REFUSAL}"):
         getattr(builder, method)(*args)
     assert builder.get_operations() == []
 
@@ -498,7 +514,7 @@ def test_every_op_taking_a_subnet_checks_it(version, bad):
     for op in ops:
         builder = DHCPv6ServerBatchBuilder(version=version)
         method = getattr(builder, op)
-        with pytest.raises(ValueError, match="^Invalid subnet$"):
+        with pytest.raises(ValueError, match="^Subnet must be an IPv6 prefix with no host bits set$"):
             method(*_sample_args(method, subnet=bad))
         assert builder.get_operations() == [], op
 
@@ -540,3 +556,11 @@ def test_parse_reaches_the_router_model():
     assert parsed.configured is True
     assert parsed.log_level == "debug"
     assert parsed.preference == 10
+
+
+@pytest.mark.parametrize("method, args", [
+    ("set_preference", ("010",)),
+    ("set_subnet_lease_default", ("LAN", "2001:db8::/64", "03600")),
+])
+def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
+    check_padded_number_reaches_the_path(DHCPv6ServerBatchBuilder(version="1.5"), method, args)

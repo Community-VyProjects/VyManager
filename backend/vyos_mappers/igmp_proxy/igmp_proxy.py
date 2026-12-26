@@ -16,6 +16,9 @@ Config tree:
 """
 
 from typing import Any, Dict, List
+
+from vyos_builders.value_checks import interface_name
+
 from ..base import BaseFeatureMapper
 
 
@@ -29,6 +32,9 @@ class IgmpProxyMapper(BaseFeatureMapper):
 
     def _base(self) -> List[str]:
         return ["protocols", "igmp-proxy"]
+
+    def _interface(self, interface: str) -> List[str]:
+        return self._base() + ["interface", interface_name("interface", interface)]
 
     # ========================================================================
     # Global Paths
@@ -48,28 +54,28 @@ class IgmpProxyMapper(BaseFeatureMapper):
     # ========================================================================
 
     def get_interface_path(self, interface: str) -> List[str]:
-        return self._base() + ["interface", interface]
+        return self._interface(interface)
 
     def get_interface_role(self, interface: str, value: str) -> List[str]:
-        return self._base() + ["interface", interface, "role", value]
+        return self._interface(interface) + ["role", value]
 
     def get_interface_role_path(self, interface: str) -> List[str]:
-        return self._base() + ["interface", interface, "role"]
+        return self._interface(interface) + ["role"]
 
     def get_interface_threshold(self, interface: str, value: str) -> List[str]:
-        return self._base() + ["interface", interface, "threshold", value]
+        return self._interface(interface) + ["threshold", value]
 
     def get_interface_threshold_path(self, interface: str) -> List[str]:
-        return self._base() + ["interface", interface, "threshold"]
+        return self._interface(interface) + ["threshold"]
 
     def get_interface_alt_subnet(self, interface: str, value: str) -> List[str]:
-        return self._base() + ["interface", interface, "alt-subnet", value]
+        return self._interface(interface) + ["alt-subnet", value]
 
     def get_interface_alt_subnet_path(self, interface: str) -> List[str]:
-        return self._base() + ["interface", interface, "alt-subnet"]
+        return self._interface(interface) + ["alt-subnet"]
 
     def get_interface_whitelist(self, interface: str, value: str) -> List[str]:
-        return self._base() + ["interface", interface, "whitelist", value]
+        return self._interface(interface) + ["whitelist", value]
 
     def get_interface_whitelist_path(self, interface: str) -> List[str]:
-        return self._base() + ["interface", interface, "whitelist"]
+        return self._interface(interface) + ["whitelist"]

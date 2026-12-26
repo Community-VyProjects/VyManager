@@ -1,5 +1,8 @@
 """Segment Routing Protocol Command Mapper."""
 from typing import Any, Dict, List
+
+from vyos_builders.value_checks import interface_name
+
 from ..base import BaseFeatureMapper
 
 
@@ -23,6 +26,9 @@ class SegmentRoutingMapper(BaseFeatureMapper):
 
     def _sr(self) -> List[str]:
         return ["protocols", "segment-routing"]
+
+    def _interface(self, interface: str) -> List[str]:
+        return self._sr() + ["interface", interface_name("interface", interface)]
 
     # ========================================================================
     # SRv6 locators
@@ -72,16 +78,16 @@ class SegmentRoutingMapper(BaseFeatureMapper):
     # ========================================================================
 
     def get_interface_hmac(self, interface: str, policy: str) -> List[str]:
-        return self._sr() + ["interface", interface, "srv6", "hmac", policy]
+        return self._interface(interface) + ["srv6", "hmac", policy]
 
     def get_interface_hmac_delete(self, interface: str) -> List[str]:
-        return self._sr() + ["interface", interface, "srv6", "hmac"]
+        return self._interface(interface) + ["srv6", "hmac"]
 
     def get_interface_srv6(self, interface: str) -> List[str]:
-        return self._sr() + ["interface", interface, "srv6"]
+        return self._interface(interface) + ["srv6"]
 
     def get_interface_delete(self, interface: str) -> List[str]:
-        return self._sr() + ["interface", interface]
+        return self._interface(interface)
 
     # ========================================================================
     # Delete entire Segment Routing configuration
