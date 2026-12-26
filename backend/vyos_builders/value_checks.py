@@ -84,7 +84,9 @@ def bfd_profile_name(label: str, value: str) -> str:
 
 
 def secret(label: str, value: str) -> str:
-    """A password or key: set, every character printable, and no quote."""
+    """Free text the lab takes as one value: set, every character printable,
+    and no quote. Used for passwords, keys and other free text (the
+    salt-minion ``id`` and ``master-key``)."""
     if not value or not value.isprintable():
         raise ValueError(f"{label} must not be empty or contain control characters")
     return unquoted(label, value)

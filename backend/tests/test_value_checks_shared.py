@@ -13,19 +13,18 @@ The tests enumerate the project; the only hand-kept lists are the exemptions
 (each with its reason), the private names of removed copies and the sample
 arguments by parameter name.
 
-Limits of the regex scan: it reads a pattern written as a string literal in a ``re`` call, or as a module- or
-class-level string constant whose name a ``re`` call of a builder or mapper module is given. It does not read a
-pattern built at run time, or one that reaches the ``re`` call under another name (a local variable, an alias).
+Limits of the regex scan: it reads a pattern written as a string literal in a ``re`` call, and every module- or
+class-level string constant, given to ``re`` or not (capabilities may serve it). It does not read a pattern built
+at run time, or one a function keeps in a local variable.
 
 Limits of the function scans: one function is read at a time, so a check split over two functions is not seen;
-a character count (``len(x) > 255``) and an ``int()`` of a value the function does not test for digits are not
-copies to them. An inline membership test (``if value not in allowed: raise``) is not seen (filed as #2315).
+a number parsed by anything but ``int()`` of a value that comes from an argument, or tested with ``==`` / ``in``, and
+a length limit other than 255 / 256 are not copies. An inline ``if value not in allowed: raise`` is not seen (#2315).
 """
 
 import ast
 import functools
 import inspect
-import re
 from pathlib import Path
 from typing import Any, Callable, Dict, FrozenSet, Iterator, List, Optional, Set, Tuple, TypeGuard
 
@@ -155,31 +154,37 @@ def regex_names(source: str) -> Set[str]:
     return names
 
 
-def regex_patterns(source: str, names: FrozenSet[str] = frozenset()) -> Iterator[Tuple[int, str]]:
-    """Line and pattern of every regex the module spells out (see the limits in the file header).
-
-    ``names`` are the pattern names the ``re`` calls of other modules are given.
-    """
-    tree = _parsed(source)
+def _literal_patterns(tree: ast.Module) -> Iterator[Tuple[int, str]]:
+    """Line and pattern of every string literal a ``re`` call is given as its pattern."""
     for call in _regex_calls(tree):
         first = call.args[0]
         if isinstance(first, ast.Constant) and isinstance(first.value, str):
             yield call.lineno, first.value
-    named = regex_names(source) | names
-    for name, line, value in _string_constants(tree):
-        if name in named:
-            yield line, value
+
+
+def candidate_patterns(source: str) -> Iterator[Tuple[int, str]]:
+    """Line and text of everything in a builder or mapper module that may be a regex: the literals its
+    ``re`` calls are given and every module- or class-level string constant (see the limits in the file header)."""
+    tree = _parsed(source)
+    yield from _literal_patterns(tree)
+    for _name, line, value in _string_constants(tree):
+        yield line, value
 
 
 @functools.cache
 def shared_patterns() -> FrozenSet[str]:
-    return frozenset(normalised(pattern) for _, pattern in regex_patterns(SHARED.read_text()))
+    """What the shared module matches with: the literals of its ``re`` calls and the constants they are given."""
+    source = SHARED.read_text()
+    tree, named = _parsed(source), regex_names(source)
+    patterns = [pattern for _line, pattern in _literal_patterns(tree)]
+    patterns += [value for name, _line, value in _string_constants(tree) if name in named]
+    return frozenset(map(normalised, patterns))
 
 
-def copies_in(source: str, names: FrozenSet[str] = frozenset()) -> List[Tuple[int, str]]:
+def copies_in(source: str) -> List[Tuple[int, str]]:
     """Line and pattern of every regex in the source that the shared module compiles too."""
     shared = shared_patterns()
-    return [(line, pattern) for line, pattern in regex_patterns(source, names) if normalised(pattern) in shared]
+    return [(line, pattern) for line, pattern in candidate_patterns(source) if normalised(pattern) in shared]
 
 
 def project_modules() -> List[Path]:
@@ -193,12 +198,10 @@ def project_modules() -> List[Path]:
 
 
 def copied_patterns() -> List[Tuple[str, int, str]]:
-    sources = {path: path.read_text() for path in project_modules()}
-    names = frozenset(name for source in sources.values() for name in regex_names(source))
     return [
         (path.relative_to(BACKEND).as_posix(), line, pattern)
-        for path, source in sources.items()
-        for line, pattern in copies_in(source, names)
+        for path in project_modules()
+        for line, pattern in copies_in(path.read_text())
     ]
 
 
@@ -234,14 +237,20 @@ REMOVED_COPIES = [
     ('import re\n\ndef check(v):\n    return re.fullmatch(r"[A-Za-z0-9][-.A-Za-z0-9]*", v)\n', "[A-Za-z0-9][-.A-Za-z0-9]*"),
     ('import re\n\ndef check(v):\n    return re.match(r"(?:0|[1-9][0-9]{0,9})$", v)\n', "(?:0|[1-9][0-9]{0,9})$"),
     ('import re\n\ndef check(v):\n    return re.search(r"\\A([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}\\Z", v)\n', r"\A([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}\Z"),
+    # A constant no ``re`` call of the module is given: capabilities served it (policy-list ``name_pattern``),
+    # or another module matched with it (the DHCPv6 mapper constant the builder gave to ``re.fullmatch``).
+    ('ALPHANUMERIC_NAME = "[-_a-zA-Z0-9]+"\n', "[-_a-zA-Z0-9]+"),
+    ('class M:\n    NAME_PATTERN = r"[-_a-zA-Z0-9][\\w\\-\\.\\+]*"\n', r"[-_a-zA-Z0-9][\w\-\.\+]*"),
+    ('import re\nNAME = "^[-_a-zA-Z0-9]+$"\nOTHER = "x+"\n\ndef check(v):\n    return re.fullmatch(OTHER, v)\n', "^[-_a-zA-Z0-9]+$"),
 ]
-# Not a copy: another pattern, a pattern nothing matches with, another module's ``compile``.
+# Not a copy: another pattern, a constant that is no shared pattern or no string, a pattern a function
+# keeps in a local variable, another module's ``compile``.
 NOT_COPIES = [
     'import re\nX = re.compile(r"tun[0-9]+")\n',
     'import re\nX = re.compile(r"\\d{1,5}")\n',
     'import re\nX = re.compile(r"[-_a-zA-Z0-9]+\\.[a-z]+")\n',
     'import re\n\ndef check(v):\n    return re.fullmatch(r"[a-z0-9-]+", v)\n',
-    'import re\nNAME = "[-_a-zA-Z0-9]+"\nOTHER = "x+"\n\ndef check(v):\n    return re.fullmatch(OTHER, v)\n',
+    'NAME = "[-_a-zA-Z0-9]+ and more"\nLABEL = "name"\nLIMIT = 10\n',
     'import re\n\ndef check(v):\n    NAME = "[-_a-zA-Z0-9]+"\n    return re.fullmatch(NAME + "x", v)\n',
     'import re\nX = re.compile(PATTERN)\nY = other.compile(r"\\d{1,10}")\n',
 ]
@@ -430,31 +439,33 @@ def test_no_module_keeps_a_private_copy_of_a_shared_check():
 # 2b. No inline description check, no hand-written decimal check
 # ---------------------------------------------------------------------------
 
-DESCRIPTION_LIMIT, DESCRIPTION_LIMIT_NAME = 255, "DESCRIPTION_MAX_LENGTH"
-DIGIT_TESTS = ("isdigit", "isdecimal", "isnumeric")
+DESCRIPTION_LIMITS, DESCRIPTION_LIMIT_NAME = (255, 256), "DESCRIPTION_MAX_LENGTH"
+# The lab regex of a description leaf, as ``normalised`` spells it.
+DESCRIPTION_PATTERN = ".{0,255}"
 NUMBER_CHECKS = frozenset({"number", "padded_number"})
-# A pattern that is digits alone: digit classes, a literal 0, alternation, groups and counts.
-_DIGITS_ALONE = re.compile(r"(?:\\d|\[0-9\]|\[1-9\]|0|\||\(\?:|\(|\)|[+*?]|\{\d+(?:,\d*)?\})+")
+ORDERINGS = (ast.Lt, ast.LtE, ast.Gt, ast.GtE)
 
 
 def _is_description_bound(node: ast.expr) -> bool:
-    """The number 255, or the constant under its name (bare or as an attribute)."""
+    """The number 255 or 256, or the constant under its name (bare or as an attribute)."""
     if isinstance(node, ast.Constant):
-        return type(node.value) is int and node.value == DESCRIPTION_LIMIT
+        return type(node.value) is int and node.value in DESCRIPTION_LIMITS
     name = node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute) else None
     return name == DESCRIPTION_LIMIT_NAME
 
 
-def _is_encoded_length(node: ast.expr) -> bool:
-    """``len(<x>.encode(...))``."""
-    return (
-        isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Name)
-        and node.func.id == "len"
-        and len(node.args) == 1
-        and isinstance(node.args[0], ast.Call)
-        and isinstance(node.args[0].func, ast.Attribute)
-        and node.args[0].func.attr == "encode"
+def _is_length(node: ast.expr) -> bool:
+    """``len(<x>)``: a count of characters, or of bytes when ``<x>`` is encoded."""
+    return isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "len" and len(node.args) == 1
+
+
+def _has_description_pattern(node: ast.AST) -> bool:
+    """Whether a string in the node is the lab description regex."""
+    return any(
+        isinstance(inner, ast.Constant)
+        and isinstance(inner.value, str)
+        and normalised(inner.value) == DESCRIPTION_PATTERN
+        for inner in ast.walk(node)
     )
 
 
@@ -467,102 +478,113 @@ def _assigned(function: ast.FunctionDef) -> Iterator[Tuple[str, ast.expr]]:
             yield node.target.id, node.value
 
 
-def _comparisons(function: ast.FunctionDef) -> Iterator[List[ast.expr]]:
-    """The operands of every comparison in the function."""
+def _compared(function: ast.FunctionDef) -> Iterator[Tuple[ast.expr, ast.cmpop, ast.expr]]:
+    """Every pair of neighbours in the comparisons of the function, with the operator between them."""
     for node in ast.walk(function):
         if isinstance(node, ast.Compare):
-            yield [node.left, *node.comparators]
+            operands = [node.left, *node.comparators]
+            yield from zip(operands, node.ops, operands[1:])
+
+
+def _module_level_assignments(tree: ast.Module) -> Iterator[Tuple[str, ast.stmt]]:
+    """First target name and statement of every assignment in the module body or a class body."""
+    scopes: List[ast.AST] = [tree] + [node for node in ast.walk(tree) if isinstance(node, ast.ClassDef)]
+    for scope in scopes:
+        for node in getattr(scope, "body"):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AnnAssign) else []
+            names = [target.id for target in targets if isinstance(target, ast.Name)]
+            if names:
+                yield names[0], node
 
 
 def inline_description_checks(source: str) -> List[Tuple[int, str]]:
-    """Line and name of each function that compares the encoded length of a value (written in
-    the comparison or kept in a variable first) with the description limit, 255 or
-    ``DESCRIPTION_MAX_LENGTH`` on either side, and does not call the shared ``description``."""
+    """Line and name of each function that writes out the description rule and does not call the
+    shared ``description``: it compares a length (``len()`` of the value or of its encoded bytes,
+    written in the comparison or kept in a variable first) with 255, 256 or
+    ``DESCRIPTION_MAX_LENGTH`` on either side, or it holds the lab regex ``.{0,255}``. And line and
+    name of each module- or class-level assignment that holds that regex (a compiled pattern or its
+    text), in a module that does not import the shared ``description``."""
     tree = _parsed(source)
     imports = shared_imports(tree)
     found = []
+    if "description" not in imports.values():
+        found += [(node.lineno, name) for name, node in _module_level_assignments(tree) if _has_description_pattern(node)]
     for function in _functions(tree):
         if "description" in shared_uses(function, imports):
             continue
-        lengths = {name for name, value in _assigned(function) if _is_encoded_length(value)}
+        lengths = {name for name, value in _assigned(function) if _is_length(value)}
 
         def is_length(node: ast.expr) -> bool:
-            return _is_encoded_length(node) or (isinstance(node, ast.Name) and node.id in lengths)
+            return _is_length(node) or (isinstance(node, ast.Name) and node.id in lengths)
 
-        if any(
-            any(map(is_length, operands)) and any(map(_is_description_bound, operands))
-            for operands in _comparisons(function)
+        if _has_description_pattern(function) or any(
+            (is_length(left) and _is_description_bound(right)) or (_is_description_bound(left) and is_length(right))
+            for left, _operator, right in _compared(function)
         ):
             found.append((function.lineno, function.name))
     return found
 
 
-def _is_digit_pattern(node: ast.expr) -> bool:
-    return (
-        isinstance(node, ast.Constant)
-        and isinstance(node.value, str)
-        and _DIGITS_ALONE.fullmatch(normalised(node.value)) is not None
-    )
+def _mentions(node: ast.AST, names: Set[str]) -> bool:
+    return any(isinstance(inner, ast.Name) and inner.id in names for inner in ast.walk(node))
 
 
-def _digit_patterns(tree: ast.Module) -> Set[str]:
-    """Module-level names of compiled patterns that match digits alone."""
-    names = set()
-    for node in tree.body:
-        value = node.value if isinstance(node, (ast.Assign, ast.AnnAssign)) else None
-        if value is None or not _is_regex_call(value) or not _is_digit_pattern(value.args[0]):
+def _from_arguments(function: ast.FunctionDef) -> Set[str]:
+    """Names that hold an argument of the function (not a leading ``self`` / ``cls``) or a value made from one."""
+    taken = [argument.arg for argument in [*function.args.posonlyargs, *function.args.args, *function.args.kwonlyargs]]
+    names = set(taken[1:] if taken[:1] in (["self"], ["cls"]) else taken)
+    bindings: List[Tuple[Set[str], ast.expr]] = []
+    for node in ast.walk(function):
+        if isinstance(node, ast.Assign):
+            targets, value = node.targets, node.value
+        elif isinstance(node, (ast.AnnAssign, ast.AugAssign, ast.NamedExpr)) and node.value is not None:
+            targets, value = [node.target], node.value
+        elif isinstance(node, (ast.For, ast.comprehension)):
+            targets, value = [node.target], node.iter
+        else:
             continue
-        for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
-            if isinstance(target, ast.Name):
-                names.add(target.id)
+        bound = {inner.id for target in targets for inner in ast.walk(target) if isinstance(inner, ast.Name)}
+        bindings.append((bound, value))
+    grown = True
+    while grown:
+        grown = False
+        for bound, value in bindings:
+            if not bound <= names and _mentions(value, names):
+                names |= bound
+                grown = True
     return names
 
 
-def _digit_tested(function: ast.FunctionDef, patterns: Set[str]) -> List[str]:
-    """Dump of every expression the function tests for being digits: ``<x>.isdigit()`` (or
-    ``isdecimal`` / ``isnumeric``), ``re.fullmatch(<digits>, <x>)`` and ``<DIGITS>.fullmatch(<x>)``."""
-    tested = []
-    for node in ast.walk(function):
-        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
-            continue
-        if node.func.attr in DIGIT_TESTS and not node.args:
-            tested.append(node.func.value)
-        elif node.func.attr in REGEX_CALLS and node.func.attr != "compile":
-            owner = node.func.value
-            if isinstance(owner, ast.Name) and owner.id == "re" and len(node.args) >= 2:
-                first = node.args[0]
-                if _is_digit_pattern(first) or (isinstance(first, ast.Name) and first.id in patterns):
-                    tested.append(node.args[1])
-            elif isinstance(owner, ast.Name) and owner.id in patterns and node.args:
-                tested.append(node.args[0])
-    return [ast.dump(expression) for expression in tested]
-
-
-def _int_of(node: ast.expr) -> Optional[str]:
-    """Dump of ``<x>`` when the node is ``int(<x>)``."""
-    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "int" and len(node.args) == 1:
-        return ast.dump(node.args[0])
-    return None
-
-
 def hand_written_decimal_checks(source: str) -> List[Tuple[int, str]]:
-    """Line and name of each function that tests a value for digits, compares ``int()`` of the
-    same value (written in the comparison or kept in a variable first), and calls neither the
-    shared ``number`` nor ``padded_number``."""
+    """Line and name of each function that puts ``int()`` of an argument, or of a value made from
+    one (written in the comparison or kept in a variable first), in an ordering comparison with
+    something that is not such a number, and calls neither the shared ``number`` nor ``padded_number``."""
     tree = _parsed(source)
     imports = shared_imports(tree)
-    patterns = _digit_patterns(tree)
     found = []
     for function in _functions(tree):
         if shared_uses(function, imports) & NUMBER_CHECKS:
             continue
-        parsed = {name: _int_of(value) for name, value in _assigned(function)}
-        compared = {
-            parsed.get(operand.id) if isinstance(operand, ast.Name) else _int_of(operand)
-            for operands in _comparisons(function)
-            for operand in operands
-        }
-        if compared & set(_digit_tested(function, patterns)):
+        derived = _from_arguments(function)
+
+        def is_int(node: ast.expr) -> bool:
+            return (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id == "int"
+                and len(node.args) == 1
+                and _mentions(node.args[0], derived)
+            )
+
+        numbers = {name for name, value in _assigned(function) if is_int(value)}
+
+        def is_number(node: ast.expr) -> bool:
+            return is_int(node) or (isinstance(node, ast.Name) and node.id in numbers)
+
+        if any(
+            isinstance(operator, ORDERINGS) and is_number(left) != is_number(right)
+            for left, operator, right in _compared(function)
+        ):
             found.append((function.lineno, function.name))
     return found
 
@@ -601,6 +623,18 @@ def ranged(value, key):
         raise ValueError("out of range")
     return value
 """
+BETA_WIREGUARD_DESCRIPTION = """
+import re
+
+DESCRIPTION_MAX = 255
+_DESCRIPTION = re.compile(r".{0,255}")
+_PEER_NAME = re.compile(r"[^ ]{1,100}")
+
+def _text(value):
+    if not _DESCRIPTION.fullmatch(value):
+        raise ValueError(f"Description must be at most {DESCRIPTION_MAX} characters on one line")
+    return value
+"""
 WRITTEN_OUT_CHECKS: List[Tuple[str, Callable[[str], List[Tuple[int, str]]], str, List[str]]] = [
     ("dhcpv6 description on beta", inline_description_checks, BETA_DHCPV6_DESCRIPTION, ["set_network_description"]),
     (
@@ -627,6 +661,37 @@ WRITTEN_OUT_CHECKS: List[Tuple[str, Callable[[str], List[Tuple[int, str]]], str,
         f"from {SHARED_MODULE} import description, unquoted\n\ndef check(value):\n"
         "    if len(value.encode()) > 255:\n        raise ValueError\n    return unquoted('description', value)\n",
         ["check"],
+    ),
+    (
+        "description by its character count",
+        inline_description_checks,
+        "def check(value):\n    if len(value) > 255:\n        raise ValueError\n",
+        ["check"],
+    ),
+    (
+        "description by a character count of 256, the limit first",
+        inline_description_checks,
+        "def check(value):\n    if 256 <= len(value):\n        raise ValueError\n",
+        ["check"],
+    ),
+    (
+        "description character count against the named limit",
+        inline_description_checks,
+        "def check(value):\n    count = len(value)\n    return count <= DESCRIPTION_MAX_LENGTH\n",
+        ["check"],
+    ),
+    ("wireguard description on beta, under another function name", inline_description_checks, BETA_WIREGUARD_DESCRIPTION, ["_DESCRIPTION"]),
+    (
+        "the description regex in the call",
+        inline_description_checks,
+        "import re\n\ndef check(value):\n    if not re.fullmatch(r'^.{0,255}$', value):\n        raise ValueError\n",
+        ["check"],
+    ),
+    (
+        "the description regex as a class constant",
+        inline_description_checks,
+        'class M:\n    DESCRIPTION_PATTERN: str = ".{0,255}"\n',
+        ["DESCRIPTION_PATTERN"],
     ),
     ("system protocol on beta", hand_written_decimal_checks, BETA_SYSTEM_PROTOCOL, ["_protocol"]),
     ("system range check", hand_written_decimal_checks, SYSTEM_IN_RANGE, ["_in_range"]),
@@ -662,8 +727,46 @@ WRITTEN_OUT_CHECKS: List[Tuple[str, Callable[[str], List[Tuple[int, str]]], str,
         "    if v.isdigit() and int(v) <= 255:\n        return v\n    return choice('protocol', v, names)\n",
         ["check"],
     ),
+    (
+        "an int with no digit test, the bounds in a chain",
+        hand_written_decimal_checks,
+        "def check(value):\n    if not 1 <= int(value) <= 65535:\n        raise ValueError('port')\n    return value\n",
+        ["check"],
+    ),
+    (
+        "an int with no digit test, in two comparisons",
+        hand_written_decimal_checks,
+        "def check(v):\n    n = int(v)\n    if n < 1 or 65535 < n:\n        raise ValueError\n",
+        ["check"],
+    ),
+    (
+        "an int of a value made from the argument",
+        hand_written_decimal_checks,
+        "def check(self, value):\n    port = value.strip()\n    return int(port) <= self.limit\n",
+        ["check"],
+    ),
+    (
+        "qos class id, an argument named cls",
+        hand_written_decimal_checks,
+        "class M:\n    def _class_table(self, ptype, cls):\n        lo, hi = self.class_id_ranges()[ptype]\n"
+        "        if not lo <= int(cls) <= hi:\n            raise ValueError\n",
+        ["_class_table"],
+    ),
+    (
+        "an int of a part of the argument",
+        hand_written_decimal_checks,
+        "import re\n\ndef check(v):\n    return re.fullmatch(r'tun[0-9]+', v) and int(v[3:]) < 5\n",
+        ["check"],
+    ),
+    (
+        "an int of each part of the argument",
+        hand_written_decimal_checks,
+        "def check(v):\n    for part in v.split(','):\n        if int(part) > 4094:\n            raise ValueError\n",
+        ["check"],
+    ),
 ]
-# Not a written-out check: the shared function is called, the limit or the value is another one, or nothing is compared.
+# Not a written-out check: the shared function is called, the limit or the value is another one, or nothing is
+# compared with a bound.
 NOT_WRITTEN_OUT: List[Tuple[str, Callable[[str], List[Tuple[int, str]]], str]] = [
     (
         "the shared description beside a length",
@@ -692,17 +795,37 @@ NOT_WRITTEN_OUT: List[Tuple[str, Callable[[str], List[Tuple[int, str]]], str]] =
         "    if v.isdecimal() and int(v) >= 0:\n        return _strict('protocol', v, BOUNDS)\n    return v\n",
     ),
     ("a digit test with no bound", hand_written_decimal_checks, "def check(v):\n    return v if v.isdigit() else None\n"),
+    ("an int that is only converted", hand_written_decimal_checks, "def check(v):\n    return str(int(v))\n"),
     (
-        "int of another value",
+        "two parsed numbers compared with each other",
         hand_written_decimal_checks,
-        "def check(v, other):\n    return v.isdigit() and int(other) < 5\n",
+        "def check(v):\n    ends = v.split('-')\n    first = int(ends[0])\n"
+        "    if first > int(ends[-1]):\n        raise ValueError\n    return v\n",
     ),
     (
-        "a pattern that is not digits alone",
+        "a length compared with a bound",
         hand_written_decimal_checks,
-        "import re\n\ndef check(v):\n    return re.fullmatch(r'tun[0-9]+', v) and int(v[3:]) < 5\n",
+        "def check(v):\n    if len(v.split('-')) > 2 or len(v) < int('1'):\n        raise ValueError\n    return int(v)\n",
     ),
-    ("an int with no digit test", hand_written_decimal_checks, "def check(v):\n    return int(v) < 5\n"),
+    (
+        "an int of a value that is no argument",
+        hand_written_decimal_checks,
+        "class M:\n    def check(self, v):\n        return int(self.limit) > 5 and int(LIMIT) < 9\n\n"
+        "    @classmethod\n    def bound(cls, v):\n        return int(cls.limit) > 5\n",
+    ),
+    ("a parsed number tested for one value", hand_written_decimal_checks, "def check(v):\n    return int(v) == 0\n"),
+    ("a length compared with another number", inline_description_checks, "def check(v):\n    return len(v) > 100 or len(v) < 254\n"),
+    (
+        "a regex with another count",
+        inline_description_checks,
+        "import re\n_CONTACT = re.compile(r'.{1,255}')\n\ndef check(v):\n    return re.fullmatch(r'.{0,100}', v)\n",
+    ),
+    (
+        "the description regex beside the shared description",
+        inline_description_checks,
+        f"from {SHARED_MODULE} import description\n\nDESCRIPTION_PATTERN = '.{{0,255}}'\n\ndef check(value):\n"
+        "    return description(value)\n",
+    ),
 ]
 
 
@@ -1039,11 +1162,3 @@ def test_routing_interface_name_is_checked(feature, version, cls, name):
     assert path is not None, f"{cls}.{name} takes an interface but returns no path"
     assert path[0] == ROUTING_ROOT and GOOD_NAME in path
     assert unchecked(method, values, takes) == [], f"{cls}.{name} does not refuse these names with the shared text"
-
-
-def test_a_constant_another_module_matches_with_is_read():
-    """The DHCPv6 copy: the mapper module held the pattern, the builder module gave it to ``re.fullmatch``."""
-    holder = 'NAME_PATTERN = r"[-_a-zA-Z0-9][\\w\\-\\.\\+]*"\n'
-    user = "import re\nfrom holder import NAME_PATTERN\n\ndef check(v):\n    return re.fullmatch(NAME_PATTERN, v, re.ASCII)\n"
-    assert copies_in(holder) == []
-    assert copies_in(holder, frozenset(regex_names(user))) == [(1, r"[-_a-zA-Z0-9][\w\-\.\+]*")]
