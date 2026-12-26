@@ -696,8 +696,9 @@ def grant_feature_rows(role: Optional[str], rows: Any) -> List[Dict[str, Any]]:
     return held
 
 
-# Which role a user is shown with when several grants reach one instance. EDITOR is the
-# deprecated name of OPERATOR.
+# Which role wins when several grants or SSO rules reach one instance: the role the instance
+# list shows a user with, and the role the SSO merge stores for the merged grant (the rows of
+# each rule are read under its own role before that). EDITOR is the deprecated name of OPERATOR.
 GRANT_ROLE_RANK = {"ADMIN": 3, "OPERATOR": 2, "EDITOR": 2, "VIEWER": 1}
 
 
