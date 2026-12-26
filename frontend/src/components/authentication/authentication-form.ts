@@ -14,6 +14,7 @@ import {
   type WellKnownProvider,
 } from "@/lib/api/oauth";
 import { readSiteInstances, type SiteInstances } from "@/lib/api/site-instances";
+import { getFlatFeatureCategories, isBinaryFeature } from "@/lib/feature-permissions";
 import type { FeaturePermsMap } from "./FeaturePermissionTree";
 import type { InstanceOption, SiteOption, TargetType } from "./TargetSelector";
 
@@ -302,16 +303,42 @@ export function grantUsesFeatures(role: InstanceRoleValue): boolean {
   return role === "OPERATOR" || role === "VIEWER";
 }
 
+/** A VIEWER grant is read-only: the backend refuses an edit row for one, and reads a stored one as view. */
+export function grantIsReadOnly(role: InstanceRoleValue): boolean {
+  return role === "VIEWER";
+}
+
+/** Whether the feature tree offers a feature: a read-only grant cannot hold an "Allow" feature. */
+export function grantOffersFeature(feature: string, readOnly: boolean): boolean {
+  return !(readOnly && isBinaryFeature(feature));
+}
+
+/**
+ * The tree's "all view" and "all edit" presets. "All view" leaves out the "Allow" features: they
+ * have no view level, so a view row for one would show as allowed and allow nothing.
+ */
+export function presetFeaturePerms(mode: "view" | "edit"): FeaturePermsMap {
+  const features = getFlatFeatureCategories().flatMap((category) => category.items.map((item) => item.feature as string));
+  if (mode === "edit") return Object.fromEntries(features.map((feature) => [feature, { canEdit: true, canView: true }]));
+  return Object.fromEntries(
+    features.filter((feature) => !isBinaryFeature(feature)).map((feature) => [feature, { canEdit: false, canView: true }]),
+  );
+}
+
 /**
  * The feature list a save sends: the ticked features, and an empty list for ADMIN. The list is
  * always sent, never left out: the role mapping update keeps the stored set for a missing one, so
- * a grant changed to ADMIN would keep its old features.
+ * a grant changed to ADMIN would keep its old features. A read-only grant sends every ticked
+ * feature as a view row and none of the "Allow" features, whatever was ticked under another role.
  */
 export function grantFeatures(role: InstanceRoleValue, perms: FeaturePermsMap): GrantFeature[] {
   if (!grantUsesFeatures(role)) return [];
+  const readOnly = grantIsReadOnly(role);
   return Object.entries(perms)
-    .filter(([, perm]) => perm.canEdit || perm.canView)
-    .map(([feature, perm]) => ({ feature, canEdit: perm.canEdit, canView: perm.canView }));
+    .filter(([feature, perm]) => (perm.canEdit || perm.canView) && grantOffersFeature(feature, readOnly))
+    .map(([feature, perm]) =>
+      readOnly ? { feature, canEdit: false, canView: true } : { feature, canEdit: perm.canEdit, canView: perm.canView },
+    );
 }
 
 /** The editor's tree state for a seed's features. */

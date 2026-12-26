@@ -28,6 +28,7 @@ import { TargetSelector, type InstanceOption, type SiteOption, type TargetType }
 import {
   featurePermsFrom,
   grantFeatures,
+  grantIsReadOnly,
   grantUsesFeatures,
   takenTargetIds,
   type GrantChoice,
@@ -174,6 +175,7 @@ export function GrantEditor({
             onChange={setPerms}
             labelledBy="grant-features"
             disabled={saving || choiceLocked}
+            readOnly={grantIsReadOnly(role)}
           />
         </div>
       )}

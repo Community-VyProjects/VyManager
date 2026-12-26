@@ -22,6 +22,7 @@ import asyncpg
 from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel
 
+from rbac_permissions import grant_feature_rows
 from sso_jwt_verify import (
     TokenInvalid,
     VerificationUnavailable,
@@ -108,7 +109,9 @@ def _build_grants(matched: List[dict], key: str) -> List[dict]:
         role = rule.get("instanceRole")
         if not ident or not role:
             continue
-        perms = rule.get("featurePermissions") or []
+        # As a grant of this rule's own role holds them, before the rules of one target are
+        # merged: the edit rows of a read-only rule must not become write under another's role.
+        perms = grant_feature_rows(role, rule.get("featurePermissions"))
         cur = by_id.get(ident)
         if not cur:
             by_id[ident] = {"id": ident, "instanceRole": role,

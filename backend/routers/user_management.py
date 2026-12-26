@@ -17,6 +17,8 @@ import httpx
 
 from rbac_permissions import (
     get_user_permissions,
+    grant_role_is_read_only,
+    grant_row_flags,
 )
 from fastapi_permissions import require_super_admin
 
@@ -96,6 +98,24 @@ class AssignUserRequest(BaseModel):
     site_ids: List[str] = []      # Whole sites (cover all instances, incl. future)
     role: str  # InstanceRole: ADMIN, OPERATOR, or VIEWER
     feature_permissions: Optional[List[FeaturePermissionItem]] = None  # Only for OPERATOR/VIEWER
+
+
+async def _grant_feature_items(conn: asyncpg.Connection, role: str, assignment_id: str) -> List[FeaturePermissionItem]:
+    """The feature rows of one grant, as a grant of its role holds them."""
+    rows = await conn.fetch(
+        """
+        SELECT feature, "canEdit", "canView"
+        FROM user_feature_permissions
+        WHERE "userInstanceRoleId" = $1
+        ORDER BY feature
+        """,
+        assignment_id,
+    )
+    items = []
+    for row in rows:
+        can_edit, can_view = grant_row_flags(role, row["canEdit"], row["canView"])
+        items.append(FeaturePermissionItem(feature=row["feature"], can_edit=can_edit, can_view=can_view))
+    return items
 
 
 class InstanceUserListItem(BaseModel):
@@ -272,24 +292,7 @@ async def get_user_assignments(request: Request, user_id: str, conn: asyncpg.Con
 
     result = []
     for assignment in assignments:
-        # Get feature permissions for this assignment
-        feature_perms = await conn.fetch(
-            """
-            SELECT feature, "canEdit" as can_edit, "canView" as can_view
-            FROM user_feature_permissions
-            WHERE "userInstanceRoleId" = $1
-            """,
-            assignment["id"]
-        )
-
-        permissions = [
-            FeaturePermissionItem(
-                feature=fp["feature"],
-                can_edit=fp["can_edit"],
-                can_view=fp["can_view"]
-            )
-            for fp in feature_perms
-        ]
+        permissions = await _grant_feature_items(conn, assignment["role"], assignment["id"])
 
         result.append(UserInstanceAssignment(
             id=assignment["id"],
@@ -515,6 +518,8 @@ async def assign_user_to_instances(request: Request, body: AssignUserRequest, co
     # Validate role
     if body.role not in ["ADMIN", "OPERATOR", "VIEWER"]:
         raise HTTPException(status_code=400, detail="role must be ADMIN, OPERATOR, or VIEWER")
+    if grant_role_is_read_only(body.role) and any(perm.can_edit for perm in body.feature_permissions or []):
+        raise HTTPException(status_code=400, detail=f"A {body.role} grant is read-only: none of its features can have can_edit set")
 
     # Verify user exists
     user_exists = await conn.fetchval("SELECT id FROM users WHERE id = $1", body.user_id)
@@ -710,25 +715,7 @@ async def get_instance_users(request: Request, instance_id: str, conn: asyncpg.C
 
         # For OPERATOR/VIEWER roles, fetch feature permissions
         if role in ["OPERATOR", "VIEWER"]:
-            perms_data = await conn.fetch(
-                """
-                SELECT feature, "canEdit" as can_edit, "canView" as can_view
-                FROM user_feature_permissions
-                WHERE "userInstanceRoleId" = $1
-                ORDER BY feature
-                """,
-                user["assignment_id"]
-            )
-
-            if perms_data:
-                feature_permissions = [
-                    FeaturePermissionItem(
-                        feature=perm["feature"],
-                        can_edit=perm["can_edit"],
-                        can_view=perm["can_view"]
-                    )
-                    for perm in perms_data
-                ]
+            feature_permissions = await _grant_feature_items(conn, role, user["assignment_id"]) or None
 
         result.append(InstanceUserListItem(
             user_id=user["user_id"],

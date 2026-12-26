@@ -12,7 +12,7 @@ Administration of VyManager itself — users, tokens, single sign-on — lives i
 
 ## User management
 
-The Users tab lists VyManager accounts with their global role (ADMIN or VIEWER), instance count, and create/edit/delete dialogs. **Manage Access** per user sets the global role and, for viewers, the instance and site grants: whole-site or per-instance, with an instance role (Admin, Operator, Viewer) and — for Operator/Viewer — the feature-by-feature permission set. Grants support bulk edit and delete. Grants that came from SSO role mapping are shown locked; they are managed in the provider's role mapping instead.
+The Users tab lists VyManager accounts with their global role (ADMIN or VIEWER), instance count, and create/edit/delete dialogs. **Manage Access** per user sets the global role and, for viewers, the instance and site grants: whole-site or per-instance, with an instance role (Admin, Operator, Viewer) and — for Operator/Viewer — the feature-by-feature permission set. A Viewer grant is view-only: it has no Edit column and cannot hold the SSH console or live monitoring, which need an Operator grant. Grants support bulk edit and delete. Grants that came from SSO role mapping are shown locked; they are managed in the provider's role mapping instead.
 
 The Instances tab is a read-only overview of all instances grouped by site, with a per-instance view of who has access.
 

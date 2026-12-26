@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { WELL_KNOWN_PROVIDERS, type OAuthProviderConfig, type RoleMapping } from "@/lib/api/oauth";
+import { getFlatFeatureCategories } from "@/lib/feature-permissions";
 import {
   SITE_ROLE_NONE,
   addableProviders,
@@ -9,11 +10,14 @@ import {
   discoveryExample,
   featurePermsFrom,
   grantFeatures,
+  grantIsReadOnly,
+  grantOffersFeature,
   grantTargetListed,
   grantTargets,
   grantUsesFeatures,
   groupNames,
   mappingGrantSeed,
+  presetFeaturePerms,
   providerConfirmSubjectPresent,
   providerCreateInput,
   providerDraftFrom,
@@ -428,7 +432,68 @@ describe("the grant editor's choice", () => {
     const perms = featurePermsFrom(features);
     assert.deepEqual(perms, { FIREWALL: { canEdit: true, canView: true }, NAT: { canEdit: false, canView: true } });
     assert.deepEqual(grantFeatures("OPERATOR", perms), features);
-    assert.deepEqual(grantFeatures("VIEWER", perms), features);
+  });
+
+  it("sends a read-only grant as view rows alone, whatever was ticked under another role", () => {
+    assert.equal(grantIsReadOnly("VIEWER"), true);
+    assert.equal(grantIsReadOnly("OPERATOR"), false);
+    assert.equal(grantIsReadOnly("ADMIN"), false);
+    const ticked = {
+      FIREWALL: { canEdit: true, canView: true },
+      NAT: { canEdit: false, canView: true },
+      // An edit row without view, as the API can hold one.
+      SNMP: { canEdit: true, canView: false },
+      VRF: { canEdit: false, canView: false },
+      // The "Allow" features, as their toggle sets them and as a view preset once left them.
+      SSH_CONSOLE: { canEdit: true, canView: true },
+      MONITORING: { canEdit: false, canView: true },
+    };
+    assert.deepEqual(grantFeatures("VIEWER", ticked), [
+      { feature: "FIREWALL", canEdit: false, canView: true },
+      { feature: "NAT", canEdit: false, canView: true },
+      { feature: "SNMP", canEdit: false, canView: true },
+    ]);
+    // The same ticks under OPERATOR are sent as they are.
+    assert.deepEqual(grantFeatures("OPERATOR", ticked), [
+      { feature: "FIREWALL", canEdit: true, canView: true },
+      { feature: "NAT", canEdit: false, canView: true },
+      { feature: "SNMP", canEdit: true, canView: false },
+      { feature: "SSH_CONSOLE", canEdit: true, canView: true },
+      { feature: "MONITORING", canEdit: false, canView: true },
+    ]);
+  });
+
+  it("offers a read-only grant every feature but the Allow ones", () => {
+    const binary = getFlatFeatureCategories().flatMap((category) => category.items.filter((item) => item.binary).map((item) => item.feature as string));
+    assert.deepEqual([...binary].sort(), ["MONITORING", "SSH_CONSOLE"]);
+    for (const category of getFlatFeatureCategories()) {
+      for (const item of category.items) {
+        assert.equal(grantOffersFeature(item.feature, false), true, item.feature);
+        assert.equal(grantOffersFeature(item.feature, true), !item.binary, item.feature);
+      }
+    }
+  });
+
+  it("presets every feature for edit, and every feature with a view level for view", () => {
+    const all = getFlatFeatureCategories().flatMap((category) => category.items);
+    const edit = presetFeaturePerms("edit");
+    assert.deepEqual(Object.keys(edit).sort(), all.map((item) => item.feature as string).sort());
+    for (const perm of Object.values(edit)) assert.deepEqual(perm, { canEdit: true, canView: true });
+    const view = presetFeaturePerms("view");
+    assert.deepEqual(Object.keys(view).sort(), all.filter((item) => !item.binary).map((item) => item.feature as string).sort());
+    for (const perm of Object.values(view)) assert.deepEqual(perm, { canEdit: false, canView: true });
+    // What a read-only grant sends of the edit preset is the view preset.
+    assert.deepEqual(featurePermsFrom(grantFeatures("VIEWER", edit)), view);
+  });
+
+  it("shows a read-only grant a tree without the edit column, the edit preset and the Allow features", () => {
+    const editor = readFileSync("src/components/authentication/GrantEditor.tsx", "utf8");
+    assert.match(editor, /<FeaturePermissionTree\b[^>]*\breadOnly=\{grantIsReadOnly\(role\)\}/);
+    const tree = readFileSync("src/components/authentication/FeaturePermissionTree.tsx", "utf8");
+    assert.match(tree, /\{!readOnly && \(\s*<Button\b[^>]*onClick=\{\(\) => applyAll\("edit"\)\}/);
+    assert.match(tree, /\{!readOnly && \(\s*<label\b[^>]*>\s*<Checkbox\s+checked=\{p\.canEdit\}/);
+    assert.match(tree, /grantOffersFeature\(i\.feature, readOnly\) &&/);
+    assert.match(tree, /onChange\(mode === "clear" \? \{\} : presetFeaturePerms\(mode\)\)/);
   });
 
   it("leaves out a feature with nothing ticked", () => {

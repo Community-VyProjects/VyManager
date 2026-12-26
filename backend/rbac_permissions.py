@@ -7,8 +7,8 @@ Permission Resolution:
 1. Get all user's roles for the instance (from user_instance_roles table)
 2. For each role, determine permissions:
    - ADMIN on the instance: WRITE on every VyOS feature of it
-   - Any other role: the rows of user_feature_permissions for that grant;
-     the rows of a VIEWER grant give READ at most
+   - Any other role: the rows of user_feature_permissions for that grant,
+     as `grant_row_flags` reads them: a VIEWER grant gives READ at most
 3. Combine permissions (WRITE > READ > NONE)
 4. Apply special rules (WRITE on CONFIGURATION implies READ on the features a save shows)
 5. Pass each parent feature's permission, granted or implied, on to its children
@@ -17,7 +17,7 @@ of the instance's organization while organization enforcement is on.
 """
 
 from contextlib import asynccontextmanager
-from typing import Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 from enum import Enum
 import asyncpg
 
@@ -655,6 +655,36 @@ _INSTANCE_ADMIN_FEATURES = [
 ]
 
 
+# The grant roles that are read-only: their feature rows never give WRITE.
+READ_ONLY_GRANT_ROLES = frozenset({"VIEWER"})
+
+
+def grant_role_is_read_only(role: Optional[str]) -> bool:
+    """Whether a grant of `role` is read-only. What stores a grant refuses an edit row for one."""
+    return role in READ_ONLY_GRANT_ROLES
+
+
+def grant_row_flags(role: Optional[str], can_edit: Any, can_view: Any) -> Tuple[bool, bool]:
+    """The (edit, view) one feature row stands for in a grant of `role`.
+
+    Everything that reads a stored row goes through here (the resolver, the grant
+    lists, the SSO rules), so a row of a read-only grant that was stored with
+    canEdit counts as a view row everywhere and needs no migration.
+    """
+    if grant_role_is_read_only(role):
+        return False, bool(can_edit or can_view)
+    return bool(can_edit), bool(can_view)
+
+
+def grant_feature_rows(role: Optional[str], rows: Any) -> List[Dict[str, Any]]:
+    """`rows` (dicts with feature, canEdit and canView) as a grant of `role` holds them."""
+    held = []
+    for row in rows or []:
+        can_edit, can_view = grant_row_flags(role, row.get("canEdit"), row.get("canView"))
+        held.append({**row, "canEdit": can_edit, "canView": can_view})
+    return held
+
+
 async def _apply_instance_grant(conn, role, assignment_id, permissions):
     """Merge one user_instance_roles grant into `permissions` (upgrade-only,
     so the most-privileged of an instance grant and a whole-site grant wins)."""
@@ -675,10 +705,10 @@ async def _apply_instance_grant(conn, role, assignment_id, permissions):
             feature = FeatureGroup(fp["feature"])
         except ValueError:
             continue
-        # A VIEWER grant is read-only, whatever its rows store.
-        if fp["canEdit"] and role != "VIEWER":
+        can_edit, can_view = grant_row_flags(role, fp["canEdit"], fp["canView"])
+        if can_edit:
             permissions[feature] = PermissionLevel.WRITE
-        elif (fp["canView"] or fp["canEdit"]) and permissions[feature] != PermissionLevel.WRITE:
+        elif can_view and permissions[feature] != PermissionLevel.WRITE:
             permissions[feature] = PermissionLevel.READ
 
 

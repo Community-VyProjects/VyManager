@@ -11,7 +11,7 @@ import secrets
 import string
 import uuid
 from datetime import datetime
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -19,6 +19,7 @@ from pydantic import BaseModel
 
 from org_scope import org_conn, org_conn_admin
 from fastapi_permissions import require_super_admin
+from rbac_permissions import grant_feature_rows, grant_role_is_read_only
 
 router = APIRouter(prefix="/oauth-config", tags=["oauth-config"])
 
@@ -35,6 +36,14 @@ def _new_id() -> str:
     return "orm_" + "".join(secrets.choice(_ID_ALPHABET) for _ in range(24))
 
 
+class FeaturePermissionRule(BaseModel):
+    """One feature of a rule's instance or site grant."""
+
+    feature: str
+    canEdit: bool
+    canView: bool
+
+
 class RoleMappingInput(BaseModel):
     """Create/update body. Every field is optional so PUT can patch a subset;
     create enforces the required shape through _validate_grant."""
@@ -44,19 +53,17 @@ class RoleMappingInput(BaseModel):
     instanceId: Optional[str] = None
     siteId: Optional[str] = None
     instanceRole: Optional[str] = None
-    featurePermissions: Optional[Any] = None
+    featurePermissions: Optional[List[FeaturePermissionRule]] = None
     priority: Optional[int] = None
 
 
 def _serialize(row: asyncpg.Record) -> Dict[str, Any]:
     """Shape a row to the RoleMapping the frontend expects (camelCase keys,
     parsed featurePermissions, ISO timestamps)."""
-    fp = row["featurePermissions"]
-    if isinstance(fp, str):
-        try:
-            fp = json.loads(fp)
-        except (ValueError, TypeError):
-            fp = None
+    fp = _stored_rows(row["featurePermissions"])
+    if isinstance(fp, list) and all(isinstance(rule, dict) for rule in fp):
+        # As the grant holds them: a read-only role shows no edit row, also one stored earlier.
+        fp = grant_feature_rows(row["instanceRole"], fp)
     created = row["createdAt"]
     updated = row["updatedAt"]
     return {
@@ -74,11 +81,21 @@ def _serialize(row: asyncpg.Record) -> Dict[str, Any]:
     }
 
 
-def _fp_bind(value: Any) -> Optional[str]:
+def _stored_rows(value: Any) -> Any:
+    """The featurePermissions column parsed (asyncpg hands jsonb over as text); None when unreadable."""
+    if isinstance(value, str):
+        try:
+            return json.loads(value)
+        except (ValueError, TypeError):
+            return None
+    return value
+
+
+def _fp_bind(value: Optional[List[FeaturePermissionRule]]) -> Optional[str]:
     """Bind featurePermissions as JSON text for a jsonb column (NULL when absent)."""
     if value is None:
         return None
-    return value if isinstance(value, str) else json.dumps(value)
+    return json.dumps([rule.model_dump() for rule in value])
 
 
 async def _require_provider(conn: asyncpg.Connection, provider_id: str) -> None:
@@ -95,6 +112,7 @@ async def _validate_grant(
     instance_id: Optional[str],
     site_id: Optional[str],
     instance_role: Optional[str],
+    feature_rows: Any,
 ) -> Optional[str]:
     """Return an error string if the grant shape is invalid, otherwise None."""
     if not claim_value or not isinstance(claim_value, str):
@@ -107,6 +125,10 @@ async def _validate_grant(
         return "A grant targets an instance or a site, not both"
     if (instance_id or site_id) and not instance_role:
         return "instanceRole is required for an instance/site grant"
+    if grant_role_is_read_only(instance_role) and any(
+        isinstance(row, dict) and row.get("canEdit") for row in feature_rows or []
+    ):
+        return f"A {instance_role} grant is read-only: none of its featurePermissions can have canEdit set"
     if not site_role and not instance_id and not site_id:
         return "A rule must grant a site role and/or an instance/site role"
     if site_id and not await conn.fetchval("SELECT 1 FROM sites WHERE id = $1", site_id):
@@ -154,8 +176,10 @@ async def create_role_mapping(
     instance_role = body.instanceRole or None
     priority = body.priority if isinstance(body.priority, int) else 0
 
+    feature_permissions = _fp_bind(body.featurePermissions)
     error = await _validate_grant(
-        conn, body.claimValue, site_role, instance_id, site_id, instance_role
+        conn, body.claimValue, site_role, instance_id, site_id, instance_role,
+        _stored_rows(feature_permissions),
     )
     if error:
         raise HTTPException(status_code=400, detail=error)
@@ -178,7 +202,7 @@ async def create_role_mapping(
             instance_id,
             site_id,
             instance_role,
-            _fp_bind(body.featurePermissions),
+            feature_permissions,
             priority,
         )
     except asyncpg.UniqueViolationError:
@@ -206,13 +230,6 @@ async def update_role_mapping(
     if not existing or existing["providerId"] != provider_id:
         raise HTTPException(status_code=404, detail="Mapping not found")
 
-    if body.siteRole and body.siteRole not in _SITE_ROLES:
-        raise HTTPException(status_code=400, detail=f"Invalid siteRole: {body.siteRole}")
-    if body.instanceRole and body.instanceRole not in _INSTANCE_ROLES:
-        raise HTTPException(
-            status_code=400, detail=f"Invalid instanceRole: {body.instanceRole}"
-        )
-
     claim_value = body.claimValue if body.claimValue is not None else existing["claimValue"]
     site_role = (body.siteRole or None) if body.siteRole is not None else existing["siteRole"]
     instance_id = (
@@ -232,6 +249,14 @@ async def update_role_mapping(
         if body.featurePermissions is not None
         else existing["featurePermissions"]
     )
+    # The rule as it will be stored, checked whole: a field left unset keeps a value the changed
+    # ones may not go with (a role changed to a read-only one over stored edit rows).
+    error = await _validate_grant(
+        conn, claim_value, site_role, instance_id, site_id, instance_role,
+        _stored_rows(feature_permissions),
+    )
+    if error:
+        raise HTTPException(status_code=400, detail=error)
 
     try:
         row = await conn.fetchrow(
