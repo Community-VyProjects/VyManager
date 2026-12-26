@@ -810,7 +810,7 @@ export default function SitesPage() {
         )}
 
         {/* Right Main Content - Instances */}
-        <div className="flex-1 flex flex-col">
+        <div className={cn("flex-1 flex flex-col", shownSection !== "sites" && "min-w-0")}>
           {shownSection === "sites" && selectedSite ? (
             <>
               {/* Header */}
