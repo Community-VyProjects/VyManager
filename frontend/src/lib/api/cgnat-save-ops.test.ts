@@ -5,7 +5,7 @@ import {
   externalPoolProblem,
   internalPoolOps,
   internalPoolProblem,
-  internalPoolWithPending,
+  internalPoolWithDraft,
   isCGNATRange,
   logAllocationOps,
   nextCGNATRuleNumber,
@@ -157,10 +157,10 @@ describe("internal pool problems", () => {
 describe("internal pool add box", () => {
   it("merges the typed range once, trimmed, and ignores a blank or listed one", () => {
     const fields = internalFields(INTERNAL);
-    assert.deepEqual(internalPoolWithPending({ ...fields, ranges: ["100.64.0.0/24"] }, " 100.64.1.0/24 ").ranges, ["100.64.0.0/24", "100.64.1.0/24"]);
-    assert.deepEqual(internalPoolWithPending(fields, "  "), fields);
-    assert.deepEqual(internalPoolWithPending({ ...fields, ranges: ["100.64.0.0/24"] }, "100.64.0.0/24 ").ranges, ["100.64.0.0/24"]);
-    assert.deepEqual(internalPoolProblem(internalPoolWithPending({ ...fields, ranges: [] }, "100.64.0.0/40"), null), { key: "rangeInvalid", values: { range: "100.64.0.0/40" } });
+    assert.deepEqual(internalPoolWithDraft({ ...fields, ranges: ["100.64.0.0/24"] }, " 100.64.1.0/24 ").ranges, ["100.64.0.0/24", "100.64.1.0/24"]);
+    assert.deepEqual(internalPoolWithDraft(fields, "  "), fields);
+    assert.deepEqual(internalPoolWithDraft({ ...fields, ranges: ["100.64.0.0/24"] }, "100.64.0.0/24 ").ranges, ["100.64.0.0/24"]);
+    assert.deepEqual(internalPoolProblem(internalPoolWithDraft({ ...fields, ranges: [] }, "100.64.0.0/40"), null), { key: "rangeInvalid", values: { range: "100.64.0.0/40" } });
   });
 });
 

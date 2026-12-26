@@ -58,7 +58,7 @@ export function SSHProtectionModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const edit = listEditor(() => setError(null));
+  const editList = listEditor(() => setError(null));
 
   const handleOpenChange = (next: boolean) => {
     if (!next && submitting) return;
@@ -111,7 +111,7 @@ export function SSHProtectionModal({
       placeholder={t("content.defaultValue", { value: defaults[field] ?? "" })}
       value={value}
       disabled={!dpEnabled}
-      onChange={edit(onChange)}
+      onChange={editList(onChange)}
     />
   );
 
@@ -128,7 +128,7 @@ export function SSHProtectionModal({
             <Checkbox
               id="ssh-disable-host-validation"
               checked={disableHostValidation}
-              onCheckedChange={(checked) => edit(setDisableHostValidation)(checked === true)}
+              onCheckedChange={(checked) => editList(setDisableHostValidation)(checked === true)}
             />
             <Label htmlFor="ssh-disable-host-validation" className="cursor-pointer">
               {t("protection.disableHostValidation")}
@@ -141,7 +141,7 @@ export function SSHProtectionModal({
             <Checkbox
               id="ssh-dynamic-protection"
               checked={dpEnabled}
-              onCheckedChange={(checked) => edit(setDpEnabled)(checked === true)}
+              onCheckedChange={(checked) => editList(setDpEnabled)(checked === true)}
             />
             <Label htmlFor="ssh-dynamic-protection" className="cursor-pointer">
               {t("protection.enableDynamic")}
@@ -154,9 +154,9 @@ export function SSHProtectionModal({
               label={t("content.allowFrom")}
               placeholder={t("protection.allowFromPlaceholder")}
               values={allowFrom}
-              onChange={edit(setAllowFrom)}
+              onChange={editList(setAllowFrom)}
               draft={allowFromDraft}
-              onDraftChange={edit(setAllowFromDraft)}
+              onDraftChange={editList(setAllowFromDraft)}
               compareKey={canonicalPrefix}
               addLabel={tc("addValue", { label: t("content.allowFrom") })}
               removeLabel={(value) => tc("removeValue", { value })}

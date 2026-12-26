@@ -22,7 +22,7 @@ import {
   buildSchemaOps,
   initialSchemaValue,
   schemaFieldKey,
-  schemaValuesWithPending,
+  schemaValuesWithDrafts,
   type SchemaRaw,
   type SchemaValue,
 } from "@/lib/api/vrf-schema-save-ops";
@@ -87,7 +87,7 @@ export function SchemaEditor({
   const allFields = sections.flatMap((s) => s.fields);
 
   const handleSave = async () => {
-    const ops = buildSchemaOps(allFields, prefix, initial, schemaValuesWithPending(allFields, values, pending));
+    const ops = buildSchemaOps(allFields, prefix, initial, schemaValuesWithDrafts(allFields, values, pending));
     if (ops.length === 0) {
       onOpenChange(false);
       return;

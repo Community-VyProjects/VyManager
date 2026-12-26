@@ -13,6 +13,7 @@ import {
   ntpServerProblem,
   ntpSettingsOps,
   ntpSettingsProblem,
+  ntpSettingsWithDrafts,
   serverDraftFromConfig,
   settingsDraftFromConfig,
   type NTPServerDraft,
@@ -20,8 +21,6 @@ import {
 } from "./ntp-save-ops";
 import { ntpService, type BatchOperation, type NTPCapabilities, type NTPConfig, type NTPServer } from "./ntp";
 import { apiClient } from "./client";
-import { withPendingValue } from "../multi-value-pending";
-import { canonicalPrefix } from "../validators/ip-address";
 
 const FEATURE = { supported: true, description: "" };
 const OFF = { supported: false, description: "" };
@@ -535,15 +534,27 @@ describe("client", () => {
 });
 
 describe("NTP address add boxes", () => {
-  it("add nothing for a listed address typed in another spelling, so Save sees no duplicate", () => {
-    // The modal merges each add box by the key the save check and the diff compare by.
-    for (const list of ["listenAddresses", "allowClients", "sourceAddresses"] as const) {
-      const listed = list === "allowClients" ? ["2001:db8::/32"] : ["2001:db8::1"];
-      const typed = listed[0].toUpperCase().replace("::", ":0::");
-      const merged = withPendingValue(listed, typed, canonicalPrefix);
-      assert.equal(merged, listed, list);
-      assert.notEqual(ntpSettingsProblem(STORED, settings({ [list]: merged }), V15)?.key, "addressDuplicate", list);
-      assert.equal(ntpSettingsProblem(STORED, settings({ [list]: withPendingValue(listed, typed) }), V15)?.key, "addressDuplicate", list);
+  const NONE = { listenAddresses: "", allowClients: "", sourceAddresses: "" };
+
+  it("merges each typed address once, trimmed, and the source addresses only where the device has them", () => {
+    const draft = settings({ listenAddresses: ["192.0.2.1"], allowClients: [], sourceAddresses: [] });
+    const typed = { listenAddresses: " 192.0.2.2 ", allowClients: " 198.51.100.0/24 ", sourceAddresses: " 192.0.2.9 " };
+    const merged = ntpSettingsWithDrafts(draft, typed, V15);
+    assert.deepEqual(merged.listenAddresses, ["192.0.2.1", "192.0.2.2"]);
+    assert.deepEqual(merged.allowClients, ["198.51.100.0/24"]);
+    assert.deepEqual(merged.sourceAddresses, V15.features.source_address.supported ? ["192.0.2.9"] : []);
+    assert.deepEqual(ntpSettingsWithDrafts(draft, typed, V14).sourceAddresses, V14.features.source_address.supported ? ["192.0.2.9"] : []);
+    assert.notEqual(V14.features.source_address.supported, V15.features.source_address.supported);
+    assert.deepEqual(ntpSettingsWithDrafts(draft, NONE, V15), draft);
+  });
+
+  it("adds nothing for a listed address typed in another spelling, so Save sees no duplicate", () => {
+    const draft = settings({ listenAddresses: ["2001:db8::1"], allowClients: ["2001:db8::/32"], sourceAddresses: ["2001:db8::9"] });
+    const typed = { listenAddresses: "2001:DB8:0::1", allowClients: " 2001:DB8:0::/32 ", sourceAddresses: "2001:DB8:0::9" };
+    for (const caps of [V14, V15]) {
+      const merged = ntpSettingsWithDrafts(draft, typed, caps);
+      assert.deepEqual(merged, draft);
+      assert.deepEqual(ntpSettingsProblem(STORED, merged, caps), ntpSettingsProblem(STORED, draft, caps));
     }
   });
 });

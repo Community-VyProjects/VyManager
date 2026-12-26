@@ -3,6 +3,9 @@
  * but not added is saved too, trimmed, once, and a blank box changes nothing. `key` is the
  * compare key of a list whose values have more than one spelling (an IPv6 address, a domain),
  * so a typed value already listed in another spelling is not added twice.
+ *
+ * When nothing is added the SAME array is returned, not a copy: the chip editor's add button and
+ * the save checks read `merged === values` as "the typed text added nothing".
  */
 export function withPendingValue(
   values: string[],

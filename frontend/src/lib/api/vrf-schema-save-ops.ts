@@ -47,17 +47,17 @@ export function initialSchemaValue(field: SchemaField, raw: SchemaRaw): SchemaVa
 }
 
 /** The values with each list field's add-box text (held by field key) merged into its list. */
-export function schemaValuesWithPending(
+export function schemaValuesWithDrafts(
   fields: SchemaField[],
   values: Record<string, SchemaValue>,
-  pending: Record<string, string>,
+  drafts: Record<string, string>,
 ): Record<string, SchemaValue> {
   const merged = { ...values };
   for (const f of fields) {
     if (f.type !== "list") continue;
     const key = schemaFieldKey(f);
     const list = values[key];
-    merged[key] = withPendingValue(Array.isArray(list) ? list : [], pending[key] ?? "");
+    merged[key] = withPendingValue(Array.isArray(list) ? list : [], drafts[key] ?? "");
   }
   return merged;
 }

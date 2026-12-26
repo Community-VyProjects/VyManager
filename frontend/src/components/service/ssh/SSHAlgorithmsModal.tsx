@@ -52,7 +52,7 @@ export function SSHAlgorithmsModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const edit = listEditor(() => setError(null));
+  const editList = listEditor(() => setError(null));
 
   const handleOpenChange = (next: boolean) => {
     if (!next && submitting) return;
@@ -99,7 +99,7 @@ export function SSHAlgorithmsModal({
             label={t("content.ciphers")}
             options={values.ciphers || []}
             selected={ciphers}
-            onChange={edit(setCiphers)}
+            onChange={editList(setCiphers)}
             disabled={submitting}
           />
           <Separator />
@@ -107,7 +107,7 @@ export function SSHAlgorithmsModal({
             label={t("content.macs")}
             options={values.macs || []}
             selected={macs}
-            onChange={edit(setMacs)}
+            onChange={editList(setMacs)}
             disabled={submitting}
           />
           <Separator />
@@ -115,7 +115,7 @@ export function SSHAlgorithmsModal({
             label={t("content.keyExchange")}
             options={values.key_exchanges || []}
             selected={keyExchanges}
-            onChange={edit(setKeyExchanges)}
+            onChange={editList(setKeyExchanges)}
             disabled={submitting}
           />
           <Separator />
@@ -123,7 +123,7 @@ export function SSHAlgorithmsModal({
             label={t("content.hostKeyAlgorithms")}
             options={values.hostkey_algorithms || []}
             selected={hostkeyAlgorithms}
-            onChange={edit(setHostkeyAlgorithms)}
+            onChange={editList(setHostkeyAlgorithms)}
             disabled={submitting}
           />
           <Separator />
@@ -131,7 +131,7 @@ export function SSHAlgorithmsModal({
             label={t("content.pubkeyAlgorithms")}
             options={values.pubkey_accepted_algorithms || []}
             selected={pubkeyAlgorithms}
-            onChange={edit(setPubkeyAlgorithms)}
+            onChange={editList(setPubkeyAlgorithms)}
             disabled={submitting}
           />
         </fieldset>

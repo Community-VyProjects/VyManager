@@ -387,7 +387,7 @@ export function emptyContainer(name = ""): ContainerInstance {
 }
 
 /** A port row of the container editor: it holds the add-box text of its own listen addresses. */
-export type ContainerPortRow = ContainerPort & { pendingListen?: string };
+type ContainerPortRow = ContainerPort & { pendingListen?: string };
 
 /** The container as the editor holds it. */
 export type ContainerForm = Omit<ContainerInstance, "ports"> & { ports: ContainerPortRow[] };
@@ -396,6 +396,14 @@ export type ContainerForm = Omit<ContainerInstance, "ports"> & { ports: Containe
 export interface ContainerDrafts {
   addresses: string;
   nameServers: string;
+}
+
+/**
+ * The form with port row `index` patched, from the form as it is when the edit lands: the chip
+ * editor sends a row's addresses and its cleared add box in one event, and neither may undo the other.
+ */
+export function containerPortPatched(form: ContainerForm, index: number, patch: Partial<ContainerPortRow>): ContainerForm {
+  return { ...form, ports: form.ports.map((row, i) => (i === index ? { ...row, ...patch } : row)) };
 }
 
 export const NO_CONTAINER_DRAFTS: ContainerDrafts = { addresses: "", nameServers: "" };

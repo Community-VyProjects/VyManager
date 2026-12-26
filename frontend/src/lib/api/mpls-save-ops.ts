@@ -232,22 +232,10 @@ export function mplsLdpTargetedDraft(ldp: MplsLdpConfig): MplsLdpTargetedDraft {
   return { ipv4: family("ipv4"), ipv6: family("ipv6") };
 }
 
-/** The add-box text of each family's address list. */
-export type MplsLdpTargetedPending = Record<MplsFamily, string>;
+/** The text still in each family's address add box. */
+export type MplsLdpTargetedTyped = Record<MplsFamily, string>;
 
-export const NO_TARGETED_PENDING: MplsLdpTargetedPending = { ipv4: "", ipv6: "" };
-
-/** The draft with each family's add-box text merged into its addresses, compared as the save check compares them. */
-export function mplsLdpTargetedWithPending(
-  draft: MplsLdpTargetedDraft,
-  pending: MplsLdpTargetedPending,
-): MplsLdpTargetedDraft {
-  const family = (f: MplsFamily): MplsTargetedDraft => ({
-    ...draft[f],
-    addresses: withPendingValue(draft[f].addresses, pending[f], canonicalPrefix),
-  });
-  return { ipv4: family("ipv4"), ipv6: family("ipv6") };
-}
+export const NO_TARGETED_TYPED: MplsLdpTargetedTyped = { ipv4: "", ipv6: "" };
 
 export function normalizeLdpTargetedDraft(draft: MplsLdpTargetedDraft): MplsLdpTargetedSettings {
   const family = (f: MplsFamily): MplsTargetedSettings => ({
@@ -441,10 +429,15 @@ export type MplsLdpTargetedProblem =
   | { key: "targetedHoldtimeRange"; values: { family: string; min: number; max: number } }
   | { key: "targetedIntervalRange"; values: { family: string; min: number; max: number } };
 
+/**
+ * An address equal to its family's `unchecked` text (still being typed) counts as present, but
+ * its own check waits.
+ */
 export function mplsLdpTargetedProblem(
   original: MplsLdpConfig,
   draft: MplsLdpTargetedDraft,
   ranges: MplsRanges,
+  unchecked: Partial<MplsLdpTargetedTyped> = {},
 ): MplsLdpTargetedProblem | null {
   const updated = normalizeLdpTargetedDraft(draft);
   if (mplsLdpTargetedSaveOps(original, updated).length === 0) return null;
@@ -454,7 +447,7 @@ export function mplsLdpTargetedProblem(
     const seen = new Set<string>();
     for (const raw of draft[family].addresses) {
       const address = text(raw);
-      if (!address) continue;
+      if (!address || address === unchecked[family]) continue;
       if (!isFamilyAddress(address, family)) {
         return { key: "targetedAddressInvalid", values: { family: label, address } };
       }
@@ -470,6 +463,38 @@ export function mplsLdpTargetedProblem(
     }
   }
   return null;
+}
+
+/** The modal's check with the text still in each family's address add box (`typed`), which is saved too. */
+export interface MplsLdpTargetedTypedCheck {
+  /** The draft with each typed address joined, as Save sends it. */
+  submitted: MplsLdpTargetedDraft;
+  /** What Save refuses. */
+  onSave: MplsLdpTargetedProblem | null;
+  /** What the dialog shows while editing: an error caused only by an unfinished typed address waits for Save. */
+  shown: MplsLdpTargetedProblem | null;
+}
+
+export function mplsLdpTargetedTypedCheck(
+  original: MplsLdpConfig,
+  draft: MplsLdpTargetedDraft,
+  typed: MplsLdpTargetedTyped,
+  ranges: MplsRanges,
+): MplsLdpTargetedTypedCheck {
+  // Typed text is merged by the key the check and the emit compare an address by.
+  const family = (f: MplsFamily): MplsTargetedDraft => ({
+    ...draft[f],
+    addresses: withPendingValue(draft[f].addresses, typed[f], canonicalPrefix),
+  });
+  const submitted: MplsLdpTargetedDraft = { ipv4: family("ipv4"), ipv6: family("ipv6") };
+  // Text the merge did not add (blank, or a listed address in any spelling) is no unfinished
+  // address: the listed one is checked as usual.
+  const unfinished = (f: MplsFamily) => (submitted[f].addresses === draft[f].addresses ? "" : typed[f].trim());
+  return {
+    submitted,
+    onSave: mplsLdpTargetedProblem(original, submitted, ranges),
+    shown: mplsLdpTargetedProblem(original, submitted, ranges, { ipv4: unfinished("ipv4"), ipv6: unfinished("ipv6") }),
+  };
 }
 
 export type MplsLdpNeighborProblem =

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import {
   addressRangeDraftFromConfig,
   addressRangeOps,
@@ -12,6 +14,9 @@ import {
   globalOps,
   globalProblem,
   networkCreateDraft,
+  optionListEdit,
+  optionPendingEdit,
+  optionValueEdit,
   networkCreateOps,
   networkCreateProblem,
   networkDisableOps,
@@ -971,6 +976,28 @@ describe("service", () => {
       await assert.rejects(dhcpv6ServerService.deleteNetwork("LAN"), { message: "" });
     } finally {
       restore();
+    }
+  });
+});
+
+describe("option editor edits", () => {
+  it("keep both writes of an add: the new value and the cleared add box, in either order", () => {
+    const options = { values: { "domain-search": "lan" }, lists: { "name-server": ["2001:db8::53"] }, pending: { "name-server": "2001:db8::54" } };
+    const list = optionListEdit("name-server", ["2001:db8::53", "2001:db8::54"]);
+    const cleared = optionPendingEdit("name-server", "");
+    const expected = { ...options, lists: { "name-server": ["2001:db8::53", "2001:db8::54"] }, pending: { "name-server": "" } };
+    assert.deepEqual(cleared(list(options)), expected);
+    assert.deepEqual(list(cleared(options)), expected);
+    assert.deepEqual(optionValueEdit("domain-search", "office")(expected), { ...expected, values: { "domain-search": "office" } });
+    // The editor hands its parent edits, and every parent applies them to the options it holds then.
+    const read = (name: string) => readFileSync(fileURLToPath(new URL(`../../components/service/dhcpv6-server/${name}.tsx`, import.meta.url)), "utf8");
+    const editor = read("DHCPv6ServerOptionsEditor");
+    assert.ok(editor.includes("onChange={(next) => onChange(optionListEdit(name, next))}"));
+    assert.ok(editor.includes("onDraftChange={(next) => onChange(optionPendingEdit(name, next))}"));
+    assert.ok(!editor.includes("...value,"));
+    for (const parent of ["DHCPv6ServerSubnetModal", "DHCPv6ServerStaticMappingModal", "DHCPv6ServerAddressRangeModal", "DHCPv6ServerNetworkModal"]) {
+      assert.ok(read(parent).includes("setDraft((prev) => ({ ...prev, options: edit(prev.options) }));"), parent);
+      assert.ok(read(parent).includes("onChange={updateOptions}"), parent);
     }
   });
 });

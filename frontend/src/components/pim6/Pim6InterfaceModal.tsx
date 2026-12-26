@@ -24,12 +24,13 @@ import { pimProblemArgs, pimRange, pimText } from "@/lib/api/pim-save-ops";
 import {
   pim6InterfaceProblem,
   pim6JoinsForGroups,
+  pim6JoinsWithDrafts,
   type Pim6InterfaceDraft,
   type Pim6Problem,
 } from "@/lib/api/pim6-save-ops";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
+import { listEditor } from "@/lib/multi-value-pending";
 import type { ApiError } from "@/lib/types/api";
 
 interface Pim6InterfaceModalProps {
@@ -146,10 +147,7 @@ export function Pim6InterfaceModal({
 
   const handleSubmit = async () => {
     // A group or source typed but not added with + is saved too, not dropped.
-    const joins = pim6JoinsForGroups(mldJoins, withPendingValue(joinGroups, pendingJoinGroup, canonicalPrefix)).map((join) => ({
-      ...join,
-      sources: withPendingValue(join.sources, pendingSource(join.group), canonicalPrefix),
-    }));
+    const joins = pim6JoinsWithDrafts(mldJoins, joinGroups, pendingJoinGroup, pendingSource);
     const iface: Pim6InterfaceDraft = {
       name,
       dr_priority: drPriority,

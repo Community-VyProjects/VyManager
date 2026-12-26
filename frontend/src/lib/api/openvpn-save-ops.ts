@@ -548,8 +548,6 @@ function list(values: string[], typed = "", key: (value: string) => string = sam
   return out;
 }
 
-const addresses = (values: string[]): string[] => list(values, "", canonicalPrefix);
-
 const localAddressBlank = (row: OpenvpnLocalAddressForm) => !row.address && !row.subnet_mask;
 const pushRouteBlank = (row: OpenvpnPushRouteForm) => !row.route && !row.metric;
 const clientBlank = (row: OpenvpnClientForm) =>
@@ -595,6 +593,9 @@ function normalize(f: OpenvpnForm, caps: Caps, stored: OpenvpnForm): OpenvpnForm
     gate(key, f[field], stored[field], false);
   /** A chip list with its add-box text, one entry per the list's compare key. */
   const chips = (name: keyof OpenvpnDrafts): string[] => list(f[name], f.drafts[name], openvpnListKey(name));
+  /** A gated chip list: the stored side is read by the same key. */
+  const gateChips = (key: keyof OpenvpnShows, name: keyof OpenvpnDrafts): string[] =>
+    gate(key, chips(name), list(stored[name], "", openvpnListKey(name)), []);
 
   const username = gateText("authentication", "username");
   const typed = gate("authentication", f.password, "", "");
@@ -627,18 +628,8 @@ function normalize(f: OpenvpnForm, caps: Caps, stored: OpenvpnForm): OpenvpnForm
     ),
     local_host: gateText("localEndpoint", "local_host"),
     local_port: gateText("localEndpoint", "local_port"),
-    remote_address: gate(
-      "tunnelAddresses",
-      chips("remote_address"),
-      addresses(stored.remote_address),
-      [],
-    ),
-    remote_host: gate(
-      "remoteEndpoint",
-      chips("remote_host"),
-      addresses(stored.remote_host),
-      [],
-    ),
+    remote_address: gateChips("tunnelAddresses", "remote_address"),
+    remote_host: gateChips("remoteEndpoint", "remote_host"),
     remote_port: gateText("remoteEndpoint", "remote_port"),
     keep_alive_interval: text(f.keep_alive_interval),
     keep_alive_failure_count: text(f.keep_alive_failure_count),
@@ -654,27 +645,17 @@ function normalize(f: OpenvpnForm, caps: Caps, stored: OpenvpnForm): OpenvpnForm
     tls_ca_certificates: gate("tls", list(f.tls_ca_certificates), list(stored.tls_ca_certificates), []),
     tls_certificate: gateText("tls", "tls_certificate"),
     tls_dh_params: gateText("dhParams", "tls_dh_params"),
-    tls_peer_fingerprints: gate(
-      "tls",
-      chips("tls_peer_fingerprints"),
-      list(stored.tls_peer_fingerprints),
-      [],
-    ),
+    tls_peer_fingerprints: gateChips("tls", "tls_peer_fingerprints"),
     tls_role: gateText("tlsRole", "tls_role"),
     tls_version_min: gateText("tls", "tls_version_min"),
     username,
     password: typed || (username && gate("authentication", f.password_stored, stored.password_stored, false) ? MASKED_SECRET : ""),
     password_stored: stored.password_stored,
-    server_subnets: gate("server", chips("server_subnets"), addresses(stored.server_subnets), []),
+    server_subnets: gateChips("server", "server_subnets"),
     server_topology: gateText("server", "server_topology"),
     server_domain_name: gateText("server", "server_domain_name"),
     server_max_connections: gateText("server", "server_max_connections"),
-    server_name_servers: gate(
-      "server",
-      chips("server_name_servers"),
-      addresses(stored.server_name_servers),
-      [],
-    ),
+    server_name_servers: gateChips("server", "server_name_servers"),
     server_reject_unconfigured_clients: gateFlag("server", "server_reject_unconfigured_clients"),
     server_push_routes: gate(
       "server",

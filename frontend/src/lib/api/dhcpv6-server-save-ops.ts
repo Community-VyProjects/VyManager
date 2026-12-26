@@ -297,6 +297,24 @@ export interface OptionsDraft {
   pending: Record<string, string>;
 }
 
+/**
+ * An edit of the option editor, applied to the options as they are when it lands: a chip editor
+ * sends a list and its cleared add box in one event, and neither may undo the other.
+ */
+export type OptionsEdit = (options: OptionsDraft) => OptionsDraft;
+
+export function optionValueEdit(name: string, value: string): OptionsEdit {
+  return (options) => ({ ...options, values: { ...options.values, [name]: value } });
+}
+
+export function optionListEdit(name: string, values: string[]): OptionsEdit {
+  return (options) => ({ ...options, lists: { ...options.lists, [name]: values } });
+}
+
+export function optionPendingEdit(name: string, text: string): OptionsEdit {
+  return (options) => ({ ...options, pending: { ...options.pending, [name]: text } });
+}
+
 function storedList(options: DHCPv6Options | null, field: keyof DHCPv6Options): string[] {
   const raw = options?.[field];
   if (raw == null) return [];

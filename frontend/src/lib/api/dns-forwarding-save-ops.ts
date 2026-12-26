@@ -746,6 +746,20 @@ export interface AuthDomainDraft {
   records: AuthRecordsDraft;
 }
 
+/**
+ * The draft with row `index` of a record type patched, from the draft as it is when the edit lands:
+ * a chip editor sends a row's values and its cleared add box in one event, and neither may undo the other.
+ */
+export function authDomainRowPatched<T extends RecordType>(
+  draft: AuthDomainDraft,
+  type: T,
+  index: number,
+  patch: Partial<AuthRecordsDraft[T][number]>,
+): AuthDomainDraft {
+  const rows = (draft.records[type] as AuthRecordsDraft[T][number][]).map((row, i) => (i === index ? { ...row, ...patch } : row));
+  return { ...draft, records: { ...draft.records, [type]: rows } };
+}
+
 /** The multi-value records' list op, label and duplicate key. */
 const MULTI_RECORDS: Record<MultiRecordType, { leaf: string; label: DNSForwardingLabel; key: (v: string) => string }> = {
   a: { leaf: "address", label: "addresses", key: addressKey },

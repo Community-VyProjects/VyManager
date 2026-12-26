@@ -37,6 +37,7 @@ import {
   type MappingIdentity,
   type StaticMappingDraft,
   valueKey,
+  type OptionsEdit,
 } from "@/lib/api/dhcpv6-server-save-ops";
 import type { ApiError } from "@/lib/types/api";
 import { SubnetPicker, TextField, useProblemText } from "./DHCPv6ServerFields";
@@ -82,6 +83,10 @@ export function DHCPv6ServerStaticMappingModal({
 
   const update = (patch: Partial<StaticMappingDraft>) => {
     setDraft((prev) => ({ ...prev, ...patch }));
+    setError(null);
+  };
+  const updateOptions = (edit: OptionsEdit) => {
+    setDraft((prev) => ({ ...prev, options: edit(prev.options) }));
     setError(null);
   };
 
@@ -252,7 +257,7 @@ export function DHCPv6ServerStaticMappingModal({
                   scope="static_mapping"
                   capabilities={capabilities}
                   value={draft.options}
-                  onChange={(options) => update({ options })}
+                  onChange={updateOptions}
                   idPrefix="dhcpv6-mapping-option"
                 />
               </TabsContent>

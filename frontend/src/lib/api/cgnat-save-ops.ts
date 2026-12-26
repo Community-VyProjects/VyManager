@@ -163,7 +163,7 @@ export function externalPoolProblem(
 }
 
 /** The internal pool as Save sends it: a range typed but not added is one of its ranges. */
-export function internalPoolWithPending(fields: CGNATInternalPoolFields, typed: string): CGNATInternalPoolFields {
+export function internalPoolWithDraft(fields: CGNATInternalPoolFields, typed: string): CGNATInternalPoolFields {
   return { ...fields, ranges: withPendingValue(fields.ranges, typed) };
 }
 

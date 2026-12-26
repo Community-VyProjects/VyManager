@@ -17,7 +17,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { natService, type CGNATInternalPool } from "@/lib/api/nat";
 import { caughtMessage } from "@/lib/api-error";
-import { internalPoolProblem, internalPoolWithPending } from "@/lib/api/cgnat-save-ops";
+import { internalPoolProblem, internalPoolWithDraft } from "@/lib/api/cgnat-save-ops";
 
 interface CGNATInternalPoolDialogProps {
   open: boolean;
@@ -53,7 +53,7 @@ export function CGNATInternalPoolDialog({
 
   const handleSave = async (event: FormEvent) => {
     event.preventDefault();
-    const fields = internalPoolWithPending({ name, ranges }, draft);
+    const fields = internalPoolWithDraft({ name, ranges }, draft);
     const problem = internalPoolProblem(fields, pool ? null : existingNames);
     if (problem) {
       setError(t(`cgnat.problems.${problem.key}`, problem.values));

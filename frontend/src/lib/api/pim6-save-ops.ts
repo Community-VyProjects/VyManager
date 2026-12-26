@@ -10,6 +10,7 @@ import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { isIPv6Address } from "../validators/ipv6-address";
 import { canonicalPrefix, keyed } from "../validators/ip-address";
 import { isIPv6Multicast } from "../validators/multicast-address";
+import { withPendingValue } from "../multi-value-pending";
 
 type Op = Pim6BatchOperation;
 type Scalar = string | number | null | undefined;
@@ -199,6 +200,28 @@ export function pim6InterfaceProblem(
  */
 export function pim6JoinsForGroups(joins: Pim6MldJoin[], groups: string[]): Pim6MldJoin[] {
   return groups.map((group) => joins.find((j) => j.group === group) ?? { group, sources: [] });
+}
+
+/**
+ * The joins as Save sends them: the edited join groups with the group still in the add box, and
+ * each group's sources with the source still in its add box (`typedSource(group)`). Typed text is
+ * merged by the key the save check compares a group or a source by.
+ */
+export function pim6JoinsWithDrafts(
+  joins: Pim6MldJoin[],
+  groups: string[],
+  typedGroup: string,
+  typedSource: (group: string) => string,
+): Pim6MldJoin[] {
+  return pim6JoinsForGroups(joins, withPendingValue(groups, typedGroup, canonicalPrefix)).map((join) => ({
+    ...join,
+    sources: withPendingValue(join.sources, typedSource(join.group), canonicalPrefix),
+  }));
+}
+
+/** An RP address' groups with the group still in the add box, merged by the key the save check compares by. */
+export function pim6RpGroupsWithDraft(groups: string[], typed: string): string[] {
+  return withPendingValue(groups, typed, canonicalPrefix);
 }
 
 /** Joins by group compare key: the group text and its sources (compare key to text). */

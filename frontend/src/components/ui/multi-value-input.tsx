@@ -29,6 +29,10 @@ interface Props {
   /**
    * The add-box text, held by the caller: text typed but not added is merged on save with
    * `withPendingValue`, so it is never dropped.
+   *
+   * An add calls `onChange` and then `onDraftChange("")` in one event. A caller whose two handlers
+   * write the same state must update it from the previous state (`setX((prev) => ...)`), not from
+   * the values of this render, or the second write undoes the first and the new chip is lost.
    */
   draft: string;
   onDraftChange: (draft: string) => void;

@@ -37,6 +37,7 @@ import type {
   ContainerNetworkConfig,
 } from "@/lib/api/container";
 import {
+  containerPortPatched,
   containerProblem,
   containerWithDrafts,
   emptyContainer,
@@ -134,6 +135,9 @@ export function ContainerModal({
   const set = (patch: Partial<ContainerForm>) => setDraft((d) => ({ ...d, ...patch }));
   const setHealth = (patch: Partial<ContainerHealthCheck>) =>
     setDraft((d) => ({ ...d, health_check: { ...(d.health_check ?? {}), ...patch } }));
+  // A port row's chip editor writes twice in one event, so its edits start from the latest form.
+  const patchPort = (index: number, patch: Parameters<typeof containerPortPatched>[2]) =>
+    setDraft((d) => containerPortPatched(d, index, patch));
   const setAttachment = (patch: Partial<ContainerNetworkAttachment>) =>
     setDraft((d) => (d.networks[0] ? { ...d, networks: [{ ...d.networks[0], ...patch }] } : d));
 
@@ -218,8 +222,8 @@ export function ContainerModal({
     setDrafts((d) => ({ ...d, addresses: "" }));
   };
   const pickNetwork = (name: string) => {
+    dropAttachment();
     if (name) set({ networks: [{ name, addresses: [], mac: "" }], allow_host_networks: false });
-    else dropAttachment();
   };
 
   const capabilityNames = [
@@ -597,9 +601,9 @@ export function ContainerModal({
                         <MultiValueInput
                           label={t("modal.listenAddresses")}
                           values={row.listen_addresses}
-                          onChange={(listen_addresses) => update({ listen_addresses })}
+                          onChange={(listen_addresses) => patchPort(index, { listen_addresses })}
                           draft={row.pendingListen ?? ""}
-                          onDraftChange={(pendingListen) => update({ pendingListen })}
+                          onDraftChange={(pendingListen) => patchPort(index, { pendingListen })}
                           placeholder={t("modal.addressPlaceholder")}
                         />
                       </div>

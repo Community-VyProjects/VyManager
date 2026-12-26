@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   containerDeleteOps,
   containerNameProblem,
   containerOps,
+  containerPortPatched,
   containerProblem,
   containerRootDeleteOps,
   containerWithDrafts,
@@ -653,6 +656,19 @@ describe("containerWithDrafts / networkWithDrafts", () => {
     assert.deepEqual(saved.ports.map((row) => row.listen_addresses), [["192.0.2.1", "192.0.2.2"], []]);
     // The text stays with its row when the rows change places.
     assert.deepEqual(containerWithDrafts({ ...form, ports: [form.ports[1], form.ports[0]] }, NO_CONTAINER_DRAFTS).ports[1].listen_addresses, ["192.0.2.1", "192.0.2.2"]);
+  });
+
+  it("keeps both writes of a port row's add: the new address and the cleared add box, in either order", () => {
+    const form = { ...web(), ports: [{ ...port, name: "dns" }, { ...port, pendingListen: "192.0.2.2" }] };
+    const added = { listen_addresses: ["192.0.2.1", "192.0.2.2"] };
+    const expected = [form.ports[0], { ...port, ...added, pendingListen: "" }];
+    assert.deepEqual(containerPortPatched(containerPortPatched(form, 1, added), 1, { pendingListen: "" }).ports, expected);
+    assert.deepEqual(containerPortPatched(containerPortPatched(form, 1, { pendingListen: "" }), 1, added).ports, expected);
+    // The dialog's port chip editor sends both through it, from the form as it is then.
+    const modal = readFileSync(fileURLToPath(new URL("../../components/container/ContainerModal.tsx", import.meta.url)), "utf8");
+    assert.ok(modal.includes("setDraft((d) => containerPortPatched(d, index, patch));"));
+    assert.ok(modal.includes("onChange={(listen_addresses) => patchPort(index, { listen_addresses })}"));
+    assert.ok(modal.includes("onDraftChange={(pendingListen) => patchPort(index, { pendingListen })}"));
   });
 
   it("drops the attachment text when the container has no attachment", () => {
