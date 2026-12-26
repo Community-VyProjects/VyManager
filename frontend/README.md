@@ -321,7 +321,7 @@ npx tsc --noEmit --watch
 npm run lint
 
 # Fix auto-fixable issues
-npm run lint -- --fix
+npx eslint --fix
 ```
 
 ## 📱 Responsive Design

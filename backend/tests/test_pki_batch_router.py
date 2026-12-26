@@ -233,6 +233,9 @@ def test_bare_pki_root_is_configured(monkeypatch, commit):
         ("openvpn", "OVPN1", "key", "OVPNKEY"),
         ("certificate", "LE", "private_key", None),
     ],
+    # The CA key is made at import, so it differs in every process; as part of
+    # the test id it would give each parallel worker a different test list.
+    ids=["ca", "certificate", "dh", "key-pair", "openvpn", "certificate-without-a-key"],
 )
 def test_reveal_returns_the_raw_value(client, item_type, item_name, field, value):
     test_client, _executed, _generated = client
