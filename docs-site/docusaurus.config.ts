@@ -7,17 +7,22 @@ import type * as Preset from '@docusaurus/preset-classic';
 
 // The commit this build was made from. A source archive or a Docker context
 // has no git checkout; the site still builds there, without the footer link.
+// The prefix check skips an archive unpacked inside some other repository.
 function builtFromCommit(): string | null {
   try {
-    return execFileSync('git', ['rev-parse', 'HEAD'], {
-      cwd: __dirname,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-    }).trim();
+    const [prefix, sha] = execFileSync(
+      'git',
+      ['rev-parse', '--show-prefix', 'HEAD'],
+      {cwd: __dirname, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']},
+    ).split('\n');
+    if (prefix === 'docs-site/') {
+      return sha;
+    }
   } catch {
-    console.warn('No git commit found; the footer will not show one.');
-    return null;
+    // No git, or no checkout: handled below like a foreign repository.
   }
+  console.warn('No VyManager git commit found; the footer will not show one.');
+  return null;
 }
 
 const commitSha = builtFromCommit();
