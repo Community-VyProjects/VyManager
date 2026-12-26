@@ -6,7 +6,7 @@ sidebar_position: 2
 
 # Tests
 
-Every pull request runs both suites. Each one also reads the other side's source files, so run both before you push.
+Every pull request runs both suites. Each one also reads the other side's source files, so run both before you push. The pull request check also runs ESLint. An image is tagged only from a commit both suites pass on: the image workflows run them again on every push to `beta`, every release tag and every night.
 
 ## Backend
 

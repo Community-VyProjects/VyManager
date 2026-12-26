@@ -63,5 +63,21 @@ test("there is no second list of test files", () => {
 test("the PR check runs the same script", () => {
   const workflow = fs.readFileSync(path.join(frontend, "..", ".github/workflows/frontend-auth-tests.yml"), "utf8");
   const runs = workflow.split("\n").map((line) => line.trim()).filter((line) => line.startsWith("run:"));
-  assert.deepEqual(runs, ["run: npm ci", "run: npm test"]);
+  assert.deepEqual(runs, ["run: npm ci", "run: npm test", "run: npm ci", "run: npx eslint"]);
+});
+
+test("an image is tagged only after both suites pass", () => {
+  for (const image of ["backend", "frontend"]) {
+    const workflow = fs
+      .readFileSync(path.join(frontend, "..", `.github/workflows/docker-publish-${image}.yml`), "utf8")
+      .replace(/\r/g, "");
+    for (const suite of ["backend-tests.yml", "frontend-auth-tests.yml"]) {
+      assert.ok(workflow.includes(`    uses: ./.github/workflows/${suite}\n`), `${image} calls ${suite}`);
+      const called = fs.readFileSync(path.join(frontend, "..", ".github/workflows", suite), "utf8");
+      assert.ok(called.includes("\n  workflow_call:\n"), `${suite} can be called`);
+    }
+    const merge = workflow.slice(workflow.indexOf("\n  merge:\n"));
+    const needs = merge.slice(merge.indexOf("    needs:\n"), merge.indexOf("    permissions:\n"));
+    assert.equal(needs, "    needs:\n      - build\n      - backend-tests\n      - frontend-tests\n", image);
+  }
 });
