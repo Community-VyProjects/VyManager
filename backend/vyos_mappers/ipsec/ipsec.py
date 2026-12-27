@@ -5,7 +5,7 @@ Handles command path generation for IPSec VPN configuration.
 Version-specific logic is in version-specific files.
 """
 
-from typing import List, Dict, Any, FrozenSet, Tuple
+from typing import List, Dict, Any, FrozenSet, Optional, Tuple
 from ..base import BaseFeatureMapper
 from ..ip_protocols import IP_PROTOCOLS
 
@@ -581,6 +581,26 @@ class IPSecMapper(BaseFeatureMapper):
 
     def get_profile_bind_tunnel_path(self, name: str, tunnel: str) -> List[str]:
         return ["vpn", "ipsec", "profile", name, "bind", "tunnel", tunnel]
+
+    # ========================================================================
+    # Op mode (live status and resets; the typed GraphQL ops match on both labs)
+    # ========================================================================
+
+    def get_connections_summary_op(self) -> str:
+        """The site-to-site connections with their child SA state."""
+        return "ShowConnectionsSummaryIpsec"
+
+    def get_reset_peer_op(self, peer: str, tunnel: Optional[str]) -> Tuple[str, Dict[str, Any]]:
+        """Bounce one site-to-site peer, or one tunnel of it."""
+        return "ResetPeerIpsec", {"peer": peer} if tunnel is None else {"peer": peer, "tunnel": tunnel}
+
+    def get_reset_all_peers_op(self) -> Tuple[str, Dict[str, Any]]:
+        """Bounce every site-to-site peer."""
+        return "ResetAllPeersIpsec", {}
+
+    def get_reset_remote_access_op(self, username: Optional[str]) -> Tuple[str, Dict[str, Any]]:
+        """Reset the remote-access sessions, or those of one user."""
+        return "ResetRaIpsec", {} if username is None else {"username": username}
 
     # ========================================================================
     # Config Parsing

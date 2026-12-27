@@ -23,7 +23,7 @@ import dashboard_broadcaster as pump
 import routers.show as show_router
 from firewall_statistics import fetch_firewall_statistics_text, firewall_gql_fields
 from gql_show import gql_errors, gql_result, gql_text, op_field, show_field
-from hardware_status import build_hardware_status, hardware_gql_fields, hardware_read_failed
+from hardware_status import build_hardware_status, hardware_gql_fields
 from transceiver_status import transceiver_gql_fields
 from vrrp_status import build_vrrp_status, vrrp_gql_fields
 from vyos_mappers import CommandMapperRegistry
@@ -86,6 +86,10 @@ def _wg_config(*names: str) -> dict:
 def test_show_field_is_one_aliased_show_with_the_mapper_path():
     assert show_field("Vrrp", '"k"', ["vrrp"]) == 'Vrrp: Show(data: {key: "k", path: ["vrrp"]}) ' + SELECTION
     assert op_field("CPU", "ShowSummaryCpu", '"k"') == 'CPU: ShowSummaryCpu(data: {key: "k"}) ' + SELECTION
+    # On both labs a plain ``vyos.opmode.Error`` makes this selection a GraphQL error.
+    assert op_field("B", "ShowSummaryBgp", '"k"', op_error=True) == (
+        'B: ShowSummaryBgp(data: {key: "k"}) { success errors op_mode_error { name message } data { result } }'
+    )
     assert (
         op_field("Cake", "ShowCakeQos", '"k"', {"ifname": 'e"1', "detail": True})
         == 'Cake: ShowCakeQos(data: {key: "k", ifname: "e\\"1", detail: true}) ' + SELECTION
@@ -283,6 +287,9 @@ def test_no_touched_builder_writes_an_op_path_list():
         "dashboard_broadcaster.py": {"_build_gql_payload", "_build_fast_gql_payload", "_build_gql_wg_status_payload"},
         "qos_status.py": {"qos_gql_fields"},
         "routers/show.py": {"_fetch_graphql_hardware"},
+        "bgp_status.py": {"bgp_gql_fields"},
+        "ipsec_status.py": {"ipsec_gql_fields"},
+        "openvpn_status.py": {"openvpn_gql_fields"},
         "firewall_statistics.py": {"firewall_gql_fields", "fetch_firewall_statistics_text"},
     }
     for rel, names in targets.items():
@@ -329,13 +336,6 @@ def test_hardware_failed_show_builds_no_payload():
     assert payload["error"] is None
 
 
-def test_hardware_read_failed_carries_the_device_error():
-    failed = hardware_read_failed({"HardwareSensors": FAILED})
-    assert failed["sensors"] == []
-    assert failed["error"] == "ConfigSessionError('Invalid command')"
-    assert hardware_read_failed({})["error"] == "Unable to read hardware sensors"
-
-
 def test_field_builders_select_success_and_errors():
     k = json.dumps("key")
     env = _mapper("system_environment", SystemEnvironmentMapper, "1.4")
@@ -379,6 +379,7 @@ class _Config:
 
 class _Service:
     config = _Config()
+    retired = False
     full_config: dict = {}
 
     def get_version(self):
@@ -395,6 +396,10 @@ def _pump(service=None):
     return broadcaster, pushed
 
 
+def _error(channel, message=""):
+    return {"type": "error", "data": {"channel": channel, "message": message}}
+
+
 def _types(pushed):
     return [event["type"] for event in pushed]
 
@@ -409,15 +414,17 @@ GOOD_SLOW = {
 }
 
 
-def test_failed_shared_reads_push_nothing():
+def test_failed_shared_reads_push_only_the_devices_error():
     broadcaster, pushed = _pump()
-    broadcaster._hardware_pushed = True
     gql = {key: FAILED for key in GOOD_SLOW}
     broadcaster._broadcast_interface_counters(gql)
     broadcaster._broadcast_system_info(gql)
     broadcaster._broadcast_vrrp(gql)
     broadcaster._broadcast_hardware(gql)
-    assert pushed == []
+    assert pushed == [
+        _error(channel, "ConfigSessionError('Invalid command')")
+        for channel in ("interface-counters", "system-info", "vrrp-status", "hardware-sensors")
+    ]
 
 
 def test_good_shared_reads_push_their_events():
@@ -458,19 +465,7 @@ def test_system_info_reuses_the_last_cpu_count_and_disk(failed):
 def test_system_info_without_system_status_keeps_the_last_snapshot():
     broadcaster, pushed = _pump()
     broadcaster._broadcast_system_info({**GOOD_SLOW, "SystemStatus": FAILED})
-    assert pushed == []
-
-
-def test_first_failed_hardware_read_shows_the_error_once_then_keeps_readings():
-    broadcaster, pushed = _pump()
-    failed = {"HardwareSensors": FAILED}
-    broadcaster._broadcast_hardware(failed)
-    assert pushed[-1]["data"]["error"] == "ConfigSessionError('Invalid command')"
-    broadcaster._broadcast_hardware(GOOD_SLOW)
-    assert pushed[-1]["data"]["error"] is None
-    count = len(pushed)
-    broadcaster._broadcast_hardware(failed)
-    assert len(pushed) == count
+    assert _types(pushed) == ["error"]
 
 
 def test_unconfigured_features_get_their_empty_payloads():
@@ -482,16 +477,14 @@ def test_unconfigured_features_get_their_empty_payloads():
     broadcaster._bgp_configured = False
     broadcaster._ipsec_configured = False
     broadcaster._openvpn_configured = False
-    broadcaster._last_openvpn_status = {"OpenvpnServer": _ok([{"intf": "vtun0"}])}
-    broadcaster._openvpn_fetched = True
+    broadcaster._openvpn_payload = {"servers": [{"interface": "vtun0"}], "clients": [], "site_to_site": []}
     broadcaster._push_unconfigured()
     by_type = {event["type"]: event["data"] for event in pushed}
     assert by_type["vrrp-status"] == {"groups": [], "total": 0}
     assert by_type["bgp-status"] == {"address_families": [], "total_peers": 0, "established_peers": 0}
     assert by_type["ipsec-status"] == {"tunnels": [], "total": 0, "up": 0, "down": 0}
     assert by_type["openvpn-status"] == {"servers": [], "clients": [], "site_to_site": []}
-    assert broadcaster._last_openvpn_status == {}
-    assert broadcaster._openvpn_fetched is False
+    assert broadcaster._openvpn_payload is None
 
     pushed.clear()
     broadcaster._vrrp_configured = True
@@ -617,16 +610,13 @@ def test_openvpn_failed_fetch_keeps_the_last_snapshot():
         await broadcaster._openvpn_task
         broadcaster._handle_openvpn_cycle()
         assert pushed == []
-        assert broadcaster._openvpn_fetched is False
 
-        good = {"OpenvpnServer": _ok([{"intf": "vtun0", "mode": "server"}])}
-        broadcaster._last_openvpn_status = good
-        broadcaster._openvpn_fetched = True
+        good = {"servers": [{"interface": "vtun0"}], "clients": [], "site_to_site": []}
+        broadcaster._openvpn_payload = good
         broadcaster._openvpn_task = asyncio.create_task(failed())
         await broadcaster._openvpn_task
         broadcaster._handle_openvpn_cycle()
-        assert broadcaster._last_openvpn_status is good
-        assert pushed[-1]["data"]["servers"][0]["interface"] == "vtun0"
+        assert pushed == [{"type": "openvpn-status", "data": good}]
 
     asyncio.run(scenario())
 

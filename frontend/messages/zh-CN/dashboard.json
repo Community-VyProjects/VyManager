@@ -1,6 +1,7 @@
 {
   "routerUnreachable": "无法连接此路由器。请检查 API 后重试。",
   "upCount": "{up}/{total} 在线",
+  "removeCard": "移除卡片",
   "page": {
     "title": "仪表盘",
     "subtitle": "欢迎使用 VyManager - 专业的 VyOS 管理界面",
@@ -94,10 +95,15 @@
     "live": "实时",
     "paused": "已暂停",
     "liveVia": "通过仪表盘数据流实时更新（{status}）",
-    "streaming": "数据流（{status}）",
     "loading": "加载中…",
-    "connecting": "连接中...",
-    "noData": "暂无数据"
+    "noData": "暂无数据",
+    "readFailed": "上次读取此数据失败。",
+    "status": {
+      "connected": "已连接",
+      "connecting": "连接中",
+      "error": "连接中断",
+      "disconnected": "已断开"
+    }
   },
   "severity": {
     "critical": "严重",
@@ -125,13 +131,13 @@
     "title": "硬件传感器",
     "high": "高温 {value}",
     "criticalThreshold": "临界 {value}",
-    "reading": "正在读取传感器...",
     "noSensors": "没有可用的硬件传感器（可能运行在虚拟化环境中）。",
-    "sensorsLoaded": "传感器已加载",
+    "noIssues": "无异常",
+    "inCritical": "{count} 个严重",
+    "inWarning": "{count} 个警告",
     "perCoreTemps": "各核心温度",
     "coreTemps": "CPU 核心温度",
-    "avgCpuTemp": "CPU 平均温度",
-    "clickLive": "点击“实时”加载传感器数据"
+    "avgCpuTemp": "CPU 平均温度"
   },
   "interfaceStatistics": {
     "title": "接口统计",
@@ -197,12 +203,10 @@
     "title": "PPPoE 统计",
     "activeSessions": "{count} 个活动会话",
     "resume": "继续",
-    "pause": "暂停",
-    "removeCard": "移除卡片"
+    "pause": "暂停"
   },
   "qos": {
     "title": "QoS 统计",
-    "streamDisconnected": "仪表盘数据流已断开",
     "notApplied": "QoS 未应用到任何接口。将策略绑定到接口后即可在此查看实时流量。",
     "stale": "“{name}”已不再应用 QoS，正在显示所有接口。",
     "drops": "{count, plural, one {# 次丢包} other {# 次丢包}}",
@@ -224,7 +228,6 @@
   },
   "transceiver": {
     "title": "数字诊断监控",
-    "reading": "正在读取光模块健康状态...",
     "noDiagnostics": "未找到以太网光模块诊断信息。",
     "scanned": "已扫描 {count} 个接口",
     "okCount": "{count} 个正常",
@@ -261,7 +264,6 @@
     "key": "密钥：{value}",
     "disabled": "已禁用",
     "noPeers": "未配置对等体",
-    "noDataPaused": "暂无数据 — 已暂停或尚未收到数据流。",
     "noInterfaces": "未配置 WireGuard 接口。"
   },
   "connectFirstInstance": {

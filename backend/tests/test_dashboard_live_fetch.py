@@ -22,6 +22,7 @@ class _Config:
 
 class _Service:
     config = _Config()
+    retired = False
 
     def get_version(self):
         return "1.4"
