@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { z } from "zod";
 
 import { accountEmailValid, PASSWORD_BOUNDS } from "./account-rules";
 
@@ -13,6 +14,11 @@ describe("the account rules", () => {
     for (const email of ["", "jane", "root@localhost", "a!b@example.com", " jane@example.com", "jane@example.c", "a..b@example.com", "jane@exa_mple.com", "ädmin@example.com"]) {
       assert.equal(accountEmailValid(email), false, email);
     }
+  });
+
+  it("are the emails the backend takes", { skip: !existsSync("../backend") }, () => {
+    const backend = readFileSync("../backend/routers/user_management.py", "utf8");
+    assert.ok(backend.includes(z.regexes.email.source));
   });
 
   it("are the bounds the auth configuration enforces", () => {
