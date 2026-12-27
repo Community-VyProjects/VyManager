@@ -143,3 +143,22 @@ def test_a_refused_email_is_answered_with_a_list_that_names_the_field(client):
     refused = client.put("/user-management/users/uc_none", json={"email": "jane@lab.local"})
     assert refused.status_code == 422
     assert [item["loc"][-1] for item in refused.json()["detail"]] == ["email"]
+
+
+@requires_db
+@pytest.mark.parametrize("email", [
+    "a!b@example.com", "ädmin@example.com", "jane@exämple.com", "jane@example.c", "Jane <a!b@example.com>",
+])
+def test_an_edit_does_not_save_an_email_the_sign_in_refuses(client, email):
+    refused = client.put("/user-management/users/uc_none", json={"name": "Jane", "email": email})
+    assert refused.status_code == 422
+    assert [item["loc"][-1] for item in refused.json()["detail"]] == ["email"]
+    stored = next(user for user in client.get("/user-management/users").json() if user["id"] == "uc_none")
+    assert (stored["name"], stored["email"]) == ("uc_none", "uc_none@t.test")
+
+
+@requires_db
+@pytest.mark.parametrize("email", ["o'brien+lab_1@mail.example.co.uk", "jane@home.lan"])
+def test_an_edit_saves_the_unusual_emails_the_sign_in_takes(client, email):
+    saved = client.put("/user-management/users/uc_none", json={"email": email})
+    assert (saved.status_code, saved.json()["email"]) == (200, email)
