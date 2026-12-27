@@ -582,7 +582,7 @@ function WireGuardScreen({ hasWrite }: { hasWrite: boolean }) {
               {/* Interface Header */}
               <div className="p-6 border-b bg-background">
                 <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0 flex-1 basis-48 wrap-anywhere flex items-center gap-4">
+                  <div className="min-w-0 flex-1 basis-72 wrap-anywhere flex items-center gap-4">
                     <div className={cn(
                       "shrink-0 p-3 rounded-xl",
                       currentInterface.disabled ? "bg-gray-500/10" : "bg-primary/10"

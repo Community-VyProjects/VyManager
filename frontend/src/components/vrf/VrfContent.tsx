@@ -99,7 +99,7 @@ export function VrfContent({
       {/* Header */}
       <div className="border-b border-border bg-card px-6 py-4">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
-          <div className="min-w-0 flex-1 basis-48 wrap-anywhere flex items-center gap-3">
+          <div className="min-w-0 flex-1 basis-72 wrap-anywhere flex items-center gap-3">
             <div className="shrink-0 p-2 rounded-lg bg-primary/10">
               <Network className="h-5 w-5 text-primary" />
             </div>

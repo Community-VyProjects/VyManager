@@ -409,7 +409,7 @@ function IPSecScreen({ hasWrite }: { hasWrite: boolean }) {
         {/* Header */}
         <div className="p-6 border-b bg-background">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0 flex-1 basis-48 wrap-anywhere flex items-center gap-4">
+            <div className="min-w-0 flex-1 basis-72 wrap-anywhere flex items-center gap-4">
               <div className="shrink-0 p-3 rounded-xl bg-primary/10">
                 <Shield className="h-8 w-8 text-primary" />
               </div>
@@ -585,9 +585,9 @@ function IPSecScreen({ hasWrite }: { hasWrite: boolean }) {
 
                 {/* Remote Access Tab */}
                 <TabsContent value="ra" className="mt-0">
-                  <div className="flex items-center justify-between mb-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                     <h3 className="font-semibold">{t("page.ra.title")}</h3>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       {hasWrite && config.remote_access.connections.length > 0 && (
                         <Button
                           variant="outline"
@@ -660,7 +660,7 @@ function IPSecScreen({ hasWrite }: { hasWrite: boolean }) {
 
                 {/* IKE Groups Tab */}
                 <TabsContent value="ike" className="mt-0">
-                  <div className="flex items-center justify-between mb-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                     <h3 className="font-semibold">{t("page.ikeGroups")}</h3>
                     {hasWrite && (
                       <Button size="sm" disabled={writeBusy} onClick={() => { setEditingIKE(null); openModal("ike", setShowIKEModal); }}>
@@ -710,7 +710,7 @@ function IPSecScreen({ hasWrite }: { hasWrite: boolean }) {
 
                 {/* ESP Groups Tab */}
                 <TabsContent value="esp" className="mt-0">
-                  <div className="flex items-center justify-between mb-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                     <h3 className="font-semibold">{t("page.espGroups")}</h3>
                     {hasWrite && (
                       <Button size="sm" disabled={writeBusy} onClick={() => { setEditingESP(null); openModal("esp", setShowESPModal); }}>
@@ -760,7 +760,7 @@ function IPSecScreen({ hasWrite }: { hasWrite: boolean }) {
 
                 {/* Authentication Tab */}
                 <TabsContent value="auth" className="mt-0">
-                  <div className="flex items-center justify-between mb-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                     <h3 className="font-semibold">{t("page.psk.title")}</h3>
                     {hasWrite && (
                       <Button size="sm" disabled={writeBusy} onClick={() => { setEditingPSK(null); openModal("psk", setShowPSKModal); }}>
@@ -781,7 +781,7 @@ function IPSecScreen({ hasWrite }: { hasWrite: boolean }) {
                   )}
                   {capabilities?.features.ipsec.ppk && (
                     <div className="mt-8">
-                      <div className="flex items-center justify-between mb-4">
+                      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                         <h3 className="font-semibold">{t("page.ppk.title")}</h3>
                         {hasWrite && (
                           <Button size="sm" disabled={writeBusy} onClick={() => { setEditingPPK(null); openModal("ppk", setShowPPKModal); }}>
@@ -806,7 +806,7 @@ function IPSecScreen({ hasWrite }: { hasWrite: boolean }) {
 
                 {/* Pools Tab */}
                 <TabsContent value="pools" className="mt-0">
-                  <div className="flex items-center justify-between mb-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                     <h3 className="font-semibold">{t("page.pool.title")}</h3>
                     {hasWrite && (
                       <Button size="sm" disabled={writeBusy} onClick={() => { setEditingPool(null); openModal("pool", setShowPoolModal); }}>
@@ -862,7 +862,7 @@ function IPSecScreen({ hasWrite }: { hasWrite: boolean }) {
 
                 {/* Settings Tab */}
                 <TabsContent value="settings" className="mt-0">
-                  <div className="flex items-center justify-between mb-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                     <h3 className="font-semibold">{t("page.settings.title")}</h3>
                     {hasWrite && (
                       <Button size="sm" disabled={writeBusy} onClick={() => openModal("settings", setShowSettingsModal)}>

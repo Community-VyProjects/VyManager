@@ -293,7 +293,7 @@ function IPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
         {/* Header */}
         <div className="p-6 border-b bg-background">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0 flex-1 basis-48 wrap-anywhere flex items-center gap-4">
+            <div className="min-w-0 flex-1 basis-72 wrap-anywhere flex items-center gap-4">
               <div className="shrink-0 p-3 rounded-xl bg-primary/10">
                 <Wifi className="h-8 w-8 text-primary" />
               </div>
@@ -407,7 +407,7 @@ function IPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
                 <TabsContent value="overview" className="mt-0">
                   <div className="grid grid-cols-2 gap-6">
                     <Card className="p-4 space-y-3">
-                      <div className="flex items-center justify-between">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
                         <h4 className="text-sm font-medium">{t("overview.generalSettings")}</h4>
                         {hasWrite && (
                           <Button variant="ghost" size="sm" onClick={() => openModal("general", setShowGeneralModal)} disabled={writeBusy}>
@@ -431,7 +431,7 @@ function IPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
                     </Card>
 
                     <Card className="p-4 space-y-3">
-                      <div className="flex items-center justify-between">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
                         <h4 className="text-sm font-medium">{t("overview.authSettings")}</h4>
                         {hasWrite && (
                           <Button variant="ghost" size="sm" onClick={() => openModal("auth", setShowAuthModal)} disabled={writeBusy}>
@@ -451,7 +451,7 @@ function IPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
 
                 {/* Interfaces Tab */}
                 <TabsContent value="interfaces" className="mt-0">
-                  <div className="flex items-center justify-between mb-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                     <h3 className="font-semibold">{t("interfaces.title")}</h3>
                     {hasWrite && (
                       <Button size="sm" onClick={() => { setEditingInterface(null); openModal("interface", setShowInterfaceModal); }} disabled={writeBusy}>
@@ -543,8 +543,8 @@ function IPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
                     </Card>
                   ) : (
                     <>
-                      <div className="flex items-center justify-between mb-4">
-                        <div className="flex items-center gap-3">
+                      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                        <div className="flex flex-wrap items-center gap-3">
                           <h3 className="font-semibold">{t("localAuth.title")}</h3>
                           {authInterfaces.length > 0 && (
                             <Select value={selectedAuthIface} onValueChange={setPickedAuthIface}>
@@ -648,7 +648,7 @@ function IPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
                 {/* RADIUS Tab */}
                 <TabsContent value="radius" className="mt-0">
                   <div className="mb-6">
-                    <div className="flex items-center justify-between mb-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                       <h3 className="font-semibold">{t("radius.settingsTitle")}</h3>
                       {hasWrite && (
                         <Button variant="outline" size="sm" onClick={() => openModal("radiusSettings", setShowRadiusSettingsModal)} disabled={writeBusy}>
@@ -688,7 +688,7 @@ function IPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between mb-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                     <h3 className="font-semibold">{t("radius.serversTitle")}</h3>
                     {hasWrite && (
                       <Button size="sm" onClick={() => { setEditingRadiusServer(null); openModal("radiusServer", setShowRadiusServerModal); }} disabled={writeBusy}>
@@ -764,7 +764,7 @@ function IPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
 
                 {/* IP Pools Tab */}
                 <TabsContent value="pools" className="mt-0">
-                  <div className="flex items-center justify-between mb-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                     <h3 className="font-semibold">{t("pools.ipv4Title")}</h3>
                     {hasWrite && (
                       <Button size="sm" onClick={() => { setEditingIPPool(null); openModal("ipPool", setShowIPPoolModal); }} disabled={writeBusy}>
@@ -832,7 +832,7 @@ function IPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
 
                 {/* IPv6 Pools Tab */}
                 <TabsContent value="ipv6pools" className="mt-0">
-                  <div className="flex items-center justify-between mb-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                     <h3 className="font-semibold">{t("pools.ipv6Title")}</h3>
                     {hasWrite && (
                       <Button size="sm" onClick={() => { setEditingIPv6Pool(null); openModal("ipv6Pool", setShowIPv6PoolModal); }} disabled={writeBusy}>
@@ -912,7 +912,7 @@ function IPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
                 {/* Advanced Tab */}
                 <TabsContent value="advanced" className="mt-0">
                   <Card className="p-4 space-y-3">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
                       <h4 className="text-sm font-medium">{t("advanced.title")}</h4>
                       {hasWrite && (
                         <Button variant="ghost" size="sm" onClick={() => openModal("advanced", setShowAdvancedModal)} disabled={writeBusy}>

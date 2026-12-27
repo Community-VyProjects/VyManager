@@ -386,7 +386,7 @@ function PKIScreen({ hasWrite }: { hasWrite: boolean }) {
       <div className="flex flex-col h-full overflow-hidden">
         <div className="p-6 border-b bg-background">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0 flex-1 basis-48 wrap-anywhere flex items-center gap-4">
+            <div className="min-w-0 flex-1 basis-72 wrap-anywhere flex items-center gap-4">
               <div className="shrink-0 p-3 rounded-xl bg-primary/10">
                 <ShieldCheck className="h-8 w-8 text-primary" />
               </div>
