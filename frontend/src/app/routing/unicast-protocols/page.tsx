@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils";
 import { useNavTitle } from "@/i18n/nav-title";
 import { shownSection, type SectionPick } from "@/lib/query-tabs";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
 type ProtocolType = "bgp" | "ospf" | "ospfv3" | "isis" | "openfabric" | "rip" | "ripng" | "babel";
 
@@ -51,9 +52,9 @@ function UnicastProtocolsScreen({ canRead }: Pick<Granted, "canRead">) {
 
   return (
     <AppLayout>
-      <div className="flex h-full">
+      <SplitPage>
         {/* Left Sidebar - Protocol Selector */}
-        <div className="w-80 border-r border-border bg-card flex flex-col h-full">
+        <SplitPageSide className="w-80 bg-card h-full">
           <div className="p-6 pb-4">
             <div className="flex items-center gap-3 mb-2">
               <Network className="h-6 w-6 text-primary" />
@@ -69,7 +70,7 @@ function UnicastProtocolsScreen({ canRead }: Pick<Granted, "canRead">) {
           <Separator />
 
           {/* Protocol List */}
-          <ScrollArea className="flex-1 px-3">
+          <ScrollArea className="flex-1 px-3 min-h-0">
             <div className="space-y-1 py-3">
               {protocols.map((protocol) => (
                 <button
@@ -113,10 +114,10 @@ function UnicastProtocolsScreen({ canRead }: Pick<Granted, "canRead">) {
               ))}
             </div>
           </ScrollArea>
-        </div>
+        </SplitPageSide>
 
         {/* Main Content Area */}
-        <div className="flex-1">
+        <SplitPageContent>
           {selectedProtocol === "bgp" ? (
             <BgpContent />
           ) : selectedProtocol === "ospf" ? (
@@ -134,8 +135,8 @@ function UnicastProtocolsScreen({ canRead }: Pick<Granted, "canRead">) {
           ) : selectedProtocol === "ripng" ? (
             <RipngContent />
           ) : null}
-        </div>
-      </div>
+        </SplitPageContent>
+      </SplitPage>
     </AppLayout>
   );
 }

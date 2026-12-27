@@ -476,7 +476,7 @@ export function DNSForwardingAuthDomainModal({
           <FormErrorLine message={error} />
 
           <Tabs value={tab} onValueChange={setTab}>
-            <TabsList className="w-full flex-wrap h-auto">
+            <TabsList className="w-full">
               {RECORD_TYPES.map((type) => (
                 <TabsTrigger key={type} value={type} className="flex-1">
                   {type.toUpperCase()}

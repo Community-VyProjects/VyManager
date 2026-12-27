@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Sidebar } from "./Sidebar";
+import { SplitPage, SplitPageContent } from "./SplitPage";
 import { UnsavedChangesBanner } from "../config/UnsavedChangesBanner";
 import { PendingChangesBanner } from "../config/PendingChangesBanner";
 import { CommitNotices } from "../config/CommitNotices";
@@ -96,9 +97,9 @@ function AppLayoutInner({ children, allowWithoutInstance = false }: AppLayoutPro
 
   // Render the layout only if user has an active session
   return (
-    <div className="flex h-screen overflow-hidden bg-background">
+    <SplitPage className="h-screen overflow-y-hidden bg-background">
       <Sidebar />
-      <div className="flex-1 flex flex-col overflow-hidden">
+      <SplitPageContent className="flex flex-col overflow-hidden">
         {/* Main Content */}
         <main className="flex-1 flex flex-col overflow-hidden relative">
           <PowerActionBanner powerStatus={bannerEvents.data.powerStatus} />
@@ -109,7 +110,7 @@ function AppLayoutInner({ children, allowWithoutInstance = false }: AppLayoutPro
             <ErrorBoundary>{children}</ErrorBoundary>
           </div>
         </main>
-      </div>
+      </SplitPageContent>
       <Toaster />
 
       {/* Unified View Dialog */}
@@ -121,7 +122,7 @@ function AppLayoutInner({ children, allowWithoutInstance = false }: AppLayoutPro
           data={unifiedViewData.data}
         />
       )}
-    </div>
+    </SplitPage>
   );
 }
 

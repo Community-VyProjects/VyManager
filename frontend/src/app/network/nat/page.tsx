@@ -61,6 +61,7 @@ import { NATReorderBanner } from "@/components/network/NATReorderBanner";
 import { natGroupLabel } from "@/components/network/nat-groups";
 import { CGNATView } from "@/components/network/CGNATView";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
 const RULE_TYPES: ReorderNATType[] = ["source", "destination", "static", "cgnat"];
 
@@ -407,9 +408,9 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
 
   return (
     <AppLayout>
-      <div className="flex h-full">
+      <SplitPage>
         {/* Left Sidebar - Rule Type Selector */}
-        <div className="w-80 border-r border-border bg-card flex flex-col h-full">
+        <SplitPageSide className="w-80 bg-card h-full">
           <div className="p-6 pb-4">
             <div className="flex items-center justify-between mb-4">
               <div>
@@ -621,10 +622,10 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
               </div>
             )}
           </ScrollArea>
-        </div>
+        </SplitPageSide>
 
         {/* Main Content */}
-        <div className="flex-1 flex flex-col">
+        <SplitPageContent className="flex flex-col">
           {selectedType === "cgnat" ? (
             <div className="flex-1 flex flex-col">
               <div className="p-6 pb-4 border-b border-border">
@@ -1005,8 +1006,8 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
           </div>
           </>
           )}
-        </div>
-      </div>
+        </SplitPageContent>
+      </SplitPage>
 
       {/* Reorder Banner */}
       {pendingOrder && hasWrite && (

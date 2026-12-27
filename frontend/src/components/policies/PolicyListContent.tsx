@@ -41,6 +41,7 @@ import { PolicyListRuleRow } from "./PolicyListRuleRow";
 import { RuleReorderBanner } from "./RuleReorderBanner";
 import { KIND_FEATURE, KIND_MESSAGES } from "./policy-list-kinds";
 import { PageLoading } from "@/components/layout/PageStates";
+import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
 type ModalKind = "createList" | "editList" | "createRule" | "editRule";
 
@@ -290,9 +291,9 @@ export function PolicyListContent({ kind }: { kind: PolicyListKind }) {
 
   return (
     <>
-      <div className="flex h-full">
+      <SplitPage>
         {/* Left sidebar: the lists */}
-        <div className="w-80 border-r border-border bg-card/50 flex flex-col">
+        <SplitPageSide className="w-80 bg-card/50">
           <div className="p-6 pb-4 shrink-0">
             <div className="flex items-center gap-3 mb-6">
               <div className="h-10 w-10 rounded-lg bg-primary/10 flex items-center justify-center">
@@ -375,10 +376,10 @@ export function PolicyListContent({ kind }: { kind: PolicyListKind }) {
               )}
             </div>
           </ScrollArea>
-        </div>
+        </SplitPageSide>
 
         {/* Main area: the rules of the selected list */}
-        <div className="flex-1 flex flex-col">
+        <SplitPageContent className="flex flex-col">
           {reloadError !== null && (
             <div className="px-6 pt-4">
               <FormErrorLine message={reloadError} />
@@ -513,8 +514,8 @@ export function PolicyListContent({ kind }: { kind: PolicyListKind }) {
               </div>
             </div>
           )}
-        </div>
-      </div>
+        </SplitPageContent>
+      </SplitPage>
 
       {hasWrite && capabilities && modal?.kind === "createList" && (
         <CreatePolicyListModal

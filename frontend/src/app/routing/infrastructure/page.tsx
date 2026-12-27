@@ -23,6 +23,7 @@ import { useNavTitle } from "@/i18n/nav-title";
 import { shownSection, type SectionPick } from "@/lib/query-tabs";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { trafficEngineeringService } from "@/lib/api/traffic-engineering";
+import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
 type InfraType = "bfd" | "mpls" | "segment-routing" | "nhrp" | "rpki" | "traffic-engineering";
 
@@ -89,9 +90,9 @@ function InfrastructureScreen({ canRead }: Pick<Granted, "canRead">) {
 
   return (
     <AppLayout>
-      <div className="flex h-full">
+      <SplitPage>
         {/* Left Sidebar - Infrastructure Selector */}
-        <div className="w-80 border-r border-border bg-card flex flex-col h-full">
+        <SplitPageSide className="w-80 bg-card h-full">
           <div className="p-6 pb-4">
             <div className="flex items-center gap-3 mb-2">
               <Settings className="h-6 w-6 text-primary" />
@@ -107,7 +108,7 @@ function InfrastructureScreen({ canRead }: Pick<Granted, "canRead">) {
           <Separator />
 
           {/* Infrastructure List */}
-          <ScrollArea className="flex-1 px-3">
+          <ScrollArea className="flex-1 px-3 min-h-0">
             <div className="space-y-1 py-3">
               {infrastructure.length === 0 ? (
                 <div className="flex items-center justify-center py-8">
@@ -160,10 +161,10 @@ function InfrastructureScreen({ canRead }: Pick<Granted, "canRead">) {
               )}
             </div>
           </ScrollArea>
-        </div>
+        </SplitPageSide>
 
         {/* Main Content Area */}
-        <div className="flex-1">
+        <SplitPageContent>
           {selectedInfra === "bfd" ? (
             <BfdContent />
           ) : selectedInfra === "mpls" ? (
@@ -181,8 +182,8 @@ function InfrastructureScreen({ canRead }: Pick<Granted, "canRead">) {
               <p className="text-sm text-muted-foreground">{t("infrastructure.unsupported")}</p>
             </div>
           )}
-        </div>
-      </div>
+        </SplitPageContent>
+      </SplitPage>
     </AppLayout>
   );
 }

@@ -295,7 +295,7 @@ function L2TPScreen({ hasWrite }: { hasWrite: boolean }) {
       <div className="flex flex-col h-full overflow-hidden">
         {/* Header */}
         <div className="p-6 border-b bg-background">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-4">
               <div className="p-3 rounded-xl bg-primary/10">
                 <Lock className="h-8 w-8 text-primary" />
@@ -312,7 +312,7 @@ function L2TPScreen({ hasWrite }: { hasWrite: boolean }) {
                 <p className="text-muted-foreground">{t("page.subtitle")}</p>
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {hasWrite && config.configured && (
                 <Button
                   variant="outline"

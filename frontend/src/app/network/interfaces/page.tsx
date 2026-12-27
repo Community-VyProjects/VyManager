@@ -83,6 +83,7 @@ import { Loads, RefusedReads } from "@/lib/refused-reads";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { canWriteInterfaceType, offeredInterfaceTypes, shownInterfaceType, type InterfaceType } from "@/lib/interface-types";
 import type { SectionPick } from "@/lib/query-tabs";
+import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
 type VlanSubTab = "vif" | "vif-s" | "vif-c";
 /** What the page delete confirm removes: a configured interface of one kind, a VLAN of a parent, or a VPP interface. */
@@ -1417,9 +1418,9 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
 
   return (
     <AppLayout>
-      <div className="flex h-full overflow-hidden">
+      <SplitPage className="overflow-y-hidden">
         {/* Left Sidebar - Interface Type Selector */}
-        <div className="w-80 border-r border-border bg-card flex flex-col h-full min-h-0">
+        <SplitPageSide className="w-80 bg-card h-full min-h-0">
           <div className="p-6 pb-4">
             <div className="flex items-center justify-between mb-4">
               <div>
@@ -2215,10 +2216,10 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
               </div>
             )}
           </ScrollArea>
-        </div>
+        </SplitPageSide>
 
         {/* Main Content */}
-        <div className="flex-1 flex flex-col">
+        <SplitPageContent className="flex flex-col">
           {/* Header */}
           <div className="p-6 pb-4 border-b border-border">
             <div className="flex items-start justify-between mb-4">
@@ -4388,8 +4389,8 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
               </>
             )}
           </div>
-        </div>
-      </div>
+        </SplitPageContent>
+      </SplitPage>
 
       {/* Ethernet Modals */}
       <ComprehensiveEthernetModal

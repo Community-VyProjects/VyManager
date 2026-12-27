@@ -68,6 +68,7 @@ import { DHCPv6ServerAddressRangeModal } from "./DHCPv6ServerAddressRangeModal";
 import { DHCPv6ServerPrefixDelegationModal } from "./DHCPv6ServerPrefixDelegationModal";
 import { DHCPv6ServerStaticMappingModal } from "./DHCPv6ServerStaticMappingModal";
 import { PageLoading } from "@/components/layout/PageStates";
+import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
 /** A page-level change that waits for Cancel/Apply. */
 type Pending =
@@ -487,9 +488,9 @@ export function DHCPv6ServerContent() {
   const text = pending ? pendingText(pending) : null;
 
   return (
-    <div className="flex h-full overflow-hidden">
+    <SplitPage className="overflow-y-hidden">
       {/* Sidebar */}
-      <div className="w-72 border-r border-border bg-card/50 flex flex-col">
+      <SplitPageSide className="w-72 bg-card/50">
         <div className="p-4 border-b border-border">
           <div className="flex items-center justify-between mb-3">
             <div>
@@ -657,10 +658,10 @@ export function DHCPv6ServerContent() {
             </div>
           </div>
         </div>
-      </div>
+      </SplitPageSide>
 
       {/* Main content */}
-      <div className="flex-1 flex flex-col overflow-hidden">
+      <SplitPageContent className="flex flex-col overflow-hidden">
         {error && (
           <div className="border-b border-border px-6 py-3 flex items-start gap-2">
             <div className="flex-1 min-w-0">
@@ -1106,7 +1107,7 @@ export function DHCPv6ServerContent() {
             </div>
           </div>
         )}
-      </div>
+      </SplitPageContent>
 
       {/* Modals */}
       <DHCPv6ServerGlobalModal
@@ -1192,6 +1193,6 @@ export function DHCPv6ServerContent() {
           }
         }
       />
-    </div>
+    </SplitPage>
   );
 }

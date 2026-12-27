@@ -65,6 +65,7 @@ import { FeatureGroup } from "@/lib/api/user-management";
 import { dhcpServerTabFromSearch } from "@/lib/query-tabs";
 import { confirmSubjectPresent, pageConfirmAction, type ConfirmSubject } from "./dhcp-page-confirm";
 import { PageLoading } from "@/components/layout/PageStates";
+import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
 function formatLease(
   seconds: string,
@@ -361,9 +362,9 @@ export function DHCPServerContent() {
   }
 
   return (
-      <div className="flex h-full overflow-hidden">
+      <SplitPage className="overflow-y-hidden">
         {/* Sidebar */}
-        <div className="w-72 border-r border-border bg-card/50 flex flex-col">
+        <SplitPageSide className="w-72 bg-card/50">
           {/* Sidebar Header */}
           <div className="p-4 border-b border-border">
             <div className="flex items-center justify-between mb-3">
@@ -561,10 +562,10 @@ export function DHCPServerContent() {
               </div>
             </div>
           </div>
-        </div>
+        </SplitPageSide>
 
         {/* Main Content */}
-        <div className="flex-1 flex flex-col overflow-hidden">
+        <SplitPageContent className="flex flex-col overflow-hidden">
           {/* A failed reload keeps the loaded page and says so here. */}
           {error && (
             <div className="px-6 pt-4">
@@ -1368,7 +1369,7 @@ export function DHCPServerContent() {
               </div>
             </div>
           )}
-        </div>
+        </SplitPageContent>
 
         {hasWrite && (
           <>
@@ -1499,6 +1500,6 @@ export function DHCPServerContent() {
             />
           </>
         )}
-      </div>
+      </SplitPage>
   );
 }

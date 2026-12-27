@@ -82,6 +82,7 @@ import { ThemeSelector } from "@/components/ui/theme-selector";
 import { LanguageSelector } from "@/components/ui/language-selector";
 import { cn } from "@/lib/utils";
 import { hideSiteInventory } from "@/lib/appliance";
+import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
 type NavSection = "sites" | "user-management" | "authentication" | "api-tokens" | "organizations";
 
@@ -538,9 +539,9 @@ export default function SitesPage() {
   const shownSection: NavSection = navItems.some((item) => item.section === selectedSection) ? selectedSection : "sites";
 
   return (
-    <div className="flex h-screen overflow-hidden bg-background">
+    <SplitPage className="h-screen overflow-y-hidden bg-background">
       {/* Left Navigation */}
-      <div className="w-64 border-r border-border bg-card flex flex-col h-full">
+      <SplitPageSide className="w-64 bg-card h-full">
           <div className="p-6 pb-4">
             <div className="flex items-center gap-3">
               <div className="flex h-10 w-10 items-center justify-center">
@@ -632,11 +633,11 @@ export default function SitesPage() {
               </Button>
             </div>
           </div>
-        </div>
+        </SplitPageSide>
 
         {/* Middle Submenu - Site List */}
         {shownSection === "sites" && (
-          <div className="w-80 border-r border-border bg-card flex flex-col h-full">
+          <SplitPageSide className="w-80 bg-card h-full">
             <div className="p-6 pb-4">
               <div className="flex items-center justify-between mb-4">
                 <div>
@@ -806,18 +807,18 @@ export default function SitesPage() {
                 </div>
               )}
             </ScrollArea>
-          </div>
+          </SplitPageSide>
         )}
 
         {/* Right Main Content - Instances */}
-        <div className={cn("flex-1 flex flex-col", shownSection !== "sites" && "min-w-0")}>
+        <SplitPageContent className="flex flex-col">
           {shownSection === "sites" && selectedSite ? (
             <>
               {/* Header */}
               <div className="p-6 pb-4 border-b border-border">
-                <div className="flex items-start justify-between mb-4">
-                  <div className="flex-1">
-                    <h1 className="text-2xl font-bold text-foreground">
+                <div className="flex flex-wrap items-start justify-between gap-2 mb-4">
+                  <div className="min-w-0 flex-1">
+                    <h1 className="text-2xl font-bold text-foreground break-words">
                       {selectedSite.name}
                     </h1>
                     {selectedSite.description && (
@@ -942,7 +943,7 @@ export default function SitesPage() {
                     onDelete={openDeleteInstance}
                   />
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-4">
                     {filteredInstances.map((instance) => (
                       <InstanceCard
                         key={instance.id}
@@ -993,7 +994,7 @@ export default function SitesPage() {
               </div>
             </div>
           )}
-        </div>
+        </SplitPageContent>
 
       {/* Site Modals */}
       <SiteModal
@@ -1044,6 +1045,6 @@ export default function SitesPage() {
       )}
 
       <Toaster />
-    </div>
+    </SplitPage>
   );
 }

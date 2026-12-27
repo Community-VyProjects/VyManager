@@ -53,6 +53,7 @@ import {
   getConnectionStatus,
 } from "@/lib/api/wireguard";
 import { peerDeleteProblem } from "@/lib/api/wireguard-save-ops";
+import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
 // Helper function to format handshake time in a human-readable format
 function formatHandshakeTime(
@@ -385,9 +386,9 @@ function WireGuardScreen({ hasWrite }: { hasWrite: boolean }) {
 
   return (
     <AppLayout>
-      <div className="flex h-full overflow-hidden">
+      <SplitPage className="overflow-y-hidden">
         {/* Left Sidebar - Interface List */}
-        <div className="w-72 border-r border-border bg-card/50 flex flex-col">
+        <SplitPageSide className="w-72 bg-card/50">
           {/* Header */}
           <div className="p-4 border-b border-border">
             <div className="flex items-center justify-between mb-3">
@@ -545,10 +546,10 @@ function WireGuardScreen({ hasWrite }: { hasWrite: boolean }) {
               </div>
             </div>
           </div>
-        </div>
+        </SplitPageSide>
 
         {/* Main Content Area */}
-        <div className="flex-1 flex flex-col overflow-hidden">
+        <SplitPageContent className="flex flex-col overflow-hidden">
           {error && (
             <div className="p-4 pb-0">
               <FormErrorLine message={error} />
@@ -580,7 +581,7 @@ function WireGuardScreen({ hasWrite }: { hasWrite: boolean }) {
             <>
               {/* Interface Header */}
               <div className="p-6 border-b bg-background">
-                <div className="flex items-start justify-between">
+                <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="flex items-center gap-4">
                     <div className={cn(
                       "p-3 rounded-xl",
@@ -994,8 +995,8 @@ function WireGuardScreen({ hasWrite }: { hasWrite: boolean }) {
               </div>
             </>
           )}
-        </div>
-      </div>
+        </SplitPageContent>
+      </SplitPage>
 
       {/* Modals */}
       {hasWrite && (

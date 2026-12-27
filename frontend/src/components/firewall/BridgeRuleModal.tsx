@@ -533,7 +533,7 @@ export function BridgeRuleModal({
             <FormErrorLine message={error} />
 
             <Tabs value={tab} onValueChange={(value) => setTab(value as Tab)} className="w-full">
-              <TabsList className="w-full flex-wrap h-auto">
+              <TabsList className="w-full">
                 <TabsTrigger value="basic" className="flex-1">{t("ruleModal.tabs.basic")}</TabsTrigger>
                 <TabsTrigger value="source" className="flex-1">{t("columns.source")}</TabsTrigger>
                 <TabsTrigger value="destination" className="flex-1">{t("columns.destination")}</TabsTrigger>

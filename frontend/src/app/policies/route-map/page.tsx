@@ -56,6 +56,7 @@ import {
 import { NO_PICKERS, type RouteMapPickers } from "@/components/policies/route-map-rule-form";
 import { PageLoading } from "@/components/layout/PageStates";
 
+import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 type ModalKind = "createMap" | "editMap" | "createRule" | "editRule";
 
 interface ModalState {
@@ -424,9 +425,9 @@ function RouteMapScreen({ hasWrite }: { hasWrite: boolean }) {
 
   return (
     <AppLayout>
-      <div className="flex h-full">
+      <SplitPage>
         {/* Left Sidebar - Route Map List */}
-        <div className="w-80 border-r border-border bg-card/50 flex flex-col">
+        <SplitPageSide className="w-80 bg-card/50">
           <div className="p-6 pb-4 shrink-0">
             <div className="flex items-center gap-3 mb-6">
               <div className="h-10 w-10 rounded-lg bg-primary/10 flex items-center justify-center">
@@ -518,10 +519,10 @@ function RouteMapScreen({ hasWrite }: { hasWrite: boolean }) {
               )}
             </div>
           </ScrollArea>
-        </div>
+        </SplitPageSide>
 
         {/* Main Content Area - Rules Table */}
-        <div className="flex-1 flex flex-col">
+        <SplitPageContent className="flex flex-col">
           {reloadError !== null && (
             <div className="px-6 pt-4">
               <FormErrorLine message={reloadError} />
@@ -657,8 +658,8 @@ function RouteMapScreen({ hasWrite }: { hasWrite: boolean }) {
               </div>
             </div>
           )}
-        </div>
-      </div>
+        </SplitPageContent>
+      </SplitPage>
 
       {hasWrite && capabilities && modal?.kind === "createMap" && (
         <CreateRouteMapModal
