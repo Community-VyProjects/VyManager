@@ -15,6 +15,11 @@ from typing import List, Optional
 
 from pydantic import BaseModel
 
+from gql_show import gql_result, op_field, op_unconfigured
+from vyos_mappers.ipsec import IPSecMapper
+
+IPSEC_ALIAS = "IpsecSummary"
+
 
 class IPSecProposal(BaseModel):
     cipher: Optional[str] = None       # e.g. "AES"
@@ -46,26 +51,12 @@ def ipsec_configured(full_config) -> bool:
     return bool(ipsec.get("site-to-site") or ipsec.get("remote-access"))
 
 
-def ipsec_gql_fields(key_literal: str) -> List[str]:
+def ipsec_gql_fields(key_literal: str, mapper: IPSecMapper) -> List[str]:
     """GraphQL alias field fetching the site-to-site connection summary.
 
     ``key_literal`` must be a JSON-encoded API key (``json.dumps(key)``).
     """
-    return [
-        f"IpsecSummary: ShowConnectionsSummaryIpsec(data: {{key: {key_literal}}}) "
-        "{ success data { result } }"
-    ]
-
-
-def _summary_result(gql: dict) -> Optional[dict]:
-    """Extract the ShowConnectionsSummaryIpsec result object, or None on failure."""
-    node = (gql or {}).get("IpsecSummary")
-    if not isinstance(node, dict) or not node.get("success"):
-        return None
-    inner = node.get("data")
-    if isinstance(inner, dict) and isinstance(inner.get("result"), dict):
-        return inner["result"]
-    return None
+    return [op_field(IPSEC_ALIAS, mapper.get_connections_summary_op(), key_literal)]
 
 
 def _parse_proposal(raw) -> Optional[IPSecProposal]:
@@ -100,15 +91,22 @@ def _parse_tunnels(result: dict) -> List[IPSecTunnel]:
     return tunnels
 
 
-def build_ipsec_status(gql: dict) -> dict:
-    """Build the ``ipsec-status`` SSE payload from the shared GraphQL result.
+def empty_ipsec_status() -> dict:
+    """The ``ipsec-status`` payload with no tunnel to show."""
+    return {"tunnels": [], "total": 0, "up": 0, "down": 0}
 
-    Returns counts plus the per-tunnel list. When the op failed (strongSwan down
-    or nothing established), tunnels is empty and counts are zero.
+
+def build_ipsec_status(gql: Optional[dict]) -> Optional[dict]:
+    """Build the ``ipsec-status`` SSE payload, or ``None`` when the read failed.
+
+    Returns counts plus the per-tunnel list. A router whose strongSwan is not
+    running (the op's ``UnconfiguredSubsystem``) has no tunnels.
     """
-    result = _summary_result(gql)
-    if result is None:
-        return {"tunnels": [], "total": 0, "up": 0, "down": 0}
+    if op_unconfigured(gql, IPSEC_ALIAS):
+        return empty_ipsec_status()
+    result = gql_result(gql, IPSEC_ALIAS)
+    if not isinstance(result, dict):
+        return None
     tunnels = _parse_tunnels(result)
     # Prefer strongSwan's own counts; fall back to deriving from the parsed list.
     up = result.get("up")
@@ -121,7 +119,7 @@ def build_ipsec_status(gql: dict) -> dict:
     if not isinstance(total, int):
         total = len(tunnels)
     return {
-        "tunnels": [t.dict() for t in tunnels],
+        "tunnels": [t.model_dump() for t in tunnels],
         "total": total,
         "up": up,
         "down": down,

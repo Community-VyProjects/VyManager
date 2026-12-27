@@ -31,8 +31,10 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { CardSizeMenu } from "@/components/dashboard/CardSizeMenu";
+import { CardStreamError } from "@/components/dashboard/CardStreamError";
 import Link from "next/link";
 import { useDashboardData } from "@/contexts/DashboardDataContext";
+import { useChannelError } from "@/hooks/useChannelError";
 import { ethernetService } from "@/lib/api/ethernet";
 import type { EthernetConfigResponse } from "@/lib/api/types/ethernet";
 
@@ -163,6 +165,7 @@ export function NetworkSpeedCard({
   const tc = useTranslations("common");
   const [autoRefresh, setAutoRefresh] = useState(true);
   const { status: sseStatus, data: sseData } = useDashboardData();
+  const streamError = useChannelError("interface-counters");
   const [ethernetConfig, setEthernetConfig] = useState<EthernetConfigResponse | null>(null);
 
   useEffect(() => {
@@ -377,12 +380,14 @@ export function NetworkSpeedCard({
           )}
 
           {onRemove && (
-            <Button variant="ghost" size="sm" onClick={onRemove}>
+            <Button variant="ghost" size="sm" onClick={onRemove} title={t("removeCard")}>
               <X className="h-4 w-4" />
             </Button>
           )}
         </div>
       </CardHeader>
+
+      <CardStreamError message={streamError} />
 
       <CardContent className="flex flex-col flex-1 min-h-0 px-4 pb-4">
         {isLoading ? (

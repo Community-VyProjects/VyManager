@@ -747,3 +747,11 @@ class OpenvpnInterfaceMapper(BaseFeatureMapper):
 
     def get_mirror_egress_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["mirror", "egress"]
+
+    # ========================================================================
+    # Op mode (dashboard status; the typed GraphQL op matches on both labs)
+    # ========================================================================
+
+    def get_status_op(self) -> str:
+        """``show openvpn <mode>``; the mode is the op's enum input."""
+        return "ShowOpenvpn"

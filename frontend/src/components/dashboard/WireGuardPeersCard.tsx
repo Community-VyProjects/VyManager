@@ -7,7 +7,9 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { X, Shield, RefreshCw } from "lucide-react";
 import { CardSizeMenu } from "@/components/dashboard/CardSizeMenu";
+import { CardStreamError } from "@/components/dashboard/CardStreamError";
 import { useDashboardData } from "@/contexts/DashboardDataContext";
+import { useChannelError } from "@/hooks/useChannelError";
 import { WireGuardPeerData, WireGuardInterfaceData } from "@/hooks/useDashboardSSE";
 import { handshakeAge } from "@/lib/wireguard-handshake";
 
@@ -159,6 +161,7 @@ export function WireGuardPeersCard({
   const t = useTranslations("dashboard");
   const [autoRefresh, setAutoRefresh] = useState(true);
   const { status: sseStatus, data: sseData } = useDashboardData();
+  const streamError = useChannelError("wireguard-peers");
 
   const data = autoRefresh ? sseData.wireguardPeers : null;
   const isConnected = sseStatus === "connected";
@@ -206,19 +209,21 @@ export function WireGuardPeersCard({
             />
           )}
           {onRemove && (
-            <Button variant="ghost" size="sm" onClick={onRemove}>
+            <Button variant="ghost" size="sm" onClick={onRemove} title={t("removeCard")}>
               <X className="h-4 w-4" />
             </Button>
           )}
         </div>
       </CardHeader>
 
+      <CardStreamError message={streamError} />
+
       <CardContent className="flex-1 min-h-0 overflow-y-auto p-0">
         {isLoading ? (
           <div className="px-4 py-6 text-center text-muted-foreground text-sm">
             {t("stream.connecting")}
           </div>
-        ) : !data ? (
+        ) : !data ? (streamError === null || !autoRefresh) && (
           <div className="px-4 py-6 text-center text-muted-foreground text-sm">
             {t("wireGuard.noDataPaused")}
           </div>

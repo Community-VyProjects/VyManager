@@ -5,12 +5,12 @@ from typing import List, Optional
 
 from pydantic import BaseModel, Field
 
-from gql_show import gql_errors, gql_text, show_field
+from gql_show import gql_text, show_field
 from vyos_mappers.system.environment import SystemEnvironmentMapper
 
 HARDWARE_ALIAS = "HardwareSensors"
 
-# Shown when ``show environment sensors`` failed and the device sent no error line.
+# Detail of the REST route's answer when ``show environment sensors`` failed.
 HARDWARE_READ_FAILED = "Unable to read hardware sensors"
 
 
@@ -25,7 +25,6 @@ class HardwareSensor(BaseModel):
 class HardwareSensorsResponse(BaseModel):
     sensors: List[HardwareSensor] = Field(default_factory=list)
     raw: str = ""
-    summary: str = ""
     error: Optional[str] = None
 
 
@@ -46,23 +45,6 @@ def _threshold(name: str, text: str) -> Optional[str]:
     """The threshold ``name`` as printed, unit included: the reading may be in another one."""
     match = re.search(rf"\b{name}\s*=\s*([^,)]+)", text)
     return match.group(1).strip() if match else None
-
-
-def _build_hardware_summary(sensors: List[HardwareSensor]) -> str:
-    """Return a compact global status sentence from the parsed sensor states."""
-    critical_count = sum(1 for sensor in sensors if sensor.status == "critical")
-    warning_count = sum(1 for sensor in sensors if sensor.status == "warning")
-
-    if critical_count == 0 and warning_count == 0:
-        return "No issues"
-
-    parts: List[str] = []
-    if critical_count:
-        parts.append(f"{critical_count} in critical" if critical_count != 1 else "1 in critical")
-    if warning_count:
-        parts.append(f"{warning_count} in warning" if warning_count != 1 else "1 in warning")
-
-    return " and ".join(parts)
 
 
 def parse_hardware_sensors(text: str) -> HardwareSensorsResponse:
@@ -93,7 +75,7 @@ def parse_hardware_sensors(text: str) -> HardwareSensorsResponse:
             error=(text or "").strip(),
         )
     if "no sensors available" in lower_text or "no sensors found" in lower_text:
-        return HardwareSensorsResponse(sensors=[], raw=text or "", summary="")
+        return HardwareSensorsResponse(sensors=[], raw=text or "")
     
     # Thresholds that do not fit are wrapped onto lines of their own, each opening
     # with a parenthesis: join them to the sensor they belong to.
@@ -154,7 +136,7 @@ def parse_hardware_sensors(text: str) -> HardwareSensorsResponse:
             critical=critical,
         ))
     
-    return HardwareSensorsResponse(sensors=sensors, raw=text or "", summary=_build_hardware_summary(sensors))
+    return HardwareSensorsResponse(sensors=sensors, raw=text or "")
 
 
 def hardware_gql_fields(key_literal: str, mapper: SystemEnvironmentMapper) -> List[str]:
@@ -172,9 +154,3 @@ def build_hardware_status(gql: dict) -> Optional[dict]:
     if text is None:
         return None
     return parse_hardware_sensors(text).model_dump()
-
-
-def hardware_read_failed(gql: dict) -> dict:
-    """The ``hardware-sensors`` payload for a failed read: its ``error`` line, no sensors."""
-    error = gql_errors(gql, HARDWARE_ALIAS) or HARDWARE_READ_FAILED
-    return HardwareSensorsResponse(error=error).model_dump()

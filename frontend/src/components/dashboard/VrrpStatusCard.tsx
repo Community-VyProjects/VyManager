@@ -7,8 +7,10 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { X, Network, RefreshCw, Clock } from "lucide-react";
 import { CardSizeMenu } from "@/components/dashboard/CardSizeMenu";
+import { CardStreamError } from "@/components/dashboard/CardStreamError";
 import { VrrpStatusData, VrrpGroupData } from "@/hooks/useDashboardSSE";
 import { useDashboardData } from "@/contexts/DashboardDataContext";
+import { useChannelError } from "@/hooks/useChannelError";
 
 interface VrrpStatusCardProps {
   onRemove?: () => void;
@@ -73,6 +75,7 @@ export function VrrpStatusCard({ onRemove, span = 1, onSpanChange, height, onHei
   const t = useTranslations("dashboard");
   const [autoRefresh, setAutoRefresh] = useState(true);
   const { status: sseStatus, data: sseData } = useDashboardData();
+  const streamError = useChannelError("vrrp-status");
   // Snapshot the stream so "Paused" freezes the displayed status.
   const [snapshot, setSnapshot] = useState<VrrpStatusData | null>(null);
   useEffect(() => {
@@ -110,15 +113,17 @@ export function VrrpStatusCard({ onRemove, span = 1, onSpanChange, height, onHei
             />
           )}
           {onRemove && (
-            <Button variant="ghost" size="sm" onClick={onRemove}>
+            <Button variant="ghost" size="sm" onClick={onRemove} title={t("removeCard")}>
               <X className="h-4 w-4" />
             </Button>
           )}
         </div>
       </CardHeader>
 
+      <CardStreamError message={streamError} />
+
       <CardContent className="flex flex-col flex-1 min-h-0 p-0">
-        {loading ? (
+        {loading ? streamError === null && (
           <div className="px-4 py-6 text-center text-muted-foreground text-sm">{t("stream.loading")}</div>
         ) : groups.length === 0 ? (
           <div className="flex flex-1 items-center justify-center px-6 text-center text-sm text-muted-foreground">

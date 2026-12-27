@@ -14,7 +14,9 @@ import {
   Activity,
 } from "lucide-react";
 import { CardSizeMenu } from "@/components/dashboard/CardSizeMenu";
+import { CardStreamError } from "@/components/dashboard/CardStreamError";
 import { useDashboardData } from "@/contexts/DashboardDataContext";
+import { useChannelError } from "@/hooks/useChannelError";
 import { LoadData, DiskPartition } from "@/hooks/useDashboardSSE";
 
 // ============================================================================
@@ -91,6 +93,7 @@ export function SystemInfoCard({
   const t = useTranslations("dashboard");
   const [autoRefresh, setAutoRefresh] = useState(true);
   const { status: sseStatus, data: sseData } = useDashboardData();
+  const streamError = useChannelError("system-info");
 
   const info = autoRefresh ? sseData.systemInfo : null;
   const memory = info?.memory ?? { total: null, free: null, used: null };
@@ -134,12 +137,14 @@ export function SystemInfoCard({
             />
           )}
           {onRemove && (
-            <Button variant="ghost" size="sm" onClick={onRemove}>
+            <Button variant="ghost" size="sm" onClick={onRemove} title={t("removeCard")}>
               <X className="h-4 w-4" />
             </Button>
           )}
         </div>
       </CardHeader>
+
+      <CardStreamError message={streamError} />
 
       <CardContent className="space-y-5 overflow-y-auto flex-1 min-h-0">
         {isLoading ? (

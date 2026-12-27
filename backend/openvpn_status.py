@@ -13,11 +13,14 @@ from typing import List, Optional
 
 from pydantic import BaseModel
 
-# GraphQL alias -> ShowOpenvpn mode (the mode is an enum, so it's unquoted).
+from gql_show import EnumValue, gql_errors, gql_result, op_field
+from vyos_mappers.interfaces.openvpn import OpenvpnInterfaceMapper
+
+# (GraphQL alias, ``show openvpn`` mode, payload key).
 _OPENVPN_MODES = [
-    ("OpenvpnServer", "server"),
-    ("OpenvpnClient", "client"),
-    ("OpenvpnS2S", "site_to_site"),
+    ("OpenvpnServer", "server", "servers"),
+    ("OpenvpnClient", "client", "clients"),
+    ("OpenvpnS2S", "site_to_site", "site_to_site"),
 ]
 
 
@@ -49,32 +52,25 @@ def openvpn_configured(full_config) -> bool:
     return bool(ifaces.get("openvpn"))
 
 
-def openvpn_gql_fields(key_literal: str) -> List[str]:
+def openvpn_gql_fields(key_literal: str, mapper: OpenvpnInterfaceMapper) -> List[str]:
     """GraphQL alias fields fetching OpenVPN status for all three modes.
 
     ``key_literal`` must be a JSON-encoded API key (``json.dumps(key)``).
     """
     return [
-        f"{alias}: ShowOpenvpn(data: {{key: {key_literal}, mode: {mode}}}) {{ success data {{ result }} }}"
-        for alias, mode in _OPENVPN_MODES
+        op_field(alias, mapper.get_status_op(), key_literal, {"mode": EnumValue(mode)})
+        for alias, mode, _key in _OPENVPN_MODES
     ]
 
 
-def _op_result(data: dict, alias: str) -> list:
-    """Extract a ShowOpenvpn op's list result, or [] (no tunnels of that mode)."""
-    node = (data or {}).get(alias)
-    if not isinstance(node, dict) or not node.get("success"):
-        return []
-    inner = node.get("data")
-    if isinstance(inner, dict) and isinstance(inner.get("result"), list):
-        return inner["result"]
-    return []
+def openvpn_read_errors(gql: Optional[dict]) -> str:
+    """The device's error lines of the failed modes, each once; ``""`` when it gave none."""
+    errors = [gql_errors(gql, alias) for alias, _mode, _key in _OPENVPN_MODES]
+    return "\n".join(dict.fromkeys(error for error in errors if error))
 
 
 def _parse_tunnels(result: list, mode_label: str) -> List[OpenVpnTunnel]:
     tunnels: List[OpenVpnTunnel] = []
-    if not isinstance(result, list):
-        return tunnels
     for t in result:
         if not isinstance(t, dict):
             continue
@@ -105,13 +101,17 @@ def _parse_tunnels(result: list, mode_label: str) -> List[OpenVpnTunnel]:
     return tunnels
 
 
-def build_openvpn_status(gql: dict) -> dict:
-    """Build the ``openvpn-status`` SSE payload from the shared GraphQL result."""
-    servers = _parse_tunnels(_op_result(gql, "OpenvpnServer"), "server")
-    clients = _parse_tunnels(_op_result(gql, "OpenvpnClient"), "client")
-    site_to_site = _parse_tunnels(_op_result(gql, "OpenvpnS2S"), "site_to_site")
-    return {
-        "servers": [t.dict() for t in servers],
-        "clients": [t.dict() for t in clients],
-        "site_to_site": [t.dict() for t in site_to_site],
-    }
+def empty_openvpn_status() -> dict:
+    """The ``openvpn-status`` payload with no tunnel to show."""
+    return {key: [] for _alias, _mode, key in _OPENVPN_MODES}
+
+
+def build_openvpn_status(gql: Optional[dict]) -> Optional[dict]:
+    """Build the ``openvpn-status`` SSE payload, or ``None`` when a mode was not read."""
+    payload = empty_openvpn_status()
+    for alias, mode, key in _OPENVPN_MODES:
+        result = gql_result(gql, alias)
+        if not isinstance(result, list):
+            return None
+        payload[key] = [t.model_dump() for t in _parse_tunnels(result, mode)]
+    return payload

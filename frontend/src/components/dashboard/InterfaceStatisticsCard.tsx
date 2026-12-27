@@ -20,7 +20,9 @@ import {
 import { InterfaceCounter } from "@/lib/api/show";
 import { getInterfaceType, formatBytes } from "@/lib/utils";
 import { useDashboardData } from "@/contexts/DashboardDataContext";
+import { useChannelError } from "@/hooks/useChannelError";
 import { CardSizeMenu } from "@/components/dashboard/CardSizeMenu";
+import { CardStreamError } from "@/components/dashboard/CardStreamError";
 import { ethernetService } from "@/lib/api/ethernet";
 
 // ============================================================================
@@ -279,7 +281,6 @@ export function InterfaceStatisticsCard({
   const tc = useTranslations("common");
   const [interfaces, setInterfaces] = useState<InterfaceWithType[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [sortKey, setSortKey] = useState<SortKey>("interface");
@@ -287,7 +288,8 @@ export function InterfaceStatisticsCard({
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [currentPage, setCurrentPage] = useState(0);
 
-  const { status: sseStatus, data: sseData, error: sseError } = useDashboardData();
+  const { status: sseStatus, data: sseData } = useDashboardData();
+  const streamError = useChannelError("interface-counters");
   const ethernetConfigRef = useRef<Awaited<ReturnType<typeof ethernetService.getConfig>> | null>(null);
 
   useEffect(() => {
@@ -352,13 +354,7 @@ export function InterfaceStatisticsCard({
     // eslint-disable-next-line react-hooks/set-state-in-effect -- sync live SSE counters into state
     setInterfaces(buildGroupedInterfaces(sseData.interfaceCounters.interfaces));
     setLoading(false);
-    setError(null);
   }, [sseData.interfaceCounters, autoRefresh]);
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- surface SSE stream error
-    if (sseError) { setError(sseError); setLoading(false); }
-  }, [sseError]);
 
   // Reset to first page when filter changes
   // eslint-disable-next-line react-hooks/set-state-in-effect -- reset to first page when the filter changes
@@ -449,17 +445,17 @@ export function InterfaceStatisticsCard({
             />
           )}
           {onRemove && (
-            <Button variant="ghost" size="sm" onClick={onRemove}>
+            <Button variant="ghost" size="sm" onClick={onRemove} title={t("removeCard")}>
               <X className="h-4 w-4" />
             </Button>
           )}
         </div>
       </CardHeader>
 
+      <CardStreamError message={streamError} />
+
       <CardContent className="flex flex-col flex-1 min-h-0 p-0">
-        {error ? (
-          <div className="px-4 py-6 text-destructive text-sm text-center">{error}</div>
-        ) : loading ? (
+        {loading ? streamError === null && (
           <div className="px-4 py-6 text-center text-muted-foreground text-sm">{t("stream.connecting")}</div>
         ) : (
           <>

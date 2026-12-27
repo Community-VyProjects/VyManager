@@ -1,6 +1,7 @@
 {
   "routerUnreachable": "This router is unreachable. Check the API and try again.",
   "upCount": "{up}/{total} up",
+  "removeCard": "Remove card",
   "page": {
     "title": "Dashboard",
     "subtitle": "Welcome to VyManager - Professional VyOS Management Interface",
@@ -97,7 +98,8 @@
     "streaming": "Streaming ({status})",
     "loading": "Loading…",
     "connecting": "Connecting...",
-    "noData": "No data"
+    "noData": "No data",
+    "readFailed": "The last read of this data failed."
   },
   "severity": {
     "critical": "Critical",
@@ -127,7 +129,9 @@
     "criticalThreshold": "Critical {value}",
     "reading": "Reading sensors...",
     "noSensors": "No hardware sensors available (may be running in a virtualized environment).",
-    "sensorsLoaded": "Sensors loaded",
+    "noIssues": "No issues",
+    "inCritical": "{count} critical",
+    "inWarning": "{count} in warning",
     "perCoreTemps": "Per-core temps",
     "coreTemps": "CPU Core Temperatures",
     "avgCpuTemp": "AVG CPU Temp",
@@ -197,8 +201,7 @@
     "title": "PPPoE Statistics",
     "activeSessions": "{count, plural, one {# active session} other {# active sessions}}",
     "resume": "Resume",
-    "pause": "Pause",
-    "removeCard": "Remove card"
+    "pause": "Pause"
   },
   "qos": {
     "title": "QoS Statistics",

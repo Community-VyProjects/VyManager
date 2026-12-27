@@ -7,7 +7,9 @@ import { Badge } from "@/components/ui/badge";
 import { useTranslations } from "next-intl";
 import { X, Flame, RefreshCw } from "lucide-react";
 import { CardSizeMenu } from "@/components/dashboard/CardSizeMenu";
+import { CardStreamError } from "@/components/dashboard/CardStreamError";
 import { useDashboardData } from "@/contexts/DashboardDataContext";
+import { useChannelError } from "@/hooks/useChannelError";
 import type { FirewallHitsData, FirewallHit } from "@/hooks/useDashboardSSE";
 import { formatBytes, formatNumber, cn } from "@/lib/utils";
 
@@ -37,6 +39,7 @@ function actionClass(action: string): string {
 function HitRow({ hit, rank }: { hit: FirewallHit; rank: number }) {
   const t = useTranslations("dashboard");
   const tc = useTranslations("common");
+  const tz = useTranslations("firewallZones");
   return (
     <div className="flex items-center gap-2 px-3 py-2 text-sm border-b last:border-0">
       <span className="w-4 text-[11px] tabular-nums text-muted-foreground shrink-0">{rank}</span>
@@ -53,7 +56,7 @@ function HitRow({ hit, rank }: { hit: FirewallHit; rank: number }) {
         {hit.action}
       </Badge>
       <div className="flex-1" />
-      <span className="text-[11px] tabular-nums text-muted-foreground shrink-0" title={`${formatNumber(hit.bytes)} bytes`}>
+      <span className="text-[11px] tabular-nums text-muted-foreground shrink-0" title={tz("table.bytes", { count: hit.bytes })}>
         {formatBytes(hit.bytes)}
       </span>
       <span className="text-xs tabular-nums font-medium shrink-0 w-[5.5rem] text-right" title={t("firewallHits.packetsTitle")}>
@@ -73,6 +76,7 @@ export function FirewallHitsCard({
   const t = useTranslations("dashboard");
   const [autoRefresh, setAutoRefresh] = useState(true);
   const { status: sseStatus, data: sseData } = useDashboardData();
+  const streamError = useChannelError("firewall-statistics");
   const [snapshot, setSnapshot] = useState<FirewallHitsData | null>(null);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- freeze the last SSE snapshot for the paused view
@@ -116,14 +120,16 @@ export function FirewallHitsCard({
             />
           )}
           {onRemove && (
-            <Button variant="ghost" size="sm" onClick={onRemove}>
+            <Button variant="ghost" size="sm" onClick={onRemove} title={t("removeCard")}>
               <X className="h-4 w-4" />
             </Button>
           )}
         </div>
       </CardHeader>
+
+      <CardStreamError message={streamError} />
       <CardContent className="flex flex-col flex-1 min-h-0 p-0">
-        {loading ? (
+        {loading ? streamError === null && (
           <div className="px-4 py-6 text-center text-muted-foreground text-sm">{t("stream.loading")}</div>
         ) : hits.length === 0 ? (
           <div className="flex flex-1 items-center justify-center px-6 text-center text-sm text-muted-foreground">

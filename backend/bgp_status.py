@@ -33,6 +33,11 @@ from typing import List, Optional
 
 from pydantic import BaseModel
 
+from gql_show import gql_result, op_field
+from vyos_mappers.bgp import BgpMapper
+
+BGP_ALIAS = "Bgp"
+
 
 class BgpPeerStatus(BaseModel):
     """A single live BGP neighbor as reported by ``show bgp summary``."""
@@ -64,14 +69,12 @@ def bgp_configured(full_config) -> bool:
     return bool(protocols.get("bgp"))
 
 
-def bgp_gql_fields(key_literal: str) -> List[str]:
+def bgp_gql_fields(key_literal: str, mapper: BgpMapper) -> List[str]:
     """GraphQL alias field fetching ``show bgp summary`` via ``ShowSummaryBgp``.
 
     ``key_literal`` must be a JSON-encoded API key (``json.dumps(key)``).
     """
-    return [
-        f"Bgp: ShowSummaryBgp(data: {{key: {key_literal}}}) {{ success data {{ result }} }}"
-    ]
+    return [op_field(BGP_ALIAS, mapper.get_summary_op(), key_literal)]
 
 
 def _int(value) -> Optional[int]:
@@ -143,21 +146,22 @@ def _parse_address_family(afi: str, section: dict) -> BgpAddressFamilyStatus:
     )
 
 
-def build_bgp_status(gql: dict) -> dict:
-    """Build the ``bgp-status`` SSE payload from the shared GraphQL result."""
-    node = (gql or {}).get("Bgp") or {}
-    result = (node.get("data") or {}).get("result") if node.get("success") else None
+def build_bgp_status(gql: Optional[dict]) -> Optional[dict]:
+    """Build the ``bgp-status`` SSE payload, or ``None`` when the read failed."""
+    result = gql_result(gql, BGP_ALIAS)
+    if not isinstance(result, dict):
+        return None
+    return bgp_status_payload([
+        _parse_address_family(afi, section) for afi, section in result.items() if isinstance(section, dict)
+    ])
 
-    families: List[BgpAddressFamilyStatus] = []
-    if isinstance(result, dict):
-        for afi, section in result.items():
-            if isinstance(section, dict):
-                families.append(_parse_address_family(afi, section))
 
+def bgp_status_payload(families: List[BgpAddressFamilyStatus]) -> dict:
+    """The ``bgp-status`` SSE payload for these families (none when BGP is not configured)."""
     total_peers = sum(len(f.peers) for f in families)
     established_peers = sum(1 for f in families for p in f.peers if p.established)
     return {
-        "address_families": [f.dict() for f in families],
+        "address_families": [f.model_dump() for f in families],
         "total_peers": total_peers,
         "established_peers": established_peers,
     }

@@ -17,7 +17,8 @@ from vyos_mappers.ipsec import IPSecMapper
 from vyos_mappers import CommandMapperRegistry
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
-from ipsec_status import ipsec_gql_fields, build_ipsec_status
+from gql_show import gql_errors
+from ipsec_status import IPSEC_ALIAS, ipsec_gql_fields, build_ipsec_status
 import httpx
 import inspect
 import json
@@ -386,17 +387,22 @@ async def get_ipsec_status(request: Request):
     Returns the same shape the dashboard pushes over SSE: per-tunnel up/down
     state with byte/packet counters and the negotiated ESP proposal, plus
     up/down/total counts. Returns empty/zero when strongSwan isn't running or
-    no tunnel has established.
+    no tunnel has established, and a 502 with the router's text when the read failed.
     """
     await require_read_permission(request, FeatureGroup.IPSEC)
     try:
         service = get_session_vyos_service(request)
         key_literal = json.dumps(str(service.config.apikey))
-        query = "{ " + " ".join(ipsec_gql_fields(key_literal)) + " }"
+        mapper = cast(IPSecMapper, CommandMapperRegistry.get_mapper("ipsec", service.get_version() or ""))
+        query = "{ " + " ".join(ipsec_gql_fields(key_literal, mapper)) + " }"
         body = await _ipsec_graphql(service, query)
         if body.get("errors"):
             logger.warning("IPSec status GraphQL errors: %s", body["errors"])
-        return build_ipsec_status(body.get("data") or {})
+        status = build_ipsec_status(body.get("data"))
+        if status is None:
+            detail = gql_errors(body.get("data"), IPSEC_ALIAS) or "Unable to read IPSec status"
+            raise HTTPException(status_code=502, detail=detail)
+        return status
     except HTTPException:
         raise
     except Exception:

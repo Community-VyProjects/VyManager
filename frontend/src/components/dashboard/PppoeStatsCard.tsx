@@ -126,7 +126,7 @@ export function PppoeStatsCard({ onRemove, span = 1, onSpanChange, height, onHei
             <CardSizeMenu span={span} onSpanChange={onSpanChange} height={height} onHeightChange={onHeightChange} />
           )}
           {onRemove && (
-            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={onRemove} title={t("pppoe.removeCard")}>
+            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={onRemove} title={t("removeCard")}>
               <X className="h-3.5 w-3.5" />
             </Button>
           )}

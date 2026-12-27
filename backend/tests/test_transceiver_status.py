@@ -110,17 +110,6 @@ def test_parse_hardware_sensors_preserves_authorization_error():
     assert result.error == "This account is not authorized to run this command"
 
 
-def test_parse_hardware_sensors_summary_is_global_health_sentence():
-    result = parse_hardware_sensors("""k10temp-pci-00c3
-temp1:        +54.6°C  (high = +70.0°C)
-                       (crit = +105.0°C, hyst = +104.0°C)
-
-fam15h_power-pci-00c4
-power1:        3.28 W  (interval =   0.01 s, crit =   6.00 W)""")
-
-    assert result.summary == "No issues"
-
-
 def test_parse_hardware_sensors_full_format():
     result = parse_hardware_sensors("""k10temp-pci-00c3
 temp1:        +54.6°C  (high = +70.0°C)
@@ -162,7 +151,6 @@ temp1:        +45.0°C  (high = +80.0°C, crit = +100.0°C)""")
 
     assert result.sensors[0].status == "ok"
     assert result.sensors[0].critical is None
-    assert result.summary == "No issues"
 
 
 def test_parse_hardware_sensors_joins_every_wrapped_line():

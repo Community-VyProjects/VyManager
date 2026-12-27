@@ -5,7 +5,10 @@ field each. A ``Show`` field reads an op path that the feature's mapper
 returns. VyOS answers a command that failed with ``success: false``,
 ``data: null`` and the command output in ``errors``; a field error leaves the
 alias out or null. Both are a failed read, never empty output, so the fields
-built here select ``success errors`` and are read through ``gql_result``.
+built here select ``success errors`` and are read through ``gql_result``. A
+typed op (``ShowSummaryBgp``) that raised its own op-mode error carries the
+marker ``op_mode_error`` in ``errors`` and the text beside it, so its fields
+select that too. ``Show`` and the composite ``SystemStatus`` have no such field.
 """
 
 import json
@@ -14,8 +17,26 @@ from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
-# Selection set of every field built by this module.
+# Selection set of a ``Show`` or composite field.
 RESULT_SELECTION = "{ success errors data { result } }"
+# Selection set of a typed op field.
+OP_SELECTION = "{ success errors op_mode_error { name message } data { result } }"
+
+# The line in ``errors`` that stands for the error under ``op_mode_error``.
+_OP_ERROR_MARKER = "op_mode_error"
+
+
+class EnumValue(str):
+    """An op input whose type is a GraphQL enum: written without quotes."""
+
+
+def _input(value: Any) -> str:
+    return str(value) if isinstance(value, EnumValue) else json.dumps(value)
+
+
+def _field(alias: str, op: str, key_literal: str, args: Optional[Dict[str, Any]], selection: str) -> str:
+    inputs = "".join(f", {name}: {_input(value)}" for name, value in (args or {}).items())
+    return f"{alias}: {op}(data: {{key: {key_literal}{inputs}}}) {selection}"
 
 
 def op_field(alias: str, op: str, key_literal: str, args: Optional[Dict[str, Any]] = None) -> str:
@@ -23,15 +44,20 @@ def op_field(alias: str, op: str, key_literal: str, args: Optional[Dict[str, Any
 
     ``key_literal`` must be a JSON-encoded API key (``json.dumps(key)``): the
     VyOS schema takes the key inside ``data``. ``args`` are the op's other
-    inputs (``{"detail": True}``), each JSON-encoded after the key.
+    inputs (``{"detail": True}``), each JSON-encoded after the key, or bare
+    for an ``EnumValue``.
     """
-    inputs = "".join(f", {name}: {json.dumps(value)}" for name, value in (args or {}).items())
-    return f"{alias}: {op}(data: {{key: {key_literal}{inputs}}}) {RESULT_SELECTION}"
+    return _field(alias, op, key_literal, args, OP_SELECTION)
+
+
+def composite_field(alias: str, op: str, key_literal: str) -> str:
+    """One aliased composite op field (``SystemStatus``)."""
+    return _field(alias, op, key_literal, None, RESULT_SELECTION)
 
 
 def show_field(alias: str, key_literal: str, path: List[str]) -> str:
     """One aliased ``Show`` field for a mapper op path."""
-    return f"{alias}: Show(data: {{key: {key_literal}, path: {json.dumps(path)}}}) {RESULT_SELECTION}"
+    return _field(alias, "Show", key_literal, {"path": path}, RESULT_SELECTION)
 
 
 def gql_result(gql: Optional[dict], alias: str) -> Optional[Any]:
@@ -52,13 +78,33 @@ def gql_result(gql: Optional[dict], alias: str) -> Optional[Any]:
     return data.get("result")
 
 
-def gql_errors(gql: Optional[dict], alias: str) -> str:
-    """The device's error lines for one failed alias, joined; ``""`` when none."""
+def _error_lines(gql: Optional[dict], alias: str) -> List[str]:
     node = (gql or {}).get(alias)
     errors = node.get("errors") if isinstance(node, dict) else None
-    if not isinstance(errors, list):
-        return ""
-    return "\n".join(str(error) for error in errors if error)
+    return [str(error) for error in errors if error] if isinstance(errors, list) else []
+
+
+def _op_error(gql: Optional[dict], alias: str) -> dict:
+    node = (gql or {}).get(alias)
+    error = node.get("op_mode_error") if isinstance(node, dict) else None
+    return error if isinstance(error, dict) else {}
+
+
+def op_reported(gql: Optional[dict], alias: str) -> bool:
+    """True when the op raised its own op-mode error; any other exception has its repr in ``errors``."""
+    return _error_lines(gql, alias) == [_OP_ERROR_MARKER]
+
+
+def op_unconfigured(gql: Optional[dict], alias: str) -> bool:
+    """True when the op says its subsystem is not set up or not running."""
+    return op_reported(gql, alias) and _op_error(gql, alias).get("name") == "UnconfiguredSubsystem"
+
+
+def gql_errors(gql: Optional[dict], alias: str) -> str:
+    """The device's error lines for one failed alias, joined; ``""`` when none."""
+    message = str(_op_error(gql, alias).get("message") or "")
+    lines = [message if line == _OP_ERROR_MARKER else line for line in _error_lines(gql, alias)]
+    return "\n".join(line for line in lines if line)
 
 
 def gql_text(gql: Optional[dict], alias: str) -> Optional[str]:

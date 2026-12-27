@@ -583,6 +583,14 @@ class IPSecMapper(BaseFeatureMapper):
         return ["vpn", "ipsec", "profile", name, "bind", "tunnel", tunnel]
 
     # ========================================================================
+    # Op mode (live status; the typed GraphQL op matches on both labs)
+    # ========================================================================
+
+    def get_connections_summary_op(self) -> str:
+        """The site-to-site connections with their child SA state."""
+        return "ShowConnectionsSummaryIpsec"
+
+    # ========================================================================
     # Config Parsing
     # ========================================================================
 

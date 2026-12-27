@@ -116,7 +116,7 @@ def test_pppoe_cycle_failed_fetch_pushes_a_channel_error():
         broadcaster._handle_pppoe_cycle(start=False)
         assert pushed == [{
             "type": "error",
-            "data": {"channel": "pppoe-sessions", "message": "Failed to fetch"},
+            "data": {"channel": "pppoe-sessions", "message": ""},
         }]
         assert broadcaster._pppoe_task is None
 

@@ -13,10 +13,11 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { CardSizeMenu } from "@/components/dashboard/CardSizeMenu";
-import { QoSClassStats } from "@/lib/api/qos";
+import { CardStreamError } from "@/components/dashboard/CardStreamError";
 import { formatBytes } from "@/lib/utils";
 import { formatBitrate, qosCakeKey, qosSampleKey, useQoSRates } from "@/hooks/useQoSRates";
 import { useDashboardData } from "@/contexts/DashboardDataContext";
+import { useChannelError } from "@/hooks/useChannelError";
 import { QoSInterfaceSelect } from "@/components/qos/QoSInterfaceSelect";
 import { QoSCakeInterfaceView } from "@/components/qos/QoSCakeInterfaceView";
 
@@ -30,18 +31,15 @@ interface QoSStatsCardProps {
   onConfigChange?: (config: Record<string, unknown>) => void;
 }
 
-function classLabel(c: QoSClassStats): string {
-  if (c.class_name === "root" || c.class_name === "default") return c.class_name;
-  return `class ${c.class_name}`;
-}
-
 export function QoSStatsCard({ onRemove, span = 1, onSpanChange, height, onHeightChange, config, onConfigChange }: QoSStatsCardProps) {
   const t = useTranslations("dashboard");
+  const tq = useTranslations("qos");
   const [autoRefresh, setAutoRefresh] = useState(true);
   // Watched interface; "" = all. Seeded from saved card config, editable live.
   const [selected, setSelected] = useState<string>(() => (config?.interface as string) || "");
   // QoS rides the shared dashboard SSE stream (same call as interface counters).
   const { status: sseStatus, data: sseData } = useDashboardData();
+  const streamError = useChannelError("qos-stats");
   const { stats, rates } = useQoSRates(sseData.qosStats, autoRefresh);
   const loading = stats === null;
   const error = sseStatus === "error" ? t("qos.streamDisconnected") : null;
@@ -101,17 +99,19 @@ export function QoSStatsCard({ onRemove, span = 1, onSpanChange, height, onHeigh
             />
           )}
           {onRemove && (
-            <Button variant="ghost" size="sm" onClick={onRemove}>
+            <Button variant="ghost" size="sm" onClick={onRemove} title={t("removeCard")}>
               <X className="h-4 w-4" />
             </Button>
           )}
         </div>
       </CardHeader>
 
+      <CardStreamError message={streamError} />
+
       <CardContent className="flex flex-col flex-1 min-h-0 p-0">
         {error && !stats ? (
           <div className="px-4 py-6 text-destructive text-sm text-center">{error}</div>
-        ) : loading && !stats ? (
+        ) : loading ? streamError === null && (
           <div className="px-4 py-6 text-center text-muted-foreground text-sm">{t("stream.loading")}</div>
         ) : !applied ? (
           <div className="flex flex-1 items-center justify-center px-6 text-center text-sm text-muted-foreground">
@@ -176,7 +176,9 @@ export function QoSStatsCard({ onRemove, span = 1, onSpanChange, height, onHeigh
                         }
                       >
                         <div className="w-24 shrink-0 min-w-0">
-                          <p className="font-mono text-xs font-medium truncate">{classLabel(c)}</p>
+                          <p className="font-mono text-xs font-medium truncate">{c.class_name === "root" || c.class_name === "default"
+                              ? c.class_name
+                              : tq("where.class", { id: c.class_name })}</p>
                           {c.queue_type && (
                             <p className="text-[10px] text-muted-foreground leading-tight truncate">{c.queue_type}</p>
                           )}

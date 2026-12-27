@@ -14,8 +14,10 @@ import {
   Clock,
 } from "lucide-react";
 import { CardSizeMenu } from "@/components/dashboard/CardSizeMenu";
+import { CardStreamError } from "@/components/dashboard/CardStreamError";
 import { OpenVpnStatus, OpenVpnTunnel } from "@/lib/api/openvpn";
 import { useDashboardData } from "@/contexts/DashboardDataContext";
+import { useChannelError } from "@/hooks/useChannelError";
 
 interface OpenVpnCardProps {
   onRemove?: () => void;
@@ -119,6 +121,7 @@ export function OpenVpnCard({ onRemove, span = 1, onSpanChange, height, onHeight
   const t = useTranslations("dashboard");
   const [autoRefresh, setAutoRefresh] = useState(true);
   const { status: sseStatus, data: sseData } = useDashboardData();
+  const streamError = useChannelError("openvpn-status");
   // Snapshot the stream so "Paused" freezes the displayed status.
   const [snapshot, setSnapshot] = useState<OpenVpnStatus | null>(null);
   useEffect(() => {
@@ -158,15 +161,17 @@ export function OpenVpnCard({ onRemove, span = 1, onSpanChange, height, onHeight
             />
           )}
           {onRemove && (
-            <Button variant="ghost" size="sm" onClick={onRemove}>
+            <Button variant="ghost" size="sm" onClick={onRemove} title={t("removeCard")}>
               <X className="h-4 w-4" />
             </Button>
           )}
         </div>
       </CardHeader>
 
+      <CardStreamError message={streamError} />
+
       <CardContent className="flex flex-col flex-1 min-h-0 p-0">
-        {loading ? (
+        {loading ? streamError === null && (
           <div className="px-4 py-6 text-center text-muted-foreground text-sm">{t("stream.loading")}</div>
         ) : total === 0 ? (
           <div className="flex flex-1 items-center justify-center px-6 text-center text-sm text-muted-foreground">

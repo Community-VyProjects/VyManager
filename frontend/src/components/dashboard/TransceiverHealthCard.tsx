@@ -20,7 +20,9 @@ import {
   Gauge,
 } from "lucide-react";
 import { CardSizeMenu } from "@/components/dashboard/CardSizeMenu";
+import { CardStreamError } from "@/components/dashboard/CardStreamError";
 import { useDashboardData } from "@/contexts/DashboardDataContext";
+import { useChannelError } from "@/hooks/useChannelError";
 import type { TransceiverHealthData, TransceiverPortData } from "@/hooks/useDashboardSSE";
 import { dashboardOpticSeverity } from "@/lib/optic-status";
 
@@ -94,6 +96,7 @@ export function TransceiverHealthCard({
   const t = useTranslations("dashboard");
   const [autoRefresh, setAutoRefresh] = useState(true);
   const { status: sseStatus, data: sseData } = useDashboardData();
+  const streamError = useChannelError("transceiver-health");
   // Snapshot the stream so "Paused" freezes the displayed readings.
   const [snapshot, setSnapshot] = useState<TransceiverHealthData | null>(null);
   useEffect(() => {
@@ -143,15 +146,17 @@ export function TransceiverHealthCard({
             />
           )}
           {onRemove && (
-            <Button variant="ghost" size="sm" onClick={onRemove}>
+            <Button variant="ghost" size="sm" onClick={onRemove} title={t("removeCard")}>
               <X className="h-4 w-4" />
             </Button>
           )}
         </div>
       </CardHeader>
 
+      <CardStreamError message={streamError} />
+
       <CardContent className="space-y-4 overflow-y-auto flex-1 min-h-0">
-        {isLoading ? (
+        {isLoading ? streamError === null && (
           <div className="flex items-center gap-2 py-8 text-muted-foreground">
             <Loader2 className="animate-spin" />
             {t("transceiver.reading")}
