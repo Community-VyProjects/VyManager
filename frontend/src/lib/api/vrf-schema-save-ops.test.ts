@@ -50,6 +50,9 @@ describe("VRF schema number fields", () => {
     assert.deepEqual(save([offset], {}, { [schemaFieldKey(offset)]: "-18000" }, ["BLUE", "LAN"]).map((op) => op.value), [
       "BLUE,LAN,time-offset,-18000",
     ]);
+    const stored = (value: string) => ({ option: { "time-offset": value } });
+    assert.deepEqual(save([offset], stored("-18000"), { [schemaFieldKey(offset)]: "-018000" }, ["BLUE", "LAN"]), []);
+    assert.deepEqual(save([offset], stored("0"), { [schemaFieldKey(offset)]: "-00" }, ["BLUE", "LAN"]), []);
   });
 });
 

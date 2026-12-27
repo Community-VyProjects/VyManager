@@ -75,7 +75,7 @@ interface RpkiScope {
   capabilities: RpkiCapabilities;
   canWrite: boolean;
   /** The host's words where the page's own text means the global tree. */
-  text: { deleteDescription: string };
+  text: { timersTitle: string; deleteDescription: string };
   /** Re-reads the device; ``config`` then arrives as a new prop. */
   reload: () => Promise<void>;
 }
@@ -564,7 +564,7 @@ export function RpkiContent({ scope }: { scope?: RpkiScope }) {
           {activeTab === "settings" && (
             <Card className="max-w-lg">
               <CardHeader className="pb-3 flex flex-row items-center justify-between">
-                <CardTitle className="text-base">{t("settings.globalTimers")}</CardTitle>
+                <CardTitle className="text-base">{scope ? scope.text.timersTitle : t("settings.globalTimers")}</CardTitle>
                 {hasWritePermission && !settingsEditing && (
                   <Button
                     variant="outline"

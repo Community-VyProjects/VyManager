@@ -35,7 +35,10 @@ export function VrfRpkiTab({ vrf, capabilities, canWrite, run, onRefresh }: VrfR
           config: rpki.config,
           capabilities: capabilities.rpki,
           canWrite,
-          text: { deleteDescription: t("rpki.deleteDescription", { vrf: vrf.name }) },
+          text: {
+            timersTitle: t("rpki.timersTitle", { vrf: vrf.name }),
+            deleteDescription: t("rpki.deleteDescription", { vrf: vrf.name }),
+          },
           reload: onRefresh,
         }}
       />

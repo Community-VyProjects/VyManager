@@ -702,7 +702,6 @@ describe("page confirm dialog", () => {
     assert.match(page, /const onSuccess = reload;/);
     // Failover and the VRF page stay mounted across a reload: a dropped subject closes the confirm.
     for (const src of [failover, vrfTab]) assert.match(src, /if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/);
-    assert.match(vrfTab, /confirmSubject\.vrf === vrf\.name &&/);
     // The ARP delete reads the entry count on screen, so the action is built each render.
     assert.match(page, /staticRoutesService\.deleteArpEntry\(subject\.interface, subject\.address, entriesOnArpInterface\(subject\.interface\)\)/);
     // The routing table deletes are handed up from the accordion to the page's one confirm.

@@ -93,7 +93,7 @@ describe("shared NumberField", () => {
   });
 
   it("keeps the decimal keypad for the HA GARP interval", () => {
-    assert.match(read("src/components/ui/number-field.tsx"), /inputMode=\{decimal \? "decimal" : "numeric"\}/);
+    assert.match(read("src/components/ui/number-field.tsx"), /inputMode=\{signed \? "text" : decimal \? "decimal" : "numeric"\}/);
     assert.match(read("src/components/high-availability/HaSectionFields.tsx"), /range=\{HA_RANGES\.garp_interval\}\s+decimal/);
   });
 

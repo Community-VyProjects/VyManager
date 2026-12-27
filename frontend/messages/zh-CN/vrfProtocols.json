@@ -44,6 +44,7 @@
   },
   "rpki": {
     "rawTitle": "RPKI 原始配置 — {vrf}",
+    "timersTitle": "VRF {vrf} 的 RPKI 定时器",
     "deleteDescription": "删除 VRF {vrf} 的全部 RPKI 配置？"
   },
   "failover": {

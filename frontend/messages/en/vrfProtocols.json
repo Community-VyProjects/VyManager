@@ -44,6 +44,7 @@
   },
   "rpki": {
     "rawTitle": "RPKI Raw Configuration — {vrf}",
+    "timersTitle": "RPKI timers of VRF {vrf}",
     "deleteDescription": "Delete the whole RPKI configuration of VRF {vrf}?"
   },
   "failover": {

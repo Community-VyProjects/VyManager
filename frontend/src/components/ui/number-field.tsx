@@ -23,6 +23,8 @@ interface NumberFieldProps {
   mono?: boolean;
   /** The leaf takes a fraction (`inputMode="decimal"`). */
   decimal?: boolean;
+  /** The leaf takes a minus sign, which a numeric touch keypad does not have. */
+  signed?: boolean;
 }
 
 /**
@@ -42,6 +44,7 @@ export function NumberField({
   inputClassName,
   mono,
   decimal,
+  signed,
 }: NumberFieldProps) {
   const tc = useTranslations("common");
   return (
@@ -51,7 +54,7 @@ export function NumberField({
       </Label>
       <Input
         id={id}
-        inputMode={decimal ? "decimal" : "numeric"}
+        inputMode={signed ? "text" : decimal ? "decimal" : "numeric"}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder ?? (range ? tc("rangePlaceholder", { min: range.min, max: range.max }) : undefined)}

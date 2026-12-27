@@ -84,10 +84,9 @@ export function VrfStaticRoutesTab({
     };
   };
 
-  // The VRF page stays mounted across a reload and a VRF switch, so a subject that is gone closes its confirm.
+  // The tab stays mounted across a reload, so a subject that is gone closes its confirm.
   const subjectPresent =
     !!confirmSubject &&
-    confirmSubject.vrf === vrf.name &&
     (confirmSubject.kind === "clear"
       ? vrf.static !== null
       : (confirmSubject.route.route_type === "ipv4" ? vrf.static?.routes : vrf.static?.routes6)?.some(

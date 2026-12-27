@@ -270,6 +270,7 @@ function FieldControl({
         value={(value as string) || ""}
         onChange={onChange}
         range={null}
+        signed={field.signed}
         disabled={disabled}
         className="space-y-1.5"
         labelClassName="text-xs"

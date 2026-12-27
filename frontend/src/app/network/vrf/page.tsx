@@ -166,7 +166,7 @@ function VRFScreen({ hasWrite }: { hasWrite: boolean }) {
                       // Leaving a VRF mid-commit would lose a refused commit's error.
                       disabled={screen.busy && !loading}
                       className={cn(
-                        "w-full text-left rounded-lg px-3 py-3 transition-all",
+                        "w-full text-left rounded-lg px-3 py-3 transition-all disabled:pointer-events-none disabled:opacity-50",
                         active
                           ? "bg-accent text-accent-foreground shadow-sm"
                           : "hover:bg-accent/50"

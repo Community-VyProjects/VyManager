@@ -67,7 +67,10 @@ export function schemaValuesWithDrafts(
 /** The one normaliser the change check and the emit read a value field through. */
 function schemaText(f: SchemaField, value: SchemaValue | undefined): string {
   const text = String(value ?? "").trim();
-  return f.type === "number" ? wholeText(text) : text;
+  if (f.type !== "number") return text;
+  if (!f.signed || !/^-\d+$/.test(text)) return wholeText(text);
+  const digits = wholeText(text.slice(1));
+  return digits === "0" ? digits : `-${digits}`;
 }
 
 /** First number field whose text is not a whole number, or null. */
