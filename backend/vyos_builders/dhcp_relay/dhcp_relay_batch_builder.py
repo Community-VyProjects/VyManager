@@ -18,28 +18,28 @@ Structure:
       relay-agents-packets <policy>      # append|replace|forward|discard
 
 The template structure is identical between VyOS 1.4 and 1.5.
-Multi-argument batch operations encode compound values as "arg1,arg2"
-(comma-separated), matching the project's standard batch dispatch pattern.
 """
 
-from typing import Dict, Any
+from typing import Dict, Any, cast
 from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.dhcp_relay import DHCPRelayMapper
 from vyos_builders.base import BatchBuilder
+
+# val_help on both labs
+HOP_COUNT_RANGE = {"min": 1, "max": 255}
+MAX_SIZE_RANGE = {"min": 64, "max": 1400}
 
 
 class DHCPRelayBatchBuilder(BatchBuilder):
     def __init__(self, version: str):
         super().__init__(version)
-        self.m = CommandMapperRegistry.get_mapper("dhcp_relay", version)
+        self.m = cast(DHCPRelayMapper, CommandMapperRegistry.get_mapper("dhcp_relay", version))
 
     # -----------------------------------------------------------------------
     # Capabilities
     # -----------------------------------------------------------------------
 
     def get_capabilities(self) -> Dict[str, Any]:
-        is_1_4 = "1.4" in self.version
-        is_1_5 = not is_1_4
-
         return {
             "version": self.version,
             "features": {
@@ -69,28 +69,22 @@ class DHCPRelayBatchBuilder(BatchBuilder):
                 },
                 "hop_count": {
                     "supported": True,
-                    "description": "Hop-count limit before discarding packets (1-255, default 10)",
-                    "min": 1,
-                    "max": 255,
+                    "description": "Hop-count limit before discarding packets",
+                    "range": dict(HOP_COUNT_RANGE),
                     "default": 10,
                 },
                 "max_size": {
                     "supported": True,
-                    "description": "Maximum packet size sent to DHCP server (64-1400, default 576)",
-                    "min": 64,
-                    "max": 1400,
+                    "description": "Maximum packet size sent to DHCP server",
+                    "range": dict(MAX_SIZE_RANGE),
                     "default": 576,
                 },
                 "relay_agents_packets": {
                     "supported": True,
                     "description": "Policy for packets already containing relay agent options",
-                    "options": ["append", "replace", "forward", "discard"],
+                    "options": self.m.relay_agents_packets_values(),
                     "default": "forward",
                 },
-            },
-            "version_info": {
-                "is_1_4": is_1_4,
-                "is_1_5": is_1_5,
             },
         }
 
@@ -120,7 +114,7 @@ class DHCPRelayBatchBuilder(BatchBuilder):
 
     def delete_interface(self, interface: str) -> "DHCPRelayBatchBuilder":
         """Remove a specific broadcast interface."""
-        return self.add_delete(self.m.get_interface_delete(interface))
+        return self.add_delete(self.m.get_interface(interface))
 
     def delete_interfaces(self) -> "DHCPRelayBatchBuilder":
         """Remove all broadcast interfaces."""
@@ -132,7 +126,7 @@ class DHCPRelayBatchBuilder(BatchBuilder):
 
     def delete_listen_interface(self, interface: str) -> "DHCPRelayBatchBuilder":
         """Remove a specific listen interface."""
-        return self.add_delete(self.m.get_listen_interface_delete(interface))
+        return self.add_delete(self.m.get_listen_interface(interface))
 
     def delete_listen_interfaces(self) -> "DHCPRelayBatchBuilder":
         """Remove all listen interfaces."""
@@ -144,7 +138,7 @@ class DHCPRelayBatchBuilder(BatchBuilder):
 
     def delete_upstream_interface(self, interface: str) -> "DHCPRelayBatchBuilder":
         """Remove a specific upstream interface."""
-        return self.add_delete(self.m.get_upstream_interface_delete(interface))
+        return self.add_delete(self.m.get_upstream_interface(interface))
 
     def delete_upstream_interfaces(self) -> "DHCPRelayBatchBuilder":
         """Remove all upstream interfaces."""
@@ -160,7 +154,7 @@ class DHCPRelayBatchBuilder(BatchBuilder):
 
     def delete_server(self, address: str) -> "DHCPRelayBatchBuilder":
         """Remove a specific DHCP server address."""
-        return self.add_delete(self.m.get_server_delete(address))
+        return self.add_delete(self.m.get_server(address))
 
     def delete_servers(self) -> "DHCPRelayBatchBuilder":
         """Remove all DHCP server addresses."""
@@ -169,6 +163,10 @@ class DHCPRelayBatchBuilder(BatchBuilder):
     # -----------------------------------------------------------------------
     # Relay options
     # -----------------------------------------------------------------------
+
+    def delete_relay_options(self) -> "DHCPRelayBatchBuilder":
+        """Remove relay-options; deleting its last leaf leaves the bare node."""
+        return self.add_delete(self.m.get_relay_options_delete())
 
     def set_hop_count(self, value: str) -> "DHCPRelayBatchBuilder":
         """Set the hop-count limit."""

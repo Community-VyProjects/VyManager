@@ -39,7 +39,7 @@ def test_reorder_reports_rejected_commit(monkeypatch):
             "rules": [{
                 "old_number": 10,
                 "new_number": 20,
-                "rule_data": {"translation_redirect_port": "8080"},
+                "rule_data": {"translation": {"redirect": {"port": "8080"}}},
             }],
         },
     )

@@ -10,29 +10,18 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { NamedListSelect } from "@/components/ui/named-list-select";
+import { Loader2 } from "lucide-react";
 import {
   MASKED_SECRET,
   TelegrafAzure,
   ServiceMonitoringCapabilities,
   serviceMonitoringService,
 } from "@/lib/api/service-monitoring";
-import type { ApiError } from "@/lib/types/api";
-import {
-  NONE_SENTINEL,
-  fromNamedListValue,
-  toNamedListValue,
-} from "@/lib/named-list-select-options";
+import { caughtMessage } from "@/lib/api-error";
 
 interface TelegrafAzureModalProps {
   open: boolean;
@@ -105,7 +94,7 @@ export function TelegrafAzureModal({ open, onOpenChange, original, caps, onSucce
       });
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setSubmitting(false);
     }
@@ -113,91 +102,78 @@ export function TelegrafAzureModal({ open, onOpenChange, original, caps, onSucce
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("telegraf.configureOutput", { name: "Azure Data Explorer" })}</DialogTitle>
         </DialogHeader>
 
-        <ScrollArea className="max-h-[65vh] pr-4">
-          <div className="space-y-4 py-1">
-            <div className="space-y-2">
-              <Label htmlFor="azure-url">{t("telegraf.azure.endpointUrl")}</Label>
-              <Input
-                id="azure-url"
-                placeholder={t("telegraf.azure.endpointPlaceholder")}
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="azure-database">{t("telegraf.azure.database")}</Label>
-              <Input
-                id="azure-database"
-                value={database}
-                onChange={(e) => setDatabase(e.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="azure-table">{t("telegraf.azure.table")}</Label>
-              <Input
-                id="azure-table"
-                value={table}
-                onChange={(e) => setTable(e.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>{t("telegraf.azure.groupMetrics")}</Label>
-              <Select
-                value={toNamedListValue(groupMetrics)}
-                onValueChange={(v) => setGroupMetrics(fromNamedListValue(v))}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={NONE_SENTINEL}>{tc("default")}</SelectItem>
-                  {groupMetricsValues.map((v) => (
-                    <SelectItem key={v} value={v}>{v}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="azure-client-id">{t("telegraf.azure.clientId")}</Label>
-              <Input
-                id="azure-client-id"
-                value={clientId}
-                onChange={(e) => setClientId(e.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="azure-client-secret">{t("telegraf.azure.clientSecret")}</Label>
-              <Input
-                id="azure-client-secret"
-                type="password"
-                autoComplete="new-password"
-                placeholder={secretStored ? t("common.secretKeep") : undefined}
-                value={clientSecret}
-                onChange={(e) => setClientSecret(e.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="azure-tenant-id">{t("telegraf.azure.tenantId")}</Label>
-              <Input
-                id="azure-tenant-id"
-                value={tenantId}
-                onChange={(e) => setTenantId(e.target.value)}
-              />
-            </div>
+        <fieldset disabled={submitting} className="space-y-4 py-1 min-w-0">
+          <div className="space-y-2">
+            <Label htmlFor="azure-url">{t("telegraf.azure.endpointUrl")}</Label>
+            <Input
+              id="azure-url"
+              placeholder={t("telegraf.azure.endpointPlaceholder")}
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+            />
           </div>
-        </ScrollArea>
+          <div className="space-y-2">
+            <Label htmlFor="azure-database">{t("telegraf.azure.database")}</Label>
+            <Input
+              id="azure-database"
+              value={database}
+              onChange={(e) => setDatabase(e.target.value)}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="azure-table">{t("telegraf.azure.table")}</Label>
+            <Input
+              id="azure-table"
+              value={table}
+              onChange={(e) => setTable(e.target.value)}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="azure-group-metrics">{t("telegraf.azure.groupMetrics")}</Label>
+            <NamedListSelect
+              disabled={submitting}
+              id="azure-group-metrics"
+              value={groupMetrics}
+              names={groupMetricsValues}
+              onValueChange={setGroupMetrics}
+              noneLabel={tc("default")}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="azure-client-id">{t("telegraf.azure.clientId")}</Label>
+            <Input
+              id="azure-client-id"
+              value={clientId}
+              onChange={(e) => setClientId(e.target.value)}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="azure-client-secret">{t("telegraf.azure.clientSecret")}</Label>
+            <Input
+              id="azure-client-secret"
+              type="password"
+              autoComplete="new-password"
+              placeholder={secretStored ? t("common.secretKeep") : undefined}
+              value={clientSecret}
+              onChange={(e) => setClientSecret(e.target.value)}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="azure-tenant-id">{t("telegraf.azure.tenantId")}</Label>
+            <Input
+              id="azure-tenant-id"
+              value={tenantId}
+              onChange={(e) => setTenantId(e.target.value)}
+            />
+          </div>
+        </fieldset>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="whitespace-pre-wrap">{error}</span>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={submitting}>

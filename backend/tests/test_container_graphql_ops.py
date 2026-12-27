@@ -125,6 +125,8 @@ def _build_client(monkeypatch, scripted_body):
     monkeypatch.setattr(container_mod, "require_read_permission", allow)
     monkeypatch.setattr(container_mod, "get_session_vyos_service", lambda _req: _FakeService())
     monkeypatch.setattr(container_mod, "request_scoped_conn", _fake_conn_cm)
+    # The gate opens the stored key as the SSH path does (``_stored_key``); this one opens.
+    monkeypatch.setattr(container_mod, "open_private_key", lambda *_args: object())
 
     _FakeAsyncClient.scripted_body = scripted_body
     _FakeAsyncClient.last_url = None

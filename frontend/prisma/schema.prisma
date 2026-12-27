@@ -307,6 +307,7 @@ model Instance {
   activeSessions    ActiveSession[]
   userInstanceRoles UserInstanceRole[]
   sshHostKeys       SshHostKey[]
+  apiCertPins       ApiCertificatePin[]
   commitConfirms    CommitConfirmSession[]
   stagedChanges     StagedChange[]
   configCommits     ConfigCommit[]
@@ -328,6 +329,22 @@ model SshHostKey {
 
   @@id([instanceId, host, port])
   @@map("ssh_host_keys")
+}
+
+// ApiCertificatePin - The certificate an instance's API presented on the first
+// connection to an address (its SHA-256 fingerprint); a later connection that
+// presents another is refused. Written by the backend only.
+model ApiCertificatePin {
+  instanceId  String
+  host        String
+  port        Int
+  fingerprint String
+  createdAt   DateTime @default(now())
+
+  instance Instance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+
+  @@id([instanceId, host, port])
+  @@map("api_certificate_pins")
 }
 
 // CommitConfirmSession - The pending commit-confirm on one router, so a
@@ -505,7 +522,7 @@ model OAuthRoleMapping {
   instanceId         String?
   siteId             String?
   instanceRole       InstanceRole?
-  featurePermissions Json? // [{ feature, canEdit, canView }] for OPERATOR/VIEWER
+  featurePermissions Json? // [{ feature, canEdit, canView }] for every instanceRole but ADMIN; a VIEWER rule holds view rows only
 
   priority Int @default(0) // Tie-breaker / ordering hint
 
@@ -604,7 +621,7 @@ model UserInstanceRole {
   userId     String
   instanceId String? // set for an instance grant
   siteId     String? // set for a whole-site grant
-  role       InstanceRole // ADMIN, EDITOR, or VIEWER
+  role       InstanceRole // ADMIN, OPERATOR (stored as EDITOR by older versions), or VIEWER
   createdAt  DateTime     @default(now())
   updatedAt  DateTime     @updatedAt
   assignedBy String // User ID who assigned this role
@@ -613,7 +630,7 @@ model UserInstanceRole {
   user               User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
   instance           Instance?               @relation(fields: [instanceId], references: [id], onDelete: Cascade)
   site               Site?                   @relation(fields: [siteId], references: [id], onDelete: Cascade)
-  featurePermissions UserFeaturePermission[] // Only used for EDITOR/VIEWER roles
+  featurePermissions UserFeaturePermission[] // Used for every role but ADMIN
 
   @@unique([userId, instanceId])
   @@unique([userId, siteId])
@@ -623,8 +640,8 @@ model UserInstanceRole {
   @@map("user_instance_roles")
 }
 
-// UserFeaturePermission - Defines which features an EDITOR/VIEWER can access
-// Only applies when UserInstanceRole.role is EDITOR or VIEWER
+// UserFeaturePermission - Defines which features a grant other than ADMIN can access.
+// A VIEWER grant is read-only: the backend reads its rows as view rows (grant_row_flags).
 // If role is ADMIN, this table is ignored (full access)
 model UserFeaturePermission {
   id                 String  @id @default(cuid())
@@ -633,8 +650,8 @@ model UserFeaturePermission {
   // frontend FeatureGroup taxonomy (parents + children), NOT the narrow
   // `FeatureGroup` enum below — that enum predates this table and is vestigial.
   feature            String
-  canEdit            Boolean @default(false) // For EDITOR role
-  canView            Boolean @default(false) // For VIEWER role
+  canEdit            Boolean @default(false) // Write; never for a VIEWER grant
+  canView            Boolean @default(false) // Read
   createdAt          DateTime @default(now())
 
   // Relations

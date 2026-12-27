@@ -9,6 +9,7 @@ Op-mode text below was captured from the labs (VyOS 1.4.3 at 100.64.64.4 and
 import inspect
 import threading
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 import requests
@@ -63,7 +64,7 @@ ABSENT_14 = "Unable to access interface: No such device\n"
 ABSENT_15 = "WireGuard interface wg97 is not configured!\n"
 
 
-def _reply(result="", status=200, error=None):
+def _reply(result: Any = "", status=200, error=None):
     return SimpleNamespace(status=status, error=error, result=result)
 
 
@@ -153,17 +154,20 @@ def client(monkeypatch, commit):
         yield test_client, service, app
 
 
+BATCH = "/vyos/vpn/wireguard/batch"
+
+
 def _iface_batch(test_client, operations, peers=None):
     body = {"interface": "wg0", "operations": operations}
     if peers is not None:
         body["peers"] = peers
-    return test_client.post("/vyos/vpn/wireguard/interface/batch", json=body)
+    return test_client.post(BATCH, json=body)
 
 
 def _peer_batch(test_client, operations):
     return test_client.post(
-        "/vyos/vpn/wireguard/peer/batch",
-        json={"interface": "wg0", "peer": "phone", "operations": operations},
+        BATCH,
+        json={"interface": "wg0", "peers": [{"peer": "phone", "operations": operations}]},
     )
 
 
@@ -207,7 +211,7 @@ def test_interface_batch_binds_interface_and_peer_groups(client):
     assert resp.status_code == 200, resp.text
     assert resp.json() == {
         "success": True,
-        "data": {"message": "Interface configuration updated"},
+        "data": {"message": "WireGuard configuration updated"},
         "error": None,
     }
     assert service.executed == [[
@@ -219,6 +223,38 @@ def test_interface_batch_binds_interface_and_peer_groups(client):
     ]]
 
 
+def test_interface_options_go_through_the_batch_route(client):
+    """vrf, mirror, redirect and the ip/ipv6 options bind the interface and one value."""
+    test_client, service, _app_ = client
+    resp = _iface_batch(test_client, [
+        {"op": "set_interface_vrf", "value": "RED"},
+        {"op": "delete_interface_mirror"},
+        {"op": "set_interface_redirect", "value": "eth1"},
+        {"op": "set_interface_ip_enable_proxy_arp"},
+        {"op": "set_interface_ip_source_validation", "value": "loose"},
+        {"op": "delete_interface_ipv6_address_eui64", "value": "2001:db8::/64"},
+        {"op": "set_interface_ipv6_adjust_mss", "value": "clamp-mss-to-pmtu"},
+    ])
+    assert resp.status_code == 200, resp.text
+    assert service.executed == [[
+        {"op": "set", "path": WG + ["wg0", "vrf", "RED"]},
+        {"op": "delete", "path": WG + ["wg0", "mirror"]},
+        {"op": "set", "path": WG + ["wg0", "redirect", "eth1"]},
+        {"op": "set", "path": WG + ["wg0", "ip", "enable-proxy-arp"]},
+        {"op": "set", "path": WG + ["wg0", "ip", "source-validation", "loose"]},
+        {"op": "delete", "path": WG + ["wg0", "ipv6", "address", "eui64", "2001:db8::/64"]},
+        {"op": "set", "path": WG + ["wg0", "ipv6", "adjust-mss", "clamp-mss-to-pmtu"]},
+    ]]
+
+
+def test_bad_option_value_is_400(client):
+    test_client, service, _app_ = client
+    resp = _iface_batch(test_client, [{"op": "set_interface_ipv6_accept_dad", "value": "3"}])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "Accept DAD must be one of: 0, 1, 2"
+    assert service.executed == []
+
+
 def test_peer_batch_binds_interface_and_peer(client):
     test_client, service, _app_ = client
     resp = _peer_batch(test_client, [
@@ -226,7 +262,7 @@ def test_peer_batch_binds_interface_and_peer(client):
         {"op": "delete_peer_port"},
     ])
     assert resp.status_code == 200, resp.text
-    assert resp.json()["data"] == {"message": "Peer configuration updated"}
+    assert resp.json()["data"] == {"message": "WireGuard configuration updated"}
     assert service.executed == [[
         {"op": "set", "path": WG + ["wg0", "peer", "phone", "allowed-ips", "10.0.0.2/32"]},
         {"op": "delete", "path": WG + ["wg0", "peer", "phone", "port"]},
@@ -315,7 +351,36 @@ FULL_TREE = {
                 "fwmark": "7",
                 "per-client-thread": {},
                 "disable": {},
-                "ip": {"adjust-mss": "clamp-mss-to-pmtu"},
+                "ip": {
+                    "adjust-mss": "clamp-mss-to-pmtu",
+                    "arp-cache-timeout": "30",
+                    "disable-arp-filter": {},
+                    "disable-forwarding": {},
+                    "enable-arp-accept": {},
+                    "enable-arp-announce": {},
+                    "enable-arp-ignore": {},
+                    "enable-directed-broadcast": {},
+                    "enable-proxy-arp": {},
+                    "proxy-arp-pvlan": {},
+                    "source-validation": "loose",
+                },
+                "ipv6": {
+                    "accept-dad": "2",
+                    "address": {
+                        "autoconf": {},
+                        "eui64": ["2001:db8:91::/64"],
+                        "no-default-link-local": {},
+                    },
+                    "adjust-mss": "1400",
+                    "base-reachable-time": "30",
+                    "disable-forwarding": {},
+                    "dup-addr-detect-transmits": "0",
+                    "source-validation": "strict",
+                },
+                "vrf": "TVRF91",
+                "redirect": "dum91",
+                "mirror": {"ingress": "dum91", "egress": "dum92"},
+                "max-dns-retry": "5",
                 "peer": {
                     "phone": {
                         "public-key": KEY_B,
@@ -354,6 +419,32 @@ def test_config_returns_every_leaf_with_secrets_masked(client):
                 "per_client_thread": True,
                 "disabled": True,
                 "mss_clamping": "clamp-mss-to-pmtu",
+                "max_dns_retry": "5",
+                "vrf": "TVRF91",
+                "redirect": "dum91",
+                "mirror": {"ingress": "dum91", "egress": "dum92"},
+                "mirror_configured": True,
+                "ip": {
+                    "arp_cache_timeout": "30",
+                    "disable_arp_filter": True,
+                    "disable_forwarding": True,
+                    "enable_arp_accept": True,
+                    "enable_arp_announce": True,
+                    "enable_arp_ignore": True,
+                    "enable_directed_broadcast": True,
+                    "enable_proxy_arp": True,
+                    "proxy_arp_pvlan": True,
+                    "source_validation": "loose",
+                },
+                "ipv6": {
+                    "accept_dad": "2",
+                    "address": {"autoconf": True, "eui64": ["2001:db8:91::/64"], "no_default_link_local": True},
+                    "adjust_mss": "1400",
+                    "base_reachable_time": "30",
+                    "disable_forwarding": True,
+                    "dup_addr_detect_transmits": "0",
+                    "source_validation": "strict",
+                },
                 "peers": [{
                     "name": "phone",
                     "public_key": KEY_B,
@@ -379,6 +470,32 @@ def test_config_returns_every_leaf_with_secrets_masked(client):
                 "per_client_thread": False,
                 "disabled": False,
                 "mss_clamping": None,
+                "max_dns_retry": None,
+                "vrf": None,
+                "redirect": None,
+                "mirror": {"ingress": None, "egress": None},
+                "mirror_configured": False,
+                "ip": {
+                    "arp_cache_timeout": None,
+                    "disable_arp_filter": False,
+                    "disable_forwarding": False,
+                    "enable_arp_accept": False,
+                    "enable_arp_announce": False,
+                    "enable_arp_ignore": False,
+                    "enable_directed_broadcast": False,
+                    "enable_proxy_arp": False,
+                    "proxy_arp_pvlan": False,
+                    "source_validation": None,
+                },
+                "ipv6": {
+                    "accept_dad": None,
+                    "address": {"autoconf": False, "eui64": [], "no_default_link_local": False},
+                    "adjust_mss": None,
+                    "base_reachable_time": None,
+                    "disable_forwarding": False,
+                    "dup_addr_detect_transmits": None,
+                    "source_validation": None,
+                },
                 "peers": [],
                 "peer_count": 0,
             },
@@ -386,6 +503,15 @@ def test_config_returns_every_leaf_with_secrets_masked(client):
         "total": 2,
     }
     assert KEY_A not in resp.text
+
+
+def test_config_reads_a_bare_mirror_and_a_single_eui64():
+    """Leaf deletes leave ``mirror {}``; one ``multi:`` value may be a string."""
+    tree = {"interfaces": {"wireguard": {"wg0": {"mirror": {}, "ipv6": {"address": {"eui64": "2001:db8::/64"}}}}}}
+    iface = WireGuardMapper("1.5").parse_config(tree)["interfaces"][0]
+    assert iface["mirror_configured"] is True
+    assert iface["mirror"] == {"ingress": None, "egress": None}
+    assert iface["ipv6"]["address"]["eui64"] == ["2001:db8::/64"]
 
 
 @pytest.mark.parametrize("tree", [{}, {"interfaces": {}}, {"interfaces": {"wireguard": {}}}])
@@ -607,11 +733,10 @@ def test_bad_interface_name_is_400(client, suffix, name):
 @pytest.mark.parametrize("name", ["eth0", "wg", "wg0 "])
 def test_batch_with_a_bad_interface_name_is_400(client, send, name):
     test_client, service, _app_ = client
-    path = "/vyos/vpn/wireguard/interface/batch" if send == "iface" else "/vyos/vpn/wireguard/peer/batch"
-    body = {"interface": name, "peer": "phone", "operations": [{"op": "delete_peer_port"}]}
+    body = {"interface": name, "peers": [{"peer": "phone", "operations": [{"op": "delete_peer_port"}]}]}
     if send == "iface":
         body = {"interface": name, "operations": [{"op": "delete_interface"}]}
-    resp = test_client.post(path, json=body)
+    resp = test_client.post(BATCH, json=body)
     assert resp.status_code == 400, resp.text
     assert resp.json()["detail"] == "WireGuard interface must be named wgN"
     assert service.executed == []
@@ -635,8 +760,7 @@ class _RaisingService(Service):
 ])
 @pytest.mark.parametrize("method,path", [
     ("get", "/vyos/vpn/wireguard/config"),
-    ("post", "/vyos/vpn/wireguard/interface/batch"),
-    ("post", "/vyos/vpn/wireguard/peer/batch"),
+    ("post", BATCH),
 ])
 def test_config_and_batch_device_failures(monkeypatch, exc, status, method, path):
     service = _RaisingService(exc)
@@ -667,8 +791,7 @@ def test_device_call_runs_off_the_event_loop(client, method, path, _detail):
 ALL_ROUTES = [
     ("get", "/vyos/vpn/wireguard/capabilities", "read"),
     ("get", "/vyos/vpn/wireguard/config", "read"),
-    ("post", "/vyos/vpn/wireguard/interface/batch", "write"),
-    ("post", "/vyos/vpn/wireguard/peer/batch", "write"),
+    ("post", BATCH, "write"),
     ("post", "/vyos/vpn/wireguard/generate-keypair", "write"),
     ("post", "/vyos/vpn/wireguard/generate-psk", "write"),
     ("get", "/vyos/vpn/wireguard/interface/wg0/status", "read"),
@@ -676,8 +799,7 @@ ALL_ROUTES = [
 ]
 
 BODIES = {
-    "/vyos/vpn/wireguard/interface/batch": {"interface": "wg0", "operations": [{"op": "create_interface"}]},
-    "/vyos/vpn/wireguard/peer/batch": {"interface": "wg0", "peer": "p", "operations": [{"op": "create_peer"}]},
+    BATCH: {"interface": "wg0", "operations": [{"op": "create_interface"}]},
 }
 
 

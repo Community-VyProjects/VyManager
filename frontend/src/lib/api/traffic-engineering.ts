@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import type { ApiError } from "@/lib/types/api";
+import { throwIfFailed } from "@/lib/api-error";
 import {
   adminGroupOps,
   teDeleteOps,
@@ -8,6 +8,7 @@ import {
   type TeInterfaceFields,
   type TeRangeKey,
 } from "./traffic-engineering-save-ops";
+import type { NumberRange } from "@/lib/validators/number-range";
 
 // ============================================================================
 // TypeScript Interfaces
@@ -41,7 +42,7 @@ export interface TrafficEngineeringCapabilities {
     interface_params: { supported: boolean; description: string };
   };
   /** Lab val_help bounds, served by the builder; empty on 1.4. */
-  ranges: Partial<Record<TeRangeKey, { min: number; max: number }>>;
+  ranges: Partial<Record<TeRangeKey, NumberRange>>;
   instance_name?: string;
   instance_id?: string;
 }
@@ -83,11 +84,7 @@ class TrafficEngineeringService {
     const result = await apiClient.post<VyOSResponse>("/vyos/traffic-engineering/batch", {
       operations,
     });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   async createAdminGroup(fields: AdminGroupFields): Promise<VyOSResponse> {

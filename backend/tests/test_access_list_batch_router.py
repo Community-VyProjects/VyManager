@@ -243,9 +243,9 @@ def test_bad_operation_is_400_and_nothing_runs(client, operation, detail):
         ({"op": "set_rule_destination_any"}, "ipv6", "ACL6", "access-list6 rules have no destination"),
         ({"op": "set_rule_source_host", "value": "2001:db8::1"}, "ipv6", "ACL6", "access-list6 rule source has no host"),
         ({"op": "set_rule_source_exact_match"}, "ipv4", "100", "access-list rule source has no exact-match"),
-        ({"op": "set_rule_action", "value": "accept"}, "ipv4", "100", "action must be permit or deny"),
+        ({"op": "set_rule_action", "value": "accept"}, "ipv4", "100", "action must be one of: permit, deny"),
         ({"op": "set_rule_description", "value": "x" * 256}, "ipv4", "100",
-         "description must be one line of at most 255 characters"),
+         "description must be one line of at most 255 bytes"),
     ],
 )
 def test_bad_value_is_400(client, operation, list_type, name, detail):
@@ -352,6 +352,32 @@ def test_ipv6_reorder_keeps_exact_match_and_a_network_beside_any(client):
         ("set", six + ["6", "action", "permit"]),
         ("set", six + ["6", "source", "network", "2001:db8::/32"]),
         ("set", six + ["6", "source", "exact-match"]),
+    ]]
+
+
+def test_reorder_leaves_a_rule_that_keeps_its_number_alone(monkeypatch, commit):
+    rules = {
+        "5": {"action": "permit", "source": {"host": "192.0.2.5"}},
+        "10": {"action": "permit", "source": {"host": "192.0.2.10"}},
+        "20": {"action": "deny", "source": {"any": {}}},
+    }
+    tree = {"policy": {"access-list": {"100": {"rule": rules}}}}
+    test_client, executed = access_list_client(monkeypatch, commit, full_config=tree)
+
+    resp = _reorder(test_client, [5, 20, 10])
+
+    assert resp.status_code == 200, resp.text
+    r10 = BASE + ["rule", "10"]
+    r20 = BASE + ["rule", "20"]
+    assert executed == [[
+        ("delete", r20),
+        ("delete", r10),
+        ("set", r10),
+        ("set", r10 + ["action", "deny"]),
+        ("set", r10 + ["source", "any"]),
+        ("set", r20),
+        ("set", r20 + ["action", "permit"]),
+        ("set", r20 + ["source", "host", "192.0.2.10"]),
     ]]
 
 

@@ -85,7 +85,8 @@ def test_show_router_owns_only_endpoints():
     assert "_KERNEL_KIND_TO_TYPE" in show_src
     assert "DeviceDataBroadcaster" in _top_level("dashboard_broadcaster.py")
     assert "_gql_result" not in _top_level("dashboard_broadcaster.py")
-    assert "_gql_result" in _top_level("wireguard_status.py")
+    assert "_gql_result" not in _top_level("wireguard_status.py")
+    assert {"gql_result", "gql_text", "show_field", "op_field"} <= _top_level("gql_show.py")
 
 
 def test_pump_and_parsers_do_not_import_the_show_router():

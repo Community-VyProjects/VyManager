@@ -9,13 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { NamedListSelect } from "@/components/ui/named-list-select";
 import {
   Table,
   TableBody,
@@ -47,12 +41,10 @@ import {
   type IsisDefaultInfoEntry,
   type IsisInterface,
   type IsisRedistributeEntry,
+  type IsisWriteService,
 } from "@/lib/api/isis";
 import {
   ISIS_GENERAL_FLAGS,
-  ISIS_LEVELS,
-  ISIS_METRIC_STYLES,
-  ISIS_TOPOLOGIES,
   isisGeneralForm,
   isisGeneralProblem,
   isisDeleteInterfaceProblem,
@@ -68,16 +60,16 @@ import {
   type IsisRedistributeForm,
 } from "@/lib/api/isis-save-ops";
 import { isisInterfaceFastRerouteSupported } from "@/lib/isis-feature-flags";
-import { NONE_SENTINEL } from "@/lib/named-list-select-options";
 import { routeMapService } from "@/lib/api/route-map";
 import { bfdService } from "@/lib/api/bfd";
 import { prefixListService } from "@/lib/api/prefix-list";
 import { showService, type InterfaceName } from "@/lib/api/show";
 import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { IsisInterfaceModal } from "./IsisInterfaceModal";
 import { IsisRedistributeModal } from "./IsisRedistributeModal";
 import { IsisDefaultInfoModal } from "./IsisDefaultInfoModal";
-import { IsisConfirmDialog, type IsisConfirm } from "./IsisConfirmDialog";
 import { IsisTimersCard, IsisSpfDelayCard } from "./IsisTimersCards";
 import { IsisSegmentRoutingCard, IsisTrafficEngineeringCard } from "./IsisAdvancedCards";
 import { IsisFrrCard } from "./IsisFrrCard";
@@ -108,20 +100,45 @@ const FLAG_LABELS = {
   set_overload_bit: "overview.setOverloadBit",
 } as const satisfies Record<(typeof ISIS_GENERAL_FLAGS)[number][0], string>;
 
+/**
+ * A host that shows this screen for its own copy of the IS-IS tree (a VRF).
+ * The host owns the data, the write permission and the page header.
+ */
+interface IsisScope {
+  /** Sends the saves below the host's node. */
+  service: IsisWriteService;
+  config: IsisConfig;
+  capabilities: IsisCapabilities;
+  canWrite: boolean;
+  /** The only interfaces IS-IS can take here (a VRF's members). */
+  interfaces: string[];
+  /** The host's words where the page's own text says "global" or names the router. */
+  text: { overviewDescription: string; settingsTitle: string; deleteDescription: string };
+  /** Re-reads the device; ``config`` then arrives as a new prop. */
+  reload: () => Promise<void>;
+}
+
 // ============================================================================
 // Main Component
 // ============================================================================
 
-export function IsisContent() {
+export function IsisContent({ scope }: { scope?: IsisScope }) {
   const t = useTranslations("isis");
   const tc = useTranslations("common");
   const { canWrite } = usePermissions();
-  const hasWritePermission = canWrite(FeatureGroup.ISIS);
+  const hasWritePermission = scope ? scope.canWrite : canWrite(FeatureGroup.ISIS);
+  const service: IsisWriteService = scope?.service ?? isisService;
+  const scopeConfig = scope?.config;
+  const scoped = scope !== undefined;
 
-  const [config, setConfig] = useState<IsisConfig | null>(null);
-  const [capabilities, setCapabilities] = useState<IsisCapabilities | null>(null);
+  const [loadedConfig, setConfig] = useState<IsisConfig | null>(null);
+  const [loadedCapabilities, setCapabilities] = useState<IsisCapabilities | null>(null);
+  const config = scope ? scope.config : loadedConfig;
+  const capabilities = scope ? scope.capabilities : loadedCapabilities;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  /** Pick lists that failed to load for a reason other than a 403. */
+  const [listErrors, setListErrors] = useState<string[]>([]);
   const [activeTab, setActiveTab] = useState("overview");
 
   const [routeMapNames, setRouteMapNames] = useState<string[]>([]);
@@ -134,7 +151,13 @@ export function IsisContent() {
   const [ifaceModal, setIfaceModal] = useState<Modal<IsisInterface>>(null);
   const [redistModal, setRedistModal] = useState<Modal<{ family: IsisFamily; entry: IsisRedistributeEntry }>>(null);
   const [defaultInfoModal, setDefaultInfoModal] = useState<Modal<{ family: IsisFamily; entry: IsisDefaultInfoEntry }>>(null);
-  const [confirm, setConfirm] = useState<IsisConfirm | null>(null);
+  // The action stays set after close so the dialog text does not change while it animates out.
+  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const openConfirm = (action: PageConfirmAction) => {
+    setConfirm(action);
+    setConfirmOpen(true);
+  };
 
   const general = useIsisSection<IsisGeneralForm>(t("page.saveConfigFailed"));
   /** A page action the lab would reject (shown above the tabs). */
@@ -152,38 +175,52 @@ export function IsisContent() {
     try {
       setLoading(true);
       setError(null);
-      const [configData, capsData] = await Promise.all([
-        isisService.getConfig(refresh),
-        isisService.getCapabilities(),
-      ]);
-      setConfig(configData);
-      setCapabilities(capsData);
-      // Pick lists need their own permissions; a failure leaves the list empty.
+      // A host passes its own config and capabilities; only the pick lists load here.
+      if (!scoped) {
+        const [configData, capsData] = await Promise.all([
+          isisService.getConfig(refresh),
+          isisService.getCapabilities(),
+        ]);
+        setConfig(configData);
+        setCapabilities(capsData);
+      }
+      // Pick lists come from features with their own permissions. A 403
+      // leaves the list empty without a message; any other failure says so.
+      const failed: string[] = [];
+      const listed = <T,>(load: Promise<T[]>, message: string) =>
+        load.catch((err: unknown) => {
+          if ((err as ApiError).status !== 403) failed.push(message);
+          return [] as T[];
+        });
       const [rmNames, bfdNames, plNames, ifaces] = await Promise.all([
-        routeMapService.getConfig().then((c) => c.route_maps.map((rm) => rm.name)).catch(() => []),
-        bfdService.getConfig().then((c) => c.profiles.map((p) => p.name)).catch(() => []),
-        prefixListService.getConfig().then((c) => c.ipv4_lists.map((pl) => pl.name)).catch(() => []),
-        showService
-          .getAllInterfaces()
-          .then((res) => [...res.interfaces].sort((a, b) => a.name.localeCompare(b.name)))
-          .catch(() => [] as InterfaceName[]),
+        listed(routeMapService.getConfig().then((c) => c.route_maps.map((rm) => rm.name)), t("page.loadRouteMapsFailed")),
+        listed(bfdService.getConfig().then((c) => c.profiles.map((p) => p.name)), t("page.loadBfdProfilesFailed")),
+        listed(prefixListService.getConfig().then((c) => c.ipv4_lists.map((pl) => pl.name)), t("page.loadPrefixListsFailed")),
+        listed<InterfaceName>(
+          showService
+            .getAllInterfaces()
+            .then((res) => [...res.interfaces].sort((a, b) => a.name.localeCompare(b.name))),
+          t("page.loadInterfacesFailed"),
+        ),
       ]);
       setRouteMapNames(rmNames);
       setBfdProfileNames(bfdNames);
       setPrefixListNames(plNames);
       setInterfaces(ifaces);
+      setListErrors(failed);
     } catch (err) {
-      setError((err as ApiError).message || t("page.loadFailed"));
+      setError(caughtMessage(err, t("page.loadFailed")));
     } finally {
       setLoading(false);
     }
-  }, [t]);
+  }, [t, scoped]);
 
+  // A host's new config is a save or its own Refresh: the pick lists load again with it.
   useEffect(() => {
     loadData();
-  }, [loadData]);
+  }, [loadData, scopeConfig]);
 
-  const reload = () => loadData(true);
+  const reload = () => (scope ? scope.reload() : loadData(true));
   const nextKey = () => {
     const key = modalSeq + 1;
     setModalSeq(key);
@@ -208,7 +245,7 @@ export function IsisContent() {
       redistribute: [...config.redistribute_ipv4, ...config.redistribute_ipv6],
     });
     void general.save(problem, async () => {
-      await isisService.updateGeneral(original, form);
+      await service.updateGeneral(original, form);
       await reload();
     });
   };
@@ -221,18 +258,18 @@ export function IsisContent() {
 
   const submitInterface = async (form: IsisInterfaceForm, net: string | null) => {
     const existing = ifaceModal?.existing ?? null;
-    if (existing) await isisService.updateInterface(existing, form, { fastReroute });
-    else await isisService.createInterface(form, { fastReroute }, net);
+    if (existing) await service.updateInterface(existing, form, { fastReroute });
+    else await service.createInterface(form, { fastReroute }, net);
     await reload();
   };
 
   const submitRedistribute = async (family: IsisFamily, original: IsisRedistributeEntry | null, form: IsisRedistributeForm) => {
-    await isisService.saveRedistribute(family, original, form);
+    await service.saveRedistribute(family, original, form);
     await reload();
   };
 
   const submitDefaultInfo = async (family: IsisFamily, original: IsisDefaultInfoEntry | null, form: IsisDefaultInfoForm) => {
-    await isisService.saveDefaultInfo(family, original, form);
+    await service.saveDefaultInfo(family, original, form);
     await reload();
   };
 
@@ -248,23 +285,24 @@ export function IsisContent() {
       return;
     }
     setActionError(null);
-    setConfirm({
+    openConfirm({
       title: t("delete.interfaceTitle"),
       description: t.rich("delete.interfaceDescription", {
         name: iface.name,
         mono: (chunks) => <strong className="font-mono">{chunks}</strong>,
       }),
       confirmLabel: t("delete.remove"),
+      failedMessage: t("confirm.failed"),
       destructive: true,
       run: async () => {
-        await isisService.deleteInterface(iface.name);
+        await service.deleteInterface(iface.name);
         await reload();
       },
     });
   };
 
   const confirmDeleteRedistribute = (family: IsisFamily, entry: IsisRedistributeEntry) =>
-    setConfirm({
+    openConfirm({
       title: t("delete.redistributeTitle"),
       description: t.rich("delete.redistributeDescription", {
         protocol: entry.protocol,
@@ -273,33 +311,36 @@ export function IsisContent() {
         b: (chunks) => <strong>{chunks}</strong>,
       }),
       confirmLabel: t("delete.remove"),
+      failedMessage: t("confirm.failed"),
       destructive: true,
       run: async () => {
-        await isisService.deleteRedistribute(family, redistEntries[family], entry);
+        await service.deleteRedistribute(family, redistEntries[family], entry);
         await reload();
       },
     });
 
   const confirmDeleteDefaultInfo = (family: IsisFamily, entry: IsisDefaultInfoEntry) =>
-    setConfirm({
+    openConfirm({
       title: t("delete.defaultInfoTitle"),
       description: t("delete.defaultInfoDescription", { family, level: entry.level }),
       confirmLabel: t("delete.remove"),
+      failedMessage: t("confirm.failed"),
       destructive: true,
       run: async () => {
-        await isisService.deleteDefaultInfo(family, defaultInfoEntries[family], entry);
+        await service.deleteDefaultInfo(family, defaultInfoEntries[family], entry);
         await reload();
       },
     });
 
   const confirmDeleteIsis = () =>
-    setConfirm({
+    openConfirm({
       title: t("delete.isisTitle"),
-      description: t("delete.isisDescription"),
+      description: scope ? scope.text.deleteDescription : t("delete.isisDescription"),
       confirmLabel: t("delete.isisTitle"),
+      failedMessage: t("confirm.failed"),
       destructive: true,
       run: async () => {
-        await isisService.deleteIsis();
+        await service.deleteIsis();
         await reload();
       },
     });
@@ -367,21 +408,13 @@ export function IsisContent() {
     <div className="grid grid-cols-2 gap-3">
       <div className="space-y-2">
         <Label htmlFor={`${id}-mode`} className="text-sm">{label}</Label>
-        <Select
-          value={draft.mode || NONE_SENTINEL}
+        <NamedListSelect
+          id={`${id}-mode`}
+          value={draft.mode}
+          names={isisPasswordModes(modes, md5, plain)}
           disabled={generalOff}
-          onValueChange={(v) => onChange(isisPasswordForMode(md5, plain, (v === NONE_SENTINEL ? "" : v) as IsisPasswordMode))}
-        >
-          <SelectTrigger id={`${id}-mode`}>
-            <SelectValue placeholder={tc("none")} />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={NONE_SENTINEL}>{tc("none")}</SelectItem>
-            {isisPasswordModes(modes, md5, plain).map((mode) => (
-              <SelectItem key={mode} value={mode}>{mode}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          onValueChange={(v) => onChange(isisPasswordForMode(md5, plain, v as IsisPasswordMode))}
+        />
       </div>
       <div className="space-y-2">
         <Label htmlFor={`${id}-value`} className="text-sm">{t("password.value")}</Label>
@@ -397,43 +430,23 @@ export function IsisContent() {
     </div>
   );
 
-  const optionalSelect = (
-    id: string,
-    label: string,
-    value: string,
-    options: readonly string[],
-    noneLabel: string,
-    onChange: (v: string) => void,
-  ) => (
-    <div className="space-y-2">
-      <Label htmlFor={id} className="text-sm">{label}</Label>
-      <Select value={value || NONE_SENTINEL} disabled={generalOff} onValueChange={(v) => onChange(v === NONE_SENTINEL ? "" : v)}>
-        <SelectTrigger id={id}>
-          <SelectValue placeholder={noneLabel} />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value={NONE_SENTINEL}>{noneLabel}</SelectItem>
-          {(value && !options.includes(value) ? [value, ...options] : options).map((o) => (
-            <SelectItem key={o} value={o}>{o}</SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    </div>
-  );
-
   return (
     <>
-      <div className="flex flex-col h-full">
+      <div className={scoped ? "flex flex-col" : "flex flex-col h-full"}>
         {/* Header */}
-        <div className="p-6 pb-4 border-b border-border">
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h1 className="text-2xl font-bold text-foreground">{t("page.title")}</h1>
-              <p className="text-sm text-muted-foreground mt-1">
-                {t("page.subtitle")}
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
+        <div className={scoped ? "pb-4 border-b border-border" : "p-6 pb-4 border-b border-border"}>
+          <div className={scoped ? "flex items-center justify-end" : "flex items-center justify-between mb-4"}>
+            {/* A host has its own title and refresh. */}
+            {!scoped && (
+              <div>
+                <h1 className="text-2xl font-bold text-foreground">{t("page.title")}</h1>
+                <p className="text-sm text-muted-foreground mt-1">
+                  {t("page.subtitle")}
+                </p>
+              </div>
+            )}
+            {/* In a host this row takes no room while it has nothing to show. */}
+            <div className={scoped ? "flex items-center gap-2 mb-4 empty:hidden" : "flex items-center gap-2"}>
               {!hasWritePermission && (
                 <Badge variant="secondary">{tc("readOnly")}</Badge>
               )}
@@ -443,10 +456,12 @@ export function IsisContent() {
                   {t("delete.isisTitle")}
                 </Button>
               )}
-              <Button variant="outline" size="sm" onClick={() => loadData(true)} disabled={loading}>
-                <RefreshCw className="h-4 w-4 mr-2" />
-                {tc("refresh")}
-              </Button>
+              {!scoped && (
+                <Button variant="outline" size="sm" onClick={() => loadData(true)} disabled={loading}>
+                  <RefreshCw className="h-4 w-4 mr-2" />
+                  {tc("refresh")}
+                </Button>
+              )}
             </div>
           </div>
 
@@ -454,6 +469,17 @@ export function IsisContent() {
             <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm flex items-start gap-2">
               <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
               <pre className="whitespace-pre-wrap font-sans">{error}</pre>
+            </div>
+          )}
+
+          {listErrors.length > 0 && (
+            <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm space-y-1">
+              {listErrors.map((message) => (
+                <p key={message} className="flex items-start gap-2">
+                  <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
+                  {message}
+                </p>
+              ))}
             </div>
           )}
 
@@ -525,7 +551,7 @@ export function IsisContent() {
         </div>
 
         {/* Tabs */}
-        <div className="flex-1 p-6 pt-4 overflow-auto">
+        <div className={scoped ? "pt-4" : "flex-1 p-6 pt-4 overflow-auto"}>
           <Tabs value={activeTab} onValueChange={setActiveTab}>
             <TabsList className="mb-4">
               <TabsTrigger value="overview">{t("tabs.overview")}</TabsTrigger>
@@ -544,7 +570,7 @@ export function IsisContent() {
             <TabsContent value="overview">
               <div className="flex items-center justify-between mb-4">
                 <p className="text-sm text-muted-foreground">
-                  {t("overview.description")}
+                  {scope ? scope.text.overviewDescription : t("overview.description")}
                 </p>
                 {canChange && g && (
                   !general.editing ? (
@@ -575,7 +601,7 @@ export function IsisContent() {
                 <div className="grid grid-cols-2 gap-6">
                   <Card>
                     <CardContent className="p-6">
-                      <h3 className="font-semibold mb-4">{t("overview.globalSettings")}</h3>
+                      <h3 className="font-semibold mb-4">{scope ? scope.text.settingsTitle : t("overview.globalSettings")}</h3>
                       <div className="space-y-4">
                         <div className="space-y-2">
                           <Label htmlFor="isis-net" className="text-sm">{t("overview.net")}</Label>
@@ -589,12 +615,38 @@ export function IsisContent() {
                           />
                         </div>
 
-                        {optionalSelect("isis-level", t("fields.isisLevel"), shownGeneral.level, ISIS_LEVELS,
-                          t("overview.levelPlaceholder"), (v) => general.update({ level: v }))}
-                        {optionalSelect("isis-metric-style", t("overview.metricStyle"), shownGeneral.metric_style,
-                          ISIS_METRIC_STYLES, t("overview.metricStylePlaceholder"), (v) => general.update({ metric_style: v }))}
-                        {optionalSelect("isis-topology", t("overview.topology"), shownGeneral.topology, ISIS_TOPOLOGIES,
-                          tc("none"), (v) => general.update({ topology: v }))}
+                        <div className="space-y-2">
+                          <Label htmlFor="isis-level" className="text-sm">{t("fields.isisLevel")}</Label>
+                          <NamedListSelect
+                            id="isis-level"
+                            value={shownGeneral.level}
+                            names={capabilities?.level_values || []}
+                            onValueChange={(v) => general.update({ level: v })}
+                            disabled={generalOff}
+                            noneLabel={t("overview.levelPlaceholder")}
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="isis-metric-style" className="text-sm">{t("overview.metricStyle")}</Label>
+                          <NamedListSelect
+                            id="isis-metric-style"
+                            value={shownGeneral.metric_style}
+                            names={capabilities?.metric_style_values || []}
+                            onValueChange={(v) => general.update({ metric_style: v })}
+                            disabled={generalOff}
+                            noneLabel={t("overview.metricStylePlaceholder")}
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="isis-topology" className="text-sm">{t("overview.topology")}</Label>
+                          <NamedListSelect
+                            id="isis-topology"
+                            value={shownGeneral.topology}
+                            names={capabilities?.topology_values || []}
+                            onValueChange={(v) => general.update({ topology: v })}
+                            disabled={generalOff}
+                          />
+                        </div>
 
                         {passwordFields("isis-area-pw", t("password.area"), shownGeneral.area_password,
                           capabilities?.area_password_modes ?? [], g.area_password_md5, g.area_password_plaintext,
@@ -933,12 +985,14 @@ export function IsisContent() {
                   <IsisTimersCard
                     global={config.global_config}
                     capabilities={capabilities}
+                    service={service}
                     canEdit={canChange}
                     setupProblem={setupProblem}
                     onSaved={reload}
                   />
                   <IsisSpfDelayCard
                     spfDelay={config.global_config.spf_delay_ietf}
+                    service={service}
                     canEdit={canChange}
                     setupProblem={setupProblem}
                     onSaved={reload}
@@ -947,6 +1001,7 @@ export function IsisContent() {
                     config={config}
                     capabilities={capabilities}
                     interfaces={interfaces}
+                    service={service}
                     canEdit={canChange}
                     setupProblem={setupProblem}
                     onSaved={reload}
@@ -956,15 +1011,17 @@ export function IsisContent() {
                       frr={config.fast_reroute}
                       capabilities={capabilities}
                       prefixListNames={prefixListNames}
+                      service={service}
                       canEdit={canChange}
                       setupProblem={setupProblem}
-                      onConfirm={setConfirm}
+                      onConfirm={openConfirm}
                       reload={reload}
                     />
                   )}
                   <IsisTrafficEngineeringCard
                     te={config.traffic_engineering}
                     capabilities={capabilities}
+                    service={service}
                     canEdit={canChange}
                     setupProblem={setupProblem}
                     onSaved={reload}
@@ -987,6 +1044,7 @@ export function IsisContent() {
           capabilities={capabilities}
           interfaces={interfaces}
           configuredInterfaces={config?.interfaces.map((i) => i.name) ?? []}
+          memberInterfaces={scope?.interfaces}
           bfdProfileNames={bfdProfileNames}
           needsNet={!config?.global_config.net}
         />
@@ -1020,7 +1078,7 @@ export function IsisContent() {
         />
       )}
 
-      <IsisConfirmDialog confirm={confirm} onClose={() => setConfirm(null)} />
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
     </>
   );
 }

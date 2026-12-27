@@ -1,17 +1,29 @@
-"""Event Handler Service Command Mapper."""
-from typing import List
+"""Event Handler Service Command Mapper.
+
+service event-handler is the same on VyOS 1.4 and 1.5. One class holds the
+commands.
+"""
+from typing import Any, Dict, List
 from ..base import BaseFeatureMapper
 
-BASE = ["service", "event-handler", "event"]
+ROOT = ["service", "event-handler"]
+BASE = ROOT + ["event"]
 
 
 class EventHandlerMapper(BaseFeatureMapper):
-    def __init__(self, version: str):
-        super().__init__(version)
+    """Mapper for service event-handler. Identical on VyOS 1.4 and 1.5."""
+
+    def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
+        from .config_parse import parse_config as parse_event_handler_config
+
+        return parse_event_handler_config(self, full_config)
 
     # ========================================================================
     # Global delete
     # ========================================================================
+
+    def get_event_handler_delete(self) -> List[str]:
+        return ROOT
 
     def get_events_delete(self) -> List[str]:
         return BASE

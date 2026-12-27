@@ -17,9 +17,9 @@
  * screen removes targets one by one by address).
  */
 import type { FailoverBatchOperation, FailoverCapabilities, FailoverRoute } from "./failover";
-// The strict check: the lab `ipv4-address` validator refuses leading-zero octets.
-import { isIPv4Address } from "./bgp-ranges";
+import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv4Prefix } from "../validators/ipv4-prefix";
+import { inRange, type NumberRange } from "../validators/number-range";
 
 // ============================================================================
 // Lab defaults (an unset leaf behaves as these)
@@ -286,19 +286,7 @@ export interface FailoverSaveContext {
   destinations: string[];
 }
 
-interface Range {
-  min: number;
-  max: number;
-}
-
-/** Digits only, then the capability range (`parseInt` would take `1.5` as 1). */
-function inRange(value: string, range: Range): boolean {
-  if (!/^\d{1,6}$/.test(value)) return false;
-  const n = Number(value);
-  return n >= range.min && n <= range.max;
-}
-
-function range(caps: FailoverCapabilities, leaf: "metric" | "check_port" | "check_timeout"): Range {
+function range(caps: FailoverCapabilities, leaf: "metric" | "check_port" | "check_timeout"): NumberRange {
   const { min, max } = caps.features[leaf];
   return { min, max };
 }
@@ -306,12 +294,12 @@ function range(caps: FailoverCapabilities, leaf: "metric" | "check_port" | "chec
 function gatewayProblem(g: NormGateway, caps: FailoverCapabilities): FailoverProblem | null {
   const name = g.key;
   const metric = range(caps, "metric");
-  if (g.metric && !inRange(g.metric, metric)) return { key: "metricRange", values: { name, ...metric } };
+  if (!inRange(g.metric, metric)) return { key: "metricRange", values: { name, ...metric } };
   const c = g.check;
   const port = range(caps, "check_port");
-  if (c.port && !inRange(c.port, port)) return { key: "portRange", values: { name, ...port } };
+  if (!inRange(c.port, port)) return { key: "portRange", values: { name, ...port } };
   const timeout = range(caps, "check_timeout");
-  if (c.timeout && !inRange(c.timeout, timeout)) return { key: "timeoutRange", values: { name, ...timeout } };
+  if (!inRange(c.timeout, timeout)) return { key: "timeoutRange", values: { name, ...timeout } };
   const type = failoverEffectiveCheckType(c.type);
   if (type === "tcp" && !c.port) return { key: "tcpPortRequired", values: { name } };
   if (c.targets.length === 0) return { key: "targetRequired", values: { name } };

@@ -17,7 +17,7 @@ def test_cloned_create_edit_files_are_gone():
     assert not (COMP / "CreateLoopbackModal.tsx").exists()
     assert not (COMP / "EditLoopbackModal.tsx").exists()
     assert (COMP / "LoopbackModal.tsx").exists()
-    assert (COMP / "DeleteLoopbackModal.tsx").exists()
+    assert not (COMP / "DeleteLoopbackModal.tsx").exists()
 
 
 def test_unified_modal_has_existing_and_both_ops():
@@ -33,7 +33,8 @@ def test_unified_modal_has_existing_and_both_ops():
 def test_interfaces_page_uses_unified_modal():
     page = PAGE.read_text()
     assert 'from "@/components/interfaces/LoopbackModal"' in page
-    assert 'from "@/components/interfaces/DeleteLoopbackModal"' in page
+    # The delete goes through the page's one shared confirm.
+    assert "deleteActions.loopback" in page
     assert 'from "@/components/loopback/' not in page
     assert "LoopbackModal" in page
     assert 'from "@/components/loopback/CreateLoopbackModal"' not in page

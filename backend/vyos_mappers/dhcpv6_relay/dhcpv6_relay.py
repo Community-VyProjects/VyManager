@@ -1,20 +1,27 @@
-"""DHCPv6 Relay Service Command Mapper."""
-from typing import List
+"""DHCPv6 Relay Service Command Mapper.
+
+service dhcpv6-relay is the same on VyOS 1.4 and 1.5. One class holds the commands.
+"""
+from typing import Any, Dict, List
 from ..base import BaseFeatureMapper
 
 BASE = ["service", "dhcpv6-relay"]
 
 
 class DHCPv6RelayMapper(BaseFeatureMapper):
-    def __init__(self, version: str):
-        super().__init__(version)
+    """Mapper for service dhcpv6-relay. Identical on VyOS 1.4 and 1.5."""
+
+    def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
+        from .config_parse import parse_config as parse_dhcpv6_relay_config
+
+        return parse_dhcpv6_relay_config(self, full_config)
 
     # ========================================================================
     # Global service paths
     # ========================================================================
 
     def get_dhcpv6_relay_delete(self) -> List[str]:
-        return BASE
+        return BASE[:]
 
     def get_global_disable(self) -> List[str]:
         return BASE + ["disable"]
@@ -29,13 +36,10 @@ class DHCPv6RelayMapper(BaseFeatureMapper):
         return BASE + ["max-hop-count"]
 
     # ========================================================================
-    # Listen interface paths (tagged node with optional address)
+    # Listen interface paths (tag node with one optional address)
     # ========================================================================
 
     def get_listen_interface(self, interface: str) -> List[str]:
-        return BASE + ["listen-interface", interface]
-
-    def get_listen_interface_delete(self, interface: str) -> List[str]:
         return BASE + ["listen-interface", interface]
 
     def get_listen_interfaces_delete(self) -> List[str]:
@@ -48,22 +52,16 @@ class DHCPv6RelayMapper(BaseFeatureMapper):
         return BASE + ["listen-interface", interface, "address"]
 
     # ========================================================================
-    # Upstream interface paths (tagged node with multi-value address)
+    # Upstream interface paths (tag node with multi-value address)
     # ========================================================================
 
     def get_upstream_interface(self, interface: str) -> List[str]:
-        return BASE + ["upstream-interface", interface]
-
-    def get_upstream_interface_delete(self, interface: str) -> List[str]:
         return BASE + ["upstream-interface", interface]
 
     def get_upstream_interfaces_delete(self) -> List[str]:
         return BASE + ["upstream-interface"]
 
     def get_upstream_interface_address(self, interface: str, address: str) -> List[str]:
-        return BASE + ["upstream-interface", interface, "address", address]
-
-    def get_upstream_interface_address_delete(self, interface: str, address: str) -> List[str]:
         return BASE + ["upstream-interface", interface, "address", address]
 
     def get_upstream_interface_addresses_delete(self, interface: str) -> List[str]:

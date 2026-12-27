@@ -1,4 +1,5 @@
 import type { VrfBatchOperation, VrfRpkiConfig } from "./vrf";
+import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 
 /** Lab `val_help` ranges under `vrf name <vrf> protocols rpki` (1.5). */
 export const RPKI_RANGES = {
@@ -7,12 +8,12 @@ export const RPKI_RANGES = {
   retry: { min: 1, max: 7200 },
   port: { min: 1, max: 65535 },
   preference: { min: 1, max: 255 },
-} as const;
+} as const satisfies Record<string, NumberRange>;
 
 export type RpkiRangeField = keyof typeof RPKI_RANGES;
 
 export interface VrfRpkiCacheFields {
-  name: string;
+  address: string;
   port: string;
   preference: string;
   sourceAddress: string;
@@ -36,13 +37,18 @@ export type VrfRpkiProblem =
   | { key: "sshIncomplete"; name: string }
   | { key: "range"; field: RpkiRangeField; min: number; max: number; name?: string };
 
-/** Every value as both the save check and the emit read it. */
+/** A text value as both the save check and the emit read it: trimmed. Whole numbers go through `wholeText`. */
 function text(value: string | number | null | undefined): string {
   return value === null || value === undefined ? "" : String(value).trim();
 }
 
+/** The three interval leaves, normalized once for the save check and the emit. */
+function intervals(fields: VrfRpkiFields): Record<"expire" | "polling" | "retry", string> {
+  return { expire: wholeText(fields.expire), polling: wholeText(fields.polling), retry: wholeText(fields.retry) };
+}
+
 export function emptyVrfRpkiCache(): VrfRpkiCacheFields {
-  return { name: "", port: "", preference: "", sourceAddress: "", sshUsername: "", sshKey: "" };
+  return { address: "", port: "", preference: "", sourceAddress: "", sshUsername: "", sshKey: "" };
 }
 
 /** Form fields for the RPKI tree the config response returned (null when absent). */
@@ -51,8 +57,8 @@ export function vrfRpkiFields(rpki: VrfRpkiConfig | null | undefined): VrfRpkiFi
     expire: text(rpki?.expire_interval),
     polling: text(rpki?.polling_period),
     retry: text(rpki?.retry_interval),
-    caches: (rpki?.caches ?? []).map((cache) => ({
-      name: cache.name,
+    caches: (rpki?.cache_servers ?? []).map((cache) => ({
+      address: cache.address,
       port: text(cache.port),
       preference: text(cache.preference),
       sourceAddress: text(cache.source_address),
@@ -64,9 +70,9 @@ export function vrfRpkiFields(rpki: VrfRpkiConfig | null | undefined): VrfRpkiFi
 
 function normalizeCache(cache: VrfRpkiCacheFields): VrfRpkiCacheFields {
   return {
-    name: text(cache.name),
-    port: text(cache.port),
-    preference: text(cache.preference),
+    address: text(cache.address),
+    port: wholeText(cache.port),
+    preference: wholeText(cache.preference),
     sourceAddress: text(cache.sourceAddress),
     sshUsername: text(cache.sshUsername),
     sshKey: text(cache.sshKey),
@@ -81,16 +87,14 @@ function hasData(cache: VrfRpkiCacheFields): boolean {
 
 /** Rows the emit keeps: trimmed, with a never-filled blank row dropped. */
 function cacheRows(fields: VrfRpkiFields): VrfRpkiCacheFields[] {
-  return fields.caches.map(normalizeCache).filter((cache) => cache.name || hasData(cache));
+  return fields.caches.map(normalizeCache).filter((cache) => cache.address || hasData(cache));
 }
 
-function outOfRange(value: string, field: RpkiRangeField, name?: string): VrfRpkiProblem | null {
-  if (!value) return null;
+/** A blank value passes here; the required cache leaves are checked before this. */
+function rangeProblem(value: string, field: RpkiRangeField, name?: string): VrfRpkiProblem | null {
+  if (inRange(value, RPKI_RANGES[field])) return null;
   const { min, max } = RPKI_RANGES[field];
-  if (!/^[0-9]{1,6}$/.test(value) || Number(value) < min || Number(value) > max) {
-    return name ? { key: "range", field, min, max, name } : { key: "range", field, min, max };
-  }
-  return null;
+  return name ? { key: "range", field, min, max, name } : { key: "range", field, min, max };
 }
 
 /**
@@ -99,28 +103,24 @@ function outOfRange(value: string, field: RpkiRangeField, name?: string): VrfRpk
  * `username`, and a comma would split the cache name from its value.
  */
 export function vrfRpkiProblem(fields: VrfRpkiFields): VrfRpkiProblem | null {
-  const globals: [string, RpkiRangeField][] = [
-    [fields.expire, "expire"],
-    [fields.polling, "polling"],
-    [fields.retry, "retry"],
-  ];
-  for (const [value, field] of globals) {
-    const problem = outOfRange(text(value), field);
+  const globals = intervals(fields);
+  for (const field of ["expire", "polling", "retry"] as const) {
+    const problem = rangeProblem(globals[field], field);
     if (problem) return problem;
   }
   const seen = new Set<string>();
   for (const cache of cacheRows(fields)) {
-    if (!cache.name) return { key: "cacheNameRequired" };
-    if (cache.name.includes(",")) return { key: "cacheNameComma", name: cache.name };
-    if (seen.has(cache.name)) return { key: "cacheNameDuplicate", name: cache.name };
-    seen.add(cache.name);
-    if (!cache.port) return { key: "portRequired", name: cache.name };
-    if (!cache.preference) return { key: "preferenceRequired", name: cache.name };
-    const problem =
-      outOfRange(cache.port, "port", cache.name) || outOfRange(cache.preference, "preference", cache.name);
+    const name = cache.address;
+    if (!name) return { key: "cacheNameRequired" };
+    if (name.includes(",")) return { key: "cacheNameComma", name };
+    if (seen.has(name)) return { key: "cacheNameDuplicate", name };
+    seen.add(name);
+    if (!cache.port) return { key: "portRequired", name };
+    if (!cache.preference) return { key: "preferenceRequired", name };
+    const problem = rangeProblem(cache.port, "port", name) || rangeProblem(cache.preference, "preference", name);
     if (problem) return problem;
     if (Boolean(cache.sshUsername) !== Boolean(cache.sshKey)) {
-      return { key: "sshIncomplete", name: cache.name };
+      return { key: "sshIncomplete", name };
     }
   }
   return null;
@@ -162,12 +162,14 @@ export function buildVrfRpkiSaveOps(
     ["vrf_rpki_polling_period", "polling"],
     ["vrf_rpki_retry_interval", "retry"],
   ];
+  const globalsBefore = intervals(original);
+  const globalsAfter = intervals(updated);
   for (const [op, key] of globals) {
-    leaf(ops, op, vrfName, vrfName, text(original[key]), text(updated[key]));
+    leaf(ops, op, vrfName, vrfName, globalsBefore[key], globalsAfter[key]);
   }
 
-  const before = new Map(cacheRows(original).map((cache) => [cache.name, cache]));
-  const after = new Map(cacheRows(updated).map((cache) => [cache.name, cache]));
+  const before = new Map(cacheRows(original).map((cache) => [cache.address, cache]));
+  const after = new Map(cacheRows(updated).map((cache) => [cache.address, cache]));
   for (const name of before.keys()) {
     if (!after.has(name)) ops.push({ op: "delete_vrf_rpki_cache", value: `${vrfName},${name}` });
   }

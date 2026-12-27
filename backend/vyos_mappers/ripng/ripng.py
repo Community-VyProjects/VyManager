@@ -6,14 +6,17 @@ holds every command and the registry returns it for both.
 
 from typing import Any, Dict, List
 
+from vyos_builders.value_checks import interface_name
+
 from ..base import BaseFeatureMapper
-from .config_parse import parse_config as parse_ripng_config
 
 
 class RipNgMapper(BaseFeatureMapper):
     """All RIPng commands (identical on VyOS 1.4 and 1.5)."""
 
     def parse_config(self, full_config: Any) -> Dict[str, Any]:
+        from .config_parse import parse_config as parse_ripng_config
+
         return parse_ripng_config(self, full_config)
 
     def redistribute_protocol_list(self) -> List[str]:
@@ -22,6 +25,17 @@ class RipNgMapper(BaseFeatureMapper):
 
     def _ripng(self) -> List[str]:
         return ["protocols", "ripng"]
+
+    def _redistribute(self, protocol: str) -> List[str]:
+        if protocol not in self.redistribute_protocol_list():
+            raise ValueError(f"redistribute {protocol} is not supported")
+        return self._ripng() + ["redistribute", protocol]
+
+    def _interface(self, iface: str) -> List[str]:
+        return self._ripng() + ["interface", interface_name("interface", iface)]
+
+    def _distribute_list_interface(self, iface: str) -> List[str]:
+        return self._ripng() + ["distribute-list", "interface", interface_name("distribute-list interface", iface)]
 
     # ========================================================================
     # Global settings
@@ -80,10 +94,10 @@ class RipNgMapper(BaseFeatureMapper):
     # ========================================================================
 
     def get_passive_interface(self, iface: str) -> List[str]:
-        return self._ripng() + ["passive-interface", iface]
+        return self._ripng() + ["passive-interface", interface_name("passive-interface", iface)]
 
     def get_passive_interface_delete(self, iface: str) -> List[str]:
-        return self._ripng() + ["passive-interface", iface]
+        return self._ripng() + ["passive-interface", interface_name("passive-interface", iface)]
 
     # ========================================================================
     # Distribute list - global
@@ -118,72 +132,72 @@ class RipNgMapper(BaseFeatureMapper):
     # ========================================================================
 
     def get_distribute_list_interface_access_list_in(self, iface: str, acl: str) -> List[str]:
-        return self._ripng() + ["distribute-list", "interface", iface, "access-list", "in", acl]
+        return self._distribute_list_interface(iface) + ["access-list", "in", acl]
 
     def get_distribute_list_interface_access_list_in_delete(self, iface: str) -> List[str]:
-        return self._ripng() + ["distribute-list", "interface", iface, "access-list", "in"]
+        return self._distribute_list_interface(iface) + ["access-list", "in"]
 
     def get_distribute_list_interface_access_list_out(self, iface: str, acl: str) -> List[str]:
-        return self._ripng() + ["distribute-list", "interface", iface, "access-list", "out", acl]
+        return self._distribute_list_interface(iface) + ["access-list", "out", acl]
 
     def get_distribute_list_interface_access_list_out_delete(self, iface: str) -> List[str]:
-        return self._ripng() + ["distribute-list", "interface", iface, "access-list", "out"]
+        return self._distribute_list_interface(iface) + ["access-list", "out"]
 
     def get_distribute_list_interface_prefix_list_in(self, iface: str, prefix_list: str) -> List[str]:
-        return self._ripng() + ["distribute-list", "interface", iface, "prefix-list", "in", prefix_list]
+        return self._distribute_list_interface(iface) + ["prefix-list", "in", prefix_list]
 
     def get_distribute_list_interface_prefix_list_in_delete(self, iface: str) -> List[str]:
-        return self._ripng() + ["distribute-list", "interface", iface, "prefix-list", "in"]
+        return self._distribute_list_interface(iface) + ["prefix-list", "in"]
 
     def get_distribute_list_interface_prefix_list_out(self, iface: str, prefix_list: str) -> List[str]:
-        return self._ripng() + ["distribute-list", "interface", iface, "prefix-list", "out", prefix_list]
+        return self._distribute_list_interface(iface) + ["prefix-list", "out", prefix_list]
 
     def get_distribute_list_interface_prefix_list_out_delete(self, iface: str) -> List[str]:
-        return self._ripng() + ["distribute-list", "interface", iface, "prefix-list", "out"]
+        return self._distribute_list_interface(iface) + ["prefix-list", "out"]
 
     def get_distribute_list_interface_delete(self, iface: str) -> List[str]:
-        return self._ripng() + ["distribute-list", "interface", iface]
+        return self._distribute_list_interface(iface)
 
     # ========================================================================
     # Interface settings (split-horizon only; RIPng has no authentication)
     # ========================================================================
 
     def get_interface(self, iface: str) -> List[str]:
-        return self._ripng() + ["interface", iface]
+        return self._interface(iface)
 
     def get_interface_delete(self, iface: str) -> List[str]:
-        return self._ripng() + ["interface", iface]
+        return self._interface(iface)
 
     def get_interface_split_horizon_disable(self, iface: str) -> List[str]:
-        return self._ripng() + ["interface", iface, "split-horizon", "disable"]
+        return self._interface(iface) + ["split-horizon", "disable"]
 
     def get_interface_split_horizon_poison_reverse(self, iface: str) -> List[str]:
-        return self._ripng() + ["interface", iface, "split-horizon", "poison-reverse"]
+        return self._interface(iface) + ["split-horizon", "poison-reverse"]
 
     def get_interface_split_horizon_delete(self, iface: str) -> List[str]:
-        return self._ripng() + ["interface", iface, "split-horizon"]
+        return self._interface(iface) + ["split-horizon"]
 
     # ========================================================================
     # Redistribute
     # ========================================================================
 
     def get_redistribute(self, protocol: str) -> List[str]:
-        return self._ripng() + ["redistribute", protocol]
+        return self._redistribute(protocol)
 
     def get_redistribute_metric(self, protocol: str, value: str) -> List[str]:
-        return self._ripng() + ["redistribute", protocol, "metric", value]
+        return self._redistribute(protocol) + ["metric", value]
 
     def get_redistribute_metric_delete(self, protocol: str) -> List[str]:
-        return self._ripng() + ["redistribute", protocol, "metric"]
+        return self._redistribute(protocol) + ["metric"]
 
     def get_redistribute_route_map(self, protocol: str, value: str) -> List[str]:
-        return self._ripng() + ["redistribute", protocol, "route-map", value]
+        return self._redistribute(protocol) + ["route-map", value]
 
     def get_redistribute_route_map_delete(self, protocol: str) -> List[str]:
-        return self._ripng() + ["redistribute", protocol, "route-map"]
+        return self._redistribute(protocol) + ["route-map"]
 
     def get_redistribute_delete(self, protocol: str) -> List[str]:
-        return self._ripng() + ["redistribute", protocol]
+        return self._redistribute(protocol)
 
     # ========================================================================
     # Timers

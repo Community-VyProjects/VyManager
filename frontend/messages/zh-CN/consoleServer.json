@@ -16,24 +16,22 @@
   },
   "deleteDevice": {
     "title": "移除控制台设备",
-    "description": "这将移除控制台设备 <mono>{name}</mono>，并停止所有相关的 SSH 访问。此操作无法撤销。",
-    "remove": "移除"
+    "description": "移除控制台设备 <mono>{name}</mono> 及其 SSH 访问？"
   },
   "deleteAll": {
     "title": "移除全部控制台服务器配置",
-    "description": "这将删除所有控制台服务器设备及其配置。所有串口控制台访问将立即停止。此操作无法撤销。"
+    "description": "删除 service console-server 及其所有控制台设备？"
   },
   "modal": {
     "nameRequired": "设备名称为必填项。",
     "deviceExists": "已存在同名设备。",
-    "aliasTooLong": "别名不能超过 128 个字符。",
+    "aliasTooLong": "别名不能超过 {max} 个字符。",
     "aliasInvalid": "别名只能包含字母、数字、点、下划线和连字符。",
     "aliasInUse": "另一个设备已使用此别名。",
-    "descriptionTooLong": "描述不能超过 255 个字符。",
+    "descriptionTooLong": "描述不能超过 {max} 个字符。",
     "speedRequired": "波特率为必填项。",
-    "sshPortRange": "SSH 端口必须是 1 到 65535 之间的数字。",
+    "sshPortRange": "SSH 端口必须是 {min} 到 {max} 之间的整数。",
     "sshPortInUse": "另一个设备已使用此 SSH 端口。",
-    "unexpectedError": "发生意外错误。",
     "editTitle": "编辑控制台设备",
     "addTitle": "添加控制台设备",
     "description": "配置用于远程带外访问的串口控制台设备。",
@@ -42,7 +40,6 @@
     "deviceNamePlaceholder": "例如 ttyS1",
     "deviceNameInvalid": "设备名称必须是 ttyS 端口或 USB 串口总线路径。",
     "alias": "别名",
-    "optionalSuffix": "（可选）",
     "aliasPlaceholder": "例如 Router-OOB",
     "descriptionPlaceholder": "例如 主路由器带外控制台",
     "serialParameters": "串口参数",
@@ -51,7 +48,6 @@
     "parity": "校验",
     "stopBits": "停止位",
     "remoteAccess": "远程访问",
-    "sshPort": "SSH 端口",
-    "sshPortPlaceholder": "例如 2300"
+    "sshPort": "SSH 端口"
   }
 }

@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import type { ApiError } from "@/lib/types/api";
+import { throwIfFailed } from "@/lib/api-error";
 import {
   rpkiCacheOps,
   rpkiDeleteOps,
@@ -9,6 +9,7 @@ import {
   type RpkiTimerFields,
   type RpkiTimerKey,
 } from "./rpki-save-ops";
+import type { NumberRange } from "@/lib/validators/number-range";
 
 // ============================================================================
 // TypeScript Interfaces
@@ -47,7 +48,7 @@ export interface RpkiCapabilities {
     ssh_transport: { supported: boolean; description: string };
   };
   /** Lab syntax bounds, served by the builder. */
-  ranges: Partial<Record<RpkiRangeKey, { min: number; max: number }>>;
+  ranges: Partial<Record<RpkiRangeKey, NumberRange>>;
   /** Lab defaults applied when a timer is unset. */
   defaults: Partial<Record<RpkiTimerKey, number>>;
   instance_name?: string;
@@ -86,11 +87,7 @@ class RpkiService {
   async batchConfigure(operations: RpkiBatchOperation[]): Promise<VyOSResponse> {
     if (operations.length === 0) return NO_CHANGES;
     const result = await apiClient.post<VyOSResponse>("/vyos/rpki/batch", { operations });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   async createCacheServer(fields: RpkiCacheFields, caps: RpkiCapabilities | null): Promise<VyOSResponse> {

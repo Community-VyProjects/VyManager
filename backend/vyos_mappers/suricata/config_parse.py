@@ -53,9 +53,9 @@ def _parse_groups(raw: Any, member_key: str) -> List[Dict[str, Any]]:
 def parse_config(_mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
     """Normalise full VyOS config into the GET /vyos/suricata/config payload."""
     service = full_config.get("service") if isinstance(full_config, dict) else None
-    suricata = service.get("suricata") if isinstance(service, dict) else None
-    if not isinstance(suricata, dict) or not suricata:
-        return {"configured": False}
+    configured = isinstance(service, dict) and "suricata" in service
+    raw = service.get("suricata") if isinstance(service, dict) else None
+    suricata: Dict[str, Any] = raw if isinstance(raw, dict) else {}
 
     log_raw = suricata.get("log")
     eve: Dict[str, Any] = {}
@@ -70,7 +70,7 @@ def parse_config(_mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
     filename = eve.get("filename")
     filetype = eve.get("filetype")
     return {
-        "configured": True,
+        "configured": configured,
         "interfaces": sorted(_multi(suricata.get("interface"))),
         "address_groups": _parse_groups(suricata.get("address-group"), "address"),
         "port_groups": _parse_groups(suricata.get("port-group"), "port"),

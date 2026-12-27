@@ -11,13 +11,15 @@ import {
 } from "@/components/ui/dialog";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
+import { NumberField } from "@/components/ui/number-field";
 import { VrfSelect } from "@/components/ui/vrf-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
-import { AlertCircle, Loader2, Plus, X } from "lucide-react";
+import { Loader2, Plus, X } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { useTranslations } from "next-intl";
 import { failoverService, type FailoverCapabilities, type FailoverRoute } from "@/lib/api/failover";
 import {
@@ -34,8 +36,9 @@ import {
   type FailoverProblem,
   type FailoverTargetRow,
 } from "@/lib/api/failover-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalIsEdit } from "@/lib/modal-mode";
+import type { NumberRange } from "@/lib/validators/number-range";
 
 interface FailoverRouteModalProps {
   open: boolean;
@@ -135,7 +138,7 @@ export function FailoverRouteModal({
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t(isEdit ? "modal.updateFailed" : "modal.createFailed"));
+      setError(caughtMessage(err, t(isEdit ? "modal.updateFailed" : "modal.createFailed")));
     } finally {
       setLoading(false);
     }
@@ -145,29 +148,23 @@ export function FailoverRouteModal({
   // Render helpers
   // ==========================================================================
 
-  const rangeText = (range: { min: number; max: number }) =>
-    t("modal.rangePlaceholder", { min: range.min, max: range.max });
-
   const numberField = (
     id: string,
     label: string,
     value: string,
     onChange: (value: string) => void,
-    range: { min: number; max: number },
+    range: NumberRange,
   ) => (
-    <div className="space-y-1">
-      <Label className="text-xs" htmlFor={id}>{label}</Label>
-      <Input
-        id={id}
-        type="number"
-        className="h-8 text-xs"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={rangeText(range)}
-        min={range.min}
-        max={range.max}
-      />
-    </div>
+    <NumberField
+      id={id}
+      label={label}
+      value={value}
+      onChange={onChange}
+      range={range}
+      className="space-y-1"
+      labelClassName="text-xs"
+      inputClassName="h-8 text-xs"
+    />
   );
 
   const renderHealthCheck = (kind: Kind, index: number, prefix: string, check: FailoverCheckForm) => (
@@ -198,7 +195,7 @@ export function FailoverRouteModal({
         </div>
       </div>
       <div className="grid grid-cols-2 gap-3">
-        {numberField(`${prefix}-check-port`, t("healthCheck.port"), check.port, (port) => updateCheck(kind, index, { port }), features.check_port)}
+        {numberField(`${prefix}-check-port`, tc("port"), check.port, (port) => updateCheck(kind, index, { port }), features.check_port)}
         {numberField(`${prefix}-check-timeout`, t("healthCheck.timeout"), check.timeout, (timeout) => updateCheck(kind, index, { timeout }), features.check_timeout)}
       </div>
 
@@ -248,7 +245,7 @@ export function FailoverRouteModal({
                 )}
                 {showTargetVrf && (
                   <div className="space-y-1">
-                    <Label className="text-xs" htmlFor={`${targetId}-vrf`}>{t("modal.vrf")}</Label>
+                    <Label className="text-xs" htmlFor={`${targetId}-vrf`}>{tc("vrf")}</Label>
                     <VrfSelect
                       id={`${targetId}-vrf`}
                       className="h-8 text-xs"
@@ -313,7 +310,7 @@ export function FailoverRouteModal({
 
         <div className="space-y-6 pb-2">
           <div className="space-y-2">
-            <Label htmlFor="failover-destination">{t("modal.destination")}</Label>
+            <Label htmlFor="failover-destination">{t("destination")}</Label>
             <Input
               id="failover-destination"
               value={destination.value}
@@ -328,7 +325,7 @@ export function FailoverRouteModal({
 
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <h4 className="text-sm font-medium">{t("modal.nextHops")}</h4>
+              <h4 className="text-sm font-medium">{t("nextHops")}</h4>
               <Button
                 type="button"
                 variant="outline"
@@ -392,7 +389,7 @@ export function FailoverRouteModal({
               <Separator />
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-sm font-medium">{t("modal.dhcpInterfaces")}</h4>
+                  <h4 className="text-sm font-medium">{t("dhcpInterfaces")}</h4>
                   <Button
                     type="button"
                     variant="outline"
@@ -458,12 +455,7 @@ export function FailoverRouteModal({
           )}
         </div>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>

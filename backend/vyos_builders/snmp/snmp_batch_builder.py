@@ -3,58 +3,63 @@ SNMP Service Batch Builder
 
 Generates VyOS set/delete operations for the SNMP service.
 
-Configuration lives under: service snmp
-
-Version differences:
-  1.4 and 1.5 share identical SNMP config paths — no version-specific overrides.
+Configuration lives under: service snmp. The leaves are the same on VyOS 1.4
+and 1.5; the allowed values come from the mapper.
 
 Multi-argument builder methods receive their arguments comma-separated from the
 router (e.g. set_community_authorization -> "community,ro"). The last argument
-absorbs any extra commas (router uses maxsplit), so trailing free-text values
-such as passwords are preserved intact.
+keeps any further commas, so a password with a comma is preserved.
 """
 
-from typing import Dict, Any
+from typing import Dict, Any, cast
+import re
 from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.snmp import SNMPMapper
 from vyos_builders.base import BatchBuilder
+
+# Lab script regex `[a-z0-9./_-]+` without `/`, and no leading dot: a file in
+# /config/user-data (VyOS joins a relative name onto that directory).
+SCRIPT_FILE_NAME = re.compile(r"[a-z0-9_-][a-z0-9._-]*")
+
+# val_help on both labs
+PORT_RANGE = {"min": 1, "max": 65535}
+MIB_INTERFACE_MAX_RANGE = {"min": 1, "max": 4294967295}
+# plaintext-password syntax `.{8,}` on both labs
+PASSWORD_MIN_LENGTH = 8
+# contact/location `.{1,255}`, description `.{0,255}`, community `{1,100}`
+TEXT_MAX_LENGTH = 255
+COMMUNITY_MAX_LENGTH = 100
 
 
 class SNMPBatchBuilder(BatchBuilder):
     def __init__(self, version: str):
         super().__init__(version)
-        self.m = CommandMapperRegistry.get_mapper("snmp", version)
+        self.m = cast(SNMPMapper, CommandMapperRegistry.get_mapper("snmp", version))
 
     # -----------------------------------------------------------------------
     # Capabilities
     # -----------------------------------------------------------------------
 
     def get_capabilities(self) -> Dict[str, Any]:
-        is_1_4 = "1.4" in self.version
-        is_1_5 = not is_1_4
-
         return {
             "version": self.version,
             "features": {
                 "snmp": {
                     "supported": True,
                     "description": "Simple Network Management Protocol service",
+                    "text_max_length": TEXT_MAX_LENGTH,
                 },
                 "protocol": {
                     "supported": True,
                     "description": "Transport protocol for SNMP",
-                    "values": ["udp", "tcp"],
+                    "values": self.m.protocol_values(),
                     "default": "udp",
                 },
                 "oid_enable": {
                     "supported": True,
                     "description": "Enable OIDs that are disabled by default",
                     "multi_value": True,
-                    "values": [
-                        "ip-forward",
-                        "ip-route-table",
-                        "ip-net-to-media-table",
-                        "ip-net-to-physical-phys-address",
-                    ],
+                    "values": self.m.oid_enable_values(),
                 },
                 "smux_peer": {
                     "supported": True,
@@ -65,21 +70,20 @@ class SNMPBatchBuilder(BatchBuilder):
                     "supported": True,
                     "description": "Addresses (and ports) to listen for SNMP requests",
                     "default_port": "161",
+                    "port_range": dict(PORT_RANGE),
                 },
                 "community": {
                     "supported": True,
                     "description": "SNMPv1/v2c community configuration",
-                    "authorization_values": ["ro", "rw"],
+                    "authorization_values": self.m.access_mode_values(),
                     "default_authorization": "ro",
+                    "name_max_length": COMMUNITY_MAX_LENGTH,
                 },
                 "mib": {
                     "supported": True,
                     "description": "IF-MIB data collection tuning",
-                    "interface_prefixes": [
-                        "br", "bond", "dum", "eth", "gnv", "macsec", "peth",
-                        "sstpc", "tun", "veth", "vti", "vtun", "vxlan", "wg",
-                        "wlan", "wwan",
-                    ],
+                    "interface_prefixes": self.m.mib_interface_values(),
+                    "interface_max_range": dict(MIB_INTERFACE_MAX_RANGE),
                 },
                 "script_extensions": {
                     "supported": True,
@@ -89,22 +93,27 @@ class SNMPBatchBuilder(BatchBuilder):
                     "supported": True,
                     "description": "SNMPv1/v2c trap targets",
                     "default_port": "162",
+                    "port_range": dict(PORT_RANGE),
                 },
                 "v3": {
                     "supported": True,
                     "description": "SNMPv3 (users, groups, views, trap targets)",
-                    "auth_types": ["md5", "sha"],
-                    "privacy_types": ["des", "aes"],
-                    "mode_values": ["ro", "rw"],
-                    "seclevel_values": ["noauth", "auth", "priv"],
-                    "trap_type_values": ["inform", "trap"],
-                    "trap_protocol_values": ["udp", "tcp"],
+                    "auth_types": self.m.auth_type_values(),
+                    "default_auth_type": "md5",
+                    "privacy_types": self.m.privacy_type_values(),
+                    "default_privacy_type": "des",
+                    "mode_values": self.m.access_mode_values(),
+                    "default_mode": "ro",
+                    "seclevel_values": self.m.seclevel_values(),
+                    "default_seclevel": "auth",
+                    "trap_type_values": self.m.trap_type_values(),
+                    "default_trap_type": "inform",
+                    "trap_protocol_values": self.m.protocol_values(),
+                    "default_trap_protocol": "udp",
                     "default_trap_port": "162",
+                    "port_range": dict(PORT_RANGE),
+                    "password_min_length": PASSWORD_MIN_LENGTH,
                 },
-            },
-            "version_info": {
-                "is_1_4": is_1_4,
-                "is_1_5": is_1_5,
             },
         }
 
@@ -114,7 +123,7 @@ class SNMPBatchBuilder(BatchBuilder):
 
     def delete_snmp(self) -> "SNMPBatchBuilder":
         """Delete the entire SNMP service configuration."""
-        return self.add_delete(self.m.get_snmp_delete())
+        return self.add_delete(self.m.get_snmp())
 
     def set_contact(self, value: str) -> "SNMPBatchBuilder":
         return self.add_set(self.m.get_contact(value))
@@ -157,20 +166,20 @@ class SNMPBatchBuilder(BatchBuilder):
         return self.add_set(self.m.get_smux_peer(oid))
 
     def delete_smux_peer(self, oid: str) -> "SNMPBatchBuilder":
-        return self.add_delete(self.m.get_smux_peer_delete(oid))
+        return self.add_delete(self.m.get_smux_peer(oid))
 
     def delete_all_smux_peers(self) -> "SNMPBatchBuilder":
-        return self.add_delete(self.m.get_all_smux_peers_delete())
+        return self.add_delete(self.m.get_smux_peers_delete())
 
     # -------------------------------------------------------- oid-enable (multi)
     def set_oid_enable(self, value: str) -> "SNMPBatchBuilder":
         return self.add_set(self.m.get_oid_enable(value))
 
     def delete_oid_enable(self, value: str) -> "SNMPBatchBuilder":
-        return self.add_delete(self.m.get_oid_enable_delete(value))
+        return self.add_delete(self.m.get_oid_enable(value))
 
     def delete_all_oid_enable(self) -> "SNMPBatchBuilder":
-        return self.add_delete(self.m.get_all_oid_enable_delete())
+        return self.add_delete(self.m.get_oid_enable_all_delete())
 
     # =======================================================================
     # Listen-address (tag node)
@@ -180,7 +189,7 @@ class SNMPBatchBuilder(BatchBuilder):
         return self.add_set(self.m.get_listen_address(address))
 
     def delete_listen_address(self, address: str) -> "SNMPBatchBuilder":
-        return self.add_delete(self.m.get_listen_address_delete(address))
+        return self.add_delete(self.m.get_listen_address(address))
 
     def set_listen_address_port(self, address: str, port: str) -> "SNMPBatchBuilder":
         return self.add_set(self.m.get_listen_address_port(address, port))
@@ -196,7 +205,7 @@ class SNMPBatchBuilder(BatchBuilder):
         return self.add_set(self.m.get_community(name))
 
     def delete_community(self, name: str) -> "SNMPBatchBuilder":
-        return self.add_delete(self.m.get_community_delete(name))
+        return self.add_delete(self.m.get_community(name))
 
     def set_community_authorization(self, name: str, value: str) -> "SNMPBatchBuilder":
         return self.add_set(self.m.get_community_authorization(name, value))
@@ -208,32 +217,36 @@ class SNMPBatchBuilder(BatchBuilder):
         return self.add_set(self.m.get_community_client(name, client))
 
     def delete_community_client(self, name: str, client: str) -> "SNMPBatchBuilder":
-        return self.add_delete(self.m.get_community_client_delete(name, client))
+        return self.add_delete(self.m.get_community_client(name, client))
 
     def delete_all_community_clients(self, name: str) -> "SNMPBatchBuilder":
-        return self.add_delete(self.m.get_all_community_clients_delete(name))
+        return self.add_delete(self.m.get_community_clients_delete(name))
 
     def set_community_network(self, name: str, network: str) -> "SNMPBatchBuilder":
         return self.add_set(self.m.get_community_network(name, network))
 
     def delete_community_network(self, name: str, network: str) -> "SNMPBatchBuilder":
-        return self.add_delete(self.m.get_community_network_delete(name, network))
+        return self.add_delete(self.m.get_community_network(name, network))
 
     def delete_all_community_networks(self, name: str) -> "SNMPBatchBuilder":
-        return self.add_delete(self.m.get_all_community_networks_delete(name))
+        return self.add_delete(self.m.get_community_networks_delete(name))
 
     # =======================================================================
     # MIB
     # =======================================================================
 
+    def delete_mib(self) -> "SNMPBatchBuilder":
+        """Remove `mib`; deleting its last leaf leaves the bare node."""
+        return self.add_delete(self.m.get_mib_delete())
+
     def set_mib_interface(self, prefix: str) -> "SNMPBatchBuilder":
         return self.add_set(self.m.get_mib_interface(prefix))
 
     def delete_mib_interface(self, prefix: str) -> "SNMPBatchBuilder":
-        return self.add_delete(self.m.get_mib_interface_delete(prefix))
+        return self.add_delete(self.m.get_mib_interface(prefix))
 
     def delete_all_mib_interfaces(self) -> "SNMPBatchBuilder":
-        return self.add_delete(self.m.get_all_mib_interfaces_delete())
+        return self.add_delete(self.m.get_mib_interfaces_delete())
 
     def set_mib_interface_max(self, value: str) -> "SNMPBatchBuilder":
         return self.add_set(self.m.get_mib_interface_max(value))
@@ -245,13 +258,24 @@ class SNMPBatchBuilder(BatchBuilder):
     # Script extensions (tag node)
     # =======================================================================
 
+    def delete_script_extensions(self) -> "SNMPBatchBuilder":
+        """Remove `script-extensions`; deleting the last extension leaves the bare node."""
+        return self.add_delete(self.m.get_script_extensions_delete())
+
     def set_script_extension(self, name: str) -> "SNMPBatchBuilder":
         return self.add_set(self.m.get_script_extension(name))
 
     def delete_script_extension(self, name: str) -> "SNMPBatchBuilder":
-        return self.add_delete(self.m.get_script_extension_delete(name))
+        return self.add_delete(self.m.get_script_extension(name))
 
     def set_script_extension_script(self, name: str, script: str) -> "SNMPBatchBuilder":
+        """`script` is a file name in /config/user-data (the lab `allowed:` list).
+
+        The lab regex also takes a path, and the agent runs (and chmods) that
+        file as root, so a path is refused here.
+        """
+        if not SCRIPT_FILE_NAME.fullmatch(script):
+            raise ValueError("Script must be a file name in /config/user-data")
         return self.add_set(self.m.get_script_extension_script(name, script))
 
     def delete_script_extension_script(self, name: str) -> "SNMPBatchBuilder":
@@ -265,7 +289,7 @@ class SNMPBatchBuilder(BatchBuilder):
         return self.add_set(self.m.get_trap_target(address))
 
     def delete_trap_target(self, address: str) -> "SNMPBatchBuilder":
-        return self.add_delete(self.m.get_trap_target_delete(address))
+        return self.add_delete(self.m.get_trap_target(address))
 
     def set_trap_target_community(self, address: str, community: str) -> "SNMPBatchBuilder":
         return self.add_set(self.m.get_trap_target_community(address, community))
@@ -284,7 +308,7 @@ class SNMPBatchBuilder(BatchBuilder):
     # =======================================================================
 
     def delete_v3(self) -> "SNMPBatchBuilder":
-        return self.add_delete(self.m.get_v3_delete())
+        return self.add_delete(self.m.get_v3())
 
     def set_v3_engineid(self, value: str) -> "SNMPBatchBuilder":
         return self.add_set(self.m.get_v3_engineid(value))
@@ -297,7 +321,7 @@ class SNMPBatchBuilder(BatchBuilder):
         return self.add_set(self.m.get_v3_group(name))
 
     def delete_v3_group(self, name: str) -> "SNMPBatchBuilder":
-        return self.add_delete(self.m.get_v3_group_delete(name))
+        return self.add_delete(self.m.get_v3_group(name))
 
     def set_v3_group_mode(self, name: str, value: str) -> "SNMPBatchBuilder":
         return self.add_set(self.m.get_v3_group_mode(name, value))
@@ -322,7 +346,7 @@ class SNMPBatchBuilder(BatchBuilder):
         return self.add_set(self.m.get_v3_user(name))
 
     def delete_v3_user(self, name: str) -> "SNMPBatchBuilder":
-        return self.add_delete(self.m.get_v3_user_delete(name))
+        return self.add_delete(self.m.get_v3_user(name))
 
     def set_v3_user_group(self, name: str, value: str) -> "SNMPBatchBuilder":
         return self.add_set(self.m.get_v3_user_group(name, value))
@@ -377,13 +401,13 @@ class SNMPBatchBuilder(BatchBuilder):
         return self.add_set(self.m.get_v3_view(name))
 
     def delete_v3_view(self, name: str) -> "SNMPBatchBuilder":
-        return self.add_delete(self.m.get_v3_view_delete(name))
+        return self.add_delete(self.m.get_v3_view(name))
 
     def set_v3_view_oid(self, view: str, oid: str) -> "SNMPBatchBuilder":
         return self.add_set(self.m.get_v3_view_oid(view, oid))
 
     def delete_v3_view_oid(self, view: str, oid: str) -> "SNMPBatchBuilder":
-        return self.add_delete(self.m.get_v3_view_oid_delete(view, oid))
+        return self.add_delete(self.m.get_v3_view_oid(view, oid))
 
     def set_v3_view_oid_mask(self, view: str, oid: str, mask: str) -> "SNMPBatchBuilder":
         return self.add_set(self.m.get_v3_view_oid_mask(view, oid, mask))
@@ -395,17 +419,17 @@ class SNMPBatchBuilder(BatchBuilder):
         return self.add_set(self.m.get_v3_view_oid_exclude(view, oid, exclude))
 
     def delete_v3_view_oid_exclude(self, view: str, oid: str, exclude: str) -> "SNMPBatchBuilder":
-        return self.add_delete(self.m.get_v3_view_oid_exclude_delete(view, oid, exclude))
+        return self.add_delete(self.m.get_v3_view_oid_exclude(view, oid, exclude))
 
     def delete_all_v3_view_oid_excludes(self, view: str, oid: str) -> "SNMPBatchBuilder":
-        return self.add_delete(self.m.get_all_v3_view_oid_excludes_delete(view, oid))
+        return self.add_delete(self.m.get_v3_view_oid_excludes_delete(view, oid))
 
     # ----------------------------------------------------- v3 trap-target (tag)
     def set_v3_trap_target(self, address: str) -> "SNMPBatchBuilder":
         return self.add_set(self.m.get_v3_trap_target(address))
 
     def delete_v3_trap_target(self, address: str) -> "SNMPBatchBuilder":
-        return self.add_delete(self.m.get_v3_trap_target_delete(address))
+        return self.add_delete(self.m.get_v3_trap_target(address))
 
     def set_v3_trap_target_port(self, address: str, port: str) -> "SNMPBatchBuilder":
         return self.add_set(self.m.get_v3_trap_target_port(address, port))

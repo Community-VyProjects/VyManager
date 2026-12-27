@@ -1,39 +1,43 @@
 "use client";
 
-import { AlertCircle, Save, X } from "lucide-react";
+import { Save, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 
 interface NATReorderBannerProps {
+  /** Rules whose position the unsaved order changes. */
   changesCount: number;
   onSave: () => void;
   onCancel: () => void;
   saving: boolean;
+  /** A rejected reorder, shown with the order kept so it can be saved again. */
+  error?: string | null;
 }
 
-export function NATReorderBanner({ onSave, onCancel, saving }: NATReorderBannerProps) {
+export function NATReorderBanner({ changesCount, onSave, onCancel, saving, error = null }: NATReorderBannerProps) {
   const t = useTranslations("nat");
   const tc = useTranslations("common");
   return (
-    <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 animate-in slide-in-from-bottom duration-300">
+    <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 w-max max-w-[calc(100vw-2rem)] animate-in slide-in-from-bottom duration-300">
       <Card className="shadow-lg border-2 border-primary bg-card">
-        <div className="flex items-center gap-4 px-6 py-4">
+        <div className="flex flex-wrap items-center gap-x-8 gap-y-3 px-6 py-4">
           <div className="flex items-center gap-3">
             <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center">
-              <AlertCircle className="h-5 w-5 text-primary" />
+              <span className="text-lg font-bold text-primary">{changesCount}</span>
             </div>
             <div>
               <p className="font-semibold text-foreground">
                 {t("reorder.title")}
               </p>
               <p className="text-sm text-muted-foreground">
-                {t("reorder.prompt")}
+                {t("reorder.count", { count: changesCount })}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 ml-4">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="outline"
               size="sm"
@@ -55,6 +59,11 @@ export function NATReorderBanner({ onSave, onCancel, saving }: NATReorderBannerP
             </Button>
           </div>
         </div>
+        {error && (
+          <div className="px-6 pb-4">
+            <FormErrorLine message={error} />
+          </div>
+        )}
       </Card>
     </div>
   );

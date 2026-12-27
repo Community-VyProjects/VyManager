@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import dataclasses
 import os
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict
@@ -305,6 +306,46 @@ def test_an_insert_refused_for_its_instance_row_is_repeated_without_it():
     assert broken.instance_ids == ["inst-1", None]
 
 
+def test_a_resealed_change_is_the_same_change_holding_fewer_operations_and_opens_in_its_row():
+    sealed = _seal(seq=4, instance_id="inst-1", groups=["nat"])
+    old = sealed.change
+
+    cut = store.reseal_change(old, OPERATIONS[1:])
+
+    assert cut.change == dataclasses.replace(old, operations=OPERATIONS[1:])
+    assert cut.nonce != sealed.nonce
+    bound = store._bound(old.id, 4, ROUTER, "rolling", ALICE, "vpn_ipsec", old.created_at)
+    assert store._open(ROUTER, bound, cut.payload, cut.nonce) == (OPERATIONS[1:], ("nat",))
+    assert SECRET not in repr(cut)
+
+
+def test_a_change_cannot_be_resealed_with_nothing_left_or_without_a_usable_key(monkeypatch):
+    old = _seal().change
+    with pytest.raises(ValueError):
+        store.reseal_change(old, ())
+    monkeypatch.setenv("SSH_ENCRYPTION_KEY", "zz" * 32)
+    with pytest.raises(ValueError):
+        store.reseal_change(old, OPERATIONS[:1])
+
+
+def test_replacing_the_operations_rewrites_only_that_rows_ciphertext():
+    class Conn:
+        def __init__(self):
+            self.calls = []
+
+        async def execute(self, sql, *args):
+            self.calls.append((sql, args))
+
+    cut = store.reseal_change(_seal().change, OPERATIONS[:1])
+    conn = Conn()
+
+    asyncio.run(store.replace_operations(conn, cut))
+
+    ((sql, args),) = conn.calls
+    assert sql.startswith("UPDATE staged_changes") and '"id" = $1 AND "deviceKey" = $2' in sql
+    assert args == (cut.change.id, ROUTER, cut.payload, cut.nonce)
+
+
 def test_removing_no_ids_runs_no_sql():
     assert asyncio.run(store.remove(NoSql(), ROUTER, [])) == []
 
@@ -463,6 +504,23 @@ def test_a_change_whose_instance_row_is_gone_before_the_insert_is_stored_without
         assert [(change.id, change.instance_id, change.operations) for change in stored] == [
             (added.id, None, OPERATIONS)
         ]
+
+    run_db(body)
+
+
+@requires_db
+def test_a_change_cut_down_in_its_row_reads_back_with_what_is_left():
+    async def body(conn, suffix):
+        router = f"r-{suffix}.lab:443"
+        added = await _add(conn, device_key=router)
+        other = await _add(conn, device_key=f"o-{suffix}.lab:443")
+
+        await store.replace_operations(conn, store.reseal_change(added, OPERATIONS[:1]))
+        # The same id on another router is not touched.
+        await store.replace_operations(conn, store.reseal_change(dataclasses.replace(added, device_key=other.device_key), OPERATIONS[:1]))
+
+        assert [change.operations for change in await rows_of(conn, router)] == [OPERATIONS[:1]]
+        assert [change.operations for change in await rows_of(conn, other.device_key)] == [OPERATIONS]
 
     run_db(body)
 

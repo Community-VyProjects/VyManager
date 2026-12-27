@@ -38,8 +38,9 @@ def _empty_distribute_list() -> Dict[str, Any]:
     }
 
 
-def _empty() -> Dict[str, Any]:
+def _empty(configured: bool) -> Dict[str, Any]:
     return {
+        "configured": configured,
         "interfaces": [],
         "parameters": _empty_parameters(),
         "redistribute": _empty_redistribute(),
@@ -168,11 +169,15 @@ def parse_distribute_list(dist_list_raw: dict) -> Dict[str, Any]:
 
 def parse_config(_mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
     """Normalise full VyOS config into the GET /vyos/babel/config payload."""
-    babel_config = full_config.get("protocols", {}).get("babel", {})
+    protocols = full_config.get("protocols") or {}
+    # A bare ``protocols babel`` parses as {} but still exists on the device.
+    configured = "babel" in protocols
+    babel_config = protocols.get("babel") or {}
     if not babel_config:
-        return _empty()
+        return _empty(configured)
 
     return {
+        "configured": configured,
         "interfaces": parse_interfaces(babel_config.get("interface", {})),
         "parameters": parse_parameters(babel_config.get("parameters", {})),
         "redistribute": parse_redistribute(babel_config.get("redistribute", {})),

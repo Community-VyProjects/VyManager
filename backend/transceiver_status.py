@@ -7,11 +7,13 @@ have no module of their own, so they are excluded at the source by
 ``physical_ethernet_interfaces`` rather than by a caller-side name filter.
 """
 
-import json
 import re
 from typing import Dict, List, Optional
 
 from pydantic import BaseModel, Field
+
+from gql_show import gql_text, show_field
+from vyos_mappers.interfaces.catalog import InterfaceCatalogMapper
 
 
 class TransceiverMeasurement(BaseModel):
@@ -29,8 +31,8 @@ class TransceiverStatus(BaseModel):
     # True when ethtool cannot read a module EEPROM (copper or virtual NIC).
     # Distinct from an empty cage, which says the transceiver is not present.
     unsupported: bool = False
-    # True when the read returned text that is neither a module nor "no EEPROM".
-    # A failed command is not evidence that no module is fitted.
+    # True when the read failed or returned text that is neither a module nor
+    # "no EEPROM". A failed command is not evidence that no module is fitted.
     read_error: bool = False
     transceiver: Optional[str] = None
     vendor: Optional[str] = None
@@ -257,32 +259,32 @@ def transceiver_alias(interface: str) -> str:
     return f"Transceiver_{re.sub(r'[^_a-zA-Z0-9]', '_', interface)}"
 
 
-def transceiver_gql_fields(key_literal: str, interfaces: List[str]) -> List[str]:
+def transceiver_gql_fields(key_literal: str, interfaces: List[str], catalog: InterfaceCatalogMapper) -> List[str]:
     """One aliased ``Show`` field per physical port.
 
     ``key_literal`` must already be a JSON-encoded API key (``json.dumps(key)``),
     matching the other ``*_gql_fields`` helpers.
     """
-    fields = []
-    for interface in interfaces[:TRANSCEIVER_MAX_PORTS]:
-        path = json.dumps(["interfaces", "ethernet", interface, "transceiver"])
-        fields.append(
-            f"{transceiver_alias(interface)}: Show(data: {{key: {key_literal}, path: {path}}}) {{ data {{ result }} }}"
-        )
-    return fields
+    return [
+        show_field(transceiver_alias(interface), key_literal, catalog.get_ethernet_transceiver_show_path(interface))
+        for interface in interfaces[:TRANSCEIVER_MAX_PORTS]
+    ]
 
 
 def build_transceiver_status(gql: dict, interfaces: List[str]) -> dict:
     """Build the ``transceiver-health`` SSE payload from the sidecar GraphQL result.
 
     ``interfaces`` must be the same list the query was built from so the aliases
-    line up. The raw ``ethtool`` text is dropped: nothing renders it, and it would
-    be re-sent to every subscriber on every cycle.
+    line up. A port whose ``Show`` failed is a read error, not an empty cage.
+    The raw ``ethtool`` text is dropped: nothing renders it, and it would be
+    re-sent to every subscriber on every cycle.
     """
     ports = []
     for interface in interfaces[:TRANSCEIVER_MAX_PORTS]:
-        node = (gql or {}).get(transceiver_alias(interface)) or {}
-        result = (node.get("data") or {}).get("result")
-        status = parse_transceiver_output(interface, result if isinstance(result, str) else "")
+        text = gql_text(gql, transceiver_alias(interface))
+        if text is None:
+            status = TransceiverStatus(interface=interface, read_error=True)
+        else:
+            status = parse_transceiver_output(interface, text)
         ports.append(status.model_dump(exclude={"raw"}))
     return {"interfaces": ports, "total": len(ports)}

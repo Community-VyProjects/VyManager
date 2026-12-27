@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -17,11 +17,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { AlertCircle, Plus, X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import { dhcpServerService, type DHCPCapabilitiesResponse, type DHCPRange, type DHCPSubnet } from "@/lib/api/dhcp-server";
 
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { ApiError } from "@/lib/types/api";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import { DhcpCatalogFields } from "./DhcpCatalogFields";
 import {
@@ -31,7 +30,8 @@ import {
   emptyCatalogDraft,
   type CatalogDraft,
 } from "./dhcp-catalog";
-import { failedSaveMessage } from "./dhcp-save";
+import { caughtMessage } from "@/lib/api-error";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import {
   emptyServerDraft,
   nextSubnetId,
@@ -69,75 +69,62 @@ export function DHCPServerModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Mode selection
-  const [mode, setMode] = useState<"new" | "existing">("new");
-  const [existingNetworks, setExistingNetworks] = useState<string[]>([]);
-
-  // Basic fields
-  const [networkName, setNetworkName] = useState("");
-  const [selectedNetwork, setSelectedNetwork] = useState("");
-  const [description, setDescription] = useState("");
-  const [subnet, setSubnet] = useState("");
-  const [subnetId, setSubnetId] = useState("");
-  const [defaultRouter, setDefaultRouter] = useState("");
-  const [domainName, setDomainName] = useState("");
-  const [lease, setLease] = useState("86400"); // 24 hours default
-
-  // DNS fields
-  const [nameServers, setNameServers] = useState<string[]>([""]);
-  const [domainSearch, setDomainSearch] = useState<string[]>([]);
-
-  // DHCP Pool fields
-  const [ranges, setRanges] = useState<DHCPRange[]>([{ range_id: "0", start: "", stop: "" }]);
-  const [excludes, setExcludes] = useState<string[]>([]);
-
-  // Advanced options
-  const [bootfileName, setBootfileName] = useState("");
-  const [bootfileServer, setBootfileServer] = useState("");
-  const [tftpServerName, setTftpServerName] = useState("");
-  const [timeServers, setTimeServers] = useState<string[]>([]);
-  const [ntpServers, setNtpServers] = useState<string[]>([]);
-  const [winsServers, setWinsServers] = useState<string[]>([]);
-  const [timeOffset, setTimeOffset] = useState("");
-  const [clientPrefixLength, setClientPrefixLength] = useState("");
-  const [wpadUrl, setWpadUrl] = useState("");
-
-  // Options
-  const [pingCheck, setPingCheck] = useState(false);
-  const [enableFailover, setEnableFailover] = useState(false);
-  const [disabled, setDisabled] = useState(false);
-  const [catalogDraft, setCatalogDraft] = useState<CatalogDraft>({});
-  const [catalogOriginal, setCatalogOriginal] = useState<CatalogDraft>({});
   const subnetLeaves = capabilities?.catalog?.subnet ?? NO_LEAVES;
   const support = serverFieldSupport(capabilities);
 
-  const applyDraft = (next: ServerDraft) => {
-    setMode(next.mode);
-    setNetworkName(next.networkName);
-    setSelectedNetwork(next.selectedNetwork);
-    setDescription(next.description);
-    setSubnet(next.subnet);
-    setSubnetId(next.subnetId);
-    setDefaultRouter(next.defaultRouter);
-    setDomainName(next.domainName);
-    setLease(next.lease);
-    setNameServers(next.nameServers);
-    setDomainSearch(next.domainSearch);
-    setRanges(next.ranges);
-    setExcludes(next.excludes);
-    setBootfileName(next.bootfileName);
-    setBootfileServer(next.bootfileServer);
-    setTftpServerName(next.tftpServerName);
-    setTimeServers(next.timeServers);
-    setNtpServers(next.ntpServers);
-    setWinsServers(next.winsServers);
-    setTimeOffset(next.timeOffset);
-    setClientPrefixLength(next.clientPrefixLength);
-    setWpadUrl(next.wpadUrl);
-    setPingCheck(next.pingCheck);
-    setEnableFailover(next.enableFailover);
-    setDisabled(next.disabled);
-  };
+  // The page remounts this dialog on every open, so the form starts from the stored subnet (edit),
+  // or empty with the network the page asked to add to.
+  const [initial] = useState<ServerDraft>(() => {
+    if (existing) return serverDraftFrom(existing.network, existing.subnet);
+    const next = emptyServerDraft();
+    if (existingNetwork) {
+      next.mode = "existing";
+      next.selectedNetwork = existingNetwork;
+    }
+    return next;
+  });
+
+  // Mode selection
+  const [mode, setMode] = useState<"new" | "existing">(initial.mode);
+  const [existingNetworks, setExistingNetworks] = useState<string[]>([]);
+
+  // Basic fields
+  const [networkName, setNetworkName] = useState(initial.networkName);
+  const [selectedNetwork, setSelectedNetwork] = useState(initial.selectedNetwork);
+  const [description, setDescription] = useState(initial.description);
+  const [subnet, setSubnet] = useState(initial.subnet);
+  const subnetId = initial.subnetId;
+  const [defaultRouter, setDefaultRouter] = useState(initial.defaultRouter);
+  const [domainName, setDomainName] = useState(initial.domainName);
+  const [lease, setLease] = useState(initial.lease);
+
+  // DNS fields
+  const [nameServers, setNameServers] = useState<string[]>(initial.nameServers);
+  const [domainSearch, setDomainSearch] = useState<string[]>(initial.domainSearch);
+
+  // DHCP Pool fields
+  const [ranges, setRanges] = useState<DHCPRange[]>(initial.ranges);
+  const [excludes, setExcludes] = useState<string[]>(initial.excludes);
+
+  // Advanced options
+  const [bootfileName, setBootfileName] = useState(initial.bootfileName);
+  const [bootfileServer, setBootfileServer] = useState(initial.bootfileServer);
+  const [tftpServerName, setTftpServerName] = useState(initial.tftpServerName);
+  const [timeServers, setTimeServers] = useState<string[]>(initial.timeServers);
+  const [ntpServers, setNtpServers] = useState<string[]>(initial.ntpServers);
+  const [winsServers, setWinsServers] = useState<string[]>(initial.winsServers);
+  const [timeOffset, setTimeOffset] = useState(initial.timeOffset);
+  const [clientPrefixLength, setClientPrefixLength] = useState(initial.clientPrefixLength);
+  const [wpadUrl, setWpadUrl] = useState(initial.wpadUrl);
+
+  // Options
+  const [pingCheck, setPingCheck] = useState(initial.pingCheck);
+  const [enableFailover, setEnableFailover] = useState(initial.enableFailover);
+  const [disabled, setDisabled] = useState(initial.disabled);
+  const [catalogOriginal] = useState<CatalogDraft>(() =>
+    existing ? catalogDraftFrom(subnetLeaves, existing.subnet.catalog) : emptyCatalogDraft(subnetLeaves),
+  );
+  const [catalogDraft, setCatalogDraft] = useState<CatalogDraft>(catalogOriginal);
 
   const readDraft = (): ServerDraft => ({
     mode,
@@ -167,72 +154,18 @@ export function DHCPServerModal({
     disabled,
   });
 
-  const loadExistingNetworks = useCallback(async () => {
-    try {
-      const config = await dhcpServerService.getConfig();
-      setExistingNetworks(config.shared_networks.map(n => n.name));
-    } catch (err) {
-      setError((err as ApiError).message || t("page.errors.loadFailed"));
-    }
-  }, [t]);
-
+  // A new subnet picks its shared network from the configured ones; state is set only once the read answers.
   useEffect(() => {
-    if (!open) return;
-    if (existing) {
-      applyDraft(serverDraftFrom(existing.network, existing.subnet));
-      const loaded = catalogDraftFrom(subnetLeaves, existing.subnet.catalog);
-      setCatalogDraft(loaded);
-      setCatalogOriginal({ ...loaded });
-    } else {
-      const next = emptyServerDraft();
-      if (existingNetwork) {
-        next.mode = "existing";
-        next.selectedNetwork = existingNetwork;
-      }
-      applyDraft(next);
-      loadExistingNetworks();
-      const loaded = emptyCatalogDraft(subnetLeaves);
-      setCatalogDraft(loaded);
-      setCatalogOriginal(loaded);
-    }
-    setError(null);
-  }, [open, existing, existingNetwork, loadExistingNetworks, subnetLeaves]);
-
-
-
-  const resetForm = () => {
-    setMode("new");
-    setNetworkName("");
-    setSelectedNetwork("");
-    setDescription("");
-    setSubnet("");
-    setSubnetId("");
-    setDefaultRouter("");
-    setDomainName("");
-    setLease("86400");
-    setNameServers([""]);
-    setDomainSearch([]);
-    setRanges([{ range_id: "0", start: "", stop: "" }]);
-    setExcludes([]);
-    setBootfileName("");
-    setBootfileServer("");
-    setTftpServerName("");
-    setTimeServers([]);
-    setNtpServers([]);
-    setWinsServers([]);
-    setTimeOffset("");
-    setClientPrefixLength("");
-    setWpadUrl("");
-    setPingCheck(false);
-    setEnableFailover(false);
-    setDisabled(false);
-    setCatalogDraft(emptyCatalogDraft(subnetLeaves));
-    setCatalogOriginal(emptyCatalogDraft(subnetLeaves));
-    setError(null);
-  };
+    if (!open || existing) return;
+    dhcpServerService
+      .getConfig()
+      .then((config) => setExistingNetworks(config.shared_networks.map((n) => n.name)))
+      .catch((err) => {
+        setError(caughtMessage(err, t("page.errors.loadFailed")));
+      });
+  }, [open, existing, t]);
 
   const handleClose = () => {
-    resetForm();
     onOpenChange(false);
   };
 
@@ -252,7 +185,7 @@ export function DHCPServerModal({
 
     try {
       if (write.kind === "update" && existing) {
-        const updated = await submitServerUpdate(
+        await submitServerUpdate(
           existing,
           draft,
           support,
@@ -265,11 +198,6 @@ export function DHCPServerModal({
           ),
           dhcpServerService,
         );
-        const updateError = failedSaveMessage(updated, t("edit.failed"));
-        if (updateError) {
-          setError(updateError);
-          return;
-        }
       } else {
         let calculatedSubnetId: number | undefined;
         if (support.hasSubnetId) {
@@ -277,26 +205,18 @@ export function DHCPServerModal({
             ? parseInt(subnetId, 10)
             : nextSubnetId(await dhcpServerService.getConfig());
         }
-        const created = await submitServerCreate(
+        await submitServerCreate(
           draft,
           support,
           calculatedSubnetId,
           catalogCreateOps("set_subnet_catalog", subnetLeaves, catalogDraft),
           dhcpServerService,
         );
-        const createError = failedSaveMessage(created, t("create.failed"));
-        if (createError) {
-          setError(createError);
-          return;
-        }
       }
       handleClose();
       onSuccess();
     } catch (err) {
-      setError(
-        (err as ApiError).message ||
-          (isEdit ? t("edit.failed") : t("create.failed")),
-      );
+      setError(caughtMessage(err, isEdit ? t("edit.failed") : t("create.failed")));
     } finally {
       setLoading(false);
     }
@@ -405,11 +325,13 @@ export function DHCPServerModal({
         {!isEdit && !existingNetwork && (
           <div className="space-y-4">
             <div>
-              <Label className="text-sm font-medium">{t("create.mode")}</Label>
+              <Label id="dhcp-mode-label" className="text-sm font-medium">{t("create.mode")}</Label>
               <RadioGroup
+                aria-labelledby="dhcp-mode-label"
                 value={mode}
                 onValueChange={(value) => setMode(value as "new" | "existing")}
                 className="flex gap-4 mt-2"
+                disabled={loading}
               >
                 <div className="flex items-center gap-2">
                   <RadioGroupItem value="new" id="dhcp-mode-new" />
@@ -434,27 +356,31 @@ export function DHCPServerModal({
           </TabsList>
 
           <ScrollArea className="flex-1 pr-4 min-h-0">
+            <fieldset disabled={loading} className="min-w-0">
             {/* Basic Tab */}
             <TabsContent value="basic" className="space-y-4 mt-4">
               <div className="grid gap-4">
                 <div>
-                  <Label className={isEdit ? undefined : "required"}>
+                  <Label htmlFor="sharedNetworkName" className={isEdit ? undefined : "required"}>
                     {t("subnetForm.sharedNetworkName")}
                   </Label>
                   {isEdit ? (
-                    <Input value={lockedNetwork.value} disabled />
+                    <Input id="sharedNetworkName" value={lockedNetwork.value} disabled />
                   ) : mode === "new" ? (
                     <Input
+                      id="sharedNetworkName"
                       value={networkName}
                       onChange={(e) => setNetworkName(e.target.value)}
                       placeholder={t("examplePlaceholder", { example: "LAN" })}
                     />
                   ) : (
                     <NamedListSelect
+                      id="sharedNetworkName"
                       value={selectedNetwork}
                       names={existingNetworks}
                       onValueChange={setSelectedNetwork}
                       noneLabel={t("create.selectExistingNetwork")}
+                      disabled={loading}
                     />
                   )}
                   <p className="text-xs text-muted-foreground mt-1">
@@ -543,7 +469,7 @@ export function DHCPServerModal({
                     type="number"
                     value={lease}
                     onChange={(e) => setLease(e.target.value)}
-                    placeholder="86400"
+                    placeholder={t("examplePlaceholder", { example: "86400" })}
                   />
                   <p className="text-xs text-muted-foreground mt-1">
                     {t("subnetForm.leaseTimeHelp")}
@@ -555,13 +481,14 @@ export function DHCPServerModal({
             {/* DNS Tab */}
             <TabsContent value="dns" className="space-y-4 mt-4">
               <div>
-                <Label className="required">{t("subnetForm.nameServers")}</Label>
-                <div className="space-y-2 mt-2">
+                <Label id="dhcp-nameServers-label" className="required">{t("subnetForm.nameServers")}</Label>
+                <div role="group" aria-labelledby="dhcp-nameServers-label" className="space-y-2 mt-2">
                   {nameServers.map((ns, index) => (
                     <div key={index} className="flex gap-2">
                       <Input
                         value={ns}
                         onChange={(e) => updateNameServer(index, e.target.value)}
+                        aria-label={t("subnetForm.nameServers")}
                         placeholder={t("examplePlaceholder", { example: "8.8.8.8" })}
                       />
                       {nameServers.length > 1 && (
@@ -570,6 +497,8 @@ export function DHCPServerModal({
                           variant="outline"
                           size="icon"
                           onClick={() => removeNameServer(index)}
+                          aria-label={tc("removeValue", { value: ns || t("subnetForm.nameServers") })}
+                          disabled={loading}
                         >
                           <X className="h-4 w-4" />
                         </Button>
@@ -589,13 +518,14 @@ export function DHCPServerModal({
               </div>
 
               <div>
-                <Label>{t("subnetForm.domainSearchList")}</Label>
-                <div className="space-y-2 mt-2">
+                <Label id="dhcp-domainSearchList-label">{t("subnetForm.domainSearchList")}</Label>
+                <div role="group" aria-labelledby="dhcp-domainSearchList-label" className="space-y-2 mt-2">
                   {domainSearch.map((ds, index) => (
                     <div key={index} className="flex gap-2">
                       <Input
                         value={ds}
                         onChange={(e) => updateDomainSearch(index, e.target.value)}
+                        aria-label={t("subnetForm.domainSearchList")}
                         placeholder={t("examplePlaceholder", { example: "example.com" })}
                       />
                       <Button
@@ -603,6 +533,8 @@ export function DHCPServerModal({
                         variant="outline"
                         size="icon"
                         onClick={() => removeDomainSearch(index)}
+                        aria-label={tc("removeValue", { value: ds || t("subnetForm.domainSearchList") })}
+                        disabled={loading}
                       >
                         <X className="h-4 w-4" />
                       </Button>
@@ -624,8 +556,8 @@ export function DHCPServerModal({
             {/* DHCP Pool Tab */}
             <TabsContent value="pool" className="space-y-4 mt-4">
               <div>
-                <Label className="required">{t("subnetForm.ipRanges")}</Label>
-                <div className="space-y-3 mt-2">
+                <Label id="dhcp-ipRanges-label" className="required">{t("subnetForm.ipRanges")}</Label>
+                <div role="group" aria-labelledby="dhcp-ipRanges-label" className="space-y-3 mt-2">
                   {ranges.map((range, index) => (
                     <div key={index} className="flex gap-2 items-start">
                       <div className="flex-1 grid grid-cols-2 gap-2">
@@ -633,6 +565,7 @@ export function DHCPServerModal({
                           <Input
                             value={range.start}
                             onChange={(e) => updateRange(index, "start", e.target.value)}
+                            aria-label={t("subnetForm.startIp")}
                             placeholder={t("subnetForm.startIp")}
                           />
                         </div>
@@ -640,6 +573,7 @@ export function DHCPServerModal({
                           <Input
                             value={range.stop}
                             onChange={(e) => updateRange(index, "stop", e.target.value)}
+                            aria-label={t("subnetForm.stopIp")}
                             placeholder={t("subnetForm.stopIp")}
                           />
                         </div>
@@ -650,6 +584,8 @@ export function DHCPServerModal({
                           variant="outline"
                           size="icon"
                           onClick={() => removeRange(index)}
+                          aria-label={tc("removeValue", { value: range.start || range.stop ? `${range.start}-${range.stop}` : t("subnetForm.ipRanges") })}
+                          disabled={loading}
                         >
                           <X className="h-4 w-4" />
                         </Button>
@@ -664,16 +600,17 @@ export function DHCPServerModal({
               </div>
 
               <div>
-                <Label>{t("subnetForm.excludedAddresses")}</Label>
+                <Label id="dhcp-excludedAddresses-label">{t("subnetForm.excludedAddresses")}</Label>
                 <p className="text-xs text-muted-foreground mb-2">
                   {t("subnetForm.excludedAddressesHelp")}
                 </p>
-                <div className="space-y-2">
+                <div role="group" aria-labelledby="dhcp-excludedAddresses-label" className="space-y-2">
                   {excludes.map((exclude, index) => (
                     <div key={index} className="flex gap-2">
                       <Input
                         value={exclude}
                         onChange={(e) => updateExclude(index, e.target.value)}
+                        aria-label={t("subnetForm.excludedAddresses")}
                         placeholder={t("examplePlaceholder", { example: "192.168.1.50" })}
                       />
                       <Button
@@ -681,6 +618,8 @@ export function DHCPServerModal({
                         variant="outline"
                         size="icon"
                         onClick={() => removeExclude(index)}
+                        aria-label={tc("removeValue", { value: exclude || t("subnetForm.excludedAddresses") })}
+                        disabled={loading}
                       >
                         <X className="h-4 w-4" />
                       </Button>
@@ -735,13 +674,14 @@ export function DHCPServerModal({
 
                 {capabilities?.fields.time_servers.supported && (
                   <div>
-                    <Label>{t("subnetForm.timeServers")}</Label>
-                  <div className="space-y-2 mt-2">
+                    <Label id="dhcp-timeServers-label">{t("subnetForm.timeServers")}</Label>
+                  <div role="group" aria-labelledby="dhcp-timeServers-label" className="space-y-2 mt-2">
                     {timeServers.map((ts, index) => (
                       <div key={index} className="flex gap-2">
                         <Input
                           value={ts}
                           onChange={(e) => updateTimeServer(index, e.target.value)}
+                          aria-label={t("subnetForm.timeServers")}
                           placeholder={t("examplePlaceholder", { example: "192.168.1.1" })}
                         />
                         <Button
@@ -749,6 +689,8 @@ export function DHCPServerModal({
                           variant="outline"
                           size="icon"
                           onClick={() => removeTimeServer(index)}
+                          aria-label={tc("removeValue", { value: ts || t("subnetForm.timeServers") })}
+                          disabled={loading}
                         >
                           <X className="h-4 w-4" />
                         </Button>
@@ -769,13 +711,14 @@ export function DHCPServerModal({
 
                 {capabilities?.fields.ntp_servers.supported && (
                   <div>
-                    <Label>{t("subnetForm.ntpServers")}</Label>
-                    <div className="space-y-2 mt-2">
+                    <Label id="dhcp-ntpServers-label">{t("subnetForm.ntpServers")}</Label>
+                    <div role="group" aria-labelledby="dhcp-ntpServers-label" className="space-y-2 mt-2">
                     {ntpServers.map((ntp, index) => (
                       <div key={index} className="flex gap-2">
                         <Input
                           value={ntp}
                           onChange={(e) => updateNtpServer(index, e.target.value)}
+                          aria-label={t("subnetForm.ntpServers")}
                           placeholder={t("examplePlaceholder", { example: "192.168.1.1" })}
                         />
                         <Button
@@ -783,6 +726,8 @@ export function DHCPServerModal({
                           variant="outline"
                           size="icon"
                           onClick={() => removeNtpServer(index)}
+                          aria-label={tc("removeValue", { value: ntp || t("subnetForm.ntpServers") })}
+                          disabled={loading}
                         >
                           <X className="h-4 w-4" />
                         </Button>
@@ -803,13 +748,14 @@ export function DHCPServerModal({
 
                 {capabilities?.fields.wins_servers.supported && (
                   <div>
-                    <Label>{t("subnetForm.winsServers")}</Label>
-                    <div className="space-y-2 mt-2">
+                    <Label id="dhcp-winsServers-label">{t("subnetForm.winsServers")}</Label>
+                    <div role="group" aria-labelledby="dhcp-winsServers-label" className="space-y-2 mt-2">
                     {winsServers.map((wins, index) => (
                       <div key={index} className="flex gap-2">
                         <Input
                           value={wins}
                           onChange={(e) => updateWinsServer(index, e.target.value)}
+                          aria-label={t("subnetForm.winsServers")}
                           placeholder={t("examplePlaceholder", { example: "192.168.1.2" })}
                         />
                         <Button
@@ -817,6 +763,8 @@ export function DHCPServerModal({
                           variant="outline"
                           size="icon"
                           onClick={() => removeWinsServer(index)}
+                          aria-label={tc("removeValue", { value: wins || t("subnetForm.winsServers") })}
+                          disabled={loading}
                         >
                           <X className="h-4 w-4" />
                         </Button>
@@ -918,18 +866,15 @@ export function DHCPServerModal({
                     setCatalogDraft((current) => ({ ...current, [token]: value }))
                   }
                   idPrefix="server-dhcp"
+                  disabled={loading}
                 />
               </div>
             </TabsContent>
+            </fieldset>
           </ScrollArea>
         </Tabs>
 
-        {error && (
-          <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-start gap-2">
-            <AlertCircle className="h-5 w-5 text-destructive flex-shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={handleClose} disabled={loading}>

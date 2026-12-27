@@ -2,30 +2,17 @@ import type {
   AccessList,
   AccessListBatchOperation,
   AccessListCapabilitiesResponse,
-  AccessListRange,
-  AccessListRangeKey,
   AccessListRule,
   AccessListType,
 } from "./access-list";
-import { isIpv4, isIpv6Prefix } from "./ospfv3-save-ops";
-import { ipv6Key } from "./pim6-save-ops";
+import { hasWhitespaceOrControl, quoteIn } from "../validators/config-value";
+import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
+import { canonicalPrefix } from "../validators/ip-address";
+import { isIPv4Address } from "../validators/ipv4-address";
+import { isIPv6Prefix } from "../validators/ipv6-prefix";
+import { inRange, wholeText } from "../validators/number-range";
 
-/** Lab `description` bound (list and rule), used when capabilities have not loaded. */
-export const DESCRIPTION_MAX_LENGTH = 255;
-/** Lab `allowed:` of rule action, used when capabilities have not loaded. */
-export const RULE_ACTIONS = ["permit", "deny"];
-/** Lab rule and IPv4 list-number bounds, used when capabilities have not loaded. */
-export const RANGES: Record<AccessListRangeKey, AccessListRange> = {
-  rule: { min: 1, max: 65535 },
-  ipv4_list: { min: 0, max: 4294967295 },
-};
-/** IPv4 list numbers whose rules need a destination, used when capabilities have not loaded. */
-export const EXTENDED_RANGES: AccessListRange[] = [
-  { min: 100, max: 199 },
-  { min: 2000, max: 2699 },
-];
-
-type Caps = AccessListCapabilitiesResponse | null;
+type Caps = AccessListCapabilitiesResponse;
 type Op = AccessListBatchOperation;
 
 // ============================================================================
@@ -124,9 +111,10 @@ export function listFormFrom(list: AccessList): AccessListForm {
 // ============================================================================
 
 /**
- * Trims every field and keeps only the leaves of the chosen source and
- * destination that the list type has: IPv6 has no host, inverse-mask or
- * destination, and exact-match only goes with a network.
+ * Trims every field, reads the rule number as a whole number (`010` is `10`)
+ * and keeps only the leaves of the chosen source and destination that the
+ * list type has: IPv6 has no host, inverse-mask or destination, and
+ * exact-match only goes with a network.
  */
 export function normalizeRuleForm(listType: AccessListType, form: AccessListRuleForm): AccessListRuleForm {
   const ipv4 = listType === "ipv4";
@@ -135,7 +123,7 @@ export function normalizeRuleForm(listType: AccessListType, form: AccessListRule
     ? form.destination
     : "none";
   return {
-    rule_number: form.rule_number.trim(),
+    rule_number: wholeText(form.rule_number),
     action: form.action.trim(),
     description: form.description.trim(),
     source,
@@ -150,8 +138,14 @@ export function normalizeRuleForm(listType: AccessListType, form: AccessListRule
   };
 }
 
-export function normalizeListForm(form: AccessListForm): AccessListForm {
-  return { name: form.name.trim(), description: form.description.trim() };
+/**
+ * Trims both fields. An IPv4 list is a number, so a new list's number is read
+ * as a whole number (`0100` is `100`); an IPv6 list is a name and stays as
+ * typed. A loaded list is addressed by its stored name, never by this text.
+ */
+export function normalizeListForm(form: AccessListForm, listType: AccessListType): AccessListForm {
+  const name = listType === "ipv4" ? wholeText(form.name) : form.name.trim();
+  return { name, description: form.description.trim() };
 }
 
 // ============================================================================
@@ -285,17 +279,15 @@ function required(setOp: string, before: string, after: string): Op[] {
 }
 
 export function listCreateOps(form: AccessListForm): Op[] {
-  const f = normalizeListForm(form);
   return [
     { op: "create_access_list" },
-    ...leaf("set_access_list_description", "delete_access_list_description", "", f.description),
+    ...leaf("set_access_list_description", "delete_access_list_description", "", form.description.trim()),
   ];
 }
 
 export function listUpdateOps(original: AccessList, updated: AccessListForm): Op[] {
-  const b = normalizeListForm(listFormFrom(original));
-  const a = normalizeListForm(updated);
-  return leaf("set_access_list_description", "delete_access_list_description", b.description, a.description);
+  const before = listFormFrom(original).description.trim();
+  return leaf("set_access_list_description", "delete_access_list_description", before, updated.description.trim());
 }
 
 export function listDeleteOps(): Op[] {
@@ -344,7 +336,7 @@ export function ruleSaveOps(listType: AccessListType, original: AccessListRule |
       ...required("set_rule_action", b.action, a.action),
       ...leaf("set_rule_description", "delete_rule_description", b.description, a.description),
       ...flag("set_rule_source_any", "delete_rule_source_any", b.source_any, a.source_any),
-      ...leaf("set_rule_source_network", "delete_rule_source_network", b.source_network, a.source_network, ipv6Key),
+      ...leaf("set_rule_source_network", "delete_rule_source_network", b.source_network, a.source_network, canonicalPrefix),
       ...flag("set_rule_source_exact_match", "delete_rule_source_exact_match", b.source_exact_match, a.source_exact_match),
     ];
   }
@@ -364,81 +356,68 @@ export function ruleSaveOps(listType: AccessListType, original: AccessListRule |
 // Save checks
 // ============================================================================
 
-export type AccessListRuleProblemKey =
+type AccessListRuleProblemKey =
   | "ruleNumberRequired"
   | "ruleNumberRange"
   | "ruleNumberTaken"
   | "actionRequired"
   | "actionInvalid"
-  | "descriptionTooLong"
+  | DescriptionProblemKey
   | "sourceRequired"
+  | "sourceHostRequired"
   | "sourceHostInvalid"
+  | "sourceNetworkRequired"
   | "sourceNetworkInvalid"
   | "sourceNetworkInvalidIpv6"
+  | "sourceInverseMaskRequired"
   | "sourceInverseMaskInvalid"
   | "destinationRequired"
+  | "destinationHostRequired"
   | "destinationHostInvalid"
+  | "destinationNetworkRequired"
   | "destinationNetworkInvalid"
+  | "destinationInverseMaskRequired"
   | "destinationInverseMaskInvalid";
 
-export interface AccessListRuleProblem {
+interface AccessListRuleProblem {
   key: AccessListRuleProblemKey;
   min?: number;
   max?: number;
+  /** The taken rule number (ruleNumberTaken). */
+  rule?: number;
+  /** The refused text. */
+  value?: string;
+  /** The quote character a description holds (descriptionQuote). */
+  character?: string;
 }
 
-export type AccessListProblemKey = "nameRequired" | "numberInvalid" | "nameInvalid" | "nameTaken" | "descriptionTooLong";
+type AccessListProblemKey =
+  | "nameRequired"
+  | "numberInvalid"
+  | "nameInvalid"
+  | "nameQuote"
+  | "nameTaken"
+  | DescriptionProblemKey;
 
-export interface AccessListProblem {
+interface AccessListProblem {
   key: AccessListProblemKey;
   min?: number;
   max?: number;
+  name?: string;
+  character?: string;
 }
 
-export function accessListRange(caps: Caps, key: AccessListRangeKey): AccessListRange {
-  const range = caps?.ranges?.[key];
-  return range && typeof range.min === "number" && typeof range.max === "number" ? range : RANGES[key];
-}
-
-export function extendedRanges(caps: Caps): AccessListRange[] {
-  return caps?.extended_ranges?.length ? caps.extended_ranges : EXTENDED_RANGES;
-}
-
-export function descriptionMaxLength(caps: Caps): number {
-  return caps?.description_max_length || DESCRIPTION_MAX_LENGTH;
-}
-
-export function ruleActions(caps: Caps): string[] {
-  return caps?.values?.rule_actions?.length ? caps.values.rule_actions : RULE_ACTIONS;
-}
-
-/** ASCII digits (at most 10, as the builder takes them) inside the range. */
-function inRange(value: string, range: AccessListRange): boolean {
-  if (!/^[0-9]{1,10}$/.test(value)) return false;
-  const n = Number(value);
-  return n >= range.min && n <= range.max;
-}
-
-/** One line, at most the served length in code points (as the builder counts). */
-function descriptionValid(value: string, caps: Caps): boolean {
-  return !/[\r\n]/.test(value) && [...value].length <= descriptionMaxLength(caps);
+/** A description the lab refuses (a quote, a line break, more than the served bytes), or null. */
+function descriptionProblem(description: string, caps: Caps): { key: DescriptionProblemKey; max?: number; character?: string } | null {
+  const issue = descriptionIssue(description, caps.description_max_length);
+  return issue ? { key: issue.problem, ...issue.params } : null;
 }
 
 /** An IPv4 list whose number is in an extended range: every rule needs a destination. */
 export function isExtendedList(caps: Caps, listType: AccessListType, name: string): boolean {
-  const number = name.trim();
-  if (listType !== "ipv4" || !/^[0-9]{1,10}$/.test(number)) return false;
-  const n = Number(number);
-  return extendedRanges(caps).some((range) => n >= range.min && n <= range.max);
-}
-
-/**
- * An IPv6 prefix the lab validator takes: no host bits, no zone index, no
- * dotted IPv4 tail, no leading zero in the length (isIpv6Prefix takes only
- * hex groups, so a dotted tail already fails).
- */
-export function ipv6NetworkValid(value: string): boolean {
-  return isIpv6Prefix(value);
+  const number = wholeText(name);
+  if (listType !== "ipv4" || !number) return false;
+  return caps.extended_ranges.some((range) => inRange(number, range));
 }
 
 function endpointProblem(
@@ -450,12 +429,18 @@ function endpointProblem(
   const host = endpoint === "source" ? f.source_host : f.destination_host;
   const network = endpoint === "source" ? f.source_network : f.destination_network;
   const mask = endpoint === "source" ? f.source_inverse_mask : f.destination_inverse_mask;
-  if (choice === "host" && !isIpv4(host)) return { key: `${endpoint}HostInvalid` };
+  if (choice === "host") {
+    if (!host) return { key: `${endpoint}HostRequired` };
+    if (!isIPv4Address(host)) return { key: `${endpoint}HostInvalid`, value: host };
+  }
   if (choice === "network") {
-    if (listType === "ipv6") return ipv6NetworkValid(network) ? null : { key: "sourceNetworkInvalidIpv6" };
+    if (!network) return { key: `${endpoint}NetworkRequired` };
+    // The lab `ipv6-prefix`: no host bits, no zone index, no dotted IPv4 tail.
+    if (listType === "ipv6") return isIPv6Prefix(network) ? null : { key: "sourceNetworkInvalidIpv6", value: network };
     // The lab takes an address plus an inverse-mask, not a CIDR prefix.
-    if (!isIpv4(network)) return { key: `${endpoint}NetworkInvalid` };
-    if (!isIpv4(mask)) return { key: `${endpoint}InverseMaskInvalid` };
+    if (!isIPv4Address(network)) return { key: `${endpoint}NetworkInvalid`, value: network };
+    if (!mask) return { key: `${endpoint}InverseMaskRequired` };
+    if (!isIPv4Address(mask)) return { key: `${endpoint}InverseMaskInvalid`, value: mask };
   }
   return null;
 }
@@ -475,14 +460,15 @@ export function accessListRuleProblem(
 
   if (!original) {
     if (!f.rule_number) return { key: "ruleNumberRequired" };
-    const range = accessListRange(caps, "rule");
-    if (!inRange(f.rule_number, range)) return { key: "ruleNumberRange", min: range.min, max: range.max };
-    if (existingRules.some((r) => r.rule_number === Number(f.rule_number))) return { key: "ruleNumberTaken" };
+    if (!inRange(f.rule_number, caps.ranges.rule)) return { key: "ruleNumberRange", value: f.rule_number, ...caps.ranges.rule };
+    const rule = Number(f.rule_number);
+    if (existingRules.some((r) => r.rule_number === rule)) return { key: "ruleNumberTaken", rule };
   }
   // Lab verify: a rule needs an action and a source.
   if (!f.action) return { key: "actionRequired" };
-  if (!ruleActions(caps).includes(f.action)) return { key: "actionInvalid" };
-  if (!descriptionValid(f.description, caps)) return { key: "descriptionTooLong", max: descriptionMaxLength(caps) };
+  if (!caps.values.rule_actions.includes(f.action)) return { key: "actionInvalid", value: f.action };
+  const described = descriptionProblem(f.description, caps);
+  if (described) return described;
   if (!f.source) return { key: "sourceRequired" };
   const source = endpointProblem(f, "source", listType);
   if (source) return source;
@@ -495,11 +481,6 @@ export function accessListRuleProblem(
   return null;
 }
 
-/** The IPv4 number or IPv6 name compare key of a list, for the taken check. */
-function listKey(listType: AccessListType, name: string): string {
-  return listType === "ipv4" && /^[0-9]+$/.test(name) ? String(Number(name)) : name;
-}
-
 /**
  * A list create or edit the lab would reject, or null. `existingNames` (same
  * family) is null on edit, where the name is locked.
@@ -510,19 +491,22 @@ export function accessListProblem(
   existingNames: string[] | null,
   caps: Caps,
 ): AccessListProblem | null {
-  const f = normalizeListForm(form);
+  const f = normalizeListForm(form, listType);
   if (existingNames) {
     if (!f.name) return { key: "nameRequired" };
     if (listType === "ipv4") {
       // The lab verify calls int() on the number: ASCII digits in the u32 range.
-      const range = accessListRange(caps, "ipv4_list");
-      if (!inRange(f.name, range)) return { key: "numberInvalid", min: range.min, max: range.max };
-    } else if (/[\s\p{Cc}]/u.test(f.name)) {
-      return { key: "nameInvalid" };
+      const range = caps.ranges.ipv4_list;
+      if (!inRange(f.name, range)) return { key: "numberInvalid", name: f.name, ...range };
+    } else {
+      // No config value takes a quote, and an access-list6 name is one CLI word.
+      const quote = quoteIn(f.name);
+      if (quote) return { key: "nameQuote", name: f.name, character: quote };
+      if (hasWhitespaceOrControl(f.name)) return { key: "nameInvalid", name: f.name };
     }
-    const key = listKey(listType, f.name);
-    if (existingNames.some((name) => listKey(listType, name) === key)) return { key: "nameTaken" };
+    // Configured names compare through the same normalizer (a stored `0100` is list 100).
+    const taken = (name: string) => normalizeListForm({ name, description: "" }, listType).name === f.name;
+    if (existingNames.some(taken)) return { key: "nameTaken", name: f.name };
   }
-  if (!descriptionValid(f.description, caps)) return { key: "descriptionTooLong", max: descriptionMaxLength(caps) };
-  return null;
+  return descriptionProblem(f.description, caps);
 }

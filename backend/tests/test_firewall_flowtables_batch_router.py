@@ -13,7 +13,7 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
-from vyos_builders.firewall.flowtables import FlowtablesBatchBuilder
+from vyos_builders.firewall.flowtables_batch_builder import FlowtablesBatchBuilder
 
 MODULE = "routers.firewall.flowtables"
 BASE = ["firewall", "flowtable", "FT1"]
@@ -73,7 +73,7 @@ def test_capabilities_returns_offload_types(monkeypatch, version):
     test_client, _executed = flowtables_client(monkeypatch, version)
     resp = test_client.get("/vyos/firewall/flowtables/capabilities")
     assert resp.status_code == 200, resp.text
-    assert resp.json()["offload_types"] == ["software", "hardware"]
+    assert resp.json() == {"offload_types": ["software", "hardware"]}
 
 
 def test_config_returns_parsed_flowtables(monkeypatch):
@@ -200,6 +200,22 @@ def test_batch_rejects_blank_name(client, name):
     test_client, executed = client
     resp = _batch(test_client, [{"op": "set_flowtable"}], name=name)
     assert resp.status_code == 422, resp.text
+    assert executed == []
+
+
+@pytest.mark.parametrize("name, operations, detail", [
+    ("FT 1", [{"op": "set_flowtable"}], "Flowtable 'FT 1' is not a valid name"),
+    (" FT1", [{"op": "delete_flowtable"}], "Flowtable ' FT1' is not a valid name"),
+    ("-FT", [{"op": "set_flowtable_interface", "value": "eth1"}], "Flowtable '-FT' is not a valid name"),
+    ("FT1", [{"op": "set_flowtable"}, {"op": "set_flowtable_offload", "value": "fast"}],
+     "offload must be one of: software, hardware"),
+])
+def test_batch_value_the_lab_rejects_is_400(client, name, operations, detail):
+    """The mapper checks the name and the offload value against the lab validators."""
+    test_client, executed = client
+    resp = _batch(test_client, operations, name=name)
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == detail
     assert executed == []
 
 

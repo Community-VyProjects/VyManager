@@ -17,7 +17,7 @@ from rbac_permissions import FeatureGroup
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.interfaces.input import InputInterfaceBuilderMixin
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.interfaces.input import InputInterfaceMapper
+from vyos_mappers.interfaces.input import INPUT_NAME_PATTERN, InputInterfaceMapper
 from routers.interfaces.interface_batch import (
     BatchRequest,
     VyOSResponse,
@@ -38,7 +38,7 @@ class InputInterfaceConfig(BaseModel):
     name: str
     type: str
     description: Optional[str] = None
-    disable: Optional[bool] = None
+    disable: bool = False
     redirect: Optional[str] = None
 
     model_config = ConfigDict(populate_by_name=True)
@@ -71,14 +71,11 @@ async def get_config(http_request: Request, refresh: bool = False) -> InputInter
     try:
         service = get_session_vyos_service(http_request)
         full_config = await run_in_threadpool(service.get_full_config, refresh)
-        raw_config = full_config.get("interfaces", {}).get("input", {})
-
         mapper = cast(
             InputInterfaceMapper,
             CommandMapperRegistry.get_mapper("interface_input", service.get_version()),
         )
-        parsed = mapper.parse_interfaces_of_type(raw_config)
-        return InputInterfacesConfigResponse(**parsed)
+        return InputInterfacesConfigResponse(**mapper.parse_config(full_config))
     except HTTPException:
         raise
     except Exception:
@@ -105,5 +102,7 @@ async def batch_configure(http_request: Request, request: BatchRequest) -> VyOSR
     await require_write_permission(http_request, FeatureGroup.INPUT_IFACE)
 
     service = get_session_vyos_service(http_request)
-    batch = service.create_input_batch()
-    return await run_in_threadpool(run_interface_batch, service, batch, request)
+    batch = InputInterfaceBuilderMixin(version=service.get_version())
+    return await run_in_threadpool(
+        run_interface_batch, service, batch, request, name_pattern=INPUT_NAME_PATTERN
+    )

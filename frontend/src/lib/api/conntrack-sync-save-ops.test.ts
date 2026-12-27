@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   conntrackSyncDraft,
-  conntrackSyncNumber,
   conntrackSyncProblem,
   conntrackSyncSaveOps,
   type ConntrackSyncDraft,
@@ -274,12 +273,6 @@ describe("conntrackSyncProblem", () => {
     });
     assert.equal(ok(draft({ purge_timeout: "000060" }), true), null);
   });
-
-  it("strips leading zeros in the shared number normalizer", () => {
-    assert.equal(conntrackSyncNumber(" 0060 "), "60");
-    assert.equal(conntrackSyncNumber("0"), "0");
-    assert.equal(conntrackSyncNumber("abc"), "abc");
-  });
 });
 
 describe("conntrackSyncService", () => {
@@ -322,7 +315,7 @@ describe("conntrackSyncService", () => {
     apiClient.post = (async () => ({ success: false })) as typeof apiClient.post;
     try {
       await assert.rejects(conntrackSyncService.deleteConntrackSync(), (err: unknown) => {
-        assert.deepEqual(err, { message: "" });
+        assert.deepEqual(err, { message: "", status: 200, details: { detail: "" } });
         return true;
       });
     } finally {

@@ -499,7 +499,7 @@ async def get_pppoe_config(http_request: Request, refresh: bool = False):
 @router.get("/sessions", response_model=PPPoESessionsResponse)
 async def get_pppoe_sessions(
     http_request: Request,
-    limit: int = Query(default=500, ge=1, le=1000),
+    limit: Optional[int] = Query(default=None, ge=1, le=1000),
     offset: int = Query(default=0, ge=0),
     search: str = Query(default="", max_length=200),
     min_rx_bytes: Optional[int] = Query(default=None, ge=0),
@@ -526,7 +526,7 @@ async def get_pppoe_sessions(
     try:
         service = get_session_vyos_service(http_request)
         try:
-            sessions = await load_pppoe_sessions(service)
+            sessions = await load_pppoe_sessions(service, _mapper(service.get_version()))
         except PPPoESessionsUnavailable as exc:
             raise HTTPException(status_code=502, detail=exc.detail) from exc
 
@@ -562,7 +562,8 @@ async def get_pppoe_sessions(
             reverse=direction == "desc",
         )
         total = len(sessions)
-        page = sessions[offset:offset + limit]
+        # No limit returns every session from this one device read.
+        page = sessions[offset:] if limit is None else sessions[offset:offset + limit]
         return PPPoESessionsResponse(
             sessions=page,
             total=total,
@@ -595,7 +596,7 @@ async def reset_pppoe_session(http_request: Request, username: str):
         if response.status != 200:
             return VyOSResponse(
                 success=False,
-                error=response.error or f"Failed to reset PPPoE sessions for {username}",
+                error=response.error or None,
             )
         return VyOSResponse(
             success=True,

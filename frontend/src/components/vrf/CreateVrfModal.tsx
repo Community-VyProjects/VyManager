@@ -16,6 +16,7 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { AlertCircle, Loader2 } from "lucide-react";
 import { vrfService } from "@/lib/api/vrf";
+import { caughtMessage } from "@/lib/api-error";
 
 interface CreateVrfModalProps {
   open: boolean;
@@ -50,6 +51,7 @@ export function CreateVrfModal({
   };
 
   const handleClose = (isOpen: boolean) => {
+    if (!isOpen && saving) return;
     if (!isOpen) resetForm();
     onOpenChange(isOpen);
   };
@@ -99,7 +101,7 @@ export function CreateVrfModal({
       resetForm();
       onCreated();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("create.createFailed"));
+      setError(caughtMessage(err, t("create.createFailed")));
     } finally {
       setSaving(false);
     }

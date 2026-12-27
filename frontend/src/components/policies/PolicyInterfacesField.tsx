@@ -8,15 +8,17 @@ import { Label } from "@/components/ui/label";
 import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
 import { interfacePatternValid } from "@/lib/api/route-save-ops";
 
+const PATTERN_EXAMPLE = "eth*";
+
 interface PolicyInterfacesFieldProps {
   id: string;
-  label: string;
   values: string[];
   onChange: (values: string[]) => void;
-  /** The typed pattern, held by the modal so a submit can add it (see `interfacesWithPending`). */
+  /** The typed pattern, held by the modal so a submit can add it (see `withInterfaceDraft`). */
   pattern: string;
   onPatternChange: (pattern: string) => void;
-  disabled: boolean;
+  /** The save runs: the surrounding fieldset locks the inputs, the picker needs it said. */
+  saving: boolean;
 }
 
 /**
@@ -25,16 +27,10 @@ interface PolicyInterfacesFieldProps {
  * typed or loaded, shows as a removable chip. A pattern still in the box is
  * added by the modal's submit.
  */
-export function PolicyInterfacesField({
-  id,
-  label,
-  values,
-  onChange,
-  pattern,
-  onPatternChange,
-  disabled,
-}: PolicyInterfacesFieldProps) {
+export function PolicyInterfacesField({ id, values, onChange, pattern, onPatternChange, saving }: PolicyInterfacesFieldProps) {
   const t = useTranslations("routePolicy.interfacesField");
+  const tr = useTranslations("routeRuleModal");
+  const tc = useTranslations("common");
   const trimmed = pattern.trim();
   const canAdd = interfacePatternValid(trimmed) && !values.includes(trimmed);
 
@@ -46,12 +42,12 @@ export function PolicyInterfacesField({
 
   return (
     <div className="space-y-2">
-      <Label htmlFor={id}>{label}</Label>
-      <InterfaceMultiSelect id={id} values={values} onChange={onChange} disabled={disabled} />
+      <Label htmlFor={id}>{t("interfaces")}</Label>
+      <InterfaceMultiSelect id={id} values={values} onChange={onChange} disabled={saving} />
+      <Label htmlFor={`${id}-pattern`}>{t("pattern")}</Label>
       <div className="flex gap-2">
         <Input
           id={`${id}-pattern`}
-          aria-label={t("pattern")}
           value={pattern}
           onChange={(e) => onPatternChange(e.target.value)}
           onKeyDown={(e) => {
@@ -60,13 +56,12 @@ export function PolicyInterfacesField({
               add();
             }
           }}
-          placeholder={t("patternPlaceholder", { example: "eth*" })}
-          disabled={disabled}
+          placeholder={tr("examplePlaceholder", { example: PATTERN_EXAMPLE })}
           className="flex-1 font-mono"
         />
-        <Button type="button" variant="outline" size="sm" onClick={add} disabled={disabled || !canAdd}>
+        <Button type="button" variant="outline" size="sm" onClick={add} disabled={!canAdd}>
           <Plus className="h-4 w-4 mr-1" />
-          {t("add")}
+          {tc("add")}
         </Button>
       </div>
     </div>

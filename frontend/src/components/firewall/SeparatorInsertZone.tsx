@@ -24,7 +24,7 @@ export function SeparatorInsertZone({ colSpan, onInsert }: SeparatorInsertZonePr
           type="button"
           onClick={onInsert}
           aria-label={t("separatorInsert.ariaLabel")}
-          className="absolute left-1/2 top-1/2 z-20 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-full border bg-background px-2 py-0.5 text-[11px] font-medium text-muted-foreground opacity-0 shadow-sm transition-opacity hover:border-primary hover:text-foreground group-hover/ins:opacity-100"
+          className="absolute left-1/2 top-1/2 z-20 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-full border bg-background px-2 py-0.5 text-[11px] font-medium text-muted-foreground opacity-0 shadow-sm transition-opacity hover:border-primary hover:text-foreground group-hover/ins:opacity-100 focus-visible:opacity-100"
         >
           <Plus className="h-3 w-3" />
           {t("separatorInsert.button")}

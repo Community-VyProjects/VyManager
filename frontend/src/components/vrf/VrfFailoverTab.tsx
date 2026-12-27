@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { FailoverRouteModal } from "./FailoverRouteModal";
+import { caughtMessage } from "@/lib/api-error";
 
 interface VrfFailoverTabProps {
   vrf: VrfInstance;
@@ -61,7 +62,7 @@ export function VrfFailoverTab({ vrf, canWrite, onRefresh }: VrfFailoverTabProps
       if (!r.success) setError(r.error || t("failover.deleteFailed"));
       else onRefresh();
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("failover.deleteFailed"));
+      setError(caughtMessage(e, t("failover.deleteFailed")));
     } finally {
       setBusy(false);
     }

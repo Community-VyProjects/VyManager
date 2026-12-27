@@ -3,18 +3,9 @@
 Mappers own the VyOS tree. Routers call parse_config and do not walk it.
 """
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional, Set
 
-
-def _names(value: Any) -> List[str]:
-    """A multi leaf: one value is a string, several are a list."""
-    if isinstance(value, str):
-        return [value] if value else []
-    if isinstance(value, list):
-        return [str(item) for item in value if item]
-    if isinstance(value, dict):
-        return list(value.keys())
-    return []
+from .zones import DEFAULT_FIREWALL_NODE
 
 
 def _text(value: Any) -> Optional[str]:
@@ -33,18 +24,11 @@ def _rulesets(node: Dict[str, Any]) -> Dict[str, Optional[str]]:
     }
 
 
-def _zone(mapper, name: str, data: Dict[str, Any]) -> Dict[str, Any]:
-    """One zone. Interface and default-firewall shape come from the mapper allowlist."""
-    nodes = mapper.supported_zone_nodes()
-
-    if "member-interface" in nodes:
-        member = _dict(data.get("member"))
-        interfaces = _names(member.get("interface"))
-        vrfs = _names(member.get("vrf"))
-    else:
-        # 1.4 assigns interfaces (and VRFs) on the zone itself.
-        interfaces = _names(data.get("interface"))
-        vrfs = []
+def _zone(
+    mapper, name: str, data: Dict[str, Any], vrf_names: Set[str]
+) -> Dict[str, Any]:
+    """One zone. Member and default-firewall shape come from the mapper."""
+    interfaces, vrfs = mapper.zone_members(data, vrf_names)
 
     from_zones = [
         {"from_zone": from_zone, **_rulesets(_dict(_dict(from_cfg).get("firewall")))}
@@ -60,8 +44,8 @@ def _zone(mapper, name: str, data: Dict[str, Any]) -> Dict[str, Any]:
         }
 
     default_firewall: Optional[Dict[str, Any]] = None
-    if "default-firewall" in nodes and "default-firewall" in data:
-        default_fw = _dict(data.get("default-firewall"))
+    if DEFAULT_FIREWALL_NODE in mapper.versioned_nodes() and DEFAULT_FIREWALL_NODE in data:
+        default_fw = _dict(data.get(DEFAULT_FIREWALL_NODE))
         default_firewall = {
             "name": _text(default_fw.get("name")),
             "ipv6_name": _text(default_fw.get("ipv6-name")),
@@ -83,9 +67,11 @@ def _zone(mapper, name: str, data: Dict[str, Any]) -> Dict[str, Any]:
 
 def parse_config(mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
     """Return {"zones": [...], "total": n} for the zones response."""
-    firewall = _dict((full_config or {}).get("firewall"))
+    config = full_config or {}
+    firewall = _dict(config.get("firewall"))
+    vrf_names = set(_dict(_dict(config.get("vrf")).get("name")))
     zones = [
-        _zone(mapper, name, data)
+        _zone(mapper, name, data, vrf_names)
         for name, data in _dict(firewall.get("zone")).items()
         if isinstance(data, dict)
     ]

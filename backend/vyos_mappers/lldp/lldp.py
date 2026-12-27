@@ -1,26 +1,102 @@
-"""LLDP Service Command Mapper."""
-from typing import List
+"""LLDP service command mapper.
+
+Config tree (version-only leaves are on the subclasses):
+  service lldp
+    interface <name|all>
+      disable                       (1.4 only, valueless)
+      location
+        coordinate-based            (needs latitude)
+          altitude <integer>
+          datum <WGS84|NAD83|MLLW>
+          latitude <n.nN|S>
+          longitude <n.nE|W>
+        elin <10-25 digits>
+      mode <disable|rx-tx|tx|rx>    (1.5 only)
+    legacy-protocols
+      cdp | edp | fdp | sonmp       (valueless)
+    management-address <ip>         (multi)
+    snmp                            (valueless, needs service snmp)
+"""
+
+from typing import Any, Dict, FrozenSet, List, Tuple
+
 from ..base import BaseFeatureMapper
 
 BASE = ["service", "lldp"]
 
+INTERFACE_DISABLE = "interface disable"
+INTERFACE_MODE = "interface mode"
+
+# `allowed:` on both labs.
+LEGACY_PROTOCOLS = ["cdp", "edp", "fdp", "sonmp"]
+DATUM_VALUES = ["WGS84", "NAD83", "MLLW"]
+
 
 class LLDPMapper(BaseFeatureMapper):
-    def __init__(self, version: str):
-        super().__init__(version)
+    """LLDP commands both labs share.
 
-    def _iface(self, name: str) -> List[str]:
-        return BASE + ["interface", name]
+    ``interface disable`` lives on ``LLDPMapperV1_4`` and ``interface mode`` on
+    ``LLDPMapperV1_5``. ``versioned_nodes`` reports a node when every path
+    method under it is on this mapper, so the builder and capabilities never
+    read the version string.
+    """
+
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
+        INTERFACE_DISABLE: ("get_interface_disable",),
+        INTERFACE_MODE: ("get_interface_mode", "get_interface_mode_delete"),
+    }
+
+    def versioned_nodes(self) -> FrozenSet[str]:
+        """Version-only nodes this device has."""
+        return frozenset(
+            node
+            for node, methods in self._VERSIONED_NODES.items()
+            if all(callable(getattr(self, method, None)) for method in methods)
+        )
+
+    def require_node(self, node: str) -> None:
+        if node not in self.versioned_nodes():
+            raise ValueError(f"lldp {node} is not supported on this device")
 
     # ========================================================================
-    # Global
+    # Allowed values (lab templates)
     # ========================================================================
+
+    def legacy_protocols(self) -> List[str]:
+        return list(LEGACY_PROTOCOLS)
+
+    def datum_values(self) -> List[str]:
+        return list(DATUM_VALUES)
+
+    def mode_values(self) -> List[str]:
+        """``interface mode`` values; the node is 1.5-only."""
+        return []
+
+    def defaults(self) -> Dict[str, str]:
+        """Values lldpd applies to an unset leaf (not written to the tree)."""
+        return {"datum": "WGS84", "altitude": "0"}
+
+    # ========================================================================
+    # Parse
+    # ========================================================================
+
+    def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
+        from .config_parse import parse_config
+
+        return parse_config(self, full_config)
+
+    # ========================================================================
+    # Service
+    # ========================================================================
+
+    def get_lldp(self) -> List[str]:
+        return list(BASE)
 
     def get_lldp_delete(self) -> List[str]:
-        return BASE
+        return list(BASE)
 
     # ========================================================================
-    # Management address (multi-value)
+    # Management address (multi)
     # ========================================================================
 
     def get_management_address(self, ip: str) -> List[str]:
@@ -33,14 +109,14 @@ class LLDPMapper(BaseFeatureMapper):
         return BASE + ["management-address"]
 
     # ========================================================================
-    # SNMP (presence flag)
+    # SNMP (valueless)
     # ========================================================================
 
     def get_snmp(self) -> List[str]:
         return BASE + ["snmp"]
 
     # ========================================================================
-    # Legacy protocols (presence flags: cdp, edp, fdp, sonmp)
+    # Legacy protocols (valueless: cdp, edp, fdp, sonmp)
     # ========================================================================
 
     def get_legacy_protocol(self, protocol: str) -> List[str]:
@@ -54,68 +130,54 @@ class LLDPMapper(BaseFeatureMapper):
     # ========================================================================
 
     def get_interface(self, name: str) -> List[str]:
-        return self._iface(name)
+        return BASE + ["interface", name]
 
     def get_interface_delete(self, name: str) -> List[str]:
-        return self._iface(name)
-
-    # Interface mode (1.5): values = disable | rx-tx | rx | tx
-    def get_interface_mode(self, name: str, mode: str) -> List[str]:
-        return self._iface(name) + ["mode", mode]
-
-    def get_interface_mode_delete(self, name: str) -> List[str]:
-        return self._iface(name) + ["mode"]
-
-    # Interface disable (1.4 presence flag)
-    def get_interface_disable(self, name: str) -> List[str]:
-        return self._iface(name) + ["disable"]
-
-    def supports_interface_mode(self) -> bool:
-        return True
-
-    def supports_interface_disable(self) -> bool:
-        return True
+        return BASE + ["interface", name]
 
     # ========================================================================
-    # Interface location — coordinate-based
+    # Interface location: coordinate-based
     # ========================================================================
+
+    def _coordinate(self, name: str) -> List[str]:
+        return BASE + ["interface", name, "location", "coordinate-based"]
 
     def get_interface_location_coordinate_altitude(self, name: str, value: str) -> List[str]:
-        return self._iface(name) + ["location", "coordinate-based", "altitude", value]
+        return self._coordinate(name) + ["altitude", value]
 
     def get_interface_location_coordinate_altitude_delete(self, name: str) -> List[str]:
-        return self._iface(name) + ["location", "coordinate-based", "altitude"]
+        return self._coordinate(name) + ["altitude"]
 
     def get_interface_location_coordinate_datum(self, name: str, value: str) -> List[str]:
-        return self._iface(name) + ["location", "coordinate-based", "datum", value]
+        return self._coordinate(name) + ["datum", value]
 
     def get_interface_location_coordinate_datum_delete(self, name: str) -> List[str]:
-        return self._iface(name) + ["location", "coordinate-based", "datum"]
+        return self._coordinate(name) + ["datum"]
 
     def get_interface_location_coordinate_latitude(self, name: str, value: str) -> List[str]:
-        return self._iface(name) + ["location", "coordinate-based", "latitude", value]
+        return self._coordinate(name) + ["latitude", value]
 
     def get_interface_location_coordinate_latitude_delete(self, name: str) -> List[str]:
-        return self._iface(name) + ["location", "coordinate-based", "latitude"]
+        return self._coordinate(name) + ["latitude"]
 
     def get_interface_location_coordinate_longitude(self, name: str, value: str) -> List[str]:
-        return self._iface(name) + ["location", "coordinate-based", "longitude", value]
+        return self._coordinate(name) + ["longitude", value]
 
     def get_interface_location_coordinate_longitude_delete(self, name: str) -> List[str]:
-        return self._iface(name) + ["location", "coordinate-based", "longitude"]
+        return self._coordinate(name) + ["longitude"]
 
     def get_interface_location_coordinate_based_delete(self, name: str) -> List[str]:
-        return self._iface(name) + ["location", "coordinate-based"]
+        return self._coordinate(name)
 
     # ========================================================================
-    # Interface location — ELIN
+    # Interface location: ELIN
     # ========================================================================
 
     def get_interface_location_elin(self, name: str, value: str) -> List[str]:
-        return self._iface(name) + ["location", "elin", value]
+        return BASE + ["interface", name, "location", "elin", value]
 
     def get_interface_location_elin_delete(self, name: str) -> List[str]:
-        return self._iface(name) + ["location", "elin"]
+        return BASE + ["interface", name, "location", "elin"]
 
     def get_interface_location_delete(self, name: str) -> List[str]:
-        return self._iface(name) + ["location"]
+        return BASE + ["interface", name, "location"]

@@ -32,13 +32,24 @@ class InterfaceCatalogMapper(BaseFeatureMapper):
             if callable(getattr(self, method, None))
         )
 
-    def versioned_path(self, node: str) -> List[str]:
-        """Op path of a version-only command; ``ValueError`` when absent."""
+    def require_node(self, node: str) -> None:
         if node not in self.versioned_nodes():
             raise ValueError(f"show interfaces {node} is not supported on this device")
+
+    def versioned_path(self, node: str) -> List[str]:
+        """Op path of a version-only command; ``ValueError`` when absent."""
+        self.require_node(node)
         return getattr(self, self._VERSIONED_NODES[node])()
 
     # ==================== Shared commands ====================
+
+    def get_summary_show_path(self) -> List[str]:
+        """Op path of ``show interfaces``."""
+        return ["interfaces"]
+
+    def get_ethernet_offload_show_path(self, interface: str) -> List[str]:
+        """Op path of ``show interfaces ethernet <interface> physical offload``: the settings its driver can change."""
+        return ["interfaces", "ethernet", interface, "physical", "offload"]
 
     def get_counters_show_path(self) -> List[str]:
         """Op path of ``show interfaces counters``."""

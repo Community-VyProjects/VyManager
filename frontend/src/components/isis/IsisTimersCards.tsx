@@ -4,8 +4,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useTranslations } from "next-intl";
-import type { IsisCapabilities, IsisGlobalConfig, IsisSpfDelayIetf } from "@/lib/api/isis";
-import { isisService } from "@/lib/api/isis";
+import type { IsisCapabilities, IsisGlobalConfig, IsisWriteService, IsisSpfDelayIetf } from "@/lib/api/isis";
 import {
   ISIS_LDP_SYNC_HOLDDOWN,
   ISIS_LSP_GEN_INTERVAL,
@@ -19,15 +18,17 @@ import {
   isisTimersForm,
   isisTimersProblem,
   type IsisProblem,
-  type IsisRange,
   type IsisSpfDelayForm,
   type IsisTimersForm,
 } from "@/lib/api/isis-save-ops";
-import { isisLspRefreshRange } from "@/lib/isis-feature-flags";
+import type { NumberRange } from "@/lib/validators/number-range";
+import { isisLdpSyncSupported, isisLspRefreshRange } from "@/lib/isis-feature-flags";
 import { IsisSectionCard } from "./IsisSectionCard";
 import { useIsisSection } from "./useIsisSection";
 
 interface CardProps {
+  /** Sends the save: the global service, or one VRF's. */
+  service: IsisWriteService;
   canEdit: boolean;
   /** Blocks the save (IS-IS not configured yet); the page also passes canEdit false then. */
   setupProblem: IsisProblem | null;
@@ -37,6 +38,7 @@ interface CardProps {
 export function IsisTimersCard({
   global,
   capabilities,
+  service,
   canEdit,
   setupProblem,
   onSaved,
@@ -46,12 +48,13 @@ export function IsisTimersCard({
   const section = useIsisSection<IsisTimersForm>(t("page.saveTimersFailed"));
   const shown = section.form ?? isisTimersForm(global);
   const lspRefresh = isisLspRefreshRange(capabilities);
+  const ldpSync = isisLdpSyncSupported(capabilities?.features);
   const defaults = capabilities?.lsp_timer_defaults;
   const defaultText = (value: number | undefined) =>
     value === undefined ? tc("default") : t("fields.defaultValue", { value: String(value) });
 
   type TimerKey = "lsp_mtu" | "lsp_gen_interval" | "lsp_refresh_interval" | "max_lsp_lifetime" | "spf_interval";
-  const fields: { key: TimerKey; label: string; range: IsisRange; placeholder: string }[] = [
+  const fields: { key: TimerKey; label: string; range: NumberRange; placeholder: string }[] = [
     { key: "lsp_mtu", label: t("advanced.lspMtu"), range: ISIS_LSP_MTU, placeholder: defaultText(1497) },
     { key: "lsp_gen_interval", label: t("advanced.lspGenInterval"), range: ISIS_LSP_GEN_INTERVAL,
       placeholder: defaultText(defaults?.lsp_gen_interval) },
@@ -76,7 +79,7 @@ export function IsisTimersCard({
         const form = section.form;
         const problem = setupProblem ?? isisTimersProblem(form, lspRefresh, capabilities);
         void section.save(problem, async () => {
-          await isisService.updateTimers(global, form);
+          await service.updateTimers(global, form);
           await onSaved();
         });
       }}
@@ -97,28 +100,32 @@ export function IsisTimersCard({
             />
           </div>
         ))}
-        <div className="flex items-center gap-2">
-          <Checkbox
-            id="isis-ldp-sync"
-            checked={shown.ldp_sync}
-            disabled={!section.editing}
-            onCheckedChange={(c) => section.update({ ldp_sync: c === true })}
-          />
-          <Label htmlFor="isis-ldp-sync" className="text-sm">{t("advanced.ldpSync")}</Label>
-        </div>
-        <div className="space-y-1">
-          <Label htmlFor="isis-timer-ldp_sync_holddown" className="text-sm">{t("fields.ldpSyncHolddown")}</Label>
-          <Input
-            id="isis-timer-ldp_sync_holddown"
-            type="number"
-            value={shown.ldp_sync_holddown}
-            disabled={!section.editing || !shown.ldp_sync}
-            onChange={(e) => section.update({ ldp_sync_holddown: e.target.value })}
-            placeholder={tc("notSet")}
-            min={ISIS_LDP_SYNC_HOLDDOWN.min}
-            max={ISIS_LDP_SYNC_HOLDDOWN.max}
-          />
-        </div>
+        {ldpSync && (
+          <>
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="isis-ldp-sync"
+                checked={shown.ldp_sync}
+                disabled={!section.editing}
+                onCheckedChange={(c) => section.update({ ldp_sync: c === true })}
+              />
+              <Label htmlFor="isis-ldp-sync" className="text-sm">{t("advanced.ldpSync")}</Label>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="isis-timer-ldp_sync_holddown" className="text-sm">{t("fields.ldpSyncHolddown")}</Label>
+              <Input
+                id="isis-timer-ldp_sync_holddown"
+                type="number"
+                value={shown.ldp_sync_holddown}
+                disabled={!section.editing || !shown.ldp_sync}
+                onChange={(e) => section.update({ ldp_sync_holddown: e.target.value })}
+                placeholder={tc("notSet")}
+                min={ISIS_LDP_SYNC_HOLDDOWN.min}
+                max={ISIS_LDP_SYNC_HOLDDOWN.max}
+              />
+            </div>
+          </>
+        )}
       </div>
     </IsisSectionCard>
   );
@@ -126,6 +133,7 @@ export function IsisTimersCard({
 
 export function IsisSpfDelayCard({
   spfDelay,
+  service,
   canEdit,
   setupProblem,
   onSaved,
@@ -148,7 +156,7 @@ export function IsisSpfDelayCard({
         if (!section.form) return;
         const form = section.form;
         void section.save(setupProblem ?? isisSpfDelayProblem(form), async () => {
-          await isisService.updateSpfDelay(spfDelay, form);
+          await service.updateSpfDelay(spfDelay, form);
           await onSaved();
         });
       }}

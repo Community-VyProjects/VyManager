@@ -1,4 +1,3 @@
-export { DeleteConfirmModal } from "./DeleteConfirmModal";
 export { GeneralSettingsModal } from "./GeneralSettingsModal";
 export { AuthSettingsModal } from "./AuthSettingsModal";
 export { InterfaceModal } from "./InterfaceModal";

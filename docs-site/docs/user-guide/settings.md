@@ -12,7 +12,7 @@ Administration of VyManager itself — users, tokens, single sign-on — lives i
 
 ## User management
 
-The Users tab lists VyManager accounts with their global role (ADMIN or VIEWER), instance count, and create/edit/delete dialogs. **Manage Access** per user sets the global role and, for viewers, the instance and site grants: whole-site or per-instance, with an instance role (Admin, Operator, Viewer) and — for Operator/Viewer — the feature-by-feature permission set. Grants support bulk edit and delete. Grants that came from SSO role mapping are shown locked; they are managed in the provider's role mapping instead.
+The Users tab lists VyManager accounts with their global role (ADMIN or VIEWER), instance count, and create/edit/delete dialogs. **Manage Access** per user sets the global role and, for viewers, the instance and site grants: whole-site or per-instance, with an instance role (Admin, Operator, Viewer) and — for Operator/Viewer — the feature-by-feature permission set. A Viewer grant is view-only: it has no Edit column and cannot hold the SSH console or live monitoring, which need an Operator or Admin grant. Grants support bulk edit and delete. Grants that came from SSO role mapping are shown locked; they are managed in the provider's role mapping instead.
 
 The Instances tab is a read-only overview of all instances grouped by site, with a per-instance view of who has access.
 
@@ -28,7 +28,7 @@ Each user can enable an authenticator app from User Management, Two-factor (Site
 
 ## Authentication (SSO)
 
-External OAuth/OIDC login providers: add from a list of known providers or configure a custom one, set the client credentials, and enable or disable per provider. The login page picks up enabled providers automatically.
+External OAuth/OIDC login providers: add from a list of known providers or configure a custom one, set the client credentials, and enable or disable per provider. **Display Name** sets the provider's name on the login page and on these settings screens, for example your company's name in place of "Custom OIDC"; left blank, it is the provider's own name from the list. The login page picks up enabled providers automatically.
 
 **Role mapping** assigns VyManager access from the provider's group claims: name the claim (default `groups`), then map each group value to a global role (Admin or Viewer) and, for non-admin groups, to instance/site grants with feature permissions. Mappings are evaluated on every login. With role mapping enabled, users matching no rule are denied — the page warns about this.
 

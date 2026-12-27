@@ -11,32 +11,37 @@ import {
   blockers,
   buildSetupConfig,
   isAddress,
+  type EveValues,
   type SuricataConfig,
-} from "@/lib/suricata-model";
-import { InterfacePicker, IssueList } from "./SuricataFields";
+  type SuricataIssue,
+} from "@/lib/api/suricata-save-ops";
+import { InterfacePicker, IssueList, useIssueText } from "./SuricataFields";
 
 const PRIVATE_RANGES = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"];
 
 export function SuricataSetup({
   interfaces,
+  eve,
   hasWrite,
   saving,
   onSave,
 }: {
   interfaces: InterfaceName[];
+  eve: EveValues;
   hasWrite: boolean;
   saving: boolean;
   onSave: (config: SuricataConfig) => void;
 }) {
   const t = useTranslations("suricata");
   const tc = useTranslations("common");
+  const issueText = useIssueText();
   const [selected, setSelected] = useState<string[]>([]);
   const [prefixes, setPrefixes] = useState(PRIVATE_RANGES);
   const [prefix, setPrefix] = useState("");
   const [prefixError, setPrefixError] = useState<string | null>(null);
   const [standard, setStandard] = useState(true);
   const [logging, setLogging] = useState(true);
-  const [localError, setLocalError] = useState<string | null>(null);
+  const [localError, setLocalError] = useState<SuricataIssue | null>(null);
 
   function addPrefix() {
     const value = prefix.trim();
@@ -60,7 +65,7 @@ export function SuricataSetup({
       includeStandardVariables: standard,
       logAlerts: logging,
     });
-    const reasons = blockers(config);
+    const reasons = blockers(config, eve);
     if (reasons.length > 0) {
       setLocalError(reasons[0]);
       return;
@@ -149,7 +154,7 @@ export function SuricataSetup({
         </label>
       </section>
 
-      {localError ? <IssueList items={[localError]} tone="block" /> : null}
+      {localError ? <IssueList items={[issueText(localError)]} tone="block" /> : null}
       {saveReason && hasWrite ? <p className="text-sm text-muted-foreground">{saveReason}</p> : null}
 
       <div className="flex items-center gap-3">

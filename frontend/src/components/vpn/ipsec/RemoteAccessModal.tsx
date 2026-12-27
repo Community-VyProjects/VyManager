@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -13,45 +13,51 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
+import { NamedListSelect } from "@/components/ui/named-list-select";
+import { NumberField } from "@/components/ui/number-field";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { InterfaceSelect } from "@/components/ui/interface-select";
-import { AlertCircle, Loader2, Wifi, Eye, EyeOff, Plus, Trash2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { Loader2, Plus, Trash2, Wifi } from "lucide-react";
+import { ipsecService, RAConnection, IPSecCapabilities } from "@/lib/api/ipsec";
 import {
-  ipsecService,
-  RAConnection,
-  IKEGroup,
-  ESPGroup,
-  RAPool,
-  IPSecCapabilities,
-} from "@/lib/api/ipsec";
-import { ApiError } from "@/lib/types/api";
-import { pkiService } from "@/lib/api/pki";
+  IPSEC_PSK,
+  IPSEC_RANGES,
+  IPSEC_X509,
+  raConnectionDraft,
+  raConnectionProblem,
+  raServerMode,
+  raUsesX509,
+  type RAConnectionContext,
+  type RAConnectionDraft,
+  type RALocalUserRow,
+} from "@/lib/api/ipsec-save-ops";
+import { listedNames } from "@/lib/named-list-select-options";
+import { withPendingValue } from "@/lib/multi-value-pending";
+import { caughtMessage } from "@/lib/api-error";
+import { CaCheckboxList, usePkiPickLists } from "./PkiPickers";
 
 interface RemoteAccessModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   capabilities: IPSecCapabilities | null;
-  ikeGroups: IKEGroup[];
-  espGroups: ESPGroup[];
-  pools: RAPool[];
-  existingConnection: RAConnection | null;
+  ikeGroups: string[];
+  espGroups: string[];
+  /** Configured remote-access pool names. */
+  poolNames: string[];
+  /** The PPK ids the authentication PPKs define. */
   ppkIds: string[];
+  existingConnection: RAConnection | null;
+  /** What the save check reads from the rest of the config (connection names, DHCP and RADIUS servers). */
+  context: RAConnectionContext;
 }
 
-interface LocalUserRow {
-  username: string;
-  password: string;
-  disabled: boolean;
-}
+/** A remote-access connection binds `vti` interfaces only. */
+const VTI_PREFIX = "vti";
 
+/** Mounted with a fresh key on every open, so the fields start from the connection on screen. */
 export function RemoteAccessModal({
   open,
   onOpenChange,
@@ -59,189 +65,83 @@ export function RemoteAccessModal({
   capabilities,
   ikeGroups,
   espGroups,
-  pools,
-  existingConnection,
+  poolNames,
   ppkIds,
+  existingConnection,
+  context,
 }: RemoteAccessModalProps) {
   const t = useTranslations("ipsec");
   const tc = useTranslations("common");
   const isEdit = !!existingConnection;
-  const poolChoices = [
-    ...(capabilities?.features.remote_access.pool_values || []),
-    ...pools.map((pool) => pool.name).filter((name) => !(capabilities?.features.remote_access.pool_values || []).includes(name)),
-  ];
-
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [ikeGroup, setIkeGroup] = useState("");
-  const [espGroup, setEspGroup] = useState("");
-  const [localAddress, setLocalAddress] = useState("");
-  const [selectedPools, setSelectedPools] = useState<string[]>([]);
-  const [authServerMode, setAuthServerMode] = useState("pre-shared-secret");
-  const [authClientMode, setAuthClientMode] = useState("");
-  const [authLocalId, setAuthLocalId] = useState("");
-  const [authPsk, setAuthPsk] = useState("");
-  const [showPsk, setShowPsk] = useState(false);
-  const [caCerts, setCaCerts] = useState<string[]>([]);
-  const [authX509Cert, setAuthX509Cert] = useState("");
-  const [pkiCas, setPkiCas] = useState<string[]>([]);
-  const [pkiCerts, setPkiCerts] = useState<string[]>([]);
-  const [alwaysSendCert, setAlwaysSendCert] = useState(false);
-  const [localUsers, setLocalUsers] = useState<LocalUserRow[]>([]);
-  const [disabled, setDisabled] = useState(false);
-  const [dhcpInterface, setDhcpInterface] = useState("");
-  const [replayWindow, setReplayWindow] = useState("");
-  const [timeoutValue, setTimeoutValue] = useState("");
-  const [unique, setUnique] = useState("");
-  const [localPrefix, setLocalPrefix] = useState("");
-  const [localPort, setLocalPort] = useState("");
-  const [bind, setBind] = useState("");
-  const [childless, setChildless] = useState("");
-  const [eapId, setEapId] = useState("");
-  const [x509Passphrase, setX509Passphrase] = useState("");
-  const [ppkId, setPpkId] = useState("");
-  const [ppkRequired, setPpkRequired] = useState(false);
-
+  const ra = capabilities?.features.remote_access;
+  // The required PSK and user passwords load blank (blank keeps); the optional passphrase loads as the mask.
+  const [draft, setDraft] = useState<RAConnectionDraft>(() => raConnectionDraft(existingConnection));
+  const [pendingPrefix, setPendingPrefix] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { pki, pkiError } = usePkiPickLists(open);
 
-  useEffect(() => {
-    pkiService.getConfig().then((cfg) => {
-      setPkiCas((cfg.ca || []).map((item) => item.name));
-      setPkiCerts((cfg.certificates || []).map((item) => item.name));
-    }).catch(() => {});
-  }, []);
+  const update = (patch: Partial<RAConnectionDraft>) => setDraft((current) => ({ ...current, ...patch }));
+  const updateUser = (index: number, patch: Partial<RALocalUserRow>) =>
+    setDraft((current) => ({
+      ...current,
+      users: current.users.map((row, i) => (i === index ? { ...row, ...patch } : row)),
+    }));
+  const mode = raServerMode(draft);
+  // The served keywords (dhcp, radius), then every configured pool, then any stored name neither lists.
+  const poolChoices = draft.pools.reduce(
+    (names, name) => listedNames(names, name),
+    [...(ra?.pool_values || []), ...poolNames.filter((name) => !(ra?.pool_values || []).includes(name))],
+  );
+  const togglePool = (name: string, checked: boolean) =>
+    update({ pools: checked ? [...draft.pools, name] : draft.pools.filter((item) => item !== name) });
 
-  useEffect(() => {
-    if (open) {
-      if (existingConnection) {
-        setName(existingConnection.name);
-        setDescription(existingConnection.description || "");
-        setIkeGroup(existingConnection.ike_group || "");
-        setEspGroup(existingConnection.esp_group || "");
-        setLocalAddress(existingConnection.local_address || "");
-        setSelectedPools(existingConnection.pools || []);
-        setAuthServerMode(existingConnection.auth_server_mode || "x509");
-        setAuthClientMode(existingConnection.auth_client_mode || "");
-        setDisabled(existingConnection.disabled || false);
-        setDhcpInterface(existingConnection.dhcp_interface || "");
-        setReplayWindow(existingConnection.replay_window || "");
-        setTimeoutValue(existingConnection.timeout || "");
-        setUnique(existingConnection.unique || "");
-        setLocalPrefix((existingConnection.local_prefix || []).join(", "));
-        setLocalPort(existingConnection.local_port || "");
-        setBind(existingConnection.bind || "");
-        setChildless(existingConnection.childless || "");
-        setEapId(existingConnection.auth_eap_id || "");
-        setX509Passphrase(existingConnection.auth_x509_passphrase || "");
-        setPpkId(existingConnection.auth_ppk_id || "");
-        setPpkRequired(existingConnection.auth_ppk_required || false);
-        setAuthLocalId(existingConnection.auth_local_id || "");
-        setAuthPsk("");
-        setCaCerts(existingConnection.auth_x509_ca_cert || []);
-        setAuthX509Cert(existingConnection.auth_x509_cert || "");
-        setAlwaysSendCert(!!existingConnection.auth_always_send_cert);
-        setLocalUsers(
-          (existingConnection.local_users || []).map((u) => ({
-            username: u.username,
-            password: u.password || "",
-            disabled: !!u.disabled,
-          }))
-        );
-      } else {
-        setName("");
-        setDescription("");
-        setIkeGroup("");
-        setEspGroup("");
-        setLocalAddress("");
-        setSelectedPools([]);
-        setAuthServerMode("pre-shared-secret");
-        setAuthClientMode("");
-        setAuthLocalId("");
-        setAuthPsk("");
-        setCaCerts([]);
-        setAuthX509Cert("");
-        setAlwaysSendCert(false);
-        setLocalUsers([]);
-        setDisabled(false);
-        setDhcpInterface("");
-        setReplayWindow("");
-        setTimeoutValue("");
-        setUnique("");
-        setLocalPrefix("");
-        setLocalPort("");
-        setBind("");
-        setChildless("");
-        setEapId("");
-        setX509Passphrase("");
-        setPpkId("");
-        setPpkRequired(false);
-      }
-      setShowPsk(false);
-      setError(null);
-    }
-  }, [open, existingConnection]);
+  const handleOpenChange = (next: boolean) => {
+    if (!loading) onOpenChange(next);
+  };
 
   const handleSubmit = async () => {
-    if (!name.trim()) { setError(t("raModal.nameRequired")); return; }
-
+    const saved: RAConnectionDraft = { ...draft, local_prefixes: withPendingValue(draft.local_prefixes, pendingPrefix) };
+    const issue = raConnectionProblem(existingConnection, saved, context);
+    if (issue) {
+      const { problem, params } = issue;
+      switch (problem) {
+        case "nameExists": setError(tc("alreadyConfigured", { name: params.name })); break;
+        case "nameInvalid": setError(t("modal.connectionNameInvalid", params)); break;
+        case "ikeGroupRequired": setError(t("modal.ikeGroupRequired")); break;
+        case "ikev2Required": setError(t("modal.ikev2Required", params)); break;
+        case "espGroupRequired": setError(t("modal.espGroupRequired")); break;
+        case "descriptionTooLong": setError(t("modal.descriptionTooLong", params)); break;
+        case "localAddressInvalid": setError(t("modal.localAddressInvalid", params)); break;
+        case "localAddressRequired": setError(t("modal.localAddressRequired")); break;
+        case "replayWindowRange": setError(tc("rangeError", { field: t("modal.replayWindow"), ...params })); break;
+        case "timeoutRange": setError(tc("rangeError", { field: t("page.settings.timeout"), ...params })); break;
+        case "localPortRange": setError(tc("rangeError", { field: t("modal.localPort"), ...params })); break;
+        case "prefixInvalid": setError(t("modal.prefixInvalid", params)); break;
+        case "secretIsMask": setError(t("modal.secretIsMask")); break;
+        case "pskRequired": setError(t("modal.pskRequired")); break;
+        case "caRequired": setError(t("modal.caRequired")); break;
+        case "certificateRequired": setError(t("modal.certificateRequired")); break;
+        case "passphraseIsMask": setError(t("modal.passphraseIsMask")); break;
+        default: setError(t(`raModal.${problem}`, params));
+      }
+      return;
+    }
     setLoading(true);
     setError(null);
-
     try {
-      const isX509 = authServerMode === "x509";
-      const cleanedUsers = localUsers
-        .map((u) => ({ username: u.username.trim(), password: u.password, disabled: u.disabled }))
-        .filter((u) => u.username);
-
-      const payload = {
-        description: description || undefined,
-        esp_group: espGroup || undefined,
-        ike_group: ikeGroup || undefined,
-        local_address: localAddress || undefined,
-        pools: selectedPools.length > 0 ? selectedPools : undefined,
-        auth_server_mode: authServerMode || undefined,
-        auth_client_mode: authClientMode || undefined,
-        auth_local_id: authLocalId || undefined,
-        auth_psk: !isX509 ? authPsk || undefined : undefined,
-        auth_x509_ca_certs: isX509 ? caCerts : undefined,
-        auth_x509_cert: isX509 ? authX509Cert || undefined : undefined,
-        auth_x509_passphrase: isX509 ? x509Passphrase || undefined : undefined,
-        auth_eap_id: eapId || undefined,
-        auth_ppk_id: capabilities?.features.remote_access.ppk ? ppkId || undefined : undefined,
-        auth_ppk_required: capabilities?.features.remote_access.ppk ? ppkRequired : undefined,
-        disabled,
-        dhcp_interface: dhcpInterface || undefined,
-        replay_window: replayWindow || undefined,
-        timeout: timeoutValue || undefined,
-        unique: unique || undefined,
-        local_prefix: localPrefix.split(",").map((item) => item.trim()).filter(Boolean),
-        local_port: localPort || undefined,
-        bind: capabilities?.features.remote_access.bind ? bind || undefined : undefined,
-        childless: capabilities?.features.remote_access.childless ? childless || undefined : undefined,
-        auth_always_send_cert: isX509 ? alwaysSendCert || undefined : undefined,
-        local_users: cleanedUsers,
-      };
-
-      const result = isEdit
-        ? await ipsecService.updateRAConnection(existingConnection!.name, payload, existingConnection!)
-        : await ipsecService.createRAConnection(name.trim(), payload);
-
-      if (result.success) {
-        onOpenChange(false);
-        onSuccess();
-      } else {
-        setError(result.error || t("raModal.saveFailed"));
-      }
+      await ipsecService.saveRAConnection(existingConnection, saved);
+      onOpenChange(false);
+      onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("raModal.saveFailed"));
+      setError(caughtMessage(err, t("raModal.saveFailed")));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -251,308 +151,355 @@ export function RemoteAccessModal({
           <DialogDescription>{t("raModal.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
-          <div className="space-y-2">
-            <Label>{tc("name")}</Label>
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="ra-vpn" disabled={isEdit} />
-          </div>
-          <div className="space-y-2">
-            <Label>{tc("description")}</Label>
-            <Input value={description} onChange={(e) => setDescription(e.target.value)} placeholder={t("raModal.descriptionPlaceholder")} />
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label>{t("page.ikeGroup")}</Label>
-              <Select value={ikeGroup} onValueChange={setIkeGroup}>
-                <SelectTrigger><SelectValue placeholder={t("modal.select")} /></SelectTrigger>
-                <SelectContent>
-                  {ikeGroups.map((g) => <SelectItem key={g.name} value={g.name}>{g.name}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label>{t("page.espGroup")}</Label>
-              <Select value={espGroup} onValueChange={setEspGroup}>
-                <SelectTrigger><SelectValue placeholder={t("modal.select")} /></SelectTrigger>
-                <SelectContent>
-                  {espGroups.map((g) => <SelectItem key={g.name} value={g.name}>{g.name}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label>{t("page.ra.localAddress")}</Label>
-              <Input value={localAddress} onChange={(e) => setLocalAddress(e.target.value)} placeholder={t("raModal.localAddressPlaceholder")} />
-            </div>
-            <div className="space-y-2">
-              <Label>{t("page.pools")}</Label>
-              {poolChoices.length > 0 ? (
-                <div className="space-y-2">
-                  {poolChoices.map((name) => (
-                    <div key={name} className="flex items-center gap-2">
-                      <Checkbox
-                        id={`pool-${name}`}
-                        checked={selectedPools.includes(name)}
-                        onCheckedChange={(checked) => {
-                          setSelectedPools(checked ? [...selectedPools, name] : selectedPools.filter((item) => item !== name));
-                        }}
-                      />
-                      <Label htmlFor={`pool-${name}`} className="cursor-pointer text-sm">{name}</Label>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-sm text-muted-foreground">{t("raModal.noPools")}</p>
-              )}
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <Checkbox id="ra-disable" checked={disabled} onCheckedChange={(c) => setDisabled(c === true)} />
-            <Label htmlFor="ra-disable" className="cursor-pointer text-sm">{tc("disabled")}</Label>
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label>{t("s2sModal.dhcpInterface")}</Label>
-              <InterfaceSelect value={dhcpInterface} onValueChange={setDhcpInterface} noneOption={{ label: tc("none"), value: "" }} />
-            </div>
-            <div className="space-y-2">
-              <Label>{t("s2sModal.unique")}</Label>
-              <Select value={unique || "_none"} onValueChange={(v) => setUnique(v === "_none" ? "" : v)}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="_none">{tc("default")}</SelectItem>
-                  {(capabilities?.features.remote_access.unique_values || []).map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label>{t("s2sModal.replayWindow")}</Label>
-              <Input value={replayWindow} onChange={(e) => setReplayWindow(e.target.value)} placeholder="32" />
-            </div>
-            <div className="space-y-2">
-              <Label>{t("page.settings.timeout")}</Label>
-              <Input value={timeoutValue} onChange={(e) => setTimeoutValue(e.target.value)} />
-            </div>
-            <div className="space-y-2">
-              <Label>{t("s2sModal.localPrefix")}</Label>
-              <Input value={localPrefix} onChange={(e) => setLocalPrefix(e.target.value)} placeholder="0.0.0.0/0" />
-            </div>
-            <div className="space-y-2">
-              <Label>{t("s2sModal.localPort")}</Label>
-              <Input value={localPort} onChange={(e) => setLocalPort(e.target.value)} />
-            </div>
-            {capabilities?.features.remote_access.bind && (
-              <div className="space-y-2">
-                <Label>{t("s2sModal.boundInterface")}</Label>
-                <InterfaceSelect
-                  value={bind}
-                  onValueChange={setBind}
-                  filter={(iface) => iface.name.startsWith("vti")}
-                  noneOption={{ label: tc("none"), value: "" }}
-                />
-              </div>
-            )}
-            {capabilities?.features.remote_access.childless && (
-              <div className="space-y-2">
-                <Label>{t("s2sModal.childless")}</Label>
-                <Select value={childless || "_none"} onValueChange={(v) => setChildless(v === "_none" ? "" : v)}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="_none">{tc("default")}</SelectItem>
-                    {(capabilities?.features.remote_access.childless_values || []).map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
-          </div>
+        <FormErrorLine message={pkiError} />
 
-          <div className="border-t pt-4 space-y-4">
-            <Label className="text-sm font-medium">{t("page.tabs.authentication")}</Label>
+        <form noValidate onSubmit={(e) => e.preventDefault()}>
+          <fieldset disabled={loading} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="ra-name">{tc("name")}</Label>
+              <Input
+                id="ra-name"
+                value={draft.name}
+                onChange={(e) => update({ name: e.target.value })}
+                placeholder={t("modal.examplePlaceholder", { example: "ra-vpn" })}
+                disabled={isEdit}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="ra-description">{tc("description")}</Label>
+              <Input
+                id="ra-description"
+                value={draft.description}
+                onChange={(e) => update({ description: e.target.value })}
+              />
+            </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label className="text-xs text-muted-foreground">{t("raModal.serverMode")}</Label>
-                <Select value={authServerMode} onValueChange={setAuthServerMode}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {(capabilities?.features.remote_access.server_modes || []).map((value) => (
-                      <SelectItem key={value} value={value}>{value}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <Label htmlFor="ra-ike-group">{t("page.ikeGroup")}</Label>
+                <NamedListSelect
+                  id="ra-ike-group"
+                  value={draft.ike_group}
+                  names={ikeGroups}
+                  onValueChange={(ike_group) => update({ ike_group })}
+                  disabled={loading}
+                />
               </div>
               <div className="space-y-2">
-                <Label className="text-xs text-muted-foreground">{t("raModal.clientMode")}</Label>
-                <Select value={authClientMode || "_none"} onValueChange={(v) => setAuthClientMode(v === "_none" ? "" : v)}>
-                  <SelectTrigger><SelectValue placeholder={tc("default")} /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="_none">{tc("default")}</SelectItem>
-                    {(capabilities?.features.remote_access.client_modes || []).map((value) => (
-                      <SelectItem key={value} value={value}>{value}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <Label htmlFor="ra-esp-group">{t("page.espGroup")}</Label>
+                <NamedListSelect
+                  id="ra-esp-group"
+                  value={draft.esp_group}
+                  names={espGroups}
+                  onValueChange={(esp_group) => update({ esp_group })}
+                  disabled={loading}
+                />
               </div>
             </div>
-            <div className="space-y-2">
-              <Label>{t("modal.localId")}</Label>
-              <Input value={authLocalId} onChange={(e) => setAuthLocalId(e.target.value)} placeholder="@vpn-server" />
-            </div>
-            <div className="space-y-2">
-              <Label>{t("raModal.eapId")}</Label>
-              <Input value={eapId} onChange={(e) => setEapId(e.target.value)} placeholder={tc("shown.any")} />
-            </div>
-            {capabilities?.features.remote_access.ppk && (
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label>{t("s2sModal.ppk")}</Label>
-                  <Select value={ppkId || "_none"} onValueChange={(v) => setPpkId(v === "_none" ? "" : v)}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="_none">{tc("none")}</SelectItem>
-                      {Array.from(new Set([...ppkIds, ...(ppkId ? [ppkId] : [])])).map((id) => <SelectItem key={id} value={id}>{id}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="flex items-center gap-2 pt-7">
-                  <Checkbox id="ra-ppk-required" checked={ppkRequired} onCheckedChange={(c) => setPpkRequired(c === true)} />
-                  <Label htmlFor="ra-ppk-required" className="cursor-pointer text-sm">{t("s2sModal.ppkRequired")}</Label>
-                </div>
-              </div>
-            )}
-            {authServerMode === "pre-shared-secret" && (
+            <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label>{t("raModal.preSharedKey")}</Label>
-                <div className="relative">
-                  <Input
-                    type={showPsk ? "text" : "password"}
-                    value={authPsk}
-                    onChange={(e) => setAuthPsk(e.target.value)}
-                    placeholder={t("raModal.enterPsk")}
-                    className="pr-10"
-                  />
-                  <Button type="button" variant="ghost" size="icon" className="absolute right-0 top-0 h-full px-3" onClick={() => setShowPsk(!showPsk)}>
-                    {showPsk ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </Button>
-                </div>
+                <Label htmlFor="ra-local-address">{t("page.ra.localAddress")}</Label>
+                <Input
+                  id="ra-local-address"
+                  value={draft.local_address}
+                  onChange={(e) => update({ local_address: e.target.value })}
+                  placeholder={t("modal.localAddressPlaceholder")}
+                  className="font-mono"
+                />
               </div>
-            )}
-            {authServerMode === "x509" && (
-              <>
-                <div className="space-y-2">
-                  <Label>{t("modal.caCertificate")}</Label>
-                  <div className="grid grid-cols-2 gap-2 rounded-md border p-3">
-                    {pkiCas.map((name) => (
-                      <label key={name} className="flex items-center gap-2 text-sm">
-                        <Checkbox
-                          checked={caCerts.includes(name)}
-                          onCheckedChange={(v) => setCaCerts(v ? [...caCerts, name] : caCerts.filter((item) => item !== name))}
-                        />
-                        <span>{name}</span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-                <div className="space-y-2">
-                  <Label>{t("modal.certificate")}</Label>
-                  <Select value={authX509Cert || "_none"} onValueChange={(v) => setAuthX509Cert(v === "_none" ? "" : v)}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="_none">{tc("none")}</SelectItem>
-                      {pkiCerts.map((name) => <SelectItem key={name} value={name}>{name}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-2">
-                  <Label>{t("s2sModal.passphraseOptional")}</Label>
-                  <Input type="password" value={x509Passphrase} onChange={(e) => setX509Passphrase(e.target.value)} />
-                </div>
-                {capabilities?.features.always_send_cert.supported && (
-                  <div className="flex items-center gap-2">
-                    <Checkbox
-                      id="always-send-cert"
-                      checked={alwaysSendCert}
-                      onCheckedChange={(checked) => setAlwaysSendCert(checked === true)}
-                    />
-                    <Label htmlFor="always-send-cert" className="cursor-pointer text-sm">{t("raModal.alwaysSendCert")}</Label>
-                  </div>
-                )}
-              </>
-            )}
-
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <Label className="text-xs text-muted-foreground">{t("raModal.localUsers")}</Label>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setLocalUsers([...localUsers, { username: "", password: "", disabled: false }])}
-                >
-                  <Plus className="mr-1 h-3 w-3" /> {t("raModal.addUser")}
-                </Button>
+              <div className="space-y-2">
+                <Label htmlFor="ra-dhcp-interface">{t("page.settings.dhcpInterface")}</Label>
+                <InterfaceSelect
+                  id="ra-dhcp-interface"
+                  value={draft.dhcp_interface}
+                  onValueChange={(dhcp_interface) => update({ dhcp_interface })}
+                  noneOption={{ label: tc("none"), value: "" }}
+                  disabled={loading}
+                />
               </div>
-              {localUsers.length === 0 ? (
-                <p className="text-sm text-muted-foreground">{t("raModal.noLocalUsers")}</p>
-              ) : (
-                <div className="space-y-2">
-                  {localUsers.map((user, idx) => (
-                    <div key={idx} className="flex items-center gap-2">
-                      <Input
-                        value={user.username}
-                        onChange={(e) => {
-                          const next = [...localUsers];
-                          next[idx] = { ...next[idx], username: e.target.value };
-                          setLocalUsers(next);
-                        }}
-                        placeholder={t("raModal.usernamePlaceholder")}
+            </div>
+            <div role="group" aria-labelledby="ra-pools-label" className="space-y-2">
+              <p id="ra-pools-label" className="text-sm font-medium">{t("page.pools")}</p>
+              {poolChoices.length > 0 ? (
+                <div className="grid grid-cols-2 gap-2 rounded-md border p-3">
+                  {poolChoices.map((name, i) => (
+                    <div key={name} className="flex items-center gap-2">
+                      <Checkbox
+                        id={`ra-pool-${i}`}
+                        checked={draft.pools.includes(name)}
+                        onCheckedChange={(checked) => togglePool(name, checked === true)}
                       />
-                      <Input
-                        type="password"
-                        value={user.password}
-                        onChange={(e) => {
-                          const next = [...localUsers];
-                          next[idx] = { ...next[idx], password: e.target.value };
-                          setLocalUsers(next);
-                        }}
-                        placeholder={t("raModal.passwordPlaceholder")}
-                      />
-                      <div className="flex items-center gap-1.5">
-                        <Checkbox
-                          checked={user.disabled}
-                          onCheckedChange={(checked) => {
-                            const next = [...localUsers];
-                            next[idx] = { ...next[idx], disabled: checked === true };
-                            setLocalUsers(next);
-                          }}
-                        />
-                        <Label className="text-xs">{tc("disabled")}</Label>
-                      </div>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => setLocalUsers(localUsers.filter((_, i) => i !== idx))}
-                      >
-                        <Trash2 className="h-4 w-4 text-destructive" />
-                      </Button>
+                      <Label htmlFor={`ra-pool-${i}`} className="cursor-pointer font-mono text-sm">{name}</Label>
                     </div>
                   ))}
                 </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">{t("page.pool.empty")}</p>
               )}
             </div>
-          </div>
-        </div>
+            <div className="flex items-center gap-2">
+              <Checkbox id="ra-disable" checked={draft.disabled} onCheckedChange={(c) => update({ disabled: c === true })} />
+              <Label htmlFor="ra-disable" className="cursor-pointer text-sm">{tc("disabled")}</Label>
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label htmlFor="ra-unique">{t("modal.unique")}</Label>
+                <NamedListSelect
+                  id="ra-unique"
+                  value={draft.unique}
+                  names={ra?.unique_values || []}
+                  onValueChange={(unique) => update({ unique })}
+                  noneLabel={tc("default")}
+                  disabled={loading}
+                />
+              </div>
+              <NumberField
+                id="ra-replay-window"
+                label={t("modal.replayWindow")}
+                value={draft.replay_window}
+                onChange={(replay_window) => update({ replay_window })}
+                range={IPSEC_RANGES.replayWindow}
+              />
+              <NumberField
+                id="ra-timeout"
+                label={t("page.settings.timeout")}
+                value={draft.timeout}
+                onChange={(timeout) => update({ timeout })}
+                range={IPSEC_RANGES.raTimeout}
+              />
+              <NumberField
+                id="ra-local-port"
+                label={t("modal.localPort")}
+                value={draft.local_port}
+                onChange={(local_port) => update({ local_port })}
+                range={IPSEC_RANGES.port}
+              />
+              {ra?.bind && (
+                <div className="space-y-2">
+                  <Label htmlFor="ra-bind">{t("modal.boundInterface")}</Label>
+                  <InterfaceSelect
+                    id="ra-bind"
+                    value={draft.bind}
+                    onValueChange={(bind) => update({ bind })}
+                    filter={(iface) => iface.name.startsWith(VTI_PREFIX)}
+                    noneOption={{ label: tc("none"), value: "" }}
+                    disabled={loading}
+                  />
+                </div>
+              )}
+              {ra?.childless && (
+                <div className="space-y-2">
+                  <Label htmlFor="ra-childless">{t("modal.childless")}</Label>
+                  <NamedListSelect
+                    id="ra-childless"
+                    value={draft.childless}
+                    names={ra.childless_values || []}
+                    onValueChange={(childless) => update({ childless })}
+                    noneLabel={tc("default")}
+                    disabled={loading}
+                  />
+                </div>
+              )}
+            </div>
+            <MultiValueInput
+              id="ra-local-prefix"
+              label={t("modal.localPrefix")}
+              values={draft.local_prefixes}
+              onChange={(local_prefixes) => update({ local_prefixes })}
+              draft={pendingPrefix}
+              onDraftChange={setPendingPrefix}
+              placeholder={t("modal.examplePlaceholder", { example: "0.0.0.0/0" })}
+              disabled={loading}
+            />
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+            <div className="border-t pt-4 space-y-4">
+              <p className="text-sm font-medium">{t("page.tabs.authentication")}</p>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="ra-server-mode">{t("raModal.serverMode")}</Label>
+                  <NamedListSelect
+                    id="ra-server-mode"
+                    value={draft.server_mode}
+                    names={ra?.server_modes || []}
+                    onValueChange={(server_mode) => update({ server_mode })}
+                    noneLabel={tc("default")}
+                    disabled={loading}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="ra-client-mode">{t("raModal.clientMode")}</Label>
+                  <NamedListSelect
+                    id="ra-client-mode"
+                    value={draft.client_mode}
+                    names={ra?.client_modes || []}
+                    onValueChange={(client_mode) => update({ client_mode })}
+                    noneLabel={tc("default")}
+                    disabled={loading}
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="ra-local-id">{t("modal.localId")}</Label>
+                  <Input
+                    id="ra-local-id"
+                    value={draft.local_id}
+                    onChange={(e) => update({ local_id: e.target.value })}
+                    placeholder={t("modal.examplePlaceholder", { example: "@vpn-server" })}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="ra-eap-id">{t("raModal.eapId")}</Label>
+                  <Input
+                    id="ra-eap-id"
+                    value={draft.eap_id}
+                    onChange={(e) => update({ eap_id: e.target.value })}
+                    placeholder={tc("default")}
+                  />
+                </div>
+              </div>
+              {ra?.ppk && (
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="ra-ppk-id">{t("modal.ppk")}</Label>
+                    <NamedListSelect
+                      id="ra-ppk-id"
+                      value={draft.ppk_id}
+                      names={ppkIds}
+                      onValueChange={(ppk_id) => update({ ppk_id })}
+                      disabled={loading}
+                    />
+                  </div>
+                  <div className="flex items-center gap-2 pt-7">
+                    <Checkbox
+                      id="ra-ppk-required"
+                      checked={draft.ppk_required}
+                      onCheckedChange={(c) => update({ ppk_required: c === true })}
+                    />
+                    <Label htmlFor="ra-ppk-required" className="cursor-pointer text-sm">{t("modal.ppkRequired")}</Label>
+                  </div>
+                </div>
+              )}
+              {mode === IPSEC_PSK && (
+                <div className="space-y-2">
+                  <Label htmlFor="ra-psk">{t("modal.preSharedKey")}</Label>
+                  <Input
+                    id="ra-psk"
+                    type="password"
+                    autoComplete="new-password"
+                    value={draft.psk}
+                    onChange={(e) => update({ psk: e.target.value })}
+                    placeholder={existingConnection?.auth_psk ? t("modal.leaveBlankToKeep") : undefined}
+                  />
+                </div>
+              )}
+              {/* Server mode x509 and the x509 / eap-tls client modes read the CA and the certificate. */}
+              {raUsesX509(draft) && (
+                <>
+                  <CaCheckboxList
+                    idPrefix="ra-ca"
+                    values={draft.ca_certificates}
+                    onChange={(ca_certificates) => update({ ca_certificates })}
+                    pki={pki}
+                  />
+                  <div className="space-y-2">
+                    <Label htmlFor="ra-certificate">{t("modal.certificate")}</Label>
+                    <NamedListSelect
+                      id="ra-certificate"
+                      value={draft.certificate}
+                      names={pki.certificates}
+                      onValueChange={(certificate) => update({ certificate })}
+                      disabled={loading}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="ra-x509-passphrase">{t("modal.passphrase")}</Label>
+                    <Input
+                      id="ra-x509-passphrase"
+                      type="password"
+                      autoComplete="new-password"
+                      value={draft.x509_passphrase}
+                      onChange={(e) => update({ x509_passphrase: e.target.value })}
+                    />
+                  </div>
+                  {mode === IPSEC_X509 && capabilities?.features.always_send_cert.supported && (
+                    <div className="flex items-center gap-2">
+                      <Checkbox
+                        id="ra-always-send-cert"
+                        checked={draft.always_send_cert}
+                        onCheckedChange={(c) => update({ always_send_cert: c === true })}
+                      />
+                      <Label htmlFor="ra-always-send-cert" className="cursor-pointer text-sm">{t("raModal.alwaysSendCert")}</Label>
+                    </div>
+                  )}
+                </>
+              )}
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <p className="text-sm font-medium">{t("raModal.localUsers")}</p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => update({ users: [...draft.users, { username: "", password: "", disabled: false }] })}
+                  >
+                    <Plus className="mr-1 h-3 w-3" /> {tc("addUser")}
+                  </Button>
+                </div>
+                {draft.users.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">{t("raModal.noLocalUsers")}</p>
+                ) : (
+                  draft.users.map((user, i) => {
+                    const rowName = user.username.trim() || t("raModal.userN", { n: i + 1 });
+                    const stored = existingConnection?.local_users.some((u) => u.username === user.username.trim());
+                    return (
+                      <div key={i} className="flex items-center gap-2">
+                        <Input
+                          id={`ra-user-${i}-name`}
+                          aria-label={t("raModal.usernameRow", { n: i + 1 })}
+                          value={user.username}
+                          onChange={(e) => updateUser(i, { username: e.target.value })}
+                          placeholder={tc("username")}
+                        />
+                        <Input
+                          id={`ra-user-${i}-password`}
+                          aria-label={t("raModal.passwordRow", { name: rowName })}
+                          type="password"
+                          autoComplete="new-password"
+                          value={user.password}
+                          onChange={(e) => updateUser(i, { password: e.target.value })}
+                          placeholder={stored ? t("modal.leaveBlankToKeep") : tc("password")}
+                        />
+                        <div className="flex items-center gap-1.5">
+                          <Checkbox
+                            id={`ra-user-${i}-disable`}
+                            checked={user.disabled}
+                            onCheckedChange={(c) => updateUser(i, { disabled: c === true })}
+                          />
+                          <Label htmlFor={`ra-user-${i}-disable`} className="text-xs">{tc("disabled")}</Label>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          aria-label={tc("removeValue", { value: rowName })}
+                          onClick={() => update({ users: draft.users.filter((_, j) => j !== i) })}
+                        >
+                          <Trash2 className="h-4 w-4 text-destructive" />
+                        </Button>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          </fieldset>
+        </form>
+
+        <FormErrorLine message={error} />
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
           <Button onClick={handleSubmit} disabled={loading}>
             {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{isEdit ? tc("saving") : tc("creating")}</> : isEdit ? tc("saveChanges") : t("raModal.createConnection")}
           </Button>

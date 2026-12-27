@@ -5,7 +5,6 @@ validateTmplPath: ``interfaces dummy dum0 mac`` and ``netns`` are INVALID on
 1.5 subclass. Capabilities and builder ops read that set.
 """
 
-import re
 from pathlib import Path
 
 import pytest
@@ -44,7 +43,7 @@ def _ops(builder):
 def test_v14_mapper_is_the_shared_class(version):
     mapper = get_dummy_mapper(version)
     assert type(mapper) is DummyInterfaceMapper
-    assert mapper.versioned_interface_nodes() == frozenset()
+    assert mapper.versioned_nodes() == frozenset()
     assert not hasattr(mapper, "get_mac")
     assert not hasattr(mapper, "get_netns")
 
@@ -60,7 +59,7 @@ def test_no_v14_version_file():
 def test_v15_mapper_emits_mac_and_netns_paths(version):
     mapper = get_dummy_mapper(version)
     assert isinstance(mapper, DummyMapper_v1_5)
-    assert mapper.versioned_interface_nodes() == frozenset({"mac", "netns"})
+    assert mapper.versioned_nodes() == frozenset({"mac", "netns"})
     assert mapper.get_mac("dum0", MAC) == ["interfaces", "dummy", "dum0", "mac", MAC]
     assert mapper.get_mac_path("dum0") == ["interfaces", "dummy", "dum0", "mac"]
     assert mapper.get_netns("dum0", NETNS) == ["interfaces", "dummy", "dum0", "netns", NETNS]
@@ -101,19 +100,37 @@ def test_v14_capabilities_hide_mac_and_netns():
     assert caps["features"]["mac"]["supported"] is False
     assert caps["features"]["netns"]["supported"] is False
     assert caps["features"]["address"]["supported"] is True
+    assert caps["features"]["address_ipv6_network"]["supported"] is False
 
 
 def test_v15_capabilities_advertise_mac_and_netns():
     caps = DummyInterfaceBuilderMixin(version="1.5").get_capabilities()
     assert caps["features"]["mac"]["supported"] is True
     assert caps["features"]["netns"]["supported"] is True
+    assert caps["features"]["address_ipv6_network"]["supported"] is True
+
+
+@pytest.mark.parametrize("version,allowed", [("1.4", False), ("1.4.3", False), ("1.5", True), (ROLLING, True)])
+def test_address_ipv6_network_reads_the_mapper(version, allowed):
+    """Lab: `set interfaces dummy dum9 address 2001:db8::/64` fails `ip-host`
+    on 1.4 and commits on 1.5 (`interface-address`)."""
+    mapper = get_dummy_mapper(version)
+    assert mapper.address_allows_ipv6_network() is allowed
+    caps = DummyInterfaceBuilderMixin(version=version).get_capabilities()
+    assert caps["features"]["address_ipv6_network"]["supported"] is allowed
+
+
+def test_address_ipv6_network_capability_is_not_a_version_check(monkeypatch):
+    monkeypatch.setattr(DummyInterfaceMapper, "address_allows_ipv6_network", lambda self: True)
+    caps = DummyInterfaceBuilderMixin(version="1.4.3").get_capabilities()
+    assert caps["features"]["address_ipv6_network"]["supported"] is True
 
 
 def test_mac_capability_reads_the_mapper(monkeypatch):
     """A handwritten version check in get_capabilities() would ignore this."""
     monkeypatch.setattr(
         DummyInterfaceMapper,
-        "versioned_interface_nodes",
+        "versioned_nodes",
         lambda self: frozenset(),
     )
     caps = DummyInterfaceBuilderMixin(version="1.5").get_capabilities()
@@ -171,9 +188,7 @@ def test_batch_rejects_mac_on_1_4_without_commit():
 
 def test_modal_gates_mac_and_netns_on_capability():
     text = MODAL.read_text()
-    assert "capabilities?.features.mac?.supported" in text
-    assert "capabilities?.features.netns?.supported" in text
-    assert re.search(r"capabilities\?\.features\.mac\?\.supported && \(", text)
-    assert re.search(r"capabilities\?\.features\.netns\?\.supported && \(", text)
+    assert 'const hasMac = dummySupports(capabilities, "mac")' in text
+    assert 'const hasNetns = dummySupports(capabilities, "netns")' in text
     assert "version_info" not in text
     assert "is_1_5" not in text

@@ -24,11 +24,6 @@ GATED_HANDLERS = {
         "local_route_batch_configure": "require_write_permission",
         "local_route_reorder_rules": "require_write_permission",
     },
-    "as_path_list/as_path_list.py": {
-        "get_as_path_list_config": "require_read_permission",
-        "as_path_list_batch_configure": "require_write_permission",
-        "reorder_as_path_list_rules": "require_write_permission",
-    },
     "policy_list/policy_list.py": {
         "get_capabilities": "require_read_permission",
         "get_config": "require_read_permission",
@@ -64,7 +59,6 @@ GATED_HANDLERS = {
 # through resolve_batch_method, call_comma_batch_op or call_item_batch_op
 DYNAMIC_DISPATCH_FILES = [
     "local_route/local_route.py",
-    "as_path_list/as_path_list.py",
     "policy_list/policy_list.py",
     "route/route.py",
     "prefix_list/prefix_list.py",

@@ -5,7 +5,7 @@
 ``VyOS 1.4.3``. The ``interfaces vxlan`` node.def lists match except for
 ``ipv6 address interface-identifier`` and ``vlan-to-vni <id> description``,
 which exist only on 1.5. Those path methods live on the 1.5 subclass;
-capabilities and builder ops read ``versioned_interface_nodes()``.
+capabilities and builder ops read ``versioned_nodes()``.
 """
 
 import inspect
@@ -219,7 +219,7 @@ def test_v14_string_gets_the_shared_class(version):
     mapper = get_vxlan_mapper(version)
     assert type(mapper) is VxlanMapper
     assert type(CommandMapperRegistry.get_mapper("vxlan", version)) is VxlanMapper
-    assert mapper.versioned_interface_nodes() == frozenset()
+    assert mapper.versioned_nodes() == frozenset()
     assert not hasattr(mapper, "get_ipv6_address_interface_identifier")
     assert not hasattr(mapper, "get_vlan_to_vni_description")
 
@@ -229,7 +229,7 @@ def test_other_strings_get_the_v15_class(version):
     mapper = get_vxlan_mapper(version)
     assert type(mapper) is VxlanMapperV1_5
     assert type(CommandMapperRegistry.get_mapper("vxlan", version)) is VxlanMapperV1_5
-    assert mapper.versioned_interface_nodes() == V15_NODES
+    assert mapper.versioned_nodes() == V15_NODES
     assert mapper.version == version
 
 
@@ -310,6 +310,29 @@ def test_capabilities_turn_on_when_the_1_4_mapper_gains_the_path(monkeypatch):
 def test_node_needs_every_path_method(monkeypatch, removed):
     """A node with a set path but no delete path is not advertised."""
     monkeypatch.delattr(VxlanMapperV1_5, removed)
-    nodes = get_vxlan_mapper(ROLLING).versioned_interface_nodes()
+    nodes = get_vxlan_mapper(ROLLING).versioned_nodes()
     assert len(nodes) == 1
     assert removed.replace("get_", "").replace("_path", "") not in nodes
+
+
+@pytest.mark.parametrize("version", ["1.4.3", "2026.09.23-0027-rolling"])
+def test_capabilities_serve_the_lab_value_lists(version):
+    """`allowed:` lines of `ip|ipv6 source-validation`, `parameters ip df` and the
+    `ipv6 accept-dad` val_help values; the screen reads them from here."""
+    values = VxlanBatchBuilder(version=version).get_capabilities()["values"]
+    assert values == {
+        "source_validation": ["strict", "loose", "disable"],
+        "ipv6_accept_dad": ["0", "1", "2"],
+        "parameters_ip_df": ["set", "unset", "inherit"],
+    }
+    # node.def `help: ... (default: 4789)` on both labs.
+    assert VxlanBatchBuilder(version=version).get_capabilities()["defaults"] == {"port": "4789"}
+
+
+@pytest.mark.parametrize("version, supported", [("1.4.3", False), ("2026.09.23-0027-rolling", True)])
+def test_capabilities_serve_the_address_validator_difference(version, supported):
+    """1.4 validates `address` as ip-host (`2001:db8:5::/64` is rejected); 1.5 as
+    interface-address (it commits; a `/127` network commits on both labs)."""
+    caps = VxlanBatchBuilder(version=version).get_capabilities()
+    assert caps["features"]["address_ipv6_network"]["supported"] is supported
+

@@ -10,12 +10,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { MASKED_SECRET, TelegrafSplunk, serviceMonitoringService } from "@/lib/api/service-monitoring";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 
 interface TelegrafSplunkModalProps {
   open: boolean;
@@ -65,7 +66,7 @@ export function TelegrafSplunkModal({ open, onOpenChange, original, onSuccess }:
       });
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setSubmitting(false);
     }
@@ -78,7 +79,7 @@ export function TelegrafSplunkModal({ open, onOpenChange, original, onSuccess }:
           <DialogTitle>{t("telegraf.configureOutput", { name: "Splunk" })}</DialogTitle>
         </DialogHeader>
 
-        <div className="space-y-4 py-1">
+        <fieldset disabled={submitting} className="space-y-4 py-1 min-w-0">
           <div className="space-y-2">
             <Label htmlFor="splunk-url">{t("common.url")}</Label>
             <Input
@@ -109,14 +110,9 @@ export function TelegrafSplunkModal({ open, onOpenChange, original, onSuccess }:
               {t("telegraf.splunk.skipTlsVerify")}
             </Label>
           </div>
-        </div>
+        </fieldset>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="whitespace-pre-wrap">{error}</span>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={submitting}>

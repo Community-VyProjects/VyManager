@@ -35,6 +35,7 @@ exist only on 1.5; their paths live on the 1.5 subclass.
 from typing import Any, Dict, FrozenSet, List
 
 from ..base import BaseFeatureMapper
+from ..ip_protocols import IP_PROTOCOLS, PROTOCOL_KEYWORDS
 
 
 class NAT66Mapper(BaseFeatureMapper):
@@ -72,17 +73,8 @@ class NAT66Mapper(BaseFeatureMapper):
     # ==================== Allowed values (lab ``allowed:`` lists) ====================
 
     def protocols(self) -> List[str]:
-        """``protocol`` completion on both labs: ``all tcp_udp`` plus list_protocols.sh."""
-        return [
-            "all", "tcp_udp",
-            "ip", "hopopt", "icmp", "igmp", "ggp", "ipencap", "st", "tcp", "egp", "igp",
-            "pup", "udp", "hmp", "xns-idp", "rdp", "iso-tp4", "dccp", "xtp", "ddp",
-            "idpr-cmtp", "ipv6", "ipv6-route", "ipv6-frag", "idrp", "rsvp", "gre", "esp",
-            "ah", "skip", "ipv6-icmp", "ipv6-nonxt", "ipv6-opts", "rspf", "vmtp", "eigrp",
-            "ospf", "ax.25", "ipip", "etherip", "encap", "pim", "ipcomp", "vrrp", "l2tp",
-            "isis", "sctp", "fc", "mobility-header", "udplite", "mpls-in-ip", "manet",
-            "hip", "shim6", "wesp", "rohc", "ethernet", "mptcp",
-        ]
+        """``protocol`` values on both labs: ``all tcp_udp`` plus the shared IP protocol names."""
+        return [*PROTOCOL_KEYWORDS, *IP_PROTOCOLS]
 
     def group_types(self) -> List[str]:
         """Children of a rule's ``source group`` / ``destination group`` (none on 1.4)."""

@@ -1,29 +1,19 @@
-"""Factory for version-specific Salt Minion mappers."""
+"""Factory for the Salt Minion mapper.
+
+The 1.4 subclass holds the paths. The shared class is returned on 1.5, where
+``service salt-minion`` does not exist. A rolling string is 1.5. Only a
+string that contains ``1.4`` is 1.4.
+"""
+
 from ..salt_minion import SaltMinionMapper
 from .v1_4 import SaltMinionMapperV1_4
-from .v1_5 import SaltMinionMapperV1_5
 
 
-def get_salt_minion_mapper(version: str):
-    """Return a version-merged Salt Minion mapper."""
-    base = SaltMinionMapper(version)
-
+def get_salt_minion_mapper(version: str) -> SaltMinionMapper:
+    """Return the 1.4 subclass, or the shared mapper."""
     if "1.4" in version:
-        version_specific = SaltMinionMapperV1_4()
-    else:
-        version_specific = SaltMinionMapperV1_5()
+        return SaltMinionMapperV1_4(version)
+    return SaltMinionMapper(version)
 
-    class MergedMapper:
-        # parse_config must live here. A method on SaltMinionMapper is bound
-        # to `base`, so mapper.version would not fall through on the call.
-        def parse_config(self, full_config):
-            from ..config_parse import parse_config as parse_salt_minion_config
 
-            return parse_salt_minion_config(self, full_config)
-
-        def __getattr__(self, name):
-            if hasattr(version_specific, name):
-                return getattr(version_specific, name)
-            return getattr(base, name)
-
-    return MergedMapper()
+__all__ = ["SaltMinionMapperV1_4", "get_salt_minion_mapper"]

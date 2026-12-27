@@ -1,7 +1,7 @@
 "use client";
 
 import { NONE_SENTINEL } from "@/lib/named-list-select-options";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -21,9 +21,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { AlertCircle, Loader2, Plus, Trash2 } from "lucide-react";
+import { Loader2, Plus, Trash2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import type { Ospfv3Area, Ospfv3AreaRange, Ospfv3Capabilities } from "@/lib/api/ospfv3";
 import {
   ospfv3AreaProblem,
@@ -33,7 +33,7 @@ import {
   type Ospfv3Problem,
   type Ospfv3RangeMode,
 } from "@/lib/api/ospfv3-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { useTranslations } from "next-intl";
 
 interface Ospfv3AreaModalProps {
@@ -55,6 +55,7 @@ function toRange(row: RangeRow): Ospfv3AreaRange {
   return { prefix: row.prefix, advertise: row.mode === "advertise", not_advertise: row.mode === "not-advertise" };
 }
 
+/** Seeded from props on mount; the page remounts it with a new key on every open. */
 export function Ospfv3AreaModal({
   open,
   onOpenChange,
@@ -68,35 +69,22 @@ export function Ospfv3AreaModal({
   const tc = useTranslations("common");
   const isEditMode = !!existingArea;
 
-  const [areaId, setAreaId] = useState("");
-  const [areaType, setAreaType] = useState("");
-  const [noSummary, setNoSummary] = useState(false);
-  const [nssaDefaultOriginate, setNssaDefaultOriginate] = useState(false);
-  const [ranges, setRanges] = useState<RangeRow[]>([]);
+  const [areaId, setAreaId] = useState(existingArea?.area_id ?? "");
+  const [areaType, setAreaType] = useState(existingArea?.area_type ?? "");
+  const [noSummary, setNoSummary] = useState(existingArea?.area_type_no_summary ?? false);
+  const [nssaDefaultOriginate, setNssaDefaultOriginate] = useState(existingArea?.nssa_default_information_originate ?? false);
+  const [ranges, setRanges] = useState<RangeRow[]>(() =>
+    (existingArea?.ranges || []).map((r) => ({ prefix: r.prefix, mode: ospfv3RangeMode(r) })),
+  );
   const [newRangePrefix, setNewRangePrefix] = useState("");
   const [newRangeMode, setNewRangeMode] = useState<Ospfv3RangeMode>("advertise");
-  const [exportList, setExportList] = useState("");
-  const [importList, setImportList] = useState("");
+  const [exportList, setExportList] = useState(existingArea?.export_list ?? "");
+  const [importList, setImportList] = useState(existingArea?.import_list ?? "");
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const areaTypes = capabilities?.features?.areas?.area_types || [];
-
-  useEffect(() => {
-    if (!open) return;
-    const src = existingArea;
-    setAreaId(src?.area_id ?? "");
-    setAreaType(src?.area_type ?? "");
-    setNoSummary(src?.area_type_no_summary ?? false);
-    setNssaDefaultOriginate(src?.nssa_default_information_originate ?? false);
-    setRanges((src?.ranges || []).map((r) => ({ prefix: r.prefix, mode: ospfv3RangeMode(r) })));
-    setExportList(src?.export_list ?? "");
-    setImportList(src?.import_list ?? "");
-    setNewRangePrefix("");
-    setNewRangeMode("advertise");
-    setError(null);
-  }, [open, existingArea]);
 
   const handleClose = () => onOpenChange(false);
 
@@ -150,7 +138,7 @@ export function Ospfv3AreaModal({
       await onSubmit(area);
       handleClose();
     } catch (err: unknown) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setLoading(false);
     }
@@ -183,7 +171,7 @@ export function Ospfv3AreaModal({
           </DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="flex-1 min-h-0 pr-4">
+        <div className="flex-1 min-h-0 overflow-y-auto pr-4">
           <div className="space-y-4 pb-2">
             <div className="space-y-2">
               <Label htmlFor="ospfv3-area-id">{t("fields.areaId")}</Label>
@@ -251,7 +239,7 @@ export function Ospfv3AreaModal({
                   className="flex-1"
                 />
                 {modeSelect("ospfv3-area-range-mode", newRangeMode, setNewRangeMode)}
-                <Button type="button" variant="outline" size="icon" onClick={addRange}>
+                <Button type="button" variant="outline" size="icon" onClick={addRange} aria-label={tc("add")}>
                   <Plus className="h-4 w-4" />
                 </Button>
               </div>
@@ -266,6 +254,7 @@ export function Ospfv3AreaModal({
                         variant="ghost"
                         size="icon"
                         className="h-6 w-6"
+                        aria-label={tc("delete")}
                         onClick={() => setRanges(ranges.filter((_, i) => i !== index))}
                       >
                         <Trash2 className="h-3 w-3" />
@@ -297,14 +286,9 @@ export function Ospfv3AreaModal({
               </div>
             </div>
           </div>
-        </ScrollArea>
+        </div>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={handleClose} disabled={loading}>

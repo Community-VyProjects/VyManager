@@ -3,11 +3,11 @@ VXLAN Batch Builder
 
 Provides all batch operations for VXLAN interface configuration.
 The 1.5-only leaves (ipv6 address interface-identifier, vlan-to-vni
-description) are gated on the mapper's versioned_interface_nodes(), and a gpe
+description) are gated on the mapper's versioned_nodes(), and a gpe
 set on supports_gpe().
 """
 
-from typing import Dict, Any, cast
+from typing import Dict, Any, List, cast
 from vyos_mappers import CommandMapperRegistry
 from vyos_builders.base import BatchBuilder
 from vyos_mappers.vxlan import VxlanMapper
@@ -34,8 +34,11 @@ class VxlanBatchBuilder(BatchBuilder):
     def _mapper(self) -> VxlanMapper:
         return cast(VxlanMapper, self.mappers[self.mapper_key])
 
-    def _require_interface_node(self, node: str) -> None:
-        self._mapper()._require_interface_node(node)
+    def _versioned_path(self, node: str, method: str, *args: str) -> List[str]:
+        """Path of a leaf under a version-only node; ValueError when the device lacks it."""
+        mapper = self._mapper()
+        mapper.require_node(node)
+        return getattr(mapper, method)(*args)
 
     # ========================================================================
     # Interface-level Operations
@@ -235,14 +238,10 @@ class VxlanBatchBuilder(BatchBuilder):
         return self.add_delete(self._mapper().get_ipv6_address_eui64_path(name))
 
     def set_ipv6_address_interface_identifier(self, name: str, value: str) -> "VxlanBatchBuilder":
-        self._require_interface_node("ipv6_address_interface_identifier")
-        path = getattr(self._mapper(), "get_ipv6_address_interface_identifier")(name, value)
-        return self.add_set(path)
+        return self.add_set(self._versioned_path("ipv6_address_interface_identifier", "get_ipv6_address_interface_identifier", name, value))
 
     def delete_ipv6_address_interface_identifier(self, name: str) -> "VxlanBatchBuilder":
-        self._require_interface_node("ipv6_address_interface_identifier")
-        path = getattr(self._mapper(), "get_ipv6_address_interface_identifier_path")(name)
-        return self.add_delete(path)
+        return self.add_delete(self._versioned_path("ipv6_address_interface_identifier", "get_ipv6_address_interface_identifier_path", name))
 
     def set_ipv6_address_no_default_link_local(self, name: str) -> "VxlanBatchBuilder":
         return self.add_set(self._mapper().get_ipv6_address_no_default_link_local_path(name))
@@ -372,27 +371,28 @@ class VxlanBatchBuilder(BatchBuilder):
         return self.add_delete(self._mapper().get_vlan_to_vni_vni_path(name, vlan_id))
 
     def set_vlan_to_vni_description(self, name: str, vlan_id: str, description: str) -> "VxlanBatchBuilder":
-        self._require_interface_node("vlan_to_vni_description")
-        path = getattr(self._mapper(), "get_vlan_to_vni_description")(name, vlan_id, description)
-        return self.add_set(path)
+        return self.add_set(self._versioned_path("vlan_to_vni_description", "get_vlan_to_vni_description", name, vlan_id, description))
 
     def delete_vlan_to_vni_description(self, name: str, vlan_id: str) -> "VxlanBatchBuilder":
-        self._require_interface_node("vlan_to_vni_description")
-        path = getattr(self._mapper(), "get_vlan_to_vni_description_path")(name, vlan_id)
-        return self.add_delete(path)
+        return self.add_delete(self._versioned_path("vlan_to_vni_description", "get_vlan_to_vni_description_path", name, vlan_id))
 
     # ========================================================================
     # Capabilities
     # ========================================================================
 
     def get_capabilities(self) -> Dict[str, Any]:
-        nodes = self._mapper().versioned_interface_nodes()
+        mapper = self._mapper()
+        nodes = mapper.versioned_nodes()
 
         return {
             "version": self.version,
             "features": {
                 "vxlan": {"supported": True, "description": "VXLAN interface configuration"},
                 "address": {"supported": True, "description": "IP address assignment (multi-value)"},
+                "address_ipv6_network": {
+                    "supported": mapper.address_allows_ipv6_network(),
+                    "description": "An IPv6 network address (all-zero host bits) is a valid interface address",
+                },
                 "description": {"supported": True, "description": "Interface description"},
                 "disable": {"supported": True, "description": "Administratively disable interface"},
                 "gpe": {"supported": self._mapper().supports_gpe(), "description": "Generic Protocol Extension (VXLAN-GPE)"},
@@ -420,4 +420,10 @@ class VxlanBatchBuilder(BatchBuilder):
                 "vni": {"supported": True, "description": "Virtual Network Identifier (0-16777214)"},
                 "vrf": {"supported": True, "description": "VRF instance binding"},
             },
+            "values": {
+                "source_validation": mapper.source_validation_values(),
+                "ipv6_accept_dad": mapper.ipv6_accept_dad_values(),
+                "parameters_ip_df": mapper.parameters_ip_df_values(),
+            },
+            "defaults": mapper.default_values(),
         }

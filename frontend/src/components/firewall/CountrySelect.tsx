@@ -12,6 +12,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Search } from "lucide-react";
+import { fromNamedListValue, NONE_SENTINEL } from "@/lib/named-list-select-options";
 import { filterCountries, localizeCountries } from "./countries";
 
 interface CountrySelectProps {
@@ -21,12 +22,10 @@ interface CountrySelectProps {
   id: string;
   /** When set, a first item with this label clears the value (onChange("")). */
   noneLabel?: string;
+  disabled?: boolean;
 }
 
-const NONE = "__none__";
-
-
-export function CountrySelect({ value, onChange, label, id, noneLabel }: CountrySelectProps) {
+export function CountrySelect({ value, onChange, label, id, noneLabel, disabled }: CountrySelectProps) {
   const t = useTranslations("firewallCommon");
   const locale = useLocale();
   const [searchQuery, setSearchQuery] = useState("");
@@ -42,8 +41,9 @@ export function CountrySelect({ value, onChange, label, id, noneLabel }: Country
     <div className="space-y-2">
       <Label htmlFor={id}>{label}</Label>
       <Select
-        value={value ? value.toUpperCase() : noneLabel ? NONE : ""}
-        onValueChange={(next) => onChange(next === NONE ? "" : next)}
+        value={value ? value.toUpperCase() : noneLabel ? NONE_SENTINEL : ""}
+        onValueChange={(next) => onChange(fromNamedListValue(next))}
+        disabled={disabled}
       >
         <SelectTrigger id={id}>
           <SelectValue placeholder={t("countrySelect.placeholderOne")}>
@@ -67,7 +67,7 @@ export function CountrySelect({ value, onChange, label, id, noneLabel }: Country
             </div>
           </div>
           <div className="max-h-[300px] overflow-y-auto">
-            {noneLabel && <SelectItem value={NONE}>{noneLabel}</SelectItem>}
+            {noneLabel && <SelectItem value={NONE_SENTINEL}>{noneLabel}</SelectItem>}
             {filteredCountries.length > 0 ? (
               filteredCountries.map((country) => (
                 <SelectItem key={country.code} value={country.code}>

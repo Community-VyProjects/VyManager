@@ -11,7 +11,7 @@ import {
   VrfCapabilities,
   type VyOSResponse,
 } from "@/lib/api/vrf";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import {
   Dialog,
   DialogContent,
@@ -42,7 +42,7 @@ export function VrfRpkiTab({ vrf, canWrite, onRefresh }: VrfRpkiTabProps) {
   const [confirmError, setConfirmError] = useState<string | null>(null);
   const tc = useTranslations("common");
   const rpki = vrf.rpki;
-  const caches = rpki?.caches ?? [];
+  const caches = rpki?.cache_servers ?? [];
   // A refresh that flips the RPKI node ends the dialog it opened for.
   if (openedFor !== null && openedFor !== Boolean(rpki)) {
     setOpenedFor(null);
@@ -75,7 +75,7 @@ export function VrfRpkiTab({ vrf, canWrite, onRefresh }: VrfRpkiTabProps) {
       setOpenedFor(null);
       onRefresh();
     } catch (e) {
-      setConfirmError((e as ApiError).message || tc("operationFailed"));
+      setConfirmError(caughtMessage(e, tc("operationFailed")));
     } finally {
       setApplying(false);
     }
@@ -121,8 +121,8 @@ export function VrfRpkiTab({ vrf, canWrite, onRefresh }: VrfRpkiTabProps) {
         <Card>
           <CardContent className="p-3 space-y-1.5">
             {caches.map((c) => (
-              <div key={c.name} className="flex items-center justify-between rounded-md border px-3 py-2 text-sm">
-                <span className="font-mono">{c.name}</span>
+              <div key={c.address} className="flex items-center justify-between rounded-md border px-3 py-2 text-sm">
+                <span className="font-mono">{c.address}</span>
                 <span className="text-xs text-muted-foreground font-mono">
                   {c.source_address ? `${c.source_address}:` : ""}{c.port ?? "—"}
                   {c.ssh ? " · ssh" : ""}

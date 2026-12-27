@@ -16,8 +16,7 @@ BACKEND = Path(__file__).resolve().parents[1]
 
 # handler, file, blocking attribute, expected offload count
 OFFLOADED = [
-    ("wireguard_interface_batch", "routers/wireguard/wireguard.py", "execute_batch", 1),
-    ("wireguard_peer_batch", "routers/wireguard/wireguard.py", "execute_batch", 1),
+    ("wireguard_batch", "routers/wireguard/wireguard.py", "execute_batch", 1),
     ("container_batch_configure", "routers/container/container.py", "execute_batch", 1),
     ("console_server_batch_configure", "routers/console_server/console_server.py", "execute_batch", 1),
     ("tftp_server_batch_configure", "routers/tftp_server/tftp_server.py", "execute_batch", 1),
@@ -35,6 +34,7 @@ OFFLOADED = [
 # Same offload, added for the remaining config readers and the batch
 # handlers in those files. Ids include the path so they stay unique.
 REMAINING_OFFLOADED = [
+    ("get_nat_config", "routers/nat/nat.py", "get_full_config", 1),
     ("get_config", "routers/nat64/nat64.py", "get_full_config", 1),
     ("batch_configure", "routers/nat64/nat64.py", "execute_batch", 1),
     ("reorder_nat64_rules", "routers/nat64/nat64.py", "execute_batch", 1),
@@ -61,6 +61,7 @@ REMAINING_OFFLOADED = [
     ("isis_batch_configure", "routers/isis/isis.py", "execute_batch", 1),
     ("get_local_route_config", "routers/local_route/local_route.py", "get_full_config", 1),
     ("local_route_batch_configure", "routers/local_route/local_route.py", "execute_batch", 1),
+    ("local_route_reorder_rules", "routers/local_route/local_route.py", "get_full_config", 1),
     ("local_route_reorder_rules", "routers/local_route/local_route.py", "execute_batch", 1),
     ("get_groups_config", "routers/firewall/groups.py", "get_full_config", 1),
     ("configure_group_batch", "routers/firewall/groups.py", "execute_batch", 1),
@@ -69,6 +70,8 @@ REMAINING_OFFLOADED = [
 # Firewall family batch and reorder. Ids include the path so batch_configure
 # does not collide with the same handler name in other files.
 FIREWALL_FAMILY_OFFLOADED = [
+    ("get_config", "routers/firewall/family.py", "get_full_config", 1),
+    ("reorder_rules", "routers/firewall/family.py", "get_full_config", 1),
     ("batch_configure", "routers/firewall/family.py", "execute_batch", 1),
     ("reorder_rules", "routers/firewall/family.py", "execute_batch", 1),
 ]
@@ -90,6 +93,7 @@ FIREWALL_ZONES_OFFLOADED = [
 FIREWALL_BRIDGE_OFFLOADED = [
     ("configure_bridge_batch", "routers/firewall/bridge.py", "execute_batch", 1),
     ("reorder_bridge_rules", "routers/firewall/bridge.py", "execute_batch", 1),
+    ("get_bridge_config", "routers/firewall/bridge.py", "get_full_config", 1),
 ]
 
 BABEL_OFFLOADED = [
@@ -113,7 +117,7 @@ SURICATA_OFFLOADED = [
 
 CONFIG_SAVE_OFFLOADED = [
     # Save and discard run whole under the router's write lock (#1702).
-    ("save_config", "routers/config/config.py", "_save_boot_config", 1),
+    ("save_config", "routers/config/config.py", "save_boot_config", 1),
     ("discard_config", "routers/config/config.py", "_discard_unsaved", 1),
 ]
 
@@ -140,6 +144,7 @@ IPOE_SERVER_OFFLOADED = [
 POLICY_LIST_OFFLOADED = [
     ("get_config", "routers/policy_list/policy_list.py", "get_full_config", 1),
     ("batch_configure", "routers/policy_list/policy_list.py", "execute_batch", 1),
+    ("reorder_rules", "routers/policy_list/policy_list.py", "get_full_config", 1),
     ("reorder_rules", "routers/policy_list/policy_list.py", "execute_batch", 1),
 ]
 
@@ -223,6 +228,145 @@ CONSOLE_SERVER_OFFLOADED = [
 
 TFTP_SERVER_OFFLOADED = [
     ("get_tftp_server_config", "routers/tftp_server/tftp_server.py", "get_full_config", 1),
+]
+
+NDP_PROXY_OFFLOADED = [
+    ("get_ndp_proxy_config", "routers/ndp_proxy/ndp_proxy.py", "get_full_config", 1),
+]
+
+SLA_OFFLOADED = [
+    ("get_sla_config", "routers/sla/sla.py", "get_full_config", 1),
+]
+
+DHCP_RELAY_OFFLOADED = [
+    ("get_dhcp_relay_config", "routers/dhcp_relay/dhcp_relay.py", "get_full_config", 1),
+    ("get_dhcpv6_relay_config", "routers/dhcpv6_relay/dhcpv6_relay.py", "get_full_config", 1),
+]
+
+SNMP_OFFLOADED = [
+    ("get_snmp_config", "routers/snmp/snmp.py", "get_full_config", 1),
+]
+
+DNS_DYNAMIC_OFFLOADED = [
+    ("get_dns_dynamic_config", "routers/dns_dynamic/dns_dynamic.py", "get_full_config", 1),
+]
+
+MPLS_OFFLOADED = [
+    ("get_mpls_config", "routers/mpls/mpls.py", "get_full_config", 1),
+]
+
+QOS_OFFLOADED = [
+    ("get_qos_config", "routers/qos/qos.py", "get_full_config", 1),
+]
+
+SALT_MINION_OFFLOADED = [
+    ("get_salt_minion_config", "routers/salt_minion/salt_minion.py", "get_full_config", 1),
+]
+
+LLDP_OFFLOADED = [
+    ("get_lldp_config", "routers/lldp/lldp.py", "get_full_config", 1),
+]
+
+MDNS_OFFLOADED = [
+    ("get_mdns_config", "routers/mdns/mdns.py", "get_full_config", 1),
+]
+
+IGMP_PROXY_OFFLOADED = [
+    ("get_igmp_proxy_config", "routers/igmp_proxy/igmp_proxy.py", "get_full_config", 1),
+]
+
+SSH_OFFLOADED = [
+    ("get_ssh_config", "routers/ssh/ssh.py", "get_full_config", 1),
+]
+
+OPENFABRIC_OFFLOADED = [
+    ("get_config", "routers/openfabric/openfabric.py", "get_full_config", 1),
+]
+
+DNS_FORWARDING_OFFLOADED = [
+    ("get_dns_forwarding_config", "routers/dns_forwarding/dns_forwarding.py", "get_full_config", 1),
+]
+
+DHCPV6_SERVER_OFFLOADED = [
+    ("get_dhcpv6_server_config", "routers/dhcpv6_server/dhcpv6_server.py", "get_full_config", 1),
+]
+
+SYSTEM_OFFLOADED = [
+    ("list_archive_files_endpoint", "routers/system/system.py", "get_full_config", 1),
+    ("get_archive_diff", "routers/system/system.py", "get_full_config", 1),
+    ("restore_config", "routers/system/system.py", "get_full_config", 1),
+    ("restore_config", "routers/system/system.py", "load_config_file", 1),
+    ("get_system_config", "routers/system/system.py", "get_full_config", 1),
+    ("system_batch_configure", "routers/system/system.py", "get_full_config", 1),
+    ("system_batch_configure", "routers/system/system.py", "execute_batch", 1),
+    ("reorder_conntrack_rules", "routers/system/system.py", "get_full_config", 1),
+    ("reorder_conntrack_rules", "routers/system/system.py", "execute_batch", 1),
+    ("get_system_info", "routers/system/system.py", "get_full_config", 1),
+]
+
+DUMMY_OFFLOADED = [
+    ("get_config", "routers/interfaces/dummy.py", "get_full_config", 1),
+]
+
+GENEVE_OFFLOADED = [
+    ("get_config", "routers/interfaces/geneve.py", "get_full_config", 1),
+]
+
+L2TPV3_OFFLOADED = [
+    ("get_config", "routers/interfaces/l2tpv3.py", "get_full_config", 1),
+]
+
+TUNNEL_OFFLOADED = [
+    ("get_config", "routers/interfaces/tunnel.py", "get_full_config", 1),
+]
+
+OPENVPN_INTERFACE_OFFLOADED = [
+    ("get_config", "routers/interfaces/openvpn.py", "get_full_config", 1),
+    ("get_export_options", "routers/interfaces/openvpn.py", "get_full_config", 1),
+    ("client_export", "routers/interfaces/openvpn.py", "get_full_config", 1),
+    ("client_export", "routers/interfaces/openvpn.py", "generate", 1),
+]
+
+PPPOE_INTERFACE_OFFLOADED = [
+    ("get_config", "routers/interfaces/pppoe.py", "get_full_config", 1),
+]
+
+PSEUDO_ETHERNET_OFFLOADED = [
+    ("get_config", "routers/interfaces/pseudo_ethernet.py", "get_full_config", 1),
+]
+
+BONDING_OFFLOADED = [
+    ("get_bonding_config", "routers/interfaces/bonding.py", "get_full_config", 1),
+]
+
+BRIDGE_OFFLOADED = [
+    ("get_bridge_config", "routers/interfaces/bridge.py", "get_full_config", 1),
+]
+
+VIRTUAL_ETHERNET_OFFLOADED = [
+    ("get_config", "routers/interfaces/virtual_ethernet.py", "get_full_config", 1),
+]
+
+WIRELESS_OFFLOADED = [
+    ("get_config", "routers/interfaces/wireless.py", "get_full_config", 1),
+]
+
+WWAN_OFFLOADED = [
+    ("get_config", "routers/interfaces/wwan.py", "get_full_config", 1),
+]
+
+ETHERNET_OFFLOADED = [
+    ("get_ethernet_config", "routers/interfaces/ethernet.py", "get_full_config", 1),
+    ("get_ethernet_transceiver", "routers/interfaces/ethernet.py", "show", 1),
+]
+
+VPP_OFFLOADED = [
+    ("get_config", "routers/interfaces/vpp.py", "get_full_config", 1),
+]
+
+CONFIG_SYNC_OFFLOADED = [
+    ("get_config_sync_config", "routers/config_sync/config_sync.py", "get_full_config", 1),
+    ("config_sync_batch_configure", "routers/config_sync/config_sync.py", "execute_batch", 1),
 ]
 
 NHRP_OFFLOADED = [
@@ -321,18 +465,14 @@ CONFIG_OFFLOADED = [
 
 # The last handlers that committed on the event loop.
 LAST_BATCH_OFFLOADED = [
-    ("as_path_list_batch_configure", "routers/as_path_list/as_path_list.py", "execute_batch", 1),
-    ("reorder_as_path_list_rules", "routers/as_path_list/as_path_list.py", "execute_batch", 1),
     ("dhcp_relay_batch_configure", "routers/dhcp_relay/dhcp_relay.py", "execute_batch", 1),
     ("dhcpv6_relay_batch_configure", "routers/dhcpv6_relay/dhcpv6_relay.py", "execute_batch", 1),
     ("dhcpv6_server_batch_configure", "routers/dhcpv6_server/dhcpv6_server.py", "execute_batch", 1),
     ("dns_dynamic_batch_configure", "routers/dns_dynamic/dns_dynamic.py", "execute_batch", 1),
     ("dns_forwarding_batch_configure", "routers/dns_forwarding/dns_forwarding.py", "execute_batch", 1),
     ("igmp_proxy_batch_configure", "routers/igmp_proxy/igmp_proxy.py", "execute_batch", 1),
-    ("configure_bonding_batch", "routers/interfaces/bonding.py", "execute_batch", 1),
-    ("configure_bridge_batch", "routers/interfaces/bridge.py", "execute_batch", 1),
-    ("configure_interface_batch", "routers/interfaces/ethernet.py", "execute_batch", 1),
     ("lldp_batch_configure", "routers/lldp/lldp.py", "execute_batch", 1),
+    ("mdns_batch_configure", "routers/mdns/mdns.py", "execute_batch", 1),
     ("mpls_batch_configure", "routers/mpls/mpls.py", "execute_batch", 1),
     ("ndp_proxy_batch_configure", "routers/ndp_proxy/ndp_proxy.py", "execute_batch", 1),
     ("openfabric_batch_configure", "routers/openfabric/openfabric.py", "execute_batch", 1),
@@ -342,17 +482,20 @@ LAST_BATCH_OFFLOADED = [
     ("sla_batch_configure", "routers/sla/sla.py", "execute_batch", 1),
     ("snmp_batch_configure", "routers/snmp/snmp.py", "execute_batch", 1),
     ("ssh_batch_configure", "routers/ssh/ssh.py", "execute_batch", 1),
-    ("tunnel_batch_configure", "routers/tunnel/tunnel.py", "execute_batch", 1),
 ]
 
 # Interface types whose batch commits inside the shared helper.
 INTERFACE_HELPER_OFFLOADED = [
+    ("configure_bonding_batch", "routers/interfaces/bonding.py", "run_interface_batch", 1),
+    ("configure_bridge_batch", "routers/interfaces/bridge.py", "run_interface_batch", 1),
     ("batch_configure", "routers/interfaces/dummy.py", "run_interface_batch", 1),
+    ("configure_interface_batch", "routers/interfaces/ethernet.py", "run_interface_batch", 1),
     ("batch_configure", "routers/interfaces/geneve.py", "run_interface_batch", 1),
     ("batch_configure", "routers/interfaces/l2tpv3.py", "run_interface_batch", 1),
     ("batch_configure", "routers/interfaces/openvpn.py", "run_interface_batch", 1),
     ("batch_configure", "routers/interfaces/pppoe.py", "run_interface_batch", 1),
     ("batch_configure", "routers/interfaces/pseudo_ethernet.py", "run_interface_batch", 1),
+    ("batch_configure", "routers/interfaces/tunnel.py", "run_interface_batch", 1),
     ("batch_configure", "routers/interfaces/virtual_ethernet.py", "run_interface_batch", 1),
     ("batch_configure", "routers/interfaces/vpp.py", "run_interface_batch", 1),
     ("batch_configure", "routers/interfaces/wireless.py", "run_interface_batch", 1),
@@ -428,8 +571,8 @@ def test_named_config_handler_reads_config_off_the_event_loop(name, rel, attr, c
 
 @pytest.mark.parametrize(
     "name,rel,attr,count",
-    REMAINING_OFFLOADED + FIREWALL_FAMILY_OFFLOADED + FIREWALL_FLOWTABLES_OFFLOADED + FIREWALL_ZONES_OFFLOADED + FIREWALL_BRIDGE_OFFLOADED + BABEL_OFFLOADED + BGP_OFFLOADED + CONNTRACK_SYNC_OFFLOADED + SURICATA_OFFLOADED + CONFIG_SAVE_OFFLOADED + HTTPS_OFFLOADED + OSPF_OFFLOADED + IPOE_SERVER_OFFLOADED + POLICY_LIST_OFFLOADED + SEGMENT_ROUTING_OFFLOADED + STATIC_ROUTES_OFFLOADED + VRF_OFFLOADED + POWER_OFFLOADED + BFD_OFFLOADED + WIREGUARD_OFFLOADED + RIP_OFFLOADED + CONSOLE_SERVER_OFFLOADED + CONTAINER_OFFLOADED + TFTP_SERVER_OFFLOADED + NHRP_OFFLOADED + RPKI_OFFLOADED + SERVICE_MONITORING_OFFLOADED + BROADCAST_RELAY_OFFLOADED + NTP_OFFLOADED + PPPOE_SERVER_OFFLOADED + VXLAN_OFFLOADED + FAILOVER_OFFLOADED + FIREWALL_GLOBAL_OPTIONS_OFFLOADED + ROUTE_POLICY_OFFLOADED + PKI_OFFLOADED + OSPFV3_OFFLOADED + RIPNG_OFFLOADED + PIM_OFFLOADED + PIM6_OFFLOADED + PREFIX_LIST_OFFLOADED + ACCESS_LIST_OFFLOADED + ROUTE_MAP_OFFLOADED + TRAFFIC_ENGINEERING_OFFLOADED,
-    ids=[f"{row[1]}:{row[0]}:{row[2]}" for row in REMAINING_OFFLOADED + FIREWALL_FAMILY_OFFLOADED + FIREWALL_FLOWTABLES_OFFLOADED + FIREWALL_ZONES_OFFLOADED + FIREWALL_BRIDGE_OFFLOADED + BABEL_OFFLOADED + BGP_OFFLOADED + CONNTRACK_SYNC_OFFLOADED + SURICATA_OFFLOADED + CONFIG_SAVE_OFFLOADED + HTTPS_OFFLOADED + OSPF_OFFLOADED + IPOE_SERVER_OFFLOADED + POLICY_LIST_OFFLOADED + SEGMENT_ROUTING_OFFLOADED + STATIC_ROUTES_OFFLOADED + VRF_OFFLOADED + POWER_OFFLOADED + BFD_OFFLOADED + WIREGUARD_OFFLOADED + RIP_OFFLOADED + CONSOLE_SERVER_OFFLOADED + CONTAINER_OFFLOADED + TFTP_SERVER_OFFLOADED + NHRP_OFFLOADED + RPKI_OFFLOADED + SERVICE_MONITORING_OFFLOADED + BROADCAST_RELAY_OFFLOADED + NTP_OFFLOADED + PPPOE_SERVER_OFFLOADED + VXLAN_OFFLOADED + FAILOVER_OFFLOADED + FIREWALL_GLOBAL_OPTIONS_OFFLOADED + ROUTE_POLICY_OFFLOADED + PKI_OFFLOADED + OSPFV3_OFFLOADED + RIPNG_OFFLOADED + PIM_OFFLOADED + PIM6_OFFLOADED + PREFIX_LIST_OFFLOADED + ACCESS_LIST_OFFLOADED + ROUTE_MAP_OFFLOADED + TRAFFIC_ENGINEERING_OFFLOADED],
+    REMAINING_OFFLOADED + FIREWALL_FAMILY_OFFLOADED + FIREWALL_FLOWTABLES_OFFLOADED + FIREWALL_ZONES_OFFLOADED + FIREWALL_BRIDGE_OFFLOADED + BABEL_OFFLOADED + BGP_OFFLOADED + CONNTRACK_SYNC_OFFLOADED + SURICATA_OFFLOADED + CONFIG_SAVE_OFFLOADED + HTTPS_OFFLOADED + OSPF_OFFLOADED + IPOE_SERVER_OFFLOADED + POLICY_LIST_OFFLOADED + SEGMENT_ROUTING_OFFLOADED + STATIC_ROUTES_OFFLOADED + VRF_OFFLOADED + POWER_OFFLOADED + BFD_OFFLOADED + WIREGUARD_OFFLOADED + RIP_OFFLOADED + CONSOLE_SERVER_OFFLOADED + CONTAINER_OFFLOADED + TFTP_SERVER_OFFLOADED + NDP_PROXY_OFFLOADED + SLA_OFFLOADED + DHCP_RELAY_OFFLOADED + SNMP_OFFLOADED + DNS_DYNAMIC_OFFLOADED + MPLS_OFFLOADED + NHRP_OFFLOADED + RPKI_OFFLOADED + SERVICE_MONITORING_OFFLOADED + BROADCAST_RELAY_OFFLOADED + NTP_OFFLOADED + PPPOE_SERVER_OFFLOADED + VXLAN_OFFLOADED + FAILOVER_OFFLOADED + FIREWALL_GLOBAL_OPTIONS_OFFLOADED + ROUTE_POLICY_OFFLOADED + PKI_OFFLOADED + OSPFV3_OFFLOADED + RIPNG_OFFLOADED + PIM_OFFLOADED + PIM6_OFFLOADED + PREFIX_LIST_OFFLOADED + ACCESS_LIST_OFFLOADED + ROUTE_MAP_OFFLOADED + TRAFFIC_ENGINEERING_OFFLOADED + QOS_OFFLOADED + SALT_MINION_OFFLOADED + LLDP_OFFLOADED + MDNS_OFFLOADED + IGMP_PROXY_OFFLOADED + SSH_OFFLOADED + OPENFABRIC_OFFLOADED + DNS_FORWARDING_OFFLOADED + DHCPV6_SERVER_OFFLOADED + SYSTEM_OFFLOADED + DUMMY_OFFLOADED + GENEVE_OFFLOADED + L2TPV3_OFFLOADED + TUNNEL_OFFLOADED + OPENVPN_INTERFACE_OFFLOADED + PPPOE_INTERFACE_OFFLOADED + PSEUDO_ETHERNET_OFFLOADED + BONDING_OFFLOADED + BRIDGE_OFFLOADED + VIRTUAL_ETHERNET_OFFLOADED + WIRELESS_OFFLOADED + WWAN_OFFLOADED + ETHERNET_OFFLOADED + VPP_OFFLOADED + CONFIG_SYNC_OFFLOADED,
+    ids=[f"{row[1]}:{row[0]}:{row[2]}" for row in REMAINING_OFFLOADED + FIREWALL_FAMILY_OFFLOADED + FIREWALL_FLOWTABLES_OFFLOADED + FIREWALL_ZONES_OFFLOADED + FIREWALL_BRIDGE_OFFLOADED + BABEL_OFFLOADED + BGP_OFFLOADED + CONNTRACK_SYNC_OFFLOADED + SURICATA_OFFLOADED + CONFIG_SAVE_OFFLOADED + HTTPS_OFFLOADED + OSPF_OFFLOADED + IPOE_SERVER_OFFLOADED + POLICY_LIST_OFFLOADED + SEGMENT_ROUTING_OFFLOADED + STATIC_ROUTES_OFFLOADED + VRF_OFFLOADED + POWER_OFFLOADED + BFD_OFFLOADED + WIREGUARD_OFFLOADED + RIP_OFFLOADED + CONSOLE_SERVER_OFFLOADED + CONTAINER_OFFLOADED + TFTP_SERVER_OFFLOADED + NDP_PROXY_OFFLOADED + SLA_OFFLOADED + DHCP_RELAY_OFFLOADED + SNMP_OFFLOADED + DNS_DYNAMIC_OFFLOADED + MPLS_OFFLOADED + NHRP_OFFLOADED + RPKI_OFFLOADED + SERVICE_MONITORING_OFFLOADED + BROADCAST_RELAY_OFFLOADED + NTP_OFFLOADED + PPPOE_SERVER_OFFLOADED + VXLAN_OFFLOADED + FAILOVER_OFFLOADED + FIREWALL_GLOBAL_OPTIONS_OFFLOADED + ROUTE_POLICY_OFFLOADED + PKI_OFFLOADED + OSPFV3_OFFLOADED + RIPNG_OFFLOADED + PIM_OFFLOADED + PIM6_OFFLOADED + PREFIX_LIST_OFFLOADED + ACCESS_LIST_OFFLOADED + ROUTE_MAP_OFFLOADED + TRAFFIC_ENGINEERING_OFFLOADED + QOS_OFFLOADED + SALT_MINION_OFFLOADED + LLDP_OFFLOADED + MDNS_OFFLOADED + IGMP_PROXY_OFFLOADED + SSH_OFFLOADED + OPENFABRIC_OFFLOADED + DNS_FORWARDING_OFFLOADED + DHCPV6_SERVER_OFFLOADED + SYSTEM_OFFLOADED + DUMMY_OFFLOADED + GENEVE_OFFLOADED + L2TPV3_OFFLOADED + TUNNEL_OFFLOADED + OPENVPN_INTERFACE_OFFLOADED + PPPOE_INTERFACE_OFFLOADED + PSEUDO_ETHERNET_OFFLOADED + BONDING_OFFLOADED + BRIDGE_OFFLOADED + VIRTUAL_ETHERNET_OFFLOADED + WIRELESS_OFFLOADED + WWAN_OFFLOADED + ETHERNET_OFFLOADED + VPP_OFFLOADED + CONFIG_SYNC_OFFLOADED],
 )
 def test_remaining_config_io_runs_off_the_event_loop(name, rel, attr, count):
     handler = _handler(BACKEND / rel, name)
@@ -729,7 +872,6 @@ def _handler_names(exc):
 VALUE_ERROR_SCOPED = [
     ("batch_configure", "routers/load_balancing/load_balancing.py"),
     ("local_route_batch_configure", "routers/local_route/local_route.py"),
-    ("local_route_reorder_rules", "routers/local_route/local_route.py"),
     ("configure_group_batch", "routers/firewall/groups.py"),
 ]
 
@@ -741,6 +883,10 @@ FIREWALL_FAMILY_VALUE_ERROR = [
 FIREWALL_BRIDGE_VALUE_ERROR = [
     ("configure_bridge_batch", "routers/firewall/bridge.py"),
     ("reorder_bridge_rules", "routers/firewall/bridge.py"),
+]
+
+FIREWALL_FLOWTABLES_VALUE_ERROR = [
+    ("batch_configure_flowtable", "routers/firewall/flowtables.py"),
 ]
 
 BABEL_VALUE_ERROR = [
@@ -765,6 +911,10 @@ OSPF_VALUE_ERROR = [
 
 OSPFV3_VALUE_ERROR = [
     ("ospfv3_batch_configure", "routers/ospfv3/ospfv3.py"),
+]
+
+SNMP_VALUE_ERROR = [
+    ("snmp_batch_configure", "routers/snmp/snmp.py"),
 ]
 
 L2TP_VALUE_ERROR = [
@@ -802,6 +952,11 @@ PIM_VALUE_ERROR = [
 
 PIM6_VALUE_ERROR = [
     ("pim6_batch_configure", "routers/pim6/pim6.py"),
+]
+
+POLICY_LIST_VALUE_ERROR = [
+    ("batch_configure", "routers/policy_list/policy_list.py"),
+    ("reorder_rules", "routers/policy_list/policy_list.py"),
 ]
 
 PREFIX_LIST_VALUE_ERROR = [
@@ -847,6 +1002,46 @@ NTP_VALUE_ERROR = [
     ("ntp_batch_configure", "routers/ntp/ntp.py"),
 ]
 
+SALT_MINION_VALUE_ERROR = [
+    ("salt_minion_batch_configure", "routers/salt_minion/salt_minion.py"),
+]
+
+LLDP_VALUE_ERROR = [
+    ("lldp_batch_configure", "routers/lldp/lldp.py"),
+]
+
+MDNS_VALUE_ERROR = [
+    ("mdns_batch_configure", "routers/mdns/mdns.py"),
+]
+
+SSH_VALUE_ERROR = [
+    ("ssh_batch_configure", "routers/ssh/ssh.py"),
+]
+
+OPENFABRIC_VALUE_ERROR = [
+    ("openfabric_batch_configure", "routers/openfabric/openfabric.py"),
+]
+
+DNS_FORWARDING_VALUE_ERROR = [
+    ("dns_forwarding_batch_configure", "routers/dns_forwarding/dns_forwarding.py"),
+]
+
+NHRP_VALUE_ERROR = [
+    ("nhrp_batch_configure", "routers/nhrp/nhrp.py"),
+]
+
+DHCPV6_SERVER_VALUE_ERROR = [
+    ("dhcpv6_server_batch_configure", "routers/dhcpv6_server/dhcpv6_server.py"),
+]
+
+CONFIG_SYNC_VALUE_ERROR = [
+    ("config_sync_batch_configure", "routers/config_sync/config_sync.py"),
+]
+
+QOS_VALUE_ERROR = [
+    ("qos_batch_configure", "routers/qos/qos.py"),
+]
+
 PPPOE_SERVER_VALUE_ERROR = [
     ("pppoe_batch_configure", "routers/pppoe_server/pppoe_server.py"),
 ]
@@ -871,11 +1066,31 @@ PKI_VALUE_ERROR = [
     ("pki_batch_configure", "routers/pki/pki.py"),
 ]
 
+BFD_VALUE_ERROR = [
+    ("bfd_batch_configure", "routers/bfd/bfd.py"),
+]
+
+IGMP_PROXY_VALUE_ERROR = [
+    ("igmp_proxy_batch_configure", "routers/igmp_proxy/igmp_proxy.py"),
+]
+
+SEGMENT_ROUTING_VALUE_ERROR = [
+    ("segment_routing_batch_configure", "routers/segment_routing/segment_routing.py"),
+]
+
+MPLS_VALUE_ERROR = [
+    ("mpls_batch_configure", "routers/mpls/mpls.py"),
+]
+
+ISIS_VALUE_ERROR = [
+    ("isis_batch_configure", "routers/isis/isis.py"),
+]
+
 
 @pytest.mark.parametrize(
     "name,rel",
-    VALUE_ERROR_SCOPED + FIREWALL_FAMILY_VALUE_ERROR + FIREWALL_BRIDGE_VALUE_ERROR + BABEL_VALUE_ERROR + BGP_VALUE_ERROR + SURICATA_VALUE_ERROR + HTTPS_VALUE_ERROR + OSPF_VALUE_ERROR + IPOE_SERVER_VALUE_ERROR + L2TP_VALUE_ERROR + NAT66_VALUE_ERROR + STATIC_ROUTES_VALUE_ERROR + VRF_VALUE_ERROR + RIP_VALUE_ERROR + CONNTRACK_SYNC_VALUE_ERROR + FIREWALL_ZONES_VALUE_ERROR + CONTAINER_VALUE_ERROR + RPKI_VALUE_ERROR + SERVICE_MONITORING_VALUE_ERROR + NTP_VALUE_ERROR + PPPOE_SERVER_VALUE_ERROR + VXLAN_VALUE_ERROR + FAILOVER_VALUE_ERROR + FIREWALL_GLOBAL_OPTIONS_VALUE_ERROR + ROUTE_POLICY_VALUE_ERROR + PKI_VALUE_ERROR + OSPFV3_VALUE_ERROR + RIPNG_VALUE_ERROR + PIM_VALUE_ERROR + PIM6_VALUE_ERROR + PREFIX_LIST_VALUE_ERROR + ACCESS_LIST_VALUE_ERROR + ROUTE_MAP_VALUE_ERROR + TRAFFIC_ENGINEERING_VALUE_ERROR,
-    ids=[f"{row[1]}:{row[0]}" for row in VALUE_ERROR_SCOPED + FIREWALL_FAMILY_VALUE_ERROR + FIREWALL_BRIDGE_VALUE_ERROR + BABEL_VALUE_ERROR + BGP_VALUE_ERROR + SURICATA_VALUE_ERROR + HTTPS_VALUE_ERROR + OSPF_VALUE_ERROR + IPOE_SERVER_VALUE_ERROR + L2TP_VALUE_ERROR + NAT66_VALUE_ERROR + STATIC_ROUTES_VALUE_ERROR + VRF_VALUE_ERROR + RIP_VALUE_ERROR + CONNTRACK_SYNC_VALUE_ERROR + FIREWALL_ZONES_VALUE_ERROR + CONTAINER_VALUE_ERROR + RPKI_VALUE_ERROR + SERVICE_MONITORING_VALUE_ERROR + NTP_VALUE_ERROR + PPPOE_SERVER_VALUE_ERROR + VXLAN_VALUE_ERROR + FAILOVER_VALUE_ERROR + FIREWALL_GLOBAL_OPTIONS_VALUE_ERROR + ROUTE_POLICY_VALUE_ERROR + PKI_VALUE_ERROR + OSPFV3_VALUE_ERROR + RIPNG_VALUE_ERROR + PIM_VALUE_ERROR + PIM6_VALUE_ERROR + PREFIX_LIST_VALUE_ERROR + ACCESS_LIST_VALUE_ERROR + ROUTE_MAP_VALUE_ERROR + TRAFFIC_ENGINEERING_VALUE_ERROR],
+    VALUE_ERROR_SCOPED + FIREWALL_FAMILY_VALUE_ERROR + FIREWALL_BRIDGE_VALUE_ERROR + FIREWALL_FLOWTABLES_VALUE_ERROR + BABEL_VALUE_ERROR + BGP_VALUE_ERROR + SURICATA_VALUE_ERROR + HTTPS_VALUE_ERROR + OSPF_VALUE_ERROR + IPOE_SERVER_VALUE_ERROR + L2TP_VALUE_ERROR + NAT66_VALUE_ERROR + STATIC_ROUTES_VALUE_ERROR + VRF_VALUE_ERROR + RIP_VALUE_ERROR + CONNTRACK_SYNC_VALUE_ERROR + FIREWALL_ZONES_VALUE_ERROR + CONTAINER_VALUE_ERROR + RPKI_VALUE_ERROR + SERVICE_MONITORING_VALUE_ERROR + NTP_VALUE_ERROR + PPPOE_SERVER_VALUE_ERROR + VXLAN_VALUE_ERROR + FAILOVER_VALUE_ERROR + FIREWALL_GLOBAL_OPTIONS_VALUE_ERROR + ROUTE_POLICY_VALUE_ERROR + PKI_VALUE_ERROR + OSPFV3_VALUE_ERROR + RIPNG_VALUE_ERROR + PIM_VALUE_ERROR + PIM6_VALUE_ERROR + PREFIX_LIST_VALUE_ERROR + ACCESS_LIST_VALUE_ERROR + ROUTE_MAP_VALUE_ERROR + TRAFFIC_ENGINEERING_VALUE_ERROR + SNMP_VALUE_ERROR + QOS_VALUE_ERROR + SALT_MINION_VALUE_ERROR + LLDP_VALUE_ERROR + MDNS_VALUE_ERROR + SSH_VALUE_ERROR + OPENFABRIC_VALUE_ERROR + DNS_FORWARDING_VALUE_ERROR + NHRP_VALUE_ERROR + DHCPV6_SERVER_VALUE_ERROR + CONFIG_SYNC_VALUE_ERROR + POLICY_LIST_VALUE_ERROR + BFD_VALUE_ERROR + IGMP_PROXY_VALUE_ERROR + SEGMENT_ROUTING_VALUE_ERROR + MPLS_VALUE_ERROR + ISIS_VALUE_ERROR,
+    ids=[f"{row[1]}:{row[0]}" for row in VALUE_ERROR_SCOPED + FIREWALL_FAMILY_VALUE_ERROR + FIREWALL_BRIDGE_VALUE_ERROR + FIREWALL_FLOWTABLES_VALUE_ERROR + BABEL_VALUE_ERROR + BGP_VALUE_ERROR + SURICATA_VALUE_ERROR + HTTPS_VALUE_ERROR + OSPF_VALUE_ERROR + IPOE_SERVER_VALUE_ERROR + L2TP_VALUE_ERROR + NAT66_VALUE_ERROR + STATIC_ROUTES_VALUE_ERROR + VRF_VALUE_ERROR + RIP_VALUE_ERROR + CONNTRACK_SYNC_VALUE_ERROR + FIREWALL_ZONES_VALUE_ERROR + CONTAINER_VALUE_ERROR + RPKI_VALUE_ERROR + SERVICE_MONITORING_VALUE_ERROR + NTP_VALUE_ERROR + PPPOE_SERVER_VALUE_ERROR + VXLAN_VALUE_ERROR + FAILOVER_VALUE_ERROR + FIREWALL_GLOBAL_OPTIONS_VALUE_ERROR + ROUTE_POLICY_VALUE_ERROR + PKI_VALUE_ERROR + OSPFV3_VALUE_ERROR + RIPNG_VALUE_ERROR + PIM_VALUE_ERROR + PIM6_VALUE_ERROR + PREFIX_LIST_VALUE_ERROR + ACCESS_LIST_VALUE_ERROR + ROUTE_MAP_VALUE_ERROR + TRAFFIC_ENGINEERING_VALUE_ERROR + SNMP_VALUE_ERROR + QOS_VALUE_ERROR + SALT_MINION_VALUE_ERROR + LLDP_VALUE_ERROR + MDNS_VALUE_ERROR + SSH_VALUE_ERROR + OPENFABRIC_VALUE_ERROR + DNS_FORWARDING_VALUE_ERROR + NHRP_VALUE_ERROR + DHCPV6_SERVER_VALUE_ERROR + CONFIG_SYNC_VALUE_ERROR + POLICY_LIST_VALUE_ERROR + BFD_VALUE_ERROR + IGMP_PROXY_VALUE_ERROR + SEGMENT_ROUTING_VALUE_ERROR + MPLS_VALUE_ERROR + ISIS_VALUE_ERROR],
 )
 def test_value_error_does_not_wrap_execute_batch(name, rel):
     """A missing leaf is HTTP 400. An empty batch ValueError stays a 500."""

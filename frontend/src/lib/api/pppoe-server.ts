@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import type { ApiError } from "@/lib/types/api";
+import { throwIfFailed } from "@/lib/api-error";
 import {
   advancedOps,
   authOps,
@@ -247,11 +247,10 @@ export function labelFactorValid(factor: number | undefined): boolean {
 }
 
 /** A label priority the table accepts: an integer inside the column range. */
-export function labelPriorityValid(priority: number | undefined): boolean {
-  const value = priority ?? DEFAULT_LABEL_PRIORITY;
-  return Number.isInteger(value)
-    && value >= PPPOE_LABEL_LIMITS.priorityMin
-    && value <= PPPOE_LABEL_LIMITS.priorityMax;
+export function labelPriorityValid(priority: number): boolean {
+  return Number.isInteger(priority)
+    && priority >= PPPOE_LABEL_LIMITS.priorityMin
+    && priority <= PPPOE_LABEL_LIMITS.priorityMax;
 }
 
 export interface PPPoESessionLabelDefinition {
@@ -345,13 +344,14 @@ class PPPoEServerService {
     });
   }
 
+  /** Active sessions from one device read; without `limit` every session (as the live stream sends). */
   async getSessions(
-    limit = 500,
+    limit?: number,
     offset = 0,
     filters: Record<string, string | number | undefined> = {},
   ): Promise<PPPoESessionsResponse> {
     return apiClient.get<PPPoESessionsResponse>("/vyos/pppoe-server/sessions", {
-      limit: String(limit),
+      ...(limit === undefined ? {} : { limit: String(limit) }),
       offset: String(offset),
       ...Object.fromEntries(
         Object.entries(filters).filter(([, value]) => value !== undefined && value !== ""),
@@ -359,19 +359,18 @@ class PPPoEServerService {
     });
   }
 
+  /** Clears one session; a refused reset (`success: false`) throws its error as an ApiError. */
   async resetSession(username: string): Promise<VyOSResponse> {
-    return apiClient.post<VyOSResponse>(
+    const result = await apiClient.post<VyOSResponse>(
       `/vyos/pppoe-server/sessions/${encodeURIComponent(username)}/reset`,
     );
-  }
-
-  private async refreshConfig(): Promise<VyOSResponse> {
-    return apiClient.post("/vyos/config/refresh");
+    return throwIfFailed(result);
   }
 
   /**
-   * Commit one batch; a rejected commit throws its error as an ApiError. A
-   * draft that changed nothing has nothing to send, so no POST is made.
+   * Commit one batch; a rejected commit throws its error as an ApiError. A draft that changed
+   * nothing has nothing to send, so no POST is made. The page reloads the config with
+   * `getConfig(true)` after every save, so no cache refresh here.
    */
   async batchConfigure(itemName: string, operations: BatchOperation[]): Promise<VyOSResponse> {
     if (operations.length === 0) return { success: true };
@@ -379,15 +378,7 @@ class PPPoEServerService {
       item_name: itemName,
       operations,
     });
-    if (!result.success) throw { message: result.error || "" } as ApiError;
-    // The commit landed; a failed cache refresh must not report it as failed.
-    // The page reloads the config after every save anyway.
-    try {
-      await this.refreshConfig();
-    } catch {
-      // ignored on purpose
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   async updateGeneralSettings(current: PPPoEConfigResponse, draft: PPPoEGeneralDraft): Promise<VyOSResponse> {

@@ -127,8 +127,10 @@ Once these prerequisites are satisfied, proceed with your preferred installation
 Run the following command as **root** or a user with `sudo` privileges:
 
 ```bash
-wget https://raw.githubusercontent.com/Community-VyProjects/VyManager/beta/install.sh && bash install.sh
+wget https://raw.githubusercontent.com/Community-VyProjects/VyManager/beta/install.sh && sudo bash install.sh --defaults
 ```
+
+With `--defaults` the script uses its default ports and database user, generates the secrets, and takes `http://<host address>:3000` as the URL. It asks for the URL only when it cannot detect the host address. Leave the flag off to be asked for each value.
 
 The script will:
 - Check for Docker & Docker Compose, install them if missing.
@@ -146,8 +148,12 @@ Run VyManager on the router it manages. Save the script, read it, then run it as
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Community-VyProjects/VyManager/beta/install-vyos.sh -o install-vyos.sh
 less install-vyos.sh
-vbash install-vyos.sh
+vbash install-vyos.sh --defaults
 ```
+
+With `--defaults` the script takes every value it detected or has a default for, prints the list of `set` commands, and asks yes or no before it commits. A value it cannot detect is still asked. Leave the flag off to be asked for each value.
+
+On a router with nothing set up yet, it also sets up the internet port and a home network: see [A router with nothing set up](https://docs.vyprojects.org/getting-started/install-vyos#a-router-with-nothing-set-up).
 
 Details (prompts, dest NAT, WAN warning): [On-box VyOS install](https://docs.vyprojects.org/getting-started/install-vyos).
 
@@ -324,7 +330,7 @@ If your VyOS routers use certificates signed by a private CA, you can add your C
    ```
 
 > [!NOTE]  
-> All `.crt` files in that directory will be automatically imported on startup.
+> All `.crt` files in that directory will be automatically imported on startup. The backend runs as uid 1000, so the directory and the files must be readable by it (`chmod 755 certs && chmod 644 certs/*.crt`).
 
 ---
 

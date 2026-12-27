@@ -119,20 +119,21 @@ def test_network_and_aggregate_follow_the_lab_afis(version):
     mapper = get_bgp_mapper(version)
     for afi in mapper.address_families():
         children = NETWORK_CHILDREN.get(afi, set())
+        prefix = "2001:db8::/32" if afi.startswith("ipv6") else "10.0.0.0/8"
         if afi in NETWORK_CHILDREN:
-            assert mapper.get_af_network(afi, "10.0.0.0/8")[-2:] == ["network", "10.0.0.0/8"]
-            assert mapper.get_af_network_delete(afi, "10.0.0.0/8")[-1] == "10.0.0.0/8"
+            assert mapper.get_af_network(afi, prefix)[-2:] == ["network", prefix]
+            assert mapper.get_af_network_delete(afi, prefix)[-1] == prefix
         else:
             with pytest.raises(ValueError, match="not supported"):
-                mapper.get_af_network(afi, "10.0.0.0/8")
+                mapper.get_af_network(afi, prefix)
             with pytest.raises(ValueError, match="not supported"):
-                mapper.get_af_network_delete(afi, "10.0.0.0/8")
+                mapper.get_af_network_delete(afi, prefix)
         for child, call in [
-            ("route-map", lambda: mapper.get_af_network_route_map(afi, "10.0.0.0/8", "RM")),
-            ("backdoor", lambda: mapper.get_af_network_backdoor(afi, "10.0.0.0/8")),
-            ("path-limit", lambda: mapper.get_af_network_path_limit(afi, "10.0.0.0/8", "1")),
-            ("label", lambda: mapper.get_af_network_label(afi, "10.0.0.0/8", "16")),
-            ("rd", lambda: mapper.get_af_network_rd(afi, "10.0.0.0/8", "1:1")),
+            ("route-map", lambda: mapper.get_af_network_route_map(afi, prefix, "RM")),
+            ("backdoor", lambda: mapper.get_af_network_backdoor(afi, prefix)),
+            ("path-limit", lambda: mapper.get_af_network_path_limit(afi, prefix, "1")),
+            ("label", lambda: mapper.get_af_network_label(afi, prefix, "16")),
+            ("rd", lambda: mapper.get_af_network_rd(afi, prefix, "1:1")),
         ]:
             if child in children:
                 assert child in call()
@@ -140,11 +141,11 @@ def test_network_and_aggregate_follow_the_lab_afis(version):
                 with pytest.raises(ValueError, match="not supported"):
                     call()
         aggregate = [
-            lambda: mapper.get_af_aggregate_address(afi, "10.0.0.0/8"),
-            lambda: mapper.get_af_aggregate_address_as_set(afi, "10.0.0.0/8"),
-            lambda: mapper.get_af_aggregate_address_summary_only(afi, "10.0.0.0/8"),
-            lambda: mapper.get_af_aggregate_address_route_map(afi, "10.0.0.0/8", "RM"),
-            lambda: mapper.get_af_aggregate_address_delete(afi, "10.0.0.0/8"),
+            lambda: mapper.get_af_aggregate_address(afi, prefix),
+            lambda: mapper.get_af_aggregate_address_as_set(afi, prefix),
+            lambda: mapper.get_af_aggregate_address_summary_only(afi, prefix),
+            lambda: mapper.get_af_aggregate_address_route_map(afi, prefix, "RM"),
+            lambda: mapper.get_af_aggregate_address_delete(afi, prefix),
         ]
         for call in aggregate:
             if afi in AGGREGATE_AFIS:

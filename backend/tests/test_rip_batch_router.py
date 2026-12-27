@@ -120,7 +120,8 @@ def test_batch_short_value_is_400(client, op, value, count):
 
 @pytest.mark.parametrize("op, detail", [
     ("no_such_op", "Unknown operation: no_such_op"),
-    ("_mapper", "Invalid operation: _mapper"),
+    ("m", "Unknown operation: m"),
+    ("_private", "Invalid operation: _private"),
     ("get_capabilities", "Invalid operation: get_capabilities"),
 ])
 def test_batch_unknown_op_is_400(client, op, detail):
@@ -215,3 +216,16 @@ def test_routes_check_the_rip_permission(monkeypatch, method, path, kind):
     resp = getattr(TestClient(app), method)(path, **kwargs)
     assert resp.status_code == 403, resp.text
     assert seen == [(kind, FeatureGroup.RIP)]
+
+
+@pytest.mark.parametrize("operation", [
+    {"op": "set_interface", "value": "eth 0"},
+    {"op": "delete_interface", "value": "eth'0"},
+])
+def test_bad_interface_name_is_400(client, operation):
+    """The mapper refuses a name that cannot be one CLI word; nothing commits."""
+    test_client, executed = client
+    resp = _post(test_client, [{"op": "set_network", "value": "10.0.0.0/8"}, operation])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "interface must be an interface name"
+    assert executed == []

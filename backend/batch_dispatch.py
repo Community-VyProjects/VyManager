@@ -27,15 +27,17 @@ INTERNAL_BUILDER_METHODS: FrozenSet[str] = frozenset({
 })
 
 
+def internal_builder_methods(builder: Any) -> FrozenSet[str]:
+    """Names a builder (class or instance) exposes that are never batch ops."""
+    extra = getattr(builder, "_INTERNAL_BUILDER_METHODS", None)
+    return INTERNAL_BUILDER_METHODS | frozenset(extra) if extra else INTERNAL_BUILDER_METHODS
+
+
 def resolve_batch_method(builder: Any, op: str) -> Callable[..., Any]:
     """Return builder.op if it is a public callable, else HTTP 400."""
     if not isinstance(op, str) or not op or op.startswith("_"):
         raise HTTPException(status_code=400, detail=f"Invalid operation: {op}")
-    blocked = INTERNAL_BUILDER_METHODS
-    extra = getattr(builder, "_INTERNAL_BUILDER_METHODS", None)
-    if extra:
-        blocked = blocked | frozenset(extra)
-    if op in blocked:
+    if op in internal_builder_methods(builder):
         raise HTTPException(status_code=400, detail=f"Invalid operation: {op}")
     method = getattr(builder, op, None)
     if not callable(method):
@@ -64,10 +66,16 @@ def call_comma_batch_op(
 
     name_pattern, when given, must match the whole first argument the method
     receives (an object name), so a single-arg op cannot take "name,extra".
+
+    Trailing parameters with a default (a packed VRF protocol op takes
+    ``(vrf_name, value=None)``) may be left out of the value; every parameter
+    without one must be given.
     """
     method = resolve_batch_method(builder, op)
-    params = list(inspect.signature(method).parameters)
+    parameters = inspect.signature(method).parameters
+    params = list(parameters)
     count = len(params)
+    required = sum(1 for param in parameters.values() if param.default is inspect.Parameter.empty)
     if count == 0:
         if value:
             raise HTTPException(status_code=400, detail=f"Operation {op} takes no value")
@@ -76,10 +84,10 @@ def call_comma_batch_op(
     if not value:
         raise HTTPException(status_code=400, detail=f"Operation {op} requires a value")
     parts = value.split(",", count - 1)
-    if len(parts) != count or not all(
+    if len(parts) < required or not all(
         part or name in may_be_empty for name, part in zip(params, parts)
     ):
-        raise HTTPException(status_code=400, detail=f"Operation {op} requires {count} values")
+        raise HTTPException(status_code=400, detail=f"Operation {op} requires {required} values")
     if name_pattern is not None and not name_pattern.fullmatch(parts[0]):
         raise HTTPException(status_code=400, detail=f"Invalid name in operation '{op}'.")
     method(*parts)

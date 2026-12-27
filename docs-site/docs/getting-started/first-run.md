@@ -32,12 +32,13 @@ The router VyManager connects to:
 | Description | Optional |
 | Host | IP address or hostname, required |
 | Port | HTTPS port of the VyOS API, default 443 |
-| API key | The key you configured on the router, required |
+| API key | Required. Starts with a key generated in your browser; **Prepare the router** below the field shows the commands that enable the API with that key (see [Enabling the VyOS HTTP API](vyos-http-api)). Type your own key if the router already has one |
 | VyOS version | 1.4 or 1.5 — selects the version-aware command set |
-| Protocol | HTTPS (default) or HTTP |
-| Verify SSL | Off by default. Enable only if the router presents a certificate the backend trusts |
+| Protocol | HTTPS (default) or HTTP. HTTP to a host that is not a private, loopback or link-local address shows a warning that must be confirmed; a hostname counts as not private |
 
 Submitting this step creates the admin account, signs you in, creates the site and the instance, then redirects you to the Sites page. Before writing anything, the wizard re-checks the onboarding status; if someone else completed onboarding while your form was open, it aborts and sends you to the login page.
+
+If a later request fails (for example the instance is refused), the error is shown and what was already created is kept: submitting again continues from there, and the steps that are done can no longer be changed. **Skip for now** finishes without the instance.
 
 ## Finishing without a router
 
@@ -51,4 +52,4 @@ Once at least one instance exists but you are not connected to it, the dashboard
 
 Registration is closed once the first user exists: sign-up requests return `403 Registration is closed`. Additional users are created by administrators in the settings area. Login attempts are rate-limited to 10 per minute per client IP.
 
-From the Sites page, click Connect on the instance card. VyManager tests the connection, verifies the API key and takes you to the dashboard.
+From the Sites page, click Connect on the instance card. VyManager tests the connection, verifies the API key and takes you to the dashboard. A router that is not set up yet is offered [a guided setup](router-setup) there.

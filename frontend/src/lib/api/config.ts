@@ -14,6 +14,8 @@ export interface ConfigDiff {
     removed: number;
     modified: number;
   };
+  /** Of the unsaved changes: some are left alone by a discard, those VyManager reaches the router through. */
+  discard_keeps?: boolean;
 }
 
 export interface SaveConfigResponse {

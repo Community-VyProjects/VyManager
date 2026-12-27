@@ -4,6 +4,7 @@ Every VRF static route save goes through this handler (the VRF builder runs
 the global static route ops under ``vrf name <vrf>``).
 """
 
+import logging
 import threading
 from types import SimpleNamespace
 
@@ -126,15 +127,29 @@ def test_unknown_op_is_400(client):
     assert resp.json()["detail"] == "Unknown operation: no_such_op"
 
 
+@pytest.mark.parametrize("op, value", [
+    ("set_vrf_ospfv3_area_type_stub_default_cost", "T-V,0,10"),
+    ("set_vrf_ospfv3_area_type_nssa_default_cost", "T-V,0,10"),
+    ("delete_vrf_ospfv3_area_type_stub_default_cost", "T-V,0"),
+    ("set_vrf_ospfv3_area_range_cost", "T-V,0,2001:db8::/64,10"),
+])
+def test_ospfv3_leaf_no_lab_has_is_400(client, op, value):
+    """``protocols ospfv3`` has no default-cost or range cost on either lab (#1669)."""
+    resp = _post(client, [{"op": "set_vrf_ospfv3_area", "value": "T-V,0"}, {"op": op, "value": value}])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == f"Unknown operation: {op}"
+    assert client.executed == []
+
+
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
 def test_unresolvable_protocol_op_is_400(client, commit, version):
-    """A packed protocol op whose value fits no mapper path raises
+    """A packed protocol op whose value does not fit the global method raises
     ArityError in vrf_protocol; the client sent it, so it is a 400 naming the op."""
     commit["version"] = version
-    resp = _post(client, [{"op": "set_vrf_ospf_area_type", "value": "red"}])
+    resp = _post(client, [{"op": "set_vrf_ospf_area_type_stub_default_cost", "value": "T-V,0"}])
     assert resp.status_code == 400, resp.text
     assert resp.json()["detail"] == (
-        "Operation set_vrf_ospf_area_type has the wrong number of comma-separated values"
+        "Operation set_vrf_ospf_area_type_stub_default_cost expects 2 comma-separated value(s), got 1"
     )
     assert client.executed == []
 
@@ -216,25 +231,92 @@ def test_1_5_static_leaf_on_1_4_is_400(client):
 
 
 @pytest.mark.parametrize("operation, node", [
-    ({"op": "set_vrf_isis_interface_fr_ti_lfa_level", "value": "T-V,eth0,level-1"}, "interface fast-reroute"),
-    ({"op": "delete_vrf_isis_segment_routing_srv6_locator", "value": "T-V,T-LOC"}, "segment-routing srv6"),
-    ({"op": "set_vrf_isis_traffic_engineering_export", "value": "T-V"}, "traffic-engineering export"),
+    ({"op": "set_vrf_isis_interface_ti_lfa_level1", "value": "T-V,eth0"}, "interface fast-reroute"),
+    ({"op": "delete_vrf_isis_sr_srv6_locator", "value": "T-V"}, "segment-routing srv6"),
+    ({"op": "set_vrf_isis_te_export", "value": "T-V"}, "traffic-engineering export"),
+    ({"op": "set_vrf_isis_redistribute_ipv4", "value": "T-V,nhrp,level-1"}, "redistribute nhrp"),
+    ({"op": "set_vrf_isis_domain_password_md5", "value": "T-V,T-SECRET"}, "domain-password md5"),
 ])
-def test_1_5_isis_leaf_on_1_4_is_400(client, operation, node):
+def test_isis_leaf_1_4_cannot_commit_is_400(client, operation, node):
     resp = _post(client, [{"op": "set_vrf_isis_net", "value": "T-V,49.0001.1921.6800.1002.00"}, operation])
     assert resp.status_code == 400, resp.text
     assert resp.json()["detail"] == f"{node} is not supported on this device"
     assert client.executed == []
 
 
+@pytest.mark.parametrize("operation", [
+    {"op": "set_vrf_isis_ldp_sync", "value": "T-V"},
+    {"op": "set_vrf_isis_ldp_sync_holddown", "value": "T-V,10"},
+])
+def test_isis_router_level_ldp_sync_is_400(client, operation):
+    # FRR on both labs: "LDP-Sync only runs on Default VRF".
+    resp = _post(client, [{"op": "set_vrf_isis_net", "value": "T-V,49.0001.1921.6800.1002.00"}, operation])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "isis ldp-sync is not supported in a VRF"
+    assert client.executed == []
+
+
+@pytest.mark.parametrize("operation, detail", [
+    ({"op": "set_vrf_ospf_ldp_sync", "value": "T-V"}, "ospf ldp-sync is not supported in a VRF"),
+    ({"op": "set_vrf_ospf_interface_ldp_sync_holddown", "value": "T-V,eth0,10"}, "ospf ldp-sync is not supported in a VRF"),
+    ({"op": "set_vrf_ospf_opaque_lsa", "value": "T-V"}, "ospf opaque-lsa is not supported in a VRF"),
+    ({"op": "set_vrf_ospf_capability_opaque", "value": "T-V"}, "ospf opaque-lsa is not supported in a VRF"),
+    ({"op": "set_vrf_ospf_mpls_te_enable", "value": "T-V"}, "ospf mpls-te is not supported in a VRF"),
+    ({"op": "set_vrf_ospf_segment_routing_prefix", "value": "T-V,10.0.0.0/24,5"},
+     "ospf segment-routing is not supported in a VRF"),
+])
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_ospf_default_vrf_only_set_is_400(client, commit, operation, detail, version):
+    # Both labs fail these commits below a VRF ("... only supported in default VRF" on 1.5).
+    commit["version"] = version
+    resp = _post(client, [{"op": "set_vrf_ospf_router_id", "value": "T-V,192.0.2.1"}, operation])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == detail
+    assert client.executed == []
+
+
+@pytest.mark.parametrize("op, value", [
+    ("delete_vrf_isis_spf_delay_ietf", "T-V,init-delay"),
+    ("delete_vrf_isis", "T-V,net"),
+    ("set_vrf_isis_te_export", "T-V,extra"),
+    ("delete_vrf_ospf", "T-V,area"),
+    ("delete_vrf_static", "T-V,x"),
+    ("delete_vrf_rpki_expire_interval", "T-V,x"),
+    ("set_bind_to_all", "T-V"),
+    ("delete_bind_to_all", "T-V"),
+])
+def test_value_on_a_valueless_op_is_400(client, commit, op, value):
+    """The global routes refuse it too; dropping the value would widen the op."""
+    commit["version"] = "1.5"
+    resp = _post(client, [{"op": op, "value": value}])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == f"Operation {op} takes no value"
+    assert client.executed == []
+
+
 @pytest.mark.parametrize("operation, detail", [
     ({"op": "set_vrf_bgp_peer_group_solo", "value": "T-V,PG"}, "peer-group solo is not supported on this device"),
-    ({"op": "delete_vrf_bgp_af_redistribute_metric", "value": "T-V,ipv4-unicast,nhrp"},
+    ({"op": "delete_vrf_bgp_af_redistribute", "value": "T-V,ipv4-unicast,nhrp"},
      "redistribute nhrp is not supported on this device"),
-    ({"op": "delete_vrf_bgp_af_redistribute_table_metric", "value": "T-V,ipv6-unicast,10"},
+    ({"op": "delete_vrf_bgp_af_redistribute_table", "value": "T-V,ipv6-unicast,10"},
      "redistribute table is not supported for ipv6-unicast on this device"),
 ])
 def test_1_5_bgp_leaf_on_1_4_is_400(client, operation, detail):
+    resp = _post(client, [{"op": "set_vrf_bgp_system_as", "value": "T-V,65001"}, operation])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == detail
+    assert client.executed == []
+
+
+@pytest.mark.parametrize("operation, detail", [
+    ({"op": "set_vrf_bgp_parameters_input_queue_limit", "value": "T-V,100"},
+     "bgp input-queue-limit is not supported in a VRF"),
+    ({"op": "delete_vrf_bgp_parameters_output_queue_limit", "value": "T-V"},
+     "bgp output-queue-limit is not supported in a VRF"),
+])
+def test_global_bgp_leaf_the_vrf_tree_lacks_is_400(client, commit, operation, detail):
+    """1.5 has the queue limits on the global tree only."""
+    commit["version"] = "1.5"
     resp = _post(client, [{"op": "set_vrf_bgp_system_as", "value": "T-V,65001"}, operation])
     assert resp.status_code == 400, resp.text
     assert resp.json()["detail"] == detail
@@ -284,3 +366,19 @@ def test_session_400_passes_through(client, monkeypatch, method, path, body):
     resp = getattr(client.http, method)(path, **({"json": body} if body is not None else {}))
     assert resp.status_code == 400, resp.text
     assert resp.json()["detail"] == "No active session"
+
+
+def test_builder_fault_is_a_logged_500(client, monkeypatch, caplog):
+    """An AttributeError inside a VRF op is a server fault, not a client 400 that leaks its text."""
+    def broken(*_args, **_kwargs):
+        raise AttributeError("'NoneType' object has no attribute 'get'")
+
+    monkeypatch.setattr("vyos_builders.vrf.vrf_batch_builder.run_vrf_protocol_op", broken)
+    with caplog.at_level(logging.ERROR, logger=ROUTER):
+        resp = _post(client, [{"op": "delete_vrf_static", "value": "T-V"}])
+    assert resp.status_code == 500
+    assert resp.json()["detail"] == "Internal server error"
+    assert client.executed == []
+    faults = [r for r in caplog.records if r.name == ROUTER and r.exc_info]
+    assert len(faults) == 1
+    assert isinstance(faults[0].exc_info[1], AttributeError)

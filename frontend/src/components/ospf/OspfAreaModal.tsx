@@ -1,7 +1,7 @@
 "use client";
 
 import { NONE_SENTINEL } from "@/lib/named-list-select-options";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -21,19 +21,21 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { AlertCircle, Loader2, Plus, Trash2 } from "lucide-react";
-import type { OspfArea, OspfCapabilities } from "@/lib/api/ospf";
+import { Loader2, Plus, Trash2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import type { OspfArea, OspfCapabilities, OspfInterface } from "@/lib/api/ospf";
 import {
   OSPF_RETRANSMIT_WINDOW,
+  ospfAreaModeProblem,
   ospfAreaProblem,
   ospfAuthDraft,
   ospfAuthFromDraft,
   ospfAuthProblem,
+  ospfNetworksWithDraft,
   type OspfAuthDraft,
 } from "@/lib/api/ospf-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { OspfAuthFields } from "./OspfAuthFields";
 import { useTranslations } from "next-intl";
 
@@ -46,6 +48,9 @@ interface OspfAreaModalProps {
   capabilities?: OspfCapabilities | null;
   /** Area IDs that already have an area node; Add rejects them. */
   existingAreaIds: string[];
+  /** Areas and interfaces of this OSPF instance, for the area network / interface area check. */
+  areas: OspfArea[];
+  interfaces: OspfInterface[];
 }
 
 interface RangeRow {
@@ -75,6 +80,7 @@ function emptyLink(): LinkRow {
   };
 }
 
+/** Seeded from props on mount; the page remounts it with a new key on every open. */
 export function OspfAreaModal({
   open,
   onOpenChange,
@@ -83,6 +89,8 @@ export function OspfAreaModal({
   accessListNames = [],
   capabilities,
   existingAreaIds,
+  areas,
+  interfaces,
 }: OspfAreaModalProps) {
   const t = useTranslations("ospf");
   const tc = useTranslations("common");
@@ -91,41 +99,24 @@ export function OspfAreaModal({
   const linkCaps = capabilities?.features?.virtual_links;
   const showLinkRetransmitWindow = linkCaps?.retransmit_window === true;
 
-  const [areaId, setAreaId] = useState("");
-  const [areaType, setAreaType] = useState("");
-  const [noSummary, setNoSummary] = useState(false);
-  const [defaultCost, setDefaultCost] = useState("");
-  const [translate, setTranslate] = useState("");
-  const [networks, setNetworks] = useState<string[]>([]);
+  const [areaId, setAreaId] = useState(existingArea?.area_id ?? "");
+  const [areaType, setAreaType] = useState(existingArea?.area_type ?? "");
+  const [noSummary, setNoSummary] = useState(existingArea?.area_type_no_summary ?? false);
+  const [defaultCost, setDefaultCost] = useState(toText(existingArea?.area_type_default_cost));
+  const [translate, setTranslate] = useState(existingArea?.area_type_translate ?? "");
+  const [networks, setNetworks] = useState<string[]>([...(existingArea?.networks ?? [])]);
   const [newNetwork, setNewNetwork] = useState("");
-  const [authentication, setAuthentication] = useState("");
-  const [shortcut, setShortcut] = useState("");
-  const [exportList, setExportList] = useState("");
-  const [importList, setImportList] = useState("");
-  const [ranges, setRanges] = useState<RangeRow[]>([]);
-  const [links, setLinks] = useState<LinkRow[]>([]);
-
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const src = existingArea;
-    setAreaId(src?.area_id ?? "");
-    setAreaType(src?.area_type ?? "");
-    setNoSummary(src?.area_type_no_summary ?? false);
-    setDefaultCost(toText(src?.area_type_default_cost));
-    setTranslate(src?.area_type_translate ?? "");
-    setNetworks([...(src?.networks ?? [])]);
-    setNewNetwork("");
-    setAuthentication(src?.authentication ?? "");
-    setShortcut(src?.shortcut ?? "");
-    setExportList(src?.export_list ?? "");
-    setImportList(src?.import_list ?? "");
-    setRanges((src?.ranges ?? []).map((r) => ({
+  const [authentication, setAuthentication] = useState(existingArea?.authentication ?? "");
+  const [shortcut, setShortcut] = useState(existingArea?.shortcut ?? "");
+  const [exportList, setExportList] = useState(existingArea?.export_list ?? "");
+  const [importList, setImportList] = useState(existingArea?.import_list ?? "");
+  const [ranges, setRanges] = useState<RangeRow[]>(() =>
+    (existingArea?.ranges ?? []).map((r) => ({
       prefix: r.prefix, cost: toText(r.cost), notAdvertise: r.not_advertise, substitute: r.substitute ?? "",
-    })));
-    setLinks((src?.virtual_links ?? []).map((v) => ({
+    })),
+  );
+  const [links, setLinks] = useState<LinkRow[]>(() =>
+    (existingArea?.virtual_links ?? []).map((v) => ({
       address: v.address,
       deadInterval: toText(v.dead_interval),
       helloInterval: toText(v.hello_interval),
@@ -133,20 +124,26 @@ export function OspfAreaModal({
       retransmitWindow: toText(v.retransmit_window),
       transmitDelay: toText(v.transmit_delay),
       auth: ospfAuthDraft(v.authentication),
-    })));
-    setError(null);
-  }, [open, existingArea]);
+    })),
+  );
+
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const handleClose = () => onOpenChange(false);
 
+  // Closing mid-save would drop the commit result; wait for it.
+  const handleOpenChange = (next: boolean) => {
+    if (!next && !loading) handleClose();
+  };
+
   const addNetwork = () => {
-    const net = newNetwork.trim();
-    if (!net) return;
-    if (networks.includes(net)) {
-      setError(t("areaModal.networkExists"));
+    const pending = ospfNetworksWithDraft(networks, newNetwork);
+    if (pending.problem) {
+      setError(t(`areaModal.${pending.problem}`));
       return;
     }
-    setNetworks([...networks, net]);
+    setNetworks(pending.networks);
     setNewNetwork("");
     setError(null);
   };
@@ -161,13 +158,13 @@ export function OspfAreaModal({
     !l.address.trim() && ![l.deadInterval, l.helloInterval, l.retransmitInterval, l.retransmitWindow, l.transmitDelay]
       .some((v) => v.trim()) && l.auth.mode === "";
 
-  const buildArea = (): OspfArea => ({
+  const buildArea = (areaNetworks: string[]): OspfArea => ({
     area_id: areaId.trim(),
     area_type: areaType || null,
     area_type_no_summary: noSummary,
     area_type_default_cost: toInt(defaultCost),
     area_type_translate: areaType === "nssa" ? translate || null : null,
-    networks,
+    networks: areaNetworks,
     ranges: ranges.filter((r) => !rangeBlank(r)).map((r) => ({
       prefix: r.prefix.trim(),
       cost: toInt(r.cost),
@@ -198,7 +195,13 @@ export function OspfAreaModal({
       setError(t("areaModal.areaIdExists"));
       return;
     }
-    const area = buildArea();
+    // A network typed but not added with "+" is saved too, or blocks the save.
+    const pending = ospfNetworksWithDraft(networks, newNetwork);
+    if (pending.problem) {
+      setError(t(`areaModal.${pending.problem}`));
+      return;
+    }
+    const area = buildArea(pending.networks);
     const areaProblem = ospfAreaProblem(area);
     if (areaProblem) {
       setError(
@@ -216,6 +219,11 @@ export function OspfAreaModal({
         return;
       }
     }
+    const modeProblem = ospfAreaModeProblem([...areas.filter((a) => a.area_id !== area.area_id), area], interfaces);
+    if (modeProblem) {
+      setError(t(`validation.${modeProblem}`));
+      return;
+    }
 
     setLoading(true);
     setError(null);
@@ -223,7 +231,7 @@ export function OspfAreaModal({
       await onSubmit(area);
       handleClose();
     } catch (err: unknown) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setLoading(false);
     }
@@ -252,8 +260,8 @@ export function OspfAreaModal({
   );
 
   return (
-    <Dialog open={open} onOpenChange={(next) => { if (!next) handleClose(); }}>
-      <DialogContent className="max-w-2xl">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-2xl max-h-[85vh] flex flex-col overflow-hidden">
         <DialogHeader>
           <DialogTitle>
             {isEditMode ? t("areaModal.titleEdit") : t("areaModal.titleAdd")}
@@ -265,7 +273,7 @@ export function OspfAreaModal({
           </DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="max-h-[60vh] pr-4">
+        <div className="flex-1 min-h-0 overflow-y-auto pr-4">
           <div className="space-y-4 pb-2">
             <div className="space-y-2">
               <Label htmlFor="ospf-area-id">{t("fields.areaId")}</Label>
@@ -491,14 +499,9 @@ export function OspfAreaModal({
               ))}
             </div>
           </div>
-        </ScrollArea>
+        </div>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={handleClose} disabled={loading}>

@@ -78,8 +78,8 @@
   },
   "deleteModal": {
     "title": "删除 RIPng {type, select, interface {接口} redistribution {重分发} network {网络} aggregateAddress {聚合地址} route {静态路由} passiveInterface {被动接口} ripng {配置} other {接口过滤器}}",
-    "description": "确定要删除 RIPng {type, select, interface {接口} redistribution {重分发} network {网络} aggregateAddress {聚合地址} route {静态路由} passiveInterface {被动接口} other {接口过滤器}} <mono>{name}</mono> 吗？此操作无法撤销。",
-    "ripngDescription": "确定要从此路由器删除全部 RIPng 配置吗？此操作无法撤销。",
+    "description": "确定要删除 RIPng {type, select, interface {接口} redistribution {重分发} network {网络} aggregateAddress {聚合地址} route {静态路由} passiveInterface {被动接口} other {接口过滤器}} <mono>{name}</mono> 吗？",
+    "ripngDescription": "确定要从此路由器删除全部 RIPng 配置吗？",
     "confirm": "删除{type, select, interface {接口} redistribution {重分发} network {网络} aggregateAddress {聚合地址} route {静态路由} passiveInterface {被动接口} ripng {RIPng} other {接口过滤器}}"
   },
   "modal": {

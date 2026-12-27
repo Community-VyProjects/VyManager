@@ -8,14 +8,13 @@ name: Backend Tests
 # treated as a failure.
 
 on:
+  # No paths filter: the tests read files all over the repository (backend
+  # sources, the installer, compose files, docs), so any change can break them.
   pull_request:
-    paths:
-      - 'backend/**'
-      - 'frontend/prisma/**'
-      - '.github/workflows/backend-tests.yml'
-  push:
-    branches:
-      - beta
+  # The image workflows call this before they tag an image: on every push to
+  # beta or test-publish, every release tag and every night. So there is no
+  # push trigger here.
+  workflow_call:
 
 jobs:
   pytest:
@@ -46,10 +45,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           # Matches the backend production image (python:3.11-slim)
           python-version: '3.11'
@@ -60,7 +59,7 @@ jobs:
         run: pip install -r backend/requirements.txt
 
       - name: Set up Node (Prisma CLI)
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
 
@@ -76,9 +75,16 @@ jobs:
           GOLDEN_PERMISSIONS_MODE: capture
         run: python -m pytest tests/test_permission_golden.py -q
 
-      - name: Run backend test suite
+      - name: Run the tests that need no database, on every core
+        # DATABASE_URL is unset so these run as they do on a machine with no
+        # database. worksteal hands the slow installer cases to idle workers.
         working-directory: backend
-        run: python -m pytest tests -q
+        run: env -u DATABASE_URL python -m pytest tests -q -m "not db" -n auto --dist worksteal
+
+      - name: Run the database tests one at a time
+        # They share the one Postgres above (conftest.py marks them `db`).
+        working-directory: backend
+        run: python -m pytest tests -q -m db
 
       - name: Security tests must have run (no silent skips)
         working-directory: backend

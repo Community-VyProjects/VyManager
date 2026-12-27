@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -14,35 +14,30 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { NamedListSelect } from "@/components/ui/named-list-select";
 import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
-import { AlertCircle, Loader2, Settings } from "lucide-react";
-import {
-  ipsecService,
-  IPSecProfile,
-  IKEGroup,
-  ESPGroup,
-  IPSecCapabilities,
-} from "@/lib/api/ipsec";
-import { showService, InterfaceName } from "@/lib/api/show";
-import { ApiError } from "@/lib/types/api";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { Loader2, Settings } from "lucide-react";
+import { ipsecService, IPSecProfile, IPSecCapabilities } from "@/lib/api/ipsec";
+import { IPSEC_PSK, profileProblem, type ProfileDraft } from "@/lib/api/ipsec-save-ops";
+import { caughtMessage } from "@/lib/api-error";
 
 interface ProfileModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   capabilities: IPSecCapabilities | null;
-  ikeGroups: IKEGroup[];
-  espGroups: ESPGroup[];
+  ikeGroups: string[];
+  espGroups: string[];
   existingProfile: IPSecProfile | null;
+  /** Configured profile names; Add rejects them. */
+  profileNames: string[];
 }
 
+/** A profile binds tunnel interfaces only. */
+const TUNNEL_PREFIX = "tun";
+
+/** Mounted with a fresh key on every open, so the fields start from the profile on screen. */
 export function ProfileModal({
   open,
   onOpenChange,
@@ -51,78 +46,61 @@ export function ProfileModal({
   ikeGroups,
   espGroups,
   existingProfile,
+  profileNames,
 }: ProfileModalProps) {
   const t = useTranslations("ipsec");
   const tc = useTranslations("common");
   const isEdit = !!existingProfile;
-
-  const [name, setName] = useState("");
-  const [disabled, setDisabled] = useState(false);
-  const [ikeGroup, setIkeGroup] = useState("");
-  const [espGroup, setEspGroup] = useState("");
-  const [authMode, setAuthMode] = useState("");
-  const [authPsk, setAuthPsk] = useState("");
-  const [bindTunnels, setBindTunnels] = useState<string[]>([]);
-  const [tunnelInterfaces, setTunnelInterfaces] = useState<InterfaceName[]>([]);
-
+  // The PSK is required in PSK mode, so it loads blank: blank keeps the stored one.
+  const [draft, setDraft] = useState<ProfileDraft>(() => ({
+    name: existingProfile?.name || "",
+    disabled: !!existingProfile?.disabled,
+    ike_group: existingProfile?.ike_group || "",
+    esp_group: existingProfile?.esp_group || "",
+    auth_mode: existingProfile?.auth_mode || "",
+    psk: "",
+    bind_tunnels: existingProfile?.bind_tunnels || [],
+  }));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    showService
-      .getAllInterfaces()
-      .then((res) => setTunnelInterfaces(res.interfaces.filter((iface) => iface.name.startsWith("tun"))))
-      .catch(() => {});
-  }, []);
+  const update = (patch: Partial<ProfileDraft>) => setDraft((current) => ({ ...current, ...patch }));
 
-  useEffect(() => {
-    if (open) {
-      setName(existingProfile?.name || "");
-      setDisabled(existingProfile?.disabled || false);
-      setIkeGroup(existingProfile?.ike_group || "");
-      setEspGroup(existingProfile?.esp_group || "");
-      setAuthMode(existingProfile?.auth_mode || "");
-      setAuthPsk(existingProfile?.auth_psk || "");
-      setBindTunnels(existingProfile?.bind_tunnels || []);
-      setError(null);
-    }
-  }, [open, existingProfile]);
+  const handleOpenChange = (next: boolean) => {
+    if (!loading) onOpenChange(next);
+  };
 
   const handleSubmit = async () => {
-    if (!name.trim()) { setError(t("profileModal.nameRequired")); return; }
-
+    const issue = profileProblem(existingProfile, draft, profileNames);
+    if (issue) {
+      const { problem, params } = issue;
+      switch (problem) {
+        case "nameExists": setError(tc("alreadyConfigured", { name: params.name })); break;
+        case "nameInvalid": setError(t("modal.connectionNameInvalid", params)); break;
+        case "ikeGroupRequired": setError(t("modal.ikeGroupRequired")); break;
+        case "espGroupRequired": setError(t("modal.espGroupRequired")); break;
+        case "secretIsMask": setError(t("modal.secretIsMask")); break;
+        case "pskRequired": setError(t("modal.pskRequired")); break;
+        default: setError(t(`profileModal.${problem}`, params));
+      }
+      return;
+    }
     setLoading(true);
     setError(null);
-
     try {
-      const payload = {
-        disabled,
-        ike_group: ikeGroup || undefined,
-        esp_group: espGroup || undefined,
-        auth_mode: authMode || undefined,
-        auth_psk: authMode === "pre-shared-secret" ? authPsk || undefined : undefined,
-        bind_tunnels: bindTunnels,
-      };
-      const result = isEdit && existingProfile
-        ? await ipsecService.updateProfile(existingProfile.name, payload, existingProfile)
-        : await ipsecService.createProfile(name.trim(), payload);
-
-      if (result.success) {
-        onOpenChange(false);
-        onSuccess();
-      } else {
-        setError(result.error || t("profileModal.saveFailed"));
-      }
+      await ipsecService.saveProfile(existingProfile, draft);
+      onOpenChange(false);
+      onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("profileModal.saveFailed"));
+      setError(caughtMessage(err, t("profileModal.saveFailed")));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Settings className="h-5 w-5 text-primary" />
@@ -131,72 +109,86 @@ export function ProfileModal({
           <DialogDescription>{t("profileModal.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
-          <div className="space-y-2">
-            <Label>{tc("name")}</Label>
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="dmvpn" disabled={isEdit} />
-          </div>
-          <div className="flex items-center gap-2">
-            <Checkbox id="profile-disable" checked={disabled} onCheckedChange={(c) => setDisabled(c === true)} />
-            <Label htmlFor="profile-disable" className="cursor-pointer text-sm">{tc("disabled")}</Label>
-          </div>
-          <div className="grid grid-cols-2 gap-4">
+        <form noValidate onSubmit={(e) => e.preventDefault()}>
+          <fieldset disabled={loading} className="space-y-4">
             <div className="space-y-2">
-              <Label>{t("page.ikeGroup")}</Label>
-              <Select value={ikeGroup || "_none"} onValueChange={(v) => setIkeGroup(v === "_none" ? "" : v)}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="_none">{tc("none")}</SelectItem>
-                  {ikeGroups.map((g) => <SelectItem key={g.name} value={g.name}>{g.name}</SelectItem>)}
-                </SelectContent>
-              </Select>
+              <Label htmlFor="profile-name">{tc("name")}</Label>
+              <Input
+                id="profile-name"
+                value={draft.name}
+                onChange={(e) => update({ name: e.target.value })}
+                placeholder={t("modal.examplePlaceholder", { example: "dmvpn" })}
+                disabled={isEdit}
+              />
             </div>
-            <div className="space-y-2">
-              <Label>{t("page.espGroup")}</Label>
-              <Select value={espGroup || "_none"} onValueChange={(v) => setEspGroup(v === "_none" ? "" : v)}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="_none">{tc("none")}</SelectItem>
-                  {espGroups.map((g) => <SelectItem key={g.name} value={g.name}>{g.name}</SelectItem>)}
-                </SelectContent>
-              </Select>
+            <div className="flex items-center gap-2">
+              <Checkbox id="profile-disable" checked={draft.disabled} onCheckedChange={(c) => update({ disabled: c === true })} />
+              <Label htmlFor="profile-disable" className="cursor-pointer text-sm">{tc("disabled")}</Label>
             </div>
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label>{t("s2sModal.authMode")}</Label>
-              <Select value={authMode || "_none"} onValueChange={(v) => setAuthMode(v === "_none" ? "" : v)}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="_none">{tc("none")}</SelectItem>
-                  {(capabilities?.features.profiles.auth_modes || []).map((value) => (
-                    <SelectItem key={value} value={value}>{value}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            {authMode === "pre-shared-secret" && (
+            <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label>{t("raModal.preSharedKey")}</Label>
-                <Input type="password" value={authPsk} onChange={(e) => setAuthPsk(e.target.value)} placeholder={t("raModal.enterPsk")} />
+                <Label htmlFor="profile-ike-group">{t("page.ikeGroup")}</Label>
+                <NamedListSelect
+                  id="profile-ike-group"
+                  value={draft.ike_group}
+                  names={ikeGroups}
+                  onValueChange={(ike_group) => update({ ike_group })}
+                  disabled={loading}
+                />
               </div>
-            )}
-          </div>
-          <div className="space-y-2">
-            <Label>{t("profileModal.bindTunnels")}</Label>
-            <InterfaceMultiSelect values={bindTunnels} onChange={setBindTunnels} interfaces={tunnelInterfaces} />
-          </div>
-        </div>
+              <div className="space-y-2">
+                <Label htmlFor="profile-esp-group">{t("page.espGroup")}</Label>
+                <NamedListSelect
+                  id="profile-esp-group"
+                  value={draft.esp_group}
+                  names={espGroups}
+                  onValueChange={(esp_group) => update({ esp_group })}
+                  disabled={loading}
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label htmlFor="profile-auth-mode">{t("modal.authMode")}</Label>
+                <NamedListSelect
+                  id="profile-auth-mode"
+                  value={draft.auth_mode}
+                  names={capabilities?.features.profiles.auth_modes || []}
+                  onValueChange={(auth_mode) => update({ auth_mode })}
+                  disabled={loading}
+                />
+              </div>
+              {draft.auth_mode === IPSEC_PSK && (
+                <div className="space-y-2">
+                  <Label htmlFor="profile-psk">{t("modal.preSharedKey")}</Label>
+                  <Input
+                    id="profile-psk"
+                    type="password"
+                    autoComplete="new-password"
+                    value={draft.psk}
+                    onChange={(e) => update({ psk: e.target.value })}
+                    placeholder={existingProfile?.auth_psk ? t("modal.leaveBlankToKeep") : undefined}
+                  />
+                </div>
+              )}
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="profile-bind-tunnels">{t("profileModal.bindTunnels")}</Label>
+              <InterfaceMultiSelect
+                id="profile-bind-tunnels"
+                values={draft.bind_tunnels}
+                onChange={(bind_tunnels) => update({ bind_tunnels })}
+                filter={(iface) => iface.name.startsWith(TUNNEL_PREFIX)}
+                disabled={loading}
+              />
+            </div>
+          </fieldset>
+        </form>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
           <Button onClick={handleSubmit} disabled={loading}>
             {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{isEdit ? tc("saving") : tc("creating")}</> : isEdit ? tc("saveChanges") : t("profileModal.titleCreate")}
           </Button>

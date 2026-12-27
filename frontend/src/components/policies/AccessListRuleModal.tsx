@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { AlertCircle } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { useTranslations } from "next-intl";
 import {
   accessListService,
@@ -13,16 +13,15 @@ import {
 } from "@/lib/api/access-list";
 import {
   accessListRuleProblem,
-  emptyRuleForm,
   isExtendedList,
-  ruleActions,
+  normalizeRuleForm,
   ruleFormFrom,
   type AccessListRuleForm,
 } from "@/lib/api/access-list-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import { AccessListRuleFields } from "./AccessListRuleFields";
-import { suggestedRuleNumber } from "./access-list-rule-form";
+import { startingRuleForm } from "./access-list-rule-form";
 
 interface AccessListRuleModalProps {
   open: boolean;
@@ -30,7 +29,7 @@ interface AccessListRuleModalProps {
   onSuccess: () => void;
   accessList: AccessList;
   existing?: AccessListRule | null;
-  capabilities: AccessListCapabilitiesResponse | null;
+  capabilities: AccessListCapabilitiesResponse;
 }
 
 export function AccessListRuleModal({
@@ -42,20 +41,18 @@ export function AccessListRuleModal({
   capabilities,
 }: AccessListRuleModalProps) {
   const t = useTranslations("accessList");
-  const tr = useTranslations("accessList.ruleErrors");
   const tc = useTranslations("common");
   const isEdit = modalIsEdit(existing);
-  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState<AccessListRuleForm>(() =>
-    existing
-      ? ruleFormFrom(existing)
-      : emptyRuleForm(suggestedRuleNumber(accessList.rules, capabilities), ruleActions(capabilities)[0]),
+    existing ? ruleFormFrom(existing) : startingRuleForm(accessList.rules, capabilities),
   );
-  const ruleNumber = lockedIdentity(existing, (r) => String(r.rule_number), form.rule_number);
   const extended = isExtendedList(capabilities, accessList.list_type, accessList.number);
+  const ruleNumber = lockedIdentity(existing, (r) => String(r.rule_number), form.rule_number);
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
     const problem = accessListRuleProblem(
       accessList.list_type,
       extended,
@@ -65,27 +62,28 @@ export function AccessListRuleModal({
       accessList.rules,
     );
     if (problem) {
-      setError(tr(problem.key, { min: problem.min ?? "", max: problem.max ?? "" }));
+      setError(t(`errors.${problem.key}`, { ...problem }));
       return;
     }
     // The write target is the stored rule number on edit, never the form.
     const write = modalWriteKind(existing ? { name: String(existing.rule_number) } : null);
-    const target = write.kind === "update" ? Number(write.name) : Number(form.rule_number.trim());
-    setLoading(true);
+    const target = write.kind === "update" ? Number(write.name) : Number(normalizeRuleForm(accessList.list_type, form).rule_number);
+    setSaving(true);
     setError(null);
     try {
       await accessListService.saveRule(accessList.list_type, accessList.number, target, existing ?? null, form);
-      onOpenChange(false);
-      onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || (isEdit ? t("ruleModal.updateFailed") : t("ruleModal.addFailed")));
+      setError(caughtMessage(err, isEdit ? t("ruleModal.updateFailed") : t("ruleModal.addFailed")));
+      return;
     } finally {
-      setLoading(false);
+      setSaving(false);
     }
+    onOpenChange(false);
+    onSuccess();
   };
 
   const handleOpenChange = (next: boolean) => {
-    if (!next && loading) return;
+    if (!next && saving) return;
     onOpenChange(next);
   };
 
@@ -93,42 +91,39 @@ export function AccessListRuleModal({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>
+          <DialogTitle>{isEdit ? t("ruleModal.editTitle", { number: ruleNumber.value }) : t("addRule")}</DialogTitle>
+          <DialogDescription>
             {isEdit
-              ? t("ruleModal.editTitle", { number: ruleNumber.value })
-              : t("ruleModal.addTitle", { list: accessList.number })}
-          </DialogTitle>
-          <DialogDescription>{isEdit ? t("ruleModal.editDescription") : t("ruleModal.addDescription")}</DialogDescription>
+              ? t("ruleModal.editDescription", { number: ruleNumber.value, name: accessList.number })
+              : t("ruleModal.addDescription", { name: accessList.number })}
+          </DialogDescription>
         </DialogHeader>
 
-        <div className="py-2">
-          <AccessListRuleFields
-            idPrefix="access-list-rule"
-            listType={accessList.list_type}
-            extended={extended}
-            form={{ ...form, rule_number: ruleNumber.value }}
-            onChange={setForm}
-            ruleNumberLocked={ruleNumber.disabled}
-            disabled={loading}
-            capabilities={capabilities}
-          />
-        </div>
+        <form noValidate onSubmit={handleSubmit} className="min-w-0 space-y-4">
+          <fieldset disabled={saving} className="min-w-0">
+            <AccessListRuleFields
+              idPrefix="access-list-rule"
+              listType={accessList.list_type}
+              extended={extended}
+              form={{ ...form, rule_number: ruleNumber.value }}
+              onChange={setForm}
+              ruleNumberLocked={ruleNumber.disabled}
+              saving={saving}
+              capabilities={capabilities}
+            />
+          </fieldset>
 
-        {error && (
-          <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-start gap-2">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+          <FormErrorLine message={error} />
 
-        <DialogFooter>
-          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
-            {tc("cancel")}
-          </Button>
-          <Button onClick={handleSubmit} disabled={loading}>
-            {loading ? (isEdit ? tc("saving") : t("ruleModal.adding")) : isEdit ? tc("saveChanges") : t("ruleModal.addRule")}
-          </Button>
-        </DialogFooter>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
+              {tc("cancel")}
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving ? tc("saving") : isEdit ? tc("saveChanges") : t("addRule")}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

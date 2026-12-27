@@ -3,12 +3,11 @@
 validateTmplPath: ``policy {local-route,local-route6} rule N set vrf`` is
 INVALID on 1.4.3 and VALID on 1.5, while ``set table`` is VALID on both.
 The ``set vrf`` path methods live on the 1.5 subclass, the shared class is
-the 1.4 mapper, capabilities read ``versioned_nodes()``, and the modal hides
-the VRF choice from the capability.
+the 1.4 mapper and capabilities read ``versioned_nodes()``. The screen offers the
+VRF target from that capability (local-route-save-ops.test.ts).
 """
 
 import inspect
-import re
 from pathlib import Path
 
 import pytest
@@ -21,7 +20,6 @@ from vyos_mappers.local_route.local_route_versions import get_local_route_mapper
 from vyos_mappers.local_route.local_route_versions.v1_5 import LocalRouteMapperV1_5
 
 REPO = Path(__file__).resolve().parents[2]
-MODAL = REPO / "frontend/src/components/policies/LocalRouteModal.tsx"
 VERSIONS = REPO / "backend/vyos_mappers/local_route/local_route_versions"
 
 VRF = "blue"
@@ -54,7 +52,7 @@ def _args(method):
 
 def test_every_vrf_mapper_method_is_covered():
     assert len(VRF_MAPPER_METHODS) == 4
-    assert LocalRouteMapper._VERSIONED_NODES[SET_VRF] in VRF_MAPPER_METHODS
+    assert set(LocalRouteMapper._VERSIONED_NODES[SET_VRF]) == set(VRF_MAPPER_METHODS)
 
 
 # ---------------------------------------------------------------------------
@@ -88,7 +86,7 @@ def test_versioned_nodes_per_version():
 
 
 def test_missing_vrf_path_turns_the_node_off(monkeypatch):
-    monkeypatch.delattr(LocalRouteMapperV1_5, LocalRouteMapper._VERSIONED_NODES[SET_VRF])
+    monkeypatch.delattr(LocalRouteMapperV1_5, LocalRouteMapper._VERSIONED_NODES[SET_VRF][-1])
     assert get_local_route_mapper("1.5").versioned_nodes() == frozenset()
 
 
@@ -99,6 +97,18 @@ def test_require_node_rejects_on_1_4():
     ):
         get_local_route_mapper("1.4").require_node(SET_VRF)
     get_local_route_mapper("1.5").require_node(SET_VRF)
+
+
+@pytest.mark.parametrize("op", ["set_local_route_rule_set_vrf", "set_local_route6_rule_set_vrf"])
+@pytest.mark.parametrize("name", ["eth0", "lo", "1abc"])
+def test_the_version_gate_answers_before_the_name_rule(op, name):
+    """1.4 has no ``set vrf``: a name the 1.5 rule refuses still gets the not-supported error."""
+    builder = LocalRouteBatchBuilder(version="1.4")
+    with pytest.raises(ValueError, match="rule set vrf is not supported on this device$"):
+        getattr(builder, op)(10, name)
+    assert builder.get_operations() == []
+    with pytest.raises(ValueError, match="^set vrf must be a VRF name"):
+        getattr(LocalRouteBatchBuilder(version="1.5"), op)(10, name)
 
 
 # ---------------------------------------------------------------------------
@@ -147,7 +157,6 @@ def test_table_still_emits_on_1_4():
 def test_v14_capabilities_hide_vrf():
     features = LocalRouteBatchBuilder(version="1.4").get_capabilities()["features"]
     assert features["vrf_support"]["supported"] is False
-    assert features["routing_table_selection"]["supported"] is True
 
 
 @pytest.mark.parametrize("version", ["1.5", "latest"])
@@ -194,41 +203,25 @@ def test_batch_rejects_vrf_on_1_4_without_commit(monkeypatch, op):
     assert captured == []
 
 
-def _reorder_body(rule_type):
-    return {
-        "rule_type": rule_type,
-        "rules": [{"old_number": 10, "new_number": 20, "rule_data": {"vrf": VRF}}],
-    }
-
-
 @pytest.mark.parametrize("rule_type, family", [("ipv4", "local-route"), ("ipv6", "local-route6")])
-def test_reorder_writes_vrf_on_1_5(monkeypatch, rule_type, family):
-    client, captured = local_route_client(monkeypatch, "1.5")
-    response = client.post("/vyos/local-route/reorder", json=_reorder_body(rule_type))
+def test_reorder_moves_vrf_on_1_5(monkeypatch, rule_type, family):
+    rules = {"10": {"protocol": "tcp", "set": {"vrf": VRF}}, "20": {"protocol": "udp", "set": {"table": "main"}}}
+    client, captured = local_route_client(monkeypatch, "1.5", full_config={"policy": {family: {"rule": rules}}})
+    response = client.post("/vyos/local-route/reorder", json={"rule_type": rule_type, "rule_numbers": [20, 10]})
     assert response.status_code == 200, response.text
     assert ("set", ["policy", family, "rule", "20", "set", "vrf", VRF]) in captured[0]
 
 
-@pytest.mark.parametrize("rule_type", ["ipv4", "ipv6"])
-def test_reorder_rejects_vrf_on_1_4_without_commit(monkeypatch, rule_type):
-    client, captured = local_route_client(monkeypatch, "1.4")
-    response = client.post("/vyos/local-route/reorder", json=_reorder_body(rule_type))
-    assert response.status_code == 400, response.text
-    assert "not supported on this device" in response.json()["detail"]
-    assert captured == []
+@pytest.mark.parametrize("vrf", ["eth0", "lo", "1abc", "a.b", "x" * 16])
+@pytest.mark.parametrize("op", ["set_local_route_rule_set_vrf", "set_local_route6_rule_set_vrf"])
+def test_refused_vrf_name_queues_nothing(op, vrf):
+    builder = LocalRouteBatchBuilder(version="1.5")
+    with pytest.raises(ValueError, match="^set vrf must be a VRF name"):
+        getattr(builder, op)(10, vrf)
+    assert builder.get_operations() == []
 
 
-# ---------------------------------------------------------------------------
-# Frontend: VRF choice follows the capability
-# ---------------------------------------------------------------------------
-
-
-def test_modal_gates_vrf_choice_on_capability():
-    text = MODAL.read_text()
-    gated = re.search(
-        r"\{capabilities\?\.features\.vrf_support\.supported && \(\s*<div[^>]*>\s*"
-        r'<input\s+type="radio"\s+id="routing-vrf"',
-        text,
-    )
-    assert gated, "VRF radio is not gated on vrf_support"
-    assert text.count('id="routing-vrf"') == 1
+def test_default_vrf_is_sent():
+    builder = LocalRouteBatchBuilder(version="1.5")
+    builder.set_local_route_rule_set_vrf(10, "default")
+    assert _ops(builder) == [("set", ["policy", "local-route", "rule", "10", "set", "vrf", "default"])]

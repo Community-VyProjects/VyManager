@@ -1,6 +1,7 @@
 import { apiClient } from "./client";
-import type { ApiError } from "../types/api";
+import { throwIfFailed } from "@/lib/api-error";
 import { createRouteOps, deleteRouteOps, updateRouteOps, type FailoverForm } from "./failover-save-ops";
+import type { NumberRange } from "@/lib/validators/number-range";
 
 // ============================================================================
 // TypeScript Interfaces
@@ -54,10 +55,7 @@ export interface FailoverValuesFeature extends FailoverFeatureFlag {
   values: string[];
 }
 
-export interface FailoverRangeFeature extends FailoverFeatureFlag {
-  min: number;
-  max: number;
-}
+export type FailoverRangeFeature = FailoverFeatureFlag & NumberRange;
 
 export interface FailoverCapabilities {
   version: string;
@@ -122,10 +120,7 @@ class FailoverService {
       destination,
       operations,
     });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
+    throwIfFailed(result);
     // The commit landed; a failed cache refresh must not report it as failed.
     // The page reloads the config after every save anyway.
     try {

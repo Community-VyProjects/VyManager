@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -14,10 +14,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { Label } from "@/components/ui/label";
-import { AlertCircle, Loader2, Shield } from "lucide-react";
+import { NumberField } from "@/components/ui/number-field";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { Loader2, Shield } from "lucide-react";
 import { ipoeServerService, IPoEAuthMac, IPoEAuthInterface } from "@/lib/api/ipoe-server";
-import { authMacProblem, type IPoEAuthMacDraft } from "@/lib/api/ipoe-server-save-ops";
-import { ApiError } from "@/lib/types/api";
+import { authMacProblem, IPOE_RANGES, type IPoEAuthMacDraft } from "@/lib/api/ipoe-server-save-ops";
+import { caughtMessage } from "@/lib/api-error";
 
 interface AuthMacModalProps {
   open: boolean;
@@ -28,32 +30,21 @@ interface AuthMacModalProps {
   authInterfaces: IPoEAuthInterface[];
 }
 
+/** Mounted with a fresh key on every open, so the fields start from the entry on screen. */
 export function AuthMacModal({ open, onOpenChange, onSuccess, existingMac, preselectedInterface, authInterfaces }: AuthMacModalProps) {
   const t = useTranslations("ipoeServer");
   const tc = useTranslations("common");
   const isEdit = !!existingMac;
 
-  const [selectedIface, setSelectedIface] = useState("");
-  const [mac, setMac] = useState("");
-  const [ipAddress, setIpAddress] = useState("");
-  const [vlan, setVlan] = useState("");
-  const [rateDown, setRateDown] = useState("");
-  const [rateUp, setRateUp] = useState("");
+  const [selectedIface, setSelectedIface] = useState(preselectedInterface || authInterfaces[0]?.interface || "");
+  const [mac, setMac] = useState(existingMac?.mac || "");
+  const [ipAddress, setIpAddress] = useState(existingMac?.ip_address || "");
+  const [vlan, setVlan] = useState(existingMac?.vlan || "");
+  const [rateDown, setRateDown] = useState(existingMac?.rate_limit?.download || "");
+  const [rateUp, setRateUp] = useState(existingMac?.rate_limit?.upload || "");
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (open) {
-      setSelectedIface(preselectedInterface || authInterfaces[0]?.interface || "");
-      setMac(existingMac?.mac || "");
-      setIpAddress(existingMac?.ip_address || "");
-      setVlan(existingMac?.vlan || "");
-      setRateDown(existingMac?.rate_limit?.download || "");
-      setRateUp(existingMac?.rate_limit?.upload || "");
-      setError(null);
-    }
-  }, [open, existingMac, preselectedInterface, authInterfaces]);
 
   const handleOpenChange = (next: boolean) => {
     if (!loading) onOpenChange(next);
@@ -70,24 +61,20 @@ export function AuthMacModal({ open, onOpenChange, onSuccess, existingMac, prese
     };
     const configuredMacs = (authInterfaces.find((ai) => ai.interface === selectedIface.trim())?.macs ?? [])
       .map((entry) => entry.mac);
-    const problem = authMacProblem(existingMac, draft, configuredMacs);
-    if (problem) {
-      setError(t(`authMacModal.${problem}`));
+    const issue = authMacProblem(existingMac, draft, configuredMacs);
+    if (issue) {
+      setError(t(`authMacModal.${issue.problem}`, issue.params));
       return;
     }
 
     setLoading(true);
     setError(null);
     try {
-      const result = await ipoeServerService.saveAuthMac(existingMac, draft);
-      if (result.success) {
-        onOpenChange(false);
-        onSuccess();
-      } else {
-        setError(result.error || t("authMacModal.saveFailed"));
-      }
+      await ipoeServerService.saveAuthMac(existingMac, draft);
+      onOpenChange(false);
+      onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("authMacModal.saveFailed"));
+      setError(caughtMessage(err, t("authMacModal.saveFailed")));
     } finally {
       setLoading(false);
     }
@@ -95,7 +82,7 @@ export function AuthMacModal({ open, onOpenChange, onSuccess, existingMac, prese
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Shield className="h-5 w-5 text-primary" />
@@ -104,41 +91,65 @@ export function AuthMacModal({ open, onOpenChange, onSuccess, existingMac, prese
           <DialogDescription>{t("authMacModal.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <fieldset disabled={loading} className="space-y-4">
           <div className="space-y-2">
-            <Label>{t("authMacModal.interface")}</Label>
-            <InterfaceSelect value={selectedIface} onValueChange={setSelectedIface} disabled={isEdit} />
+            <Label htmlFor="ipoe-auth-mac-interface">{t("authMacModal.interface")}</Label>
+            {isEdit ? (
+              <Input id="ipoe-auth-mac-interface" value={selectedIface} disabled />
+            ) : (
+              <InterfaceSelect
+                id="ipoe-auth-mac-interface"
+                value={selectedIface}
+                onValueChange={setSelectedIface}
+                disabled={loading}
+              />
+            )}
           </div>
           <div className="space-y-2">
-            <Label>{t("authMacModal.macAddress")}</Label>
-            <Input value={mac} onChange={(e) => setMac(e.target.value)} placeholder="00:11:22:33:44:55" disabled={isEdit} />
+            <Label htmlFor="ipoe-auth-mac-address">{t("authMacModal.macAddress")}</Label>
+            <Input
+              id="ipoe-auth-mac-address"
+              value={mac}
+              onChange={(e) => setMac(e.target.value)}
+              placeholder={t("examplePlaceholder", { example: "00:11:22:33:44:55" })}
+              disabled={isEdit}
+            />
           </div>
           <div className="space-y-2">
-            <Label>{t("authMacModal.staticIp")}</Label>
-            <Input value={ipAddress} onChange={(e) => setIpAddress(e.target.value)} placeholder="192.168.1.100" />
+            <Label htmlFor="ipoe-auth-mac-ip">{t("authMacModal.staticIp")}</Label>
+            <Input
+              id="ipoe-auth-mac-ip"
+              value={ipAddress}
+              onChange={(e) => setIpAddress(e.target.value)}
+              placeholder={t("examplePlaceholder", { example: "192.168.1.100" })}
+            />
           </div>
-          <div className="space-y-2">
-            <Label>{t("authMacModal.vlan")}</Label>
-            <Input value={vlan} onChange={(e) => setVlan(e.target.value)} placeholder="1-4094" />
-          </div>
+          <NumberField
+            id="ipoe-auth-mac-vlan"
+            label={t("authMacModal.vlan")}
+            value={vlan}
+            onChange={setVlan}
+            range={IPOE_RANGES.vlan}
+          />
           <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label>{t("authMacModal.rateDownload")}</Label>
-              <Input value={rateDown} onChange={(e) => setRateDown(e.target.value)} placeholder="kbits/sec" />
-            </div>
-            <div className="space-y-2">
-              <Label>{t("authMacModal.rateUpload")}</Label>
-              <Input value={rateUp} onChange={(e) => setRateUp(e.target.value)} placeholder="kbits/sec" />
-            </div>
+            <NumberField
+              id="ipoe-auth-mac-rate-download"
+              label={t("authMacModal.rateDownload")}
+              value={rateDown}
+              onChange={setRateDown}
+              range={IPOE_RANGES.rateLimit}
+            />
+            <NumberField
+              id="ipoe-auth-mac-rate-upload"
+              label={t("authMacModal.rateUpload")}
+              value={rateUp}
+              onChange={setRateUp}
+              range={IPOE_RANGES.rateLimit}
+            />
           </div>
-        </div>
+        </fieldset>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>

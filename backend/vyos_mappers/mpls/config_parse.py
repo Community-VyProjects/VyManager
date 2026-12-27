@@ -1,10 +1,14 @@
 """Read-model for MPLS config.
 
 Mappers own VyOS tree shape. Routers call parse_config and do not rebuild
-the tree. Empty protocols.mpls is not enabled.
+the tree. `enabled` and `ldp` follow key membership, so a bare
+`protocols mpls` still reads as configured. An LDP neighbor password comes
+back as MASKED_SECRET when stored.
 """
 
 from typing import Any, Dict, List, Optional
+
+MASKED_SECRET = "***"
 
 
 def _safe_int(val) -> Optional[int]:
@@ -20,23 +24,24 @@ def _to_list(val) -> List[str]:
     if val is None:
         return []
     if isinstance(val, list):
-        return val
+        return [str(v) for v in val]
     if isinstance(val, dict):
         return list(val.keys())
     return [str(val)]
 
 
+def _node(raw: Dict[str, Any], key: str) -> Dict[str, Any]:
+    """A plain child node; a bare node (`{}`) or an absent one is {}."""
+    value = raw.get(key)
+    return value if isinstance(value, dict) else {}
+
+
 def parse_global_interfaces(raw: dict) -> List[str]:
     """Parse the multi-value 'interface' leaf under protocols/mpls."""
-    iface_raw = raw.get("interface", {})
-    if isinstance(iface_raw, dict):
-        return sorted(iface_raw.keys())
-    return sorted(_to_list(iface_raw))
+    return sorted(_to_list(raw.get("interface")))
 
 
 def parse_parameters(raw: dict) -> Dict[str, Any]:
-    if not raw:
-        return {"maximum_ttl": None, "no_propagate_ttl": False}
     return {
         "maximum_ttl": _safe_int(raw.get("maximum-ttl")),
         "no_propagate_ttl": "no-propagate-ttl" in raw,
@@ -45,12 +50,9 @@ def parse_parameters(raw: dict) -> Dict[str, Any]:
 
 def parse_ldp_interfaces(raw: dict) -> List[Dict[str, Any]]:
     """Parse LDP interfaces (tag node with optional disable-establish-hello)."""
-    if not raw:
-        return []
     interfaces = []
     for iface_name, cfg in raw.items():
-        if cfg is None:
-            cfg = {}
+        cfg = cfg if isinstance(cfg, dict) else {}
         interfaces.append(
             {
                 "name": iface_name,
@@ -62,39 +64,22 @@ def parse_ldp_interfaces(raw: dict) -> List[Dict[str, Any]]:
 
 def parse_ldp_neighbors(raw: dict) -> List[Dict[str, Any]]:
     """Parse LDP neighbors (tag node keyed by IPv4 address)."""
-    if not raw:
-        return []
     neighbors = []
     for addr, cfg in raw.items():
-        if cfg is None:
-            cfg = {}
+        cfg = cfg if isinstance(cfg, dict) else {}
+        ttl_security = cfg.get("ttl-security")
         neighbors.append(
             {
                 "address": addr,
-                "password": cfg.get("password"),
+                "password": MASKED_SECRET if cfg.get("password") is not None else None,
                 "session_holdtime": _safe_int(cfg.get("session-holdtime")),
-                "ttl_security": (
-                    str(cfg.get("ttl-security"))
-                    if cfg.get("ttl-security") is not None
-                    else None
-                ),
+                "ttl_security": str(ttl_security) if ttl_security is not None else None,
             }
         )
     return sorted(neighbors, key=lambda x: x["address"])
 
 
 def parse_ldp_discovery(raw: dict) -> Dict[str, Any]:
-    if not raw:
-        return {
-            "hello_ipv4_holdtime": None,
-            "hello_ipv4_interval": None,
-            "hello_ipv6_holdtime": None,
-            "hello_ipv6_interval": None,
-            "session_ipv4_holdtime": None,
-            "session_ipv6_holdtime": None,
-            "transport_ipv4_address": None,
-            "transport_ipv6_address": None,
-        }
     return {
         "hello_ipv4_holdtime": _safe_int(raw.get("hello-ipv4-holdtime")),
         "hello_ipv4_interval": _safe_int(raw.get("hello-ipv4-interval")),
@@ -108,129 +93,57 @@ def parse_ldp_discovery(raw: dict) -> Dict[str, Any]:
 
 
 def parse_ldp_allocation(raw: dict) -> Dict[str, Any]:
-    if not raw:
-        return {"ipv4_access_list": None, "ipv6_access_list": None}
-    ipv4_raw = raw.get("ipv4", {}) or {}
-    ipv6_raw = raw.get("ipv6", {}) or {}
     return {
-        "ipv4_access_list": ipv4_raw.get("access-list"),
-        "ipv6_access_list": ipv6_raw.get("access-list6"),
+        "ipv4_access_list": _node(raw, "ipv4").get("access-list"),
+        "ipv6_access_list": _node(raw, "ipv6").get("access-list6"),
     }
 
 
-def parse_ldp_export_filter(raw: dict, acl_key: str, neighbor_key: str) -> Dict[str, Any]:
-    ef_raw = raw.get("export-filter", {}) or {}
+def _filter(raw: dict, node: str, acl_key: str, neighbor_key: str) -> Dict[str, Any]:
+    filter_raw = _node(raw, node)
     return {
-        "filter_access_list": ef_raw.get(acl_key),
-        "neighbor_access_list": ef_raw.get(neighbor_key),
+        "filter_access_list": filter_raw.get(acl_key),
+        "neighbor_access_list": filter_raw.get(neighbor_key),
     }
 
 
 def parse_ldp_export(raw: dict) -> Dict[str, Any]:
-    if not raw:
-        return {
-            "ipv4_explicit_null": False,
-            "ipv4_export_filter": {
-                "filter_access_list": None,
-                "neighbor_access_list": None,
-            },
-            "ipv6_explicit_null": False,
-            "ipv6_export_filter": {
-                "filter_access_list": None,
-                "neighbor_access_list": None,
-            },
-        }
-    ipv4_raw = raw.get("ipv4", {}) or {}
-    ipv6_raw = raw.get("ipv6", {}) or {}
+    ipv4_raw = _node(raw, "ipv4")
+    ipv6_raw = _node(raw, "ipv6")
     return {
         "ipv4_explicit_null": "explicit-null" in ipv4_raw,
-        "ipv4_export_filter": parse_ldp_export_filter(
-            ipv4_raw, "filter-access-list", "neighbor-access-list"
+        "ipv4_export_filter": _filter(
+            ipv4_raw, "export-filter", "filter-access-list", "neighbor-access-list"
         ),
         "ipv6_explicit_null": "explicit-null" in ipv6_raw,
-        "ipv6_export_filter": parse_ldp_export_filter(
-            ipv6_raw, "filter-access-list6", "neighbor-access-list6"
+        "ipv6_export_filter": _filter(
+            ipv6_raw, "export-filter", "filter-access-list6", "neighbor-access-list6"
         ),
-    }
-
-
-def parse_ldp_import_filter(raw: dict, acl_key: str, neighbor_key: str) -> Dict[str, Any]:
-    if_raw = raw.get("import-filter", {}) or {}
-    return {
-        "filter_access_list": if_raw.get(acl_key),
-        "neighbor_access_list": if_raw.get(neighbor_key),
     }
 
 
 def parse_ldp_import(raw: dict) -> Dict[str, Any]:
-    if not raw:
-        return {
-            "ipv4_import_filter": {
-                "filter_access_list": None,
-                "neighbor_access_list": None,
-            },
-            "ipv6_import_filter": {
-                "filter_access_list": None,
-                "neighbor_access_list": None,
-            },
-        }
-    ipv4_raw = raw.get("ipv4", {}) or {}
-    ipv6_raw = raw.get("ipv6", {}) or {}
     return {
-        "ipv4_import_filter": parse_ldp_import_filter(
-            ipv4_raw, "filter-access-list", "neighbor-access-list"
+        "ipv4_import_filter": _filter(
+            _node(raw, "ipv4"), "import-filter", "filter-access-list", "neighbor-access-list"
         ),
-        "ipv6_import_filter": parse_ldp_import_filter(
-            ipv6_raw, "filter-access-list6", "neighbor-access-list6"
+        "ipv6_import_filter": _filter(
+            _node(raw, "ipv6"), "import-filter", "filter-access-list6", "neighbor-access-list6"
         ),
     }
 
 
-def _targeted_addresses(raw: dict) -> List[str]:
-    addr_raw = raw.get("address", {})
-    addresses = list(addr_raw.keys()) if isinstance(addr_raw, dict) else _to_list(addr_raw)
-    return sorted(addresses)
-
-
-def parse_ldp_targeted_ipv4(raw: dict) -> Dict[str, Any]:
-    if not raw:
-        return {
-            "enable": False,
-            "addresses": [],
-            "hello_holdtime": None,
-            "hello_interval": None,
-        }
+def parse_ldp_targeted(raw: dict) -> Dict[str, Any]:
+    """One address family under targeted-neighbor (`address` is multi)."""
     return {
         "enable": "enable" in raw,
-        "addresses": _targeted_addresses(raw),
-        "hello_holdtime": _safe_int(raw.get("hello-holdtime")),
-        "hello_interval": _safe_int(raw.get("hello-interval")),
-    }
-
-
-def parse_ldp_targeted_ipv6(raw: dict) -> Dict[str, Any]:
-    if not raw:
-        return {
-            "enable": False,
-            "addresses": [],
-            "hello_holdtime": None,
-            "hello_interval": None,
-        }
-    return {
-        "enable": "enable" in raw,
-        "addresses": _targeted_addresses(raw),
+        "addresses": sorted(_to_list(raw.get("address"))),
         "hello_holdtime": _safe_int(raw.get("hello-holdtime")),
         "hello_interval": _safe_int(raw.get("hello-interval")),
     }
 
 
 def parse_ldp_parameters(raw: dict) -> Dict[str, Any]:
-    if not raw:
-        return {
-            "cisco_interop_tlv": False,
-            "ordered_control": False,
-            "transport_prefer_ipv4": False,
-        }
     return {
         "cisco_interop_tlv": "cisco-interop-tlv" in raw,
         "ordered_control": "ordered-control" in raw,
@@ -239,54 +152,29 @@ def parse_ldp_parameters(raw: dict) -> Dict[str, Any]:
 
 
 def parse_ldp(raw: dict) -> Dict[str, Any]:
-    if not raw:
-        return {
-            "router_id": None,
-            "interfaces": [],
-            "neighbors": [],
-            "discovery": parse_ldp_discovery({}),
-            "allocation": parse_ldp_allocation({}),
-            "export": parse_ldp_export({}),
-            "ldp_import": parse_ldp_import({}),
-            "targeted_neighbor_ipv4": parse_ldp_targeted_ipv4({}),
-            "targeted_neighbor_ipv6": parse_ldp_targeted_ipv6({}),
-            "parameters": parse_ldp_parameters({}),
-        }
+    targeted = _node(raw, "targeted-neighbor")
     return {
         "router_id": raw.get("router-id"),
-        "interfaces": parse_ldp_interfaces(raw.get("interface", {})),
-        "neighbors": parse_ldp_neighbors(raw.get("neighbor", {})),
-        "discovery": parse_ldp_discovery(raw.get("discovery", {}) or {}),
-        "allocation": parse_ldp_allocation(raw.get("allocation", {}) or {}),
-        "export": parse_ldp_export(raw.get("export", {}) or {}),
-        "ldp_import": parse_ldp_import(raw.get("import", {}) or {}),
-        "targeted_neighbor_ipv4": parse_ldp_targeted_ipv4(
-            (raw.get("targeted-neighbor", {}) or {}).get("ipv4", {}) or {}
-        ),
-        "targeted_neighbor_ipv6": parse_ldp_targeted_ipv6(
-            (raw.get("targeted-neighbor", {}) or {}).get("ipv6", {}) or {}
-        ),
-        "parameters": parse_ldp_parameters(raw.get("parameters", {}) or {}),
-    }
-
-
-def _empty_mpls() -> Dict[str, Any]:
-    return {
-        "enabled": False,
-        "interfaces": [],
-        "parameters": parse_parameters({}),
-        "ldp": None,
+        "interfaces": parse_ldp_interfaces(_node(raw, "interface")),
+        "neighbors": parse_ldp_neighbors(_node(raw, "neighbor")),
+        "discovery": parse_ldp_discovery(_node(raw, "discovery")),
+        "allocation": parse_ldp_allocation(_node(raw, "allocation")),
+        "export": parse_ldp_export(_node(raw, "export")),
+        "ldp_import": parse_ldp_import(_node(raw, "import")),
+        "targeted_neighbor_ipv4": parse_ldp_targeted(_node(targeted, "ipv4")),
+        "targeted_neighbor_ipv6": parse_ldp_targeted(_node(targeted, "ipv6")),
+        "parameters": parse_ldp_parameters(_node(raw, "parameters")),
     }
 
 
 def parse_config(_mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
     """Normalise full VyOS config into the GET /vyos/mpls/config payload."""
-    mpls_raw = full_config.get("protocols", {}).get("mpls", {})
-    if not mpls_raw:
-        return _empty_mpls()
+    protocols = full_config.get("protocols")
+    protocols = protocols if isinstance(protocols, dict) else {}
+    mpls_raw = _node(protocols, "mpls")
     return {
-        "enabled": True,
+        "enabled": "mpls" in protocols,
         "interfaces": parse_global_interfaces(mpls_raw),
-        "parameters": parse_parameters(mpls_raw.get("parameters", {}) or {}),
-        "ldp": parse_ldp(mpls_raw.get("ldp", {})) if mpls_raw.get("ldp") else None,
+        "parameters": parse_parameters(_node(mpls_raw, "parameters")),
+        "ldp": parse_ldp(_node(mpls_raw, "ldp")) if "ldp" in mpls_raw else None,
     }

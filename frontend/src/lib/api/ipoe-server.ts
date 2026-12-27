@@ -1,4 +1,5 @@
 import { apiClient } from "./client";
+import { throwIfFailed } from "@/lib/api-error";
 import {
   advancedOps,
   authMacOps,
@@ -188,6 +189,7 @@ export interface IPoECapabilities {
     interface_networks: string[];
     start_session: string[];
     log_levels: string[];
+    thread_count_keywords: string[];
   };
 }
 
@@ -217,17 +219,16 @@ class IPoEServerService {
     });
   }
 
-  private async refreshConfig(): Promise<VyOSResponse> {
-    return apiClient.post("/vyos/config/refresh");
-  }
-
+  /**
+   * Commit one batch; a rejected commit throws its error as an ApiError. The page
+   * reloads the config with `getConfig(true)` after every save, so no cache refresh here.
+   */
   async batchConfigure(itemName: string, operations: BatchOperation[]): Promise<VyOSResponse> {
     const result = await apiClient.post<VyOSResponse>("/vyos/ipoe-server/batch", {
       item_name: itemName,
       operations,
     });
-    await this.refreshConfig();
-    return result;
+    return throwIfFailed(result);
   }
 
   /** Post the ops unless the draft changed nothing (an empty batch is a no-op). */

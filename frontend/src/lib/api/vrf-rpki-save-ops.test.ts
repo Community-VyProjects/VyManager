@@ -16,7 +16,7 @@ const VRF = "blue";
 
 function cache(partial: Partial<VrfRpkiCacheFields> = {}): VrfRpkiCacheFields {
   return {
-    name: "192.0.2.10",
+    address: "192.0.2.10",
     port: "3323",
     preference: "1",
     sourceAddress: "",
@@ -31,9 +31,10 @@ function fields(partial: Partial<VrfRpkiFields> = {}): VrfRpkiFields {
 }
 
 const LOADED: VrfRpkiConfig = {
-  caches: [
+  configured: true,
+  cache_servers: [
     {
-      name: "192.0.2.10",
+      address: "192.0.2.10",
       port: 3323,
       preference: 1,
       source_address: "192.0.2.1",
@@ -85,7 +86,7 @@ describe("buildVrfRpkiSaveOps", () => {
     const edited = fields({
       expire: "7200",
       retry: "600",
-      caches: [cache({ name: " rpki.example.net ", port: "8282", preference: "3" })],
+      caches: [cache({ address: " rpki.example.net ", port: "8282", preference: "3" })],
     });
     assert.deepEqual(buildVrfRpkiSaveOps(VRF, loaded, edited), [
       { op: "delete_vrf_rpki_cache", value: "blue,192.0.2.10" },
@@ -96,7 +97,7 @@ describe("buildVrfRpkiSaveOps", () => {
   });
 
   it("drops a blank row the user never filled", () => {
-    const edited = fields({ caches: [cache({ name: "", port: "", preference: "" })] });
+    const edited = fields({ caches: [cache({ address: "", port: "", preference: "" })] });
     assert.deepEqual(buildVrfRpkiSaveOps(VRF, fields(), edited), []);
   });
 
@@ -134,19 +135,19 @@ describe("buildVrfRpkiSaveOps", () => {
 describe("vrfRpkiProblem", () => {
   it("accepts a valid edit", () => {
     assert.equal(vrfRpkiProblem(vrfRpkiFields(LOADED)), null);
-    assert.equal(vrfRpkiProblem(fields({ caches: [cache({ name: "", port: "", preference: "" })] })), null);
+    assert.equal(vrfRpkiProblem(fields({ caches: [cache({ address: "", port: "", preference: "" })] })), null);
   });
 
   it("requires a name on a row that holds data", () => {
-    assert.deepEqual(vrfRpkiProblem(fields({ caches: [cache({ name: " " })] })), { key: "cacheNameRequired" });
+    assert.deepEqual(vrfRpkiProblem(fields({ caches: [cache({ address: " " })] })), { key: "cacheNameRequired" });
   });
 
   it("rejects duplicate names after trim and a comma in a name", () => {
     assert.deepEqual(
-      vrfRpkiProblem(fields({ caches: [cache(), cache({ name: " 192.0.2.10 " })] })),
+      vrfRpkiProblem(fields({ caches: [cache(), cache({ address: " 192.0.2.10 " })] })),
       { key: "cacheNameDuplicate", name: "192.0.2.10" },
     );
-    assert.deepEqual(vrfRpkiProblem(fields({ caches: [cache({ name: "a,b" })] })), {
+    assert.deepEqual(vrfRpkiProblem(fields({ caches: [cache({ address: "a,b" })] })), {
       key: "cacheNameComma",
       name: "a,b",
     });
@@ -232,5 +233,132 @@ describe("vrfService RPKI methods", () => {
       [{ op: "set_vrf_rpki", value: "blue" }],
       [{ op: "delete_vrf_rpki", value: "blue" }],
     ]);
+  });
+});
+
+describe("vrfRpkiProblem range edges", () => {
+  const expire = (value: string) => vrfRpkiProblem(fields({ expire: value }));
+  const port = (value: string) => vrfRpkiProblem(fields({ caches: [cache({ port: value })] }));
+  const expireProblem = { key: "range", field: "expire", ...RPKI_RANGES.expire };
+  const portProblem = { key: "range", field: "port", ...RPKI_RANGES.port, name: "192.0.2.10" };
+
+  it("keeps the lab bounds", () => {
+    assert.deepEqual(RPKI_RANGES, {
+      expire: { min: 600, max: 172800 },
+      polling: { min: 1, max: 86400 },
+      retry: { min: 1, max: 7200 },
+      port: { min: 1, max: 65535 },
+      preference: { min: 1, max: 255 },
+    });
+  });
+
+  it("takes a blank optional value and both edges", () => {
+    for (const ok of ["", "  ", "600", "172800", " 7200 "]) assert.equal(expire(ok), null, ok);
+    for (const ok of ["1", "65535", " 3323 "]) assert.equal(port(ok), null, ok);
+    assert.equal(vrfRpkiProblem(fields({ polling: "1", retry: "7200" })), null);
+    assert.equal(vrfRpkiProblem(fields({ caches: [cache({ preference: "255" })] })), null);
+  });
+
+  it("refuses a value outside the range or not a plain whole number", () => {
+    for (const bad of ["599", "172801", "+600", "-600", "1e3", "600.5", "6 00", "12345678901"]) {
+      assert.deepEqual(expire(bad), expireProblem, bad);
+    }
+    for (const bad of ["0", "65536", "+1", "1e3", "1.5", "12345678901"]) assert.deepEqual(port(bad), portProblem, bad);
+    assert.deepEqual(vrfRpkiProblem(fields({ caches: [cache({ preference: "256" })] })), {
+      key: "range", field: "preference", ...RPKI_RANGES.preference, name: "192.0.2.10",
+    });
+  });
+
+  it("keeps the required check ahead of the range check for a blank cache leaf", () => {
+    assert.deepEqual(port(" "), { key: "portRequired", name: "192.0.2.10" });
+  });
+
+  it("reads a leading-zero value by its number, whatever its padding", () => {
+    assert.equal(expire("0000000600"), null);
+    assert.equal(expire("00000000600"), null);
+    assert.deepEqual(expire("00000000599"), expireProblem);
+    assert.deepEqual(expire("0172801"), expireProblem);
+    assert.equal(port("0065535"), null);
+    assert.deepEqual(port("0065536"), portProblem);
+  });
+});
+
+describe("padded whole numbers", () => {
+  const loaded = () => vrfRpkiFields(LOADED);
+
+  it("sends nothing for a padded number equal to the stored one", () => {
+    const edited = loaded();
+    edited.expire = " 007200 ";
+    edited.retry = "0600";
+    edited.caches[0].port = "03323";
+    edited.caches[0].preference = "001";
+    assert.equal(vrfRpkiProblem(edited), null);
+    assert.deepEqual(buildVrfRpkiSaveOps(VRF, loaded(), edited), []);
+  });
+
+  it("sends nothing for a plain number against a stored padded one", () => {
+    const stored = loaded();
+    stored.expire = "007200";
+    stored.caches[0].port = "03323";
+    stored.caches[0].preference = "01";
+    assert.deepEqual(buildVrfRpkiSaveOps(VRF, stored, loaded()), []);
+  });
+
+  it("sends a new padded number without its zeros", () => {
+    const edited = loaded();
+    edited.expire = "009000";
+    edited.polling = " 0300 ";
+    edited.caches[0].port = "0444";
+    edited.caches[0].preference = "02";
+    assert.equal(vrfRpkiProblem(edited), null);
+    assert.deepEqual(buildVrfRpkiSaveOps(VRF, loaded(), edited), [
+      { op: "set_vrf_rpki_expire_interval", value: "blue,9000" },
+      { op: "set_vrf_rpki_polling_period", value: "blue,300" },
+      { op: "set_vrf_rpki_cache_port", value: "blue,192.0.2.10,444" },
+      { op: "set_vrf_rpki_cache_preference", value: "blue,192.0.2.10,2" },
+    ]);
+  });
+
+  it("checks the range on the number, whatever its padding", () => {
+    const preference = (value: string) => vrfRpkiProblem(fields({ caches: [cache({ preference: value })] }));
+    assert.equal(preference("0255"), null);
+    assert.deepEqual(preference("0256"), {
+      key: "range", field: "preference", ...RPKI_RANGES.preference, name: "192.0.2.10",
+    });
+    assert.equal(vrfRpkiProblem(fields({ retry: "07200" })), null);
+    assert.deepEqual(vrfRpkiProblem(fields({ retry: "07201" })), { key: "range", field: "retry", ...RPKI_RANGES.retry });
+    // `000` is 0: sent as a number, so it reaches the range check and not the required check.
+    assert.deepEqual(vrfRpkiProblem(fields({ caches: [cache({ port: "000" })] })), {
+      key: "range", field: "port", ...RPKI_RANGES.port, name: "192.0.2.10",
+    });
+  });
+
+  it("keeps a blank unset and text that is not digits as typed", () => {
+    const edited = loaded();
+    edited.expire = " ";
+    edited.retry = "+0600";
+    assert.deepEqual(buildVrfRpkiSaveOps(VRF, loaded(), edited), [
+      { op: "delete_vrf_rpki_expire_interval", value: "blue" },
+      { op: "set_vrf_rpki_retry_interval", value: "blue,+0600" },
+    ]);
+  });
+
+  it("sends an SSH user name and key of digits with a leading zero as typed, and keeps `1` and `01` two caches", () => {
+    const edited = loaded();
+    edited.caches[0].sshUsername = "007";
+    edited.caches[0].sshKey = "0042";
+    assert.deepEqual(buildVrfRpkiSaveOps(VRF, loaded(), edited), [
+      { op: "set_vrf_rpki_cache_ssh_username", value: "blue,192.0.2.10,007" },
+      { op: "set_vrf_rpki_cache_ssh_key", value: "blue,192.0.2.10,0042" },
+    ]);
+    const stored = loaded();
+    stored.caches[0].sshKey = "007";
+    const typed = loaded();
+    typed.caches[0].sshKey = "7";
+    assert.deepEqual(buildVrfRpkiSaveOps(VRF, stored, typed), [
+      { op: "set_vrf_rpki_cache_ssh_key", value: "blue,192.0.2.10,7" },
+    ]);
+    // A cache is named by its address or host name: `01` and `1` are two caches.
+    assert.equal(vrfRpkiProblem(fields({ caches: [cache({ address: "1" }), cache({ address: "01" })] })), null);
   });
 });

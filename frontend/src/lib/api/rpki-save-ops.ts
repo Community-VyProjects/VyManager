@@ -1,6 +1,7 @@
 import type { RpkiBatchOperation, RpkiCacheServer, RpkiCapabilities, RpkiConfig } from "./rpki";
-import { isIpv4, isIpv6Prefix } from "./ospfv3-save-ops";
-import { inRange } from "./rip-ranges";
+import { isIPv4Address } from "../validators/ipv4-address";
+import { inRange, type NumberRange } from "../validators/number-range";
+import { canonicalAddress, isIPAddressOrFqdn } from "../validators/ip-address";
 
 // ============================================================================
 // Form fields. Every value the save check and the emit read goes through
@@ -80,7 +81,7 @@ export function rpkiTimerFields(config: RpkiConfig | null | undefined): RpkiTime
 // Save checks: what the lab commit would reject (proven on 1.4 and 1.5)
 // ============================================================================
 
-export function rpkiRange(caps: Caps, key: RpkiRangeKey): { min: number; max: number } | null {
+export function rpkiRange(caps: Caps, key: RpkiRangeKey): NumberRange | null {
   const range = caps?.ranges?.[key];
   return range && typeof range.min === "number" && typeof range.max === "number" ? range : null;
 }
@@ -92,19 +93,12 @@ function rangeProblem(caps: Caps, field: RpkiRangeKey, value: string): RpkiProbl
   return !range || inRange(value, range) ? null : { key: "range", field, min: range.min, max: range.max };
 }
 
-/** Cache tag as the lab takes it: an IP address (no zone index, no dotted IPv6 tail) or the fqdn regex. */
-export function isRpkiCacheAddress(value: string): boolean {
-  if (value.includes(":")) {
-    return !value.includes("%") && !value.includes(".") && !value.includes("/") && isIpv6Prefix(`${value}/128`);
-  }
-  return /^[A-Za-z0-9][-.A-Za-z0-9]*$/.test(value);
-}
-
 /**
- * A cache save the lab would reject: port and preference are required on
- * every cache, no two caches share a preference, SSH needs both a key and a
- * username, and source-address is an IPv4 address. A comma would split the
- * address from its value in the batch, which the address check rules out.
+ * A cache save the lab would reject: the address is an `ip-address` or `fqdn` (no zone index, no
+ * dotted IPv6 tail) not used by another cache, port and preference are required on every cache,
+ * no two caches share a preference, SSH needs both a key and a username, and source-address is an
+ * IPv4 address. A comma would split the address from its value in the batch, which the address
+ * check rules out.
  */
 export function rpkiCacheProblem(
   fields: RpkiCacheFields,
@@ -114,9 +108,11 @@ export function rpkiCacheProblem(
 ): RpkiProblem | null {
   const cache = normalizeCache(fields);
   if (!cache.address) return { key: "addressRequired" };
-  if (!isRpkiCacheAddress(cache.address)) return { key: "addressInvalid" };
-  if (!original && servers.some((s) => s.address === cache.address)) {
-    return { key: "addressExists", name: cache.address };
+  if (!isIPAddressOrFqdn(cache.address)) return { key: "addressInvalid" };
+  if (!original) {
+    const key = canonicalAddress(cache.address);
+    const taken = servers.find((s) => canonicalAddress(s.address) === key);
+    if (taken) return { key: "addressExists", name: taken.address };
   }
   if (!cache.port) return { key: "portRequired" };
   const port = rangeProblem(caps, "port", cache.port);
@@ -127,7 +123,7 @@ export function rpkiCacheProblem(
   const self = original?.address ?? cache.address;
   const taken = servers.find((s) => s.address !== self && s.preference != null && Number(s.preference) === Number(cache.preference));
   if (taken) return { key: "preferenceTaken", name: taken.address };
-  if (caps?.features.cache_source_address.supported && cache.sourceAddress && !isIpv4(cache.sourceAddress)) {
+  if (caps?.features.cache_source_address.supported && cache.sourceAddress && !isIPv4Address(cache.sourceAddress)) {
     return { key: "sourceAddressInvalid" };
   }
   if (cache.sshEnabled) {
@@ -209,3 +205,24 @@ export const rpkiDeleteOps = {
   cache: (address: string): RpkiBatchOperation[] => [{ op: "delete_cache", value: address }],
   all: (): RpkiBatchOperation[] => [{ op: "delete_rpki" }],
 };
+
+// ============================================================================
+// Page deletes
+// ============================================================================
+
+/** One cache server, or the whole `protocols rpki` tree. */
+export type RpkiDeleteKind = "cache" | "all";
+
+/** What a page delete removes; `name` is the cache address, empty for the whole-tree delete. */
+export interface RpkiDeleteSubject {
+  kind: RpkiDeleteKind;
+  name: string;
+}
+
+/** True while the loaded config still holds the subject, so its confirm may stay open. */
+export function rpkiDeleteSubjectPresent(config: RpkiConfig, subject: RpkiDeleteSubject): boolean {
+  switch (subject.kind) {
+    case "cache": return config.cache_servers.some((server) => server.address === subject.name);
+    case "all": return config.configured;
+  }
+}

@@ -4,7 +4,6 @@
 import accessList from "./accessList.json";
 import admin from "./admin.json";
 import appsCatalog from "./appsCatalog.json";
-import asPathList from "./asPathList.json";
 import authentication from "./authentication.json";
 import babel from "./babel.json";
 import backupBugReport from "./backupBugReport.json";
@@ -14,7 +13,6 @@ import bonding from "./bonding.json";
 import bridgeInterface from "./bridgeInterface.json";
 import broadcastRelay from "./broadcastRelay.json";
 import common from "./common.json";
-import communityList from "./communityList.json";
 import configChanges from "./configChanges.json";
 import configSync from "./configSync.json";
 import conntrackSync from "./conntrackSync.json";
@@ -32,7 +30,6 @@ import dnsForwarding from "./dnsForwarding.json";
 import dummy from "./dummy.json";
 import ethernet from "./ethernet.json";
 import eventHandler from "./eventHandler.json";
-import extcommunityList from "./extcommunityList.json";
 import failover from "./failover.json";
 import firewallBridge from "./firewallBridge.json";
 import firewallCommon from "./firewallCommon.json";
@@ -41,7 +38,6 @@ import firewallGlobalOptions from "./firewallGlobalOptions.json";
 import firewallGroups from "./firewallGroups.json";
 import firewallPolicies from "./firewallPolicies.json";
 import firewallRuleModal from "./firewallRuleModal.json";
-import firewallValidation from "./firewallValidation.json";
 import firewallZones from "./firewallZones.json";
 import geneve from "./geneve.json";
 import haproxy from "./haproxy.json";
@@ -57,12 +53,12 @@ import isis from "./isis.json";
 import l2tp from "./l2tp.json";
 import l2tpv3 from "./l2tpv3.json";
 import language from "./language.json";
-import largeCommunityList from "./largeCommunityList.json";
 import lldp from "./lldp.json";
 import localRoute from "./localRoute.json";
 import login from "./login.json";
 import loopback from "./loopback.json";
 import macsec from "./macsec.json";
+import mdns from "./mdns.json";
 import miscLib from "./miscLib.json";
 import monitoring from "./monitoring.json";
 import mpls from "./mpls.json";
@@ -76,13 +72,12 @@ import ntp from "./ntp.json";
 import onboarding from "./onboarding.json";
 import openfabric from "./openfabric.json";
 import openvpn from "./openvpn.json";
-import openvpnTools from "./openvpnTools.json";
 import ospf from "./ospf.json";
 import ospfv3 from "./ospfv3.json";
 import pim from "./pim.json";
 import pim6 from "./pim6.json";
 import pki from "./pki.json";
-import pkiCerts from "./pkiCerts.json";
+import policyList from "./policyList.json";
 import power from "./power.json";
 import pppoe from "./pppoe.json";
 import pppoeServer from "./pppoeServer.json";
@@ -97,6 +92,7 @@ import routeMapRuleModal from "./routeMapRuleModal.json";
 import routePolicy from "./routePolicy.json";
 import routeRuleModal from "./routeRuleModal.json";
 import routerAdvert from "./routerAdvert.json";
+import routerSetup from "./routerSetup.json";
 import routingExtras from "./routingExtras.json";
 import routingPages from "./routingPages.json";
 import rpki from "./rpki.json";
@@ -136,7 +132,6 @@ import vxlan from "./vxlan.json";
 import wanLoadBalancing from "./wanLoadBalancing.json";
 import webproxy from "./webproxy.json";
 import wireguard from "./wireguard.json";
-import wireguardTools from "./wireguardTools.json";
 import wireless from "./wireless.json";
 import wwan from "./wwan.json";
 
@@ -144,7 +139,6 @@ const messages = {
   accessList,
   admin,
   appsCatalog,
-  asPathList,
   authentication,
   babel,
   backupBugReport,
@@ -154,7 +148,6 @@ const messages = {
   bridgeInterface,
   broadcastRelay,
   common,
-  communityList,
   configChanges,
   configSync,
   conntrackSync,
@@ -172,7 +165,6 @@ const messages = {
   dummy,
   ethernet,
   eventHandler,
-  extcommunityList,
   failover,
   firewallBridge,
   firewallCommon,
@@ -181,7 +173,6 @@ const messages = {
   firewallGroups,
   firewallPolicies,
   firewallRuleModal,
-  firewallValidation,
   firewallZones,
   geneve,
   haproxy,
@@ -197,12 +188,12 @@ const messages = {
   l2tp,
   l2tpv3,
   language,
-  largeCommunityList,
   lldp,
   localRoute,
   login,
   loopback,
   macsec,
+  mdns,
   miscLib,
   monitoring,
   mpls,
@@ -216,13 +207,12 @@ const messages = {
   onboarding,
   openfabric,
   openvpn,
-  openvpnTools,
   ospf,
   ospfv3,
   pim,
   pim6,
   pki,
-  pkiCerts,
+  policyList,
   power,
   pppoe,
   pppoeServer,
@@ -237,6 +227,7 @@ const messages = {
   routePolicy,
   routeRuleModal,
   routerAdvert,
+  routerSetup,
   routingExtras,
   routingPages,
   rpki,
@@ -276,7 +267,6 @@ const messages = {
   wanLoadBalancing,
   webproxy,
   wireguard,
-  wireguardTools,
   wireless,
   wwan,
 };

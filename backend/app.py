@@ -13,15 +13,19 @@ from fastapi.middleware.cors import CORSMiddleware
 from typing import Optional
 
 import config_revisions
+from utils import api_cert
 from middleware.auth import AuthenticationMiddleware
 from middleware.session import SessionMiddleware
 from middleware.audit import AuditMiddleware
 from fastapi_permissions import get_user_feature_permissions
+from org_scope import startup_multi_org_warning
 from trusted_origins import DEFAULT_FRONTEND_URL
 
 # Import routers
 from routers.session import session as session_router
-from routers.interfaces import ethernet, dummy, bonding, bridge, geneve, input, l2tpv3, loopback, macsec, openvpn, pppoe, pseudo_ethernet, sstpc, virtual_ethernet, vpp, vti, wireless, wwan
+from routers.router_setup import router_setup as router_setup_router
+from routers.session import router_access as router_access_router
+from routers.interfaces import ethernet, dummy, bonding, bridge, geneve, input, l2tpv3, loopback, macsec, openvpn, pppoe, pseudo_ethernet, sstpc, tunnel, virtual_ethernet, vpp, vti, wireless, wwan
 from routers.firewall import groups
 from routers.firewall import ipv4 as firewall_ipv4
 from routers.firewall import ipv6 as firewall_ipv6
@@ -76,7 +80,6 @@ from routers.mpls import mpls as mpls_router
 from routers.ipsec import ipsec as ipsec_router
 from routers.l2tp import l2tp as l2tp_router
 from routers.pki import pki as pki_router
-from routers.tunnel import tunnel as tunnel_router
 from routers.vxlan import vxlan as vxlan_router
 from routers.nhrp import nhrp as nhrp_router
 from routers.pim import pim as pim_router
@@ -88,6 +91,7 @@ from routers.segment_routing import segment_routing as segment_routing_router
 from routers.traffic_engineering import traffic_engineering as te_router
 from routers.broadcast_relay import broadcast_relay as broadcast_relay_router
 from routers.lldp import lldp as lldp_router
+from routers.mdns import mdns as mdns_router
 from routers.bug_report import bug_report as bug_report_router
 from routers.ndp_proxy import ndp_proxy as ndp_proxy_router
 from routers.ntp import ntp as ntp_router
@@ -123,12 +127,14 @@ import commit_confirm_state
 import candidate_state
 import config_commits
 from schema_gate import wait_for_schema
+import appliance_access
 import appliance_mode
 
 # Global variables
 db_pool: Optional[asyncpg.Pool] = None
 cleanup_task: Optional[asyncio.Task] = None
 poller_task: Optional[asyncio.Task] = None
+appliance_login_task: Optional[asyncio.Task] = None
 
 # Configuration
 SESSION_INACTIVITY_TIMEOUT = int(os.getenv("SESSION_INACTIVITY_TIMEOUT", "30"))  # Minutes
@@ -206,7 +212,7 @@ async def lifespan(app: FastAPI):
     FastAPI lifespan event handler.
     Manages database connections and application startup/shutdown.
     """
-    global db_pool, cleanup_task, poller_task
+    global db_pool, cleanup_task, poller_task, appliance_login_task
 
     # Startup
     print("\n" + "=" * 60)
@@ -242,6 +248,18 @@ async def lifespan(app: FastAPI):
                 print("  ✓ Appliance instance seeded")
             except Exception as seed_err:
                 print(f"  ✗ Appliance seed failed: {seed_err}")
+            try:
+                if await appliance_access.take_handed_key(db_pool):
+                    print("  ✓ SSH key from the installer stored")
+            except Exception as key_err:
+                # Not the error's text: it is not known what it quotes.
+                print(f"  ✗ SSH key from the installer not stored: {type(key_err).__name__}")
+        try:
+            warning = await startup_multi_org_warning(db_pool)
+            if warning:
+                print(f"  ⚠ {warning}")
+        except Exception as org_err:
+            print(f"  ⚠ Organization count check failed: {org_err}")
     except Exception as e:
         print(f"  ✗ Failed to create database connection pool: {e}")
         print("  ⚠ API will start but authentication will fail")
@@ -266,6 +284,17 @@ async def lifespan(app: FastAPI):
             print(f"  ✓ Staged changes loaded ({staged})")
         # The history of staged commits is written as they happen.
         config_commits.attach(db_pool, asyncio.get_running_loop())
+        # The certificate each router's API was first seen with; no router is reached before these are read.
+        pins = await api_cert.start(db_pool)
+        if pins is None:
+            print("  ⚠ Pinned API certificates not loaded yet; routers are not reached until they are")
+        else:
+            print(f"  ✓ Pinned API certificates loaded ({pins})")
+
+    # This router's SSH login is tried while its instance holds a key that is not known to work,
+    # as the one the installer left: that pins the host key and marks the key as working.
+    if db_pool and appliance_mode.is_appliance():
+        appliance_login_task = asyncio.create_task(appliance_access.try_login(db_pool))
 
     # Start SSE banner poller
     poller_task = start_poller(app.state)
@@ -298,6 +327,7 @@ async def lifespan(app: FastAPI):
     await commit_confirm_state.flush_and_detach_store()
     await candidate_state.flush_and_detach_store()
     await config_commits.flush_and_detach()
+    await api_cert.stop()
 
     # Stop the revocation bus listener
     try:
@@ -313,6 +343,14 @@ async def lifespan(app: FastAPI):
         except asyncio.CancelledError:
             pass  # stop_poller() cancelled it; that is the normal exit.
         print("  ✓ SSE banner poller stopped")
+
+    # Stop the appliance's SSH login, if it is still being tried
+    if appliance_login_task and not appliance_login_task.done():
+        appliance_login_task.cancel()
+        try:
+            await appliance_login_task
+        except asyncio.CancelledError:
+            pass  # We just cancelled it; that is the normal exit.
 
     # Stop cleanup task
     if cleanup_task and not cleanup_task.done():
@@ -337,6 +375,15 @@ app = FastAPI(
     version=os.environ.get("VYMANAGER_VERSION", "dev"),
     description="FastAPI backend for managing VyOS devices with version-aware commands",
     lifespan=lifespan,
+    # No telemetry: FastAPI's built-in OpenTelemetry spans, metrics and logs are
+    # all off, and no exporter is set up from the environment.
+    telemetry={
+        "tracing": False,
+        "metrics": False,
+        "logs": False,
+        "operation_spans": False,
+        "auto_configure": False,
+    },
 )
 
 # ============================================================================
@@ -392,6 +439,8 @@ async def get_permissions(request: Request) -> dict:
 
 # Include routers
 app.include_router(session_router.router)
+app.include_router(router_access_router.router)
+app.include_router(router_setup_router.router)
 app.include_router(ethernet.router)
 app.include_router(dummy.router)
 app.include_router(bonding.router)
@@ -405,6 +454,7 @@ app.include_router(openvpn.router)
 app.include_router(pppoe.router)
 app.include_router(pseudo_ethernet.router)
 app.include_router(sstpc.router)
+app.include_router(tunnel.router)
 app.include_router(virtual_ethernet.router)
 app.include_router(vpp.router)
 app.include_router(vti.router)
@@ -464,7 +514,6 @@ app.include_router(mpls_router.router)
 app.include_router(ipsec_router.router)
 app.include_router(l2tp_router.router)
 app.include_router(pki_router.router)
-app.include_router(tunnel_router.router)
 app.include_router(vxlan_router.router)
 app.include_router(nhrp_router.router)
 app.include_router(pim_router.router)
@@ -476,6 +525,7 @@ app.include_router(segment_routing_router.router)
 app.include_router(te_router.router)
 app.include_router(broadcast_relay_router.router)
 app.include_router(lldp_router.router)
+app.include_router(mdns_router.router)
 app.include_router(bug_report_router.router)
 app.include_router(ndp_proxy_router.router)
 app.include_router(ntp_router.router)
@@ -528,6 +578,7 @@ async def read_root() -> dict:
             "pppoe-interface",
             "pseudo-ethernet-interface",
             "sstpc-interface",
+            "tunnel-interface",
             "virtual-ethernet-interface",
             "vpp-interface",
             "vti-interface",

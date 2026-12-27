@@ -25,8 +25,8 @@ import {
 } from "@/components/ui/select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { MultiValueInput } from "@/components/service/webproxy/MultiValueInput";
-import { AlertCircle, AlertTriangle, Check, ChevronsUpDown, Loader2, Plus } from "lucide-react";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { AlertTriangle, Check, ChevronsUpDown, Loader2, Plus } from "lucide-react";
 import { NONE_SENTINEL } from "@/lib/named-list-select-options";
 import { containerService } from "@/lib/api/container";
 import type {
@@ -37,7 +37,9 @@ import type {
   ContainerNetworkConfig,
 } from "@/lib/api/container";
 import {
+  containerPortPatched,
   containerProblem,
+  containerWithDrafts,
   emptyContainer,
   DESCRIPTION_MAX,
   HEALTH_INTERVAL_RANGE,
@@ -45,17 +47,22 @@ import {
   HEALTH_TIMEOUT_RANGE,
   ID_RANGE,
   MEMORY_RANGE,
+  NO_CONTAINER_DRAFTS,
   removableVolumeDirs,
   SHARED_MEMORY_RANGE,
   STOP_TIMEOUT_RANGE,
   TMPFS_SIZE_RANGE,
   VOLUME_BASE,
+  type ContainerDrafts,
+  type ContainerForm,
+  type ContainerPortRow,
   type ContainerProblem,
 } from "@/lib/api/container-save-ops";
-import type { ApiError } from "@/lib/types/api";
 import { AttachmentMacSelect } from "./AttachmentMacSelect";
 import { RowList } from "./RowList";
 import { SECTION_LABEL_KEYS } from "./container-form";
+import { caughtMessage } from "@/lib/api-error";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 
 interface Props {
   open: boolean;
@@ -75,7 +82,7 @@ interface Props {
 /** Select item for a typed interval in seconds. */
 const CUSTOM = "custom";
 
-function seed(container: ContainerInstance | null): ContainerInstance {
+function seed(container: ContainerInstance | null): ContainerForm {
   const c = container ?? emptyContainer();
   return {
     ...c,
@@ -110,7 +117,8 @@ export function ContainerModal({
   const isEditMode = !!container;
   const { features, values } = capabilities;
 
-  const [draft, setDraft] = useState<ContainerInstance>(() => seed(container));
+  const [draft, setDraft] = useState<ContainerForm>(() => seed(container));
+  const [drafts, setDrafts] = useState<ContainerDrafts>(NO_CONTAINER_DRAFTS);
   const attachment: ContainerNetworkAttachment | undefined = draft.networks[0];
   const health: ContainerHealthCheck = draft.health_check ?? {};
   const macKeywords = values.network_mac_keywords || [];
@@ -125,9 +133,12 @@ export function ContainerModal({
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState("general");
 
-  const set = (patch: Partial<ContainerInstance>) => setDraft((d) => ({ ...d, ...patch }));
+  const set = (patch: Partial<ContainerForm>) => setDraft((d) => ({ ...d, ...patch }));
   const setHealth = (patch: Partial<ContainerHealthCheck>) =>
     setDraft((d) => ({ ...d, health_check: { ...(d.health_check ?? {}), ...patch } }));
+  // Every field of a port row is patched from the latest form: its chip editor writes twice in one event.
+  const patchPort = (index: number, patch: Partial<ContainerPortRow>) =>
+    setDraft((d) => containerPortPatched(d, index, patch));
   const setAttachment = (patch: Partial<ContainerNetworkAttachment>) =>
     setDraft((d) => (d.networks[0] ? { ...d, networks: [{ ...d.networks[0], ...patch }] } : d));
 
@@ -149,7 +160,8 @@ export function ContainerModal({
   );
 
   const handleSubmit = async () => {
-    const issue = containerProblem(container, draft, {
+    const saved = containerWithDrafts(draft, drafts);
+    const issue = containerProblem(container, saved, {
       features,
       existingNames: containers.map((c) => c.name),
       networks: availableNetworks,
@@ -176,7 +188,7 @@ export function ContainerModal({
         return;
       }
 
-      await onSubmit(draft);
+      await onSubmit(saved);
 
       // Best-effort: remove a host path this edit stopped using, unless a kept
       // volume of this container or any volume of another container still uses it.
@@ -199,14 +211,21 @@ export function ContainerModal({
       }
       onOpenChange(false);
     } catch (err: unknown) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setSaving(false);
     }
   };
 
-  const pickNetwork = (name: string) =>
-    set(name ? { networks: [{ name, addresses: [], mac: "" }], allow_host_networks: false } : { networks: [] });
+  // The attachment's add-box text goes with the attachment.
+  const dropAttachment = () => {
+    set({ networks: [] });
+    setDrafts((d) => ({ ...d, addresses: "" }));
+  };
+  const pickNetwork = (name: string) => {
+    dropAttachment();
+    if (name) set({ networks: [{ name, addresses: [], mac: "" }], allow_host_networks: false });
+  };
 
   const capabilityNames = [
     ...(values.capabilities || []),
@@ -242,15 +261,16 @@ export function ContainerModal({
         </DialogHeader>
 
         <Tabs value={activeTab} onValueChange={setActiveTab} className="mt-1">
-          <TabsList className="w-full justify-start overflow-x-auto flex-nowrap">
+          <TabsList className="w-full justify-start">
             {tabs.map((tab) => (
-              <TabsTrigger key={tab} value={tab} className="text-xs shrink-0">
+              <TabsTrigger key={tab} value={tab} className="text-xs">
                 {t(`modal.tabs.${tab}`)}
               </TabsTrigger>
             ))}
           </TabsList>
 
           <ScrollArea className="max-h-[55vh] mt-2 pr-4">
+            <fieldset disabled={saving} className="contents">
             {/* ---------------------------------------------------------------- General */}
             <TabsContent value="general" className="m-0 px-1">
               <div className="space-y-4 pb-2">
@@ -370,6 +390,7 @@ export function ContainerModal({
                   <Label htmlFor="c-restart">{t("modal.restartPolicy")}</Label>
                   <NamedListSelect
                     id="c-restart"
+                    disabled={saving}
                     value={draft.restart ?? ""}
                     names={values.restart_policies || []}
                     onValueChange={(v) => set({ restart: v })}
@@ -382,6 +403,7 @@ export function ContainerModal({
                     <Label htmlFor="c-log">{t("modal.logDriver")}</Label>
                     <NamedListSelect
                       id="c-log"
+                      disabled={saving}
                       value={draft.log_driver ?? ""}
                       names={values.log_drivers || []}
                       onValueChange={(v) => set({ log_driver: v })}
@@ -460,6 +482,7 @@ export function ContainerModal({
                         <Label htmlFor="c-hc-interval">{t("modal.healthInterval")}</Label>
                         <Select
                           value={intervalMode}
+                          disabled={saving}
                           onValueChange={(mode) => {
                             setIntervalSeconds(mode === CUSTOM);
                             setHealth({ interval: intervalKeywords.includes(mode) ? mode : "" });
@@ -504,9 +527,10 @@ export function ContainerModal({
                   <Checkbox
                     id="c-ahn"
                     checked={draft.allow_host_networks}
-                    onCheckedChange={(v) =>
-                      set(v === true ? { allow_host_networks: true, networks: [] } : { allow_host_networks: false })
-                    }
+                    onCheckedChange={(v) => {
+                      set({ allow_host_networks: v === true });
+                      if (v === true) dropAttachment();
+                    }}
                   />
                   <Label htmlFor="c-ahn" className="cursor-pointer">{t("modal.allowHostNetworks")}</Label>
                 </div>
@@ -517,6 +541,7 @@ export function ContainerModal({
                       <Label htmlFor="c-net">{tr("wizard.network")}</Label>
                       <NamedListSelect
                         id="c-net"
+                        disabled={saving}
                         value={attachment?.name ?? ""}
                         names={availableNetworks.map((n) => n.name)}
                         onValueChange={pickNetwork}
@@ -528,6 +553,8 @@ export function ContainerModal({
                           label={t("modal.addresses")}
                           values={attachment.addresses}
                           onChange={(addresses) => setAttachment({ addresses })}
+                          draft={drafts.addresses}
+                          onDraftChange={(addresses) => setDrafts((d) => ({ ...d, addresses }))}
                           placeholder={t("modal.addressPlaceholder")}
                         />
                         {features.network_mac && (
@@ -555,26 +582,29 @@ export function ContainerModal({
                   removeLabel={t("modal.removeRow")}
                   disabled={saving}
                 >
-                  {(row, index, update) => (
+                  {(row, index) => (
                     <>
-                      <Input aria-label={t("modal.portNamePlaceholder")} value={row.name} onChange={(e) => update({ name: e.target.value })} placeholder={t("modal.portNamePlaceholder")} className="font-mono self-end" />
+                      <Input aria-label={t("modal.portNamePlaceholder")} value={row.name} onChange={(e) => patchPort(index, { name: e.target.value })} placeholder={t("modal.portNamePlaceholder")} className="font-mono self-end" />
                       <div className="space-y-1">
                         <Label htmlFor={`c-port-proto-${index}`} className="text-xs">{t("modal.protocol")}</Label>
                         <NamedListSelect
                           id={`c-port-proto-${index}`}
+                          disabled={saving}
                           value={row.protocol ?? ""}
                           names={values.port_protocols || []}
-                          onValueChange={(v) => update({ protocol: v })}
+                          onValueChange={(v) => patchPort(index, { protocol: v })}
                           noneLabel={t("modal.defaultOption")}
                         />
                       </div>
-                      <Input aria-label={t("modal.hostPort")} value={row.source ?? ""} onChange={(e) => update({ source: e.target.value })} placeholder={t("modal.hostPort")} className="font-mono" />
-                      <Input aria-label={t("modal.containerPort")} value={row.destination ?? ""} onChange={(e) => update({ destination: e.target.value })} placeholder={t("modal.containerPort")} className="font-mono" />
+                      <Input aria-label={t("modal.hostPort")} value={row.source ?? ""} onChange={(e) => patchPort(index, { source: e.target.value })} placeholder={t("modal.hostPort")} className="font-mono" />
+                      <Input aria-label={t("modal.containerPort")} value={row.destination ?? ""} onChange={(e) => patchPort(index, { destination: e.target.value })} placeholder={t("modal.containerPort")} className="font-mono" />
                       <div className="col-span-2">
                         <MultiValueInput
                           label={t("modal.listenAddresses")}
                           values={row.listen_addresses}
-                          onChange={(listen_addresses) => update({ listen_addresses })}
+                          onChange={(listen_addresses) => patchPort(index, { listen_addresses })}
+                          draft={row.pendingListen ?? ""}
+                          onDraftChange={(pendingListen) => patchPort(index, { pendingListen })}
                           placeholder={t("modal.addressPlaceholder")}
                         />
                       </div>
@@ -586,6 +616,8 @@ export function ContainerModal({
                   label={t("modal.nameServers")}
                   values={draft.name_servers}
                   onChange={(name_servers) => set({ name_servers })}
+                  draft={drafts.nameServers}
+                  onDraftChange={(nameServers) => setDrafts((d) => ({ ...d, nameServers }))}
                   placeholder={t("modal.dnsServerIp")}
                 />
               </div>
@@ -623,6 +655,7 @@ export function ContainerModal({
                         <Label htmlFor={`c-vol-mode-${index}`} className="text-xs">{t("modal.mode")}</Label>
                         <NamedListSelect
                           id={`c-vol-mode-${index}`}
+                          disabled={saving}
                           value={row.mode ?? ""}
                           names={values.volume_modes || []}
                           onValueChange={(v) => update({ mode: v })}
@@ -633,6 +666,7 @@ export function ContainerModal({
                         <Label htmlFor={`c-vol-prop-${index}`} className="text-xs">{t("modal.propagation")}</Label>
                         <NamedListSelect
                           id={`c-vol-prop-${index}`}
+                          disabled={saving}
                           value={row.propagation ?? ""}
                           names={values.volume_propagations || []}
                           onValueChange={(v) => update({ propagation: v })}
@@ -781,15 +815,11 @@ export function ContainerModal({
                 </RowList>
               </div>
             </TabsContent>
+            </fieldset>
           </ScrollArea>
         </Tabs>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3 mt-2">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        {error && <div className="mt-2"><FormErrorLine message={error} /></div>}
 
         <DialogFooter className="mt-2">
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>{tc("cancel")}</Button>

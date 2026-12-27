@@ -11,9 +11,28 @@ Handles version-specific differences through the mapper layer.
 """
 
 from typing import Any, Dict, List, cast
+
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.ospf.ospf import OspfMapper
 from vyos_builders.base import BatchBuilder
+from vyos_builders.value_checks import bfd_profile_name, choice, padded_number, route_map_name
+
+# area export-list / import-list and the access-list tag name an IPv4
+# access-list by number: the lab takes 0-4294967295.
+ACCESS_LIST_NUMBER = {"min": 0, "max": 4294967295}
+
+
+def _route_map(value: str) -> str:
+    return route_map_name("route_map name", str(value).strip())
+
+
+def _access_list(value: str) -> str:
+    return padded_number("access-list", str(value).strip(), ACCESS_LIST_NUMBER)
+
+
+def _bfd_profile(value: str) -> str:
+    # The ospf leaf itself is free text; the name is a `protocols bfd profile`.
+    return bfd_profile_name("bfd profile name", str(value).strip())
 
 
 class OspfBatchBuilder(BatchBuilder):
@@ -34,6 +53,9 @@ class OspfBatchBuilder(BatchBuilder):
         mapper.require_node(node)
         return getattr(mapper, method)(*args)
 
+    def _metric_type(self, value: str) -> str:
+        return choice("metric_type", str(value).strip(), tuple(self.m.metric_types()))
+
     # ========================================================================
     # Parameters
     # ========================================================================
@@ -45,7 +67,7 @@ class OspfBatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_router_id_delete())
 
     def set_abr_type(self, value: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_abr_type(value))
+        return self.add_set(self.m.get_abr_type(choice("abr_type", str(value).strip(), tuple(self.m.abr_types()))))
 
     def delete_abr_type(self) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_abr_type_delete())
@@ -103,7 +125,9 @@ class OspfBatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_area_type_nssa_default_cost_delete(area_id))
 
     def set_area_type_nssa_translate(self, area_id: str, value: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_area_type_nssa_translate(area_id, value))
+        return self.add_set(self.m.get_area_type_nssa_translate(
+            area_id, choice("translate", str(value).strip(), tuple(self.m.nssa_translate_values()))
+        ))
 
     def delete_area_type_nssa_translate(self, area_id: str) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_area_type_nssa_translate_delete(area_id))
@@ -145,25 +169,29 @@ class OspfBatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_area_range_delete(area_id, prefix))
 
     def set_area_authentication(self, area_id: str, value: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_area_authentication(area_id, value))
+        return self.add_set(self.m.get_area_authentication(
+            area_id, choice("authentication", str(value).strip(), tuple(self.m.area_authentication_values()))
+        ))
 
     def delete_area_authentication(self, area_id: str) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_area_authentication_delete(area_id))
 
     def set_area_shortcut(self, area_id: str, value: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_area_shortcut(area_id, value))
+        return self.add_set(self.m.get_area_shortcut(
+            area_id, choice("shortcut", str(value).strip(), tuple(self.m.area_shortcut_values()))
+        ))
 
     def delete_area_shortcut(self, area_id: str) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_area_shortcut_delete(area_id))
 
     def set_area_export_list(self, area_id: str, value: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_area_export_list(area_id, value))
+        return self.add_set(self.m.get_area_export_list(area_id, _access_list(value)))
 
     def delete_area_export_list(self, area_id: str) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_area_export_list_delete(area_id))
 
     def set_area_import_list(self, area_id: str, value: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_area_import_list(area_id, value))
+        return self.add_set(self.m.get_area_import_list(area_id, _access_list(value)))
 
     def delete_area_import_list(self, area_id: str) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_area_import_list_delete(area_id))
@@ -302,7 +330,9 @@ class OspfBatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_interface_transmit_delay_delete(iface))
 
     def set_interface_network(self, iface: str, value: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_interface_network(iface, value))
+        return self.add_set(self.m.get_interface_network(
+            iface, choice("network", str(value).strip(), tuple(self.m.network_types()))
+        ))
 
     def delete_interface_network(self, iface: str) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_interface_network_delete(iface))
@@ -326,7 +356,7 @@ class OspfBatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_interface_bfd_delete(iface))
 
     def set_interface_bfd_profile(self, iface: str, value: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_interface_bfd_profile(iface, value))
+        return self.add_set(self.m.get_interface_bfd_profile(iface, _bfd_profile(value)))
 
     def delete_interface_bfd_profile(self, iface: str) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_interface_bfd_profile_delete(iface))
@@ -409,10 +439,12 @@ class OspfBatchBuilder(BatchBuilder):
         return self.add_set(self.m.get_redistribute_metric(protocol, value))
 
     def set_redistribute_metric_type(self, protocol: str, value: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_redistribute_metric_type(protocol, value))
+        return self.add_set(self.m.get_redistribute_metric_type(
+            protocol, self._metric_type(value)
+        ))
 
     def set_redistribute_route_map(self, protocol: str, value: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_redistribute_route_map(protocol, value))
+        return self.add_set(self.m.get_redistribute_route_map(protocol, _route_map(value)))
 
     def delete_redistribute_metric(self, protocol: str) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_redistribute_metric_delete(protocol))
@@ -433,10 +465,12 @@ class OspfBatchBuilder(BatchBuilder):
         return self.add_set(self.m.get_redistribute_table_metric(table, value))
 
     def set_redistribute_table_metric_type(self, table: str, value: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_redistribute_table_metric_type(table, value))
+        return self.add_set(self.m.get_redistribute_table_metric_type(
+            table, self._metric_type(value)
+        ))
 
     def set_redistribute_table_route_map(self, table: str, value: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_redistribute_table_route_map(table, value))
+        return self.add_set(self.m.get_redistribute_table_route_map(table, _route_map(value)))
 
     def delete_redistribute_table_metric(self, table: str) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_redistribute_table_metric_delete(table))
@@ -464,10 +498,12 @@ class OspfBatchBuilder(BatchBuilder):
         return self.add_set(self.m.get_default_information_originate_metric(value))
 
     def set_default_information_originate_metric_type(self, value: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_default_information_originate_metric_type(value))
+        return self.add_set(self.m.get_default_information_originate_metric_type(
+            self._metric_type(value)
+        ))
 
     def set_default_information_originate_route_map(self, value: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_default_information_originate_route_map(value))
+        return self.add_set(self.m.get_default_information_originate_route_map(_route_map(value)))
 
     def delete_default_information_originate_always(self) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_default_information_originate_always())
@@ -651,10 +687,12 @@ class OspfBatchBuilder(BatchBuilder):
     # ========================================================================
 
     def set_access_list(self, acl: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_access_list(acl))
+        return self.add_set(self.m.get_access_list(_access_list(acl)))
 
     def set_access_list_export(self, acl: str, value: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_access_list_export(acl, value))
+        return self.add_set(self.m.get_access_list_export(
+            _access_list(acl), choice("export", str(value).strip(), tuple(self.m.access_list_export_values()))
+        ))
 
     def delete_access_list_export(self, acl: str, value: str) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_access_list_export(acl, value))
@@ -711,6 +749,12 @@ class OspfBatchBuilder(BatchBuilder):
     # ========================================================================
     # LDP Sync
     # ========================================================================
+
+    def set_ldp_sync(self) -> "OspfBatchBuilder":
+        return self.add_set(self.m.get_ldp_sync())
+
+    def delete_ldp_sync(self) -> "OspfBatchBuilder":
+        return self.add_delete(self.m.get_ldp_sync())
 
     def set_ldp_sync_holddown(self, value: str) -> "OspfBatchBuilder":
         return self.add_set(self.m.get_ldp_sync_holddown(value))
@@ -921,6 +965,14 @@ class OspfBatchBuilder(BatchBuilder):
                 "max_metric": {
                     "supported": True,
                     "description": "Max-metric router-LSA settings",
+                },
+                "ldp_sync": {
+                    "supported": True,
+                    "description": "LDP-IGP synchronization (router and interfaces)",
+                },
+                "opaque_lsa": {
+                    "supported": True,
+                    "description": "Opaque LSAs (parameters opaque-lsa, capability opaque)",
                 },
             },
         }

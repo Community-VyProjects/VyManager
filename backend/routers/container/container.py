@@ -35,7 +35,7 @@ from requests.exceptions import RequestException
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
-from typing import List, Optional, Dict, Any, Union, cast
+from typing import List, Optional, Dict, Any, Tuple, Union, cast
 import appliance_mode
 from session_vyos_service import get_session_vyos_service
 from vyos_mappers.base import CommandMapperRegistry
@@ -44,7 +44,7 @@ from vyos_builders.container import ContainerBatchBuilder
 from fastapi_permissions import require_read_permission, require_write_permission
 from org_scope import independent_org_conn, request_scoped_conn
 from rbac_permissions import FeatureGroup
-from ssh_key_manager import decrypt_private_key
+from ssh_key_manager import open_private_key
 from utils.ssh import SshHostKeyRejected, connect as connect_ssh
 import logging
 from batch_dispatch import call_comma_batch_op
@@ -252,6 +252,7 @@ _SSH_QUICK_TIMEOUT = 60
 # to show its set-up screen, so both gates must send the same string.
 _SSH_KEY_NOT_CONFIGURED = "SSH key not configured."
 _SSH_KEY_MISSING = "SSH private key missing."
+_SSH_KEY_UNOPENED = "SSH key could not be loaded."
 _INVALID_CONTAINER_NAME = "Invalid container name. Must be alphanumeric and may contain hyphens."
 _INVALID_IMAGE_REF = "Invalid image reference."
 
@@ -373,28 +374,16 @@ def _refuse_stack_image(image: str) -> None:
         raise HTTPException(status_code=400, detail=appliance_mode.STACK_GUARD_DETAIL)
 
 
-async def _require_ssh_key_configured(request: Request) -> None:
-    """Enforce that the active instance still has an SSH key configured.
+async def _stored_key(request: Request, instance_id: str) -> Tuple[Any, asyncssh.SSHKey]:
+    """The instance's SSH columns and its stored key, ready for a login; 404 for no row, 409 for no usable key.
 
-    The image/restart operations run over GraphQL, but the credential
-    requirement is unchanged: an instance must have its SSH key set up before
-    these operations are allowed. This keeps the gate identical to the old SSH
-    path (both the API key and the SSH key must be present).
+    The GraphQL gate and the SSH path refuse the same rows.
     """
-    instance = getattr(request.state, "instance", None)
-    if not instance:
-        raise HTTPException(
-            status_code=400,
-            detail="No active instance. Connect to a VyOS instance first.",
-        )
-
     async with request_scoped_conn(request) as conn:
         row = await conn.fetchrow(
-            """
-            SELECT "sshEncryptedPrivKey", "sshKeyNonce", "sshKeyConfigured"
-            FROM instances WHERE id = $1
-            """,
-            instance["id"],
+            """SELECT host, "sshPort", "sshUsername", "sshEncryptedPrivKey", "sshKeyNonce", "sshKeyConfigured"
+               FROM instances WHERE id = $1""",
+            instance_id,
         )
 
     if not row:
@@ -403,6 +392,29 @@ async def _require_ssh_key_configured(request: Request) -> None:
         raise HTTPException(status_code=409, detail=_SSH_KEY_NOT_CONFIGURED)
     if not row["sshEncryptedPrivKey"] or not row["sshKeyNonce"]:
         raise HTTPException(status_code=409, detail=_SSH_KEY_MISSING)
+    private_key = open_private_key(row["sshEncryptedPrivKey"], row["sshKeyNonce"], instance_id)
+    if private_key is None:
+        logger.warning("Container: the stored SSH key of instance %s does not open", instance_id)
+        raise HTTPException(status_code=409, detail=_SSH_KEY_UNOPENED)
+    return row, private_key
+
+
+async def _require_ssh_key_configured(request: Request) -> None:
+    """Enforce that the active instance still has an SSH key configured.
+
+    The image/restart operations run over GraphQL, but the credential
+    requirement is unchanged: an instance must have its SSH key set up before
+    these operations are allowed. This keeps the gate identical to the SSH
+    path (both the API key and an SSH key that opens must be present).
+    """
+    instance = getattr(request.state, "instance", None)
+    if not instance:
+        raise HTTPException(
+            status_code=400,
+            detail="No active instance. Connect to a VyOS instance first.",
+        )
+
+    await _stored_key(request, instance["id"])
 
 
 def _json_object(value: Any) -> Dict[str, Any]:
@@ -512,26 +524,7 @@ async def _get_ssh_connection(request: Request) -> asyncssh.SSHClientConnection:
     if not instance:
         raise HTTPException(status_code=400, detail="No active instance.")
 
-    async with request_scoped_conn(request) as conn:
-        row = await conn.fetchrow(
-            """SELECT host, "sshPort", "sshUsername", "sshEncryptedPrivKey", "sshKeyNonce", "sshKeyConfigured"
-               FROM instances WHERE id = $1""",
-            instance["id"],
-        )
-
-    if not row:
-        raise HTTPException(status_code=404, detail="Instance not found")
-    if not row["sshKeyConfigured"]:
-        raise HTTPException(status_code=409, detail=_SSH_KEY_NOT_CONFIGURED)
-    if not row["sshEncryptedPrivKey"] or not row["sshKeyNonce"]:
-        raise HTTPException(status_code=409, detail=_SSH_KEY_MISSING)
-
-    try:
-        private_key_pem = decrypt_private_key(row["sshEncryptedPrivKey"], row["sshKeyNonce"], instance["id"])
-        private_key = asyncssh.import_private_key(private_key_pem.decode("utf-8"))
-    except Exception:
-        logger.exception("Failed to decrypt the container SSH key")
-        raise HTTPException(status_code=500, detail="Failed to decrypt SSH key")
+    row, private_key = await _stored_key(request, instance["id"])
 
     try:
         ssh_conn = await asyncio.wait_for(

@@ -19,8 +19,9 @@ from .pseudo_ethernet import PseudoEthernetInterfaceBuilderMixin
 from .sstpc import SstpcInterfaceBuilderMixin
 from .virtual_ethernet import VirtualEthernetInterfaceBuilderMixin
 from .vpp import VppInterfaceBuilderMixin
+from .tunnel import TunnelInterfaceBuilderMixin
 from .vti import VtiInterfaceBuilderMixin
-from .wireless import WirelessInterfaceBuilderMixin
+from .wireless import WirelessInterfaceBatchBuilder
 
 __all__ = [
     "EthernetInterfaceBuilderMixin",
@@ -38,6 +39,7 @@ __all__ = [
     "SstpcInterfaceBuilderMixin",
     "VirtualEthernetInterfaceBuilderMixin",
     "VppInterfaceBuilderMixin",
+    "TunnelInterfaceBuilderMixin",
     "VtiInterfaceBuilderMixin",
-    "WirelessInterfaceBuilderMixin",
+    "WirelessInterfaceBatchBuilder",
 ]

@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
-  isIpv4Multicast,
   isIpv4MulticastPrefix,
   pimDeleteOps,
   pimGlobalDraft,
@@ -14,15 +13,17 @@ import {
   pimInterfaceDeleteProblem,
   pimInterfaceOps,
   pimInterfaceProblem,
-  pimJoinSourcesWithDraft,
-  pimJoinsWithDraft,
-  pimProblemArgs,
+  pimJoinsForGroups,
+  pimJoinsWithDrafts,
   pimRpGroupsWithDraft,
+  pimProblemArgs,
+  pimRange,
   pimRpDeleteOps,
   pimRpOps,
   pimRpProblem,
   pimRpTimerOps,
   pimRpTimerProblem,
+  rangeProblem,
   type PimGlobalDraft,
   type PimInterfaceDraft,
 } from "./pim-save-ops";
@@ -324,21 +325,60 @@ describe("interfaces", () => {
     assert.equal(pimInterfaceProblem(null, ifaceDraft({ igmp: null }), CAPS), null);
   });
 
-  it("folds a typed join group or source, or blocks with the keyed problem", () => {
-    const joins = [{ group: "239.1.1.1", source_addresses: [] as string[] }];
-    assert.deepEqual(pimJoinsWithDraft(joins, " "), { joins, problem: null });
-    assert.deepEqual(pimJoinsWithDraft(joins, " 239.2.2.2 ").joins.map((j) => j.group), ["239.1.1.1", "239.2.2.2"]);
-    assert.deepEqual(pimJoinsWithDraft(joins, "239.1.1.1").problem, { key: "joinExists" });
-    assert.deepEqual(pimJoinsWithDraft(joins, "192.0.2.256").problem, { key: "joinGroupInvalid" });
-    assert.equal(pimJoinsWithDraft(joins, "192.0.2.1").problem, null);
+  it("checks every join the chip editors hand over, typed text included", () => {
+    const withIgmp = (joins: { group: string; source_addresses: string[] }[]) =>
+      ifaceDraft({ igmp: { disabled: false, joins, query_interval: "", query_max_response_time: "", version: "" } });
     // 224.0.0.0/24 is reserved on both labs.
     for (const reserved of ["224.0.0.1", "224.0.0.22", "224.0.0.255"]) {
-      assert.deepEqual(pimJoinsWithDraft(joins, reserved).problem, { key: "joinGroupReserved" }, reserved);
+      assert.deepEqual(pimInterfaceProblem(null, withIgmp([{ group: reserved, source_addresses: [] }]), CAPS), { key: "joinGroupReserved" }, reserved);
     }
-    assert.equal(pimJoinsWithDraft(joins, "224.0.1.1").problem, null);
-    assert.deepEqual(pimJoinSourcesWithDraft(joins[0], "192.0.2.1").join.source_addresses, ["192.0.2.1"]);
-    assert.deepEqual(pimJoinSourcesWithDraft({ ...joins[0], source_addresses: ["192.0.2.1"] }, "192.0.2.1").problem, { key: "joinSourceExists" });
-    assert.deepEqual(pimJoinSourcesWithDraft(joins[0], "192.0.2.01").problem, { key: "joinSourceInvalid" });
+    assert.equal(pimInterfaceProblem(null, withIgmp([{ group: "224.0.1.1", source_addresses: [] }]), CAPS), null);
+    assert.deepEqual(pimInterfaceProblem(null, withIgmp([{ group: "192.0.2.256", source_addresses: [] }]), CAPS), { key: "joinGroupInvalid" });
+    assert.deepEqual(pimInterfaceProblem(null, withIgmp([{ group: "239.1.1.1", source_addresses: ["192.0.2.01"] }]), CAPS), { key: "joinSourceInvalid" });
+    assert.deepEqual(
+      pimInterfaceProblem(null, withIgmp([{ group: "239.1.1.1", source_addresses: [] }, { group: " 239.1.1.1", source_addresses: [] }]), CAPS),
+      { key: "joinExists" },
+    );
+    assert.deepEqual(
+      pimInterfaceProblem(null, withIgmp([{ group: "239.1.1.1", source_addresses: ["192.0.2.1", "192.0.2.1 "] }]), CAPS),
+      { key: "joinSourceExists" },
+    );
+  });
+
+  it("maps an edited join group list onto the joins, keeping the sources of a kept group", () => {
+    const joins = [
+      { group: "239.1.1.1", source_addresses: ["192.0.2.1"] },
+      { group: "239.2.2.2", source_addresses: [] as string[] },
+    ];
+    assert.deepEqual(pimJoinsForGroups(joins, ["239.1.1.1", "239.2.2.2"]), joins);
+    assert.deepEqual(pimJoinsForGroups(joins, ["239.2.2.2", "239.3.3.3"]), [
+      { group: "239.2.2.2", source_addresses: [] },
+      { group: "239.3.3.3", source_addresses: [] },
+    ]);
+    assert.equal(pimJoinsForGroups(joins, ["239.1.1.1"])[0], joins[0]);
+    assert.deepEqual(pimJoinsForGroups(joins, []), []);
+  });
+
+  it("merges the typed join group and each group's typed source once, trimmed and compared as typed", () => {
+    const joins = [{ group: "239.1.1.1", source_addresses: ["192.0.2.1"] }];
+    const typedSource = (typed: Record<string, string>) => (group: string) => typed[group] ?? "";
+    assert.deepEqual(pimJoinsWithDrafts(joins, ["239.1.1.1"], " 239.2.2.2 ", typedSource({ "239.1.1.1": " 192.0.2.2 ", "239.2.2.2": "192.0.2.3" })), [
+      { group: "239.1.1.1", source_addresses: ["192.0.2.1", "192.0.2.2"] },
+      { group: "239.2.2.2", source_addresses: ["192.0.2.3"] },
+    ]);
+    // A blank box, or text that is already listed, adds nothing.
+    assert.deepEqual(pimJoinsWithDrafts(joins, ["239.1.1.1"], "  ", typedSource({})), joins);
+    assert.deepEqual(pimJoinsWithDrafts(joins, ["239.1.1.1"], " 239.1.1.1", typedSource({ "239.1.1.1": "192.0.2.1 " })), joins);
+    // No compare key: another spelling of a listed group or source is a value of its own.
+    assert.deepEqual(pimJoinsWithDrafts(joins, ["239.1.1.1"], "239.1.1.01", typedSource({ "239.1.1.1": "192.0.2.01" })), [
+      { group: "239.1.1.1", source_addresses: ["192.0.2.1", "192.0.2.01"] },
+      { group: "239.1.1.01", source_addresses: [] },
+    ]);
+    assert.deepEqual(pimRpGroupsWithDraft(["239.0.0.0/8"], "239.00.0.0/8"), ["239.0.0.0/8", "239.00.0.0/8"]);
+    const groups = ["239.0.0.0/8"];
+    assert.deepEqual(pimRpGroupsWithDraft(groups, " 224.0.0.0/4 "), ["239.0.0.0/8", "224.0.0.0/4"]);
+    assert.equal(pimRpGroupsWithDraft(groups, " 239.0.0.0/8 "), groups);
+    assert.equal(pimRpGroupsWithDraft(groups, ""), groups);
   });
 });
 
@@ -391,14 +431,10 @@ describe("rp addresses", () => {
     assert.deepEqual(pimRpProblem(null, { ...RP, groups: ["10.0.0.0/8"] }), { key: "groupInvalid" });
     assert.deepEqual(pimRpProblem(null, { ...RP, groups: ["224.0.0.0/4", "224.0.0.0/4"] }), { key: "groupExists" });
     assert.deepEqual(pimRpProblem(null, { address: "192.0.2.51", groups: ["224.0.0.0/4"] }, [RP]), { key: "groupUsed" });
-    assert.deepEqual(pimRpGroupsWithDraft([], " 239.0.0.0/8 "), { groups: ["239.0.0.0/8"], problem: null });
-    assert.deepEqual(pimRpGroupsWithDraft(["239.0.0.0/8"], "239.0.0.0/8").problem, { key: "groupExists" });
-    assert.deepEqual(pimRpGroupsWithDraft([], "239.0.0.1/8").problem, { key: "groupInvalid" });
+    assert.deepEqual(pimRpProblem(null, { ...RP, groups: ["239.0.0.1/8"] }), { key: "groupInvalid" });
   });
 
-  it("tells multicast addresses and prefixes apart", () => {
-    assert.ok(isIpv4Multicast("224.0.0.1") && isIpv4Multicast("239.255.255.255"));
-    assert.ok(!isIpv4Multicast("240.0.0.1") && !isIpv4Multicast("223.0.0.1") && !isIpv4Multicast("239.1.1"));
+  it("tells multicast prefixes apart", () => {
     assert.ok(isIpv4MulticastPrefix("224.0.0.0/4") && isIpv4MulticastPrefix("232.1.1.1/32"));
     assert.ok(!isIpv4MulticastPrefix("0.0.0.0/0") && !isIpv4MulticastPrefix("224.0.0.0/3") && !isIpv4MulticastPrefix("224.0.0.0/04"));
   });
@@ -506,27 +542,30 @@ describe("screens", () => {
     assert.doesNotMatch(client, /config\/refresh|refreshConfig|version_info|Operation failed/);
   });
 
-  it("dialogs cannot close mid-save and scroll inside an 85vh frame", () => {
-    for (const file of ["PimInterfaceModal.tsx", "PimRpAddressModal.tsx", "DeletePimItemModal.tsx"]) {
-      const src = read(file);
-      assert.match(src, /onOpenChange=\{handleOpenChange\}/, file);
-      assert.match(src, /if \((!next && )?loading\) return;/, file);
-    }
+  it("dialogs cannot close mid-save and scroll as a whole inside an 85vh frame", () => {
     for (const file of ["PimInterfaceModal.tsx", "PimRpAddressModal.tsx"]) {
       const src = read(file);
-      assert.match(src, /DialogContent className="[^"]*max-h-\[85vh\] flex flex-col overflow-hidden"/, file);
-      assert.match(src, /ScrollArea className="flex-1 min-h-0/, file);
+      assert.match(src, /onOpenChange=\{handleOpenChange\}/, file);
+      assert.match(src, /if \(!next && loading\) return;/, file);
+      assert.match(src, /<DialogContent className="[^"]*max-h-\[85vh\] overflow-y-auto"/, file);
+      assert.doesNotMatch(src, /ScrollArea|overflow-hidden/, file);
+      assert.match(src, /<FormErrorLine message=\{error\} \/>/, file);
+      assert.doesNotMatch(src, /AlertCircle/, file);
     }
   });
 
-  it("the delete dialog stays open with the device error", () => {
-    const src = read("DeletePimItemModal.tsx");
-    assert.match(src, /event\.preventDefault\(\)/);
-    assert.match(src, /setError\(\(err as ApiError\)\.message \|\| t\(`deleteModal\.\$\{itemType\}\.failed`\)\)/);
+  it("deletes through the shared page confirm, which stays open with the device error", () => {
     const page = read("PimContent.tsx");
-    assert.match(page, /await DELETE_ACTIONS\[deleteTarget\.kind\]\(deleteTarget\.name, config\);\n[^\n]*\n\s*setDeleteOpen\(false\);/);
+    assert.match(page, /<PageConfirmDialog\n\s*open=\{deleteOpen\}\n\s*onOpenChange=\{setDeleteOpen\}\n\s*action=\{deleteTarget && deleteAction\(deleteTarget\)\}/);
+    const action = page.slice(page.indexOf("const deleteAction = "), page.indexOf("// Derived data"));
+    assert.match(action, /failedMessage: t\(`deleteModal\.\$\{target\.kind\}\.failed`\),/);
+    assert.match(action, /destructive: true,/);
     // The last-interface block throws before the commit, so it shows in the open dialog.
-    assert.match(page, /if \(problem\) throw \{ message: problemText\(problem\) \} satisfies ApiError;/);
+    assert.match(action, /if \(problem\) throw \{ message: problemText\(problem\) \} satisfies ApiError;\n\s*await DELETE_ACTIONS\[target\.kind\]\(target\.name, config\);/);
+    // The re-read runs after the dialog closed, so it cannot hold it open.
+    assert.match(action, /onSuccess: \(\) => void reload\(\),/);
+    assert.doesNotMatch(page, /AlertCircle|setDeleteOpen\(false\)/);
+    assert.equal(page.match(/<FormErrorLine/g)?.length, 4);
   });
 
   it("every write control waits while a commit runs", () => {
@@ -534,9 +573,10 @@ describe("screens", () => {
     assert.match(page, /const writeBusy = refreshing \|\| generalSaving \|\| rpTimerSaving;/);
     // header delete, general edit, rp-timer edit, 2 interface adds, 2 rp adds, edit/delete on each table row
     assert.equal(page.match(/disabled=\{writeBusy\}/g)?.length, 11);
-    for (const file of ["PimInterfaceModal.tsx", "PimRpAddressModal.tsx"]) {
-      assert.match(read(file), /if \(loading\) return;/, file);
-    }
+    // Every chip editor is disabled with the rest of its form.
+    assert.equal(read("PimRpAddressModal.tsx").match(/<MultiValueInput[^>]*disabled=\{loading\}/g)?.length, 1);
+    assert.equal(read("PimInterfaceModal.tsx").match(/<MultiValueInput[^>]*disabled=\{igmpOff\}/g)?.length, 2);
+    assert.match(read("PimInterfaceModal.tsx"), /const igmpOff = loading \|\| !igmpEnabled;/);
   });
 
   it("uses the shared pickers and reports a failed picker load unless it is a 403", () => {
@@ -553,13 +593,31 @@ describe("screens", () => {
   });
 
   it("adds a typed-but-not-added value on save or blocks it", () => {
-    assert.match(read("PimInterfaceModal.tsx"), /const folded = igmpEnabled \? foldJoinDrafts\(\)/);
-    assert.match(read("PimRpAddressModal.tsx"), /const folded = pimRpGroupsWithDraft\(groups, newGroup\);/);
+    const modal = read("PimInterfaceModal.tsx");
+    assert.ok(modal.includes("const joins = pimJoinsWithDrafts(igmpJoins, joinGroups, pendingJoinGroup, pendingSource);"));
+    assert.ok(modal.includes("values={join.source_addresses}"));
+    assert.ok(modal.includes("draft={pendingSource(join.group)}"));
+    assert.ok(read("PimRpAddressModal.tsx").includes("const saved = pimRpGroupsWithDraft(groups, pendingGroup);"));
+    // A removed join group takes its source add-box text with it, so adding it back starts empty.
+    assert.ok(modal.includes("setPendingSources((prev) => Object.fromEntries(Object.entries(prev).filter(([group]) => groups.includes(group))));"));
+    // A join group is free text (`constructor`), so its add-box text is only read as an own key.
+    assert.ok(modal.includes('const pendingSource = (group: string) => (Object.hasOwn(pendingSources, group) ? pendingSources[group] : "");'));
+    assert.doesNotMatch(modal, /pendingSources\[join\.group\]/);
+    // A list edit clears the last save-check error.
+    assert.equal(modal.match(/on(Draft)?Change=\{editList\(/g)?.length, 4);
+    assert.equal(read("PimRpAddressModal.tsx").match(/on(Draft)?Change=\{editList\(/g)?.length, 2);
+  });
+
+  it("offers the IGMP versions of the served range", () => {
+    const modal = read("PimInterfaceModal.tsx");
+    assert.match(modal, /const versionRange = pimRange\(capabilities, "igmp_version"\);/);
+    assert.match(modal, /<NamedListSelect\n\s*id="igmp-version"\n\s*value=\{igmpVersion\}\n\s*names=\{igmpVersions\}/);
+    assert.doesNotMatch(modal, /<SelectItem|NONE_SENTINEL/);
   });
 
   it("switches to the tab of any problem's field", () => {
     const modal = read("PimInterfaceModal.tsx");
-    assert.equal(modal.match(/setActiveTab\(pimProblemTab\(/g)?.length, 2);
+    assert.equal(modal.match(/setActiveTab\(pimProblemTab\(/g)?.length, 1);
     assert.doesNotMatch(modal, /setActiveTab\("igmp"\)/);
     for (const key of ["queryIntervalRange", "queryMaxResponseRange", "igmpVersionRange", "joinGroupInvalid",
       "joinGroupReserved", "joinExists", "joinSourceInvalid", "joinSourceExists"]) {
@@ -569,14 +627,16 @@ describe("screens", () => {
 
   it("the last RP address delete says it clears the keep-alive timer", () => {
     const page = read("PimContent.tsx");
-    assert.match(page, /clearsRpTimer=\{deleteTarget\?\.kind === "rpAddress" && lastRpWithTimer\}/);
-    assert.match(read("DeletePimItemModal.tsx"), /t\("deleteModal\.rpAddress\.descriptionLast"\)/);
+    // Decided when the dialog opens, so the text does not change while it closes over the re-read config.
+    assert.match(page, /const clearsRpTimer = kind === "rpAddress" && config\?\.rp\?\.addresses\.length === 1 && config\.rp\.keep_alive_timer != null;\n\s*setDeleteTarget\(\{ kind, name, clearsRpTimer \}\);/);
+    assert.match(page, /target\.clearsRpTimer \? t\("deleteModal\.rpAddress\.descriptionLast"\)/);
   });
 
   it("the search clear button has an accessible name and RP rows with no group show a dash", () => {
     const page = read("PimContent.tsx");
     assert.match(page, /aria-label=\{tc\("clear"\)\}\n\s*onClick=\{\(\) => setIfaceSearch\(""\)\}/);
     assert.doesNotMatch(page, /allGroups/);
+    assert.match(page, /placeholder=\{t\("content\.searchInterfaces"\)\}\n\s*aria-label=\{t\("content\.searchInterfaces"\)\}/);
   });
 
   it("labels carry no hardcoded ranges; the served ranges are the placeholders", () => {
@@ -587,6 +647,10 @@ describe("screens", () => {
       }
       assert.equal(messages.validation.timerRange, undefined, locale);
       assert.ok(messages.deleteModal.rpAddress.descriptionLast, locale);
+      assert.equal(messages.deleteModal.removing, undefined, locale);
+      assert.doesNotMatch(messages.deleteModal.rpAddress.failed, /rp-address/, locale);
+      assert.equal(messages.interfaceModal.sourceAddresses, undefined, locale);
+      assert.match(messages.interfaceModal.joinSources, /\{group\}/, locale);
     }
   });
 
@@ -597,9 +661,117 @@ describe("screens", () => {
   });
 
   it("has no parseInt or English error fallback in the save path", () => {
-    for (const file of ["PimContent.tsx", "PimInterfaceModal.tsx", "PimRpAddressModal.tsx", "DeletePimItemModal.tsx"]) {
+    for (const file of ["PimContent.tsx", "PimInterfaceModal.tsx", "PimRpAddressModal.tsx"]) {
       const src = read(file);
       assert.doesNotMatch(src, /parseInt|err instanceof Error/, file);
     }
+  });
+});
+
+describe("shared range check", () => {
+  const packets = (value: string) => pimGlobalProblem(draft({ packets: value }), CAPS);
+  const problem = { key: "packetsRange", min: 1, max: 255 };
+
+  it("takes a blank and both edges of the served range", () => {
+    for (const ok of ["", "   ", "1", "255", " 5 ", "007"]) assert.equal(packets(ok), null, ok);
+  });
+
+  it("refuses a value outside the range or not a plain whole number", () => {
+    for (const bad of ["0", "256", "+5", "-5", "1e3", "1.5", "5 5", "12345678901"]) {
+      assert.deepEqual(packets(bad), problem, bad);
+    }
+  });
+
+  it("reads a number the config returned like the typed text", () => {
+    assert.equal(rangeProblem(CAPS, "packets", "packetsRange", 255), null);
+    assert.deepEqual(rangeProblem(CAPS, "packets", "packetsRange", 256), problem);
+    assert.equal(rangeProblem(CAPS, "packets", "packetsRange", null), null);
+    assert.equal(rangeProblem(CAPS, "packets", "packetsRange", undefined), null);
+  });
+
+  it("still needs a whole number of at most 10 digits where no range is served", () => {
+    const unserved = (value: string) => rangeProblem({ ranges: {} }, "timer", "joinPruneRange", value);
+    for (const caps of [null, undefined, {}, { ranges: {} }]) assert.equal(pimRange(caps, "timer"), null);
+    assert.deepEqual(pimRange(CAPS, "timer"), { min: 1, max: 65535 });
+    for (const ok of ["", " ", "0", "65536", " 7 ", "4294967296", "9999999999"]) assert.equal(unserved(ok), null, ok);
+    for (const bad of ["+5", "-1", "1e3", "1.5", "abc", "12345678901"]) {
+      assert.deepEqual(unserved(bad), { key: "joinPruneRange", min: undefined, max: undefined }, bad);
+    }
+    assert.equal(rangeProblem(null, "timer", "joinPruneRange", "70000"), null);
+  });
+
+  it("is the shared helper, with no private digit check or range type", () => {
+    const SRC = fileURLToPath(new URL("../..", import.meta.url));
+    const ops = readFileSync(join(SRC, "lib/api/pim-save-ops.ts"), "utf8");
+    assert.match(ops, /import \{ ANY_WHOLE, inRange, wholeText, type NumberRange \} from "\.\.\/validators\/number-range";/);
+    assert.doesNotMatch(ops, /\\d\{1,10\}|n < range\.min|n > range\.max|\{ min: number; max: number \}/);
+    for (const client of ["pim.ts", "pim6.ts", "openfabric.ts", "nhrp.ts"]) {
+      const source = readFileSync(join(SRC, "lib/api", client), "utf8");
+      assert.doesNotMatch(source, /\{ min: number; max: number \}|interface \w+Range\b/, client);
+      assert.match(source, /import type \{ NumberRange \} from "\.\.\/validators\/number-range";/, client);
+    }
+  });
+});
+
+describe("padded whole numbers", () => {
+  const packets = (value: string) => pimGlobalProblem(draft({ packets: value }), CAPS);
+
+  it("sends nothing for a padded number equal to the stored one", () => {
+    assert.deepEqual(pimGlobalOps(FILLED, draft({ packets: "003", join_prune_interval: " 0060 " })), []);
+    assert.deepEqual(pimRpTimerOps(FILLED, "0180"), []);
+    assert.deepEqual(pimInterfaceOps(IFACE, ifaceDraft({ dr_priority: "005", hello: "030" })), []);
+    const igmp = ifaceDraft().igmp!;
+    assert.deepEqual(pimInterfaceOps(IFACE, ifaceDraft({
+      igmp: { ...igmp, query_interval: "0125", query_max_response_time: "0100", version: "03" },
+    })), []);
+  });
+
+  it("sends nothing for a plain number against a stored padded one", () => {
+    const stored = ifaceDraft({ dr_priority: "005", igmp: { ...ifaceDraft().igmp!, version: "03" } });
+    assert.deepEqual(pimInterfaceOps(stored, ifaceDraft()), []);
+  });
+
+  it("sends a new padded number without its zeros", () => {
+    assert.deepEqual(pimGlobalOps(FILLED, draft({ packets: "007", igmp_watermark_warning: "000" })), [
+      { op: "set_packets", value: "7" },
+      { op: "set_igmp_watermark_warning", value: "0" },
+    ]);
+    assert.deepEqual(pimRpTimerOps(FILLED, " 0200 "), [{ op: "set_rp_keep_alive_timer", value: "200" }]);
+    assert.deepEqual(pimInterfaceOps(IFACE, ifaceDraft({
+      hello: "020", igmp: { ...ifaceDraft().igmp!, version: "02" },
+    })), [
+      { op: "set_interface_hello", value: "eth0,20" },
+      { op: "set_interface_igmp_version", value: "eth0,2" },
+    ]);
+  });
+
+  it("checks the range on the number, whatever its padding", () => {
+    assert.equal(packets("0255"), null);
+    assert.deepEqual(packets("0256"), { key: "packetsRange", min: 1, max: 255 });
+    assert.deepEqual(packets("000"), { key: "packetsRange", min: 1, max: 255 });
+    // Padding is not counted as digits: this is 5, the text the save sends.
+    assert.equal(packets("00000000005"), null);
+    assert.deepEqual(pimGlobalOps(FILLED, draft({ packets: "00000000005" })), [{ op: "set_packets", value: "5" }]);
+    assert.equal(rangeProblem({ ranges: {} }, "timer", "joinPruneRange", "00000000000000000007"), null);
+  });
+
+  it("keeps a blank unset and text that is not digits as typed", () => {
+    assert.deepEqual(pimGlobalOps(FILLED, draft({ packets: "  " })), [{ op: "delete_packets" }]);
+    assert.deepEqual(pimGlobalOps(FILLED, draft({ packets: "+07" })), [{ op: "set_packets", value: "+07" }]);
+    assert.deepEqual(packets("+07"), { key: "packetsRange", min: 1, max: 255 });
+  });
+
+  it("sends a text leaf of digits with a leading zero as typed", () => {
+    assert.deepEqual(pimGlobalOps(FILLED, draft({ ssm_prefix_list: "007", register_accept_list_prefix_list: "01" })), [
+      { op: "set_register_accept_list_prefix_list", value: "01" },
+      { op: "set_ssm_prefix_list", value: "007" },
+    ]);
+    assert.deepEqual(pimInterfaceOps(IFACE, ifaceDraft({ bfd_profile: "007" })), [
+      { op: "set_interface_bfd_profile", value: "eth0,007" },
+    ]);
+    // A stored text `007` and a typed `7` are two names.
+    assert.deepEqual(pimInterfaceOps(ifaceDraft({ bfd_profile: "007" }), ifaceDraft({ bfd_profile: "7" })), [
+      { op: "set_interface_bfd_profile", value: "eth0,7" },
+    ]);
   });
 });

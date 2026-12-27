@@ -73,6 +73,12 @@ class BgpTcpKeepalive(BaseModel):
     probes: Optional[int] = None
 
 
+class BgpDistancePrefix(BaseModel):
+    """Administrative distance for one prefix."""
+    prefix: str
+    distance: Optional[int] = None
+
+
 class BgpParameters(BaseModel):
     """BGP global parameters."""
     router_id: Optional[str] = None
@@ -102,6 +108,7 @@ class BgpParameters(BaseModel):
     dampening: BgpDampening = BgpDampening()
     confederation: BgpConfederation = BgpConfederation()
     distance_global: BgpDistanceGlobal = BgpDistanceGlobal()
+    distance_prefixes: List[BgpDistancePrefix] = []
     graceful_restart_stalepath_time: Optional[int] = None
     conditional_advertisement_timer: Optional[int] = None
     tcp_keepalive: BgpTcpKeepalive = BgpTcpKeepalive()
@@ -138,7 +145,15 @@ class BgpNeighborTimers(BaseModel):
 class BgpNeighborLocalAs(BaseModel):
     """BGP neighbor local-as settings."""
     asn: Optional[str] = None
+    no_prepend: bool = False
     no_prepend_replace_as: bool = False
+
+
+class BgpPathAttribute(BaseModel):
+    """``path-attribute`` of a neighbor or peer-group."""
+    configured: bool = False
+    discard: List[int] = []
+    treat_as_withdraw: Optional[int] = None
 
 
 class BgpNeighborAddressFamilyConfig(BaseModel):
@@ -173,6 +188,22 @@ class BgpNeighborAddressFamilyConfig(BaseModel):
     disable_send_community_standard: bool = False
     weight: Optional[int] = None
     unsuppress_map: Optional[str] = None
+    capability_orf_prefix_list_receive: bool = False
+    capability_orf_prefix_list_send: bool = False
+    conditionally_advertise_advertise_map: Optional[str] = None
+    conditionally_advertise_exist_map: Optional[str] = None
+    conditionally_advertise_non_exist_map: Optional[str] = None
+    nexthop_local_unchanged: bool = False
+
+
+class BgpNeighborInterface(BaseModel):
+    """``neighbor <if> interface``: the session of an interface neighbor."""
+    remote_as: Optional[str] = None
+    peer_group: Optional[str] = None
+    source_interface: Optional[str] = None
+    v6only: bool = False
+    v6only_remote_as: Optional[str] = None
+    v6only_peer_group: Optional[str] = None
 
 
 class BgpNeighbor(BaseModel):
@@ -196,6 +227,7 @@ class BgpNeighbor(BaseModel):
     advertisement_interval: Optional[int] = None
     graceful_restart: Optional[str] = None
     local_as: BgpNeighborLocalAs = BgpNeighborLocalAs()
+    path_attribute: BgpPathAttribute = BgpPathAttribute()
     local_role: Optional[str] = None
     local_role_strict: bool = False
     bfd: BgpNeighborBfd = BgpNeighborBfd()
@@ -203,6 +235,7 @@ class BgpNeighbor(BaseModel):
     capability: BgpNeighborCapability = BgpNeighborCapability()
     timers: BgpNeighborTimers = BgpNeighborTimers()
     ttl_security_hops: Optional[int] = None
+    interface: Optional[BgpNeighborInterface] = None
     address_families: Dict[str, BgpNeighborAddressFamilyConfig] = {}
 
 
@@ -213,6 +246,7 @@ class BgpPeerGroup(BaseModel):
     description: Optional[str] = None
     update_source: Optional[str] = None
     password: Optional[str] = None
+    port: Optional[int] = None
     shutdown: bool = False
     passive: bool = False
     solo: bool = False
@@ -222,6 +256,7 @@ class BgpPeerGroup(BaseModel):
     ebgp_multihop: Optional[int] = None
     graceful_restart: Optional[str] = None
     local_as: BgpNeighborLocalAs = BgpNeighborLocalAs()
+    path_attribute: BgpPathAttribute = BgpPathAttribute()
     local_role: Optional[str] = None
     local_role_strict: bool = False
     bfd: BgpNeighborBfd = BgpNeighborBfd()
@@ -257,6 +292,70 @@ class BgpRedistribute(BaseModel):
     table: Optional[str] = None
 
 
+class BgpAddressFamilyVpn(BaseModel):
+    """VPN export/import leaves of a unicast address-family."""
+    export_vpn: bool = False
+    import_vpn: bool = False
+    import_vrfs: List[str] = []
+    label_vpn_export: Optional[str] = None
+    label_vpn_per_nexthop: bool = False
+    nexthop_vpn_export: Optional[str] = None
+    rd_vpn_export: Optional[str] = None
+    route_target_vpn_both: Optional[str] = None
+    route_target_vpn_import: Optional[str] = None
+    route_target_vpn_export: Optional[str] = None
+    route_map_vpn_import: Optional[str] = None
+    route_map_vpn_export: Optional[str] = None
+    route_map_vrf_import: Optional[str] = None
+    sid_vpn_export: Optional[str] = None
+
+
+class BgpEvpnVni(BaseModel):
+    """One ``address-family l2vpn-evpn vni <vni>``."""
+    vni: str
+    advertise_default_gw: bool = False
+    advertise_svi_ip: bool = False
+    rd: Optional[str] = None
+    route_target: bool = False
+    route_target_both: List[str] = []
+    route_target_import: List[str] = []
+    route_target_export: List[str] = []
+
+
+class BgpAddressFamilyEvpn(BaseModel):
+    """l2vpn-evpn leaves other than the control flags (``evpn_flags``).
+
+    A bool named after a plain container (``advertise``, ``route_target``,
+    ``mac_vrf`` ...) is the node itself, set even when it is bare.
+    """
+    advertise_pip: Optional[str] = None
+    advertise: bool = False
+    advertise_ipv4: bool = False
+    advertise_ipv4_unicast: bool = False
+    advertise_ipv4_unicast_route_map: Optional[str] = None
+    advertise_ipv6: bool = False
+    advertise_ipv6_unicast: bool = False
+    advertise_ipv6_unicast_route_map: Optional[str] = None
+    default_originate: bool = False
+    default_originate_ipv4: bool = False
+    default_originate_ipv6: bool = False
+    rd: Optional[str] = None
+    route_target: bool = False
+    route_target_both: List[str] = []
+    route_target_import: List[str] = []
+    route_target_export: List[str] = []
+    flooding: bool = False
+    flooding_disable: bool = False
+    flooding_head_end_replication: bool = False
+    mac_vrf: bool = False
+    mac_vrf_soo: Optional[str] = None
+    ead_es_frag: bool = False
+    ead_es_frag_evi_limit: Optional[int] = None
+    ead_es_route_target: bool = False
+    ead_es_route_target_export: List[str] = []
+    vnis: List[BgpEvpnVni] = []
+
+
 class BgpAddressFamily(BaseModel):
     """Global address-family configuration."""
     afi: str
@@ -266,6 +365,14 @@ class BgpAddressFamily(BaseModel):
     maximum_paths_ebgp: Optional[int] = None
     maximum_paths_ibgp: Optional[int] = None
     evpn_flags: List[str] = []
+    distance_external: Optional[int] = None
+    distance_internal: Optional[int] = None
+    distance_local: Optional[int] = None
+    distance_prefixes: List[BgpDistancePrefix] = []
+    vpn: BgpAddressFamilyVpn = BgpAddressFamilyVpn()
+    local_install: bool = False
+    local_install_interfaces: List[str] = []
+    evpn: BgpAddressFamilyEvpn = BgpAddressFamilyEvpn()
 
 
 class BgpListenRange(BaseModel):
@@ -304,8 +411,15 @@ class BgpListen(BaseModel):
     ranges: List[BgpListenRange] = []
 
 
+class BgpInterface(BaseModel):
+    """``interface <if>`` of the BGP instance."""
+    name: str
+    mpls_forwarding: bool = False
+
+
 class BgpConfig(BaseModel):
     """Complete BGP configuration."""
+    configured: bool = False
     system_as: Optional[str] = None
     timers: BgpTimers = BgpTimers()
     parameters: BgpParameters = BgpParameters()
@@ -314,8 +428,15 @@ class BgpConfig(BaseModel):
     address_families: List[BgpAddressFamily] = []
     listen: BgpListen = BgpListen()
     bmp: BgpBmp = BgpBmp()
+    interfaces: List[BgpInterface] = []
     srv6_locator: Optional[str] = None
+    # Configured ``protocols segment-routing srv6 locator`` names (the locator pick list).
+    srv6_locator_names: List[str] = []
+    # The router's own interface addresses (the update-source pick list).
+    local_addresses: List[str] = []
     sid_vpn_per_vrf_export: Optional[str] = None
+    # VRFs whose own BGP instance blocks deleting this one (global read only).
+    dependent_vrfs: List[str] = []
 
 
 class BgpBatchOperation(BaseModel):
@@ -399,7 +520,7 @@ async def bgp_batch_configure(http_request: Request, body: BgpBatchRequest):
         service = get_session_vyos_service(http_request)
         builder = BgpBatchBuilder(version=service.get_version())
 
-        # ValueError is a leaf the device version lacks. It does not wrap
+        # ValueError is a value or leaf the device does not support. It does not wrap
         # execute_batch: an empty batch stays a 500.
         try:
             for operation in body.operations:

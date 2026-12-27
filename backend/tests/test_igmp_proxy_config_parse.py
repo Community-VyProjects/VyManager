@@ -32,8 +32,10 @@ def _tree():
     }
 
 
-def _mapper(version="1.5"):
-    return CommandMapperRegistry.get_mapper("igmp_proxy", version)
+def _mapper(version="1.5") -> IgmpProxyMapper:
+    mapper = CommandMapperRegistry.get_mapper("igmp_proxy", version)
+    assert isinstance(mapper, IgmpProxyMapper)
+    return mapper
 
 
 def test_parse_config_is_on_the_registered_class():
@@ -77,9 +79,27 @@ def test_invalid_threshold_is_not_swallowed():
 
 
 def test_empty_tree():
-    empty = {"disabled": False, "disable_quickleave": False, "interfaces": []}
+    empty = {"configured": False, "disabled": False, "disable_quickleave": False, "interfaces": []}
     assert _mapper("1.4").parse_config({}) == empty
-    assert _mapper().parse_config({"protocols": {"igmp-proxy": {}}}) == empty
+    assert _mapper().parse_config({"protocols": {}}) == empty
+    assert _mapper().parse_config({"protocols": {"pim": {}}}) == empty
+
+
+def test_bare_root_is_configured():
+    # Deleting every interface leaves `protocols igmp-proxy {}` on the device.
+    bare = {"configured": True, "disabled": False, "disable_quickleave": False, "interfaces": []}
+    assert _mapper("1.4").parse_config({"protocols": {"igmp-proxy": {}}}) == bare
+    assert _mapper().parse_config({"protocols": {"igmp-proxy": None}}) == bare
+    assert _mapper().parse_config({"protocols": {"igmp-proxy": {"disable": {}}}})["configured"] is True
+
+
+def test_bare_root_survives_the_response_model():
+    from routers.igmp_proxy.igmp_proxy import IgmpProxyConfig
+
+    bare = IgmpProxyConfig(**_mapper().parse_config({"protocols": {"igmp-proxy": {}}}))
+    assert bare.configured is True
+    absent = IgmpProxyConfig(**_mapper().parse_config({}))
+    assert absent.configured is False
 
 
 
@@ -112,6 +132,7 @@ def test_get_config_returns_mapper_parse(monkeypatch):
     response = TestClient(app).get("/vyos/igmp-proxy/config")
     assert response.status_code == 200, response.text
     body = response.json()
+    assert body["configured"] is True
     assert body["disabled"] is True
     assert body["disable_quickleave"] is True
     assert body["interfaces"][0]["threshold"] == expected["interfaces"][0]["threshold"]

@@ -6,7 +6,7 @@ import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
-import { InProgress } from "@/components/layout/InProgress";
+import { ReadGate, type Granted } from "@/components/layout/ReadGate";
 import { BabelContent } from "@/components/babel/BabelContent";
 import { BgpContent } from "@/components/bgp/BgpContent";
 import { IsisContent } from "@/components/isis/IsisContent";
@@ -18,10 +18,12 @@ import { RipngContent } from "@/components/ripng/RipngContent";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Network, ChevronRight } from "lucide-react";
-import { useState, useMemo, useEffect } from "react";
+import { useState } from "react";
 import { cn } from "@/lib/utils";
-import { usePermissions } from "@/hooks/usePermissions";
+import { useNavTitle } from "@/i18n/nav-title";
+import { shownSection, type SectionPick } from "@/lib/query-tabs";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
 type ProtocolType = "bgp" | "ospf" | "ospfv3" | "isis" | "openfabric" | "rip" | "ripng" | "babel";
 
@@ -36,41 +38,23 @@ const allProtocols = [
   { id: "babel" as ProtocolType, permission: FeatureGroup.BABEL },
 ];
 
-function UnicastProtocolsPageInner() {
+function UnicastProtocolsScreen({ canRead }: Pick<Granted, "canRead">) {
   const t = useTranslations("routingPages");
   const searchParams = useSearchParams();
-  const { canRead, isLoading } = usePermissions();
-
-  // Filter protocols based on user permissions
-  const protocols = useMemo(() => {
-    if (isLoading) return [];
-    return allProtocols.filter(protocol => canRead(protocol.permission));
-  }, [canRead, isLoading]);
-
-  const [selectedProtocol, setSelectedProtocol] = useState<ProtocolType | null>(null);
-
-  // Auto-select first available protocol or honor query params
-  useEffect(() => {
-    if (!isLoading && protocols.length > 0) {
-      let requested: ProtocolType | null = null;
-      requested = searchParams.get("protocol") as ProtocolType | null;
-
-      if (requested && protocols.some((protocol) => protocol.id === requested)) {
-        // eslint-disable-next-line react-hooks/set-state-in-effect -- initialize selection from URL/data on load
-        setSelectedProtocol(requested);
-        return;
-      }
-      if (!selectedProtocol) {
-        setSelectedProtocol(protocols[0].id);
-      }
-    }
-  }, [protocols, selectedProtocol, isLoading, searchParams]);
+  const asked = searchParams.get("protocol");
+  // The whole link: a click holds until any of it changes, not only the protocol it names.
+  const link = searchParams.toString();
+  // The gate opened the page for at least one of these; a protocol the user may not read stays hidden.
+  const protocols = allProtocols.filter((protocol) => canRead(protocol.permission));
+  // A click picks a protocol until the link changes.
+  const [pick, setPick] = useState<SectionPick<ProtocolType> | null>(null);
+  const selectedProtocol = shownSection(protocols.map((protocol) => protocol.id), asked, link, pick);
 
   return (
     <AppLayout>
-      <div className="flex h-full">
+      <SplitPage>
         {/* Left Sidebar - Protocol Selector */}
-        <div className="w-80 border-r border-border bg-card flex flex-col h-full">
+        <SplitPageSide className="w-80 bg-card">
           <div className="p-6 pb-4">
             <div className="flex items-center gap-3 mb-2">
               <Network className="h-6 w-6 text-primary" />
@@ -86,21 +70,12 @@ function UnicastProtocolsPageInner() {
           <Separator />
 
           {/* Protocol List */}
-          <ScrollArea className="flex-1 px-3">
+          <ScrollArea className="flex-1 px-3 min-h-0">
             <div className="space-y-1 py-3">
-              {isLoading ? (
-                <div className="flex items-center justify-center py-8">
-                  <p className="text-sm text-muted-foreground">{t("unicast.loading")}</p>
-                </div>
-              ) : protocols.length === 0 ? (
-                <div className="flex items-center justify-center py-8">
-                  <p className="text-sm text-muted-foreground">{t("unicast.empty")}</p>
-                </div>
-              ) : (
-                protocols.map((protocol) => (
+              {protocols.map((protocol) => (
                 <button
                   key={protocol.id}
-                  onClick={() => setSelectedProtocol(protocol.id)}
+                  onClick={() => setPick({ link, id: protocol.id })}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedProtocol === protocol.id
@@ -136,14 +111,13 @@ function UnicastProtocolsPageInner() {
                     </div>
                   </div>
                 </button>
-              ))
-              )}
+              ))}
             </div>
           </ScrollArea>
-        </div>
+        </SplitPageSide>
 
         {/* Main Content Area */}
-        <div className="flex-1">
+        <SplitPageContent>
           {selectedProtocol === "bgp" ? (
             <BgpContent />
           ) : selectedProtocol === "ospf" ? (
@@ -160,16 +134,19 @@ function UnicastProtocolsPageInner() {
             <RipContent />
           ) : selectedProtocol === "ripng" ? (
             <RipngContent />
-          ) : selectedProtocol === null ? (
-            <div className="flex items-center justify-center h-full">
-              <p className="text-sm text-muted-foreground">{t("unicast.loading")}</p>
-            </div>
-          ) : (
-            <InProgress />
-          )}
-        </div>
-      </div>
+          ) : null}
+        </SplitPageContent>
+      </SplitPage>
     </AppLayout>
+  );
+}
+
+function UnicastProtocolsPageInner() {
+  const navTitle = useNavTitle();
+  return (
+    <ReadGate feature={allProtocols.map((protocol) => protocol.permission)} page={navTitle("Unicast Protocols")}>
+      {({ canRead }) => <UnicastProtocolsScreen canRead={canRead} />}
+    </ReadGate>
   );
 }
 

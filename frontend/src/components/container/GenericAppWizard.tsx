@@ -29,12 +29,13 @@ import {
   networkNameProblem,
   networkProblem,
 } from "@/lib/api/container-save-ops";
-import type { ApiError } from "@/lib/types/api";
 import type { WizardProps } from "@/lib/apps-catalog";
 import { useAppsCatalogText, useLocalizedInstallConfig } from "@/lib/apps-catalog-i18n";
 import { cn } from "@/lib/utils";
 import { AttachmentMacSelect } from "./AttachmentMacSelect";
 import { SECTION_LABEL_KEYS } from "./container-form";
+import { caughtMessage } from "@/lib/api-error";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 
 type NetworkMode = "host" | "existing" | "new";
 type TaskStatus = "pending" | "running" | "done" | "error";
@@ -394,7 +395,7 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
       done(idx++);
       setDeployed(true);
     } catch (err: unknown) {
-      const msg = (err as ApiError).message || t("wizard.unexpectedError");
+      const msg = caughtMessage(err, t("wizard.unexpectedError"));
       if (idx < cur.length) fail(idx, msg);
       setDeployError(msg);
     } finally {
@@ -678,12 +679,7 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
               </div>
             )}
 
-            {deployError && !deployed && (
-              <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-                <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-                <p className="text-sm text-destructive whitespace-pre-wrap">{deployError}</p>
-              </div>
-            )}
+            {deployError && !deployed && <FormErrorLine message={deployError} />}
           </div>
         )}
 

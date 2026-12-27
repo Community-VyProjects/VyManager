@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
   arpProblem,
@@ -25,6 +26,8 @@ import {
   type StaticRouteFields,
 } from "./static-routes-save-ops";
 import { StaticRoutesService, type MulticastRoute, type StaticRoute } from "./static-routes";
+import { apiClient } from "./client";
+import { caughtMessage } from "../api-error";
 
 const V14: StaticRouteFeatures = { ipv4Segments: false, bfdSourceProfile: true, dhcpInterfaceMulti: false };
 const V15: StaticRouteFeatures = { ipv4Segments: true, bfdSourceProfile: false, dhcpInterfaceMulti: true };
@@ -170,6 +173,9 @@ describe("static route save ops", () => {
     assert.equal(staticRouteProblem(null, f, "ipv4", [], V14)?.key, "sourceDuplicate");
     f.nextHops[0].sources = [{ address: "", profile: "T-P" }];
     assert.equal(staticRouteProblem(null, f, "ipv4", [], V14)?.key, "sourceRequired");
+    f.nextHops[0].sources = [{ address: "192.0.2.09", profile: "" }];
+    assert.equal(staticRouteProblem(null, f, "ipv4", [], V14)?.key, "sourceInvalid");
+    assert.equal(staticRouteProblem(null, f, "ipv4", [], V15)?.key, "sourceInvalid");
   });
 
   it("IPv4 segments are emitted only where the device has them", () => {
@@ -249,15 +255,35 @@ describe("static route save ops", () => {
     f.nextHops = [{ ...emptyNextHop(), distance: "4" }];
     assert.equal(staticRouteProblem(null, f, "ipv4", [], V15)?.key, "nextHopAddressRequired");
     f.nextHops = [];
-    for (const [family, destination] of [["ipv4", "198.51.100.1/24"], ["ipv6", "2001:db8:100::1/48"]] as const) {
+    for (const [family, destination] of [["ipv4", "198.51.100.1/24"], ["ipv6", "2001:db8:100::1/48"], ["ipv4", "010.0.0.0/8"], ["ipv4", "10.0.0.0/08"], ["ipv6", "2001:db8::/032"]] as const) {
       assert.equal(staticRouteProblem(null, { ...f, destination }, family, [], V15)?.key, "destinationInvalid");
     }
+    f.nextHops = [{ ...emptyNextHop(), address: "192.0.2.01" }];
+    assert.equal(staticRouteProblem(null, { ...f, destination: "198.51.100.0/24" }, "ipv4", [], V15)?.key, "nextHopAddressInvalid");
+    f.nextHops = [];
     for (const [family, destination] of [["ipv4", "198.51.100.0/24"], ["ipv6", "2001:db8:100::/48"], ["ipv6", "::/0"]] as const) {
       assert.equal(staticRouteProblem(null, { ...f, destination }, family, [], V15), null);
     }
     f.blackhole = true;
     f.reject = true;
     assert.equal(staticRouteProblem(null, f, "ipv4", [], V15)?.key, "blackholeAndReject");
+  });
+
+  it("refuses an IPv6 next-hop with a zone or a dotted tail and compares IPv6 by its key", () => {
+    const f = { ...staticRouteFields(null), destination: "2001:db8:100::/48" };
+    for (const address of ["fe80::1%eth0", "::ffff:192.0.2.1", "2001:db8::1.2.3.4"]) {
+      const bad = { ...f, nextHops: [{ ...emptyNextHop(), address }] };
+      assert.equal(staticRouteProblem(null, bad, "ipv6", [], V15)?.key, "nextHopAddressInvalid", address);
+    }
+    const twice = { ...f, nextHops: [{ ...emptyNextHop(), address: "2001:db8::1" }, { ...emptyNextHop(), address: "2001:DB8:0::1" }] };
+    assert.equal(staticRouteProblem(null, twice, "ipv6", [], V15)?.key, "nextHopDuplicate");
+    assert.deepEqual(staticRouteProblem(null, { ...f, destination: "2001:DB8:100:0::/48" }, "ipv6", ["2001:db8:100::/48"], V15), {
+      key: "destinationExists",
+      name: "2001:db8:100::/48",
+    });
+    const loaded = route({ destination: "2001:db8:100::/48", route_type: "ipv6", next_hops: [nh("2001:DB8::1")] });
+    const respelled = edit(loaded, (u) => ({ ...u, nextHops: u.nextHops.map((hop) => ({ ...hop, address: "2001:db8::1" })) }));
+    assert.deepEqual(staticRouteSaveOps(GLOBAL, "ipv6", respelled.original, respelled.updated, V15), []);
   });
 });
 
@@ -273,6 +299,22 @@ describe("routing table, route-map, ARP and neighbor proxy ops", () => {
     assert.equal(routingTableProblem(null, { tableId: "201", description: "" }, [])?.key, "tableIdRange");
     assert.equal(routingTableProblem(null, { tableId: "10", description: "" }, [10])?.key, "tableExists");
     assert.deepEqual(deleteRoutingTableOps(10), [{ op: "delete_table", value: "10" }]);
+  });
+
+  it("route, table and ARP descriptions count UTF-8 bytes (85 CJK characters commit, 86 do not)", () => {
+    const fits = "中".repeat(85);
+    const over = "中".repeat(86);
+    const tooLong = { key: "descriptionTooLong", max: 255 };
+    const r = { ...staticRouteFields(null), destination: "198.51.100.0/24" };
+    assert.equal(staticRouteProblem(null, { ...r, description: fits }, "ipv4", [], V15), null);
+    assert.deepEqual(staticRouteProblem(null, { ...r, description: over }, "ipv4", [], V15), tooLong);
+    assert.equal(staticRouteProblem(null, { ...r, description: "a".repeat(255) }, "ipv4", [], V15), null);
+    assert.deepEqual(staticRouteProblem(null, { ...r, description: "a".repeat(256) }, "ipv4", [], V15), tooLong);
+    assert.equal(routingTableProblem(null, { tableId: "10", description: fits }, []), null);
+    assert.deepEqual(routingTableProblem(null, { tableId: "10", description: over }, []), tooLong);
+    const arp = { interface: "eth1", address: "192.0.2.5", mac: "00:11:22:33:44:55" };
+    assert.equal(arpProblem(null, { ...arp, description: fits }, []), null);
+    assert.deepEqual(arpProblem(null, { ...arp, description: over }, []), tooLong);
   });
 
   it("route-map set and clear", () => {
@@ -294,6 +336,7 @@ describe("routing table, route-map, ARP and neighbor proxy ops", () => {
     assert.deepEqual(deleteArpEntryOps("eth1", "192.0.2.5", 2), [{ op: "delete_arp_entry", value: "eth1,192.0.2.5" }]);
     assert.equal(arpProblem(null, fields, ["eth1|192.0.2.5"])?.key, "arpEntryExists");
     assert.equal(arpProblem(null, { ...fields, mac: "00-11-22-33-44-55" }, [])?.key, "invalidMacAddress");
+    assert.equal(arpProblem(null, { ...fields, address: "192.0.2.05" }, [])?.key, "invalidIpv4Address");
   });
 
   it("neighbor proxy interfaces are diffed", () => {
@@ -303,6 +346,15 @@ describe("routing table, route-map, ARP and neighbor proxy ops", () => {
       { op: "set_neighbor_proxy_nd", value: "2001:db8::5,eth3" },
     ]);
     assert.equal(neighborProxyProblem(before, { ...before, interfaces: [] }, [])?.key, "interfaceRequired");
+    const arp = { kind: "arp" as const, address: "192.0.2.05", interfaces: ["eth1"] };
+    assert.equal(neighborProxyProblem(null, arp, [])?.key, "invalidIpv4Address");
+    assert.equal(neighborProxyProblem(null, { ...arp, address: "192.0.2.5" }, []), null);
+    const nd = { kind: "nd" as const, address: "fe80::1%eth0", interfaces: ["eth1"] };
+    for (const address of ["fe80::1%eth0", "::ffff:192.0.2.1", "2001:db8::1.2.3.4"]) {
+      assert.equal(neighborProxyProblem(null, { ...nd, address }, [])?.key, "invalidIpv6Address", address);
+    }
+    assert.equal(neighborProxyProblem(null, { ...nd, address: "2001:DB8:0::5" }, ["nd|2001:db8::5"])?.key, "neighborProxyExists");
+    assert.equal(neighborProxyProblem(null, { ...nd, address: "2001:db8::5" }, ["arp|2001:db8::5"]), null);
     assert.deepEqual(deleteNeighborProxyOps("arp", "192.0.2.5"), [
       { op: "delete_neighbor_proxy_arp", value: "192.0.2.5" },
     ]);
@@ -342,6 +394,13 @@ describe("multicast route ops", () => {
     create.prefix = "233.252.0.0/24";
     assert.equal(mrouteProblem(null, create, [], { mroute: false })?.key, "targetRequired");
     assert.equal(mrouteProblem(null, create, [], { mroute: true }), null);
+    for (const prefix of ["010.0.0.0/8", "10.0.0.0/08"]) {
+      assert.equal(mrouteProblem(null, { ...create, prefix }, [], { mroute: true })?.key, "prefixInvalid", prefix);
+    }
+    const hop = { name: "192.0.2.01", distance: "", disable: false };
+    assert.equal(mrouteProblem(null, { ...create, nextHops: [hop] }, [], { mroute: true })?.key, "nextHopAddressInvalid");
+    const hopRange = { name: "192.0.2.1", distance: "256", disable: false };
+    assert.equal(mrouteProblem(null, { ...create, nextHops: [hopRange] }, [], { mroute: true })?.key, "range");
     const emptied = mrouteFields(loaded);
     emptied.nextHops = [];
     emptied.interfaces = [];
@@ -364,9 +423,36 @@ describe("service", () => {
       return { success: true };
     };
     const original = staticRouteFields(route({ description: "a" }));
-    assert.equal(await service.saveRoute(null, "ipv4", original, structuredClone(original), V15), null);
-    assert.equal(sent.length, 0);
+    await service.saveRoute(null, "ipv4", original, structuredClone(original), V15);
+    assert.deepEqual(sent, [[]]);
     await service.saveRoute(7, "ipv4", original, { ...original, description: " b " }, V15);
-    assert.deepEqual(sent, [[{ op: "set_table_ipv4_route_description", value: "7,198.51.100.0/24,b" }]]);
+    assert.deepEqual(sent[1], [{ op: "set_table_ipv4_route_description", value: "7,198.51.100.0/24,b" }]);
+  });
+
+  it("batchConfigure skips an empty batch, throws a refused commit and does not refresh the config", async () => {
+    const posts: unknown[] = [];
+    const originalPost = apiClient.post;
+    let error: string | null = "Commit failed";
+    apiClient.post = (async (endpoint: string, body?: unknown) => {
+      posts.push([endpoint, body]);
+      return { success: false, error };
+    }) as typeof apiClient.post;
+    try {
+      const service = new StaticRoutesService();
+      assert.deepEqual(await service.batchConfigure([]), { success: true, data: null });
+      assert.equal(posts.length, 0);
+      const refused = await service.deleteRoutingTable(10).then(() => null, (err: unknown) => err);
+      assert.equal(caughtMessage(refused, "fallback"), "Commit failed");
+      assert.deepEqual(posts, [["/vyos/static-routes/batch", { operations: [{ op: "delete_table", value: "10" }] }]]);
+      error = null;
+      const silent = await service.deleteRoutingTable(10).then(() => null, (err: unknown) => err);
+      assert.equal(caughtMessage(silent, "fallback"), "fallback");
+      assert.equal(posts.length, 2, "no config refresh after the batch");
+    } finally {
+      apiClient.post = originalPost;
+    }
+    const client = readFileSync(new URL("./static-routes.ts", import.meta.url), "utf8");
+    assert.doesNotMatch(client, /config\/refresh|refreshConfig/);
+    assert.match(client, /return throwIfFailed\(result\);/);
   });
 });

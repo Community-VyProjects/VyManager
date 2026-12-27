@@ -38,7 +38,11 @@
     "loadFailed": "加载 OSPF 配置失败",
     "saveParametersFailed": "保存参数失败",
     "saveDefaultInfoFailed": "保存默认信息发布设置失败",
-    "saveAdvancedFailed": "保存高级设置失败"
+    "saveAdvancedFailed": "保存高级设置失败",
+    "loadRouteMapsFailed": "加载路由映射失败",
+    "loadAccessListsFailed": "加载访问列表失败",
+    "loadBfdProfilesFailed": "加载 BFD 配置文件失败",
+    "loadRoutingTablesFailed": "加载路由表失败"
   },
   "stats": {
     "areas": "区域",
@@ -156,12 +160,9 @@
     "routerIdDuplicate": "该路由器 ID 已在列表中"
   },
   "delete": {
-    "title": "删除 OSPF {itemType}",
-    "description": "确定要删除 OSPF {itemType} <mono>{name}</mono> 吗？此操作无法撤销。",
-    "confirm": "删除{itemType}",
-    "itemArea": "区域",
-    "itemInterface": "接口",
-    "itemRedistribute": "重分发",
+    "title": "删除 OSPF {type, select, area {区域} interface {接口} other {重分发}}",
+    "description": "确定要删除 OSPF {type, select, area {区域} interface {接口} other {重分发}} <mono>{name}</mono> 吗？此操作无法撤销。",
+    "confirm": "删除{type, select, area {区域} interface {接口} other {重分发}}",
     "tableSuffix": "（表 {table}）",
     "allDescription": "这将从路由器中删除所有 OSPF 配置。"
   },
@@ -224,7 +225,8 @@
     "helloMultiplierDeadInterval": "Hello 倍数和失效间隔不能同时设置",
     "md5Keys": "MD5 密钥",
     "md5Key": "MD5 密钥",
-    "retransmitWindowRange": "重传窗口必须在 {min} 到 {max} 之间"
+    "retransmitWindowRange": "重传窗口必须在 {min} 到 {max} 之间",
+    "loadInterfacesFailed": "加载接口失败"
   },
   "redistributeModal": {
     "title": "添加路由重分发",
@@ -244,5 +246,8 @@
     "md5KeyInvalid": "MD5 密钥必须为 1-16 个字符且不含空格",
     "plaintextPasswordRequired": "请输入明文密码",
     "plaintextPasswordInvalid": "密码必须为 1-8 个字符且不含空格"
+  },
+  "validation": {
+    "areaNetworkWithInterfaceArea": "同一 OSPF 实例中不能同时使用区域网络和接口区域"
   }
 }

@@ -4,15 +4,14 @@ SSTP Client Interface Command Mapper
 Handles SSTP (Secure Socket Tunneling Protocol) client interface commands for VyOS.
 SSTPC tunnels PPP over HTTPS to a remote SSTP server, typically used for VPN
 connectivity through firewalls that block other VPN protocols.
+Command paths live here; the config walk is ``sstpc_config_parse``.
 """
 
 from typing import List, Dict, Any
 from ..base import BaseFeatureMapper
 
-# The config response never carries the stored password. The screen starts the
-# password field blank (blank means keep) and only tests the loaded value for
-# presence, so the mask is never sent back.
-MASKED_SECRET = "***"
+# The lab tag regex for `interfaces sstpc <name>` (same on 1.4 and 1.5).
+SSTPC_NAME_PATTERN = r"sstpc[0-9]+"
 
 
 class SstpcInterfaceMapper(BaseFeatureMapper):
@@ -126,44 +125,10 @@ class SstpcInterfaceMapper(BaseFeatureMapper):
         return self._base(interface) + ["ssl"]
 
     # ========================================================================
-    # Config Parsing (normalized for both versions)
+    # Config Parsing (for READ operations)
     # ========================================================================
 
-    def parse_single_interface(self, name: str, config: Dict[str, Any]) -> Dict[str, Any]:
-        """Parse a single SSTPC interface."""
-        auth_config = config.get("authentication", {}) or {}
-        ssl_config = config.get("ssl", {}) or {}
+    def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
+        from .sstpc_config_parse import parse_config as parse_sstpc_config
 
-        return {
-            "name": name,
-            "type": self.interface_type,
-            "description": config.get("description"),
-            "disabled": "disable" in config,
-            "server": config.get("server"),
-            "port": config.get("port"),
-            "default_route_distance": config.get("default-route-distance"),
-            "no_default_route": "no-default-route" in config,
-            "no_peer_dns": "no-peer-dns" in config,
-            "mtu": config.get("mtu"),
-            "vrf": config.get("vrf"),
-            "authentication": {
-                "username": auth_config.get("username"),
-                "password": MASKED_SECRET if auth_config.get("password") else None,
-            } if auth_config else None,
-            "ssl": {
-                "ca_certificate": ssl_config.get("ca-certificate"),
-            } if ssl_config else None,
-        }
-
-    def parse_interfaces_of_type(self, config: Dict[str, Any]) -> Dict[str, Any]:
-        """Parse all SSTPC interfaces from raw config dict."""
-        interfaces = []
-        for iface_name, iface_config in config.items():
-            if not isinstance(iface_config, dict):
-                continue
-            interfaces.append(self.parse_single_interface(iface_name, iface_config))
-
-        return {
-            "interfaces": interfaces,
-            "total": len(interfaces),
-        }
+        return parse_sstpc_config(self, full_config)

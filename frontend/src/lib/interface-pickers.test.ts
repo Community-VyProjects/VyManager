@@ -20,9 +20,6 @@ const ALLOWED_FILES = new Set([
 // English strings that name an interface without being a text-field example.
 const ALLOWED_MESSAGES = new Set([
   "appsCatalog.json:apps.ntopng.fields.interface.description", // help text under the picker
-  "bgp.json:form.updateSourcePlaceholder", // update-source is an address or an interface
-  "firewallGroups.json:memberPlaceholders.interfaceGroup", // interface-group members accept wildcards
-  "suricata.json:interfaceNameError", // validation text for the capture-interface list
 ]);
 
 const INTERFACE_EXAMPLE = /\beth\d/;
@@ -137,16 +134,10 @@ describe("interface-valued fields", () => {
   // the value handler, and the exact filter the picker must apply.
   const KIND_PICKERS = [
     {
-      file: "components/interfaces/EditVirtualEthernetModal.tsx",
-      id: "e-peerName",
-      handler: "onValueChange={setPeerName}",
-      filter: "filter={(iface) => /^veth\\d+$/.test(iface.name) && iface.name !== interfaceData.name}",
-    },
-    {
       file: "components/nhrp/NhrpTunnelModal.tsx",
       id: "tunnel-name",
       handler: 'onValueChange={(v) => update("name", v)}',
-      filter: "filter={(iface) => /^tun\\d+$/.test(iface.name)}",
+      filter: "filter={(iface) => /^tun\\d+$/.test(iface.name) && !configuredTunnels.includes(iface.name)}",
     },
   ];
 
@@ -163,6 +154,21 @@ describe("interface-valued fields", () => {
       assert.doesNotMatch(tag, /noneOption/);
     });
   }
+
+  it("takes the virtual-ethernet peer as a new name, checked by the save check", () => {
+    // The peer end is created with the interface, so it is not a pick of configured interfaces.
+    const source = readFileSync(join(SRC, "components/interfaces/VirtualEthernetModal.tsx"), "utf8");
+    const at = source.indexOf('id="veth-peer"');
+    assert.notEqual(at, -1);
+    const opening = source.lastIndexOf("<", at);
+    const tag = source.slice(opening, source.indexOf("/>", opening) + 2);
+    assert.match(tag, /^<Input\b/);
+    assert.ok(tag.includes("value={form.peer_name}"));
+    const saveOps = readFileSync(join(SRC, "lib/api/virtual-ethernet-save-ops.ts"), "utf8");
+    for (const key of ['own("peerRequired")', 'own("peerPattern")', 'own("peerSelf")', 'own("alreadyConfigured", { name: n.peer_name })']) {
+      assert.ok(saveOps.includes(key), key);
+    }
+  });
 
   it("allowlists only entries that still exist", () => {
     for (const rel of ALLOWED_FILES) {

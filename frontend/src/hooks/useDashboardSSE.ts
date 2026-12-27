@@ -198,6 +198,8 @@ export interface DashboardSSEState {
   error: string | null;
   /** Current error message per channel, cleared by that channel's next payload. */
   channelErrors: Record<string, string>;
+  /** Error events received per channel; a repeat of the same message still advances it. */
+  channelErrorSeq: Record<string, number>;
 }
 
 // ============================================================================
@@ -228,6 +230,7 @@ export function useDashboardSSE(options?: {
   });
   const [error, setError] = useState<string | null>(null);
   const [channelErrors, setChannelErrors] = useState<Record<string, string>>({});
+  const [channelErrorSeq, setChannelErrorSeq] = useState<Record<string, number>>({});
   const esRef = useRef<EventSource | null>(null);
 
   useEffect(() => {
@@ -387,6 +390,7 @@ export function useDashboardSSE(options?: {
         const payload = JSON.parse(event.data) as { channel: string; message: string };
         setError(`${payload.channel}: ${payload.message}`);
         setChannelErrors((prev) => ({ ...prev, [payload.channel]: payload.message }));
+        setChannelErrorSeq((prev) => ({ ...prev, [payload.channel]: (prev[payload.channel] ?? 0) + 1 }));
       } catch {
         // Ignore malformed payloads
       }
@@ -406,5 +410,5 @@ export function useDashboardSSE(options?: {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- interestsKey is the stable serialization of interests
   }, [enabled, interestsKey]);
 
-  return { status, data, error, channelErrors };
+  return { status, data, error, channelErrors, channelErrorSeq };
 }

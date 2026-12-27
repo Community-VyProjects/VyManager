@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
-import type { ApiError } from "../types/api";
+import { throwIfFailed } from "@/lib/api-error";
+import type { NumberRange } from "../validators/number-range";
 import {
   haGlobalsSaveOps,
   virtualServerSaveOps,
@@ -132,7 +133,7 @@ export interface HACapabilities {
   protocols: string[];
   auth_types: string[];
   vrrp_versions: string[];
-  persistence_timeout: { min: number; max: number };
+  persistence_timeout: NumberRange;
   features: {
     vrrp_snmp_trap: { supported: boolean; description: string };
     health_check_timeout: { supported: boolean; description: string };
@@ -175,11 +176,7 @@ class HighAvailabilityService {
       item_name: itemName,
       operations,
     });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   // ---- VRRP Groups ----

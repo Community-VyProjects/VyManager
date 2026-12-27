@@ -8,7 +8,7 @@
     "tableIdRequired": "Table ID is required",
     "tableIdRange": "Table ID must be a number between {min} and {max}",
     "arpEntryExists": "An ARP entry for {name} already exists on this interface",
-    "descriptionTooLong": "Description must be at most {max} characters",
+    "descriptionTooLong": "Description must be at most {max} bytes",
     "tableExists": "Table {name} already exists",
     "nextHopAddressRequired": "Every next-hop needs an address",
     "nextHopDuplicate": "Next-hop {name} is listed twice",
@@ -19,11 +19,8 @@
   "shared": {
     "interface": "Interface",
     "interfaces": "Interfaces",
-    "selectInterface": "Select interface...",
     "descriptionOptional": "Description (optional)",
-    "interfaceColon": "Interface:",
-    "ipAddressColon": "IP Address:",
-    "nextHops": "Next Hops",
+    "nextHops": "Next-Hops",
     "nextHopAddress": "Next-hop address",
     "distance": "Distance",
     "disable": "Disable",
@@ -43,15 +40,13 @@
     "createDescription": "Add a static ARP entry to map an IP address to a MAC address",
     "ipAddress": "IP Address",
     "macAddress": "MAC Address",
-    "descriptionPlaceholder": "Description for this ARP entry",
+    "descriptionPlaceholder": "e.g., Office printer",
     "updateEntry": "Update Entry"
   },
   "deleteArp": {
     "failed": "Failed to delete ARP entry",
     "title": "Delete ARP Entry",
-    "description": "Are you sure you want to delete this static ARP entry?",
-    "macAddress": "MAC Address:",
-    "descriptionColon": "Description:"
+    "description": "Delete the ARP entry for {address} on {interface}?"
   },
   "mrouteModal": {
     "prefixRequired": "Prefix is required",
@@ -71,10 +66,7 @@
   "deleteMroute": {
     "failed": "Failed to delete multicast route",
     "title": "Delete Multicast Route",
-    "description": "Are you sure you want to delete this multicast route?",
-    "prefix": "Prefix:",
-    "nextHops": "Next Hops:",
-    "interfaces": "Interfaces:"
+    "description": "Delete the multicast route {prefix}?"
   },
   "neighborProxyModal": {
     "invalidIpv6": "Invalid IPv6 address format",
@@ -90,12 +82,9 @@
   },
   "deleteNeighborProxy": {
     "failed": "Failed to delete neighbor proxy entry",
-    "title": "Delete {type} Proxy Entry",
-    "description": "Are you sure you want to delete this neighbor proxy entry?",
-    "type": "Type:",
-    "ipv4AddressColon": "IPv4 Address:",
-    "ipv6AddressColon": "IPv6 Address:",
-    "interfacesColon": "Interfaces:"
+    "titleArp": "Delete ARP Proxy Entry",
+    "titleNd": "Delete ND Proxy Entry",
+    "description": "Delete the proxy entry for {address}?"
   },
   "routingTableModal": {
     "updateFailed": "Failed to update routing table",
@@ -105,20 +94,20 @@
     "editDescription": "Update the description for this routing table",
     "createDescription": "Create a custom routing table for policy-based routing",
     "tableId": "Table ID ({min}-{max})",
-    "descriptionPlaceholder": "Description for this routing table",
+    "descriptionPlaceholder": "e.g., VPN traffic",
     "ipv4Routes": "IPv4 Routes:",
     "ipv6Routes": "IPv6 Routes:",
     "createTable": "Create Table"
   },
   "accordion": {
     "emptyTitle": "No Routing Tables",
-    "emptyDescription": "No custom routing tables configured. Create one to get started.",
+    "emptyDescription": "No custom routing tables configured.",
     "noDescription": "No description",
     "noRoutes": "No routes in this table",
+    "deleteTable": "Delete Routing Table {id}",
     "type": "Type",
     "destination": "Destination",
-    "nextHopInterface": "Next Hop / Interface",
-    "action": "Action",
+    "nextHopInterface": "Next-Hop / Interface",
     "addIpv4Route": "Add IPv4 Route",
     "addIpv6Route": "Add IPv6 Route",
     "ipv4Count": "{count} IPv4",
@@ -130,8 +119,7 @@
   },
   "deleteTable": {
     "title": "Delete Routing Table",
-    "description": "Are you sure you want to delete this routing table?",
-    "failed": "Failed to delete routing table",
-    "tableId": "Table ID:"
+    "description": "{count, plural, =0 {Delete routing table {id}?} one {Delete routing table {id} and its # route?} other {Delete routing table {id} and its # routes?}}",
+    "failed": "Failed to delete routing table"
   }
 }

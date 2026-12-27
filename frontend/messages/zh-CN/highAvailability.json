@@ -19,7 +19,6 @@
   "realServers": "实际服务器",
   "port": "端口",
   "remove": "移除",
-  "apply": "应用",
   "example": "例如 {value}",
   "healthCheckOptional": "健康检查（可选）",
   "pingTarget": "Ping 目标",

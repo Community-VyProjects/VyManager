@@ -9,10 +9,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { AlertCircle, ArrowLeft, CheckCircle2, FileText, Loader2 } from "lucide-react";
+import { ArrowLeft, CheckCircle2, FileText, Loader2 } from "lucide-react";
 import { containerService } from "@/lib/api/container";
-import type { ApiError } from "@/lib/types/api";
 import type { AppDef } from "@/lib/apps-catalog";
+import { caughtMessage } from "@/lib/api-error";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 
 interface Props {
   open: boolean;
@@ -62,7 +63,7 @@ export function ContainerFilesModal({ open, onOpenChange, containerName, app }: 
         setContent(result.content ?? "");
       }
     } catch (err: unknown) {
-      setError((err as ApiError).message || t("filesModal.readFailed"));
+      setError(caughtMessage(err, t("filesModal.readFailed")));
     } finally {
       setLoading(false);
     }
@@ -81,7 +82,7 @@ export function ContainerFilesModal({ open, onOpenChange, containerName, app }: 
         setSaveSuccess(true);
       }
     } catch (err: unknown) {
-      setError((err as ApiError).message || t("filesModal.saveFailed"));
+      setError(caughtMessage(err, t("filesModal.saveFailed")));
     } finally {
       setSaving(false);
     }
@@ -108,7 +109,7 @@ export function ContainerFilesModal({ open, onOpenChange, containerName, app }: 
             {view === "editor" && (
               <button
                 onClick={backToList}
-                disabled={saving}
+                disabled={saving || loading}
                 className="mr-1 rounded p-1 hover:bg-muted transition-colors"
                 aria-label={t("filesModal.backToList")}
               >
@@ -165,6 +166,7 @@ export function ContainerFilesModal({ open, onOpenChange, containerName, app }: 
               ) : (
                 <textarea
                   value={content}
+                  disabled={saving}
                   aria-label={selectedFile?.label ?? t("filesModal.editFile")}
                   onChange={(e) => { setContent(e.target.value); setSaveSuccess(false); }}
                   className="flex-1 min-h-[320px] w-full rounded-md border bg-background px-3 py-2 text-sm font-mono resize-y focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -172,12 +174,7 @@ export function ContainerFilesModal({ open, onOpenChange, containerName, app }: 
                 />
               )}
 
-              {error && (
-                <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 px-3 py-2">
-                  <AlertCircle className="h-4 w-4 text-destructive shrink-0 mt-0.5" />
-                  <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-                </div>
-              )}
+              <FormErrorLine message={error} />
 
               {saveSuccess && (
                 <div className="flex items-center gap-2 rounded-lg bg-green-500/10 border border-green-500/20 px-3 py-2">

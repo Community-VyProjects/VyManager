@@ -1,8 +1,8 @@
 """
 NDP Proxy Command Mapper
 
-Handles command path generation for service ndp-proxy configuration.
-No version differences between VyOS 1.4 and 1.5.
+service ndp-proxy is the same on VyOS 1.4 and 1.5. One class holds the
+commands.
 
 Config tree:
   service ndp-proxy/
@@ -18,7 +18,7 @@ Config tree:
         interface          (required for interface mode)
 """
 
-from typing import List
+from typing import Any, Dict, List
 from ..base import BaseFeatureMapper
 
 BASE = ["service", "ndp-proxy"]
@@ -27,8 +27,10 @@ BASE = ["service", "ndp-proxy"]
 class NdpProxyMapper(BaseFeatureMapper):
     """Mapper for NDP Proxy commands. Identical on VyOS 1.4 and 1.5."""
 
-    def __init__(self, version: str):
-        super().__init__(version)
+    def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
+        from .config_parse import parse_config as parse_ndp_proxy_config
+
+        return parse_ndp_proxy_config(self, full_config)
 
     # ========================================================================
     # Global Paths

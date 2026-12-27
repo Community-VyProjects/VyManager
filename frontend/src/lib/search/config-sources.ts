@@ -1,6 +1,5 @@
 import { haService } from "@/lib/api/high-availability";
 import { firewallGlobalOptionsService } from "@/lib/api/firewall-global-options";
-import { firewallIPv6Service } from "@/lib/api/firewall-ipv6";
 import { flowtablesService } from "@/lib/api/firewall-flowtables";
 import { accessListService } from "@/lib/api/access-list";
 import { prefixListService } from "@/lib/api/prefix-list";
@@ -60,6 +59,38 @@ function tabFromPath(path: string[], map: Record<string, string>, fallback: stri
   return params(fallback);
 }
 
+/**
+ * The IPsec page tab that shows a config path. Paths start at the config response's top-level key,
+ * so a peer's `ike_group` or `authentication` stays on its own tab.
+ */
+export function ipsecTab(path: string[]): string {
+  const [top, section] = path;
+  switch (top) {
+    case "ike_groups": return "ike";
+    case "esp_groups": return "esp";
+    case "authentication": return "auth";
+    case "remote_access":
+      if (section === "connections") return "ra";
+      if (section === "pools") return "pools";
+      return "settings";
+    case "profiles":
+    case "options":
+    case "log":
+    case "interfaces":
+    case "disable_uniqreqids":
+      return "settings";
+    default:
+      return "s2s";
+  }
+}
+
+/** A config answer without its `configured` flag, which says whether the root node exists and is not a field. */
+async function withoutConfigured(load: Promise<object>): Promise<Record<string, unknown>> {
+  const config: Record<string, unknown> = { ...(await load) };
+  delete config.configured;
+  return config;
+}
+
 export const configSources: ConfigSourceDefinition[] = [
   {
     id: "system-settings",
@@ -95,10 +126,9 @@ export const configSources: ConfigSourceDefinition[] = [
     feature: "Firewall",
     hrefBase: "/firewall/global-options",
     fetch: async () => {
-      // `configured` is not a field; the 1.5-only bridged/geoip/timeout sections
+      // The 1.5-only bridged/geoip/timeout sections
       // parse as false/null on 1.4, so index them only when something is set.
-      const config: Record<string, unknown> = { ...(await firewallGlobalOptionsService.getConfig()) };
-      delete config.configured;
+      const config = await withoutConfigured(firewallGlobalOptionsService.getConfig());
       for (const section of ["bridged_traffic", "geoip", "timeouts"]) {
         const values = Object.values((config[section] ?? {}) as Record<string, unknown>);
         if (!values.some((value) => (Array.isArray(value) ? value.length > 0 : !!value))) delete config[section];
@@ -117,13 +147,6 @@ export const configSources: ConfigSourceDefinition[] = [
       if (s.includes("resolver")) return { section: "dns-resolver" };
       return { section: "security-options" };
     },
-  },
-  {
-    id: "firewall-ipv6",
-    feature: "Firewall",
-    hrefBase: "/firewall/policies",
-    fetch: () => firewallIPv6Service.getConfig(),
-    hrefParams: () => ({ section: "ipv6" }),
   },
   {
     id: "firewall-flowtables",
@@ -166,7 +189,8 @@ export const configSources: ConfigSourceDefinition[] = [
     id: "local-route",
     feature: "Policies",
     hrefBase: "/policies/local-route",
-    fetch: () => localRouteService.getConfig(),
+    // Only the rules are config; the totals are counts.
+    fetch: () => localRouteService.getConfig().then(({ ipv4_rules, ipv6_rules }) => ({ ipv4_rules, ipv6_rules })),
     hrefParams: (path) =>
       path.join(".").includes("ipv6") ? { section: "ipv6" } : { section: "ipv4" },
   },
@@ -199,16 +223,7 @@ export const configSources: ConfigSourceDefinition[] = [
     feature: "VPN",
     hrefBase: "/vpn/ipsec",
     fetch: () => ipsecService.getConfig(),
-    hrefParams: (path) => {
-      const j = path.join(".").toLowerCase();
-      if (j.includes("ike")) return { tab: "ike" };
-      if (j.includes("esp")) return { tab: "esp" };
-      if (j.includes("remote")) return { tab: "ra" };
-      if (j.includes("auth")) return { tab: "auth" };
-      if (j.includes("pool")) return { tab: "pools" };
-      if (j.includes("site")) return { tab: "s2s" };
-      return { tab: "s2s" };
-    },
+    hrefParams: (path) => params(ipsecTab(path)),
   },
   {
     id: "l2tp",
@@ -230,11 +245,13 @@ export const configSources: ConfigSourceDefinition[] = [
     fetch: () => staticRoutesService.getConfig(),
     hrefParams: (path) => {
       const j = path.join(".").toLowerCase();
+      // neighbor_proxy.arp_entries holds "arp" too: the proxy tab is checked first.
+      if (j.includes("neighbor")) return { section: "neighbor-proxy" };
       if (j.includes("arp")) return { section: "arp" };
       if (j.includes("mroute") || j.includes("multicast")) return { section: "mroute" };
+      // A table lists both families together; the global list shows one family at a time.
       if (j.includes("table")) return { section: "tables" };
-      if (j.includes("neighbor")) return { section: "neighbor-proxy" };
-      return { section: "routes" };
+      return { section: "routes", family: j.startsWith("ipv6_routes") ? "ipv6" : "ipv4" };
     },
   },
   {
@@ -288,7 +305,7 @@ export const configSources: ConfigSourceDefinition[] = [
     id: "babel",
     feature: "Routing",
     hrefBase: "/routing/unicast-protocols",
-    fetch: () => babelService.getConfig(),
+    fetch: () => withoutConfigured(babelService.getConfig()),
     hrefParams: () => ({ protocol: "babel" }),
   },
   {
@@ -316,7 +333,7 @@ export const configSources: ConfigSourceDefinition[] = [
     id: "nhrp",
     feature: "Routing",
     hrefBase: "/routing/infrastructure",
-    fetch: () => nhrpService.getConfig(),
+    fetch: () => withoutConfigured(nhrpService.getConfig()),
     hrefParams: () => ({ section: "nhrp" }),
   },
   {
@@ -349,12 +366,7 @@ export const configSources: ConfigSourceDefinition[] = [
     id: "broadcast-relay",
     feature: "Service",
     hrefBase: "/service/broadcast-relay",
-    fetch: async () => {
-      // `configured` is not a field.
-      const config: Record<string, unknown> = { ...(await broadcastRelayService.getConfig()) };
-      delete config.configured;
-      return config;
-    },
+    fetch: () => withoutConfigured(broadcastRelayService.getConfig()),
   },
   {
     id: "bonding",

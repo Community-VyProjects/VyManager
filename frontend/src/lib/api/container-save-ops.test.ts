@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   containerDeleteOps,
   containerNameProblem,
   containerOps,
+  containerPortPatched,
   containerProblem,
   containerRootDeleteOps,
+  containerWithDrafts,
   emptyContainer,
   MACVLAN_PARENT_TYPES,
   MASKED_SECRET,
@@ -13,6 +17,9 @@ import {
   networkNameProblem,
   networkOps,
   networkProblem,
+  networkWithDrafts,
+  NO_CONTAINER_DRAFTS,
+  NO_NETWORK_DRAFTS,
   registryDeleteOps,
   registryOps,
   registryProblem,
@@ -295,6 +302,9 @@ describe("containerProblem", () => {
   it("checks the attachment addresses, MAC and name servers", () => {
     const net = (addresses: string[], mac = "") => [{ name: "net1", addresses, mac }];
     assert.equal(containerProblem(null, web({ networks: net(["10.0.0.300"]) }), ctx())?.key, "networkAddressInvalid");
+    for (const address of ["::ffff:10.0.0.2", "fd00::10.0.0.2", "fe80::1%eth0", "010.0.0.2"]) {
+      assert.equal(containerProblem(null, web({ networks: net([address]) }), ctx())?.key, "networkAddressInvalid", address);
+    }
     assert.equal(containerProblem(null, web({ networks: net(["10.0.0.2", "10.0.0.3"]) }), ctx())?.key, "networkAddressFamily");
     const dual = [{ ...NET, prefixes: ["10.0.0.0/24", "fd00::/64"] }];
     assert.equal(containerProblem(null, web({ networks: net(["10.0.0.2", "fd00::2"]) }), ctx({ networks: dual })), null);
@@ -460,6 +470,9 @@ describe("networkOps / networkProblem", () => {
     assert.equal(p({ prefixes: [] }), "prefixRequired");
     assert.equal(p({ prefixes: ["10.0.0.1/24"] }), "prefixInvalid");
     assert.equal(p({ prefixes: ["fd00::1/64"] }), "prefixInvalid");
+    for (const prefix of ["::ffff:10.0.0.0/120", "fd00::10.0.0.0/120", "fd00::/064", "10.0.0.0/024"]) {
+      assert.equal(p({ prefixes: [prefix] }), "prefixInvalid", prefix);
+    }
     assert.equal(p({ prefixes: ["10.0.0.0/24", "10.1.0.0/24"] }), "prefixFamily");
     assert.equal(p({ gateways: ["10.1.0.1"] }), "gatewayNotInPrefix");
     assert.equal(p({ gateways: ["fd00::1"] }), "gatewayNotInPrefix");
@@ -543,6 +556,10 @@ describe("registryOps / registryProblem", () => {
     assert.equal(m({ host_name: "m-1.example." }), null);
     assert.equal(m({ host_name: "-mirror" }), "mirrorHostNameInvalid");
     assert.equal(m({ host_name: "mirror_1" }), "mirrorHostNameInvalid");
+    assert.equal(m({ address: "fe80::9%eth0" }), null);
+    for (const address of ["fe8::9%eth0", "fe80::9%", "::ffff:10.0.0.9", "fe80::9%e th0"]) {
+      assert.equal(m({ address }), "mirrorAddressInvalid", address);
+    }
     assert.deepEqual(registryDeleteOps("docker.io"), [{ op: "delete_registry", value: "docker.io" }]);
   });
 });
@@ -609,5 +626,75 @@ describe("removableVolumeDirs", () => {
     assert.deepEqual(removableVolumeDirs(["/config/containers/web"], ["/config/containers/x/../web/db"]), []);
     assert.deepEqual(removableVolumeDirs(["/config/containers/../web"], []), []);
     assert.deepEqual(removableVolumeDirs(["/config//containers/old/"], [""]), ["/config/containers/old"]);
+  });
+});
+
+describe("containerWithDrafts / networkWithDrafts", () => {
+  const port = { name: "http", source: "80", destination: "8080", protocol: null, listen_addresses: ["192.0.2.1"] };
+
+  it("merges each add-box text into its list once, trimmed", () => {
+    const form = { ...web({ name_servers: ["192.0.2.53"] }), networks: [{ name: "net1", addresses: ["10.0.0.5"], mac: null }], ports: [{ ...port, pendingListen: " 192.0.2.2 " }] };
+    const saved = containerWithDrafts(form, { addresses: " fd00::5 ", nameServers: " 192.0.2.54 " });
+    assert.deepEqual(saved.networks[0].addresses, ["10.0.0.5", "fd00::5"]);
+    assert.deepEqual(saved.name_servers, ["192.0.2.53", "192.0.2.54"]);
+    assert.deepEqual(saved.ports, [{ ...port, listen_addresses: ["192.0.2.1", "192.0.2.2"] }]);
+  });
+
+  it("ignores a blank add box and text that is already listed", () => {
+    const form = { ...web({ name_servers: ["192.0.2.53"] }), networks: [{ name: "net1", addresses: ["10.0.0.5"], mac: null }], ports: [{ ...port, pendingListen: "192.0.2.1" }, { ...port, name: "dns" }] };
+    assert.deepEqual(containerWithDrafts(form, NO_CONTAINER_DRAFTS), { ...form, ports: [port, { ...port, name: "dns" }] });
+    const saved = containerWithDrafts(form, { addresses: " 10.0.0.5", nameServers: "  " });
+    assert.deepEqual(saved.networks[0].addresses, ["10.0.0.5"]);
+    assert.deepEqual(saved.name_servers, ["192.0.2.53"]);
+    assert.deepEqual(saved.ports[0].listen_addresses, ["192.0.2.1"]);
+  });
+
+  it("never hands a port row's add-box text to the emit or to another row", () => {
+    const form = { ...web(), ports: [{ ...port, pendingListen: "192.0.2.2" }, { ...port, name: "dns", listen_addresses: [] }] };
+    const saved = containerWithDrafts(form, NO_CONTAINER_DRAFTS);
+    assert.ok(saved.ports.every((row) => !("pendingListen" in row)));
+    assert.deepEqual(saved.ports.map((row) => row.listen_addresses), [["192.0.2.1", "192.0.2.2"], []]);
+    // The text stays with its row when the rows change places.
+    assert.deepEqual(containerWithDrafts({ ...form, ports: [form.ports[1], form.ports[0]] }, NO_CONTAINER_DRAFTS).ports[1].listen_addresses, ["192.0.2.1", "192.0.2.2"]);
+  });
+
+  it("keeps both writes of a port row's add: the new address and the cleared add box, in either order", () => {
+    const form = { ...web(), ports: [{ ...port, name: "dns" }, { ...port, pendingListen: "192.0.2.2" }] };
+    const added = { listen_addresses: ["192.0.2.1", "192.0.2.2"] };
+    const expected = [form.ports[0], { ...port, ...added, pendingListen: "" }];
+    assert.deepEqual(containerPortPatched(containerPortPatched(form, 1, added), 1, { pendingListen: "" }).ports, expected);
+    assert.deepEqual(containerPortPatched(containerPortPatched(form, 1, { pendingListen: "" }), 1, added).ports, expected);
+    // The dialog's port chip editor sends both through it, from the form as it is then.
+    const modal = readFileSync(fileURLToPath(new URL("../../components/container/ContainerModal.tsx", import.meta.url)), "utf8");
+    assert.ok(modal.includes("setDraft((d) => containerPortPatched(d, index, patch));"));
+    assert.ok(modal.includes("onChange={(listen_addresses) => patchPort(index, { listen_addresses })}"));
+    assert.ok(modal.includes("onDraftChange={(pendingListen) => patchPort(index, { pendingListen })}"));
+    // Every field of a port row goes the same way: the row editor's own update is not used.
+    const ports = modal.slice(modal.indexOf('title={t("modal.portMappings")}'));
+    const rows = ports.slice(0, ports.indexOf("</RowList>"));
+    assert.ok(rows.includes("{(row, index) => ("));
+    assert.equal(rows.match(/patchPort\(index, \{/g)?.length, 6);
+    assert.doesNotMatch(rows, /(?<![\w.])update\(/);
+  });
+
+  it("drops the attachment text when the container has no attachment", () => {
+    assert.deepEqual(containerWithDrafts(web({ networks: [] }), { addresses: "10.0.0.5", nameServers: "" }).networks, []);
+  });
+
+  it("checks and emits the typed values", () => {
+    const typed = containerWithDrafts(web(), { addresses: "10.0.0.5", nameServers: "bad" });
+    assert.equal(containerProblem(null, typed, ctx())?.key, "nameServerInvalid");
+    const saved = containerWithDrafts(web(), { addresses: "10.0.0.5", nameServers: "" });
+    assert.ok(containerOps(null, saved, ON).some((op) => op.op === "set_name_network_address" && op.value === "web,net1,10.0.0.5"));
+  });
+
+  it("merges the network's prefix and gateway add boxes", () => {
+    const saved = networkWithDrafts(NET, { prefixes: " fd00::/64 ", gateways: " 10.0.0.1 " });
+    assert.deepEqual(saved.prefixes, ["10.0.0.0/24", "fd00::/64"]);
+    assert.deepEqual(saved.gateways, ["10.0.0.1"]);
+    assert.deepEqual(networkWithDrafts(NET, NO_NETWORK_DRAFTS), NET);
+    assert.deepEqual(networkWithDrafts(NET, { prefixes: "10.0.0.0/24", gateways: " " }), NET);
+    assert.equal(networkProblem(null, networkWithDrafts({ ...NET, prefixes: [] }, { prefixes: "10.0.0.0/24", gateways: "" }), { features: ON, existingNames: [], rules: RULES_15, containers: [] }), null);
+    assert.equal(networkProblem(null, networkWithDrafts(NET, { prefixes: "bad", gateways: "" }), { features: ON, existingNames: [], rules: RULES_15, containers: [] })?.key, "prefixInvalid");
   });
 });

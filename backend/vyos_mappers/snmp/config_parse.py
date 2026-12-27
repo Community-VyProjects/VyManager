@@ -1,11 +1,19 @@
 """Read-model for SNMP config.
 
 Mappers own VyOS tree shape. Routers call parse_config and do not rebuild
-the tree. Version keys come from the mapper (MergedMapper), not from
-hardcoded 1.4/1.5 branches here.
+the tree. service snmp is the same on VyOS 1.4 and 1.5.
+
+Secrets never leave the backend: SNMPv3 passwords and the v1/v2c trap-target
+community come back as MASKED_SECRET when stored.
 """
 
 from typing import Any, Dict, List, Optional
+
+MASKED_SECRET = "***"
+
+
+def _masked(value: Any) -> Optional[str]:
+    return MASKED_SECRET if value is not None else None
 
 
 def _parse_multi_value(raw: Any) -> List[str]:
@@ -75,7 +83,7 @@ def _parse_trap_targets(snmp_raw: dict) -> List[Dict[str, Any]]:
         result.append(
             {
                 "address": address,
-                "community": cfg.get("community"),
+                "community": _masked(cfg.get("community")),
                 "port": cfg.get("port"),
             }
         )
@@ -83,30 +91,21 @@ def _parse_trap_targets(snmp_raw: dict) -> List[Dict[str, Any]]:
     return result
 
 
-def _parse_auth(cfg: dict) -> Optional[Dict[str, Any]]:
-    auth_raw = cfg.get("auth")
-    if not isinstance(auth_raw, dict):
+def _parse_credential(cfg: dict, block: str) -> Optional[Dict[str, Any]]:
+    """`auth` / `privacy` block with both password leaves masked."""
+    raw = cfg.get(block)
+    if not isinstance(raw, dict):
         return None
     return {
-        "type": auth_raw.get("type"),
-        "plaintext_password": auth_raw.get("plaintext-password"),
-        "encrypted_password": auth_raw.get("encrypted-password"),
-    }
-
-
-def _parse_privacy(cfg: dict) -> Optional[Dict[str, Any]]:
-    priv_raw = cfg.get("privacy")
-    if not isinstance(priv_raw, dict):
-        return None
-    return {
-        "type": priv_raw.get("type"),
-        "plaintext_password": priv_raw.get("plaintext-password"),
-        "encrypted_password": priv_raw.get("encrypted-password"),
+        "type": raw.get("type"),
+        "plaintext_password": _masked(raw.get("plaintext-password")),
+        "encrypted_password": _masked(raw.get("encrypted-password")),
     }
 
 
 def _empty_v3() -> Dict[str, Any]:
     return {
+        "configured": False,
         "engineid": None,
         "groups": [],
         "users": [],
@@ -115,12 +114,20 @@ def _empty_v3() -> Dict[str, Any]:
     }
 
 
-def _parse_v3(v3_raw: Any) -> Dict[str, Any]:
-    if not isinstance(v3_raw, dict) or not v3_raw:
+def _tag_items(raw: Any) -> List[Any]:
+    return list(raw.items()) if isinstance(raw, dict) else []
+
+
+def _parse_v3(snmp_raw: Dict[str, Any]) -> Dict[str, Any]:
+    # A bare `service snmp v3` commits and parses as {}: key membership.
+    if "v3" not in snmp_raw:
         return _empty_v3()
+    v3_raw = snmp_raw.get("v3")
+    if not isinstance(v3_raw, dict):
+        v3_raw = {}
 
     groups = []
-    for name, cfg in (v3_raw.get("group", {}) or {}).items():
+    for name, cfg in _tag_items(v3_raw.get("group")):
         cfg = cfg or {}
         groups.append(
             {
@@ -133,24 +140,24 @@ def _parse_v3(v3_raw: Any) -> Dict[str, Any]:
     groups.sort(key=lambda item: item["name"])
 
     users = []
-    for name, cfg in (v3_raw.get("user", {}) or {}).items():
+    for name, cfg in _tag_items(v3_raw.get("user")):
         cfg = cfg or {}
         users.append(
             {
                 "name": name,
                 "group": cfg.get("group"),
                 "mode": cfg.get("mode"),
-                "auth": _parse_auth(cfg),
-                "privacy": _parse_privacy(cfg),
+                "auth": _parse_credential(cfg, "auth"),
+                "privacy": _parse_credential(cfg, "privacy"),
             }
         )
     users.sort(key=lambda item: item["name"])
 
     views = []
-    for name, cfg in (v3_raw.get("view", {}) or {}).items():
+    for name, cfg in _tag_items(v3_raw.get("view")):
         cfg = cfg or {}
         oids = []
-        for oid, oid_cfg in (cfg.get("oid", {}) or {}).items():
+        for oid, oid_cfg in _tag_items(cfg.get("oid")):
             oid_cfg = oid_cfg or {}
             oids.append(
                 {
@@ -164,7 +171,7 @@ def _parse_v3(v3_raw: Any) -> Dict[str, Any]:
     views.sort(key=lambda item: item["name"])
 
     trap_targets = []
-    for address, cfg in (v3_raw.get("trap-target", {}) or {}).items():
+    for address, cfg in _tag_items(v3_raw.get("trap-target")):
         cfg = cfg or {}
         trap_targets.append(
             {
@@ -173,13 +180,14 @@ def _parse_v3(v3_raw: Any) -> Dict[str, Any]:
                 "type": cfg.get("type"),
                 "protocol": cfg.get("protocol"),
                 "port": cfg.get("port"),
-                "auth": _parse_auth(cfg),
-                "privacy": _parse_privacy(cfg),
+                "auth": _parse_credential(cfg, "auth"),
+                "privacy": _parse_credential(cfg, "privacy"),
             }
         )
     trap_targets.sort(key=lambda item: item["address"])
 
     return {
+        "configured": True,
         "engineid": v3_raw.get("engineid"),
         "groups": groups,
         "users": users,
@@ -190,6 +198,7 @@ def _parse_v3(v3_raw: Any) -> Dict[str, Any]:
 
 def _empty() -> Dict[str, Any]:
     return {
+        "configured": False,
         "contact": None,
         "description": None,
         "location": None,
@@ -210,13 +219,18 @@ def _empty() -> Dict[str, Any]:
 
 def parse_config(_mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
     """Normalise full VyOS config into the GET /vyos/snmp/config payload."""
-    snmp_raw = (full_config.get("service") or {}).get("snmp")
-    if not snmp_raw or not isinstance(snmp_raw, dict):
+    service = full_config.get("service")
+    # A bare `service snmp` commits and parses as {}: key membership.
+    if not isinstance(service, dict) or "snmp" not in service:
         return _empty()
+    snmp_raw = service.get("snmp")
+    if not isinstance(snmp_raw, dict):
+        snmp_raw = {}
 
     mib_value = snmp_raw.get("mib")
     mib_raw: Dict[str, Any] = mib_value if isinstance(mib_value, dict) else {}
     return {
+        "configured": True,
         "contact": snmp_raw.get("contact"),
         "description": snmp_raw.get("description"),
         "location": snmp_raw.get("location"),
@@ -231,5 +245,5 @@ def parse_config(_mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
         "mib_interface_max": mib_raw.get("interface-max"),
         "script_extensions": _parse_script_extensions(snmp_raw),
         "trap_targets": _parse_trap_targets(snmp_raw),
-        "v3": _parse_v3(snmp_raw.get("v3", {})),
+        "v3": _parse_v3(snmp_raw),
     }

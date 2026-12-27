@@ -11,7 +11,6 @@ REPO = Path(__file__).resolve().parents[2]
 COMP = REPO / "frontend/src/components/sites"
 SITES_PAGE = REPO / "frontend/src/app/sites/page.tsx"
 ADMIN_PAGE = REPO / "frontend/src/app/administration/page.tsx"
-CARD = COMP / "SiteCard.tsx"
 
 
 def test_cloned_create_edit_files_are_gone():
@@ -38,14 +37,6 @@ def test_sites_page_uses_unified_modals():
     ):
         assert f'from "@/components/sites/{gone}"' not in page
         assert f"<{gone}" not in page
-
-
-def test_site_card_uses_unified_instance_modal():
-    card = CARD.read_text()
-    assert 'from "./InstanceModal"' in card
-    assert "<InstanceModal" in card
-    assert "CreateInstanceModal" not in card
-    assert "EditInstanceModal" not in card
 
 
 def test_administration_page_uses_unified_instance_modal():

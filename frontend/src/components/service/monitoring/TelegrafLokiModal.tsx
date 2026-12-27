@@ -10,17 +10,19 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import {
   MASKED_SECRET,
   TelegrafLoki,
   ServiceMonitoringCapabilities,
   serviceMonitoringService,
 } from "@/lib/api/service-monitoring";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
+import { firstRangeProblem } from "@/lib/validators/number-range";
+import { MONITORING_PORT_RANGE } from "@/lib/api/service-monitoring-ranges";
 
 interface TelegrafLokiModalProps {
   open: boolean;
@@ -63,6 +65,11 @@ export function TelegrafLokiModal({ open, onOpenChange, original, caps, onSucces
       setError(t("common.secretIsMask", { field: t("telegraf.password") }));
       return;
     }
+    const bad = firstRangeProblem({ port }, { port: MONITORING_PORT_RANGE });
+    if (bad) {
+      setError(t("common.fieldRange", { field: t("common.port"), min: bad.range.min, max: bad.range.max }));
+      return;
+    }
     setSubmitting(true);
     setError(null);
     try {
@@ -77,7 +84,7 @@ export function TelegrafLokiModal({ open, onOpenChange, original, caps, onSucces
       });
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setSubmitting(false);
     }
@@ -85,69 +92,64 @@ export function TelegrafLokiModal({ open, onOpenChange, original, caps, onSucces
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("telegraf.configureOutput", { name: "Loki" })}</DialogTitle>
         </DialogHeader>
 
-        <ScrollArea className="max-h-[60vh] pr-4">
-          <div className="space-y-4 py-1">
-            <div className="space-y-2">
-              <Label htmlFor="loki-url">{t("common.url")}</Label>
-              <Input
-                id="loki-url"
-                placeholder={t("telegraf.loki.urlPlaceholder")}
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="loki-port">{t("common.port")}</Label>
-              <Input
-                id="loki-port"
-                type="number"
-                placeholder={String(caps.features.telegraf.outputs.loki.default_port)}
-                value={port}
-                onChange={(e) => setPort(e.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="loki-label">{t("telegraf.loki.metricNameLabel")}</Label>
-              <Input
-                id="loki-label"
-                placeholder={t("telegraf.loki.metricNameLabelPlaceholder")}
-                value={metricNameLabel}
-                onChange={(e) => setMetricNameLabel(e.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="loki-username">{t("telegraf.username")}</Label>
-              <Input
-                id="loki-username"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="loki-password">{t("telegraf.password")}</Label>
-              <Input
-                id="loki-password"
-                type="password"
-                autoComplete="new-password"
-                placeholder={passwordStored ? t("common.secretKeep") : undefined}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            </div>
+        <fieldset disabled={submitting} className="space-y-4 py-1 min-w-0">
+          <div className="space-y-2">
+            <Label htmlFor="loki-url">{t("common.url")}</Label>
+            <Input
+              id="loki-url"
+              placeholder={t("telegraf.loki.urlPlaceholder")}
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+            />
           </div>
-        </ScrollArea>
+          <div className="space-y-2">
+            <Label htmlFor="loki-port">{t("common.port")}</Label>
+            <Input
+              id="loki-port"
+              type="number"
+              min={MONITORING_PORT_RANGE.min}
+              max={MONITORING_PORT_RANGE.max}
+              placeholder={String(caps.features.telegraf.outputs.loki.default_port)}
+              value={port}
+              onChange={(e) => setPort(e.target.value)}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="loki-label">{t("telegraf.loki.metricNameLabel")}</Label>
+            <Input
+              id="loki-label"
+              placeholder={t("telegraf.loki.metricNameLabelPlaceholder")}
+              value={metricNameLabel}
+              onChange={(e) => setMetricNameLabel(e.target.value)}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="loki-username">{t("telegraf.username")}</Label>
+            <Input
+              id="loki-username"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="loki-password">{t("telegraf.password")}</Label>
+            <Input
+              id="loki-password"
+              type="password"
+              autoComplete="new-password"
+              placeholder={passwordStored ? t("common.secretKeep") : undefined}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </div>
+        </fieldset>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="whitespace-pre-wrap">{error}</span>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={submitting}>

@@ -1,12 +1,13 @@
 """Hiding the secrets in config paths that are shown or kept for showing.
 
-Used for the pending-changes list and for the history of commits: both show
-operations as they were typed.
+Used for the pending-changes list and for the history of commits, which show
+operations as they were typed, and for the unsaved changes, which show nodes of
+the running config (``masked_node``).
 """
 
 import re
 import unicodedata
-from typing import List
+from typing import Any, List
 from urllib.parse import urlsplit
 
 from config_candidate import kinds, tree
@@ -123,3 +124,21 @@ def masked(path: List[str], train: str) -> List[str]:
     if value is not None:
         shown.append(MASK if hidden else _without_password(value))
     return shown
+
+
+def masked_node(path: List[str], value: Any, train: str) -> Any:
+    """The node at ``path`` of a config tree with every secret in it hidden (``masked``).
+
+    A name that is a secret (an SNMP community) is hidden with all that is
+    under it, so several of them show as one.
+    """
+    if isinstance(value, dict):
+        shown = {}
+        for name, child in value.items():
+            here = [*path, str(name)]
+            seen = masked(here, train)[-1]
+            shown[seen] = MASK if seen == MASK else masked_node(here, child, train)
+        return shown
+    if isinstance(value, list):
+        return [masked_node(path, item, train) for item in value]
+    return masked([*path, value], train)[-1] if isinstance(value, str) else value

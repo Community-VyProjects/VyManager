@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -14,329 +14,250 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { AlertCircle, Loader2, Settings } from "lucide-react";
+import { NamedListSelect } from "@/components/ui/named-list-select";
+import { NumberField } from "@/components/ui/number-field";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
+import { Loader2, Settings } from "lucide-react";
+import { ipsecService, IPSecCapabilities, RAConnection } from "@/lib/api/ipsec";
 import {
-  ipsecService,
-  IPSecOptions,
-  IPSecLog,
-  IPSecCapabilities,
-  BatchOperation,
-  RADhcp,
-  RARadius,
-} from "@/lib/api/ipsec";
-import { showService, InterfaceName } from "@/lib/api/show";
-import { ApiError } from "@/lib/types/api";
+  IPSEC_RANGES,
+  settingsDraft,
+  settingsProblem,
+  type SettingsCurrent,
+  type SettingsDraft,
+} from "@/lib/api/ipsec-save-ops";
+import { caughtMessage } from "@/lib/api-error";
 
 interface SettingsModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   capabilities: IPSecCapabilities | null;
-  currentOptions: IPSecOptions;
-  currentLog: IPSecLog;
-  currentInterfaces: string[];
-  disableUniqreqids: boolean;
-  currentDhcp: RADhcp;
-  currentRadius: RARadius;
+  current: SettingsCurrent;
+  /** The remote-access connections: one with the `dhcp` pool keeps the DHCP server. */
+  connections: RAConnection[];
 }
 
-export function SettingsModal({
-  open,
-  onOpenChange,
-  onSuccess,
-  capabilities,
-  currentOptions,
-  currentLog,
-  currentInterfaces,
-  disableUniqreqids: currentDisableUniqreqids,
-  currentDhcp,
-  currentRadius,
-}: SettingsModalProps) {
+/** Mounted with a fresh key on every open, so the fields start from the settings on screen. */
+export function SettingsModal({ open, onOpenChange, onSuccess, capabilities, current, connections }: SettingsModalProps) {
   const t = useTranslations("ipsecSettings");
   const tp = useTranslations("ipsec");
   const tc = useTranslations("common");
-  const [allInterfaces, setAllInterfaces] = useState<InterfaceName[]>([]);
-
-  // Options
-  const [disableRouteAutoinstall, setDisableRouteAutoinstall] = useState(false);
-  const [flexvpn, setFlexvpn] = useState(false);
-  const [virtualIp, setVirtualIp] = useState(false);
-  const [disableUniqreqids, setDisableUniqreqids] = useState(false);
-  const [interfaces, setInterfaces] = useState<string[]>([]);
-  const [optionsInterface, setOptionsInterface] = useState("");
-
-  // Logging
-  const [logLevel, setLogLevel] = useState("");
-  const [logSubsystems, setLogSubsystems] = useState<string[]>([]);
-
-  // Retransmission (1.5 only)
-  const [retransmissionAttempts, setRetransmissionAttempts] = useState("");
-  const [retransmissionBase, setRetransmissionBase] = useState("");
-  const [retransmissionTimeout, setRetransmissionTimeout] = useState("");
-
-  // Remote access DHCP and RADIUS
-  const [dhcpInterface, setDhcpInterface] = useState("");
-  const [dhcpServer, setDhcpServer] = useState("");
-  const [nasIdentifier, setNasIdentifier] = useState("");
-  const [radiusTimeout, setRadiusTimeout] = useState("");
-
+  const retransmission = !!capabilities?.features.retransmission_options.supported;
+  const [draft, setDraft] = useState<SettingsDraft>(() => settingsDraft(current));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    showService.getAllInterfaces().then((res) => setAllInterfaces(res.interfaces)).catch(() => {});
-  }, []);
+  const update = (patch: Partial<SettingsDraft>) => setDraft((prev) => ({ ...prev, ...patch }));
+  const toggleSubsystem = (name: string, checked: boolean) =>
+    setDraft((prev) => ({
+      ...prev,
+      log_subsystems: checked ? [...prev.log_subsystems, name] : prev.log_subsystems.filter((s) => s !== name),
+    }));
 
-  useEffect(() => {
-    if (open) {
-      setDisableRouteAutoinstall(currentOptions.disable_route_autoinstall || false);
-      setFlexvpn(currentOptions.flexvpn || false);
-      setVirtualIp(currentOptions.virtual_ip || false);
-      setDisableUniqreqids(currentDisableUniqreqids);
-      setInterfaces(currentInterfaces);
-      setOptionsInterface(currentOptions.interface || "");
-      setLogLevel(currentLog.level || "");
-      setLogSubsystems(currentLog.subsystems || []);
-      setRetransmissionAttempts(currentOptions.retransmission_attempts || "");
-      setRetransmissionBase(currentOptions.retransmission_base || "");
-      setRetransmissionTimeout(currentOptions.retransmission_timeout || "");
-      setDhcpInterface(currentDhcp.interface || "");
-      setDhcpServer(currentDhcp.server || "");
-      setNasIdentifier(currentRadius.nas_identifier || "");
-      setRadiusTimeout(currentRadius.timeout || "");
-      setError(null);
-    }
-  }, [open, currentOptions, currentLog, currentInterfaces, currentDisableUniqreqids, currentDhcp, currentRadius]);
-
-  const toggleSubsystem = (sub: string) => {
-    setLogSubsystems((prev) =>
-      prev.includes(sub) ? prev.filter((s) => s !== sub) : [...prev, sub]
-    );
+  const handleOpenChange = (next: boolean) => {
+    if (!loading) onOpenChange(next);
   };
 
   const handleSubmit = async () => {
+    const issue = settingsProblem(current, draft, retransmission, connections);
+    if (issue) {
+      const { problem, params } = issue;
+      switch (problem) {
+        case "dhcpServerInUse": setError(tp("modal.dhcpServerInUse", params)); break;
+        case "dhcpServerInvalid": setError(tp("modal.ipv4Invalid", params)); break;
+        case "radiusTimeoutRange":
+          setError(tc("rangeError", { field: tp("page.settings.radiusTimeout"), ...params }));
+          break;
+        case "retransmissionAttemptsRange":
+          setError(tc("rangeError", { field: tp("page.settings.attempts"), ...params }));
+          break;
+        case "retransmissionBaseRange": setError(t("settings.baseRange", params)); break;
+        case "retransmissionTimeoutRange":
+          setError(tc("rangeError", { field: tp("page.settings.timeout"), ...params }));
+          break;
+      }
+      return;
+    }
     setLoading(true);
     setError(null);
-
     try {
-      const ops: BatchOperation[] = [];
-      const changed = (next: boolean, prev: boolean, setOp: string, deleteOp: string) => {
-        if (next === prev) return;
-        ops.push({ op: next ? setOp : deleteOp });
-      };
-      changed(disableRouteAutoinstall, currentOptions.disable_route_autoinstall || false, "set_options_disable_route_autoinstall", "delete_options_disable_route_autoinstall");
-      changed(flexvpn, currentOptions.flexvpn || false, "set_options_flexvpn", "delete_options_flexvpn");
-      changed(virtualIp, currentOptions.virtual_ip || false, "set_options_virtual_ip", "delete_options_virtual_ip");
-      changed(disableUniqreqids, currentDisableUniqreqids, "set_disable_uniqreqids", "delete_disable_uniqreqids");
-
-      for (const oldIface of currentInterfaces) {
-        if (!interfaces.includes(oldIface)) ops.push({ op: "delete_interface", item_name: oldIface });
-      }
-      for (const newIface of interfaces) {
-        if (!currentInterfaces.includes(newIface)) ops.push({ op: "set_interface", item_name: newIface });
-      }
-
-      const currentLevel = currentLog.level || "";
-      if (!logLevel && currentLevel) ops.push({ op: "delete_log_level" });
-      else if (logLevel && logLevel !== currentLevel) ops.push({ op: "set_log_level", item_name: logLevel });
-
-      const currentSubs = currentLog.subsystems || [];
-      for (const oldSub of currentSubs) {
-        if (!logSubsystems.includes(oldSub)) ops.push({ op: "delete_log_subsystem", item_name: oldSub });
-      }
-      for (const newSub of logSubsystems) {
-        if (!currentSubs.includes(newSub)) ops.push({ op: "set_log_subsystem", item_name: newSub });
-      }
-
-      const leaf = (next: string, prev: string, setOp: string, deleteOp: string) => {
-        if (!next && prev) ops.push({ op: deleteOp });
-        else if (next && next !== prev) ops.push({ op: setOp, item_name: next });
-      };
-      leaf(optionsInterface, currentOptions.interface || "", "set_options_interface", "delete_options_interface");
-      leaf(dhcpInterface, currentDhcp.interface || "", "set_ra_dhcp_interface", "delete_ra_dhcp_interface");
-      leaf(dhcpServer.trim(), currentDhcp.server || "", "set_ra_dhcp_server", "delete_ra_dhcp_server");
-      leaf(nasIdentifier.trim(), currentRadius.nas_identifier || "", "set_ra_radius_nas_identifier", "delete_ra_radius_nas_identifier");
-      leaf(radiusTimeout.trim(), currentRadius.timeout || "", "set_ra_radius_timeout", "delete_ra_radius_timeout");
-
-      if (capabilities?.features.retransmission_options.supported) {
-        leaf(retransmissionAttempts, currentOptions.retransmission_attempts || "", "set_options_retransmission_attempts", "delete_options_retransmission_attempts");
-        leaf(retransmissionBase, currentOptions.retransmission_base || "", "set_options_retransmission_base", "delete_options_retransmission_base");
-        leaf(retransmissionTimeout, currentOptions.retransmission_timeout || "", "set_options_retransmission_timeout", "delete_options_retransmission_timeout");
-      }
-
-      if (ops.length === 0) {
-        onOpenChange(false);
-        return;
-      }
-
-      const result = await ipsecService.executeBatch("_settings", ops);
-      if (!result.success) {
-        setError(result.error || t("settings.updateFailed"));
-        setLoading(false);
-        return;
-      }
-
+      await ipsecService.updateSettings(current, draft, retransmission);
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("settings.updateFailed"));
+      setError(caughtMessage(err, t("settings.updateFailed")));
     } finally {
       setLoading(false);
     }
   };
 
+  const ipsec = capabilities?.features.ipsec;
+  const flags: { id: string; key: keyof SettingsDraft; label: string }[] = [
+    { id: "ipsec-disable-route-autoinstall", key: "disable_route_autoinstall", label: tp("page.settings.disableRouteAutoinstall") },
+    { id: "ipsec-flexvpn", key: "flexvpn", label: tp("page.settings.flexvpn") },
+    { id: "ipsec-virtual-ip", key: "virtual_ip", label: tp("page.settings.virtualIp") },
+    { id: "ipsec-disable-uniqreqids", key: "disable_uniqreqids", label: tp("page.settings.disableUniqReqIds") },
+  ];
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Settings className="h-5 w-5 text-primary" />
             {t("settings.title")}
           </DialogTitle>
-          <DialogDescription>
-            {t("settings.description")}
-          </DialogDescription>
+          <DialogDescription>{t("settings.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-6">
-          {/* Options */}
-          <div className="space-y-3">
-            <Label className="text-sm font-medium">{t("settings.options")}</Label>
+        <form noValidate onSubmit={(e) => e.preventDefault()}>
+          <fieldset disabled={loading} className="space-y-6">
             <div className="space-y-3">
-              <div className="flex items-center gap-2">
-                <Checkbox id="disableRouteAutoinstall" checked={disableRouteAutoinstall} onCheckedChange={(c) => setDisableRouteAutoinstall(c === true)} />
-                <Label htmlFor="disableRouteAutoinstall" className="cursor-pointer text-sm">{t("settings.disableRouteAutoinstall")}</Label>
-              </div>
-              <div className="flex items-center gap-2">
-                <Checkbox id="flexvpn" checked={flexvpn} onCheckedChange={(c) => setFlexvpn(c === true)} />
-                <Label htmlFor="flexvpn" className="cursor-pointer text-sm">FlexVPN</Label>
-              </div>
-              <div className="flex items-center gap-2">
-                <Checkbox id="virtualIp" checked={virtualIp} onCheckedChange={(c) => setVirtualIp(c === true)} />
-                <Label htmlFor="virtualIp" className="cursor-pointer text-sm">{t("settings.virtualIp")}</Label>
-              </div>
-              <div className="flex items-center gap-2">
-                <Checkbox id="disableUniqreqids" checked={disableUniqreqids} onCheckedChange={(c) => setDisableUniqreqids(c === true)} />
-                <Label htmlFor="disableUniqreqids" className="cursor-pointer text-sm">{t("settings.disableUniqReqIds")}</Label>
-              </div>
+              <p className="text-sm font-medium">{tp("page.settings.options")}</p>
+              {flags.map(({ id, key, label }) => (
+                <div key={id} className="flex items-center gap-2">
+                  <Checkbox
+                    id={id}
+                    checked={draft[key] as boolean}
+                    onCheckedChange={(c) => update({ [key]: c === true })}
+                  />
+                  <Label htmlFor={id} className="cursor-pointer text-sm">{label}</Label>
+                </div>
+              ))}
             </div>
-          </div>
 
-          {/* Interfaces */}
-          <div className="space-y-2">
-            <Label>{t("settings.interfaces")}</Label>
-            <InterfaceMultiSelect values={interfaces} onChange={setInterfaces} interfaces={allInterfaces} />
-          </div>
-          <div className="space-y-2">
-            <Label>{tp("page.settings.optionsInterface")}</Label>
-            <InterfaceSelect
-              value={optionsInterface}
-              onValueChange={setOptionsInterface}
-              interfaces={allInterfaces}
-              noneOption={{ label: tc("none"), value: "" }}
-            />
-          </div>
-
-          {/* Logging */}
-          <div className="space-y-3">
-            <Label className="text-sm font-medium">{t("settings.logging")}</Label>
             <div className="space-y-2">
-              <Label className="text-xs text-muted-foreground">{t("settings.logLevel")}</Label>
-              <Select value={logLevel || "_default"} onValueChange={(v) => setLogLevel(v === "_default" ? "" : v)}>
-                <SelectTrigger><SelectValue placeholder={tc("default")} /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="_default">{tc("default")}</SelectItem>
-                  {(capabilities?.features.ipsec.log_levels || []).map((l) => <SelectItem key={l} value={l}>{l}</SelectItem>)}
-                </SelectContent>
-              </Select>
+              <Label htmlFor="ipsec-interfaces">{tp("page.settings.interfaces")}</Label>
+              <InterfaceMultiSelect
+                id="ipsec-interfaces"
+                values={draft.interfaces}
+                onChange={(interfaces) => update({ interfaces })}
+                disabled={loading}
+              />
             </div>
             <div className="space-y-2">
-              <Label className="text-xs text-muted-foreground">{t("settings.subsystems")}</Label>
-              <div className="grid grid-cols-4 gap-2">
-                {(capabilities?.features.ipsec.log_subsystems || []).map((sub) => (
-                  <div key={sub} className="flex items-center gap-1.5">
-                    <Checkbox
-                      id={`sub-${sub}`}
-                      checked={logSubsystems.includes(sub)}
-                      onCheckedChange={() => toggleSubsystem(sub)}
-                    />
-                    <Label htmlFor={`sub-${sub}`} className="cursor-pointer text-xs font-mono">{sub}</Label>
-                  </div>
-                ))}
-              </div>
+              <Label htmlFor="ipsec-options-interface">{tp("page.settings.optionsInterface")}</Label>
+              <InterfaceSelect
+                id="ipsec-options-interface"
+                value={draft.options_interface}
+                onValueChange={(options_interface) => update({ options_interface })}
+                noneOption={{ label: tc("none"), value: "" }}
+                disabled={loading}
+              />
             </div>
-          </div>
 
-          {/* Remote access DHCP and RADIUS */}
-          <div className="space-y-3">
-            <Label className="text-sm font-medium">{tp("page.tabs.remoteAccess")}</Label>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <Label className="text-xs text-muted-foreground">{tp("page.settings.dhcpInterface")}</Label>
-                <InterfaceSelect
-                  value={dhcpInterface}
-                  onValueChange={setDhcpInterface}
-                  interfaces={allInterfaces}
-                  noneOption={{ label: tc("none"), value: "" }}
+            <div className="space-y-3">
+              <p className="text-sm font-medium">{tp("page.settings.logging")}</p>
+              <div className="space-y-2">
+                <Label htmlFor="ipsec-log-level">{tp("page.settings.level")}</Label>
+                <NamedListSelect
+                  id="ipsec-log-level"
+                  value={draft.log_level}
+                  names={ipsec?.log_levels || []}
+                  onValueChange={(log_level) => update({ log_level })}
+                  noneLabel={tc("default")}
+                  disabled={loading}
                 />
               </div>
-              <div className="space-y-1">
-                <Label className="text-xs text-muted-foreground">{tp("page.settings.dhcpServer")}</Label>
-                <Input value={dhcpServer} onChange={(e) => setDhcpServer(e.target.value)} placeholder="192.0.2.1" />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs text-muted-foreground">{tp("page.settings.nasIdentifier")}</Label>
-                <Input value={nasIdentifier} onChange={(e) => setNasIdentifier(e.target.value)} />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs text-muted-foreground">{tp("page.settings.radiusTimeout")}</Label>
-                <Input value={radiusTimeout} onChange={(e) => setRadiusTimeout(e.target.value)} placeholder={tc("default")} />
+              <div role="group" aria-labelledby="ipsec-subsystems" className="space-y-2">
+                <p id="ipsec-subsystems" className="text-sm">{tp("page.settings.subsystems")}</p>
+                <div className="grid grid-cols-4 gap-2">
+                  {(ipsec?.log_subsystems || []).map((name) => (
+                    <div key={name} className="flex items-center gap-1.5">
+                      <Checkbox
+                        id={`ipsec-subsystem-${name}`}
+                        checked={draft.log_subsystems.includes(name)}
+                        onCheckedChange={(c) => toggleSubsystem(name, c === true)}
+                      />
+                      <Label htmlFor={`ipsec-subsystem-${name}`} className="cursor-pointer text-xs font-mono">{name}</Label>
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>
-          </div>
 
-          {/* Retransmission (1.5 only) */}
-          {capabilities?.features.retransmission_options.supported && (
             <div className="space-y-3">
-              <Label className="text-sm font-medium">{t("settings.retransmission")}</Label>
-              <div className="grid grid-cols-3 gap-3">
-                <div className="space-y-1">
-                  <Label className="text-xs text-muted-foreground">{t("settings.attempts")}</Label>
-                  <Input value={retransmissionAttempts} onChange={(e) => setRetransmissionAttempts(e.target.value)} placeholder={tc("default")} />
+              <p className="text-sm font-medium">{tp("page.tabs.remoteAccess")}</p>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-2">
+                  <Label htmlFor="ipsec-ra-dhcp-interface">{tp("page.settings.dhcpInterface")}</Label>
+                  <InterfaceSelect
+                    id="ipsec-ra-dhcp-interface"
+                    value={draft.dhcp_interface}
+                    onValueChange={(dhcp_interface) => update({ dhcp_interface })}
+                    noneOption={{ label: tc("none"), value: "" }}
+                    disabled={loading}
+                  />
                 </div>
-                <div className="space-y-1">
-                  <Label className="text-xs text-muted-foreground">{t("settings.base")}</Label>
-                  <Input value={retransmissionBase} onChange={(e) => setRetransmissionBase(e.target.value)} placeholder={tc("default")} />
+                <div className="space-y-2">
+                  <Label htmlFor="ipsec-ra-dhcp-server">{tp("page.settings.dhcpServer")}</Label>
+                  <Input
+                    id="ipsec-ra-dhcp-server"
+                    value={draft.dhcp_server}
+                    onChange={(e) => update({ dhcp_server: e.target.value })}
+                    placeholder={tp("modal.examplePlaceholder", { example: "192.0.2.1" })}
+                    className="font-mono"
+                  />
                 </div>
-                <div className="space-y-1">
-                  <Label className="text-xs text-muted-foreground">{t("settings.timeout")}</Label>
-                  <Input value={retransmissionTimeout} onChange={(e) => setRetransmissionTimeout(e.target.value)} placeholder={tc("default")} />
+                <div className="space-y-2">
+                  <Label htmlFor="ipsec-ra-nas-identifier">{tp("page.settings.nasIdentifier")}</Label>
+                  <Input
+                    id="ipsec-ra-nas-identifier"
+                    value={draft.nas_identifier}
+                    onChange={(e) => update({ nas_identifier: e.target.value })}
+                  />
                 </div>
+                <NumberField
+                  id="ipsec-ra-radius-timeout"
+                  label={tp("page.settings.radiusTimeout")}
+                  value={draft.radius_timeout}
+                  onChange={(radius_timeout) => update({ radius_timeout })}
+                  range={IPSEC_RANGES.radiusTimeout}
+                />
               </div>
             </div>
-          )}
-        </div>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+            {retransmission && (
+              <div className="space-y-3">
+                <p className="text-sm font-medium">{tp("page.settings.retransmission")}</p>
+                <div className="grid grid-cols-3 gap-3">
+                  <NumberField
+                    id="ipsec-retransmission-attempts"
+                    label={tp("page.settings.attempts")}
+                    value={draft.retransmission_attempts}
+                    onChange={(retransmission_attempts) => update({ retransmission_attempts })}
+                    range={IPSEC_RANGES.retransmissionAttempts}
+                  />
+                  <NumberField
+                    id="ipsec-retransmission-base"
+                    label={tp("page.settings.base")}
+                    value={draft.retransmission_base}
+                    onChange={(retransmission_base) => update({ retransmission_base })}
+                    range={IPSEC_RANGES.retransmissionBase}
+                    decimal
+                  />
+                  <NumberField
+                    id="ipsec-retransmission-timeout"
+                    label={tp("page.settings.timeout")}
+                    value={draft.retransmission_timeout}
+                    onChange={(retransmission_timeout) => update({ retransmission_timeout })}
+                    range={IPSEC_RANGES.retransmissionTimeout}
+                  />
+                </div>
+              </div>
+            )}
+          </fieldset>
+        </form>
+
+        <FormErrorLine message={error} />
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
           <Button onClick={handleSubmit} disabled={loading}>
-            {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{tc("saving")}</> : t("settings.save")}
+            {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{tc("saving")}</> : tc("saveChanges")}
           </Button>
         </DialogFooter>
       </DialogContent>

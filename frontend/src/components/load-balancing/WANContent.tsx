@@ -21,7 +21,6 @@ import {
   AlertCircle, Activity, ArrowLeftRight, Globe, Loader2, Network,
   Pencil, Plus, RefreshCw, Search, Settings2, Trash2,
 } from "lucide-react";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import {
   lbService, LBConfig, LBCapabilities, WANInterfaceHealth, WANRule,
 } from "@/lib/api/load-balancing";
@@ -29,6 +28,7 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { WANInterfaceModal } from "./WANInterfaceModal";
 import { WANRuleModal } from "./WANRuleModal";
+import { PageLoading } from "@/components/layout/PageStates";
 
 // ============================================================================
 // Delete Dialog
@@ -313,11 +313,7 @@ export function WANContent() {
   );
 
   if (loading) {
-    return (
-      <div className="flex h-full items-center justify-center">
-        <LoadingSpinner />
-      </div>
-    );
+    return <PageLoading />;
   }
 
   return (

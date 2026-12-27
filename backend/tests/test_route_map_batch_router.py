@@ -277,7 +277,7 @@ def test_gated_op_on_1_4_is_400_and_nothing_runs(client, commit, operation):
     ({"op": "set_ip_nexthop", "value": "peer-address"}, "set ip-next-hop must be an IPv4 address"),
     ({"op": "set_as_path_prepend", "value": "65001,65002"},
      "set as-path prepend must be AS numbers from 1 to 4294967295 separated by spaces"),
-    ({"op": "set_rule_description", "value": "x" * 256}, "description must be one line of at most 255 characters"),
+    ({"op": "set_rule_description", "value": "x" * 256}, "description must be one line of at most 255 bytes"),
 ])
 def test_bad_value_is_400(client, operation, detail):
     resp = _batch(client, [{"op": "set_rule"}, operation], rule_number=10)

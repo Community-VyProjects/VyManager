@@ -26,7 +26,7 @@ FEATURES = (
     "ripng",
     "segment_routing",
     "traffic_engineering",
-    "tunnel",
+    "interface_tunnel",
     "vxlan",
 )
 

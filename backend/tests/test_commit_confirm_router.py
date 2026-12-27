@@ -27,9 +27,11 @@ from pyvyos.core.rest_client import ApiResponse
 import commit_confirm_state
 import config_state
 import device_keys
+import saved_config
 from events.event_manager import EVENT_COMMIT_CONFIRM, EventManager, event_manager
-from routers.config.config import CommitConfirmStatusResponse, _discard_unsaved, _save_boot_config
-from session_vyos_service import clear_session_cache, require_session_instance
+from routers.config.config import CommitConfirmStatusResponse, _discard_unsaved
+from session_vyos_service import require_session_instance, retire_session_service
+from tests.test_retired_service import run_after_commit
 from vyos_service import VyOSDeviceConfig, VyOSService
 
 requires_db = pytest.mark.skipif(
@@ -99,7 +101,7 @@ def router(monkeypatch):
         calls.append(url)
         return _Reply(200, {"success": True, "data": "", "error": None})
 
-    monkeypatch.setattr("vyos_service._requests.post", post)
+    monkeypatch.setattr("vyos_service.api_cert.post", post)
     monkeypatch.setattr("vyos_service.event_manager.emit", lambda *args: None)
     return calls
 
@@ -187,7 +189,7 @@ def test_updating_or_deleting_an_instance_forgets_its_row():
     device_keys.note(ROW_A, "router.lab", 443, "org-2")
     device_keys.verified(ROW_A)
 
-    clear_session_cache(ROW_A)
+    retire_session_service(ROW_A)
 
     assert device_keys.key_for(ROW_A) == ROW_A
     assert device_keys.orgs_on("router.lab:443") == set()
@@ -247,7 +249,7 @@ def test_a_post_reply_without_the_vyos_body_neither_verifies_nor_unverifies(monk
         def json(self):
             return {"message": "bad gateway"}  # JSON, but not VyOS's reply
 
-    monkeypatch.setattr("vyos_service._requests.post", lambda *args, **kwargs: _ProxyJson())
+    monkeypatch.setattr("vyos_service.api_cert.post", lambda *args, **kwargs: _ProxyJson())
     assert service._post_api("configure", {"commands": []}).status == 502
 
     assert device_keys.key_for(row) == ("router.lab:443" if already_verified else row)
@@ -267,7 +269,7 @@ def test_a_refused_arm_records_no_session_whatever_the_body(monkeypatch, status,
                 raise ValueError("not JSON")
             return body
 
-    monkeypatch.setattr("vyos_service._requests.post", lambda *args, **kwargs: _Refused())
+    monkeypatch.setattr("vyos_service.api_cert.post", lambda *args, **kwargs: _Refused())
     service = _service(ROW_A, confirm=True)
     _service(ROW_B)
     monkeypatch.setattr(service, "_before_arming", lambda *_args: (commit_confirm_state.DEFAULT_ACTION, True, None))
@@ -347,7 +349,7 @@ def test_the_shared_diff_treats_a_single_value_list_as_that_value():
     }
 
 
-def test_deleting_a_site_forgets_its_instances(monkeypatch):
+def test_deleting_a_site_forgets_its_instances_once_that_is_committed(monkeypatch):
     import routers.session.session as session_router
 
     class _Tx:
@@ -380,11 +382,13 @@ def test_deleting_a_site_forgets_its_instances(monkeypatch):
 
     asyncio.run(session_router.delete_site(request, "site-1", cast(Any, _Conn())))
 
+    assert device_keys.key_for(ROW_A) == "router.lab:443"  # not before the commit
+    run_after_commit(request)
     assert device_keys.key_for(ROW_A) == ROW_A
     assert device_keys.orgs_on("router.lab:443") == set()
 
 
-def test_a_replace_restore_forgets_every_instance_it_wiped(monkeypatch):
+def test_a_replace_restore_forgets_every_instance_it_wiped_once_that_is_committed(monkeypatch):
     """Rows the backup does not bring back are gone too."""
     import routers.session.session as session_router
 
@@ -425,13 +429,16 @@ def test_a_replace_restore_forgets_every_instance_it_wiped(monkeypatch):
     for row in (ROW_A, ROW_B):
         device_keys.note(row, "router.lab", 443, "org-2")
         device_keys.verified(row)
+    request = cast(Any, SimpleNamespace(state=SimpleNamespace()))
 
     asyncio.run(session_router.restore_backup(
-        cast(Any, SimpleNamespace(state=SimpleNamespace())),
+        request,
         file=cast(Any, SimpleNamespace(read=contents)),
         passphrase="p", mode="replace", confirm="replace", conn=cast(Any, _Conn()),
     ))
 
+    assert device_keys.key_for(ROW_A) == "router.lab:443"  # not before the commit
+    run_after_commit(request)
     assert device_keys.key_for(ROW_A) == ROW_A and device_keys.key_for(ROW_B) == ROW_B
     assert device_keys.orgs_on("router.lab:443") == set()
 
@@ -534,7 +541,7 @@ def test_two_rows_committing_at_once_arm_exactly_one_timer(monkeypatch):
         time.sleep(0.3)  # the router takes a while to commit
         return _Reply(200, {"success": True, "data": "", "error": None})
 
-    monkeypatch.setattr("vyos_service._requests.post", slow_post)
+    monkeypatch.setattr("vyos_service.api_cert.post", slow_post)
     services = [_service(ROW_A, confirm=True), _service(ROW_B, confirm=True)]
     results = []
 
@@ -571,7 +578,7 @@ def test_save_and_its_reseed_are_one_step_on_the_router(router):
     a.get_full_config = slow_read
     cast(Any, b.device).configure_multiple_op = lambda op_path=None: order.append("commit") or _ok()
 
-    saver = threading.Thread(target=_save_boot_config, args=(a, ROW_A))
+    saver = threading.Thread(target=saved_config.save_boot_config, args=(a, ROW_A))
     saver.start()
     reread.wait(2)
     b.commit_operations(OPS)
@@ -730,7 +737,7 @@ def test_a_lost_reply_from_an_unverified_row_blocks_the_whole_router(monkeypatch
     def lost(url, data, verify, timeout):
         raise requests.exceptions.ReadTimeout("Read timed out.")
 
-    monkeypatch.setattr("vyos_service._requests.post", lost)
+    monkeypatch.setattr("vyos_service.api_cert.post", lost)
     unverified = _service(ROW_A, confirm=True, verified=False)
     monkeypatch.setattr(unverified, "_before_arming", lambda *_args: (commit_confirm_state.DEFAULT_ACTION, True, None))
     other = _service(ROW_B)
@@ -810,7 +817,7 @@ def test_a_refused_pre_arm_read_sends_no_commit(monkeypatch, status):
     cast(Any, service.device).show = lambda path=None: ApiResponse(
         status=status, request={}, result={}, error=f"HTTP Error {status}: Valid API key is required")
     posts = []
-    monkeypatch.setattr(service, "_post_api", lambda endpoint, data: posts.append(data))
+    monkeypatch.setattr(service, "_post_api", lambda endpoint, data, **_: posts.append(data))
 
     response = service.execute_batch(_Batch())
 
@@ -826,7 +833,7 @@ def test_a_lost_reply_arm_signals_every_row_on_the_router(monkeypatch):
     def lost(url, data, verify, timeout):
         raise requests.exceptions.ReadTimeout("Read timed out.")
 
-    monkeypatch.setattr("vyos_service._requests.post", lost)
+    monkeypatch.setattr("vyos_service.api_cert.post", lost)
     unverified = _service(ROW_OTHER, confirm=True, verified=False)
     _service(ROW_A)
     monkeypatch.setattr(unverified, "_before_arming", lambda *_args: (commit_confirm_state.DEFAULT_ACTION, True, None))
@@ -1055,7 +1062,7 @@ def test_a_lost_reply_from_an_unverified_row_clears_the_routers_managed_snapshot
     def lost(url, data, verify, timeout):
         raise requests.exceptions.ReadTimeout("Read timed out.")
 
-    monkeypatch.setattr("vyos_service._requests.post", lost)
+    monkeypatch.setattr("vyos_service.api_cert.post", lost)
     _service(ROW_A)
     config_state.set_managed_config(ROW_A, {"system": {"host-name": "before"}})
     unverified = _service(ROW_OTHER, confirm=True, verified=False)
@@ -1097,7 +1104,7 @@ def test_a_proxys_json_reply_to_an_arm_is_a_lost_reply(monkeypatch, status):
         def json(self):
             return {"message": "Endpoint request timed out"}
 
-    monkeypatch.setattr("vyos_service._requests.post", lambda *args, **kwargs: _ProxyJson())
+    monkeypatch.setattr("vyos_service.api_cert.post", lambda *args, **kwargs: _ProxyJson())
     service = _service(ROW_A, confirm=True)
     _service(ROW_B)
     monkeypatch.setattr(service, "_before_arming", lambda *_args: (commit_confirm_state.DEFAULT_ACTION, True, None))
@@ -1132,7 +1139,7 @@ def test_a_lost_commit_confirm_reply_keeps_the_unsaved_warning(monkeypatch):
     def lost(url, data, verify, timeout):
         raise requests.exceptions.ReadTimeout("Read timed out.")
 
-    monkeypatch.setattr("vyos_service._requests.post", lost)
+    monkeypatch.setattr("vyos_service.api_cert.post", lost)
     service = _service(ROW_A, confirm=True, config={"system": {"host-name": "edited"}})
     config_state.set_saved_config(ROW_A, {"system": {"host-name": "lab"}})
     config_state.set_managed_config(ROW_A, {"system": {"host-name": "edited"}})

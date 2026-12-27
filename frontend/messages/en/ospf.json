@@ -38,7 +38,11 @@
     "loadFailed": "Failed to load OSPF configuration",
     "saveParametersFailed": "Failed to save parameters",
     "saveDefaultInfoFailed": "Failed to save default information",
-    "saveAdvancedFailed": "Failed to save advanced settings"
+    "saveAdvancedFailed": "Failed to save advanced settings",
+    "loadRouteMapsFailed": "Failed to load route maps",
+    "loadAccessListsFailed": "Failed to load access lists",
+    "loadBfdProfilesFailed": "Failed to load BFD profiles",
+    "loadRoutingTablesFailed": "Failed to load routing tables"
   },
   "stats": {
     "areas": "Areas",
@@ -156,12 +160,9 @@
     "routerIdDuplicate": "This router ID is already listed"
   },
   "delete": {
-    "title": "Delete OSPF {itemType}",
-    "description": "Are you sure you want to delete the OSPF {itemType} <mono>{name}</mono>? This action cannot be undone.",
-    "confirm": "Delete {itemType}",
-    "itemArea": "Area",
-    "itemInterface": "Interface",
-    "itemRedistribute": "Redistribute",
+    "title": "Delete OSPF {type, select, area {Area} interface {Interface} other {Redistribute}}",
+    "description": "Are you sure you want to delete the OSPF {type, select, area {area} interface {interface} other {redistribute}} <mono>{name}</mono>? This action cannot be undone.",
+    "confirm": "Delete {type, select, area {Area} interface {Interface} other {Redistribute}}",
     "tableSuffix": " (table {table})",
     "allDescription": "This removes all OSPF configuration from the router."
   },
@@ -224,7 +225,8 @@
     "helloMultiplierDeadInterval": "Hello multiplier and dead interval cannot both be set",
     "md5Keys": "MD5 Keys",
     "md5Key": "MD5 Key",
-    "retransmitWindowRange": "Retransmit window must be between {min} and {max}"
+    "retransmitWindowRange": "Retransmit window must be between {min} and {max}",
+    "loadInterfacesFailed": "Failed to load interfaces"
   },
   "redistributeModal": {
     "title": "Add Route Redistribution",
@@ -244,5 +246,8 @@
     "md5KeyInvalid": "MD5 key must be 1-16 characters with no spaces",
     "plaintextPasswordRequired": "Enter the plaintext password",
     "plaintextPasswordInvalid": "Password must be 1-8 characters with no spaces"
+  },
+  "validation": {
+    "areaNetworkWithInterfaceArea": "Area networks and an interface area cannot be used in the same OSPF instance"
   }
 }

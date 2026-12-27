@@ -18,8 +18,8 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { MultiValueInput } from "@/components/service/webproxy/MultiValueInput";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { Loader2 } from "lucide-react";
 import type { ContainerCapabilities, ContainerInstance, ContainerNetworkConfig } from "@/lib/api/container";
 import {
   DESCRIPTION_MAX,
@@ -27,8 +27,12 @@ import {
   MACVLAN_PARENT_TYPES,
   NETWORK_MTU_RANGE,
   networkProblem,
+  networkWithDrafts,
+  NO_NETWORK_DRAFTS,
+  type NetworkDrafts,
 } from "@/lib/api/container-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 
 interface Props {
   open: boolean;
@@ -68,6 +72,7 @@ export function NetworkModal({ open, onOpenChange, network, capabilities, existi
     prefixes: [...(network?.prefixes ?? [])],
     gateways: [...(network?.gateways ?? [])],
   }));
+  const [drafts, setDrafts] = useState<NetworkDrafts>(NO_NETWORK_DRAFTS);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -79,7 +84,8 @@ export function NetworkModal({ open, onOpenChange, network, capabilities, existi
   };
 
   const handleSubmit = async () => {
-    const issue = networkProblem(network, draft, { features, existingNames, rules: capabilities, containers });
+    const saved = networkWithDrafts(draft, drafts);
+    const issue = networkProblem(network, saved, { features, existingNames, rules: capabilities, containers });
     if (issue) {
       setError(t(`networkProblems.${issue.key}`, issue.values));
       return;
@@ -87,10 +93,10 @@ export function NetworkModal({ open, onOpenChange, network, capabilities, existi
     setSaving(true);
     setError(null);
     try {
-      await onSubmit(draft);
+      await onSubmit(saved);
       onOpenChange(false);
     } catch (err: unknown) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setSaving(false);
     }
@@ -111,7 +117,7 @@ export function NetworkModal({ open, onOpenChange, network, capabilities, existi
         </DialogHeader>
 
         <ScrollArea className="max-h-[60vh] pr-4">
-          <div className="space-y-4 pb-2">
+          <fieldset disabled={saving} className="space-y-4 pb-2 min-w-0">
             <div className="space-y-2">
               <Label htmlFor="net-name">{t("networkModal.networkName")}</Label>
               <Input
@@ -141,6 +147,7 @@ export function NetworkModal({ open, onOpenChange, network, capabilities, existi
                 <Label htmlFor="net-type">{t("networkModal.networkType")}</Label>
                 <NamedListSelect
                   id="net-type"
+                  disabled={saving}
                   value={draft.network_type ?? ""}
                   names={values.network_types || []}
                   onValueChange={(v) => set({ network_type: v || null })}
@@ -155,6 +162,7 @@ export function NetworkModal({ open, onOpenChange, network, capabilities, existi
                   <Label htmlFor="net-mode">{t("networkModal.macvlanMode")}</Label>
                   <NamedListSelect
                     id="net-mode"
+                    disabled={saving}
                     value={draft.macvlan_mode ?? ""}
                     names={values.macvlan_modes || []}
                     onValueChange={(v) => set({ macvlan_mode: v || null })}
@@ -164,6 +172,7 @@ export function NetworkModal({ open, onOpenChange, network, capabilities, existi
                   <Label htmlFor="net-parent">{t("networkModal.parentInterface")}</Label>
                   <InterfaceSelect
                     id="net-parent"
+                    disabled={saving}
                     value={draft.macvlan_parent ?? ""}
                     onValueChange={(v) => set({ macvlan_parent: v || null })}
                     filter={(iface) => MACVLAN_PARENT_TYPES.includes(iface.type) && MACVLAN_PARENT_RE.test(iface.name)}
@@ -190,8 +199,8 @@ export function NetworkModal({ open, onOpenChange, network, capabilities, existi
             )}
 
             <div className="space-y-2">
-              <Label htmlFor="net-vrf">VRF</Label>
-              <VrfSelect id="net-vrf" value={draft.vrf ?? ""} onValueChange={(v) => set({ vrf: v || null })} className="font-mono" />
+              <Label htmlFor="net-vrf">{tc("vrf")}</Label>
+              <VrfSelect id="net-vrf" disabled={saving} value={draft.vrf ?? ""} onValueChange={(v) => set({ vrf: v || null })} className="font-mono" />
             </div>
 
             <div className="flex items-center gap-2">
@@ -203,6 +212,8 @@ export function NetworkModal({ open, onOpenChange, network, capabilities, existi
               label={t("networks.prefixes")}
               values={draft.prefixes}
               onChange={(prefixes) => set({ prefixes })}
+              draft={drafts.prefixes}
+              onDraftChange={(prefixes) => setDrafts((d) => ({ ...d, prefixes }))}
               placeholder={t("networkModal.prefixPlaceholder")}
             />
 
@@ -211,18 +222,15 @@ export function NetworkModal({ open, onOpenChange, network, capabilities, existi
                 label={t("networks.gateways")}
                 values={draft.gateways}
                 onChange={(gateways) => set({ gateways })}
+                draft={drafts.gateways}
+                onDraftChange={(gateways) => setDrafts((d) => ({ ...d, gateways }))}
                 placeholder={t("networkModal.gatewayPlaceholder")}
               />
             )}
-          </div>
+          </fieldset>
         </ScrollArea>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>{tc("cancel")}</Button>

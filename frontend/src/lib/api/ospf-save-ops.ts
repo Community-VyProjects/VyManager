@@ -1,3 +1,6 @@
+import { isIPv4Address } from "../validators/ipv4-address";
+import { inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { flag, leaf, wholeLeaf } from "./pim-save-ops";
 import type {
   OspfAccessList,
   OspfArea,
@@ -39,44 +42,6 @@ function ospfNum(value: Scalar): string | null {
   return text === "" ? null : text;
 }
 
-function withTarget(target: string | undefined, value?: string): string | undefined {
-  if (target === undefined) return value;
-  return value === undefined ? target : `${target},${value}`;
-}
-
-/** Set a single-value leaf when it changed, delete it when it was cleared. */
-function leaf(
-  ops: Op[],
-  setOp: string,
-  deleteOp: string,
-  target: string | undefined,
-  before: Scalar,
-  after: Scalar,
-): void {
-  const b = ospfNum(before);
-  const a = ospfNum(after);
-  if (a === b) return;
-  if (a === null) {
-    ops.push(target === undefined ? { op: deleteOp } : { op: deleteOp, value: target });
-  } else {
-    ops.push({ op: setOp, value: withTarget(target, a) });
-  }
-}
-
-/** Set or delete a valueless leaf when the flag changed. */
-function flag(
-  ops: Op[],
-  setOp: string,
-  deleteOp: string,
-  target: string | undefined,
-  before: boolean | null | undefined,
-  after: boolean | null | undefined,
-): void {
-  if (!!before === !!after) return;
-  const op = after ? setOp : deleteOp;
-  ops.push(target === undefined ? { op } : { op, value: target });
-}
-
 function keyed<T>(items: T[], key: (item: T) => string): Map<string, T> {
   const map = new Map<string, T>();
   for (const item of items) map.set(ospfText(key(item)), item);
@@ -107,6 +72,9 @@ export interface OspfAuthDraft {
   password: string;
 }
 
+/** Lab bounds of an authentication md5 key-id. */
+export const OSPF_MD5_KEY_ID: NumberRange = { min: 1, max: 255 };
+
 export const EMPTY_AUTH: OspfAuthentication = { md5_key_ids: {}, plaintext_password: null, null: false };
 
 export function ospfAuthMode(auth: OspfAuthentication | null | undefined): OspfAuthMode {
@@ -126,9 +94,10 @@ export function ospfAuthDraft(auth: OspfAuthentication | null | undefined): Ospf
   };
 }
 
+/** The key id is a whole number (`01` is key `1`); the key itself is text and stays as typed. */
 function draftRows(draft: OspfAuthDraft): { id: string; value: string }[] {
   return draft.keys
-    .map((row) => ({ id: ospfText(row.id), value: ospfText(row.value) }))
+    .map((row) => ({ id: wholeText(row.id), value: ospfText(row.value) }))
     .filter((row) => row.id !== "" || row.value !== "");
 }
 
@@ -144,6 +113,13 @@ export function ospfAuthFromDraft(draft: OspfAuthDraft): OspfAuthentication {
   }
   if (draft.mode === "null") return { md5_key_ids: {}, plaintext_password: null, null: true };
   return { ...EMPTY_AUTH };
+}
+
+/** The md5 keys of a node by key id, read as a whole number (a stored `007` is key `7`). */
+function md5Keys(auth: OspfAuthentication | null | undefined): Map<string, string> {
+  const keys = new Map<string, string>();
+  for (const [id, value] of Object.entries(auth?.md5_key_ids || {})) keys.set(wholeText(id), value);
+  return keys;
 }
 
 export type OspfAuthProblem =
@@ -165,17 +141,16 @@ export function ospfAuthProblem(
   if (draft.mode === "md5") {
     const rows = draftRows(draft);
     if (rows.length === 0) return "md5KeyRequired";
+    const storedKeys = md5Keys(before === "md5" ? original : null);
     const seen = new Set<string>();
     for (const row of rows) {
       if (!row.id) return "md5KeyIdRequired";
-      const id = Number(row.id);
-      if (!/^\d+$/.test(row.id) || id < 1 || id > 255) return "md5KeyIdRange";
+      if (!inRange(row.id, OSPF_MD5_KEY_ID)) return "md5KeyIdRange";
       if (seen.has(row.id)) return "md5KeyIdDuplicate";
       seen.add(row.id);
       if (!row.value) return "md5KeyValueRequired";
       if (row.value === MASKED_SECRET) {
-        const stored = before === "md5" ? original?.md5_key_ids?.[row.id] : undefined;
-        if (stored !== MASKED_SECRET) return "md5KeyValueRequired";
+        if (storedKeys.get(row.id) !== MASKED_SECRET) return "md5KeyValueRequired";
       } else if (/\s/.test(row.value) || row.value.length > 16) {
         return "md5KeyInvalid";
       }
@@ -208,9 +183,12 @@ export function ospfAuthOps(
   const p = scope;
   const before = ospfAuthMode(original);
   const after = ospfAuthMode(updated);
-  const beforeKeys = keyed(Object.entries(original?.md5_key_ids || {}), ([id]) => id);
-  const afterKeys = keyed(Object.entries(updated.md5_key_ids || {}), ([id]) => id);
-  const setKey = (id: string, value: string) => {
+  const beforeKeys = md5Keys(original);
+  const afterKeys = md5Keys(updated);
+  // A stored key keeps its spelling in the ops that name it (a stored `007` is deleted and set as `007`).
+  const storedIds = new Map(Object.keys(original?.md5_key_ids || {}).map((id) => [wholeText(id), ospfText(id)]));
+  const setKey = (key: string, value: string) => {
+    const id = storedIds.get(key) ?? key;
     if (scope === "interface") {
       ops.push({ op: "set_interface_authentication_md5_key_id", value: `${target},${id}` });
     }
@@ -233,11 +211,11 @@ export function ospfAuthOps(
     if (before === "md5") {
       for (const id of beforeKeys.keys()) {
         if (!afterKeys.has(id)) {
-          ops.push({ op: `delete_${p}_authentication_md5_key_id`, value: `${target},${id}` });
+          ops.push({ op: `delete_${p}_authentication_md5_key_id`, value: `${target},${storedIds.get(id) ?? id}` });
         }
       }
     }
-    for (const [id, [, raw]] of afterKeys) {
+    for (const [id, raw] of afterKeys) {
       const value = ospfText(raw);
       // A masked key is kept as stored; a mask on a new key is blocked by ospfAuthProblem.
       if (value === MASKED_SECRET || value === "") continue;
@@ -284,13 +262,11 @@ const INTERFACE_LEAVES: [keyof OspfInterface, string][] = [
 ];
 
 /** Lab range of interface and virtual-link retransmit-window (1.5 only). */
-export const OSPF_RETRANSMIT_WINDOW = { min: 20, max: 1000 };
+export const OSPF_RETRANSMIT_WINDOW: NumberRange = { min: 20, max: 1000 };
 
+/** Unset passes. A number the form could not parse arrives as NaN and fails. */
 function retransmitWindowBad(value: number | string | null | undefined): boolean {
-  const text = ospfNum(value);
-  if (text === null) return false;
-  const n = Number(text);
-  return !Number.isInteger(n) || n < OSPF_RETRANSMIT_WINDOW.min || n > OSPF_RETRANSMIT_WINDOW.max;
+  return !inRange(ospfText(value), OSPF_RETRANSMIT_WINDOW);
 }
 
 /** Error key under ``interfaceModal`` for an interface the lab would reject. */
@@ -367,6 +343,31 @@ export type OspfAreaProblem =
   | "virtualLinkAddressRequired"
   | "virtualLinkDuplicate"
   | "retransmitWindowRange";
+
+/** A typed network not yet added with "+": saved with the rest, or the reason it cannot be. */
+export function ospfNetworksWithDraft(
+  networks: string[],
+  draft: string,
+): { networks: string[]; problem: "networkExists" | null } {
+  const net = ospfText(draft);
+  if (!net) return { networks, problem: null };
+  if (networks.map(ospfText).includes(net)) return { networks, problem: "networkExists" };
+  return { networks: [...networks, net], problem: null };
+}
+
+/**
+ * `area <id> network` and `interface <if> area` cannot be used in one OSPF
+ * instance (the commit is refused). Pass the areas and interfaces as they
+ * would be after the save.
+ */
+export function ospfAreaModeProblem(
+  areas: Pick<OspfArea, "networks">[],
+  interfaces: Pick<OspfInterface, "area">[],
+): "areaNetworkWithInterfaceArea" | null {
+  const networks = areas.some((a) => a.networks.some((n) => ospfText(n) !== ""));
+  const interfaceArea = interfaces.some((i) => ospfText(i.area) !== "");
+  return networks && interfaceArea ? "areaNetworkWithInterfaceArea" : null;
+}
 
 export function ospfAreaProblem(updated: OspfArea): OspfAreaProblem | null {
   const nets = new Set<string>();
@@ -477,7 +478,7 @@ export function ospfRedistributeOps(original: OspfRedistribute | null, updated: 
   const target = table ? ospfText(updated.table) : updated.protocol;
   const p = table ? "redistribute_table" : "redistribute";
   if (!original) ops.push({ op: `set_${p}`, value: target });
-  leaf(ops, `set_${p}_metric`, `delete_${p}_metric`, target, original?.metric, updated.metric);
+  wholeLeaf(ops, `set_${p}_metric`, `delete_${p}_metric`, target, original?.metric, updated.metric);
   leaf(ops, `set_${p}_metric_type`, `delete_${p}_metric_type`, target, original?.metric_type, updated.metric_type);
   leaf(ops, `set_${p}_route_map`, `delete_${p}_route_map`, target, original?.route_map, updated.route_map);
   return ops;
@@ -596,6 +597,18 @@ export function ospfMaxMetricOps(original: OspfMaxMetricRouterLsa, updated: Ospf
   return ops;
 }
 
+/** A helper router ID typed but not added with "+": saved with the rest, or the reason it cannot be. */
+export function ospfRouterIdsWithDraft(
+  ids: string[],
+  draft: string,
+): { ids: string[]; problem: "routerIdInvalid" | "routerIdDuplicate" | null } {
+  const id = ospfText(draft);
+  if (!id) return { ids, problem: null };
+  if (!isIPv4Address(id)) return { ids, problem: "routerIdInvalid" };
+  if (ids.map(ospfText).includes(id)) return { ids, problem: "routerIdDuplicate" };
+  return { ids: [...ids, id], problem: null };
+}
+
 export function ospfGracefulRestartOps(original: OspfGracefulRestart, updated: OspfGracefulRestart): Op[] {
   const ops: Op[] = [];
   if (!updated.enabled) {
@@ -652,6 +665,8 @@ export function ospfMplsTeOps(original: OspfMplsTe, updated: OspfMplsTe): Op[] {
 }
 
 export interface OspfMiscDraft {
+  /** Router-level ldp-sync; its holddown is only kept while it is on. */
+  ldp_sync: boolean;
   ldp_sync_holddown?: number | null;
   refresh_timers?: number | null;
   aggregation_timer?: number | null;
@@ -660,7 +675,14 @@ export interface OspfMiscDraft {
 
 export function ospfMiscOps(original: OspfConfig, updated: OspfMiscDraft): Op[] {
   const ops: Op[] = [];
-  leaf(ops, "set_ldp_sync_holddown", "delete_ldp_sync_holddown", undefined, original.ldp_sync_holddown, updated.ldp_sync_holddown);
+  // delete_ldp_sync drops the holddown with the node; set_ldp_sync goes before any holddown set.
+  if (!updated.ldp_sync) {
+    if (original.ldp_sync) ops.push({ op: "delete_ldp_sync" });
+  } else {
+    if (!original.ldp_sync) ops.push({ op: "set_ldp_sync" });
+    leaf(ops, "set_ldp_sync_holddown", "delete_ldp_sync_holddown", undefined,
+      original.ldp_sync ? original.ldp_sync_holddown : null, updated.ldp_sync_holddown);
+  }
   leaf(ops, "set_refresh_timers", "delete_refresh_timers", undefined, original.refresh_timers, updated.refresh_timers);
   leaf(ops, "set_aggregation_timer", "delete_aggregation_timer", undefined, original.aggregation_timer, updated.aggregation_timer);
   flag(ops, "set_capability_opaque", "delete_capability_opaque", undefined, original.capability_opaque, updated.capability_opaque);
@@ -831,4 +853,28 @@ export function ospfAdvancedProblem(draft: {
   }
   if (ospfNum(sr.local_block_low) !== null && ospfNum(sr.global_block_low) === null) return "srLocalNeedsGlobal";
   return null;
+}
+
+// ============================================================================
+// Page deletes
+// ============================================================================
+
+/** What a page delete removes: the whole protocol, an area, an interface or one redistribution. */
+export type OspfDeleteSubject =
+  | { kind: "ospf" }
+  | { kind: "area" | "interface"; name: string }
+  | { kind: "redistribute"; entry: OspfRedistribute };
+
+/** True while the loaded config still holds the subject, so its confirm may stay open. */
+export function ospfDeleteSubjectPresent(config: OspfConfig, subject: OspfDeleteSubject): boolean {
+  switch (subject.kind) {
+    case "ospf": return config.configured;
+    // An area only an interface names is not a node the delete could remove.
+    case "area": return config.areas.some((area) => area.area_id === subject.name && area.configured !== false);
+    case "interface": return config.interfaces.some((iface) => iface.name === subject.name);
+    case "redistribute": {
+      const { protocol, table } = subject.entry;
+      return config.redistribute.some((entry) => entry.protocol === protocol && (entry.table ?? null) === (table ?? null));
+    }
+  }
 }

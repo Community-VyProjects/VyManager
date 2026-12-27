@@ -2,7 +2,7 @@
   "subtitle": "VyOS Management",
   "reportBug": "Report a Bug",
   "connected": "Connected",
-  "disconnectInstance": "Disconnect instance",
+  "disconnectFrom": "Disconnect from {name}",
   "connectToInstance": "Connect to Instance",
   "userFallback": "User",
   "logout": "Logout",

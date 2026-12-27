@@ -223,7 +223,7 @@ export function parseLogLine(line: string, id: number): LogEntry | null {
   const m = trimmed.match(LOG_RE);
   if (!m) return null;
 
-  const [, timestamp, hostname, facilityLevel = "", process, pid = "", message] = m;
+  const [, timestamp, hostname = "", facilityLevel = "", process, pid = "", message] = m;
 
   return {
     id,

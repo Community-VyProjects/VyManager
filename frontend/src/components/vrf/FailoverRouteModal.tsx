@@ -17,6 +17,7 @@ import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { AlertTriangle, Loader2, Plus, Trash2 } from "lucide-react";
 import { vrfService, VrfBatchOperation } from "@/lib/api/vrf";
+import { caughtMessage } from "@/lib/api-error";
 
 type Raw = Record<string, unknown>;
 
@@ -170,14 +171,19 @@ export function FailoverRouteModal({
       onSaved();
       onOpenChange(false);
     } catch (e) {
-      setError(e instanceof Error ? e.message : tc("operationFailed"));
+      setError(caughtMessage(e, tc("operationFailed")));
     } finally {
       setSaving(false);
     }
   };
 
+  const handleOpenChange = (next: boolean) => {
+    if (!next && saving) return;
+    onOpenChange(next);
+  };
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-3xl max-h-[88vh]">
         <DialogHeader>
           <DialogTitle>{editing ? t("failoverModal.editTitle", { dest: destination ?? "" }) : t("failoverModal.addTitle")}</DialogTitle>

@@ -42,19 +42,27 @@ class DummyInterfaceBuilderMixin(BatchBuilder):
     def _mapper(self) -> DummyInterfaceMapper:
         return cast(DummyInterfaceMapper, self.mappers[self.interface_mapper_key])
 
-    def _require_interface_node(self, node: str) -> None:
-        self._mapper()._require_interface_node(node)
+    def _versioned_path(self, node: str, method: str, *args: str) -> List[str]:
+        """Path of a leaf under a version-only node; ValueError when the device lacks it."""
+        mapper = self._mapper()
+        mapper.require_node(node)
+        return getattr(mapper, method)(*args)
 
     # ========================================================================
     # Capabilities
     # ========================================================================
 
     def get_capabilities(self) -> Dict[str, Any]:
-        nodes = self._mapper().versioned_interface_nodes()
+        mapper = self._mapper()
+        nodes = mapper.versioned_nodes()
         return {
             "version": self.version,
             "features": {
                 "address": {"supported": True, "description": "IPv4/IPv6 address assignment"},
+                "address_ipv6_network": {
+                    "supported": mapper.address_allows_ipv6_network(),
+                    "description": "An IPv6 network address (all-zero host bits) is a valid interface address",
+                },
                 "description": {"supported": True, "description": "Interface description"},
                 "disable": {"supported": True, "description": "Administratively disable interface"},
                 "mtu": {"supported": True, "description": "MTU configuration (68-16000)"},
@@ -76,47 +84,52 @@ class DummyInterfaceBuilderMixin(BatchBuilder):
     # ========================================================================
 
     def set_interface_description(self, interface: str, description: str) -> "DummyInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_description(interface, description)
+        path = self._mapper().get_description(interface, description)
         return self.add_set(path)
 
     def delete_interface_description(self, interface: str) -> "DummyInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_description_path(interface)
+        path = self._mapper().get_description_path(interface)
         return self.add_delete(path)
 
     def set_interface_address(self, interface: str, address: str) -> "DummyInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_address(interface, address)
+        path = self._mapper().get_address(interface, address)
         return self.add_set(path)
 
     def delete_interface_address(self, interface: str, address: str) -> "DummyInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_address(interface, address)
+        path = self._mapper().get_address(interface, address)
         return self.add_delete(path)
 
     def set_interface_mtu(self, interface: str, mtu: str) -> "DummyInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_mtu(interface, mtu)
+        path = self._mapper().get_mtu(interface, mtu)
         return self.add_set(path)
 
     def delete_interface_mtu(self, interface: str) -> "DummyInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_mtu_path(interface)
+        path = self._mapper().get_mtu_path(interface)
         return self.add_delete(path)
 
+    def set_interface(self, interface: str) -> "DummyInterfaceBuilderMixin":
+        """Create the dummy with no leaves (a bare ``interfaces dummy dumN`` commits)."""
+        path = self._mapper().get_interface(interface)
+        return self.add_set(path)
+
     def delete_interface(self, interface: str) -> "DummyInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_interface(interface)
+        path = self._mapper().get_interface(interface)
         return self.add_delete(path)
 
     def set_interface_disable(self, interface: str) -> "DummyInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_disable(interface)
+        path = self._mapper().get_disable(interface)
         return self.add_set(path)
 
     def delete_interface_disable(self, interface: str) -> "DummyInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_disable(interface)
+        path = self._mapper().get_disable(interface)
         return self.add_delete(path)
 
     def set_interface_vrf(self, interface: str, vrf: str) -> "DummyInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_vrf(interface, vrf)
+        path = self._mapper().get_vrf(interface, vrf)
         return self.add_set(path)
 
     def delete_interface_vrf(self, interface: str) -> "DummyInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_vrf_path(interface)
+        path = self._mapper().get_vrf_path(interface)
         return self.add_delete(path)
 
     # ========================================================================
@@ -124,19 +137,19 @@ class DummyInterfaceBuilderMixin(BatchBuilder):
     # ========================================================================
 
     def set_ip_disable_forwarding(self, interface: str) -> "DummyInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_ip_disable_forwarding(interface)
+        path = self._mapper().get_ip_disable_forwarding(interface)
         return self.add_set(path)
 
     def delete_ip_disable_forwarding(self, interface: str) -> "DummyInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_ip_disable_forwarding(interface)
+        path = self._mapper().get_ip_disable_forwarding(interface)
         return self.add_delete(path)
 
     def set_ip_source_validation(self, interface: str, mode: str) -> "DummyInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_ip_source_validation(interface, mode)
+        path = self._mapper().get_ip_source_validation(interface, mode)
         return self.add_set(path)
 
     def delete_ip_source_validation(self, interface: str) -> "DummyInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_ip_source_validation_path(interface)
+        path = self._mapper().get_ip_source_validation_path(interface)
         return self.add_delete(path)
 
     # ========================================================================
@@ -144,47 +157,52 @@ class DummyInterfaceBuilderMixin(BatchBuilder):
     # ========================================================================
 
     def set_ipv6_disable_forwarding(self, interface: str) -> "DummyInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_ipv6_disable_forwarding(interface)
+        path = self._mapper().get_ipv6_disable_forwarding(interface)
         return self.add_set(path)
 
     def delete_ipv6_disable_forwarding(self, interface: str) -> "DummyInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_ipv6_disable_forwarding(interface)
+        path = self._mapper().get_ipv6_disable_forwarding(interface)
         return self.add_delete(path)
 
     def set_ipv6_address_eui64(self, interface: str, prefix: str) -> "DummyInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_ipv6_address_eui64(interface, prefix)
+        path = self._mapper().get_ipv6_address_eui64(interface, prefix)
         return self.add_set(path)
 
     def delete_ipv6_address_eui64(self, interface: str, prefix: str) -> "DummyInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_ipv6_address_eui64(interface, prefix)
+        path = self._mapper().get_ipv6_address_eui64(interface, prefix)
         return self.add_delete(path)
 
     def set_ipv6_address_no_default_link_local(self, interface: str) -> "DummyInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_ipv6_address_no_default_link_local(interface)
+        path = self._mapper().get_ipv6_address_no_default_link_local(interface)
         return self.add_set(path)
 
     def delete_ipv6_address_no_default_link_local(self, interface: str) -> "DummyInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_ipv6_address_no_default_link_local(interface)
+        path = self._mapper().get_ipv6_address_no_default_link_local(interface)
         return self.add_delete(path)
 
     # ========================================================================
     # Mirror Operations
     # ========================================================================
 
+    def delete_mirror(self, interface: str) -> "DummyInterfaceBuilderMixin":
+        """Delete the whole ``mirror`` node; a bare ``mirror {}`` still blocks redirect."""
+        path = self._mapper().get_mirror_path(interface)
+        return self.add_delete(path)
+
     def set_mirror_ingress(self, interface: str, destination: str) -> "DummyInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_mirror_ingress(interface, destination)
+        path = self._mapper().get_mirror_ingress(interface, destination)
         return self.add_set(path)
 
     def delete_mirror_ingress(self, interface: str) -> "DummyInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_mirror_ingress_path(interface)
+        path = self._mapper().get_mirror_ingress_path(interface)
         return self.add_delete(path)
 
     def set_mirror_egress(self, interface: str, destination: str) -> "DummyInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_mirror_egress(interface, destination)
+        path = self._mapper().get_mirror_egress(interface, destination)
         return self.add_set(path)
 
     def delete_mirror_egress(self, interface: str) -> "DummyInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_mirror_egress_path(interface)
+        path = self._mapper().get_mirror_egress_path(interface)
         return self.add_delete(path)
 
     # ========================================================================
@@ -192,11 +210,11 @@ class DummyInterfaceBuilderMixin(BatchBuilder):
     # ========================================================================
 
     def set_redirect(self, interface: str, destination: str) -> "DummyInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_redirect(interface, destination)
+        path = self._mapper().get_redirect(interface, destination)
         return self.add_set(path)
 
     def delete_redirect(self, interface: str) -> "DummyInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_redirect_path(interface)
+        path = self._mapper().get_redirect_path(interface)
         return self.add_delete(path)
 
     # ========================================================================
@@ -204,21 +222,13 @@ class DummyInterfaceBuilderMixin(BatchBuilder):
     # ========================================================================
 
     def set_mac(self, interface: str, mac: str) -> "DummyInterfaceBuilderMixin":
-        self._require_interface_node("mac")
-        path = getattr(self._mapper(), "get_mac")(interface, mac)
-        return self.add_set(path)
+        return self.add_set(self._versioned_path("mac", "get_mac", interface, mac))
 
     def delete_mac(self, interface: str) -> "DummyInterfaceBuilderMixin":
-        self._require_interface_node("mac")
-        path = getattr(self._mapper(), "get_mac_path")(interface)
-        return self.add_delete(path)
+        return self.add_delete(self._versioned_path("mac", "get_mac_path", interface))
 
     def set_netns(self, interface: str, netns: str) -> "DummyInterfaceBuilderMixin":
-        self._require_interface_node("netns")
-        path = getattr(self._mapper(), "get_netns")(interface, netns)
-        return self.add_set(path)
+        return self.add_set(self._versioned_path("netns", "get_netns", interface, netns))
 
     def delete_netns(self, interface: str) -> "DummyInterfaceBuilderMixin":
-        self._require_interface_node("netns")
-        path = getattr(self._mapper(), "get_netns_path")(interface)
-        return self.add_delete(path)
+        return self.add_delete(self._versioned_path("netns", "get_netns_path", interface))

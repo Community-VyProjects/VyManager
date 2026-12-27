@@ -79,7 +79,7 @@ def _reads_before_arming(service):
 
 def _service(live, *, commit_status=400, commit_error="[[service dhcp-server]] failed\nCommit failed\n", read_fails=False):
     service = VyOSService(VyOSDeviceConfig(hostname="lab", apikey="k", version="1.5", instance_id=IID))
-    service.commit_operations = lambda operations: ApiResponse(
+    service.commit_operations = lambda operations, **_: ApiResponse(
         status=commit_status, request={}, result={}, error=commit_error,
     )
 
@@ -356,7 +356,7 @@ def test_a_commit_confirm_that_was_never_sent_arms_nothing(monkeypatch, kind):
     def post(url, data, verify, timeout):
         raise error
 
-    monkeypatch.setattr("vyos_service._requests.post", post)
+    monkeypatch.setattr("vyos_service.api_cert.post", post)
     service = VyOSService(VyOSDeviceConfig(hostname="lab", apikey="k", version="1.5", instance_id=IID,
                                            commit_confirm_enabled=True))
     reads = _reads_before_arming(service)
@@ -399,7 +399,7 @@ def test_a_rejected_api_key_adds_no_notice(monkeypatch):
 
     assert plain.execute_batch(BATCH).error == "HTTP Error 401: Valid API key is required"
 
-    monkeypatch.setattr("vyos_service._requests.post", lambda url, data, verify, timeout: _Reply(
+    monkeypatch.setattr("vyos_service.api_cert.post", lambda url, data, verify, timeout: _Reply(
         401, {"success": False, "data": None, "error": "Valid API key is required"},
     ))
     confirm = _service(None, read_fails=True)
@@ -439,7 +439,7 @@ def test_commit_confirm_with_a_lost_reply_shows_the_timer(monkeypatch, kind, sta
     def post(url, data, verify, timeout):
         raise errors[kind]
 
-    monkeypatch.setattr("vyos_service._requests.post", post)
+    monkeypatch.setattr("vyos_service.api_cert.post", post)
     service = _service(None, read_fails=True)
     service.config.commit_confirm_enabled = True
 
@@ -458,7 +458,7 @@ def test_commit_confirm_failure_records_the_landed_part(monkeypatch):
     service.config.commit_confirm_enabled = True
     reads = iter([BEFORE, live])  # read before arming, then the re-read after the failure
     service.get_full_config = lambda refresh=False: next(reads)
-    service._post_api = lambda endpoint, data: ApiResponse(
+    service._post_api = lambda endpoint, data, **_: ApiResponse(
         status=400, request={}, result={}, error="[ service dhcp-server ]\nCommit failed",
     )
 
@@ -488,7 +488,7 @@ def test_commit_confirm_request_that_never_reached_the_router_adds_no_notice(mon
     monkeypatch.setattr("vyos_service.event_manager.emit", lambda *args: pytest.fail("nothing reached the router"))
     service = _service(None, read_fails=True)
     service.config.commit_confirm_enabled = True
-    service._post_api = lambda endpoint, data: ApiResponse(
+    service._post_api = lambda endpoint, data, **_: ApiResponse(
         status=503, request={}, result={}, error="Could not reach the VyOS API",
     )
     reads = _reads_before_arming(service)

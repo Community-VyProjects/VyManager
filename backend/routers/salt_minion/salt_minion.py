@@ -2,8 +2,8 @@
 
 API endpoints for managing VyOS Salt Minion configuration.
 
-Version differences:
-  1.4 and 1.5 — identical Salt Minion configuration paths; no version-specific behavior.
+``service salt-minion`` exists only on VyOS 1.4. Capabilities report it
+unsupported on 1.5, and the builder rejects every op there with a 400.
 
 Endpoints:
   GET  /vyos/salt-minion/capabilities  — version-aware feature flags
@@ -14,15 +14,15 @@ Endpoints:
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, cast
 from session_vyos_service import get_session_vyos_service
 from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.salt_minion import SaltMinionMapper
 from vyos_builders.salt_minion import SaltMinionBatchBuilder
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
-import inspect
 import logging
-from batch_dispatch import resolve_batch_method
+from batch_dispatch import call_comma_batch_op
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +36,7 @@ router = APIRouter(prefix="/vyos/salt-minion", tags=["salt-minion"])
 
 class SaltMinionConfig(BaseModel):
     """Full Salt Minion service configuration."""
+    configured: bool = False
     hash: Optional[str] = None
     id: Optional[str] = None
     interval: Optional[int] = None
@@ -82,6 +83,8 @@ async def get_salt_minion_capabilities(request: Request):
             caps["instance_name"] = request.state.instance.get("name")
             caps["instance_id"] = request.state.instance.get("id")
         return caps
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Unhandled error in get_salt_minion_capabilities")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -100,8 +103,10 @@ async def get_salt_minion_config(http_request: Request, refresh: bool = False):
         service = get_session_vyos_service(http_request)
         version = service.get_version()
         full_config = await run_in_threadpool(service.get_full_config, refresh=refresh)
-        mapper = CommandMapperRegistry.get_mapper("salt_minion", version)
+        mapper = cast(SaltMinionMapper, CommandMapperRegistry.get_mapper("salt_minion", version))
         return SaltMinionConfig(**mapper.parse_config(full_config))
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Unhandled error in get_salt_minion_config")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -120,35 +125,21 @@ async def salt_minion_batch_configure(http_request: Request, body: SaltMinionBat
         service = get_session_vyos_service(http_request)
         builder = SaltMinionBatchBuilder(version=service.get_version())
 
-        for operation in body.operations:
-            method = resolve_batch_method(builder, operation.op)
-            sig = inspect.signature(method)
-            params = [p for p in sig.parameters.keys() if p != "self"]
-
-            if len(params) == 0:
-                method()
-            elif len(params) == 1:
-                if operation.value is not None:
-                    method(operation.value)
-                else:
-                    method()
-            elif len(params) >= 2:
-                if operation.value and "," in operation.value:
-                    parts = operation.value.split(",", len(params) - 1)
-                    method(*parts)
-                elif operation.value:
-                    method(operation.value)
+        try:
+            for operation in body.operations:
+                call_comma_batch_op(builder, operation.op, operation.value)
+        except ValueError as exc:
+            # The mapper raises ValueError on 1.5 and for a value the device rejects.
+            raise HTTPException(status_code=400, detail=str(exc))
 
         response = await run_in_threadpool(service.execute_batch, builder)
         return VyOSResponse(
             success=response.status == 200,
-            data={"message": "Salt Minion configuration updated"},
+            data={"message": "Salt Minion configuration updated"} if response.status == 200 else None,
             error=response.error if response.error else None,
         )
     except HTTPException:
         raise
-    except AttributeError as e:
-        raise HTTPException(status_code=400, detail=f"Unknown operation: {e}")
     except Exception:
         logger.exception("Unhandled error in salt_minion_batch_configure")
         raise HTTPException(status_code=500, detail="Internal server error")

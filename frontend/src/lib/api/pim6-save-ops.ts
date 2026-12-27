@@ -5,8 +5,12 @@ import type {
   Pim6MldJoin,
   Pim6RpAddress,
 } from "./pim6";
-import { first, flag, leaf, pimText, pimValue, rangeProblem } from "./pim-save-ops";
-import { ipv6Groups, isIpv6Prefix } from "./ospfv3-save-ops";
+import { first, flag, pimText, pimValue, rangeProblem, wholeLeaf } from "./pim-save-ops";
+import { isIPv6Prefix } from "../validators/ipv6-prefix";
+import { isIPv6Address } from "../validators/ipv6-address";
+import { canonicalPrefix, keyed } from "../validators/ip-address";
+import { isIPv6Multicast } from "../validators/multicast-address";
+import { withPendingValue } from "../multi-value-pending";
 
 type Op = Pim6BatchOperation;
 type Scalar = string | number | null | undefined;
@@ -52,69 +56,11 @@ export interface Pim6Problem {
 
 type Caps = Pick<Pim6Capabilities, "ranges"> | null | undefined;
 
-/** Lowercased, compressed IPv6 text (RFC 5952 style), or null when malformed. */
-function compressIpv6(address: string): string | null {
-  const groups = ipv6Groups(address);
-  if (!groups) return null;
-  // The longest run of two or more zero groups becomes "::" (the first on a tie).
-  let best = -1;
-  let bestLen = 1;
-  for (let i = 0; i < 8; ) {
-    let j = i;
-    while (j < 8 && groups[j] === 0) j++;
-    if (j - i > bestLen) {
-      best = i;
-      bestLen = j - i;
-    }
-    i = j === i ? i + 1 : j;
-  }
-  const hex = groups.map((g) => g.toString(16));
-  if (best < 0) return hex.join(":");
-  return `${hex.slice(0, best).join(":")}::${hex.slice(best + bestLen).join(":")}`;
-}
-
-/**
- * Compare key for an IPv6 address or prefix: lowercased and compressed, so
- * 2001:DB8::1 and 2001:db8:0::1 are one address. Only duplicate checks and
- * diffs use it; ops carry the user's or the loaded text, so a loaded node is
- * still addressed as the device stored it. Malformed text keys as itself.
- */
-export function ipv6Key(value: Scalar): string {
-  const text = pimText(value);
-  const [address, length, ...rest] = text.split("/");
-  const compressed = rest.length === 0 ? compressIpv6(address) : null;
-  if (compressed === null) return text.toLowerCase();
-  return length === undefined ? compressed : `${compressed}/${length}`;
-}
-
-/** Map of compare key to the first text seen for it, for blank-free IPv6 lists. */
-function keyed(values: Scalar[]): Map<string, string> {
-  const map = new Map<string, string>();
-  for (const value of values) {
-    const text = pimText(value);
-    if (text && !map.has(ipv6Key(text))) map.set(ipv6Key(text), text);
-  }
-  return map;
-}
-
-/** An IPv6 address as the lab takes it: no prefix length and no zone index. */
-export function isIpv6Address(value: string): boolean {
-  return !value.includes("/") && isIpv6Prefix(`${value}/128`);
-}
-
-// The first group is four hex digits starting ff (ff00::/8); "ff::" is 0x00ff.
-const MULTICAST_HEAD = /^ff[0-9a-f]{2}:/i;
-
-/** An IPv6 multicast address (inside ff00::/8): the lab rejects any other `mld join` group. */
-export function isIpv6Multicast(value: string): boolean {
-  return isIpv6Address(value) && MULTICAST_HEAD.test(value);
-}
-
 /** An IPv6 multicast group range: a prefix with no host bits inside ff00::/8. */
 export function isIpv6MulticastPrefix(value: string): boolean {
-  if (!isIpv6Prefix(value)) return false;
+  if (!isIPv6Prefix(value)) return false;
   const [address, length] = value.split("/");
-  return Number(length) >= 8 && MULTICAST_HEAD.test(address);
+  return Number(length) >= 8 && isIPv6Multicast(address);
 }
 
 /** A `policy prefix-list6` name as the lab takes it. */
@@ -154,12 +100,12 @@ export function pim6GlobalProblem(draft: Pim6GlobalDraft, caps: Caps): Pim6Probl
 
 export function pim6GlobalOps(original: Pim6Config, updated: Pim6GlobalDraft): Op[] {
   const ops: Op[] = [];
-  leaf(ops, "set_join_prune_interval", "delete_join_prune_interval", undefined,
+  wholeLeaf(ops, "set_join_prune_interval", "delete_join_prune_interval", undefined,
     original.join_prune_interval, updated.join_prune_interval);
-  leaf(ops, "set_keep_alive_timer", "delete_keep_alive_timer", undefined, original.keep_alive_timer, updated.keep_alive_timer);
-  leaf(ops, "set_register_suppress_time", "delete_register_suppress_time", undefined,
+  wholeLeaf(ops, "set_keep_alive_timer", "delete_keep_alive_timer", undefined, original.keep_alive_timer, updated.keep_alive_timer);
+  wholeLeaf(ops, "set_register_suppress_time", "delete_register_suppress_time", undefined,
     original.register_suppress_time, updated.register_suppress_time);
-  leaf(ops, "set_packets", "delete_packets", undefined, original.packets, updated.packets);
+  wholeLeaf(ops, "set_packets", "delete_packets", undefined, original.packets, updated.packets);
   return ops;
 }
 
@@ -180,7 +126,7 @@ export function pim6RpTimerOps(original: Pim6Config, value: Scalar): Op[] {
     && (original.rp?.addresses.length ?? 0) === 0) {
     return pim6DeleteOps.rp();
   }
-  leaf(ops, "set_rp_keep_alive_timer", "delete_rp_keep_alive_timer", undefined, original.rp?.keep_alive_timer, value);
+  wholeLeaf(ops, "set_rp_keep_alive_timer", "delete_rp_keep_alive_timer", undefined, original.rp?.keep_alive_timer, value);
   return ops;
 }
 
@@ -214,15 +160,15 @@ function joinProblem(joins: Pim6MldJoin[]): Pim6Problem | null {
   const groups = new Set<string>();
   for (const join of joins) {
     const group = pimText(join.group);
-    if (!isIpv6Multicast(group)) return { key: "joinGroupInvalid" };
-    if (groups.has(ipv6Key(group))) return { key: "joinExists" };
-    groups.add(ipv6Key(group));
+    if (!isIPv6Multicast(group)) return { key: "joinGroupInvalid" };
+    if (groups.has(canonicalPrefix(group))) return { key: "joinExists" };
+    groups.add(canonicalPrefix(group));
     const sources = new Set<string>();
     for (const raw of join.sources) {
       const source = pimText(raw);
-      if (!isIpv6Address(source)) return { key: "joinSourceInvalid" };
-      if (sources.has(ipv6Key(source))) return { key: "joinSourceExists" };
-      sources.add(ipv6Key(source));
+      if (!isIPv6Address(source)) return { key: "joinSourceInvalid" };
+      if (sources.has(canonicalPrefix(source))) return { key: "joinSourceExists" };
+      sources.add(canonicalPrefix(source));
     }
   }
   return null;
@@ -249,24 +195,33 @@ export function pim6InterfaceProblem(
 }
 
 /**
- * Fold a typed-but-not-added join group into the list. A blank draft leaves
- * the list as is; a bad or duplicate group returns the keyed problem instead.
+ * The joins for an edited list of join groups: a kept group keeps its sources,
+ * a new group starts with none, and a removed group is dropped.
  */
-export function pim6JoinsWithDraft(joins: Pim6MldJoin[], draft: string): { joins: Pim6MldJoin[]; problem: Pim6Problem | null } {
-  const group = pimText(draft);
-  if (!group) return { joins, problem: null };
-  if (!isIpv6Multicast(group)) return { joins, problem: { key: "joinGroupInvalid" } };
-  if (joins.some((j) => ipv6Key(j.group) === ipv6Key(group))) return { joins, problem: { key: "joinExists" } };
-  return { joins: [...joins, { group, sources: [] }], problem: null };
+export function pim6JoinsForGroups(joins: Pim6MldJoin[], groups: string[]): Pim6MldJoin[] {
+  return groups.map((group) => joins.find((j) => j.group === group) ?? { group, sources: [] });
 }
 
-/** Fold a typed-but-not-added source address into one join. */
-export function pim6JoinSourcesWithDraft(join: Pim6MldJoin, draft: string): { join: Pim6MldJoin; problem: Pim6Problem | null } {
-  const source = pimText(draft);
-  if (!source) return { join, problem: null };
-  if (!isIpv6Address(source)) return { join, problem: { key: "joinSourceInvalid" } };
-  if (join.sources.some((s) => ipv6Key(s) === ipv6Key(source))) return { join, problem: { key: "joinSourceExists" } };
-  return { join: { ...join, sources: [...join.sources, source] }, problem: null };
+/**
+ * The joins as Save sends them: the edited join groups with the group still in the add box, and
+ * each group's sources with the source still in its add box (`typedSource(group)`). Typed text is
+ * merged by the key the save check compares a group or a source by.
+ */
+export function pim6JoinsWithDrafts(
+  joins: Pim6MldJoin[],
+  groups: string[],
+  typedGroup: string,
+  typedSource: (group: string) => string,
+): Pim6MldJoin[] {
+  return pim6JoinsForGroups(joins, withPendingValue(groups, typedGroup, canonicalPrefix)).map((join) => ({
+    ...join,
+    sources: withPendingValue(join.sources, typedSource(join.group), canonicalPrefix),
+  }));
+}
+
+/** An RP address' groups with the group still in the add box, merged by the key the save check compares by. */
+export function pim6RpGroupsWithDraft(groups: string[], typed: string): string[] {
+  return withPendingValue(groups, typed, canonicalPrefix);
 }
 
 /** Joins by group compare key: the group text and its sources (compare key to text). */
@@ -274,7 +229,7 @@ function joinMap(joins: Pim6MldJoin[] | undefined): Map<string, { group: string;
   const map = new Map<string, { group: string; sources: Map<string, string> }>();
   for (const join of joins ?? []) {
     const group = pimText(join.group);
-    if (group && !map.has(ipv6Key(group))) map.set(ipv6Key(group), { group, sources: keyed(join.sources) });
+    if (group && !map.has(canonicalPrefix(group))) map.set(canonicalPrefix(group), { group, sources: keyed(join.sources) });
   }
   return map;
 }
@@ -302,12 +257,12 @@ function mldOps(ops: Op[], name: string, before: Pim6MldDraft | null, after: Pim
   if (!after) return;
   if (!before) ops.push({ op: "set_interface_mld", value: name });
   flag(ops, "set_interface_mld_disable", "delete_interface_mld_disable", name, before?.disabled, after.disabled);
-  leaf(ops, "set_interface_mld_interval", "delete_interface_mld_interval", name, before?.interval, after.interval);
-  leaf(ops, "set_interface_mld_last_member_query_count", "delete_interface_mld_last_member_query_count", name,
+  wholeLeaf(ops, "set_interface_mld_interval", "delete_interface_mld_interval", name, before?.interval, after.interval);
+  wholeLeaf(ops, "set_interface_mld_last_member_query_count", "delete_interface_mld_last_member_query_count", name,
     before?.last_member_query_count, after.last_member_query_count);
   // Set is never sent for these; a loaded value can only be removed.
   for (const key of READ_ONLY_MLD_LEAVES) removeOnly(ops, `delete_interface_mld_${key}`, name, before?.[key], after[key]);
-  leaf(ops, "set_interface_mld_version", "delete_interface_mld_version", name, before?.version, after.version);
+  wholeLeaf(ops, "set_interface_mld_version", "delete_interface_mld_version", name, before?.version, after.version);
   // A join group is a tag: a kept group only diffs its sources.
   // Deletes and kept groups use the loaded text so they address the stored node.
   const old = joinMap(before?.joins);
@@ -337,8 +292,8 @@ export function pim6InterfaceOps(original: Pim6InterfaceDraft | null, updated: P
   const ops: Op[] = [];
   const name = pimText(original?.name ?? updated.name);
   if (original === null) ops.push({ op: "set_interface", value: name });
-  leaf(ops, "set_interface_dr_priority", "delete_interface_dr_priority", name, original?.dr_priority, updated.dr_priority);
-  leaf(ops, "set_interface_hello", "delete_interface_hello", name, original?.hello, updated.hello);
+  wholeLeaf(ops, "set_interface_dr_priority", "delete_interface_dr_priority", name, original?.dr_priority, updated.dr_priority);
+  wholeLeaf(ops, "set_interface_hello", "delete_interface_hello", name, original?.hello, updated.hello);
   flag(ops, "set_interface_no_bsm", "delete_interface_no_bsm", name, original?.no_bsm, updated.no_bsm);
   flag(ops, "set_interface_no_unicast_bsm", "delete_interface_no_unicast_bsm", name,
     original?.no_unicast_bsm, updated.no_unicast_bsm);
@@ -363,8 +318,8 @@ export function pim6RpProblem(
   others: Pim6RpAddress[] = [],
 ): Pim6Problem | null {
   const address = pimText(updated.address);
-  if (!isIpv6Address(address)) return { key: "rpAddressInvalid" };
-  if (original === null && others.some((rp) => ipv6Key(rp.address) === ipv6Key(address))) {
+  if (!isIPv6Address(address)) return { key: "rpAddressInvalid" };
+  if (original === null && others.some((rp) => canonicalPrefix(rp.address) === canonicalPrefix(address))) {
     return { key: "rpAddressExists" };
   }
   const groups = updated.groups.map(pimText).filter(Boolean);
@@ -372,25 +327,16 @@ export function pim6RpProblem(
   // An edit may not remove the last group: the user deletes the RP instead.
   if (groups.length === 0) return original === null ? { key: "groupRequired" } : { key: "groupLast" };
   if (prefixList !== null && !isPrefixList6Name(prefixList)) return { key: "prefixListInvalid" };
-  const used = new Set(others.filter((rp) => ipv6Key(rp.address) !== ipv6Key(address))
-    .flatMap((rp) => rp.groups.map(ipv6Key)));
+  const used = new Set(others.filter((rp) => canonicalPrefix(rp.address) !== canonicalPrefix(address))
+    .flatMap((rp) => rp.groups.map(canonicalPrefix)));
   const seen = new Set<string>();
   for (const group of groups) {
     if (!isIpv6MulticastPrefix(group)) return { key: "groupInvalid" };
-    if (seen.has(ipv6Key(group))) return { key: "groupExists" };
-    if (used.has(ipv6Key(group))) return { key: "groupUsed" };
-    seen.add(ipv6Key(group));
+    if (seen.has(canonicalPrefix(group))) return { key: "groupExists" };
+    if (used.has(canonicalPrefix(group))) return { key: "groupUsed" };
+    seen.add(canonicalPrefix(group));
   }
   return null;
-}
-
-/** Fold a typed-but-not-added group into the list, or return the keyed problem. */
-export function pim6RpGroupsWithDraft(groups: string[], draft: string): { groups: string[]; problem: Pim6Problem | null } {
-  const group = pimText(draft);
-  if (!group) return { groups, problem: null };
-  if (!isIpv6MulticastPrefix(group)) return { groups, problem: { key: "groupInvalid" } };
-  if (groups.some((g) => ipv6Key(g) === ipv6Key(group))) return { groups, problem: { key: "groupExists" } };
-  return { groups: [...groups, group], problem: null };
 }
 
 /**
@@ -399,7 +345,7 @@ export function pim6RpGroupsWithDraft(groups: string[], draft: string): { groups
  * `rp` node, which clears the timer with it.
  */
 export function pim6RpDeleteOps(config: Pim6Config | null | undefined, address: string): Op[] {
-  const others = (config?.rp?.addresses ?? []).filter((rp) => ipv6Key(rp.address) !== ipv6Key(address));
+  const others = (config?.rp?.addresses ?? []).filter((rp) => canonicalPrefix(rp.address) !== canonicalPrefix(address));
   return config && others.length === 0 ? pim6DeleteOps.rp() : pim6DeleteOps.rpAddress(address);
 }
 

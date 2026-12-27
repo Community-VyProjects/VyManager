@@ -8,10 +8,11 @@ Tracks changes between running config and last saved state.
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel
-from typing import Optional, Dict, Any, Tuple
+from typing import Optional, Callable, Dict, Any, List, Tuple, cast
 from session_vyos_service import get_live_vyos_service, require_session_instance
 from fastapi_permissions import caller_is_administrator, require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
+import itertools
 import candidate_state
 import commit_confirm_state
 import config_commits
@@ -19,15 +20,14 @@ import device_keys
 import saved_config
 import logging
 from events.event_manager import event_manager, EVENT_CONFIG_DIFF
-from config_state import (
-    clear_saved_config,
-    get_managed_config,
-    reconcile_baseline,
-    set_saved_config,
-    set_saved_config_except,
-    with_node_as_in,
-)
+from config_candidate import kinds, masking
+from config_state import node_at, reconcile_baseline, with_node_as_in
+from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.https import HTTPSMapper
 from vyos_mappers.https.https import BASE as HTTPS_SERVICE
+from vyos_mappers.pki import PKIMapper
+from vyos_mappers.vrf import VrfMapper
+from vyos_mappers.vrf.config_parse import vrf_member_paths
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/vyos/config", tags=["config"])
@@ -44,6 +44,8 @@ class ConfigDiffResponse(BaseModel):
     removed: Dict[str, Any] = {}
     modified: Dict[str, Any] = {}
     summary: Dict[str, int] = {}
+    # Some of them are left alone, and unsaved, by a discard.
+    discard_keeps: bool = False
 
 
 class SaveConfigResponse(BaseModel):
@@ -101,8 +103,8 @@ def _diff_by_path(current: Dict, saved: Dict, path: ConfigPath = ()) -> tuple:
 
 def deep_diff(current: Dict, saved: Dict) -> tuple:
     """
-    Recursively compare two configuration dictionaries (the unsaved-changes
-    banner and the archive diff share it).
+    Recursively compare two configuration dictionaries, for the archive diff.
+    The unsaved changes are shown through ``unsaved_changes``.
 
     Each change is keyed by its path joined with dots, for a client to show.
     The key cannot be split back into the path (a name may hold dots), so
@@ -168,62 +170,94 @@ def _discard_operations(added: dict, removed: dict, modified: dict) -> list:
 # VyManager reaches the router through this node (the API, its keys, the
 # listen address, port and allowed clients). Discard leaves it as it is: an
 # unsaved change there may be what lets VyManager in, and reverting it would
-# cut the router off. It stays in the banner, to be saved, or changed on the
-# HTTPS page. The discard dialog says so (frontend discard-kept.ts).
-DISCARD_KEEPS: Tuple[str, ...] = tuple(HTTPS_SERVICE)
+# cut the router off. What the node uses is left with it (_kept_nodes): the
+# API would lose its certificate or its VRF, or the router would refuse the
+# discard. All of it stays in the banner, to be saved, or changed on its page.
+# The discard dialog says so (``ConfigDiffResponse.discard_keeps``).
+DISCARD_KEEPS: ConfigPath = tuple(HTTPS_SERVICE)
 
 
-def _reseed_baseline(
-    service, instance_id: str, fallback: Optional[Dict[str, Any]], kept_differs: bool = False,
-) -> None:
-    """Make live config the saved baseline after a save or a discard.
+def _kept_nodes(running: Dict[str, Any], baseline: Dict[str, Any], version: str) -> List[ConfigPath]:
+    """The nodes a discard leaves as they are on the router with this config.
 
-    After a discard that left unsaved changes in the node it keeps
-    (``kept_differs``), that node of the baseline stays as it was.
-
-    The save or discard already happened on the router, so a failed re-read
-    must not fail the request. Fall back to the config this operation is
-    known to have left on the router (``fallback``). Only with no known state
-    is the baseline dropped; reseeding it later from live config could
-    swallow a VyManager edit committed in between.
-
-    Runs on a worker under the router's write lock (see _save_boot_config and
-    _discard_unsaved): the snapshots are shared by every row on the router, so
-    another row's commit must not land between the operation and the re-read.
+    Beside ``service https``: the PKI objects it names, and its VRF. Of that,
+    what the API needs to be in it: the VRF itself with its table, and which
+    saved interfaces are in it. The rest of the VRF and an interface that is
+    itself unsaved are reverted together: the VRF's protocols name its
+    interfaces, and the router refuses one without the other.
     """
-    try:
-        current_config = service.get_full_config(refresh=True)
-    except Exception:
-        logger.exception(
-            "Could not re-read config for instance %s after save/discard; using the last known state",
-            instance_id,
+    https = cast(HTTPSMapper, CommandMapperRegistry.get_mapper("https", version)).parse_config(running)
+    pki = cast(PKIMapper, CommandMapperRegistry.get_mapper("pki", version))
+    named = https["certificates"]
+    kept: List[ConfigPath] = [
+        tuple(path(named[leaf]))
+        for leaf, path in (
+            ("certificate", pki.get_certificate_path), ("ca_certificate", pki.get_ca_path), ("dh_params", pki.get_dh_path),
         )
-        if fallback is None:
-            clear_saved_config(instance_id)
-            return
-        current_config = fallback
-    if kept_differs:
-        set_saved_config_except(instance_id, current_config, DISCARD_KEEPS)
-    else:
-        set_saved_config(instance_id, current_config)
+        if named[leaf]
+    ]
+    vrf = https["vrf"]
+    if vrf:
+        mapper = cast(VrfMapper, CommandMapperRegistry.get_mapper("vrf", version))
+        kept.append(tuple(mapper.get_vrf_table_delete(vrf)))
+        kept.extend(
+            leaf for leaf in vrf_member_paths(running.get("interfaces"), vrf) if node_at(baseline, leaf[:-1]) is not None
+        )
+    return [DISCARD_KEEPS, *kept]
 
 
-def _save_boot_config(service, instance_id: str):
-    """Save to the boot config and reseed the baseline, as one step on the router."""
-    with device_keys.writing(instance_id), candidate_state.live_reads():
-        # Always the device default path. A client-supplied file is not accepted.
-        response = service.config_file_save()
-        if response.status == 200:
-            # The baseline becomes the config just written to disk. If it cannot
-            # be re-read, the last config VyManager produced is the best record.
-            _reseed_baseline(service, instance_id, get_managed_config(instance_id))
-        return response
+def _keeping(
+    baseline: Dict[str, Any], running: Dict[str, Any], version: str,
+) -> Tuple[Dict[str, Any], List[ConfigPath]]:
+    """What a discard goes back to, and the nodes with unsaved changes that it leaves alone."""
+    target, kept = baseline, []
+    for node in _kept_nodes(running, baseline, version):
+        target, differs = with_node_as_in(target, running, node)
+        if differs:
+            kept.append(node)
+    return target, kept
+
+
+def unsaved_changes(running: Dict[str, Any], baseline: Dict[str, Any], version: str) -> Dict[str, Any]:
+    """The unsaved changes as clients are shown them (``ConfigDiffResponse``), the secrets in them hidden."""
+    train = kinds.train_for(version)
+    added, removed, modified = _diff_by_path(running, baseline)
+
+    def shown(changes: Dict[ConfigPath, Any], node: Callable[[List[str], Any], Any]) -> Dict[str, Any]:
+        out: Dict[str, Any] = {}
+        for path, value in changes.items():
+            name = key = ".".join(masking.masked(list(path), train))
+            # Two names that are secrets read the same once they are hidden.
+            for number in itertools.count(2):
+                if key not in out:
+                    break
+                key = f"{name}({number})"
+            out[key] = node(list(path), value)
+        return out
+
+    def hidden(path: List[str], value: Any) -> Any:
+        return masking.masked_node(path, value, train)
+
+    return {
+        "has_changes": bool(added or removed or modified),
+        "added": shown(added, hidden),
+        "removed": shown(removed, hidden),
+        "modified": shown(modified, lambda path, change: {side: hidden(path, value) for side, value in change.items()}),
+        "summary": {"added": len(added), "removed": len(removed), "modified": len(modified)},
+        "discard_keeps": bool(_keeping(baseline, running, version)[1]),
+    }
+
+
+def read_unsaved_changes(service: Any, instance_id: str, during_a_write: str) -> Dict[str, Any]:
+    """``unsaved_changes`` as the router is now; ``during_a_write``: see ``saved_config.banner_trees``."""
+    running, baseline = saved_config.banner_trees(service, instance_id, during_a_write=during_a_write)
+    return unsaved_changes(running, baseline, service.get_version())
 
 
 def _discard_unsaved(service, instance_id: str):
     """Revert the unsaved changes and reseed the baseline, as one step on the router.
 
-    Changes under ``DISCARD_KEEPS`` are not reverted and stay unsaved.
+    Changes in ``_kept_nodes`` are not reverted and stay unsaved.
 
     Returns the commit response, or None when there is nothing to discard.
     """
@@ -240,7 +274,7 @@ def _discard_unsaved(service, instance_id: str):
             # what is unsaved is told from its saved config.
             current_config, baseline = saved_config.seed_baseline(service, instance_id)
 
-        target, kept_differs = with_node_as_in(baseline, current_config, DISCARD_KEEPS)
+        target, kept = _keeping(baseline, current_config, service.get_version())
         added, removed, modified = _diff_by_path(current_config, target)
         if not added and not removed and not modified:
             return None
@@ -250,8 +284,8 @@ def _discard_unsaved(service, instance_id: str):
             _discard_operations(added, removed, modified), history=config_commits.DISCARD,
         )
         if response.status == 200:
-            # The discard restored the reconciled baseline, but for the kept node.
-            _reseed_baseline(service, instance_id, target, kept_differs)
+            # The discard restored the reconciled baseline, but for the kept nodes.
+            saved_config.reseed_baseline(service, instance_id, target, kept)
         return response
 
 
@@ -274,25 +308,8 @@ async def get_config_diff(request: Request):
         # Changes made outside VyManager are absorbed into the baseline, so the
         # banner only reports VyManager's own pending edits. While a commit
         # runs the answer is what was last known.
-        current_config, baseline = await run_in_threadpool(
-            saved_config.banner_trees, service, instance_id, during_a_write="known",
-        )
-
-        # Compare configurations
-        added, removed, modified = deep_diff(current_config, baseline)
-
-        has_changes = bool(added or removed or modified)
-
         return ConfigDiffResponse(
-            has_changes=has_changes,
-            added=added,
-            removed=removed,
-            modified=modified,
-            summary={
-                "added": len(added),
-                "removed": len(removed),
-                "modified": len(modified)
-            }
+            **await run_in_threadpool(read_unsaved_changes, service, instance_id, during_a_write="known")
         )
     except HTTPException:
         raise  # Re-raise HTTP exceptions as-is
@@ -315,7 +332,7 @@ async def save_config(request: Request):
         service = get_live_vyos_service(request)
         instance_id = request.state.instance['id']
 
-        response = await run_in_threadpool(_save_boot_config, service, instance_id)
+        response = await run_in_threadpool(saved_config.save_boot_config, service, instance_id)
 
         if response.status != 200:
             return SaveConfigResponse(
@@ -342,7 +359,7 @@ async def save_config(request: Request):
 async def discard_config(request: Request):
     """
     Discard the unsaved configuration changes for the active instance, but
-    for those under ``DISCARD_KEEPS``.
+    for those in ``_kept_nodes``.
 
     Computes the reverse of the current diff (delete added, restore removed,
     revert modified) and executes those operations directly — no config file

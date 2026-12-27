@@ -234,7 +234,7 @@ def test_a_commit_confirm_batch_is_paced_and_sent_again_the_same_way(clock, monk
         ApiResponse(status=400, request={}, result={}, error="Set failed\n"),
         ApiResponse(status=200, request={}, result={}, error=False),
     ]
-    monkeypatch.setattr(svc, "_post_api", lambda endpoint, data: posted.append((endpoint, data)) or answers.pop(0))
+    monkeypatch.setattr(svc, "_post_api", lambda endpoint, data, **_: posted.append((endpoint, data)) or answers.pop(0))
     monkeypatch.setattr(svc, "_before_arming", lambda _instance_id: ("reboot", False, None))
     monkeypatch.setattr(svc, "_record_managed_config", lambda _instance_id: None)
     batch = SimpleNamespace(is_empty=lambda: False, get_operations=lambda: OPS)

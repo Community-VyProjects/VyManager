@@ -60,6 +60,7 @@ class IPoEServerBatchBuilder(BatchBuilder):
                 "interface_networks": m.interface_networks(),
                 "start_session": m.start_session_values(),
                 "log_levels": m.log_levels(),
+                "thread_count_keywords": m.thread_count_keywords(),
             },
         }
 

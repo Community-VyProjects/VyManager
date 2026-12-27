@@ -19,13 +19,14 @@ def test_cloned_create_edit_files_are_gone():
     assert not (COMP / "CreateVxlanModal.tsx").exists()
     assert not (COMP / "EditVxlanModal.tsx").exists()
     assert (COMP / "VxlanModal.tsx").exists()
-    assert (COMP / "DeleteVxlanModal.tsx").exists()
+    assert not (COMP / "DeleteVxlanModal.tsx").exists()
 
 
 def test_interfaces_page_uses_unified_modal():
     page = PAGE.read_text()
     assert 'from "@/components/interfaces/VxlanModal"' in page
-    assert 'from "@/components/interfaces/DeleteVxlanModal"' in page
+    # The delete goes through the page's one shared confirm.
+    assert "deleteActions.vxlan" in page
     assert 'from "@/components/vxlan/' not in page
     assert "<VxlanModal" in page
     assert 'from "@/components/vxlan/CreateVxlanModal"' not in page
@@ -42,9 +43,9 @@ def test_modal_uses_shared_mode_helpers():
     # The update target name comes from the stored record, not form state.
     assert "modalWriteKind(existing)" in modal
     # Both saves check, then emit a diff through vxlan-save-ops.ts.
-    assert "vxlanProblem(original, form, capabilities, { others, bridgeMember })" in modal
-    assert "vxlanService.updateInterface(original, form, capabilities)" in modal
-    assert "vxlanService.createInterface(form, capabilities)" in modal
+    assert "vxlanProblem(original, saved, capabilities, { others, bridgeMember })" in modal
+    assert "vxlanService.updateInterface(original, saved, capabilities)" in modal
+    assert "vxlanService.createInterface(saved, capabilities)" in modal
 
 
 def test_client_create_and_update_go_through_save_ops():
@@ -57,4 +58,3 @@ def test_client_create_and_update_go_through_save_ops():
 def test_page_seeds_modal_by_key():
     page = PAGE.read_text()
     assert "key={vxlanModalKey}" in page
-    assert "key={deleteVxlanKey}" in page

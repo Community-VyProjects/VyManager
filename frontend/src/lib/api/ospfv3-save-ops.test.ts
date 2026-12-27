@@ -4,28 +4,28 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
-  isIpv4,
-  isIpv6Prefix,
   ospfv3AreaOps,
   ospfv3AreaProblem,
   ospfv3DefaultInformationOps,
   ospfv3DefaultInformationProblem,
   ospfv3DeleteOps,
+  ospfv3DeleteSubjectPresent,
   ospfv3DistanceOps,
   ospfv3DistanceProblem,
   ospfv3GracefulRestartOps,
   ospfv3GracefulRestartProblem,
-  ospfv3Int,
   ospfv3InterfaceOps,
   ospfv3InterfaceProblem,
   ospfv3ParametersOps,
   ospfv3ParametersProblem,
+  ospfv3Range,
   ospfv3RangeMode,
   ospfv3RangesWithDraft,
   ospfv3RedistributeOps,
   ospfv3RedistributeProblem,
   ospfv3RouterIdsWithDraft,
 } from "./ospfv3-save-ops";
+import { parseWhole } from "../validators/number-range";
 import { apiClient } from "./client";
 import {
   ospfv3Service,
@@ -95,15 +95,6 @@ function config(partial: Partial<Ospfv3Config> = {}): Ospfv3Config {
   };
 }
 
-describe("isIpv4", () => {
-  it("matches Python ipaddress, leading zeros included", () => {
-    for (const ok of ["0.0.0.0", "10.0.0.1", "192.168.1.1", "255.255.255.255"]) assert.ok(isIpv4(ok), ok);
-    for (const bad of ["010.0.0.1", "192.168.001.1", "00.0.0.0", "256.0.0.1", "1.2.3", "1.2.3.4.5", "a.b.c.d", ""]) {
-      assert.ok(!isIpv4(bad), bad);
-    }
-  });
-});
-
 describe("global parameters", () => {
   const loaded = config({
     parameters: { router_id: "192.0.2.1" },
@@ -151,7 +142,7 @@ describe("global parameters", () => {
     assert.deepEqual(ospfv3ParametersProblem({ ...draft, auto_cost_reference_bandwidth: 4294968 }, CAPS), {
       key: "referenceBandwidthRange", min: 1, max: 4294967,
     });
-    assert.deepEqual(ospfv3ParametersProblem({ ...draft, auto_cost_reference_bandwidth: ospfv3Int("1e3") }, CAPS)?.key,
+    assert.deepEqual(ospfv3ParametersProblem({ ...draft, auto_cost_reference_bandwidth: parseWhole("1e3") }, CAPS)?.key,
       "referenceBandwidthRange");
   });
 });
@@ -348,11 +339,16 @@ describe("areas", () => {
     ]);
   });
 
-  it("changes area-type with delete_area_type then the new type ops", () => {
+  it("changes area-type by deleting only the old type's node, then the new type ops", () => {
     assert.deepEqual(ospfv3AreaOps(nssa, { ...nssa, area_type: "stub", nssa_default_information_originate: false }), [
-      { op: "delete_area_type", value: "1" },
+      { op: "delete_area_type_nssa", value: "1" },
       { op: "set_area_type_stub", value: "1" },
       { op: "set_area_type_stub_no_summary", value: "1" },
+    ]);
+    const stub = { ...nssa, area_type: "stub", nssa_default_information_originate: false };
+    assert.deepEqual(ospfv3AreaOps(stub, { ...stub, area_type: "nssa", area_type_no_summary: false }), [
+      { op: "delete_area_type_stub", value: "1" },
+      { op: "set_area_type_nssa", value: "1" },
     ]);
   });
 
@@ -395,6 +391,9 @@ describe("areas", () => {
     assert.deepEqual(ospfv3RangesWithDraft(rows, "2001:db8::/32", "advertise"), {
       ranges: rows, problem: { key: "rangeDuplicate" },
     });
+    assert.deepEqual(ospfv3RangesWithDraft(rows, "2001:DB8:0::/32", "advertise"), {
+      ranges: rows, problem: { key: "rangeDuplicate" },
+    });
   });
 
   it("deletes a removed range only", () => {
@@ -418,34 +417,19 @@ describe("areas", () => {
       { prefix: "2001:db8::/32", advertise: false, not_advertise: false },
       { prefix: "2001:db8::/32", advertise: true, not_advertise: false },
     ] }), CAPS)?.key, "rangeDuplicate");
+    assert.equal(ospfv3AreaProblem(area({ ranges: [
+      { prefix: "2001:db8::/32", advertise: false, not_advertise: false },
+      { prefix: "2001:DB8:0::/32", advertise: true, not_advertise: false },
+    ] }), CAPS)?.key, "rangeDuplicate");
   });
 
   it("reads the range mode", () => {
     assert.equal(ospfv3RangeMode({ advertise: true, not_advertise: false }), "advertise");
     assert.equal(ospfv3RangeMode({ advertise: false, not_advertise: true }), "not-advertise");
     assert.equal(ospfv3RangeMode({ advertise: false, not_advertise: false }), "");
-    assert.ok(isIpv6Prefix("2001:db8::/32"));
-    assert.ok(!isIpv6Prefix("2001:db8::"));
-    assert.ok(!isIpv6Prefix("2001:db8::/129"));
   });
 
   it("rejects a range prefix with host bits set, as the lab does", () => {
-    assert.ok(!isIpv6Prefix("2001:db8::1/48"));
-    assert.ok(isIpv6Prefix("2001:db8::/48"));
-    assert.ok(isIpv6Prefix("::/0"));
-    assert.ok(isIpv6Prefix("2001:db8:0:1::/64"));
-    assert.ok(!isIpv6Prefix("2001:db8:0:1::/63"));
-    assert.ok(isIpv6Prefix("2001:db8:0:1:0:0:0:1/128"));
-    // The lab rejects a zone index and a prefix length with a leading zero.
-    assert.ok(!isIpv6Prefix("fe80::%eth0/64"));
-    assert.ok(!isIpv6Prefix("2001:db8::%1/32"));
-    assert.ok(!isIpv6Prefix("2001:db8::/032"));
-    assert.ok(!isIpv6Prefix("::/00"));
-    assert.ok(!isIpv6Prefix("2001:db8::/３２"));
-    assert.ok(isIpv6Prefix("2001:db8::/32"));
-    assert.ok(!isIpv6Prefix("1::2::3/64"));
-    assert.ok(!isIpv6Prefix("1:2:3:4:5:6:7:8:9/64"));
-    assert.ok(!isIpv6Prefix("12345::/16"));
     assert.equal(ospfv3AreaProblem(area({ ranges: [{ prefix: "2001:db8::1/48", advertise: false, not_advertise: false }] }), CAPS)?.key,
       "rangePrefixInvalid");
   });
@@ -611,7 +595,7 @@ describe("screens", () => {
 
   it("the interface modal offers only unconfigured interfaces on Add and picks area and BFD profile", () => {
     const modal = read("Ospfv3InterfaceModal.tsx");
-    assert.match(modal, /availableInterfaces\.filter\(\(i\) => !configuredInterfaces\.includes\(i\.name\)\)/);
+    assert.match(modal, /!configuredInterfaces\.includes\(i\.name\) &&\s+\(memberInterfaces === undefined \|\| memberInterfaces\.includes\(i\.name\)\)/);
     assert.match(modal, /<NamedListSelect id="ospfv3-iface-area" value=\{area\} names=\{areaIds\}/);
     assert.match(modal, /id="ospfv3-iface-bfd-profile"\s+value=\{bfdProfile\}\s+names=\{bfdProfileNames\}/);
     assert.doesNotMatch(modal, /id="ospfv3-iface-(area|bfd-profile)"[^>]*onChange=/);
@@ -621,7 +605,7 @@ describe("screens", () => {
   });
 
   it("dialogs cannot close mid-save and scroll inside an 85vh frame", () => {
-    for (const file of ["Ospfv3InterfaceModal.tsx", "DeleteOspfv3Modal.tsx", "Ospfv3AreaModal.tsx", "Ospfv3RedistributeModal.tsx"]) {
+    for (const file of ["Ospfv3InterfaceModal.tsx", "Ospfv3AreaModal.tsx", "Ospfv3RedistributeModal.tsx"]) {
       const src = read(file);
       assert.match(src, /onOpenChange=\{handleOpenChange\}/, file);
       assert.match(src, /loading\)/, file);
@@ -629,13 +613,15 @@ describe("screens", () => {
     for (const file of ["Ospfv3InterfaceModal.tsx", "Ospfv3AreaModal.tsx"]) {
       const src = read(file);
       assert.match(src, /DialogContent className="[^"]*max-h-\[85vh\] flex flex-col overflow-hidden"/, file);
-      assert.match(src, /ScrollArea className="flex-1 min-h-0/, file);
+      // A Radix ScrollArea viewport has no height to fill here, so it neither scrolls nor clips.
+      assert.match(src, /<div className="flex-1 min-h-0 overflow-y-auto pr-4">/, file);
+      assert.doesNotMatch(src, /<ScrollArea\b/, file);
     }
   });
 
   it("reports a failed picker list load unless it is a 403", () => {
     const page = read("Ospfv3Content.tsx");
-    assert.match(page, /\(err as ApiError\)\.status !== 403/);
+    assert.match(page, /if \(!isRefused\(err\)\) failed\.push\(message\);/);
     for (const key of ["loadRouteMapsFailed", "loadAccessListsFailed", "loadBfdProfilesFailed"]) {
       assert.match(page, new RegExp(`t\\("page\\.${key}"\\)`), key);
     }
@@ -647,5 +633,214 @@ describe("screens", () => {
     assert.equal(page.match(/disabled=\{!diEditing \|\| !diEnabled\}/g)?.length, 4);
     assert.equal(page.match(/disabled=\{!advancedEditing \|\| !grEnabled\}/g)?.length, 5);
     assert.match(page, /area\.configured !== false && \(/);
+  });
+});
+
+describe("page deletes", () => {
+  const loaded = config({
+    areas: [area({ area_id: "0" }), area({ area_id: "2", configured: false })],
+    interfaces: [iface({ name: "eth1" })],
+    redistribute: [{ protocol: "connected" }],
+  });
+
+  it("keeps a confirm open only while the loaded config still holds its subject", () => {
+    assert.equal(ospfv3DeleteSubjectPresent(loaded, { kind: "ospfv3" }), true);
+    assert.equal(ospfv3DeleteSubjectPresent(config({ configured: false }), { kind: "ospfv3" }), false);
+    assert.equal(ospfv3DeleteSubjectPresent(loaded, { kind: "area", name: "0" }), true);
+    assert.equal(ospfv3DeleteSubjectPresent(loaded, { kind: "area", name: "1" }), false);
+    assert.equal(ospfv3DeleteSubjectPresent(loaded, { kind: "interface", name: "eth1" }), true);
+    assert.equal(ospfv3DeleteSubjectPresent(loaded, { kind: "interface", name: "eth2" }), false);
+    assert.equal(ospfv3DeleteSubjectPresent(loaded, { kind: "redistribute", name: "connected" }), true);
+    assert.equal(ospfv3DeleteSubjectPresent(loaded, { kind: "redistribute", name: "static" }), false);
+  });
+
+  it("offers no delete for an area only an interface names", () => {
+    assert.equal(ospfv3DeleteSubjectPresent(loaded, { kind: "area", name: "2" }), false);
+  });
+});
+
+describe("shared range check", () => {
+  // The redistribute metric is held as text, so every typed form reaches the check.
+  const metric = (value: string) => ospfv3RedistributeProblem({ protocol: "connected", metric: value }, CAPS);
+  const metricProblem = { key: "metricRange", min: 0, max: 16777214 };
+  const areaId = (value: string, caps: Parameters<typeof ospfv3AreaProblem>[1] = CAPS) =>
+    ospfv3AreaProblem(area({ area_id: value }), caps);
+  const ifaceArea = (value: string) => ospfv3InterfaceProblem(iface({ area: value }), CAPS);
+
+  it("takes a blank and both edges of the served range", () => {
+    for (const ok of ["", "   ", "0", "16777214", " 5 ", "007"]) assert.equal(metric(ok), null, ok);
+  });
+
+  it("refuses a value outside the range or not a plain whole number", () => {
+    for (const bad of ["16777215", "+5", "-5", "1e3", "1.5", "5 5", "12345678901"]) {
+      assert.deepEqual(metric(bad), metricProblem, bad);
+    }
+  });
+
+  it("refuses the value under a minimum above zero", () => {
+    const cost = (value: number | null) => ospfv3InterfaceProblem(iface({ cost: value }), CAPS);
+    for (const ok of [null, 1, 65535]) assert.equal(cost(ok), null, String(ok));
+    for (const bad of [0, 65536, 1.5, -1, NaN, 12345678901]) {
+      assert.deepEqual(cost(bad), { key: "costRange", min: 1, max: 65535 }, String(bad));
+    }
+    assert.equal(ospfv3GracefulRestartProblem(gr({ enabled: true, grace_period: 5 }), CAPS), null);
+    assert.equal(ospfv3GracefulRestartProblem(gr({ enabled: true, grace_period: 1800 }), CAPS), null);
+    for (const bad of [4, 1801]) {
+      assert.deepEqual(ospfv3GracefulRestartProblem(gr({ enabled: true, grace_period: bad }), CAPS), {
+        key: "gracePeriodRange", min: 5, max: 1800,
+      }, String(bad));
+    }
+  });
+
+  it("still needs a whole number of at most 10 digits where no range is served", () => {
+    for (const caps of [null, undefined, { ranges: {} }]) {
+      const unserved = (value: string) => ospfv3RedistributeProblem({ protocol: "connected", metric: value }, caps);
+      assert.equal(ospfv3Range(caps, "metric"), null);
+      for (const ok of ["", " ", "0", "16777215", " 7 ", "4294967296", "9999999999"]) assert.equal(unserved(ok), null, ok);
+      for (const bad of ["+5", "-1", "1e3", "1.5", "abc", "12345678901"]) {
+        assert.deepEqual(unserved(bad), { key: "metricRange", min: undefined, max: undefined }, bad);
+      }
+    }
+    assert.deepEqual(ospfv3Range(CAPS, "metric"), { min: 0, max: 16777214 });
+  });
+
+  it("takes an area ID as a whole number in range or an IPv4 address", () => {
+    for (const ok of ["0", "4294967295", " 7 ", "007", "0.0.0.0", "255.255.255.255"]) {
+      assert.equal(areaId(ok), null, ok);
+      assert.equal(ifaceArea(ok), null, ok);
+    }
+    // A new area ID is read as its number; an interface names a stored area as stored.
+    assert.equal(areaId("00000000005"), null);
+    assert.deepEqual(ifaceArea("00000000005"), { key: "interfaceAreaInvalid", min: 0, max: 4294967295 });
+    for (const bad of ["4294967296", "+5", "-5", "1e3", "1.5", "5 5", "04294967296", "12345678901", "1.2.3", "256.0.0.1"]) {
+      assert.deepEqual(areaId(bad), { key: "areaIdInvalid", min: 0, max: 4294967295 }, bad);
+      assert.deepEqual(ifaceArea(bad), { key: "interfaceAreaInvalid", min: 0, max: 4294967295 }, bad);
+    }
+  });
+
+  it("keeps the blank area ID answers: required for an area, unset for an interface", () => {
+    assert.deepEqual(areaId("  "), { key: "areaIdRequired" });
+    assert.equal(ifaceArea("  "), null);
+  });
+
+  it("takes any whole area ID of at most 10 digits where no range is served", () => {
+    for (const ok of ["0", "4294967296", "9999999999", "10.0.0.1"]) assert.equal(areaId(ok, null), null, ok);
+    for (const bad of ["12345678901", "1e3", "-1", "backbone"]) {
+      assert.deepEqual(areaId(bad, null), { key: "areaIdInvalid", min: undefined, max: undefined }, bad);
+    }
+  });
+
+  it("is the shared helper, with no private digit check, range type or whole-number parser", () => {
+    const SRC = fileURLToPath(new URL("../..", import.meta.url));
+    const ops = readFileSync(join(SRC, "lib/api/ospfv3-save-ops.ts"), "utf8");
+    assert.match(ops, /import \{ ANY_WHOLE, inRange, wholeText, type NumberRange \} from "\.\.\/validators\/number-range";/);
+    assert.doesNotMatch(ops, /\\d\+\$|\\d\{1,10\}|< range\.min|> range\.max|\{ min: number; max: number \}|ospfv3Int\b/);
+    const client = readFileSync(join(SRC, "lib/api/ospfv3.ts"), "utf8");
+    assert.doesNotMatch(client, /\{ min: number; max: number \}/);
+    assert.match(client, /import type \{ NumberRange \} from "\.\.\/validators\/number-range";/);
+    for (const screen of ["Ospfv3Content.tsx", "Ospfv3InterfaceModal.tsx"]) {
+      const source = readFileSync(join(SRC, "components/ospfv3", screen), "utf8");
+      assert.doesNotMatch(source, /ospfv3Int\b/, screen);
+      assert.match(source, /import \{ parseWhole \} from "@\/lib\/validators\/number-range";/, screen);
+    }
+  });
+});
+
+describe("padded whole numbers", () => {
+  const redist = (metric: string | null) => ({ protocol: "connected", metric });
+  const metric = (value: string) => ospfv3RedistributeProblem(redist(value), CAPS);
+
+  it("sends nothing for a padded number equal to the stored one", () => {
+    assert.deepEqual(ospfv3RedistributeOps(redist("7"), redist(" 007 ")), []);
+  });
+
+  it("sends nothing for a plain number against a stored padded one", () => {
+    assert.deepEqual(ospfv3RedistributeOps(redist("007"), redist("7")), []);
+  });
+
+  it("sends a new padded number without its zeros", () => {
+    assert.deepEqual(ospfv3RedistributeOps(redist("7"), redist("0020")), [
+      { op: "set_redistribute_metric", value: "connected,20" },
+    ]);
+  });
+
+  it("names the area of an interface as stored: the field picks a loaded area", () => {
+    assert.deepEqual(ospfv3InterfaceOps(iface({ area: "1" }), iface({ area: "01" })), [
+      { op: "set_interface_area", value: "eth0,01" },
+    ]);
+    assert.deepEqual(ospfv3InterfaceOps(iface({ area: "01" }), iface({ area: "01" })), []);
+  });
+
+  it("checks the range on the number, whatever its padding", () => {
+    assert.equal(metric("016777214"), null);
+    assert.deepEqual(metric("016777215"), { key: "metricRange", min: 0, max: 16777214 });
+    // Padding is not counted as digits: this is 5, the text the save sends.
+    assert.equal(metric("00000000005"), null);
+    assert.equal(ospfv3AreaProblem(area({ area_id: "04294967295" }), CAPS), null);
+    assert.deepEqual(ospfv3AreaProblem(area({ area_id: "04294967296" }), CAPS), {
+      key: "areaIdInvalid", min: 0, max: 4294967295,
+    });
+  });
+
+  it("counts an all-digit area ID that pads a loaded one as existing", () => {
+    const exists = (id: string, existingIds: string[]) =>
+      ospfv3AreaProblem(area({ area_id: id }), CAPS, { existingIds })?.key ?? null;
+    assert.equal(exists("01", ["1"]), "areaIdExists");
+    assert.equal(exists(" 001 ", ["0", "1"]), "areaIdExists");
+    assert.equal(exists("1", ["01"]), "areaIdExists");
+    assert.equal(exists("00", ["0"]), "areaIdExists");
+    assert.equal(exists("01", ["10", "2"]), null);
+  });
+
+  it("compares a dotted area ID as typed", () => {
+    const exists = (id: string, existingIds: string[]) =>
+      ospfv3AreaProblem(area({ area_id: id }), CAPS, { existingIds })?.key ?? null;
+    assert.equal(exists("0.0.0.1", ["0.0.0.1"]), "areaIdExists");
+    assert.equal(exists("0.0.0.1", ["1"]), null);
+    assert.equal(exists("1", ["0.0.0.1"]), null);
+    assert.deepEqual(ospfv3InterfaceOps(iface({ area: "0.0.0.1" }), iface({ area: "1" })), [
+      { op: "set_interface_area", value: "eth0,1" },
+    ]);
+    assert.deepEqual(ospfv3InterfaceOps(iface({ area: "1" }), iface({ area: " 0.0.0.1 " })), [
+      { op: "set_interface_area", value: "eth0,0.0.0.1" },
+    ]);
+  });
+
+  it("creates a padded area ID as its number and addresses a loaded area by its stored ID", () => {
+    assert.deepEqual(ospfv3AreaOps(null, area({ area_id: " 007 ", export_list: "EXP" })), [
+      { op: "set_area", value: "7" },
+      { op: "set_area_export_list", value: "7,EXP" },
+    ]);
+    assert.deepEqual(ospfv3AreaOps(null, area({ area_id: "0.0.0.7" })), [{ op: "set_area", value: "0.0.0.7" }]);
+    const stored = area({ area_id: "007" });
+    assert.deepEqual(ospfv3AreaOps(stored, { ...stored, import_list: "IMP" }), [
+      { op: "set_area_import_list", value: "007,IMP" },
+    ]);
+  });
+
+  it("keeps a blank unset and text that is not digits as typed", () => {
+    assert.deepEqual(ospfv3RedistributeOps(redist("7"), redist("  ")), [
+      { op: "delete_redistribute_metric", value: "connected" },
+    ]);
+    assert.deepEqual(ospfv3RedistributeOps(redist("7"), redist("+07")), [
+      { op: "set_redistribute_metric", value: "connected,+07" },
+    ]);
+    assert.deepEqual(metric("+07"), { key: "metricRange", min: 0, max: 16777214 });
+  });
+
+  it("sends a route-map, list or BFD profile name of digits with a leading zero as typed", () => {
+    assert.deepEqual(ospfv3RedistributeOps(redist("7"), { ...redist("7"), route_map: "007" }), [
+      { op: "set_redistribute_route_map", value: "connected,007" },
+    ]);
+    assert.deepEqual(
+      ospfv3RedistributeOps({ ...redist("7"), route_map: "007" }, { ...redist("7"), route_map: "7" }),
+      [{ op: "set_redistribute_route_map", value: "connected,7" }],
+    );
+    assert.deepEqual(ospfv3AreaOps(area(), area({ export_list: "007" })), [
+      { op: "set_area_export_list", value: "1,007" },
+    ]);
+    assert.deepEqual(ospfv3InterfaceOps(iface({ bfd: true }), iface({ bfd: true, bfd_profile: "007" })), [
+      { op: "set_interface_bfd_profile", value: "eth0,007" },
+    ]);
   });
 });

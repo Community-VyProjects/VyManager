@@ -1,4 +1,5 @@
 import { apiClient } from "./client";
+import { throwIfFailed } from "../api-error";
 import { buildHttpsSaveOps, type HttpsSaveOptions } from "./https-save-ops";
 
 export interface HTTPSCertificates {
@@ -76,6 +77,7 @@ class HTTPSService {
     });
   }
 
+  /** Commits the changed leaves. A commit the device rejects throws its error text. */
   async saveConfig(
     original: HTTPSConfig,
     updated: HTTPSConfig,
@@ -83,7 +85,7 @@ class HTTPSService {
   ): Promise<VyOSResponse> {
     const operations = buildHttpsSaveOps(original, updated, options);
     if (operations.length === 0) return { success: true };
-    return this.batchConfigure(operations);
+    return throwIfFailed(await this.batchConfigure(operations));
   }
 
   async batchConfigure(operations: BatchOperation[]): Promise<VyOSResponse> {

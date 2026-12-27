@@ -16,24 +16,25 @@ Version differences:
   1.4 and 1.5 share identical SLA config paths — no version-specific overrides.
 """
 
-from typing import Dict, Any
+from typing import Dict, Any, cast
 from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.sla import SLAMapper
 from vyos_builders.base import BatchBuilder
+
+# val_help on both labs: u32:1-65535
+PORT_RANGE = {"min": 1, "max": 65535}
 
 
 class SLABatchBuilder(BatchBuilder):
     def __init__(self, version: str):
         super().__init__(version)
-        self.m = CommandMapperRegistry.get_mapper("sla", version)
+        self.m = cast(SLAMapper, CommandMapperRegistry.get_mapper("sla", version))
 
     # -----------------------------------------------------------------------
     # Capabilities
     # -----------------------------------------------------------------------
 
     def get_capabilities(self) -> Dict[str, Any]:
-        is_1_4 = "1.4" in self.version
-        is_1_5 = not is_1_4
-
         return {
             "version": self.version,
             "features": {
@@ -44,19 +45,15 @@ class SLABatchBuilder(BatchBuilder):
                 "owamp_server": {
                     "supported": True,
                     "description": "One-Way Active Measurement Protocol (OWAMP) server",
-                    "default_port": 861,
-                    "port_range": "1-65535",
+                    "default": 861,
+                    "range": dict(PORT_RANGE),
                 },
                 "twamp_server": {
                     "supported": True,
                     "description": "Two-Way Active Measurement Protocol (TWAMP) server",
-                    "default_port": 862,
-                    "port_range": "1-65535",
+                    "default": 862,
+                    "range": dict(PORT_RANGE),
                 },
-            },
-            "version_info": {
-                "is_1_4": is_1_4,
-                "is_1_5": is_1_5,
             },
         }
 
@@ -78,7 +75,7 @@ class SLABatchBuilder(BatchBuilder):
 
     def delete_owamp_server(self) -> "SLABatchBuilder":
         """Disable and remove the OWAMP server configuration."""
-        return self.add_delete(self.m.get_owamp_server_delete())
+        return self.add_delete(self.m.get_owamp_server())
 
     def set_owamp_server_port(self, port: str) -> "SLABatchBuilder":
         """Set the OWAMP server listening port (default: 861)."""
@@ -98,7 +95,7 @@ class SLABatchBuilder(BatchBuilder):
 
     def delete_twamp_server(self) -> "SLABatchBuilder":
         """Disable and remove the TWAMP server configuration."""
-        return self.add_delete(self.m.get_twamp_server_delete())
+        return self.add_delete(self.m.get_twamp_server())
 
     def set_twamp_server_port(self, port: str) -> "SLABatchBuilder":
         """Set the TWAMP server listening port (default: 862)."""

@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { GripVertical, Pencil, Trash2 } from "lucide-react";
 import type { GeoIPMatch, PolicyRouteRule } from "@/lib/api/route";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { activeMatchEntries } from "./route-rule-form";
 
 interface RouteRuleRowProps {
@@ -17,7 +17,7 @@ interface RouteRuleRowProps {
   onDelete: (rule: PolicyRouteRule) => void;
   /** The user may change the policy (shows drag, Edit and Delete). */
   canWrite: boolean;
-  /** Dragging is off while the page reloads or a reorder commits. */
+  /** Dragging is off while a search filters the table, the page reloads or a reorder commits. */
   dragDisabled: boolean;
   /** Edit and Delete are off while the page reloads or a new order is unsaved. */
   disabled: boolean;
@@ -25,7 +25,11 @@ interface RouteRuleRowProps {
 
 export function RouteRuleRow({ rule, onEdit, onDelete, canWrite, dragDisabled, disabled }: RouteRuleRowProps) {
   const t = useTranslations("routePolicy.ruleRow");
+  const tp = useTranslations("routePolicy.page");
+  const tm = useTranslations("routeRuleModal");
   const tc = useTranslations("common");
+  const locale = useLocale();
+  const listed = (values: string[]) => new Intl.ListFormat(locale, { type: "conjunction", style: "narrow" }).format(values);
   const {
     attributes,
     listeners,
@@ -33,12 +37,16 @@ export function RouteRuleRow({ rule, onEdit, onDelete, canWrite, dragDisabled, d
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: rule.rule_number, disabled: !canWrite || dragDisabled });
+  } = useSortable({
+    id: rule.rule_number,
+    disabled: !canWrite || dragDisabled,
+    attributes: { roleDescription: tc("ruleDrag.roleDescription") },
+  });
 
   const style = {
     transform: CSS.Transform.toString(transform),
     transition,
-    opacity: isDragging ? 0 : 1,
+    opacity: isDragging ? 0.5 : 1,
   };
 
   const MATCH_LABELS: Record<string, string> = {
@@ -59,63 +67,63 @@ export function RouteRuleRow({ rule, onEdit, onDelete, canWrite, dragDisabled, d
     destination_group_port: t("match.destinationGroupPort"),
     source_port: t("match.sourcePort"),
     destination_port: t("match.destinationPort"),
-    protocol: t("match.protocol"),
-    tcp_flags: t("match.tcpFlags"),
+    protocol: tm("protocol.protocol"),
+    tcp_flags: tm("protocol.tcpFlags"),
     tcp_flags_not: t("match.tcpFlagsNot"),
-    tcp_mss: "TCP MSS",
-    icmp_code: t("match.icmpCode"),
-    icmp_type: t("match.icmpType"),
+    tcp_mss: tm("protocol.tcpMss"),
+    icmp_code: tm("icmp.code"),
+    icmp_type: tm("icmp.type"),
     icmp_type_name: t("match.icmpTypeName"),
-    icmpv6_type: t("match.icmpv6Type"),
-    fragment: t("match.fragment"),
+    icmpv6_type: tm("icmp.v6Type"),
+    fragment: tm("packet.fragment"),
     packet_type: t("match.packetType"),
     packet_length: t("match.packetLength"),
     packet_length_exclude: t("match.packetLengthExclude"),
-    dscp: "DSCP",
+    dscp: tm("packet.dscp"),
     dscp_exclude: t("match.dscpExclude"),
     state: t("match.state"),
-    ipsec: "IPsec",
-    mark: t("match.mark"),
+    ipsec: tm("state.ipsec"),
+    mark: tm("state.mark"),
     connection_mark: t("match.connectionMark"),
-    ttl_eq: "TTL =",
-    ttl_gt: "TTL >",
-    ttl_lt: "TTL <",
+    ttl_eq: t("match.ttlEq"),
+    ttl_gt: t("match.ttlGt"),
+    ttl_lt: t("match.ttlLt"),
     hop_limit_eq: t("match.hopLimitEq"),
     hop_limit_gt: t("match.hopLimitGt"),
     hop_limit_lt: t("match.hopLimitLt"),
-    time_monthdays: t("match.monthDays"),
-    time_startdate: t("match.startDate"),
-    time_starttime: t("match.startTime"),
-    time_stopdate: t("match.stopDate"),
-    time_stoptime: t("match.stopTime"),
-    time_utc: "UTC",
-    time_weekdays: t("match.weekdays"),
-    limit_burst: t("match.limitBurst"),
-    limit_rate: t("match.limitRate"),
+    time_monthdays: tm("time.monthDays"),
+    time_startdate: tm("time.startDate"),
+    time_starttime: tm("time.startTime"),
+    time_stopdate: tm("time.stopDate"),
+    time_stoptime: tm("time.stopTime"),
+    time_utc: t("match.utc"),
+    time_weekdays: tm("time.weekdays"),
+    limit_burst: tm("limit.burst"),
+    limit_rate: tm("limit.rate"),
     recent_count: t("match.recentCount"),
     recent_time: t("match.recentTime"),
   };
 
   const SET_LABELS: Record<string, string> = {
-    connection_mark: t("set.connectionMark"),
-    dscp: "DSCP",
-    mark: t("set.mark"),
+    connection_mark: t("match.connectionMark"),
+    dscp: tm("packet.dscp"),
+    mark: tm("state.mark"),
     table: t("set.table"),
-    tcp_mss: "TCP MSS",
-    vrf: "VRF",
+    tcp_mss: tm("protocol.tcpMss"),
+    vrf: tc("vrf"),
   };
 
   const formatMatchValue = (key: string, value: unknown): string => {
     if ((key === "source_geoip" || key === "destination_geoip") && value && typeof value === "object") {
       const geoip = value as GeoIPMatch;
       const parts = [
-        ...(geoip.country_code.length ? [t("match.geoipCountries", { codes: geoip.country_code.join(",") })] : []),
-        ...(geoip.asn.length ? [t("match.geoipAsn", { asn: geoip.asn.join(",") })] : []),
+        ...(geoip.country_code.length ? [t("match.geoipCountries", { codes: listed(geoip.country_code) })] : []),
+        ...(geoip.asn.length ? [t("match.geoipAsn", { asn: listed(geoip.asn.map(String)) })] : []),
       ];
-      return `${geoip.inverse_match ? "!" : ""}${parts.join("; ")}`;
+      return `${geoip.inverse_match ? "!" : ""}${listed(parts)}`;
     }
     if (Array.isArray(value)) {
-      return value.join(",");
+      return listed(value.map(String));
     }
     return String(value);
   };
@@ -137,17 +145,20 @@ export function RouteRuleRow({ rule, onEdit, onDelete, canWrite, dragDisabled, d
     >
       <TableCell className="w-12">
         {canWrite && (
-          <div
+          <button
             {...attributes}
             {...listeners}
-            className="cursor-grab active:cursor-grabbing p-1 hover:bg-accent rounded"
+            type="button"
+            aria-label={tp("dragRule", { number: rule.rule_number })}
+            disabled={dragDisabled}
+            className="cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground transition-colors disabled:cursor-not-allowed"
           >
-            <GripVertical className="h-4 w-4 text-muted-foreground" />
-          </div>
+            <GripVertical className="h-4 w-4" />
+          </button>
         )}
       </TableCell>
       <TableCell className="font-mono font-medium">{rule.rule_number}</TableCell>
-      <TableCell>{rule.description || "-"}</TableCell>
+      <TableCell>{rule.description || <span className="text-muted-foreground text-sm">—</span>}</TableCell>
       <TableCell>
         {matchCount > 0 ? (
           <TooltipProvider>
@@ -164,12 +175,18 @@ export function RouteRuleRow({ rule, onEdit, onDelete, canWrite, dragDisabled, d
                 className="p-2 max-w-[260px]"
               >
                 <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
-                  {activeMatchConditions.map(([key, value]) => (
-                    <div key={key} className="contents">
-                      <span className="text-xs text-muted-foreground whitespace-nowrap">{MATCH_LABELS[key] ?? key}:</span>
-                      <span className="text-xs font-mono truncate">{formatMatchValue(key, value)}</span>
-                    </div>
-                  ))}
+                  {activeMatchConditions.map(([key, value]) =>
+                    value === true ? (
+                      <span key={key} className="col-span-2 text-xs text-muted-foreground whitespace-nowrap">
+                        {MATCH_LABELS[key] ?? key}
+                      </span>
+                    ) : (
+                      <div key={key} className="contents">
+                        <span className="text-xs text-muted-foreground whitespace-nowrap">{MATCH_LABELS[key] ?? key}:</span>
+                        <span className="text-xs font-mono truncate">{formatMatchValue(key, value)}</span>
+                      </div>
+                    )
+                  )}
                 </div>
               </TooltipContent>
             </Tooltip>
@@ -224,14 +241,14 @@ export function RouteRuleRow({ rule, onEdit, onDelete, canWrite, dragDisabled, d
       </TableCell>
       <TableCell className="text-right">
         {canWrite && (
-        <div className="flex gap-2 justify-end">
+        <div className="flex gap-2 justify-end opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
           <Button
             variant="ghost"
             size="sm"
             className="h-8 w-8 p-0"
             onClick={() => onEdit(rule)}
             disabled={disabled}
-            aria-label={tc("edit")}
+            aria-label={tp("editRule", { number: rule.rule_number })}
           >
             <Pencil className="h-4 w-4" />
           </Button>
@@ -241,7 +258,7 @@ export function RouteRuleRow({ rule, onEdit, onDelete, canWrite, dragDisabled, d
             className="h-8 w-8 p-0 text-destructive hover:text-destructive"
             onClick={() => onDelete(rule)}
             disabled={disabled}
-            aria-label={tc("delete")}
+            aria-label={tp("deleteRule", { number: rule.rule_number })}
           >
             <Trash2 className="h-4 w-4" />
           </Button>

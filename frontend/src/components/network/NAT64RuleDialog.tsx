@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -12,25 +12,31 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumberField } from "@/components/ui/number-field";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { AlertCircle } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { nat64Service, type NAT64SourceRule } from "@/lib/api/nat64";
 import {
   MATCH_MARK_RANGE,
+  NAT64_DESCRIPTION_MAX,
+  NAT64_FIRST_RULE,
+  NAT64_NUMBER_RANGE,
   nat64RuleProblem,
   type NAT64RuleFields,
 } from "@/lib/api/nat64-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 
 interface NAT64RuleDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   rule: NAT64SourceRule | null;
-  nextRuleNumber: number;
+  /** First free rule number; null when every number is in use. */
+  nextRuleNumber: number | null;
   onSuccess: () => void;
 }
 
+/** Create or edit a NAT64 source rule; the page remounts it with a new key on every open. */
 export function NAT64RuleDialog({
   open,
   onOpenChange,
@@ -41,134 +47,131 @@ export function NAT64RuleDialog({
   const t = useTranslations("nat64");
   const tc = useTranslations("common");
   const isEditing = !!rule;
-  const [description, setDescription] = useState("");
-  const [sourcePrefix, setSourcePrefix] = useState("");
-  const [matchMark, setMatchMark] = useState("");
-  const [disable, setDisable] = useState(false);
+  const [fields, setFields] = useState<NAT64RuleFields>(() => ({
+    description: rule?.description ?? "",
+    sourcePrefix: rule?.source_prefix ?? "",
+    matchMark: rule?.match_mark ?? "",
+    disable: rule?.disable ?? false,
+  }));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (open) {
-      setError(null);
-      if (rule) {
-        setDescription(rule.description || "");
-        setSourcePrefix(rule.source_prefix || "");
-        setMatchMark(rule.match_mark || "");
-        setDisable(rule.disable);
-      } else {
-        setDescription("");
-        setSourcePrefix("");
-        setMatchMark("");
-        setDisable(false);
-      }
-    }
-  }, [open, rule]);
+  const update = (patch: Partial<NAT64RuleFields>) => setFields((current) => ({ ...current, ...patch }));
 
-  const handleSave = async () => {
+  /** Esc or an overlay click does not close the dialog while a save is still running. */
+  const handleOpenChange = (next: boolean) => {
+    if (!next && saving) return;
+    onOpenChange(next);
+  };
+
+  const handleSave = async (event: FormEvent) => {
+    event.preventDefault();
+    const target = rule ? rule.rule_number : nextRuleNumber;
+    if (target === null) {
+      setError(t("page.ruleNumbersExhausted", { min: NAT64_FIRST_RULE, max: NAT64_NUMBER_RANGE.max }));
+      return;
+    }
+    const problem = nat64RuleProblem(fields, rule);
+    if (problem) {
+      setError(
+        problem === "descriptionTooLong"
+          ? t("descriptionTooLong", { max: NAT64_DESCRIPTION_MAX })
+          : t(`ruleDialog.${problem}`, MATCH_MARK_RANGE),
+      );
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
-      const fields: NAT64RuleFields = { description, sourcePrefix, matchMark, disable };
-      const problem = nat64RuleProblem(fields);
-      if (problem) {
-        setError(t(`ruleDialog.${problem}`, MATCH_MARK_RANGE));
-        return;
-      }
-      if (isEditing) {
+      if (rule) {
         await nat64Service.updateRule(rule, fields);
       } else {
-        await nat64Service.createRule(nextRuleNumber, fields);
+        await nat64Service.createRule(target, fields);
       }
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-md max-h-[85vh] flex flex-col overflow-hidden">
         <DialogHeader>
           <DialogTitle>
-            {isEditing ? t("ruleDialog.editTitle", { number: String(rule.rule_number) }) : t("ruleDialog.createTitle")}
+            {rule ? t("ruleDialog.editTitle", { number: String(rule.rule_number) }) : t("ruleDialog.createTitle")}
           </DialogTitle>
-          <DialogDescription>
-            {t("ruleDialog.description")}
-          </DialogDescription>
+          <DialogDescription>{t("ruleDialog.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 py-2">
-          <div className="space-y-2">
-            <Label>{t("ruleDialog.ruleNumber")}</Label>
-            <div className="flex items-center h-10 px-3 rounded-md border bg-muted/50 font-mono text-sm">
-              {isEditing ? rule.rule_number : nextRuleNumber}
-              <span className="ml-2 text-muted-foreground text-xs">{t("ruleDialog.autoAssigned")}</span>
-            </div>
+        <form noValidate onSubmit={handleSave} className="flex flex-col flex-1 min-h-0 gap-4">
+          <div className="flex-1 min-h-0 overflow-y-auto pr-4">
+            <fieldset disabled={saving} className="space-y-4">
+              <FormErrorLine message={error} />
+
+              <div className="space-y-2">
+                <p className="text-sm font-medium">{t("ruleDialog.ruleNumber")}</p>
+                <div className="flex items-center h-10 px-3 rounded-md border bg-muted/50 font-mono text-sm">
+                  {rule ? rule.rule_number : nextRuleNumber ?? "—"}
+                  {!isEditing && <span className="ml-2 text-muted-foreground text-xs">{t("ruleDialog.autoAssigned")}</span>}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="nat64-rule-desc">{tc("description")}</Label>
+                <Input
+                  id="nat64-rule-desc"
+                  value={fields.description}
+                  onChange={(e) => update({ description: e.target.value })}
+                  placeholder={t("ruleDialog.descriptionPlaceholder")}
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="nat64-rule-prefix">{t("page.sourcePrefix")}</Label>
+                <Input
+                  id="nat64-rule-prefix"
+                  value={fields.sourcePrefix}
+                  onChange={(e) => update({ sourcePrefix: e.target.value })}
+                  placeholder="64:ff9b::/96"
+                  className="font-mono"
+                />
+              </div>
+
+              <NumberField
+                id="nat64-rule-mark"
+                label={t("page.matchMark")}
+                value={fields.matchMark}
+                onChange={(matchMark) => update({ matchMark })}
+                range={MATCH_MARK_RANGE}
+                mono
+              />
+
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="nat64-rule-disable"
+                  checked={fields.disable}
+                  onCheckedChange={(checked) => update({ disable: checked === true })}
+                />
+                <Label htmlFor="nat64-rule-disable" className="cursor-pointer">
+                  {t("ruleDialog.disableRule")}
+                </Label>
+              </div>
+            </fieldset>
           </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="nat64-rule-desc">{tc("description")}</Label>
-            <Input
-              id="nat64-rule-desc"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder={t("ruleDialog.descriptionPlaceholder")}
-            />
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="nat64-rule-prefix">{t("ruleDialog.sourcePrefix")}</Label>
-            <Input
-              id="nat64-rule-prefix"
-              value={sourcePrefix}
-              onChange={(e) => setSourcePrefix(e.target.value)}
-              placeholder="64:ff9b::/96"
-              className="font-mono"
-            />
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="nat64-rule-mark">{t("ruleDialog.matchMark")}</Label>
-            <Input
-              id="nat64-rule-mark"
-              value={matchMark}
-              onChange={(e) => setMatchMark(e.target.value)}
-              placeholder={t("ruleDialog.matchMarkPlaceholder")}
-              className="font-mono"
-            />
-          </div>
-
-          <div className="flex items-center gap-2">
-            <Checkbox
-              id="nat64-rule-disable"
-              checked={disable}
-              onCheckedChange={(checked) => setDisable(checked === true)}
-            />
-            <Label htmlFor="nat64-rule-disable" className="cursor-pointer">
-              {t("ruleDialog.disableRule")}
-            </Label>
-          </div>
-        </div>
-
-        {error && (
-          <div className="flex items-center gap-2 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 shrink-0" />
-            <span>{error}</span>
-          </div>
-        )}
-
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
-            {tc("cancel")}
-          </Button>
-          <Button onClick={handleSave} disabled={saving}>
-            {saving ? tc("saving") : tc("save")}
-          </Button>
-        </DialogFooter>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
+              {tc("cancel")}
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving ? tc("saving") : tc("save")}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

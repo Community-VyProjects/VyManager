@@ -1,4 +1,4 @@
 """NAT builders package."""
-from .nat import NATBatchBuilder
+from .nat_batch_builder import NATBatchBuilder
 
 __all__ = ["NATBatchBuilder"]

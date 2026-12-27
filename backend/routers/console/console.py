@@ -28,10 +28,11 @@ from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisco
 from pydantic import BaseModel
 
 from fastapi_permissions import require_read_permission
+from middleware.session import active_instance, still_acts_on
 from org_scope import request_scoped_conn, ws_conn, ws_org_conn
 from rbac_permissions import FeatureGroup, PermissionLevel, check_permission
 from session_cookie import verify_session_cookie
-from ssh_key_manager import decrypt_private_key
+from ssh_key_manager import open_private_key
 from stream_auth import watch_stream_revocation
 from trusted_origins import websocket_origin_allowed
 from utils.ssh import SshHostKeyRejected, connect as connect_ssh
@@ -75,24 +76,18 @@ async def get_console_status(request: Request):
     """Check if the active instance has SSH configured for console access."""
     await require_read_permission(request, FeatureGroup.SSH_CONSOLE)
 
-    user_id = request.state.user_id
+    active = active_instance(request)
+    if not active:
+        raise HTTPException(status_code=404, detail="No active instance")
 
     async with request_scoped_conn(request) as conn:
-        active = await conn.fetchrow(
-            'SELECT "instanceId" FROM active_sessions WHERE "userId" = $1',
-            user_id,
-        )
-
-        if not active:
-            raise HTTPException(status_code=404, detail="No active instance")
-
         instance = await conn.fetchrow(
             """
             SELECT "sshKeyConfigured", "sshPort", "sshUsername"
             FROM instances
             WHERE id = $1
             """,
-            active["instanceId"],
+            active["id"],
         )
 
     if not instance:
@@ -238,22 +233,9 @@ async def websocket_console(websocket: WebSocket):
 
         ssh_username = instance["sshUsername"] or "vyos"
 
-        try:
-            private_key_pem = decrypt_private_key(
-                instance["sshEncryptedPrivKey"],
-                instance["sshKeyNonce"],
-                instance_id,
-            )
-
-            private_key = asyncssh.import_private_key(
-                private_key_pem.decode("utf-8")
-            )
-
-        except Exception:
-            logger.exception(
-                "Console: failed to decrypt SSH private key for instance %s",
-                instance_id,
-            )
+        private_key = open_private_key(instance["sshEncryptedPrivKey"], instance["sshKeyNonce"], instance_id)
+        if private_key is None:
+            logger.warning("Console: the stored SSH key of instance %s does not open", instance_id)
 
             await websocket.send_json({
                 "type": "error",
@@ -449,7 +431,7 @@ async def websocket_console(websocket: WebSocket):
             Continuously verify:
             - session still exists
             - session not expired
-            - active instance still exists
+            - still connected to this instance, by this login (``still_acts_on``)
             - user still has SSH_CONSOLE WRITE permission
             """
 
@@ -497,28 +479,10 @@ async def websocket_console(websocket: WebSocket):
 
                             return
 
-                        active = await conn.fetchrow(
-                            """
-                            SELECT "instanceId"
-                            FROM active_sessions
-                            WHERE "userId" = $1
-                            """,
-                            user_id,
-                        )
-
-                        if not active:
-                            logger.warning(
-                                "Console: active instance removed for user %s",
-                                user_id,
-                            )
-
-                            await _safe_send(websocket, {
-                                "type": "disconnected",
-                                "reason": "Active instance removed",
-                            })
-
-                            return
-
+                    # On a connection scoped to the instance's organization: the
+                    # permission first (a removed grant closes as "Permissions revoked",
+                    # as the revocation watch closes it), then still connected to this
+                    # instance by this login (the rule every stream is held to).
                     async with ws_org_conn(
                             websocket, user_id, instance_id) as conn:
                         still_allowed = await check_permission(
@@ -528,6 +492,21 @@ async def websocket_console(websocket: WebSocket):
                             FeatureGroup.SSH_CONSOLE,
                             PermissionLevel.WRITE,
                         )
+                        still_connected = still_allowed and await still_acts_on(
+                            conn, websocket, user_id, instance_id)
+
+                    if still_allowed and not still_connected:
+                        logger.warning(
+                            "Console: active instance removed for user %s",
+                            user_id,
+                        )
+
+                        await _safe_send(websocket, {
+                            "type": "disconnected",
+                            "reason": "Active instance removed",
+                        })
+
+                        return
 
                     if not still_allowed:
                         logger.warning(

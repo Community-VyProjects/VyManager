@@ -1,14 +1,16 @@
 """Reuse global feature builders under a VRF path prefix.
 
 VRF configuration is the same command tree as the global feature, with
-``vrf name <vrf>`` in front. ``PathPrefixMapper`` applies that prefix.
-Version differences stay on the feature mapper.
+``vrf name <vrf>`` in front. For ``FEATURE_BUILDERS`` the global builder runs
+on a ``PathPrefixMapper`` that applies the prefix. For ``PROTOCOL_BUILDERS``
+the global builder builds the global path and ``run_vrf_protocol_op`` puts
+the prefix in front. Version differences stay on the feature mapper.
 """
 
 from __future__ import annotations
 
 import inspect
-from typing import Any, Callable, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from vyos_builders.bgp.bgp_batch_builder import BgpBatchBuilder
 from vyos_builders.dhcp_server.dhcp_server_batch_builder import DHCPServerBatchBuilder
@@ -46,7 +48,138 @@ FEATURE_BUILDERS = {
     "rpki": RpkiBatchBuilder,
 }
 _ALL_BUILDERS = {**FEATURE_BUILDERS, **PROTOCOL_BUILDERS}
+# Global builder sets FRR refuses below a VRF: per protocol, the capability
+# flag that hides them and their op suffixes. IS-IS on both labs: "LDP-Sync
+# only runs on Default VRF" (the interface ldp-sync leaves do commit). OSPF
+# on both labs (1.5 names the reason, 1.4 fails the commit silently): router
+# and interface `ldp-sync` ("ldp-sync only runs on DEFAULT VRF"), `parameters
+# opaque-lsa` and `capability opaque` ("OSPF Opaque LSA is only supported in
+# default VRF"), `mpls-te` ("MPLS TE is only supported in default VRF") and
+# `segment-routing` ("Segment Routing is only supported in default VRF").
+# The deletes stay, since the node is in the VRF template tree.
+# BGP on both labs: advertise-all-vni below a VRF is refused ("Please
+# unconfigure EVPN in VRF default" on 1.5, the commit fails on 1.4).
+DEFAULT_VRF_ONLY: Dict[str, Dict[str, Tuple[str, ...]]] = {
+    "ospf": {
+        "ldp_sync": (
+            "ldp_sync",
+            "ldp_sync_holddown",
+            "interface_ldp_sync",
+            "interface_ldp_sync_disable",
+            "interface_ldp_sync_holddown",
+        ),
+        "opaque_lsa": ("opaque_lsa", "capability_opaque"),
+        "mpls_te": ("mpls_te_enable", "mpls_te_router_address"),
+        "segment_routing": (
+            "segment_routing_global_block_low",
+            "segment_routing_global_block_high",
+            "segment_routing_local_block_low",
+            "segment_routing_local_block_high",
+            "segment_routing_maximum_label_depth",
+            "segment_routing_prefix",
+            "segment_routing_prefix_explicit_null",
+            "segment_routing_prefix_no_php_flag",
+        ),
+    },
+    "isis": {"ldp_sync": ("ldp_sync", "ldp_sync_holddown")},
+    "bgp": {"l2vpn_evpn_advertise_all_vni": ("af_l2vpn_evpn_advertise_all_vni",)},
+}
+# Global builder sets one version refuses below a VRF while the other takes
+# them: per protocol, the capability flag, the mapper method saying whether
+# the leaf commits below a VRF, and the set op suffixes. The deletes stay.
+# BGP on 1.5: `address-family l2vpn-evpn advertise-pip` below a VRF fails the
+# commit and leaves FRR unable to commit anything until it is restarted (1.4
+# commits it); the version split is on the mapper.
+DEFAULT_VRF_ONLY_BY_VERSION: Dict[str, Dict[str, Tuple[str, Tuple[str, ...]]]] = {
+    "bgp": {
+        "l2vpn_evpn_advertise_pip": ("vrf_l2vpn_evpn_advertise_pip", ("af_l2vpn_evpn_advertise_pip",)),
+    },
+}
+# Address-family leaves FRR never takes below a VRF, so nothing can be stored
+# there: per protocol, the capability flag, the leaf dropped from the VRF
+# `address_family_leaves`, and the op suffixes (sets and deletes are both
+# refused). BGP on both labs: flowspec `local-install` ("Only
+# Unicast/Multicast/EVPN SAFIs supported in non-core instances").
+DEFAULT_VRF_ONLY_AF_LEAVES: Dict[str, Dict[str, Tuple[str, Tuple[str, ...]]]] = {
+    "bgp": {
+        "flowspec_local_install": ("local-install", ("af_local_install_interface", "af_local_install")),
+    },
+}
+# Global builder leaves the VRF template tree does not have: per protocol,
+# the capability flag that hides them and their op suffixes. Sets and
+# deletes are both refused. BGP on 1.5: the global tree has parameters
+# input-queue-limit and output-queue-limit, `vrf name <v> protocols bgp`
+# has neither (1.4 has them in neither tree).
+NOT_IN_VRF_TREE: Dict[str, Dict[str, Tuple[str, ...]]] = {
+    "bgp": {
+        "input_queue_limit": ("parameters_input_queue_limit",),
+        "output_queue_limit": ("parameters_output_queue_limit",),
+    },
+}
+# Global builder sets whose AFI list is shorter below a VRF: per protocol,
+# the capability list, the mapper method giving it below a VRF, the leaf
+# label for the error, and the set op suffixes it covers (the AFI is the
+# first value). The deletes stay. BGP:
+# 1.4 fails the commit of `redistribute table` under `vrf name <v> protocols
+# bgp` while the global leaf commits; the version split is on the mapper.
+VRF_AFI_LISTS: Dict[str, Dict[str, Tuple[str, str, Tuple[str, ...]]]] = {
+    "bgp": {
+        "redistribute_table_afis": (
+            "vrf_redistribute_table_afis",
+            "redistribute table",
+            ("af_redistribute_table", "af_redistribute_table_metric", "af_redistribute_table_route_map"),
+        ),
+    },
+}
 _PROTO_KEYS = tuple(sorted(_ALL_BUILDERS, key=len, reverse=True))
+
+
+def vrf_protocol_capabilities(proto: str, version: str) -> Dict[str, Any]:
+    """The global builder's capabilities as they hold below a VRF."""
+    builder = PROTOCOL_BUILDERS[proto](version)
+    capabilities = builder.get_capabilities()
+    for flag in (*DEFAULT_VRF_ONLY.get(proto, {}), *NOT_IN_VRF_TREE.get(proto, {})):
+        capabilities["features"][flag] = {**capabilities["features"][flag], "supported": False}
+    for flag, (method, _suffixes) in DEFAULT_VRF_ONLY_BY_VERSION.get(proto, {}).items():
+        capabilities["features"][flag] = {
+            **capabilities["features"][flag], "supported": bool(getattr(builder.m, method)()),
+        }
+    for flag, (leaf, _suffixes) in DEFAULT_VRF_ONLY_AF_LEAVES.get(proto, {}).items():
+        capabilities["features"][flag] = {**capabilities["features"][flag], "supported": False}
+        families = capabilities["address_family_leaves"]["global"]
+        emptied = [afi for afi, leaves in families.items() if leaves and all(name == leaf for name in leaves)]
+        for afi, leaves in families.items():
+            families[afi] = [name for name in leaves if name != leaf]
+        # A family left with nothing to edit is not offered below a VRF.
+        types = capabilities["address_family_types"]
+        types["global"] = [afi for afi in types["global"] if afi not in emptied]
+    for key, (method, _label, _suffixes) in VRF_AFI_LISTS.get(proto, {}).items():
+        capabilities[key] = sorted(getattr(builder.m, method)())
+    return capabilities
+
+
+def _require_vrf_support(inner: Any, verb: str, proto: str, suffix: str, value: Optional[str]) -> None:
+    refused = {
+        **NOT_IN_VRF_TREE.get(proto, {}),
+        **{flag: suffixes for flag, (_leaf, suffixes) in DEFAULT_VRF_ONLY_AF_LEAVES.get(proto, {}).items()},
+    }
+    if verb == "set":
+        refused.update(DEFAULT_VRF_ONLY.get(proto, {}))
+    for flag, suffixes in refused.items():
+        if suffix in suffixes:
+            raise ValueError(f"{proto} {flag.replace('_', '-')} is not supported in a VRF")
+    if verb != "set":
+        return
+    for flag, (method, suffixes) in DEFAULT_VRF_ONLY_BY_VERSION.get(proto, {}).items():
+        if suffix in suffixes and not getattr(inner.m, method)():
+            raise ValueError(f"{proto} {flag.replace('_', '-')} is not supported in a VRF on this device")
+    for method, label, suffixes in VRF_AFI_LISTS.get(proto, {}).values():
+        if suffix not in suffixes:
+            continue
+        afi = (value or "").split(",", 1)[0]
+        # No AFI: the builder call below raises the arity error.
+        if afi and afi not in getattr(inner.m, method)():
+            raise ValueError(f"{proto} {label} is not supported for {afi} in a VRF on this device")
 
 
 def vrf_protocol_op_exists(owner: Any, verb: str, proto: str, suffix: Optional[str]) -> bool:
@@ -54,53 +187,7 @@ def vrf_protocol_op_exists(owner: Any, verb: str, proto: str, suffix: Optional[s
         return _feature_op_exists(owner, verb, proto, suffix)
     if suffix is None:
         return True
-    inner_cls = PROTOCOL_BUILDERS[proto]
-    if hasattr(inner_cls, f"{verb}_{suffix}"):
-        return True
-    mapper = owner.mappers.get(f"vrf_{proto}")
-    if mapper is None:
-        return False
-    if _versioned_path_node(mapper, proto, suffix) is not None:
-        # Exists so dispatch reaches require_node and a version without the
-        # node gets its ValueError, not an unknown-op error.
-        return True
-    return any(
-        hasattr(mapper, candidate)
-        for candidate in (
-            f"get_{proto}_{suffix}",
-            f"get_{suffix}",
-            f"get_{proto}_{suffix}_delete",
-        )
-    )
-
-
-def _mapper_getter_names(verb: str, proto: str, suffix: str) -> Tuple[str, ...]:
-    """VRF mapper path methods an op may resolve to, in lookup order.
-
-    A delete also takes the set path (its value dropped); a set never takes
-    a delete path.
-    """
-    if verb == "delete":
-        return (
-            f"get_{proto}_{suffix}_delete",
-            f"get_{suffix}_delete",
-            f"get_{proto}_{suffix}",
-            f"get_{suffix}",
-        )
-    return (f"get_{proto}_{suffix}", f"get_{suffix}")
-
-
-def _versioned_path_node(mapper: Any, proto: str, suffix: str) -> Optional[str]:
-    """Version-only node the VRF mapper path of this op sits under, if any.
-
-    A VRF protocol mapper with version-only paths lists them behind
-    ``path_node``; the other VRF protocol mappers have none.
-    """
-    path_node = getattr(mapper, "path_node", None)
-    if path_node is None:
-        return None
-    # The same set-path names _mapper_path looks up.
-    return path_node(f"get_{proto}_{suffix}") or path_node(f"get_{suffix}")
+    return hasattr(PROTOCOL_BUILDERS[proto], f"{verb}_{suffix}")
 
 
 def parse_vrf_protocol_op(name: str) -> Optional[Tuple[str, str, Optional[str]]]:
@@ -141,81 +228,12 @@ def _split_value(value: Optional[str], count: int) -> List[str]:
 def _call_with_packed_value(method: Callable[..., Any], value: Optional[str]) -> None:
     params = [p for p in inspect.signature(method).parameters if p != "self"]
     if not params:
+        if value is not None:
+            # Dropping it would run a wider op than the one asked for.
+            raise ArityError("takes no value")
         method()
         return
     method(*_split_value(value, len(params)))
-
-
-def _mapper_path(
-    mapper: Any,
-    proto: str,
-    suffix: str,
-    vrf_name: str,
-    value: Optional[str],
-    verb: str,
-) -> Optional[List[str]]:
-    for candidate in _mapper_getter_names(verb, proto, suffix):
-        getter = getattr(mapper, candidate, None)
-        if getter is None:
-            continue
-        params = [p for p in inspect.signature(getter).parameters if p != "self"]
-        extra = max(len(params) - 1, 0)
-        if extra == 0:
-            if value:
-                continue
-            return getter(vrf_name)
-        if not value:
-            continue
-        parts = [value] if extra == 1 else value.split(",", extra - 1)
-        if len(parts) != extra or not all(parts):
-            continue
-        return getter(vrf_name, *parts)
-    if verb == "delete":
-        return _parent_node_delete_path(mapper, proto, suffix, vrf_name, value)
-    return None
-
-
-def _parent_node_delete_path(
-    mapper: Any,
-    proto: str,
-    suffix: str,
-    vrf_name: str,
-    value: Optional[str],
-) -> Optional[List[str]]:
-    """UI number/select clear omits the leaf. Drop the last SET-path element.
-
-    Only when the omitted argument is the leaf value (the getter's last
-    parameter is ``value``). An omitted level, family or protocol is a node
-    name: dropping it would widen the delete to its parent.
-    """
-    getter = getattr(mapper, f"get_{proto}_{suffix}", None) or getattr(
-        mapper, f"get_{suffix}", None
-    )
-    if getter is None:
-        return None
-    params = [p for p in inspect.signature(getter).parameters if p != "self"]
-    extra = max(len(params) - 1, 0)
-    if extra < 1 or params[-1] != "value":
-        return None
-    dummy = "_"
-    try:
-        if extra == 1:
-            path = getter(vrf_name, dummy)
-        else:
-            if not value:
-                return None
-            need = extra - 1
-            tokens = [value] if need == 1 else value.split(",", need - 1)
-            if len(tokens) != need or not all(tokens):
-                return None
-            path = getter(vrf_name, *tokens, dummy)
-    except TypeError:
-        return None
-    if not path or path[-1] != dummy:
-        # The omitted value is not the last element (a level in the middle
-        # of the path), so dropping it would send the dummy to the device.
-        return None
-    return path[:-1]
 
 
 def _alias(proto: str, suffix: str) -> str:
@@ -245,6 +263,9 @@ def _alias(proto: str, suffix: str) -> str:
             return "subnet_lease_maximum"
         if suffix.startswith("subnet_static_mapping"):
             return suffix[len("subnet_") :]
+        if suffix.startswith("subnet_option_"):
+            # The global subnet option ops carry no ``option_`` in the name.
+            return "subnet_" + suffix[len("subnet_option_") :]
         if suffix.startswith("shared_network_"):
             return "network_" + suffix[len("shared_network_") :]
     return suffix
@@ -332,6 +353,8 @@ def _emit_leaf(
     if raw is None:
         return False
     params = [p for p in inspect.signature(raw).parameters if p != "self"]
+    if not params and value is not None:
+        raise ArityError("takes no value")
     args = tuple(_split_value(value, len(params))) if params else ()
     wrapped = inner.mappers[inner.mapper_key] if getattr(inner, "mappers", None) else inner.m
     if not hasattr(wrapped, gname):
@@ -393,48 +416,27 @@ def run_vrf_protocol_op(
 ) -> Any:
     """Queue one VRF-prefixed feature op onto ``owner``."""
     if value == "":
-        # A blank value would end the path in '' or, on the delete
-        # fallthrough below, widen it to the parent node.
+        # A blank value would end the path in '' or, on a feature leaf
+        # delete that drops the value, widen it to the parent node.
         raise ArityError("requires a value")
     if proto in FEATURE_BUILDERS:
         return _run_feature_op(owner, verb, proto, suffix, vrf_name, value)
 
     prefix = ["vrf", "name", vrf_name]
     if suffix is None:
+        if value is not None:
+            raise ArityError("takes no value")
         path = prefix + ["protocols", proto]
         return owner.add_set(path) if verb == "set" else owner.add_delete(path)
 
     inner = PROTOCOL_BUILDERS[proto](owner.version)
+    _require_vrf_support(inner, verb, proto, suffix, value)
     inner_name = f"{verb}_{suffix}"
     method = getattr(inner, inner_name, None)
-    # The op exists but its packed value fits no path.
-    misfit = False
-    if method is not None:
-        try:
-            _call_with_packed_value(method, value)
-        except (TypeError, ArityError):
-            if verb != "delete":
-                raise
-            # A delete that does not fit the global method's arity (usually
-            # the leaf value is omitted) falls through to the mapper path.
-            misfit = True
-        else:
-            for op in inner.get_operations():
-                path = op.get("path") or []
-                owner._operations.append({"op": op["op"], "path": prefix + list(path)})
-            return owner
-
-    mapper = owner.mappers.get(f"vrf_{proto}")
-    if mapper is not None:
-        node = _versioned_path_node(mapper, proto, suffix)
-        if node is not None:
-            mapper.require_node(node)
-        path = _mapper_path(mapper, proto, suffix, vrf_name, value, verb)
-        if path is not None:
-            return owner.add_set(path) if verb == "set" else owner.add_delete(path)
-        if any(hasattr(mapper, candidate) for candidate in _mapper_getter_names(verb, proto, suffix)):
-            misfit = True
-
-    if misfit:
-        raise ArityError("has the wrong number of comma-separated values")
-    raise AttributeError(inner_name)
+    if method is None:
+        raise AttributeError(inner_name)
+    _call_with_packed_value(method, value)
+    for op in inner.get_operations():
+        path = op.get("path") or []
+        owner._operations.append({"op": op["op"], "path": prefix + list(path)})
+    return owner

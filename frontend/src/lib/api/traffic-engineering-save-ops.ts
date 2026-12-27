@@ -3,12 +3,13 @@ import type {
   TeBatchOperation,
   TeInterface,
   TrafficEngineeringCapabilities,
+  TrafficEngineeringConfig,
 } from "./traffic-engineering";
-import { inRange } from "./rip-ranges";
+import { ANY_WHOLE, inRange, parseWhole, wholeText, type NumberRange } from "../validators/number-range";
 
 // ============================================================================
 // Form fields. Every value the save check and the emit read goes through
-// teText / teNumber, so a padded value is checked and sent the same way.
+// teText (names) or wholeText (numbers), so a padded value is checked and sent the same way.
 // ============================================================================
 
 export type TeRangeKey = "bit_position" | "max_bandwidth" | "max_reservable_bandwidth" | "metric";
@@ -43,15 +44,9 @@ export type TeProblem =
   | { key: "numberInvalid"; field: TeRangeKey }
   | { key: "range"; field: TeRangeKey; min: number; max: number };
 
-/** A value as the check and the emit read it: trimmed, "" when unset. */
+/** A name as the check and the emit read it, and a loaded value as its form field: trimmed, "" when unset. */
 export function teText(value: string | number | null | undefined): string {
   return value === null || value === undefined ? "" : String(value).trim();
-}
-
-/** A number as the emit sends it: leading zeros dropped, so "07" and "7" are one bit. */
-function teNumber(value: string | number | null | undefined): string {
-  const text = teText(value);
-  return /^\d{1,10}$/.test(text) ? String(Number(text)) : text;
 }
 
 function groupList(names: readonly string[]): string[] {
@@ -76,16 +71,19 @@ export function teInterfaceFields(iface: TeInterface | null | undefined): TeInte
 // Save checks: what the lab commit would reject (proven on 1.5)
 // ============================================================================
 
-export function teRange(caps: Caps, key: TeRangeKey): { min: number; max: number } | null {
+export function teRange(caps: Caps, key: TeRangeKey): NumberRange | null {
   const range = caps?.ranges?.[key];
   return range && typeof range.min === "number" && typeof range.max === "number" ? range : null;
 }
 
+/** `value` is the `wholeText` the emit sends; a leaf with no served range takes any whole number. */
 function rangeProblem(caps: Caps, field: TeRangeKey, value: string): TeProblem | null {
-  if (!value) return null;
-  if (!/^\d{1,10}$/.test(value)) return { key: "numberInvalid", field };
   const range = teRange(caps, field);
-  return !range || inRange(value, range) ? null : { key: "range", field, min: range.min, max: range.max };
+  if (inRange(value, range ?? ANY_WHOLE)) return null;
+  // parseWhole is NaN for anything that is not digits.
+  return range && !Number.isNaN(parseWhole(value))
+    ? { key: "range", field, min: range.min, max: range.max }
+    : { key: "numberInvalid", field };
 }
 
 /**
@@ -104,7 +102,7 @@ export function adminGroupProblem(
     if (!/^[-a-zA-Z0-9]+$/.test(name)) return { key: "nameInvalid" };
     if (groups.some((g) => g.name === name)) return { key: "groupExists", name };
   }
-  const bit = teText(fields.bitPosition);
+  const bit = wholeText(fields.bitPosition);
   if (!bit) return { key: "bitRequired" };
   const range = rangeProblem(caps, "bit_position", bit);
   if (range) return range;
@@ -126,7 +124,7 @@ export function teInterfaceProblem(
     if (interfaces.some((i) => i.name === name)) return { key: "interfaceExists", name };
   }
   for (const key of TE_INTERFACE_NUMBER_KEYS) {
-    const problem = rangeProblem(caps, key, teText(fields[key]));
+    const problem = rangeProblem(caps, key, wholeText(fields[key]));
     if (problem) return problem;
   }
   return null;
@@ -152,8 +150,8 @@ export function adminGroupOps(original: AdminGroup | null, fields: AdminGroupFie
   const name = original ? original.name : teText(fields.name);
   const ops: TeBatchOperation[] = [];
   if (!original) ops.push({ op: "set_admin_group", value: name });
-  const bit = teNumber(fields.bitPosition);
-  if (bit && bit !== teNumber(original?.bit_position)) {
+  const bit = wholeText(fields.bitPosition);
+  if (bit && bit !== wholeText(original?.bit_position)) {
     ops.push({ op: "set_admin_group_bit_position", value: `${name},${bit}` });
   }
   return ops;
@@ -179,7 +177,7 @@ export function teInterfaceOps(original: TeInterface | null, fields: TeInterface
   }
 
   for (const key of TE_INTERFACE_NUMBER_KEYS) {
-    leaf(ops, `interface_${key}`, name, teNumber(before[key]), teNumber(fields[key]));
+    leaf(ops, `interface_${key}`, name, wholeText(before[key]), wholeText(fields[key]));
   }
   return ops;
 }
@@ -195,3 +193,26 @@ export const teDeleteOps = {
   interface: (name: string): TeBatchOperation[] => [{ op: "delete_interface", value: name }],
   all: (): TeBatchOperation[] => [{ op: "delete_traffic_engineering" }],
 };
+
+// ============================================================================
+// Page deletes
+// ============================================================================
+
+/** One admin group, one interface, or the whole `protocols traffic-engineering` tree. */
+export type TeDeleteKind = "group" | "interface" | "all";
+
+/** What a page delete removes; `name` is empty for the whole-tree delete. */
+export interface TeDeleteSubject {
+  kind: TeDeleteKind;
+  name: string;
+}
+
+/** True while the loaded config still holds the subject, so its confirm may stay open. */
+export function teDeleteSubjectPresent(config: TrafficEngineeringConfig, subject: TeDeleteSubject): boolean {
+  const { name } = subject;
+  switch (subject.kind) {
+    case "group": return config.admin_groups.some((group) => group.name === name);
+    case "interface": return config.interfaces.some((iface) => iface.name === name);
+    case "all": return config.configured;
+  }
+}

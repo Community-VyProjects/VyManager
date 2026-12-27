@@ -30,15 +30,9 @@ class SuricataBatchBuilder(BatchBuilder):
         """Feature flags and value lists, read from the mapper allowlist."""
         supported = SURICATA_NODE in self.m.versioned_nodes()
         return {
-            "version": self.version,
             "features": {
-                "suricata": {
-                    "supported": supported,
-                    "description": "Network intrusion detection on selected interfaces",
-                },
+                "suricata": {"supported": supported},
                 "eve_log": {
-                    "supported": supported,
-                    "description": "EVE JSON logging to a file or syslog",
                     "filetypes": self.m.eve_filetype_values(),
                     "types": self.m.eve_type_values(),
                 },
@@ -147,10 +141,22 @@ class SuricataBatchBuilder(BatchBuilder):
             self._versioned_path(SURICATA_NODE, "get_log_eve_filename", filename)
         )
 
+    def delete_log_eve_filename(self) -> "SuricataBatchBuilder":
+        """Return the EVE log file name to the device default (eve.json)."""
+        return self.add_delete(
+            self._versioned_path(SURICATA_NODE, "get_log_eve_filename_delete")
+        )
+
     def set_log_eve_filetype(self, filetype: str) -> "SuricataBatchBuilder":
         """Set the EVE destination to regular or syslog."""
         return self.add_set(
             self._versioned_path(SURICATA_NODE, "get_log_eve_filetype", filetype)
+        )
+
+    def delete_log_eve_filetype(self) -> "SuricataBatchBuilder":
+        """Return the EVE destination to the device default (regular)."""
+        return self.add_delete(
+            self._versioned_path(SURICATA_NODE, "get_log_eve_filetype_delete")
         )
 
     def set_log_eve_type(self, event_type: str) -> "SuricataBatchBuilder":

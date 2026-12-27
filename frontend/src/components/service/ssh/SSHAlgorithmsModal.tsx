@@ -12,16 +12,21 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { AlertCircle, Loader2 } from "lucide-react";
-import { sshService, SSHConfig, SSHCapabilities } from "@/lib/api/ssh";
+import { Loader2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { sshService, type SSHCapabilities, type SSHConfig } from "@/lib/api/ssh";
+import { sshProblem, type SSHRanges } from "@/lib/api/ssh-save-ops";
+import { caughtMessage } from "@/lib/api-error";
 import { SSHAlgorithmSelect } from "./SSHAlgorithmSelect";
+import { useSSHProblemMessage } from "./ssh-form";
+import { listEditor } from "@/lib/multi-value-pending";
 
 interface SSHAlgorithmsModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   config: SSHConfig;
   capabilities: SSHCapabilities;
+  ranges: SSHRanges;
   onSuccess: () => void;
 }
 
@@ -30,11 +35,13 @@ export function SSHAlgorithmsModal({
   onOpenChange,
   config,
   capabilities,
+  ranges,
   onSuccess,
 }: SSHAlgorithmsModalProps) {
   const t = useTranslations("ssh");
   const tc = useTranslations("common");
-  const f = capabilities.features;
+  const problemMessage = useSSHProblemMessage();
+  const values = capabilities.values;
 
   const [ciphers, setCiphers] = useState<string[]>(config.ciphers);
   const [macs, setMacs] = useState<string[]>(config.macs);
@@ -45,9 +52,14 @@ export function SSHAlgorithmsModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const editList = listEditor(() => setError(null));
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next && submitting) return;
+    onOpenChange(next);
+  };
+
   const handleSubmit = async () => {
-    setSubmitting(true);
-    setError(null);
     const next: SSHConfig = {
       ...config,
       ciphers,
@@ -56,80 +68,78 @@ export function SSHAlgorithmsModal({
       hostkey_algorithms: hostkeyAlgorithms,
       pubkey_accepted_algorithms: pubkeyAlgorithms,
     };
+    const problem = sshProblem(next, ranges);
+    if (problem) {
+      setError(problemMessage(problem));
+      return;
+    }
+    setSubmitting(true);
+    setError(null);
     try {
-      await sshService.updateConfig(config, next);
+      await sshService.updateConfig(config, next, capabilities);
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : tc("operationFailed"));
+      setError(caughtMessage(err, t("algorithms.saveFailed")));
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("content.cryptoAlgorithms")}</DialogTitle>
-          <DialogDescription>
-            {t("algorithms.description")}
-          </DialogDescription>
+          <DialogDescription>{t("algorithms.description")}</DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="max-h-[65vh] pr-4">
-          <div className="space-y-5 py-1">
-            <SSHAlgorithmSelect
-              label={t("content.ciphers")}
-              description={t("algorithms.ciphersHelp")}
-              options={f.cipher.values ?? []}
-              selected={ciphers}
-              onChange={setCiphers}
-            />
-            <Separator />
-            <SSHAlgorithmSelect
-              label="MACs"
-              description={t("algorithms.macsHelp")}
-              options={f.mac.values ?? []}
-              selected={macs}
-              onChange={setMacs}
-            />
-            <Separator />
-            <SSHAlgorithmSelect
-              label={t("content.keyExchange")}
-              description={t("algorithms.kexHelp")}
-              options={f.key_exchange.values ?? []}
-              selected={keyExchanges}
-              onChange={setKeyExchanges}
-            />
-            <Separator />
-            <SSHAlgorithmSelect
-              label={t("content.hostKeyAlgorithms")}
-              description={t("algorithms.hostKeyHelp")}
-              options={f.hostkey_algorithm.values ?? []}
-              selected={hostkeyAlgorithms}
-              onChange={setHostkeyAlgorithms}
-            />
-            <Separator />
-            <SSHAlgorithmSelect
-              label={t("content.pubkeyAlgorithms")}
-              description={t("algorithms.pubkeyHelp")}
-              options={f.pubkey_accepted_algorithm.values ?? []}
-              selected={pubkeyAlgorithms}
-              onChange={setPubkeyAlgorithms}
-            />
-          </div>
-        </ScrollArea>
+        <fieldset disabled={submitting} className="space-y-5 py-1 min-w-0">
+          <SSHAlgorithmSelect
+            label={t("content.ciphers")}
+            options={values.ciphers || []}
+            selected={ciphers}
+            onChange={editList(setCiphers)}
+            disabled={submitting}
+          />
+          <Separator />
+          <SSHAlgorithmSelect
+            label={t("content.macs")}
+            options={values.macs || []}
+            selected={macs}
+            onChange={editList(setMacs)}
+            disabled={submitting}
+          />
+          <Separator />
+          <SSHAlgorithmSelect
+            label={t("content.keyExchange")}
+            options={values.key_exchanges || []}
+            selected={keyExchanges}
+            onChange={editList(setKeyExchanges)}
+            disabled={submitting}
+          />
+          <Separator />
+          <SSHAlgorithmSelect
+            label={t("content.hostKeyAlgorithms")}
+            options={values.hostkey_algorithms || []}
+            selected={hostkeyAlgorithms}
+            onChange={editList(setHostkeyAlgorithms)}
+            disabled={submitting}
+          />
+          <Separator />
+          <SSHAlgorithmSelect
+            label={t("content.pubkeyAlgorithms")}
+            options={values.pubkey_accepted_algorithms || []}
+            selected={pubkeyAlgorithms}
+            onChange={editList(setPubkeyAlgorithms)}
+            disabled={submitting}
+          />
+        </fieldset>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="whitespace-pre-wrap">{error}</span>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={submitting}>
             {tc("cancel")}
           </Button>
           <Button onClick={handleSubmit} disabled={submitting}>

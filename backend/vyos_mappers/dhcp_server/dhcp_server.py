@@ -4,7 +4,7 @@ Commands both lab template trees have live on this class. A command only one
 version has lives on that version's subclass in ``dhcp_server_versions``.
 """
 from abc import abstractmethod
-from typing import Any, Dict, FrozenSet, List, Optional, Sequence, Tuple
+from typing import Any, Dict, FrozenSet, List, Sequence, Tuple
 from ..base import BaseFeatureMapper
 from .config_parse import parse_config as parse_dhcp_server_config
 from .dhcp_server_catalog import catalog_payload, delete_path, set_path
@@ -89,22 +89,27 @@ class DHCPServerMapper(BaseFeatureMapper):
         1.4 filters on ``origin``; 1.5 ignores it and returns every lease, so
         the router dedupes across the aliases.
         """
-        fields = "{ success data { result } }"
+        fields = "{ success errors op_mode_error { name message } data { result } }"
         parts = [
             f"  {alias}: ShowServerLeasesDhcp(data: {{key: $key, family: inet, state: all, origin: {alias}}}) {fields}"
             for alias in self.LEASE_LIST_ALIASES
         ]
         return "query ($key: String) {" + "".join(parts) + "}"
 
+    # ``op_mode_error.name`` of a lease read on a device with no DHCP server.
+    LEASE_READ_UNCONFIGURED = "UnconfiguredSubsystem"
+    # REST ``show dhcp server leases`` text on a device with no DHCP server.
+    LEASE_SHOW_UNCONFIGURED_TEXT = "DHCP server is not configured"
+    # First column header of the REST lease table.
+    LEASE_SHOW_HEADER = "IP Address"
+
     def lease_show_path(self) -> List[str]:
         """Op-mode path of ``show dhcp server leases``."""
         return ["dhcp", "server", "leases"]
 
     @abstractmethod
-    def lease_clear_request(
-        self, address: str, family: str, vrf: Optional[str]
-    ) -> Tuple[str, Dict[str, Any]]:
-        """GraphQL query and variables (without ``key``) that clear one lease."""
+    def lease_clear_request(self, address: str) -> Tuple[str, Dict[str, Any]]:
+        """GraphQL query and variables (without ``key``) that clear one IPv4 lease."""
 
     def failover_modes(self) -> List[str]:
         return ["active-active", "active-passive"]

@@ -12,62 +12,43 @@ export interface SelectOption {
 }
 
 export interface FieldSpec {
-  /** Base op name; the editor prefixes `set_`/`delete_`. e.g. "vrf_isis_net". */
+  /** Base op name; the editor prefixes `set_`/`delete_`. e.g. "vrf_dhcp_subnet_id". */
   op: string;
-  /** Override the delete op (when set/delete don't share a base, e.g. shared deletes). */
-  delOp?: string;
   /** Display label. */
   label: string;
   type: FieldType;
   /** Keys into the feature raw_config to read the current value/presence. */
   path: string[];
-  /** Fixed args inserted after the context and before the value (e.g. ["level-1"]). */
+  /** Fixed args inserted after the context and before the value (e.g. ["name-server"] for a DHCP option). */
   args?: string[];
   /** For `list` fields: the delete op clears the whole leaf (no per-value delete), so save = clear + re-add. */
   listClearAll?: boolean;
   /** Options for `select`. */
   options?: SelectOption[];
-  placeholder?: string;
-  help?: string;
-  /** Capability flag (capabilities.features[capability].supported) gating the field. */
-  capability?: string;
-  /** Only render this field when the current entity id is one of these values. */
-  entityIds?: string[];
-  /** The value is a router interface name: `text` renders a picker, `list` a multi-picker. */
+  /** The value of a `text` field is a router interface name: it renders a picker. */
   interface?: boolean;
 }
 
 export interface SectionSpec {
   title: string;
-  description?: string;
   fields: FieldSpec[];
 }
 
 /**
- * A named, repeatable entity (BGP neighbor, OSPF area, DHCP subnet, …).
- * Entities may nest a single child group (e.g. neighbor → address-family).
+ * A named, repeatable entity (DHCP subnet, DHCPv6 shared network, …).
+ * Entities may nest child groups (e.g. subnet → range).
  */
 export interface EntityGroupSpec {
-  /** Singular label, e.g. "Neighbor". */
+  /** Singular label, e.g. "Subnet". */
   label: string;
-  /** Optional plural display label for irregular plurals. */
-  pluralLabel?: string;
-  /** Key (or nested key path) into the parent raw_config holding the entity map, e.g. "neighbor" or ["authentication","md5","key-id"]. */
+  /** Key (or nested key path) into the parent raw_config holding the entity map, e.g. "subnet" or ["prefix-delegation","prefix"]. */
   rawKey: string | string[];
   /** Base op for creating/deleting an entity: set_<createOp> / delete_<createOp>. */
   createOp: string;
   /** Per-entity flat fields. */
   schema: SectionSpec[];
   /** Placeholder for the new-entity id input. */
-  idPlaceholder?: string;
-  /** When entity ids come from a fixed enum (e.g. address-family). */
-  fixedIds?: SelectOption[];
-  /** Entity ids are router interface names; the add control is an interface picker. */
-  interfaceIds?: boolean;
-  /** Fixed args that address this group (e.g. ["ipv4"] for redistribute IPv4), inserted before the entity id. */
-  args?: string[];
-  /** Optional nested entity groups (e.g. area → range + virtual-link). */
+  idPlaceholder: string;
+  /** Optional nested entity groups (e.g. subnet → range + static-mapping). */
   children?: EntityGroupSpec[];
-  /** Capability gate for the whole group. */
-  capability?: string;
 }

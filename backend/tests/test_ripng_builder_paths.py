@@ -8,6 +8,8 @@ import inspect
 
 import pytest
 
+from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
+from tests.value_check_rows import check_padded_number_reaches_the_path, check_trimmed_value_reaches_the_path
 from vyos_builders.ripng.ripng_batch_builder import RANGES, RipNgBatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.ripng import RipNgMapper
@@ -123,10 +125,13 @@ def test_every_lab_redistribute_source_has_metric_and_route_map_deletes(protocol
     ("set_network", ("2001:db8::1/48",)),
     ("set_network", ("2001:db8::",)),
     ("set_network", ("10.0.0.0/8",)),
+    ("set_network", ("::ffff:10.0.0.0/104",)),
     ("delete_network", ("2001:db8::1/48",)),
     ("set_aggregate_address", ("2001:db8::1/48",)),
+    ("set_aggregate_address", ("::ffff:10.0.0.0/104",)),
     ("delete_aggregate_address", ("not-a-prefix",)),
     ("set_route", ("2001:db8::1/64",)),
+    ("set_route", ("64:ff9b::192.0.2.0/120",)),
     ("delete_route", ("192.0.2.0/24",)),
     ("set_route_map", (".RM",)),
     ("set_route_map", ("RM 1",)),
@@ -134,19 +139,36 @@ def test_every_lab_redistribute_source_has_metric_and_route_map_deletes(protocol
     ("set_redistribute_route_map", ("bgp", "RM/1")),
     ("set_distribute_list_access_list_in", ("ACL 6",)),
     ("set_distribute_list_prefix_list_out", ("",)),
-    ("set_distribute_list_interface_access_list_out", ("eth0", "a,b")),
+    ("set_distribute_list_interface_access_list_out", ("eth0", "a\x07b")),
     ("set_distribute_list_interface_prefix_list_in", ("eth0", "P L")),
     ("set_redistribute", ("ospf",)),
     ("set_redistribute", ("ripng",)),
     ("delete_redistribute", ("rip",)),
     ("delete_redistribute_metric", ("isis",)),
     ("delete_redistribute_route_map", ("nhrp",)),
+    # Both labs refuse a quote in any value at set.
+    ("set_distribute_list_access_list_in", ("A'CL",)),
+    ("set_distribute_list_interface_access_list_out", ("eth0", 'A"CL')),
 ])
 def test_bad_value_raises_before_any_op(method, args):
     builder = RipNgBatchBuilder("1.5")
     with pytest.raises(ValueError):
         getattr(builder, method)(*args)
     assert builder.get_operations() == []
+
+
+def test_mapper_redistribute_getters_check_the_protocol():
+    """The mapper refuses a protocol the lab has no redistribute node for, in
+    the set and the delete getters, so the check does not depend on the caller."""
+    mapper = RipNgMapper("1.5")
+    getters = [name for name in dir(mapper) if name.startswith("get_redistribute")]
+    assert getters
+    for name in getters:
+        method = getattr(mapper, name)
+        extra = ["1"] * (len(inspect.signature(method).parameters) - 1)
+        with pytest.raises(ValueError, match="^redistribute ripng is not supported$"):
+            method("ripng", *extra)
+        assert method("bgp", *extra)[:4] == BASE + ["redistribute", "bgp"]
 
 
 @pytest.mark.parametrize("method,args", [
@@ -256,7 +278,7 @@ def test_prefix_with_zone_or_padded_length_is_rejected(method, prefix):
     assert builder.get_operations() == []
 
 
-@pytest.mark.parametrize("name", ["acl:6", "acl/6", "ACL.6", "acl#1"])
+@pytest.mark.parametrize("name", ["acl:6", "acl/6", "ACL.6", "acl#1", "a,b"])
 def test_access_list_name_is_free_text(name):
     builder = RipNgBatchBuilder("1.5")
     builder.set_distribute_list_access_list_in(name)
@@ -267,9 +289,43 @@ def test_access_list_name_is_free_text(name):
     ]
 
 
-@pytest.mark.parametrize("name", ["", " ", "a b", "a\tb", "a,b"])
-def test_access_list_name_rejects_blank_whitespace_and_comma(name):
+@pytest.mark.parametrize("name", ["", " ", "a b", "a\tb", "a\x00b", "a\x1bb", "a\x7fb"])
+def test_access_list_name_rejects_blank_whitespace_and_control_characters(name):
     builder = RipNgBatchBuilder("1.5")
-    with pytest.raises(ValueError, match="access-list name"):
+    with pytest.raises(ValueError, match="access-list6 name"):
         builder.set_distribute_list_access_list_out(name)
     assert builder.get_operations() == []
+
+
+
+@pytest.mark.parametrize("method,args,path", [
+    ("set_default_metric", (" 5 ",), ["default-metric", "5"]),
+    ("set_network", (" 2001:db8::/32 ",), ["network", P]),
+    ("set_route_map", (" RM ",), ["route-map", "RM"]),
+    ("set_distribute_list_access_list_in", (" ACL6 ",), DL + ["access-list", "in", "ACL6"]),
+    ("set_distribute_list_prefix_list_in", (" PL6 ",), DL + ["prefix-list", "in", "PL6"]),
+])
+def test_surrounding_whitespace_is_trimmed_before_the_shared_check(method, args, path):
+    check_trimmed_value_reaches_the_path(RipNgBatchBuilder("1.5"), method, args, BASE + path)
+
+
+INTERFACE_ROWS = interface_rows(RipNgBatchBuilder, CASES)
+
+
+@pytest.mark.parametrize(
+    "version, method, args, index", INTERFACE_ROWS, ids=[f"{row[0]}-{row[1]}-{row[3]}" for row in INTERFACE_ROWS]
+)
+def test_interface_name_is_checked_on_every_op(version, method, args, index):
+    check_interface_argument(RipNgBatchBuilder, version, method, args, index)
+
+
+def test_every_interface_op_is_in_the_interface_rows():
+    assert {row[1] for row in INTERFACE_ROWS} == interface_ops(RipNgBatchBuilder)
+
+
+@pytest.mark.parametrize("method, args", [
+    ("set_default_metric", ("01",)),
+    ("set_timers_update", ("030",)),
+])
+def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
+    check_padded_number_reaches_the_path(RipNgBatchBuilder("1.5"), method, args)

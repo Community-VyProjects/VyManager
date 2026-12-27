@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -15,49 +15,50 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { AlertCircle, Loader2, Plus, Trash2, Network } from "lucide-react";
-import {
-  ipsecService,
-  SiteToSitePeer,
-  IKEGroup,
-  ESPGroup,
-  IPSecCapabilities,
-} from "@/lib/api/ipsec";
-import { showService, InterfaceName } from "@/lib/api/show";
-import { pkiService } from "@/lib/api/pki";
+import { NamedListSelect } from "@/components/ui/named-list-select";
+import { NumberField } from "@/components/ui/number-field";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { InterfaceSelect } from "@/components/ui/interface-select";
-import { ApiError } from "@/lib/types/api";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { Loader2, Network, Plus, Trash2 } from "lucide-react";
+import { ipsecService, SiteToSitePeer, IPSecCapabilities } from "@/lib/api/ipsec";
+import {
+  emptyTunnelRow,
+  IPSEC_RANGES,
+  IPSEC_RSA,
+  IPSEC_X509,
+  nextFreeNumber,
+  s2sPeerDraft,
+  s2sPeerProblem,
+  type S2SPeerContext,
+  type S2SPeerDraft,
+  type S2STunnelRow,
+} from "@/lib/api/ipsec-save-ops";
+import { withPendingValue } from "@/lib/multi-value-pending";
+import { caughtMessage } from "@/lib/api-error";
+import { CaCheckboxList, usePkiPickLists } from "./PkiPickers";
 
 interface SiteToSiteModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   capabilities: IPSecCapabilities | null;
-  ikeGroups: IKEGroup[];
-  espGroups: ESPGroup[];
-  existingPeer: SiteToSitePeer | null;
+  ikeGroups: string[];
+  espGroups: string[];
+  /** The PPK ids the authentication PPKs define. */
   ppkIds: string[];
+  existingPeer: SiteToSitePeer | null;
+  /** Peer names and the IKE / ESP group leaves the save check reads. */
+  context: S2SPeerContext;
 }
 
-interface TunnelRow {
-  number: string;
-  esp_group: string;
-  local_prefix: string;
-  remote_prefix: string;
-  protocol: string;
-  disabled: boolean;
-  local_port: string;
-  remote_port: string;
-  priority: string;
-}
+/** A tunnel row with the text typed in its prefix add boxes. */
+type TunnelForm = S2STunnelRow & { pendingLocal: string; pendingRemote: string };
 
+/** A VTI binds `vti` interfaces only. */
+const VTI_PREFIX = "vti";
+
+/** Mounted with a fresh key on every open, so the fields start from the peer on screen. */
 export function SiteToSiteModal({
   open,
   onOpenChange,
@@ -65,255 +66,100 @@ export function SiteToSiteModal({
   capabilities,
   ikeGroups,
   espGroups,
-  existingPeer,
   ppkIds,
+  existingPeer,
+  context,
 }: SiteToSiteModalProps) {
   const t = useTranslations("ipsec");
   const tc = useTranslations("common");
   const isEdit = !!existingPeer;
-
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [ikeGroup, setIkeGroup] = useState("");
-  const [defaultEspGroup, setDefaultEspGroup] = useState("");
-  const [localAddress, setLocalAddress] = useState("");
-  const [remoteAddresses, setRemoteAddresses] = useState("");
-  const [connectionType, setConnectionType] = useState("initiate");
-  const [dhcpInterface, setDhcpInterface] = useState("");
-  const [forceUdp, setForceUdp] = useState(false);
-  const [disabled, setDisabled] = useState(false);
-  const [ikev2Reauth, setIkev2Reauth] = useState("");
-  const [replayWindow, setReplayWindow] = useState("");
-  const [virtualAddresses, setVirtualAddresses] = useState("");
-  const [unique, setUnique] = useState("");
-  const [childless, setChildless] = useState("");
-
-  // Auth
-  const [authMode, setAuthMode] = useState("pre-shared-secret");
-  const [authLocalId, setAuthLocalId] = useState("");
-  const [authRemoteId, setAuthRemoteId] = useState("");
-  const [useX509Id, setUseX509Id] = useState(false);
-  const [caCerts, setCaCerts] = useState<string[]>([]);
-  const [authX509Cert, setAuthX509Cert] = useState("");
-  const [authX509Passphrase, setAuthX509Passphrase] = useState("");
-  const [authRsaLocalKey, setAuthRsaLocalKey] = useState("");
-  const [authRsaRemoteKey, setAuthRsaRemoteKey] = useState("");
-  const [authRsaPassphrase, setAuthRsaPassphrase] = useState("");
-  const [ppkId, setPpkId] = useState("");
-  const [ppkRequired, setPpkRequired] = useState(false);
-  const [pkiCas, setPkiCas] = useState<string[]>([]);
-  const [pkiCerts, setPkiCerts] = useState<string[]>([]);
-  const [pkiKeys, setPkiKeys] = useState<string[]>([]);
-
-  // Tunnels
-  const [tunnels, setTunnels] = useState<TunnelRow[]>([]);
-
-  // VTI
-  const [vtiBind, setVtiBind] = useState("");
-  const [vtiEspGroup, setVtiEspGroup] = useState("");
-  const [vtiTsLocalPrefix, setVtiTsLocalPrefix] = useState("");
-  const [vtiTsRemotePrefix, setVtiTsRemotePrefix] = useState("");
-
-  const [allInterfaces, setAllInterfaces] = useState<InterfaceName[]>([]);
+  const s2s = capabilities?.features.site_to_site;
+  // Required leaves load as stored; the optional passphrases load as the mask (unchanged keeps them).
+  const [draft, setDraft] = useState<S2SPeerDraft>(() => s2sPeerDraft(existingPeer));
+  const [tunnels, setTunnels] = useState<TunnelForm[]>(() =>
+    s2sPeerDraft(existingPeer).tunnels.map((row) => ({ ...row, pendingLocal: "", pendingRemote: "" })));
+  const [pendingRemote, setPendingRemote] = useState("");
+  const [pendingVirtual, setPendingVirtual] = useState("");
+  const [pendingTsLocal, setPendingTsLocal] = useState("");
+  const [pendingTsRemote, setPendingTsRemote] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { pki, pkiError } = usePkiPickLists(open);
 
-  useEffect(() => {
-    showService.getAllInterfaces().then((res) => setAllInterfaces(res.interfaces)).catch(() => {});
-    pkiService.getConfig().then((cfg) => {
-      setPkiCas((cfg.ca || []).map((item) => item.name));
-      setPkiCerts((cfg.certificates || []).map((item) => item.name));
-      setPkiKeys((cfg.key_pairs || []).map((item) => item.name));
-    }).catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    if (open) {
-      if (existingPeer) {
-        setName(existingPeer.name);
-        setDescription(existingPeer.description || "");
-        setIkeGroup(existingPeer.ike_group || "");
-        setDefaultEspGroup(existingPeer.default_esp_group || "");
-        setLocalAddress(existingPeer.local_address || "");
-        setRemoteAddresses((existingPeer.remote_address || []).join(", "));
-        setConnectionType(existingPeer.connection_type || "");
-        setDhcpInterface(existingPeer.dhcp_interface || "");
-        setForceUdp(existingPeer.force_udp_encapsulation || false);
-        setDisabled(existingPeer.disabled || false);
-        setIkev2Reauth(existingPeer.ikev2_reauth || "");
-        setReplayWindow(existingPeer.replay_window || "");
-        setVirtualAddresses((existingPeer.virtual_address || []).join(", "));
-        setUnique(existingPeer.unique || "");
-        setChildless(existingPeer.childless || "");
-        const auth = existingPeer.authentication;
-        setAuthMode(auth?.mode || "pre-shared-secret");
-        setAuthLocalId(auth?.local_id || "");
-        setAuthRemoteId(auth?.remote_id || "");
-        setPpkId(auth?.ppk_id || "");
-        setPpkRequired(auth?.ppk_required || false);
-        setUseX509Id(auth?.use_x509_id || false);
-        setCaCerts(auth?.x509?.ca_certificate || []);
-        setAuthX509Cert(auth?.x509?.certificate || "");
-        setAuthX509Passphrase(auth?.x509?.passphrase || "");
-        setAuthRsaLocalKey(auth?.rsa?.local_key || "");
-        setAuthRsaRemoteKey(auth?.rsa?.remote_key || "");
-        setAuthRsaPassphrase(auth?.rsa?.passphrase || "");
-        setTunnels(
-          existingPeer.tunnels.map((t) => ({
-            number: t.number,
-            esp_group: t.esp_group || "",
-            local_prefix: (t.local_prefix || []).join(", "),
-            remote_prefix: (t.remote_prefix || []).join(", "),
-            protocol: t.protocol || "",
-            disabled: t.disabled || false,
-            local_port: t.local_port || "",
-            remote_port: t.remote_port || "",
-            priority: t.priority || "",
-          }))
-        );
-        const vti = existingPeer.vti;
-        setVtiBind(vti?.bind || "");
-        setVtiEspGroup(vti?.esp_group || "");
-        setVtiTsLocalPrefix((vti?.traffic_selector?.local_prefix || []).join(", "));
-        setVtiTsRemotePrefix((vti?.traffic_selector?.remote_prefix || []).join(", "));
-      } else {
-        setName("");
-        setDescription("");
-        setIkeGroup("");
-        setDefaultEspGroup("");
-        setLocalAddress("");
-        setRemoteAddresses("");
-        setConnectionType("");
-        setDhcpInterface("");
-        setForceUdp(false);
-        setDisabled(false);
-        setIkev2Reauth("");
-        setReplayWindow("");
-        setVirtualAddresses("");
-        setUnique("");
-        setChildless("");
-        setAuthMode("pre-shared-secret");
-        setAuthLocalId("");
-        setAuthRemoteId("");
-        setPpkId("");
-        setPpkRequired(false);
-        setUseX509Id(false);
-        setCaCerts([]);
-        setAuthX509Cert("");
-        setAuthX509Passphrase("");
-        setAuthRsaLocalKey("");
-        setAuthRsaRemoteKey("");
-        setAuthRsaPassphrase("");
-        setTunnels([]);
-        setVtiBind("");
-        setVtiEspGroup("");
-        setVtiTsLocalPrefix("");
-        setVtiTsRemotePrefix("");
-      }
-      setError(null);
-    }
-  }, [open, existingPeer]);
-
+  const update = (patch: Partial<S2SPeerDraft>) => setDraft((current) => ({ ...current, ...patch }));
+  // Rows are keyed by their number: it is assigned when the row is added and not editable.
+  const updateTunnel = (number: string, patch: Partial<TunnelForm>) =>
+    setTunnels((rows) => rows.map((row) => (row.number === number ? { ...row, ...patch } : row)));
   const addTunnel = () => {
-    const nextNum = String(tunnels.length > 0 ? Math.max(...tunnels.map((t) => parseInt(t.number)), 0) + 1 : 0);
-    setTunnels([...tunnels, { number: nextNum, esp_group: "", local_prefix: "", remote_prefix: "", protocol: "", disabled: false, local_port: "", remote_port: "", priority: "" }]);
+    const number = nextFreeNumber(tunnels.map((row) => row.number),
+      (existingPeer?.tunnels ?? []).map((tunnel) => tunnel.number), IPSEC_RANGES.tunnel.min);
+    setTunnels((rows) => [...rows, { ...emptyTunnelRow(number), pendingLocal: "", pendingRemote: "" }]);
   };
+  const mode = draft.auth_mode.trim();
+  const bound = !!draft.vti_bind.trim();
 
-  const removeTunnel = (num: string) => {
-    setTunnels(tunnels.filter((t) => t.number !== num));
-  };
-
-  const updateTunnel = (num: string, field: keyof TunnelRow, value: string) => {
-    setTunnels(tunnels.map((t) => (t.number === num ? { ...t, [field]: value } : t)));
+  const handleOpenChange = (next: boolean) => {
+    if (!loading) onOpenChange(next);
   };
 
   const handleSubmit = async () => {
-    if (!name.trim()) { setError(t("s2sModal.peerNameRequired")); return; }
-    if (!ikeGroup) { setError(t("s2sModal.ikeGroupRequired")); return; }
-
+    const saved: S2SPeerDraft = {
+      ...draft,
+      remote_addresses: withPendingValue(draft.remote_addresses, pendingRemote),
+      virtual_addresses: withPendingValue(draft.virtual_addresses, pendingVirtual),
+      vti_local_prefixes: withPendingValue(draft.vti_local_prefixes, pendingTsLocal),
+      vti_remote_prefixes: withPendingValue(draft.vti_remote_prefixes, pendingTsRemote),
+      tunnels: tunnels.map(({ pendingLocal, pendingRemote: typedRemote, ...row }) => ({
+        ...row,
+        local_prefixes: withPendingValue(row.local_prefixes, pendingLocal),
+        remote_prefixes: withPendingValue(row.remote_prefixes, typedRemote),
+      })),
+    };
+    const issue = s2sPeerProblem(existingPeer, saved, context);
+    if (issue) {
+      const { problem, params } = issue;
+      const tunnel = (field: string) => tc("rowError", {
+        name: t("s2sModal.tunnelN", { number: params.number }),
+        error: tc("rangeError", { field, min: params.min, max: params.max }),
+      });
+      switch (problem) {
+        case "nameExists": setError(tc("alreadyConfigured", { name: params.name })); break;
+        case "descriptionTooLong": setError(t("modal.descriptionTooLong", params)); break;
+        case "localAddressInvalid": setError(t("modal.localAddressInvalid", params)); break;
+        case "localAddressRequired": setError(t("modal.localAddressRequired")); break;
+        case "ikeGroupRequired": setError(t("modal.ikeGroupRequired")); break;
+        case "ikev2Required": setError(t("modal.ikev2Required", params)); break;
+        case "virtualAddressInvalid": setError(t("modal.addressInvalid", params)); break;
+        case "replayWindowRange":
+          setError(tc("rangeError", { field: t("modal.replayWindow"), ...params }));
+          break;
+        case "caRequired": setError(t("modal.caRequired")); break;
+        case "certificateRequired": setError(t("modal.certificateRequired")); break;
+        case "passphraseIsMask": setError(t("modal.passphraseIsMask")); break;
+        case "prefixInvalid": setError(t("modal.prefixInvalid", params)); break;
+        case "tunnelRange": setError(tunnel(t("s2sModal.tunnelNumber"))); break;
+        case "tunnelLocalPortRange": setError(tunnel(t("modal.localPort"))); break;
+        case "tunnelRemotePortRange": setError(tunnel(t("s2sModal.remotePort"))); break;
+        case "tunnelPriorityRange": setError(tunnel(t("s2sModal.priority"))); break;
+        default: setError(t(`s2sModal.${problem}`, params));
+      }
+      return;
+    }
     setLoading(true);
     setError(null);
-
     try {
-      const remoteAddrs = remoteAddresses.split(",").map((a) => a.trim()).filter(Boolean);
-
-      const tunnelConfigs = tunnels.map((t) => {
-        const localPrefixes = t.local_prefix.split(",").map((p) => p.trim()).filter(Boolean);
-        const remotePrefixes = t.remote_prefix.split(",").map((p) => p.trim()).filter(Boolean);
-        return {
-          number: t.number,
-          esp_group: t.esp_group || undefined,
-          local_prefix: localPrefixes.length > 0 ? localPrefixes : undefined,
-          remote_prefix: remotePrefixes.length > 0 ? remotePrefixes : undefined,
-          protocol: t.protocol || undefined,
-          disabled: t.disabled,
-          local_port: t.local_port || undefined,
-          remote_port: t.remote_port || undefined,
-          priority: t.priority || undefined,
-        };
-      });
-
-      const payload = {
-        ike_group: ikeGroup || undefined,
-        default_esp_group: defaultEspGroup || undefined,
-        local_address: localAddress || undefined,
-        remote_addresses: remoteAddrs.length > 0 ? remoteAddrs : undefined,
-        description: description || undefined,
-        connection_type: connectionType || undefined,
-        dhcp_interface: dhcpInterface || undefined,
-        auth_mode: authMode || undefined,
-        auth_local_id: authLocalId || undefined,
-        auth_remote_id: authRemoteId || undefined,
-        auth_ppk_id: capabilities?.features.site_to_site.ppk ? (ppkId || undefined) : undefined,
-        auth_ppk_required: capabilities?.features.site_to_site.ppk ? ppkRequired : undefined,
-        auth_x509_ca_certs: authMode === "x509" ? caCerts : undefined,
-        auth_x509_cert: authMode === "x509" ? (authX509Cert || undefined) : undefined,
-        auth_x509_passphrase: authMode === "x509" ? (authX509Passphrase || undefined) : undefined,
-        auth_rsa_local_key: authMode === "rsa" ? (authRsaLocalKey || undefined) : undefined,
-        auth_rsa_remote_key: authMode === "rsa" ? (authRsaRemoteKey || undefined) : undefined,
-        auth_rsa_passphrase: authMode === "rsa" ? (authRsaPassphrase || undefined) : undefined,
-        force_udp_encapsulation: forceUdp,
-        disabled,
-        ikev2_reauth: ikev2Reauth || undefined,
-        replay_window: replayWindow || undefined,
-        virtual_addresses: virtualAddresses.split(",").map((a) => a.trim()).filter(Boolean),
-        use_x509_id: authMode === "x509" ? useX509Id : false,
-        unique: capabilities?.features.site_to_site.unique ? (unique || undefined) : undefined,
-        childless: capabilities?.features.site_to_site.childless ? (childless || undefined) : undefined,
-        vti_bind: vtiBind || undefined,
-        vti_esp_group: vtiBind ? (vtiEspGroup || undefined) : undefined,
-        vti_ts_local_prefix: vtiBind
-          ? (vtiTsLocalPrefix.split(",").map((p) => p.trim()).filter(Boolean) || undefined)
-          : undefined,
-        vti_ts_remote_prefix: vtiBind
-          ? (vtiTsRemotePrefix.split(",").map((p) => p.trim()).filter(Boolean) || undefined)
-          : undefined,
-        tunnels: tunnelConfigs.length > 0 ? tunnelConfigs : undefined,
-      };
-      const result = isEdit && existingPeer
-        ? await ipsecService.updateS2SPeer(existingPeer.name, payload, existingPeer)
-        : await ipsecService.createS2SPeer(name.trim(), payload);
-
-      if (!result.success) {
-        setError(result.error || t("s2sModal.createFailed"));
-        setLoading(false);
-        return;
-      }
-
+      await ipsecService.saveS2SPeer(existingPeer, saved);
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("s2sModal.saveFailed"));
+      setError(caughtMessage(err, t("s2sModal.saveFailed")));
     } finally {
       setLoading(false);
     }
   };
 
-  const connectionTypes = capabilities?.features.site_to_site.connection_types || [];
-  const s2s = capabilities?.features.site_to_site;
-
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -323,358 +169,474 @@ export function SiteToSiteModal({
           <DialogDescription>{t("s2sModal.description")}</DialogDescription>
         </DialogHeader>
 
-        <Tabs defaultValue="general" className="w-full">
-          <TabsList className="grid w-full grid-cols-4">
-            <TabsTrigger value="general">{t("s2sModal.general")}</TabsTrigger>
-            <TabsTrigger value="auth">{t("page.tabs.authentication")}</TabsTrigger>
-            <TabsTrigger value="tunnels">{t("page.s2s.tunnels")}</TabsTrigger>
-            <TabsTrigger value="vti">VTI</TabsTrigger>
-          </TabsList>
+        <FormErrorLine message={pkiError} />
 
-          <TabsContent value="general" className="space-y-4 mt-4">
-            <div className="space-y-2">
-              <Label>{t("s2sModal.peerName")}</Label>
-              <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="peer-1" disabled={isEdit} />
-            </div>
-            <div className="space-y-2">
-              <Label>{tc("description")}</Label>
-              <Input value={description} onChange={(e) => setDescription(e.target.value)} placeholder={t("s2sModal.descriptionPlaceholder")} />
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label>{t("s2sModal.ikeGroupLabel")}</Label>
-                <Select value={ikeGroup} onValueChange={setIkeGroup}>
-                  <SelectTrigger><SelectValue placeholder={t("modal.select")} /></SelectTrigger>
-                  <SelectContent>
-                    {ikeGroups.map((g) => <SelectItem key={g.name} value={g.name}>{g.name}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label>{t("s2sModal.defaultEspGroup")}</Label>
-                <Select value={defaultEspGroup || "_none"} onValueChange={(v) => setDefaultEspGroup(v === "_none" ? "" : v)}>
-                  <SelectTrigger><SelectValue placeholder={t("modal.select")} /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="_none">{tc("none")}</SelectItem>
-                    {espGroups.map((g) => <SelectItem key={g.name} value={g.name}>{g.name}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label>{t("page.ra.localAddress")}</Label>
-                <Input value={localAddress} onChange={(e) => setLocalAddress(e.target.value)} placeholder={t("s2sModal.localAddressPlaceholder")} />
-              </div>
-              <div className="space-y-2">
-                <Label>{t("s2sModal.remoteAddresses")}</Label>
-                <Input value={remoteAddresses} onChange={(e) => setRemoteAddresses(e.target.value)} placeholder="203.0.113.1" />
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label>{t("s2sModal.connectionType")}</Label>
-                <Select value={connectionType || "_none"} onValueChange={(v) => setConnectionType(v === "_none" ? "" : v)}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="_none">{tc("default")}</SelectItem>
-                    {connectionTypes.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label>{t("s2sModal.dhcpInterface")}</Label>
-                <InterfaceSelect
-                  value={dhcpInterface || "_none"}
-                  onValueChange={(v) => setDhcpInterface(v === "_none" ? "" : v)}
-                  interfaces={allInterfaces}
-                  noneOption={{ label: tc("none"), value: "_none" }}
-                  placeholder={tc("none")}
-                />
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <Checkbox id="forceUdp" checked={forceUdp} onCheckedChange={(c) => setForceUdp(c === true)} />
-              <Label htmlFor="forceUdp" className="cursor-pointer text-sm">{t("s2sModal.forceUdp")}</Label>
-            </div>
-            <div className="flex items-center gap-2">
-              <Checkbox id="peerDisable" checked={disabled} onCheckedChange={(c) => setDisabled(c === true)} />
-              <Label htmlFor="peerDisable" className="cursor-pointer text-sm">{tc("disabled")}</Label>
-            </div>
-            <div className="space-y-2">
-              <Label>{t("s2sModal.ikev2Reauth")}</Label>
-              <Select value={ikev2Reauth || "_none"} onValueChange={(v) => setIkev2Reauth(v === "_none" ? "" : v)}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="_none">{tc("default")}</SelectItem>
-                  {(s2s?.ikev2_reauth_values || []).map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label>{t("s2sModal.replayWindow")}</Label>
-                <Input value={replayWindow} onChange={(e) => setReplayWindow(e.target.value)} />
-              </div>
-              <div className="space-y-2">
-                <Label>{t("s2sModal.virtualAddress")}</Label>
-                <Input value={virtualAddresses} onChange={(e) => setVirtualAddresses(e.target.value)} />
-              </div>
-            </div>
-            {s2s?.unique && (
-              <div className="space-y-2">
-                <Label>{t("s2sModal.unique")}</Label>
-                <Select value={unique || "_none"} onValueChange={(v) => setUnique(v === "_none" ? "" : v)}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="_none">{tc("default")}</SelectItem>
-                    {(s2s.unique_values || []).map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
-            {s2s?.childless && (
-              <div className="space-y-2">
-                <Label>{t("s2sModal.childless")}</Label>
-                <Select value={childless || "_none"} onValueChange={(v) => setChildless(v === "_none" ? "" : v)}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="_none">{tc("default")}</SelectItem>
-                    {(s2s.childless_values || []).map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
-          </TabsContent>
+        <form noValidate onSubmit={(e) => e.preventDefault()}>
+          <fieldset disabled={loading}>
+            <Tabs defaultValue="general" className="w-full">
+              <TabsList className="grid w-full grid-cols-4">
+                <TabsTrigger value="general">{t("s2sModal.general")}</TabsTrigger>
+                <TabsTrigger value="auth">{t("page.tabs.authentication")}</TabsTrigger>
+                <TabsTrigger value="tunnels">{t("page.s2s.tunnels")}</TabsTrigger>
+                <TabsTrigger value="vti">{t("page.s2s.vti")}</TabsTrigger>
+              </TabsList>
 
-          <TabsContent value="auth" className="space-y-4 mt-4">
-            <div className="space-y-2">
-              <Label>{t("s2sModal.authMode")}</Label>
-              <Select value={authMode} onValueChange={setAuthMode}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {(capabilities?.features.site_to_site.auth_modes || []).map((value) => (
-                    <SelectItem key={value} value={value}>{value}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label>{t("modal.localId")}</Label>
-                <Input value={authLocalId} onChange={(e) => setAuthLocalId(e.target.value)} placeholder="@local-id" />
-              </div>
-              <div className="space-y-2">
-                <Label>{t("s2sModal.remoteId")}</Label>
-                <Input value={authRemoteId} onChange={(e) => setAuthRemoteId(e.target.value)} placeholder="@remote-id" />
-              </div>
-            </div>
-            {s2s?.ppk && (
-              <div className="grid grid-cols-2 gap-4">
+              <TabsContent value="general" className="space-y-4 mt-4">
                 <div className="space-y-2">
-                  <Label>{t("s2sModal.ppk")}</Label>
-                  <Select value={ppkId || "_none"} onValueChange={(v) => setPpkId(v === "_none" ? "" : v)}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="_none">{tc("none")}</SelectItem>
-                      {Array.from(new Set([...ppkIds, ...(ppkId ? [ppkId] : [])])).map((id) => <SelectItem key={id} value={id}>{id}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="flex items-center gap-2 pt-7">
-                  <Checkbox id="ppkRequired" checked={ppkRequired} onCheckedChange={(c) => setPpkRequired(c === true)} />
-                  <Label htmlFor="ppkRequired" className="cursor-pointer text-sm">{t("s2sModal.ppkRequired")}</Label>
-                </div>
-              </div>
-            )}
-            {authMode === "x509" && (
-              <>
-                <div className="flex items-center gap-2">
-                  <Checkbox id="useX509Id" checked={useX509Id} onCheckedChange={(c) => setUseX509Id(c === true)} />
-                  <Label htmlFor="useX509Id" className="cursor-pointer text-sm">{t("s2sModal.useX509Id")}</Label>
+                  <Label htmlFor="s2s-name">{t("s2sModal.peerName")}</Label>
+                  <Input
+                    id="s2s-name"
+                    value={draft.name}
+                    onChange={(e) => update({ name: e.target.value })}
+                    placeholder={t("modal.examplePlaceholder", { example: "peer-1" })}
+                    disabled={isEdit}
+                  />
                 </div>
                 <div className="space-y-2">
-                  <Label>{t("modal.caCertificate")}</Label>
-                  <div className="grid grid-cols-2 gap-2 rounded-md border p-3">
-                    {pkiCas.map((name) => (
-                      <label key={name} className="flex items-center gap-2 text-sm">
-                        <Checkbox
-                          checked={caCerts.includes(name)}
-                          onCheckedChange={(v) => setCaCerts(v ? [...caCerts, name] : caCerts.filter((item) => item !== name))}
-                        />
-                        <span>{name}</span>
-                      </label>
-                    ))}
-                  </div>
+                  <Label htmlFor="s2s-description">{tc("description")}</Label>
+                  <Input
+                    id="s2s-description"
+                    value={draft.description}
+                    onChange={(e) => update({ description: e.target.value })}
+                    placeholder={t("modal.examplePlaceholder", { example: t("s2sModal.descriptionExample") })}
+                  />
                 </div>
-                <div className="space-y-2">
-                  <Label>{t("modal.certificate")}</Label>
-                  <Select value={authX509Cert || "_none"} onValueChange={(v) => setAuthX509Cert(v === "_none" ? "" : v)}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="_none">{tc("none")}</SelectItem>
-                      {pkiCerts.map((name) => <SelectItem key={name} value={name}>{name}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-2">
-                  <Label>{t("s2sModal.passphraseOptional")}</Label>
-                  <Input type="password" value={authX509Passphrase} onChange={(e) => setAuthX509Passphrase(e.target.value)} />
-                </div>
-              </>
-            )}
-            {authMode === "rsa" && (
-              <>
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-2">
-                    <Label>{t("s2sModal.localKey")}</Label>
-                    <Select value={authRsaLocalKey || "_none"} onValueChange={(v) => setAuthRsaLocalKey(v === "_none" ? "" : v)}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="_none">{tc("none")}</SelectItem>
-                        {pkiKeys.map((name) => <SelectItem key={name} value={name}>{name}</SelectItem>)}
-                      </SelectContent>
-                    </Select>
+                    <Label htmlFor="s2s-ike-group">{t("page.ikeGroup")}</Label>
+                    <NamedListSelect
+                      id="s2s-ike-group"
+                      value={draft.ike_group}
+                      names={ikeGroups}
+                      onValueChange={(ike_group) => update({ ike_group })}
+                      disabled={loading}
+                    />
                   </div>
                   <div className="space-y-2">
-                    <Label>{t("s2sModal.remoteKey")}</Label>
-                    <Select value={authRsaRemoteKey || "_none"} onValueChange={(v) => setAuthRsaRemoteKey(v === "_none" ? "" : v)}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="_none">{tc("none")}</SelectItem>
-                        {pkiKeys.map((name) => <SelectItem key={name} value={name}>{name}</SelectItem>)}
-                      </SelectContent>
-                    </Select>
+                    <Label htmlFor="s2s-default-esp-group">{t("s2sModal.defaultEspGroup")}</Label>
+                    <NamedListSelect
+                      id="s2s-default-esp-group"
+                      value={draft.default_esp_group}
+                      names={espGroups}
+                      onValueChange={(default_esp_group) => update({ default_esp_group })}
+                      disabled={loading}
+                    />
                   </div>
                 </div>
-                <div className="space-y-2">
-                  <Label>{t("s2sModal.passphraseOptional")}</Label>
-                  <Input type="password" value={authRsaPassphrase} onChange={(e) => setAuthRsaPassphrase(e.target.value)} />
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="s2s-local-address">{t("page.ra.localAddress")}</Label>
+                    <Input
+                      id="s2s-local-address"
+                      value={draft.local_address}
+                      onChange={(e) => update({ local_address: e.target.value })}
+                      placeholder={t("modal.localAddressPlaceholder")}
+                      className="font-mono"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="s2s-dhcp-interface">{t("page.settings.dhcpInterface")}</Label>
+                    <InterfaceSelect
+                      id="s2s-dhcp-interface"
+                      value={draft.dhcp_interface}
+                      onValueChange={(dhcp_interface) => update({ dhcp_interface })}
+                      noneOption={{ label: tc("none"), value: "" }}
+                      disabled={loading}
+                    />
+                  </div>
                 </div>
-              </>
-            )}
-          </TabsContent>
-
-          <TabsContent value="tunnels" className="space-y-4 mt-4">
-            <div className="flex items-center justify-between">
-              <Label className="text-sm font-medium">{t("page.s2s.tunnels")}</Label>
-              <Button type="button" variant="outline" size="sm" onClick={addTunnel}>
-                <Plus className="h-4 w-4 mr-1" /> {t("s2sModal.addTunnel")}
-              </Button>
-            </div>
-            {tunnels.length === 0 ? (
-              <div className="text-center py-8 text-muted-foreground text-sm">
-                {t("s2sModal.noTunnels")}
-              </div>
-            ) : (
-              tunnels.map((tun) => (
-                <div key={tun.number} className="rounded-lg border p-4 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm font-medium">{t("s2sModal.tunnelN", { number: tun.number })}</span>
-                    <Button type="button" variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:bg-destructive/10" onClick={() => removeTunnel(tun.number)}>
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
+                <MultiValueInput
+                  id="s2s-remote-addresses"
+                  label={t("s2sModal.remoteAddresses")}
+                  values={draft.remote_addresses}
+                  onChange={(remote_addresses) => update({ remote_addresses })}
+                  draft={pendingRemote}
+                  onDraftChange={setPendingRemote}
+                  placeholder={t("modal.examplePlaceholder", { example: "203.0.113.1" })}
+                  disabled={loading}
+                />
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="s2s-connection-type">{t("s2sModal.connectionType")}</Label>
+                    <NamedListSelect
+                      id="s2s-connection-type"
+                      value={draft.connection_type}
+                      names={s2s?.connection_types || []}
+                      onValueChange={(connection_type) => update({ connection_type })}
+                      noneLabel={tc("default")}
+                      disabled={loading}
+                    />
                   </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="space-y-1">
-                      <Label className="text-xs text-muted-foreground">{t("page.espGroup")}</Label>
-                      <Select value={tun.esp_group || "_none"} onValueChange={(v) => updateTunnel(tun.number, "esp_group", v === "_none" ? "" : v)}>
-                        <SelectTrigger className="h-9"><SelectValue placeholder={t("modal.select")} /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="_none">{tc("none")}</SelectItem>
-                          {espGroups.map((g) => <SelectItem key={g.name} value={g.name}>{g.name}</SelectItem>)}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs text-muted-foreground">{t("s2sModal.protocol")}</Label>
-                      <Select value={tun.protocol || "_none"} onValueChange={(v) => updateTunnel(tun.number, "protocol", v === "_none" ? "" : v)}>
-                        <SelectTrigger className="h-9"><SelectValue placeholder={t("s2sModal.any")} /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="_none">{t("s2sModal.any")}</SelectItem>
-                          {(s2s?.tunnel_protocols || []).map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}
-                        </SelectContent>
-                      </Select>
-                    </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="s2s-ikev2-reauth">{t("s2sModal.ikev2Reauth")}</Label>
+                    <NamedListSelect
+                      id="s2s-ikev2-reauth"
+                      value={draft.ikev2_reauth}
+                      names={s2s?.ikev2_reauth_values || []}
+                      onValueChange={(ikev2_reauth) => update({ ikev2_reauth })}
+                      noneLabel={tc("default")}
+                      disabled={loading}
+                    />
                   </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="space-y-1">
-                      <Label className="text-xs text-muted-foreground">{t("s2sModal.localPrefix")}</Label>
-                      <Input className="h-9" value={tun.local_prefix} onChange={(e) => updateTunnel(tun.number, "local_prefix", e.target.value)} placeholder="10.0.0.0/24" />
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs text-muted-foreground">{t("s2sModal.remotePrefix")}</Label>
-                      <Input className="h-9" value={tun.remote_prefix} onChange={(e) => updateTunnel(tun.number, "remote_prefix", e.target.value)} placeholder="10.1.0.0/24" />
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-3 gap-3">
-                    <div className="space-y-1">
-                      <Label className="text-xs text-muted-foreground">{t("s2sModal.localPort")}</Label>
-                      <Input className="h-9" value={tun.local_port} onChange={(e) => updateTunnel(tun.number, "local_port", e.target.value)} />
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs text-muted-foreground">{t("s2sModal.remotePort")}</Label>
-                      <Input className="h-9" value={tun.remote_port} onChange={(e) => updateTunnel(tun.number, "remote_port", e.target.value)} />
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs text-muted-foreground">{t("s2sModal.priority")}</Label>
-                      <Input className="h-9" value={tun.priority} onChange={(e) => updateTunnel(tun.number, "priority", e.target.value)} />
-                    </div>
+                </div>
+                <div className="flex gap-6">
+                  <div className="flex items-center gap-2">
+                    <Checkbox
+                      id="s2s-force-udp"
+                      checked={draft.force_udp_encapsulation}
+                      onCheckedChange={(c) => update({ force_udp_encapsulation: c === true })}
+                    />
+                    <Label htmlFor="s2s-force-udp" className="cursor-pointer text-sm">{t("s2sModal.forceUdp")}</Label>
                   </div>
                   <div className="flex items-center gap-2">
-                    <Checkbox id={`tun-disable-${tun.number}`} checked={tun.disabled} onCheckedChange={(c) => setTunnels(tunnels.map((row) => row.number === tun.number ? { ...row, disabled: c === true } : row))} />
-                    <Label htmlFor={`tun-disable-${tun.number}`} className="cursor-pointer text-sm">{tc("disabled")}</Label>
+                    <Checkbox id="s2s-disable" checked={draft.disabled} onCheckedChange={(c) => update({ disabled: c === true })} />
+                    <Label htmlFor="s2s-disable" className="cursor-pointer text-sm">{tc("disabled")}</Label>
                   </div>
                 </div>
-              ))
-            )}
-          </TabsContent>
-
-          <TabsContent value="vti" className="space-y-4 mt-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label>{t("s2sModal.boundInterface")}</Label>
-                <InterfaceSelect
-                  value={vtiBind || "_none"}
-                  onValueChange={(v) => setVtiBind(v === "_none" ? "" : v)}
-                  interfaces={allInterfaces.filter((iface) => iface.name.startsWith("vti"))}
-                  noneOption={{ label: tc("none"), value: "_none" }}
-                  placeholder={tc("none")}
+                <NumberField
+                  id="s2s-replay-window"
+                  label={t("modal.replayWindow")}
+                  value={draft.replay_window}
+                  onChange={(replay_window) => update({ replay_window })}
+                  range={IPSEC_RANGES.replayWindow}
                 />
-              </div>
-              <div className="space-y-2">
-                <Label>{t("page.espGroup")}</Label>
-                <Select value={vtiEspGroup || "_none"} onValueChange={(v) => setVtiEspGroup(v === "_none" ? "" : v)} disabled={!vtiBind}>
-                  <SelectTrigger><SelectValue placeholder={tc("default")} /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="_none">{tc("default")}</SelectItem>
-                    {espGroups.map((g) => <SelectItem key={g.name} value={g.name}>{g.name}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label>{t("s2sModal.tsLocalPrefix")}</Label>
-                <Input value={vtiTsLocalPrefix} onChange={(e) => setVtiTsLocalPrefix(e.target.value)} placeholder="0.0.0.0/0" disabled={!vtiBind} />
-              </div>
-              <div className="space-y-2">
-                <Label>{t("s2sModal.tsRemotePrefix")}</Label>
-                <Input value={vtiTsRemotePrefix} onChange={(e) => setVtiTsRemotePrefix(e.target.value)} placeholder="0.0.0.0/0" disabled={!vtiBind} />
-              </div>
-            </div>
-          </TabsContent>
-        </Tabs>
+                <MultiValueInput
+                  id="s2s-virtual-addresses"
+                  label={t("s2sModal.virtualAddress")}
+                  values={draft.virtual_addresses}
+                  onChange={(virtual_addresses) => update({ virtual_addresses })}
+                  draft={pendingVirtual}
+                  onDraftChange={setPendingVirtual}
+                  placeholder={t("modal.examplePlaceholder", { example: "0.0.0.0" })}
+                  disabled={loading}
+                />
+                {(s2s?.unique || s2s?.childless) && (
+                  <div className="grid grid-cols-2 gap-4">
+                    {s2s?.unique && (
+                      <div className="space-y-2">
+                        <Label htmlFor="s2s-unique">{t("modal.unique")}</Label>
+                        <NamedListSelect
+                          id="s2s-unique"
+                          value={draft.unique}
+                          names={s2s.unique_values || []}
+                          onValueChange={(unique) => update({ unique })}
+                          noneLabel={tc("default")}
+                          disabled={loading}
+                        />
+                      </div>
+                    )}
+                    {s2s?.childless && (
+                      <div className="space-y-2">
+                        <Label htmlFor="s2s-childless">{t("modal.childless")}</Label>
+                        <NamedListSelect
+                          id="s2s-childless"
+                          value={draft.childless}
+                          names={s2s.childless_values || []}
+                          onValueChange={(childless) => update({ childless })}
+                          noneLabel={tc("default")}
+                          disabled={loading}
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+              </TabsContent>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+              <TabsContent value="auth" className="space-y-4 mt-4">
+                <div className="space-y-2">
+                  <Label htmlFor="s2s-auth-mode">{t("modal.authMode")}</Label>
+                  <NamedListSelect
+                    id="s2s-auth-mode"
+                    value={draft.auth_mode}
+                    names={s2s?.auth_modes || []}
+                    onValueChange={(auth_mode) => update({ auth_mode })}
+                    disabled={loading}
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="s2s-local-id">{t("modal.localId")}</Label>
+                    <Input
+                      id="s2s-local-id"
+                      value={draft.local_id}
+                      onChange={(e) => update({ local_id: e.target.value })}
+                      placeholder={t("modal.examplePlaceholder", { example: "@local-id" })}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="s2s-remote-id">{t("s2sModal.remoteId")}</Label>
+                    <Input
+                      id="s2s-remote-id"
+                      value={draft.remote_id}
+                      onChange={(e) => update({ remote_id: e.target.value })}
+                      placeholder={t("modal.examplePlaceholder", { example: "@remote-id" })}
+                    />
+                  </div>
+                </div>
+                {s2s?.ppk && (
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="s2s-ppk-id">{t("modal.ppk")}</Label>
+                      <NamedListSelect
+                        id="s2s-ppk-id"
+                        value={draft.ppk_id}
+                        names={ppkIds}
+                        onValueChange={(ppk_id) => update({ ppk_id })}
+                        disabled={loading}
+                      />
+                    </div>
+                    <div className="flex items-center gap-2 pt-7">
+                      <Checkbox
+                        id="s2s-ppk-required"
+                        checked={draft.ppk_required}
+                        onCheckedChange={(c) => update({ ppk_required: c === true })}
+                      />
+                      <Label htmlFor="s2s-ppk-required" className="cursor-pointer text-sm">{t("modal.ppkRequired")}</Label>
+                    </div>
+                  </div>
+                )}
+                {mode === IPSEC_X509 && (
+                  <>
+                    <div className="flex items-center gap-2">
+                      <Checkbox
+                        id="s2s-use-x509-id"
+                        checked={draft.use_x509_id}
+                        onCheckedChange={(c) => update({ use_x509_id: c === true })}
+                      />
+                      <Label htmlFor="s2s-use-x509-id" className="cursor-pointer text-sm">{t("s2sModal.useX509Id")}</Label>
+                    </div>
+                    <CaCheckboxList
+                      idPrefix="s2s-ca"
+                      values={draft.ca_certificates}
+                      onChange={(ca_certificates) => update({ ca_certificates })}
+                      pki={pki}
+                    />
+                    <div className="space-y-2">
+                      <Label htmlFor="s2s-certificate">{t("modal.certificate")}</Label>
+                      <NamedListSelect
+                        id="s2s-certificate"
+                        value={draft.certificate}
+                        names={pki.certificates}
+                        onValueChange={(certificate) => update({ certificate })}
+                        disabled={loading}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="s2s-x509-passphrase">{t("modal.passphrase")}</Label>
+                      <Input
+                        id="s2s-x509-passphrase"
+                        type="password"
+                        autoComplete="new-password"
+                        value={draft.x509_passphrase}
+                        onChange={(e) => update({ x509_passphrase: e.target.value })}
+                      />
+                    </div>
+                  </>
+                )}
+                {mode === IPSEC_RSA && (
+                  <>
+                    <div className="grid grid-cols-2 gap-4">
+                      <div className="space-y-2">
+                        <Label htmlFor="s2s-rsa-local-key">{t("s2sModal.localKey")}</Label>
+                        <NamedListSelect
+                          id="s2s-rsa-local-key"
+                          value={draft.rsa_local_key}
+                          names={pki.privateKeys}
+                          onValueChange={(rsa_local_key) => update({ rsa_local_key })}
+                          disabled={loading}
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="s2s-rsa-remote-key">{t("s2sModal.remoteKey")}</Label>
+                        <NamedListSelect
+                          id="s2s-rsa-remote-key"
+                          value={draft.rsa_remote_key}
+                          names={pki.publicKeys}
+                          onValueChange={(rsa_remote_key) => update({ rsa_remote_key })}
+                          disabled={loading}
+                        />
+                      </div>
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="s2s-rsa-passphrase">{t("modal.passphrase")}</Label>
+                      <Input
+                        id="s2s-rsa-passphrase"
+                        type="password"
+                        autoComplete="new-password"
+                        value={draft.rsa_passphrase}
+                        onChange={(e) => update({ rsa_passphrase: e.target.value })}
+                      />
+                    </div>
+                  </>
+                )}
+              </TabsContent>
+
+              <TabsContent value="tunnels" className="space-y-4 mt-4">
+                <div className="flex items-center justify-between">
+                  <p className="text-sm font-medium">{t("page.s2s.tunnels")}</p>
+                  <Button type="button" variant="outline" size="sm" onClick={addTunnel}>
+                    <Plus className="h-4 w-4 mr-1" /> {t("s2sModal.addTunnel")}
+                  </Button>
+                </div>
+                {tunnels.length === 0 ? (
+                  <div className="text-center py-8 text-muted-foreground text-sm">{t("s2sModal.noTunnels")}</div>
+                ) : (
+                  tunnels.map((tun) => {
+                    const label = t("s2sModal.tunnelN", { number: tun.number });
+                    return (
+                      <div key={tun.number} className="rounded-lg border p-4 space-y-3">
+                        <div className="flex items-center justify-between">
+                          <span className="text-sm font-medium">{label}</span>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-destructive hover:bg-destructive/10"
+                            aria-label={tc("removeValue", { value: label })}
+                            onClick={() => setTunnels((rows) => rows.filter((row) => row.number !== tun.number))}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </div>
+                        <div className="grid grid-cols-2 gap-3">
+                          <div className="space-y-2">
+                            <Label htmlFor={`s2s-tunnel-${tun.number}-esp`}>{t("page.espGroup")}</Label>
+                            <NamedListSelect
+                              id={`s2s-tunnel-${tun.number}-esp`}
+                              value={tun.esp_group}
+                              names={espGroups}
+                              onValueChange={(esp_group) => updateTunnel(tun.number, { esp_group })}
+                              noneLabel={t("s2sModal.defaultEspGroup")}
+                              disabled={loading}
+                            />
+                          </div>
+                          <div className="space-y-2">
+                            <Label htmlFor={`s2s-tunnel-${tun.number}-protocol`}>{t("s2sModal.protocol")}</Label>
+                            <NamedListSelect
+                              id={`s2s-tunnel-${tun.number}-protocol`}
+                              value={tun.protocol}
+                              names={s2s?.tunnel_protocols || []}
+                              onValueChange={(protocol) => updateTunnel(tun.number, { protocol })}
+                              noneLabel={t("s2sModal.any")}
+                              disabled={loading}
+                            />
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-2 gap-3">
+                          <MultiValueInput
+                            id={`s2s-tunnel-${tun.number}-local-prefix`}
+                            label={t("modal.localPrefix")}
+                            values={tun.local_prefixes}
+                            onChange={(local_prefixes) => updateTunnel(tun.number, { local_prefixes })}
+                            draft={tun.pendingLocal}
+                            onDraftChange={(pendingLocal) => updateTunnel(tun.number, { pendingLocal })}
+                            placeholder={t("modal.examplePlaceholder", { example: "10.0.0.0/24" })}
+                            disabled={loading}
+                          />
+                          <MultiValueInput
+                            id={`s2s-tunnel-${tun.number}-remote-prefix`}
+                            label={t("s2sModal.remotePrefix")}
+                            values={tun.remote_prefixes}
+                            onChange={(remote_prefixes) => updateTunnel(tun.number, { remote_prefixes })}
+                            draft={tun.pendingRemote}
+                            onDraftChange={(pendingRemote) => updateTunnel(tun.number, { pendingRemote })}
+                            placeholder={t("modal.examplePlaceholder", { example: "10.1.0.0/24" })}
+                            disabled={loading}
+                          />
+                        </div>
+                        <div className="grid grid-cols-3 gap-3">
+                          <NumberField
+                            id={`s2s-tunnel-${tun.number}-local-port`}
+                            label={t("modal.localPort")}
+                            value={tun.local_port}
+                            onChange={(local_port) => updateTunnel(tun.number, { local_port })}
+                            range={IPSEC_RANGES.port}
+                          />
+                          <NumberField
+                            id={`s2s-tunnel-${tun.number}-remote-port`}
+                            label={t("s2sModal.remotePort")}
+                            value={tun.remote_port}
+                            onChange={(remote_port) => updateTunnel(tun.number, { remote_port })}
+                            range={IPSEC_RANGES.port}
+                          />
+                          <NumberField
+                            id={`s2s-tunnel-${tun.number}-priority`}
+                            label={t("s2sModal.priority")}
+                            value={tun.priority}
+                            onChange={(priority) => updateTunnel(tun.number, { priority })}
+                            range={IPSEC_RANGES.tunnelPriority}
+                          />
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Checkbox
+                            id={`s2s-tunnel-${tun.number}-disable`}
+                            checked={tun.disabled}
+                            onCheckedChange={(c) => updateTunnel(tun.number, { disabled: c === true })}
+                          />
+                          <Label htmlFor={`s2s-tunnel-${tun.number}-disable`} className="cursor-pointer text-sm">{tc("disabled")}</Label>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </TabsContent>
+
+              <TabsContent value="vti" className="space-y-4 mt-4">
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="s2s-vti-bind">{t("modal.boundInterface")}</Label>
+                    <InterfaceSelect
+                      id="s2s-vti-bind"
+                      value={draft.vti_bind}
+                      onValueChange={(vti_bind) => update({ vti_bind })}
+                      filter={(iface) => iface.name.startsWith(VTI_PREFIX)}
+                      noneOption={{ label: tc("none"), value: "" }}
+                      disabled={loading}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="s2s-vti-esp-group">{t("page.espGroup")}</Label>
+                    <NamedListSelect
+                      id="s2s-vti-esp-group"
+                      value={draft.vti_esp_group}
+                      names={espGroups}
+                      onValueChange={(vti_esp_group) => update({ vti_esp_group })}
+                      noneLabel={tc("default")}
+                      disabled={loading || !bound}
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <MultiValueInput
+                    id="s2s-vti-ts-local"
+                    label={t("s2sModal.tsLocalPrefix")}
+                    values={draft.vti_local_prefixes}
+                    onChange={(vti_local_prefixes) => update({ vti_local_prefixes })}
+                    draft={pendingTsLocal}
+                    onDraftChange={setPendingTsLocal}
+                    placeholder={t("modal.examplePlaceholder", { example: "0.0.0.0/0" })}
+                    disabled={loading || !bound}
+                  />
+                  <MultiValueInput
+                    id="s2s-vti-ts-remote"
+                    label={t("s2sModal.tsRemotePrefix")}
+                    values={draft.vti_remote_prefixes}
+                    onChange={(vti_remote_prefixes) => update({ vti_remote_prefixes })}
+                    draft={pendingTsRemote}
+                    onDraftChange={setPendingTsRemote}
+                    placeholder={t("modal.examplePlaceholder", { example: "0.0.0.0/0" })}
+                    disabled={loading || !bound}
+                  />
+                </div>
+              </TabsContent>
+            </Tabs>
+          </fieldset>
+        </form>
+
+        <FormErrorLine message={error} />
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
           <Button onClick={handleSubmit} disabled={loading}>
             {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{isEdit ? tc("saving") : tc("creating")}</> : isEdit ? tc("saveChanges") : t("s2sModal.createPeer")}
           </Button>

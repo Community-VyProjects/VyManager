@@ -61,6 +61,9 @@ class _CommaBuilder:
     def set_pair(self, name, value):
         self.calls.append(("set_pair", name, value))
 
+    def set_packed(self, name, value=None):
+        self.calls.append(("set_packed", name, value))
+
 
 class _ItemBuilder:
     """Records the calls call_item_batch_op makes."""
@@ -294,6 +297,32 @@ def test_comma_op_bad_input_is_400(op, value, detail):
     builder = _CommaBuilder()
     with pytest.raises(HTTPException) as ei:
         call_comma_batch_op(builder, op, value)
+    assert ei.value.status_code == 400
+    assert ei.value.detail == detail
+    assert builder.calls == []
+
+
+def test_comma_op_optional_trailing_param_may_be_left_out():
+    """A defaulted parameter (a packed VRF op's value) is optional; a comma inside it is kept."""
+    builder = _CommaBuilder()
+    call_comma_batch_op(builder, "set_packed", "T-V")
+    call_comma_batch_op(builder, "set_packed", "T-V,a,b")
+    assert builder.calls == [
+        ("set_packed", "T-V", None),
+        ("set_packed", "T-V", "a,b"),
+    ]
+
+
+@pytest.mark.parametrize("value, detail", [
+    (None, "Operation set_packed requires a value"),
+    ("", "Operation set_packed requires a value"),
+    ("T-V,", "Operation set_packed requires 1 values"),
+    (",x", "Operation set_packed requires 1 values"),
+])
+def test_comma_op_optional_trailing_param_bad_input_is_400(value, detail):
+    builder = _CommaBuilder()
+    with pytest.raises(HTTPException) as ei:
+        call_comma_batch_op(builder, "set_packed", value)
     assert ei.value.status_code == 400
     assert ei.value.detail == detail
     assert builder.calls == []

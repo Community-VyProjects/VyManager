@@ -1,12 +1,14 @@
 """Golden (method, args, op, expected_path) cases for FlowtablesBatchBuilder.
 
-Paths checked with validateTmplPath on 1.4 (100.64.64.50) and 1.5 (100.64.64.5).
-Generated for issue #711; edit the tables directly if the mapper changes.
+The `firewall flowtable` tree is the same on the 1.4 (100.64.64.4) and 1.5
+(100.64.64.5) labs; offload takes `hardware` or `software`.
 """
+
+import inspect
 
 import pytest
 
-from vyos_builders.firewall.flowtables import FlowtablesBatchBuilder
+from vyos_builders.firewall.flowtables_batch_builder import FlowtablesBatchBuilder
 
 
 COMMON_CASES = [
@@ -33,3 +35,28 @@ def _run(version, method, args, op, expected_path):
 def test_flowtables_common_paths(method, args, op, expected_path, version):
     _run(version, method, args, op, expected_path)
 
+
+def test_every_builder_op_has_a_golden_row():
+    ops = {
+        name
+        for name, _ in inspect.getmembers(FlowtablesBatchBuilder, inspect.isfunction)
+        if name.startswith(("set_", "delete_", "create_"))
+    }
+    assert ops == {row[0] for row in COMMON_CASES}
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_capabilities_serve_the_mapper_offload_values(version):
+    assert FlowtablesBatchBuilder(version=version).get_capabilities() == {
+        "offload_types": ["software", "hardware"],
+    }
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_mapper_rejects_values_the_lab_rejects(version):
+    builder = FlowtablesBatchBuilder(version=version)
+    with pytest.raises(ValueError, match="is not a valid name"):
+        builder.set_flowtable("FT 1")
+    with pytest.raises(ValueError, match="offload must be one of"):
+        builder.set_flowtable_offload("FT1", "fast")
+    assert builder.get_operations() == []

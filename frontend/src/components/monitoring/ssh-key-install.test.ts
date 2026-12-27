@@ -124,3 +124,72 @@ describe("the controls of the key setup", () => {
     assert.deepEqual(tags.filter((tag) => /^(input|form)$/i.test(tag.name)), []);
   });
 });
+
+// The calls made in `root`, and in every function of the component those calls name.
+function callsReachedFrom(root: ts.Node, file: ts.SourceFile): string[] {
+  const local = new Map<string, ts.Node>();
+  const declared = (node: ts.Node): void => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer && ts.isArrowFunction(node.initializer)) {
+      local.set(node.name.text, node.initializer);
+    }
+    ts.forEachChild(node, declared);
+  };
+  declared(file);
+
+  const names: string[] = [];
+  const seen = new Set<ts.Node>();
+  const walk = (node: ts.Node): void => {
+    if (ts.isCallExpression(node)) {
+      const name = node.expression.getText(file);
+      names.push(`${name}(${node.arguments.map((argument) => argument.getText(file)).join(", ")})`);
+      const body = local.get(name);
+      if (body && !seen.has(body)) {
+        seen.add(body);
+        walk(body);
+      }
+    }
+    ts.forEachChild(node, walk);
+  };
+  walk(root);
+  return names;
+}
+
+describe("a key that could not be generated or installed", () => {
+  const source = readFileSync("src/components/monitoring/SSHKeySetup.tsx", "utf8");
+  const file = ts.createSourceFile("SSHKeySetup.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  let generate: ts.Node | undefined;
+  const find = (node: ts.Node): void => {
+    if (ts.isVariableDeclaration(node) && node.name.getText(file) === "handleGenerate") generate = node.initializer;
+    ts.forEachChild(node, find);
+  };
+  find(file);
+  let caught: ts.CatchClause | undefined;
+  const findCatch = (node: ts.Node): void => {
+    if (!caught && ts.isCatchClause(node)) caught = node;
+    else ts.forEachChild(node, findCatch);
+  };
+  if (generate) findCatch(generate);
+
+  it("keeps its error on screen while the status is read again", () => {
+    assert.ok(caught, "handleGenerate catches the failure");
+    const calls = callsReachedFrom(caught, file);
+    // The error is set, and nothing the catch goes on to call clears it.
+    const errors = calls.filter((call) => call.startsWith("setError("));
+    assert.ok(errors.length > 0);
+    assert.deepEqual(errors.filter((call) => call === "setError(null)"), []);
+    // The status is still read again and shown: a key may have been generated before the install failed.
+    assert.ok(calls.some((call) => call.startsWith("monitoringService.getSSHKeyStatus(")));
+    assert.ok(calls.some((call) => call.startsWith("setStatus(")));
+  });
+
+  it("is told apart from a load, which clears the error first", () => {
+    let load: ts.Node | undefined;
+    const findLoad = (node: ts.Node): void => {
+      if (ts.isVariableDeclaration(node) && node.name.getText(file) === "loadStatus") load = node.initializer;
+      ts.forEachChild(node, findLoad);
+    };
+    findLoad(file);
+    assert.ok(load);
+    assert.ok(callsReachedFrom(load, file).includes("setError(null)"));
+  });
+});

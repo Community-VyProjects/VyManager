@@ -7,12 +7,11 @@ the static-mapping hardware address is ``mac``. These leaves exist only here:
 ``ca-certificate``, the Kea ``dynamic-dns-update`` children, and
 ``client-class``.
 """
-import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
+
+from vyos_builders.value_checks import route_map_name
 
 from ..dhcp_server import DHCPServerMapper
-
-_CLIENT_CLASS_NAME = re.compile(r"^[-_a-zA-Z0-9][\w\-\.\+]*$")
 
 
 class DHCPServerMapperV1_5(DHCPServerMapper):
@@ -25,17 +24,16 @@ class DHCPServerMapperV1_5(DHCPServerMapper):
     CLEARS_INACTIVE_LEASES = True
     LEASE_CLEAR_MUTATION = "ClearDhcpServerLeaseDhcp"
 
-    def lease_clear_request(
-        self, address: str, family: str, vrf: Optional[str]
-    ) -> Tuple[str, Dict[str, Any]]:
+    def lease_clear_request(self, address: str) -> Tuple[str, Dict[str, Any]]:
+        # Family is fixed to inet: an inet6 clear reaches the DHCPv6 server.
         query = (
-            "mutation ($key: String, $family: FamilyDhcp!, $address: String!, $vrf: String) {"
-            f"  {self.LEASE_CLEAR_MUTATION}(data: {{key: $key, family: $family, address: $address, vrf: $vrf}}) {{"
-            "    success errors"
+            "mutation ($key: String, $address: String!) {"
+            f"  {self.LEASE_CLEAR_MUTATION}(data: {{key: $key, family: inet, address: $address}}) {{"
+            "    success errors op_mode_error { name message }"
             "  }"
             "}"
         )
-        return query, {"family": family, "address": address, "vrf": vrf}
+        return query, {"address": address}
 
     def ddns_toggle_values(self) -> List[str]:
         return ["enable", "disable"]
@@ -177,9 +175,8 @@ class DHCPServerMapperV1_5(DHCPServerMapper):
         return cleaned
 
     def get_client_class(self, name: str) -> List[str]:
-        if not _CLIENT_CLASS_NAME.match(name or ""):
-            raise ValueError("Invalid client-class name")
-        return ["service", "dhcp-server", "client-class", name]
+        # The lab client-class tag regex is the route-map name regex.
+        return ["service", "dhcp-server", "client-class", route_map_name("client-class name", name or "")]
 
     def get_client_class_path(self, name: str) -> List[str]:
         return self.get_client_class(name)

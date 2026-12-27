@@ -8,6 +8,7 @@ import type {
   VrrpGroupTransitionScript,
   VrrpSyncGroup,
 } from "./high-availability";
+import { decimalInRange, inRange, wholeText, type NumberRange } from "../validators/number-range";
 
 type Op = BatchOperation;
 type Scalar = string | null | undefined;
@@ -18,12 +19,6 @@ type Scalar = string | null | undefined;
 
 function haText(value: Scalar): string {
   return value == null ? "" : String(value).trim();
-}
-
-/** A decimal value without leading zeros, so "0060" and "60" are the same leaf value. */
-export function haNumber(value: Scalar): string {
-  const text = haText(value);
-  return /^\d+$/.test(text) ? text.replace(/^0+(?=\d)/, "") : text;
 }
 
 function textList(values: string[]): string[] {
@@ -38,11 +33,6 @@ function textList(values: string[]): string[] {
 // ============================================================================
 // Numeric bounds from the lab validators (same on 1.4 and 1.5 unless noted)
 // ============================================================================
-
-export interface HARange {
-  min: number;
-  max: number;
-}
 
 export const HA_RANGES = {
   vrid: { min: 1, max: 255 },
@@ -62,7 +52,7 @@ export const HA_RANGES = {
   delay_loop: { min: 1, max: 3600 },
   fwmark: { min: 1, max: 2147483647 },
   connection_timeout: { min: 1, max: 86400 },
-} as const satisfies Record<string, HARange>;
+} as const satisfies Record<string, NumberRange>;
 
 /** The fields an out-of-range problem names; ha-field-labels.ts maps each to its label key. */
 export type HAField = keyof typeof HA_RANGES | "persistence_timeout";
@@ -80,23 +70,27 @@ export interface HAProblem<K extends string> {
   name?: string;
 }
 
-function outOfRange(field: HAField, value: string, range: HARange): HAProblem<never> | null {
-  if (!value) return null;
-  const decimal = field === "garp_interval" ? /^\d+(\.\d{1,3})?$/ : /^\d+$/;
-  const number = Number(value);
-  if (decimal.test(value) && number >= range.min && number <= range.max) return null;
-  return { key: "outOfRange", field, min: range.min, max: range.max };
+/** `garp-interval` is the one decimal leaf; more than 3 fraction digits is refused. */
+const GARP_INTERVAL_FRACTION = /\.\d{4,}$/;
+
+/** The out-of-range problem of one field, or null. A blank value is unset and passes. */
+function rangeProblem(field: HAField, value: string, range: NumberRange): HAProblem<never> | null {
+  const ok =
+    field === "garp_interval"
+      ? decimalInRange(value, range) && !GARP_INTERVAL_FRACTION.test(value.trim())
+      : inRange(value, range);
+  return ok ? null : { key: "outOfRange", field, min: range.min, max: range.max };
 }
 
-function firstRange(checks: Array<[HAField, string, HARange]>): HAProblem<never> | null {
+function firstRange(checks: Array<[HAField, string, NumberRange]>): HAProblem<never> | null {
   for (const [field, value, range] of checks) {
-    const problem = outOfRange(field, value, range);
+    const problem = rangeProblem(field, value, range);
     if (problem) return problem;
   }
   return null;
 }
 
-function healthCheckRanges(value: HAHealthCheckDraft): Array<[HAField, string, HARange]> {
+function healthCheckRanges(value: HAHealthCheckDraft): Array<[HAField, string, NumberRange]> {
   return [
     ["health_check_failure_count", value.failure_count, HA_RANGES.health_check_failure_count],
     ["health_check_interval", value.interval, HA_RANGES.health_check_interval],
@@ -104,7 +98,7 @@ function healthCheckRanges(value: HAHealthCheckDraft): Array<[HAField, string, H
   ];
 }
 
-function garpRanges(value: HAGarpDraft): Array<[HAField, string, HARange]> {
+function garpRanges(value: HAGarpDraft): Array<[HAField, string, NumberRange]> {
   return [
     ["garp_interval", value.interval, HA_RANGES.garp_interval],
     ["garp_master_delay", value.master_delay, HA_RANGES.garp_master_delay],
@@ -217,7 +211,7 @@ function garpDraft(value: VrrpGarp | null | undefined): HAGarpDraft {
 function normalizeHealthCheck(value: HAHealthCheckDraft): HAHealthCheckDraft {
   const out = { ...value };
   for (const key of HEALTH_CHECK_KEYS) {
-    out[key] = NUMERIC_HEALTH_CHECK.has(key) ? haNumber(value[key]) : haText(value[key]);
+    out[key] = NUMERIC_HEALTH_CHECK.has(key) ? wholeText(value[key]) : haText(value[key]);
   }
   return out;
 }
@@ -243,10 +237,10 @@ function normalizeTransition(value: HATransitionScriptDraft): HATransitionScript
 function normalizeGarp(value: HAGarpDraft): HAGarpDraft {
   return {
     interval: haText(value.interval),
-    master_delay: haNumber(value.master_delay),
-    master_refresh: haNumber(value.master_refresh),
-    master_refresh_repeat: haNumber(value.master_refresh_repeat),
-    master_repeat: haNumber(value.master_repeat),
+    master_delay: wholeText(value.master_delay),
+    master_refresh: wholeText(value.master_refresh),
+    master_refresh_repeat: wholeText(value.master_refresh_repeat),
+    master_repeat: wholeText(value.master_repeat),
   };
 }
 
@@ -350,15 +344,15 @@ function normalizeVrrpGroup(draft: VrrpGroupDraft): VrrpGroupDraft {
   return {
     ...draft,
     name: haText(draft.name),
-    vrid: haNumber(draft.vrid),
+    vrid: wholeText(draft.vrid),
     interface: haText(draft.interface),
     description: haText(draft.description),
-    priority: haNumber(draft.priority),
-    advertise_interval: haNumber(draft.advertise_interval),
+    priority: wholeText(draft.priority),
+    advertise_interval: wholeText(draft.advertise_interval),
     auth_type: haText(draft.auth_type),
     // A password is sent as typed (the lab accepts spaces); only an empty field means keep.
     auth_password: draft.auth_password,
-    preempt_delay: haNumber(draft.preempt_delay),
+    preempt_delay: wholeText(draft.preempt_delay),
     peer_addresses: textList(draft.peer_addresses),
     hello_source_address: haText(draft.hello_source_address),
     track_interfaces: textList(draft.track_interfaces),
@@ -634,8 +628,8 @@ export function virtualServerDraft(server: VirtualServer | null | undefined): Vi
 function normalizeRealServer(item: HARealServerDraft): HARealServerDraft {
   return {
     address: haText(item.address),
-    port: haNumber(item.port),
-    connection_timeout: haNumber(item.connection_timeout),
+    port: wholeText(item.port),
+    connection_timeout: wholeText(item.connection_timeout),
     health_check_script: haText(item.health_check_script),
   };
 }
@@ -644,13 +638,13 @@ function normalizeVirtualServer(draft: VirtualServerDraft): VirtualServerDraft {
   return {
     name: haText(draft.name),
     address: haText(draft.address),
-    port: haNumber(draft.port),
-    fwmark: haNumber(draft.fwmark),
+    port: wholeText(draft.port),
+    fwmark: wholeText(draft.fwmark),
     protocol: haText(draft.protocol),
     algorithm: haText(draft.algorithm),
     forward_method: haText(draft.forward_method),
-    delay_loop: haNumber(draft.delay_loop),
-    persistence_timeout: haNumber(draft.persistence_timeout),
+    delay_loop: wholeText(draft.delay_loop),
+    persistence_timeout: wholeText(draft.persistence_timeout),
     real_servers: draft.real_servers.map(normalizeRealServer),
   };
 }
@@ -671,7 +665,7 @@ export function virtualServerProblem(
   original: VirtualServer | null,
   draft: VirtualServerDraft,
   existingNames: string[],
-  persistence: HARange,
+  persistence: NumberRange,
 ): HAProblem<VirtualServerProblemKey> | null {
   const next = normalizeVirtualServer(draft);
   if (!next.name) return { key: "nameRequired" };
@@ -778,14 +772,14 @@ export interface HAGlobalsSaveOptions {
 
 export function haGlobalsProblem(draft: HAGlobalsDraft): HAProblem<never> | null {
   return firstRange([
-    ["startup_delay", haNumber(draft.startup_delay), HA_RANGES.startup_delay],
+    ["startup_delay", wholeText(draft.startup_delay), HA_RANGES.startup_delay],
     ...garpRanges(normalizeGarp(draft.garp)),
   ]);
 }
 
 function normalizeGlobals(draft: HAGlobalsDraft, options: HAGlobalsSaveOptions): HAGlobalsDraft {
   return {
-    startup_delay: haNumber(draft.startup_delay),
+    startup_delay: wholeText(draft.startup_delay),
     version: haText(draft.version),
     garp: normalizeGarp(draft.garp),
     snmp: draft.snmp,

@@ -14,17 +14,17 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { AlertCircle, Loader2 } from "lucide-react";
-import type { ApiError } from "@/lib/types/api";
+import { Loader2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { NumberField } from "@/components/ui/number-field";
+import { caughtMessage } from "@/lib/api-error";
 import type { RpkiCacheServer, RpkiCapabilities } from "@/lib/api/rpki";
 import {
   rpkiCacheFields,
   rpkiCacheProblem,
   rpkiRange,
   type RpkiCacheFields,
-  type RpkiRangeKey,
 } from "@/lib/api/rpki-save-ops";
 import { useRpkiProblemText } from "./useRpkiProblemText";
 
@@ -63,11 +63,6 @@ export function RpkiCacheServerModal({
   const patch = (next: Partial<RpkiCacheFields>) => setFields((prev) => ({ ...prev, ...next }));
   const problemText = useRpkiProblemText();
 
-  const rangeText = (key: RpkiRangeKey) => {
-    const range = rpkiRange(capabilities, key);
-    return range ? `${range.min}-${range.max}` : "";
-  };
-
   const handleOpenChange = (next: boolean) => {
     // A close while the commit runs would drop its error.
     if (!next && loading) return;
@@ -86,7 +81,7 @@ export function RpkiCacheServerModal({
       await onSubmit(fields);
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || t("errors.saveCache"));
+      setError(caughtMessage(err, t("errors.saveCache")));
     } finally {
       setLoading(false);
     }
@@ -104,7 +99,7 @@ export function RpkiCacheServerModal({
           </DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="flex-1 min-h-0 pr-4">
+        <div className="flex-1 min-h-0 overflow-y-auto pr-4">
           <div className="space-y-5 py-2">
             {/* Address */}
             <div className="space-y-1.5">
@@ -122,36 +117,28 @@ export function RpkiCacheServerModal({
             {/* Connection Settings */}
             <div className="space-y-3">
               <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <Label htmlFor="rpki-port">{t("servers.port")}</Label>
-                  <Input
-                    id="rpki-port"
-                    type="number"
-                    min={rpkiRange(capabilities, "port")?.min}
-                    max={rpkiRange(capabilities, "port")?.max}
-                    value={fields.port}
-                    onChange={(e) => patch({ port: e.target.value })}
-                    placeholder={rangeText("port")}
-                    disabled={loading}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="rpki-preference">{t("servers.preference")}</Label>
-                  <Input
-                    id="rpki-preference"
-                    type="number"
-                    min={rpkiRange(capabilities, "preference")?.min}
-                    max={rpkiRange(capabilities, "preference")?.max}
-                    value={fields.preference}
-                    onChange={(e) => patch({ preference: e.target.value })}
-                    placeholder={rangeText("preference")}
-                    disabled={loading}
-                  />
-                </div>
+                <NumberField
+                  id="rpki-port"
+                  className="space-y-1.5"
+                  label={tc("port")}
+                  value={fields.port}
+                  onChange={(port) => patch({ port })}
+                  range={rpkiRange(capabilities, "port")}
+                  disabled={loading}
+                />
+                <NumberField
+                  id="rpki-preference"
+                  className="space-y-1.5"
+                  label={t("servers.preference")}
+                  value={fields.preference}
+                  onChange={(preference) => patch({ preference })}
+                  range={rpkiRange(capabilities, "preference")}
+                  disabled={loading}
+                />
               </div>
               {sourceAddressSupported && (
                 <div className="space-y-1.5">
-                  <Label htmlFor="rpki-source-address">{t("servers.sourceAddress")}</Label>
+                  <Label htmlFor="rpki-source-address">{tc("sourceAddress")}</Label>
                   <Input
                     id="rpki-source-address"
                     value={fields.sourceAddress}
@@ -203,14 +190,9 @@ export function RpkiCacheServerModal({
               )}
             </div>
           </div>
-        </ScrollArea>
+        </div>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>

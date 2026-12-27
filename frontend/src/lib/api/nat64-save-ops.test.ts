@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  MATCH_MARK_RANGE,
   buildPoolCreateOps,
   buildPoolUpdateOps,
   buildRuleCreateOps,
   buildRuleUpdateOps,
   nat64PoolProblem,
   nat64RuleProblem,
+  nextNAT64PoolNumber,
+  nextNAT64RuleNumber,
   type NAT64PoolFields,
   type NAT64RuleFields,
 } from "./nat64-save-ops";
@@ -79,6 +82,28 @@ describe("nat64RuleProblem", () => {
     for (const mark of ["", "1", " 2147483647 "]) {
       assert.equal(nat64RuleProblem({ ...ruleFields(RULE), matchMark: mark }), null, mark);
     }
+  });
+
+  it("match mark range edges", () => {
+    const mark = (value: string, current: NAT64SourceRule | null = null) =>
+      nat64RuleProblem({ ...ruleFields(RULE), matchMark: value }, current);
+    assert.deepEqual(MATCH_MARK_RANGE, { min: 1, max: 2147483647 });
+    for (const ok of ["", "  ", "1", "2147483647", " 42 "]) assert.equal(mark(ok), null, ok);
+    for (const bad of ["0", "2147483648", "+1", "-1", "1e3", "1.5", "1 0", "12345678901", "9999999999"]) {
+      assert.equal(mark(bad), "matchMarkRange", bad);
+    }
+  });
+
+  it("refuses a leading zero, which the save would send as typed", () => {
+    const fields = { ...ruleFields(RULE), matchMark: "07" };
+    assert.equal(nat64RuleProblem(fields), "matchMarkRange");
+    assert.equal(nat64RuleProblem({ ...fields, matchMark: "0000000001" }), "matchMarkRange");
+    assert.deepEqual(buildRuleUpdateOps(RULE, fields), [{ op: "set_source_rule_match_mark", value: "07" }]);
+  });
+
+  it("does not check a stored mark the save leaves alone", () => {
+    const stored = { ...RULE, match_mark: "010" };
+    assert.equal(nat64RuleProblem(ruleFields(stored), stored), null);
   });
 });
 
@@ -231,5 +256,68 @@ describe("nat64Service", () => {
     } finally {
       apiClient.post = original;
     }
+  });
+});
+
+describe("next free numbers", () => {
+  const rule = (rule_number: number, pools: number[] = []) =>
+    ({ rule_number, translation_pools: pools.map((pool_number) => ({ pool_number })) }) as unknown as Parameters<
+      typeof nextNAT64PoolNumber
+    >[0];
+
+  it("fills the first gap from 100 for rules and from 1 for pools", () => {
+    assert.equal(nextNAT64RuleNumber([]), 100);
+    assert.equal(nextNAT64RuleNumber([rule(100), rule(102), rule(5)]), 101);
+    assert.equal(nextNAT64PoolNumber(rule(100)), 1);
+    assert.equal(nextNAT64PoolNumber(rule(100, [1, 2, 4])), 3);
+  });
+
+  it("never offers a number above the lab maximum 999999", () => {
+    assert.equal(nextNAT64RuleNumber([rule(999999)]), 100);
+    const rules = Array.from({ length: 999999 - 99 }, (_, i) => rule(100 + i));
+    assert.equal(nextNAT64RuleNumber(rules), null);
+    const pools = Array.from({ length: 999999 }, (_, i) => i + 1);
+    assert.equal(nextNAT64PoolNumber(rule(100, pools)), null);
+  });
+});
+
+describe("padded match mark", () => {
+  it("is no change against the stored number, so nothing is checked or sent", () => {
+    const padded = { ...ruleFields(RULE), matchMark: " 010 " };
+    assert.equal(nat64RuleProblem(padded, RULE), null);
+    assert.deepEqual(buildRuleUpdateOps(RULE, padded), []);
+  });
+
+  it("is no change when the stored mark is the padded one", () => {
+    const stored = { ...RULE, match_mark: "010" };
+    const plain = { ...ruleFields(stored), matchMark: "10" };
+    assert.equal(nat64RuleProblem(plain, stored), null);
+    assert.deepEqual(buildRuleUpdateOps(stored, plain), []);
+  });
+
+  it("is still refused when the number changes", () => {
+    assert.equal(nat64RuleProblem({ ...ruleFields(RULE), matchMark: "011" }, RULE), "matchMarkRange");
+    assert.equal(nat64RuleProblem({ ...ruleFields(RULE), matchMark: "010" }), "matchMarkRange");
+    assert.equal(nat64RuleProblem({ ...ruleFields(RULE), matchMark: "11" }, RULE), null);
+    assert.equal(nat64RuleProblem({ ...ruleFields(RULE), matchMark: "02147483648" }, RULE), "matchMarkRange");
+  });
+
+  it("still deletes a cleared mark and sets a changed one", () => {
+    assert.deepEqual(buildRuleUpdateOps(RULE, { ...ruleFields(RULE), matchMark: " " }), [
+      { op: "delete_source_rule_match_mark" },
+    ]);
+    assert.deepEqual(buildRuleUpdateOps(RULE, { ...ruleFields(RULE), matchMark: " 11 " }), [
+      { op: "set_source_rule_match_mark", value: "11" },
+    ]);
+    assert.deepEqual(buildRuleUpdateOps({ ...RULE, match_mark: null }, { ...ruleFields(RULE), matchMark: "" }), []);
+  });
+
+  it("sends a description of digits with a leading zero as typed", () => {
+    assert.deepEqual(buildRuleUpdateOps(RULE, { ...ruleFields(RULE), description: "007" }), [
+      { op: "set_source_rule_description", value: "007" },
+    ]);
+    assert.deepEqual(buildRuleUpdateOps({ ...RULE, description: "007" }, { ...ruleFields(RULE), description: "7" }), [
+      { op: "set_source_rule_description", value: "7" },
+    ]);
   });
 });

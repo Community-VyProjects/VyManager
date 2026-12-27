@@ -5,24 +5,14 @@ import { useTranslations } from "next-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { AlertCircle, Pencil, Trash2, Plus, Settings, Database, FileText, Cloud, BarChart3 } from "lucide-react";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { Pencil, Trash2, Plus, Settings, Database, FileText, Cloud, BarChart3 } from "lucide-react";
+import type { PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import {
   PrometheusFrrExporter,
   TelegrafConfig,
   ServiceMonitoringCapabilities,
   serviceMonitoringService,
 } from "@/lib/api/service-monitoring";
-import type { ApiError } from "@/lib/types/api";
 import { TelegrafSourcesModal } from "./TelegrafSourcesModal";
 import { TelegrafInfluxDBModal } from "./TelegrafInfluxDBModal";
 import { TelegrafLokiModal } from "./TelegrafLokiModal";
@@ -36,10 +26,14 @@ interface TelegrafTabProps {
   frrExporter: PrometheusFrrExporter | null;
   caps: ServiceMonitoringCapabilities;
   hasWrite: boolean;
+  /** Opens the page's Cancel / Apply confirm. */
+  onConfirm: (action: PageConfirmAction) => void;
   onSuccess: () => void;
 }
 
-export function TelegrafTab({ config, frrExporter, caps, hasWrite, onSuccess }: TelegrafTabProps) {
+type RemoveTarget = "telegraf" | "influxdb" | "loki" | "splunk" | "azure" | "prom_client";
+
+export function TelegrafTab({ config, frrExporter, caps, hasWrite, onConfirm, onSuccess }: TelegrafTabProps) {
   const t = useTranslations("serviceMonitoring");
   const tc = useTranslations("common");
   const [sourcesOpen, setSourcesOpen] = useState(false);
@@ -49,41 +43,27 @@ export function TelegrafTab({ config, frrExporter, caps, hasWrite, onSuccess }: 
   const [azureOpen, setAzureOpen] = useState(false);
   const [promClientOpen, setPromClientOpen] = useState(false);
 
-  const [deleteTarget, setDeleteTarget] = useState<
-    "telegraf" | "influxdb" | "loki" | "splunk" | "azure" | "prom_client" | null
-  >(null);
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-
-  const openDelete = (target: NonNullable<typeof deleteTarget>) => {
-    setDeleteError(null);
-    setDeleteTarget(target);
-    setDeleteOpen(true);
+  const removeTarget = (target: RemoveTarget) => {
+    switch (target) {
+      case "telegraf": return serviceMonitoringService.deleteTelegraf();
+      case "influxdb": return serviceMonitoringService.deleteTelegrafInfluxDB();
+      case "loki": return serviceMonitoringService.deleteTelegrafLoki();
+      case "splunk": return serviceMonitoringService.deleteTelegrafSplunk();
+      case "azure": return serviceMonitoringService.deleteTelegrafAzure();
+      case "prom_client": return serviceMonitoringService.deleteTelegrafPrometheusClient();
+    }
   };
 
-  const handleDelete = async (e: React.MouseEvent) => {
-    // AlertDialogAction closes on click; stay open until the commit succeeds.
-    e.preventDefault();
-    if (!deleteTarget) return;
-    setDeleting(true);
-    setDeleteError(null);
-    try {
-      switch (deleteTarget) {
-        case "telegraf": await serviceMonitoringService.deleteTelegraf(); break;
-        case "influxdb": await serviceMonitoringService.deleteTelegrafInfluxDB(); break;
-        case "loki": await serviceMonitoringService.deleteTelegrafLoki(); break;
-        case "splunk": await serviceMonitoringService.deleteTelegrafSplunk(); break;
-        case "azure": await serviceMonitoringService.deleteTelegrafAzure(); break;
-        case "prom_client": await serviceMonitoringService.deleteTelegrafPrometheusClient(); break;
-      }
-      setDeleteOpen(false);
-      onSuccess();
-    } catch (err) {
-      setDeleteError((err as ApiError).message || tc("operationFailed"));
-    } finally {
-      setDeleting(false);
-    }
+  const openDelete = (target: RemoveTarget) => {
+    onConfirm({
+      title: target === "telegraf" ? t("telegraf.removeTelegrafTitle") : t("telegraf.removeTitle"),
+      description: target === "telegraf" ? t("telegraf.removeTelegrafDescription") : t("telegraf.removeDescription"),
+      confirmLabel: t("common.remove"),
+      failedMessage: tc("operationFailed"),
+      destructive: true,
+      run: () => removeTarget(target),
+      onSuccess,
+    });
   };
 
   const sourceLabels: Record<string, string> = {
@@ -302,33 +282,6 @@ export function TelegrafTab({ config, frrExporter, caps, hasWrite, onSuccess }: 
         />
       )}
 
-      <AlertDialog
-        open={deleteOpen}
-        onOpenChange={(open) => { if (!open && !deleting) setDeleteOpen(false); }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {deleteTarget === "telegraf" ? t("telegraf.removeTelegrafTitle") : t("telegraf.removeTitle")}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {deleteTarget === "telegraf" ? t("telegraf.removeTelegrafDescription") : t("telegraf.removeDescription")}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {deleteError && (
-            <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-              <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-              <span className="whitespace-pre-wrap">{deleteError}</span>
-            </div>
-          )}
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleting}>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDelete} disabled={deleting} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
-              {t("common.remove")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   );
 }
@@ -383,7 +336,7 @@ function PluginCard({ icon, title, configured, summary, hasWrite, onEdit, onRemo
               )}
             </Button>
             {configured && (
-              <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" onClick={onRemove}>
+              <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" aria-label={t("common.remove")} onClick={onRemove}>
                 <Trash2 className="h-3.5 w-3.5" />
               </Button>
             )}

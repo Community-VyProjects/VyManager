@@ -5,7 +5,8 @@ import { useTranslations } from "next-intl";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import {
   RefreshCw,
   Pencil,
@@ -15,7 +16,6 @@ import {
   Layers,
   ShieldCheck,
   Settings2,
-  AlertCircle,
   CheckCircle2,
   XCircle,
 } from "lucide-react";
@@ -25,21 +25,11 @@ import {
   ConntrackSyncConfig,
 } from "@/lib/api/conntrack-sync";
 import type { ConntrackSyncDraft } from "@/lib/api/conntrack-sync-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { ConntrackSyncModal } from "./ConntrackSyncModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { Loader2 } from "lucide-react";
+import { PageLoading } from "@/components/layout/PageStates";
 
 export function ConntrackSyncContent() {
   const t = useTranslations("conntrackSync");
@@ -52,9 +42,9 @@ export function ConntrackSyncContent() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
-  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [deleteLoading, setDeleteLoading] = useState(false);
+  // The action stays set after close so the dialog text does not change while it animates out.
+  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const loadData = useCallback(async (refresh = false) => {
     try {
@@ -67,7 +57,7 @@ export function ConntrackSyncContent() {
       setConfig(data);
       setCapabilities(caps);
     } catch (err) {
-      setError((err as ApiError).message || t("content.loadFailed"));
+      setError(caughtMessage(err, t("content.loadFailed")));
     } finally {
       setLoading(false);
     }
@@ -84,41 +74,29 @@ export function ConntrackSyncContent() {
     await loadData(true);
   };
 
-  function openDeleteDialog() {
-    setDeleteError(null);
-    setDeleteDialogOpen(true);
-  }
-
-  function handleDeleteOpenChange(open: boolean) {
-    if (!open && !deleteLoading) setDeleteDialogOpen(false);
-  }
-
-  async function handleDelete() {
-    setDeleteLoading(true);
-    setDeleteError(null);
-    try {
-      await conntrackSyncService.deleteConntrackSync();
-      setDeleteDialogOpen(false);
-      await loadData(true);
-    } catch (err) {
-      setDeleteError((err as ApiError).message || t("content.deleteFailed"));
-    } finally {
-      setDeleteLoading(false);
-    }
+  // A reload swaps the page for the spinner, so the confirm never outlives its subject.
+  function openConfirm() {
+    if (!hasWritePermission) return;
+    setConfirm({
+      title: t("delete.title"),
+      description: t("delete.description"),
+      confirmLabel: tc("apply"),
+      failedMessage: t("content.deleteFailed"),
+      destructive: true,
+      run: () => conntrackSyncService.deleteConntrackSync(),
+      onSuccess: () => void loadData(true),
+    });
+    setConfirmOpen(true);
   }
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <LoadingSpinner />
-      </div>
-    );
+    return <PageLoading />;
   }
 
   if (!config || !capabilities) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive">{error}</p>
+        <FormErrorLine message={error} />
         <Button variant="outline" onClick={() => loadData()}>
           {tc("retry")}
         </Button>
@@ -163,9 +141,9 @@ export function ConntrackSyncContent() {
                     {configured ? t("content.editConfiguration") : t("content.configure")}
                   </Button>
                   {configured && (
-                    <Button size="sm" variant="destructive" onClick={openDeleteDialog}>
+                    <Button size="sm" variant="destructive" onClick={openConfirm}>
                       <Trash2 className="h-4 w-4 mr-2" />
-                      {t("content.remove")}
+                      {tc("remove")}
                     </Button>
                   )}
                 </>
@@ -174,8 +152,8 @@ export function ConntrackSyncContent() {
           </div>
 
           {error && (
-            <div className="mt-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm whitespace-pre-wrap">
-              {error}
+            <div className="mt-4">
+              <FormErrorLine message={error} />
             </div>
           )}
         </div>
@@ -406,36 +384,7 @@ export function ConntrackSyncContent() {
         />
       )}
 
-      <AlertDialog open={deleteDialogOpen} onOpenChange={handleDeleteOpenChange}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("delete.title")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("delete.description")}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {deleteError && (
-            <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-              <AlertCircle className="h-4 w-4 text-destructive shrink-0 mt-0.5" />
-              <p className="text-xs text-destructive whitespace-pre-wrap font-mono">{deleteError}</p>
-            </div>
-          )}
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleteLoading}>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={(e) => {
-                e.preventDefault();
-                handleDelete();
-              }}
-              disabled={deleteLoading}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              {deleteLoading && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-              {t("content.remove")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
     </>
   );
 }

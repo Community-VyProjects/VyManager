@@ -14,8 +14,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from vyos_builders.nat.nat import NATBatchBuilder
-from vyos_mappers.nat.nat import NATMapper
+from vyos_builders.nat import NATBatchBuilder
+from vyos_mappers.nat.nat import FQDN_NODE, NATMapper
 from vyos_mappers.nat.nat_versions import get_nat_mapper
 from vyos_mappers.nat.nat_versions.v1_5 import NATMapper_v1_5
 
@@ -25,10 +25,7 @@ PAGE = REPO / "frontend/src/app/network/nat/page.tsx"
 
 FQDN = "host.example.com"
 
-FQDN_MAPPER_METHODS = sorted(
-    name for name, _ in inspect.getmembers(NATMapper, predicate=inspect.isfunction)
-    if "_fqdn" in name
-)
+FQDN_MAPPER_METHODS = sorted(NATMapper._VERSIONED_NODES[FQDN_NODE])
 
 # builder method, args, op, path
 BUILDER_CASES = [
@@ -61,6 +58,11 @@ def _args(method):
 
 
 def test_every_fqdn_mapper_method_is_covered():
+    on_subclass = sorted(
+        name for name, _ in inspect.getmembers(NATMapper_v1_5, predicate=inspect.isfunction)
+        if "_fqdn" in name
+    )
+    assert on_subclass == FQDN_MAPPER_METHODS
     assert len(FQDN_MAPPER_METHODS) == 8
 
 
@@ -70,10 +72,10 @@ def test_every_fqdn_mapper_method_is_covered():
 
 
 @pytest.mark.parametrize("name", FQDN_MAPPER_METHODS)
-def test_v14_mapper_rejects_every_fqdn_path(name):
-    method = getattr(get_nat_mapper("1.4"), name)
-    with pytest.raises(ValueError, match="not supported on this device"):
-        method(*_args(method))
+def test_v14_mapper_has_no_fqdn_path(name):
+    """1.4 does not gain the 1.5 leaf; the builder's require_node raises first."""
+    assert not hasattr(get_nat_mapper("1.4"), name)
+    assert FQDN_NODE not in get_nat_mapper("1.4").versioned_nodes()
 
 
 @pytest.mark.parametrize("name", FQDN_MAPPER_METHODS)
@@ -135,7 +137,7 @@ def test_v15_capabilities_advertise_fqdn():
 
 def test_fqdn_capability_reads_the_mapper(monkeypatch):
     """A handwritten version check in get_capabilities() would ignore this."""
-    monkeypatch.setattr(NATMapper_v1_5, "versioned_rule_match_nodes", lambda self: frozenset())
+    monkeypatch.setattr(NATMapper_v1_5, "versioned_nodes", lambda self: frozenset())
     caps = NATBatchBuilder(version="1.5").get_capabilities()
     assert caps["features"]["fqdn"]["supported"] is False
     assert _advertised_fqdn_ops(caps) == []
@@ -181,7 +183,7 @@ BATCH_BODY = {
 }
 REORDER_BODY = {
     "nat_type": "destination",
-    "rules": [{"old_number": 10, "new_number": 20, "rule_data": {"destination_fqdn": FQDN}}],
+    "rules": [{"old_number": 10, "new_number": 20, "rule_data": {"destination": {"fqdn": FQDN}}}],
 }
 
 
@@ -230,14 +232,23 @@ def test_modal_gates_both_fqdn_choices_on_capability(modal):
     text = (NET / f"{modal}.tsx").read_text()
     assert "fqdnSupported: boolean;" in text
     assert re.search(rf"export function {modal}\(\{{[^}}]*\bfqdnSupported\b[^}}]*\}}", text)
-    for prefix in ("source", "dest"):
-        gated = re.search(
-            r"\{fqdnSupported && \(\s*<div[^>]*>\s*"
-            rf'<RadioGroupItem value="fqdn" id="{prefix}-fqdn" />',
-            text,
-        )
-        assert gated, f"{modal} {prefix} FQDN radio is not gated"
-    assert text.count('value="fqdn"') == 2
+    # The modal hands the gate to the shared dialog, which renders one side editor per side.
+    assert "fqdnSupported={fqdnSupported}" in text
+    assert "{ fqdnSupported })" in text
+    shared = (NET / "NATRuleDialog.tsx").read_text()
+    gated = re.search(
+        r"\{fqdnSupported && \(\s*<div[^>]*>\s*"
+        r'<RadioGroupItem value="fqdn" id=\{`\$\{idPrefix\}-fqdn`\} />',
+        shared,
+    )
+    assert gated, f"{modal} FQDN radio is not gated"
+    assert shared.count('value="fqdn"') == 1
+    side_editor = re.search(
+        r'\{\(\["source", "destination"\] as const\)\.map\(\(side\) => \(\s*<TabsContent[^>]*>\s*<NATSideEditor(.*?)/>',
+        shared,
+        re.S,
+    )
+    assert side_editor and "fqdnSupported={fqdnSupported}" in side_editor.group(1)
 
 
 def test_page_passes_fqdn_capability_to_both_modals():

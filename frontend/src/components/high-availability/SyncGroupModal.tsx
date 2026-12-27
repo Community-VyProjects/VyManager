@@ -16,8 +16,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
-import { AlertCircle, Loader2 } from "lucide-react";
-import type { ApiError } from "@/lib/types/api";
+import { Loader2 } from "lucide-react";
 import type { VrrpSyncGroup, VrrpGroup, HACapabilities } from "@/lib/api/high-availability";
 import {
   vrrpSyncGroupDraft,
@@ -28,6 +27,9 @@ import {
 } from "@/lib/api/high-availability-save-ops";
 import { HA_FIELD_LABELS } from "./ha-field-labels";
 import { HealthCheckFields, TransitionScriptFields } from "./HaSectionFields";
+import { caughtMessage } from "@/lib/api-error";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { cn } from "@/lib/utils";
 
 interface SyncGroupModalProps {
   onOpenChange: (open: boolean) => void;
@@ -101,7 +103,7 @@ export function SyncGroupModal({
       await onSubmit(draft);
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setLoading(false);
     }
@@ -121,19 +123,15 @@ export function SyncGroupModal({
 
         <div className="flex-1 min-h-0 overflow-y-auto -mx-6 px-6">
           <div className="space-y-5 py-2">
-            {error && (
-              <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-start gap-2">
-                <AlertCircle className="h-4 w-4 text-destructive shrink-0 mt-0.5" />
-                <p className="text-sm text-destructive whitespace-pre-wrap font-mono leading-relaxed">{error}</p>
-              </div>
-            )}
+            <FormErrorLine message={error} />
 
             <div className="space-y-1.5">
-              <Label>{t("syncModal.name")} <span className="text-destructive">*</span></Label>
+              <Label htmlFor="sync-name">{t("syncModal.name")} <span className="text-destructive">*</span></Label>
               <Input
+                id="sync-name"
                 value={draft.name}
                 onChange={(e) => setDraft((p) => ({ ...p, name: e.target.value }))}
-                disabled={isEdit}
+                disabled={isEdit || loading}
                 placeholder={t("syncModal.namePlaceholder")}
                 className={isEdit ? "opacity-60" : ""}
               />
@@ -141,8 +139,8 @@ export function SyncGroupModal({
 
             <Separator />
 
-            <div className="space-y-3">
-              <Label>{t("syncModal.members")} <span className="text-destructive">*</span></Label>
+            <div className="space-y-3" role="group" aria-labelledby="sync-members">
+              <p id="sync-members" className="text-sm font-medium leading-none">{t("syncModal.members")} <span className="text-destructive">*</span></p>
 
               {vrrpGroups.length === 0 ? (
                 <div className="border border-dashed rounded-lg p-4 text-center text-sm text-muted-foreground">
@@ -151,25 +149,25 @@ export function SyncGroupModal({
               ) : (
                 <div className="border rounded-lg divide-y">
                   {vrrpGroups.map((g) => (
-                    <div
+                    <label
                       key={g.name}
-                      className="flex items-center gap-3 p-3 hover:bg-muted/40 cursor-pointer"
-                      onClick={() => toggleMember(g.name)}
+                      htmlFor={`member-${g.name}`}
+                      className={cn("flex items-center gap-3 p-3", !loading && "hover:bg-muted/40 cursor-pointer")}
                     >
                       <Checkbox
                         id={`member-${g.name}`}
                         checked={draft.members.includes(g.name)}
+                        disabled={loading}
                         onCheckedChange={() => toggleMember(g.name)}
-                        onClick={(e) => e.stopPropagation()}
                       />
-                      <div className="flex-1">
-                        <p className="text-sm font-medium">{g.name}</p>
-                        <p className="text-xs text-muted-foreground">
+                      <span className="flex-1">
+                        <span className="block text-sm font-medium">{g.name}</span>
+                        <span className="block text-xs text-muted-foreground">
                           {t("syncModal.memberSummary", { vrid: g.vrid ?? "?", iface: g.interface ?? "?", count: g.addresses.length })}
-                        </p>
-                      </div>
+                        </span>
+                      </span>
                       {g.disabled && <Badge variant="secondary" className="text-xs">{tc("disabled")}</Badge>}
-                    </div>
+                    </label>
                   ))}
                 </div>
               )}
@@ -183,20 +181,22 @@ export function SyncGroupModal({
 
             <Separator />
 
-            <div className="space-y-3">
-              <Label className="text-sm font-medium">{t("healthCheckOptional")}</Label>
+            <div className="space-y-3" role="group" aria-labelledby="sync-health-check">
+              <p id="sync-health-check" className="text-sm font-medium leading-none">{t("healthCheckOptional")}</p>
               <HealthCheckFields
                 value={draft.health_check}
                 onChange={(health_check) => setDraft((p) => ({ ...p, health_check }))}
                 timeoutSupported={timeoutSupported}
+                disabled={loading}
               />
             </div>
 
-            <div className="space-y-3">
-              <Label className="text-sm font-medium">{t("transitionScripts")}</Label>
+            <div className="space-y-3" role="group" aria-labelledby="sync-transition-scripts">
+              <p id="sync-transition-scripts" className="text-sm font-medium leading-none">{t("transitionScripts")}</p>
               <TransitionScriptFields
                 value={draft.transition_script}
                 onChange={(transition_script) => setDraft((p) => ({ ...p, transition_script }))}
+                disabled={loading}
               />
             </div>
           </div>

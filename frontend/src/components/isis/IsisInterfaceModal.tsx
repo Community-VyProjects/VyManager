@@ -15,23 +15,14 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Separator } from "@/components/ui/separator";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
-import { NONE_SENTINEL } from "@/lib/named-list-select-options";
 import { Loader2, AlertCircle } from "lucide-react";
 import type { IsisCapabilities, IsisInterface } from "@/lib/api/isis";
 import type { InterfaceName } from "@/lib/api/show";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import {
-  ISIS_CIRCUIT_TYPES,
   ISIS_FRR_LEVELS,
   ISIS_HELLO_INTERVAL,
   ISIS_HELLO_MULTIPLIER,
@@ -45,8 +36,8 @@ import {
   isisNetProblem,
   type IsisFrrLevelForm,
   type IsisInterfaceForm,
-  type IsisRange,
 } from "@/lib/api/isis-save-ops";
+import type { NumberRange } from "@/lib/validators/number-range";
 import { isisInterfaceFastRerouteSupported } from "@/lib/isis-feature-flags";
 import { useIsisProblemText } from "./useIsisProblemText";
 import { useTranslations } from "next-intl";
@@ -64,6 +55,8 @@ interface IsisInterfaceModalProps {
   interfaces: InterfaceName[];
   /** Interfaces already under protocols isis; Add does not offer them. */
   configuredInterfaces: string[];
+  /** When set (a VRF), Add offers only these interfaces: the VRF's members. */
+  memberInterfaces?: string[];
   bfdProfileNames: string[];
   /** IS-IS has no NET yet: verify needs one in the same commit as the first interface. */
   needsNet: boolean;
@@ -78,6 +71,7 @@ export function IsisInterfaceModal({
   capabilities,
   interfaces,
   configuredInterfaces,
+  memberInterfaces,
   bfdProfileNames,
   needsNet,
 }: IsisInterfaceModalProps) {
@@ -98,7 +92,10 @@ export function IsisInterfaceModal({
   const setLevel = (key: "level1" | "level2", patch: Partial<IsisFrrLevelForm>) =>
     setForm((prev) => ({ ...prev, [key]: { ...prev[key], ...patch } }));
 
-  const otherInterfaces = interfaces.filter((i) => i.name !== form.name);
+  // LFA excludes name other circuits of this instance: in a VRF, its members only.
+  const otherInterfaces = interfaces.filter(
+    (i) => i.name !== form.name && (memberInterfaces === undefined || memberInterfaces.includes(i.name)),
+  );
 
   const handleSubmit = async () => {
     const problem = (askNet ? isisNetProblem(net, true) : null)
@@ -113,7 +110,7 @@ export function IsisInterfaceModal({
       await onSubmit(form, askNet ? net : null);
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || t("interfaceModal.saveFailed"));
+      setError(caughtMessage(err, t("interfaceModal.saveFailed")));
     } finally {
       setSaving(false);
     }
@@ -123,7 +120,7 @@ export function IsisInterfaceModal({
     id: string,
     label: string,
     key: "metric" | "priority" | "hello_interval" | "hello_multiplier" | "psnp_interval" | "ldp_sync_holddown",
-    range: IsisRange,
+    range: NumberRange,
     placeholder?: string,
   ) => (
     <div className="space-y-2">
@@ -194,27 +191,28 @@ export function IsisInterfaceModal({
                 onValueChange={(v) => set("name", v)}
                 disabled={isEdit}
                 className={isEdit ? "bg-muted" : ""}
-                interfaces={isEdit ? interfaces : interfaces.filter((i) => !configuredInterfaces.includes(i.name))}
+                interfaces={
+                  isEdit
+                    ? interfaces
+                    : interfaces.filter(
+                        (i) =>
+                          !configuredInterfaces.includes(i.name) &&
+                          (memberInterfaces === undefined || memberInterfaces.includes(i.name)),
+                      )
+                }
                 placeholder={tc("selectInterface")}
               />
             </div>
 
             <div className="space-y-2">
               <Label htmlFor="isis-iface-circuit">{t("fields.circuitType")}</Label>
-              <Select
-                value={form.circuit_type || NONE_SENTINEL}
-                onValueChange={(v) => set("circuit_type", v === NONE_SENTINEL ? "" : v)}
-              >
-                <SelectTrigger id="isis-iface-circuit">
-                  <SelectValue placeholder={t("interfaceModal.circuitTypePlaceholder")} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={NONE_SENTINEL}>{t("interfaceModal.circuitTypePlaceholder")}</SelectItem>
-                  {ISIS_CIRCUIT_TYPES.map((ct) => (
-                    <SelectItem key={ct} value={ct}>{ct}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <NamedListSelect
+                id="isis-iface-circuit"
+                value={form.circuit_type}
+                names={capabilities?.circuit_type_values || []}
+                onValueChange={(v) => set("circuit_type", v)}
+                noneLabel={t("interfaceModal.circuitTypePlaceholder")}
+              />
             </div>
 
             <div className="grid grid-cols-2 gap-4">

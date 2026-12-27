@@ -1,4 +1,5 @@
 import { apiClient } from "./client";
+import { throwIfFailed } from "@/lib/api-error";
 import { VyOSResponse } from "../types/api";
 
 // ============================================================================
@@ -390,6 +391,9 @@ export interface UpdateSubnetConfig {
 // API Service
 // ============================================================================
 
+/** The answer of a save that had nothing to send. */
+const NO_CHANGES: VyOSResponse = { success: true };
+
 export class DHCPServerService {
   /**
    * Get DHCP server capabilities based on VyOS version
@@ -408,7 +412,7 @@ export class DHCPServerService {
   }
 
   /**
-   * Get active DHCP leases
+   * Get the IPv4 DHCP leases in every state
    */
   async getLeases(): Promise<DHCPLeasesResponse> {
     return apiClient.get<DHCPLeasesResponse>("/vyos/dhcp-server/leases");
@@ -418,32 +422,19 @@ export class DHCPServerService {
    * Clear (release) a single DHCP lease by IP address.
    * This is an operational command issued via the VyOS GraphQL API.
    */
-  async clearLease(ipAddress: string, vrf?: string): Promise<VyOSResponse> {
+  async clearLease(ipAddress: string): Promise<VyOSResponse> {
     const result = await apiClient.post<VyOSResponse>("/vyos/dhcp-server/leases/clear", {
       ip_address: ipAddress,
-      vrf: vrf ?? null,
     });
-    if (!result.success) {
-      throw new Error(result.error || "Failed to clear DHCP lease");
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   /**
-   * Refresh the cached configuration from VyOS device
-   */
-  async refreshConfig(): Promise<VyOSResponse> {
-    return apiClient.post("/vyos/config/refresh");
-  }
-
-  /**
-   * Execute batch DHCP operations
+   * Execute batch DHCP operations. A rejected commit throws; the screens reload with getConfig(true).
    */
   async batchConfigure(request: DHCPBatchRequest): Promise<VyOSResponse> {
     const result = await apiClient.post<VyOSResponse>("/vyos/dhcp-server/batch", request);
-    // Refresh config cache after successful commit
-    await this.refreshConfig();
-    return result;
+    return throwIfFailed(result);
   }
 
   /**
@@ -1031,7 +1022,7 @@ export class DHCPServerService {
 
     operations.push(...(config.extra ?? []));
     if (operations.length === 0) {
-      return { success: true };
+      return NO_CHANGES;
     }
 
     return this.batchConfigure({
@@ -1105,7 +1096,7 @@ export class DHCPServerService {
     }
     operations.push(...extra);
     if (operations.length === 0) {
-      return { success: true };
+      return NO_CHANGES;
     }
     return this.batchConfigure({
       network_name: "_global",
@@ -1140,7 +1131,7 @@ export class DHCPServerService {
       scalar("certificate", "set_failover_certificate", "delete_failover_certificate");
       scalar("ca_certificate", "set_failover_ca_certificate", "delete_failover_ca_certificate");
     }
-    if (operations.length === 0) return { success: true };
+    if (operations.length === 0) return NO_CHANGES;
     return this.batchConfigure({ network_name: "_global", operations });
   }
 
@@ -1148,7 +1139,9 @@ export class DHCPServerService {
     original: DHCPDdnsConfig,
     updated: DHCPDdnsConfig,
     leaf: boolean,
-    kea: boolean
+    kea: boolean,
+    /** The translated text for a save check problem, thrown so the modal shows it. */
+    problemText: (problem: DdnsProblem) => string,
   ): Promise<VyOSResponse> {
     const operations: DHCPBatchOperation[] = [];
     if (leaf) {
@@ -1163,7 +1156,7 @@ export class DHCPServerService {
         operations.push({ op: "delete_dynamic_dns_update" });
       } else if (updated.present) {
         const problem = ddnsProblem(original, updated);
-        if (problem) throw new Error(problem);
+        if (problem) throw new Error(problemText(problem));
         const nextSend = updated.send_updates ?? "";
         const prevSend = original.send_updates ?? "";
         if (nextSend !== prevSend) {
@@ -1266,7 +1259,7 @@ export class DHCPServerService {
         diffDomains("reverse-domain", original.reverse_domains, updated.reverse_domains);
       }
     }
-    if (operations.length === 0) return { success: true };
+    if (operations.length === 0) return NO_CHANGES;
     return this.batchConfigure({ network_name: "_global", operations });
   }
 

@@ -1,0 +1,288 @@
+"""Config-sync router: comma dispatch, 400s, the 1.4 login gate, the masked key.
+
+A stub service records what the handler sends. Device calls must run off the
+event loop: the app middleware records the loop thread and the stub compares
+its own thread against it.
+"""
+
+import threading
+from types import SimpleNamespace
+
+import pytest
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+
+ROUTER = "routers.config_sync.config_sync"
+BASE = ["service", "config-sync"]
+
+
+@pytest.fixture
+def commit():
+    return {"status": 200, "error": None, "version": "1.5", "execute_error": None}
+
+
+@pytest.fixture
+def config():
+    return {}
+
+
+@pytest.fixture
+def client(monkeypatch, commit, config):
+    executed = []
+    loop_threads = set()
+    device_threads = []
+    permissions = []
+
+    async def read(_req, feature):
+        permissions.append(("read", feature))
+
+    async def write(_req, feature):
+        permissions.append(("write", feature))
+
+    class Service:
+        def get_version(self):
+            return commit["version"]
+
+        def get_full_config(self, refresh=False):
+            device_threads.append(threading.current_thread())
+            return config
+
+        def execute_batch(self, batch):
+            device_threads.append(threading.current_thread())
+            if commit["execute_error"]:
+                raise ValueError(commit["execute_error"])
+            if batch.is_empty():
+                raise ValueError("Cannot execute empty batch")
+            executed.append(batch.get_operations())
+            return SimpleNamespace(status=commit["status"], result="", error=commit["error"])
+
+    monkeypatch.setattr(f"{ROUTER}.require_read_permission", read)
+    monkeypatch.setattr(f"{ROUTER}.require_write_permission", write)
+    monkeypatch.setattr(f"{ROUTER}.get_session_vyos_service", lambda _req: Service())
+
+    from routers.config_sync.config_sync import router
+
+    app = FastAPI()
+
+    @app.middleware("http")
+    async def record_loop(request, call_next):
+        loop_threads.add(threading.current_thread())
+        return await call_next(request)
+
+    app.include_router(router)
+    with TestClient(app) as test_client:
+        yield SimpleNamespace(
+            http=test_client,
+            executed=executed,
+            loop_threads=loop_threads,
+            device_threads=device_threads,
+            permissions=permissions,
+        )
+
+
+def _post(c, operations):
+    return c.http.post("/vyos/config-sync/batch", json={"operations": operations})
+
+
+def test_batch_sends_builder_paths(client):
+    resp = _post(client, [
+        {"op": "set_mode", "value": "load"},
+        {"op": "set_secondary_address", "value": "192.0.2.1"},
+        {"op": "set_secondary_key", "value": "k,ey"},
+        {"op": "delete_secondary_port"},
+        {"op": "set_section", "value": "firewall"},
+        {"op": "set_section_sub", "value": "interfaces,ethernet"},
+        {"op": "delete_section_sub", "value": "protocols,igmp-proxy"},
+        {"op": "set_section_system_login"},
+    ])
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {
+        "success": True,
+        "data": {"message": "Config-Sync configuration updated"},
+        "error": None,
+    }
+    assert client.executed == [[
+        {"op": "set", "path": BASE + ["mode", "load"]},
+        {"op": "set", "path": BASE + ["secondary", "address", "192.0.2.1"]},
+        {"op": "set", "path": BASE + ["secondary", "key", "k,ey"]},
+        {"op": "delete", "path": BASE + ["secondary", "port"]},
+        {"op": "set", "path": BASE + ["section", "firewall"]},
+        {"op": "set", "path": BASE + ["section", "interfaces", "ethernet"]},
+        {"op": "delete", "path": BASE + ["section", "protocols", "igmp-proxy"]},
+        {"op": "set", "path": BASE + ["section", "system", "login"]},
+    ]]
+    assert client.permissions == [("write", "CONFIG_SYNC")]
+
+
+def test_device_calls_run_off_the_event_loop(client):
+    assert client.http.get("/vyos/config-sync/config").status_code == 200
+    assert _post(client, [{"op": "set_mode", "value": "set"}]).status_code == 200
+    assert len(client.device_threads) == 2
+    assert client.loop_threads
+    for thread in client.device_threads:
+        assert thread not in client.loop_threads
+
+
+@pytest.mark.parametrize("operation", [
+    {"op": "set_mode"},
+    {"op": "set_mode", "value": ""},
+    {"op": "set_section"},
+    {"op": "delete_section", "value": ""},
+])
+def test_batch_missing_value_is_400(client, operation):
+    resp = _post(client, [operation])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == f"Operation {operation['op']} requires a value"
+    assert client.executed == []
+
+
+@pytest.mark.parametrize("value", ["interfaces", "interfaces,", ",ethernet"])
+def test_batch_short_value_is_400(client, value):
+    resp = _post(client, [{"op": "set_section_sub", "value": value}])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "Operation set_section_sub requires 2 values"
+    assert client.executed == []
+
+
+@pytest.mark.parametrize("op", ["delete_config_sync", "delete_secondary_key", "set_section_system_login"])
+def test_batch_value_on_zero_arg_op_is_400(client, op):
+    resp = _post(client, [
+        {"op": "set_mode", "value": "set"},
+        {"op": op, "value": "x"},
+    ])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == f"Operation {op} takes no value"
+    assert client.executed == []
+
+
+def test_batch_unknown_op_is_400(client):
+    resp = _post(client, [{"op": "no_such_op", "value": "x"}])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "Unknown operation: no_such_op"
+    assert client.executed == []
+
+
+@pytest.mark.parametrize("operation, detail", [
+    ({"op": "set_section", "value": "nope"}, "Unsupported config-sync section: nope"),
+    ({"op": "set_section_sub", "value": "system,login"}, "Unsupported config-sync section subtype: system,login"),
+    ({"op": "set_secondary_key", "value": "***"}, "Secondary key must be the real key, not the masked one"),
+])
+def test_batch_value_the_builder_rejects_is_400(client, operation, detail):
+    resp = _post(client, [{"op": "set_mode", "value": "set"}, operation])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == detail
+    assert client.executed == []
+
+
+@pytest.mark.parametrize("op", ["set_section_system_login", "delete_section_system_login"])
+def test_batch_login_on_1_4_is_400(client, commit, op):
+    commit["version"] = "1.4.3"
+    resp = _post(client, [{"op": "set_mode", "value": "set"}, {"op": op}])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "config-sync system_login is not supported on this device"
+    assert client.executed == []
+    assert client.device_threads == []
+
+
+def test_empty_batch_stays_500(client):
+    resp = _post(client, [])
+    assert resp.status_code == 500, resp.text
+    assert resp.json()["detail"] == "Internal server error"
+    assert client.executed == []
+
+
+def test_batch_value_error_from_device_is_500(client, commit):
+    """A ValueError from execute_batch is not a version gate; it stays a 500."""
+    commit["execute_error"] = "Cannot execute empty batch"
+    resp = _post(client, [{"op": "delete_config_sync"}])
+    assert resp.status_code == 500, resp.text
+    assert resp.json()["detail"] == "Internal server error"
+
+
+def test_failed_commit_reports_the_error(client, commit):
+    commit.update(status=400, error="secondary key is mandatory!")
+    resp = _post(client, [{"op": "delete_secondary_key"}])
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {"success": False, "data": None, "error": "secondary key is mandatory!"}
+
+
+def test_config_route_parses_through_the_mapper_and_masks_the_key(client, config):
+    config["service"] = {
+        "config-sync": {
+            "mode": "set",
+            "secondary": {"address": "192.0.2.1", "key": "T-secret", "port": "8443", "timeout": "5"},
+            "section": {
+                "firewall": {},
+                "interfaces": {"ethernet": {}, "bonding": {}},
+                "system": {"login": {}},
+            },
+        },
+    }
+    resp = client.http.get("/vyos/config-sync/config")
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {
+        "configured": True,
+        "mode": "set",
+        "secondary": {"address": "192.0.2.1", "key": "***", "port": 8443, "timeout": 5},
+        "sections": {
+            "firewall": [],
+            "interfaces": ["bonding", "ethernet"],
+            "system": ["login"],
+        },
+    }
+    assert "T-secret" not in resp.text
+    assert client.permissions == [("read", "CONFIG_SYNC")]
+
+
+def test_config_route_bare_node_is_configured(client, config):
+    config["service"] = {"config-sync": {}}
+    resp = client.http.get("/vyos/config-sync/config")
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {
+        "configured": True,
+        "mode": None,
+        "secondary": {"address": None, "key": None, "port": None, "timeout": None},
+        "sections": {},
+    }
+
+
+def test_config_route_bare_section_parent_syncs_all(client, config):
+    """`section interfaces` with no children is left after its last child goes."""
+    config["service"] = {"config-sync": {"section": {"interfaces": {}}}}
+    resp = client.http.get("/vyos/config-sync/config")
+    assert resp.json()["sections"] == {"interfaces": []}
+
+
+def test_config_route_absent_node_is_unconfigured(client):
+    resp = client.http.get("/vyos/config-sync/config")
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {
+        "configured": False,
+        "mode": None,
+        "secondary": {"address": None, "key": None, "port": None, "timeout": None},
+        "sections": {},
+    }
+
+
+@pytest.mark.parametrize("version, has_login", [("1.4.3", False), ("1.5", True)])
+def test_capabilities_route(client, commit, version, has_login):
+    commit["version"] = version
+    resp = client.http.get("/vyos/config-sync/capabilities")
+    assert resp.status_code == 200, resp.text
+    assert ("login" in resp.json()["features"]["sections"]["tree"]["system"]) is has_login
+    assert client.permissions == [("read", "CONFIG_SYNC")]
+
+
+@pytest.mark.parametrize("method,path,body", [
+    ("get", "/vyos/config-sync/capabilities", None),
+    ("get", "/vyos/config-sync/config", None),
+    ("post", "/vyos/config-sync/batch", {"operations": []}),
+])
+def test_session_400_passes_through(client, monkeypatch, method, path, body):
+    def no_session(_req):
+        raise HTTPException(status_code=400, detail="No active session")
+
+    monkeypatch.setattr(f"{ROUTER}.get_session_vyos_service", no_session)
+    resp = getattr(client.http, method)(path, **({"json": body} if body is not None else {}))
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "No active session"

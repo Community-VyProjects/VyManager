@@ -1,6 +1,8 @@
 import warnings
 from typing import List, Literal
 
+from utils.api_cert import TlsVerify
+
 from .rest_client import RestClient
 
 
@@ -13,7 +15,8 @@ class VyDevice(RestClient):
         apikey (str): The API key for authentication.
         protocol (str, optional): The protocol to use (default is 'https').
         port (int, optional): The port to use (default is 443).
-        verify (bool, optional): Whether to verify SSL certificates (default is True).
+        verify (bool or ssl.SSLContext, optional): Whether to verify SSL certificates (default is True),
+            or the context that checks the device's pinned certificate (utils.api_cert).
         timeout (int, optional): The request timeout in seconds (default is 10).
 
     Attributes:
@@ -21,7 +24,7 @@ class VyDevice(RestClient):
         apikey (str): The API key for authentication.
         protocol (str): The protocol used for communication.
         port (int): The port used for communication.
-        verify (bool): Whether SSL certificate verification is enabled.
+        verify (bool or ssl.SSLContext): Whether SSL certificate verification is enabled, or the pinned context.
         timeout (int): The request timeout in seconds.
 
     Methods:
@@ -51,11 +54,11 @@ class VyDevice(RestClient):
         apikey: str,
         protocol: Literal["http", "https"] = "https",
         port: int = 443,
-        verify: bool = True,
+        verify: TlsVerify = True,
         timeout: int = 10,
     ):
         super().__init__(
-            hostname, apikey, protocol, int(port), bool(verify), int(timeout)
+            hostname, apikey, protocol, int(port), verify, int(timeout)
         )
         self._validate_params()
 

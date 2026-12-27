@@ -14,13 +14,14 @@ Errors raised by the API use FastAPI's standard envelope:
 { "detail": "Insufficient permissions. Write access to Firewall required." }
 ```
 
-`detail` is usually a string. A few endpoints return a structured detail, for example when no instance is connected:
+`detail` is usually a string. A few endpoints return a structured detail, for example when no instance is connected (an API token client is told to name the instance in the `X-VyOS-Instance-Id` header instead: it cannot connect):
 
 ```json
 {
   "detail": {
     "error": "No active instance",
-    "message": "You must connect to a VyOS instance first. Use POST /session/connect."
+    "message": "Please connect to an instance first.",
+    "redirect": "/sites"
   }
 }
 ```
@@ -36,7 +37,7 @@ Common status codes:
 | 409 | A commit-confirm is pending on the router (any commit, including from another instance row on the same router), or confirming with none pending |
 | 429 | Login rate limit (10 attempts per minute per IP, enforced by the frontend) |
 | 503 | Database unavailable, or the router could not be reached |
-| 504 | The router did not answer within the instance's timeout |
+| 504 | The router did not answer within the instance's timeout (at least 60 seconds for a commit with a rollback timer) |
 
 ## Router errors inside 200 responses
 

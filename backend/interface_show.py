@@ -7,7 +7,7 @@ the same way hardware sensor text lives in ``hardware_status``.
 
 import json
 import re
-from typing import Dict, List, Optional
+from typing import Dict, FrozenSet, List, Optional
 
 from pydantic import BaseModel
 
@@ -98,6 +98,53 @@ def parse_interface_counters(output: str) -> List[InterfaceCounter]:
     return interfaces
 
 
+def _summary_rows(output: str) -> List[List[str]]:
+    """The rows of ``show interfaces``, each cut into its columns::
+
+        Interface    IP Address      MAC                VRF        MTU  S/L    Description
+        -----------  --------------  -----------------  -------  -----  -----  -------------
+        eth0         192.0.2.1/24    0c:87:6c:4e:00:00  default   1500  u/u
+        lo           127.0.0.1/8     00:00:00:00:00:00  default  65536  u/u
+                     ::1/128
+    """
+    lines = (output or "").splitlines()
+    rule = next((number for number, line in enumerate(lines) if re.fullmatch(r"-+(\s+-+)+", line.strip())), None)
+    if rule is None:
+        return []
+    columns = [column.span() for column in re.finditer(r"-+", lines[rule])]
+    return [[line[start:end].strip() for start, end in columns] for line in lines[rule + 1:] if line.strip()]
+
+
+def parse_interface_addresses(output: str) -> Dict[str, List[str]]:
+    """Every interface of ``show interfaces`` with the addresses it has now (``192.0.2.1/24``), in the table's order.
+
+    A second address of an interface is on a line of its own with no name.
+    """
+    found: Dict[str, List[str]] = {}
+    name = ""
+    for shown_name, address, *_rest in _summary_rows(output):
+        name = shown_name or name
+        addresses = found.setdefault(name, [])
+        if address and address != "-":
+            addresses.append(address)
+    return found
+
+
+def parse_connected_interfaces(output: str) -> FrozenSet[str]:
+    """The interfaces of ``show interfaces`` whose networks the router reaches directly: up, with a link, in no VRF.
+
+    The table lists the addresses of the others too, but no route leads there.
+    """
+    return frozenset(
+        row[0] for row in _summary_rows(output) if row[0] and len(row) > 5 and (row[3], row[5]) == ("default", "u/u")
+    )
+
+
+def parse_offload_settings(output: str) -> List[str]:
+    """The names in ``show interfaces ethernet <name> physical offload``: it leaves out what the driver holds fixed."""
+    return [line.split()[0] for line in (output or "").splitlines() if line.strip()]
+
+
 def parse_show_ethernet_names(output: str) -> List[str]:
     """Physical ``ethN`` names from ``show interfaces ethernet`` text."""
     names: List[str] = []
@@ -131,12 +178,12 @@ def _kernel_iface_type(entry: dict) -> str:
     Used only for interfaces not present in the VyOS config (e.g. container or
     host-created interfaces); for configured interfaces the config type wins.
     """
-    info_kind = ""
+    info_kind: str = ""
     linkinfo = entry.get("linkinfo")
     if isinstance(linkinfo, dict):
         info_kind = linkinfo.get("info_kind") or ""
     if info_kind:
-        return _KERNEL_KIND_TO_TYPE.get(info_kind, info_kind)
+        return _KERNEL_KIND_TO_TYPE.get(info_kind) or info_kind
 
     link_type = entry.get("link_type") or ""
     if link_type == "loopback":

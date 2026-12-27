@@ -59,6 +59,7 @@
       "dnsResolver": "Firewall FQDN resolver cache and interval",
       "statePolicies": "Firewall state policy settings",
       "bridgedTraffic": "Firewall bridged traffic options",
+      "geoip": "Firewall GeoIP database provider",
       "connectionTimeouts": "Firewall connection timeout settings"
     },
     "interfaces": {
@@ -231,7 +232,7 @@
     "customChainDescription": "{count, plural, one {Custom chain with # rule} other {Custom chain with # rules}}",
     "customRuleDescription": "Rule in {chain}: {action}",
     "groupDescription": "{count, plural, one {{group} with # member} other {{group} with # members}}",
-    "zoneDescription": "{count, plural, one {Zone · # interface} other {Zone · # interfaces}}",
+    "zoneDescription": "{count, plural, one {Zone · # member} other {Zone · # members}}",
     "bridgeChainDescription": "{count, plural, one {Bridge chain · # rule} other {Bridge chain · # rules}}",
     "bridgeRuleDescription": "Bridge rule: {action}"
   },
@@ -333,6 +334,8 @@
     "disabled": "Disabled",
     "dnsResolver": "DNS Resolver",
     "domainGroup": "Domain Group",
+    "dynamicAddressGroup": "Dynamic Address Group",
+    "dynamicIpv6AddressGroup": "Dynamic IPv6 Address Group",
     "espGroup": "ESP Group",
     "espGroups": "ESP Groups",
     "establishedAction": "Established Action",

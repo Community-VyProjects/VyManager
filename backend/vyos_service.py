@@ -5,7 +5,7 @@ Uses the new modular mapper and builder structure.
 Much cleaner and easier to maintain!
 """
 
-from typing import Optional, Dict, Any, List, Protocol, Callable, Sequence, Set, Tuple
+from typing import Optional, Dict, Any, List, Protocol, Callable, Sequence, Set, Tuple, Union
 import contextlib
 from dataclasses import dataclass, field
 import copy
@@ -23,30 +23,17 @@ import urllib3 as _urllib3
 
 from pyvyos import VyDevice
 from pyvyos.core.rest_client import ApiResponse
+from utils import api_cert
 import candidate_state
 import commit_confirm_state
 import config_commits
 import config_revisions
 import saved_config
 import device_keys
-from config_candidate import conflicts, kinds, landed, masking, restore, tree
-from config_candidate.store import StagedOperation
+from config_candidate import conflicts, kinds, landed, masking, net, restore, tree
+from config_candidate.store import StagedChange, StagedOperation
 from config_state import clear_managed_config, reconcile_baseline, record_failed_commit, set_managed_config
 from events.event_manager import event_manager, EVENT_CONFIG_DIFF, EVENT_COMMIT_CONFIRM
-from vyos_builders.interfaces import (
-    EthernetInterfaceBuilderMixin,
-    DummyInterfaceBuilderMixin,
-    GeneveInterfaceBuilderMixin,
-    InputInterfaceBuilderMixin,
-    L2TPv3InterfaceBuilderMixin,
-    LoopbackInterfaceBuilderMixin,
-    OpenvpnInterfaceBuilderMixin,
-    PppoeInterfaceBuilderMixin,
-    PseudoEthernetInterfaceBuilderMixin,
-    VirtualEthernetInterfaceBuilderMixin,
-    VppInterfaceBuilderMixin,
-    VtiInterfaceBuilderMixin,
-)
 
 logger = logging.getLogger(__name__)
 
@@ -80,6 +67,18 @@ UNANSWERED_COMMIT_CONFIRM_NOTICE = (
     "The router did not answer, so this change and its commit-confirm timer "
     "may be active. If the change is live, confirm it before the timer runs out."
 )
+
+# The least a commit that asks for a rollback timer waits for the router's answer,
+# whatever the instance's timeout. A first firewall commit takes longer than the default 10 s on
+# both labs; giving up on its answer would leave the timer to take back a change that is fine.
+PATIENT_COMMIT_SECONDS = 60
+# What such a wait has at least for each operation. The router takes them one by one: a whole
+# router setup (240 operations) takes the labs 19 s to check and 48 s to commit, and a small
+# router has a fraction of their processors.
+PATIENT_SECONDS_PER_OPERATION = 1
+# A save of more operations than this is checked and committed with that patience too: the router checks about
+# ten in a second, so the default timeout of 10 s would give up on a large one.
+LARGE_SAVE = 30
 
 # What the router answers a configure request that changes its own HTTPS service: it has
 # only taken the request, and commits it after the reply (see _finish_background_commit).
@@ -179,13 +178,28 @@ class RouterRefusedRead(ValueError):
         self.response = response
 
 
+def certificate_refused(exc: BaseException) -> Optional[str]:
+    """Why the router's certificate was refused, when that is what a transport failure was; else None.
+
+    The text can be shown (``utils.api_cert``): it names no address and nothing of the request.
+    """
+    for cause in _causes(exc):
+        if isinstance(cause, api_cert.ApiCertificateRefused):
+            return cause.detail
+    return None
+
+
 def _transport_failure(exc: Exception, endpoint: str) -> ApiResponse:
     """Map a requests failure to a status without the device URL in the text.
 
-    504: the reply timed out; 503: the request was never sent; 502: the
-    connection broke after the request may have been sent.
+    504: the reply timed out; 503: the request was never sent (with the
+    reason, when the router's certificate was refused); 502: the connection
+    broke after the request may have been sent.
     """
     logger.warning("VyOS API /%s request failed: %s", endpoint, type(exc).__name__, exc_info=True)
+    refused = certificate_refused(exc)
+    if refused is not None:
+        return ApiResponse(status=503, request={}, result={}, error=refused)
     if any(isinstance(cause, _NOT_SENT_ERRORS) or _raised_in_handshake(cause) for cause in _causes(exc)):
         return ApiResponse(status=503, request={}, result={}, error="Could not reach the VyOS API")
     if isinstance(exc, _requests.exceptions.Timeout):
@@ -194,6 +208,16 @@ def _transport_failure(exc: Exception, endpoint: str) -> ApiResponse:
 
 
 _NO_LOCK = contextlib.nullcontext()
+
+# What a request is told when the instance's connection settings were changed under it.
+SETTINGS_CHANGED = "This instance's connection settings were changed. Try again."
+
+
+def settings_changed() -> Exception:
+    """The 409 for a request that came with the instance as it was before its settings changed."""
+    from fastapi import HTTPException
+
+    return HTTPException(status_code=409, detail=SETTINGS_CHANGED)
 
 # Added to a staged save's operations to have the router check them without
 # committing: every set and delete before it is checked (path, value, range),
@@ -294,6 +318,9 @@ class StagedCommit:
     # or when nothing needed sending.
     router: Optional[str] = None
     sent: Tuple[str, ...] = ()
+    # With ``router``: the chosen changes as the commit read them under that lock (a change cut
+    # down by a later save keeps its id, so the ids alone do not say what was committed).
+    changes: Tuple[StagedChange, ...] = ()
     # After a commit that failed: True when it is not known what it left on the router (its
     # answer was lost, so it may still be landing, or the router could not be read afterwards).
     unknown: bool = False
@@ -312,7 +339,7 @@ class VyOSDeviceConfig:
         version: str,
         protocol: str = "https",
         port: int = 443,
-        verify: bool = False,
+        verify: api_cert.TlsVerify = False,
         timeout: int = 10,
         commit_confirm_enabled: bool = False,
         commit_confirm_minutes: int = 5,
@@ -350,16 +377,54 @@ class VyOSService:
         self._cached_config: Optional[Dict[str, Any]] = None
         # (live config object, its revision)
         self._revision: Optional[tuple] = None
-        # (live config object, ids of the staged changes, live with them applied)
+        # (live config object, the staged change objects, live with them applied)
         self._candidate_view: Optional[tuple] = None
+        # Held while an answer of the router is recorded under the row, and by retire().
+        self._recording = threading.RLock()
         if device_config.instance_id:
             device_keys.note(device_config.instance_id, device_config.hostname, device_config.port)
 
+    def retire(self) -> None:
+        """The row was given other connection settings or deleted: this service is done.
+
+        Waits for a write in flight on this service's router, which ends
+        with everything it records. From then on the service starts no write
+        and no config read, and records nothing an answer still on its way
+        says: the row's credentials are neither verified nor refused by it,
+        and no config it read is kept. The caller keeps the row naming this
+        router until this returns, and drops the row then
+        (``session_vyos_service.retire_marked``).
+        """
+        waited = device_keys.router_write_lock(self._router()) if self.config.instance_id else _NO_LOCK
+        with waited:
+            with self._recording:
+                self._retired = True
+
+    @property
+    def retired(self) -> bool:
+        return self._retired
+
+    @contextlib.contextmanager
+    def _unretired(self) -> Any:
+        """Held while what the router answered is recorded under the row; refused once retired."""
+        with self._recording:
+            if self._retired:
+                raise settings_changed()
+            yield
+
+    @contextlib.contextmanager
     def _write_lock(self) -> Any:
-        """The router's write lock, held for a write (see device_keys.writing); a no-op lock without an instance."""
+        """The router's write lock, held for a write (see device_keys.writing); a no-op lock without an instance.
+
+        A retired service is refused here, under the lock, so it writes nothing.
+        """
         if not self.config.instance_id:
-            return _NO_LOCK
-        return device_keys.writing(self.config.instance_id)
+            yield
+            return
+        with device_keys.writing(self.config.instance_id):
+            if self._retired:
+                raise settings_changed()
+            yield
 
     def _router_answered(self, status: int, vyos_replied: bool) -> None:
         """What the router's answer says about this row's credentials.
@@ -370,15 +435,22 @@ class VyOSService:
         answered (``vyos_replied``: its JSON reply, or a parsed config read):
         a proxy's 5xx or HTML page, or a failed read, proves nothing about the
         key, so it neither verifies nor un-verifies the row.
+
+        An answer that reaches a retired service says nothing about the row,
+        which has other settings by now or is gone.
         """
         if not self.config.instance_id:
             return
-        if status in (401, 403):
-            device_keys.rejected(self.config.instance_id)
-            self._cached_config = None
-        elif vyos_replied:
-            self._vyos_answers += 1
-            device_keys.verified(self.config.instance_id)
+        with self._recording:
+            if status in (401, 403):
+                self._cached_config = None
+            if self._retired:
+                return
+            if status in (401, 403):
+                device_keys.rejected(self.config.instance_id)
+            elif vyos_replied:
+                self._vyos_answers += 1
+                device_keys.verified(self.config.instance_id)
 
     def _refuse_during_commit_confirm(self) -> None:
         """409 when a commit-confirm is pending on this router.
@@ -408,102 +480,6 @@ class VyOSService:
     def get_version(self) -> str:
         """Get the VyOS version for this device."""
         return self.config.version
-
-    def create_ethernet_batch(self) -> EthernetInterfaceBuilderMixin:
-        """
-        Create a batch builder for ethernet interfaces.
-
-        The builder automatically uses correct command syntax based on version.
-        """
-        return EthernetInterfaceBuilderMixin(self.config.version)
-
-    def create_dummy_batch(self) -> DummyInterfaceBuilderMixin:
-        """
-        Create a batch builder for dummy interfaces.
-
-        The builder automatically uses correct command syntax based on version.
-        """
-        return DummyInterfaceBuilderMixin(self.config.version)
-
-    def create_input_batch(self) -> InputInterfaceBuilderMixin:
-        """
-        Create a batch builder for input (IFB) interfaces.
-
-        The builder automatically uses correct command syntax based on version.
-        """
-        return InputInterfaceBuilderMixin(self.config.version)
-
-    def create_geneve_batch(self) -> GeneveInterfaceBuilderMixin:
-        """
-        Create a batch builder for geneve interfaces.
-
-        The builder automatically uses correct command syntax based on version.
-        """
-        return GeneveInterfaceBuilderMixin(self.config.version)
-
-    def create_l2tpv3_batch(self) -> L2TPv3InterfaceBuilderMixin:
-        """
-        Create a batch builder for L2TPv3 interfaces.
-
-        The builder automatically uses correct command syntax based on version.
-        """
-        return L2TPv3InterfaceBuilderMixin(self.config.version)
-
-    def create_loopback_batch(self) -> LoopbackInterfaceBuilderMixin:
-        """
-        Create a batch builder for loopback interfaces.
-
-        The builder automatically uses correct command syntax based on version.
-        """
-        return LoopbackInterfaceBuilderMixin(self.config.version)
-
-    def create_openvpn_batch(self) -> OpenvpnInterfaceBuilderMixin:
-        """
-        Create a batch builder for OpenVPN interfaces.
-
-        The builder automatically uses correct command syntax based on version.
-        """
-        return OpenvpnInterfaceBuilderMixin(self.config.version)
-
-    def create_pppoe_batch(self) -> PppoeInterfaceBuilderMixin:
-        """
-        Create a batch builder for PPPoE interfaces.
-
-        The builder automatically uses correct command syntax based on version.
-        """
-        return PppoeInterfaceBuilderMixin(self.config.version)
-
-    def create_pseudo_ethernet_batch(self) -> PseudoEthernetInterfaceBuilderMixin:
-        """
-        Create a batch builder for pseudo-ethernet (MacVLAN) interfaces.
-
-        The builder automatically uses correct command syntax based on version.
-        """
-        return PseudoEthernetInterfaceBuilderMixin(self.config.version)
-
-    def create_virtual_ethernet_batch(self) -> VirtualEthernetInterfaceBuilderMixin:
-        """
-        Create a batch builder for virtual-ethernet interfaces.
-
-        The builder automatically uses correct command syntax based on version.
-        """
-        return VirtualEthernetInterfaceBuilderMixin(self.config.version)
-
-    def create_vpp_batch(self) -> VppInterfaceBuilderMixin:
-        """
-        Create a batch builder for VPP interfaces (VyOS 1.5+ only).
-
-        The builder automatically uses correct command syntax based on version.
-        """
-        return VppInterfaceBuilderMixin(self.config.version)
-
-    def create_vti_batch(self) -> VtiInterfaceBuilderMixin:
-        """
-        Create a batch builder for VTI (Virtual Tunnel Interface) interfaces.
-
-        The builder automatically uses correct command syntax based on version.
-        """
-        return VtiInterfaceBuilderMixin(self.config.version)
 
     def _record_managed_config(self, instance_id: str) -> None:
         """Record post-mutation live config as VyManager-produced state.
@@ -599,7 +575,7 @@ class VyOSService:
         set: nothing was committed and no commit-confirm timer was armed, so
         sending the batch again is safe.
         """
-        router = device_keys.device_key(self.config.hostname, self.config.port)
+        router = self._router()
 
         def paced() -> ApiResponse:
             with _rejected_lock:
@@ -620,7 +596,9 @@ class VyOSService:
             response = paced()
         return response
 
-    def commit_operations(self, operations: List[Dict[str, Any]], history: Optional[str] = None) -> ApiResponse:
+    def commit_operations(
+        self, operations: List[Dict[str, Any]], history: Optional[str] = None, patient: bool = False,
+    ) -> ApiResponse:
         """Commit operations on the router: the only call to device.configure_multiple_op that can change it.
 
         (The other call, _validate_on_router, sends a batch the router drops.)
@@ -638,19 +616,27 @@ class VyOSService:
         action of its own; execute_batch notes its own, and a commit of staged
         changes is noted by commit_staged's caller.
 
+        ``patient`` waits PATIENT_COMMIT_SECONDS for the answer, as a batch of
+        more than LARGE_SAVE operations always does. pyvyos has one
+        timeout for all its calls, so the request does not go through it then.
+
         Raises HTTPException 409 while a commit-confirm is pending on the router.
         """
         with self._write_lock():
             self._refuse_during_commit_confirm()
             router = self.router_named()
             reached = self._reached(router)
-            response = self._commit_operations(operations)
+            response = self._commit_operations(operations, patient)
             if history is not None:
                 self.note_commit(router, history, operations, response, reached=reached(), ask=True)
         return response
 
-    def _commit_operations(self, operations: List[Dict[str, Any]]) -> ApiResponse:
+    def _commit_operations(self, operations: List[Dict[str, Any]], patient: bool) -> ApiResponse:
         before = self._before_background_commit(operations)
+        if patient or len(operations) > LARGE_SAVE:
+            response = self._configure(lambda: self._post_api("configure", operations, patient=True))
+            self._finish_background_commit(operations, before, response)
+            return response
         try:
             response = self._configure(lambda: self.device.configure_multiple_op(op_path=operations))
         except _requests.exceptions.RequestException as exc:
@@ -858,13 +844,19 @@ class VyOSService:
             )
         return response
 
-    def _commit_batch(self, batch: BatchOperations) -> ApiResponse:
-        """Commit a batch now, with a rollback timer when the instance has commit-confirm on."""
-        if (
-            self.config.commit_confirm_enabled
-            and self.config.instance_id
-            and commit_confirm_state.supports_commit_confirm(self.config.version)
-        ):
+    def _arms_timer(self, rollback: bool) -> bool:
+        """Whether a commit gets a rollback timer: when it or the instance asks for one the router's version has."""
+        return (self.config.commit_confirm_enabled or rollback) and (
+            commit_confirm_state.supports_commit_confirm(self.config.version)
+        )
+
+    def _commit_batch(self, batch: BatchOperations, rollback: bool = False) -> ApiResponse:
+        """Commit a batch now, with a rollback timer when the instance has commit-confirm on or ``rollback`` asks for one.
+
+        On a version without commit-confirm neither arms one. ``rollback``
+        also waits PATIENT_COMMIT_SECONDS for the answer.
+        """
+        if self.config.instance_id and self._arms_timer(rollback):
             return self.execute_batch_with_confirm(batch, self.config.instance_id)
 
         if batch.is_empty():
@@ -872,7 +864,7 @@ class VyOSService:
 
         operations = batch.get_operations()
         with self._write_lock():
-            response = self.commit_operations(operations)
+            response = self.commit_operations(operations, patient=rollback)
             if self.config.instance_id:
                 if response.status == 200:
                     self._record_managed_config(self.config.instance_id)
@@ -882,27 +874,30 @@ class VyOSService:
         return response
 
     def router_named(self) -> Optional[str]:
-        """The router this row names (``host:port``), verified or not; None when that is not known.
+        """The router this service talks to (``host:port``): where a commit's history entry goes.
 
-        For a commit's history entry, asked before the commit: the request goes
-        to this router whatever the row is pointed at afterwards.
+        None for a service with no instance or no host, which has no history.
         """
-        instance_id = self.config.instance_id
-        if not instance_id:
+        if not self.config.instance_id or not self.config.hostname:
             return None
-        router = device_keys.candidate_key(instance_id)
-        return None if router == instance_id else router
+        return self._router()
+
+    def _router(self) -> str:
+        """The key of the router this service's requests go to."""
+        return device_keys.device_key(self.config.hostname, self.config.port)
 
     # How often VyOS itself has answered this service (see _router_answered and _reached).
     _vyos_answers = 0
+    # Set by retire().
+    _retired = False
 
     def _reached(self, router: Optional[str]) -> Callable[[], bool]:
         """Asked before a commit, with router_named(); the function it gives says, after the commit,
         whether an answer that is not VyOS's own (a lost one, a proxy's) can be laid to that router.
 
         It can when the row was verified on that router before the commit (whatever
-        the row is pointed at, or refused, since), or when VyOS itself answered this
-        service while the commit ran. Otherwise nothing shows the request ever got there.
+        the router refused since), or when VyOS itself answered this service while
+        the commit ran. Otherwise nothing shows the request ever got there.
         """
         instance_id = self.config.instance_id
         before = bool(instance_id) and router is not None and device_keys.key_for(instance_id) == router
@@ -1003,7 +998,20 @@ class VyOSService:
         compared again at commit; the page names that config with
         ``config_revisions.BASE_HEADER``, and a request that names none is
         recorded against the router as it is now), and the save joins the
-        router's candidate. Status
+        router's candidate.
+
+        Only what changes something is staged: the operations that leave
+        their node as the page's config with the candidate on it already
+        has it are dropped (``net.without_no_ops``), and an operation of an
+        earlier pending change of the same user that this save replaces is
+        taken out of that change (``net.folds``, never so that a commit
+        gives another config; the change goes when nothing is left of it). A save that changes nothing and replaces
+        nothing is not staged (``{"staged": None}``); the page is still told
+        its save is pending when the candidate, not the router, holds what it
+        names. Nothing is judged while the stored candidates are not loaded
+        (``candidate_state.refusal``): the save is refused as staging is.
+
+        Status
         200 means staged; a save the router or VyManager cannot take comes
         back as a rejected commit does, status 400 with the reason, so the
         page shows it the same way. Nothing on the router changes, and
@@ -1037,13 +1045,29 @@ class VyOSService:
                     # No page to go by (an API client): the router as it is now.
                     with candidate_state.live_reads():
                         live = self.get_full_config(refresh=True)
+                # Asked before the save is judged against the candidate (a candidate that was not
+                # loaded cannot say what the save changes), and after the read, which verifies the row.
+                cannot = candidate_state.refusal(instance_id)
+                if cannot is not None:
+                    return self._not_staged(cannot)
                 known = kinds.kinds_for(self.config.version)
+                train = kinds.train_for(self.config.version)
+                pending = candidate_state.pending(instance_id)
+                trims = self._superseded_by(pending, known, train, operations, live)
+                # What changes something against the page's config with the candidate on it,
+                # once what this save replaces is out of the candidate.
+                before, _applied, _left_out = net.candidate_view(live, known, train, [
+                    net.ChangeOps.of(change, trims.get(change.id)) for change in pending
+                ])
+                kept = net.without_no_ops(before, known, operations)
+                # The candidate holds what the save sends: it is pending even when it stages nothing itself.
+                held = net.held_by_candidate(live, before, known, operations, kept)
                 staged = [
                     StagedOperation(
-                        op=operation["op"], path=tuple(operation["path"]),
-                        observed=conflicts.observe(live, known, operation),
+                        op=operations[index]["op"], path=tuple(operations[index]["path"]),
+                        observed=conflicts.observe(live, known, operations[index]),
                     )
-                    for operation in operations
+                    for index in kept
                 ]
             except tree.PathError:
                 # The router took the path, VyManager's own list for this release does not have it.
@@ -1058,16 +1082,50 @@ class VyOSService:
             except ValueError:
                 logger.exception("Could not read config for instance %s to stage a save", instance_id)
                 return self._not_staged("The router's configuration could not be read, so the change was not staged.")
-            try:
-                change = candidate_state.stage(instance_id, staged, kinds.train_for(self.config.version), feature)
-            except candidate_state.CannotStage as exc:
-                return self._not_staged(str(exc))
-            config_revisions.note_staged()
-        return ApiResponse(status=200, request={}, result={"staged": change.id}, error=False)
+            cut = [(change, trims[change.id]) for change in pending if change.id in trims]
+            change = None
+            if staged or cut:
+                try:
+                    change = candidate_state.stage(instance_id, staged, train, feature, cut)
+                except candidate_state.CannotStage as exc:
+                    return self._not_staged(str(exc))
+            # Else the save changes nothing: the router and the candidate already hold all of it.
+            if change is not None or held:
+                config_revisions.note_staged()
+        return ApiResponse(status=200, request={}, result={"staged": change.id if change else None}, error=False)
+
+    @staticmethod
+    def _superseded_by(
+        pending: Sequence[StagedChange], known: Any, train: str, operations: List[Dict[str, Any]],
+        live: Dict[str, Any],
+    ) -> Dict[str, Tuple[StagedOperation, ...]]:
+        """What is left of the request's author's pending changes once this save replaces part of them.
+
+        By change id, only for changes that lose an operation (see
+        ``net.folds``: never so that the commit gives another config, judged
+        on ``live``, the config the save is judged against). Only the
+        author's own: another user's change on the same node stays, and the
+        commit reports the collision. Not for a save with no user behind it,
+        nor for a change that does not open, is for another release or no
+        longer fits the tree.
+        """
+        actor = commit_confirm_state.current_actor.get()
+        if actor is None or not actor.user_id:
+            return {}
+        mine = {change.id for change in pending if change.author.user_id == actor.user_id}
+        gone = net.folds(live, known, train, [net.ChangeOps.of(change) for change in pending], mine, operations)
+        left: Dict[str, Tuple[StagedOperation, ...]] = {}
+        for change in pending:
+            if change.id in gone:
+                cut = set(gone[change.id])
+                left[change.id] = tuple(
+                    operation for index, operation in enumerate(change.operations or ()) if index not in cut
+                )
+        return left
 
     def commit_staged(
         self, change_ids: Sequence[str], force: bool = False, seen: Optional[str] = None,
-        note: Optional[Callable[["StagedCommit"], None]] = None,
+        note: Optional[Callable[["StagedCommit"], None]] = None, rollback: bool = False,
     ) -> StagedCommit:
         """Commit these staged changes of this row's router, oldest first, as one commit.
 
@@ -1100,6 +1158,11 @@ class VyOSService:
         ``note`` is called with the outcome before the router's write lock is
         released (the commit history's entry).
 
+        ``rollback`` arms the rollback timer also when the instance has
+        commit-confirm off, where the router's version has one: for a change
+        that can cut VyManager off. Whoever asks for it confirms the commit.
+        Its answer is waited for PATIENT_COMMIT_SECONDS.
+
         Raises HTTPException 409 while a commit-confirm is pending on the router.
         """
         instance_id = self.config.instance_id
@@ -1107,14 +1170,16 @@ class VyOSService:
             return StagedCommit(refused="This instance has no router to commit to.")
         with self._write_lock(), candidate_state.live_reads():
             self._refuse_during_commit_confirm()
-            outcome = self._commit_staged(instance_id, set(change_ids), force, seen)
+            outcome = self._commit_staged(instance_id, set(change_ids), force, seen, rollback)
             if note is not None:
                 # Still under the lock: nothing else on this router (a confirmation of the
                 # timer this commit armed) is noted before the commit itself.
                 note(outcome)
             return outcome
 
-    def _commit_staged(self, instance_id: str, wanted: Set[str], force: bool, seen: Optional[str]) -> StagedCommit:
+    def _commit_staged(
+        self, instance_id: str, wanted: Set[str], force: bool, seen: Optional[str], rollback: bool = False,
+    ) -> StagedCommit:
         """commit_staged, under the router's write lock."""
         # Looked up once: a 401 on a read after the commit stops the row sharing the router.
         router = candidate_state.router_of(instance_id)
@@ -1186,9 +1251,11 @@ class VyOSService:
         ids = [change.id for change in changes]
         if result == live:
             # The router already holds every value: nothing to send, nothing left pending.
-            return StagedCommit(committed=tuple(candidate_state.remove_on(router, ids)), router=router)
+            return StagedCommit(
+                committed=tuple(candidate_state.remove_on(router, ids)), router=router, changes=tuple(changes),
+            )
         with commit_confirm_state.armed_here() as armed:
-            response = self._commit_batch(_Operations(operations))
+            response = self._commit_batch(_Operations(operations), rollback)
         # The rollback timer this commit armed, or after a lost answer may have, even if it
         # has run out by now (the router finished the commit long after its reply).
         confirm_until = armed[-1].expires_at if armed else None
@@ -1197,14 +1264,16 @@ class VyOSService:
         # the read a commit-confirm makes before it arms its timer.
         sent = () if response.status in (401, 403, 503) else tuple(ids)
         if response.status != 200:
-            reverted, left, settled = self._take_back(instance_id, live, known, operations, response)
+            reverted, left, settled = self._take_back(
+                instance_id, live, known, operations, response, patient=rollback or self._arms_timer(rollback),
+            )
             return StagedCommit(
                 response=response, reverted=reverted, left=left, router=router, sent=sent,
-                unknown=bool(sent) and not settled, confirm_until=confirm_until,
+                unknown=bool(sent) and not settled, confirm_until=confirm_until, changes=tuple(changes),
             )
         return StagedCommit(
             response=response, committed=tuple(candidate_state.remove_on(router, ids)), router=router, sent=sent,
-            confirm_until=confirm_until,
+            confirm_until=confirm_until, changes=tuple(changes),
         )
 
     def _take_back(
@@ -1214,6 +1283,7 @@ class VyOSService:
         known: Any,
         operations: List[Dict[str, Any]],
         response: ApiResponse,
+        patient: bool,
     ) -> Tuple[bool, List[Dict[str, Any]], bool]:
         """Undo what a rejected commit of staged changes left on the router.
 
@@ -1226,7 +1296,7 @@ class VyOSService:
         can turn one leaf into another next to it when it commits (a user's
         ``plaintext-password`` becomes its ``encrypted-password``). Nothing
         else is touched, so a change made elsewhere on the router meanwhile
-        stays.
+        stays. ``patient`` as for commit_operations: undoing takes as long.
 
         Not after a lost answer (502/504: the commit may still be landing),
         nor when the router was not reached or refused the key.
@@ -1262,7 +1332,7 @@ class VyOSService:
                     # Nothing of it is there, whatever the failed commit was noted as.
                     self._replace_notice(response, None)
                     return False, [], True
-                undone = self.commit_operations(undo)
+                undone = self.commit_operations(undo, patient=patient)
                 if undone.status in (502, 504):
                     # It may still be landing, so a read now proves nothing (as after any lost answer).
                     clear_managed_config(instance_id)
@@ -1315,12 +1385,16 @@ class VyOSService:
         first operation it does not take, or what went wrong reaching it.
         """
         probe = operations + [{"op": "set", "path": [VALIDATION_SENTINEL]}]
-        try:
-            response = self._configure(lambda: self.device.configure_multiple_op(op_path=probe))
-        except _requests.exceptions.RequestException as exc:
-            return _transport_failure(exc, "configure")
-        self._router_answered(response.status, _vyos_replied(response))
-        _classify_200_error(response)
+        if len(operations) > LARGE_SAVE:
+            # pyvyos has one timeout for all its calls, so a long check does not go through it.
+            response = self._configure(lambda: self._post_api("configure", probe, patient=True))
+        else:
+            try:
+                response = self._configure(lambda: self.device.configure_multiple_op(op_path=probe))
+            except _requests.exceptions.RequestException as exc:
+                return _transport_failure(exc, "configure")
+            self._router_answered(response.status, _vyos_replied(response))
+            _classify_200_error(response)
         if response.status == 400 and _error_text(response).split("\n", 1)[0].strip() == SENTINEL_ERROR:
             return None
         if response.status == 200:
@@ -1333,7 +1407,9 @@ class VyOSService:
             return self._not_staged("The router committed this change at once instead of checking it. It is live, not staged.")
         return response
 
-    def _post_api(self, endpoint: str, data: Dict[str, Any]) -> ApiResponse:
+    def _post_api(
+        self, endpoint: str, data: Union[Dict[str, Any], List[Dict[str, Any]]], patient: bool = False,
+    ) -> ApiResponse:
         """POST one form-encoded request to the VyOS HTTP API.
 
         VyOS answers a rejected request with HTTP 400 and a JSON body that
@@ -1344,17 +1420,22 @@ class VyOSService:
         sent either way). Any other reply without VyOS's body (HTML, a proxy's
         JSON) is an unknown outcome: 504 for a gateway timeout, else 502.
         Transport failures are logged and get a fixed message, so the device
-        URL and the requests text never reach the client.
+        URL and the requests text never reach the client. ``patient`` waits at
+        least PATIENT_COMMIT_SECONDS for the answer once connected, and longer
+        for many operations (PATIENT_SECONDS_PER_OPERATION).
         """
+        connect = self.config.timeout
+        commands = data.get("commands", []) if isinstance(data, dict) else data
+        patience = max(connect, PATIENT_COMMIT_SECONDS, PATIENT_SECONDS_PER_OPERATION * len(commands))
         # self.device.hostname is the host pyvyos formats, IPv6 in brackets.
         url = f"{self.config.protocol}://{self.device.hostname}:{self.config.port}/{endpoint}"
         payload = {"data": json.dumps(data), "key": self.config.apikey}
         try:
-            resp = _requests.post(
+            resp = api_cert.post(
                 url,
                 data=payload,
                 verify=self.config.verify,
-                timeout=self.config.timeout,
+                timeout=(connect, patience) if patient else connect,
             )
         except _requests.exceptions.RequestException as exc:
             return _transport_failure(exc, endpoint)
@@ -1395,7 +1476,8 @@ class VyOSService:
         timer. The caller must confirm via confirm_commit() before the timer
         expires, otherwise VyOS will revert the changes. execute_batch is the
         only caller and the only place that checks the instance flag and the
-        version; this method never calls back into execute_batch.
+        version; this method never calls back into execute_batch. The
+        answer is waited for PATIENT_COMMIT_SECONDS.
 
         Raises:
             HTTPException 409: If a commit-confirm is already pending on this router.
@@ -1424,6 +1506,7 @@ class VyOSService:
             response = self._configure(lambda: self._post_api(
                 "configure",
                 {"commands": operations, "confirm_time": confirm_time_minutes},
+                patient=True,
             ))
             # The router arms its timer when the commit ends. For a commit it runs after its
             # reply that is some time ago by now, and the countdown runs from the earliest it
@@ -1562,6 +1645,25 @@ class VyOSService:
         _classify_200_error(response)
         return response
 
+    def read_for_review(self) -> Union[Dict[str, Any], ApiResponse]:
+        """The router's own config, read afresh, or the answer that says why it could not be read.
+
+        For the review of the pending changes, which compares the router with
+        its candidate. A refused or failed read comes back as the answer a
+        request to the router would have given (401/403, or 502-504).
+        """
+        try:
+            with candidate_state.live_reads():
+                return self.get_full_config(refresh=True)
+        except RouterRefusedRead as exc:
+            return exc.response
+        except _requests.exceptions.RequestException as exc:
+            return _transport_failure(exc, "show")
+        except ValueError:
+            # Another answer than 401/403, or one that is not a config: its text is not passed on.
+            logger.exception("Could not read config for instance %s to review its pending changes", self.config.instance_id)
+            return ApiResponse(status=502, request={}, result={}, error="The router's configuration could not be read.")
+
     def get_full_config(self, refresh: bool = False) -> Dict[str, Any]:
         """The router's configuration as this request should see it.
 
@@ -1576,7 +1678,8 @@ class VyOSService:
         if not (staging or in_request) or not self.config.instance_id:
             return live  # no request behind this read (the poller, a background task)
         if in_request:
-            self._note_revision(live, self.config.instance_id)
+            with self._unretired():
+                self._note_revision(live, self.config.instance_id)
         if not staging:
             return live
         return self._with_candidate(live, self.config.instance_id)
@@ -1606,27 +1709,18 @@ class VyOSService:
         changes = candidate_state.pending(instance_id)
         if not changes:
             return live
-        ids = tuple(change.id for change in changes)
         cached = self._candidate_view
-        if cached is not None and cached[0] is live and cached[1] == ids:
+        # By the change objects, not their ids: a change cut down by a later save keeps its id.
+        if (
+            cached is not None and cached[0] is live and len(cached[1]) == len(changes)
+            and all(seen is change for seen, change in zip(cached[1], changes))
+        ):
             return cached[2]
-        known = kinds.kinds_for(self.config.version)
-        train = kinds.train_for(self.config.version)
-        view = copy.deepcopy(live)
-        for change in changes:
-            if change.operations is None or change.train != train:
-                continue
-            operations = [operation.as_operation() for operation in change.operations]
-            try:
-                # All of a change or none of it: a path is refused while it is
-                # parsed, before anything is applied.
-                for operation in operations:
-                    tree.parse_operation(known, operation)
-            except tree.PathError:
-                continue
-            for operation in operations:
-                tree.apply_operation(view, known, operation)
-        self._candidate_view = (live, ids, view)
+        view, _applied, _left_out = net.candidate_view(
+            live, kinds.kinds_for(self.config.version), kinds.train_for(self.config.version),
+            [net.ChangeOps.of(change) for change in changes],
+        )
+        self._candidate_view = (live, changes, view)
         return view
 
     def _read_router_config(self, refresh: bool = False) -> Dict[str, Any]:
@@ -1646,6 +1740,8 @@ class VyOSService:
             >>> config = service.get_full_config()
             >>> ethernet_config = config.get("interfaces", {}).get("ethernet", {})
         """
+        if self._retired:
+            raise settings_changed()
         # Return cached config if available and not forcing refresh. Read the
         # attribute once: the poller and a refused key drop it from other
         # threads, so a second read could see None.
@@ -1673,11 +1769,13 @@ class VyOSService:
             raise ValueError(f"Failed to parse configuration JSON: {e}")
         if not isinstance(parsed, dict):
             raise ValueError("Failed to parse configuration JSON: not an object")
-        self._cached_config = parsed
-        # Only a parsed config read proves the key works on this router.
-        self._router_answered(response.status, True)
-        if self.config.instance_id:
-            commit_confirm_state.note_router_config(self.config.instance_id, parsed)
+        # Not for a service retired while the router answered: the row is another router's now.
+        with self._unretired():
+            self._cached_config = parsed
+            # Only a parsed config read proves the key works on this router.
+            self._router_answered(response.status, True)
+            if self.config.instance_id:
+                commit_confirm_state.note_router_config(self.config.instance_id, parsed)
 
         # This read's own result, whatever another thread did to the cache since.
         return parsed
@@ -1705,6 +1803,8 @@ class VyOSService:
         confirmed or runs out.
         """
         if file and file != BOOT_CONFIG:  # pyvyos saves the boot config for a falsy file
+            if self._retired:
+                raise settings_changed()
             return self._config_file_call("save", lambda: self.device.config_file_save(file=file))
         with self._write_lock():
             self._refuse_during_commit_confirm()
@@ -1733,15 +1833,20 @@ class VyOSDeviceRegistry:
     def __init__(self):
         self._devices = {}
 
-    def register(self, name: str, config: VyOSDeviceConfig) -> None:
-        """Register a VyOS device."""
-        self._devices[name] = VyOSService(config)
+    def register(self, name: str, config: VyOSDeviceConfig) -> VyOSService:
+        """Register a VyOS device; returns its service."""
+        service = self._devices[name] = VyOSService(config)
+        return service
 
     def get(self, name: str) -> VyOSService:
         """Get a registered VyOS service by name."""
         if name not in self._devices:
             raise KeyError(f"Device '{name}' not found in registry")
         return self._devices[name]
+
+    def registered(self, name: str) -> Optional[VyOSService]:
+        """The service registered under this name, if there is one."""
+        return self._devices.get(name)
 
     def unregister(self, name: str) -> None:
         """Unregister a device."""

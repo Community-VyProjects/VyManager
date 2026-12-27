@@ -25,6 +25,12 @@ FEATURES = (
         ("LLDPContent.tsx", "LLDPSettingsModal.tsx", "LLDPInterfaceModal.tsx"),
     ),
     (
+        "mdns",
+        REPO / "frontend/src/app/service/mdns/page.tsx",
+        "MdnsContent",
+        ("MdnsContent.tsx", "MdnsSettingsModal.tsx"),
+    ),
+    (
         "tftp-server",
         REPO / "frontend/src/app/service/tftp-server/page.tsx",
         "TFTPServerContent",
@@ -40,11 +46,7 @@ FEATURES = (
         "broadcast-relay",
         REPO / "frontend/src/app/service/broadcast-relay/page.tsx",
         "BroadcastRelayContent",
-        (
-            "BroadcastRelayContent.tsx",
-            "BroadcastRelayInstanceModal.tsx",
-            "DeleteBroadcastRelayInstanceModal.tsx",
-        ),
+        ("BroadcastRelayContent.tsx", "BroadcastRelayInstanceModal.tsx"),
     ),
     (
         "config-sync",
@@ -204,6 +206,7 @@ def test_service_pages_share_one_source_directory():
         "dhcp-server",
         "dhcpv6-relay",
         "lldp",
+        "mdns",
         "monitoring",
         "ndp-proxy",
         "ntp",

@@ -14,9 +14,10 @@ Endpoints:
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, cast
 from session_vyos_service import get_session_vyos_service
 from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.tftp_server import TFTPServerMapper
 from vyos_builders.tftp_server import TFTPServerBatchBuilder
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
@@ -41,6 +42,7 @@ class TFTPServerListenAddress(BaseModel):
 
 class TFTPServerConfig(BaseModel):
     """Full TFTP server configuration."""
+    configured: bool = False
     directory: Optional[str] = None
     allow_upload: bool = False
     port: Optional[str] = None
@@ -107,7 +109,7 @@ async def get_tftp_server_config(http_request: Request, refresh: bool = False):
         service = get_session_vyos_service(http_request)
         version = service.get_version()
         full_config = await run_in_threadpool(service.get_full_config, refresh=refresh)
-        mapper = CommandMapperRegistry.get_mapper("tftp_server", version)
+        mapper = cast(TFTPServerMapper, CommandMapperRegistry.get_mapper("tftp_server", version))
         return TFTPServerConfig(**mapper.parse_config(full_config))
     except HTTPException:
         raise

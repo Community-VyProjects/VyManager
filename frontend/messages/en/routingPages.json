@@ -2,8 +2,6 @@
   "unicast": {
     "title": "Unicast Protocols",
     "subtitle": "Dynamic routing protocols",
-    "loading": "Loading protocols...",
-    "empty": "No accessible protocols",
     "items": {
       "bgp": { "name": "BGP", "description": "Border Gateway Protocol" },
       "ospf": { "name": "OSPF", "description": "Open Shortest Path First" },
@@ -18,8 +16,7 @@
   "infrastructure": {
     "title": "Routing Infrastructure",
     "subtitle": "Advanced routing features",
-    "loading": "Loading infrastructure...",
-    "empty": "No accessible infrastructure",
+    "unsupported": "Traffic Engineering is not available on this device.",
     "items": {
       "bfd": { "name": "BFD", "description": "Bidirectional Forwarding Detection" },
       "mpls": { "name": "MPLS", "description": "Multiprotocol Label Switching" },
@@ -32,8 +29,6 @@
   "multicast": {
     "title": "Multicast",
     "subtitle": "Multicast routing protocols",
-    "loading": "Loading multicast protocols...",
-    "empty": "No accessible multicast protocols",
     "items": {
       "igmp-proxy": { "name": "IGMP Proxy", "description": "Internet Group Management Protocol Proxy" },
       "pim": { "name": "PIM", "description": "Protocol Independent Multicast" },

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -13,14 +13,16 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { AlertCircle, Loader2, Network, Plus, Trash2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { Loader2, Network, Plus, Trash2 } from "lucide-react";
 import { ipoeServerService, IPoEClientIPv6Pool } from "@/lib/api/ipoe-server";
 import {
+  IPOE_RANGES,
   ipv6PoolProblem,
   type IPoEIPv6DelegateRow,
   type IPoEIPv6PrefixRow,
 } from "@/lib/api/ipoe-server-save-ops";
-import { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 
 interface IPv6PoolModalProps {
   open: boolean;
@@ -31,32 +33,24 @@ interface IPv6PoolModalProps {
   poolNames: string[];
 }
 
+/** Mounted with a fresh key on every open, so the rows start from the pool on screen. */
 export function IPv6PoolModal({ open, onOpenChange, onSuccess, existingPool, poolNames }: IPv6PoolModalProps) {
   const t = useTranslations("ipoeServer");
   const tc = useTranslations("common");
   const isEdit = !!existingPool;
 
-  const [name, setName] = useState("");
-  const [prefixes, setPrefixes] = useState<IPoEIPv6PrefixRow[]>([]);
-  const [delegates, setDelegates] = useState<IPoEIPv6DelegateRow[]>([]);
+  const [name, setName] = useState(existingPool?.name || "");
+  const [prefixes, setPrefixes] = useState<IPoEIPv6PrefixRow[]>(() =>
+    existingPool
+      ? (existingPool.prefixes || []).map((p) => ({ prefix: p.prefix, mask: p.mask || "" }))
+      : [{ prefix: "", mask: "" }],
+  );
+  const [delegates, setDelegates] = useState<IPoEIPv6DelegateRow[]>(() =>
+    (existingPool?.delegates || []).map((d) => ({ prefix: d.prefix, delegation_prefix: d.delegation_prefix || "" })),
+  );
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (open) {
-      if (existingPool) {
-        setName(existingPool.name);
-        setPrefixes((existingPool.prefixes || []).map((p) => ({ prefix: p.prefix, mask: p.mask || "" })));
-        setDelegates((existingPool.delegates || []).map((d) => ({ prefix: d.prefix, delegation_prefix: d.delegation_prefix || "" })));
-      } else {
-        setName("");
-        setPrefixes([{ prefix: "", mask: "" }]);
-        setDelegates([]);
-      }
-      setError(null);
-    }
-  }, [open, existingPool]);
 
   const handleOpenChange = (next: boolean) => {
     if (!loading) onOpenChange(next);
@@ -74,25 +68,18 @@ export function IPv6PoolModal({ open, onOpenChange, onSuccess, existingPool, poo
     const draft = { name, prefixes, delegates };
     const issue = ipv6PoolProblem(existingPool, draft, poolNames);
     if (issue) {
-      const { problem, prefix } = issue;
-      setError(problem === "poolNameRequired" || problem === "poolExists"
-        ? t(problem)
-        : t(`ipv6PoolModal.${problem}`, { prefix }));
+      setError(t(`poolChecks.${issue.problem}`, issue.params));
       return;
     }
 
     setLoading(true);
     setError(null);
     try {
-      const result = await ipoeServerService.saveIPv6Pool(existingPool, draft);
-      if (result.success) {
-        onOpenChange(false);
-        onSuccess();
-      } else {
-        setError(result.error || t("ipv6PoolModal.saveFailed"));
-      }
+      await ipoeServerService.saveIPv6Pool(existingPool, draft);
+      onOpenChange(false);
+      onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("ipv6PoolModal.saveFailed"));
+      setError(caughtMessage(err, t("ipv6PoolModal.saveFailed")));
     } finally {
       setLoading(false);
     }
@@ -109,15 +96,21 @@ export function IPv6PoolModal({ open, onOpenChange, onSuccess, existingPool, poo
           <DialogDescription>{t("ipv6PoolModal.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <fieldset disabled={loading} className="space-y-4">
           <div className="space-y-2">
-            <Label>{t("poolName")}</Label>
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="ipv6-pool1" disabled={isEdit} />
+            <Label htmlFor="ipoe-ipv6-pool-name">{t("poolName")}</Label>
+            <Input
+              id="ipoe-ipv6-pool-name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder={t("examplePlaceholder", { example: "ipv6-pool1" })}
+              disabled={isEdit}
+            />
           </div>
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <Label>{t("ipv6PoolModal.prefixes")}</Label>
+              <p className="text-sm font-medium">{t("ipv6PoolModal.prefixes")}</p>
               <Button type="button" variant="ghost" size="sm" onClick={() => setPrefixes([...prefixes, { prefix: "", mask: "" }])}>
                 <Plus className="h-3 w-3 mr-1" /> {tc("add")}
               </Button>
@@ -125,18 +118,30 @@ export function IPv6PoolModal({ open, onOpenChange, onSuccess, existingPool, poo
             {prefixes.map((p, i) => (
               <div key={i} className="flex gap-2">
                 <Input
+                  id={`ipoe-ipv6-prefix-${i}`}
+                  aria-label={t("ipv6PoolModal.prefixRow", { n: i + 1 })}
                   value={p.prefix}
                   onChange={(e) => updatePrefix(i, { prefix: e.target.value })}
-                  placeholder="2001:db8::/48"
+                  placeholder={t("examplePlaceholder", { example: "2001:db8::/48" })}
                   className="flex-1"
                 />
                 <Input
+                  id={`ipoe-ipv6-prefix-mask-${i}`}
+                  aria-label={t("ipv6PoolModal.maskRow", { n: i + 1 })}
+                  inputMode="numeric"
                   value={p.mask}
                   onChange={(e) => updatePrefix(i, { mask: e.target.value })}
-                  placeholder={t("ipv6PoolModal.maskPlaceholder")}
+                  placeholder={tc("rangePlaceholder", { ...IPOE_RANGES.ipv6PrefixMask })}
                   className="w-32"
                 />
-                <Button type="button" variant="ghost" size="icon" className="h-9 w-9 shrink-0" onClick={() => setPrefixes(prefixes.filter((_, j) => j !== i))}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-9 w-9 shrink-0"
+                  aria-label={tc("removeValue", { value: p.prefix.trim() || t("ipv6PoolModal.prefixRow", { n: i + 1 }) })}
+                  onClick={() => setPrefixes(prefixes.filter((_, j) => j !== i))}
+                >
                   <Trash2 className="h-4 w-4 text-destructive" />
                 </Button>
               </div>
@@ -145,7 +150,7 @@ export function IPv6PoolModal({ open, onOpenChange, onSuccess, existingPool, poo
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <Label>{t("ipv6PoolModal.delegatePrefixes")}</Label>
+              <p className="text-sm font-medium">{t("ipv6PoolModal.delegatePrefixes")}</p>
               <Button type="button" variant="ghost" size="sm" onClick={() => setDelegates([...delegates, { prefix: "", delegation_prefix: "" }])}>
                 <Plus className="h-3 w-3 mr-1" /> {tc("add")}
               </Button>
@@ -153,31 +158,38 @@ export function IPv6PoolModal({ open, onOpenChange, onSuccess, existingPool, poo
             {delegates.map((d, i) => (
               <div key={i} className="flex gap-2">
                 <Input
+                  id={`ipoe-ipv6-delegate-${i}`}
+                  aria-label={t("ipv6PoolModal.delegatePrefixRow", { n: i + 1 })}
                   value={d.prefix}
                   onChange={(e) => updateDelegate(i, { prefix: e.target.value })}
-                  placeholder="2001:db8:1::/48"
+                  placeholder={t("examplePlaceholder", { example: "2001:db8:1::/48" })}
                   className="flex-1"
                 />
                 <Input
+                  id={`ipoe-ipv6-delegation-${i}`}
+                  aria-label={t("ipv6PoolModal.delegationLengthRow", { n: i + 1 })}
+                  inputMode="numeric"
                   value={d.delegation_prefix}
                   onChange={(e) => updateDelegate(i, { delegation_prefix: e.target.value })}
-                  placeholder={t("ipv6PoolModal.delegationPlaceholder")}
+                  placeholder={tc("rangePlaceholder", { ...IPOE_RANGES.ipv6DelegationPrefix })}
                   className="w-36"
                 />
-                <Button type="button" variant="ghost" size="icon" className="h-9 w-9 shrink-0" onClick={() => setDelegates(delegates.filter((_, j) => j !== i))}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-9 w-9 shrink-0"
+                  aria-label={tc("removeValue", { value: d.prefix.trim() || t("ipv6PoolModal.delegatePrefixRow", { n: i + 1 }) })}
+                  onClick={() => setDelegates(delegates.filter((_, j) => j !== i))}
+                >
                   <Trash2 className="h-4 w-4 text-destructive" />
                 </Button>
               </div>
             ))}
           </div>
-        </div>
+        </fieldset>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>

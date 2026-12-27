@@ -8,7 +8,9 @@ import type {
   RipNgRangeKey,
   RipNgRedistribute,
 } from "./ripng";
-import { isIpv6Prefix } from "./ospfv3-save-ops";
+import { isIPv6Prefix } from "../validators/ipv6-prefix";
+import { canonicalPrefix, keyed } from "../validators/ip-address";
+import { inRange, type NumberRange } from "../validators/number-range";
 
 type Op = RipNgBatchOperation;
 type Scalar = string | number | null | undefined;
@@ -77,21 +79,17 @@ export function ripngProblemArgs(problem: RipNgProblem): { min: string; max: str
 
 type Caps = Pick<RipNgCapabilities, "ranges"> | null | undefined;
 
-export function ripngRange(caps: Caps, key: RipNgRangeKey): { min: number; max: number } | null {
+export function ripngRange(caps: Caps, key: RipNgRangeKey): NumberRange | null {
   const range = caps?.ranges?.[key];
   return range && typeof range.min === "number" && typeof range.max === "number" ? range : null;
 }
 
-/** A blank value passes; otherwise a plain decimal inside the served range (no parseInt). */
+/** A blank value passes; otherwise a plain decimal inside the served range. Without capabilities the builder's own check answers. */
 function rangeProblem(caps: Caps, key: RipNgRangeKey, problem: RipNgProblemKey, value: Scalar): RipNgProblem | null {
   const text = ripngValue(value);
-  if (text === null) return null;
   const range = ripngRange(caps, key);
-  const n = Number(text);
-  if (!/^\d{1,10}$/.test(text) || (range && (n < range.min || n > range.max))) {
-    return { key: problem, min: range?.min, max: range?.max };
-  }
-  return null;
+  if (text === null || !range || inRange(text, range)) return null;
+  return { key: problem, min: range.min, max: range.max };
 }
 
 function first(...problems: (RipNgProblem | null)[]): RipNgProblem | null {
@@ -172,8 +170,9 @@ export function ripngListProblem(kind: RipNgListKind, items: string[], value: st
     if (!text) return { key: "selectInterface" };
     return stored.includes(text) ? { key: "interfaceExists" } : null;
   }
-  if (!isIpv6Prefix(text)) return { key: "prefixInvalid" };
-  return stored.includes(text) ? { key: "prefixExists" } : null;
+  if (!isIPv6Prefix(text)) return { key: "prefixInvalid" };
+  const key = canonicalPrefix(text);
+  return stored.some((item) => canonicalPrefix(item) === key) ? { key: "prefixExists" } : null;
 }
 
 /**
@@ -191,16 +190,23 @@ export function ripngListWithDraft(
   return problem ? { items, problem } : { items: [...items, text], problem: null };
 }
 
-/** Delete the values that left the list and set the new ones; kept values send nothing. */
+/**
+ * Delete the values that left the list and set the new ones; kept values send nothing. Prefixes
+ * compare on `canonicalPrefix`, interface names as typed; ops carry the loaded or typed text.
+ */
 export function ripngListOps(kind: RipNgListKind, original: string[], updated: string[]): Op[] {
   const ops: Op[] = [];
-  const before = new Set(original.map(ripngText).filter(Boolean));
-  const after = new Set(updated.map(ripngText).filter(Boolean));
-  for (const value of before) {
-    if (!after.has(value)) ops.push({ op: `delete_${LIST_OP[kind]}`, value });
+  const index = (values: string[]) =>
+    kind === "passiveInterface"
+      ? new Map(values.map(ripngText).filter(Boolean).map((value) => [value, value] as const))
+      : keyed(values.map(ripngText));
+  const before = index(original);
+  const after = index(updated);
+  for (const [k, value] of before) {
+    if (!after.has(k)) ops.push({ op: `delete_${LIST_OP[kind]}`, value });
   }
-  for (const value of after) {
-    if (!before.has(value)) ops.push({ op: `set_${LIST_OP[kind]}`, value });
+  for (const [k, value] of after) {
+    if (!before.has(k)) ops.push({ op: `set_${LIST_OP[kind]}`, value });
   }
   return ops;
 }
@@ -327,3 +333,34 @@ export const ripngDeleteOps = {
   interfaceFilter: (iface: string): Op[] => [{ op: "delete_distribute_list_interface", value: iface }],
   all: (): Op[] => [{ op: "delete_ripng" }],
 };
+
+// ============================================================================
+// Page deletes
+// ============================================================================
+
+export type RipNgDeleteKind = RipNgListKind | "interface" | "redistribution" | "interfaceFilter" | "ripng";
+
+/** What a page delete removes; `name` is empty for the whole-protocol delete. */
+export interface RipNgDeleteSubject {
+  kind: RipNgDeleteKind;
+  name: string;
+}
+
+const LIST_ITEMS: Record<RipNgListKind, (config: RipNgConfig) => string[]> = {
+  network: (config) => config.networks,
+  aggregateAddress: (config) => config.aggregate_addresses,
+  route: (config) => config.routes,
+  passiveInterface: (config) => config.passive_interfaces,
+};
+
+/** True while the loaded config still holds the subject, so its confirm may stay open. */
+export function ripngDeleteSubjectPresent(config: RipNgConfig, subject: RipNgDeleteSubject): boolean {
+  const { name } = subject;
+  switch (subject.kind) {
+    case "interface": return config.interfaces.some((iface) => iface.name === name);
+    case "redistribution": return config.redistribute.some((entry) => entry.protocol === name);
+    case "interfaceFilter": return config.distribute_list.interface_filters.some((entry) => entry.interface === name);
+    case "ripng": return config.configured;
+    default: return LIST_ITEMS[subject.kind](config).includes(name);
+  }
+}

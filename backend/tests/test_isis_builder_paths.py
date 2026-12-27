@@ -9,6 +9,16 @@ from pathlib import Path
 
 import pytest
 
+from tests.interface_name_ops import VERSIONS, check_interface_argument, interface_ops, interface_rows
+from tests.value_check_rows import (
+    BAD_BFD_PROFILE_NAMES,
+    BAD_ROUTE_MAP_NAMES,
+    BFD_PROFILE_REFUSAL,
+    ROUTE_MAP_REFUSAL,
+    argument_rows,
+    check_refused_argument,
+    named,
+)
 from vyos_builders.isis.isis_batch_builder import IsisBatchBuilder
 from vyos_mappers.base import CommandMapperRegistry
 from vyos_mappers.isis import isis_versions
@@ -336,12 +346,25 @@ def test_isis_capabilities_read_mapper_allowlists():
     }
     assert v14["lsp_timer_checks"] is False
     assert v15["lsp_timer_checks"] is True
-    assert set(v14["features"]) == {"interface_fast_reroute", "srv6", "te_export"}
-    assert "babel" in v14["redistribute_protocols"]["ipv4"]
-    assert "nhrp" not in v14["redistribute_protocols"]["ipv4"]
-    assert "nhrp" in v15["redistribute_protocols"]["ipv4"]
-    assert "connected" in v14["redistribute_protocols"]["ipv6"]
-    assert "nhrp" not in v14["redistribute_protocols"]["ipv6"]
+    assert set(v14["features"]) == {"interface_fast_reroute", "srv6", "te_export", "ldp_sync", "redistribute"}
+    # The global tree commits router-level ldp-sync on both labs.
+    assert v14["features"]["ldp_sync"]["supported"] is True
+    assert v15["features"]["ldp_sync"]["supported"] is True
+    assert "redistribute_protocols" not in v14
+    for caps in (v14, v15):
+        assert caps["level_values"] == ["level-1", "level-1-2", "level-2"]
+        assert caps["circuit_type_values"] == ["level-1", "level-1-2", "level-2-only"]
+        assert caps["metric_style_values"] == ["narrow", "transition", "wide"]
+        assert caps["topology_values"] == [
+            "ipv4-multicast", "ipv4-mgmt", "ipv6-unicast", "ipv6-multicast", "ipv6-mgmt", "ipv6-dstsrc",
+        ]
+    redist_14 = v14["features"]["redistribute"]["protocols"]
+    redist_15 = v15["features"]["redistribute"]["protocols"]
+    assert "babel" in redist_14["ipv4"]
+    assert "nhrp" not in redist_14["ipv4"]
+    assert "nhrp" in redist_15["ipv4"]
+    assert "connected" in redist_14["ipv6"]
+    assert "nhrp" not in redist_14["ipv6"]
 
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
@@ -353,10 +376,27 @@ def test_isis_capabilities_read_mapper_allowlists():
     ("delete_sr_srv6_node_msd", ("max-foo",)),
     ("delete_frr_lfa_priority_limit_all_levels", ("urgent",)),
     ("delete_frr_lfa_tiebreaker_index_all_levels", ("random", "1")),
+    # Level children are level-1 and level-2 only (level-1-2 is a global level value).
+    ("set_redistribute_ipv4", ("bgp", "level-1-2")),
+    ("delete_redistribute_ipv4", ("bgp", "level-3")),
+    ("set_redistribute_ipv6_metric", ("connected", "level-1-2", "5")),
+    ("delete_redistribute_ipv4_route_map", ("bgp", "x")),
+    ("set_default_info_ipv4", ("level-1-2",)),
+    ("delete_default_info_ipv6_metric", ("level-3",)),
+    ("set_frr_lfa_priority_limit", ("critical", "level-1-2")),
+    ("set_frr_lfa_tiebreaker_index", ("downstream", "1", "level-3")),
+    ("set_frr_lfa_remote_prefix_list", ("FOO", "level-1-2")),
+    ("delete_frr_lfa_remote_prefix_list", ("FOO", "level-3")),
+    ("set_level", ("level-2-only",)),
+    ("set_interface_circuit_type", ("eth0", "level-2")),
+    ("set_metric_style", ("medium",)),
+    ("set_topology", ("ipv4-unicast",)),
 ])
 def test_builder_rejects_values_the_lab_does_not_allow(version, method, args):
     builder = IsisBatchBuilder(version=version)
-    with pytest.raises(ValueError, match="not supported on this device"):
+    gated = version == "1.4" and "srv6" in method
+    expected = "^segment-routing srv6 is not supported on this device$" if gated else " must be one of: "
+    with pytest.raises(ValueError, match=expected):
         getattr(builder, method)(*args)
     assert builder.get_operations() == []
 
@@ -365,3 +405,64 @@ def test_isis_14_builder_rejects_nhrp():
     builder = IsisBatchBuilder(version="1.4")
     with pytest.raises(ValueError, match="not supported"):
         builder.set_redistribute_ipv4("nhrp", "level-1")
+
+
+INTERFACE_ROWS = interface_rows(IsisBatchBuilder, COMMON_CASES) + interface_rows(IsisBatchBuilder, V15_ONLY_CASES, versions=("1.5",))
+
+
+@pytest.mark.parametrize(
+    "version, method, args, index", INTERFACE_ROWS, ids=[f"{row[0]}-{row[1]}-{row[3]}" for row in INTERFACE_ROWS]
+)
+def test_interface_name_is_checked_on_every_op(version, method, args, index):
+    check_interface_argument(IsisBatchBuilder, version, method, args, index)
+
+
+def test_every_interface_op_is_in_the_interface_rows():
+    assert {row[1] for row in INTERFACE_ROWS} == interface_ops(IsisBatchBuilder)
+
+
+# The names of other objects an IS-IS leaf takes.
+PROFILE_ROWS = argument_rows(IsisBatchBuilder, COMMON_CASES, named("profile"), VERSIONS)
+ROUTE_MAP_ROWS = argument_rows(IsisBatchBuilder, COMMON_CASES, named("route_map"), VERSIONS)
+
+
+@pytest.mark.parametrize(
+    "version, method, args, index", PROFILE_ROWS, ids=[f"{row[0]}-{row[1]}" for row in PROFILE_ROWS]
+)
+def test_bfd_profile_name_is_checked(version, method, args, index):
+    check_refused_argument(
+        lambda: IsisBatchBuilder(version=version), method, args, index, BAD_BFD_PROFILE_NAMES, "^bfd profile" + BFD_PROFILE_REFUSAL
+    )
+
+
+@pytest.mark.parametrize(
+    "version, method, args, index", ROUTE_MAP_ROWS, ids=[f"{row[0]}-{row[1]}" for row in ROUTE_MAP_ROWS]
+)
+def test_route_map_name_is_checked(version, method, args, index):
+    check_refused_argument(
+        lambda: IsisBatchBuilder(version=version), method, args, index, BAD_ROUTE_MAP_NAMES, "^route-map" + ROUTE_MAP_REFUSAL
+    )
+
+
+def test_every_op_that_names_a_profile_or_route_map_is_in_the_name_rows():
+    named = {
+        name
+        for name, func in inspect.getmembers(IsisBatchBuilder, inspect.isfunction)
+        if name.startswith(("set_", "delete_")) and {"profile", "route_map"} & set(inspect.signature(func).parameters)
+    }
+    assert {row[1] for row in PROFILE_ROWS + ROUTE_MAP_ROWS} == named == {
+        "set_interface_bfd_profile",
+        "set_redistribute_ipv4_route_map",
+        "set_redistribute_ipv6_route_map",
+        "set_default_info_ipv4_route_map",
+        "set_default_info_ipv6_route_map",
+    }
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+def test_lab_profile_and_route_map_names_reach_the_path(version):
+    builder = IsisBatchBuilder(version=version)
+    builder.set_interface_bfd_profile("eth0", "a" * 32)
+    builder.set_redistribute_ipv4_route_map("bgp", "level-1", "RM.v4+x")
+    builder.set_default_info_ipv6_route_map("level-2", "_rm-6")
+    assert [operation["path"][-1] for operation in builder.get_operations()] == ["a" * 32, "RM.v4+x", "_rm-6"]

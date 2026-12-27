@@ -6,14 +6,18 @@ Helper functions for checking user permissions based on the simplified RBAC syst
 Permission Resolution:
 1. Get all user's roles for the instance (from user_instance_roles table)
 2. For each role, determine permissions:
-   - Built-in roles (ADMIN, OPERATOR, VIEWER): Use predefined permissions
-   - Custom roles: Look up permissions in feature_permissions table
+   - ADMIN on the instance: WRITE on every VyOS feature of it
+   - Any other role: the rows of user_feature_permissions for that grant,
+     as `grant_row_flags` reads them: a VIEWER grant gives READ at most
 3. Combine permissions (WRITE > READ > NONE)
-4. Apply special rules (e.g., WRITE on CONFIGURATION requires READ on all features)
+4. Apply special rules (WRITE on CONFIGURATION implies READ on the features a save shows)
+5. Pass each parent feature's permission, granted or implied, on to its children
+A site ADMIN holds WRITE on every feature and skips 1-5; so does an organization ADMIN or OWNER
+of the instance's organization while organization enforcement is on.
 """
 
 from contextlib import asynccontextmanager
-from typing import Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 from enum import Enum
 import asyncpg
 
@@ -94,6 +98,7 @@ class FeatureGroup(str, Enum):
     HTTPS = "HTTPS"
     IPOE_SERVER = "IPOE_SERVER"
     LLDP = "LLDP"
+    MDNS = "MDNS"
     NDP_PROXY = "NDP_PROXY"
     NTP = "NTP"
     ROUTER_ADVERT = "ROUTER_ADVERT"
@@ -223,6 +228,7 @@ BUILT_IN_PERMISSIONS: Dict[str, Dict[FeatureGroup, PermissionLevel]] = {
         FeatureGroup.HTTPS: PermissionLevel.WRITE,
         FeatureGroup.IPOE_SERVER: PermissionLevel.WRITE,
         FeatureGroup.LLDP: PermissionLevel.WRITE,
+        FeatureGroup.MDNS: PermissionLevel.WRITE,
         FeatureGroup.NDP_PROXY: PermissionLevel.WRITE,
         FeatureGroup.NTP: PermissionLevel.WRITE,
         FeatureGroup.ROUTER_ADVERT: PermissionLevel.WRITE,
@@ -335,6 +341,7 @@ BUILT_IN_PERMISSIONS: Dict[str, Dict[FeatureGroup, PermissionLevel]] = {
         FeatureGroup.HTTPS: PermissionLevel.WRITE,
         FeatureGroup.IPOE_SERVER: PermissionLevel.WRITE,
         FeatureGroup.LLDP: PermissionLevel.WRITE,
+        FeatureGroup.MDNS: PermissionLevel.WRITE,
         FeatureGroup.NDP_PROXY: PermissionLevel.WRITE,
         FeatureGroup.NTP: PermissionLevel.WRITE,
         FeatureGroup.ROUTER_ADVERT: PermissionLevel.WRITE,
@@ -448,6 +455,7 @@ BUILT_IN_PERMISSIONS: Dict[str, Dict[FeatureGroup, PermissionLevel]] = {
         FeatureGroup.HTTPS: PermissionLevel.READ,
         FeatureGroup.IPOE_SERVER: PermissionLevel.READ,
         FeatureGroup.LLDP: PermissionLevel.READ,
+        FeatureGroup.MDNS: PermissionLevel.READ,
         FeatureGroup.NDP_PROXY: PermissionLevel.READ,
         FeatureGroup.NTP: PermissionLevel.READ,
         FeatureGroup.ROUTER_ADVERT: PermissionLevel.READ,
@@ -568,6 +576,7 @@ _INSTANCE_ADMIN_FEATURES = [
     FeatureGroup.HTTPS,
     FeatureGroup.IPOE_SERVER,
     FeatureGroup.LLDP,
+    FeatureGroup.MDNS,
     FeatureGroup.NDP_PROXY,
     FeatureGroup.NTP,
     FeatureGroup.ROUTER_ADVERT,
@@ -651,6 +660,53 @@ _INSTANCE_ADMIN_FEATURES = [
 ]
 
 
+# The grant roles that are read-only: their feature rows never give WRITE.
+READ_ONLY_GRANT_ROLES = frozenset({"VIEWER"})
+
+
+def grant_role_is_read_only(role: Optional[str]) -> bool:
+    """Whether a grant of `role` is read-only. What stores a grant refuses an edit row for one."""
+    return role in READ_ONLY_GRANT_ROLES
+
+
+def grant_row_flags(role: Optional[str], can_edit: Any, can_view: Any) -> Tuple[bool, bool]:
+    """The (edit, view) one feature row stands for in a grant of `role`.
+
+    Everything that reads a stored row goes through here (the resolver, the grant
+    lists, the SSO rules), so a row of a read-only grant that was stored with
+    canEdit counts as a view row everywhere and needs no migration.
+    """
+    if grant_role_is_read_only(role):
+        return False, bool(can_edit or can_view)
+    return bool(can_edit), bool(can_view)
+
+
+def read_only_grant_refuses(role: Optional[str], edit_flags: Any) -> bool:
+    """Whether a grant of `role` may not be stored with these edit flags, one per feature row."""
+    return grant_role_is_read_only(role) and any(edit_flags)
+
+
+def grant_feature_rows(role: Optional[str], rows: Any) -> List[Dict[str, Any]]:
+    """`rows` (dicts with feature, canEdit and canView) as a grant of `role` holds them.
+
+    The role-mapping column once took any JSON: an entry that is no row of a
+    feature grants nothing and is left out, for every reader alike.
+    """
+    held = []
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict) or not isinstance(row.get("feature"), str):
+            continue
+        can_edit, can_view = grant_row_flags(role, row.get("canEdit"), row.get("canView"))
+        held.append({**row, "canEdit": can_edit, "canView": can_view})
+    return held
+
+
+# Which role wins when several grants or SSO rules reach one instance: the role the instance
+# list shows a user with, and the role the SSO merge stores for the merged grant (the rows of
+# each rule are read under its own role before that). EDITOR is the deprecated name of OPERATOR.
+GRANT_ROLE_RANK = {"ADMIN": 3, "OPERATOR": 2, "EDITOR": 2, "VIEWER": 1}
+
+
 async def _apply_instance_grant(conn, role, assignment_id, permissions):
     """Merge one user_instance_roles grant into `permissions` (upgrade-only,
     so the most-privileged of an instance grant and a whole-site grant wins)."""
@@ -671,9 +727,10 @@ async def _apply_instance_grant(conn, role, assignment_id, permissions):
             feature = FeatureGroup(fp["feature"])
         except ValueError:
             continue
-        if fp["canEdit"]:
+        can_edit, can_view = grant_row_flags(role, fp["canEdit"], fp["canView"])
+        if can_edit:
             permissions[feature] = PermissionLevel.WRITE
-        elif fp["canView"] and permissions[feature] != PermissionLevel.WRITE:
+        elif can_view and permissions[feature] != PermissionLevel.WRITE:
             permissions[feature] = PermissionLevel.READ
 
 
@@ -688,16 +745,23 @@ async def get_user_permissions(
 
     Uses new two-tier RBAC:
     - Site ADMIN (users.role = 'ADMIN'): Full WRITE access to all features on all instances
+    - Organization ADMIN or OWNER of the instance's organization, while organization
+      enforcement is on: the same
     - Instance ADMIN role: Full WRITE access to all VyOS features on this instance
     - Instance OPERATOR/VIEWER: Check user_feature_permissions for granular access
+
+    Every grant that reaches the instance (its own and its site's) is merged feature
+    by feature, the higher level winning. What follows from the merged grants is then
+    derived (`_apply_derived_permissions`): the READ that CONFIGURATION WRITE implies,
+    and each parent feature's level on its children.
 
     Args:
         db_pool: Database connection pool, or an org-scoped connection
         user_id: User ID
         instance_id: Instance ID
-        org_id: Acting organization. Accepted and threaded through so
-            callers can pass it today; resolution stays org-agnostic until
-            org enforcement turns on (single-org semantics).
+        org_id: Acting organization. Accepted so callers can pass it, and not
+            read: under organization enforcement the organization is the
+            instance's own, looked up from the instance.
 
     Returns:
         Dictionary mapping feature groups to permission levels
@@ -737,117 +801,9 @@ async def get_user_permissions(
                 full_access = True
 
         if full_access:
-            all_features = [
-                FeatureGroup.FIREWALL,
-                FeatureGroup.FIREWALL_GROUPS,
-                FeatureGroup.FIREWALL_POLICIES,
-                FeatureGroup.FIREWALL_ZONES,
-                FeatureGroup.FIREWALL_GLOBAL_OPTIONS,
-                FeatureGroup.FIREWALL_BRIDGE,
-                FeatureGroup.FIREWALL_FLOWTABLES,
-                FeatureGroup.NETWORK,
-                FeatureGroup.NAT,
-                FeatureGroup.NAT64,
-                FeatureGroup.NAT66,
-                FeatureGroup.SERVICE,
-                FeatureGroup.BROADCAST_RELAY,
-                FeatureGroup.CONFIG_SYNC,
-                FeatureGroup.CONNTRACK_SYNC,
-                FeatureGroup.CONSOLE_SERVER,
-                FeatureGroup.DHCP_RELAY,
-                FeatureGroup.DHCPV6_RELAY,
-                FeatureGroup.DHCPV6_SERVER,
-                FeatureGroup.DNS_FORWARDING,
-                FeatureGroup.DNS_DYNAMIC,
-                FeatureGroup.WEBPROXY,
-                FeatureGroup.EVENT_HANDLER,
-                FeatureGroup.HTTPS,
-                FeatureGroup.IPOE_SERVER,
-                FeatureGroup.LLDP,
-                FeatureGroup.NDP_PROXY,
-                FeatureGroup.NTP,
-                FeatureGroup.ROUTER_ADVERT,
-                FeatureGroup.SALT_MINION,
-                FeatureGroup.SERVICE_MONITORING,
-                FeatureGroup.SLA,
-                FeatureGroup.SNMP,
-                FeatureGroup.SSH,
-                FeatureGroup.SURICATA,
-                FeatureGroup.TFTP_SERVER,
-                FeatureGroup.QOS,
-                FeatureGroup.DHCP,
-                FeatureGroup.INTERFACES,
-                FeatureGroup.VRF,
-                FeatureGroup.LOAD_BALANCING,
-                FeatureGroup.VPN,
-                FeatureGroup.IPSEC,
-                FeatureGroup.WIREGUARD,
-                FeatureGroup.L2TP,
-                FeatureGroup.OPENVPN,
-                FeatureGroup.PPPOE,
-                FeatureGroup.SSTPC,
-                FeatureGroup.PKI,
-                FeatureGroup.VXLAN,
-                FeatureGroup.BONDING,
-                FeatureGroup.BRIDGE,
-                FeatureGroup.DUMMY,
-                FeatureGroup.ETHERNET,
-                FeatureGroup.VLAN,
-                FeatureGroup.GENEVE,
-                FeatureGroup.INPUT_IFACE,
-                FeatureGroup.LOOPBACK,
-                FeatureGroup.MACSEC,
-                FeatureGroup.PSEUDO_ETHERNET,
-                FeatureGroup.VIRTUAL_ETHERNET,
-                FeatureGroup.VPP,
-                FeatureGroup.VTI,
-                FeatureGroup.WIRELESS,
-                FeatureGroup.WWAN,
-                FeatureGroup.ROUTING,
-                FeatureGroup.UNICAST_PROTOCOLS,
-                FeatureGroup.BGP,
-                FeatureGroup.OSPF,
-                FeatureGroup.OSPFV3,
-                FeatureGroup.ISIS,
-                FeatureGroup.OPENFABRIC,
-                FeatureGroup.RIP,
-                FeatureGroup.RIPNG,
-                FeatureGroup.BABEL,
-                FeatureGroup.STATIC_ROUTES,
-                FeatureGroup.FAILOVER,
-                FeatureGroup.ROUTING_INFRASTRUCTURE,
-                FeatureGroup.BFD,
-                FeatureGroup.MPLS,
-                FeatureGroup.SEGMENT_ROUTING,
-                FeatureGroup.NHRP,
-                FeatureGroup.RPKI,
-                FeatureGroup.TRAFFIC_ENGINEERING,
-                FeatureGroup.ROUTING_POLICIES,
-                FeatureGroup.ACCESS_LIST,
-                FeatureGroup.PREFIX_LIST,
-                FeatureGroup.ROUTE_POLICY,
-                FeatureGroup.ROUTE_MAP,
-                FeatureGroup.LOCAL_ROUTE,
-                FeatureGroup.BGP_AS_PATH,
-                FeatureGroup.BGP_COMMUNITY,
-                FeatureGroup.BGP_EXTENDED_COMMUNITY,
-                FeatureGroup.BGP_LARGE_COMMUNITY,
-                FeatureGroup.MULTICAST,
-                FeatureGroup.IGMP_PROXY,
-                FeatureGroup.PIM,
-                FeatureGroup.PIM6,
-                FeatureGroup.HIGH_AVAILABILITY,
-                FeatureGroup.CONTAINER,
-                FeatureGroup.SYSTEM,
-                FeatureGroup.POWER,
-                FeatureGroup.CONFIGURATION,
-                FeatureGroup.MONITORING,
-                FeatureGroup.SSH_CONSOLE,
-                FeatureGroup.DASHBOARD,
-                FeatureGroup.SITES_INSTANCES,
-                FeatureGroup.USER_MANAGEMENT,
-            ]
-            for feature in all_features:
+            # Every feature there is: a hand-kept list here once left one out, and its routes
+            # then refused an organization admin the menu had let in.
+            for feature in FeatureGroup:
                 permissions[feature] = PermissionLevel.WRITE
             return permissions
 
@@ -877,11 +833,7 @@ async def get_user_permissions(
                 conn, grant["role"], grant["assignment_id"], permissions
             )
 
-    # Apply backward compatibility: Parent permissions grant child permissions
-    _apply_parent_child_permissions(permissions)
-
-    # Apply special rules
-    _apply_special_rules(permissions)
+    _apply_derived_permissions(permissions)
 
     return permissions
 
@@ -950,53 +902,6 @@ async def is_super_admin(db_pool: DbSource, user_id: str) -> bool:
     return await is_admin(db_pool, user_id)
 
 
-async def get_user_accessible_instances(
-    db_pool: asyncpg.Pool,
-    user_id: str
-) -> List[str]:
-    """
-    Get list of instance IDs that a user has access to.
-
-    Args:
-        db_pool: Database connection pool
-        user_id: User ID
-
-    Returns:
-        List of instance IDs
-    """
-    async with _acquire(db_pool) as conn:
-        # Check if user is ADMIN
-        user_is_admin = await is_admin(db_pool, user_id)
-
-        if user_is_admin:
-            # ADMIN has access to all instances
-            instances = await conn.fetch(
-                """
-                SELECT id FROM instances WHERE "isActive" = true
-                """
-            )
-        else:
-            # Instances the user can reach via a direct instance grant OR a
-            # whole-site grant (every instance in a granted site).
-            instances = await conn.fetch(
-                """
-                SELECT DISTINCT i.id
-                FROM instances i
-                WHERE i.id IN (
-                        SELECT "instanceId" FROM user_instance_roles
-                        WHERE "userId" = $1 AND "instanceId" IS NOT NULL
-                    )
-                   OR i."siteId" IN (
-                        SELECT "siteId" FROM user_instance_roles
-                        WHERE "userId" = $1 AND "siteId" IS NOT NULL
-                    )
-                """,
-                user_id
-            )
-
-        return [inst["id"] for inst in instances]
-
-
 # ============================================================================
 # Helper Functions
 # ============================================================================
@@ -1023,6 +928,20 @@ def _merge_permissions(
             target[feature] = level
 
 
+def _apply_derived_permissions(permissions: Dict[FeatureGroup, PermissionLevel]) -> None:
+    """
+    Apply the permissions that follow from the granted ones.
+
+    The special rules run first: what they grant on a parent feature (the READ
+    that CONFIGURATION WRITE implies on FIREWALL, ROUTING_POLICIES and
+    INTERFACES) then reaches that parent's children like any other parent grant.
+
+    Modifies permissions in place.
+    """
+    _apply_special_rules(permissions)
+    _apply_parent_child_permissions(permissions)
+
+
 def _apply_parent_child_permissions(permissions: Dict[FeatureGroup, PermissionLevel]) -> None:
     """
     Apply parent-child permission inheritance.
@@ -1033,14 +952,18 @@ def _apply_parent_child_permissions(permissions: Dict[FeatureGroup, PermissionLe
     Parent-Child relationships:
     - FIREWALL → FIREWALL_GROUPS, FIREWALL_POLICIES, FIREWALL_ZONES,
                  FIREWALL_GLOBAL_OPTIONS, FIREWALL_BRIDGE, FIREWALL_FLOWTABLES
-    - NETWORK → INTERFACES, DHCP, VRF, LOAD_BALANCING, NAT
-    - VPN → IPSEC, WIREGUARD
+    - NETWORK → INTERFACES, DHCP, VRF, LOAD_BALANCING, NAT, NAT64, NAT66
+    - INTERFACES → every interface type but WireGuard and OpenVPN, which are under VPN (see the list below)
+    - VPN → every VPN feature (see the list below)
+    - SERVICE → every service feature (see the list below)
     - ROUTING → UNICAST_PROTOCOLS
     - UNICAST_PROTOCOLS → BGP, OSPF, OSPFv3, ISIS, OPENFABRIC, RIP, RIPng, BABEL
     - ROUTING_INFRASTRUCTURE → BFD, MPLS, SEGMENT_ROUTING, NHRP, RPKI, TRAFFIC_ENGINEERING
     - ROUTING_POLICIES → ACCESS_LIST, PREFIX_LIST, ROUTE_POLICY, ROUTE_MAP, LOCAL_ROUTE,
                          BGP_AS_PATH, BGP_COMMUNITY, BGP_EXTENDED_COMMUNITY, BGP_LARGE_COMMUNITY
     - MULTICAST → IGMP_PROXY, PIM, PIM6
+
+    Runs after the special rules, so a READ they imply on a parent reaches its children.
 
     Modifies permissions in place.
     """
@@ -1196,7 +1119,7 @@ def _apply_parent_child_permissions(permissions: Dict[FeatureGroup, PermissionLe
     # SERVICE grants permissions to all service features
     service_perm = permissions.get(FeatureGroup.SERVICE, PermissionLevel.NONE)
     if service_perm != PermissionLevel.NONE:
-        for child in [FeatureGroup.BROADCAST_RELAY, FeatureGroup.CONFIG_SYNC, FeatureGroup.CONNTRACK_SYNC, FeatureGroup.CONSOLE_SERVER, FeatureGroup.DHCP_RELAY, FeatureGroup.DHCPV6_RELAY, FeatureGroup.DHCPV6_SERVER, FeatureGroup.DNS_FORWARDING, FeatureGroup.DNS_DYNAMIC, FeatureGroup.EVENT_HANDLER, FeatureGroup.HTTPS, FeatureGroup.IPOE_SERVER, FeatureGroup.LLDP, FeatureGroup.NDP_PROXY, FeatureGroup.NTP, FeatureGroup.ROUTER_ADVERT, FeatureGroup.SALT_MINION, FeatureGroup.SERVICE_MONITORING, FeatureGroup.SLA, FeatureGroup.SNMP, FeatureGroup.SSH, FeatureGroup.SURICATA, FeatureGroup.TFTP_SERVER, FeatureGroup.WEBPROXY, FeatureGroup.DHCP]:
+        for child in [FeatureGroup.BROADCAST_RELAY, FeatureGroup.CONFIG_SYNC, FeatureGroup.CONNTRACK_SYNC, FeatureGroup.CONSOLE_SERVER, FeatureGroup.DHCP_RELAY, FeatureGroup.DHCPV6_RELAY, FeatureGroup.DHCPV6_SERVER, FeatureGroup.DNS_FORWARDING, FeatureGroup.DNS_DYNAMIC, FeatureGroup.EVENT_HANDLER, FeatureGroup.HTTPS, FeatureGroup.IPOE_SERVER, FeatureGroup.LLDP, FeatureGroup.MDNS, FeatureGroup.NDP_PROXY, FeatureGroup.NTP, FeatureGroup.ROUTER_ADVERT, FeatureGroup.SALT_MINION, FeatureGroup.SERVICE_MONITORING, FeatureGroup.SLA, FeatureGroup.SNMP, FeatureGroup.SSH, FeatureGroup.SURICATA, FeatureGroup.TFTP_SERVER, FeatureGroup.WEBPROXY, FeatureGroup.DHCP]:
             current = permissions.get(child, PermissionLevel.NONE)
             if service_perm == PermissionLevel.WRITE:
                 permissions[child] = PermissionLevel.WRITE
@@ -1227,12 +1150,15 @@ def _apply_special_rules(permissions: Dict[FeatureGroup, PermissionLevel]) -> No
     Apply special permission rules.
 
     Rules:
-    1. WRITE on CONFIGURATION requires READ on all VyOS features
-       (You need to see what you're saving)
+    1. WRITE on CONFIGURATION implies READ on FIREWALL, NAT, DHCP, INTERFACES,
+       STATIC_ROUTES, ROUTING_POLICIES and SYSTEM (you need to see what you're
+       saving). Three of those are parents; their children get the READ from
+       the inheritance, which therefore runs after these rules
+       (`_apply_derived_permissions`).
 
     Modifies permissions in place.
     """
-    # Rule 1: WRITE on CONFIGURATION requires READ on all VyOS features
+    # Rule 1: WRITE on CONFIGURATION implies READ on the features a save shows
     if permissions.get(FeatureGroup.CONFIGURATION) == PermissionLevel.WRITE:
         vyos_features = [
             FeatureGroup.FIREWALL,

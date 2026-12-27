@@ -12,6 +12,7 @@ import device_keys
 import saved_config
 from routers import events
 from routers.config import config as config_router
+from config_candidate.masking import MASK
 from routers.config.config import _diff_by_path, _discard_operations, deep_diff
 from vyos_service import VyOSDeviceConfig, VyOSService
 
@@ -145,6 +146,9 @@ class Router:
             assert path == ["configuration"]
             answer = self.running
         return reply(answer) if isinstance(answer, str) else answer
+
+    def get_version(self):
+        return "1.5"
 
     def get_full_config(self, refresh=False):
         assert refresh is True
@@ -773,7 +777,7 @@ def test_a_changed_secret_shows_as_changed_without_the_saved_value():
 
     diff = asyncio.run(events._config_diff_for(ROW, router))
 
-    assert diff["modified"] == {KEY: {"old": config_state.BOOT_ONLY_MASK, "new": "rotated"}}
+    assert diff["modified"] == {KEY: {"old": MASK, "new": MASK}}
     assert "s3cret" not in json.dumps(diff)
     assert asyncio.run(events._config_diff_for(ROW, router)) == diff  # and on the next poll
 
@@ -785,7 +789,7 @@ def test_the_diff_endpoint_does_not_send_the_saved_secret_either(monkeypatch):
 
     response = asyncio.run(config_router.get_config_diff(SimpleNamespace(state=SimpleNamespace(instance={"id": ROW}))))
 
-    assert response.modified == {KEY: {"old": config_state.BOOT_ONLY_MASK, "new": "rotated"}}
+    assert response.modified == {KEY: {"old": MASK, "new": MASK}}
     assert "s3cret" not in response.model_dump_json()
     # ...nor on the next request, which finds the baseline already there.
     again = asyncio.run(config_router.get_config_diff(SimpleNamespace(state=SimpleNamespace(instance={"id": ROW}))))
@@ -800,8 +804,7 @@ def test_a_deleted_node_shows_as_removed_with_every_value_masked():
     diff = asyncio.run(events._config_diff_for(ROW, router))
     again = asyncio.run(events._config_diff_for(ROW, router))  # the next poll, from the stored baseline
 
-    mask = config_state.BOOT_ONLY_MASK
-    assert diff["removed"] == {"service": {"https": {"api": {"keys": {"id": {"vym": {"key": mask}}}}}, "ssh": {}}}
+    assert diff["removed"] == {"service": {"https": {"api": {"keys": {"id": {"vym": {"key": MASK}}}}}, "ssh": {}}}
     assert again == diff
     assert "s3cret" not in json.dumps(diff)
 
@@ -826,7 +829,7 @@ def test_discard_still_restores_the_saved_secret():
 
     config_router._discard_unsaved(router, ROW)
 
-    assert diff["modified"] == {".".join(PASSWORD): {"old": config_state.BOOT_ONLY_MASK, "new": "$6$new"}}
+    assert diff["modified"] == {".".join(PASSWORD): {"old": MASK, "new": MASK}}
     assert committed == [{"op": "set", "path": PASSWORD + ["$6$saved"]}]
 
 
@@ -847,10 +850,9 @@ def test_discard_after_a_restart_leaves_the_changed_api_key_and_keeps_it_in_the_
     config_router._discard_unsaved(router, ROW)
     after = asyncio.run(events._config_diff_for(ROW, router))
 
-    mask = config_state.BOOT_ONLY_MASK
     assert set(before["modified"]) == {KEY, ".".join(PASSWORD)}
     assert committed == [{"op": "set", "path": PASSWORD + ["$6$saved"]}]
-    assert after["modified"] == {KEY: {"old": mask, "new": "rotated"}}
+    assert after["modified"] == {KEY: {"old": MASK, "new": MASK}}
     assert after["added"] == {} and after["removed"] == {}
     assert "s3cret" not in json.dumps(after) and "$6$saved" not in json.dumps(after)
     assert config_router._discard_unsaved(router, ROW) is None  # nothing left that Discard reverts

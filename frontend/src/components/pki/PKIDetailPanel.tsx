@@ -12,7 +12,11 @@ import {
   SheetTitle,
   SheetDescription,
 } from "@/components/ui/sheet";
-import { Copy, Check, Eye, EyeOff, Loader2, ShieldCheck, FileText, Key, Terminal, Lock } from "lucide-react";
+import { Copy, Check, Eye, EyeOff, Loader2, ShieldCheck, FileText, Key, Terminal, Lock, type LucideIcon } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { caughtMessage } from "@/lib/api-error";
+import { copyText } from "@/lib/clipboard";
+import type { PKIItemKind } from "@/lib/api/pki-save-ops";
 import { pkiService } from "@/lib/api/pki";
 import type {
   PKICA,
@@ -22,70 +26,26 @@ import type {
   PKIOpenSSH,
   PKIOpenVPNSharedSecret,
 } from "@/lib/api/pki";
-
-// ============================================================================
-// PEM formatting helper
-// ============================================================================
-
-const PEM_HEADERS: Record<string, { begin: string; end: string }> = {
-  certificate: { begin: "-----BEGIN CERTIFICATE-----", end: "-----END CERTIFICATE-----" },
-  private_key: { begin: "-----BEGIN PRIVATE KEY-----", end: "-----END PRIVATE KEY-----" },
-  public_key: { begin: "-----BEGIN PUBLIC KEY-----", end: "-----END PUBLIC KEY-----" },
-  parameters: { begin: "-----BEGIN DH PARAMETERS-----", end: "-----END DH PARAMETERS-----" },
-  crl: { begin: "-----BEGIN X509 CRL-----", end: "-----END X509 CRL-----" },
-  key: { begin: "-----BEGIN OpenVPN Static key V1-----", end: "-----END OpenVPN Static key V1-----" },
-  openssh_private_key: { begin: "-----BEGIN OPENSSH PRIVATE KEY-----", end: "-----END OPENSSH PRIVATE KEY-----" },
-};
-
-/**
- * Wrap a raw base64 value with PEM header/footer if not already present.
- * Inserts line breaks every 64 characters for standard PEM formatting.
- */
-function formatPem(value: string, field: string): string {
-  const trimmed = value.trim();
-  // Already has PEM headers — return as-is
-  if (trimmed.startsWith("-----BEGIN ")) return trimmed;
-
-  const header = PEM_HEADERS[field];
-  if (!header) return trimmed;
-
-  // Remove any existing whitespace and wrap at 64 chars
-  const raw = trimmed.replace(/\s/g, "");
-  const lines = raw.match(/.{1,64}/g) || [raw];
-  return `${header.begin}\n${lines.join("\n")}\n${header.end}`;
-}
+import { formatPem, publicPemLabel, secretPemLabel, type PublicPemField } from "./pki-pem";
 
 // ============================================================================
 // Shared helpers
 // ============================================================================
 
-function CopyButton({ value, label }: { value: string; label?: string }) {
+function CopyButton({ value }: { value: string }) {
   const t = useTranslations("pki");
   const [copied, setCopied] = useState(false);
 
   const handleCopy = useCallback(async () => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      const ta = document.createElement("textarea");
-      ta.value = value;
-      ta.style.position = "fixed";
-      ta.style.opacity = "0";
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand("copy");
-      document.body.removeChild(ta);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    }
+    if (!(await copyText(value))) return;
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
   }, [value]);
 
   return (
     <Button variant="ghost" size="sm" onClick={handleCopy} className="h-7 px-2 text-xs">
       {copied ? <Check className="h-3 w-3 mr-1 text-green-600" /> : <Copy className="h-3 w-3 mr-1" />}
-      {copied ? t("detail.copied") : label || t("detail.copy")}
+      {copied ? t("detail.copied") : t("detail.copy")}
     </Button>
   );
 }
@@ -96,32 +56,42 @@ function RevealableField({
   field,
   label,
   isMasked,
-  pemField,
+  canReveal,
+  pemLabel,
 }: {
-  itemType: string;
+  itemType: PKIItemKind;
   itemName: string;
   field: string;
   label: string;
   isMasked: boolean;
-  pemField?: string;
+  canReveal: boolean;
+  /** Armor label of the revealed value. */
+  pemLabel: string;
 }) {
   const t = useTranslations("pki");
   const [revealed, setRevealed] = useState(false);
   const [value, setValue] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const handleReveal = async () => {
     if (revealed) {
       setRevealed(false);
+      setValue(null);
       return;
     }
     setLoading(true);
+    setError(null);
     try {
       const val = await pkiService.revealValue(itemType, itemName, field);
+      if (!val) {
+        setError(t("detail.revealFailed"));
+        return;
+      }
       setValue(val);
       setRevealed(true);
-    } catch {
-      setValue(null);
+    } catch (err) {
+      setError(caughtMessage(err, t("detail.revealFailed")));
     } finally {
       setLoading(false);
     }
@@ -129,13 +99,30 @@ function RevealableField({
 
   if (!isMasked) return null;
 
+  // Without write permission the route refuses: say the value is stored, offer no Reveal.
+  if (!canReveal) {
+    return (
+      <div className="flex items-center justify-between">
+        <span className="text-sm font-medium">{label}</span>
+        <Badge variant="secondary" className="bg-green-500/10 text-green-600">{t("shared.present")}</Badge>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between">
         <span className="text-sm font-medium">{label}</span>
         <div className="flex items-center gap-1">
-          {revealed && value && <CopyButton value={formatPem(value, pemField || field)} />}
-          <Button variant="outline" size="sm" onClick={handleReveal} className="h-7 px-2 text-xs" disabled={loading}>
+          {revealed && value && <CopyButton value={formatPem(value, pemLabel)} />}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleReveal}
+            className="h-7 px-2 text-xs"
+            aria-label={loading ? t("detail.reveal") : undefined}
+            disabled={loading}
+          >
             {loading ? (
               <Loader2 className="h-3 w-3 animate-spin" />
             ) : revealed ? (
@@ -146,19 +133,20 @@ function RevealableField({
           </Button>
         </div>
       </div>
+      <FormErrorLine message={error} />
       {revealed && value && (
         <pre className="text-xs font-mono bg-muted rounded-md p-3 max-h-48 overflow-auto break-all whitespace-pre-wrap border">
-          {formatPem(value, pemField || field)}
+          {formatPem(value, pemLabel)}
         </pre>
       )}
     </div>
   );
 }
 
-function ValueField({ label, value, pemField }: { label: string; value: string | null | undefined; pemField?: string }) {
-  if (!value || value === "***") return null;
+function ValueField({ label, value, pemField }: { label: string; value: string | null | undefined; pemField?: PublicPemField }) {
+  if (!value) return null;
 
-  const formatted = pemField ? formatPem(value, pemField) : value;
+  const formatted = pemField ? formatPem(value, publicPemLabel(pemField)) : value;
 
   return (
     <div className="space-y-2">
@@ -187,7 +175,7 @@ function DetailRow({ label, value }: { label: string; value: string | null | und
 // Detail content for each PKI entity type
 // ============================================================================
 
-function CADetail({ item }: { item: PKICA }) {
+function CADetail({ item, canReveal }: { item: PKICA; canReveal: boolean }) {
   const t = useTranslations("pki");
   const tc = useTranslations("common");
   return (
@@ -197,18 +185,24 @@ function CADetail({ item }: { item: PKICA }) {
         {item.revoke && <Badge variant="destructive">{t("shared.revoked")}</Badge>}
         {item.system_install && <Badge variant="outline">{t("shared.systemInstall")}</Badge>}
         {item.password_protected && <Badge variant="outline">{t("shared.passwordProtected")}</Badge>}
-        {item.crl?.length > 0 && <Badge variant="outline">{t("shared.crlCount", { count: item.crl.length })}</Badge>}
+        {item.crl.length > 0 && <Badge variant="outline">{t("shared.crlCount", { count: item.crl.length })}</Badge>}
       </div>
       <Separator />
-      {item.certificate && item.certificate !== "***" && (
-        <ValueField label={t("shared.certificate")} value={item.certificate} pemField="certificate" />
-      )}
-      <RevealableField itemType="ca" itemName={item.name} field="private_key" label={t("shared.privateKey")} isMasked={!!item.private_key} />
-      {item.crl?.length > 0 && (
+      <ValueField label={t("itemTypes.certificate")} value={item.certificate} pemField="certificate" />
+      <RevealableField
+        canReveal={canReveal}
+        itemType="ca"
+        itemName={item.name}
+        field="private_key"
+        label={t("shared.privateKey")}
+        isMasked={!!item.private_key}
+        pemLabel={secretPemLabel("ca", item)}
+      />
+      {item.crl.length > 0 && (
         <div className="space-y-2">
           <span className="text-sm font-medium">{t("detail.crlEntries", { count: item.crl.length })}</span>
           {item.crl.map((c, i) => {
-            const formattedCrl = formatPem(c, "crl");
+            const formattedCrl = formatPem(c, publicPemLabel("crl"));
             return (
             <div key={i} className="space-y-1">
               <div className="flex items-center justify-between">
@@ -227,7 +221,7 @@ function CADetail({ item }: { item: PKICA }) {
   );
 }
 
-function CertDetail({ item }: { item: PKICertificate }) {
+function CertDetail({ item, canReveal }: { item: PKICertificate; canReveal: boolean }) {
   const t = useTranslations("pki");
   const tc = useTranslations("common");
   return (
@@ -243,17 +237,23 @@ function CertDetail({ item }: { item: PKICertificate }) {
         {item.password_protected && <Badge variant="outline">{t("shared.passwordProtected")}</Badge>}
       </div>
       <Separator />
-      {item.certificate && item.certificate !== "***" && (
-        <ValueField label={t("shared.certificate")} value={item.certificate} pemField="certificate" />
-      )}
-      <RevealableField itemType="certificate" itemName={item.name} field="private_key" label={t("shared.privateKey")} isMasked={!!item.private_key} />
+      <ValueField label={t("itemTypes.certificate")} value={item.certificate} pemField="certificate" />
+      <RevealableField
+        canReveal={canReveal}
+        itemType="certificate"
+        itemName={item.name}
+        field="private_key"
+        label={t("shared.privateKey")}
+        isMasked={!!item.private_key}
+        pemLabel={secretPemLabel("certificate", item)}
+      />
       {item.acme && (
         <>
           <Separator />
           <div className="space-y-3">
             <span className="text-sm font-medium">{t("detail.acmeConfig")}</span>
             <div className="grid grid-cols-2 gap-3">
-              {item.acme.domain_names?.length > 0 && (
+              {item.acme.domain_names.length > 0 && (
                 <div className="col-span-2">
                   <span className="text-xs text-muted-foreground">{t("detail.domains")}</span>
                   <div className="flex flex-wrap gap-1 mt-1">
@@ -263,12 +263,12 @@ function CertDetail({ item }: { item: PKICertificate }) {
                   </div>
                 </div>
               )}
-              <DetailRow label={t("detail.email")} value={item.acme.email} />
-              <DetailRow label={t("detail.listenAddress")} value={item.acme.listen_address} />
+              <DetailRow label={t("shared.email")} value={item.acme.email} />
+              <DetailRow label={t("shared.listenAddress")} value={item.acme.listen_address} />
               <DetailRow label={t("shared.rsaKeySize")} value={item.acme.rsa_key_size} />
               {item.acme.url && (
                 <div className="col-span-2">
-                  <span className="text-xs text-muted-foreground">URL</span>
+                  <span className="text-xs text-muted-foreground">{t("cert.acmeUrl")}</span>
                   <p className="text-sm mt-0.5 break-all">{item.acme.url}</p>
                 </div>
               )}
@@ -280,31 +280,45 @@ function CertDetail({ item }: { item: PKICertificate }) {
   );
 }
 
-function KeyPairDetail({ item }: { item: PKIKeyPair }) {
+function KeyPairDetail({ item, canReveal }: { item: PKIKeyPair; canReveal: boolean }) {
   const t = useTranslations("pki");
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-1.5">
         {item.password_protected && <Badge variant="outline">{t("shared.passwordProtected")}</Badge>}
       </div>
-      {item.public_key && item.public_key !== "***" && (
-        <ValueField label={t("shared.publicKey")} value={item.public_key} pemField="public_key" />
-      )}
-      <RevealableField itemType="key_pair" itemName={item.name} field="private_key" label={t("shared.privateKey")} isMasked={!!item.private_key} />
+      <ValueField label={t("shared.publicKey")} value={item.public_key} pemField="public_key" />
+      <RevealableField
+        canReveal={canReveal}
+        itemType="key_pair"
+        itemName={item.name}
+        field="private_key"
+        label={t("shared.privateKey")}
+        isMasked={!!item.private_key}
+        pemLabel={secretPemLabel("key_pair", item)}
+      />
     </div>
   );
 }
 
-function DHDetail({ item }: { item: PKIDH }) {
+function DHDetail({ item, canReveal }: { item: PKIDH; canReveal: boolean }) {
   const t = useTranslations("pki");
   return (
     <div className="space-y-4">
-      <RevealableField itemType="dh" itemName={item.name} field="parameters" label={t("shared.dhParameters")} isMasked={!!item.parameters} />
+      <RevealableField
+        canReveal={canReveal}
+        itemType="dh"
+        itemName={item.name}
+        field="parameters"
+        label={t("itemTypes.dh")}
+        isMasked={!!item.parameters}
+        pemLabel={secretPemLabel("dh", item)}
+      />
     </div>
   );
 }
 
-function OpenSSHDetail({ item }: { item: PKIOpenSSH }) {
+function OpenSSHDetail({ item, canReveal }: { item: PKIOpenSSH; canReveal: boolean }) {
   const t = useTranslations("pki");
   return (
     <div className="space-y-4">
@@ -312,20 +326,39 @@ function OpenSSHDetail({ item }: { item: PKIOpenSSH }) {
         {item.public_type && <Badge variant="secondary">{item.public_type}</Badge>}
         {item.password_protected && <Badge variant="outline">{t("shared.passwordProtected")}</Badge>}
       </div>
-      {item.public_key && item.public_key !== "***" && (
-        <ValueField label={t("shared.publicKey")} value={item.public_type ? `${item.public_type} ${item.public_key}` : item.public_key} />
+      {item.public_key && (
+        <ValueField
+          label={t("shared.publicKey")}
+          value={item.public_type ? `${item.public_type} ${item.public_key}` : item.public_key}
+        />
       )}
-      <RevealableField itemType="openssh" itemName={item.name} field="private_key" label={t("shared.privateKey")} isMasked={!!item.private_key} pemField="openssh_private_key" />
+      <RevealableField
+        canReveal={canReveal}
+        itemType="openssh"
+        itemName={item.name}
+        field="private_key"
+        label={t("shared.privateKey")}
+        isMasked={!!item.private_key}
+        pemLabel={secretPemLabel("openssh", item)}
+      />
     </div>
   );
 }
 
-function OpenVPNDetail({ item }: { item: PKIOpenVPNSharedSecret }) {
+function OpenVPNDetail({ item, canReveal }: { item: PKIOpenVPNSharedSecret; canReveal: boolean }) {
   const t = useTranslations("pki");
   return (
     <div className="space-y-4">
       <DetailRow label={t("shared.version")} value={item.version} />
-      <RevealableField itemType="openvpn" itemName={item.name} field="key" label={t("detail.sharedSecretKey")} isMasked={!!item.key} />
+      <RevealableField
+        canReveal={canReveal}
+        itemType="openvpn"
+        itemName={item.name}
+        field="key"
+        label={t("shared.key")}
+        isMasked={!!item.key}
+        pemLabel={secretPemLabel("openvpn", item)}
+      />
     </div>
   );
 }
@@ -342,14 +375,13 @@ export type PKIViewingItem =
   | { type: "openssh"; item: PKIOpenSSH }
   | { type: "openvpn"; item: PKIOpenVPNSharedSecret };
 
-// labelKey is a message key under `pki.detail.types`.
-const TYPE_META: Record<string, { labelKey: "ca" | "certificate" | "dh" | "keyPair" | "openssh" | "openvpn"; icon: React.ComponentType<{ className?: string }> }> = {
-  ca: { labelKey: "ca", icon: ShieldCheck },
-  certificate: { labelKey: "certificate", icon: FileText },
-  dh: { labelKey: "dh", icon: Key },
-  key_pair: { labelKey: "keyPair", icon: Key },
-  openssh: { labelKey: "openssh", icon: Terminal },
-  openvpn: { labelKey: "openvpn", icon: Lock },
+const TYPE_ICONS: Record<PKIItemKind, LucideIcon> = {
+  ca: ShieldCheck,
+  certificate: FileText,
+  dh: Key,
+  key_pair: Key,
+  openssh: Terminal,
+  openvpn: Lock,
 };
 
 // ============================================================================
@@ -357,36 +389,34 @@ const TYPE_META: Record<string, { labelKey: "ca" | "certificate" | "dh" | "keyPa
 // ============================================================================
 
 interface PKIDetailSheetProps {
-  viewing: PKIViewingItem | null;
-  onClose: () => void;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  viewing: PKIViewingItem;
+  /** The reveal route takes PKI write permission; without it the control could only fail. */
+  canReveal: boolean;
 }
 
-export function PKIDetailSheet({ viewing, onClose }: PKIDetailSheetProps) {
+export function PKIDetailSheet({ open, onOpenChange, viewing, canReveal }: PKIDetailSheetProps) {
   const t = useTranslations("pki");
-  const meta = viewing ? TYPE_META[viewing.type] : null;
-  const Icon = meta?.icon;
+  const Icon = TYPE_ICONS[viewing.type];
 
   return (
-    <Sheet open={!!viewing} onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="sm:max-w-lg w-full overflow-y-auto">
-        {viewing && meta && Icon && (
-          <>
-            <SheetHeader>
-              <div className="flex items-center gap-2">
-                <Icon className="h-5 w-5 text-muted-foreground" />
-                <SheetTitle>{viewing.item.name}</SheetTitle>
-              </div>
-              <SheetDescription>{t(`detail.types.${meta.labelKey}`)}</SheetDescription>
-            </SheetHeader>
-            <Separator className="my-4" />
-            {viewing.type === "ca" && <CADetail item={viewing.item} />}
-            {viewing.type === "certificate" && <CertDetail item={viewing.item} />}
-            {viewing.type === "dh" && <DHDetail item={viewing.item} />}
-            {viewing.type === "key_pair" && <KeyPairDetail item={viewing.item} />}
-            {viewing.type === "openssh" && <OpenSSHDetail item={viewing.item} />}
-            {viewing.type === "openvpn" && <OpenVPNDetail item={viewing.item} />}
-          </>
-        )}
+        <SheetHeader>
+          <div className="flex items-center gap-2">
+            <Icon className="h-5 w-5 text-muted-foreground" />
+            <SheetTitle>{viewing.item.name}</SheetTitle>
+          </div>
+          <SheetDescription>{t(`itemTypes.${viewing.type}`)}</SheetDescription>
+        </SheetHeader>
+        <Separator className="my-4" />
+        {viewing.type === "ca" && <CADetail item={viewing.item} canReveal={canReveal} />}
+        {viewing.type === "certificate" && <CertDetail item={viewing.item} canReveal={canReveal} />}
+        {viewing.type === "dh" && <DHDetail item={viewing.item} canReveal={canReveal} />}
+        {viewing.type === "key_pair" && <KeyPairDetail item={viewing.item} canReveal={canReveal} />}
+        {viewing.type === "openssh" && <OpenSSHDetail item={viewing.item} canReveal={canReveal} />}
+        {viewing.type === "openvpn" && <OpenVPNDetail item={viewing.item} canReveal={canReveal} />}
       </SheetContent>
     </Sheet>
   );

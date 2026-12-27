@@ -2,20 +2,24 @@
 
 export const dynamic = 'force-dynamic';
 
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { PageLoading } from "@/components/layout/PageStates";
+import { ReadGate, type Granted } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Server, Users, FileText, Shield, Map, Settings2, Network, Clock, Activity, History } from "lucide-react";
 import {
   systemSettingsService,
   type SystemConfig,
   type SystemCapabilities,
 } from "@/lib/api/system-settings";
+import { caughtMessage } from "@/lib/api-error";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { usePermissions } from "@/hooks/usePermissions";
 import { GeneralSettingsCard } from "@/components/system/settings/GeneralSettingsCard";
 import { UserManagementPanel } from "@/components/system/settings/UserManagementPanel";
 import { SyslogPanel } from "@/components/system/settings/SyslogPanel";
@@ -29,45 +33,65 @@ import { FlowAccountingPanel } from "@/components/system/settings/FlowAccounting
 import { CommitHistoryPanel } from "@/components/config/CommitHistoryPanel";
 import { historyShown, settingsTab } from "@/components/config/commit-history";
 
-function SystemSettingsPageInner() {
+function SystemSettingsScreen({ hasWrite, canRead }: Pick<Granted, "hasWrite" | "canRead">) {
   const t = useTranslations("systemGeneral");
   const searchParams = useSearchParams();
   const [config, setConfig] = useState<SystemConfig | null>(null);
   const [capabilities, setCapabilities] = useState<SystemCapabilities | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const { canRead, canWrite } = usePermissions();
-
-  const isReadOnly = !canWrite(FeatureGroup.SYSTEM);
+  const isReadOnly = !hasWrite;
   const showsHistory = historyShown(canRead);
-  const [selectedTab, setSelectedTab] = useState("general");
+  // The URL picks the tab and a click picks another; each change of the URL picks again.
+  const urlTab = searchParams.get("tab") ?? "general";
+  const [shownUrlTab, setShownUrlTab] = useState(urlTab);
+  const [selectedTab, setSelectedTab] = useState(urlTab);
+  if (urlTab !== shownUrlTab) {
+    setShownUrlTab(urlTab);
+    setSelectedTab(urlTab);
+  }
 
-  const load = (refresh = false) => {
-    setLoading(true);
-    setError(null);
-    Promise.all([
-      systemSettingsService.getConfig(refresh),
-      systemSettingsService.getCapabilities(),
-    ])
-      .then(([cfg, caps]) => {
-        setConfig(cfg);
-        setCapabilities(caps);
-      })
-      .catch(() => setError("loadFailed"))
+  // `loading` is only the first load: a refresh after a save keeps the tabs (and their open drafts)
+  // mounted. A save waits for the returned reload before its controls are enabled again. Only the
+  // newest reload's answer is shown, and every caller waits until that one landed, so an older
+  // answer arriving last never replaces newer config.
+  const loadSeq = useRef(0);
+  const newestLoad = useRef<Promise<void>>(Promise.resolve());
+  const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
+    const own = Promise.all([systemSettingsService.getConfig(true), systemSettingsService.getCapabilities()])
+      .then(
+        ([cfg, caps]) => {
+          if (seq !== loadSeq.current) return;
+          setConfig(cfg);
+          setCapabilities(caps);
+          setError(null);
+        },
+        (err: unknown) => {
+          if (seq === loadSeq.current) setError(caughtMessage(err, t("page.loadFailed")));
+        },
+      )
       .finally(() => setLoading(false));
-  };
+    newestLoad.current = own;
+    let awaited = own;
+    await awaited;
+    while (newestLoad.current !== awaited) {
+      awaited = newestLoad.current;
+      await awaited;
+    }
+  }, [t]);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- load settings on mount
-    load(true);
-  }, []);
+    void load();
+  }, [load]);
 
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- sync selected tab from the URL
-    setSelectedTab(searchParams.get("tab") ?? "general");
-  }, [searchParams]);
-
-  const refresh = () => load(true);
+  if (loading) {
+    return (
+      <AppLayout>
+        <PageLoading />
+      </AppLayout>
+    );
+  }
 
   return (
     <AppLayout>
@@ -88,19 +112,11 @@ function SystemSettingsPageInner() {
           )}
         </div>
 
-        {loading && (
-          <p className="text-sm text-muted-foreground">{t("page.loading")}</p>
-        )}
+        <FormErrorLine message={error} />
 
-        {error && !loading && (
-          <div className="rounded-lg border border-destructive/20 bg-destructive/10 p-4 text-sm text-destructive">
-            {t("page.loadFailed")}
-          </div>
-        )}
-
-        {!loading && config && capabilities && (
+        {config && capabilities && (
           <Tabs value={settingsTab(selectedTab, showsHistory)} onValueChange={setSelectedTab} className="space-y-6">
-            <TabsList className="flex flex-wrap gap-1 h-auto">
+            <TabsList className="gap-1">
               <TabsTrigger value="general" className="flex items-center gap-2">
                 <Settings2 className="h-4 w-4" />
                 {t("page.tabs.general")}
@@ -150,7 +166,7 @@ function SystemSettingsPageInner() {
                 config={config}
                 capabilities={capabilities}
                 isReadOnly={isReadOnly}
-                onRefresh={refresh}
+                onRefresh={load}
               />
             </TabsContent>
 
@@ -160,13 +176,13 @@ function SystemSettingsPageInner() {
                   config={config}
                   capabilities={capabilities}
                   isReadOnly={isReadOnly}
-                  onRefresh={refresh}
+                  onRefresh={load}
                 />
                 <LoginAuthPanel
                   config={config}
                   capabilities={capabilities}
                   isReadOnly={isReadOnly}
-                  onRefresh={refresh}
+                  onRefresh={load}
                 />
               </div>
             </TabsContent>
@@ -176,7 +192,7 @@ function SystemSettingsPageInner() {
                 config={config}
                 capabilities={capabilities}
                 isReadOnly={isReadOnly}
-                onRefresh={refresh}
+                onRefresh={load}
               />
             </TabsContent>
 
@@ -185,7 +201,7 @@ function SystemSettingsPageInner() {
                 config={config}
                 capabilities={capabilities}
                 isReadOnly={isReadOnly}
-                onRefresh={refresh}
+                onRefresh={load}
               />
             </TabsContent>
 
@@ -193,7 +209,7 @@ function SystemSettingsPageInner() {
               <HostMappingPanel
                 config={config}
                 isReadOnly={isReadOnly}
-                onRefresh={refresh}
+                onRefresh={load}
               />
             </TabsContent>
 
@@ -202,16 +218,15 @@ function SystemSettingsPageInner() {
                 config={config}
                 capabilities={capabilities}
                 isReadOnly={isReadOnly}
-                onRefresh={refresh}
+                onRefresh={load}
               />
             </TabsContent>
 
             <TabsContent value="scheduler">
               <TaskSchedulerPanel
                 config={config}
-                capabilities={capabilities}
                 isReadOnly={isReadOnly}
-                onRefresh={refresh}
+                onRefresh={load}
               />
             </TabsContent>
 
@@ -220,7 +235,7 @@ function SystemSettingsPageInner() {
                 config={config}
                 capabilities={capabilities}
                 isReadOnly={isReadOnly}
-                onRefresh={refresh}
+                onRefresh={load}
               />
             </TabsContent>
 
@@ -229,7 +244,7 @@ function SystemSettingsPageInner() {
                 config={config}
                 capabilities={capabilities}
                 isReadOnly={isReadOnly}
-                onRefresh={refresh}
+                onRefresh={load}
               />
             </TabsContent>
             {showsHistory && (
@@ -241,6 +256,15 @@ function SystemSettingsPageInner() {
         )}
       </div>
     </AppLayout>
+  );
+}
+
+function SystemSettingsPageInner() {
+  const navTitle = useNavTitle();
+  return (
+    <ReadGate feature={FeatureGroup.SYSTEM} page={navTitle("System")}>
+      {({ hasWrite, canRead }) => <SystemSettingsScreen hasWrite={hasWrite} canRead={canRead} />}
+    </ReadGate>
   );
 }
 

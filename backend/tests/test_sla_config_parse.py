@@ -1,6 +1,16 @@
-"""SLA GET /config parse lives on the mapper (issue #966)."""
+"""SLA GET /config parse lives on the shared mapper class."""
 
-from vyos_mappers.sla.sla_versions import get_sla_mapper
+import inspect
+from pathlib import Path
+
+from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.sla import SLAMapper
+
+
+def _mapper(version: str) -> SLAMapper:
+    mapper = CommandMapperRegistry.get_mapper("sla", version)
+    assert isinstance(mapper, SLAMapper)
+    return mapper
 
 
 def _tree():
@@ -14,72 +24,58 @@ def _tree():
     }
 
 
-def _empty():
+def _empty(configured: bool):
     return {
+        "configured": configured,
         "owamp_server": {"enabled": False, "port": None},
         "twamp_server": {"enabled": False, "port": None},
     }
 
 
-def test_parse_config_is_explicit_and_version_falls_through():
-    mapper = get_sla_mapper("1.4")
-    assert "parse_config" in type(mapper).__dict__
-    assert mapper.version == "1.4"
-    assert get_sla_mapper("1.5").version == "1.5"
+def test_registry_returns_the_shared_class():
+    for version in ("1.4", "1.5", "2026.09.23-0027-rolling"):
+        mapper = _mapper(version)
+        assert type(mapper) is SLAMapper
+        assert mapper.version == version
+    assert "parse_config" in vars(SLAMapper)
+    assert "__init__" not in vars(SLAMapper)
+
+
+def test_no_version_package():
+    package = Path(inspect.getfile(SLAMapper)).parent / "sla_versions"
+    for name in ("__init__.py", "v1_4.py", "v1_5.py"):
+        assert not (package / name).exists(), name
 
 
 def test_servers_enabled_and_bad_port_dropped():
-    parsed = get_sla_mapper("1.5").parse_config(_tree())
+    parsed = _mapper("1.5").parse_config(_tree())
     assert type(parsed) is dict
+    assert parsed["configured"] is True
     assert parsed["owamp_server"] == {"enabled": True, "port": 861}
     assert parsed["twamp_server"] == {"enabled": True, "port": None}
-    assert get_sla_mapper("1.4").parse_config(_tree()) == parsed
+    assert _mapper("1.4").parse_config(_tree()) == parsed
 
 
 def test_missing_server_stays_disabled_and_non_dict_enables():
-    parsed = get_sla_mapper("1.4").parse_config(
-        {"service": {"sla": {"owamp-server": "on"}}}
-    )
+    parsed = _mapper("1.4").parse_config({"service": {"sla": {"owamp-server": "on"}}})
     assert parsed["owamp_server"] == {"enabled": True, "port": None}
     assert parsed["twamp_server"] == {"enabled": False, "port": None}
 
 
 def test_empty_tree():
-    assert get_sla_mapper("1.4").parse_config({}) == _empty()
-    assert get_sla_mapper("1.5").parse_config({"service": {}}) == _empty()
-    assert get_sla_mapper("1.5").parse_config({"service": {"sla": {}}}) == _empty()
+    assert _mapper("1.4").parse_config({}) == _empty(False)
+    assert _mapper("1.5").parse_config({"service": {}}) == _empty(False)
+    # Removing the last server leaves a bare `service sla` on both labs; it
+    # parses as {} and still counts as configured.
+    assert _mapper("1.5").parse_config({"service": {"sla": {}}}) == _empty(True)
 
 
+def test_bare_root_survives_the_response_model():
+    from routers.sla.sla import SLAConfig
 
-def test_get_config_returns_mapper_parse(monkeypatch):
-    tree = _tree()
-    expected = get_sla_mapper("1.5").parse_config(tree)
-
-    async def allow(*_args, **_kwargs):
-        return None
-
-    class FakeService:
-        def get_version(self):
-            return "1.5"
-
-        def get_full_config(self, refresh=False):
-            return tree
-
-    monkeypatch.setattr("routers.sla.sla.require_read_permission", allow)
-    monkeypatch.setattr(
-        "routers.sla.sla.get_session_vyos_service",
-        lambda _req: FakeService(),
-    )
-
-    from fastapi import FastAPI
-    from fastapi.testclient import TestClient
-    from routers.sla.sla import router
-
-    app = FastAPI()
-    app.include_router(router)
-    response = TestClient(app).get("/vyos/sla/config")
-    assert response.status_code == 200, response.text
-    body = response.json()
-    assert body["owamp_server"] == expected["owamp_server"]
-    assert body["twamp_server"]["enabled"] is True
-    assert body["twamp_server"]["port"] is None
+    parsed = _mapper("1.4").parse_config({"service": {"sla": {}}})
+    assert SLAConfig(**parsed).model_dump() == _empty(True)
+    parsed = _mapper("1.4").parse_config({"service": {}})
+    assert SLAConfig(**parsed).model_dump() == _empty(False)
+    parsed = _mapper("1.4").parse_config(_tree())
+    assert SLAConfig(**parsed).model_dump() == parsed

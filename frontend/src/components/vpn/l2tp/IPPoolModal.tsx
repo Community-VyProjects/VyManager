@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -13,115 +13,121 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { AlertCircle, Loader2, Network } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { NamedListSelect } from "@/components/ui/named-list-select";
+import { Loader2, Network } from "lucide-react";
 import { l2tpService, L2TPClientIPPool } from "@/lib/api/l2tp";
-import { ApiError } from "@/lib/types/api";
+import { ipPoolProblem, type L2TPIPPoolDraft } from "@/lib/api/l2tp-save-ops";
+import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
+import { caughtMessage } from "@/lib/api-error";
 
 interface IPPoolModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   existingPool: L2TPClientIPPool | null;
+  /** Every configured IPv4 pool: next-pool picks one, Add rejects their names, the loop check walks them. */
+  pools: L2TPClientIPPool[];
 }
 
-export function IPPoolModal({
-  open,
-  onOpenChange,
-  onSuccess,
-  existingPool,
-}: IPPoolModalProps) {
+/** Mounted with a fresh key on every open, so the fields start from the pool on screen. */
+export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, pools }: IPPoolModalProps) {
   const t = useTranslations("l2tp");
   const tc = useTranslations("common");
   const isEdit = !!existingPool;
-
-  const [name, setName] = useState("");
-  const [range, setRange] = useState("");
-  const [nextPool, setNextPool] = useState("");
-
+  const [draft, setDraft] = useState<L2TPIPPoolDraft>(() => ({
+    name: existingPool?.name || "",
+    ranges: existingPool?.ranges || [],
+    next_pool: existingPool?.next_pool || "",
+  }));
+  // Text still in the range add box; saved with the list so a typed range is not lost.
+  const [pendingRange, setPendingRange] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const editList = listEditor(() => setError(null));
 
-  useEffect(() => {
-    if (open) {
-      if (existingPool) {
-        setName(existingPool.name);
-        setRange(existingPool.range || "");
-        setNextPool(existingPool.next_pool || "");
-      } else {
-        setName("");
-        setRange("");
-        setNextPool("");
-      }
-      setError(null);
-    }
-  }, [open, existingPool]);
+  const update = (patch: Partial<L2TPIPPoolDraft>) => setDraft((current) => ({ ...current, ...patch }));
+
+  const handleOpenChange = (next: boolean) => {
+    if (!loading) onOpenChange(next);
+  };
 
   const handleSubmit = async () => {
-    if (!name.trim()) { setError(t("shared.poolNameRequired")); return; }
-
+    const saved: L2TPIPPoolDraft = { ...draft, ranges: withPendingValue(draft.ranges, pendingRange) };
+    const issue = ipPoolProblem(existingPool, saved, pools);
+    if (issue) {
+      const { problem, params } = issue;
+      setError(problem === "poolNameRequired" || problem === "poolExists" || problem === "poolNameInvalid"
+        ? t(problem, params)
+        : t(`ipPool.${problem}`, params));
+      return;
+    }
     setLoading(true);
     setError(null);
-
     try {
-      if (isEdit) await l2tpService.deleteIPPool(existingPool!.name);
-
-      const result = await l2tpService.createIPPool(name.trim(), {
-        range: range || undefined,
-        next_pool: nextPool || undefined,
-      });
-
-      if (result.success) {
-        onOpenChange(false);
-        onSuccess();
-      } else {
-        setError(result.error || t("shared.saveFailedPool"));
-      }
+      await l2tpService.saveIPPool(existingPool, saved);
+      onOpenChange(false);
+      onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("shared.saveFailedPool"));
+      setError(caughtMessage(err, t("ipPool.saveFailed")));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Network className="h-5 w-5 text-primary" />
-            {isEdit ? t("ipPool.titleEdit") : t("ipPool.titleCreate")}
+            {isEdit ? t("ipPool.titleEdit") : t("ipPool.titleAdd")}
           </DialogTitle>
           <DialogDescription>{t("ipPool.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <fieldset disabled={loading} className="space-y-4">
           <div className="space-y-2">
-            <Label>{t("shared.poolName")}</Label>
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="pool1" disabled={isEdit} />
+            <Label htmlFor="l2tp-pool-name">{t("poolName")}</Label>
+            <Input
+              id="l2tp-pool-name"
+              value={draft.name}
+              onChange={(e) => update({ name: e.target.value })}
+              placeholder={t("examplePlaceholder", { example: "pool1" })}
+              disabled={isEdit}
+            />
           </div>
-          <div className="space-y-2">
-            <Label>{t("ipPool.range")}</Label>
-            <Input value={range} onChange={(e) => setRange(e.target.value)} placeholder="10.255.0.2-10.255.0.254" />
-            <p className="text-xs text-muted-foreground">{t("ipPool.rangeHelp")}</p>
-          </div>
-          <div className="space-y-2">
-            <Label>{t("ipPool.nextPool")}</Label>
-            <Input value={nextPool} onChange={(e) => setNextPool(e.target.value)} placeholder={t("ipPool.nextPoolPlaceholder")} />
-            <p className="text-xs text-muted-foreground">{t("ipPool.nextPoolHelp")}</p>
-          </div>
-        </div>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
+          <MultiValueInput
+            id="l2tp-pool-range"
+            label={t("ipPool.ranges")}
+            values={draft.ranges}
+            placeholder={t("ipPool.rangePlaceholder")}
+            onChange={editList((ranges: string[]) => update({ ranges }))}
+            draft={pendingRange}
+            onDraftChange={editList(setPendingRange)}
+            disabled={loading}
+          />
+
+          <div className="space-y-2">
+            <Label htmlFor="l2tp-pool-next">{t("ipPool.nextPool")}</Label>
+            <NamedListSelect
+              id="l2tp-pool-next"
+              value={draft.next_pool}
+              names={pools.map((pool) => pool.name).filter((name) => name !== (existingPool?.name ?? draft.name.trim()))}
+              onValueChange={(next_pool) => update({ next_pool })}
+              disabled={loading}
+            />
           </div>
-        )}
+        </fieldset>
+
+        <FormErrorLine message={error} />
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
           <Button onClick={handleSubmit} disabled={loading}>
-            {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{isEdit ? tc("saving") : tc("creating")}</> : isEdit ? tc("saveChanges") : t("shared.createPool")}
+            {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{isEdit ? tc("saving") : t("adding")}</> : isEdit ? tc("saveChanges") : t("page.addPool")}
           </Button>
         </DialogFooter>
       </DialogContent>

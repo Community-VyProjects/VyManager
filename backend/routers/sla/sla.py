@@ -8,7 +8,7 @@ Version differences:
   1.4 and 1.5 — identical SLA configuration paths; no version-specific behavior.
 
 Endpoints:
-  GET  /vyos/sla/capabilities  — version-aware feature flags
+  GET  /vyos/sla/capabilities  — feature flags
   GET  /vyos/sla/config        — normalized SLA configuration
   POST /vyos/sla/batch         — atomic set/delete operations
 """
@@ -16,15 +16,15 @@ Endpoints:
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, cast
 from session_vyos_service import get_session_vyos_service
 from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.sla import SLAMapper
 from vyos_builders.sla import SLABatchBuilder
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
-import inspect
 import logging
-from batch_dispatch import resolve_batch_method
+from batch_dispatch import call_comma_batch_op
 
 logger = logging.getLogger(__name__)
 
@@ -36,33 +36,24 @@ router = APIRouter(prefix="/vyos/sla", tags=["sla"])
 # ============================================================================
 
 
-class OWAMPServerConfig(BaseModel):
-    """OWAMP server configuration."""
-    enabled: bool = False
-    port: Optional[int] = None
-
-
-class TWAMPServerConfig(BaseModel):
-    """TWAMP server configuration."""
+class SLAServerConfig(BaseModel):
+    """An OWAMP or TWAMP server: present on the device, and its port (None = default)."""
     enabled: bool = False
     port: Optional[int] = None
 
 
 class SLAConfig(BaseModel):
     """Full SLA service configuration."""
-    owamp_server: OWAMPServerConfig = OWAMPServerConfig()
-    twamp_server: TWAMPServerConfig = TWAMPServerConfig()
+    configured: bool = False  # service sla exists (a bare node counts)
+    owamp_server: SLAServerConfig = SLAServerConfig()
+    twamp_server: SLAServerConfig = SLAServerConfig()
 
 
 class SLABatchOperation(BaseModel):
     op: str = Field(..., description="Builder method name")
     value: Optional[str] = Field(
         None,
-        description=(
-            "Argument(s) for the operation. "
-            "Single-arg methods: plain string. "
-            "Multi-arg methods: comma-separated."
-        ),
+        description="The op's single argument (a port); none for a zero-arg op.",
     )
 
 
@@ -82,7 +73,7 @@ class VyOSResponse(BaseModel):
 
 @router.get("/capabilities")
 async def get_sla_capabilities(request: Request):
-    """Return SLA feature capabilities based on the VyOS version."""
+    """Return SLA feature capabilities."""
     await require_read_permission(request, FeatureGroup.SLA)
     try:
         service = get_session_vyos_service(request)
@@ -92,6 +83,8 @@ async def get_sla_capabilities(request: Request):
             caps["instance_name"] = request.state.instance.get("name")
             caps["instance_id"] = request.state.instance.get("id")
         return caps
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Unhandled error in get_sla_capabilities")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -110,8 +103,10 @@ async def get_sla_config(http_request: Request, refresh: bool = False):
         service = get_session_vyos_service(http_request)
         version = service.get_version()
         full_config = await run_in_threadpool(service.get_full_config, refresh=refresh)
-        mapper = CommandMapperRegistry.get_mapper("sla", version)
+        mapper = cast(SLAMapper, CommandMapperRegistry.get_mapper("sla", version))
         return SLAConfig(**mapper.parse_config(full_config))
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Unhandled error in get_sla_config")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -131,34 +126,18 @@ async def sla_batch_configure(http_request: Request, body: SLABatchRequest):
         builder = SLABatchBuilder(version=service.get_version())
 
         for operation in body.operations:
-            method = resolve_batch_method(builder, operation.op)
-            sig = inspect.signature(method)
-            params = [p for p in sig.parameters.keys() if p != "self"]
-
-            if len(params) == 0:
-                method()
-            elif len(params) == 1:
-                if operation.value is not None:
-                    method(operation.value)
-                else:
-                    method()
-            elif len(params) >= 2:
-                if operation.value and "," in operation.value:
-                    parts = operation.value.split(",", len(params) - 1)
-                    method(*parts)
-                elif operation.value:
-                    method(operation.value)
+            # A blank value counts as missing; a port is sent trimmed.
+            value = operation.value.strip() if operation.value else operation.value
+            call_comma_batch_op(builder, operation.op, value)
 
         response = await run_in_threadpool(service.execute_batch, builder)
         return VyOSResponse(
             success=response.status == 200,
-            data={"message": "SLA configuration updated"},
+            data={"message": "SLA configuration updated"} if response.status == 200 else None,
             error=response.error if response.error else None,
         )
     except HTTPException:
         raise
-    except AttributeError as e:
-        raise HTTPException(status_code=400, detail=f"Unknown operation: {e}")
     except Exception:
         logger.exception("Unhandled error in sla_batch_configure")
         raise HTTPException(status_code=500, detail="Internal server error")

@@ -475,7 +475,7 @@ def confirming(svc, monkeypatch, answer):
     monkeypatch.setattr(commit_confirm_state, "supports_commit_confirm", lambda version: True)
     monkeypatch.setattr(svc, "_before_arming", lambda instance_id: ("reload", False, None))
     posted = []
-    monkeypatch.setattr(svc, "_post_api", lambda endpoint, data: posted.append(data) or answer)
+    monkeypatch.setattr(svc, "_post_api", lambda endpoint, data, **_: posted.append(data) or answer)
     return posted
 
 

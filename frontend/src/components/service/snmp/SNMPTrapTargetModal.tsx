@@ -11,87 +11,87 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { NumberField } from "@/components/ui/number-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { AlertCircle, Loader2 } from "lucide-react";
-import { snmpService, SNMPTrapTarget } from "@/lib/api/snmp";
-import { isValidIP } from "./SNMPMultiValueField";
+import { Loader2 } from "lucide-react";
+import { snmpService, SNMPCapabilities, SNMPTrapTarget } from "@/lib/api/snmp";
+import {
+  MASKED_SECRET,
+  normalizeTrapTargetDraft,
+  snmpTrapTargetDraft,
+  snmpTrapTargetProblem,
+  snmpTrapTargetSaveOps,
+  type SNMPTrapTargetDraft,
+} from "@/lib/api/snmp-save-ops";
+import { caughtMessage } from "@/lib/api-error";
 
-interface SNMPTrapTargetModalProps {
+interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  existing: SNMPTrapTarget | null;
+  /** null for Add. */
+  entry: SNMPTrapTarget | null;
+  /** The configured v1/v2c trap targets (Add rejects a taken one). */
   existingAddresses: string[];
-  defaultPort: string;
+  capabilities: SNMPCapabilities;
   onSuccess: () => void;
 }
 
-export function SNMPTrapTargetModal({
-  open,
-  onOpenChange,
-  existing,
-  existingAddresses,
-  defaultPort,
-  onSuccess,
-}: SNMPTrapTargetModalProps) {
+export function SNMPTrapTargetModal({ open, onOpenChange, entry, existingAddresses, capabilities, onSuccess }: Props) {
   const t = useTranslations("snmp");
   const tc = useTranslations("common");
-  const isEdit = existing !== null;
-  const [address, setAddress] = useState(existing?.address ?? "");
-  const [community, setCommunity] = useState(existing?.community ?? "");
-  const [port, setPort] = useState(existing?.port ?? "");
-
-  const [submitting, setSubmitting] = useState(false);
+  const isEdit = entry !== null;
+  const { default_port, port_range } = capabilities.features.trap_target;
+  const stored = entry?.community === MASKED_SECRET;
+  const [draft, setDraft] = useState<SNMPTrapTargetDraft>(() => snmpTrapTargetDraft(entry));
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const update = (patch: Partial<SNMPTrapTargetDraft>) => {
+    setDraft((prev) => ({ ...prev, ...patch }));
+    setError(null);
+  };
+
+  const problem = snmpTrapTargetProblem(entry, draft, existingAddresses, capabilities);
+  const hasChanges = snmpTrapTargetSaveOps(entry, normalizeTrapTargetDraft(draft)).length > 0;
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next && saving) return;
+    onOpenChange(next);
+  };
+
   const handleSubmit = async () => {
-    const addr = address.trim();
-    if (!addr) {
-      setError(t("trap.addressRequired"));
-      return;
-    }
-    if (!isValidIP(addr)) {
-      setError(t("validation.invalidIp"));
-      return;
-    }
-    if (!isEdit && existingAddresses.includes(addr)) {
-      setError(t("trap.exists", { address: addr }));
-      return;
-    }
-    setSubmitting(true);
+    if (problem || !hasChanges) return;
+    setSaving(true);
     setError(null);
     try {
-      await snmpService.saveTrapTarget(existing, { address: addr, community, port });
+      await snmpService.saveTrapTarget(entry, normalizeTrapTargetDraft(draft));
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : tc("operationFailed"));
+      setError(caughtMessage(err, t("trap.saveFailed")));
     } finally {
-      setSubmitting(false);
+      setSaving(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{isEdit ? t("trap.editTitle") : t("trap.addTitle")}</DialogTitle>
-          <DialogDescription>
-            {t("trap.description")}
-          </DialogDescription>
+          <DialogDescription>{t("trap.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 py-1">
+        <fieldset disabled={saving} className="space-y-4 py-1 min-w-0">
           <div className="space-y-1.5">
             <Label htmlFor="trap-address">{t("trap.targetAddress")}</Label>
             <Input
               id="trap-address"
               placeholder={t("trap.addressPlaceholder")}
-              value={address}
-              onChange={(e) => {
-                setAddress(e.target.value);
-                setError(null);
-              }}
+              value={draft.address}
+              onChange={(e) => update({ address: e.target.value })}
               disabled={isEdit}
               className={isEdit ? "font-mono bg-muted" : "font-mono"}
             />
@@ -100,41 +100,32 @@ export function SNMPTrapTargetModal({
             <Label htmlFor="trap-community">{t("content.community")}</Label>
             <Input
               id="trap-community"
-              placeholder={t("trap.communityPlaceholder")}
-              value={community}
-              onChange={(e) => setCommunity(e.target.value)}
+              type="password"
+              autoComplete="new-password"
+              placeholder={stored ? t("trap.communityKeep") : t("trap.communityPlaceholder")}
+              value={draft.community}
+              onChange={(e) => update({ community: e.target.value })}
             />
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="trap-port">{t("content.port")}</Label>
-            <Input
-              id="trap-port"
-              type="number"
-              min={1}
-              max={65535}
-              placeholder={t("general.defaultValue", { value: defaultPort })}
-              value={port}
-              onChange={(e) => setPort(e.target.value)}
-            />
-            <p className="text-xs text-muted-foreground">
-              {t("trap.portHelp", { port: defaultPort })}
-            </p>
-          </div>
-        </div>
+          <NumberField
+            id="trap-port"
+            className="space-y-1.5"
+            label={tc("port")}
+            range={port_range}
+            placeholder={t("general.defaultValue", { value: default_port })}
+            value={draft.port}
+            onChange={(port) => update({ port })}
+          />
+        </fieldset>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="whitespace-pre-wrap">{error}</span>
-          </div>
-        )}
+        <FormErrorLine message={problem ? t(`trap.errors.${problem.key}`, problem.values) : error} />
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
             {tc("cancel")}
           </Button>
-          <Button onClick={handleSubmit} disabled={submitting}>
-            {submitting && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
+          <Button onClick={handleSubmit} disabled={saving || !!problem || !hasChanges}>
+            {saving && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
             {isEdit ? tc("save") : tc("add")}
           </Button>
         </DialogFooter>

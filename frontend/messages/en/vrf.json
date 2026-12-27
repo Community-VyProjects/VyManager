@@ -11,8 +11,6 @@
   "example": "e.g., {value}",
   "page": {
     "loadFailed": "Failed to load VRF configuration",
-    "accessDenied": "Access Denied",
-    "noPermission": "You do not have permission to view VRF configuration.",
     "errorLoading": "Error Loading Configuration",
     "instancesTitle": "VRF Instances",
     "subtitle": "Virtual Routing & Forwarding",
@@ -51,9 +49,7 @@
   },
   "delete": {
     "deleteFailed": "Failed to delete VRF",
-    "description": "This will permanently delete VRF <strong>{name}</strong> and all its associated configuration including protocols, routes, and services.",
-    "typeToConfirm": "Type <strong>{name}</strong> to confirm deletion.",
-    "vrfName": "VRF Name"
+    "description": "Delete VRF <strong>{name}</strong> with its protocols, routes and services?"
   },
   "settings": {
     "saveFailed": "Failed to save settings",

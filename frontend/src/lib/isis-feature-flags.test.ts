@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   isisInterfaceFastRerouteSupported,
+  isisLdpSyncSupported,
   isisLspRefreshRange,
   isisSrv6Supported,
   isisTeExportSupported,
@@ -14,6 +15,7 @@ function flags(overrides: Partial<Record<keyof IsisFeatureFlags, boolean>>): Isi
     interface_fast_reroute: leaf(overrides.interface_fast_reroute ?? false),
     srv6: leaf(overrides.srv6 ?? false),
     te_export: leaf(overrides.te_export ?? false),
+    ldp_sync: leaf(overrides.ldp_sync ?? false),
   };
 }
 
@@ -32,6 +34,12 @@ describe("ISIS UI feature gates", () => {
     assert.equal(isisTeExportSupported(flags({ te_export: true })), true);
     assert.equal(isisTeExportSupported(flags({ srv6: true })), false);
     assert.equal(isisTeExportSupported(undefined), false);
+  });
+
+  it("gates router-level LDP sync on its own flag", () => {
+    assert.equal(isisLdpSyncSupported(flags({ ldp_sync: true })), true);
+    assert.equal(isisLdpSyncSupported(flags({ srv6: true, te_export: true })), false);
+    assert.equal(isisLdpSyncSupported(undefined), false);
   });
 
   it("reads the lsp-refresh-interval range from capabilities", () => {

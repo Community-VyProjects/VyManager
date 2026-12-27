@@ -1,0 +1,373 @@
+"""Lab value checks shared by the builders and mappers that take client values.
+
+Each check raises ValueError before the op is queued, so the batch router
+answers 400 with the text instead of the device refusing the set. The public
+constants are the lab bounds and patterns more than one feature reads
+(capabilities serve them to the screen).
+"""
+
+import datetime
+import ipaddress
+import re
+import unicodedata
+from typing import Literal, Mapping
+
+# The lab regex `.{0,255}` of a policy description counts bytes: 85 three-byte
+# characters pass, 86 do not (prefix-list, access-list, route-map, the BGP
+# policy lists and firewall groups, 1.4 and 1.5).
+DESCRIPTION_MAX_LENGTH = 255
+
+
+def unquoted(label: str, value: str) -> str:
+    """Both labs refuse a single or double quote in any config value at set."""
+    if "'" in value or '"' in value:
+        raise ValueError(f"{label} must not contain a quote character")
+    return value
+
+
+def word(label: str, value: str) -> str:
+    """A name the builder passes through as one CLI word.
+
+    Whitespace splits the routing daemon command (a list name with a space
+    passes set and then fails the commit on both labs) and a control character
+    cannot be part of a CLI word.
+    """
+    if not value or any(ch.isspace() or unicodedata.category(ch) == "Cc" for ch in value):
+        raise ValueError(f"{label} must not be empty or contain whitespace or control characters")
+    return unquoted(label, value)
+
+
+# An interface leaf whose template takes any existing interface: only a shape
+# that cannot reach the CLI as one word is refused (printable ASCII without a
+# comma or a quote). Whether the interface exists is the device's check.
+_INTERFACE_NAME = re.compile(r"(?:(?![,'\"])[\x21-\x7e])+")
+
+
+def interface_name(label: str, value: str) -> str:
+    if not _INTERFACE_NAME.fullmatch(value):
+        raise ValueError(f"{label} must be an interface name")
+    return value
+
+
+# Lab tag regexes of the objects other features name (the same on 1.4 and 1.5).
+# The prefix-list one is also the tag regex of an extcommunity-list and a
+# large-community-list name; capabilities serve its text to the screen.
+PREFIX_LIST_NAME_PATTERN = r"[-_a-zA-Z0-9]+"
+_ROUTE_MAP_NAME = re.compile(r"[-_a-zA-Z0-9][\w\-\.\+]*", re.ASCII)
+_PREFIX_LIST_NAME = re.compile(PREFIX_LIST_NAME_PATTERN, re.ASCII)
+_BFD_PROFILE_NAME = re.compile(r"[-_a-zA-Z0-9]{1,32}", re.ASCII)
+
+
+def route_map_name(label: str, value: str) -> str:
+    """A `policy route-map` name."""
+    if not _ROUTE_MAP_NAME.fullmatch(value):
+        raise ValueError(
+            f"{label} must start with a letter, digit, hyphen or underscore and contain only "
+            "letters, digits, hyphen, underscore, dot and plus"
+        )
+    return value
+
+
+def prefix_list_name(label: str, value: str) -> str:
+    """A `policy prefix-list` or `prefix-list6` name."""
+    if not _PREFIX_LIST_NAME.fullmatch(value):
+        raise ValueError(f"{label} may only contain letters, digits, hyphen and underscore")
+    return value
+
+
+def bfd_profile_name(label: str, value: str) -> str:
+    """A `protocols bfd profile` name. The leaves that take one are free text
+    on the lab, so a name no profile can have would commit and point at nothing."""
+    if not _BFD_PROFILE_NAME.fullmatch(value):
+        raise ValueError(f"{label} must be 1-32 letters, digits, hyphens or underscores")
+    return value
+
+
+def secret(label: str, value: str) -> str:
+    """Free text the lab takes as one value: set, every character printable,
+    and no quote. Used for passwords, keys and other free text (the
+    salt-minion ``id`` and ``master-key``)."""
+    if not value or not value.isprintable():
+        raise ValueError(f"{label} must not be empty or contain control characters")
+    return unquoted(label, value)
+
+
+def ipv4_address(label: str, value: str) -> str:
+    """A dotted IPv4 address as the lab ``ipv4-address`` validator takes it."""
+    try:
+        ipaddress.IPv4Address(value)
+    except ValueError:
+        raise ValueError(f"{label} must be an IPv4 address") from None
+    return value
+
+
+def ip_address(label: str, value: str) -> str:
+    """An IPv4 or IPv6 address as the lab ``ip-address`` validator takes it:
+    no prefix length, no zone index and no dotted IPv4 tail in an IPv6 value."""
+    try:
+        if "%" in value or (":" in value and "." in value):
+            raise ValueError
+        ipaddress.ip_address(value)
+    except ValueError:
+        raise ValueError(f"{label} must be an IPv4 or IPv6 address") from None
+    return value
+
+
+# Interface-type prefixes the lab `vrf-name` validator refuses at the start of
+# a name, on 1.4 and 1.5. Its pattern breaks the `vtun` alternative across a
+# line, so a name starting with vtun passes on both labs.
+_VRF_RESERVED_PREFIXES = (
+    "bond", "br", "dum", "eth", "lan", "eno", "ens", "enp", "enx", "gnv", "ipoe", "l2tp", "l2tpeth",
+    "ppp", "pppoe", "peth", "tun", "vti", "vxlan", "wg", "wlan", "wwan",
+)  # fmt: skip
+VRF_NAME_MAX_LENGTH = 15
+
+
+def vrf_name(label: str, value: str, characters: str | None) -> str:
+    """A VRF name the lab `vrf-name` validator takes.
+
+    At most 15 characters, not ``lo``, not starting with a digit or an
+    interface-type prefix. ``characters`` is the character class of the
+    version (1.5 takes letters, digits, hyphen and underscore only; 1.4 has no
+    such rule and passes None).
+    """
+    word(label, value)
+    if (
+        len(value) > VRF_NAME_MAX_LENGTH
+        or value == "lo"
+        or value[0].isdecimal()
+        or value.startswith(_VRF_RESERVED_PREFIXES)
+        or (characters is not None and not re.fullmatch(characters, value))
+    ):
+        allowed = "" if characters is None else ", only letters, digits, hyphen and underscore"
+        raise ValueError(
+            f"{label} must be a VRF name: at most {VRF_NAME_MAX_LENGTH} characters{allowed}, "
+            "not lo, and not starting with a digit or an interface type"
+        )
+    return value
+
+
+def description(value: str) -> str:
+    # `.` takes no line break.
+    if len(value.encode("utf-8")) > DESCRIPTION_MAX_LENGTH or "\n" in value or "\r" in value:
+        raise ValueError(f"description must be one line of at most {DESCRIPTION_MAX_LENGTH} bytes")
+    return unquoted("description", value)
+
+
+# A longer list (the time zones) is counted in the text, not written out.
+_LISTED_CHOICES = 300
+
+
+def choice(label: str, value: str, allowed: tuple[str, ...]) -> str:
+    if value not in allowed:
+        if len(allowed) > _LISTED_CHOICES:
+            raise ValueError(f"{label} must be one of the {len(allowed)} allowed values")
+        raise ValueError(f"{label} must be one of: {', '.join(allowed)}")
+    return value
+
+
+# ASCII digits with no leading zero: the lab takes `010`, but `ip` reads it as octal 8.
+_DECIMAL = re.compile(r"0|[1-9]\d{0,9}", re.ASCII)
+# ASCII digits, leading zeros included; ten at most, as the client range check allows.
+_PADDED_DECIMAL = re.compile(r"\d{1,10}", re.ASCII)
+# Prefix length without a leading zero.
+_PREFIX_LENGTH = re.compile(r"0|[1-9]\d{0,2}", re.ASCII)
+
+
+def number(label: str, value: str, bounds: Mapping[str, int]) -> str:
+    """A plain decimal (no leading zero) inside the inclusive ``min``/``max`` bounds."""
+    if not _DECIMAL.fullmatch(value) or not bounds["min"] <= int(value) <= bounds["max"]:
+        raise ValueError(f"{label} must be a number from {bounds['min']} to {bounds['max']}")
+    return value
+
+
+def padded_number(label: str, value: str, bounds: Mapping[str, int]) -> str:
+    """A decimal that may carry leading zeros, inside the inclusive bounds.
+
+    Both labs take ``010`` on a numeric leaf, and a numeric tag is stored in
+    the spelling it was created with, so an op that names an existing tag has
+    to accept that spelling. At most ten digits, whatever the bounds.
+    """
+    if not _PADDED_DECIMAL.fullmatch(value) or not bounds["min"] <= int(value) <= bounds["max"]:
+        raise ValueError(f"{label} must be a number from {bounds['min']} to {bounds['max']}")
+    return value
+
+
+def number_or_span(label: str, value: str, bounds: Mapping[str, int]) -> str:
+    """A number, or two joined by ``-`` with the first not above the second.
+
+    Both labs take a backwards span at set and then fail the commit.
+    """
+    ends = value.split("-")
+    try:
+        if len(ends) > 2:
+            raise ValueError
+        for end in ends:
+            number(label, end, bounds)
+    except ValueError:
+        raise ValueError(f"{label} must be a number from {bounds['min']} to {bounds['max']}, or a range") from None
+    if int(ends[0]) > int(ends[-1]):
+        raise ValueError(f"{label} must be a range whose first number is not above the last")
+    return value
+
+
+def address_or_prefix(label: str, value: str, family: Literal["ipv4", "ipv6"]) -> str:
+    """An address, or a prefix with no host bits set, of one family.
+
+    As the lab validators take it: no zone index, no leading-zero octet, and no
+    dotted IPv4 tail in an IPv6 value.
+    """
+    address, slash, length = value.partition("/")
+    try:
+        if "%" in value or (family == "ipv6" and "." in address):
+            raise ValueError
+        if slash and not _PREFIX_LENGTH.fullmatch(length):
+            raise ValueError
+        if family == "ipv6":
+            ipaddress.IPv6Network(value, strict=True)
+        else:
+            ipaddress.IPv4Network(value, strict=True)
+    except ValueError:
+        name = "IPv6" if family == "ipv6" else "IPv4"
+        raise ValueError(f"{label} must be an {name} address, or an {name} prefix with no host bits set") from None
+    return value
+
+
+def address_or_range(label: str, value: str, family: Literal["ipv4", "ipv6"]) -> str:
+    """One address, or two joined by ``-`` with the first not above the second."""
+    ends = value.split("-")
+    try:
+        if len(ends) > 2 or "/" in value:
+            raise ValueError
+        for end in ends:
+            address_or_prefix(label, end, family)
+    except ValueError:
+        name = "IPv6" if family == "ipv6" else "IPv4"
+        raise ValueError(f"{label} must be an {name} address or range") from None
+    first, last = ipaddress.ip_address(ends[0]), ipaddress.ip_address(ends[-1])
+    if int(first) > int(last):
+        raise ValueError(f"{label} must be a range whose first address is not above the last")
+    return value
+
+
+def prefix(label: str, value: str, family: Literal["ipv4", "ipv6"]) -> str:
+    """A prefix with its length written out and no host bits set."""
+    try:
+        if "/" not in value:
+            raise ValueError
+        return address_or_prefix(label, value, family)
+    except ValueError:
+        name = "IPv6" if family == "ipv6" else "IPv4"
+        raise ValueError(f"{label} must be an {name} prefix with no host bits set") from None
+
+
+PORT = {"min": 1, "max": 65535}
+# IP protocol numbers the lab ``ip-protocol`` validator takes.
+IP_PROTOCOL = {"min": 0, "max": 255}
+# A name of the router's /etc/services; whether it is listed there is the device's check.
+_SERVICE_NAME = re.compile(r"[a-z][a-z0-9_-]*", re.ASCII | re.IGNORECASE)
+
+
+def port_or_range(label: str, value: str) -> str:
+    """A port number, a service name, or two port numbers joined by ``-``."""
+    if _SERVICE_NAME.fullmatch(value):
+        return value
+    ends = value.split("-")
+    if len(ends) == 2 and all(_DECIMAL.fullmatch(end) for end in ends):
+        # Two numbers: the span check names what is wrong with them.
+        return number_or_span(label, value, PORT)
+    try:
+        return number(label, value, PORT)
+    except ValueError:
+        raise ValueError(
+            f"{label} must be a port from {PORT['min']} to {PORT['max']}, a port range or a service name"
+        ) from None
+
+
+def port_list(label: str, value: str) -> str:
+    """Comma-separated ports, port ranges and service names, without spaces."""
+    for entry in value.split(","):
+        port_or_range(label, entry)
+    return value
+
+
+_MAC_ADDRESS = re.compile(r"([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}")
+
+
+def mac_address(label: str, value: str) -> str:
+    if not _MAC_ADDRESS.fullmatch(value):
+        raise ValueError(f"{label} must be a MAC address such as 00:11:22:33:44:55")
+    return value
+
+
+_FQDN = re.compile(r"[A-Za-z0-9][-.A-Za-z0-9]*")
+
+
+def fqdn(label: str, value: str) -> str:
+    """The lab `fqdn` validator: a letter or digit, then letters, digits, ``-`` and ``.``."""
+    if not _FQDN.fullmatch(value):
+        raise ValueError(
+            f"{label} must be a domain name: letters, digits, hyphens and dots, starting with a letter or digit"
+        )
+    return value
+
+
+# After the last `@` of the authority, at least one character that is not the port's colon.
+_HTTP_URL = re.compile(r"https?://(?:[^/?#]*@)?[^/?#:@][^/?#@]*(?:[/?#].*)?", re.IGNORECASE | re.DOTALL)
+
+
+def http_url(label: str, value: str) -> str:
+    """An HTTP(S) URL that names a host, as one CLI word; the device checks the rest of it."""
+    if not _HTTP_URL.fullmatch(value):
+        raise ValueError(f"{label} must start with http:// or https:// and name a host")
+    return word(label, value)
+
+
+_TIME_UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
+_TIME_PART = re.compile(r"(\d+)([smhdw])", re.ASCII)
+
+
+def seconds_or_units(label: str, value: str, bounds: Mapping[str, int]) -> str:
+    """Seconds, or numbers with a time unit (``4h``, ``1d12h``), inside the bounds in seconds."""
+    try:
+        if not re.fullmatch(f"(?:{_TIME_PART.pattern})+", value, re.ASCII):
+            return number(label, value, bounds)
+        total = sum(int(count) * _TIME_UNITS[unit] for count, unit in _TIME_PART.findall(value))
+        if not bounds["min"] <= total <= bounds["max"]:
+            raise ValueError
+    except ValueError:
+        raise ValueError(
+            f"{label} must be from {bounds['min']} to {bounds['max']} seconds, "
+            "as a number or with the units s, m, h, d and w (4h, 1d12h)"
+        ) from None
+    return value
+
+
+def iso_date(label: str, value: str) -> str:
+    """A ``YYYY-MM-DD`` calendar date; the lab checks only the digits at set."""
+    try:
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value, re.ASCII):
+            raise ValueError
+        datetime.date.fromisoformat(value)
+    except ValueError:
+        raise ValueError(f"{label} must be a date such as 2026-01-31") from None
+    return value
+
+
+def clock_time(label: str, value: str) -> str:
+    """``HH:MM`` or ``HH:MM:SS``; the lab takes an hour up to 29 at set."""
+    if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?", value, re.ASCII):
+        raise ValueError(f"{label} must be a time such as 08:30 or 08:30:00")
+    return value
+
+
+def ipv6_address(label: str, value: str) -> str:
+    """An IPv6 address as the lab ``ipv6-address`` validator takes it: no
+    prefix length, no zone index and no dotted IPv4 tail."""
+    try:
+        if "%" in value or "." in value:
+            raise ValueError
+        ipaddress.IPv6Address(value)
+    except ValueError:
+        raise ValueError(f"{label} must be an IPv6 address") from None
+    return value

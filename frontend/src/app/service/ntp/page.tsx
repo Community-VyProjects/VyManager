@@ -1,12 +1,15 @@
 "use client";
 
-import { AppLayout } from "@/components/layout/AppLayout";
+import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
+import { FeatureGroup } from "@/lib/api/user-management";
 import { NTPContent } from "@/components/service/ntp/NTPContent";
 
 export default function NTPPage() {
+  const navTitle = useNavTitle();
   return (
-    <AppLayout>
+    <ReadGate feature={FeatureGroup.NTP} page={navTitle("NTP")}>
       <NTPContent />
-    </AppLayout>
+    </ReadGate>
   );
 }

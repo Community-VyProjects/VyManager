@@ -1,20 +1,13 @@
 "use client";
 
-import { useState } from "react";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { useState, type FormEvent } from "react";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PolicyInterfacesField } from "./PolicyInterfacesField";
-import { AlertCircle, Loader2 } from "lucide-react";
-import { routeService, type PolicyRoute } from "@/lib/api/route";
-import { interfacesWithPending, policyFormFrom, policyUpdateOps } from "@/lib/api/route-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { routeService, type PolicyRoute, type RouteCapabilitiesResponse } from "@/lib/api/route";
+import { policyFormFrom, policyProblem, policyUpdateOps, withInterfaceDraft } from "@/lib/api/route-save-ops";
+import { caughtMessage } from "@/lib/api-error";
 import { useTranslations } from "next-intl";
 
 interface ManagePolicyInterfacesModalProps {
@@ -22,6 +15,7 @@ interface ManagePolicyInterfacesModalProps {
   onOpenChange: (open: boolean) => void;
   policy: PolicyRoute;
   onSuccess: () => void;
+  capabilities: RouteCapabilitiesResponse;
 }
 
 export function ManagePolicyInterfacesModal({
@@ -29,77 +23,76 @@ export function ManagePolicyInterfacesModal({
   onOpenChange,
   policy,
   onSuccess,
+  capabilities,
 }: ManagePolicyInterfacesModalProps) {
-  const t = useTranslations("routePolicy.manageInterfaces");
-  const tp = useTranslations("routePolicy.policyErrors");
+  const t = useTranslations("routePolicy");
   const tc = useTranslations("common");
   const [interfaces, setInterfaces] = useState<string[]>(() => [...policy.interfaces]);
   const [pattern, setPattern] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // A pattern still in the box counts as added, so Save sees it.
-  const submitted = interfacesWithPending(interfaces, pattern);
-  const form = { ...policyFormFrom(policy), interfaces: submitted ?? interfaces };
-  const hasChanges = submitted === null || policyUpdateOps(policy, form).length > 0;
+  const saved = withInterfaceDraft({ ...policyFormFrom(policy), interfaces }, pattern);
+  const hasChanges = policyUpdateOps(policy, saved).length > 0;
 
-  const handleSubmit = async () => {
-    if (submitted === null) {
-      setError(tp("interfacePatternInvalid"));
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    const problem = policyProblem(saved, null, capabilities, policy.interfaces);
+    if (problem) {
+      setError(t(`policyErrors.${problem.key}`, { ...problem }));
       return;
     }
-    setLoading(true);
+    setSaving(true);
     setError(null);
     try {
-      await routeService.updatePolicy(policy, form);
-      onOpenChange(false);
-      onSuccess();
+      await routeService.updatePolicy(policy, saved);
     } catch (err) {
-      setError((err as ApiError).message || t("updateFailed"));
+      setError(caughtMessage(err, t("manageInterfaces.updateFailed")));
+      return;
     } finally {
-      setLoading(false);
+      setSaving(false);
     }
+    onOpenChange(false);
+    onSuccess();
   };
 
   const handleOpenChange = (next: boolean) => {
-    if (!next && loading) return;
+    if (!next && saving) return;
     onOpenChange(next);
   };
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-[600px] max-h-[85vh] overflow-y-auto">
+      <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{t("title")}</DialogTitle>
-          <DialogDescription>{t("description", { policyName: policy.name })}</DialogDescription>
+          <DialogTitle>{t("manageInterfaces.title")}</DialogTitle>
+          <DialogDescription>{t("manageInterfaces.description", { name: policy.name })}</DialogDescription>
         </DialogHeader>
 
-        {error && (
-          <div className="flex items-start gap-2 p-3 bg-destructive/10 border border-destructive/20 rounded-lg">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <form noValidate onSubmit={handleSubmit} className="min-w-0 space-y-4">
+          <fieldset disabled={saving} className="min-w-0">
+            <PolicyInterfacesField
+              id="route-policy-manage-interfaces"
+              values={interfaces}
+              onChange={setInterfaces}
+              pattern={pattern}
+              onPatternChange={setPattern}
+              saving={saving}
+            />
+          </fieldset>
 
-        <PolicyInterfacesField
-          id="route-policy-manage-interfaces"
-          label={t("interfaces")}
-          values={interfaces}
-          onChange={setInterfaces}
-          pattern={pattern}
-          onPatternChange={setPattern}
-          disabled={loading}
-        />
+          <FormErrorLine message={error} />
 
-        <DialogFooter>
-          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
-            {tc("cancel")}
-          </Button>
-          <Button onClick={handleSubmit} disabled={loading || !hasChanges}>
-            {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            {loading ? tc("saving") : tc("saveChanges")}
-          </Button>
-        </DialogFooter>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
+              {tc("cancel")}
+            </Button>
+            <Button type="submit" disabled={saving || !hasChanges}>
+              {saving ? tc("saving") : tc("saveChanges")}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

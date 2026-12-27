@@ -8,10 +8,14 @@ import {
   vxlanForm,
   vxlanProblem,
   vxlanUpdateOps,
+  vxlanValues,
+  NO_DRAFTS,
+  withDrafts,
   type VxlanForm,
   type VxlanProblemKey,
   type VxlanSaveContext,
 } from "./vxlan-save-ops";
+import { ADJUST_MSS_RANGE, CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
 import {
   vxlanService,
   type VxlanBatchOperation,
@@ -19,6 +23,7 @@ import {
   type VxlanInterface,
 } from "./vxlan";
 import { apiClient } from "./client";
+import { caughtMessage } from "../api-error";
 
 function caps(v15: boolean): VxlanCapabilities {
   const f = (supported: boolean) => ({ supported, description: "" });
@@ -30,7 +35,14 @@ function caps(v15: boolean): VxlanCapabilities {
       vlan_to_vni_description: f(v15),
       // 1.4 verify rejects gpe; the backend reports it unsupported there.
       gpe: f(v15),
+      address_ipv6_network: f(v15),
     },
+    values: {
+      source_validation: ["strict", "loose", "disable"],
+      ipv6_accept_dad: ["0", "1", "2"],
+      parameters_ip_df: ["set", "unset", "inherit"],
+    },
+    defaults: { port: "4789" },
   };
 }
 const CAPS14 = caps(false);
@@ -738,6 +750,113 @@ describe("save checks", () => {
     }
   });
 
+  it("takes adjust-mss as a number up to 65534 or the clamp keyword, and names both in the problem", () => {
+    const families = [
+      ["ipAdjustMssRange", (f: VxlanForm, v: string) => { f.ip.adjust_mss = v; }],
+      ["ipv6AdjustMssRange", (f: VxlanForm, v: string) => { f.ipv6.adjust_mss = v; }],
+    ] as const;
+    for (const [problemKey, set] of families) {
+      for (const bad of ["535", "65535", "clamp", "1e3"]) {
+        const f = structuredClone(validCreate());
+        set(f, bad);
+        assert.deepEqual(
+          vxlanProblem(null, f, CAPS15, CTX),
+          { key: problemKey, values: { min: ADJUST_MSS_RANGE.min, max: ADJUST_MSS_RANGE.max, keyword: CLAMP_MSS_TO_PMTU } },
+          `${problemKey} ${bad}`,
+        );
+      }
+      for (const good of ["536", "65534", CLAMP_MSS_TO_PMTU]) {
+        const f = structuredClone(validCreate());
+        set(f, ` ${good} `);
+        assert.equal(key(null, f), null, `${problemKey} ${good}`);
+      }
+    }
+  });
+
+  it("counts descriptions in UTF-8 bytes", () => {
+    // 85 CJK characters are 255 bytes; 86 are 258 and the lab refuses them.
+    const f = structuredClone(validCreate());
+    f.description = "中".repeat(85);
+    f.vlan_to_vni = [{ vlan_id: "10", vni: "10", description: "中".repeat(85) }];
+    assert.equal(key(null, f), null);
+    f.vlan_to_vni[0].description = "中".repeat(86);
+    assert.equal(key(null, f), "vlanDescriptionTooLong");
+    f.description = "中".repeat(86);
+    assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), { key: "descriptionTooLong", values: { max: 255 } });
+  });
+
+  it("checks added addresses and EUI-64 prefixes with the shared interface rules", () => {
+    for (const bad of ["192.0.2.0/24", "192.0.2.255/24", "224.0.0.1/24", "10.0.0.1"]) {
+      const f = structuredClone(validCreate());
+      f.addresses = [bad];
+      assert.equal(key(null, f, CAPS15, { ...CTX, bridgeMember: false }), "addressInvalid", bad);
+    }
+    const f = structuredClone(validCreate());
+    f.addresses = ["192.0.2.0/31", "2001:db8::5/64"];
+    assert.equal(key(null, f, CAPS15, { ...CTX, bridgeMember: false }), null);
+    f.addresses = [];
+    f.ipv6.address_eui64 = ["2001:db8::1/64"];
+    assert.equal(key(null, f), "eui64Invalid");
+    f.ipv6.address_eui64 = ["2001:db8::/64"];
+    assert.equal(key(null, f), null);
+  });
+
+  it("bounds DAD transmits at the kernel's signed int", () => {
+    const f = structuredClone(validCreate());
+    f.ipv6.dup_addr_detect_transmits = "2147483647";
+    assert.equal(key(null, f), null);
+    f.ipv6.dup_addr_detect_transmits = "2147483648";
+    assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), { key: "dadTransmitsRange", values: { min: 0, max: 2147483647 } });
+  });
+
+  it("refuses non-numeric text in a number field instead of deleting the leaf", () => {
+    const stored = bare({ port: "4789", mtu: "1450" });
+    for (const bad of ["47e2", "4789.0", "abc"]) {
+      assert.equal(key(stored, { ...vxlanForm(stored), port: bad }), "portRange", bad);
+    }
+    assert.equal(key(stored, { ...vxlanForm(stored), mtu: "14e3" }), "mtuRange");
+    assert.equal(key(null, { ...validCreate(), vni: "1e2" }), "vniRange");
+  });
+
+  it("merges each pending add-box text, trimmed and once", () => {
+    const f = validCreate();
+    const merged = withDrafts(f, { remotes: " 192.0.2.2 ", addresses: " 10.0.0.1/24 ", ipv6_address_eui64: "2001:db8::/64" });
+    assert.deepEqual(merged.remotes, ["192.0.2.2"]);
+    assert.deepEqual(merged.addresses, ["10.0.0.1/24"]);
+    assert.deepEqual(merged.ipv6.address_eui64, ["2001:db8::/64"]);
+    assert.deepEqual(withDrafts(f, NO_DRAFTS), f);
+  });
+
+  it("reads the enumerated values from capabilities, and none without them", () => {
+    assert.deepEqual(vxlanValues(CAPS15, "parameters_ip_df"), ["set", "unset", "inherit"]);
+    assert.deepEqual(vxlanValues(CAPS15, "ipv6_accept_dad"), ["0", "1", "2"]);
+    assert.deepEqual(vxlanValues(null, "source_validation"), []);
+  });
+
+  it("checks the source address, remotes and group with the shared ip-address leaf rule", () => {
+    for (const bad of ["192.0.02.1", "fe80::1%eth0", "::ffff:192.0.2.1", "300.1.1.1"]) {
+      assert.equal(key(null, { ...validCreate(), source_address: bad }), "sourceAddressInvalid", bad);
+      assert.equal(key(null, { ...validCreate(), remotes: [bad] }), "remoteInvalid", bad);
+    }
+    const group = (value: string) => ({ ...validCreate(), remotes: [], group: value, source_interface: "eth0" });
+    for (const bad of ["239.01.1.1", "ff02::1%eth0", "ff::1", "ff0::1", "240.0.0.1", "10.0.0.1"]) assert.equal(key(null, group(bad)), "groupInvalid", bad);
+    for (const good of ["239.1.1.1", "224.0.0.1", "ff02::1", "ff0e::1"]) assert.equal(key(null, group(good)), null, good);
+  });
+
+  it("refuses an added IPv6 network address below /127 unless the device takes it (1.5)", () => {
+    const plain = { ...CTX, bridgeMember: false };
+    const withAddress = (value: string) => ({ ...validCreate(), addresses: [value] });
+    assert.equal(key(null, withAddress("2001:db8:5::/64"), CAPS14, plain), "addressInvalid");
+    assert.equal(key(null, withAddress("2001:db8:5::/64"), null as unknown as VxlanCapabilities, plain), "addressInvalid");
+    assert.equal(key(null, withAddress("2001:db8:5::/64"), CAPS15, plain), null);
+    for (const value of ["2001:db8:5::/127", "2001:db8:5::1/64"]) {
+      assert.equal(key(null, withAddress(value), CAPS14, plain), null, value);
+      assert.equal(key(null, withAddress(value), CAPS15, plain), null, value);
+    }
+    const stored = bare({ addresses: ["2001:db8:5::/64"] });
+    assert.equal(key(stored, { ...vxlanForm(stored), description: "x" }, CAPS14, plain), null);
+  });
+
   it("rejects a reversed range", () => {
     const f = structuredClone(validCreate());
     f.vlan_to_vni = [{ vlan_id: "12-10", vni: "100-102", description: "" }];
@@ -883,6 +1002,26 @@ describe("save checks", () => {
     assert.equal(key(null, external, CAPS15, { bridgeMember: true, others: [bare({ ...filtered, port: null })] }), null);
   });
 
+  it("reads the default port from capabilities and skips a pair with an unset port while it is unknown", () => {
+    const other = (port: string | null) =>
+      bare({ name: "vxlan7", port, parameters: { ...bare().parameters, external: true, vni_filter: true } });
+    const plain = structuredClone(validCreate());
+    const ctx = (port: string | null) => ({ bridgeMember: true, others: [other(port)] });
+    const caps4790 = { ...CAPS15, defaults: { port: "4790" } };
+    assert.deepEqual(vxlanProblem(null, plain, caps4790, ctx(null)), {
+      key: "externalPortInUse",
+      values: { port: "4790", name: "vxlan7" },
+    });
+    assert.equal(key(null, plain, caps4790, ctx("4790")), "externalPortInUse");
+    assert.equal(key(null, plain, caps4790, ctx("4789")), null);
+    // No capabilities: an unset port is unknown, so only two set ports are compared.
+    assert.equal(key(null, plain, null as unknown as VxlanCapabilities, ctx(null)), null);
+    assert.equal(key(null, plain, null as unknown as VxlanCapabilities, ctx("4789")), null);
+    plain.port = "4789";
+    assert.equal(key(null, plain, null as unknown as VxlanCapabilities, ctx("4789")), "externalPortInUse");
+    assert.equal(key(null, plain, null as unknown as VxlanCapabilities, ctx(null)), null);
+  });
+
   it("checks bridge membership rules", () => {
     const member = { ...CTX, bridgeMember: true };
     const notMember = { ...CTX, bridgeMember: false };
@@ -938,6 +1077,56 @@ describe("save checks", () => {
   it("checks the name only on create", () => {
     const loaded = bare();
     assert.equal(vxlanProblem(loaded, vxlanForm(loaded), CAPS15, CTX), null);
+  });
+});
+
+describe("screen", () => {
+  const modal = readFileSync(new URL("../../components/interfaces/VxlanModal.tsx", import.meta.url), "utf8");
+
+  it("renders both adjust-mss fields and the flow label with the shared keyword field", () => {
+    assert.equal(modal.split("<AdjustMssField").length, 3);
+    assert.equal(modal.split("<KeywordValueField").length, 2);
+    assert.equal(/keywordMode|flowlabelModeOf|flowlabelCustom|MssCustom|mssLabels|CLAMP_MSS_TO_PMTU|<SelectItem/.test(modal), false);
+  });
+
+  it("merges the text typed in every chip list's add box through withDrafts before the check and the emit", () => {
+    for (const list of ["remotes", "addresses", "ipv6_address_eui64"]) {
+      assert.equal(modal.includes(`draft={drafts.${list}}`), true, list);
+    }
+    assert.equal(modal.includes("const saved = withDrafts(form, drafts);"), true);
+    assert.equal(modal.includes("withPendingValue"), false);
+    assert.equal(modal.includes("vxlanProblem(original, saved, capabilities, { others, bridgeMember })"), true);
+  });
+
+  it("types numbers into text inputs, reads the value lists from capabilities and opens the problem's tab", () => {
+    assert.equal(modal.includes('type="number"'), false);
+    assert.equal(modal.split('inputMode="numeric"').length, 3);
+    for (const leaf of ["parameters_ip_df", "ipv6_accept_dad", "source_validation"]) {
+      assert.equal(modal.includes(`vxlanValues(capabilities, "${leaf}")`), true, leaf);
+    }
+    assert.equal(modal.includes("setTab(PROBLEM_TAB[issue.key]);"), true);
+    assert.equal(modal.includes('tc("rangePlaceholder"'), true);
+  });
+
+  it("shows the device's default port from capabilities, else the range", () => {
+    assert.equal(modal.includes('const defaultPort = vxlanDefault(capabilities, "port");'), true);
+    assert.equal(modal.includes('defaultPort ? t("modal.defaultPlaceholder", { value: defaultPort }) : undefined'), true);
+  });
+
+  it("uses the sibling dialogs' edit header", () => {
+    assert.equal(modal.includes('t.rich("modal.editDescription"'), true);
+    assert.equal(modal.includes('t("modal.editTitle")'), true);
+  });
+
+  it("labels every enumerated value, as the GENEVE dialog does", () => {
+    assert.equal(modal.split("labels={sourceValidationLabels}").length, 3);
+    assert.equal(modal.includes("labels={acceptDadLabels}"), true);
+    assert.equal(modal.includes("labels={dfLabels}"), true);
+  });
+
+  it("shows errors through the shared error line", () => {
+    assert.equal(modal.includes("<FormErrorLine message={error} />"), true);
+    assert.equal(modal.includes("ApiError"), false);
   });
 });
 
@@ -1032,8 +1221,11 @@ describe("batchConfigure", () => {
 
   it("throws the device error on a rejected commit and does not refresh", async () => {
     await withStubs({ success: false, error: "Commit failed" }, false, async (log) => {
-      await assert.rejects(vxlanService.batchConfigure("vxlan0", [{ op: "delete_interface" }]), {
-        message: "Commit failed",
+      await assert.rejects(vxlanService.batchConfigure("vxlan0", [{ op: "delete_interface" }]), (err: unknown) => {
+        assert.deepEqual(err, { message: "Commit failed", status: 200, details: { detail: "Commit failed" } });
+        // The dialogs show it through caughtMessage, never a transport string.
+        assert.equal(caughtMessage(err, "fallback"), "Commit failed");
+        return true;
       });
       assert.deepEqual(log.posts, [
         ["/vyos/vxlan/batch", { interface_name: "vxlan0", operations: [{ op: "delete_interface" }] }],

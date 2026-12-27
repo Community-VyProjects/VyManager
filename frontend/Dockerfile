@@ -1,6 +1,11 @@
 # ---- Build Stage ----
 FROM node:24-alpine AS builder
 
+# No telemetry and no update checks: Next.js, the Prisma CLI and npm send nothing from the build or the running image.
+ENV NEXT_TELEMETRY_DISABLED=1
+ENV CHECKPOINT_DISABLE=1
+ENV NPM_CONFIG_UPDATE_NOTIFIER=false
+
 WORKDIR /app
 
 # Install required system packages
@@ -34,20 +39,26 @@ FROM node:24-alpine AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production
+# No telemetry and no update checks: Next.js, the Prisma CLI and npm send nothing from the build or the running image.
+ENV NEXT_TELEMETRY_DISABLED=1
+ENV CHECKPOINT_DISABLE=1
+ENV NPM_CONFIG_UPDATE_NOTIFIER=false
 
 # Install netcat for entrypoint checks
-RUN apk add --no-cache netcat-openbsd
+RUN apk add --no-cache netcat-openbsd && chown node:node /app
 
 # Copy only necessary production artifacts
-COPY --from=builder /app/package*.json ./
-COPY --from=builder /app/node_modules ./node_modules
-COPY --from=builder /app/prisma ./prisma
-COPY --from=builder /app/.next ./.next
-COPY --from=builder /app/public ./public
+COPY --from=builder --chown=node:node /app/package*.json ./
+COPY --from=builder --chown=node:node /app/node_modules ./node_modules
+COPY --from=builder --chown=node:node /app/prisma ./prisma
+COPY --from=builder --chown=node:node /app/.next ./.next
+COPY --from=builder --chown=node:node /app/public ./public
 
 # Copy entrypoint script
 COPY docker-entrypoint.sh /usr/local/bin/
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
+
+USER 1000:1000
 
 EXPOSE 3000
 

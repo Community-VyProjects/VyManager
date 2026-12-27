@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -20,13 +20,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { AlertCircle, Network, Pencil, Plus } from "lucide-react";
+import { Network, Pencil, Plus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { dhcpServerService, type DHCPCapabilitiesResponse, type DHCPRange, type DHCPSharedNetwork } from "@/lib/api/dhcp-server";
-import { ApiError } from "@/lib/types/api";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import { DhcpCatalogFields } from "./DhcpCatalogFields";
-import { failedSaveMessage } from "./dhcp-save";
+import { caughtMessage } from "@/lib/api-error";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import {
   catalogCreateOps,
   catalogDraftFrom,
@@ -67,32 +67,19 @@ export function RangeModal({
   const tc = useTranslations("common");
   const isEdit = modalIsEdit(existing);
   const rangeLeaves = capabilities?.catalog?.range ?? NO_LEAVES;
-  const [draft, setDraft] = useState<RangeDraft>(emptyRangeDraft());
-  const [catalogDraft, setCatalogDraft] = useState<CatalogDraft>({});
-  const [catalogOriginal, setCatalogOriginal] = useState<CatalogDraft>({});
+  // The page remounts this dialog on every open, so the drafts start from the stored range.
+  const [draft, setDraft] = useState<RangeDraft>(() => {
+    if (existing) return rangeDraftFrom(existing.subnet, existing.range);
+    const next = emptyRangeDraft();
+    if (network.subnets.length === 1) {
+      next.subnet = network.subnets[0].subnet;
+    }
+    return next;
+  });
+  const [catalogOriginal] = useState<CatalogDraft>(() => catalogDraftFrom(rangeLeaves, existing?.range.catalog));
+  const [catalogDraft, setCatalogDraft] = useState<CatalogDraft>(catalogOriginal);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    if (existing) {
-      setDraft(rangeDraftFrom(existing.subnet, existing.range));
-      const loaded = catalogDraftFrom(rangeLeaves, existing.range.catalog);
-      setCatalogDraft(loaded);
-      setCatalogOriginal(loaded);
-    } else {
-      const next = emptyRangeDraft();
-      if (network.subnets.length === 1) {
-        next.subnet = network.subnets[0].subnet;
-      }
-      setDraft(next);
-      const loaded = catalogDraftFrom(rangeLeaves, undefined);
-      setCatalogDraft(loaded);
-      setCatalogOriginal(loaded);
-    }
-    setError(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, existing]);
 
   const patch = (fields: Partial<RangeDraft>) =>
     setDraft((current) => ({ ...current, ...fields }));
@@ -127,29 +114,16 @@ export function RangeModal({
           catalogDraft,
           existing.range.range_id,
         );
-        const updated = await submitRangeUpdate(network.name, existing, draft, dhcpServerService, follow);
-        const updateError = failedSaveMessage(updated, t("range.updateFailed"));
-        if (updateError) {
-          setError(updateError);
-          return;
-        }
+        await submitRangeUpdate(network.name, existing, draft, dhcpServerService, follow);
       } else {
         const rangeId = nextRangeId(network, draft.subnet);
         const follow = catalogCreateOps("set_range_catalog", rangeLeaves, catalogDraft, rangeId);
-        const created = await submitRangeCreate(network.name, draft, rangeId, dhcpServerService, follow);
-        const createError = failedSaveMessage(created, t("range.createFailed"));
-        if (createError) {
-          setError(createError);
-          return;
-        }
+        await submitRangeCreate(network.name, draft, rangeId, dhcpServerService, follow);
       }
       handleClose();
       onSuccess();
     } catch (err) {
-      setError(
-        (err as ApiError).message ||
-          (isEdit ? t("range.updateFailed") : t("range.createFailed")),
-      );
+      setError(caughtMessage(err, isEdit ? t("range.updateFailed") : t("range.createFailed")));
     } finally {
       setLoading(false);
     }
@@ -175,7 +149,7 @@ export function RangeModal({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 py-4">
+        <fieldset disabled={loading} className="space-y-4 py-4 min-w-0">
           <div className="flex items-center gap-2 text-sm text-muted-foreground bg-muted/50 rounded-lg p-3">
             <Network className="h-4 w-4" />
             <span>
@@ -189,9 +163,9 @@ export function RangeModal({
             <Select
               value={lockedSubnet.value}
               onValueChange={(value) => patch({ subnet: value })}
-              disabled={lockedSubnet.disabled}
+              disabled={lockedSubnet.disabled || loading}
             >
-              <SelectTrigger>
+              <SelectTrigger id="subnet">
                 <SelectValue placeholder={t("selectSubnet")} />
               </SelectTrigger>
               <SelectContent>
@@ -211,12 +185,12 @@ export function RangeModal({
 
           {isEdit && existing && (
             <div className="space-y-2">
-              <Label>{t("range.rangeId")}</Label>
-              <div className="flex items-center gap-2">
+              <Label htmlFor="range-id">{t("range.rangeId")}</Label>
+              <output id="range-id" className="flex items-center gap-2">
                 <Badge variant="secondary" className="font-mono">
                   {existing.range.range_id}
                 </Badge>
-              </div>
+              </output>
             </div>
           )}
 
@@ -255,15 +229,11 @@ export function RangeModal({
               setCatalogDraft((current) => ({ ...current, [token]: value }))
             }
             idPrefix="range-dhcp"
+            disabled={loading}
           />
 
-          {error && (
-            <div className="flex items-center gap-2 p-3 rounded-lg bg-destructive/10 border border-destructive/20">
-              <AlertCircle className="h-4 w-4 text-destructive" />
-              <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-            </div>
-          )}
-        </div>
+          <FormErrorLine message={error} />
+        </fieldset>
 
         <DialogFooter>
           <Button variant="outline" onClick={handleClose} disabled={loading}>

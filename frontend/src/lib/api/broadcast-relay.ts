@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import type { ApiError } from "@/lib/types/api";
+import { throwIfFailed } from "@/lib/api-error";
 import {
   broadcastRelayCreateOps,
   broadcastRelayDeleteInstanceOps,
@@ -66,11 +66,7 @@ class BroadcastRelayService {
     const result = await apiClient.post<VyOSResponse>("/vyos/broadcast-relay/batch", {
       operations,
     });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   async setGlobalDisable(): Promise<VyOSResponse> {

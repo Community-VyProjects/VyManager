@@ -1,6 +1,8 @@
 "use client";
 
 import { AppLayout } from "@/components/layout/AppLayout";
+import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
 import { Card, CardContent } from "@/components/ui/card";
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
@@ -8,12 +10,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { Plus, Search, RefreshCw, AlertCircle, Map, Trash2, Pencil } from "lucide-react";
 import { useEffect, useState, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import {
   DndContext,
-  type Announcements,
   type DragEndEvent,
   closestCenter,
   KeyboardSensor,
@@ -28,33 +31,33 @@ import {
   type RouteMapCapabilities,
   type RouteMapRule,
 } from "@/lib/api/route-map";
-import { reorderMoveCount } from "@/lib/api/prefix-list-save-ops";
+import { actionMessageKey, reorderMoveCount } from "@/lib/rule-list";
+import { answeredRun, caughtMessage } from "@/lib/api-error";
+import { isRefused } from "@/lib/refused-reads";
+import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
 import { asPathListService } from "@/lib/api/as-path-list";
 import { communityListService, extcommunityListService, largeCommunityListService } from "@/lib/api/policy-list";
 import { accessListService } from "@/lib/api/access-list";
 import { prefixListService } from "@/lib/api/prefix-list";
 import { bgpService } from "@/lib/api/bgp";
 import { vrfService } from "@/lib/api/vrf";
-import type { ApiError } from "@/lib/types/api";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { usePermissions } from "@/hooks/usePermissions";
 import { cn } from "@/lib/utils";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { CreateRouteMapModal } from "@/components/policies/CreateRouteMapModal";
 import { EditRouteMapModal } from "@/components/policies/EditRouteMapModal";
-import { DeleteRouteMapModal } from "@/components/policies/DeleteRouteMapModal";
 import { RouteMapRuleModal } from "@/components/policies/RouteMapRuleModal";
-import { DeleteRouteMapRuleModal } from "@/components/policies/DeleteRouteMapRuleModal";
 import { RouteMapRuleRow, useOverviewBadgeText } from "@/components/policies/RouteMapRuleRow";
-import { RouteMapReorderBanner } from "@/components/policies/RouteMapReorderBanner";
+import { RuleReorderBanner } from "@/components/policies/RuleReorderBanner";
 import {
   routeMapMatchOverviewBadges,
   routeMapRuleCounts,
   routeMapSetOverviewBadges,
 } from "@/components/policies/route-map-overview";
 import { NO_PICKERS, type RouteMapPickers } from "@/components/policies/route-map-rule-form";
+import { PageLoading } from "@/components/layout/PageStates";
+import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
-type ModalKind = "createMap" | "editMap" | "deleteMap" | "createRule" | "editRule" | "deleteRule";
+type ModalKind = "createMap" | "editMap" | "createRule" | "editRule";
 
 interface ModalState {
   kind: ModalKind;
@@ -62,15 +65,25 @@ interface ModalState {
   rule: RouteMapRule | null;
 }
 
+/** What a delete confirm removes: a route-map, or one rule of it. */
+interface ConfirmSubject {
+  routeMap: string;
+  rule: number | null;
+}
+
+/** An unsaved drag order, with the route-map (`list`) it belongs to. */
+interface PendingReorder {
+  list: string;
+  rules: RouteMapRule[];
+}
+
 type PickerLists = Omit<RouteMapPickers, "routeMaps">;
 
-export default function RouteMapPage() {
+function RouteMapScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("routeMap");
   const tr = useTranslations("routeMapRuleModal");
   const tc = useTranslations("common");
   const badgeText = useOverviewBadgeText();
-  const { canWrite } = usePermissions();
-  const hasWrite = canWrite(FeatureGroup.ROUTE_MAP);
 
   const [routeMaps, setRouteMaps] = useState<RouteMap[]>([]);
   const [capabilities, setCapabilities] = useState<RouteMapCapabilities | null>(null);
@@ -79,7 +92,9 @@ export default function RouteMapPage() {
   const [selectedRouteMap, setSelectedRouteMap] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  /** A failed first load replaces the screen; a failed re-read is a line above it. */
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadError, setReloadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [ruleSearchQuery, setRuleSearchQuery] = useState("");
 
@@ -88,7 +103,11 @@ export default function RouteMapPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [modalKey, setModalKey] = useState(0);
 
-  const [reorderedRules, setReorderedRules] = useState<RouteMapRule[]>([]);
+  // The delete confirm; its action is built from the subject each render.
+  const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+
+  const [reorder, setReorder] = useState<PendingReorder | null>(null);
   const [savingReorder, setSavingReorder] = useState(false);
   const [reorderError, setReorderError] = useState<string | null>(null);
 
@@ -102,15 +121,15 @@ export default function RouteMapPage() {
     const failed: string[] = [];
     const names = (load: Promise<string[]>, message: string) =>
       load.catch((err: unknown) => {
-        if ((err as ApiError).status !== 403) failed.push(message);
+        if (!isRefused(err)) failed.push(message);
         return [] as string[];
       });
     const both = (load: Promise<{ ipv4: string[]; ipv6: string[] }>, message: string) =>
       load.catch((err: unknown) => {
-        if ((err as ApiError).status !== 403) failed.push(message);
+        if (!isRefused(err)) failed.push(message);
         return { ipv4: [] as string[], ipv6: [] as string[] };
       });
-    const sourcePeers = caps.features?.match_source_peer?.supported === true;
+    const sourcePeers = caps.features.match_source_peer.supported === true;
     const NONE = Promise.resolve([] as string[]);
     const [asPathLists, communityLists, extcommunityLists, largeCommunityLists, accessLists, prefixLists, bgpPeers, vrfPeers] =
       await Promise.all([
@@ -150,7 +169,10 @@ export default function RouteMapPage() {
           ? names(
               vrfService
                 .getConfig()
-                .then((c) => c.instances.flatMap((vrf) => [...(vrf.bgp?.neighbors ?? []), ...(vrf.bgp?.peer_groups ?? [])])),
+                .then((c) => c.instances.flatMap((vrf) => [
+                  ...vrf.bgp.config.neighbors.map((n) => n.address),
+                  ...vrf.bgp.config.peer_groups.map((g) => g.name),
+                ])),
               t("page.loadVrfBgpPeersFailed"),
             )
           : NONE,
@@ -174,9 +196,8 @@ export default function RouteMapPage() {
       const [config, caps] = await Promise.all([routeMapService.getConfig(refresh), routeMapService.getCapabilities()]);
       setRouteMaps(config.route_maps);
       setCapabilities(caps);
-      setReorderedRules([]);
+      setReorder(null);
       setReorderError(null);
-      setError(null);
       await loadPickerLists(caps);
     },
     [loadPickerLists],
@@ -185,20 +206,22 @@ export default function RouteMapPage() {
   const loadData = useCallback(async () => {
     try {
       await applyConfig(false);
+      setLoadError(null);
     } catch (err) {
-      setError((err as ApiError).message || t("page.loadFailed"));
+      setLoadError(caughtMessage(err, t("page.loadFailed")));
     } finally {
       setLoading(false);
     }
   }, [applyConfig, t]);
 
-  /** Re-read after a save without swapping the page (and open dialogs) for the spinner. */
+  /** Re-read from the device without swapping the page (and open dialogs) for the spinner. */
   const reload = useCallback(async () => {
     setRefreshing(true);
     try {
       await applyConfig(true);
+      setReloadError(null);
     } catch (err) {
-      setError((err as ApiError).message || t("page.loadFailed"));
+      setReloadError(caughtMessage(err, t("page.loadFailed")));
     } finally {
       setRefreshing(false);
     }
@@ -208,9 +231,16 @@ export default function RouteMapPage() {
     void loadData();
   }, [loadData]);
 
-  const selectedRouteMapData = routeMaps.find((rm) => rm.name === selectedRouteMap) ?? routeMaps[0];
-  const hasReorder = reorderedRules.length > 0;
-  const currentRules = hasReorder ? reorderedRules : selectedRouteMapData?.rules || [];
+  const retry = () => {
+    setLoading(true);
+    void loadData();
+  };
+
+  // An unsaved order holds its route-map on screen until it is saved or cancelled.
+  const selectedName = reorder?.list ?? selectedRouteMap;
+  const selectedRouteMapData = routeMaps.find((rm) => rm.name === selectedName) ?? routeMaps[0];
+  const hasReorder = reorder !== null;
+  const currentRules = reorder?.rules ?? selectedRouteMapData?.rules ?? [];
   const writeDisabled = refreshing || savingReorder;
   const totalRules = routeMaps.reduce((sum, rm) => sum + rm.rules.length, 0);
 
@@ -226,7 +256,8 @@ export default function RouteMapPage() {
    * badge text), plus the raw action keyword.
    */
   const ruleSearchText = (rule: RouteMapRule) => {
-    const action = rule.action === "permit" ? tr("permit") : rule.action === "deny" ? tr("deny") : "";
+    const actionKey = actionMessageKey(rule.action);
+    const action = actionKey ? tr(actionKey) : "";
     const counts = routeMapRuleCounts(rule);
     const badges = [...routeMapMatchOverviewBadges(rule.match), ...routeMapSetOverviewBadges(rule.set)].map(badgeText);
     return [
@@ -249,79 +280,97 @@ export default function RouteMapPage() {
   });
 
   const openModal = (kind: ModalKind, routeMap: RouteMap | null = null, rule: RouteMapRule | null = null) => {
+    if (!hasWrite) return;
     setModal({ kind, routeMap, rule });
     setModalKey((key) => key + 1);
     setModalOpen(true);
   };
 
-  const resetReorder = useCallback(() => {
-    setReorderedRules([]);
-    setReorderError(null);
-  }, []);
+  const openConfirm = (subject: ConfirmSubject) => {
+    if (!hasWrite) return;
+    setConfirmSubject(subject);
+    setConfirmOpen(true);
+  };
 
-  /** Screen-reader text for a keyboard or pointer reorder, naming the rules by number. */
-  const dragAnnouncements: Announcements = {
-    onDragStart: ({ active }) => t("dnd.start", { number: String(active.id) }),
-    onDragOver: ({ active, over }) =>
-      over
-        ? t("dnd.over", { number: String(active.id), target: String(over.id) })
-        : t("dnd.overNone", { number: String(active.id) }),
-    onDragEnd: ({ active, over }) =>
-      over
-        ? t("dnd.end", { number: String(active.id), target: String(over.id) })
-        : t("dnd.endNone", { number: String(active.id) }),
-    onDragCancel: ({ active }) => t("dnd.cancel", { number: String(active.id) }),
+  const pageConfirm = ({ routeMap, rule }: ConfirmSubject): PageConfirmAction =>
+    rule === null
+      ? {
+          title: t("confirm.deleteMapTitle"),
+          description: t("confirm.deleteMap", { name: routeMap }),
+          confirmLabel: tc("delete"),
+          failedMessage: t("confirm.deleteMapFailed"),
+          destructive: true,
+          run: answeredRun(() => routeMapService.deleteRouteMap(routeMap), t("confirm.deleteMapFailed")),
+          onSuccess: () => {
+            setSelectedRouteMap((selected) => (selected === routeMap ? null : selected));
+            void reload();
+          },
+        }
+      : {
+          title: t("confirm.deleteRuleTitle"),
+          description: t("confirm.deleteRule", { number: rule, name: routeMap }),
+          confirmLabel: tc("delete"),
+          failedMessage: t("confirm.deleteRuleFailed"),
+          destructive: true,
+          run: answeredRun(() => routeMapService.deleteRule(routeMap, rule), t("confirm.deleteRuleFailed")),
+          onSuccess: () => void reload(),
+        };
+
+  // The page stays mounted across a reload: a subject the reload dropped closes the confirm.
+  const confirmMap = confirmSubject ? routeMaps.find((rm) => rm.name === confirmSubject.routeMap) : undefined;
+  const subjectPresent =
+    !!confirmMap && (confirmSubject?.rule == null || confirmMap.rules.some((r) => r.rule_number === confirmSubject.rule));
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
+
+  const resetReorder = () => {
+    setReorder(null);
+    setReorderError(null);
   };
 
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
-    if (!over || active.id === over.id) return;
+    if (!selectedRouteMapData || !over || active.id === over.id) return;
     const oldIndex = currentRules.findIndex((r) => r.rule_number === active.id);
     const newIndex = currentRules.findIndex((r) => r.rule_number === over.id);
     if (oldIndex !== -1 && newIndex !== -1 && oldIndex !== newIndex) {
       const next = arrayMove(currentRules, oldIndex, newIndex);
       // Dragged back to the stored order: nothing left to save.
       if (reorderMoveCount(next.map((r) => r.rule_number)) === 0) resetReorder();
-      else setReorderedRules(next);
+      else setReorder({ list: selectedRouteMapData.name, rules: next });
     }
   };
 
   const handleSaveReorder = async () => {
-    if (!selectedRouteMapData || !hasReorder) return;
+    if (!hasWrite || !reorder) return;
     setSavingReorder(true);
     setReorderError(null);
     try {
       // Every rule of the route-map, in the new order.
       await routeMapService.reorderRules(
-        selectedRouteMapData.name,
-        reorderedRules.map((r) => r.rule_number),
+        reorder.list,
+        reorder.rules.map((r) => r.rule_number),
       );
-      resetReorder();
-      void reload();
     } catch (err) {
-      setReorderError((err as ApiError).message || t("page.reorderFailed"));
+      setReorderError(caughtMessage(err, t("page.reorderFailed")));
+      return;
     } finally {
       setSavingReorder(false);
     }
+    resetReorder();
+    void reload();
   };
 
   const handleRouteMapSelect = (name: string) => {
-    if (savingReorder) return;
-    resetReorder();
     setSelectedRouteMap(name);
     setRuleSearchQuery("");
   };
 
-  const handleRouteMapDeleted = () => {
-    if (selectedRouteMapData && modal?.routeMap?.name === selectedRouteMapData.name) setSelectedRouteMap(null);
-    resetReorder();
+  const handleRouteMapCreated = (name: string) => {
+    handleRouteMapSelect(name);
     void reload();
   };
 
-  const afterSave = () => {
-    resetReorder();
-    void reload();
-  };
+  const afterSave = () => void reload();
 
   const pickersFor = (routeMapName: string | null): RouteMapPickers =>
     lists
@@ -344,23 +393,21 @@ export default function RouteMapPage() {
   if (loading) {
     return (
       <AppLayout>
-        <div className="flex items-center justify-center h-full">
-          <LoadingSpinner />
-        </div>
+        <PageLoading />
       </AppLayout>
     );
   }
 
-  if (error) {
+  if (loadError !== null) {
     return (
       <AppLayout>
         <div className="flex items-center justify-center h-full">
           <div className="text-center space-y-4">
             <AlertCircle className="h-12 w-12 text-destructive mx-auto" />
             <h2 className="text-xl font-semibold text-foreground">{t("page.errorTitle")}</h2>
-            <p className="text-muted-foreground max-w-md whitespace-pre-wrap">{error}</p>
-            <Button onClick={() => void reload()} variant="outline" disabled={refreshing}>
-              <RefreshCw className={cn("h-4 w-4 mr-2", refreshing && "animate-spin")} />
+            <p className="text-muted-foreground max-w-md whitespace-pre-wrap">{loadError}</p>
+            <Button onClick={retry} variant="outline">
+              <RefreshCw className="h-4 w-4 mr-2" />
               {tc("retry")}
             </Button>
           </div>
@@ -369,11 +416,18 @@ export default function RouteMapPage() {
     );
   }
 
+  const refreshButton = (
+    <Button onClick={() => void reload()} variant="outline" size="sm" disabled={refreshing || savingReorder}>
+      <RefreshCw className={cn("h-4 w-4 mr-2", refreshing && "animate-spin")} />
+      {tc("refresh")}
+    </Button>
+  );
+
   return (
     <AppLayout>
-      <div className="flex h-full">
+      <SplitPage>
         {/* Left Sidebar - Route Map List */}
-        <div className="w-80 border-r border-border bg-card/50 flex flex-col">
+        <SplitPageSide className="w-80 bg-card/50">
           <div className="p-6 pb-4 shrink-0">
             <div className="flex items-center gap-3 mb-6">
               <div className="h-10 w-10 rounded-lg bg-primary/10 flex items-center justify-center">
@@ -416,22 +470,9 @@ export default function RouteMapPage() {
           <ScrollArea className="flex-1 px-3 min-h-0">
             <div className="space-y-1 py-3">
               {filteredRouteMaps.length === 0 ? (
-                <div className="px-2 py-8 text-center">
-                  <p className="text-sm text-muted-foreground">
-                    {searchQuery.trim() ? t("page.noMatch") : t("page.noneConfigured")}
-                  </p>
-                  {!searchQuery.trim() && hasWrite && (
-                    <Button
-                      variant="link"
-                      size="sm"
-                      onClick={() => openModal("createMap")}
-                      className="mt-2"
-                      disabled={writeDisabled}
-                    >
-                      {t("page.createFirst")}
-                    </Button>
-                  )}
-                </div>
+                <p className="px-2 py-8 text-center text-sm text-muted-foreground">
+                  {searchQuery.trim() ? t("page.noMatch") : t("page.noneConfigured")}
+                </p>
               ) : (
                 filteredRouteMaps.map((routeMap) => (
                   <div
@@ -444,18 +485,19 @@ export default function RouteMapPage() {
                     )}
                   >
                     <button
+                      type="button"
                       onClick={() => handleRouteMapSelect(routeMap.name)}
-                      disabled={savingReorder}
+                      disabled={hasReorder}
                       className="w-full text-left px-3 py-2.5 pr-10 disabled:cursor-not-allowed disabled:opacity-60"
                     >
-                      <div className="flex items-center justify-between mb-1">
+                      <span className="flex items-center justify-between mb-1">
                         <span className="font-medium text-sm font-mono truncate">{routeMap.name}</span>
                         <Badge variant="secondary" className="ml-2 shrink-0">
                           {routeMap.rules.length}
                         </Badge>
-                      </div>
+                      </span>
                       {routeMap.description && (
-                        <p className="text-xs text-muted-foreground truncate">{routeMap.description}</p>
+                        <span className="block text-xs text-muted-foreground truncate">{routeMap.description}</span>
                       )}
                     </button>
                     {hasWrite && (
@@ -466,10 +508,7 @@ export default function RouteMapPage() {
                           className="h-7 w-7 p-0 text-destructive hover:text-destructive"
                           aria-label={t("page.deleteRouteMap", { name: routeMap.name })}
                           disabled={writeDisabled || hasReorder}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openModal("deleteMap", routeMap);
-                          }}
+                          onClick={() => openConfirm({ routeMap: routeMap.name, rule: null })}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
@@ -480,17 +519,22 @@ export default function RouteMapPage() {
               )}
             </div>
           </ScrollArea>
-        </div>
+        </SplitPageSide>
 
         {/* Main Content Area - Rules Table */}
-        <div className="flex-1 flex flex-col">
+        <SplitPageContent className="flex flex-col">
+          {reloadError !== null && (
+            <div className="px-6 pt-4">
+              <FormErrorLine message={reloadError} />
+            </div>
+          )}
           {selectedRouteMapData ? (
             <>
               <div className="p-6 pb-4 border-b border-border">
-                <div className="flex items-center justify-between mb-4">
-                  <div>
-                    <div className="flex items-center gap-3">
-                      <h2 className="text-2xl font-bold text-foreground font-mono">{selectedRouteMapData.name}</h2>
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                  <div className="min-w-0 flex-1 basis-48 wrap-anywhere">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <h2 className="text-2xl font-bold text-foreground font-mono min-w-0">{selectedRouteMapData.name}</h2>
                       {hasWrite && (
                         <Button
                           variant="ghost"
@@ -507,11 +551,8 @@ export default function RouteMapPage() {
                       <p className="text-sm text-muted-foreground mt-1">{selectedRouteMapData.description}</p>
                     )}
                   </div>
-                  <div className="flex items-center gap-3">
-                    <Button onClick={() => void reload()} variant="outline" size="sm" disabled={refreshing || savingReorder}>
-                      <RefreshCw className={cn("h-4 w-4 mr-2", refreshing && "animate-spin")} />
-                      {tc("refresh")}
-                    </Button>
+                  <div className="flex flex-wrap items-center gap-3">
+                    {refreshButton}
                     {hasWrite && (
                       <Button
                         onClick={() => openModal("createRule", selectedRouteMapData)}
@@ -537,17 +578,17 @@ export default function RouteMapPage() {
                 </div>
               </div>
 
-              {hasReorder && (
-                <RouteMapReorderBanner
+              {reorder && (
+                <RuleReorderBanner
                   onSave={handleSaveReorder}
                   onCancel={resetReorder}
                   saving={savingReorder}
-                  count={reorderMoveCount(reorderedRules.map((r) => r.rule_number))}
+                  count={reorderMoveCount(reorder.rules.map((r) => r.rule_number))}
                   error={reorderError}
                 />
               )}
 
-              <div className="flex-1 p-6 pt-4 overflow-hidden">
+              <div className="flex-1 min-h-0 p-6 pt-4 overflow-y-auto">
                 {filteredRules.length === 0 ? (
                   <Card>
                     <CardContent className="flex flex-col items-center justify-center py-12">
@@ -555,14 +596,10 @@ export default function RouteMapPage() {
                       <h3 className="text-lg font-semibold text-foreground mb-2">
                         {ruleSearchQuery.trim() ? t("page.noRulesMatch") : t("page.noRules")}
                       </h3>
-                      <p className="text-sm text-muted-foreground mb-4 text-center max-w-sm">
-                        {ruleSearchQuery.trim() ? t("page.adjustSearch") : t("page.addRulesHint")}
-                      </p>
-                      {!ruleSearchQuery.trim() && hasWrite && (
-                        <Button onClick={() => openModal("createRule", selectedRouteMapData)} disabled={writeDisabled}>
-                          <Plus className="h-4 w-4 mr-2" />
-                          {t("page.addFirstRule")}
-                        </Button>
+                      {(ruleSearchQuery.trim() || hasWrite) && (
+                        <p className="text-sm text-muted-foreground text-center max-w-sm">
+                          {ruleSearchQuery.trim() ? t("page.adjustSearch") : t("page.addRulesHint")}
+                        </p>
                       )}
                     </CardContent>
                   </Card>
@@ -573,15 +610,14 @@ export default function RouteMapPage() {
                         sensors={sensors}
                         collisionDetection={closestCenter}
                         onDragEnd={handleDragEnd}
-                        accessibility={{
-                          screenReaderInstructions: { draggable: t("dnd.instructions") },
-                          announcements: dragAnnouncements,
-                        }}
+                        accessibility={ruleDragAccessibility(tc)}
                       >
                         <Table>
                           <TableHeader>
                             <TableRow className="hover:bg-transparent">
-                              <TableHead className="w-12"></TableHead>
+                              <TableHead className="w-12">
+                                <span className="sr-only">{t("page.colOrder")}</span>
+                              </TableHead>
                               <TableHead>{t("page.colRule")}</TableHead>
                               <TableHead>{t("page.colAction")}</TableHead>
                               <TableHead>{tc("description")}</TableHead>
@@ -597,7 +633,7 @@ export default function RouteMapPage() {
                                   key={rule.rule_number}
                                   rule={rule}
                                   onEdit={(r) => openModal("editRule", selectedRouteMapData, r)}
-                                  onDelete={(r) => openModal("deleteRule", selectedRouteMapData, r)}
+                                  onDelete={(r) => openConfirm({ routeMap: selectedRouteMapData.name, rule: r.rule_number })}
                                   canWrite={hasWrite}
                                   dragDisabled={writeDisabled || ruleSearchQuery.trim() !== ""}
                                   disabled={writeDisabled || hasReorder}
@@ -616,28 +652,21 @@ export default function RouteMapPage() {
             <div className="flex-1 flex items-center justify-center">
               <div className="text-center space-y-4">
                 <Map className="h-16 w-16 text-muted-foreground mx-auto" />
-                <h2 className="text-xl font-semibold text-foreground">{t("page.noSelection")}</h2>
-                <p className="text-muted-foreground max-w-md">
-                  {routeMaps.length === 0 ? t("page.createToStart") : t("page.selectFromSidebar")}
-                </p>
-                {routeMaps.length === 0 && hasWrite && (
-                  <Button onClick={() => openModal("createMap")} disabled={writeDisabled}>
-                    <Plus className="h-4 w-4 mr-2" />
-                    {t("page.createRouteMap")}
-                  </Button>
-                )}
+                <h2 className="text-xl font-semibold text-foreground">{t("page.noneConfigured")}</h2>
+                {hasWrite && <p className="text-muted-foreground max-w-md">{t("page.createToStart")}</p>}
+                {refreshButton}
               </div>
             </div>
           )}
-        </div>
-      </div>
+        </SplitPageContent>
+      </SplitPage>
 
-      {modal?.kind === "createMap" && (
+      {hasWrite && capabilities && modal?.kind === "createMap" && (
         <CreateRouteMapModal
           key={modalKey}
           open={modalOpen}
           onOpenChange={setModalOpen}
-          onSuccess={afterSave}
+          onSuccess={handleRouteMapCreated}
           existingNames={routeMaps.map((rm) => rm.name)}
           capabilities={capabilities}
           pickers={pickersFor(null)}
@@ -645,7 +674,7 @@ export default function RouteMapPage() {
         />
       )}
 
-      {modal?.kind === "editMap" && modal.routeMap && (
+      {hasWrite && capabilities && modal?.kind === "editMap" && modal.routeMap && (
         <EditRouteMapModal
           key={modalKey}
           open={modalOpen}
@@ -656,17 +685,7 @@ export default function RouteMapPage() {
         />
       )}
 
-      {modal?.kind === "deleteMap" && modal.routeMap && (
-        <DeleteRouteMapModal
-          key={modalKey}
-          open={modalOpen}
-          onOpenChange={setModalOpen}
-          onSuccess={handleRouteMapDeleted}
-          routeMap={modal.routeMap}
-        />
-      )}
-
-      {(modal?.kind === "createRule" || modal?.kind === "editRule") && modal.routeMap && (
+      {hasWrite && capabilities && (modal?.kind === "createRule" || modal?.kind === "editRule") && modal.routeMap && (
         <RouteMapRuleModal
           key={modalKey}
           open={modalOpen}
@@ -680,16 +699,22 @@ export default function RouteMapPage() {
         />
       )}
 
-      {modal?.kind === "deleteRule" && modal.routeMap && modal.rule && (
-        <DeleteRouteMapRuleModal
-          key={modalKey}
-          open={modalOpen}
-          onOpenChange={setModalOpen}
-          onSuccess={afterSave}
-          routeMapName={modal.routeMap.name}
-          rule={modal.rule}
+      {hasWrite && (
+        <PageConfirmDialog
+          open={confirmOpen}
+          onOpenChange={setConfirmOpen}
+          action={confirmSubject && pageConfirm(confirmSubject)}
         />
       )}
     </AppLayout>
+  );
+}
+
+export default function RouteMapPage() {
+  const navTitle = useNavTitle();
+  return (
+    <ReadGate feature={FeatureGroup.ROUTE_MAP} page={navTitle("Route Map")}>
+      {({ hasWrite }) => <RouteMapScreen hasWrite={hasWrite} />}
+    </ReadGate>
   );
 }

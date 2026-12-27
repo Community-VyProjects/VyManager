@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -14,82 +14,73 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { AlertCircle, Loader2, Server } from "lucide-react";
+import { NumberField } from "@/components/ui/number-field";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { Loader2, Server } from "lucide-react";
 import { ipsecService, RARadiusServer } from "@/lib/api/ipsec";
-import { ApiError } from "@/lib/types/api";
+import { IPSEC_RANGES, radiusServerProblem, type RadiusServerDraft } from "@/lib/api/ipsec-save-ops";
+import { caughtMessage } from "@/lib/api-error";
 
 interface RadiusServerModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   existingServer: RARadiusServer | null;
+  /** Configured server addresses; Add rejects them. */
+  configuredServers: string[];
 }
 
-export function RadiusServerModal({
-  open,
-  onOpenChange,
-  onSuccess,
-  existingServer,
-}: RadiusServerModalProps) {
+/** Mounted with a fresh key on every open, so the fields start from the server on screen. */
+export function RadiusServerModal({ open, onOpenChange, onSuccess, existingServer, configuredServers }: RadiusServerModalProps) {
   const t = useTranslations("ipsec");
-  const ts = useTranslations("ipsecSettings");
   const tc = useTranslations("common");
   const isEdit = !!existingServer;
-
-  const [address, setAddress] = useState("");
-  const [key, setKey] = useState("");
-  const [port, setPort] = useState("");
-  const [disabled, setDisabled] = useState(false);
-  const [disableAccounting, setDisableAccounting] = useState(false);
-
+  // The key is required, so it loads blank: blank keeps the stored one.
+  const [draft, setDraft] = useState<RadiusServerDraft>(() => ({
+    address: existingServer?.address || "",
+    key: "",
+    port: existingServer?.port || "",
+    disabled: !!existingServer?.disabled,
+    disable_accounting: !!existingServer?.disable_accounting,
+  }));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (open) {
-      setAddress(existingServer?.address || "");
-      setKey("");
-      setPort(existingServer?.port || "");
-      setDisabled(existingServer?.disabled || false);
-      setDisableAccounting(existingServer?.disable_accounting || false);
-      setError(null);
-    }
-  }, [open, existingServer]);
+  const update = (patch: Partial<RadiusServerDraft>) => setDraft((current) => ({ ...current, ...patch }));
+
+  const handleOpenChange = (next: boolean) => {
+    if (!loading) onOpenChange(next);
+  };
 
   const handleSubmit = async () => {
-    if (!address.trim()) { setError(t("radiusModal.addressRequired")); return; }
-    if (!isEdit && !key) { setError(t("radiusModal.keyRequired")); return; }
-
+    const issue = radiusServerProblem(existingServer, draft, configuredServers);
+    if (issue) {
+      const { problem, params } = issue;
+      switch (problem) {
+        case "addressExists": setError(tc("alreadyConfigured", { name: params.name })); break;
+        case "addressInvalid": setError(t("modal.ipv4Invalid", params)); break;
+        case "keyIsMask": setError(t("modal.secretIsMask")); break;
+        case "portRange": setError(tc("rangeError", { field: tc("port"), ...params })); break;
+        default: setError(t(`radiusModal.${problem}`, params));
+      }
+      return;
+    }
     setLoading(true);
     setError(null);
-
     try {
-      const payload = {
-        key: key || undefined,
-        port: port.trim() || undefined,
-        disabled,
-        disable_accounting: disableAccounting,
-      };
-      const result = isEdit && existingServer
-        ? await ipsecService.updateRARadiusServer(existingServer.address, payload, existingServer)
-        : await ipsecService.createRARadiusServer(address.trim(), payload);
-
-      if (result.success) {
-        onOpenChange(false);
-        onSuccess();
-      } else {
-        setError(result.error || t("radiusModal.saveFailed"));
-      }
+      await ipsecService.saveRadiusServer(existingServer, draft);
+      onOpenChange(false);
+      onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("radiusModal.saveFailed"));
+      setError(caughtMessage(err, t("radiusModal.saveFailed")));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Server className="h-5 w-5 text-primary" />
@@ -98,40 +89,61 @@ export function RadiusServerModal({
           <DialogDescription>{t("radiusModal.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
-          <div className="space-y-2">
-            <Label>{t("radiusModal.address")}</Label>
-            <Input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="192.0.2.10" disabled={isEdit} />
-          </div>
-          <div className="space-y-2">
-            <Label>{t("radiusModal.key")} {isEdit && ts("psk.keepCurrent")}</Label>
-            <Input type="password" value={key} onChange={(e) => setKey(e.target.value)} />
-          </div>
-          <div className="space-y-2">
-            <Label>{t("radiusModal.port")}</Label>
-            <Input value={port} onChange={(e) => setPort(e.target.value)} placeholder="1812" />
-          </div>
-          <div className="flex items-center gap-2">
-            <Checkbox id="radius-disable" checked={disabled} onCheckedChange={(c) => setDisabled(c === true)} />
-            <Label htmlFor="radius-disable" className="cursor-pointer text-sm">{tc("disabled")}</Label>
-          </div>
-          <div className="flex items-center gap-2">
-            <Checkbox id="radius-disable-accounting" checked={disableAccounting} onCheckedChange={(c) => setDisableAccounting(c === true)} />
-            <Label htmlFor="radius-disable-accounting" className="cursor-pointer text-sm">{t("radiusModal.disableAccounting")}</Label>
-          </div>
-        </div>
+        <form noValidate onSubmit={(e) => e.preventDefault()}>
+          <fieldset disabled={loading} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="ipsec-radius-address">{t("radiusModal.address")}</Label>
+              <Input
+                id="ipsec-radius-address"
+                value={draft.address}
+                onChange={(e) => update({ address: e.target.value })}
+                placeholder={t("modal.examplePlaceholder", { example: "192.0.2.10" })}
+                className="font-mono"
+                disabled={isEdit}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="ipsec-radius-key">{t("radiusModal.key")}</Label>
+              <Input
+                id="ipsec-radius-key"
+                type="password"
+                autoComplete="new-password"
+                value={draft.key}
+                onChange={(e) => update({ key: e.target.value })}
+                placeholder={existingServer?.key ? t("modal.leaveBlankToKeep") : undefined}
+              />
+            </div>
+            <NumberField
+              id="ipsec-radius-port"
+              label={tc("port")}
+              value={draft.port}
+              onChange={(port) => update({ port })}
+              range={IPSEC_RANGES.port}
+              placeholder={tc("defaultPlaceholder", { value: "1812" })}
+            />
+            <div className="flex items-center gap-2">
+              <Checkbox id="ipsec-radius-disable" checked={draft.disabled} onCheckedChange={(c) => update({ disabled: c === true })} />
+              <Label htmlFor="ipsec-radius-disable" className="cursor-pointer text-sm">{tc("disabled")}</Label>
+            </div>
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="ipsec-radius-disable-accounting"
+                checked={draft.disable_accounting}
+                onCheckedChange={(c) => update({ disable_accounting: c === true })}
+              />
+              <Label htmlFor="ipsec-radius-disable-accounting" className="cursor-pointer text-sm">
+                {t("radiusModal.disableAccounting")}
+              </Label>
+            </div>
+          </fieldset>
+        </form>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
           <Button onClick={handleSubmit} disabled={loading}>
-            {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{isEdit ? tc("saving") : tc("creating")}</> : isEdit ? tc("saveChanges") : t("page.radius.add")}
+            {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{isEdit ? tc("saving") : tc("creating")}</> : isEdit ? tc("saveChanges") : tc("addServer")}
           </Button>
         </DialogFooter>
       </DialogContent>

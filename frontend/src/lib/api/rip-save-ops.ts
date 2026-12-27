@@ -8,12 +8,13 @@ import type {
   RipNetworkDistance,
   RipRedistribute,
 } from "./rip";
+import { inRange, type NumberRange } from "../validators/number-range";
 
 /** Secrets load from GET /config as this mask. ripInterfaceOps never sends it back. */
 export const MASKED_SECRET = "***";
 
 /** Lab bounds for the interface authentication leaves (same on 1.4 and 1.5). */
-export const MD5_KEY_ID_RANGE = { min: 1, max: 255 };
+export const MD5_KEY_ID_RANGE: NumberRange = { min: 1, max: 255 };
 export const PASSWORD_MAX_LENGTH = 16;
 
 type Op = RipBatchOperation;
@@ -169,10 +170,8 @@ export function ripInterfaceProblem(original: RipInterface | null, updated: RipI
     const seen = new Set<string>();
     for (const row of rows) {
       if (!row.key_id) return "md5KeyIdRequired";
-      const id = Number(row.key_id);
-      if (!/^[1-9]\d{0,2}$/.test(row.key_id) || id < MD5_KEY_ID_RANGE.min || id > MD5_KEY_ID_RANGE.max) {
-        return "md5KeyIdRange";
-      }
+      // The lab commits `01` as its own tag beside `1`; only the plain number is offered.
+      if (!inRange(row.key_id, MD5_KEY_ID_RANGE) || row.key_id.startsWith("0")) return "md5KeyIdRange";
       if (seen.has(row.key_id)) return "md5KeyIdDuplicate";
       seen.add(row.key_id);
       if (!row.password) {
@@ -337,4 +336,41 @@ export function ripDistributeListInterfaceOps(
 /** True when the per-interface filter names no list, so a save would emit nothing. */
 export function ripDistributeListInterfaceEmpty(entry: RipDistributeListInterface): boolean {
   return LIST_FIELDS.every((field) => ripValue(entry[field]) === null);
+}
+
+// ============================================================================
+// Page deletes
+// ============================================================================
+
+export type RipDeleteKind =
+  | "interface"
+  | "redistribution"
+  | "networkDistance"
+  | "interfaceFilter"
+  | "network"
+  | "neighbor"
+  | "route"
+  | "passiveInterface"
+  | "rip";
+
+/** What a page delete removes; `name` is empty for the whole-protocol delete. */
+export interface RipDeleteSubject {
+  kind: RipDeleteKind;
+  name: string;
+}
+
+/** True while the loaded config still holds the subject, so its confirm may stay open. */
+export function ripDeleteSubjectPresent(config: RipConfig, subject: RipDeleteSubject): boolean {
+  const { name } = subject;
+  switch (subject.kind) {
+    case "interface": return config.interfaces.some((iface) => iface.name === name);
+    case "redistribution": return config.redistribute.some((entry) => entry.protocol === name);
+    case "networkDistance": return config.network_distances.some((entry) => entry.prefix === name);
+    case "interfaceFilter": return config.distribute_list.interface_filters.some((entry) => entry.interface === name);
+    case "network": return config.networks.includes(name);
+    case "neighbor": return config.neighbors.includes(name);
+    case "route": return config.routes.includes(name);
+    case "passiveInterface": return config.passive_interfaces.includes(name);
+    case "rip": return config.configured;
+  }
 }

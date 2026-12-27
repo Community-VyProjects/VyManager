@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -13,149 +13,188 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { AlertCircle, Loader2, Network, Plus, Trash2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { Loader2, Network, Plus, Trash2 } from "lucide-react";
 import { l2tpService, L2TPClientIPv6Pool } from "@/lib/api/l2tp";
-import { ApiError } from "@/lib/types/api";
+import {
+  ipv6PoolProblem,
+  L2TP_RANGES,
+  type L2TPIPv6DelegateRow,
+  type L2TPIPv6PrefixRow,
+} from "@/lib/api/l2tp-save-ops";
+import { caughtMessage } from "@/lib/api-error";
 
 interface IPv6PoolModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   existingPool: L2TPClientIPv6Pool | null;
+  /** Configured IPv6 pool names; Add rejects them. */
+  poolNames: string[];
 }
 
-export function IPv6PoolModal({
-  open,
-  onOpenChange,
-  onSuccess,
-  existingPool,
-}: IPv6PoolModalProps) {
+/** Mounted with a fresh key on every open, so the fields start from the pool on screen. */
+export function IPv6PoolModal({ open, onOpenChange, onSuccess, existingPool, poolNames }: IPv6PoolModalProps) {
   const t = useTranslations("l2tp");
   const tc = useTranslations("common");
   const isEdit = !!existingPool;
-
-  const [name, setName] = useState("");
-  const [prefixes, setPrefixes] = useState<Array<{ prefix: string; mask: string }>>([]);
-  const [delegates, setDelegates] = useState<Array<{ prefix: string; delegation_prefix: string }>>([]);
-
+  const [name, setName] = useState(existingPool?.name || "");
+  const [prefixes, setPrefixes] = useState<L2TPIPv6PrefixRow[]>(() => existingPool
+    ? existingPool.prefixes.map((p) => ({ prefix: p.prefix, mask: p.mask || "" }))
+    : [{ prefix: "", mask: "" }]);
+  const [delegates, setDelegates] = useState<L2TPIPv6DelegateRow[]>(() => (existingPool?.delegates ?? [])
+    .map((d) => ({ prefix: d.prefix, delegation_prefix: d.delegation_prefix || "" })));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (open) {
-      if (existingPool) {
-        setName(existingPool.name);
-        setPrefixes((existingPool.prefixes || []).map(p => ({ prefix: p.prefix, mask: p.mask || "" })));
-        setDelegates((existingPool.delegates || []).map(d => ({ prefix: d.prefix, delegation_prefix: d.delegation_prefix || "" })));
-      } else {
-        setName("");
-        setPrefixes([{ prefix: "", mask: "" }]);
-        setDelegates([]);
-      }
-      setError(null);
-    }
-  }, [open, existingPool]);
+  const mask = L2TP_RANGES.ipv6PrefixMask;
+  const delegation = L2TP_RANGES.ipv6DelegationPrefix;
+
+  const handleOpenChange = (next: boolean) => {
+    if (!loading) onOpenChange(next);
+  };
+
+  const updatePrefix = (index: number, patch: Partial<L2TPIPv6PrefixRow>) => {
+    setPrefixes(prefixes.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  };
+
+  const updateDelegate = (index: number, patch: Partial<L2TPIPv6DelegateRow>) => {
+    setDelegates(delegates.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  };
 
   const handleSubmit = async () => {
-    if (!name.trim()) { setError(t("shared.poolNameRequired")); return; }
-
+    const draft = { name, prefixes, delegates };
+    const issue = ipv6PoolProblem(existingPool, draft, poolNames);
+    if (issue) {
+      const { problem, params } = issue;
+      setError(problem === "poolNameRequired" || problem === "poolExists" || problem === "poolNameInvalid"
+        ? t(problem, params)
+        : t(`ipv6Pool.${problem}`, params));
+      return;
+    }
     setLoading(true);
     setError(null);
-
     try {
-      if (isEdit) await l2tpService.deleteIPv6Pool(existingPool!.name);
-
-      const result = await l2tpService.createIPv6Pool(name.trim(), {
-        prefixes: prefixes.filter(p => p.prefix).map(p => ({
-          prefix: p.prefix,
-          mask: p.mask || undefined,
-        })),
-        delegates: delegates.filter(d => d.prefix).map(d => ({
-          prefix: d.prefix,
-          delegation_prefix: d.delegation_prefix || undefined,
-        })),
-      });
-
-      if (result.success) {
-        onOpenChange(false);
-        onSuccess();
-      } else {
-        setError(result.error || t("ipv6Pool.saveFailed"));
-      }
+      await l2tpService.saveIPv6Pool(existingPool, draft);
+      onOpenChange(false);
+      onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("ipv6Pool.saveFailed"));
+      setError(caughtMessage(err, t("ipv6Pool.saveFailed")));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Network className="h-5 w-5 text-primary" />
-            {isEdit ? t("ipv6Pool.titleEdit") : t("ipv6Pool.titleCreate")}
+            {isEdit ? t("ipv6Pool.titleEdit") : t("ipv6Pool.titleAdd")}
           </DialogTitle>
           <DialogDescription>{t("ipv6Pool.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <fieldset disabled={loading} className="space-y-4">
           <div className="space-y-2">
-            <Label>{t("shared.poolName")}</Label>
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="ipv6-pool1" disabled={isEdit} />
+            <Label htmlFor="l2tp-ipv6-pool-name">{t("poolName")}</Label>
+            <Input
+              id="l2tp-ipv6-pool-name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder={t("examplePlaceholder", { example: "ipv6-pool1" })}
+              disabled={isEdit}
+            />
           </div>
 
-          {/* Prefixes */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <Label>{t("ipv6Pool.prefixes")}</Label>
+              <p className="text-sm font-medium">{t("ipv6Pool.prefixes")}</p>
               <Button type="button" variant="ghost" size="sm" onClick={() => setPrefixes([...prefixes, { prefix: "", mask: "" }])}>
                 <Plus className="h-3 w-3 mr-1" /> {tc("add")}
               </Button>
             </div>
             {prefixes.map((p, i) => (
               <div key={i} className="flex gap-2">
-                <Input value={p.prefix} onChange={(e) => { const np = [...prefixes]; np[i].prefix = e.target.value; setPrefixes(np); }} placeholder="2001:db8::/48" className="flex-1" />
-                <Input value={p.mask} onChange={(e) => { const np = [...prefixes]; np[i].mask = e.target.value; setPrefixes(np); }} placeholder={t("ipv6Pool.maskPlaceholder")} className="w-24" />
-                <Button type="button" variant="ghost" size="icon" className="h-9 w-9 shrink-0" onClick={() => setPrefixes(prefixes.filter((_, j) => j !== i))}>
+                <Input
+                  id={`l2tp-ipv6-prefix-${i}`}
+                  aria-label={t("ipv6Pool.prefixRow", { n: i + 1 })}
+                  value={p.prefix}
+                  onChange={(e) => updatePrefix(i, { prefix: e.target.value })}
+                  placeholder={t("examplePlaceholder", { example: "2001:db8::/48" })}
+                  className="flex-1"
+                />
+                <Input
+                  id={`l2tp-ipv6-prefix-mask-${i}`}
+                  aria-label={t("ipv6Pool.maskRow", { n: i + 1 })}
+                  inputMode="numeric"
+                  value={p.mask}
+                  onChange={(e) => updatePrefix(i, { mask: e.target.value })}
+                  placeholder={tc("rangePlaceholder", { ...mask })}
+                  className="w-32"
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-9 w-9 shrink-0"
+                  aria-label={tc("removeValue", { value: p.prefix.trim() || t("ipv6Pool.prefixRow", { n: i + 1 }) })}
+                  onClick={() => setPrefixes(prefixes.filter((_, j) => j !== i))}
+                >
                   <Trash2 className="h-4 w-4 text-destructive" />
                 </Button>
               </div>
             ))}
           </div>
 
-          {/* Delegates */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <Label>{t("ipv6Pool.delegatePrefixes")}</Label>
+              <p className="text-sm font-medium">{t("ipv6Pool.delegatePrefixes")}</p>
               <Button type="button" variant="ghost" size="sm" onClick={() => setDelegates([...delegates, { prefix: "", delegation_prefix: "" }])}>
                 <Plus className="h-3 w-3 mr-1" /> {tc("add")}
               </Button>
             </div>
             {delegates.map((d, i) => (
               <div key={i} className="flex gap-2">
-                <Input value={d.prefix} onChange={(e) => { const nd = [...delegates]; nd[i].prefix = e.target.value; setDelegates(nd); }} placeholder="2001:db8:1::/48" className="flex-1" />
-                <Input value={d.delegation_prefix} onChange={(e) => { const nd = [...delegates]; nd[i].delegation_prefix = e.target.value; setDelegates(nd); }} placeholder={t("ipv6Pool.delegationPlaceholder")} className="w-32" />
-                <Button type="button" variant="ghost" size="icon" className="h-9 w-9 shrink-0" onClick={() => setDelegates(delegates.filter((_, j) => j !== i))}>
+                <Input
+                  id={`l2tp-ipv6-delegate-${i}`}
+                  aria-label={t("ipv6Pool.delegatePrefixRow", { n: i + 1 })}
+                  value={d.prefix}
+                  onChange={(e) => updateDelegate(i, { prefix: e.target.value })}
+                  placeholder={t("examplePlaceholder", { example: "2001:db8:1::/48" })}
+                  className="flex-1"
+                />
+                <Input
+                  id={`l2tp-ipv6-delegation-${i}`}
+                  aria-label={t("ipv6Pool.delegationLengthRow", { n: i + 1 })}
+                  inputMode="numeric"
+                  value={d.delegation_prefix}
+                  onChange={(e) => updateDelegate(i, { delegation_prefix: e.target.value })}
+                  placeholder={tc("rangePlaceholder", { ...delegation })}
+                  className="w-36"
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-9 w-9 shrink-0"
+                  aria-label={tc("removeValue", { value: d.prefix.trim() || t("ipv6Pool.delegatePrefixRow", { n: i + 1 }) })}
+                  onClick={() => setDelegates(delegates.filter((_, j) => j !== i))}
+                >
                   <Trash2 className="h-4 w-4 text-destructive" />
                 </Button>
               </div>
             ))}
           </div>
-        </div>
+        </fieldset>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
           <Button onClick={handleSubmit} disabled={loading}>
-            {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{isEdit ? tc("saving") : tc("creating")}</> : isEdit ? tc("saveChanges") : t("shared.createPool")}
+            {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{isEdit ? tc("saving") : t("adding")}</> : isEdit ? tc("saveChanges") : t("page.addPool")}
           </Button>
         </DialogFooter>
       </DialogContent>

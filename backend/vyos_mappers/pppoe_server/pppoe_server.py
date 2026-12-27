@@ -645,6 +645,29 @@ class PPPoEServerMapper(BaseFeatureMapper):
         """``reset pppoe-server username <name>``: terminate a user's sessions."""
         return ["pppoe-server", "username", username]
 
+    def sessions_show_path(self) -> List[str]:
+        """``show pppoe-server sessions``: the text table read when GraphQL fails."""
+        return ["pppoe-server", "sessions"]
+
+    def sessions_query(self) -> str:
+        """GraphQL query: accel-ppp sessions plus kernel MTUs in one POST.
+
+        ``$key`` is the API key, sent as a variable.
+        """
+        return (
+            "query ($key: String) { "
+            'ShowSessionsAccelppp(data: {key: $key, protocol: "pppoe"}) '
+            "{ success errors data { result } } "
+            "ShowInterfaces(data: {key: $key}) { success errors data { result } } }"
+        )
+
+    def interfaces_mtu_query(self) -> str:
+        """GraphQL query for kernel MTUs only, used after the text-table read."""
+        return (
+            "query ($key: String) { "
+            "ShowInterfaces(data: {key: $key}) { success errors data { result } } }"
+        )
+
     # ========================================================================
     # Config parsing
     # ========================================================================

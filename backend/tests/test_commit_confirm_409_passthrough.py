@@ -8,7 +8,6 @@ it or wait" message.
 
 import ast
 import pathlib
-from unittest.mock import MagicMock
 
 import pytest
 from fastapi import FastAPI, HTTPException
@@ -33,21 +32,23 @@ ROUTES = [
     (
         "routers.as_path_list.as_path_list",
         "/vyos/as-path-list/reorder",
-        {
-            "as_path_list_name": "AP1",
-            "rules": [{"old_number": 10, "new_number": 20, "rule_data": {"rule_number": 10, "action": "permit", "regex": "65000"}}],
-        },
+        {"name": "AP1", "rule_numbers": [20, 10]},
     ),
-    ("routers.system.system", "/vyos/system/general", {"hostname": "r1"}),
-    ("routers.system.system", "/vyos/system/login-settings", {"timeout": 600}),
-    ("routers.system.system", "/vyos/system/watchdog-settings", {"timeout": 30}),
+    (
+        "routers.system.system",
+        "/vyos/system/batch",
+        {"item_name": "_", "operations": [{"op": "set_hostname", "value": "r1"}]},
+    ),
     (
         "routers.interfaces.ethernet",
         "/vyos/ethernet/batch",
-        {"interface": "eth1", "operations": [{"op": "set_description", "value": "uplink"}]},
+        {"interface": "eth1", "operations": [{"op": "set_interface_description", "value": "uplink"}]},
     ),
 ]
 IDS = [f"{module}:{path}" for module, path, _body in ROUTES]
+
+# Thin family routers whose handlers live in a shared module.
+PATCHED_IN = {"routers.as_path_list.as_path_list": "routers.policy_list.policy_list"}
 
 
 def client_for(monkeypatch, module, error):
@@ -61,15 +62,17 @@ def client_for(monkeypatch, module, error):
         def get_version(self):
             return ROLLING
 
-        def create_ethernet_batch(self):
-            return MagicMock()
+        def get_full_config(self, refresh=False):
+            # The reorder route reads the rules it moves before it commits.
+            rule = {"action": "permit", "regex": "65000"}
+            return {"policy": {"as-path-list": {"AP1": {"rule": {"10": rule, "20": rule}}}}}
 
         def execute_batch(self, batch):
             calls.append(batch)
             raise error
 
-    monkeypatch.setattr(f"{module}.require_write_permission", allow)
-    monkeypatch.setattr(f"{module}.get_session_vyos_service", lambda _req: Service())
+    monkeypatch.setattr(f"{PATCHED_IN.get(module, module)}.require_write_permission", allow)
+    monkeypatch.setattr(f"{PATCHED_IN.get(module, module)}.get_session_vyos_service", lambda _req: Service())
 
     app = FastAPI()
     app.include_router(__import__(module, fromlist=["router"]).router)
@@ -234,11 +237,9 @@ def test_no_router_catches_the_409_around_a_commit():
     assert {
         "mpls_batch_configure",
         "igmp_proxy_batch_configure",
-        "reorder_as_path_list_rules",
-        "update_general_settings",
-        "update_login_settings",
-        "update_watchdog_settings",
-        "configure_interface_batch",
+        "reorder_rules",
+        "system_batch_configure",
+        "run_interface_batch",
         "confirm_commit",
     } <= inspected_functions
     assert len(inspected) >= 50

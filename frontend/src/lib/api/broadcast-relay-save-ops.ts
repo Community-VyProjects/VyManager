@@ -4,7 +4,8 @@ import type {
   BroadcastRelayConfig,
   BroadcastRelayInstance,
 } from "./broadcast-relay";
-import { isIPv4Address } from "./bgp-ranges";
+import { isIPv4Address } from "../validators/ipv4-address";
+import { inRange, parseWhole, wholeText, type NumberRange } from "../validators/number-range";
 
 /** Lab `description` syntax is `.{0,255}` on both versions. */
 export const BROADCAST_RELAY_DESCRIPTION_MAX = 255;
@@ -15,17 +16,12 @@ export const BROADCAST_RELAY_DESCRIPTION_MAX = 255;
  */
 export const BROADCAST_RELAY_MIN_INTERFACES = 2;
 
-export interface BroadcastRelayRange {
-  min: number;
-  max: number;
-}
-
 export interface BroadcastRelayRanges {
-  id: BroadcastRelayRange;
-  port: BroadcastRelayRange;
+  id: NumberRange;
+  port: NumberRange;
 }
 
-function range(node: unknown): BroadcastRelayRange | null {
+function range(node: unknown): NumberRange | null {
   if (!node || typeof node !== "object") return null;
   const { min, max } = node as { min?: unknown; max?: unknown };
   return typeof min === "number" && typeof max === "number" ? { min, max } : null;
@@ -69,21 +65,16 @@ function cleanList(values: readonly string[]): string[] {
   return [...new Set(values.map(text).filter(Boolean))];
 }
 
-/** A decimal integer with digits only (no sign, exponent or fraction). */
-function integer(value: string): number | null {
-  const trimmed = text(value);
-  return /^\d{1,9}$/.test(trimmed) ? Number(trimmed) : null;
-}
-
 /**
  * The one normalizer the save check and the emit both read: trimmed text,
  * blank optional leaves as null, interfaces trimmed and de-duplicated.
  */
 export function normalizeBroadcastRelayDraft(draft: BroadcastRelayDraft): BroadcastRelayInstance {
-  const id = integer(draft.id);
+  const port = parseWhole(draft.port);
   return {
-    id: id != null ? String(id) : text(draft.id),
-    port: integer(draft.port),
+    id: wholeText(draft.id),
+    // Text that is not a whole number is no port: the save check refuses it as it does a blank.
+    port: Number.isNaN(port) ? null : port,
     interfaces: cleanList(draft.interfaces),
     address: text(draft.address) || null,
     description: text(draft.description) || null,
@@ -91,14 +82,10 @@ export function normalizeBroadcastRelayDraft(draft: BroadcastRelayDraft): Broadc
   };
 }
 
-function inRange(value: number | null, bounds: BroadcastRelayRange): boolean {
-  return value != null && value >= bounds.min && value <= bounds.max;
-}
-
 export type BroadcastRelayProblem =
-  | { key: "idRange"; values: { min: number; max: number } }
+  | { key: "idRange"; values: NumberRange }
   | { key: "idExists"; values: { id: string } }
-  | { key: "portRange"; values: { min: number; max: number } }
+  | { key: "portRange"; values: NumberRange }
   | { key: "interfacesRequired"; values: { min: number } }
   | { key: "addressInvalid"; values: Record<string, never> }
   | { key: "descriptionTooLong"; values: { max: number } };
@@ -113,14 +100,15 @@ export function broadcastRelayProblem(
   existingIds: readonly string[] = [],
 ): BroadcastRelayProblem | null {
   const instance = normalizeBroadcastRelayDraft(draft);
-  if (!inRange(integer(draft.id), ranges.id)) {
-    return { key: "idRange", values: { min: ranges.id.min, max: ranges.id.max } };
+  // The id and the port are required: a blank is refused before the shared check, which passes it.
+  if (!instance.id || !inRange(instance.id, ranges.id)) {
+    return { key: "idRange", values: ranges.id };
   }
   if (existingIds.includes(instance.id)) {
     return { key: "idExists", values: { id: instance.id } };
   }
-  if (!inRange(instance.port ?? null, ranges.port)) {
-    return { key: "portRange", values: { min: ranges.port.min, max: ranges.port.max } };
+  if (instance.port == null || !inRange(String(instance.port), ranges.port)) {
+    return { key: "portRange", values: ranges.port };
   }
   if (instance.interfaces.length < BROADCAST_RELAY_MIN_INTERFACES) {
     return { key: "interfacesRequired", values: { min: BROADCAST_RELAY_MIN_INTERFACES } };

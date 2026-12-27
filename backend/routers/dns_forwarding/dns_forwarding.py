@@ -11,15 +11,15 @@ Endpoints:
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, cast
 from session_vyos_service import get_session_vyos_service
+from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.dns_forwarding import DNSForwardingMapper
 from vyos_builders.dns_forwarding import DNSForwardingBatchBuilder
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
-import inspect
 import logging
-from batch_dispatch import resolve_batch_method
-from vyos_mappers.base import CommandMapperRegistry
+from batch_dispatch import call_comma_batch_op
 
 logger = logging.getLogger(__name__)
 
@@ -45,14 +45,14 @@ class DomainForwarder(BaseModel):
 
 class ARecord(BaseModel):
     hostname: str
-    address: Optional[str] = None
+    addresses: List[str] = []
     ttl: Optional[int] = None
     disabled: bool = False
 
 
 class AAAARecord(BaseModel):
     hostname: str
-    address: Optional[str] = None
+    addresses: List[str] = []
     ttl: Optional[int] = None
     disabled: bool = False
 
@@ -78,14 +78,14 @@ class MXRecord(BaseModel):
 
 class TXTRecord(BaseModel):
     hostname: str
-    value: Optional[str] = None
+    values: List[str] = []
     ttl: Optional[int] = None
     disabled: bool = False
 
 
 class NSRecord(BaseModel):
     hostname: str
-    target: Optional[str] = None
+    targets: List[str] = []
     ttl: Optional[int] = None
     disabled: bool = False
 
@@ -182,6 +182,7 @@ class ECSOptions(BaseModel):
 
 
 class DNSForwardingConfig(BaseModel):
+    configured: bool = False
     listen_addresses: List[str] = []
     allow_from: List[str] = []
     name_servers: List[NameServerEntry] = []
@@ -198,6 +199,10 @@ class DNSForwardingConfig(BaseModel):
     serve_stale_extension: Optional[int] = None
     dns64_prefix: Optional[str] = None
     exclude_throttle_addresses: List[str] = []
+    minimum_ttl_override: Optional[int] = None
+    nothing_below_nxdomain: Optional[str] = None
+    recursion_exclude_addresses: List[str] = []
+    ttl_percent: Optional[int] = None
     domain_forwarders: List[DomainForwarder] = []
     authoritative_domains: List[AuthoritativeDomain] = []
     zone_caches: List[ZoneCache] = []
@@ -211,7 +216,7 @@ class DNSForwardingBatchOperation(BaseModel):
         description=(
             "Argument(s) for the operation. "
             "Single-arg methods: plain string. "
-            "Multi-arg methods: comma-separated."
+            "Multi-arg methods: comma-separated; the last argument keeps its commas."
         ),
     )
 
@@ -242,6 +247,8 @@ async def get_dns_forwarding_capabilities(request: Request):
             caps["instance_name"] = request.state.instance.get("name")
             caps["instance_id"] = request.state.instance.get("id")
         return caps
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Unhandled error in get_dns_forwarding_capabilities")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -258,9 +265,12 @@ async def get_dns_forwarding_config(http_request: Request, refresh: bool = False
     await require_read_permission(http_request, FeatureGroup.DNS_FORWARDING)
     try:
         service = get_session_vyos_service(http_request)
+        version = service.get_version()
         full_config = await run_in_threadpool(service.get_full_config, refresh=refresh)
-        mapper = CommandMapperRegistry.get_mapper("dns_forwarding", service.get_version())
+        mapper = cast(DNSForwardingMapper, CommandMapperRegistry.get_mapper("dns_forwarding", version))
         return DNSForwardingConfig(**mapper.parse_config(full_config))
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Unhandled error in get_dns_forwarding_config")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -281,35 +291,22 @@ async def dns_forwarding_batch_configure(
         service = get_session_vyos_service(http_request)
         builder = DNSForwardingBatchBuilder(version=service.get_version())
 
-        for operation in body.operations:
-            method = resolve_batch_method(builder, operation.op)
-            sig = inspect.signature(method)
-            params = [p for p in sig.parameters.keys() if p != "self"]
-
-            if len(params) == 0:
-                method()
-            elif len(params) == 1:
-                if operation.value is not None:
-                    method(operation.value)
-                else:
-                    method()
-            elif len(params) >= 2:
-                if operation.value and "," in operation.value:
-                    parts = operation.value.split(",", len(params) - 1)
-                    method(*parts)
-                elif operation.value:
-                    method(operation.value)
+        try:
+            for operation in body.operations:
+                call_comma_batch_op(builder, operation.op, operation.value)
+        except ValueError as exc:
+            # The mapper raises ValueError for a 1.5-only node on 1.4 and for a
+            # value the device rejects.
+            raise HTTPException(status_code=400, detail=str(exc))
 
         response = await run_in_threadpool(service.execute_batch, builder)
         return VyOSResponse(
             success=response.status == 200,
-            data={"message": "DNS forwarding configuration updated"},
+            data={"message": "DNS forwarding configuration updated"} if response.status == 200 else None,
             error=response.error if response.error else None,
         )
     except HTTPException:
         raise
-    except AttributeError as e:
-        raise HTTPException(status_code=400, detail=f"Unknown operation: {e}")
     except Exception:
         logger.exception("Unhandled error in dns_forwarding_batch_configure")
         raise HTTPException(status_code=500, detail="Internal server error")

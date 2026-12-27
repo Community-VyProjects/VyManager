@@ -59,19 +59,33 @@ class IsisBatchBuilder(BatchBuilder):
                     "supported": _TE_EXPORT in nodes,
                     "description": "Traffic Engineering Database export",
                 },
+                # Both labs commit it here; FRR refuses it below a VRF, where
+                # vrf_protocol.DEFAULT_VRF_ONLY turns this flag off.
+                "ldp_sync": {
+                    "supported": True,
+                    "description": "Router-level LDP-IGP synchronization",
+                },
+                "redistribute": {
+                    "supported": True,
+                    "description": "Route redistribution per address family",
+                    "protocols": {
+                        "ipv4": sorted(self.m.redistribute_ipv4_protocols()),
+                        "ipv6": sorted(self.m.redistribute_ipv6_protocols()),
+                    },
+                },
             },
             "lsp_refresh_interval": {"min": lsp_refresh_min, "max": lsp_refresh_max},
             "lsp_timer_defaults": self.m.lsp_timer_defaults(),
             "lsp_timer_checks": self.m.lsp_timer_checks(),
             "area_password_modes": self.m.area_password_modes(),
             "domain_password_modes": self.m.domain_password_modes(),
+            "level_values": self.m.level_values(),
+            "circuit_type_values": self.m.circuit_type_values(),
+            "metric_style_values": self.m.metric_style_values(),
+            "topology_values": self.m.topology_values(),
             "srv6_node_msd_types": self.m.srv6_node_msd_types(),
             "lfa_priority_limit_values": self.m.lfa_priority_limit_values(),
             "lfa_tiebreaker_values": self.m.lfa_tiebreaker_values(),
-            "redistribute_protocols": {
-                "ipv4": sorted(self.m.redistribute_ipv4_protocols()),
-                "ipv6": sorted(self.m.redistribute_ipv6_protocols()),
-            },
         }
 
     # -----------------------------------------------------------------------

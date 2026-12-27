@@ -1,3 +1,7 @@
+import { firstFreeNumber, inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { isIPv6Prefix } from "../validators/ipv6-prefix";
+import { isPortOrRange } from "../validators/port-multi";
+import { utf8Length } from "../validators/utf8-length";
 import type {
   NAT64BatchOperation,
   NAT64SourceRule,
@@ -6,7 +10,16 @@ import type {
 } from "./nat64";
 
 /** Lab `val_help` of `nat64 source rule <n> match mark` (1.4 and 1.5). */
-export const MATCH_MARK_RANGE = { min: 1, max: 2147483647 } as const;
+export const MATCH_MARK_RANGE: NumberRange = { min: 1, max: 2147483647 };
+
+/** `nat64 source rule <n>` and `translation pool <n>` tags: u32 1-999999 on both labs. */
+export const NAT64_NUMBER_RANGE: NumberRange = { min: 1, max: 999999 };
+/** First number a new rule gets (rules compact to 100, 101, ... on delete). */
+export const NAT64_FIRST_RULE = 100;
+/** First number a new pool gets. */
+export const NAT64_FIRST_POOL = 1;
+/** `description` is `.{0,255}`, counted in UTF-8 bytes. */
+export const NAT64_DESCRIPTION_MAX = 255;
 
 export interface NAT64RuleFields {
   description: string;
@@ -23,8 +36,8 @@ export interface NAT64PoolFields {
   disable: boolean;
 }
 
-export type NAT64RuleProblem = "sourcePrefixRequired" | "matchMarkRange";
-export type NAT64PoolProblem = "addressRequired" | "portRequired";
+export type NAT64RuleProblem = "sourcePrefixRequired" | "sourcePrefixInvalid" | "matchMarkRange" | "descriptionTooLong";
+export type NAT64PoolProblem = "addressRequired" | "portRequired" | "portInvalid" | "descriptionTooLong";
 
 const NO_PROTOCOL: NAT64TranslationPoolProtocol = { tcp: false, udp: false, icmp: false };
 
@@ -71,24 +84,68 @@ function flag(
   else if (!after && before) ops.push({ op: deleteOp });
 }
 
+/** The value the save sends when it differs from the stored one; null when unchanged or cleared. */
+function changed(before: string | null | undefined, after: string): string | null {
+  const value = text(after);
+  return value && value !== text(before) ? value : null;
+}
+
 /**
- * A rule the lab commit would reject: both labs refuse a rule with no
- * `source prefix`, and `match mark` takes 1-2147483647.
+ * The match mark is a whole number, so the save check and the emit compare it without its leading
+ * zeros: padding alone (`010` against a stored `10`, or the reverse) is no change.
  */
-export function nat64RuleProblem(fields: NAT64RuleFields): NAT64RuleProblem | null {
+function sameMark(before: string | null | undefined, after: string): boolean {
+  return wholeText(after) === wholeText(before);
+}
+
+function descriptionTooLong(before: string | null | undefined, after: string): boolean {
+  const value = changed(before, after);
+  return value !== null && utf8Length(value) > NAT64_DESCRIPTION_MAX;
+}
+
+/**
+ * A rule the lab commit would reject: both labs refuse a rule with no `source prefix`, which is an
+ * IPv6 prefix, `match mark` takes 1-2147483647 and `description` 255 bytes. Only values the save
+ * adds or changes are checked, so a stored value never blocks an unrelated edit.
+ */
+export function nat64RuleProblem(
+  fields: NAT64RuleFields,
+  current: NAT64SourceRule | null = null,
+): NAT64RuleProblem | null {
   if (!text(fields.sourcePrefix)) return "sourcePrefixRequired";
-  const mark = text(fields.matchMark);
-  if (mark && (!/^[1-9]\d{0,9}$/.test(mark) || Number(mark) > MATCH_MARK_RANGE.max)) {
-    return "matchMarkRange";
-  }
+  const prefix = changed(current?.source_prefix, fields.sourcePrefix);
+  if (prefix !== null && !isIPv6Prefix(prefix)) return "sourcePrefixInvalid";
+  const mark = sameMark(current?.match_mark, fields.matchMark) ? null : changed(current?.match_mark, fields.matchMark);
+  // A changed mark is sent as typed (not normalized), so the leading-zero refusal stays beside the range check.
+  if (mark !== null && (!inRange(mark, MATCH_MARK_RANGE) || mark.startsWith("0"))) return "matchMarkRange";
+  if (descriptionTooLong(current?.description, fields.description)) return "descriptionTooLong";
   return null;
 }
 
-/** A pool the lab commit would reject: both labs require `address` and `port`. */
-export function nat64PoolProblem(fields: NAT64PoolFields): NAT64PoolProblem | null {
+/**
+ * A pool the lab commit would reject: both labs require `address` and `port`; the port is a number
+ * or an `a-b` range, and `description` takes 255 bytes.
+ */
+export function nat64PoolProblem(
+  fields: NAT64PoolFields,
+  current: NAT64TranslationPool | null = null,
+): NAT64PoolProblem | null {
   if (!text(fields.address)) return "addressRequired";
   if (!text(fields.port)) return "portRequired";
+  const port = changed(current?.port, fields.port);
+  if (port !== null && !isPortOrRange(port)) return "portInvalid";
+  if (descriptionTooLong(current?.description, fields.description)) return "descriptionTooLong";
   return null;
+}
+
+/** First free rule number from 100 upward; null when every number up to the lab maximum is used. */
+export function nextNAT64RuleNumber(rules: readonly NAT64SourceRule[]): number | null {
+  return firstFreeNumber(rules.map((rule) => rule.rule_number), NAT64_FIRST_RULE, NAT64_NUMBER_RANGE);
+}
+
+/** First free pool number of a rule from 1 upward; null when every number is used. */
+export function nextNAT64PoolNumber(rule: NAT64SourceRule): number | null {
+  return firstFreeNumber(rule.translation_pools.map((pool) => pool.pool_number), NAT64_FIRST_POOL, NAT64_NUMBER_RANGE);
 }
 
 export function buildRuleCreateOps(fields: NAT64RuleFields): NAT64BatchOperation[] {
@@ -103,7 +160,9 @@ export function buildRuleUpdateOps(
   const ops: NAT64BatchOperation[] = [];
   leaf(ops, "set_source_rule_description", "delete_source_rule_description", current?.description, fields.description);
   requiredLeaf(ops, "set_source_rule_source_prefix", current?.source_prefix, fields.sourcePrefix);
-  leaf(ops, "set_source_rule_match_mark", "delete_source_rule_match_mark", current?.match_mark, fields.matchMark);
+  if (!sameMark(current?.match_mark, fields.matchMark)) {
+    leaf(ops, "set_source_rule_match_mark", "delete_source_rule_match_mark", current?.match_mark, fields.matchMark);
+  }
   flag(ops, "set_source_rule_disable", "delete_source_rule_disable", current?.disable ?? false, fields.disable);
   return ops;
 }

@@ -1,11 +1,14 @@
 "use client";
-import { AppLayout } from "@/components/layout/AppLayout";
+import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
+import { FeatureGroup } from "@/lib/api/user-management";
 import { ConsoleServerContent } from "@/components/service/console-server/ConsoleServerContent";
 
 export default function ConsoleServerPage() {
+  const navTitle = useNavTitle();
   return (
-    <AppLayout>
+    <ReadGate feature={FeatureGroup.CONSOLE_SERVER} page={navTitle("Console Server")}>
       <ConsoleServerContent />
-    </AppLayout>
+    </ReadGate>
   );
 }

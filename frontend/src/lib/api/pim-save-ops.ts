@@ -6,8 +6,11 @@ import type {
   PimRangeKey,
   PimRpAddress,
 } from "./pim";
-import { isIpv4 } from "./ospfv3-save-ops";
 import { isIPv4Prefix } from "../validators/ipv4-prefix";
+import { isIPv4Address } from "../validators/ipv4-address";
+import { isIPv4Multicast } from "../validators/multicast-address";
+import { ANY_WHOLE, inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { withPendingValue } from "../multi-value-pending";
 
 type Op = PimBatchOperation;
 type Scalar = string | number | null | undefined;
@@ -30,8 +33,11 @@ function withTarget(target: string | undefined, value?: string): string | undefi
   return value === undefined ? target : `${target},${value}`;
 }
 
+/** What `leaf`, `wholeLeaf` and `flag` push; every feature's batch operation list takes it. */
+type LeafOp = { op: string; value?: string | null };
+
 /** Set a single-value leaf when it changed, delete it when it was cleared. */
-export function leaf(ops: Op[], setOp: string, deleteOp: string, target: string | undefined, before: Scalar, after: Scalar): void {
+export function leaf(ops: LeafOp[], setOp: string, deleteOp: string, target: string | undefined, before: Scalar, after: Scalar): void {
   const b = pimValue(before);
   const a = pimValue(after);
   if (a === b) return;
@@ -42,10 +48,19 @@ export function leaf(ops: Op[], setOp: string, deleteOp: string, target: string 
   }
 }
 
+/**
+ * `leaf` for a whole-number leaf: both sides are read through `wholeText`, so a padded number equal to
+ * the stored one is no change and a new one is sent without its padding. Never for a text leaf
+ * (a name or key `007` stays `007`).
+ */
+export function wholeLeaf(ops: LeafOp[], setOp: string, deleteOp: string, target: string | undefined, before: Scalar, after: Scalar): void {
+  leaf(ops, setOp, deleteOp, target, wholeText(before), wholeText(after));
+}
+
 /** Set or delete a valueless leaf when the flag changed. */
-export function flag(ops: Op[], setOp: string, deleteOp: string, target: string | undefined,
-  before: boolean | null | undefined, after: boolean): void {
-  if (!!before === after) return;
+export function flag(ops: LeafOp[], setOp: string, deleteOp: string, target: string | undefined,
+  before: boolean | null | undefined, after: boolean | null | undefined): void {
+  if (!!before === !!after) return;
   const op = after ? setOp : deleteOp;
   ops.push(target === undefined ? { op } : { op, value: target });
 }
@@ -97,30 +112,29 @@ export function pimProblemArgs(problem: { min?: number; max?: number }): { min: 
   return { min: String(problem.min ?? ""), max: String(problem.max ?? "") };
 }
 
-/** Served builder RANGES, keyed by the feature's range keys (PIM and PIMv6 share these helpers). */
-export type RangeCaps<K extends string> = { ranges?: Partial<Record<K, { min: number; max: number }>> } | null | undefined;
+/** Served builder RANGES, keyed by the feature's range keys (PIM, PIMv6, NHRP, OpenFabric and OSPFv3 share these helpers). */
+export type RangeCaps<K extends string> = { ranges?: Partial<Record<K, NumberRange>> } | null | undefined;
 
 type Caps = Pick<PimCapabilities, "ranges"> | null | undefined;
 
 export function pimRange<K extends string = PimRangeKey>(
   caps: RangeCaps<K>, key: NoInfer<K>,
-): { min: number; max: number } | null {
+): NumberRange | null {
   const range = caps?.ranges?.[key];
   return range && typeof range.min === "number" && typeof range.max === "number" ? range : null;
 }
 
-/** A blank value passes; otherwise a plain decimal inside the served range (no parseInt). */
+/**
+ * A blank value passes; otherwise a plain decimal inside the served range (no parseInt). A key with
+ * no served range still takes a whole number only (NHRP serves some ranges on one version). The value
+ * is read through `wholeText`, the text `wholeLeaf` sends, so padding does not count as digits.
+ */
 export function rangeProblem<K extends string, P extends string>(
   caps: RangeCaps<K>, key: NoInfer<K>, problem: P, value: Scalar,
 ): { key: P; min?: number; max?: number } | null {
-  const text = pimValue(value);
-  if (text === null) return null;
   const range = pimRange<K>(caps, key);
-  const n = Number(text);
-  if (!/^\d{1,10}$/.test(text) || (range && (n < range.min || n > range.max))) {
-    return { key: problem, min: range?.min, max: range?.max };
-  }
-  return null;
+  if (inRange(wholeText(value), range ?? ANY_WHOLE)) return null;
+  return { key: problem, min: range?.min, max: range?.max };
 }
 
 /** The first problem that is set, in check order. */
@@ -130,21 +144,14 @@ export function first<A extends (object | null)[]>(...problems: A): NonNullable<
 
 /** 224.0.0.0/24 is reserved: both labs reject an `igmp join` group inside it. */
 export function isReservedJoinGroup(value: string): boolean {
-  return isIpv4(value) && /^224\.0\.0\.\d+$/.test(value);
-}
-
-/** An IPv4 multicast group address (224.0.0.0/4). */
-export function isIpv4Multicast(value: string): boolean {
-  if (!isIpv4(value)) return false;
-  const octet = Number(value.split(".")[0]);
-  return octet >= 224 && octet <= 239;
+  return isIPv4Address(value) && /^224\.0\.0\.\d+$/.test(value);
 }
 
 /** An IPv4 multicast group range: a prefix with no host bits inside 224.0.0.0/4. */
 export function isIpv4MulticastPrefix(value: string): boolean {
   if (!isIPv4Prefix(value)) return false;
   const [address, length] = value.split("/");
-  return Number(length) >= 4 && isIpv4Multicast(address);
+  return Number(length) >= 4 && isIPv4Multicast(address);
 }
 
 // ============================================================================
@@ -219,13 +226,13 @@ export function pimGlobalOps(original: PimConfig, updated: PimGlobalDraft): Op[]
       original.ecmp && original.ecmp_rebalance, updated.ecmp_rebalance);
   }
   flag(ops, "set_no_v6_secondary", "delete_no_v6_secondary", undefined, original.no_v6_secondary, updated.no_v6_secondary);
-  leaf(ops, "set_join_prune_interval", "delete_join_prune_interval", undefined,
+  wholeLeaf(ops, "set_join_prune_interval", "delete_join_prune_interval", undefined,
     original.join_prune_interval, updated.join_prune_interval);
-  leaf(ops, "set_keep_alive_timer", "delete_keep_alive_timer", undefined, original.keep_alive_timer, updated.keep_alive_timer);
-  leaf(ops, "set_register_suppress_time", "delete_register_suppress_time", undefined,
+  wholeLeaf(ops, "set_keep_alive_timer", "delete_keep_alive_timer", undefined, original.keep_alive_timer, updated.keep_alive_timer);
+  wholeLeaf(ops, "set_register_suppress_time", "delete_register_suppress_time", undefined,
     original.register_suppress_time, updated.register_suppress_time);
-  leaf(ops, "set_packets", "delete_packets", undefined, original.packets, updated.packets);
-  leaf(ops, "set_igmp_watermark_warning", "delete_igmp_watermark_warning", undefined,
+  wholeLeaf(ops, "set_packets", "delete_packets", undefined, original.packets, updated.packets);
+  wholeLeaf(ops, "set_igmp_watermark_warning", "delete_igmp_watermark_warning", undefined,
     original.igmp_watermark_warning, updated.igmp_watermark_warning);
   leaf(ops, "set_register_accept_list_prefix_list", "delete_register_accept_list_prefix_list", undefined,
     original.register_accept_list_prefix_list, updated.register_accept_list_prefix_list);
@@ -262,7 +269,7 @@ export function pimRpTimerOps(original: PimConfig, value: Scalar): Op[] {
     && (original.rp?.addresses.length ?? 0) === 0) {
     return pimDeleteOps.rp();
   }
-  leaf(ops, "set_rp_keep_alive_timer", "delete_rp_keep_alive_timer", undefined, original.rp?.keep_alive_timer, value);
+  wholeLeaf(ops, "set_rp_keep_alive_timer", "delete_rp_keep_alive_timer", undefined, original.rp?.keep_alive_timer, value);
   return ops;
 }
 
@@ -297,14 +304,14 @@ function joinProblem(joins: PimIgmpJoin[]): PimProblem | null {
   const groups = new Set<string>();
   for (const join of joins) {
     const group = pimText(join.group);
-    if (!isIpv4(group)) return { key: "joinGroupInvalid" };
+    if (!isIPv4Address(group)) return { key: "joinGroupInvalid" };
     if (isReservedJoinGroup(group)) return { key: "joinGroupReserved" };
     if (groups.has(group)) return { key: "joinExists" };
     groups.add(group);
     const sources = new Set<string>();
     for (const raw of join.source_addresses) {
       const source = pimText(raw);
-      if (!isIpv4(source)) return { key: "joinSourceInvalid" };
+      if (!isIPv4Address(source)) return { key: "joinSourceInvalid" };
       if (sources.has(source)) return { key: "joinSourceExists" };
       sources.add(source);
     }
@@ -322,7 +329,7 @@ export function pimInterfaceProblem(
   if (!name) return { key: "selectInterface" };
   if (original === null && configured.map(pimText).includes(name)) return { key: "interfaceExists" };
   const source = pimValue(updated.source_address);
-  if (source !== null && !isIpv4(source)) return { key: "sourceAddressInvalid" };
+  if (source !== null && !isIPv4Address(source)) return { key: "sourceAddressInvalid" };
   const igmp = updated.igmp;
   return first(
     rangeProblem(caps, "dr_priority", "drPriorityRange", updated.dr_priority),
@@ -335,25 +342,33 @@ export function pimInterfaceProblem(
 }
 
 /**
- * Fold a typed-but-not-added join group into the list. A blank draft leaves
- * the list as is; a bad or duplicate group returns the keyed problem instead.
+ * The joins for an edited list of join groups: a kept group keeps its source
+ * addresses, a new group starts with none, and a removed group is dropped.
  */
-export function pimJoinsWithDraft(joins: PimIgmpJoin[], draft: string): { joins: PimIgmpJoin[]; problem: PimProblem | null } {
-  const group = pimText(draft);
-  if (!group) return { joins, problem: null };
-  if (!isIpv4(group)) return { joins, problem: { key: "joinGroupInvalid" } };
-  if (isReservedJoinGroup(group)) return { joins, problem: { key: "joinGroupReserved" } };
-  if (joins.some((j) => pimText(j.group) === group)) return { joins, problem: { key: "joinExists" } };
-  return { joins: [...joins, { group, source_addresses: [] }], problem: null };
+export function pimJoinsForGroups(joins: PimIgmpJoin[], groups: string[]): PimIgmpJoin[] {
+  return groups.map((group) => joins.find((j) => j.group === group) ?? { group, source_addresses: [] });
 }
 
-/** Fold a typed-but-not-added source address into one join. */
-export function pimJoinSourcesWithDraft(join: PimIgmpJoin, draft: string): { join: PimIgmpJoin; problem: PimProblem | null } {
-  const source = pimText(draft);
-  if (!source) return { join, problem: null };
-  if (!isIpv4(source)) return { join, problem: { key: "joinSourceInvalid" } };
-  if (join.source_addresses.map(pimText).includes(source)) return { join, problem: { key: "joinSourceExists" } };
-  return { join: { ...join, source_addresses: [...join.source_addresses, source] }, problem: null };
+/**
+ * The joins as Save sends them: the edited join groups with the group still in the add box, and
+ * each group's sources with the source still in its add box (`typedSource(group)`). The save
+ * compares a group or a source as typed text, so the typed text is merged without a key.
+ */
+export function pimJoinsWithDrafts(
+  joins: PimIgmpJoin[],
+  groups: string[],
+  typedGroup: string,
+  typedSource: (group: string) => string,
+): PimIgmpJoin[] {
+  return pimJoinsForGroups(joins, withPendingValue(groups, typedGroup)).map((join) => ({
+    ...join,
+    source_addresses: withPendingValue(join.source_addresses, typedSource(join.group)),
+  }));
+}
+
+/** An RP address' groups with the group still in the add box. */
+export function pimRpGroupsWithDraft(groups: string[], typed: string): string[] {
+  return withPendingValue(groups, typed);
 }
 
 function joinMap(joins: PimIgmpJoin[] | undefined): Map<string, Set<string>> {
@@ -374,11 +389,11 @@ function igmpOps(ops: Op[], name: string, before: PimIgmpDraft | null, after: Pi
   if (!after) return;
   if (!before) ops.push({ op: "set_interface_igmp", value: name });
   flag(ops, "set_interface_igmp_disable", "delete_interface_igmp_disable", name, before?.disabled, after.disabled);
-  leaf(ops, "set_interface_igmp_query_interval", "delete_interface_igmp_query_interval", name,
+  wholeLeaf(ops, "set_interface_igmp_query_interval", "delete_interface_igmp_query_interval", name,
     before?.query_interval, after.query_interval);
-  leaf(ops, "set_interface_igmp_query_max_response_time", "delete_interface_igmp_query_max_response_time", name,
+  wholeLeaf(ops, "set_interface_igmp_query_max_response_time", "delete_interface_igmp_query_max_response_time", name,
     before?.query_max_response_time, after.query_max_response_time);
-  leaf(ops, "set_interface_igmp_version", "delete_interface_igmp_version", name, before?.version, after.version);
+  wholeLeaf(ops, "set_interface_igmp_version", "delete_interface_igmp_version", name, before?.version, after.version);
   // A join group is a tag: a kept group only diffs its source addresses.
   const old = joinMap(before?.joins);
   const next = joinMap(after.joins);
@@ -410,8 +425,8 @@ export function pimInterfaceOps(original: PimInterfaceDraft | null, updated: Pim
     leaf(ops, "set_interface_bfd_profile", "delete_interface_bfd_profile", name,
       original?.bfd ? original.bfd_profile : null, updated.bfd_profile);
   }
-  leaf(ops, "set_interface_dr_priority", "delete_interface_dr_priority", name, original?.dr_priority, updated.dr_priority);
-  leaf(ops, "set_interface_hello", "delete_interface_hello", name, original?.hello, updated.hello);
+  wholeLeaf(ops, "set_interface_dr_priority", "delete_interface_dr_priority", name, original?.dr_priority, updated.dr_priority);
+  wholeLeaf(ops, "set_interface_hello", "delete_interface_hello", name, original?.hello, updated.hello);
   leaf(ops, "set_interface_source_address", "delete_interface_source_address", name,
     original?.source_address, updated.source_address);
   flag(ops, "set_interface_no_bsm", "delete_interface_no_bsm", name, original?.no_bsm, updated.no_bsm);
@@ -439,7 +454,7 @@ export function pimRpProblem(
   // `protocols pim` with no interface fails the commit; an RP needs one first.
   if (interfaces !== null && interfaces.length === 0) return { key: "interfaceRequired" };
   const address = pimText(updated.address);
-  if (!isIpv4(address)) return { key: "rpAddressInvalid" };
+  if (!isIPv4Address(address)) return { key: "rpAddressInvalid" };
   if (original === null && others.some((rp) => pimText(rp.address) === address)) return { key: "rpAddressExists" };
   const groups = updated.groups.map(pimText).filter(Boolean);
   // An RP needs a group. An edit may not remove the last one: the user deletes the RP instead.
@@ -453,15 +468,6 @@ export function pimRpProblem(
     seen.add(group);
   }
   return null;
-}
-
-/** Fold a typed-but-not-added group into the list, or return the keyed problem. */
-export function pimRpGroupsWithDraft(groups: string[], draft: string): { groups: string[]; problem: PimProblem | null } {
-  const group = pimText(draft);
-  if (!group) return { groups, problem: null };
-  if (!isIpv4MulticastPrefix(group)) return { groups, problem: { key: "groupInvalid" } };
-  if (groups.map(pimText).includes(group)) return { groups, problem: { key: "groupExists" } };
-  return { groups: [...groups, group], problem: null };
 }
 
 /**

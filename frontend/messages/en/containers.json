@@ -39,7 +39,6 @@
     "restartConfirm": "Restart container {name}?",
     "deleteImageConfirm": "Delete the image {image} that container {name} runs? The container cannot start until the image is pulled again.",
     "updateStackConfirm": "Pull the latest VyManager images and restart the stack? This page may disconnect during the update.",
-    "apply": "Apply",
     "viewLogs": "View Logs",
     "logsTitle": "Logs — {name}",
     "updateInProgress": "Update in progress...",

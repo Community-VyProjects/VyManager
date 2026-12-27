@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -14,103 +14,71 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { AlertCircle, Loader2, Server } from "lucide-react";
+import { NumberField } from "@/components/ui/number-field";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { Loader2, Server } from "lucide-react";
 import { l2tpService, L2TPRadiusServer } from "@/lib/api/l2tp";
-import { ApiError } from "@/lib/types/api";
+import { L2TP_RANGES, radiusServerProblem, type L2TPRadiusServerDraft } from "@/lib/api/l2tp-save-ops";
+import { caughtMessage } from "@/lib/api-error";
 
 interface RadiusServerModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   existingServer: L2TPRadiusServer | null;
+  /** Configured server addresses; Add rejects them. */
+  configuredServers: string[];
 }
 
-export function RadiusServerModal({
-  open,
-  onOpenChange,
-  onSuccess,
-  existingServer,
-}: RadiusServerModalProps) {
+/** Mounted with a fresh key on every open, so the fields start from the server on screen. */
+export function RadiusServerModal({ open, onOpenChange, onSuccess, existingServer, configuredServers }: RadiusServerModalProps) {
   const t = useTranslations("l2tp");
   const tc = useTranslations("common");
   const isEdit = !!existingServer;
-
-  const [address, setAddress] = useState("");
-  const [key, setKey] = useState("");
-  const [port, setPort] = useState("");
-  const [acctPort, setAcctPort] = useState("");
-  const [priority, setPriority] = useState("");
-  const [failTime, setFailTime] = useState("");
-  const [disabled, setDisabled] = useState(false);
-  const [backup, setBackup] = useState(false);
-  const [disableAccounting, setDisableAccounting] = useState(false);
-
+  // The key is required, so it loads blank: blank keeps the stored one.
+  const [draft, setDraft] = useState<L2TPRadiusServerDraft>(() => ({
+    address: existingServer?.address || "",
+    key: "",
+    port: existingServer?.port || "",
+    acct_port: existingServer?.acct_port || "",
+    priority: existingServer?.priority || "",
+    fail_time: existingServer?.fail_time || "",
+    disabled: existingServer?.disabled || false,
+    backup: existingServer?.backup || false,
+    disable_accounting: existingServer?.disable_accounting || false,
+  }));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (open) {
-      if (existingServer) {
-        setAddress(existingServer.address);
-        setKey("");
-        setPort(existingServer.port || "");
-        setAcctPort(existingServer.acct_port || "");
-        setPriority(existingServer.priority || "");
-        setFailTime(existingServer.fail_time || "");
-        setDisabled(existingServer.disabled || false);
-        setBackup(existingServer.backup || false);
-        setDisableAccounting(existingServer.disable_accounting || false);
-      } else {
-        setAddress("");
-        setKey("");
-        setPort("");
-        setAcctPort("");
-        setPriority("");
-        setFailTime("");
-        setDisabled(false);
-        setBackup(false);
-        setDisableAccounting(false);
-      }
-      setError(null);
-    }
-  }, [open, existingServer]);
+  const update = (patch: Partial<L2TPRadiusServerDraft>) => setDraft((current) => ({ ...current, ...patch }));
+
+  const handleOpenChange = (next: boolean) => {
+    if (!loading) onOpenChange(next);
+  };
 
   const handleSubmit = async () => {
-    if (!address.trim()) { setError(t("radiusServer.addressRequired")); return; }
-
+    const issue = radiusServerProblem(existingServer, draft, configuredServers);
+    if (issue) {
+      const { problem, params } = issue;
+      setError(problem === "keyIsMask" ? t(problem) : t(`radiusServer.${problem}`, params));
+      return;
+    }
     setLoading(true);
     setError(null);
-
     try {
-      if (isEdit) await l2tpService.deleteRadiusServer(existingServer!.address);
-
-      const result = await l2tpService.createRadiusServer(address.trim(), {
-        key: key || undefined,
-        port: port || undefined,
-        acct_port: acctPort || undefined,
-        priority: priority || undefined,
-        fail_time: failTime || undefined,
-        disabled,
-        backup,
-        disable_accounting: disableAccounting,
-      });
-
-      if (result.success) {
-        onOpenChange(false);
-        onSuccess();
-      } else {
-        setError(result.error || t("radiusServer.saveFailed"));
-      }
+      await l2tpService.saveRadiusServer(existingServer, draft);
+      onOpenChange(false);
+      onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("radiusServer.saveFailed"));
+      setError(caughtMessage(err, t("radiusServer.saveFailed")));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Server className="h-5 w-5 text-primary" />
@@ -119,62 +87,88 @@ export function RadiusServerModal({
           <DialogDescription>{t("radiusServer.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <fieldset disabled={loading} className="space-y-4">
           <div className="space-y-2">
-            <Label>{t("radiusServer.serverAddress")}</Label>
-            <Input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="10.0.0.100" disabled={isEdit} />
+            <Label htmlFor="l2tp-srv-address">{t("radiusServer.serverAddress")}</Label>
+            <Input
+              id="l2tp-srv-address"
+              value={draft.address}
+              onChange={(e) => update({ address: e.target.value })}
+              placeholder={t("examplePlaceholder", { example: "10.0.0.100" })}
+              disabled={isEdit}
+            />
           </div>
           <div className="space-y-2">
-            <Label>{t("radiusServer.sharedKey")}</Label>
-            <Input type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder={isEdit ? t("shared.keepCurrentBlank") : t("radiusServer.enterSharedKey")} />
+            <Label htmlFor="l2tp-srv-key">{t("radiusServer.sharedKey")}</Label>
+            <Input
+              id="l2tp-srv-key"
+              type="password"
+              autoComplete="new-password"
+              value={draft.key}
+              onChange={(e) => update({ key: e.target.value })}
+              placeholder={existingServer?.key ? t("leaveBlankToKeep") : t("radiusServer.enterSharedKey")}
+            />
           </div>
           <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label>{t("radiusServer.authPort")}</Label>
-              <Input value={port} onChange={(e) => setPort(e.target.value)} placeholder="1812" />
-            </div>
-            <div className="space-y-2">
-              <Label>{t("radiusServer.accountingPort")}</Label>
-              <Input value={acctPort} onChange={(e) => setAcctPort(e.target.value)} placeholder="1813" />
-            </div>
+            <NumberField
+              id="l2tp-srv-port"
+              label={t("radiusServer.authPort")}
+              value={draft.port}
+              onChange={(port) => update({ port })}
+              range={L2TP_RANGES.port}
+              placeholder={tc("defaultPlaceholder", { value: "1812" })}
+            />
+            <NumberField
+              id="l2tp-srv-acct-port"
+              label={t("radiusServer.acctPort")}
+              value={draft.acct_port}
+              onChange={(acct_port) => update({ acct_port })}
+              range={L2TP_RANGES.port}
+              placeholder={tc("defaultPlaceholder", { value: "1813" })}
+            />
           </div>
           <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label>{t("radiusServer.priority")}</Label>
-              <Input value={priority} onChange={(e) => setPriority(e.target.value)} placeholder="1" />
-            </div>
-            <div className="space-y-2">
-              <Label>{t("radiusServer.failTime")}</Label>
-              <Input value={failTime} onChange={(e) => setFailTime(e.target.value)} placeholder="60" />
-            </div>
+            <NumberField
+              id="l2tp-srv-priority"
+              label={t("priority")}
+              value={draft.priority}
+              onChange={(priority) => update({ priority })}
+              range={L2TP_RANGES.radiusPriority}
+            />
+            <NumberField
+              id="l2tp-srv-fail-time"
+              label={t("radiusServer.failTime")}
+              value={draft.fail_time}
+              onChange={(fail_time) => update({ fail_time })}
+              range={L2TP_RANGES.radiusFailTime}
+            />
           </div>
           <div className="space-y-2">
             <div className="flex items-center gap-2">
-              <Checkbox id="srv-disabled" checked={disabled} onCheckedChange={(v) => setDisabled(!!v)} />
-              <Label htmlFor="srv-disabled" className="cursor-pointer">{t("shared.disabledOption")}</Label>
+              <Checkbox id="l2tp-srv-disabled" checked={draft.disabled} onCheckedChange={(v) => update({ disabled: !!v })} />
+              <Label htmlFor="l2tp-srv-disabled" className="cursor-pointer">{tc("disabled")}</Label>
             </div>
             <div className="flex items-center gap-2">
-              <Checkbox id="srv-backup" checked={backup} onCheckedChange={(v) => setBackup(!!v)} />
-              <Label htmlFor="srv-backup" className="cursor-pointer">{t("radiusServer.backupServer")}</Label>
+              <Checkbox id="l2tp-srv-backup" checked={draft.backup} onCheckedChange={(v) => update({ backup: !!v })} />
+              <Label htmlFor="l2tp-srv-backup" className="cursor-pointer">{t("radiusServer.backupServer")}</Label>
             </div>
             <div className="flex items-center gap-2">
-              <Checkbox id="srv-no-acct" checked={disableAccounting} onCheckedChange={(v) => setDisableAccounting(!!v)} />
-              <Label htmlFor="srv-no-acct" className="cursor-pointer">{t("radiusServer.disableAccounting")}</Label>
+              <Checkbox
+                id="l2tp-srv-no-acct"
+                checked={draft.disable_accounting}
+                onCheckedChange={(v) => update({ disable_accounting: !!v })}
+              />
+              <Label htmlFor="l2tp-srv-no-acct" className="cursor-pointer">{t("radiusServer.disableAccounting")}</Label>
             </div>
           </div>
-        </div>
+        </fieldset>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
           <Button onClick={handleSubmit} disabled={loading}>
-            {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{isEdit ? tc("saving") : t("radiusServer.adding")}</> : isEdit ? tc("saveChanges") : t("radiusServer.addServer")}
+            {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{isEdit ? tc("saving") : t("adding")}</> : isEdit ? tc("saveChanges") : tc("addServer")}
           </Button>
         </DialogFooter>
       </DialogContent>

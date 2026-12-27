@@ -11,13 +11,18 @@ route-map name, or an unknown redistribute source raises ValueError before the
 op is queued.
 """
 
-import ipaddress
-import re
 from typing import Any, Dict, cast
 
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.ripng.ripng import RipNgMapper
 from vyos_builders.base import BatchBuilder
+from vyos_builders.value_checks import (
+    padded_number,
+    prefix as prefix_value,
+    prefix_list_name,
+    route_map_name,
+    word,
+)
 
 # Lab syntax bounds (protocols ripng, identical on 1.4 and 1.5).
 RANGES: Dict[str, Dict[str, int]] = {
@@ -27,63 +32,27 @@ RANGES: Dict[str, Dict[str, int]] = {
     "timer": {"min": 5, "max": 2147483647},
 }
 
-# ASCII: a Unicode digit (٣, ３０) is not a number the lab takes.
-_DECIMAL = re.compile(r"\d{1,10}", re.ASCII)
-# Prefix length as the lab takes it: no leading zero (/032 is rejected).
-_PREFIX_LENGTH = re.compile(r"0|[1-9]\d{0,2}", re.ASCII)
-# route-map and redistribute <proto> route-map node.def syntax.
-_ROUTE_MAP_NAME = re.compile(r"[-_a-zA-Z0-9][\w\-\.\+]*", re.ASCII)
-# distribute-list access-list takes a `policy access-list6` name. That node
-# has no name validator on the lab (free text); reject only a blank,
-# whitespace or a comma so the op still names one list.
-_ACCESS_LIST_NAME = re.compile(r"[^\s,]+")
-# distribute-list prefix-list takes a `policy prefix-list6` name, which the lab
-# limits to [-_a-zA-Z0-9]+ ("." and "+" are rejected).
-_PREFIX_LIST_NAME = re.compile(r"[-_a-zA-Z0-9]+", re.ASCII)
 
-
-def _number(key: str, value: str) -> str:
-    """value when it is a decimal inside RANGES[key], else ValueError."""
-    bounds = RANGES[key]
-    text = str(value).strip()
-    if not _DECIMAL.fullmatch(text) or not bounds["min"] <= int(text) <= bounds["max"]:
-        raise ValueError(f"{key} must be a number from {bounds['min']} to {bounds['max']}")
-    return text
+def _ranged_number(key: str, value: str) -> str:
+    return padded_number(key, str(value).strip(), RANGES[key])
 
 
 def _ipv6_prefix(value: str) -> str:
-    text = str(value).strip()
-    try:
-        address, sep, length = text.partition("/")
-        # The lab rejects a zone index (fe80::%eth0/64) and /032.
-        if not sep or "%" in address or not _PREFIX_LENGTH.fullmatch(length):
-            raise ValueError
-        # strict: the lab rejects a prefix with host bits set (2001:db8::1/48).
-        ipaddress.IPv6Network(text, strict=True)
-    except ValueError:
-        raise ValueError("prefix must be an IPv6 prefix with no host bits set") from None
-    return text
+    return prefix_value("prefix", str(value).strip(), "ipv6")
 
 
 def _route_map(value: str) -> str:
-    text = str(value).strip()
-    if not _ROUTE_MAP_NAME.fullmatch(text):
-        raise ValueError("route_map name may only contain letters, digits, hyphen, underscore, dot and plus")
-    return text
+    return route_map_name("route_map name", str(value).strip())
 
 
 def _access_list(value: str) -> str:
-    text = str(value).strip()
-    if not _ACCESS_LIST_NAME.fullmatch(text):
-        raise ValueError("access-list name must not be blank or contain whitespace or a comma")
-    return text
+    # access-list6 is a free txt tag on the lab (a comma is a valid name).
+    return word("access-list6 name", str(value).strip())
 
 
 def _prefix_list(value: str) -> str:
-    text = str(value).strip()
-    if not _PREFIX_LIST_NAME.fullmatch(text):
-        raise ValueError("prefix-list name may only contain letters, digits, hyphen and underscore")
-    return text
+    # distribute-list prefix-list takes a `policy prefix-list6` name.
+    return prefix_list_name("prefix-list name", str(value).strip())
 
 
 class RipNgBatchBuilder(BatchBuilder):
@@ -97,11 +66,6 @@ class RipNgBatchBuilder(BatchBuilder):
     @property
     def m(self) -> RipNgMapper:
         return cast(RipNgMapper, self.mappers[self.mapper_key])
-
-    def _protocol(self, protocol: str) -> str:
-        if protocol not in self.m.redistribute_protocol_list():
-            raise ValueError(f"redistribute {protocol} is not supported")
-        return protocol
 
     # ========================================================================
     # Capabilities
@@ -163,7 +127,7 @@ class RipNgBatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_default_information_originate_delete())
 
     def set_default_metric(self, value: str) -> "RipNgBatchBuilder":
-        return self.add_set(self.m.get_default_metric(_number("metric", value)))
+        return self.add_set(self.m.get_default_metric(_ranged_number("metric", value)))
 
     def delete_default_metric(self) -> "RipNgBatchBuilder":
         return self.add_delete(self.m.get_default_metric_delete())
@@ -299,41 +263,41 @@ class RipNgBatchBuilder(BatchBuilder):
     # ========================================================================
 
     def set_redistribute(self, protocol: str) -> "RipNgBatchBuilder":
-        return self.add_set(self.m.get_redistribute(self._protocol(protocol)))
+        return self.add_set(self.m.get_redistribute(protocol))
 
     def set_redistribute_metric(self, protocol: str, value: str) -> "RipNgBatchBuilder":
-        return self.add_set(self.m.get_redistribute_metric(self._protocol(protocol), _number("metric", value)))
+        return self.add_set(self.m.get_redistribute_metric(protocol, _ranged_number("metric", value)))
 
     def delete_redistribute_metric(self, protocol: str) -> "RipNgBatchBuilder":
-        return self.add_delete(self.m.get_redistribute_metric_delete(self._protocol(protocol)))
+        return self.add_delete(self.m.get_redistribute_metric_delete(protocol))
 
     def set_redistribute_route_map(self, protocol: str, value: str) -> "RipNgBatchBuilder":
-        return self.add_set(self.m.get_redistribute_route_map(self._protocol(protocol), _route_map(value)))
+        return self.add_set(self.m.get_redistribute_route_map(protocol, _route_map(value)))
 
     def delete_redistribute_route_map(self, protocol: str) -> "RipNgBatchBuilder":
-        return self.add_delete(self.m.get_redistribute_route_map_delete(self._protocol(protocol)))
+        return self.add_delete(self.m.get_redistribute_route_map_delete(protocol))
 
     def delete_redistribute(self, protocol: str) -> "RipNgBatchBuilder":
-        return self.add_delete(self.m.get_redistribute_delete(self._protocol(protocol)))
+        return self.add_delete(self.m.get_redistribute_delete(protocol))
 
     # ========================================================================
     # Timers
     # ========================================================================
 
     def set_timers_update(self, value: str) -> "RipNgBatchBuilder":
-        return self.add_set(self.m.get_timers_update(_number("timer", value)))
+        return self.add_set(self.m.get_timers_update(_ranged_number("timer", value)))
 
     def delete_timers_update(self) -> "RipNgBatchBuilder":
         return self.add_delete(self.m.get_timers_update_delete())
 
     def set_timers_timeout(self, value: str) -> "RipNgBatchBuilder":
-        return self.add_set(self.m.get_timers_timeout(_number("timer", value)))
+        return self.add_set(self.m.get_timers_timeout(_ranged_number("timer", value)))
 
     def delete_timers_timeout(self) -> "RipNgBatchBuilder":
         return self.add_delete(self.m.get_timers_timeout_delete())
 
     def set_timers_garbage_collection(self, value: str) -> "RipNgBatchBuilder":
-        return self.add_set(self.m.get_timers_garbage_collection(_number("timer", value)))
+        return self.add_set(self.m.get_timers_garbage_collection(_ranged_number("timer", value)))
 
     def delete_timers_garbage_collection(self) -> "RipNgBatchBuilder":
         return self.add_delete(self.m.get_timers_garbage_collection_delete())

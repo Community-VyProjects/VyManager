@@ -6,8 +6,10 @@ import Image from "next/image";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { LanguageSelector } from "@/components/ui/language-selector";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
@@ -18,15 +20,44 @@ import {
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Loader2, AlertCircle, CheckCircle2, Building2, Server, User } from "lucide-react";
+import { Loader2, CheckCircle2, Building2, Server, User } from "lucide-react";
 import { signUp, signIn } from "@/lib/auth-client";
 import { sessionService } from "@/lib/api/session";
-import { ApiError } from "@/lib/types/api";
+import { answeredMessage } from "@/lib/api-error";
 import { postLoginPath } from "@/lib/appliance";
 import { BackupRestoreModal } from "@/components/session/BackupRestoreModal";
+import { HttpWarning } from "@/components/sites/HttpWarning";
+import { PrepareRouterBlock } from "@/components/sites/PrepareRouterBlock";
+import { RouterAccessPanel } from "@/components/sites/RouterAccessPanel";
+import { accountEmailValid, PASSWORD_BOUNDS } from "@/lib/account-rules";
+import {
+  NOTHING_CREATED,
+  runSetup,
+  signUpRefusalKey,
+  type SetupProgress,
+} from "@/lib/onboarding-setup";
+import {
+  buildInstanceCreate,
+  buildSiteCreate,
+  emptyInstanceDraft,
+  emptySiteDraft,
+  generateApiKey,
+  httpConfirmProblem,
+  httpConfirmedFor,
+  httpConfirmedHostAfter,
+  httpConfirmRequired,
+  httpWarningShown,
+  INSTANCE_RANGES,
+  validateNewInstance,
+  validateSiteDraft,
+  type GeneratedApiKey,
+  type InstanceDraft,
+  type SiteDraft,
+} from "@/components/sites/sites-form";
 
 export default function OnboardingPage() {
   const t = useTranslations("onboarding");
+  const ts = useTranslations("sites");
   const router = useRouter();
   const [step, setStep] = useState(1);
   const [restoreOpen, setRestoreOpen] = useState(false);
@@ -35,27 +66,27 @@ export default function OnboardingPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isCheckingAccess, setIsCheckingAccess] = useState(true);
   const [appliance, setAppliance] = useState(false);
+  // What an earlier attempt already created: a retry continues from there, and those steps are closed.
+  const [created, setCreated] = useState<SetupProgress>(NOTHING_CREATED);
+  // The instance the setup created: its router's setup is the last step, before the dashboard.
+  const [addedInstanceId, setAddedInstanceId] = useState<string | null>(null);
 
   // SECURITY: Check if onboarding is actually needed
   // Prevent access to onboarding page if users already exist
   useEffect(() => {
     const checkOnboardingAccess = async () => {
       try {
-        console.log("[OnboardingPage] Checking if onboarding is needed...");
         const data = await sessionService.getOnboardingStatus();
 
         if (!data.needs_onboarding) {
-          console.log("[OnboardingPage] Onboarding not needed - redirecting to login");
           router.push("/login");
           return;
         }
         setAppliance(data.appliance === true);
 
         // Onboarding is allowed - show the form
-        console.log("[OnboardingPage] Onboarding needed - showing form");
         setIsCheckingAccess(false);
-      } catch (err) {
-        console.error("[OnboardingPage] Error checking onboarding access:", err);
+      } catch {
         router.push("/login");
       }
     };
@@ -72,22 +103,19 @@ export default function OnboardingPage() {
   });
 
   // Step 2: Site
-  const [siteData, setSiteData] = useState({
-    name: "",
-    description: "",
-  });
+  const [siteData, setSiteData] = useState<SiteDraft>(emptySiteDraft);
 
-  // Step 3: Instance
-  const [instanceData, setInstanceData] = useState({
-    name: "",
-    description: "",
-    host: "",
-    port: 443,
-    apiKey: "",
-    vyosVersion: "1.5",
-    protocol: "https",
-    verifySsl: false,
-  });
+  // Step 3: Instance, the draft the instance dialog edits
+  const [instanceData, setInstanceData] = useState<InstanceDraft>(emptyInstanceDraft);
+  // The key "Prepare the router" generated last, and the host the plain-HTTP warning was confirmed for.
+  const [generated, setGenerated] = useState<GeneratedApiKey | null>(null);
+  const [httpConfirmedHost, setHttpConfirmedHost] = useState<string | null>(null);
+  const httpConfirmed = httpConfirmedFor(httpConfirmedHost, instanceData);
+
+  const fillGeneratedKey = (next: GeneratedApiKey) => {
+    setGenerated(next);
+    setInstanceData((data) => ({ ...data, apiKey: next.key }));
+  };
 
   const handleStep1 = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -99,8 +127,13 @@ export default function OnboardingPage() {
       return;
     }
 
-    if (adminData.password.length < 8) {
-      setError(t("errors.passwordTooShort"));
+    if (adminData.password.length < PASSWORD_BOUNDS.min) {
+      setError(t("errors.passwordTooShort", PASSWORD_BOUNDS));
+      return;
+    }
+
+    if (adminData.password.length > PASSWORD_BOUNDS.max) {
+      setError(t("errors.passwordTooLong", PASSWORD_BOUNDS));
       return;
     }
 
@@ -109,17 +142,17 @@ export default function OnboardingPage() {
       return;
     }
 
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(adminData.email)) {
+    if (!accountEmailValid(adminData.email)) {
       setError(t("errors.invalidEmail"));
       return;
     }
 
-    // Just move to next step - don't create user yet
+    // An appliance has no site or instance step: the account is all there is to create.
     if (appliance) {
       await completeOnboarding(false);
       return;
     }
+    // Just move to next step - don't create user yet
     setStep(2);
   };
 
@@ -128,12 +161,14 @@ export default function OnboardingPage() {
     setError("");
 
     // Validation only - don't create anything yet
-    if (!siteData.name.trim()) {
-      setError(t("errors.siteNameRequired"));
+    const siteIssue = validateSiteDraft(siteData);
+    if (siteIssue) {
+      setError(ts(`validation.${siteIssue.problem}`, siteIssue.params));
       return;
     }
 
-    // Just move to next step - don't create site yet
+    // Just move to next step - don't create site yet. The instance step starts with a generated API key.
+    if (!instanceData.apiKey) fillGeneratedKey(generateApiKey());
     setStep(3);
   };
 
@@ -141,9 +176,10 @@ export default function OnboardingPage() {
     e.preventDefault();
     setError("");
 
-    // Validate instance data
-    if (!instanceData.name.trim() || !instanceData.host.trim() || !instanceData.apiKey.trim()) {
-      setError(t("errors.instanceFieldsRequired"));
+    // The site does not exist yet, so the checks are the ones that do not read it.
+    const issue = validateNewInstance(instanceData) ?? httpConfirmProblem(instanceData, httpConfirmed);
+    if (issue) {
+      setError(ts(`validation.${issue.problem}`, issue.params));
       return;
     }
 
@@ -155,92 +191,52 @@ export default function OnboardingPage() {
     await completeOnboarding(false);
   };
 
+  const openApp = () => {
+    router.push(postLoginPath(appliance));
+    router.refresh();
+  };
+
   const completeOnboarding = async (withInstance: boolean) => {
     setLoading(true);
     setIsSubmitting(true); // Prevent going back once submission starts
+    const added: { instanceId: string | null } = { instanceId: null };
 
     try {
-      // SECURITY: Re-check onboarding status before creating account
-      // Prevents race condition if someone else completed onboarding while form was open
-      console.log("[Onboarding] Validating onboarding is still needed...");
-      const statusData = await sessionService.getOnboardingStatus();
-      if (!statusData.needs_onboarding) {
-        setError(t("errors.alreadyCompleted"));
-        setLoading(false);
+      const refusal = await runSetup(
+        created,
+        { site: !appliance, instance: withInstance },
+        {
+          // SECURITY: Re-check onboarding status before creating the account.
+          needsOnboarding: async () => (await sessionService.getOnboardingStatus()).needs_onboarding,
+          // The first user is created as ADMIN atomically (Better Auth user.create.before hook).
+          signUp: async () => {
+            const result = await signUp.email({
+              email: adminData.email,
+              password: adminData.password,
+              name: adminData.name.trim(),
+            });
+            return result.error ? signUpRefusalKey(result.error) : null;
+          },
+          signIn: async () => {
+            const result = await signIn.email({ email: adminData.email, password: adminData.password });
+            if (result.error) return false;
+            // Wait a moment for session cookie to be fully set
+            await new Promise((resolve) => setTimeout(resolve, 500));
+            return true;
+          },
+          createSite: async () => (await sessionService.createSite(buildSiteCreate(siteData))).id,
+          createInstance: async (siteId) => {
+            added.instanceId = (await sessionService.createInstance(buildInstanceCreate(instanceData, siteId))).id;
+          },
+        },
+        setCreated,
+      );
+
+      if (refusal) {
+        setError(t(`errors.${refusal.key}`, PASSWORD_BOUNDS));
         setIsSubmitting(false);
-        setTimeout(() => router.push("/login"), 2000);
+        if (refusal.key === "alreadyCompleted") setTimeout(() => router.push("/login"), 2000);
         return;
-      }
-
-      // Step 1: Create admin account
-      console.log("[Onboarding] Step 1/3: Creating admin account...");
-      const signUpResult = await signUp.email({
-        email: adminData.email,
-        password: adminData.password,
-        name: adminData.name,
-      });
-
-      if (signUpResult.error) {
-        setError(signUpResult.error.message || t("errors.createAccountFailed"));
-        setLoading(false);
-        setIsSubmitting(false);
-        return;
-      }
-
-      console.log("[Onboarding] ✓ Admin account created");
-
-      // Step 1.5: Sign in the newly created user to establish session
-      console.log("[Onboarding] Signing in...");
-      const signInResult = await signIn.email({
-        email: adminData.email,
-        password: adminData.password,
-      });
-
-      if (signInResult.error) {
-        setError(t("errors.signInFailed"));
-        setLoading(false);
-        setIsSubmitting(false);
-        return;
-      }
-
-      console.log("[Onboarding] ✓ Session established");
-
-      // Wait a moment for session cookie to be fully set
-      await new Promise((resolve) => setTimeout(resolve, 500));
-
-      // The first user is created as ADMIN atomically (Better Auth
-      // user.create.before hook), so there is no separate promotion step.
-
-      if (!appliance) {
-      // Step 2: Create site
-      console.log("[Onboarding] Step 2/3: Creating site...");
-      const createdSite = await sessionService.createSite({
-        name: siteData.name,
-        description: siteData.description || undefined,
-      });
-
-      console.log("[Onboarding] ✓ Site created");
-
-      if (withInstance) {
-        // Step 3: Create instance
-        console.log("[Onboarding] Step 3/3: Creating VyOS instance...");
-        await sessionService.createInstance({
-          site_id: createdSite.id,
-          name: instanceData.name,
-          description: instanceData.description || undefined,
-          host: instanceData.host,
-          port: instanceData.port,
-          api_key: instanceData.apiKey,
-          vyos_version: instanceData.vyosVersion,
-          protocol: instanceData.protocol,
-          verify_ssl: instanceData.verifySsl,
-          is_active: true,
-        });
-
-        console.log("[Onboarding] ✓ Instance created");
-      } else {
-        console.log("[Onboarding] Instance step skipped - add a router later in Site Manager");
-      }
       }
 
       if (appliance) {
@@ -251,11 +247,14 @@ export default function OnboardingPage() {
         }
       }
 
-      router.push(postLoginPath(appliance));
-      router.refresh();
+      if (added.instanceId !== null) {
+        setAddedInstanceId(added.instanceId);
+        setStep(4);
+        return;
+      }
+      openApp();
     } catch (err) {
-      console.error("[Onboarding] Error:", err);
-      setError((err as ApiError).message || t("errors.setupFailed"));
+      setError(answeredMessage(err, t("errors.setupFailed")));
       setIsSubmitting(false); // Allow user to go back and fix issues
     } finally {
       setLoading(false);
@@ -312,19 +311,16 @@ export default function OnboardingPage() {
               </div>
               <div className={`h-1 w-16 ${step >= 3 ? "bg-primary" : "bg-muted"}`} />
               <div className={`flex items-center justify-center h-10 w-10 rounded-full ${step >= 3 ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}>
-                <Server className="h-5 w-5" />
+                {/* The router's setup that follows belongs to the instance step: it shows as done meanwhile. */}
+                {step > 3 ? <CheckCircle2 className="h-5 w-5" /> : <Server className="h-5 w-5" />}
               </div>
             </div>
           </div>
           )}
 
-          {/* Error Display */}
           {error && (
-            <div className="mb-6 rounded-lg border border-destructive/20 bg-destructive/10 p-3">
-              <div className="flex items-start gap-2">
-                <AlertCircle className="h-5 w-5 text-destructive flex-shrink-0 mt-0.5" />
-                <p className="text-sm text-destructive">{error}</p>
-              </div>
+            <div className="mb-6">
+              <FormErrorLine message={error} />
             </div>
           )}
 
@@ -338,6 +334,7 @@ export default function OnboardingPage() {
                 </p>
               </div>
 
+              <fieldset disabled={loading || created.account} className="space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="name">{t("admin.fullName")}</Label>
                 <Input
@@ -366,13 +363,14 @@ export default function OnboardingPage() {
                 <Input
                   id="password"
                   type="password"
+                  autoComplete="new-password"
                   value={adminData.password}
                   onChange={(e) => setAdminData({ ...adminData, password: e.target.value })}
                   placeholder="••••••••"
                   required
                 />
                 <p className="text-xs text-muted-foreground">
-                  {t("admin.passwordHint")}
+                  {t("admin.passwordHint", PASSWORD_BOUNDS)}
                 </p>
               </div>
 
@@ -381,12 +379,14 @@ export default function OnboardingPage() {
                 <Input
                   id="confirmPassword"
                   type="password"
+                  autoComplete="new-password"
                   value={adminData.confirmPassword}
                   onChange={(e) => setAdminData({ ...adminData, confirmPassword: e.target.value })}
                   placeholder="••••••••"
                   required
                 />
               </div>
+              </fieldset>
 
               <Button type="submit" className="w-full" disabled={loading}>
                 {loading ? (
@@ -426,6 +426,7 @@ export default function OnboardingPage() {
                 </p>
               </div>
 
+              <fieldset disabled={loading || created.siteId !== null} className="space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="siteName">{t("site.name")}</Label>
                 <Input
@@ -447,6 +448,7 @@ export default function OnboardingPage() {
                   rows={3}
                 />
               </div>
+              </fieldset>
 
               <div className="flex gap-3 mt-6">
                 <Button
@@ -454,7 +456,7 @@ export default function OnboardingPage() {
                   variant="outline"
                   onClick={() => setStep(1)}
                   className="flex-1"
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || created.account}
                 >
                   {t("back")}
                 </Button>
@@ -482,6 +484,7 @@ export default function OnboardingPage() {
                 </p>
               </div>
 
+              <fieldset disabled={loading || isSubmitting} className="min-w-0">
               <Tabs defaultValue="basic">
                 <TabsList className="grid w-full grid-cols-2">
                   <TabsTrigger value="basic">{t("instance.basicTab")}</TabsTrigger>
@@ -557,34 +560,46 @@ export default function OnboardingPage() {
                       </Select>
                     </div>
 
-                    <div className="space-y-2">
-                      <Label htmlFor="port">{t("instance.port")}</Label>
-                      <Input
-                        id="port"
-                        type="number"
-                        value={instanceData.port}
-                        onChange={(e) => setInstanceData({ ...instanceData, port: parseInt(e.target.value) })}
-                        placeholder="443"
-                      />
-                    </div>
+                    <NumberField
+                      id="port"
+                      label={t("instance.port")}
+                      value={instanceData.port}
+                      onChange={(port) => setInstanceData({ ...instanceData, port })}
+                      range={INSTANCE_RANGES.port}
+                    />
                   </div>
+
+                  {httpWarningShown(instanceData) && (
+                    <HttpWarning
+                      confirmRequired={httpConfirmRequired(instanceData)}
+                      confirmed={httpConfirmed}
+                      onConfirmedChange={(ticked) => setHttpConfirmedHost(httpConfirmedHostAfter(ticked, instanceData))}
+                      disabled={loading || isSubmitting}
+                    />
+                  )}
 
                   <div className="space-y-2">
                     <Label htmlFor="apiKey">{t("instance.apiKey")}</Label>
                     <Input
                       id="apiKey"
                       type="password"
+                      autoComplete="new-password"
                       value={instanceData.apiKey}
                       onChange={(e) => setInstanceData({ ...instanceData, apiKey: e.target.value })}
                       placeholder={t("instance.apiKeyPlaceholder")}
                       required
                     />
-                    <p className="text-xs text-muted-foreground">
-                      {t("instance.apiKeyHint", { command: "set service https api keys id KEY key VALUE" })}
-                    </p>
                   </div>
+
+                  <PrepareRouterBlock
+                    vyosVersion={instanceData.vyosVersion}
+                    apiKey={instanceData.apiKey}
+                    generated={generated}
+                    onGenerate={fillGeneratedKey}
+                  />
                 </TabsContent>
               </Tabs>
+              </fieldset>
 
               <div className="flex gap-3 mt-6">
                 <Button
@@ -592,7 +607,7 @@ export default function OnboardingPage() {
                   variant="outline"
                   onClick={() => setStep(2)}
                   className="flex-1"
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || created.siteId !== null}
                 >
                   {t("back")}
                 </Button>
@@ -623,6 +638,23 @@ export default function OnboardingPage() {
                 </p>
               </div>
             </form>
+          )}
+
+          {/* Step 4: Set up the added instance's router */}
+          {step === 4 && addedInstanceId !== null && (
+            <div className="space-y-4">
+              <div className="text-center mb-6">
+                <h3 className="text-xl font-semibold mb-2">{ts("routerAccess.title")}</h3>
+                <p className="text-sm text-muted-foreground">
+                  {ts("routerAccess.addedDescription", { name: instanceData.name.trim() })}
+                </p>
+              </div>
+              <RouterAccessPanel
+                instanceId={addedInstanceId}
+                instanceName={instanceData.name.trim()}
+                onClose={openApp}
+              />
+            </div>
           )}
         </CardContent>
       </Card>

@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  isRpkiCacheAddress,
   rpkiCacheFields,
   rpkiCacheOps,
   rpkiCacheProblem,
   rpkiDeleteOps,
+  rpkiDeleteSubjectPresent,
   rpkiTimerFields,
   rpkiTimerOps,
   rpkiTimerProblem,
@@ -177,7 +177,7 @@ describe("rpkiCacheProblem", () => {
       assert.deepEqual(rpkiCacheProblem(fields({ ...ok, address }), null, servers, V15), { key: "addressInvalid" }, address);
     }
     for (const address of ["2001:db8::1", "rpki.example.com", "192.0.2.77"]) {
-      assert.equal(isRpkiCacheAddress(address), true, address);
+      assert.equal(rpkiCacheProblem(fields({ ...ok, address }), null, servers, V15), null, address);
     }
   });
 
@@ -186,6 +186,15 @@ describe("rpkiCacheProblem", () => {
       key: "addressExists",
       name: "192.0.2.1",
     });
+  });
+
+  it("compares IPv6 addresses however they are written", () => {
+    const v6 = [...servers, { ...PLAIN, address: "2001:db8::7", preference: 9 }];
+    assert.deepEqual(rpkiCacheProblem(fields({ ...ok, address: "2001:DB8:0::0007" }), null, v6, V15), {
+      key: "addressExists",
+      name: "2001:db8::7",
+    });
+    assert.equal(rpkiCacheProblem(fields({ ...ok, address: "2001:db8::8" }), null, v6, V15), null);
   });
 
   it("requires port and preference, inside the served ranges", () => {
@@ -331,5 +340,14 @@ describe("batchConfigure", () => {
     } finally {
       apiClient.post = original;
     }
+  });
+});
+
+describe("rpki page deletes", () => {
+  it("keep the confirm only while the loaded config holds the subject", () => {
+    assert.equal(rpkiDeleteSubjectPresent(config(), { kind: "cache", name: PLAIN.address }), true);
+    assert.equal(rpkiDeleteSubjectPresent(config(), { kind: "cache", name: "gone" }), false);
+    assert.equal(rpkiDeleteSubjectPresent(config(), { kind: "all", name: "" }), true);
+    assert.equal(rpkiDeleteSubjectPresent(config({ configured: false, cache_servers: [] }), { kind: "all", name: "" }), false);
   });
 });

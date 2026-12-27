@@ -1,5 +1,7 @@
 import { apiClient } from "./client";
-import type { ApiError } from "../types/api";
+import { throwIfFailed } from "@/lib/api-error";
+import type { IsisFeatureFlags } from "../isis-feature-flags";
+import type { NumberRange } from "../validators/number-range";
 import {
   isisCreateInterfaceOps,
   isisDefaultInfoOps,
@@ -242,25 +244,24 @@ export interface IsisLspTimerDefaults {
 
 export interface IsisCapabilities {
   version: string;
-  features: {
-    interface_fast_reroute: IsisFeature;
-    srv6: IsisFeature;
-    te_export: IsisFeature;
+  /** One entry per gate of isis-feature-flags.ts (``ldp_sync`` is off below a VRF), plus redistribute. */
+  features: Record<keyof IsisFeatureFlags, IsisFeature> & {
+    redistribute: IsisFeature & { protocols: { ipv4: string[]; ipv6: string[] } };
   };
-  lsp_refresh_interval: { min: number; max: number };
+  lsp_refresh_interval: NumberRange;
   /** FRR defaults of the LSP timers (the same on both versions). */
   lsp_timer_defaults: IsisLspTimerDefaults;
   /** Whether verify cross-checks the LSP timers (1.5 only). */
   lsp_timer_checks: boolean;
   area_password_modes: string[];
   domain_password_modes: string[];
+  level_values: string[];
+  circuit_type_values: string[];
+  metric_style_values: string[];
+  topology_values: string[];
   srv6_node_msd_types: string[];
   lfa_priority_limit_values: string[];
   lfa_tiebreaker_values: string[];
-  redistribute_protocols: {
-    ipv4: string[];
-    ipv6: string[];
-  };
   instance_name?: string | null;
   instance_id?: string | number | null;
 }
@@ -271,16 +272,27 @@ export interface IsisCapabilities {
 
 const NO_CHANGES: VyOSResponse = { success: true, data: null };
 
-class IsisService {
+/** Posts one non-empty batch and returns the commit result. */
+type IsisBatchSender = (operations: BatchOperation[]) => Promise<VyOSResponse>;
+
+const sendGlobalBatch: IsisBatchSender = (operations) =>
+  apiClient.post<VyOSResponse>("/vyos/isis/batch", { operations });
+
+/**
+ * The saves alone. A service with its own sender (a VRF) is handed out as
+ * this type: its two reads are the global routes.
+ */
+export type IsisWriteService = Omit<IsisService, "getConfig" | "getCapabilities">;
+
+export class IsisService {
+  /** ``send`` is the global batch route unless a VRF passes its own (vrfService.isis). */
+  constructor(private readonly send: IsisBatchSender = sendGlobalBatch) {}
+
   /** Skips an empty batch; a rejected commit throws the device error. */
   async batchConfigure(operations: BatchOperation[]): Promise<VyOSResponse> {
     if (operations.length === 0) return NO_CHANGES;
-    const result = await apiClient.post<VyOSResponse>("/vyos/isis/batch", { operations });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
-    return result;
+    const result = await this.send(operations);
+    return throwIfFailed(result);
   }
 
   async getCapabilities(): Promise<IsisCapabilities> {
@@ -408,8 +420,8 @@ class IsisService {
     return this.batchConfigure(isisPriorityLimitRemoveOps(existing, entry));
   }
 
-  async addFrrTiebreaker(tbType: string, index: string, level: string): Promise<VyOSResponse> {
-    return this.batchConfigure(isisTiebreakerOps("set", tbType, index, level));
+  async addFrrTiebreaker(existing: IsisFrrTiebreaker[], tbType: string, index: string, level: string): Promise<VyOSResponse> {
+    return this.batchConfigure(isisTiebreakerOps("set", tbType, index, level, existing));
   }
 
   /** Removes one chip; the last level (or a bare leftover) deletes the parent node. */

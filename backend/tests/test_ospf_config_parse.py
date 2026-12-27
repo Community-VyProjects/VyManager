@@ -100,7 +100,12 @@ def _tree():
 
 
 def test_empty_tree_leaves_absent_flags_unset():
-    assert get_ospf_mapper("1.5").parse_config({}) == {}
+    absent = get_ospf_mapper("1.5").parse_config({})
+    # The same shape as a configured tree, so a host (a VRF) can show the screen empty.
+    assert absent["configured"] is False
+    assert absent["areas"] == [] and absent["interfaces"] == [] and absent["redistribute"] == []
+    assert absent["ldp_sync"] is False and absent["log_adjacency_changes"] is False
+    assert set(absent) == set(get_ospf_mapper("1.5").parse_config(_tree()))
     empty_node = get_ospf_mapper("1.4").parse_config({"protocols": {"ospf": {}}})
     assert empty_node["configured"] is True
     assert empty_node["areas"] == [] and empty_node["interfaces"] == []
@@ -188,6 +193,7 @@ def test_parse_nested_ospf_config():
     assert parsed["log_adjacency_changes_detail"] is True
     assert parsed["passive_interface_default"] is True
     assert parsed["maximum_paths"] == 4
+    assert parsed["ldp_sync"] is True
     assert parsed["ldp_sync_holddown"] == 15
     assert parsed["refresh_timers"] == 10
     assert parsed["aggregation_timer"] == 5
@@ -265,3 +271,14 @@ def test_null_authentication_parses_by_key_membership():
         "plaintext_password": None,
         "null": True,
     }
+
+
+def test_bare_ldp_sync_parses_by_key_membership():
+    """A bare router-level `ldp-sync` node commits globally and comes back as {}."""
+    from routers.ospf.ospf import OspfConfig
+
+    parsed = get_ospf_mapper("1.4").parse_config({"protocols": {"ospf": {"ldp-sync": {}}}})
+    assert parsed["ldp_sync"] is True
+    assert parsed["ldp_sync_holddown"] is None
+    assert OspfConfig(**parsed).ldp_sync is True
+    assert get_ospf_mapper("1.4").parse_config({"protocols": {"ospf": {}}})["ldp_sync"] is False

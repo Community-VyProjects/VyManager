@@ -39,7 +39,6 @@
     "restartConfirm": "要重启容器 {name} 吗？",
     "deleteImageConfirm": "要删除容器 {name} 使用的镜像 {image} 吗？重新拉取该镜像之前，容器无法启动。",
     "updateStackConfirm": "要拉取最新的 VyManager 镜像并重启组件栈吗？更新期间此页面可能会断开连接。",
-    "apply": "确定",
     "viewLogs": "查看日志",
     "logsTitle": "日志 — {name}",
     "updateInProgress": "正在更新...",

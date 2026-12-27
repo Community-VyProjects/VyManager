@@ -21,12 +21,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import type { Ospfv3Interface, Ospfv3Capabilities, Ospfv3RangeKey } from "@/lib/api/ospfv3";
-import { ospfv3Int, ospfv3InterfaceProblem, ospfv3ProblemArgs, ospfv3Range } from "@/lib/api/ospfv3-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { ospfv3InterfaceProblem, ospfv3ProblemArgs, ospfv3Range } from "@/lib/api/ospfv3-save-ops";
+import { parseWhole } from "@/lib/validators/number-range";
+import { isRefused } from "@/lib/refused-reads";
+import { caughtMessage } from "@/lib/api-error";
 import { showService, InterfaceName } from "@/lib/api/show";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { useTranslations } from "next-intl";
@@ -42,10 +44,13 @@ interface Ospfv3InterfaceModalProps {
   areaIds: string[];
   /** Interfaces already under protocols ospfv3; Add does not offer them. */
   configuredInterfaces: string[];
+  /** When set (a VRF), Add offers only these interfaces: the VRF's members. */
+  memberInterfaces?: string[];
 }
 
 const toText = (value: number | string | null | undefined) => (value == null ? "" : String(value));
 
+/** Seeded from props on mount; the page remounts it with a new key on every open. */
 export function Ospfv3InterfaceModal({
   open,
   onOpenChange,
@@ -55,58 +60,44 @@ export function Ospfv3InterfaceModal({
   bfdProfileNames,
   areaIds,
   configuredInterfaces,
+  memberInterfaces,
 }: Ospfv3InterfaceModalProps) {
   const t = useTranslations("ospfv3");
   const tc = useTranslations("common");
   const isEditMode = !!existingInterface;
   const networkTypes = capabilities?.features?.interfaces?.network_types || [];
 
-  const [name, setName] = useState("");
-  const [area, setArea] = useState("");
-  const [cost, setCost] = useState("");
-  const [priority, setPriority] = useState("");
-  const [helloInterval, setHelloInterval] = useState("");
-  const [deadInterval, setDeadInterval] = useState("");
-  const [retransmitInterval, setRetransmitInterval] = useState("");
-  const [transmitDelay, setTransmitDelay] = useState("");
-  const [network, setNetwork] = useState("");
-  const [passive, setPassive] = useState(false);
-  const [bfd, setBfd] = useState(false);
-  const [bfdProfile, setBfdProfile] = useState("");
-  const [mtuIgnore, setMtuIgnore] = useState(false);
-  const [ifmtu, setIfmtu] = useState("");
-  const [instanceId, setInstanceId] = useState("");
+  const [name, setName] = useState(existingInterface?.name ?? "");
+  const [area, setArea] = useState(existingInterface?.area ?? "");
+  const [cost, setCost] = useState(toText(existingInterface?.cost));
+  const [priority, setPriority] = useState(toText(existingInterface?.priority));
+  const [helloInterval, setHelloInterval] = useState(toText(existingInterface?.hello_interval));
+  const [deadInterval, setDeadInterval] = useState(toText(existingInterface?.dead_interval));
+  const [retransmitInterval, setRetransmitInterval] = useState(toText(existingInterface?.retransmit_interval));
+  const [transmitDelay, setTransmitDelay] = useState(toText(existingInterface?.transmit_delay));
+  const [network, setNetwork] = useState(existingInterface?.network ?? "");
+  const [passive, setPassive] = useState(existingInterface?.passive ?? false);
+  const [bfd, setBfd] = useState(existingInterface?.bfd ?? false);
+  const [bfdProfile, setBfdProfile] = useState(existingInterface?.bfd_profile ?? "");
+  const [mtuIgnore, setMtuIgnore] = useState(existingInterface?.mtu_ignore ?? false);
+  const [ifmtu, setIfmtu] = useState(toText(existingInterface?.ifmtu));
+  const [instanceId, setInstanceId] = useState(toText(existingInterface?.instance_id));
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [availableInterfaces, setAvailableInterfaces] = useState<InterfaceName[]>([]);
 
+  // The interface list loads once per open; the form fields are seeded from props above.
   useEffect(() => {
     if (!open) return;
     showService.getAllInterfaces()
       .then((response) => setAvailableInterfaces(response.interfaces))
-      .catch(() => {
+      .catch((err: unknown) => {
         setAvailableInterfaces([]);
-        setError(t("interfaceModal.loadInterfacesFailed"));
+        // A 403 leaves the picker empty: the user may not read the interface list.
+        if (!isRefused(err)) setError(t("interfaceModal.loadInterfacesFailed"));
       });
-    const src = existingInterface;
-    setName(src?.name ?? "");
-    setArea(src?.area ?? "");
-    setCost(toText(src?.cost));
-    setPriority(toText(src?.priority));
-    setHelloInterval(toText(src?.hello_interval));
-    setDeadInterval(toText(src?.dead_interval));
-    setRetransmitInterval(toText(src?.retransmit_interval));
-    setTransmitDelay(toText(src?.transmit_delay));
-    setNetwork(src?.network ?? "");
-    setPassive(src?.passive ?? false);
-    setBfd(src?.bfd ?? false);
-    setBfdProfile(src?.bfd_profile ?? "");
-    setMtuIgnore(src?.mtu_ignore ?? false);
-    setIfmtu(toText(src?.ifmtu));
-    setInstanceId(toText(src?.instance_id));
-    setError(null);
-  }, [open, existingInterface, t]);
+  }, [open, t]);
 
   const handleClose = () => onOpenChange(false);
 
@@ -118,19 +109,19 @@ export function Ospfv3InterfaceModal({
   const buildConfig = (): Ospfv3Interface => ({
     name: name.trim(),
     area: area.trim() || null,
-    cost: ospfv3Int(cost),
-    priority: ospfv3Int(priority),
-    hello_interval: ospfv3Int(helloInterval),
-    dead_interval: ospfv3Int(deadInterval),
-    retransmit_interval: ospfv3Int(retransmitInterval),
-    transmit_delay: ospfv3Int(transmitDelay),
+    cost: parseWhole(cost),
+    priority: parseWhole(priority),
+    hello_interval: parseWhole(helloInterval),
+    dead_interval: parseWhole(deadInterval),
+    retransmit_interval: parseWhole(retransmitInterval),
+    transmit_delay: parseWhole(transmitDelay),
     network: network || null,
     passive,
     bfd,
     bfd_profile: bfd ? bfdProfile || null : null,
     mtu_ignore: mtuIgnore,
-    ifmtu: ospfv3Int(ifmtu),
-    instance_id: ospfv3Int(instanceId),
+    ifmtu: parseWhole(ifmtu),
+    instance_id: parseWhole(instanceId),
   });
 
   const handleSubmit = async () => {
@@ -146,7 +137,7 @@ export function Ospfv3InterfaceModal({
       await onSubmit(config);
       handleClose();
     } catch (err: unknown) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setLoading(false);
     }
@@ -191,7 +182,7 @@ export function Ospfv3InterfaceModal({
           </DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="flex-1 min-h-0 pr-4">
+        <div className="flex-1 min-h-0 overflow-y-auto pr-4">
           <div className="space-y-6 pb-2">
             <div className="space-y-4">
               <div className="space-y-2">
@@ -205,7 +196,11 @@ export function Ospfv3InterfaceModal({
                   interfaces={
                     isEditMode
                       ? availableInterfaces
-                      : availableInterfaces.filter((i) => !configuredInterfaces.includes(i.name))
+                      : availableInterfaces.filter(
+                          (i) =>
+                            !configuredInterfaces.includes(i.name) &&
+                            (memberInterfaces === undefined || memberInterfaces.includes(i.name)),
+                        )
                   }
                 />
               </div>
@@ -307,14 +302,9 @@ export function Ospfv3InterfaceModal({
               )}
             </div>
           </div>
-        </ScrollArea>
+        </div>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={handleClose} disabled={loading}>

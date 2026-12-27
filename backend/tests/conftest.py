@@ -7,9 +7,33 @@ import commit_confirm_state
 import config_revisions
 import config_state
 import device_keys
+import session_vyos_service
 import vyos_service
 from pyvyos.core.device import VyDevice
+from utils import api_cert
 from pyvyos.core.rest_client import ApiResponse
+from tests.database_tests import fail_unmarked_database_skip, skip_reason_names_database, uses_database
+
+
+def pytest_configure(config):
+    config.addinivalue_line(
+        "markers",
+        "db: the test uses the shared database (tests/database_tests.py has the rules). Those tests "
+        "run one at a time (-m db); the rest can run on parallel workers (-m 'not db').",
+    )
+
+
+def pytest_collection_modifyitems(items):
+    for item in items:
+        reasons = [mark.kwargs.get("reason", "") for mark in item.iter_markers("skipif")]
+        if uses_database(item.path) or skip_reason_names_database(reasons):
+            item.add_marker(pytest.mark.db)
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    outcome = yield
+    fail_unmarked_database_skip(item, outcome.get_result())
 
 
 def _reset_router_state() -> None:
@@ -19,11 +43,18 @@ def _reset_router_state() -> None:
         device_keys._org_by_instance.clear()
         device_keys._write_locks.clear()
         device_keys._writes.clear()
+        device_keys._dropped.clear()
+        device_keys._changed_at.clear()
+        device_keys._changes = 0
+    session_vyos_service._session_device_registry.clear()
+    session_vyos_service._retiring.clear()
+    session_vyos_service._differing.clear()
     with commit_confirm_state._lock:
         commit_confirm_state._sessions.clear()
         commit_confirm_state._known_actions.clear()
     commit_confirm_state.detach_store()
     candidate_state.reset()
+    api_cert.reset()
     config_revisions.reset()
     with config_state._lock:
         config_state._saved_config_snapshots.clear()

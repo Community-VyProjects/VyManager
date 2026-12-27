@@ -20,9 +20,10 @@ interface CountryMultiSelectProps {
   onChange: (value: string[]) => void;
   label: string;
   id: string;
+  disabled?: boolean;
 }
 
-export function CountryMultiSelect({ value, onChange, label, id }: CountryMultiSelectProps) {
+export function CountryMultiSelect({ value, onChange, label, id, disabled = false }: CountryMultiSelectProps) {
   const t = useTranslations("firewallCommon");
   const locale = useLocale();
   const [open, setOpen] = useState(false);
@@ -62,6 +63,7 @@ export function CountryMultiSelect({ value, onChange, label, id }: CountryMultiS
             aria-expanded={open}
             className="w-full justify-between font-normal"
             id={id}
+            disabled={disabled}
           >
             <span className="truncate">
               {normalizedValue.length === 0
@@ -115,14 +117,16 @@ export function CountryMultiSelect({ value, onChange, label, id }: CountryMultiS
           {normalizedValue.map((code) => (
             <Badge key={code} variant="secondary" className="text-xs">
               {getCountryName(code)} ({code})
-              <button
-                type="button"
-                aria-label={t("countrySelect.remove", { country: getCountryName(code) })}
-                onClick={() => removeCountry(code)}
-                className="ml-1 rounded-full hover:bg-muted"
-              >
-                <X className="h-3 w-3" />
-              </button>
+              {!disabled && (
+                <button
+                  type="button"
+                  aria-label={t("countrySelect.remove", { country: getCountryName(code) })}
+                  onClick={() => removeCountry(code)}
+                  className="ml-1 rounded-full hover:bg-muted"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
             </Badge>
           ))}
         </div>

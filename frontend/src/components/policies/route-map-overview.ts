@@ -16,7 +16,7 @@ export interface RouteMapOverviewBadge {
   value: string;
 }
 
-export const ROUTE_MAP_MATCH_OVERVIEW_FIELDS: {
+const ROUTE_MAP_MATCH_OVERVIEW_FIELDS: {
   key: keyof MatchConditions;
   label: RouteMapOverviewLabel;
 }[] = [

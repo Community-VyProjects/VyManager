@@ -1,12 +1,14 @@
 // OAuth provider configuration API service
 
+import { apiClient } from "./client";
+
 export interface OAuthProviderConfig {
   id: string;
   providerId: string;
   displayName: string;
   enabled: boolean;
   clientId: string;
-  clientSecret?: string; // only returned on single-item GET
+  clientSecret?: string; // the single-item GET returns it; no screen reads it
   discoveryUrl?: string | null;
   authorizationUrl?: string | null;
   tokenUrl?: string | null;
@@ -38,7 +40,7 @@ export interface SaveProviderInput {
 export interface UpdateProviderInput {
   displayName?: string;
   clientId?: string;
-  clientSecret?: string; // omit to keep existing
+  clientSecret?: string; // omitted or empty keeps the stored one
   enabled?: boolean;
   discoveryUrl?: string;
   authorizationUrl?: string;
@@ -87,109 +89,67 @@ export interface SaveRoleMappingInput {
   priority?: number;
 }
 
+/** The path of one provider under the backend's `/oauth-config`. */
+const providerPath = (providerId: string) => `/oauth-config/${encodeURIComponent(providerId)}`;
+
+/**
+ * Reads and writes go through the API client, so a failure has the one shape every other client
+ * passes on and `answeredMessage` shows the backend's own text. In the browser the client
+ * calls `/api/oauth-config`, the Next route that forwards to the backend and drops better-auth's
+ * provider cache after a write.
+ */
 class OAuthConfigService {
-  private async request<T>(
-    path: string,
-    options?: RequestInit
-  ): Promise<T> {
-    const res = await fetch(path, {
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      ...options,
-    });
-
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      throw new Error(body.error || `Request failed: ${res.status}`);
-    }
-
-    return res.json() as Promise<T>;
-  }
-
   async listProviders(): Promise<OAuthProviderConfig[]> {
-    const data = await this.request<{ providers: OAuthProviderConfig[] }>(
-      "/api/oauth-config"
-    );
+    const data = await apiClient.get<{ providers: OAuthProviderConfig[] }>("/oauth-config");
     return data.providers;
   }
 
   async getProvider(providerId: string): Promise<OAuthProviderConfig> {
-    const data = await this.request<{ provider: OAuthProviderConfig }>(
-      `/api/oauth-config/${providerId}`
-    );
+    const data = await apiClient.get<{ provider: OAuthProviderConfig }>(providerPath(providerId));
     return data.provider;
   }
 
   async saveProvider(input: SaveProviderInput): Promise<OAuthProviderConfig> {
-    const data = await this.request<{ provider: OAuthProviderConfig }>(
-      "/api/oauth-config",
-      { method: "POST", body: JSON.stringify(input) }
-    );
+    const data = await apiClient.post<{ provider: OAuthProviderConfig }>("/oauth-config", input);
     return data.provider;
   }
 
-  async updateProvider(
-    providerId: string,
-    input: UpdateProviderInput
-  ): Promise<OAuthProviderConfig> {
-    const data = await this.request<{ provider: OAuthProviderConfig }>(
-      `/api/oauth-config/${providerId}`,
-      { method: "PUT", body: JSON.stringify(input) }
-    );
+  async updateProvider(providerId: string, input: UpdateProviderInput): Promise<OAuthProviderConfig> {
+    const data = await apiClient.put<{ provider: OAuthProviderConfig }>(providerPath(providerId), input);
     return data.provider;
   }
 
-  async toggleProvider(
-    providerId: string,
-    enabled: boolean
-  ): Promise<OAuthProviderConfig> {
-    const data = await this.request<{ provider: OAuthProviderConfig }>(
-      `/api/oauth-config/${providerId}`,
-      { method: "PATCH", body: JSON.stringify({ enabled }) }
-    );
+  async toggleProvider(providerId: string, enabled: boolean): Promise<OAuthProviderConfig> {
+    const data = await apiClient.patch<{ provider: OAuthProviderConfig }>(providerPath(providerId), { enabled });
     return data.provider;
   }
 
   async deleteProvider(providerId: string): Promise<void> {
-    await this.request(`/api/oauth-config/${providerId}`, { method: "DELETE" });
+    await apiClient.delete(providerPath(providerId));
   }
 
   // --- Role mappings ---
 
   async listMappings(providerId: string): Promise<RoleMapping[]> {
-    const data = await this.request<{ mappings: RoleMapping[] }>(
-      `/api/oauth-config/${providerId}/role-mappings`
-    );
+    const data = await apiClient.get<{ mappings: RoleMapping[] }>(`${providerPath(providerId)}/role-mappings`);
     return data.mappings;
   }
 
-  async createMapping(
-    providerId: string,
-    input: SaveRoleMappingInput
-  ): Promise<RoleMapping> {
-    const data = await this.request<{ mapping: RoleMapping }>(
-      `/api/oauth-config/${providerId}/role-mappings`,
-      { method: "POST", body: JSON.stringify(input) }
-    );
+  async createMapping(providerId: string, input: SaveRoleMappingInput): Promise<RoleMapping> {
+    const data = await apiClient.post<{ mapping: RoleMapping }>(`${providerPath(providerId)}/role-mappings`, input);
     return data.mapping;
   }
 
-  async updateMapping(
-    providerId: string,
-    id: string,
-    input: SaveRoleMappingInput
-  ): Promise<RoleMapping> {
-    const data = await this.request<{ mapping: RoleMapping }>(
-      `/api/oauth-config/${providerId}/role-mappings/${id}`,
-      { method: "PUT", body: JSON.stringify(input) }
+  async updateMapping(providerId: string, id: string, input: SaveRoleMappingInput): Promise<RoleMapping> {
+    const data = await apiClient.put<{ mapping: RoleMapping }>(
+      `${providerPath(providerId)}/role-mappings/${encodeURIComponent(id)}`,
+      input,
     );
     return data.mapping;
   }
 
   async deleteMapping(providerId: string, id: string): Promise<void> {
-    await this.request(`/api/oauth-config/${providerId}/role-mappings/${id}`, {
-      method: "DELETE",
-    });
+    await apiClient.delete(`${providerPath(providerId)}/role-mappings/${encodeURIComponent(id)}`);
   }
 }
 

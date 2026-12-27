@@ -13,8 +13,10 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { NONE_SENTINEL } from "@/lib/named-list-select-options";
-import { ScrollArea } from "@/components/ui/scroll-area";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { NumberField } from "@/components/ui/number-field";
+import { SectionActions, useScreenBusy } from "@/components/ui/section-editor";
 import {
   Select,
   SelectContent,
@@ -39,7 +41,6 @@ import {
   Users,
   Globe,
   Save,
-  X,
   Loader2,
 } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
@@ -50,143 +51,171 @@ import {
   BgpNeighbor,
   BgpPeerGroup,
   BgpAddressFamily,
-  BgpParameters,
-  BgpBmpTarget,
+  type BgpBmp,
+  type BgpWriteService,
 } from "@/lib/api/bgp";
+import { EMPTY_POLICY_NAMES, type BgpPolicyNames } from "./BgpPeerAfFields";
+import { vrfService, type VrfInstance } from "@/lib/api/vrf";
 import { routeMapService } from "@/lib/api/route-map";
+import { prefixListService } from "@/lib/api/prefix-list";
+import { accessListService } from "@/lib/api/access-list";
+import { asPathListService } from "@/lib/api/as-path-list";
 import { bfdService } from "@/lib/api/bfd";
 import { staticRoutesService } from "@/lib/api/static-routes";
 import { BgpNeighborModal } from "./BgpNeighborModal";
 import { BgpPeerGroupModal } from "./BgpPeerGroupModal";
-import { DeleteBgpNeighborModal } from "./DeleteBgpNeighborModal";
-import { DeleteBgpPeerGroupModal } from "./DeleteBgpPeerGroupModal";
+import { BgpAfDistanceCard, BgpAfVpnCard } from "./BgpAfCards";
+import { BgpEvpnCard, BgpLocalInstallCard } from "./BgpEvpnCard";
+import { BgpInterfacesCard, BgpListenCard, BgpSrv6Card } from "./BgpOverviewCards";
+import { BgpDistancePrefixRows, TextLeaf } from "./BgpLeaves";
+import { BgpRowLeaf } from "./BgpRowLeaf";
+import { useBgpSection } from "./useBgpSection";
+import { bgpProblemText, type BgpProblem } from "./bgp-problem-text";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+  BGP_BESTPATH_FLAGS,
+  BGP_PARAMETER_FLAGS,
+  bgpBmpMirrorBufferProblem,
+  bgpConfederationPatch,
+  bgpBmpTargetForm,
+  bgpBmpTargetProblem,
+  bgpDeleteProblem,
+  bgpMaximumPathsForm,
+  bgpMaximumPathsProblem,
+  bgpNetworkProblem,
+  bgpOverviewForm,
+  bgpOverviewProblem,
+  bgpParametersForm,
+  bgpParametersProblem,
+  bgpAggregateProblem,
+  bgpPathLimitProblem,
+  bgpPeerGroupDeleteProblem,
+  bgpRedistributeMetricProblem,
+  BLANK_NETWORK,
+  discardHolders,
+  type BgpBmpTargetForm,
+  type BgpNeighborDraft,
+  type BgpNetworkForm,
+  type BgpOverviewForm,
+  type BgpParametersForm,
+  type BgpPeerGroupDraft,
+} from "@/lib/api/bgp-save-ops";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { afiNameKey, formatUnknownAfi } from "./afi-name";
-import { thrownMessage } from "@/lib/api-error";
+import { answeredMessage, caughtMessage } from "@/lib/api-error";
+import { isRefused } from "@/lib/refused-reads";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import {
-  afiFamily,
-  BMP_MAX_RETRY_RANGE,
-  BMP_MIN_RETRY_RANGE,
-  BMP_MIRROR_BUFFER_RANGE,
-  BMP_TARGET_RANGES,
-  canonicalPrefix,
-  DISTANCE_RANGE,
-  firstRangeProblem,
-  HOLDTIME_RANGE,
-  inRange,
-  isIPAddress,
-  isIPv4Address,
-  isNetworkPrefix,
-  KEEPALIVE_RANGE,
-  LOCAL_PREF_RANGE,
-  numberText,
-  peerGroupMembersOf,
-  OVERVIEW_RANGES,
-  PARAMETERS_RANGES,
-  parametersProblem,
-  PORT_RANGE,
-  QUEUE_LIMIT_RANGE,
-  REDISTRIBUTE_METRIC_RANGE,
-  UPDATE_DELAY_ESTABLISH_WAIT_RANGE,
-  UPDATE_DELAY_MAX_DELAY_RANGE,
-  type BmpTargetRangeField,
-  type OverviewRangeField,
-  type ParametersRangeField,
-} from "@/lib/api/bgp-ranges";
+import { afiFamily, bgpRange, neighborSession, peerGroupMembersOf, type BgpRangeKey } from "@/lib/api/bgp-ranges";
+import { wholeText, type NumberRange } from "@/lib/validators/number-range";
 
-function failedSaveMessage(
-  result: { success: boolean; error?: string | null } | null | undefined,
-  fallback: string,
-): string | null {
-  if (!result || result.success !== false) return null;
-  return result.error || fallback;
+const DASH = <span className="text-muted-foreground">—</span>;
+
+/** Address-family leaves the VPN card shows a control for. */
+const VPN_LEAVES = ["export", "import", "label", "nexthop", "rd", "route-map", "route-map vrf", "route-target", "sid"];
+
+/** The grouped numeric parameters: each leaf of the form with its label and served range. */
+const TCP_KEEPALIVE_FIELDS = [
+  ["idle", "content.params.tcpKeepalive.idle", "tcp_keepalive_idle"],
+  ["interval", "content.params.tcpKeepalive.interval", "tcp_keepalive_interval"],
+  ["probes", "content.params.tcpKeepalive.probes", "tcp_keepalive_probes"],
+] as const;
+
+const DAMPENING_FIELDS = [
+  ["half_life", "content.params.dampening.half_life", "dampening_half_life"],
+  ["re_use", "content.params.dampening.re_use", "dampening_re_use"],
+  ["start_suppress_time", "content.params.dampening.start_suppress_time", "dampening_start_suppress_time"],
+  ["max_suppress_time", "content.params.dampening.max_suppress_time", "dampening_max_suppress_time"],
+] as const;
+
+const DISTANCE_FIELDS = [
+  ["external", "20"],
+  ["internal", "200"],
+  ["local", "200"],
+] as const;
+
+const BMP_FIELDS = [
+  ["address", "content.address", null],
+  ["port", "neighborModal.port", "port"],
+  ["min_retry", "content.bmp.minRetry", "bmp_min_retry"],
+  ["max_retry", "content.bmp.maxRetry", "bmp_max_retry"],
+] as const satisfies readonly (readonly [keyof BgpBmpTargetForm, string, BgpRangeKey | null])[];
+
+/** The value leaves a configured table row edits in its cell. */
+type RowLeaf = "path_limit" | "route_map" | "metric";
+
+/** The flags of a configured aggregate, each with the label that names it and its row. */
+const AGGREGATE_FLAGS = [
+  ["as_set", "content.af.asSetOf"],
+  ["summary_only", "content.af.summaryOnlyOf"],
+] as const;
+
+const NEW_BMP_TARGET: BgpBmpTargetForm = { name: "", address: "", port: "", min_retry: "", max_retry: "" };
+const NO_BMP: BgpBmp = { mirror_buffer_limit: null, targets: [] };
+
+/**
+ * A host that shows this screen for its own copy of the BGP tree (a VRF).
+ * The host owns the data, the write permission and the page header.
+ */
+export interface BgpScope {
+  /** The VRF the host shows; `import vrf` does not offer it (importing itself is meaningless). */
+  vrfName: string;
+  /** Sends the saves below the host's node. */
+  service: BgpWriteService;
+  config: BgpConfig;
+  capabilities: BgpCapabilities;
+  canWrite: boolean;
+  /** The host's words where the page's own text speaks of the router-wide BGP instance. */
+  text: { overviewDescription: string; afDescription: string; deleteDescription: string };
+  /** Re-reads the device; ``config`` then arrives as a new prop. */
+  reload: () => Promise<void>;
 }
 
-/** null clears the leaf. undefined is not an integer from 1 to 256. */
-function maximumPathCount(raw: string): number | null | undefined {
-  const text = raw.trim();
-  if (!text) return null;
-  if (!/^\d+$/.test(text)) return undefined;
-  const n = Number(text);
-  if (n < 1 || n > 256) return undefined;
-  return n;
-}
-
-/** Label of each range-checked field, for the range error. */
-const OVERVIEW_RANGE_LABEL_KEYS = {
-  systemAs: "content.overview.systemAs",
-  keepalive: "content.overview.keepalive",
-  holdtime: "content.overview.holdTime",
-} as const satisfies Record<OverviewRangeField, string>;
-
-const BMP_RANGE_LABEL_KEYS = {
-  port: "neighborModal.port",
-  minRetry: "content.bmp.minRetry",
-  maxRetry: "content.bmp.maxRetry",
-} as const satisfies Record<BmpTargetRangeField, string>;
-
-const PARAMETERS_RANGE_LABEL_KEYS = {
-  defaultLocalPref: "content.params.defaultLocalPref",
-  inputQueueLimit: "content.params.inputQueueLimit",
-  outputQueueLimit: "content.params.outputQueueLimit",
-  updateDelayEstablishWait: "content.params.updateDelayEstablishWait",
-  updateDelayMaxDelay: "content.params.updateDelayMaxDelay",
-  distanceExternal: "content.params.distance.external",
-  distanceInternal: "content.params.distance.internal",
-  distanceLocal: "content.params.distance.local",
-} as const satisfies Record<ParametersRangeField, string>;
-
-/** A number input's text as a number, or null when empty. */
-function optionalNumber(raw: string): number | null {
-  return raw.trim() ? Number(raw.trim()) : null;
-}
-
-export function BgpContent() {
+export function BgpContent({ scope }: { scope?: BgpScope }) {
   const t = useTranslations("bgp");
   const tc = useTranslations("common");
   const { canWrite } = usePermissions();
-  const hasWritePermission = canWrite(FeatureGroup.BGP);
-  const [config, setConfig] = useState<BgpConfig | null>(null);
-  const [capabilities, setCapabilities] = useState<BgpCapabilities | null>(null);
+  const hasWritePermission = scope ? scope.canWrite : canWrite(FeatureGroup.BGP);
+  const service: BgpWriteService = scope?.service ?? bgpService;
+  const scopeConfig = scope?.config;
+  const scoped = scope !== undefined;
+  const [loadedConfig, setConfig] = useState<BgpConfig | null>(null);
+  const [loadedCapabilities, setCapabilities] = useState<BgpCapabilities | null>(null);
+  const config = scope ? scope.config : loadedConfig;
+  const capabilities = scope ? scope.capabilities : loadedCapabilities;
+  const ranges = capabilities?.ranges;
+  const deleteProblem = bgpDeleteProblem(config?.dependent_vrfs, scoped);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState("overview");
+  // Picker lists that failed to load for a reason other than a refused read.
+  const [listErrors, setListErrors] = useState<string[]>([]);
   const searchParams = useSearchParams();
+  // The tab query parameter belongs to the BGP page, not to a host's URL. The
+  // user's pick holds until the URL names another tab.
+  const urlTab = scoped ? null : bgpTabFromSearch((key) => searchParams.get(key));
+  const [tabPick, setTabPick] = useState<{ tab: string; urlTab: string | null } | null>(null);
+  const activeTab = tabPick && tabPick.urlTab === urlTab ? tabPick.tab : urlTab ?? "overview";
 
-  // Neighbor modal state
+  // Modals. The subject stays set after close so the dialog keeps its text
+  // while it animates out; modalKey remounts the modal on every open.
+  const [modalKey, setModalKey] = useState(0);
   const [neighborModalOpen, setNeighborModalOpen] = useState(false);
   const [editingNeighbor, setEditingNeighbor] = useState<BgpNeighbor | null>(null);
-  const [deletingNeighbor, setDeletingNeighbor] = useState<string | null>(null);
-
-  // Peer group modal state
   const [peerGroupModalOpen, setPeerGroupModalOpen] = useState(false);
   const [editingPeerGroup, setEditingPeerGroup] = useState<BgpPeerGroup | null>(null);
-  const [deletingPeerGroup, setDeletingPeerGroup] = useState<{ name: string; members: number } | null>(null);
 
-  // Overview edit state
-  const [overviewEditing, setOverviewEditing] = useState(false);
-  const [overviewSaving, setOverviewSaving] = useState(false);
-  const [systemAs, setSystemAs] = useState("");
-  const [routerId, setRouterId] = useState("");
-  const [keepalive, setKeepalive] = useState("");
-  const [holdtime, setHoldtime] = useState("");
-  const [overviewError, setOverviewError] = useState<string | null>(null);
+  // One busy state for the screen: every commit runs through it, and nothing else starts while one (or a reload) does.
+  const screen = useScreenBusy(refreshing);
+  const writeBusy = screen.busy;
+  const overview = useBgpSection<BgpOverviewForm>(t("content.saveOverviewFailed"), screen);
 
   // Address Family state
-  const [selectedAfi, setSelectedAfi] = useState<string>("");
-  const [afNetworkPrefix, setAfNetworkPrefix] = useState("");
-  const [afNetworkRouteMap, setAfNetworkRouteMap] = useState("");
+  // Only the user's pick is state; the shown AFI falls back to the first one.
+  const [pickedAfi, setPickedAfi] = useState<string>("");
+  const [afNetwork, setAfNetwork] = useState<BgpNetworkForm>(BLANK_NETWORK);
+  // The user's path-limit edit of one configured network (null: the loaded values show).
+  // The one value leaf of a configured table row that is being edited in its cell.
+  const [rowEdit, setRowEdit] = useState<{ afi: string; row: string; leaf: RowLeaf; value: string } | null>(null);
   const [afRedistProto, setAfRedistProto] = useState("");
   const [afRedistRouteMap, setAfRedistRouteMap] = useState("");
   const [afRedistMetric, setAfRedistMetric] = useState("");
@@ -197,91 +226,124 @@ export function BgpContent() {
   const [afAggRouteMap, setAfAggRouteMap] = useState("");
   const [afSaving, setAfSaving] = useState(false);
   const [afError, setAfError] = useState<string | null>(null);
-  const [afMaxEbgp, setAfMaxEbgp] = useState("");
-  const [afMaxIbgp, setAfMaxIbgp] = useState("");
+  // The user's maximum-paths edit, for the AFI it was typed in (null: the loaded values show).
+  const [maxPathsEdit, setMaxPathsEdit] = useState<{ afi: string; ebgp: string; ibgp: string } | null>(null);
 
   // Route-map, BFD profile and static table names for dropdowns
   const [routeMapNames, setRouteMapNames] = useState<string[]>([]);
+  const [policyNames, setPolicyNames] = useState<BgpPolicyNames>(EMPTY_POLICY_NAMES);
   const [bfdProfileNames, setBfdProfileNames] = useState<string[]>([]);
   const [staticTableIds, setStaticTableIds] = useState<string[]>([]);
+  const [vrfInstances, setVrfInstances] = useState<VrfInstance[]>([]);
 
-  // Parameters state
-  const [paramsEditing, setParamsEditing] = useState(false);
-  const [paramsSaving, setParamsSaving] = useState(false);
-  const [paramsError, setParamsError] = useState<string | null>(null);
+  const paramsSection = useBgpSection<BgpParametersForm>(t("content.saveParamsFailed"), screen);
+  const paramsEditing = paramsSection.editing;
+  const paramsSaving = paramsSection.saving;
+
   const [bmpError, setBmpError] = useState<string | null>(null);
-  const [bmpSaving, setBmpSaving] = useState(false);
-  const [bmpName, setBmpName] = useState("");
-  const [bmpAddress, setBmpAddress] = useState("");
-  const [bmpPort, setBmpPort] = useState("");
-  const [bmpMinRetry, setBmpMinRetry] = useState("");
-  const [bmpMaxRetry, setBmpMaxRetry] = useState("");
-  const [bmpBuffer, setBmpBuffer] = useState("");
-  const [deletingBmpTarget, setDeletingBmpTarget] = useState<string | null>(null);
-  const [bmpEdits, setBmpEdits] = useState<Record<string, { address?: string; port?: string; min_retry?: string; max_retry?: string }>>({});
-  const [bmpConfirm, setBmpConfirm] = useState<null | (() => Promise<void>)>(null);
-  const [pageConfirm, setPageConfirm] = useState<null | { label: string; run: () => Promise<boolean> }>(null);
-  const [pageConfirmError, setPageConfirmError] = useState<string | null>(null);
-  const [pageConfirmSaving, setPageConfirmSaving] = useState(false);
-  const [editParams, setEditParams] = useState<BgpParameters | null>(null);
+  const [bmpNew, setBmpNew] = useState<BgpBmpTargetForm>(NEW_BMP_TARGET);
+  // The user's mirror buffer limit edit (null: the loaded value shows).
+  const [bmpBufferEdit, setBmpBufferEdit] = useState<string | null>(null);
+  const [bmpEdits, setBmpEdits] = useState<Record<string, Partial<BgpBmpTargetForm>>>({});
+  // Page confirm. The action stays set after close so the dialog text does not change while it animates out.
+  const [pageConfirm, setPageConfirm] = useState<PageConfirmAction | null>(null);
+  const [pageConfirmOpen, setPageConfirmOpen] = useState(false);
 
-  const loadData = useCallback(async (refresh = false) => {
-    try {
-      setLoading(true);
-      setError(null);
-      const [configData, capData] = await Promise.all([
-        bgpService.getConfig(refresh),
-        bgpService.getCapabilities(),
-      ]);
-      setConfig(configData);
-      setCapabilities(capData);
-
-      // Load auxiliary data for dropdowns - these require separate permissions
-      // so we catch errors silently and default to empty arrays
-      const [rmNames, bfdNames, tableIds] = await Promise.all([
-        routeMapService.getConfig().then((c) => c.route_maps.map((rm) => rm.name)).catch(() => []),
-        bfdService.getConfig().then((c) => c.profiles.map((p) => p.name)).catch(() => []),
-        staticRoutesService.getConfig().then((c) => c.routing_tables.map((rt) => String(rt.table_id))).catch(() => []),
-      ]);
-      setRouteMapNames(rmNames);
-      setBfdProfileNames(bfdNames);
-      setStaticTableIds(tableIds);
-
-      // Initialize selected AFI
-      const firstAfi = capData.address_family_types.global[0];
-      if (firstAfi) setSelectedAfi((prev) => prev || firstAfi);
-    } catch (err) {
-      setError(thrownMessage(err, t("content.loadFailed")));
-    } finally {
-      setLoading(false);
+  const fetchData = useCallback(async (refresh: boolean) => {
+    // Picker names come from features with their own permissions. A 403
+    // leaves the picker empty without a message; any other failure says so.
+    const failed: string[] = [];
+    const names = <T,>(load: Promise<T>, empty: T, message: string) =>
+      load.catch((err: unknown) => {
+        if (!isRefused(err)) failed.push(message);
+        return empty;
+      });
+    // A host passes its own config and capabilities; only the pick lists load here.
+    const own = scoped ? null : Promise.all([bgpService.getConfig(refresh), bgpService.getCapabilities()]);
+    const [loaded, rmNames, bfdNames, tableIds, vrfs, prefixLists, accessLists, asPathLists] = await Promise.all([
+      own,
+      names(routeMapService.getConfig().then((c) => c.route_maps.map((rm) => rm.name)), [], t("content.loadRouteMapsFailed")),
+      names(bfdService.getConfig().then((c) => c.profiles.map((p) => p.name)), [], t("content.loadBfdProfilesFailed")),
+      names(
+        staticRoutesService.getConfig().then((c) => c.routing_tables.map((rt) => String(rt.table_id))),
+        [],
+        t("content.loadStaticTablesFailed"),
+      ),
+      names(vrfService.getConfig().then((c) => c.instances), [] as VrfInstance[], t("content.loadVrfsFailed")),
+      names(
+        prefixListService.getConfig().then((c) => ({
+          ipv4: c.ipv4_lists.map((pl) => pl.name),
+          ipv6: c.ipv6_lists.map((pl) => pl.name),
+        })),
+        EMPTY_POLICY_NAMES.prefixLists,
+        t("content.loadPrefixListsFailed"),
+      ),
+      // `distribute-list` names an IPv4 access-list number for every address family.
+      names(accessListService.getConfig().then((c) => c.ipv4_lists.map((al) => al.number)), [], t("content.loadAccessListsFailed")),
+      names(asPathListService.getConfig().then((c) => c.as_path_lists.map((l) => l.name)), [], t("content.loadAsPathListsFailed")),
+    ]);
+    if (loaded) {
+      setConfig(loaded[0]);
+      setCapabilities(loaded[1]);
     }
-  }, [t]);
+    setRouteMapNames(rmNames);
+    setPolicyNames({ routeMaps: rmNames, prefixLists, accessLists, asPathLists });
+    setBfdProfileNames(bfdNames);
+    setStaticTableIds(tableIds);
+    setVrfInstances(vrfs);
+    setListErrors(failed);
+    setError(null);
+  }, [t, scoped]);
 
+  // A host's new config is a save or its own Refresh: the pick lists load again with it.
   useEffect(() => {
+    fetchData(false)
+      .catch((err) => setError(answeredMessage(err, t("content.loadFailed"))))
+      .finally(() => setLoading(false));
+  }, [fetchData, t, scopeConfig]);
+
+  const retry = () => {
+    setLoading(true);
+    fetchData(true)
+      .catch((err) => setError(answeredMessage(err, t("content.loadFailed"))))
+      .finally(() => setLoading(false));
+  };
+
+  /** Re-reads the device after a save: the host's own read in a host. */
+  const reload = async () => {
+    if (scope) return scope.reload();
+    setRefreshing(true);
+    try {
+      await fetchData(true);
+    } catch (err) {
+      setError(answeredMessage(err, t("content.loadFailed")));
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const firstAfi = capabilities?.address_family_types.global[0];
+  const selectedAfi = pickedAfi || firstAfi || "";
+
+  /** A new AFI pick drops the picks, edits and error of the previous one. */
+  const handlePickAfi = (afi: string) => {
+    setPickedAfi(afi);
     setAfRedistProto("");
     setAfRedistTable("");
-  }, [selectedAfi]);
+    setAfRedistRouteMap("");
+    setAfRedistMetric("");
+    setAfAggPrefix("");
+    setAfAggAsSet(false);
+    setAfAggSummaryOnly(false);
+    setAfAggRouteMap("");
+    setMaxPathsEdit(null);
+    setAfNetwork(BLANK_NETWORK);
+    setRowEdit(null);
+    setAfError(null);
+  };
 
-  useEffect(() => {
-    const af = config?.address_families.find((item) => item.afi === selectedAfi);
-    setAfMaxEbgp(af?.maximum_paths_ebgp != null ? String(af.maximum_paths_ebgp) : "");
-    setAfMaxIbgp(af?.maximum_paths_ibgp != null ? String(af.maximum_paths_ibgp) : "");
-  }, [selectedAfi, config]);
-
-  useEffect(() => {
-    setBmpBuffer(config?.bmp?.mirror_buffer_limit != null ? String(config.bmp.mirror_buffer_limit) : "");
-  }, [config?.bmp?.mirror_buffer_limit]);
-
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
-
-  useEffect(() => {
-    const tab = bgpTabFromSearch((key) => searchParams.get(key));
-    if (tab) {
-      setActiveTab(tab);
-    }
-  }, [searchParams]);
+  const loadedBmpBuffer = wholeText(config?.bmp?.mirror_buffer_limit);
+  const bmpBuffer = bmpBufferEdit ?? loadedBmpBuffer;
 
   // Stats
   const neighborCount = config?.neighbors.length ?? 0;
@@ -289,445 +351,332 @@ export function BgpContent() {
   const peerGroupCount = config?.peer_groups.length ?? 0;
   const afCount = config?.address_families.length ?? 0;
 
+  /**
+   * One save of a page control (an add row, an inline edit): the save check's
+   * text, or the device error of a refused commit, shows in the tab's error
+   * line; `done` runs after the reload.
+   */
+  const runSave = async (
+    section: { setSaving?: (saving: boolean) => void; setError: (error: string | null) => void; failed: string },
+    problem: BgpProblem | null,
+    run: () => Promise<unknown>,
+    done?: () => void,
+  ) => {
+    if (problem) {
+      section.setError(bgpProblemText(t, problem));
+      return;
+    }
+    section.setSaving?.(true);
+    section.setError(null);
+    try {
+      await screen.run(async () => {
+        await run();
+        await reload();
+      });
+      done?.();
+    } catch (err) {
+      section.setError(caughtMessage(err, section.failed));
+    } finally {
+      section.setSaving?.(false);
+    }
+  };
+  const afSection = (failed: string) => ({ setSaving: setAfSaving, setError: setAfError, failed });
+  const bmpSection = { setError: setBmpError, failed: t("content.saveFailed") };
+
   // ==========================================================================
   // Overview handlers
   // ==========================================================================
 
-  const handleOverviewSave = async () => {
-    if (!config) return;
-    if (!systemAs.trim()) {
-      setOverviewError(t("content.systemAsRequired"));
-      return;
-    }
-    const range = firstRangeProblem({ systemAs, keepalive, holdtime }, OVERVIEW_RANGES);
-    if (range) {
-      setOverviewError(t("form.rangeInvalid", {
-        field: t(OVERVIEW_RANGE_LABEL_KEYS[range.field]),
-        min: range.range.min,
-        max: range.range.max,
-      }));
-      return;
-    }
-    if (routerId.trim() && !isIPv4Address(routerId)) {
-      setOverviewError(t("form.ipv4Invalid", { field: t("content.overview.routerId") }));
-      return;
-    }
-    setOverviewSaving(true);
-    setOverviewError(null);
-    try {
-      const result = await bgpService.saveOverview(config, systemAs.trim(), routerId.trim(), keepalive.trim(), holdtime.trim());
-      const message = failedSaveMessage(result, t("content.saveOverviewFailed"));
-      if (message) {
-        setOverviewError(message);
-        return;
-      }
-      await loadData(true);
-      setOverviewEditing(false);
-    } catch (err) {
-      setOverviewError(thrownMessage(err, t("content.saveOverviewFailed")));
-    } finally {
-      setOverviewSaving(false);
-    }
-  };
-
-  const handleOverviewEdit = () => {
-    if (!config) return;
-    // Seed the draft from the loaded config when editing starts, so a later reload does not wipe it.
-    setSystemAs(config.system_as || "");
-    setRouterId(config.parameters.router_id || "");
-    setKeepalive(config.timers.keepalive?.toString() || "");
-    setHoldtime(config.timers.holdtime?.toString() || "");
-    setOverviewError(null);
-    setOverviewEditing(true);
-  };
-
-  const handleOverviewCancel = () => {
-    setOverviewEditing(false);
-    setOverviewError(null);
+  const handleOverviewSave = () => {
+    const form = overview.form;
+    if (!config || !form) return;
+    void overview.save(bgpOverviewProblem(form, ranges), async () => {
+      await service.saveOverview(config, form);
+      await reload();
+    });
   };
 
   // ==========================================================================
-  // Neighbor handlers
+  // Page confirm
   // ==========================================================================
 
-  const handleCreateNeighbor = async (neighbor: BgpNeighbor) => {
-    const result = await bgpService.createNeighbor(neighbor);
-    const message = failedSaveMessage(result, t("content.saveFailed"));
-    if (message) throw new Error(message);
-    await loadData(true);
+  /**
+   * Opens the page Cancel / Apply dialog for one change. `blocked` is a save check's text; it and a
+   * refused commit keep the dialog open with the message. A committed change reloads the config before it closes.
+   * `clearError` drops the error its section still shows from an earlier attempt once this change runs.
+   */
+  const confirmChange = ({
+    commit,
+    blocked,
+    clearError,
+    ...action
+  }: Omit<PageConfirmAction, "run"> & { commit: () => Promise<unknown>; blocked?: string | null; clearError?: () => void }) => {
+    setPageConfirm({
+      ...action,
+      run: async () => {
+        clearError?.();
+        if (blocked) throw new Error(blocked);
+        await screen.run(async () => {
+          try {
+            await commit();
+          } catch (err) {
+            throw new Error(caughtMessage(err, action.failedMessage));
+          }
+          await reload();
+        });
+      },
+    });
+    setPageConfirmOpen(true);
   };
 
-  const handleUpdateNeighbor = async (neighbor: BgpNeighbor) => {
-    if (!editingNeighbor) return;
-    const result = await bgpService.updateNeighbor(editingNeighbor, neighbor);
-    const message = failedSaveMessage(result, t("content.saveFailed"));
-    if (message) throw new Error(message);
-    await loadData(true);
-  };
+  /** The dialog text of a change to one BMP target's settings. */
+  const bmpChange = (target: string) => ({
+    title: t("content.applyChange"),
+    description: target,
+    confirmLabel: tc("save"),
+    failedMessage: t("content.saveFailed"),
+    clearError: () => setBmpError(null),
+  });
 
-  const handleDeleteNeighbor = async () => {
-    if (!deletingNeighbor) return;
-    const result = await bgpService.deleteNeighbor(deletingNeighbor);
-    const message = failedSaveMessage(result, t("content.saveFailed"));
-    if (message) throw new Error(message);
-    await loadData(true);
-  };
+  /** The warning a delete shows when it removes discarded path attributes (#1952). */
+  const discardWarning = (names: string[]) =>
+    names.length > 0 ? (
+      <span className="mt-2 block text-destructive">
+        {t("discardDeleteWarning", { count: names.length, names: names.join(t("listSeparator")) })}
+      </span>
+    ) : null;
+  const discarding = config ? discardHolders(config) : [];
 
   // ==========================================================================
-  // Peer Group handlers
+  // Neighbor and peer-group handlers
   // ==========================================================================
 
-  const handleCreatePeerGroup = async (pg: BgpPeerGroup) => {
-    const result = await bgpService.createPeerGroup(pg);
-    const message = failedSaveMessage(result, t("content.saveFailed"));
-    if (message) throw new Error(message);
-    await loadData(true);
+  const openNeighborModal = (neighbor: BgpNeighbor | null) => {
+    setEditingNeighbor(neighbor);
+    setModalKey((key) => key + 1);
+    setNeighborModalOpen(true);
   };
 
-  const handleUpdatePeerGroup = async (pg: BgpPeerGroup) => {
-    if (!editingPeerGroup) return;
-    const result = await bgpService.updatePeerGroup(editingPeerGroup, pg);
-    const message = failedSaveMessage(result, t("content.saveFailed"));
-    if (message) throw new Error(message);
-    await loadData(true);
+  const openPeerGroupModal = (group: BgpPeerGroup | null) => {
+    setEditingPeerGroup(group);
+    setModalKey((key) => key + 1);
+    setPeerGroupModalOpen(true);
   };
 
-  const handleDeletePeerGroup = async () => {
-    if (!deletingPeerGroup) return;
-    const result = await bgpService.deletePeerGroup(deletingPeerGroup.name);
-    const message = failedSaveMessage(result, t("content.saveFailed"));
-    if (message) throw new Error(message);
-    await loadData(true);
-  };
+  const handleSubmitNeighbor = (draft: BgpNeighborDraft) =>
+    screen.run(async () => {
+      await (editingNeighbor ? service.updateNeighbor(editingNeighbor, draft) : service.createNeighbor(draft));
+      await reload();
+    });
+
+  const handleSubmitPeerGroup = (draft: BgpPeerGroupDraft) =>
+    screen.run(async () => {
+      await (editingPeerGroup ? service.updatePeerGroup(editingPeerGroup, draft) : service.createPeerGroup(draft));
+      await reload();
+    });
 
   // ==========================================================================
   // Address Family handlers
   // ==========================================================================
 
-  const currentAf: BgpAddressFamily | undefined = config?.address_families.find(
-    (af) => af.afi === selectedAfi
-  );
+  const families: BgpAddressFamily[] = config?.address_families ?? [];
+  const currentAf = families.find((af) => af.afi === selectedAfi);
+  const afLeaves = capabilities?.address_family_leaves?.global?.[selectedAfi] || [];
+  const loadedMaxPaths = bgpMaximumPathsForm(currentAf);
+  const loadedMaxEbgp = loadedMaxPaths.ebgp;
+  const loadedMaxIbgp = loadedMaxPaths.ibgp;
+  const maxPathsEdited = maxPathsEdit?.afi === selectedAfi ? maxPathsEdit : null;
+  const afMaxEbgp = maxPathsEdited?.ebgp ?? loadedMaxEbgp;
+  const afMaxIbgp = maxPathsEdited?.ibgp ?? loadedMaxIbgp;
+  const editMaxPaths = (field: "ebgp" | "ibgp", value: string) =>
+    setMaxPathsEdit({ afi: selectedAfi, ebgp: afMaxEbgp, ibgp: afMaxIbgp, [field]: value });
   const isL2vpnEvpn = selectedAfi === "l2vpn-evpn";
-  const evpnFlags = capabilities?.features.l2vpn_evpn_control_flags?.flags ?? [];
-  const evpnFlagsSupported = Boolean(capabilities?.features.l2vpn_evpn_control_flags?.supported);
+  const metricRange = bgpRange(ranges, "redistribute_metric");
+  const pathLimitRange = bgpRange(ranges, "network_path_limit");
 
-  const handleToggleEvpnFlag = async (flag: string, enabled: boolean) => {
-    setAfSaving(true);
-    setAfError(null);
-    try {
-      const result = await bgpService.setL2vpnEvpnFlag(flag, enabled);
-      const message = failedSaveMessage(result, t("content.evpnFlagFailed"));
-      if (message) {
-        setAfError(message);
-        setPageConfirmError(message);
-        return false;
-      }
-      await loadData(true);
-      return true;
-    } catch (err) {
-      const message = thrownMessage(err, t("content.evpnFlagFailed"));
-      setAfError(message);
-      setPageConfirmError(message);
-      return false;
-    } finally {
-      setAfSaving(false);
-    }
+  const handleAddNetwork = () => {
+    void runSave(
+      afSection(t("content.addNetworkFailed")),
+      bgpNetworkProblem(selectedAfi, afLeaves, currentAf?.networks || [], afNetwork, ranges),
+      () => service.addNetwork(selectedAfi, afLeaves, afNetwork),
+      () => setAfNetwork(BLANK_NETWORK),
+    );
   };
 
-  const handleAddNetwork = async () => {
-    const prefix = afNetworkPrefix.trim();
-    if (!prefix) return;
-    if (!isNetworkPrefix(prefix, afiFamily(selectedAfi))) {
-      setAfError(t("content.prefixInvalid", { prefix, afi: selectedAfi }));
-      return;
-    }
-    if (currentAf?.networks.some((n) => canonicalPrefix(n.prefix) === canonicalPrefix(prefix))) {
-      setAfError(t("content.networkExists", { prefix }));
-      return;
-    }
-    setAfSaving(true);
-    setAfError(null);
-    try {
-      const result = await bgpService.addNetwork(selectedAfi, prefix, afNetworkRouteMap.trim() || undefined);
-      const message = failedSaveMessage(result, t("content.addNetworkFailed"));
-      if (message) {
-        setAfError(message);
-        return;
-      }
-      setAfNetworkPrefix("");
-      setAfNetworkRouteMap("");
-      await loadData(true);
-    } catch (err) {
-      setAfError(thrownMessage(err, t("content.addNetworkFailed")));
-    } finally {
-      setAfSaving(false);
-    }
+  /**
+   * The cell of one value leaf of a configured row: every row of the three
+   * tables edits its leaves through this one inline editor.
+   */
+  const rowLeafCell = (cell: {
+    row: string;
+    leaf: RowLeaf;
+    stored: string;
+    label: string;
+    editLabel: string;
+    /** A number leaf; without it the leaf picks a route-map. */
+    range?: NumberRange;
+    problem?: (value: string) => BgpProblem | null;
+    commit: (value: string) => Promise<unknown>;
+  }) => {
+    const edit = rowEdit?.afi === selectedAfi && rowEdit.row === cell.row && rowEdit.leaf === cell.leaf ? rowEdit : null;
+    return (
+      <BgpRowLeaf
+        id={`bgp-af-${cell.row}-${cell.leaf}`}
+        label={cell.label}
+        editLabel={cell.editLabel}
+        stored={cell.stored}
+        value={edit ? edit.value : null}
+        range={cell.range}
+        names={routeMapNames}
+        canEdit={hasWritePermission}
+        busy={writeBusy}
+        onEdit={() => {
+          setAfError(null);
+          setRowEdit({ afi: selectedAfi, row: cell.row, leaf: cell.leaf, value: cell.stored });
+        }}
+        onChange={(value) => edit && setRowEdit({ ...edit, value })}
+        onCancel={() => setRowEdit(null)}
+        onSave={() => {
+          if (!edit) return;
+          void runSave(
+            afSection(t("content.saveFailed")),
+            cell.problem?.(edit.value) ?? null,
+            () => cell.commit(edit.value),
+            () => setRowEdit(null),
+          );
+        }}
+      />
+    );
   };
 
-  const handleDeleteNetwork = async (prefix: string) => {
-    setAfSaving(true);
-    setAfError(null);
-    try {
-      const result = await bgpService.deleteNetwork(selectedAfi, prefix);
-      const message = failedSaveMessage(result, t("content.deleteNetworkFailed"));
-      if (message) {
-        setAfError(message);
-        setPageConfirmError(message);
-        return false;
-      }
-      await loadData(true);
-      return true;
-    } catch (err) {
-      const message = thrownMessage(err, t("content.deleteNetworkFailed"));
-      setAfError(message);
-      setPageConfirmError(message);
-      return false;
-    } finally {
-      setAfSaving(false);
-    }
-  };
-
-  /** Shows the range error and returns false when the redistribute metric is outside the lab range. */
-  const redistributeMetricOk = (): boolean => {
-    if (inRange(afRedistMetric, REDISTRIBUTE_METRIC_RANGE)) return true;
-    setAfError(t("form.rangeInvalid", {
-      field: t("content.af.metric"),
-      min: REDISTRIBUTE_METRIC_RANGE.min,
-      max: REDISTRIBUTE_METRIC_RANGE.max,
-    }));
-    return false;
-  };
-
-  /** Shows the error and returns false when a BMP target address (required by the lab) or number is not one it accepts. */
-  const bmpTargetOk = (address: string, values: Record<BmpTargetRangeField, string>): boolean => {
-    if (!isIPAddress(address)) {
-      setBmpError(t("form.ipAddressInvalid", { field: t("content.address") }));
-      return false;
-    }
-    const range = firstRangeProblem(values, BMP_TARGET_RANGES);
-    if (!range) return true;
-    setBmpError(t("form.rangeInvalid", {
-      field: t(BMP_RANGE_LABEL_KEYS[range.field]),
-      min: range.range.min,
-      max: range.range.max,
-    }));
-    return false;
-  };
-
-  const handleAddRedistribute = async () => {
+  const handleAddRedistribute = () => {
     if (!afRedistProto) return;
-    if (!redistributeMetricOk()) return;
-    setAfSaving(true);
-    setAfError(null);
-    try {
-      const result = await bgpService.addRedistribute(selectedAfi, afRedistProto, afRedistRouteMap.trim() || undefined, afRedistMetric.trim() || undefined);
-      const message = failedSaveMessage(result, t("content.addRedistributeFailed"));
-      if (message) {
-        setAfError(message);
-        return;
-      }
-      setAfRedistProto("");
-      setAfRedistRouteMap("");
-      setAfRedistMetric("");
-      await loadData(true);
-    } catch (err) {
-      setAfError(thrownMessage(err, t("content.addRedistributeFailed")));
-    } finally {
-      setAfSaving(false);
-    }
+    void runSave(
+      afSection(t("content.addRedistributeFailed")),
+      bgpRedistributeMetricProblem(afRedistMetric, ranges),
+      () => service.addRedistribute(selectedAfi, afRedistProto, afRedistRouteMap, afRedistMetric),
+      () => {
+        setAfRedistProto("");
+        setAfRedistRouteMap("");
+        setAfRedistMetric("");
+      },
+    );
   };
 
-  const handleDeleteRedistribute = async (protocol: string, table?: string) => {
-    setAfSaving(true);
-    setAfError(null);
-    try {
-      const result = protocol === "table" && table
-        ? await bgpService.deleteRedistributeTable(selectedAfi, table)
-        : await bgpService.deleteRedistribute(selectedAfi, protocol);
-      const message = failedSaveMessage(result, t("content.deleteRedistributeFailed"));
-      if (message) {
-        setAfError(message);
-        setPageConfirmError(message);
-        return false;
-      }
-      await loadData(true);
-      return true;
-    } catch (err) {
-      const message = thrownMessage(err, t("content.deleteRedistributeFailed"));
-      setAfError(message);
-      setPageConfirmError(message);
-      return false;
-    } finally {
-      setAfSaving(false);
-    }
+  const handleAddRedistributeTable = () => {
+    if (!afRedistTable) return;
+    void runSave(
+      afSection(t("content.addRedistributeFailed")),
+      bgpRedistributeMetricProblem(afRedistMetric, ranges),
+      () => service.addRedistributeTable(selectedAfi, afRedistTable, afRedistRouteMap, afRedistMetric),
+      () => {
+        setAfRedistTable("");
+        setAfRedistRouteMap("");
+        setAfRedistMetric("");
+      },
+    );
   };
 
-  const handleAddAggregate = async () => {
+  const handleAddAggregate = () => {
     const prefix = afAggPrefix.trim();
     if (!prefix) return;
-    if (!isNetworkPrefix(prefix, afiFamily(selectedAfi))) {
-      setAfError(t("content.prefixInvalid", { prefix, afi: selectedAfi }));
-      return;
-    }
-    if (currentAf?.aggregate_addresses.some((a) => canonicalPrefix(a.prefix) === canonicalPrefix(prefix))) {
-      setAfError(t("content.aggregateExists", { prefix }));
-      return;
-    }
-    setAfSaving(true);
-    setAfError(null);
-    try {
-      const result = await bgpService.addAggregateAddress(selectedAfi, prefix, afAggAsSet, afAggSummaryOnly, afAggRouteMap.trim() || undefined);
-      const message = failedSaveMessage(result, t("content.addAggregateFailed"));
-      if (message) {
-        setAfError(message);
-        return;
-      }
-      setAfAggPrefix("");
-      setAfAggAsSet(false);
-      setAfAggSummaryOnly(false);
-      setAfAggRouteMap("");
-      await loadData(true);
-    } catch (err) {
-      setAfError(thrownMessage(err, t("content.addAggregateFailed")));
-    } finally {
-      setAfSaving(false);
-    }
+    void runSave(
+      afSection(t("content.addAggregateFailed")),
+      bgpAggregateProblem(selectedAfi, currentAf?.aggregate_addresses || [], prefix),
+      () => service.addAggregateAddress(selectedAfi, { prefix, asSet: afAggAsSet, summaryOnly: afAggSummaryOnly, routeMap: afAggRouteMap }),
+      () => {
+        setAfAggPrefix("");
+        setAfAggAsSet(false);
+        setAfAggSummaryOnly(false);
+        setAfAggRouteMap("");
+      },
+    );
   };
 
-  const handleDeleteAggregate = async (prefix: string) => {
-    setAfSaving(true);
-    setAfError(null);
-    try {
-      const result = await bgpService.deleteAggregateAddress(selectedAfi, prefix);
-      const message = failedSaveMessage(result, t("content.deleteAggregateFailed"));
-      if (message) {
-        setAfError(message);
-        setPageConfirmError(message);
-        return false;
-      }
-      await loadData(true);
-      return true;
-    } catch (err) {
-      const message = thrownMessage(err, t("content.deleteAggregateFailed"));
-      setAfError(message);
-      setPageConfirmError(message);
-      return false;
-    } finally {
-      setAfSaving(false);
-    }
-  };
-
-  const handleSaveMaximumPaths = async () => {
-    const ebgp = maximumPathCount(afMaxEbgp);
-    const ibgp = maximumPathCount(afMaxIbgp);
-    if (ebgp === undefined || ibgp === undefined) {
-      setAfError(t("content.af.maximumPathsRange"));
-      return;
-    }
-    const loaded = config?.address_families.find((item) => item.afi === selectedAfi);
-    setAfSaving(true);
-    setAfError(null);
-    try {
-      const result = await bgpService.saveMaximumPaths(
-        selectedAfi,
-        loaded?.maximum_paths_ebgp ?? null,
-        loaded?.maximum_paths_ibgp ?? null,
-        ebgp,
-        ibgp,
-      );
-      const message = failedSaveMessage(result, t("content.saveFailed"));
-      if (message) {
-        setAfError(message);
-        return;
-      }
-      await loadData(true);
-    } catch (err) {
-      setAfError(thrownMessage(err, t("content.saveFailed")));
-    } finally {
-      setAfSaving(false);
-    }
+  const handleSaveMaximumPaths = () => {
+    const form = { ebgp: afMaxEbgp, ibgp: afMaxIbgp };
+    void runSave(
+      afSection(t("content.saveFailed")),
+      bgpMaximumPathsProblem(form, ranges),
+      () => service.saveMaximumPaths(families, selectedAfi, form),
+      // Saved: the reloaded config shows.
+      () => setMaxPathsEdit(null),
+    );
   };
 
   // ==========================================================================
   // Parameters handlers
   // ==========================================================================
 
-  const handleParamsEdit = () => {
-    if (config) {
-      setEditParams(JSON.parse(JSON.stringify(config.parameters)));
-      setParamsEditing(true);
-      setParamsError(null);
-    }
-  };
-
-  const handleParamsSave = async () => {
-    if (!config || !editParams) return;
-    const range = firstRangeProblem(
-      {
-        defaultLocalPref: numberText(editParams.default_local_pref),
-        inputQueueLimit: numberText(editParams.input_queue_limit),
-        outputQueueLimit: numberText(editParams.output_queue_limit),
-        updateDelayEstablishWait: numberText(editParams.update_delay_establish_wait),
-        updateDelayMaxDelay: numberText(editParams.update_delay_max_delay),
-        distanceExternal: numberText(editParams.distance_global?.external),
-        distanceInternal: numberText(editParams.distance_global?.internal),
-        distanceLocal: numberText(editParams.distance_global?.local),
-      },
-      PARAMETERS_RANGES,
-    );
-    if (range) {
-      setParamsError(t("form.rangeInvalid", {
-        field: t(PARAMETERS_RANGE_LABEL_KEYS[range.field]),
-        min: range.range.min,
-        max: range.range.max,
-      }));
-      return;
-    }
-    if (editParams.cluster_id?.trim() && !isIPv4Address(editParams.cluster_id)) {
-      setParamsError(t("form.ipv4Invalid", { field: t("content.params.clusterId") }));
-      return;
-    }
-    const problem = parametersProblem({
-      distanceExternal: editParams.distance_global?.external,
-      distanceInternal: editParams.distance_global?.internal,
-      distanceLocal: editParams.distance_global?.local,
-      updateDelayEstablishWait: editParams.update_delay_establish_wait,
-      updateDelayMaxDelay: editParams.update_delay_max_delay,
+  const handleParamsSave = () => {
+    const form = paramsSection.form;
+    if (!config || !form) return;
+    void paramsSection.save(bgpParametersProblem(config, form, ranges), async () => {
+      await service.saveParameters(config.parameters, form);
+      await reload();
     });
-    if (problem) {
-      setParamsError(t(`content.params.${problem}`));
-      return;
-    }
-    setParamsSaving(true);
-    setParamsError(null);
-    try {
-      const result = await bgpService.saveParameters(config.parameters, {
-        ...editParams,
-        cluster_id: editParams.cluster_id?.trim() || null,
-      });
-      const message = failedSaveMessage(result, t("content.saveParamsFailed"));
-      if (message) {
-        setParamsError(message);
-        return;
-      }
-      await loadData(true);
-      setParamsEditing(false);
-    } catch (err) {
-      setParamsError(thrownMessage(err, t("content.saveParamsFailed")));
-    } finally {
-      setParamsSaving(false);
-    }
   };
 
-  const handleParamsCancel = () => {
-    setParamsEditing(false);
-    setEditParams(null);
-    setParamsError(null);
+  const updateParams = paramsSection.update;
+  /** The parameters the tab shows: the form while editing, else the loaded ones. */
+  const params = paramsSection.form ?? (config ? bgpParametersForm(config.parameters) : null);
+
+  /** A numeric parameter: the shared number field while editing, else the loaded value or its default. */
+  const numberParam = (
+    id: string,
+    label: string,
+    value: string,
+    rangeKey: BgpRangeKey,
+    onChange: (value: string) => void,
+    fallback?: string,
+  ) => (
+    <TextLeaf
+      key={id}
+      id={id}
+      label={label}
+      value={value}
+      editing={paramsEditing}
+      disabled={paramsSaving}
+      range={bgpRange(ranges, rangeKey)}
+      placeholder={fallback}
+      unset={fallback ? t("content.defaultValue", { value: fallback }) : undefined}
+      onChange={onChange}
+    />
+  );
+
+  // ==========================================================================
+  // BMP handlers
+  // ==========================================================================
+
+  const bmpNames = (config?.bmp?.targets || []).map((target) => target.name);
+  const dropBmpEdit = (name: string) =>
+    setBmpEdits((prev) => {
+      const next = { ...prev };
+      delete next[name];
+      return next;
+    });
+
+  const editBmpTarget = (name: string, key: keyof BgpBmpTargetForm, value: string) =>
+    setBmpEdits((prev) => ({ ...prev, [name]: { ...prev[name], [key]: value } }));
+
+  const handleSaveBmpBuffer = () => {
+    if (wholeText(bmpBuffer) === loadedBmpBuffer) return;
+    void runSave(
+      bmpSection,
+      bgpBmpMirrorBufferProblem(bmpBuffer, ranges),
+      () => service.saveBmpMirrorBufferLimit(config?.bmp ?? NO_BMP, bmpBuffer),
+      // Saved: the reloaded config shows.
+      () => setBmpBufferEdit(null),
+    );
   };
 
-  const updateParam = <K extends keyof BgpParameters>(key: K, value: BgpParameters[K]) => {
-    if (!editParams) return;
-    setEditParams({ ...editParams, [key]: value });
+  const handleAddBmpTarget = () => {
+    void runSave(
+      bmpSection,
+      bgpBmpTargetProblem(null, bmpNew, { ranges, configuredNames: bmpNames }),
+      () => service.saveBmpTarget(null, bmpNew),
+      () => setBmpNew(NEW_BMP_TARGET),
+    );
   };
 
   // ==========================================================================
@@ -740,13 +689,13 @@ export function BgpContent() {
     return formatUnknownAfi(afi);
   };
 
-  const afLeaves = capabilities?.address_family_leaves?.global?.[selectedAfi] ?? [];
+  const networkHas = (leaf: string) => afLeaves.includes(`network ${leaf}`);
   const peerGroupMembers = peerGroupMembersOf(config?.neighbors ?? []);
   const afRedistributeAll = (selectedAfi === "ipv6-unicast"
-    ? capabilities?.redistribute_protocols?.["ipv6-unicast"]
+    ? capabilities?.features.redistribute.protocols["ipv6-unicast"]
     : selectedAfi === "ipv4-unicast"
-      ? capabilities?.redistribute_protocols?.["ipv4-unicast"]
-      : []) ?? [];
+      ? capabilities?.features.redistribute.protocols["ipv4-unicast"]
+      : []) || [];
   const redistributeProtocols = afRedistributeAll.filter((p) => !currentAf?.redistribute.some((r) => r.protocol === p));
 
   // ==========================================================================
@@ -765,110 +714,151 @@ export function BgpContent() {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
         <p className="text-destructive">{error}</p>
-        <Button variant="outline" onClick={() => loadData()}>
+        <Button variant="outline" onClick={retry}>
           {tc("retry")}
         </Button>
       </div>
     );
   }
 
+  const afBadges = (families: Record<string, unknown>) => (
+    <div className="flex flex-wrap gap-1">
+      {Object.keys(families).length > 0
+        ? Object.keys(families).map((afi) => (
+            <Badge key={afi} variant="outline" className="text-xs">
+              {formatAfi(afi)}
+            </Badge>
+          ))
+        : DASH}
+    </div>
+  );
+
+  const statusBadge = (shutdown: boolean) =>
+    shutdown ? (
+      <Badge variant="secondary" className="bg-red-500/10 text-red-600">
+        {t("content.shutdown")}
+      </Badge>
+    ) : (
+      <Badge variant="secondary" className="bg-green-500/10 text-green-600">
+        {t("content.active")}
+      </Badge>
+    );
+
+  /** The overview values: the form while editing, else the loaded ones. */
+  const overviewShown = overview.form ?? (config ? bgpOverviewForm(config) : null);
+  const overviewNumber = (id: string, label: string, field: "systemAs" | "keepalive" | "holdtime", rangeKey: BgpRangeKey, unset: string, fallback?: string) => (
+    <TextLeaf
+      id={id}
+      label={label}
+      value={overviewShown?.[field] ?? ""}
+      editing={overview.editing}
+      disabled={overview.saving}
+      range={bgpRange(ranges, rangeKey)}
+      placeholder={fallback}
+      unset={unset}
+      onChange={(value) => overview.update({ [field]: value })}
+    />
+  );
+
   return (
     <>
-      <div className="flex flex-col h-full">
+      <div className={scoped ? "flex flex-col" : "flex flex-col h-full"}>
         {/* Header */}
-        <div className="p-6 pb-4 border-b border-border">
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h1 className="text-2xl font-bold text-foreground">BGP</h1>
-              <p className="text-sm text-muted-foreground mt-1">
-                {t("content.subtitle")}
-                {config?.system_as && (
-                  <span className="ml-2 font-mono text-foreground">AS {config.system_as}</span>
-                )}
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
+        <div className={scoped ? "pb-4 border-b border-border" : "p-6 pb-4 border-b border-border"}>
+          <div className={scoped ? "flex items-center justify-end" : "flex items-center justify-between mb-4"}>
+            {/* A host has its own title and refresh. */}
+            {!scoped && (
+              <div>
+                <h1 className="text-2xl font-bold text-foreground">BGP</h1>
+                <p className="text-sm text-muted-foreground mt-1">
+                  {t("content.subtitle")}
+                  {config?.system_as && (
+                    <span className="ml-2 font-mono text-foreground">AS {config.system_as}</span>
+                  )}
+                </p>
+              </div>
+            )}
+            {/* In a host this row takes no room while it has nothing to show. */}
+            <div className={scoped ? "flex items-center gap-2 mb-4 empty:hidden" : "flex items-center gap-2"}>
               {!hasWritePermission && (
                 <Badge variant="secondary">{tc("readOnly")}</Badge>
               )}
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => loadData(true)}
-                disabled={loading}
-              >
-                <RefreshCw className="h-4 w-4 mr-2" />
-                {tc("refresh")}
-              </Button>
+              {hasWritePermission && config?.configured && deleteProblem && (
+                <p className="text-xs text-muted-foreground">{bgpProblemText(t, deleteProblem)}</p>
+              )}
+              {hasWritePermission && config?.configured && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="text-destructive hover:text-destructive"
+                  disabled={deleteProblem !== null || writeBusy}
+                  onClick={() =>
+                    confirmChange({
+                      title: t("content.deleteBgp.title"),
+                      description: (
+                        <>
+                          {scope ? scope.text.deleteDescription : t("content.deleteBgp.description")}
+                          {discardWarning(discarding)}
+                        </>
+                      ),
+                      confirmLabel: t("content.deleteBgp.confirm"),
+                      failedMessage: t("content.saveFailed"),
+                      destructive: true,
+                      commit: () => service.deleteBgp(),
+                    })
+                  }
+                >
+                  <Trash2 className="h-4 w-4 mr-2" />
+                  {t("content.deleteBgp.title")}
+                </Button>
+              )}
+              {!scoped && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void reload()}
+                  disabled={refreshing}
+                >
+                  <RefreshCw className={`h-4 w-4 mr-2${refreshing ? " animate-spin" : ""}`} />
+                  {tc("refresh")}
+                </Button>
+              )}
             </div>
           </div>
 
-          {error && (
-            <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm">
-              {error}
-            </div>
-          )}
+          <div className="mb-4 space-y-2 empty:hidden">
+            <FormErrorLine message={error} />
+            <FormErrorLine message={listErrors.join("\n")} />
+          </div>
 
           {/* Stats */}
           <div className="grid grid-cols-4 gap-4">
-            <Card>
-              <CardContent className="p-4">
-                <div className="flex items-center gap-3">
-                  <div className="rounded-md p-2 bg-primary/10">
-                    <Users className="h-4 w-4 text-primary" />
+            {([
+              [Users, "bg-primary/10", "text-primary", neighborCount, t("content.neighbors")],
+              [Network, "bg-green-500/10", "text-green-500", activeNeighbors, t("content.active")],
+              [Users, "bg-blue-500/10", "text-blue-500", peerGroupCount, t("content.peerGroups")],
+              [Globe, "bg-orange-500/10", "text-orange-500", afCount, t("content.addressFamilies")],
+            ] as const).map(([Icon, background, colour, count, label]) => (
+              <Card key={label}>
+                <CardContent className="p-4">
+                  <div className="flex items-center gap-3">
+                    <div className={`rounded-md p-2 ${background}`}>
+                      <Icon className={`h-4 w-4 ${colour}`} />
+                    </div>
+                    <div>
+                      <p className="text-2xl font-bold">{count}</p>
+                      <p className="text-xs text-muted-foreground">{label}</p>
+                    </div>
                   </div>
-                  <div>
-                    <p className="text-2xl font-bold">{neighborCount}</p>
-                    <p className="text-xs text-muted-foreground">{t("content.neighbors")}</p>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="p-4">
-                <div className="flex items-center gap-3">
-                  <div className="rounded-md p-2 bg-green-500/10">
-                    <Network className="h-4 w-4 text-green-500" />
-                  </div>
-                  <div>
-                    <p className="text-2xl font-bold">{activeNeighbors}</p>
-                    <p className="text-xs text-muted-foreground">{t("content.active")}</p>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="p-4">
-                <div className="flex items-center gap-3">
-                  <div className="rounded-md p-2 bg-blue-500/10">
-                    <Users className="h-4 w-4 text-blue-500" />
-                  </div>
-                  <div>
-                    <p className="text-2xl font-bold">{peerGroupCount}</p>
-                    <p className="text-xs text-muted-foreground">{t("content.peerGroups")}</p>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="p-4">
-                <div className="flex items-center gap-3">
-                  <div className="rounded-md p-2 bg-orange-500/10">
-                    <Globe className="h-4 w-4 text-orange-500" />
-                  </div>
-                  <div>
-                    <p className="text-2xl font-bold">{afCount}</p>
-                    <p className="text-xs text-muted-foreground">{t("content.addressFamilies")}</p>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
+                </CardContent>
+              </Card>
+            ))}
           </div>
         </div>
 
         {/* Tabs Content */}
-        <div className="flex-1 p-6 pt-4 overflow-auto">
-          <Tabs value={activeTab} onValueChange={setActiveTab}>
+        <div className={scoped ? "pt-4" : "flex-1 p-6 pt-4 overflow-auto"}>
+          <Tabs value={activeTab} onValueChange={(tab) => setTabPick({ tab, urlTab })}>
             <TabsList className="mb-4">
               <TabsTrigger value="overview">{t("content.overviewTab")}</TabsTrigger>
               <TabsTrigger value="neighbors">
@@ -900,152 +890,56 @@ export function BgpContent() {
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <p className="text-sm text-muted-foreground">
-                    {t("content.overview.description")}
+                    {scope ? scope.text.overviewDescription : t("content.overview.description")}
                   </p>
-                  {!hasWritePermission ? null : !overviewEditing ? (
-                    <Button size="sm" variant="outline" onClick={handleOverviewEdit}>
-                      <Pencil className="h-4 w-4 mr-2" />
-                      {tc("edit")}
-                    </Button>
-                  ) : (
-                    <div className="flex gap-2">
-                      <Button size="sm" variant="outline" onClick={handleOverviewCancel} disabled={overviewSaving}>
-                        <X className="h-4 w-4 mr-2" />
-                        {tc("cancel")}
-                      </Button>
-                      <Button size="sm" onClick={handleOverviewSave} disabled={overviewSaving}>
-                        {overviewSaving ? (
-                          <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                        ) : (
-                          <Save className="h-4 w-4 mr-2" />
-                        )}
-                        {tc("save")}
-                      </Button>
-                    </div>
+                  {hasWritePermission && (
+                    <SectionActions
+                      editing={overview.editing}
+                      saving={overview.saving}
+                      busy={overview.busy}
+                      onEdit={() => config && overview.start(bgpOverviewForm(config))}
+                      onCancel={overview.cancel}
+                      onSave={handleOverviewSave}
+                    />
                   )}
                 </div>
 
-                {overviewError && (
-                  <div className="p-3 rounded-md bg-destructive/10 text-destructive text-sm">
-                    {overviewError}
-                  </div>
-                )}
+                <FormErrorLine message={overview.error} />
 
                 <Card>
                   <CardContent className="p-6">
                     <div className="grid grid-cols-2 gap-6">
-                      <div className="space-y-2">
-                        <Label htmlFor="bgp-overview-system-as">{t("content.overview.systemAs")}</Label>
-                        {overviewEditing ? (
-                          <Input
-                            id="bgp-overview-system-as"
-                            value={systemAs}
-                            onChange={(e) => setSystemAs(e.target.value)}
-                            placeholder={t("eg", { value: "65001" })}
-                          />
-                        ) : (
-                          <p className="text-sm font-mono p-2 bg-muted rounded-md">
-                            {config?.system_as || <span className="text-muted-foreground">{t("content.overview.notConfigured")}</span>}
-                          </p>
-                        )}
-                        <p className="text-xs text-muted-foreground">
-                          {t("content.overview.systemAsHelp")}
-                        </p>
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="bgp-overview-router-id">{t("content.overview.routerId")}</Label>
-                        {overviewEditing ? (
-                          <Input
-                            id="bgp-overview-router-id"
-                            value={routerId}
-                            onChange={(e) => setRouterId(e.target.value)}
-                            placeholder={t("eg", { value: "10.0.0.1" })}
-                          />
-                        ) : (
-                          <p className="text-sm font-mono p-2 bg-muted rounded-md">
-                            {config?.parameters.router_id || <span className="text-muted-foreground">{t("content.overview.autoDetect")}</span>}
-                          </p>
-                        )}
-                        <p className="text-xs text-muted-foreground">
-                          {t("content.overview.routerIdHelp")}
-                        </p>
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="bgp-overview-keepalive">{t("content.overview.keepalive")}</Label>
-                        {overviewEditing ? (
-                          <Input
-                            id="bgp-overview-keepalive"
-                            min={KEEPALIVE_RANGE.min}
-                            max={KEEPALIVE_RANGE.max}
-                            type="number"
-                            value={keepalive}
-                            onChange={(e) => setKeepalive(e.target.value)}
-                            placeholder="60"
-                          />
-                        ) : (
-                          <p className="text-sm font-mono p-2 bg-muted rounded-md">
-                            {config?.timers.keepalive ?? <span className="text-muted-foreground">{t("content.defaultValue", { value: "60" })}</span>}
-                          </p>
-                        )}
-                        <p className="text-xs text-muted-foreground">
-                          {t("content.overview.keepaliveHelp")}
-                        </p>
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="bgp-overview-holdtime">{t("content.overview.holdTime")}</Label>
-                        {overviewEditing ? (
-                          <Input
-                            id="bgp-overview-holdtime"
-                            min={HOLDTIME_RANGE.min}
-                            max={HOLDTIME_RANGE.max}
-                            type="number"
-                            value={holdtime}
-                            onChange={(e) => setHoldtime(e.target.value)}
-                            placeholder="180"
-                          />
-                        ) : (
-                          <p className="text-sm font-mono p-2 bg-muted rounded-md">
-                            {config?.timers.holdtime ?? <span className="text-muted-foreground">{t("content.defaultValue", { value: "180" })}</span>}
-                          </p>
-                        )}
-                        <p className="text-xs text-muted-foreground">
-                          {t("content.overview.holdTimeHelp")}
-                        </p>
-                      </div>
+                      {overviewNumber("bgp-overview-system-as", t("content.overview.systemAs"), "systemAs", "asn", t("content.overview.notConfigured"))}
+                      <TextLeaf
+                        id="bgp-overview-router-id"
+                        label={t("content.overview.routerId")}
+                        value={overviewShown?.routerId ?? ""}
+                        editing={overview.editing}
+                        disabled={overview.saving}
+                        placeholder={t("eg", { value: "10.0.0.1" })}
+                        unset={t("content.overview.autoDetect")}
+                        onChange={(routerId) => overview.update({ routerId })}
+                      />
+                      {overviewNumber(
+                        "bgp-overview-keepalive", t("content.overview.keepalive"), "keepalive", "timers_keepalive",
+                        t("content.defaultValue", { value: "60" }), "60",
+                      )}
+                      {overviewNumber(
+                        "bgp-overview-holdtime", t("content.overview.holdTime"), "holdtime", "timers_holdtime",
+                        t("content.defaultValue", { value: "180" }), "180",
+                      )}
                     </div>
                   </CardContent>
                 </Card>
 
-                {/* Listen Ranges */}
-                {config?.listen && (config.listen.limit || config.listen.ranges.length > 0) && (
-                  <Card>
-                    <CardContent className="p-6">
-                      <h3 className="text-sm font-medium mb-4">{t("content.overview.listenTitle")}</h3>
-                      {config.listen.limit && (
-                        <p className="text-sm text-muted-foreground mb-3">
-                          {t("content.overview.connectionLimit")} <span className="font-mono">{config.listen.limit}</span>
-                        </p>
-                      )}
-                      {config.listen.ranges.length > 0 && (
-                        <Table>
-                          <TableHeader>
-                            <TableRow>
-                              <TableHead>{t("content.prefix")}</TableHead>
-                              <TableHead>{t("content.peerGroup")}</TableHead>
-                            </TableRow>
-                          </TableHeader>
-                          <TableBody>
-                            {config.listen.ranges.map((r) => (
-                              <TableRow key={r.prefix}>
-                                <TableCell className="font-mono">{r.prefix}</TableCell>
-                                <TableCell>{r.peer_group || "-"}</TableCell>
-                              </TableRow>
-                            ))}
-                          </TableBody>
-                        </Table>
-                      )}
-                    </CardContent>
-                  </Card>
+                {config && (
+                  <>
+                    <BgpListenCard config={config} capabilities={capabilities} service={service} canEdit={hasWritePermission} screen={screen} onSaved={reload} />
+                    {capabilities?.features.srv6?.supported && (
+                      <BgpSrv6Card config={config} capabilities={capabilities} service={service} canEdit={hasWritePermission} screen={screen} onSaved={reload} />
+                    )}
+                    <BgpInterfacesCard config={config} capabilities={capabilities} service={service} canEdit={hasWritePermission} screen={screen} onSaved={reload} />
+                  </>
                 )}
               </div>
             </TabsContent>
@@ -1059,7 +953,7 @@ export function BgpContent() {
                   {t("content.neighborsTab.description")}
                 </p>
                 {hasWritePermission && (
-                  <Button size="sm" onClick={() => { setEditingNeighbor(null); setNeighborModalOpen(true); }}>
+                  <Button size="sm" onClick={() => openNeighborModal(null)} disabled={writeBusy}>
                     <Plus className="h-4 w-4 mr-2" />
                     {t("content.neighborsTab.add")}
                   </Button>
@@ -1075,7 +969,7 @@ export function BgpContent() {
                       {t("content.neighborsTab.emptyHint")}
                     </p>
                     {hasWritePermission && (
-                      <Button size="sm" onClick={() => { setEditingNeighbor(null); setNeighborModalOpen(true); }}>
+                      <Button size="sm" onClick={() => openNeighborModal(null)} disabled={writeBusy}>
                         <Plus className="h-4 w-4 mr-2" />
                         {t("content.neighborsTab.add")}
                       </Button>
@@ -1084,7 +978,7 @@ export function BgpContent() {
                 </Card>
               ) : (
                 <Card>
-                  <ScrollArea>
+                  <div className="overflow-x-auto">
                     <Table>
                       <TableHeader>
                         <TableRow>
@@ -1093,61 +987,29 @@ export function BgpContent() {
                           <TableHead>{tc("description")}</TableHead>
                           <TableHead>{tc("status")}</TableHead>
                           <TableHead>{t("content.peerGroup")}</TableHead>
-                          <TableHead>BFD</TableHead>
+                          <TableHead>{t("content.bfd")}</TableHead>
                           <TableHead>{t("content.addressFamilies")}</TableHead>
                           {hasWritePermission && <TableHead className="text-right">{tc("actions")}</TableHead>}
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {config?.neighbors.map((neighbor) => (
+                        {config?.neighbors.map((neighbor) => {
+                          const session = neighborSession(neighbor);
+                          return (
                           <TableRow key={neighbor.address}>
                             <TableCell className="font-medium font-mono">
                               {neighbor.address}
                             </TableCell>
-                            <TableCell className="font-mono">
-                              {neighbor.remote_as || <span className="text-muted-foreground">-</span>}
-                            </TableCell>
-                            <TableCell className="max-w-[200px] truncate">
-                              {neighbor.description || <span className="text-muted-foreground">-</span>}
+                            <TableCell className="font-mono">{session.remoteAs || DASH}</TableCell>
+                            <TableCell className="max-w-[200px] truncate">{neighbor.description || DASH}</TableCell>
+                            <TableCell>{statusBadge(neighbor.shutdown)}</TableCell>
+                            <TableCell>
+                              {session.peerGroup ? <Badge variant="secondary">{session.peerGroup}</Badge> : DASH}
                             </TableCell>
                             <TableCell>
-                              {neighbor.shutdown ? (
-                                <Badge variant="secondary" className="bg-red-500/10 text-red-600">
-                                  {t("content.shutdown")}
-                                </Badge>
-                              ) : (
-                                <Badge variant="secondary" className="bg-green-500/10 text-green-600">
-                                  {t("content.active")}
-                                </Badge>
-                              )}
+                              {neighbor.bfd.enabled ? <Badge variant="outline" className="text-xs">{t("content.bfd")}</Badge> : DASH}
                             </TableCell>
-                            <TableCell>
-                              {neighbor.peer_group ? (
-                                <Badge variant="secondary">{neighbor.peer_group}</Badge>
-                              ) : (
-                                <span className="text-muted-foreground">-</span>
-                              )}
-                            </TableCell>
-                            <TableCell>
-                              {neighbor.bfd.enabled ? (
-                                <Badge variant="outline" className="text-xs">BFD</Badge>
-                              ) : (
-                                <span className="text-muted-foreground">-</span>
-                              )}
-                            </TableCell>
-                            <TableCell>
-                              <div className="flex flex-wrap gap-1">
-                                {Object.keys(neighbor.address_families).length > 0 ? (
-                                  Object.keys(neighbor.address_families).map((afi) => (
-                                    <Badge key={afi} variant="outline" className="text-xs">
-                                      {afi.replace(/_/g, " ")}
-                                    </Badge>
-                                  ))
-                                ) : (
-                                  <span className="text-muted-foreground">-</span>
-                                )}
-                              </div>
-                            </TableCell>
+                            <TableCell>{afBadges(neighbor.address_families)}</TableCell>
                             {hasWritePermission && (
                               <TableCell className="text-right">
                                 <div className="flex items-center justify-end gap-1">
@@ -1156,10 +1018,8 @@ export function BgpContent() {
                                     variant="ghost"
                                     size="icon"
                                     className="h-8 w-8"
-                                    onClick={() => {
-                                      setEditingNeighbor(neighbor);
-                                      setNeighborModalOpen(true);
-                                    }}
+                                    disabled={writeBusy}
+                                    onClick={() => openNeighborModal(neighbor)}
                                   >
                                     <Pencil className="h-4 w-4" />
                                   </Button>
@@ -1168,7 +1028,25 @@ export function BgpContent() {
                                     variant="ghost"
                                     size="icon"
                                     className="h-8 w-8 text-destructive hover:text-destructive"
-                                    onClick={() => setDeletingNeighbor(neighbor.address)}
+                                    disabled={writeBusy}
+                                    onClick={() =>
+                                      confirmChange({
+                                        title: t("deleteNeighbor.title"),
+                                        description: (
+                                          <>
+                                            {t.rich("deleteNeighbor.description", {
+                                              address: neighbor.address,
+                                              mono: (chunks) => <span className="font-mono font-semibold">{chunks}</span>,
+                                            })}
+                                            {discardWarning(discarding.filter((name) => name === neighbor.address))}
+                                          </>
+                                        ),
+                                        confirmLabel: t("deleteNeighbor.confirm"),
+                                        failedMessage: t("content.saveFailed"),
+                                        destructive: true,
+                                        commit: () => service.deleteNeighbor(neighbor.address),
+                                      })
+                                    }
                                   >
                                     <Trash2 className="h-4 w-4" />
                                   </Button>
@@ -1176,10 +1054,11 @@ export function BgpContent() {
                               </TableCell>
                             )}
                           </TableRow>
-                        ))}
+                          );
+                        })}
                       </TableBody>
                     </Table>
-                  </ScrollArea>
+                  </div>
                 </Card>
               )}
             </TabsContent>
@@ -1193,7 +1072,7 @@ export function BgpContent() {
                   {t("content.peerGroupsTab.description")}
                 </p>
                 {hasWritePermission && (
-                  <Button size="sm" onClick={() => { setEditingPeerGroup(null); setPeerGroupModalOpen(true); }}>
+                  <Button size="sm" onClick={() => openPeerGroupModal(null)} disabled={writeBusy}>
                     <Plus className="h-4 w-4 mr-2" />
                     {t("content.peerGroupsTab.add")}
                   </Button>
@@ -1209,7 +1088,7 @@ export function BgpContent() {
                       {t("content.peerGroupsTab.emptyHint")}
                     </p>
                     {hasWritePermission && (
-                      <Button size="sm" onClick={() => { setEditingPeerGroup(null); setPeerGroupModalOpen(true); }}>
+                      <Button size="sm" onClick={() => openPeerGroupModal(null)} disabled={writeBusy}>
                         <Plus className="h-4 w-4 mr-2" />
                         {t("content.peerGroupsTab.add")}
                       </Button>
@@ -1218,7 +1097,7 @@ export function BgpContent() {
                 </Card>
               ) : (
                 <Card>
-                  <ScrollArea>
+                  <div className="overflow-x-auto">
                     <Table>
                       <TableHeader>
                         <TableRow>
@@ -1226,7 +1105,7 @@ export function BgpContent() {
                           <TableHead>{t("content.remoteAs")}</TableHead>
                           <TableHead>{tc("description")}</TableHead>
                           <TableHead>{tc("status")}</TableHead>
-                          <TableHead>BFD</TableHead>
+                          <TableHead>{t("content.bfd")}</TableHead>
                           <TableHead>{t("content.peerGroupsTab.members")}</TableHead>
                           <TableHead>{t("content.addressFamilies")}</TableHead>
                           {hasWritePermission && <TableHead className="text-right">{tc("actions")}</TableHead>}
@@ -1235,32 +1114,15 @@ export function BgpContent() {
                       <TableBody>
                         {config?.peer_groups.map((pg) => {
                           const memberCount = peerGroupMembers[pg.name]?.length ?? 0;
+                          const listenProblem = bgpPeerGroupDeleteProblem(config, pg.name);
                           return (
                             <TableRow key={pg.name}>
                               <TableCell className="font-medium font-mono">{pg.name}</TableCell>
-                              <TableCell className="font-mono">
-                                {pg.remote_as || <span className="text-muted-foreground">-</span>}
-                              </TableCell>
-                              <TableCell className="max-w-[200px] truncate">
-                                {pg.description || <span className="text-muted-foreground">-</span>}
-                              </TableCell>
+                              <TableCell className="font-mono">{pg.remote_as || DASH}</TableCell>
+                              <TableCell className="max-w-[200px] truncate">{pg.description || DASH}</TableCell>
+                              <TableCell>{statusBadge(pg.shutdown)}</TableCell>
                               <TableCell>
-                                {pg.shutdown ? (
-                                  <Badge variant="secondary" className="bg-red-500/10 text-red-600">
-                                    {t("content.shutdown")}
-                                  </Badge>
-                                ) : (
-                                  <Badge variant="secondary" className="bg-green-500/10 text-green-600">
-                                    {t("content.active")}
-                                  </Badge>
-                                )}
-                              </TableCell>
-                              <TableCell>
-                                {pg.bfd.enabled ? (
-                                  <Badge variant="outline" className="text-xs">BFD</Badge>
-                                ) : (
-                                  <span className="text-muted-foreground">-</span>
-                                )}
+                                {pg.bfd.enabled ? <Badge variant="outline" className="text-xs">{t("content.bfd")}</Badge> : DASH}
                               </TableCell>
                               <TableCell>
                                 {memberCount > 0 ? (
@@ -1271,19 +1133,7 @@ export function BgpContent() {
                                   <span className="text-muted-foreground">{tc("none")}</span>
                                 )}
                               </TableCell>
-                              <TableCell>
-                                <div className="flex flex-wrap gap-1">
-                                  {Object.keys(pg.address_families).length > 0 ? (
-                                    Object.keys(pg.address_families).map((afi) => (
-                                      <Badge key={afi} variant="outline" className="text-xs">
-                                        {afi.replace(/_/g, " ")}
-                                      </Badge>
-                                    ))
-                                  ) : (
-                                    <span className="text-muted-foreground">-</span>
-                                  )}
-                                </div>
-                              </TableCell>
+                              <TableCell>{afBadges(pg.address_families)}</TableCell>
                               {hasWritePermission && (
                                 <TableCell className="text-right">
                                   <div className="flex items-center justify-end gap-1">
@@ -1292,10 +1142,8 @@ export function BgpContent() {
                                       variant="ghost"
                                       size="icon"
                                       className="h-8 w-8"
-                                      onClick={() => {
-                                        setEditingPeerGroup(pg);
-                                        setPeerGroupModalOpen(true);
-                                      }}
+                                      disabled={writeBusy}
+                                      onClick={() => openPeerGroupModal(pg)}
                                     >
                                       <Pencil className="h-4 w-4" />
                                     </Button>
@@ -1304,7 +1152,36 @@ export function BgpContent() {
                                       variant="ghost"
                                       size="icon"
                                       className="h-8 w-8 text-destructive hover:text-destructive"
-                                      onClick={() => setDeletingPeerGroup({ name: pg.name, members: memberCount })}
+                                      disabled={writeBusy}
+                                      onClick={() =>
+                                        confirmChange({
+                                          title: t("deletePeerGroup.title"),
+                                          description: (
+                                            <>
+                                              {t.rich("deletePeerGroup.description", {
+                                                name: pg.name,
+                                                mono: (chunks) => <span className="font-mono font-semibold">{chunks}</span>,
+                                              })}
+                                              {memberCount > 0 && (
+                                                <>
+                                                  {" "}
+                                                  {t.rich("deletePeerGroup.membersWarning", {
+                                                    count: memberCount,
+                                                    b: (chunks) => <span className="font-semibold">{chunks}</span>,
+                                                  })}
+                                                </>
+                                              )}
+                                              {discardWarning(discarding.filter((name) => name === pg.name))}
+                                            </>
+                                          ),
+                                          confirmLabel: t("deletePeerGroup.confirm"),
+                                          failedMessage: t("content.saveFailed"),
+                                          destructive: true,
+                                          // A listen range names it: the router refuses the delete.
+                                          blocked: listenProblem ? bgpProblemText(t, listenProblem) : null,
+                                          commit: () => service.deletePeerGroup(pg.name),
+                                        })
+                                      }
                                     >
                                       <Trash2 className="h-4 w-4" />
                                     </Button>
@@ -1316,7 +1193,7 @@ export function BgpContent() {
                         })}
                       </TableBody>
                     </Table>
-                  </ScrollArea>
+                  </div>
                 </Card>
               )}
             </TabsContent>
@@ -1328,14 +1205,14 @@ export function BgpContent() {
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <p className="text-sm text-muted-foreground">
-                    {t("content.af.description")}
+                    {scope ? scope.text.afDescription : t("content.af.description")}
                   </p>
-                  <Select value={selectedAfi} onValueChange={setSelectedAfi}>
-                    <SelectTrigger className="w-[220px]">
+                  <Select value={selectedAfi} onValueChange={handlePickAfi}>
+                    <SelectTrigger className="w-[220px]" aria-label={t("content.af.selectPlaceholder")}>
                       <SelectValue placeholder={t("content.af.selectPlaceholder")} />
                     </SelectTrigger>
                     <SelectContent>
-                      {capabilities?.address_family_types.global.map((afi) => (
+                      {(capabilities?.address_family_types.global || []).map((afi) => (
                         <SelectItem key={afi} value={afi}>
                           {formatAfi(afi)}
                         </SelectItem>
@@ -1344,47 +1221,34 @@ export function BgpContent() {
                   </Select>
                 </div>
 
-                {afError && (
-                  <div className="p-3 rounded-md bg-destructive/10 text-destructive text-sm">
-                    {afError}
-                  </div>
-                )}
+                <FormErrorLine message={afError} />
 
                 {selectedAfi && (
                   <div className="space-y-6">
-                    {isL2vpnEvpn && evpnFlagsSupported && (
-                      <Card>
-                        <CardContent className="p-6">
-                          <h3 className="text-sm font-medium mb-4">{t("content.af.evpnTitle")}</h3>
-                          <p className="text-xs text-muted-foreground mb-4">
-                            {t("content.af.evpnDescription")}
-                          </p>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            {evpnFlags.map((flag) => {
-                              const checked = currentAf?.evpn_flags?.includes(flag) ?? false;
-                              return (
-                                <div key={flag} className="flex items-center gap-2">
-                                  <Checkbox
-                                    id={`evpn-flag-${flag}`}
-                                    checked={checked}
-                                    disabled={afSaving || !hasWritePermission}
-                                    onCheckedChange={(c) => {
-                                      setPageConfirmError(null);
-                                      setPageConfirm({
-                                        label: flag,
-                                        run: () => handleToggleEvpnFlag(flag, c === true),
-                                      });
-                                    }}
-                                  />
-                                  <Label htmlFor={`evpn-flag-${flag}`} className="text-sm cursor-pointer">
-                                    {flag.replace(/-/g, " ")}
-                                  </Label>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </CardContent>
-                      </Card>
+                    {isL2vpnEvpn && (
+                      <BgpEvpnCard
+                        key={`evpn-${selectedAfi}`}
+                        families={families}
+                        service={service}
+                        capabilities={capabilities}
+                        routeMapNames={routeMapNames}
+                        canEdit={hasWritePermission}
+                        screen={screen}
+                        onSaved={reload}
+                      />
+                    )}
+
+                    {afLeaves.includes("local-install") && capabilities?.features.flowspec_local_install?.supported && (
+                      <BgpLocalInstallCard
+                        key={`local-install-${selectedAfi}`}
+                        afi={selectedAfi}
+                        families={families}
+                        service={service}
+                        capabilities={capabilities}
+                        canEdit={hasWritePermission}
+                        screen={screen}
+                        onSaved={reload}
+                      />
                     )}
 
                     {/* Networks */}
@@ -1401,54 +1265,175 @@ export function BgpContent() {
                             <TableHeader>
                               <TableRow>
                                 <TableHead>{t("content.prefix")}</TableHead>
-                                <TableHead>{t("content.routeMap")}</TableHead>
+                                {networkHas("route-map") && <TableHead>{t("content.routeMap")}</TableHead>}
+                                {networkHas("backdoor") && <TableHead>{t("content.af.backdoor")}</TableHead>}
+                                {networkHas("path-limit") && <TableHead>{t("content.af.pathLimit")}</TableHead>}
+                                {networkHas("rd") && <TableHead>{t("content.af.evpn.rd")}</TableHead>}
+                                {networkHas("label") && <TableHead>{t("content.af.label")}</TableHead>}
                                 {hasWritePermission && <TableHead className="text-right">{tc("actions")}</TableHead>}
                               </TableRow>
                             </TableHeader>
                             <TableBody>
-                              {currentAf.networks.map((net) => (
+                              {currentAf.networks.map((net) => {
+                                return (
                                 <TableRow key={net.prefix}>
                                   <TableCell className="font-mono">{net.prefix}</TableCell>
-                                  <TableCell>{net.route_map || <span className="text-muted-foreground">-</span>}</TableCell>
+                                  {networkHas("route-map") && (
+                                    <TableCell>
+                                      {rowLeafCell({
+                                        row: `network:${net.prefix}`,
+                                        leaf: "route_map",
+                                        stored: net.route_map ?? "",
+                                        label: t("content.af.routeMapOf", { name: net.prefix }),
+                                        editLabel: t("content.af.editRouteMapOf", { name: net.prefix }),
+                                        commit: (value) => service.saveNetworkRouteMap(selectedAfi, net, value),
+                                      })}
+                                    </TableCell>
+                                  )}
+                                  {networkHas("backdoor") && (
+                                    <TableCell>
+                                      {hasWritePermission ? (
+                                        <Checkbox
+                                          aria-label={t("content.af.backdoorOf", { prefix: net.prefix })}
+                                          checked={net.backdoor}
+                                          disabled={writeBusy}
+                                          onCheckedChange={(c) =>
+                                            confirmChange({
+                                              title: t("content.applyChange"),
+                                              description: t("content.af.backdoorOf", { prefix: net.prefix }),
+                                              confirmLabel: tc("save"),
+                                              failedMessage: t("content.saveFailed"),
+                                              clearError: () => setAfError(null),
+                                              commit: () => service.setNetworkBackdoor(selectedAfi, net.prefix, c === true),
+                                            })
+                                          }
+                                        />
+                                      ) : net.backdoor ? t("content.yes") : t("content.no")}
+                                    </TableCell>
+                                  )}
+                                  {networkHas("path-limit") && (
+                                    <TableCell>
+                                      {rowLeafCell({
+                                        row: `network:${net.prefix}`,
+                                        leaf: "path_limit",
+                                        stored: wholeText(net.path_limit),
+                                        label: t("content.af.pathLimitOf", { prefix: net.prefix }),
+                                        editLabel: t("content.af.editPathLimitOf", { prefix: net.prefix }),
+                                        range: pathLimitRange,
+                                        problem: (value) => bgpPathLimitProblem(value, ranges),
+                                        commit: (value) => service.saveNetworkPathLimit(selectedAfi, net, value),
+                                      })}
+                                    </TableCell>
+                                  )}
+                                  {networkHas("rd") && <TableCell className="font-mono">{net.rd || DASH}</TableCell>}
+                                  {networkHas("label") && <TableCell className="font-mono">{net.label || DASH}</TableCell>}
                                   {hasWritePermission && (
                                     <TableCell className="text-right">
                                       <Button
-                                        aria-label={tc("delete")}
+                                        aria-label={tc("removeValue", { value: net.prefix })}
                                         variant="ghost"
                                         size="icon"
                                         className="h-8 w-8 text-destructive hover:text-destructive"
-                                        onClick={() => {
-                                          setPageConfirmError(null);
-                                          setPageConfirm({ label: net.prefix, run: () => handleDeleteNetwork(net.prefix) });
-                                        }}
-                                        disabled={afSaving}
+                                        onClick={() =>
+                                          confirmChange({
+                                            title: t("content.applyChange"),
+                                            description: net.prefix,
+                                            confirmLabel: tc("delete"),
+                                            failedMessage: t("content.deleteNetworkFailed"),
+                                            destructive: true,
+                                            clearError: () => setAfError(null),
+                                            commit: () => service.deleteNetwork(families, selectedAfi, net.prefix),
+                                          })
+                                        }
+                                        disabled={writeBusy}
                                       >
                                         <Trash2 className="h-4 w-4" />
                                       </Button>
                                     </TableCell>
                                   )}
                                 </TableRow>
-                              ))}
+                                );
+                              })}
                             </TableBody>
                           </Table>
                         )}
 
-                        {hasWritePermission && afLeaves.includes("network route-map") && (
-                          <div className="flex items-end gap-3 mt-4">
-                            <div className="flex-1 space-y-1">
-                              <Label className="text-xs">{t("content.prefix")}</Label>
+                        {hasWritePermission && (
+                          <div className="flex flex-wrap items-end gap-3 mt-4">
+                            <div className="flex-1 min-w-[180px] space-y-1">
+                              <Label htmlFor="bgp-af-network-prefix" className="text-xs">{t("content.prefix")}</Label>
                               <Input
-                                value={afNetworkPrefix}
-                                onChange={(e) => setAfNetworkPrefix(e.target.value)}
-                                placeholder={t("eg", { value: "10.0.0.0/24" })}
+                                id="bgp-af-network-prefix"
+                                value={afNetwork.prefix}
+                                disabled={writeBusy}
+                                onChange={(e) => setAfNetwork({ ...afNetwork, prefix: e.target.value })}
+                                placeholder={t("eg", { value: afiFamily(selectedAfi) === "ipv6" ? "2001:db8::/32" : "10.0.0.0/24" })}
                                 className="h-9"
                               />
                             </div>
-                            <div className="flex-1 space-y-1">
-                              <Label htmlFor="bgp-af-network-route-map" className="text-xs">{t("content.routeMapOptional")}</Label>
-                              <NamedListSelect id="bgp-af-network-route-map" value={afNetworkRouteMap} names={routeMapNames} onValueChange={setAfNetworkRouteMap} />
-                            </div>
-                            <Button size="sm" onClick={handleAddNetwork} disabled={afSaving || !afNetworkPrefix.trim()}>
+                            {networkHas("route-map") && (
+                              <div className="flex-1 min-w-[180px] space-y-1">
+                                <Label htmlFor="bgp-af-network-route-map" className="text-xs">{t("content.routeMapOptional")}</Label>
+                                <NamedListSelect
+                                  id="bgp-af-network-route-map"
+                                  value={afNetwork.route_map}
+                                  names={routeMapNames}
+                                  disabled={writeBusy}
+                                  onValueChange={(route_map) => setAfNetwork({ ...afNetwork, route_map })}
+                                />
+                              </div>
+                            )}
+                            {networkHas("path-limit") && (
+                              <NumberField
+                                id="bgp-af-network-path-limit"
+                                label={t("content.af.pathLimit")}
+                                value={afNetwork.path_limit}
+                                onChange={(path_limit) => setAfNetwork({ ...afNetwork, path_limit })}
+                                range={pathLimitRange}
+                                disabled={writeBusy}
+                                className="w-[120px] space-y-1"
+                                labelClassName="text-xs"
+                                inputClassName="h-9"
+                              />
+                            )}
+                            {networkHas("rd") && (
+                              <div className="w-[150px] space-y-1">
+                                <Label htmlFor="bgp-af-network-rd" className="text-xs">{t("content.af.evpn.rd")}</Label>
+                                <Input
+                                  id="bgp-af-network-rd"
+                                  value={afNetwork.rd}
+                                  disabled={writeBusy}
+                                  onChange={(e) => setAfNetwork({ ...afNetwork, rd: e.target.value })}
+                                  placeholder={t("eg", { value: "65001:100" })}
+                                  className="h-9"
+                                />
+                              </div>
+                            )}
+                            {networkHas("label") && (
+                              <NumberField
+                                id="bgp-af-network-label"
+                                label={t("content.af.label")}
+                                value={afNetwork.label}
+                                onChange={(label) => setAfNetwork({ ...afNetwork, label })}
+                                range={bgpRange(ranges, "label")}
+                                disabled={writeBusy}
+                                className="w-[150px] space-y-1"
+                                labelClassName="text-xs"
+                                inputClassName="h-9"
+                              />
+                            )}
+                            {networkHas("backdoor") && (
+                              <div className="flex items-center gap-1.5 pb-2">
+                                <Checkbox
+                                  id="bgp-af-network-backdoor"
+                                  checked={afNetwork.backdoor}
+                                  disabled={writeBusy}
+                                  onCheckedChange={(c) => setAfNetwork({ ...afNetwork, backdoor: c === true })}
+                                />
+                                <Label htmlFor="bgp-af-network-backdoor" className="text-xs cursor-pointer">{t("content.af.backdoor")}</Label>
+                              </div>
+                            )}
+                            <Button size="sm" onClick={handleAddNetwork} disabled={writeBusy || !afNetwork.prefix.trim()}>
                               {afSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4 mr-1" />}
                               {tc("add")}
                             </Button>
@@ -1478,33 +1463,62 @@ export function BgpContent() {
                               </TableRow>
                             </TableHeader>
                             <TableBody>
-                              {currentAf.redistribute.map((rd) => (
+                              {currentAf.redistribute.map((rd) => {
+                                const source = rd.protocol === "table" ? t("content.af.tableNumber", { table: rd.table ?? "" }) : rd.protocol;
+                                return (
                                 <TableRow key={`${rd.protocol}-${rd.table ?? ""}`}>
-                                  <TableCell className="font-mono">{rd.protocol === "table" ? `${t("content.af.table")} ${rd.table}` : rd.protocol}</TableCell>
-                                  <TableCell>{rd.route_map || <span className="text-muted-foreground">-</span>}</TableCell>
-                                  <TableCell className="font-mono">{rd.metric || <span className="text-muted-foreground">-</span>}</TableCell>
+                                  <TableCell className="font-mono">{source}</TableCell>
+                                  <TableCell>
+                                    {rowLeafCell({
+                                      row: `redistribute:${rd.protocol}:${rd.table ?? ""}`,
+                                      leaf: "route_map",
+                                      stored: rd.route_map ?? "",
+                                      label: t("content.af.routeMapOf", { name: source }),
+                                      editLabel: t("content.af.editRouteMapOf", { name: source }),
+                                      commit: (value) => service.saveRedistributeLeaf(selectedAfi, rd, "route_map", value),
+                                    })}
+                                  </TableCell>
+                                  <TableCell>
+                                    {rowLeafCell({
+                                      row: `redistribute:${rd.protocol}:${rd.table ?? ""}`,
+                                      leaf: "metric",
+                                      stored: wholeText(rd.metric),
+                                      label: t("content.af.metricOf", { name: source }),
+                                      editLabel: t("content.af.editMetricOf", { name: source }),
+                                      range: metricRange,
+                                      problem: (value) => bgpRedistributeMetricProblem(value, ranges),
+                                      commit: (value) => service.saveRedistributeLeaf(selectedAfi, rd, "metric", value),
+                                    })}
+                                  </TableCell>
                                   {hasWritePermission && (
                                     <TableCell className="text-right">
                                       <Button
-                                        aria-label={tc("delete")}
+                                        aria-label={tc("removeValue", { value: source })}
                                         variant="ghost"
                                         size="icon"
                                         className="h-8 w-8 text-destructive hover:text-destructive"
-                                        onClick={() => {
-                                          setPageConfirmError(null);
-                                          setPageConfirm({
-                                            label: rd.protocol === "table" ? `${t("content.af.table")} ${rd.table}` : rd.protocol,
-                                            run: () => handleDeleteRedistribute(rd.protocol, rd.table ?? undefined),
-                                          });
-                                        }}
-                                        disabled={afSaving}
+                                        onClick={() =>
+                                          confirmChange({
+                                            title: t("content.applyChange"),
+                                            description: source,
+                                            confirmLabel: tc("delete"),
+                                            failedMessage: t("content.deleteRedistributeFailed"),
+                                            destructive: true,
+                                            clearError: () => setAfError(null),
+                                            commit: () => (rd.protocol === "table" && rd.table
+                                              ? service.deleteRedistributeTable(families, selectedAfi, rd.table)
+                                              : service.deleteRedistribute(families, selectedAfi, rd.protocol)),
+                                          })
+                                        }
+                                        disabled={writeBusy}
                                       >
                                         <Trash2 className="h-4 w-4" />
                                       </Button>
                                     </TableCell>
                                   )}
                                 </TableRow>
-                              ))}
+                                );
+                              })}
                             </TableBody>
                           </Table>
                         )}
@@ -1512,9 +1526,9 @@ export function BgpContent() {
                         {hasWritePermission && (
                           <div className="flex items-end gap-3 mt-4">
                             <div className="w-[160px] space-y-1">
-                              <Label className="text-xs">{t("content.af.protocol")}</Label>
-                              <Select value={afRedistProto} onValueChange={setAfRedistProto}>
-                                <SelectTrigger className="h-9">
+                              <Label htmlFor="bgp-af-redist-protocol" className="text-xs">{t("content.af.protocol")}</Label>
+                              <Select value={afRedistProto} onValueChange={setAfRedistProto} disabled={writeBusy}>
+                                <SelectTrigger id="bgp-af-redist-protocol" className="h-9">
                                   <SelectValue placeholder={t("content.af.selectEllipsis")} />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -1526,27 +1540,32 @@ export function BgpContent() {
                             </div>
                             <div className="flex-1 space-y-1">
                               <Label htmlFor="bgp-af-redist-route-map" className="text-xs">{t("content.routeMapOptional")}</Label>
-                              <NamedListSelect id="bgp-af-redist-route-map" value={afRedistRouteMap} names={routeMapNames} onValueChange={setAfRedistRouteMap} />
-                            </div>
-                            <div className="w-[100px] space-y-1">
-                              <Label className="text-xs">{t("content.af.metric")}</Label>
-                              <Input
-                                type="number"
-                                min={REDISTRIBUTE_METRIC_RANGE.min}
-                                max={REDISTRIBUTE_METRIC_RANGE.max}
-                                value={afRedistMetric}
-                                onChange={(e) => setAfRedistMetric(e.target.value)}
-                                placeholder={t("eg", { value: "100" })}
-                                className="h-9"
+                              <NamedListSelect
+                                id="bgp-af-redist-route-map"
+                                value={afRedistRouteMap}
+                                names={routeMapNames}
+                                disabled={writeBusy}
+                                onValueChange={setAfRedistRouteMap}
                               />
                             </div>
-                            <Button size="sm" onClick={handleAddRedistribute} disabled={afSaving || !afRedistProto}>
+                            <NumberField
+                              id="bgp-af-redist-metric"
+                              label={t("content.af.metric")}
+                              value={afRedistMetric}
+                              onChange={setAfRedistMetric}
+                              range={metricRange}
+                              disabled={writeBusy}
+                              className="w-[140px] space-y-1"
+                              labelClassName="text-xs"
+                              inputClassName="h-9"
+                            />
+                            <Button size="sm" onClick={handleAddRedistribute} disabled={writeBusy || !afRedistProto}>
                               {afSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4 mr-1" />}
                               {tc("add")}
                             </Button>
                           </div>
                         )}
-                        {hasWritePermission && (capabilities?.redistribute_table_afis ?? []).includes(selectedAfi) && (
+                        {hasWritePermission && (capabilities?.redistribute_table_afis || []).includes(selectedAfi) && (
                           <div className="flex items-end gap-3 mt-4">
                             <div className="w-[160px] space-y-1">
                               <Label htmlFor="bgp-af-redist-table" className="text-xs">{t("content.af.table")}</Label>
@@ -1554,42 +1573,13 @@ export function BgpContent() {
                                 id="bgp-af-redist-table"
                                 value={afRedistTable}
                                 names={staticTableIds.filter(
-                                  (id) => !(currentAf?.redistribute ?? []).some((r) => r.protocol === "table" && r.table === id),
+                                  (id) => !(currentAf?.redistribute ?? []).some((r) => r.protocol === "table" && wholeText(r.table) === wholeText(id)),
                                 )}
+                                disabled={writeBusy}
                                 onValueChange={setAfRedistTable}
                               />
                             </div>
-                            <Button
-                              size="sm"
-                              disabled={afSaving || !afRedistTable}
-                              onClick={async () => {
-                                const table = afRedistTable;
-                                if (!redistributeMetricOk()) return;
-                                setAfSaving(true);
-                                setAfError(null);
-                                try {
-                                  const result = await bgpService.addRedistributeTable(
-                                    selectedAfi,
-                                    table,
-                                    afRedistRouteMap.trim() || undefined,
-                                    afRedistMetric.trim() || undefined,
-                                  );
-                                  const message = failedSaveMessage(result, t("content.addRedistributeFailed"));
-                                  if (message) {
-                                    setAfError(message);
-                                    return;
-                                  }
-                                  setAfRedistTable("");
-                                  setAfRedistRouteMap("");
-                                  setAfRedistMetric("");
-                                  await loadData(true);
-                                } catch (err) {
-                                  setAfError(thrownMessage(err, t("content.addRedistributeFailed")));
-                                } finally {
-                                  setAfSaving(false);
-                                }
-                              }}
-                            >
+                            <Button size="sm" disabled={writeBusy || !afRedistTable} onClick={handleAddRedistributeTable}>
                               {tc("add")}
                             </Button>
                           </div>
@@ -1622,21 +1612,56 @@ export function BgpContent() {
                               {currentAf.aggregate_addresses.map((agg) => (
                                 <TableRow key={agg.prefix}>
                                   <TableCell className="font-mono">{agg.prefix}</TableCell>
-                                  <TableCell>{agg.as_set ? t("content.yes") : t("content.no")}</TableCell>
-                                  <TableCell>{agg.summary_only ? t("content.yes") : t("content.no")}</TableCell>
-                                  <TableCell>{agg.route_map || <span className="text-muted-foreground">-</span>}</TableCell>
+                                  {AGGREGATE_FLAGS.map(([flag, label]) => (
+                                    <TableCell key={flag}>
+                                      {hasWritePermission ? (
+                                        <Checkbox
+                                          aria-label={t(label, { prefix: agg.prefix })}
+                                          checked={agg[flag]}
+                                          disabled={writeBusy}
+                                          onCheckedChange={(c) =>
+                                            confirmChange({
+                                              title: t("content.applyChange"),
+                                              description: t(label, { prefix: agg.prefix }),
+                                              confirmLabel: tc("save"),
+                                              failedMessage: t("content.saveFailed"),
+                                              clearError: () => setAfError(null),
+                                              commit: () => service.setAggregateFlag(selectedAfi, agg, flag, c === true),
+                                            })
+                                          }
+                                        />
+                                      ) : agg[flag] ? t("content.yes") : t("content.no")}
+                                    </TableCell>
+                                  ))}
+                                  <TableCell>
+                                    {rowLeafCell({
+                                      row: `aggregate:${agg.prefix}`,
+                                      leaf: "route_map",
+                                      stored: agg.route_map ?? "",
+                                      label: t("content.af.routeMapOf", { name: agg.prefix }),
+                                      editLabel: t("content.af.editRouteMapOf", { name: agg.prefix }),
+                                      commit: (value) => service.saveAggregateRouteMap(selectedAfi, agg, value),
+                                    })}
+                                  </TableCell>
                                   {hasWritePermission && (
                                     <TableCell className="text-right">
                                       <Button
-                                        aria-label={tc("delete")}
+                                        aria-label={tc("removeValue", { value: agg.prefix })}
                                         variant="ghost"
                                         size="icon"
                                         className="h-8 w-8 text-destructive hover:text-destructive"
-                                        onClick={() => {
-                                          setPageConfirmError(null);
-                                          setPageConfirm({ label: agg.prefix, run: () => handleDeleteAggregate(agg.prefix) });
-                                        }}
-                                        disabled={afSaving}
+                                        onClick={() =>
+                                          confirmChange({
+                                            title: t("content.applyChange"),
+                                            description: agg.prefix,
+                                            confirmLabel: tc("delete"),
+                                            failedMessage: t("content.deleteAggregateFailed"),
+                                            destructive: true,
+                                            clearError: () => setAfError(null),
+                                            commit: () => service.deleteAggregateAddress(families, selectedAfi, agg.prefix),
+                                          })
+                                        }
+                                        disabled={writeBusy}
                                       >
                                         <Trash2 className="h-4 w-4" />
                                       </Button>
@@ -1651,23 +1676,32 @@ export function BgpContent() {
                         {hasWritePermission && (
                           <div className="flex items-end gap-3 mt-4">
                             <div className="flex-1 space-y-1">
-                              <Label className="text-xs">{t("content.prefix")}</Label>
+                              <Label htmlFor="bgp-af-agg-prefix" className="text-xs">{t("content.prefix")}</Label>
                               <Input
+                                id="bgp-af-agg-prefix"
                                 value={afAggPrefix}
+                                disabled={writeBusy}
                                 onChange={(e) => setAfAggPrefix(e.target.value)}
-                                placeholder={t("eg", { value: "10.0.0.0/8" })}
+                                placeholder={t("eg", { value: afiFamily(selectedAfi) === "ipv6" ? "2001:db8::/32" : "10.0.0.0/8" })}
                                 className="h-9"
                               />
                             </div>
                             <div className="flex-1 space-y-1">
                               <Label htmlFor="bgp-af-agg-route-map" className="text-xs">{t("content.routeMapOptional")}</Label>
-                              <NamedListSelect id="bgp-af-agg-route-map" value={afAggRouteMap} names={routeMapNames} onValueChange={setAfAggRouteMap} />
+                              <NamedListSelect
+                                id="bgp-af-agg-route-map"
+                                value={afAggRouteMap}
+                                names={routeMapNames}
+                                disabled={writeBusy}
+                                onValueChange={setAfAggRouteMap}
+                              />
                             </div>
                             <div className="flex items-center gap-3 pb-0.5">
                               <div className="flex items-center gap-1.5">
                                 <Checkbox
                                   id="agg-as-set"
                                   checked={afAggAsSet}
+                                  disabled={writeBusy}
                                   onCheckedChange={(c) => setAfAggAsSet(c === true)}
                                 />
                                 <Label htmlFor="agg-as-set" className="text-xs cursor-pointer">{t("content.af.asSet")}</Label>
@@ -1676,12 +1710,13 @@ export function BgpContent() {
                                 <Checkbox
                                   id="agg-summary"
                                   checked={afAggSummaryOnly}
+                                  disabled={writeBusy}
                                   onCheckedChange={(c) => setAfAggSummaryOnly(c === true)}
                                 />
                                 <Label htmlFor="agg-summary" className="text-xs cursor-pointer">{t("content.af.summaryOnly")}</Label>
                               </div>
                             </div>
-                            <Button size="sm" onClick={handleAddAggregate} disabled={afSaving || !afAggPrefix.trim()}>
+                            <Button size="sm" onClick={handleAddAggregate} disabled={writeBusy || !afAggPrefix.trim()}>
                               {afSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4 mr-1" />}
                               {tc("add")}
                             </Button>
@@ -1691,41 +1726,62 @@ export function BgpContent() {
                     </Card>
                     )}
 
+                    {afLeaves.includes("distance") && (
+                      <BgpAfDistanceCard
+                        key={`distance-${selectedAfi}`}
+                        afi={selectedAfi}
+                        families={families}
+                        service={service}
+                        capabilities={capabilities}
+                        canEdit={hasWritePermission}
+                        screen={screen}
+                        onSaved={reload}
+                      />
+                    )}
+
+                    {VPN_LEAVES.some((leaf) => afLeaves.includes(leaf)) && (
+                      <BgpAfVpnCard
+                        key={`vpn-${selectedAfi}`}
+                        afi={selectedAfi}
+                        families={families}
+                        leaves={afLeaves}
+                        routeMapNames={routeMapNames}
+                        vrfs={scope ? vrfInstances.filter((vrf) => vrf.name !== scope.vrfName) : vrfInstances}
+                        service={service}
+                        capabilities={capabilities}
+                        canEdit={hasWritePermission}
+                        screen={screen}
+                        onSaved={reload}
+                      />
+                    )}
+
                     {/* Maximum Paths */}
-                    {(capabilities?.maximum_paths_afis ?? []).includes(selectedAfi) && (
+                    {(capabilities?.maximum_paths_afis || []).includes(selectedAfi) && (
                       <Card>
                         <CardContent className="p-6">
                           <h3 className="text-sm font-medium mb-4">{t("content.af.maximumPaths")}</h3>
                           <div className="flex items-end gap-3">
-                            <div className="w-[160px] space-y-1">
-                              <Label className="text-xs">{t("content.af.ebgp")}</Label>
-                              <Input
-                                type="text"
-                                inputMode="numeric"
-                                value={afMaxEbgp}
-                                onChange={(e) => setAfMaxEbgp(e.target.value)}
-                                className="h-9"
-                                disabled={afSaving || !hasWritePermission}
+                            {(["ebgp", "ibgp"] as const).map((field) => (
+                              <NumberField
+                                key={field}
+                                id={`bgp-af-max-paths-${field}`}
+                                label={t(`content.af.${field}`)}
+                                value={field === "ebgp" ? afMaxEbgp : afMaxIbgp}
+                                onChange={(value) => editMaxPaths(field, value)}
+                                range={bgpRange(ranges, "maximum_paths")}
+                                disabled={writeBusy || !hasWritePermission}
+                                className="w-[160px] space-y-1"
+                                labelClassName="text-xs"
+                                inputClassName="h-9"
                               />
-                            </div>
-                            <div className="w-[160px] space-y-1">
-                              <Label className="text-xs">{t("content.af.ibgp")}</Label>
-                              <Input
-                                type="text"
-                                inputMode="numeric"
-                                value={afMaxIbgp}
-                                onChange={(e) => setAfMaxIbgp(e.target.value)}
-                                className="h-9"
-                                disabled={afSaving || !hasWritePermission}
-                              />
-                            </div>
+                            ))}
                             {hasWritePermission && (
                               <Button
                                 size="sm"
                                 onClick={handleSaveMaximumPaths}
-                                disabled={afSaving || (
-                                  afMaxEbgp.trim() === (currentAf?.maximum_paths_ebgp != null ? String(currentAf.maximum_paths_ebgp) : "")
-                                  && afMaxIbgp.trim() === (currentAf?.maximum_paths_ibgp != null ? String(currentAf.maximum_paths_ibgp) : "")
+                                disabled={writeBusy || (
+                                  wholeText(afMaxEbgp) === loadedMaxEbgp
+                                  && wholeText(afMaxIbgp) === loadedMaxIbgp
                                 )}
                               >
                                 {afSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4 mr-1" />}
@@ -1750,126 +1806,93 @@ export function BgpContent() {
                   <p className="text-sm text-muted-foreground">
                     {t("content.params.description")}
                   </p>
-                  {!hasWritePermission ? null : !paramsEditing ? (
-                    <Button size="sm" variant="outline" onClick={handleParamsEdit}>
-                      <Pencil className="h-4 w-4 mr-2" />
-                      {tc("edit")}
-                    </Button>
-                  ) : (
-                    <div className="flex gap-2">
-                      <Button size="sm" variant="outline" onClick={handleParamsCancel} disabled={paramsSaving}>
-                        <X className="h-4 w-4 mr-2" />
-                        {tc("cancel")}
-                      </Button>
-                      <Button size="sm" onClick={handleParamsSave} disabled={paramsSaving}>
-                        {paramsSaving ? (
-                          <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                        ) : (
-                          <Save className="h-4 w-4 mr-2" />
-                        )}
-                        {tc("save")}
-                      </Button>
-                    </div>
+                  {hasWritePermission && (
+                    <SectionActions
+                      editing={paramsEditing}
+                      saving={paramsSaving}
+                      busy={paramsSection.busy}
+                      onEdit={() => config && paramsSection.start(bgpParametersForm(config.parameters))}
+                      onCancel={paramsSection.cancel}
+                      onSave={handleParamsSave}
+                    />
                   )}
                 </div>
 
-                {paramsError && (
-                  <div className="p-3 rounded-md bg-destructive/10 text-destructive text-sm">
-                    {paramsError}
-                  </div>
-                )}
+                <FormErrorLine message={paramsSection.error} />
 
+                {params && (
+                <fieldset disabled={paramsSaving} className="space-y-4">
                 {/* General Settings */}
                 <Card>
                   <CardContent className="p-6">
                     <h3 className="text-sm font-medium mb-4">{t("content.params.general")}</h3>
                     <div className="grid grid-cols-2 gap-4 mb-6">
                       <div className="space-y-2">
-                        <Label className="text-xs">{t("content.params.clusterId")}</Label>
-                        {paramsEditing && editParams ? (
+                        <Label htmlFor="bgp-param-cluster-id" className="text-xs">{t("content.params.clusterId")}</Label>
+                        {paramsEditing ? (
                           <Input
-                            value={editParams.cluster_id || ""}
-                            onChange={(e) => updateParam("cluster_id", e.target.value || null)}
+                            id="bgp-param-cluster-id"
+                            value={params.cluster_id}
+                            onChange={(e) => updateParams({ cluster_id: e.target.value })}
                             placeholder={t("eg", { value: "10.0.0.1" })}
                             className="h-9"
                           />
                         ) : (
                           <p className="text-sm font-mono p-2 bg-muted rounded-md">
-                            {config?.parameters.cluster_id || <span className="text-muted-foreground">{tc("notSet")}</span>}
+                            {params.cluster_id || <span className="text-muted-foreground">{tc("notSet")}</span>}
                           </p>
                         )}
                       </div>
-                      <div className="space-y-2">
-                        <Label className="text-xs">{t("content.params.defaultLocalPref")}</Label>
-                        {paramsEditing && editParams ? (
-                          <Input
-                            type="number"
-                            min={LOCAL_PREF_RANGE.min}
-                            max={LOCAL_PREF_RANGE.max}
-                            value={editParams.default_local_pref ?? ""}
-                            onChange={(e) => updateParam("default_local_pref", optionalNumber(e.target.value))}
-                            placeholder="100"
-                            className="h-9"
-                          />
-                        ) : (
-                          <p className="text-sm font-mono p-2 bg-muted rounded-md">
-                            {config?.parameters.default_local_pref ?? <span className="text-muted-foreground">{t("content.defaultValue", { value: "100" })}</span>}
-                          </p>
-                        )}
-                      </div>
+                      {numberParam(
+                        "bgp-param-local-pref", t("content.params.defaultLocalPref"), params.default_local_pref, "default_local_pref",
+                        (default_local_pref) => updateParams({ default_local_pref }), "100",
+                      )}
+                      {numberParam(
+                        "bgp-param-minimum-holdtime", t("content.params.minimumHoldtime"), params.minimum_holdtime, "minimum_holdtime",
+                        (minimum_holdtime) => updateParams({ minimum_holdtime }),
+                      )}
+                      {capabilities?.features.labeled_unicast?.supported && (
+                        <div className="space-y-2">
+                          <Label htmlFor="bgp-param-labeled-unicast" className="text-xs">{t("content.params.labeledUnicast")}</Label>
+                          {paramsEditing ? (
+                            <NamedListSelect
+                              id="bgp-param-labeled-unicast"
+                              value={params.labeled_unicast}
+                              names={capabilities.features.labeled_unicast.values || []}
+                              disabled={paramsSaving}
+                              onValueChange={(labeled_unicast) => updateParams({ labeled_unicast })}
+                            />
+                          ) : (
+                            <p className="text-sm font-mono p-2 bg-muted rounded-md">
+                              {params.labeled_unicast || <span className="text-muted-foreground">{tc("notSet")}</span>}
+                            </p>
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     {/* Boolean flags */}
                     <h4 className="text-xs font-medium text-muted-foreground mb-3">{t("content.params.behaviorFlags")}</h4>
                     <div className="space-y-3 rounded-lg border p-4">
-                      {([
-                        { key: "log_neighbor_changes" as const },
-                        { key: "always_compare_med" as const },
-                        { key: "deterministic_med" as const },
-                        { key: "ebgp_requires_policy" as const },
-                        { key: "graceful_shutdown" as const },
-                        { key: "no_client_to_client_reflection" as const },
-                        { key: "no_fast_external_failover" as const },
-                        { key: "allow_martian_nexthop" as const },
-                        { key: "disable_ebgp_connected_route_check" as const },
-                        { key: "fast_convergence" as const },
-                        { key: "network_import_check" as const },
-                        { key: "reject_as_sets" as const },
-                        { key: "route_reflector_allow_outbound_policy" as const },
-                        { key: "suppress_fib_pending" as const },
-                        { key: "no_suppress_duplicates" as const },
-                        { key: "no_ipv6_auto_ra" as const },
-                        { key: "no_hard_administrative_reset" as const },
-                        { key: "shutdown" as const, destructive: true },
-                      ] as const).map((item) => {
-                        const { key } = item;
-                        const destructive = "destructive" in item;
-                        const params = paramsEditing ? editParams : config?.parameters;
-                        const checked = (params?.[key] as boolean) ?? false;
-                        return (
-                          <div key={key} className="flex items-center space-x-3">
-                            <Checkbox
-                              id={`param-${key}`}
-                              checked={checked}
-                              disabled={!paramsEditing}
-                              onCheckedChange={(c) => {
-                                if (paramsEditing && editParams) {
-                                  updateParam(key, c === true);
-                                }
-                              }}
-                            />
-                            <div className="flex-1">
-                              <Label
-                                htmlFor={`param-${key}`}
-                                className={`cursor-pointer text-sm ${destructive ? "text-destructive" : ""}`}
-                              >
-                                {t(`content.params.flags.${key}.label`)}
-                              </Label>
-                              <p className="text-xs text-muted-foreground">{t(`content.params.flags.${key}.desc`)}</p>
-                            </div>
+                      {BGP_PARAMETER_FLAGS.map((key) => (
+                        <div key={key} className="flex items-center space-x-3">
+                          <Checkbox
+                            id={`param-${key}`}
+                            checked={params.flags[key]}
+                            disabled={!paramsEditing || paramsSaving}
+                            onCheckedChange={(c) => updateParams({ flags: { ...params.flags, [key]: c === true } })}
+                          />
+                          <div className="flex-1">
+                            <Label
+                              htmlFor={`param-${key}`}
+                              className={`cursor-pointer text-sm ${key === "shutdown" ? "text-destructive" : ""}`}
+                            >
+                              {t(`content.params.flags.${key}.label`)}
+                            </Label>
+                            <p className="text-xs text-muted-foreground">{t(`content.params.flags.${key}.desc`)}</p>
                           </div>
-                        );
-                      })}
+                        </div>
+                      ))}
                     </div>
                   </CardContent>
                 </Card>
@@ -1879,102 +1902,66 @@ export function BgpContent() {
                   <CardContent className="p-6">
                     <h3 className="text-sm font-medium mb-4">{t("content.params.bestpathTitle")}</h3>
                     <div className="space-y-3 rounded-lg border p-4">
-                      {([
-                        { key: "as_path_confed" as const },
-                        { key: "as_path_ignore" as const },
-                        { key: "as_path_multipath_relax" as const },
-                        { key: "compare_routerid" as const },
-                        { key: "peer_type_multipath_relax" as const },
-                      ] as const).map(({ key }) => {
-                        const bp = paramsEditing ? editParams?.bestpath : config?.parameters.bestpath;
-                        const checked = bp?.[key] ?? false;
-                        return (
-                          <div key={key} className="flex items-center space-x-3">
-                            <Checkbox
-                              id={`bp-${key}`}
-                              checked={checked}
-                              disabled={!paramsEditing}
-                              onCheckedChange={(c) => {
-                                if (paramsEditing && editParams) {
-                                  setEditParams({
-                                    ...editParams,
-                                    bestpath: { ...editParams.bestpath, [key]: c === true },
-                                  });
-                                }
-                              }}
-                            />
-                            <div className="flex-1">
-                              <Label htmlFor={`bp-${key}`} className="cursor-pointer text-sm">{t(`content.params.bestpath.${key}.label`)}</Label>
-                              <p className="text-xs text-muted-foreground">{t(`content.params.bestpath.${key}.desc`)}</p>
-                            </div>
+                      {BGP_BESTPATH_FLAGS.map((key) => (
+                        <div key={key} className="flex items-center space-x-3">
+                          <Checkbox
+                            id={`bp-${key}`}
+                            checked={params.bestpath[key]}
+                            disabled={!paramsEditing || paramsSaving}
+                            onCheckedChange={(c) => updateParams({ bestpath: { ...params.bestpath, [key]: c === true } })}
+                          />
+                          <div className="flex-1">
+                            <Label htmlFor={`bp-${key}`} className="cursor-pointer text-sm">{t(`content.params.bestpath.${key}.label`)}</Label>
+                            <p className="text-xs text-muted-foreground">{t(`content.params.bestpath.${key}.desc`)}</p>
                           </div>
-                        );
-                      })}
+                        </div>
+                      ))}
                     </div>
                     {(capabilities?.features.bestpath_bandwidth?.supported
                       || capabilities?.features.bestpath_med?.supported) && (
                       <div className="grid grid-cols-2 gap-4 mt-4">
                         {capabilities?.features.bestpath_bandwidth?.supported && (
                           <div className="space-y-2">
-                            <Label className="text-xs">{t("content.params.bestpath.bandwidth.label")}</Label>
-                            {paramsEditing && editParams ? (
-                              <Select
-                                value={editParams.bestpath.bandwidth || NONE_SENTINEL}
-                                onValueChange={(v) => {
-                                  setEditParams({
-                                    ...editParams,
-                                    bestpath: {
-                                      ...editParams.bestpath,
-                                      bandwidth: v === NONE_SENTINEL ? null : v,
-                                    },
-                                  });
-                                }}
-                              >
-                                <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
-                                <SelectContent>
-                                  <SelectItem value={NONE_SENTINEL}>{tc("none")}</SelectItem>
-                                  {(capabilities.features.bestpath_bandwidth.values || []).map((value) => (
-                                    <SelectItem key={value} value={value}>{value}</SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
+                            <Label htmlFor="bgp-param-bestpath-bandwidth" className="text-xs">{t("content.params.bestpath.bandwidth.label")}</Label>
+                            {paramsEditing ? (
+                              <NamedListSelect
+                                id="bgp-param-bestpath-bandwidth"
+                                value={params.bestpath.bandwidth}
+                                names={capabilities.features.bestpath_bandwidth.values || []}
+                                disabled={paramsSaving}
+                                onValueChange={(bandwidth) => updateParams({ bestpath: { ...params.bestpath, bandwidth } })}
+                              />
                             ) : (
                               <p className="text-sm font-mono p-2 bg-muted rounded-md">
-                                {config?.parameters.bestpath.bandwidth || <span className="text-muted-foreground">{tc("notSet")}</span>}
+                                {params.bestpath.bandwidth || <span className="text-muted-foreground">{tc("notSet")}</span>}
                               </p>
                             )}
                           </div>
                         )}
                         {capabilities?.features.bestpath_med?.supported && (
                           <div className="space-y-2">
-                            <Label className="text-xs">{t("content.params.bestpath.med.label")}</Label>
+                            <p className="text-xs font-medium">{t("content.params.bestpath.med.label")}</p>
                             <div className="space-y-2 rounded-lg border p-4">
-                              {(capabilities.features.bestpath_med.values || []).map((value) => {
-                                const selected = new Set((paramsEditing ? editParams?.bestpath.med : config?.parameters.bestpath.med) || []);
-                                return (
-                                  <div key={value} className="flex items-center space-x-3">
-                                    <Checkbox
-                                      id={`bp-med-${value}`}
-                                      checked={selected.has(value)}
-                                      disabled={!paramsEditing}
-                                      onCheckedChange={(c) => {
-                                        if (!paramsEditing || !editParams) return;
-                                        const next = new Set(editParams.bestpath.med || []);
-                                        if (c === true) next.add(value);
-                                        else next.delete(value);
-                                        setEditParams({
-                                          ...editParams,
-                                          bestpath: {
-                                            ...editParams.bestpath,
-                                            med: next.size ? [...next] : null,
-                                          },
-                                        });
-                                      }}
-                                    />
-                                    <Label htmlFor={`bp-med-${value}`} className="cursor-pointer text-sm">{value}</Label>
-                                  </div>
-                                );
-                              })}
+                              {(capabilities.features.bestpath_med.values || []).map((value) => (
+                                <div key={value} className="flex items-center space-x-3">
+                                  <Checkbox
+                                    id={`bp-med-${value}`}
+                                    checked={params.bestpath.med.includes(value)}
+                                    disabled={!paramsEditing || paramsSaving}
+                                    onCheckedChange={(c) =>
+                                      updateParams({
+                                        bestpath: {
+                                          ...params.bestpath,
+                                          med: c === true
+                                            ? [...params.bestpath.med.filter((item) => item !== value), value]
+                                            : params.bestpath.med.filter((item) => item !== value),
+                                        },
+                                      })
+                                    }
+                                  />
+                                  <Label htmlFor={`bp-med-${value}`} className="cursor-pointer text-sm">{value}</Label>
+                                </div>
+                              ))}
                             </div>
                           </div>
                         )}
@@ -1983,176 +1970,163 @@ export function BgpContent() {
                   </CardContent>
                 </Card>
 
-                {(capabilities?.features.as_notation?.supported
-                  || capabilities?.features.input_queue_limit?.supported
-                  || capabilities?.features.output_queue_limit?.supported
-                  || capabilities?.features.update_delay?.supported) && (
-                  <Card>
-                    <CardContent className="p-6">
-                      <h3 className="text-sm font-medium mb-4">{t("content.params.sessionTitle")}</h3>
-                      <div className="grid grid-cols-2 gap-4">
-                        {capabilities?.features.as_notation?.supported && (
-                          <div className="space-y-2">
-                            <Label className="text-xs">{t("content.params.asNotation")}</Label>
-                            {paramsEditing && editParams ? (
-                              <Select
-                                value={editParams.as_notation || NONE_SENTINEL}
-                                onValueChange={(v) => updateParam("as_notation", v === NONE_SENTINEL ? null : v)}
-                              >
-                                <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
-                                <SelectContent>
-                                  <SelectItem value={NONE_SENTINEL}>{tc("none")}</SelectItem>
-                                  {(capabilities.features.as_notation.values || []).map((value) => (
-                                    <SelectItem key={value} value={value}>{value}</SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                            ) : (
-                              <p className="text-sm font-mono p-2 bg-muted rounded-md">{config?.parameters.as_notation || tc("notSet")}</p>
-                            )}
-                          </div>
-                        )}
-                        {capabilities?.features.input_queue_limit?.supported && (
-                          <div className="space-y-2">
-                            <Label className="text-xs">{t("content.params.inputQueueLimit")}</Label>
-                            {paramsEditing && editParams ? (
-                              <Input type="number" className="h-9" min={QUEUE_LIMIT_RANGE.min} max={QUEUE_LIMIT_RANGE.max} value={editParams.input_queue_limit ?? ""} onChange={(e) => updateParam("input_queue_limit", optionalNumber(e.target.value))} />
-                            ) : (
-                              <p className="text-sm font-mono p-2 bg-muted rounded-md">{config?.parameters.input_queue_limit ?? tc("notSet")}</p>
-                            )}
-                          </div>
-                        )}
-                        {capabilities?.features.output_queue_limit?.supported && (
-                          <div className="space-y-2">
-                            <Label className="text-xs">{t("content.params.outputQueueLimit")}</Label>
-                            {paramsEditing && editParams ? (
-                              <Input type="number" className="h-9" min={QUEUE_LIMIT_RANGE.min} max={QUEUE_LIMIT_RANGE.max} value={editParams.output_queue_limit ?? ""} onChange={(e) => updateParam("output_queue_limit", optionalNumber(e.target.value))} />
-                            ) : (
-                              <p className="text-sm font-mono p-2 bg-muted rounded-md">{config?.parameters.output_queue_limit ?? tc("notSet")}</p>
-                            )}
-                          </div>
-                        )}
-                        {capabilities?.features.update_delay?.supported && (
-                          <>
-                            <div className="space-y-2">
-                              <Label className="text-xs">{t("content.params.updateDelayEstablishWait")}</Label>
-                              {paramsEditing && editParams ? (
-                                <Input type="number" className="h-9" min={UPDATE_DELAY_ESTABLISH_WAIT_RANGE.min} max={UPDATE_DELAY_ESTABLISH_WAIT_RANGE.max} value={editParams.update_delay_establish_wait ?? ""} onChange={(e) => updateParam("update_delay_establish_wait", optionalNumber(e.target.value))} />
-                              ) : (
-                                <p className="text-sm font-mono p-2 bg-muted rounded-md">{config?.parameters.update_delay_establish_wait ?? tc("notSet")}</p>
-                              )}
-                            </div>
-                            <div className="space-y-2">
-                              <Label className="text-xs">{t("content.params.updateDelayMaxDelay")}</Label>
-                              {paramsEditing && editParams ? (
-                                <Input type="number" className="h-9" min={UPDATE_DELAY_MAX_DELAY_RANGE.min} max={UPDATE_DELAY_MAX_DELAY_RANGE.max} value={editParams.update_delay_max_delay ?? ""} onChange={(e) => updateParam("update_delay_max_delay", optionalNumber(e.target.value))} />
-                              ) : (
-                                <p className="text-sm font-mono p-2 bg-muted rounded-md">{config?.parameters.update_delay_max_delay ?? tc("notSet")}</p>
-                              )}
-                            </div>
-                          </>
-                        )}
-                      </div>
-                    </CardContent>
-                  </Card>
-                )}
+                <Card>
+                  <CardContent className="p-6">
+                    <h3 className="text-sm font-medium mb-4">{t("content.params.sessionTitle")}</h3>
+                    <div className="grid grid-cols-2 gap-4">
+                      {capabilities?.features.as_notation?.supported && (
+                        <div className="space-y-2">
+                          <Label htmlFor="bgp-param-as-notation" className="text-xs">{t("content.params.asNotation")}</Label>
+                          {paramsEditing ? (
+                            <NamedListSelect
+                              id="bgp-param-as-notation"
+                              value={params.as_notation}
+                              names={capabilities.features.as_notation.values || []}
+                              disabled={paramsSaving}
+                              onValueChange={(as_notation) => updateParams({ as_notation })}
+                            />
+                          ) : (
+                            <p className="text-sm font-mono p-2 bg-muted rounded-md">
+                              {params.as_notation || <span className="text-muted-foreground">{tc("notSet")}</span>}
+                            </p>
+                          )}
+                        </div>
+                      )}
+                      {capabilities?.features.input_queue_limit?.supported && numberParam(
+                        "bgp-param-input-queue", t("content.params.inputQueueLimit"), params.input_queue_limit, "input_queue_limit",
+                        (input_queue_limit) => updateParams({ input_queue_limit }),
+                      )}
+                      {capabilities?.features.output_queue_limit?.supported && numberParam(
+                        "bgp-param-output-queue", t("content.params.outputQueueLimit"), params.output_queue_limit, "output_queue_limit",
+                        (output_queue_limit) => updateParams({ output_queue_limit }),
+                      )}
+                      {capabilities?.features.update_delay?.supported && (
+                        <>
+                          {numberParam(
+                            "bgp-param-update-delay-wait", t("content.params.updateDelayEstablishWait"), params.update_delay_establish_wait,
+                            "update_delay_establish_wait", (update_delay_establish_wait) => updateParams({ update_delay_establish_wait }),
+                          )}
+                          {numberParam(
+                            "bgp-param-update-delay-max", t("content.params.updateDelayMaxDelay"), params.update_delay_max_delay,
+                            "update_delay_max_delay", (update_delay_max_delay) => updateParams({ update_delay_max_delay }),
+                          )}
+                        </>
+                      )}
+                      {numberParam(
+                        "bgp-param-stalepath-time", t("content.params.stalepathTime"), params.stalepath_time, "graceful_restart_stalepath_time",
+                        (stalepath_time) => updateParams({ stalepath_time }),
+                      )}
+                      {numberParam(
+                        "bgp-param-cond-adv-timer", t("content.params.conditionalAdvertisementTimer"), params.conditional_advertisement_timer,
+                        "conditional_advertisement_timer", (conditional_advertisement_timer) => updateParams({ conditional_advertisement_timer }),
+                      )}
+                    </div>
+                    <h4 className="text-xs font-medium text-muted-foreground mt-6 mb-3">{t("content.params.tcpKeepalive.title")}</h4>
+                    <div className="grid grid-cols-3 gap-4">
+                      {TCP_KEEPALIVE_FIELDS.map(([key, label, rangeKey]) =>
+                        numberParam(`bgp-param-tcp-keepalive-${key}`, t(label), params.tcp_keepalive[key], rangeKey, (value) =>
+                          updateParams({ tcp_keepalive: { ...params.tcp_keepalive, [key]: value } }),
+                        ),
+                      )}
+                    </div>
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardContent className="p-6">
+                    <h3 className="text-sm font-medium mb-4">{t("content.params.dampening.title")}</h3>
+                    <div className="grid grid-cols-4 gap-4">
+                      {DAMPENING_FIELDS.map(([key, label, rangeKey]) =>
+                        numberParam(`bgp-param-dampening-${key}`, t(label), params.dampening[key], rangeKey, (value) =>
+                          updateParams({ dampening: { ...params.dampening, [key]: value } }),
+                        ),
+                      )}
+                    </div>
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardContent className="p-6">
+                    <h3 className="text-sm font-medium mb-4">{t("content.params.confederationTitle")}</h3>
+                    <div className="grid grid-cols-2 gap-4">
+                      {numberParam(
+                        "bgp-param-confederation-id", t("content.params.confederationIdentifier"), params.confederation.identifier, "asn",
+                        (identifier) => updateParams(bgpConfederationPatch({ identifier })),
+                      )}
+                      {paramsEditing ? (
+                        <MultiValueInput
+                          id="bgp-param-confederation-peers"
+                          label={t("content.params.confederationPeers")}
+                          values={params.confederation.peers}
+                          onChange={(peers) => updateParams(bgpConfederationPatch({ peers }))}
+                          draft={params.confederation.peersInput}
+                          onDraftChange={(peersInput) => updateParams(bgpConfederationPatch({ peersInput }))}
+                          compareKey={wholeText}
+                          placeholder={t("eg", { value: "65001" })}
+                          addLabel={tc("addValue", { label: t("content.params.confederationPeers") })}
+                          removeLabel={(value) => tc("removeValue", { value })}
+                          disabled={paramsSaving}
+                        />
+                      ) : (
+                        <div className="space-y-2">
+                          <p className="text-xs font-medium">{t("content.params.confederationPeers")}</p>
+                          <p className="text-sm font-mono p-2 bg-muted rounded-md">
+                            {params.confederation.peers.length > 0
+                              ? params.confederation.peers.join(t("listSeparator"))
+                              : <span className="text-muted-foreground">{tc("notSet")}</span>}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  </CardContent>
+                </Card>
 
                 {/* Administrative Distance */}
                 <Card>
                   <CardContent className="p-6">
                     <h3 className="text-sm font-medium mb-4">{t("content.params.distanceTitle")}</h3>
                     <div className="grid grid-cols-3 gap-4">
-                      {([
-                        { key: "external" as const, placeholder: "20" },
-                        { key: "internal" as const, placeholder: "200" },
-                        { key: "local" as const, placeholder: "200" },
-                      ] as const).map(({ key, placeholder }) => {
-                        const dg = paramsEditing ? editParams?.distance_global : config?.parameters.distance_global;
-                        return (
-                          <div key={key} className="space-y-2">
-                            <Label className="text-xs">{t(`content.params.distance.${key}`)}</Label>
-                            {paramsEditing && editParams ? (
-                              <Input
-                                type="number"
-                                min={DISTANCE_RANGE.min}
-                                max={DISTANCE_RANGE.max}
-                                value={dg?.[key] ?? ""}
-                                onChange={(e) => {
-                                  setEditParams({
-                                    ...editParams,
-                                    distance_global: {
-                                      ...editParams.distance_global,
-                                      [key]: optionalNumber(e.target.value),
-                                    },
-                                  });
-                                }}
-                                placeholder={placeholder}
-                                className="h-9"
-                              />
-                            ) : (
-                              <p className="text-sm font-mono p-2 bg-muted rounded-md">
-                                {dg?.[key] ?? <span className="text-muted-foreground">{t("content.defaultValue", { value: placeholder })}</span>}
-                              </p>
-                            )}
-                          </div>
-                        );
-                      })}
+                      {DISTANCE_FIELDS.map(([key, fallback]) =>
+                        numberParam(`bgp-param-distance-${key}`, t(`content.params.distance.${key}`), params.distance[key], "distance", (value) =>
+                          updateParams({ distance: { ...params.distance, [key]: value } }), fallback,
+                        ),
+                      )}
+                    </div>
+                    <div className="mt-4">
+                      <BgpDistancePrefixRows
+                        idPrefix="bgp-param-distance-prefix"
+                        rows={params.distance_prefixes}
+                        editing={paramsEditing}
+                        disabled={paramsSaving}
+                        range={bgpRange(ranges, "distance")}
+                        example="10.0.0.0/24"
+                        onChange={(distance_prefixes) => updateParams({ distance_prefixes })}
+                      />
                     </div>
                   </CardContent>
                 </Card>
+                </fieldset>
+                )}
               </div>
             </TabsContent>
 
             <TabsContent value="bmp">
               <div className="space-y-4">
-                {bmpError && (
-                  <div className="p-3 rounded-md bg-destructive/10 text-destructive text-sm">{bmpError}</div>
-                )}
+                <FormErrorLine message={bmpError} />
                 <div className="flex items-end gap-3">
-                  <div className="w-[180px] space-y-1">
-                    <Label className="text-xs">{t("content.bmp.mirrorBufferLimit")}</Label>
-                    <Input
-                      type="number"
-                      min={BMP_MIRROR_BUFFER_RANGE.min}
-                      max={BMP_MIRROR_BUFFER_RANGE.max}
-                      value={bmpBuffer}
-                      onChange={(e) => setBmpBuffer(e.target.value)}
-                      className="h-9"
-                      disabled={!hasWritePermission}
-                    />
-                  </div>
+                  <NumberField
+                    id="bgp-bmp-buffer"
+                    label={t("content.bmp.mirrorBufferLimit")}
+                    value={bmpBuffer}
+                    onChange={setBmpBufferEdit}
+                    range={bgpRange(ranges, "bmp_mirror_buffer_limit")}
+                    disabled={!hasWritePermission || writeBusy}
+                    className="w-[220px] space-y-1"
+                    labelClassName="text-xs"
+                    inputClassName="h-9"
+                  />
                   {hasWritePermission && (
-                    <Button
-                      size="sm"
-                      disabled={bmpSaving}
-                      onClick={async () => {
-                        const loaded = config?.bmp?.mirror_buffer_limit != null ? String(config.bmp.mirror_buffer_limit) : "";
-                        if (bmpBuffer.trim() === loaded) return;
-                        if (!inRange(bmpBuffer, BMP_MIRROR_BUFFER_RANGE)) {
-                          setBmpError(t("form.rangeInvalid", {
-                            field: t("content.bmp.mirrorBufferLimit"),
-                            min: BMP_MIRROR_BUFFER_RANGE.min,
-                            max: BMP_MIRROR_BUFFER_RANGE.max,
-                          }));
-                          return;
-                        }
-                        setBmpSaving(true);
-                        setBmpError(null);
-                        try {
-                          const result = await bgpService.setBmpMirrorBufferLimit(optionalNumber(bmpBuffer));
-                          const message = failedSaveMessage(result, t("content.saveFailed"));
-                          if (message) {
-                            setBmpError(message);
-                            return;
-                          }
-                          await loadData(true);
-                        } catch (err) {
-                          setBmpError(thrownMessage(err, t("content.saveFailed")));
-                        } finally {
-                          setBmpSaving(false);
-                        }
-                      }}
-                    >
+                    <Button size="sm" disabled={writeBusy} onClick={handleSaveBmpBuffer}>
                       {tc("save")}
                     </Button>
                   )}
@@ -2160,67 +2134,43 @@ export function BgpContent() {
                 {hasWritePermission && (
                   <div className="flex flex-wrap items-end gap-3">
                     <div className="w-[140px] space-y-1">
-                      <Label className="text-xs">{tc("name")}</Label>
-                      <Input value={bmpName} onChange={(e) => setBmpName(e.target.value)} className="h-9" />
+                      <Label htmlFor="bgp-bmp-new-name" className="text-xs">{tc("name")}</Label>
+                      <Input
+                        id="bgp-bmp-new-name"
+                        value={bmpNew.name}
+                        disabled={writeBusy}
+                        onChange={(e) => setBmpNew({ ...bmpNew, name: e.target.value })}
+                        className="h-9"
+                      />
                     </div>
-                    <div className="w-[160px] space-y-1">
-                      <Label className="text-xs">{t("content.address")}</Label>
-                      <Input value={bmpAddress} onChange={(e) => setBmpAddress(e.target.value)} className="h-9" />
-                    </div>
-                    <div className="w-[100px] space-y-1">
-                      <Label className="text-xs">{t("neighborModal.port")}</Label>
-                      <Input type="number" min={PORT_RANGE.min} max={PORT_RANGE.max} value={bmpPort} onChange={(e) => setBmpPort(e.target.value)} className="h-9" />
-                    </div>
-                    <div className="w-[100px] space-y-1">
-                      <Label className="text-xs">{t("content.bmp.minRetry")}</Label>
-                      <Input type="number" min={BMP_MIN_RETRY_RANGE.min} max={BMP_MIN_RETRY_RANGE.max} value={bmpMinRetry} onChange={(e) => setBmpMinRetry(e.target.value)} className="h-9" />
-                    </div>
-                    <div className="w-[100px] space-y-1">
-                      <Label className="text-xs">{t("content.bmp.maxRetry")}</Label>
-                      <Input type="number" min={BMP_MAX_RETRY_RANGE.min} max={BMP_MAX_RETRY_RANGE.max} value={bmpMaxRetry} onChange={(e) => setBmpMaxRetry(e.target.value)} className="h-9" />
-                    </div>
-                    <Button
-                      size="sm"
-                      disabled={bmpSaving || !bmpName.trim()}
-                      onClick={async () => {
-                        const targetName = bmpName.trim();
-                        if (config?.bmp?.targets.some((target) => target.name === targetName)) {
-                          setBmpError(t("content.bmpTargetExists", { name: targetName }));
-                          return;
-                        }
-                        if (!bmpTargetOk(bmpAddress, { port: bmpPort, minRetry: bmpMinRetry, maxRetry: bmpMaxRetry })) return;
-                        setBmpSaving(true);
-                        setBmpError(null);
-                        try {
-                          const created: BgpBmpTarget = {
-                            name: targetName,
-                            address: bmpAddress.trim(),
-                            port: optionalNumber(bmpPort),
-                            min_retry: optionalNumber(bmpMinRetry),
-                            max_retry: optionalNumber(bmpMaxRetry),
-                            mirror: false,
-                            source_interface: null,
-                            monitors: [],
-                          };
-                          const result = await bgpService.saveBmpTarget(null, created);
-                          const message = failedSaveMessage(result, t("content.saveFailed"));
-                          if (message) {
-                            setBmpError(message);
-                            return;
-                          }
-                          setBmpName("");
-                          setBmpAddress("");
-                          setBmpPort("");
-                          setBmpMinRetry("");
-                          setBmpMaxRetry("");
-                          await loadData(true);
-                        } catch (err) {
-                          setBmpError(thrownMessage(err, t("content.saveFailed")));
-                        } finally {
-                          setBmpSaving(false);
-                        }
-                      }}
-                    >
+                    {BMP_FIELDS.map(([key, label, rangeKey]) => (
+                      rangeKey ? (
+                        <NumberField
+                          key={key}
+                          id={`bgp-bmp-new-${key}`}
+                          label={t(label)}
+                          value={bmpNew[key]}
+                          onChange={(value) => setBmpNew({ ...bmpNew, [key]: value })}
+                          range={bgpRange(ranges, rangeKey)}
+                          disabled={writeBusy}
+                          className="w-[150px] space-y-1"
+                          labelClassName="text-xs"
+                          inputClassName="h-9"
+                        />
+                      ) : (
+                        <div key={key} className="w-[160px] space-y-1">
+                          <Label htmlFor={`bgp-bmp-new-${key}`} className="text-xs">{t(label)}</Label>
+                          <Input
+                            id={`bgp-bmp-new-${key}`}
+                            value={bmpNew[key]}
+                            disabled={writeBusy}
+                            onChange={(e) => setBmpNew({ ...bmpNew, [key]: e.target.value })}
+                            className="h-9"
+                          />
+                        </div>
+                      )
+                    ))}
+                    <Button size="sm" disabled={writeBusy || !bmpNew.name.trim()} onClick={handleAddBmpTarget}>
                       {tc("add")}
                     </Button>
                   </div>
@@ -2228,80 +2178,74 @@ export function BgpContent() {
                 {(config?.bmp?.targets ?? []).length === 0 && (
                   <p className="text-sm text-muted-foreground">{tc("notSet")}</p>
                 )}
-                {(config?.bmp?.targets ?? []).map((target) => (
+                {(config?.bmp?.targets ?? []).map((target) => {
+                  const form: BgpBmpTargetForm = { ...bgpBmpTargetForm(target), ...bmpEdits[target.name] };
+                  return (
                   <Card key={target.name}>
                     <CardContent className="p-6 space-y-3">
                       <div className="flex items-center justify-between">
                         <p className="text-sm font-mono">{target.name}</p>
                         {hasWritePermission && (
-                          <Button size="sm" variant="ghost" aria-label={tc("delete")} disabled={bmpSaving} onClick={() => { setBmpError(null); setDeletingBmpTarget(target.name); }}>
+                          <Button size="sm" variant="ghost" aria-label={tc("removeValue", { value: target.name })} disabled={writeBusy} onClick={() =>
+                            confirmChange({
+                              title: t("content.bmp.deleteTarget"),
+                              description: target.name,
+                              confirmLabel: tc("delete"),
+                              failedMessage: t("content.saveFailed"),
+                              destructive: true,
+                              clearError: () => setBmpError(null),
+                              commit: async () => {
+                                await service.deleteBmpTarget(config?.bmp ?? NO_BMP, target.name);
+                                // A target re-created under this name starts from its loaded values.
+                                dropBmpEdit(target.name);
+                              },
+                            })
+                          }>
                             <Trash2 className="h-4 w-4" />
                           </Button>
                         )}
                       </div>
                       <div className="grid grid-cols-2 gap-3">
-                        {([
-                          ["address", t("content.address"), target.address ?? "", null],
-                          ["port", t("neighborModal.port"), target.port ?? "", PORT_RANGE],
-                          ["min_retry", t("content.bmp.minRetry"), target.min_retry ?? "", BMP_MIN_RETRY_RANGE],
-                          ["max_retry", t("content.bmp.maxRetry"), target.max_retry ?? "", BMP_MAX_RETRY_RANGE],
-                        ] as const).map(([key, label, current, range]) => (
-                          <div key={key} className="space-y-1">
-                            <Label className="text-xs">{label}</Label>
-                            <Input
-                              type={range ? "number" : "text"}
-                              min={range?.min}
-                              max={range?.max}
-                              value={String((bmpEdits[target.name]?.[key] ?? current) ?? "")}
-                              onChange={(e) => setBmpEdits((prev) => ({
-                                ...prev,
-                                [target.name]: { ...prev[target.name], [key]: e.target.value },
-                              }))}
-                              className="h-9"
-                              disabled={!hasWritePermission}
+                        {BMP_FIELDS.map(([key, label, rangeKey]) => (
+                          rangeKey ? (
+                            <NumberField
+                              key={key}
+                              id={`bgp-bmp-${target.name}-${key}`}
+                              label={t(label)}
+                              value={form[key]}
+                              onChange={(value) => editBmpTarget(target.name, key, value)}
+                              range={bgpRange(ranges, rangeKey)}
+                              disabled={!hasWritePermission || writeBusy}
+                              className="space-y-1"
+                              labelClassName="text-xs"
+                              inputClassName="h-9"
                             />
-                          </div>
+                          ) : (
+                            <div key={key} className="space-y-1">
+                              <Label htmlFor={`bgp-bmp-${target.name}-${key}`} className="text-xs">{t(label)}</Label>
+                              <Input
+                                id={`bgp-bmp-${target.name}-${key}`}
+                                value={form[key]}
+                                onChange={(e) => editBmpTarget(target.name, key, e.target.value)}
+                                className="h-9"
+                                disabled={!hasWritePermission || writeBusy}
+                              />
+                            </div>
+                          )
                         ))}
                       </div>
                       {hasWritePermission && (
                         <Button
                           size="sm"
-                          disabled={bmpSaving}
-                          onClick={async () => {
-                            const draft = bmpEdits[target.name] ?? {};
-                            const address = draft.address ?? (target.address ?? "");
-                            const port = draft.port ?? numberText(target.port);
-                            const minRetry = draft.min_retry ?? numberText(target.min_retry);
-                            const maxRetry = draft.max_retry ?? numberText(target.max_retry);
-                            if (!bmpTargetOk(address, { port, minRetry, maxRetry })) return;
-                            setBmpSaving(true);
-                            setBmpError(null);
-                            try {
-                              const updated: BgpBmpTarget = {
-                                ...target,
-                                address: address.trim(),
-                                port: optionalNumber(port),
-                                min_retry: optionalNumber(minRetry),
-                                max_retry: optionalNumber(maxRetry),
-                              };
-                              const result = await bgpService.saveBmpTarget(target, updated);
-                              const message = failedSaveMessage(result, t("content.saveFailed"));
-                              if (message) {
-                                setBmpError(message);
-                                return;
-                              }
-                              setBmpEdits((prev) => {
-                                const next = { ...prev };
-                                delete next[target.name];
-                                return next;
-                              });
-                              await loadData(true);
-                            } catch (err) {
-                              setBmpError(thrownMessage(err, t("content.saveFailed")));
-                            } finally {
-                              setBmpSaving(false);
-                            }
-                          }}
+                          disabled={writeBusy}
+                          onClick={() =>
+                            void runSave(
+                              bmpSection,
+                              bgpBmpTargetProblem(target, form, { ranges, configuredNames: bmpNames }),
+                              () => service.saveBmpTarget(target, form),
+                              () => dropBmpEdit(target.name),
+                            )
+                          }
                         >
                           {tc("save")}
                         </Button>
@@ -2310,93 +2254,40 @@ export function BgpContent() {
                         <Checkbox
                           id={`bmp-mirror-${target.name}`}
                           checked={target.mirror}
-                          disabled={!hasWritePermission || bmpSaving}
-                          onCheckedChange={(checked) => {
-                            setBmpError(null);
-                            setBmpConfirm(() => async () => {
-                              setBmpSaving(true);
-                              setBmpError(null);
-                              try {
-                                const result = await bgpService.saveBmpTarget(target, { ...target, mirror: checked === true });
-                                const message = failedSaveMessage(result, t("content.saveFailed"));
-                                if (message) {
-                                  setBmpError(message);
-                                  return;
-                                }
-                                await loadData(true);
-                                setBmpConfirm(null);
-                              } catch (err) {
-                                setBmpError(thrownMessage(err, t("content.saveFailed")));
-                              } finally {
-                                setBmpSaving(false);
-                              }
-                            });
-                          }}
+                          disabled={!hasWritePermission || writeBusy}
+                          onCheckedChange={(checked) =>
+                            confirmChange({ ...bmpChange(target.name), commit: () => service.setBmpMirror(target.name, checked === true) })
+                          }
                         />
                         <Label htmlFor={`bmp-mirror-${target.name}`}>{t("content.bmp.mirror")}</Label>
                       </div>
                       {capabilities?.features.bmp?.source_interface && (
                         <div className="space-y-1">
-                          <Label className="text-xs">{t("content.bmp.sourceInterface")}</Label>
+                          <Label htmlFor={`bmp-source-${target.name}`} className="text-xs">{tc("sourceInterface")}</Label>
                           <InterfaceSelect
+                            id={`bmp-source-${target.name}`}
                             value={target.source_interface || ""}
-                            disabled={!hasWritePermission || bmpSaving}
+                            disabled={!hasWritePermission || writeBusy}
                             noneOption={{ label: tc("none"), value: "" }}
-                            onValueChange={(value) => {
-                              setBmpError(null);
-                              setBmpConfirm(() => async () => {
-                                setBmpSaving(true);
-                                setBmpError(null);
-                                try {
-                                  const result = await bgpService.setBmpSourceInterface(target.name, value || null);
-                                  const message = failedSaveMessage(result, t("content.saveFailed"));
-                                  if (message) {
-                                    setBmpError(message);
-                                    return;
-                                  }
-                                  await loadData(true);
-                                  setBmpConfirm(null);
-                                } catch (err) {
-                                  setBmpError(thrownMessage(err, t("content.saveFailed")));
-                                } finally {
-                                  setBmpSaving(false);
-                                }
-                              });
-                            }}
+                            onValueChange={(value) =>
+                              confirmChange({ ...bmpChange(target.name), commit: () => service.setBmpSourceInterface(target.name, value || null) })
+                            }
                           />
                         </div>
                       )}
-                      {["ipv4-unicast", "ipv6-unicast"].map((afi) => (
+                      {(capabilities?.features.bmp?.monitor_afis || []).map((afi) => (
                         <div key={afi} className="space-y-2">
                           <p className="text-xs text-muted-foreground">{formatAfi(afi)}</p>
                           <div className="flex flex-wrap gap-4">
-                            {(capabilities?.features.bmp?.monitor_policies ?? []).map((policy) => (
+                            {(capabilities?.features.bmp?.monitor_policies || []).map((policy) => (
                               <div key={`${afi}-${policy}`} className="flex items-center space-x-2">
                                 <Checkbox
                                   id={`bmp-${target.name}-${afi}-${policy}`}
                                   checked={target.monitors.some((item) => item.afi === afi && item.policy === policy)}
-                                  disabled={!hasWritePermission || bmpSaving}
-                                  onCheckedChange={(checked) => {
-                                    setBmpError(null);
-                                    setBmpConfirm(() => async () => {
-                                      setBmpSaving(true);
-                                      setBmpError(null);
-                                      try {
-                                        const result = await bgpService.setBmpMonitor(target.name, afi, policy, checked === true);
-                                        const message = failedSaveMessage(result, t("content.saveFailed"));
-                                        if (message) {
-                                          setBmpError(message);
-                                          return;
-                                        }
-                                        await loadData(true);
-                                        setBmpConfirm(null);
-                                      } catch (err) {
-                                        setBmpError(thrownMessage(err, t("content.saveFailed")));
-                                      } finally {
-                                        setBmpSaving(false);
-                                      }
-                                    });
-                                  }}
+                                  disabled={!hasWritePermission || writeBusy}
+                                  onCheckedChange={(checked) =>
+                                    confirmChange({ ...bmpChange(target.name), commit: () => service.setBmpMonitor(target, afi, policy, checked === true) })
+                                  }
                                 />
                                 <Label htmlFor={`bmp-${target.name}-${afi}-${policy}`}>{policy}</Label>
                               </div>
@@ -2406,7 +2297,8 @@ export function BgpContent() {
                       ))}
                     </CardContent>
                   </Card>
-                ))}
+                  );
+                })}
               </div>
             </TabsContent>
           </Tabs>
@@ -2415,11 +2307,9 @@ export function BgpContent() {
 
       {/* Modals */}
       <BgpNeighborModal
+        key={`neighbor-${modalKey}`}
         open={neighborModalOpen}
-        onOpenChange={(open) => {
-          setNeighborModalOpen(open);
-          if (!open) setEditingNeighbor(null);
-        }}
+        onOpenChange={setNeighborModalOpen}
         existingNeighbor={editingNeighbor}
         peerGroups={config?.peer_groups.map((pg) => pg.name) ?? []}
         peerGroupRemoteAs={Object.fromEntries(config?.peer_groups.map((pg) => [pg.name, pg.remote_as]) ?? [])}
@@ -2427,132 +2317,32 @@ export function BgpContent() {
         peerGroupMembers={peerGroupMembers}
         configuredAddresses={config?.neighbors.map((n) => n.address) ?? []}
         capabilities={capabilities}
-        routeMapNames={routeMapNames}
+        policyNames={policyNames}
+        deterministicMed={config?.parameters.deterministic_med ?? false}
         bfdProfileNames={bfdProfileNames}
-        onSubmit={editingNeighbor ? handleUpdateNeighbor : handleCreateNeighbor}
-      />
-
-      <DeleteBgpNeighborModal
-        open={!!deletingNeighbor}
-        onOpenChange={(open) => { if (!open) setDeletingNeighbor(null); }}
-        neighborAddress={deletingNeighbor ?? ""}
-        onConfirm={handleDeleteNeighbor}
+        localAddresses={config?.local_addresses ?? []}
+        formatAfi={formatAfi}
+        onSubmit={handleSubmitNeighbor}
       />
 
       <BgpPeerGroupModal
+        key={`peer-group-${modalKey}`}
         open={peerGroupModalOpen}
-        onOpenChange={(open) => {
-          setPeerGroupModalOpen(open);
-          if (!open) setEditingPeerGroup(null);
-        }}
+        onOpenChange={setPeerGroupModalOpen}
         existingPeerGroup={editingPeerGroup}
         configuredNames={config?.peer_groups.map((pg) => pg.name) ?? []}
         systemAs={config?.system_as ?? null}
         peerGroupMembers={peerGroupMembers}
         capabilities={capabilities}
-        routeMapNames={routeMapNames}
+        policyNames={policyNames}
+        deterministicMed={config?.parameters.deterministic_med ?? false}
         bfdProfileNames={bfdProfileNames}
-        onSubmit={editingPeerGroup ? handleUpdatePeerGroup : handleCreatePeerGroup}
+        localAddresses={config?.local_addresses ?? []}
+        formatAfi={formatAfi}
+        onSubmit={handleSubmitPeerGroup}
       />
 
-      <DeleteBgpPeerGroupModal
-        open={!!deletingPeerGroup}
-        onOpenChange={(open) => { if (!open) setDeletingPeerGroup(null); }}
-        peerGroupName={deletingPeerGroup?.name ?? ""}
-        memberCount={deletingPeerGroup?.members ?? 0}
-        onConfirm={handleDeletePeerGroup}
-      />
-
-      <AlertDialog open={!!pageConfirm} onOpenChange={(open) => { if (!open && !pageConfirmSaving) { setPageConfirm(null); setPageConfirmError(null); } }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("content.bmp.applyChange")}</AlertDialogTitle>
-            <AlertDialogDescription>{pageConfirm?.label}</AlertDialogDescription>
-          </AlertDialogHeader>
-          {pageConfirmError && <p className="text-sm text-destructive">{pageConfirmError}</p>}
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={pageConfirmSaving}>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={pageConfirmSaving}
-              onClick={async (event) => {
-                event.preventDefault();
-                if (!pageConfirm) return;
-                setPageConfirmSaving(true);
-                setPageConfirmError(null);
-                const ok = await pageConfirm.run();
-                setPageConfirmSaving(false);
-                if (ok) {
-                  setPageConfirm(null);
-                  setPageConfirmError(null);
-                }
-              }}
-            >
-              {tc("save")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      <AlertDialog open={!!bmpConfirm} onOpenChange={(open) => { if (!open && !bmpSaving) setBmpConfirm(null); }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("content.bmp.applyChange")}</AlertDialogTitle>
-          </AlertDialogHeader>
-          {bmpError && <p className="text-sm text-destructive">{bmpError}</p>}
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={bmpSaving}>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={bmpSaving}
-              onClick={async (event) => {
-                event.preventDefault();
-                const run = bmpConfirm;
-                if (!run) return;
-                await run();
-              }}
-            >
-              {tc("save")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-      <AlertDialog open={!!deletingBmpTarget} onOpenChange={(open) => { if (!open && !bmpSaving) setDeletingBmpTarget(null); }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("content.bmp.deleteTarget")}</AlertDialogTitle>
-            <AlertDialogDescription>{deletingBmpTarget}</AlertDialogDescription>
-          </AlertDialogHeader>
-          {bmpError && <p className="text-sm text-destructive">{bmpError}</p>}
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={bmpSaving}>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={bmpSaving}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              onClick={async (event) => {
-                event.preventDefault();
-                if (!deletingBmpTarget) return;
-                setBmpSaving(true);
-                setBmpError(null);
-                try {
-                  const result = await bgpService.deleteBmpTarget(deletingBmpTarget);
-                  const message = failedSaveMessage(result, t("content.saveFailed"));
-                  if (message) {
-                    setBmpError(message);
-                    return;
-                  }
-                  setDeletingBmpTarget(null);
-                  await loadData(true);
-                } catch (err) {
-                  setBmpError(thrownMessage(err, t("content.saveFailed")));
-                } finally {
-                  setBmpSaving(false);
-                }
-              }}
-            >
-              {tc("delete")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <PageConfirmDialog open={pageConfirmOpen} onOpenChange={setPageConfirmOpen} action={pageConfirm} />
     </>
   );
 }

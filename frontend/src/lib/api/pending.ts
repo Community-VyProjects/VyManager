@@ -32,6 +32,38 @@ export interface PendingChange {
 
 export type PendingScope = "mine" | "all";
 
+/**
+ * One line of the router's config as the pending changes would leave it: see
+ * `pending_diff` in backend/routers/config/pending.py.
+ */
+export interface PendingDiffLine {
+  depth: number;
+  /** "same" is context, or (with `more`) that many unchanged entries left out of view. */
+  status: "same" | "added" | "removed" | "changed";
+  /** The words of the line: a node, a tag node and its value, or a leaf and one value. Secrets come masked. */
+  words: string[];
+  /** For a changed leaf: the line as the router has it now. */
+  old_words: string[] | null;
+  more: number;
+  /** The pending changes behind this line (ids in `PendingDiff.changes`). */
+  changes: string[];
+}
+
+export interface PendingDiffChange {
+  id: string;
+  author: PendingAuthor;
+}
+
+export interface PendingDiff {
+  lines: PendingDiffLine[];
+  changes: PendingDiffChange[];
+  /**
+   * Changes not in the comparison: unreadable here, for another VyOS release, no longer fitting the
+   * tree, or (for a caller without read on the configuration) staged with a write they lost since.
+   */
+  left_out: string[];
+}
+
 export interface PendingConflict {
   change_id: string;
   author: PendingAuthor;
@@ -93,6 +125,11 @@ class PendingService {
   async list(): Promise<PendingChange[]> {
     const response = await apiClient.get<{ changes: PendingChange[] }>("/vyos/config/pending");
     return response.changes;
+  }
+
+  /** The router's config with the pending changes the caller may see laid over it: only what differs. */
+  async diff(): Promise<PendingDiff> {
+    return apiClient.get<PendingDiff>("/vyos/config/pending/diff");
   }
 
   /** The router's latest commits, newest first. Needs read on the configuration. */

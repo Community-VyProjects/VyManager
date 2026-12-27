@@ -78,6 +78,10 @@ class RouteMapMapper(BaseFeatureMapper):
     def rule_actions(self) -> Tuple[str, ...]:
         return RULE_ACTIONS
 
+    def vrf_name_characters(self) -> Optional[str]:
+        """Character class of the lab `vrf-name` validator; None when it has none (1.4)."""
+        return None
+
     def origins(self) -> Tuple[str, ...]:
         return ORIGINS
 

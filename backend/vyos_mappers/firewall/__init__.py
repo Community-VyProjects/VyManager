@@ -9,6 +9,7 @@ from .family import FirewallFamilyMapper
 from .bridge import BridgeFirewallMapper
 from .flowtables import FlowtablesMapper
 from .zones import FirewallZonesMapper
+from .statistics import FirewallStatisticsMapper
 
 __all__ = [
     "FirewallGroupsMapper",
@@ -16,4 +17,5 @@ __all__ = [
     "BridgeFirewallMapper",
     "FlowtablesMapper",
     "FirewallZonesMapper",
+    "FirewallStatisticsMapper",
 ]

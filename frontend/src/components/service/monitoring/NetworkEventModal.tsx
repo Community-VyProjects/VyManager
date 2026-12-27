@@ -10,28 +10,19 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { NamedListSelect } from "@/components/ui/named-list-select";
+import { Loader2 } from "lucide-react";
 import {
   NetworkEventConfig,
   ServiceMonitoringCapabilities,
   serviceMonitoringService,
 } from "@/lib/api/service-monitoring";
-import type { ApiError } from "@/lib/types/api";
-import {
-  NONE_SENTINEL,
-  fromNamedListValue,
-  toNamedListValue,
-} from "@/lib/named-list-select-options";
+import { caughtMessage } from "@/lib/api-error";
+import { firstRangeProblem } from "@/lib/validators/number-range";
 
 interface NetworkEventModalProps {
   open: boolean;
@@ -60,6 +51,7 @@ export function NetworkEventModal({ open, onOpenChange, original, caps, onSucces
 
   const logLevelValues = caps.features.network_event.log_level_values;
   const eventTypes = caps.features.network_event.event_types;
+  const queueSizeRange = caps.features.network_event.queue_size;
 
   const toggleEvent = (event: string) => {
     setEvents((prev) =>
@@ -68,6 +60,11 @@ export function NetworkEventModal({ open, onOpenChange, original, caps, onSucces
   };
 
   const handleSubmit = async () => {
+    const bad = firstRangeProblem({ queueSize }, { queueSize: queueSizeRange });
+    if (bad) {
+      setError(t("common.fieldRange", { field: t("networkEvent.queueSize"), min: bad.range.min, max: bad.range.max }));
+      return;
+    }
     setSubmitting(true);
     setError(null);
     try {
@@ -78,7 +75,7 @@ export function NetworkEventModal({ open, onOpenChange, original, caps, onSucces
       });
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setSubmitting(false);
     }
@@ -93,23 +90,17 @@ export function NetworkEventModal({ open, onOpenChange, original, caps, onSucces
           </DialogTitle>
         </DialogHeader>
 
-        <div className="space-y-5 py-1">
+        <fieldset disabled={submitting} className="space-y-5 py-1 min-w-0">
           <div className="space-y-2">
-            <Label>{t("networkEvent.logLevel")}</Label>
-            <Select
-              value={toNamedListValue(logLevel)}
-              onValueChange={(v) => setLogLevel(fromNamedListValue(v))}
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={NONE_SENTINEL}>{tc("default")}</SelectItem>
-                {logLevelValues.map((l) => (
-                  <SelectItem key={l} value={l}>{l}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <Label htmlFor="ne-log-level">{t("networkEvent.logLevel")}</Label>
+            <NamedListSelect
+              disabled={submitting}
+              id="ne-log-level"
+              value={logLevel}
+              names={logLevelValues}
+              onValueChange={setLogLevel}
+              noneLabel={tc("default")}
+            />
           </div>
 
           <div className="space-y-2">
@@ -117,16 +108,17 @@ export function NetworkEventModal({ open, onOpenChange, original, caps, onSucces
             <Input
               id="ne-queue"
               type="number"
-              placeholder="100"
-              min={caps.features.network_event.queue_size.min}
+              placeholder={String(queueSizeRange.min)}
+              min={queueSizeRange.min}
+              max={queueSizeRange.max}
               value={queueSize}
               onChange={(e) => setQueueSize(e.target.value)}
             />
-            <p className="text-xs text-muted-foreground">{t("networkEvent.minimum", { min: String(caps.features.network_event.queue_size.min) })}</p>
+            <p className="text-xs text-muted-foreground">{t("networkEvent.minimum", { min: String(queueSizeRange.min) })}</p>
           </div>
 
           <div className="space-y-3">
-            <Label className="text-sm font-medium">{t("networkEvent.eventTypes")}</Label>
+            <p className="text-sm font-medium">{t("networkEvent.eventTypes")}</p>
             <div className="grid grid-cols-2 gap-2">
               {eventTypes.map((event) => (
                 <div key={event} className="flex items-center gap-2">
@@ -142,14 +134,9 @@ export function NetworkEventModal({ open, onOpenChange, original, caps, onSucces
               ))}
             </div>
           </div>
-        </div>
+        </fieldset>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="whitespace-pre-wrap">{error}</span>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>

@@ -1,60 +1,55 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
-import { AlertCircle, Map as MapIcon } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { routeMapService, type RouteMap, type RouteMapCapabilities } from "@/lib/api/route-map";
-import {
-  descriptionMaxLength,
-  mapFormFrom,
-  routeMapProblem,
-  type RouteMapForm,
-} from "@/lib/api/route-map-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { mapFormFrom, routeMapProblem, type RouteMapForm } from "@/lib/api/route-map-save-ops";
+import { caughtMessage } from "@/lib/api-error";
 
 interface EditRouteMapModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   routeMap: RouteMap;
-  capabilities: RouteMapCapabilities | null;
+  capabilities: RouteMapCapabilities;
 }
 
 /** The route-map's own leaves (its description); rules are edited from the table. */
 export function EditRouteMapModal({ open, onOpenChange, onSuccess, routeMap, capabilities }: EditRouteMapModalProps) {
   const t = useTranslations("routeMap");
-  const tl = useTranslations("routeMap.mapErrors");
   const tc = useTranslations("common");
-  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState<RouteMapForm>(() => mapFormFrom(routeMap));
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
     const problem = routeMapProblem(form, null, capabilities);
     if (problem) {
-      setError(tl(problem.key, { max: problem.max ?? "" }));
+      setError(t(`mapErrors.${problem.key}`, { ...problem }));
       return;
     }
-    setLoading(true);
+    setSaving(true);
     setError(null);
     try {
       await routeMapService.updateRouteMap(routeMap, form);
-      onOpenChange(false);
-      onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("edit.failed"));
+      setError(caughtMessage(err, t("edit.failed")));
+      return;
     } finally {
-      setLoading(false);
+      setSaving(false);
     }
+    onOpenChange(false);
+    onSuccess();
   };
 
   const handleOpenChange = (next: boolean) => {
-    if (!next && loading) return;
+    if (!next && saving) return;
     onOpenChange(next);
   };
 
@@ -63,45 +58,31 @@ export function EditRouteMapModal({ open, onOpenChange, onSuccess, routeMap, cap
       <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("edit.title")}</DialogTitle>
-          <DialogDescription>{t("edit.description")}</DialogDescription>
+          <DialogDescription>{t("edit.description", { name: routeMap.name })}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 py-4">
-          <div className="border rounded-lg p-4">
-            <div className="flex items-center gap-2">
-              <MapIcon className="h-4 w-4 text-muted-foreground" />
-              <span className="font-mono text-sm font-medium">{routeMap.name}</span>
-              <Badge variant="secondary">{t("ruleCount", { count: routeMap.rules.length })}</Badge>
-            </div>
-          </div>
-
-          <div className="space-y-2">
+        <form noValidate onSubmit={handleSubmit} className="min-w-0 space-y-4">
+          <fieldset disabled={saving} className="min-w-0 space-y-2">
             <Label htmlFor="route-map-edit-description">{tc("description")}</Label>
             <Input
               id="route-map-edit-description"
               value={form.description}
-              maxLength={descriptionMaxLength(capabilities)}
+              maxLength={capabilities.description_max_length}
               onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
-              disabled={loading}
             />
-          </div>
-        </div>
+          </fieldset>
 
-        {error && (
-          <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-start gap-3">
-            <AlertCircle className="h-5 w-5 text-destructive flex-shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+          <FormErrorLine message={error} />
 
-        <DialogFooter>
-          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
-            {tc("cancel")}
-          </Button>
-          <Button onClick={handleSubmit} disabled={loading}>
-            {loading ? tc("saving") : tc("saveChanges")}
-          </Button>
-        </DialogFooter>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
+              {tc("cancel")}
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving ? tc("saving") : tc("saveChanges")}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

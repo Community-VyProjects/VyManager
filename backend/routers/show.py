@@ -21,13 +21,20 @@ from starlette.concurrency import run_in_threadpool
 from session_vyos_service import get_live_vyos_service, get_session_vyos_service
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.interfaces.catalog import InterfaceCatalogMapper
+from vyos_mappers.system.environment import SystemEnvironmentMapper
 from vyos_mappers.system.updates import SystemUpdatesMapper
 from fastapi_permissions import has_permission, require_any_read_permission, require_read_permission
+from middleware.session import still_acts_on
 from org_scope import request_scoped_conn
 from rbac_permissions import FeatureGroup, PermissionLevel
-from stream_auth import fail_closed
+from stream_auth import RecheckClock, fail_closed
 from system_updates import SystemUpdatesInfo, parse_system_updates
-from hardware_status import HardwareSensorsResponse, hardware_gql_fields, build_hardware_status
+from hardware_status import (
+    HARDWARE_READ_FAILED,
+    HardwareSensorsResponse,
+    build_hardware_status,
+    hardware_gql_fields,
+)
 from dashboard_broadcaster import (
     _STREAM_INTERESTS,
     _get_broadcaster,
@@ -53,15 +60,15 @@ import logging
 logger = logging.getLogger(__name__)
 
 
-async def dashboard_session_closed(open_conn, user_id: str, instance_id: str) -> bool:
-    """Close the dashboard stream when the session is gone or cannot be checked."""
-    from routers.events import _has_active_session
+async def dashboard_session_closed(request: Request, user_id: str, instance_id: str) -> bool:
+    """Close the dashboard stream when the request no longer acts on the instance, or that cannot be checked."""
+    async def still_holds() -> bool:
+        # One short org-scoped connection per check: a stream must never hold a
+        # transaction open between ticks.
+        async with request_scoped_conn(request) as conn:
+            return await still_acts_on(conn, request, user_id, instance_id)
 
-    async def still_signed_in() -> bool:
-        async with open_conn() as conn:
-            return await _has_active_session(conn, user_id, instance_id)
-
-    result = await fail_closed(still_signed_in)
+    result = await fail_closed(still_holds)
     return result.close_reason is not None
 
 
@@ -98,14 +105,15 @@ async def get_hardware_sensors(request: Request):
     try:
         service = get_live_vyos_service(request)
         gql = await _fetch_graphql_hardware(service)
-        if gql is None:
-            raise HTTPException(status_code=502, detail="Unable to read hardware sensors")
-        return build_hardware_status(gql)
+        payload = build_hardware_status(gql) if gql is not None else None
+        if payload is None:
+            raise HTTPException(status_code=502, detail=HARDWARE_READ_FAILED)
+        return payload
     except HTTPException:
         raise
     except Exception as e:
         logger.exception("Unable to read hardware sensors")
-        raise HTTPException(status_code=500, detail="Unable to read hardware sensors") from e
+        raise HTTPException(status_code=500, detail=HARDWARE_READ_FAILED) from e
 
 
 async def firewall_statistics_access(request: Request) -> tuple[bool, bool, bool]:
@@ -141,10 +149,14 @@ async def get_firewall_statistics(request: Request):
         if zones and not policies:
             try:
                 config = await run_in_threadpool(service.get_full_config, refresh=False)
-                zone_chains = zone_chain_names(config)
-            except Exception:
+            except HTTPException:
+                raise
+            except Exception as e:
+                # Without the zone chains a zones-only viewer would see no
+                # rows, which reads as "no counters".
                 logger.exception("Unable to read zone chain names for statistics filter")
-                zone_chains = {"ipv4": set(), "ipv6": set()}
+                raise HTTPException(status_code=502, detail="Unable to read firewall statistics") from e
+            zone_chains = zone_chain_names(config)
         return filter_firewall_statistics(
             stats,
             policies=policies,
@@ -180,9 +192,13 @@ async def _fetch_graphql_hardware(service) -> Optional[dict]:
     """Fetch hardware sensors through VyOS GraphQL."""
     api_key = str(service.config.apikey)
     url = f"{service.config.protocol}://{service.config.hostname}:{service.config.port}/graphql"
-    payload = {"query": "{ " + " ".join(hardware_gql_fields(json.dumps(api_key))) + " }"}
 
     try:
+        mapper = cast(
+            SystemEnvironmentMapper,
+            CommandMapperRegistry.get_mapper("system_environment", service.get_version() or ""),
+        )
+        payload = {"query": "{ " + " ".join(hardware_gql_fields(json.dumps(api_key), mapper)) + " }"}
         async with httpx.AsyncClient(verify=service.config.verify, timeout=15.0) as client:
             resp = await client.post(url, json=payload, auth=("vyos", api_key))
         if resp.status_code != 200:
@@ -505,7 +521,8 @@ async def dashboard_stream(
     that runs a single set of VyOS GraphQL queries.
 
     Fast data  (interface counters): every 3 s.
-    Slow data  (system info and WG config): every 15 s.
+    Slow data  (system info, hardware sensors and the config-derived gates,
+    including the WireGuard interfaces from the cached config): every 15 s.
     PPPoE sessions when requested: every 3 s.
     WG live peers: background task, 15 s minimum between queries.
 
@@ -552,7 +569,6 @@ async def dashboard_stream(
         "transceiver-health": include_transceiver,
         FIREWALL_STATS_INTEREST: include_firewall,
     }
-    broadcaster = _get_broadcaster(service)
 
     instance_id: str = service.config.instance_id
     user_id: str = request.state.user["id"]
@@ -564,24 +580,26 @@ async def dashboard_stream(
     retain_firewall_interest(requested, include_firewall=include_firewall)
 
     async def event_generator():
+        # Look up and subscribe in one step: the last viewer of a pump can leave
+        # (and drop it from the registry) while this request awaits above.
+        broadcaster = _get_broadcaster(service)
         queue = broadcaster.subscribe(requested)
         try:
             yield 'event: connected\ndata: {"message":"Dashboard stream connected"}\n\n'
+            clock = RecheckClock()
             while True:
                 if await request.is_disconnected():
                     break
                 try:
-                    event = await asyncio.wait_for(queue.get(), timeout=30.0)
+                    event = await asyncio.wait_for(queue.get(), timeout=clock.remaining())
                 except asyncio.TimeoutError:
-                    # Close the stream if the user's session has expired.
-                    # One short org-scoped connection per tick - a stream
-                    # must never hold a transaction open between ticks.
-                    if await dashboard_session_closed(
-                        lambda: request_scoped_conn(request),
-                        user_id,
-                        instance_id,
-                    ):
-                        break
+                    event = None
+                # Close the stream once the request no longer acts on the instance. Asked on
+                # a deadline: the broadcaster sends every few seconds, so a check that waited
+                # for a quiet stream would never run.
+                if clock.due() and await dashboard_session_closed(request, user_id, instance_id):
+                    break
+                if event is None:
                     yield ": keep-alive\n\n"
                     continue
                 kind = event["type"]

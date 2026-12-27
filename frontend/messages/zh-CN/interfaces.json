@@ -5,7 +5,8 @@
     "loadFailed": "加载接口数据失败",
     "loading": "正在加载接口...",
     "failedToLoadInterfaces": "加载接口失败",
-    "tryAgain": "重试"
+    "tryAgain": "重试",
+    "noTypes": "此设备上没有你可查看的接口类型。"
   },
   "types": {
     "bonding": "链路聚合",
@@ -213,7 +214,6 @@
   "table": {
     "parent": "父接口",
     "addresses": "地址",
-    "extra": "其他",
     "macHwId": "MAC / 硬件 ID",
     "vlans": "VLAN",
     "optic": "光模块",
@@ -267,14 +267,14 @@
     "absentTitle": "未检测到收发器"
   },
   "actions": {
-    "viewDiagnostics": "查看光模块诊断"
+    "viewDiagnostics": "查看光模块诊断",
+    "showVlans": "显示 {name} 的 VLAN"
   },
   "macsec": {
     "static": "静态"
   },
   "vpp": {
-    "memberCount": "{count} 个成员",
-    "bviCount": "（{count} 个 BVI）"
+    "bridgeMembers": "{count} 个成员{bvi, plural, =0 {} other {（# 个 BVI）}}"
   },
   "bridge": {
     "vifCount": "{count} 个 VIF",
@@ -283,11 +283,14 @@
     "noVifs": "此网桥上尚未配置 VIF。"
   },
   "wireless": {
-    "open": "开放",
-    "station": "客户端",
-    "monitor": "监听"
+    "open": "开放"
   },
   "wireguard": {
     "auto": "自动"
+  },
+  "adjustMss": {
+    "label": "调整 MSS",
+    "clamp": "按路径 MTU 钳制",
+    "custom": "自定义 MSS 值"
   }
 }

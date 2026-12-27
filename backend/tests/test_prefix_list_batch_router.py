@@ -191,8 +191,9 @@ def test_bad_operation_is_400_and_nothing_runs(client, operation, detail):
         ({"op": "set_rule_prefix", "value": "10.0.0.0/8"}, "ipv6", "prefix must be an IPv6 prefix with no host bits set"),
         ({"op": "set_rule_ge", "value": "33"}, "ipv4", "ge must be a number from 0 to 32"),
         ({"op": "set_rule_le", "value": "129"}, "ipv6", "le must be a number from 0 to 128"),
-        ({"op": "set_rule_action", "value": "accept"}, "ipv4", "action must be permit or deny"),
-        ({"op": "set_rule_description", "value": "x" * 256}, "ipv4", "description must be one line of at most 255 characters"),
+        ({"op": "set_rule_action", "value": "accept"}, "ipv4", "action must be one of: permit, deny"),
+        ({"op": "set_rule_description", "value": "x" * 256}, "ipv4", "description must be one line of at most 255 bytes"),
+        ({"op": "set_rule_description", "value": "Bob's peers"}, "ipv4", "description must not contain a quote character"),
     ],
 )
 def test_bad_value_is_400(client, operation, list_type, detail):
@@ -268,6 +269,32 @@ def test_reorder_moves_every_leaf_in_one_commit(client):
         ("set", r20 + ["prefix", "10.0.0.0/8"]),
         ("set", r20 + ["ge", "16"]),
         ("set", r20 + ["le", "24"]),
+    ]]
+
+
+def test_reorder_leaves_a_rule_that_keeps_its_number_alone(monkeypatch, commit):
+    rules = {
+        "5": {"action": "permit", "prefix": "10.5.0.0/16"},
+        "10": {"action": "permit", "prefix": "10.10.0.0/16"},
+        "20": {"action": "deny", "prefix": "10.20.0.0/16"},
+    }
+    tree = {"policy": {"prefix-list": {"PL": {"rule": rules}}}}
+    test_client, executed = prefix_list_client(monkeypatch, commit, full_config=tree)
+
+    resp = _reorder(test_client, [5, 20, 10])
+
+    assert resp.status_code == 200, resp.text
+    r10 = BASE + ["rule", "10"]
+    r20 = BASE + ["rule", "20"]
+    assert executed == [[
+        ("delete", r20),
+        ("delete", r10),
+        ("set", r10),
+        ("set", r10 + ["action", "deny"]),
+        ("set", r10 + ["prefix", "10.20.0.0/16"]),
+        ("set", r20),
+        ("set", r20 + ["action", "permit"]),
+        ("set", r20 + ["prefix", "10.10.0.0/16"]),
     ]]
 
 

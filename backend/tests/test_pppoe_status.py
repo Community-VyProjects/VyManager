@@ -5,9 +5,15 @@ from pppoe_status import (
     parse_accel_ppp_sessions,
     parse_interface_mtus,
     parse_pppoe_sessions,
-    pppoe_configured,
 )
+from typing import cast
+from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.pppoe_server import PPPoEServerMapper
 import pytest
+
+
+def _mapper(version: str = "1.5") -> PPPoEServerMapper:
+    return cast(PPPoEServerMapper, CommandMapperRegistry.get_mapper("pppoe_server", version))
 
 
 def test_pppoe_pps_tracker_uses_counter_delta_and_elapsed_time():
@@ -31,6 +37,23 @@ def test_pppoe_pps_tracker_throttles_sampling_by_min_interval():
     assert tracker.update("device:ppp0", 100, 200, timestamp=10.0) == (None, None)
     assert tracker.update("device:ppp0", 160, 320, timestamp=10.5) == (None, None)
     assert tracker.update("device:ppp0", 220, 440, timestamp=11.0) == (120.0, 240.0)
+
+
+def test_pppoe_pps_tracker_repeats_the_last_rates_inside_the_throttle_window():
+    """A manual refresh right after the stream poll keeps PPS instead of blanking it."""
+    tracker = PPPoEPpsTracker(min_sample_interval=1.0)
+
+    tracker.update("device:ppp0", 100, 200, timestamp=10.0)
+    assert tracker.update("device:ppp0", 220, 440, timestamp=11.0) == (120.0, 240.0)
+    assert tracker.update("device:ppp0", 230, 450, timestamp=11.4) == (120.0, 240.0)
+    # The throttled sample did not move the baseline.
+    assert tracker.update("device:ppp0", 340, 680, timestamp=12.0) == (120.0, 240.0)
+
+    # A counter reset drops the remembered rates.
+    assert tracker.update("device:ppp0", 5, 5, timestamp=13.0) == (None, None)
+    assert tracker.update("device:ppp0", 6, 6, timestamp=13.5) == (None, None)
+    tracker.clear()
+    assert tracker._rates == {}
 
 
 def test_annotate_sessions_derives_pps_from_packet_counter_deltas():
@@ -155,14 +178,99 @@ def test_apply_interface_mtus_joins_on_session_ifname():
     assert sessions[0].mtu == 1492
 
 
-def test_accel_ppp_sessions_query_joins_interfaces_on_same_post():
-    from pppoe_status import _accel_ppp_sessions_query
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_mapper_sessions_query_joins_interfaces_on_same_post(version):
+    assert _mapper(version).sessions_query() == (
+        "query ($key: String) { "
+        'ShowSessionsAccelppp(data: {key: $key, protocol: "pppoe"}) '
+        "{ success errors data { result } } "
+        "ShowInterfaces(data: {key: $key}) { success errors data { result } } }"
+    )
 
-    query = _accel_ppp_sessions_query("k")["query"]
 
-    assert "ShowSessionsAccelppp" in query
-    assert "ShowInterfaces" in query
-    assert query.count("ShowInterfaces") == 1
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_mapper_interfaces_mtu_query_and_show_path(version):
+    mapper = _mapper(version)
+    assert mapper.interfaces_mtu_query() == (
+        "query ($key: String) { "
+        "ShowInterfaces(data: {key: $key}) { success errors data { result } } }"
+    )
+    assert mapper.sessions_show_path() == ["pppoe-server", "sessions"]
+
+
+def _graphql_service():
+    """A service with the connection fields the GraphQL fetchers read."""
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        config=SimpleNamespace(
+            apikey="se\"cret", protocol="https", hostname="127.0.0.1", port=1, verify=False
+        ),
+        device=SimpleNamespace(),
+    )
+
+
+def _patch_httpx(monkeypatch, sent, body):
+    class FakeResponse:
+        status_code = 200
+
+        def json(self):
+            return body
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def post(self, url, json=None, auth=None):
+            sent.append({"url": url, "json": json, "auth": auth})
+            return FakeResponse()
+
+    monkeypatch.setattr("pppoe_status.httpx.AsyncClient", FakeClient)
+
+
+def test_fetch_sessions_sends_the_mapper_query_with_the_key_as_a_variable(monkeypatch):
+    import asyncio
+    from pppoe_status import fetch_accel_ppp_sessions
+
+    sent: list = []
+    body = {"data": {
+        "ShowSessionsAccelppp": {"success": True, "data": {"result": [
+            {"ifname": "ppp0", "username": "u", "state": "active"},
+        ]}},
+        "ShowInterfaces": {"success": True, "data": {"result": [{"ifname": "ppp0", "mtu": 1492}]}},
+    }}
+    service = _graphql_service()
+    _patch_httpx(monkeypatch, sent, body)
+    mapper = _mapper()
+
+    sessions = asyncio.run(fetch_accel_ppp_sessions(service, mapper))
+
+    assert sent == [{
+        "url": "https://127.0.0.1:1/graphql",
+        "json": {"query": mapper.sessions_query(), "variables": {"key": "se\"cret"}},
+        "auth": ("vyos", "se\"cret"),
+    }]
+    assert sessions is not None and sessions[0].mtu == 1492
+
+
+def test_fetch_interface_mtus_sends_the_mapper_query_with_the_key_as_a_variable(monkeypatch):
+    import asyncio
+    from pppoe_status import fetch_interface_mtus
+
+    sent: list = []
+    body = {"data": {"ShowInterfaces": {"success": True, "data": {"result": [{"ifname": "ppp0", "mtu": 1480}]}}}}
+    service = _graphql_service()
+    _patch_httpx(monkeypatch, sent, body)
+    mapper = _mapper()
+
+    assert asyncio.run(fetch_interface_mtus(service, mapper)) == {"ppp0": 1480}
+    assert sent[0]["json"] == {"query": mapper.interfaces_mtu_query(), "variables": {"key": "se\"cret"}}
 
 
 def test_apply_interface_mtus_preserves_distinct_live_values_per_session():
@@ -305,12 +413,15 @@ def test_parse_vyos_session_output_with_ipv6_and_decimal_units():
     assert sessions[1].ipv6_delegated is None
 
 
-def test_pppoe_configured_gates_on_service_tree():
-    assert pppoe_configured(None) is False
-    assert pppoe_configured({}) is False
-    assert pppoe_configured({"service": {}}) is False
-    assert pppoe_configured({"service": {"pppoe-server": {}}}) is True
-    assert pppoe_configured({"service": {"pppoe-server": {"interface": {"eth0": {}}}}}) is True
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_mapper_parse_reports_configured_for_the_dashboard_gate(version):
+    mapper = _mapper(version)
+    assert mapper.parse_config({})["configured"] is False
+    assert mapper.parse_config({"service": {}})["configured"] is False
+    assert mapper.parse_config({"service": {"pppoe-server": {}}})["configured"] is True
+    assert mapper.parse_config(
+        {"service": {"pppoe-server": {"interface": {"eth0": {}}}}}
+    )["configured"] is True
 
 
 def test_load_pppoe_sessions_raises_when_fallback_fails(monkeypatch):
@@ -323,20 +434,75 @@ def test_load_pppoe_sessions_raises_when_fallback_fails(monkeypatch):
         error = "Unable to read PPPoE sessions"
         result = {}
 
+    shown: list = []
+
+    def show(path):
+        shown.append(path)
+        return Boom()
+
     service = SimpleNamespace(
         config=SimpleNamespace(
             apikey="k", protocol="https", hostname="127.0.0.1", port=1, verify=False
         ),
-        device=SimpleNamespace(show=lambda path: Boom()),
+        device=SimpleNamespace(show=show),
     )
+    mapper = _mapper()
 
-    async def fake_fetch(_service, protocol="pppoe"):
+    async def fake_fetch(_service, _mapper):
+        assert _mapper is mapper
         return None
 
     monkeypatch.setattr("pppoe_status.fetch_accel_ppp_sessions", fake_fetch)
     with pytest.raises(PPPoESessionsUnavailable) as caught:
-        asyncio.run(load_pppoe_sessions(service))
+        asyncio.run(load_pppoe_sessions(service, mapper))
     assert "Unable to read PPPoE sessions" in str(caught.value.detail)
+    assert shown == [mapper.sessions_show_path()]
+
+
+def test_load_pppoe_sessions_text_table_reads_the_mapper_path_and_mtus(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from pppoe_status import load_pppoe_sessions
+
+    table = (
+        " ifname | username | ip | state\n"
+        "--------+----------+----+-------\n"
+        " ppp0   | u        |    | active\n"
+    )
+
+    class Ok:
+        status = 200
+        error = None
+        result = {"data": table}
+
+    shown: list = []
+
+    def show(path):
+        shown.append(path)
+        return Ok()
+
+    service = SimpleNamespace(
+        config=SimpleNamespace(
+            apikey="k", protocol="https", hostname="127.0.0.1", port=1, verify=False
+        ),
+        device=SimpleNamespace(show=show),
+    )
+    mapper = _mapper()
+    seen: list = []
+
+    async def fake_fetch(_service, _mapper):
+        return None
+
+    async def fake_mtus(_service, _mapper):
+        seen.append(_mapper)
+        return {"ppp0": 1492}
+
+    monkeypatch.setattr("pppoe_status.fetch_accel_ppp_sessions", fake_fetch)
+    monkeypatch.setattr("pppoe_status.fetch_interface_mtus", fake_mtus)
+    loaded = asyncio.run(load_pppoe_sessions(service, mapper))
+    assert shown == [["pppoe-server", "sessions"]]
+    assert seen == [mapper]
+    assert [(s.interface, s.username, s.mtu) for s in loaded] == [("ppp0", "u", 1492)]
 
 
 def test_load_pppoe_sessions_skips_rest_show_when_graphql_succeeds(monkeypatch):
@@ -356,13 +522,13 @@ def test_load_pppoe_sessions_skips_rest_show_when_graphql_succeeds(monkeypatch):
     )
     sessions = [PPPoESession(interface="ppp0", username="u", state="active", mtu=1480)]
 
-    async def fake_fetch(_service, protocol="pppoe"):
+    async def fake_fetch(_service, _mapper):
         return sessions
 
-    async def boom_mtus(_service):
+    async def boom_mtus(_service, _mapper):
         raise AssertionError("ShowInterfaces must ride the sessions POST")
 
     monkeypatch.setattr("pppoe_status.fetch_accel_ppp_sessions", fake_fetch)
     monkeypatch.setattr("pppoe_status.fetch_interface_mtus", boom_mtus)
-    loaded = asyncio.run(load_pppoe_sessions(service))
+    loaded = asyncio.run(load_pppoe_sessions(service, _mapper()))
     assert loaded[0].mtu == 1480

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -15,13 +15,19 @@ import { Input } from "@/components/ui/input";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { AlertCircle, Loader2, Network, X } from "lucide-react";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { Loader2, Network } from "lucide-react";
 import { ipoeServerService, IPoECapabilities, IPoEInterface } from "@/lib/api/ipoe-server";
-import { interfaceProblem, type IPoEInterfaceContext, type IPoEInterfaceDraft } from "@/lib/api/ipoe-server-save-ops";
-import { ApiError } from "@/lib/types/api";
+import {
+  interfaceProblem,
+  type IPoEInterfaceContext,
+  type IPoEInterfaceDraft,
+} from "@/lib/api/ipoe-server-save-ops";
+import { withPendingValue } from "@/lib/multi-value-pending";
+import { caughtMessage } from "@/lib/api-error";
 
 interface InterfaceModalProps {
   open: boolean;
@@ -35,6 +41,7 @@ interface InterfaceModalProps {
   context: IPoEInterfaceContext;
 }
 
+/** Mounted with a fresh key on every open, so the fields start from the interface on screen. */
 export function InterfaceModal({
   open,
   onOpenChange,
@@ -48,18 +55,19 @@ export function InterfaceModal({
   const tc = useTranslations("common");
   const isEdit = !!existingInterface;
 
-  const [ifaceName, setIfaceName] = useState("");
+  const [ifaceName, setIfaceName] = useState(existingInterface?.interface || "");
   // Empty mode, network and start-session leave the leaf unset (lab default).
-  const [mode, setMode] = useState("");
-  const [network, setNetwork] = useState("");
-  const [startSession, setStartSession] = useState("");
-  const [clientSubnet, setClientSubnet] = useState("");
-  const [vlans, setVlans] = useState<string[]>([]);
-  const [vlanInput, setVlanInput] = useState("");
-  const [vlanMon, setVlanMon] = useState(false);
-  const [luaUsername, setLuaUsername] = useState("");
-  const [dhcpRelay, setDhcpRelay] = useState("");
-  const [giaddr, setGiaddr] = useState("");
+  const [mode, setMode] = useState(existingInterface?.mode || "");
+  const [network, setNetwork] = useState(existingInterface?.network || "");
+  const [startSession, setStartSession] = useState(existingInterface?.start_session || "");
+  const [clientSubnet, setClientSubnet] = useState(existingInterface?.client_subnet || "");
+  const [vlans, setVlans] = useState<string[]>(existingInterface?.vlans || []);
+  // Text still in the VLAN add box; saved with the list so a typed VLAN is not lost.
+  const [pendingVlan, setPendingVlan] = useState("");
+  const [vlanMon, setVlanMon] = useState(existingInterface?.vlan_mon || false);
+  const [luaUsername, setLuaUsername] = useState(existingInterface?.lua_username || "");
+  const [dhcpRelay, setDhcpRelay] = useState(existingInterface?.external_dhcp?.dhcp_relay || "");
+  const [giaddr, setGiaddr] = useState(existingInterface?.external_dhcp?.giaddr || "");
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -67,33 +75,8 @@ export function InterfaceModal({
   const vlanMonSupported = capabilities?.features.vlan_mon ?? false;
   const values = capabilities?.values;
 
-  useEffect(() => {
-    if (open) {
-      setIfaceName(existingInterface?.interface || "");
-      setMode(existingInterface?.mode || "");
-      setNetwork(existingInterface?.network || "");
-      setStartSession(existingInterface?.start_session || "");
-      setClientSubnet(existingInterface?.client_subnet || "");
-      setVlans(existingInterface?.vlans || []);
-      setVlanMon(existingInterface?.vlan_mon || false);
-      setLuaUsername(existingInterface?.lua_username || "");
-      setDhcpRelay(existingInterface?.external_dhcp?.dhcp_relay || "");
-      setGiaddr(existingInterface?.external_dhcp?.giaddr || "");
-      setVlanInput("");
-      setError(null);
-    }
-  }, [open, existingInterface]);
-
   const handleOpenChange = (next: boolean) => {
     if (!loading) onOpenChange(next);
-  };
-
-  const addVlan = () => {
-    const val = vlanInput.trim();
-    if (val && !vlans.includes(val)) {
-      setVlans([...vlans, val]);
-      setVlanInput("");
-    }
   };
 
   const handleSubmit = async () => {
@@ -103,34 +86,29 @@ export function InterfaceModal({
       network,
       start_session: startSession,
       client_subnet: clientSubnet,
-      vlans,
+      vlans: withPendingValue(vlans, pendingVlan),
       vlan_mon: vlanMonSupported && vlanMon,
       lua_username: luaUsername,
       dhcp_relay: dhcpRelay,
       giaddr,
     };
-    const problem = interfaceProblem(existingInterface, draft, configuredInterfaces, context);
-    if (problem === "interfaceRequired") {
-      setError(tc("interfaceNameRequired"));
-      return;
-    }
-    if (problem) {
-      setError(t(`interfaceModal.${problem}`));
+    const issue = interfaceProblem(existingInterface, draft, configuredInterfaces, context);
+    if (issue) {
+      // "Interface name is required" is the shared common text.
+      setError(issue.problem === "interfaceRequired"
+        ? tc("interfaceNameRequired")
+        : t(`interfaceModal.${issue.problem}`, issue.params));
       return;
     }
 
     setLoading(true);
     setError(null);
     try {
-      const result = await ipoeServerService.saveInterface(existingInterface, draft, vlanMonSupported);
-      if (result.success) {
-        onOpenChange(false);
-        onSuccess();
-      } else {
-        setError(result.error || t("interfaceModal.saveFailed"));
-      }
+      await ipoeServerService.saveInterface(existingInterface, draft, vlanMonSupported);
+      onOpenChange(false);
+      onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("interfaceModal.saveFailed"));
+      setError(caughtMessage(err, t("interfaceModal.saveFailed")));
     } finally {
       setLoading(false);
     }
@@ -147,87 +125,94 @@ export function InterfaceModal({
           <DialogDescription>{t("interfaceModal.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <fieldset disabled={loading} className="space-y-4">
           <div className="space-y-2">
-            <Label>{t("interfaceModal.interfaceName")}</Label>
-            <InterfaceSelect
-              value={ifaceName}
-              onValueChange={setIfaceName}
-              disabled={isEdit}
-              filter={isEdit ? undefined : (iface) => !configuredInterfaces.includes(iface.name)}
-            />
+            <Label htmlFor="ipoe-interface">{t("interfaceModal.interfaceName")}</Label>
+            {isEdit ? (
+              <Input id="ipoe-interface" value={ifaceName} disabled />
+            ) : (
+              <InterfaceSelect
+                id="ipoe-interface"
+                value={ifaceName}
+                onValueChange={setIfaceName}
+                filter={(iface) => !configuredInterfaces.includes(iface.name)}
+                disabled={loading}
+              />
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label>{t("interfaceModal.mode")}</Label>
+              <Label htmlFor="ipoe-interface-mode">{t("interfaceModal.mode")}</Label>
               <NamedListSelect
+                id="ipoe-interface-mode"
                 value={mode}
                 names={values?.interface_modes || []}
                 onValueChange={setMode}
                 noneLabel={tc("default")}
+                disabled={loading}
               />
             </div>
             <div className="space-y-2">
-              <Label>{t("interfaceModal.network")}</Label>
+              <Label htmlFor="ipoe-interface-network">{t("interfaceModal.network")}</Label>
               <NamedListSelect
+                id="ipoe-interface-network"
                 value={network}
                 names={values?.interface_networks || []}
                 onValueChange={setNetwork}
                 noneLabel={tc("default")}
+                disabled={loading}
               />
             </div>
           </div>
 
           <div className="space-y-2">
-            <Label>{t("interfaceModal.startSession")}</Label>
+            <Label htmlFor="ipoe-start-session">{t("interfaceModal.startSession")}</Label>
             <NamedListSelect
+              id="ipoe-start-session"
               value={startSession}
               names={values?.start_session || []}
               onValueChange={setStartSession}
               noneLabel={tc("default")}
+              disabled={loading}
             />
           </div>
 
           <div className="space-y-2">
-            <Label>{t("interfaceModal.clientSubnet")}</Label>
-            <Input value={clientSubnet} onChange={(e) => setClientSubnet(e.target.value)} placeholder="192.168.100.0/24" />
+            <Label htmlFor="ipoe-client-subnet">{t("interfaceModal.clientSubnet")}</Label>
+            <Input
+              id="ipoe-client-subnet"
+              value={clientSubnet}
+              onChange={(e) => setClientSubnet(e.target.value)}
+              placeholder={t("examplePlaceholder", { example: "192.168.100.0/24" })}
+            />
           </div>
 
-          <div className="space-y-2">
-            <Label>{tc("shown.vlans")}</Label>
-            <div className="flex gap-2">
-              <Input
-                value={vlanInput}
-                onChange={(e) => setVlanInput(e.target.value)}
-                placeholder={t("interfaceModal.vlanPlaceholder")}
-                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addVlan(); } }}
-                className="flex-1"
-              />
-              <Button type="button" variant="outline" size="sm" onClick={addVlan}>{tc("add")}</Button>
-            </div>
-            <div className="flex flex-wrap gap-1">
-              {vlans.map((vlan) => (
-                <Badge key={vlan} variant="secondary" className="gap-1 font-mono text-xs">
-                  {vlan}
-                  <button type="button" onClick={() => setVlans(vlans.filter((v) => v !== vlan))}>
-                    <X className="h-3 w-3" />
-                  </button>
-                </Badge>
-              ))}
-            </div>
-          </div>
+          <MultiValueInput
+            id="ipoe-interface-vlans"
+            label={tc("shown.vlans")}
+            values={vlans}
+            placeholder={t("interfaceModal.vlanPlaceholder")}
+            onChange={setVlans}
+            draft={pendingVlan}
+            onDraftChange={setPendingVlan}
+          />
 
           {vlanMonSupported && (
             <div className="flex items-center gap-2">
-              <Checkbox id="vlan-mon" checked={vlanMon} onCheckedChange={(v) => setVlanMon(!!v)} />
-              <Label htmlFor="vlan-mon" className="cursor-pointer">{t("interfaceModal.vlanMonitoring")}</Label>
+              <Checkbox id="ipoe-vlan-mon" checked={vlanMon} onCheckedChange={(v) => setVlanMon(!!v)} />
+              <Label htmlFor="ipoe-vlan-mon" className="cursor-pointer">{t("interfaceModal.vlanMonitoring")}</Label>
             </div>
           )}
 
           <div className="space-y-2">
-            <Label>{t("interfaceModal.luaUsername")}</Label>
-            <Input value={luaUsername} onChange={(e) => setLuaUsername(e.target.value)} placeholder="getUsername" />
+            <Label htmlFor="ipoe-lua-username">{t("interfaceModal.luaUsername")}</Label>
+            <Input
+              id="ipoe-lua-username"
+              value={luaUsername}
+              onChange={(e) => setLuaUsername(e.target.value)}
+              placeholder={t("examplePlaceholder", { example: "getUsername" })}
+            />
           </div>
 
           <Separator />
@@ -235,22 +220,27 @@ export function InterfaceModal({
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label>{t("interfaceModal.dhcpRelay")}</Label>
-              <Input value={dhcpRelay} onChange={(e) => setDhcpRelay(e.target.value)} placeholder="10.0.0.1" />
+              <Label htmlFor="ipoe-dhcp-relay">{t("interfaceModal.dhcpRelay")}</Label>
+              <Input
+                id="ipoe-dhcp-relay"
+                value={dhcpRelay}
+                onChange={(e) => setDhcpRelay(e.target.value)}
+                placeholder={t("examplePlaceholder", { example: "10.0.0.1" })}
+              />
             </div>
             <div className="space-y-2">
-              <Label>{t("interfaceModal.giaddr")}</Label>
-              <Input value={giaddr} onChange={(e) => setGiaddr(e.target.value)} placeholder="10.0.0.2" />
+              <Label htmlFor="ipoe-giaddr">{t("interfaceModal.giaddr")}</Label>
+              <Input
+                id="ipoe-giaddr"
+                value={giaddr}
+                onChange={(e) => setGiaddr(e.target.value)}
+                placeholder={t("examplePlaceholder", { example: "10.0.0.2" })}
+              />
             </div>
           </div>
-        </div>
+        </fieldset>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>

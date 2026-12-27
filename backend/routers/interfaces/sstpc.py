@@ -18,7 +18,7 @@ from rbac_permissions import FeatureGroup
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.interfaces.sstpc import SstpcInterfaceBuilderMixin
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.interfaces.sstpc import SstpcInterfaceMapper
+from vyos_mappers.interfaces.sstpc import SSTPC_NAME_PATTERN, SstpcInterfaceMapper
 from routers.interfaces.interface_batch import (
     BatchRequest,
     VyOSResponse,
@@ -92,14 +92,11 @@ async def get_config(http_request: Request, refresh: bool = False) -> SstpcInter
     try:
         service = get_session_vyos_service(http_request)
         full_config = await run_in_threadpool(service.get_full_config, refresh)
-        raw_config = full_config.get("interfaces", {}).get("sstpc", {})
-
         mapper = cast(
             SstpcInterfaceMapper,
             CommandMapperRegistry.get_mapper("interface_sstpc", service.get_version()),
         )
-        parsed = mapper.parse_interfaces_of_type(raw_config)
-        return SstpcInterfacesConfigResponse(**parsed)
+        return SstpcInterfacesConfigResponse(**mapper.parse_config(full_config))
     except HTTPException:
         raise
     except Exception:
@@ -114,4 +111,6 @@ async def batch_configure(http_request: Request, request: BatchRequest) -> VyOSR
 
     service = get_session_vyos_service(http_request)
     batch = SstpcInterfaceBuilderMixin(version=service.get_version())
-    return await run_in_threadpool(run_interface_batch, service, batch, request)
+    return await run_in_threadpool(
+        run_interface_batch, service, batch, request, name_pattern=SSTPC_NAME_PATTERN
+    )

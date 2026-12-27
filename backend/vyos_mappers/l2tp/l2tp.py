@@ -52,14 +52,24 @@ class L2TPMapper(BaseFeatureMapper):
     def ipsec_auth_modes(self) -> List[str]:
         return ["pre-shared-secret", "x509"]
 
-    def ppp_ipv4_modes(self) -> List[str]:
+    def ppp_negotiation_modes(self) -> List[str]:
+        """``ppp-options ipv4`` and ``ipv6`` take the same list."""
         return ["deny", "allow", "prefer", "require"]
 
-    def ppp_ipv6_modes(self) -> List[str]:
-        return ["deny", "allow", "prefer", "require"]
-
-    def ppp_mppe_modes(self) -> List[str]:
+    def mppe_modes(self) -> List[str]:
         return ["require", "prefer", "deny"]
+
+    def ipv6_interface_id_keywords(self) -> List[str]:
+        """Keywords ``ppp-options ipv6-interface-id`` takes besides ``x:x:x:x``."""
+        return ["random"]
+
+    def ipv6_peer_interface_id_keywords(self) -> List[str]:
+        """Keywords ``ppp-options ipv6-peer-interface-id`` takes besides ``x:x:x:x``."""
+        return ["random", "calling-sid", "ipv4-addr"]
+
+    def thread_count_keywords(self) -> List[str]:
+        """Keywords ``thread-count`` takes besides a number 1-512."""
+        return ["all", "half"]
 
     def log_levels(self) -> List[str]:
         return ["0", "1", "2", "3", "4", "5"]
@@ -172,6 +182,9 @@ class L2TPMapper(BaseFeatureMapper):
     def get_local_user_rate_limit_upload_delete_path(self, username: str) -> List[str]:
         return ["vpn", "l2tp", "remote-access", "authentication", "local-users", "username", username, "rate-limit", "upload"]
 
+    def get_local_user_rate_limit_delete_path(self, username: str) -> List[str]:
+        return ["vpn", "l2tp", "remote-access", "authentication", "local-users", "username", username, "rate-limit"]
+
     def get_local_user_delete_path(self, username: str) -> List[str]:
         return ["vpn", "l2tp", "remote-access", "authentication", "local-users", "username", username]
 
@@ -185,14 +198,26 @@ class L2TPMapper(BaseFeatureMapper):
     def get_radius_server_port_path(self, server: str, port: str) -> List[str]:
         return ["vpn", "l2tp", "remote-access", "authentication", "radius", "server", server, "port", port]
 
+    def get_radius_server_port_delete_path(self, server: str) -> List[str]:
+        return ["vpn", "l2tp", "remote-access", "authentication", "radius", "server", server, "port"]
+
     def get_radius_server_acct_port_path(self, server: str, port: str) -> List[str]:
         return ["vpn", "l2tp", "remote-access", "authentication", "radius", "server", server, "acct-port", port]
+
+    def get_radius_server_acct_port_delete_path(self, server: str) -> List[str]:
+        return ["vpn", "l2tp", "remote-access", "authentication", "radius", "server", server, "acct-port"]
 
     def get_radius_server_priority_path(self, server: str, priority: str) -> List[str]:
         return ["vpn", "l2tp", "remote-access", "authentication", "radius", "server", server, "priority", priority]
 
+    def get_radius_server_priority_delete_path(self, server: str) -> List[str]:
+        return ["vpn", "l2tp", "remote-access", "authentication", "radius", "server", server, "priority"]
+
     def get_radius_server_fail_time_path(self, server: str, time: str) -> List[str]:
         return ["vpn", "l2tp", "remote-access", "authentication", "radius", "server", server, "fail-time", time]
+
+    def get_radius_server_fail_time_delete_path(self, server: str) -> List[str]:
+        return ["vpn", "l2tp", "remote-access", "authentication", "radius", "server", server, "fail-time"]
 
     def get_radius_server_disable_path(self, server: str) -> List[str]:
         return ["vpn", "l2tp", "remote-access", "authentication", "radius", "server", server, "disable"]
@@ -276,7 +301,13 @@ class L2TPMapper(BaseFeatureMapper):
     def get_radius_dae_key_delete_path(self) -> List[str]:
         return ["vpn", "l2tp", "remote-access", "authentication", "radius", "dynamic-author", "key"]
 
+    def get_radius_dae_delete_path(self) -> List[str]:
+        return ["vpn", "l2tp", "remote-access", "authentication", "radius", "dynamic-author"]
+
     # RADIUS rate limit
+    def get_radius_rate_limit_delete_path(self) -> List[str]:
+        return ["vpn", "l2tp", "remote-access", "authentication", "radius", "rate-limit"]
+
     def get_radius_rate_limit_enable_path(self) -> List[str]:
         return ["vpn", "l2tp", "remote-access", "authentication", "radius", "rate-limit", "enable"]
 
@@ -302,6 +333,9 @@ class L2TPMapper(BaseFeatureMapper):
     # IPSec settings
     # ========================================================================
 
+    def get_ipsec_settings_delete_path(self) -> List[str]:
+        return ["vpn", "l2tp", "remote-access", "ipsec-settings"]
+
     def get_ipsec_auth_mode_path(self, mode: str) -> List[str]:
         return ["vpn", "l2tp", "remote-access", "ipsec-settings", "authentication", "mode", mode]
 
@@ -319,6 +353,12 @@ class L2TPMapper(BaseFeatureMapper):
 
     def get_ipsec_x509_ca_certificate_delete_path(self) -> List[str]:
         return ["vpn", "l2tp", "remote-access", "ipsec-settings", "authentication", "x509", "ca-certificate"]
+
+    def get_ipsec_x509_ca_certificate_value_delete_path(self, cert: str) -> List[str]:
+        return ["vpn", "l2tp", "remote-access", "ipsec-settings", "authentication", "x509", "ca-certificate", cert]
+
+    def get_ipsec_x509_delete_path(self) -> List[str]:
+        return ["vpn", "l2tp", "remote-access", "ipsec-settings", "authentication", "x509"]
 
     def get_ipsec_x509_certificate_path(self, cert: str) -> List[str]:
         return ["vpn", "l2tp", "remote-access", "ipsec-settings", "authentication", "x509", "certificate", cert]
@@ -375,6 +415,9 @@ class L2TPMapper(BaseFeatureMapper):
     def get_client_ip_pool_range_delete_path(self, pool: str) -> List[str]:
         return ["vpn", "l2tp", "remote-access", "client-ip-pool", pool, "range"]
 
+    def get_client_ip_pool_range_value_delete_path(self, pool: str, range_val: str) -> List[str]:
+        return ["vpn", "l2tp", "remote-access", "client-ip-pool", pool, "range", range_val]
+
     def get_client_ip_pool_next_pool_delete_path(self, pool: str) -> List[str]:
         return ["vpn", "l2tp", "remote-access", "client-ip-pool", pool, "next-pool"]
 
@@ -397,9 +440,24 @@ class L2TPMapper(BaseFeatureMapper):
     def get_client_ipv6_pool_delete_path(self, pool: str) -> List[str]:
         return ["vpn", "l2tp", "remote-access", "client-ipv6-pool", pool]
 
+    def get_client_ipv6_pool_prefix_delete_path(self, pool: str, prefix: str) -> List[str]:
+        return ["vpn", "l2tp", "remote-access", "client-ipv6-pool", pool, "prefix", prefix]
+
+    def get_client_ipv6_pool_prefix_mask_delete_path(self, pool: str, prefix: str) -> List[str]:
+        return ["vpn", "l2tp", "remote-access", "client-ipv6-pool", pool, "prefix", prefix, "mask"]
+
+    def get_client_ipv6_pool_delegate_delete_path(self, pool: str, prefix: str) -> List[str]:
+        return ["vpn", "l2tp", "remote-access", "client-ipv6-pool", pool, "delegate", prefix]
+
+    def get_client_ipv6_pool_delegate_prefix_delete_path(self, pool: str, prefix: str) -> List[str]:
+        return ["vpn", "l2tp", "remote-access", "client-ipv6-pool", pool, "delegate", prefix, "delegation-prefix"]
+
     # ========================================================================
     # PPP options
     # ========================================================================
+
+    def get_ppp_options_delete_path(self) -> List[str]:
+        return ["vpn", "l2tp", "remote-access", "ppp-options"]
 
     def get_ppp_disable_ccp_path(self) -> List[str]:
         return ["vpn", "l2tp", "remote-access", "ppp-options", "disable-ccp"]
@@ -477,6 +535,9 @@ class L2TPMapper(BaseFeatureMapper):
     # LNS settings
     # ========================================================================
 
+    def get_lns_delete_path(self) -> List[str]:
+        return ["vpn", "l2tp", "remote-access", "lns"]
+
     def get_lns_host_name_path(self, name: str) -> List[str]:
         return ["vpn", "l2tp", "remote-access", "lns", "host-name", name]
 
@@ -492,6 +553,9 @@ class L2TPMapper(BaseFeatureMapper):
     # ========================================================================
     # Limits
     # ========================================================================
+
+    def get_limits_path(self) -> List[str]:
+        return ["vpn", "l2tp", "remote-access", "limits"]
 
     def get_limits_connection_limit_path(self, value: str) -> List[str]:
         return ["vpn", "l2tp", "remote-access", "limits", "connection-limit", value]
@@ -518,12 +582,15 @@ class L2TPMapper(BaseFeatureMapper):
     def get_log_level_path(self, level: str) -> List[str]:
         return ["vpn", "l2tp", "remote-access", "log", "level", level]
 
-    def get_log_level_delete_path(self) -> List[str]:
-        return ["vpn", "l2tp", "remote-access", "log", "level"]
+    def get_log_delete_path(self) -> List[str]:
+        return ["vpn", "l2tp", "remote-access", "log"]
 
     # ========================================================================
     # Extended scripts
     # ========================================================================
+
+    def get_extended_scripts_path(self) -> List[str]:
+        return ["vpn", "l2tp", "remote-access", "extended-scripts"]
 
     def get_extended_scripts_on_change_path(self, script: str) -> List[str]:
         return ["vpn", "l2tp", "remote-access", "extended-scripts", "on-change", script]
@@ -553,6 +620,9 @@ class L2TPMapper(BaseFeatureMapper):
     # Shaper
     # ========================================================================
 
+    def get_shaper_path(self) -> List[str]:
+        return ["vpn", "l2tp", "remote-access", "shaper"]
+
     def get_shaper_fwmark_path(self, value: str) -> List[str]:
         return ["vpn", "l2tp", "remote-access", "shaper", "fwmark", value]
 
@@ -562,6 +632,9 @@ class L2TPMapper(BaseFeatureMapper):
     # ========================================================================
     # SNMP
     # ========================================================================
+
+    def get_snmp_path(self) -> List[str]:
+        return ["vpn", "l2tp", "remote-access", "snmp"]
 
     def get_snmp_master_agent_path(self) -> List[str]:
         return ["vpn", "l2tp", "remote-access", "snmp", "master-agent"]

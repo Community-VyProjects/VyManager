@@ -7,6 +7,7 @@ Handles connect/disconnect operations and instance selection.
 
 from fastapi import Depends, APIRouter, HTTPException, Query, Request, UploadFile, File, Form
 from org_scope import (
+    after_commit,
     assert_row_in_acting_org,
     org_conn_admin,
     org_conn_self,
@@ -16,18 +17,28 @@ from org_scope import (
 from starlette.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
-from typing import List, Dict, Optional, Any
+from typing import Iterable, List, Dict, Literal, Optional, Any
 from datetime import datetime, timedelta, timezone
 import asyncpg
 import json
 import os
-from vyos_service import VyOSService, VyOSDeviceConfig
-from session_vyos_service import clear_session_cache
+from vyos_service import certificate_refused
+from session_vyos_service import instance_service, mark_changed, retire_marked
+from middleware.session import (
+    granted_connection,
+    granted_instance,
+    login_token,
+    service_instance,
+    session_row_is_of_this_login,
+    uses_api_token,
+)
+from utils import api_cert
 from utils.ssh import forget_replaced_router_pin
-from session_cookie import get_session_cookie, verify_session_cookie
 import appliance_mode
 import commit_confirm_state
-from fastapi_permissions import require_super_admin
+import device_keys
+from fastapi_permissions import reject_api_token, reject_read_only_token, require_super_admin
+from managed_instance import UNCHANGED, managed_instance, write_ssh_key
 from rbac_permissions import is_super_admin
 from backup_crypto import (
     encrypt_backup,
@@ -39,6 +50,33 @@ import logging
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/session", tags=["session"])
+
+
+def _retire_once_committed(request: Request, instance_ids: Iterable[str]) -> None:
+    """Retire the services of instances this handler changed or deleted, once that is committed.
+
+    Not before: until the commit every request still reads the old row, and
+    the old service is the right one for it. Nothing is retired when the
+    handler or its commit fails: the rows are as they were.
+    """
+    changed = list(instance_ids)
+
+    async def retire() -> None:
+        # At once, before anything is waited for: a service built from the new rows later is not
+        # among these. Their writes in flight are waited for, so that part is not on the event loop.
+        marked = mark_changed(changed)
+        if marked:
+            await run_in_threadpool(retire_marked, marked)
+
+    after_commit(request, retire)
+
+
+# The columns of an instance row a service is built from, with the API key.
+_SERVICE_COLUMNS = (
+    "host", "port", "protocol", "verifySsl", "vyosVersion", "timeout",
+    "commitConfirmEnabled", "commitConfirmMinutes",
+)
+
 
 _COMMIT_CONFIRM_UNSUPPORTED = "Commit-confirm needs VyOS 1.5 or later"
 
@@ -151,14 +189,14 @@ class InstanceResponse(BaseModel):
 class InstanceCreateRequest(BaseModel):
     """Request model for creating an instance."""
 
-    site_id: str = Field(..., description="Site ID")
+    site_id: str = Field(..., min_length=1, description="Site ID")
     name: str = Field(..., min_length=1, max_length=255, description="Instance name")
     description: Optional[str] = Field(None, description="Instance description")
-    host: str = Field(..., description="VyOS device IP or hostname")
+    host: str = Field(..., min_length=1, description="VyOS device IP or hostname")
     port: int = Field(default=443, ge=1, le=65535, description="VyOS API port")
-    api_key: str = Field(..., description="VyOS API key")
-    vyos_version: str = Field(..., description="VyOS version (1.4 or 1.5)")
-    protocol: str = Field(default="https", description="Protocol (http or https)")
+    api_key: str = Field(..., min_length=1, description="VyOS API key")
+    vyos_version: str = Field(..., min_length=1, description="VyOS version (1.4 or 1.5)")
+    protocol: Literal["http", "https"] = Field(default="https", description="Protocol (http or https)")
     verify_ssl: bool = Field(default=False, description="Verify SSL certificate")
     is_active: bool = Field(default=True, description="Whether instance is active")
     ssh_port: int = Field(default=22, ge=1, le=65535, description="SSH port for monitoring")
@@ -173,14 +211,14 @@ class InstanceUpdateRequest(BaseModel):
 
     name: Optional[str] = Field(None, min_length=1, max_length=255, description="Instance name")
     description: Optional[str] = Field(None, description="Instance description")
-    host: Optional[str] = Field(None, description="VyOS device IP or hostname")
+    host: Optional[str] = Field(None, min_length=1, description="VyOS device IP or hostname")
     port: Optional[int] = Field(None, ge=1, le=65535, description="VyOS API port")
-    api_key: Optional[str] = Field(None, description="VyOS API key")
-    vyos_version: Optional[str] = Field(None, description="VyOS version (1.4 or 1.5)")
-    protocol: Optional[str] = Field(None, description="Protocol (http or https)")
+    api_key: Optional[str] = Field(None, min_length=1, description="VyOS API key")
+    vyos_version: Optional[str] = Field(None, min_length=1, description="VyOS version (1.4 or 1.5)")
+    protocol: Optional[Literal["http", "https"]] = Field(None, description="Protocol (http or https)")
     verify_ssl: Optional[bool] = Field(None, description="Verify SSL certificate")
     is_active: Optional[bool] = Field(None, description="Whether instance is active")
-    site_id: Optional[str] = Field(None, description="Move to different site")
+    site_id: Optional[str] = Field(None, min_length=1, description="Move to different site")
     ssh_port: Optional[int] = Field(None, ge=1, le=65535, description="SSH port for monitoring")
     ssh_username: Optional[str] = Field(None, description="SSH username for monitoring")
     commit_confirm_enabled: Optional[bool] = Field(None, description="Use commit-confirm for all changes (VyOS 1.5+ only)")
@@ -246,7 +284,13 @@ async def get_onboarding_status(request: Request, conn: asyncpg.Connection = Dep
 
 
 @router.get("/current", response_model=Optional[ActiveSessionResponse])
-async def get_current_session(request: Request, conn: asyncpg.Connection = Depends(org_conn_admin)):
+async def get_current_session(
+    request: Request,
+    org_id: Optional[str] = Query(
+        None,
+        description="Organization to act in; defaults to your sole organization.",
+    ),
+):
     """
     Get the user's current active session (which instance they're connected to).
 
@@ -259,27 +303,21 @@ async def get_current_session(request: Request, conn: asyncpg.Connection = Depen
     user = request.state.user
     user_id = user["id"]
 
-    # Get database pool from app state
+    # A token client has no connection: it names its instance in each request. The row
+    # of its owner's browser is not its own, so it is told there is none, before any
+    # connection is opened (which would ask a member of several organizations for one).
+    if uses_api_token(request):
+        return None
+
     try:
-        # Get active session with instance and site details
-        session = await conn.fetchrow(
-            """
-            SELECT
-                a.id as session_id,
-                a."instanceId" as instance_id,
-                a."connectedAt" as connected_at,
-                i.name as instance_name,
-                i.host,
-                i.port,
-                i."siteId" as site_id,
-                s.name as site_name
-            FROM active_sessions a
-            JOIN instances i ON a."instanceId" = i.id
-            JOIN sites s ON i."siteId" = s.id
-            WHERE a."userId" = $1
-            """,
-            user_id,
-        )
+        async with org_unit_of_work(request, org_id) as conn:
+            # The connection as the middleware would give it to a request: the user's
+            # grants still reach the instance, and this login made the row.
+            role = await conn.fetchval("SELECT role FROM users WHERE id = $1", user_id)
+            session = await granted_connection(conn, user_id, role)
+
+        if session and not session_row_is_of_this_login(session["session_token"], request):
+            session = None
 
         if not session:
             return None
@@ -294,6 +332,8 @@ async def get_current_session(request: Request, conn: asyncpg.Connection = Depen
             connected_at=session["connected_at"],
         )
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.exception("Unhandled error")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -316,6 +356,7 @@ async def connect_to_instance(request: Request, body: ConnectRequest):
     if not hasattr(request.state, "user") or not request.state.user:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
+    reject_api_token(request)
     user = request.state.user
     user_id = user["id"]
     instance_id = body.instance_id
@@ -325,53 +366,15 @@ async def connect_to_instance(request: Request, body: ConnectRequest):
         # NOT one handler-wide transaction: the reachability test below
         # is a blocking network call and must not pin a pooled
         # connection idle-in-transaction.
+        row_read = device_keys.read_time()
         async with org_unit_of_work(request) as conn:
-            # Check if user is site-level ADMIN
+            # A site ADMIN reaches any instance; anyone else needs a grant on it or on
+            # its site: the same lookup a token client's instance goes through.
             user_site_role = await conn.fetchval(
-                """
-                SELECT role FROM users WHERE id = $1
-                """,
-                user_id
+                "SELECT role FROM users WHERE id = $1",
+                user_id,
             )
-
-            # Site ADMIN users can access any instance
-            # Other users need explicit instance-level permissions
-            if user_site_role == "ADMIN":
-                # ADMIN can access any instance - no instance role check needed
-                instance = await conn.fetchrow(
-                    """
-                    SELECT i.id, i.name, i.host, i.port, i."siteId", i."isActive",
-                           i."apiKey", i.protocol, i."verifySsl", i."vyosVersion", i.timeout,
-                           s.name as site_name,
-                           'ADMIN' as role
-                    FROM instances i
-                    JOIN sites s ON i."siteId" = s.id
-                    WHERE i.id = $1
-                    """,
-                    instance_id,
-                )
-            else:
-                # VIEWER users need explicit instance-level role assignment
-                instance = await conn.fetchrow(
-                    """
-                    SELECT i.id, i.name, i.host, i.port, i."siteId", i."isActive",
-                           i."apiKey", i.protocol, i."verifySsl", i."vyosVersion", i.timeout,
-                           s.name as site_name,
-                           uir.role as role
-                    FROM instances i
-                    JOIN sites s ON i."siteId" = s.id
-                    JOIN user_instance_roles uir
-                        ON (uir."instanceId" = i.id OR uir."siteId" = i."siteId")
-                        AND uir."userId" = $1
-                    WHERE i.id = $2
-                    ORDER BY CASE uir.role
-                        WHEN 'ADMIN' THEN 3 WHEN 'OPERATOR' THEN 2 WHEN 'VIEWER' THEN 1 ELSE 0
-                    END DESC
-                    LIMIT 1
-                    """,
-                    user_id,
-                    instance_id,
-                )
+            instance = await granted_instance(conn, user_id, user_site_role, instance_id)
 
         if not instance:
             raise HTTPException(
@@ -379,28 +382,21 @@ async def connect_to_instance(request: Request, body: ConnectRequest):
                 detail="Instance not found or you don't have permission to access it",
             )
 
-        if not instance["isActive"]:
+        if not instance["is_active"]:
             raise HTTPException(
                 status_code=400,
-                detail=f"Instance '{instance['name']}' is not active",
+                detail=f"Instance '{instance['instance_name']}' is not active",
             )
 
-        # Test the connection to VyOS before creating session
+        # Test the connection to VyOS before creating session, with the service the session will use
         try:
-            device_config = VyOSDeviceConfig(
-                hostname=instance["host"],
-                apikey=instance["apiKey"],
-                version=instance["vyosVersion"],
-                protocol=instance["protocol"],
-                port=instance["port"],
-                verify=instance["verifySsl"],
-                timeout=instance.get("timeout") or 10,
-            )
-            vyos_service = VyOSService(device_config)
+            vyos_service = instance_service(service_instance(instance, row_read), instance["org_id"])
+            # Read afresh: a config the service kept says nothing about the connection (this will
+            # raise exception if connection fails)
+            await run_in_threadpool(vyos_service.get_full_config, refresh=True)
 
-            # Test connection by fetching config (this will raise exception if connection fails)
-            await run_in_threadpool(vyos_service.get_full_config)
-
+        except HTTPException:
+            raise  # the instance was edited meanwhile
         except ValueError as e:
             # get_full_config raises ValueError with the VyOS reply text (a
             # rejected API key, an unparsable config), which the operator needs.
@@ -408,10 +404,13 @@ async def connect_to_instance(request: Request, body: ConnectRequest):
                 status_code=503,
                 detail=f"Failed to connect to VyOS instance: {e}. Please verify the host, port, API key, and network connectivity.",
             )
-        except Exception:
+        except Exception as exc:
             # Transport failures carry the device URL and requests internals;
-            # log them and return a fixed message.
+            # log them and return a fixed message, or why the certificate was refused.
             logger.exception("VyOS connection test failed for instance %s", body.instance_id)
+            refused = certificate_refused(exc)
+            if refused is not None:
+                raise HTTPException(status_code=503, detail=refused)
             raise HTTPException(
                 status_code=503,
                 detail="Failed to connect to VyOS instance: the VyOS API could not be reached. Please verify the host, port, API key, and network connectivity.",
@@ -419,8 +418,7 @@ async def connect_to_instance(request: Request, body: ConnectRequest):
 
         # Get current auth session token from cookie and verify its signature
         # This allows us to track which auth session created this VyOS connection
-        cookie_token = get_session_cookie(request)
-        current_session_token = verify_session_cookie(cookie_token) if cookie_token else None
+        current_session_token = login_token(request)
 
         # Create or update active session (upsert)
         # Generate a 32-character ID similar to CUIDs used elsewhere in the database
@@ -447,11 +445,11 @@ async def connect_to_instance(request: Request, body: ConnectRequest):
 
         return ApiResponse(
             success=True,
-            message=f"Connected to instance '{instance['name']}'",
+            message=f"Connected to instance '{instance['instance_name']}'",
             data={
                 "instance_id": instance_id,
-                "instance_name": instance["name"],
-                "site_id": instance["siteId"],
+                "instance_name": instance["instance_name"],
+                "site_id": instance["site_id"],
                 "site_name": instance["site_name"],
                 "host": instance["host"],
                 "port": instance["port"],
@@ -470,6 +468,7 @@ async def connect_local(request: Request):
     """Connect to the seeded appliance instance. 404 when not in appliance mode."""
     if not appliance_mode.is_appliance():
         raise HTTPException(status_code=404, detail="Not an appliance deployment")
+    reject_api_token(request)
     async with org_unit_of_work(request) as conn:
         instance_id = await appliance_mode.local_instance_id(conn)
     if not instance_id:
@@ -495,7 +494,7 @@ async def connect_local(request: Request):
 # ============================================================================
 
 
-@router.post("/disconnect", response_model=ApiResponse)
+@router.post("/disconnect", response_model=ApiResponse, dependencies=[Depends(reject_api_token)])
 async def disconnect_from_instance(request: Request, conn: asyncpg.Connection = Depends(org_conn_admin)):
     """
     Disconnect from the current VyOS instance.
@@ -856,30 +855,26 @@ async def create_site(request: Request, body: SiteCreateRequest, conn: asyncpg.C
     Create a new site.
 
     Only site ADMIN users can create sites.
-    During onboarding (no sites exist), any authenticated user can create the first site.
     """
     if not hasattr(request.state, "user") or not request.state.user:
         raise HTTPException(status_code=401, detail="Not authenticated")
+    reject_read_only_token(request)
 
     user = request.state.user
     user_id = user["id"]
 
     try:
-        # Check if this is the first site (onboarding)
-        site_count = await conn.fetchval("SELECT COUNT(*) FROM sites")
-        is_first_site = site_count == 0
+        # Check user is site ADMIN. Onboarding's first user is one before it creates the first site.
+        user_role = await conn.fetchval(
+            "SELECT role FROM users WHERE id = $1",
+            user_id
+        )
 
-        # If not first site, verify user is site ADMIN
-        if not is_first_site:
-            user_role = await conn.fetchval(
-                "SELECT role FROM users WHERE id = $1",
-                user_id
+        if user_role != "ADMIN":
+            raise HTTPException(
+                status_code=403,
+                detail="Only site ADMIN users can create sites"
             )
-            if user_role != "ADMIN":
-                raise HTTPException(
-                    status_code=403,
-                    detail="Only site ADMIN users can create sites"
-                )
 
         # Generate site ID
         import secrets
@@ -930,6 +925,7 @@ async def update_site(request: Request, site_id: str, body: SiteUpdateRequest, c
     """
     if not hasattr(request.state, "user") or not request.state.user:
         raise HTTPException(status_code=401, detail="Not authenticated")
+    reject_read_only_token(request)
 
     user = request.state.user
     user_id = user["id"]
@@ -967,7 +963,7 @@ async def update_site(request: Request, site_id: str, body: SiteUpdateRequest, c
             params.append(body.name)
             param_num += 1
 
-        if body.description is not None:
+        if "description" in body.model_fields_set:
             updates.append(f'description = ${param_num}')
             params.append(body.description)
             param_num += 1
@@ -987,6 +983,9 @@ async def update_site(request: Request, site_id: str, body: SiteUpdateRequest, c
                 RETURNING id, name, description, "createdAt", "updatedAt"
             """
             site = await conn.fetchrow(query, *params)
+
+        if not site:
+            raise HTTPException(status_code=404, detail="Site not found")
 
         return SiteResponse(
             id=site["id"],
@@ -1014,6 +1013,7 @@ async def delete_site(request: Request, site_id: str, conn: asyncpg.Connection =
     """
     if not hasattr(request.state, "user") or not request.state.user:
         raise HTTPException(status_code=401, detail="Not authenticated")
+    reject_read_only_token(request)
 
     user = request.state.user
     user_id = user["id"]
@@ -1056,10 +1056,9 @@ async def delete_site(request: Request, site_id: str, conn: asyncpg.Connection =
             if result == "DELETE 0":
                 raise HTTPException(status_code=404, detail="Site not found")
 
-        # The cascade removed the site's instances: drop their services and
-        # their router registrations, as delete_instance does.
-        for instance_id in instance_ids:
-            clear_session_cache(instance_id)
+        # The cascade removed the site's instances: their services and their
+        # router registrations go once that is committed, as in delete_instance.
+        _retire_once_committed(request, instance_ids)
 
         return ApiResponse(
             success=True,
@@ -1087,6 +1086,7 @@ async def create_instance(request: Request, body: InstanceCreateRequest, conn: a
     """
     if not hasattr(request.state, "user") or not request.state.user:
         raise HTTPException(status_code=401, detail="Not authenticated")
+    reject_read_only_token(request)
 
     user = request.state.user
     user_id = user["id"]
@@ -1160,8 +1160,6 @@ async def create_instance(request: Request, body: InstanceCreateRequest, conn: a
             body.timeout,
         )
 
-        clear_session_cache(instance_id)
-
         return InstanceResponse(
             id=instance["id"],
             site_id=instance["siteId"],
@@ -1200,6 +1198,7 @@ async def update_instance(request: Request, instance_id: str, body: InstanceUpda
     """
     if not hasattr(request.state, "user") or not request.state.user:
         raise HTTPException(status_code=401, detail="Not authenticated")
+    reject_read_only_token(request)
 
     user = request.state.user
     user_id = user["id"]
@@ -1219,7 +1218,8 @@ async def update_instance(request: Request, instance_id: str, body: InstanceUpda
 
         # Verify instance exists and its site is in the caller's organization
         previous = await conn.fetchrow(
-            'SELECT i.host, i."sshPort", i."vyosVersion", i."commitConfirmEnabled", s."orgId" AS org_id'
+            'SELECT i.host, i.port, i.protocol, i."verifySsl", i."sshPort", i."sshUsername", i."vyosVersion", i.timeout,'
+            ' i."commitConfirmEnabled", i."commitConfirmMinutes", s."orgId" AS org_id'
             ' FROM instances i JOIN sites s ON i."siteId" = s.id WHERE i.id = $1',
             instance_id,
         )
@@ -1238,7 +1238,7 @@ async def update_instance(request: Request, instance_id: str, body: InstanceUpda
 
         # If moving to a different site, verify the target site exists and
         # is in the caller's organization (no cross-org moves).
-        if body.site_id:
+        if body.site_id is not None:
             target_site_org = await conn.fetchval(
                 'SELECT "orgId" FROM sites WHERE id = $1',
                 body.site_id
@@ -1262,7 +1262,7 @@ async def update_instance(request: Request, instance_id: str, body: InstanceUpda
             params.append(body.name)
             param_num += 1
 
-        if body.description is not None:
+        if "description" in body.model_fields_set:
             updates.append(f'description = ${param_num}')
             params.append(body.description)
             param_num += 1
@@ -1314,10 +1314,12 @@ async def update_instance(request: Request, instance_id: str, body: InstanceUpda
             params.append(body.ssh_port)
             param_num += 1
 
-        if body.ssh_username is not None:
-            updates.append(f'"sshUsername" = ${param_num}')
-            params.append(body.ssh_username)
-            param_num += 1
+        if "ssh_username" in body.model_fields_set and (body.ssh_username or "") != (previous["sshUsername"] or ""):
+            # The stored key was known to work for the user before, not for another one. No name logs in as "vyos".
+            same_login = (body.ssh_username or "vyos") == (previous["sshUsername"] or "vyos")
+            await write_ssh_key(
+                conn, instance_id, configured=UNCHANGED if same_login else False, username=body.ssh_username,
+            )
 
         if body.commit_confirm_enabled is not None:
             updates.append(f'"commitConfirmEnabled" = ${param_num}')
@@ -1375,8 +1377,11 @@ async def update_instance(request: Request, instance_id: str, body: InstanceUpda
                 instance["sshPort"],
             )
 
-        # Invalidate cached VyOS service so changes take effect immediately
-        clear_session_cache(instance_id)
+        # A change of what the VyOS service is built from retires it, once that is committed.
+        if body.api_key is not None or any(
+            previous.get(column) != instance.get(column) for column in _SERVICE_COLUMNS
+        ):
+            _retire_once_committed(request, [instance_id])
 
         return InstanceResponse(
             id=instance["id"],
@@ -1416,6 +1421,7 @@ async def delete_instance(request: Request, instance_id: str, conn: asyncpg.Conn
     """
     if not hasattr(request.state, "user") or not request.state.user:
         raise HTTPException(status_code=401, detail="Not authenticated")
+    reject_read_only_token(request)
 
     user = request.state.user
     user_id = user["id"]
@@ -1455,7 +1461,7 @@ async def delete_instance(request: Request, instance_id: str, conn: asyncpg.Conn
         if result == "DELETE 0":
             raise HTTPException(status_code=404, detail="Instance not found")
 
-        clear_session_cache(instance_id)
+        _retire_once_committed(request, [instance_id])
 
         return ApiResponse(
             success=True,
@@ -1465,6 +1471,62 @@ async def delete_instance(request: Request, instance_id: str, conn: asyncpg.Conn
     except HTTPException:
         raise
     except Exception as e:
+        logger.exception("Unhandled error")
+        raise HTTPException(status_code=500, detail="Internal server error")
+
+
+# ============================================================================
+# Pinned API Certificate Endpoints
+# ============================================================================
+
+class ApiCertificateResponse(BaseModel):
+    """The certificate pinned for an instance's API (utils.api_cert); none before its first connection."""
+    fingerprint: Optional[str] = None
+
+
+def _require_pins_loaded() -> None:
+    """503 while the pins are being read: none is known then, and a reset would not reach the table."""
+    if not api_cert.loaded():
+        raise HTTPException(status_code=503, detail=api_cert.NOT_LOADED)
+
+
+@router.get("/instances/{instance_id}/api-certificate", response_model=ApiCertificateResponse)
+async def get_api_certificate(request: Request, instance_id: str, conn: asyncpg.Connection = Depends(org_conn_admin)):
+    """
+    The fingerprint of the certificate pinned for an instance's API at its current address.
+
+    Only site ADMIN users can read it.
+    """
+    try:
+        instance = await managed_instance(request, conn, instance_id)
+        _require_pins_loaded()
+        return ApiCertificateResponse(
+            fingerprint=api_cert.pinned(instance_id, instance["host"], instance["port"]),
+        )
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Unhandled error")
+        raise HTTPException(status_code=500, detail="Internal server error")
+
+
+@router.post("/instances/{instance_id}/api-certificate/reset", response_model=ApiResponse)
+async def reset_api_certificate(request: Request, instance_id: str, conn: asyncpg.Connection = Depends(org_conn_admin)):
+    """
+    Forget the certificate pinned for an instance's API at its current address.
+
+    Only site ADMIN users can reset it. The next connection to the router
+    accepts the certificate it presents.
+    """
+    try:
+        # The address the instance is at, not one a move still being committed leaves: that pin stays.
+        instance = await managed_instance(request, conn, instance_id, lock=True)
+        _require_pins_loaded()
+        await api_cert.forget(instance_id, instance["host"], instance["port"])
+        return ApiResponse(success=True, message="API certificate pin removed")
+    except HTTPException:
+        raise
+    except Exception:
         logger.exception("Unhandled error")
         raise HTTPException(status_code=500, detail="Internal server error")
 
@@ -1487,6 +1549,7 @@ BACKUP_TABLES: List[str] = [
     "sites",
     "instances",
     "ssh_host_keys",
+    "api_certificate_pins",
     "firewall_separators",
     "accounts",
     "oauth_providers",
@@ -1523,6 +1586,7 @@ BACKUP_NATURAL_KEYS: Dict[str, List[str]] = {
 # Primary key for merge upserts when the table has no single id column.
 BACKUP_CONFLICT_KEYS: Dict[str, List[str]] = {
     "ssh_host_keys": ["instanceId", "host", "port"],
+    "api_certificate_pins": ["instanceId", "host", "port"],
 }
 
 BACKUP_FORMAT_VERSION = 1
@@ -1633,6 +1697,8 @@ def _build_insert(
 @router.post("/backup")
 async def create_backup(request: Request, body: BackupRequest, conn: asyncpg.Connection = Depends(org_conn_admin)):
     """Create an encrypted full backup of all VyManager configuration."""
+    # The backup holds every router's API key under a passphrase the caller picks.
+    reject_read_only_token(request, "This API token is read-only and cannot export a backup.")
     try:
         await _require_backup_admin(conn, request)
 
@@ -1727,6 +1793,7 @@ async def restore_backup(
     conn: asyncpg.Connection = Depends(org_conn_admin),
 ):
     """Restore a backup in "replace" (wipe + restore) or "merge" (upsert) mode."""
+    reject_read_only_token(request)
     if mode not in ("replace", "merge"):
         raise HTTPException(status_code=400, detail="mode must be 'replace' or 'merge'")
 
@@ -1771,6 +1838,12 @@ async def restore_backup(
             "Encrypted SSH keys in this backup were created with a different "
             "SSH_ENCRYPTION_KEY and cannot be decrypted on this host. "
             "Re-run SSH key setup per instance to restore monitoring."
+        )
+    if mode == "replace" and tables.get("instances") and "api_certificate_pins" not in tables:
+        # A backup from before the pins were kept: the replace deletes the current ones with their instances.
+        warnings.append(
+            "This backup holds no pinned API certificates. "
+            "Each router's certificate is pinned again on its next connection."
         )
 
     inserted_counts: Dict[str, int] = {}
@@ -1836,9 +1909,9 @@ async def restore_backup(
             if skipped:
                 skipped_counts[table] = skipped
 
-    for instance_id in set(affected_instance_ids):
-        if instance_id:
-            clear_session_cache(instance_id)
+    _retire_once_committed(request, (instance_id for instance_id in affected_instance_ids if instance_id))
+    # The pinned API certificates are the restored ones from here on.
+    after_commit(request, api_cert.reload)
 
     if mode == "replace":
         warnings.append(
@@ -1907,12 +1980,8 @@ async def get_active_auth_sessions(request: Request, conn: asyncpg.Connection = 
     user = request.state.user
     user_id = user["id"]
 
-    # Get current session token from cookie
-    cookie_token = get_session_cookie(request)
-
-    # Better-auth stores compound tokens in the format: {session_id}.{base64(HMAC-SHA256)}
-    # Verify the signature and extract the session ID
-    current_token = verify_session_cookie(cookie_token) if cookie_token else None
+    # The session token of this login, from its verified cookie
+    current_token = login_token(request)
 
     try:
         # Get all active sessions for this user from better-auth's session table
@@ -1973,13 +2042,13 @@ async def revoke_auth_session(request: Request, body: RevokeSessionRequest, conn
     """
     if not hasattr(request.state, "user") or not request.state.user:
         raise HTTPException(status_code=401, detail="Not authenticated")
+    reject_read_only_token(request)
 
     user = request.state.user
     user_id = user["id"]
 
-    # Get current session token to prevent self-logout; verify its signature
-    cookie_token = get_session_cookie(request)
-    current_token = verify_session_cookie(cookie_token) if cookie_token else None
+    # Get current session token to prevent self-logout
+    current_token = login_token(request)
 
     if body.session_token == current_token:
         raise HTTPException(
@@ -2038,8 +2107,7 @@ async def logout_auth_session(
     user = getattr(request.state, "user", None)
     if not user:
         raise HTTPException(status_code=401, detail="Not authenticated")
-    cookie_token = get_session_cookie(request)
-    current_token = verify_session_cookie(cookie_token) if cookie_token else None
+    current_token = login_token(request)
     if current_token:
         await conn.execute(
             'DELETE FROM sessions WHERE token = $1 AND "userId" = $2',

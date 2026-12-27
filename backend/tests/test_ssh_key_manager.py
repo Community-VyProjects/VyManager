@@ -62,3 +62,121 @@ def test_encrypt_helper_round_trips():
         base64.b64decode(out["nonce"]),
         base64.b64decode(out["encrypted_private_key"]), None)
     assert got == PEM
+
+
+def _openssh(private_key, encryption=None):
+    from cryptography.hazmat.primitives import serialization
+
+    return private_key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.OpenSSH,
+        encryption or serialization.NoEncryption(),
+    )
+
+
+def test_keypair_from_pem_gives_the_public_half_and_the_pem_back_decrypted():
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    private_key = Ed25519PrivateKey.generate()
+    pem = _openssh(private_key)
+
+    kp = skm.keypair_from_pem(pem, "inst-p")
+
+    assert set(kp) == {"public_key", "encrypted_private_key", "nonce"}
+    assert kp["public_key"].encode() == private_key.public_key().public_bytes(
+        serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH)
+    assert skm.decrypt_private_key(kp["encrypted_private_key"], kp["nonce"], "inst-p") == pem
+
+
+def test_generate_keypair_stores_the_private_half_of_its_public_key():
+    from cryptography.hazmat.primitives import serialization
+
+    kp = skm.generate_keypair("inst-g")
+    pem = skm.decrypt_private_key(kp["encrypted_private_key"], kp["nonce"], "inst-g")
+    private_key = serialization.load_ssh_private_key(pem, password=None)
+
+    assert kp["public_key"].startswith("ssh-ed25519 ")
+    assert kp["public_key"].encode() == private_key.public_key().public_bytes(
+        serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH)
+
+
+def test_keypair_from_pem_refuses_what_is_not_an_unencrypted_ed25519_key():
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    ed25519 = Ed25519PrivateKey.generate()
+    refused = [
+        b"",
+        PEM,
+        _openssh(rsa.generate_private_key(public_exponent=65537, key_size=2048)),
+        _openssh(ed25519, serialization.BestAvailableEncryption(b"passphrase")),
+    ]
+    for pem in refused:
+        with pytest.raises(ValueError):
+            skm.keypair_from_pem(pem, "inst-r")
+
+
+# ---------------------------------------------------------------------------
+# open_private_key: the one way a stored key is opened for a login (#2197)
+# ---------------------------------------------------------------------------
+
+
+def test_a_stored_key_opens_for_its_instance():
+    kp = skm.generate_keypair("inst-open")
+    key = skm.open_private_key(kp["encrypted_private_key"], kp["nonce"], "inst-open")
+    assert key is not None
+    assert key.export_public_key().decode().split()[:2] == kp["public_key"].split()[:2]
+
+
+@pytest.mark.parametrize("encrypted, nonce", [(None, "n"), ("e", None), ("", ""), (None, None)])
+def test_no_stored_key_opens_nothing(encrypted, nonce):
+    assert skm.open_private_key(encrypted, nonce, "inst-open") is None
+
+
+@pytest.mark.parametrize("master", [None, "short"])
+def test_no_key_opens_while_the_master_key_is_missing_and_the_server_says_so(monkeypatch, caplog, master):
+    kp = skm.generate_keypair("inst-open")
+    if master is None:
+        monkeypatch.delenv("SSH_ENCRYPTION_KEY")
+    else:
+        monkeypatch.setenv("SSH_ENCRYPTION_KEY", master)
+    with caplog.at_level("ERROR"):
+        assert skm.open_private_key(kp["encrypted_private_key"], kp["nonce"], "inst-open") is None
+    assert "SSH_ENCRYPTION_KEY is missing or malformed" in caplog.text
+
+
+def test_a_key_that_does_not_open_for_another_reason_is_not_logged_as_the_servers(monkeypatch, caplog):
+    kp = skm.generate_keypair("inst-open")
+    monkeypatch.setenv("SSH_ENCRYPTION_KEY", "22" * 32)
+    with caplog.at_level("ERROR"):
+        assert skm.open_private_key(kp["encrypted_private_key"], kp["nonce"], "inst-open") is None
+    assert caplog.text == ""
+
+
+@pytest.mark.parametrize("encrypted", [
+    "not base64!",
+    base64.b64encode(b"short").decode(),
+])
+def test_a_damaged_key_does_not_open(encrypted):
+    kp = skm.generate_keypair("inst-open")
+    assert skm.open_private_key(encrypted, kp["nonce"], "inst-open") is None
+
+
+def test_a_stored_text_that_is_no_key_does_not_open():
+    stored = skm.encrypt_private_key_pem(PEM, "inst-open")
+    assert skm.open_private_key(stored["encrypted_private_key"], stored["nonce"], "inst-open") is None
+
+
+def test_the_ssh_routers_open_a_stored_key_only_through_open_private_key():
+    """No second copy of decrypt-and-import: every login opens the key the same way."""
+    from pathlib import Path
+
+    backend = Path(__file__).resolve().parent.parent
+    for name in (
+        "router_access.py", "routers/monitoring/monitoring.py", "routers/console/console.py",
+        "routers/container/container.py",
+    ):
+        source = (backend / name).read_text()
+        assert "decrypt_private_key" not in source and "import_private_key" not in source, name
+        assert "open_private_key(" in source, name

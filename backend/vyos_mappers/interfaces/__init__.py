@@ -19,6 +19,7 @@ from .pseudo_ethernet import PseudoEthernetInterfaceMapper
 from .sstpc import SstpcInterfaceMapper
 from .virtual_ethernet import VirtualEthernetInterfaceMapper
 from .vpp import VppInterfaceMapper
+from .tunnel import TunnelInterfaceMapper
 from .vti import VtiInterfaceMapper
 from .wireless import WirelessInterfaceMapper
 from .wwan import WwanInterfaceMapper
@@ -39,6 +40,7 @@ __all__ = [
     "SstpcInterfaceMapper",
     "VirtualEthernetInterfaceMapper",
     "VppInterfaceMapper",
+    "TunnelInterfaceMapper",
     "VtiInterfaceMapper",
     "WirelessInterfaceMapper",
     "WwanInterfaceMapper",

@@ -3,7 +3,6 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { refusedAmong } from "./save-results";
 
 // A save from these panels is staged: it is a pending change until someone commits it. A green
 // "updated" toast would say it is on the router, and a "pending" toast after a save that staged
@@ -12,6 +11,8 @@ import { refusedAmong } from "./save-results";
 const here = dirname(fileURLToPath(import.meta.url));
 // Restoring a config archive is applied to the router itself, at once.
 const ACTS_AT_ONCE = "ArchiveRestoreModal.tsx";
+// `useSettingsSave`: the one save of every staged control.
+const SAVE_HELPER = "EditableCard.tsx";
 const panels = readdirSync(here)
   .filter((file) => file.endsWith(".tsx"))
   .map((name) => ({ name, source: readFileSync(join(here, name), "utf8") }));
@@ -30,7 +31,18 @@ describe("system settings toasts", () => {
       assert.equal(count(source, "if (staged()) toast.staged("), all, name);
       staged += all;
     }
-    assert.equal(staged, 57);
+    // One save helper says it for every control.
+    assert.equal(staged, 1);
+  });
+
+  it("send every staged save through the shared save helper", () => {
+    const own = panels.filter(
+      ({ name, source }) =>
+        name !== SAVE_HELPER && name !== ACTS_AT_ONCE && (source.includes("beginSave(") || source.includes("toast.staged(")),
+    );
+    assert.deepEqual(own.map(({ name }) => name), []);
+    const helper = panels.find(({ name }) => name === SAVE_HELPER);
+    assert.ok(helper && count(helper.source, "if (staged()) toast.staged(") === 1);
   });
 
   it("mark where the save begins as the handler's first statement, before anything is sent", () => {
@@ -63,17 +75,5 @@ describe("system settings toasts", () => {
     assert.ok(restore);
     assert.equal(count(restore.source, "toast.success("), 1);
     assert.equal(count(restore.source, "toast.staged("), 0);
-  });
-
-  it("read every answer of saves sent together", () => {
-    for (const { name, source } of panels) {
-      assert.equal(count(source, "await Promise.all("), count(source, "refusedAmong(await Promise.all("), name);
-    }
-    assert.equal(refusedAmong([]), null);
-    assert.equal(refusedAmong([{ success: true }, { success: true }]), null);
-    assert.deepEqual(
-      refusedAmong([{ success: true }, { success: false, error: "first" }, { success: false, error: "second" }]),
-      { success: false, error: "first" },
-    );
   });
 });

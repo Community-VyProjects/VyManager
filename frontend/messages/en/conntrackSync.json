@@ -6,7 +6,6 @@
     "subtitle": "Connection tracking synchronization between firewall nodes",
     "editConfiguration": "Edit Configuration",
     "configure": "Configure",
-    "remove": "Remove",
     "notConfigured": "Conntrack Sync is not configured",
     "syncInterfaces": "Sync Interfaces",
     "noInterfaces": "No interfaces configured.",
@@ -35,7 +34,7 @@
   },
   "delete": {
     "title": "Remove Conntrack Sync Configuration",
-    "description": "This will delete the entire conntrack-sync configuration. Connection tracking synchronization will stop immediately. This action cannot be undone."
+    "description": "Delete service conntrack-sync and all its settings?"
   },
   "validation": {
     "interfaceRequired": "Add at least one interface.",
@@ -65,13 +64,11 @@
     "noInterfacesFound": "No interfaces found",
     "peerIp": "Peer IP (optional)",
     "peerIpPlaceholder": "e.g. 10.0.0.2",
-    "port": "Port",
     "acceptProtocols": "Accept Protocols",
     "expectSync": "Expect Sync",
     "vrrpSyncGroup": "VRRP Sync Group",
     "queueSizes": "Queue Sizes",
     "eventQueue": "Event Listen Queue (MB)",
-    "defaultValue": "Default: {value}",
     "syncQueue": "Sync Queue (MB)",
     "purgeTimeout": "Purge Timeout (seconds)",
     "multicastGroup": "Multicast Group",

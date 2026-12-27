@@ -6,10 +6,10 @@
 //   schema.<scope>.<field>.label   per-entity override
 //   schema.fields.<field>.label    shared label for a config path
 //   schema.sections.<section>      section titles
-//   schema.options.<value>         select / fixed-id option labels
-//   schema.<scope>.group.*         entity-list texts (label, plural, add, ...)
-// where <scope> is the protocol ("bgp", "ospf", ...) for global settings, or
-// derived from an entity group's createOp + args (e.g. "bgpNeighbor").
+//   schema.options.<value>         select option labels
+//   schema.<scope>.group.*         entity-list texts (label, plural, empty, idPlaceholder)
+// where <scope> is the protocol ("dhcp", "dhcpv6") for global settings, or
+// derived from an entity group's createOp (e.g. "dhcpSubnet").
 
 import { EntityGroupSpec, FieldSpec, SectionSpec } from "./types";
 
@@ -36,5 +36,5 @@ export function optionSegment(value: string): string {
 }
 
 export function groupScope(group: EntityGroupSpec): string {
-  return keySegment([group.createOp.replace(/^vrf_/, ""), ...(group.args ?? [])].join(" "));
+  return keySegment(group.createOp.replace(/^vrf_/, ""));
 }

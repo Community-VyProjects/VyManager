@@ -78,8 +78,8 @@
   },
   "deleteModal": {
     "title": "Delete RIPng {type, select, interface {Interface} redistribution {Redistribution} network {Network} aggregateAddress {Aggregate Address} route {Static Route} passiveInterface {Passive Interface} ripng {Configuration} other {Interface Filter}}",
-    "description": "Are you sure you want to delete the RIPng {type, select, interface {interface} redistribution {redistribution} network {network} aggregateAddress {aggregate address} route {static route} passiveInterface {passive interface} other {interface filter}} <mono>{name}</mono>? This action cannot be undone.",
-    "ripngDescription": "Are you sure you want to delete the whole RIPng configuration from this router? This action cannot be undone.",
+    "description": "Are you sure you want to delete the RIPng {type, select, interface {interface} redistribution {redistribution} network {network} aggregateAddress {aggregate address} route {static route} passiveInterface {passive interface} other {interface filter}} <mono>{name}</mono>?",
+    "ripngDescription": "Are you sure you want to delete the whole RIPng configuration from this router?",
     "confirm": "Delete {type, select, interface {Interface} redistribution {Redistribution} network {Network} aggregateAddress {Aggregate Address} route {Static Route} passiveInterface {Passive Interface} ripng {RIPng} other {Interface Filter}}"
   },
   "modal": {

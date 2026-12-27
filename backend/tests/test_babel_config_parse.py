@@ -74,6 +74,25 @@ def test_empty_tree():
     assert parsed["distribute_list"]["ipv4_interfaces"] == []
 
 
+def test_configured_is_root_membership():
+    """A bare ``protocols babel`` parses as {} but still exists, so the page can delete it."""
+    mapper = get_babel_mapper("1.5")
+    assert mapper.parse_config(_tree())["configured"] is True
+    assert mapper.parse_config({"protocols": {"babel": {}}})["configured"] is True
+    assert mapper.parse_config({"protocols": {"rip": {}}})["configured"] is False
+    assert mapper.parse_config({})["configured"] is False
+
+
+def test_bare_root_goes_through_the_response_model():
+    from routers.babel.babel import BabelConfig
+
+    bare = BabelConfig(**get_babel_mapper("1.4").parse_config({"protocols": {"babel": {}}}))
+    assert bare.configured is True
+    assert bare.interfaces == []
+    absent = BabelConfig(**get_babel_mapper("1.4").parse_config({}))
+    assert absent.configured is False
+
+
 def test_registry_matches_factory():
     factory = get_babel_mapper("1.5").parse_config(_tree())
     registry = CommandMapperRegistry.get_mapper("babel", "1.5").parse_config(_tree())

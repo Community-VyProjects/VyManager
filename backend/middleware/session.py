@@ -11,8 +11,9 @@ import logging
 from fastapi import Request
 from starlette.middleware.base import BaseHTTPMiddleware
 import asyncpg
-from typing import Optional
+from typing import Any, Dict, Mapping, Optional
 from session_cookie import get_session_cookie, verify_session_cookie
+import device_keys
 
 
 logger = logging.getLogger(__name__)
@@ -41,6 +42,259 @@ class _SecureStr:
         return "[REDACTED]"
 
 
+def token_allows_instance(request: Request, instance_id: str, site_id: str) -> bool:
+    """
+    Apply a scoped token's instance/site restriction.
+
+    Empty restrictions = the token may reach any instance the user is granted.
+    Otherwise the instance must be explicitly allowed, or belong to an allowed
+    site. (The user-grant check has already run separately.)
+    """
+    allowed_instances = getattr(request.state, "api_token_allowed_instance_ids", None) or []
+    allowed_sites = getattr(request.state, "api_token_allowed_site_ids", None) or []
+    if not allowed_instances and not allowed_sites:
+        return True
+    return instance_id in allowed_instances or site_id in allowed_sites
+
+
+def no_instance_hint(request) -> str:
+    """What a client without an instance has to do: a browser connects, a token names one."""
+    if uses_api_token(request):
+        return "Name the instance in the X-VyOS-Instance-Id header."
+    return "Please connect to an instance first."
+
+
+def active_instance(request: Request) -> Optional[Dict[str, Any]]:
+    """The instance this request acts on, or None: the one answer for everything that asks.
+
+    SessionMiddleware decides it once per request: the instance the browser session is
+    connected to, or the one an API token client names in X-VyOS-Instance-Id. A handler
+    that looked the user up in ``active_sessions`` instead would get the browser's
+    instance for a token client: another one, or none.
+    """
+    return getattr(request.state, "instance", None)
+
+
+def uses_api_token(request: Request) -> bool:
+    """Whether the request signed in with an API token, which has no row in ``active_sessions``."""
+    return getattr(request.state, "auth_method", None) == "api_token"
+
+
+def login_token(request) -> Optional[str]:
+    """The session token of the login this request's cookie carries, or None."""
+    cookie_token = get_session_cookie(request)
+    return verify_session_cookie(cookie_token) if cookie_token else None
+
+
+def session_row_is_of_this_login(stored_token: Optional[str], request) -> bool:
+    """Whether an ``active_sessions`` row was made by the login this request carries.
+
+    A row made by another login of the same user (a sign-in on a new device) is not this
+    browser's connection. A row or a request without a token is taken as it is.
+    """
+    current = login_token(request)
+    return not (stored_token and current and stored_token != current)
+
+
+async def _login_is_live(conn, request) -> bool:
+    """Whether the login this request's cookie carries still exists and has not expired."""
+    token = login_token(request)
+    if not token:
+        return False
+    live = await conn.fetchval(
+        """
+        SELECT 1 FROM sessions
+        WHERE token = $1 AND "expiresAt" > (NOW() AT TIME ZONE 'UTC')
+        """,
+        token,
+    )
+    return live is not None
+
+
+async def _token_is_live(conn, request) -> bool:
+    """Whether the API token this request signed in with is still neither revoked nor expired."""
+    token_id = getattr(request.state, "api_token_id", None)
+    if not token_id:
+        return False
+    live = await conn.fetchval(
+        """
+        SELECT 1 FROM api_tokens
+        WHERE id = $1 AND "revokedAt" IS NULL
+          AND ("expiresAt" IS NULL OR "expiresAt" > (NOW() AT TIME ZONE 'UTC'))
+        """,
+        token_id,
+    )
+    return live is not None
+
+
+async def still_acts_on(conn, request, user_id: str, instance_id: str) -> bool:
+    """Whether the request would still be given this instance: for a stream that outlives its first answer.
+
+    The rules the sign-in and the middleware go by, asked again. For both kinds of client
+    the user's grants must still reach the instance (``granted_instance``, with the role
+    read again) and what they signed in with must still be good: a browser's login neither
+    revoked nor expired, and still connected to the instance by that login; a token neither
+    revoked nor expired, and still allowing the instance.
+    ``request`` is the stream's own request or WebSocket.
+    """
+    role = await conn.fetchval("SELECT role FROM users WHERE id = $1", user_id)
+    granted = await granted_instance(conn, user_id, role, instance_id)
+    if granted is None:
+        return False
+    if uses_api_token(request):
+        return (
+            token_allows_instance(request, granted["instance_id"], granted["site_id"])
+            and await _token_is_live(conn, request)
+        )
+    if not await _login_is_live(conn, request):
+        return False
+    row = await conn.fetchrow(
+        'SELECT "sessionToken" FROM active_sessions WHERE "userId" = $1 AND "instanceId" = $2',
+        user_id,
+        instance_id,
+    )
+    return row is not None and session_row_is_of_this_login(row["sessionToken"], request)
+
+
+# The columns of an instance a VyOS service is built from (``service_instance``), on the ``instances`` table as ``i``.
+SERVICE_SELECT = """
+        i.id as instance_id,
+        i.name as instance_name,
+        i.host,
+        i.port,
+        i."apiKey" as api_key,
+        i."isActive" as is_active,
+        i."siteId" as site_id,
+        i."vyosVersion" as vyos_version,
+        i.protocol,
+        i."verifySsl" as verify_ssl,
+        i."commitConfirmEnabled" as commit_confirm_enabled,
+        i."commitConfirmMinutes" as commit_confirm_minutes,
+        i.timeout
+"""
+
+
+def service_instance(record: Mapping[str, Any], row_read: int) -> Dict[str, Any]:
+    """The instance a VyOS service is built from, of a record that holds ``SERVICE_SELECT``.
+
+    ``row_read`` is ``device_keys.read_time()`` taken before the record was
+    read: a change of the row's settings after it makes the service stale.
+    The API key is wrapped in ``_SecureStr`` so it never appears in logs.
+    Legacy username/password fields are omitted (always empty, never used).
+    """
+    return {
+        "id": record["instance_id"],
+        "name": record["instance_name"],
+        "host": record["host"],
+        "port": record["port"],
+        "api_key": _SecureStr(record["api_key"] or ""),
+        "is_active": record["is_active"],
+        "vyos_version": record["vyos_version"],
+        "protocol": record["protocol"],
+        "verify_ssl": record["verify_ssl"],
+        "commit_confirm_enabled": record["commit_confirm_enabled"] or False,
+        "commit_confirm_minutes": record["commit_confirm_minutes"] or 5,
+        "timeout": record["timeout"] or 10,
+        device_keys.ROW_READ: row_read,
+    }
+
+
+# Shared SELECT projection so cookie and token resolution yield identical rows.
+_INSTANCE_COLUMNS = SERVICE_SELECT + """,
+        s.name as site_name,
+        s."orgId" as org_id,
+        o.name as org_name
+    """
+
+
+async def granted_instance(conn, user_id: str, user_site_role, instance_id: str):
+    """
+    The row of a specific instance, if this user may be given it.
+
+    Returns the instance row only if the user is a site ADMIN or holds a
+    user_instance_roles grant (per-instance or whole-site) on it; otherwise
+    None. The one lookup of that rule by instance id: for a token client that
+    names the instance, for a browser that connects to it, and for a stream
+    that asks again (``still_acts_on``).
+    """
+    if user_site_role == "ADMIN":
+        return await conn.fetchrow(
+            f"""
+            SELECT {_INSTANCE_COLUMNS}, 'ADMIN' as user_role
+            FROM instances i
+            JOIN sites s ON i."siteId" = s.id
+            LEFT JOIN organizations o ON o.id = s."orgId"
+            WHERE i.id = $1
+            """,
+            instance_id,
+        )
+    return await conn.fetchrow(
+        f"""
+        SELECT {_INSTANCE_COLUMNS}, uir.role as user_role
+        FROM instances i
+        JOIN sites s ON i."siteId" = s.id
+        LEFT JOIN organizations o ON o.id = s."orgId"
+        JOIN user_instance_roles uir
+            ON (uir."instanceId" = i.id OR uir."siteId" = i."siteId")
+            AND uir."userId" = $2
+        WHERE i.id = $1
+        ORDER BY CASE uir.role
+            WHEN 'ADMIN' THEN 3 WHEN 'OPERATOR' THEN 2 WHEN 'VIEWER' THEN 1 ELSE 0
+        END DESC
+        LIMIT 1
+        """,
+        instance_id, user_id,
+    )
+
+
+async def granted_connection(conn, user_id: str, user_site_role):
+    """
+    The row of the instance a user's browser is connected to, if their grants still reach it.
+
+    The ``active_sessions`` row joined to its instance, with the login that made it
+    (``session_token``). The one read of that rule: for the middleware, and for the route
+    that shows the browser its connection.
+    """
+    # Site ADMINs don't need user_instance_roles entries - they get ADMIN role automatically
+    if user_site_role == "ADMIN":
+        return await conn.fetchrow(
+            f"""
+            SELECT {_INSTANCE_COLUMNS},
+                a."sessionToken" as session_token,
+                a."connectedAt" as connected_at,
+                'ADMIN' as user_role
+            FROM active_sessions a
+            JOIN instances i ON a."instanceId" = i.id
+            JOIN sites s ON i."siteId" = s.id
+            LEFT JOIN organizations o ON o.id = s."orgId"
+            WHERE a."userId" = $1
+            """,
+            user_id,
+        )
+    # Regular users need explicit instance-level role assignment
+    return await conn.fetchrow(
+        f"""
+        SELECT {_INSTANCE_COLUMNS},
+            a."sessionToken" as session_token,
+            a."connectedAt" as connected_at,
+            uir.role as user_role
+        FROM active_sessions a
+        JOIN instances i ON a."instanceId" = i.id
+        JOIN sites s ON i."siteId" = s.id
+        LEFT JOIN organizations o ON o.id = s."orgId"
+        JOIN user_instance_roles uir
+            ON (uir."instanceId" = i.id OR uir."siteId" = i."siteId")
+            AND uir."userId" = $1
+        WHERE a."userId" = $1
+        ORDER BY CASE uir.role
+            WHEN 'ADMIN' THEN 3 WHEN 'OPERATOR' THEN 2 WHEN 'VIEWER' THEN 1 ELSE 0
+        END DESC
+        LIMIT 1
+        """,
+        user_id,
+    )
+
+
 class SessionMiddleware(BaseHTTPMiddleware):
     """
     Middleware to resolve active VyOS instance for authenticated users.
@@ -50,8 +304,8 @@ class SessionMiddleware(BaseHTTPMiddleware):
     2. Loads instance details from database
     3. Injects instance info into request.state
 
-    Protected routes can then access request.state.instance to know
-    which VyOS device the user is currently managing.
+    Protected routes then read it with ``active_instance(request)`` to know
+    which VyOS device the request is for.
     """
 
     # Endpoints that should NOT update activity timestamp
@@ -66,74 +320,14 @@ class SessionMiddleware(BaseHTTPMiddleware):
     def __init__(self, app):
         super().__init__(app)
 
-    # Shared SELECT projection so cookie and token resolution yield identical rows.
-    _INSTANCE_COLUMNS = """
-        i.id as instance_id,
-        i.name as instance_name,
-        i.host,
-        i.port,
-        i."apiKey" as api_key,
-        i."isActive" as is_active,
-        i."siteId" as site_id,
-        i."vyosVersion" as vyos_version,
-        i.protocol,
-        i."verifySsl" as verify_ssl,
-        i."commitConfirmEnabled" as commit_confirm_enabled,
-        i."commitConfirmMinutes" as commit_confirm_minutes,
-        i.timeout,
-        s.name as site_name,
-        s."orgId" as org_id,
-        o.name as org_name
-    """
-
     async def _resolve_cookie_instance(self, conn, request: Request, path: str, user_id: str, user_site_role):
         """Resolve the user's single active instance from active_sessions (browser cookie flow)."""
-        cookie_token = get_session_cookie(request)
-        current_session_token = verify_session_cookie(cookie_token) if cookie_token else None
-
-        # Site ADMINs don't need user_instance_roles entries - they get ADMIN role automatically
-        if user_site_role == "ADMIN":
-            session = await conn.fetchrow(
-                f"""
-                SELECT {self._INSTANCE_COLUMNS},
-                    a."sessionToken" as session_token,
-                    'ADMIN' as user_role
-                FROM active_sessions a
-                JOIN instances i ON a."instanceId" = i.id
-                JOIN sites s ON i."siteId" = s.id
-                LEFT JOIN organizations o ON o.id = s."orgId"
-                WHERE a."userId" = $1
-                """,
-                user_id,
-            )
-        else:
-            # Regular users need explicit instance-level role assignment
-            session = await conn.fetchrow(
-                f"""
-                SELECT {self._INSTANCE_COLUMNS},
-                    a."sessionToken" as session_token,
-                    uir.role as user_role
-                FROM active_sessions a
-                JOIN instances i ON a."instanceId" = i.id
-                JOIN sites s ON i."siteId" = s.id
-                LEFT JOIN organizations o ON o.id = s."orgId"
-                JOIN user_instance_roles uir
-                    ON (uir."instanceId" = i.id OR uir."siteId" = i."siteId")
-                    AND uir."userId" = $1
-                WHERE a."userId" = $1
-                ORDER BY CASE uir.role
-                    WHEN 'ADMIN' THEN 3 WHEN 'OPERATOR' THEN 2 WHEN 'VIEWER' THEN 1 ELSE 0
-                END DESC
-                LIMIT 1
-                """,
-                user_id,
-            )
+        session = await granted_connection(conn, user_id, user_site_role)
 
         # If the active session belongs to a different auth session (login from a
         # new device), clear it so the user must reconnect to an instance.
         if session:
-            stored_session_token = session.get("session_token")
-            if stored_session_token and current_session_token and stored_session_token != current_session_token:
+            if not session_row_is_of_this_login(session.get("session_token"), request):
                 await conn.execute('DELETE FROM active_sessions WHERE "userId" = $1', user_id)
                 return None
 
@@ -145,57 +339,9 @@ class SessionMiddleware(BaseHTTPMiddleware):
                 )
         return session
 
-    @staticmethod
-    def _token_allows_instance(request: Request, instance_id: str, site_id: str) -> bool:
-        """
-        Apply a scoped token's instance/site restriction.
-
-        Empty restrictions = the token may reach any instance the user is granted.
-        Otherwise the instance must be explicitly allowed, or belong to an allowed
-        site. (The user-grant check has already run separately.)
-        """
-        allowed_instances = getattr(request.state, "api_token_allowed_instance_ids", None) or []
-        allowed_sites = getattr(request.state, "api_token_allowed_site_ids", None) or []
-        if not allowed_instances and not allowed_sites:
-            return True
-        return instance_id in allowed_instances or site_id in allowed_sites
-
     async def _resolve_instance_for_user(self, conn, user_id: str, user_site_role, instance_id: str):
-        """
-        Resolve a specific instance by id for a token client.
-
-        Returns the instance row only if the user is a site ADMIN or holds a
-        user_instance_roles grant (per-instance or whole-site) on it; otherwise
-        None. This is where per-user RBAC gates which devices a token may reach.
-        """
-        if user_site_role == "ADMIN":
-            return await conn.fetchrow(
-                f"""
-                SELECT {self._INSTANCE_COLUMNS}, 'ADMIN' as user_role
-                FROM instances i
-                JOIN sites s ON i."siteId" = s.id
-                LEFT JOIN organizations o ON o.id = s."orgId"
-                WHERE i.id = $1
-                """,
-                instance_id,
-            )
-        return await conn.fetchrow(
-            f"""
-            SELECT {self._INSTANCE_COLUMNS}, uir.role as user_role
-            FROM instances i
-            JOIN sites s ON i."siteId" = s.id
-            LEFT JOIN organizations o ON o.id = s."orgId"
-            JOIN user_instance_roles uir
-                ON (uir."instanceId" = i.id OR uir."siteId" = i."siteId")
-                AND uir."userId" = $2
-            WHERE i.id = $1
-            ORDER BY CASE uir.role
-                WHEN 'ADMIN' THEN 3 WHEN 'OPERATOR' THEN 2 WHEN 'VIEWER' THEN 1 ELSE 0
-            END DESC
-            LIMIT 1
-            """,
-            instance_id, user_id,
-        )
+        """Resolve a specific instance by id for a token client (``granted_instance``)."""
+        return await granted_instance(conn, user_id, user_site_role, instance_id)
 
     async def dispatch(self, request: Request, call_next):
         """Process the request and resolve active instance."""
@@ -236,7 +382,9 @@ class SessionMiddleware(BaseHTTPMiddleware):
 
         # Token clients (e.g. the MCP server) authenticate without a cookie and
         # select their instance explicitly per request.
-        is_token_auth = getattr(request.state, "auth_method", None) == "api_token"
+        is_token_auth = uses_api_token(request)
+        # Before the row is read: a change of its settings after this makes the row stale.
+        row_read = device_keys.read_time()
 
         try:
             async with db_pool.acquire() as conn:
@@ -266,7 +414,7 @@ class SessionMiddleware(BaseHTTPMiddleware):
                             )
                             # Beyond the user's grant, a scoped token may only
                             # reach the instances/sites it was restricted to.
-                            if session and not self._token_allows_instance(
+                            if session and not token_allows_instance(
                                 request, session["instance_id"], session["site_id"]
                             ):
                                 session = None
@@ -281,22 +429,7 @@ class SessionMiddleware(BaseHTTPMiddleware):
 
                 if session:
                     # User has an active session - inject instance details.
-                    # api_key is wrapped in _SecureStr so it never appears in logs.
-                    # Legacy username/password fields are omitted (always empty, never used).
-                    request.state.instance = {
-                        "id": session["instance_id"],
-                        "name": session["instance_name"],
-                        "host": session["host"],
-                        "port": session["port"],
-                        "api_key": _SecureStr(session["api_key"] or ""),
-                        "is_active": session["is_active"],
-                        "vyos_version": session.get("vyos_version"),
-                        "protocol": session.get("protocol"),
-                        "verify_ssl": session.get("verify_ssl"),
-                        "commit_confirm_enabled": session.get("commit_confirm_enabled") or False,
-                        "commit_confirm_minutes": session.get("commit_confirm_minutes") or 5,
-                        "timeout": session.get("timeout") or 10,
-                    }
+                    request.state.instance = service_instance(session, row_read)
                     request.state.site = {
                         "id": session["site_id"],
                         "name": session["site_name"],

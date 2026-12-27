@@ -1,9 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { useTranslations } from "next-intl";
-import { Button } from "@/components/ui/button";
+import { useEffect, useState, type ReactNode } from "react";
+import { useLocale, useTranslations } from "next-intl";
+import { KeyRound, Plus, RefreshCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import {
   Table,
   TableBody,
@@ -12,94 +15,93 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
-import { AlertCircle, KeyRound, Plus } from "lucide-react";
 import { tokenService, type ApiTokenMetadata } from "@/lib/api/tokens";
+import { answeredMessage, answeredRun } from "@/lib/api-error";
+import { listRead, listReadFailed, type ListLoad } from "@/lib/list-load";
+import { shownDay } from "@/lib/utc-timestamp";
+import { cn } from "@/lib/utils";
 import { CreateTokenDialog } from "./CreateTokenDialog";
+import { tokenAccess, tokenRevocable, tokenStatus, type TokenStatus } from "./token-form";
 
-function formatDate(value: string | null): string {
-  if (!value) return "—";
-  return new Date(value).toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
-}
+const NO_TOKENS: ApiTokenMetadata[] = [];
 
-type AccessLabel = {
-  key: "tokens.accessInstances" | "tokens.accessSites" | "tokens.accessAll";
-  count: number;
+const STATUS: Record<TokenStatus, { label: `tokens.status${"Revoked" | "Expired" | "Active"}`; variant: "default" | "secondary" | "destructive" }> = {
+  revoked: { label: "tokens.statusRevoked", variant: "destructive" },
+  expired: { label: "tokens.statusExpired", variant: "secondary" },
+  active: { label: "tokens.statusActive", variant: "default" },
 };
 
-function accessLabel(t: ApiTokenMetadata): AccessLabel {
-  if (t.allowed_instance_ids.length > 0) {
-    return { key: "tokens.accessInstances", count: t.allowed_instance_ids.length };
-  }
-  if (t.allowed_site_ids.length > 0) {
-    return { key: "tokens.accessSites", count: t.allowed_site_ids.length };
-  }
-  return { key: "tokens.accessAll", count: 0 };
-}
-
-type Status = {
-  label: "tokens.statusRevoked" | "tokens.statusExpired" | "tokens.statusActive";
-  variant: "default" | "secondary" | "destructive" | "outline";
-};
-
-function tokenStatus(t: ApiTokenMetadata): Status {
-  if (t.revoked_at) return { label: "tokens.statusRevoked", variant: "destructive" };
-  if (t.expires_at && new Date(t.expires_at) < new Date()) {
-    return { label: "tokens.statusExpired", variant: "secondary" };
-  }
-  return { label: "tokens.statusActive", variant: "default" };
-}
+const strong = (chunks: ReactNode) => <strong>{chunks}</strong>;
+const dash = <span className="text-muted-foreground">—</span>;
 
 export function ApiTokensPanel() {
-  // `t` is used below for each token row, so the translator gets a distinct name.
-  const tr = useTranslations("admin");
+  const t = useTranslations("admin");
   const tc = useTranslations("common");
-  const [tokens, setTokens] = useState<ApiTokenMetadata[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [createOpen, setCreateOpen] = useState(false);
-  const [revoking, setRevoking] = useState<string | null>(null);
+  const locale = useLocale();
 
-  const load = useCallback(async () => {
-    setError(null);
-    try {
-      setTokens(await tokenService.list());
-    } catch {
-      setError(tr("tokens.loadFailed"));
-    } finally {
-      setLoading(false);
-    }
-  }, [tr]);
+  // The tokens are read once, and again whenever `reload` is bumped. A failed read keeps the tokens
+  // of the last good one. `readAt` is when that good read arrived: expiry is judged against it.
+  const [reload, setReload] = useState(0);
+  const [load, setLoad] = useState<ListLoad<ApiTokenMetadata> | null>(null);
+  const [readAt, setReadAt] = useState(0);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    let stale = false;
+    tokenService
+      .list()
+      .then((tokens) => {
+        if (stale) return;
+        setLoad(listRead(reload, tokens));
+        setReadAt(Date.now());
+      })
+      .catch((err: unknown) => {
+        if (!stale) setLoad(listReadFailed(reload, answeredMessage(err, t("tokens.loadFailed"))));
+      });
+    return () => {
+      stale = true;
+    };
+  }, [reload, t]);
 
-  const handleRevoke = async (id: string) => {
-    setRevoking(id);
-    try {
-      await tokenService.revoke(id);
-      await load();
-    } catch {
-      setError(tr("tokens.revokeFailed"));
-    } finally {
-      setRevoking(null);
-    }
+  const tokens = load?.rows ?? NO_TOKENS;
+  const error = load?.error ?? null;
+  // While a reload runs, nothing that opens a dialog is offered.
+  const refreshing = load?.reload !== reload;
+  const reloadTokens = () => setReload((count) => count + 1);
+
+  // The create dialog is mounted anew per open (`key`).
+  const [createKey, setCreateKey] = useState(0);
+  const [createOpen, setCreateOpen] = useState(false);
+
+  // The token a revoke was opened for stays set after the confirm closes, so its text does not change.
+  const [revoking, setRevoking] = useState<{ id: string; name: string } | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+
+  const openCreate = () => {
+    setCreateKey((key) => key + 1);
+    setCreateOpen(true);
   };
+
+  const openRevoke = (token: ApiTokenMetadata) => {
+    setRevoking({ id: token.id, name: token.name });
+    setConfirmOpen(true);
+  };
+
+  const revokeConfirm = (subject: { id: string; name: string }): PageConfirmAction => ({
+    title: t("tokens.revokeTitle"),
+    description: t.rich("tokens.revokeConfirm", { name: subject.name, strong }),
+    confirmLabel: t("tokens.revoke"),
+    failedMessage: t("tokens.revokeFailed"),
+    destructive: true,
+    run: answeredRun(() => tokenService.revoke(subject.id), t("tokens.revokeFailed")),
+    onSuccess: reloadTokens,
+  });
+
+  // The panel stays mounted across its reloads: a token that a read no longer lists, or shows as
+  // revoked, closes the confirm.
+  if (confirmOpen && !(revoking && tokenRevocable(tokens, revoking.id))) setConfirmOpen(false);
+
+  // The backend's timestamps are UTC without a zone; the day is shown in the viewer's zone.
+  const date = (value: string | null) => (value ? shownDay(value, locale) : dash);
 
   return (
     <div className="space-y-4">
@@ -107,116 +109,128 @@ export function ApiTokensPanel() {
         <div>
           <h2 className="text-xl font-semibold flex items-center gap-2">
             <KeyRound className="h-5 w-5" />
-            {tr("tokens.title")}
+            {t("tokens.title")}
           </h2>
-          <p className="text-sm text-muted-foreground mt-1">
-            {tr("tokens.subtitle")}
-          </p>
+          <p className="text-sm text-muted-foreground mt-1">{t("tokens.subtitle")}</p>
         </div>
-        <Button onClick={() => setCreateOpen(true)}>
-          <Plus className="h-4 w-4 mr-2" />
-          {tr("tokens.new")}
-        </Button>
+        <div className="flex items-center gap-2 shrink-0">
+          <Button
+            variant="outline"
+            size="icon"
+            onClick={reloadTokens}
+            disabled={refreshing}
+            className="h-9 w-9"
+            aria-label={tc("refresh")}
+          >
+            <RefreshCw className={cn("h-4 w-4", refreshing && "animate-spin")} />
+          </Button>
+          <Button onClick={openCreate} disabled={refreshing}>
+            <Plus className="h-4 w-4 mr-2" />
+            {t("tokens.new")}
+          </Button>
+        </div>
       </div>
 
-      {error && (
-        <div className="flex items-center gap-2 text-sm text-destructive">
-          <AlertCircle className="h-4 w-4" />
-          {error}
+      {error ? (
+        // Kept while the retry runs, so the panel does not flash back to the loading row.
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <FormErrorLine message={error} />
+          </div>
+          <Button variant="ghost" size="sm" onClick={reloadTokens} disabled={refreshing}>
+            <RefreshCw className={refreshing ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
+            {tc("retry")}
+          </Button>
+        </div>
+      ) : (
+        <div className="rounded-md border">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{tc("name")}</TableHead>
+                <TableHead>{t("tokens.colToken")}</TableHead>
+                <TableHead>{t("tokens.colScope")}</TableHead>
+                <TableHead>{t("tokens.colAccess")}</TableHead>
+                <TableHead>{t("tokens.colLastUsed")}</TableHead>
+                <TableHead>{t("tokens.colExpires")}</TableHead>
+                <TableHead>{tc("status")}</TableHead>
+                <TableHead className="text-right">{tc("actions")}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {load === null ? (
+                <TableRow>
+                  <TableCell colSpan={8} className="text-center text-muted-foreground">
+                    {tc("loading")}
+                  </TableCell>
+                </TableRow>
+              ) : tokens.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={8} className="text-center text-muted-foreground">
+                    {t("tokens.empty")}
+                  </TableCell>
+                </TableRow>
+              ) : (
+                tokens.map((token) => {
+                  const status = STATUS[tokenStatus(token, readAt)];
+                  const access = tokenAccess(token);
+                  const readOnly = token.scopes.includes("read");
+                  return (
+                    <TableRow key={token.id}>
+                      <TableCell className="font-medium">{token.name}</TableCell>
+                      <TableCell className="font-mono text-xs text-muted-foreground">{token.prefix}…</TableCell>
+                      <TableCell>
+                        <Badge variant={readOnly ? "secondary" : "outline"}>
+                          {readOnly ? t("tokens.scopeReadOnly") : t("tokens.scopeFull")}
+                        </Badge>
+                      </TableCell>
+                      <TableCell>
+                        {access.kind === "instances"
+                          ? tc("instanceCount", { count: access.count })
+                          : access.kind === "sites"
+                            ? t("tokens.accessSites", { count: access.count })
+                            : t("tokens.accessAll")}
+                      </TableCell>
+                      <TableCell>{date(token.last_used_at)}</TableCell>
+                      <TableCell>{date(token.expires_at)}</TableCell>
+                      <TableCell>
+                        <Badge variant={status.variant}>{t(status.label)}</Badge>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        {!token.revoked_at && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="text-destructive hover:text-destructive"
+                            aria-label={t("tokens.revokeNamed", { name: token.name })}
+                            onClick={() => openRevoke(token)}
+                            disabled={refreshing}
+                          >
+                            {t("tokens.revoke")}
+                          </Button>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })
+              )}
+            </TableBody>
+          </Table>
         </div>
       )}
 
-      <div className="rounded-md border">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>{tc("name")}</TableHead>
-              <TableHead>{tr("tokens.colToken")}</TableHead>
-              <TableHead>{tr("tokens.colScope")}</TableHead>
-              <TableHead>{tr("tokens.colAccess")}</TableHead>
-              <TableHead>{tr("tokens.colLastUsed")}</TableHead>
-              <TableHead>{tr("tokens.colExpires")}</TableHead>
-              <TableHead>{tc("status")}</TableHead>
-              <TableHead className="text-right">{tc("actions")}</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {loading ? (
-              <TableRow>
-                <TableCell colSpan={8} className="text-center text-muted-foreground">
-                  {tr("tokens.loading")}
-                </TableCell>
-              </TableRow>
-            ) : tokens.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={8} className="text-center text-muted-foreground">
-                  {tr("tokens.empty")}
-                </TableCell>
-              </TableRow>
-            ) : (
-              tokens.map((t) => {
-                const status = tokenStatus(t);
-                const access = accessLabel(t);
-                const revoked = Boolean(t.revoked_at);
-                return (
-                  <TableRow key={t.id}>
-                    <TableCell className="font-medium">{t.name}</TableCell>
-                    <TableCell className="font-mono text-xs text-muted-foreground">
-                      {t.prefix}…
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={t.scopes.includes("read") ? "secondary" : "outline"}>
-                        {t.scopes.includes("read") ? tr("tokens.scopeReadOnly") : tr("tokens.scopeFull")}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>{tr(access.key, { count: access.count })}</TableCell>
-                    <TableCell>{formatDate(t.last_used_at)}</TableCell>
-                    <TableCell>{formatDate(t.expires_at)}</TableCell>
-                    <TableCell>
-                      <Badge variant={status.variant}>{tr(status.label)}</Badge>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      {!revoked && (
-                        <AlertDialog>
-                          <AlertDialogTrigger asChild>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="text-destructive hover:text-destructive"
-                              disabled={revoking === t.id}
-                            >
-                              {tr("tokens.revoke")}
-                            </Button>
-                          </AlertDialogTrigger>
-                          <AlertDialogContent>
-                            <AlertDialogHeader>
-                              <AlertDialogTitle>{tr("tokens.revokeTitle", { name: t.name })}</AlertDialogTitle>
-                              <AlertDialogDescription>
-                                {tr("tokens.revokeDescription")}
-                              </AlertDialogDescription>
-                            </AlertDialogHeader>
-                            <AlertDialogFooter>
-                              <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
-                              <AlertDialogAction
-                                onClick={() => handleRevoke(t.id)}
-                                className="bg-destructive text-white hover:bg-destructive/90"
-                              >
-                                {tr("tokens.revoke")}
-                              </AlertDialogAction>
-                            </AlertDialogFooter>
-                          </AlertDialogContent>
-                        </AlertDialog>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                );
-              })
-            )}
-          </TableBody>
-        </Table>
-      </div>
+      <CreateTokenDialog
+        key={`token-${createKey}`}
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        onCreated={reloadTokens}
+      />
 
-      <CreateTokenDialog open={createOpen} onOpenChange={setCreateOpen} onCreated={load} />
+      <PageConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        action={revoking && revokeConfirm(revoking)}
+      />
     </div>
   );
 }

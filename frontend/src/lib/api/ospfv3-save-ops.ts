@@ -11,6 +11,11 @@ import type {
   Ospfv3RangeKey,
   Ospfv3Redistribute,
 } from "./ospfv3";
+import { isIPv4Address } from "../validators/ipv4-address";
+import { isIPv6Prefix } from "../validators/ipv6-prefix";
+import { canonicalPrefix } from "../validators/ip-address";
+import { ANY_WHOLE, inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { flag, leaf, pimRange, rangeProblem, wholeLeaf } from "./pim-save-ops";
 
 type Op = Ospfv3BatchOperation;
 type Scalar = string | number | null | undefined;
@@ -26,44 +31,6 @@ export function ospfv3Text(value: Scalar): string {
 function ospfv3Num(value: Scalar): string | null {
   const text = ospfv3Text(value);
   return text === "" ? null : text;
-}
-
-/** Form text to a model number: null when blank, NaN when not a plain decimal. */
-export function ospfv3Int(value: string): number | null {
-  const text = value.trim();
-  if (text === "") return null;
-  return /^\d+$/.test(text) ? Number(text) : NaN;
-}
-
-function withTarget(target: string | undefined, value?: string): string | undefined {
-  if (target === undefined) return value;
-  return value === undefined ? target : `${target},${value}`;
-}
-
-/** Set a single-value leaf when it changed, delete it when it was cleared. */
-function leaf(ops: Op[], setOp: string, deleteOp: string, target: string | undefined, before: Scalar, after: Scalar): void {
-  const b = ospfv3Num(before);
-  const a = ospfv3Num(after);
-  if (a === b) return;
-  if (a === null) {
-    ops.push(target === undefined ? { op: deleteOp } : { op: deleteOp, value: target });
-  } else {
-    ops.push({ op: setOp, value: withTarget(target, a) });
-  }
-}
-
-/** Set or delete a valueless leaf when the flag changed. */
-function flag(
-  ops: Op[],
-  setOp: string,
-  deleteOp: string,
-  target: string | undefined,
-  before: boolean | null | undefined,
-  after: boolean | null | undefined,
-): void {
-  if (!!before === !!after) return;
-  const op = after ? setOp : deleteOp;
-  ops.push(target === undefined ? { op } : { op, value: target });
 }
 
 function keyed<T>(items: T[], key: (item: T) => string): Map<string, T> {
@@ -120,31 +87,13 @@ export function ospfv3ProblemArgs(problem: Ospfv3Problem): { min: string; max: s
 
 type Caps = Pick<Ospfv3Capabilities, "ranges"> | null | undefined;
 
-export function ospfv3Range(caps: Caps, key: Ospfv3RangeKey): { min: number; max: number } | null {
-  const range = caps?.ranges?.[key];
-  return range && typeof range.min === "number" && typeof range.max === "number" ? range : null;
-}
-
-/** A blank value passes; otherwise a plain decimal inside the served range. */
-function rangeProblem(caps: Caps, key: Ospfv3RangeKey, problem: Ospfv3ProblemKey, value: Scalar): Ospfv3Problem | null {
-  const text = ospfv3Num(value);
-  if (text === null) return null;
-  const range = ospfv3Range(caps, key);
-  const n = Number(text);
-  if (!/^\d+$/.test(text) || (range && (n < range.min || n > range.max))) {
-    return { key: problem, min: range?.min, max: range?.max };
-  }
-  return null;
+/** The served range of a key (the generic lookup PIM, PIMv6, NHRP and OpenFabric share). */
+export function ospfv3Range(caps: Caps, key: Ospfv3RangeKey): NumberRange | null {
+  return pimRange<Ospfv3RangeKey>(caps, key);
 }
 
 function first(...problems: (Ospfv3Problem | null)[]): Ospfv3Problem | null {
   return problems.find((p) => p !== null) ?? null;
-}
-
-/** Dotted IPv4 as Python ipaddress takes it: four 0-255 octets, no leading zeros. */
-export function isIpv4(value: string): boolean {
-  const parts = value.split(".");
-  return parts.length === 4 && parts.every((p) => /^(0|[1-9]\d{0,2})$/.test(p) && Number(p) <= 255);
 }
 
 /** The area ID problem with the served bounds, for the keyed message. */
@@ -153,50 +102,10 @@ function areaIdProblem(caps: Caps, key: "areaIdInvalid" | "interfaceAreaInvalid"
   return { key, min: range?.min, max: range?.max };
 }
 
-/** Area ID as the lab takes it: a decimal in range or an IPv4 address. */
+/** Area ID as the lab takes it: a decimal in range or an IPv4 address. The callers check a blank first. */
 function areaIdOk(caps: Caps, value: string): boolean {
-  if (/^\d+$/.test(value)) {
-    const range = ospfv3Range(caps, "area_id");
-    return !range || (Number(value) >= range.min && Number(value) <= range.max);
-  }
-  return isIpv4(value);
-}
-
-/** The eight 16-bit groups of an IPv6 address, or null when it is malformed. */
-export function ipv6Groups(addr: string): number[] | null {
-  if (!/^[0-9a-fA-F:]+$/.test(addr) || !addr.includes(":")) return null;
-  const halves = addr.split("::");
-  if (halves.length > 2) return null;
-  const parse = (part: string): string[] | null => {
-    if (part === "") return [];
-    const groups = part.split(":");
-    return groups.every((g) => /^[0-9a-fA-F]{1,4}$/.test(g)) ? groups : null;
-  };
-  const head = parse(halves[0]);
-  const tail = halves.length === 2 ? parse(halves[1]) : [];
-  if (!head || !tail) return null;
-  if (halves.length === 1 && head.length !== 8) return null;
-  if (halves.length === 2 && head.length + tail.length > 7) return null;
-  const zeros = Array<string>(8 - head.length - tail.length).fill("0");
-  return [...head, ...zeros, ...tail].map((g) => parseInt(g, 16));
-}
-
-/**
- * IPv6 prefix as the lab takes it: a valid address with no zone index, /0-128
- * with no leading zero (/032 is rejected), and every bit past the prefix
- * length zero (2001:db8::1/48 is rejected).
- */
-export function isIpv6Prefix(value: string): boolean {
-  const match = /^([^/%]+)\/(0|[1-9][0-9]{0,2})$/.exec(value);
-  if (!match) return false;
-  const length = Number(match[2]);
-  const groups = ipv6Groups(match[1]);
-  if (!groups || length > 128) return false;
-  return groups.every((group, i) => {
-    const kept = Math.min(16, Math.max(0, length - i * 16));
-    const hostMask = kept === 16 ? 0 : 0xffff >> kept;
-    return (group & hostMask) === 0;
-  });
+  // A dotted address is never a whole number and a whole number never an address.
+  return inRange(value, ospfv3Range(caps, "area_id") ?? ANY_WHOLE) || isIPv4Address(value);
 }
 
 // ============================================================================
@@ -212,7 +121,7 @@ export interface Ospfv3ParametersDraft {
 
 export function ospfv3ParametersProblem(draft: Ospfv3ParametersDraft, caps: Caps): Ospfv3Problem | null {
   const rid = ospfv3Text(draft.router_id);
-  if (rid && !isIpv4(rid)) return { key: "routerIdInvalid" };
+  if (rid && !isIPv4Address(rid)) return { key: "routerIdInvalid" };
   return rangeProblem(caps, "reference_bandwidth", "referenceBandwidthRange", draft.auto_cost_reference_bandwidth);
 }
 
@@ -229,7 +138,7 @@ export function ospfv3ParametersOps(original: Ospfv3Config, updated: Ospfv3Param
       logBefore && original.log_adjacency_changes_detail, updated.log_adjacency_changes_detail);
   }
 
-  leaf(ops, "set_auto_cost_reference_bandwidth", "delete_auto_cost_reference_bandwidth", undefined,
+  wholeLeaf(ops, "set_auto_cost_reference_bandwidth", "delete_auto_cost_reference_bandwidth", undefined,
     original.auto_cost_reference_bandwidth, updated.auto_cost_reference_bandwidth);
   return ops;
 }
@@ -253,7 +162,7 @@ export function ospfv3DefaultInformationOps(original: Ospfv3DefaultInformation, 
   if (!kept) ops.push({ op: "set_default_information_originate" });
   flag(ops, "set_default_information_originate_always", "delete_default_information_originate_always", undefined,
     kept?.always, updated.always);
-  leaf(ops, "set_default_information_originate_metric", "delete_default_information_originate_metric", undefined,
+  wholeLeaf(ops, "set_default_information_originate_metric", "delete_default_information_originate_metric", undefined,
     kept?.metric, updated.metric);
   leaf(ops, "set_default_information_originate_metric_type", "delete_default_information_originate_metric_type",
     undefined, kept?.metric_type, updated.metric_type);
@@ -277,13 +186,13 @@ export function ospfv3DistanceProblem(updated: Ospfv3Distance, caps: Caps): Ospf
 
 export function ospfv3DistanceOps(original: Ospfv3Distance, updated: Ospfv3Distance): Op[] {
   const ops: Op[] = [];
-  leaf(ops, "set_distance_global", "delete_distance_global", undefined, original.global_value, updated.global_value);
+  wholeLeaf(ops, "set_distance_global", "delete_distance_global", undefined, original.global_value, updated.global_value);
   if (!anyValue(DISTANCE_FIELDS.map((f) => updated.ospfv3[f]))) {
     if (anyValue(DISTANCE_FIELDS.map((f) => original.ospfv3?.[f]))) ops.push({ op: "delete_distance_ospfv3" });
     return ops;
   }
   for (const f of DISTANCE_FIELDS) {
-    leaf(ops, `set_distance_ospfv3_${f}`, `delete_distance_ospfv3_${f}`, undefined,
+    wholeLeaf(ops, `set_distance_ospfv3_${f}`, `delete_distance_ospfv3_${f}`, undefined,
       original.ospfv3?.[f], updated.ospfv3[f]);
   }
   return ops;
@@ -292,7 +201,7 @@ export function ospfv3DistanceOps(original: Ospfv3Distance, updated: Ospfv3Dista
 export function ospfv3GracefulRestartProblem(updated: Ospfv3GracefulRestart, caps: Caps): Ospfv3Problem | null {
   if (!updated.enabled) return null;
   const ids = updated.helper.enable ? (updated.helper.router_ids || []).map(ospfv3Text) : [];
-  if (ids.some((id) => !isIpv4(id))) return { key: "helperRouterIdInvalid" };
+  if (ids.some((id) => !isIPv4Address(id))) return { key: "helperRouterIdInvalid" };
   if (new Set(ids).size !== ids.length) return { key: "helperRouterIdDuplicate" };
   return first(
     rangeProblem(caps, "grace_period", "gracePeriodRange", updated.grace_period),
@@ -310,7 +219,7 @@ export function ospfv3RouterIdsWithDraft(
 ): { ids: string[]; problem: Ospfv3Problem | null } {
   const id = draft.trim();
   if (!id) return { ids, problem: null };
-  if (!isIpv4(id)) return { ids, problem: { key: "helperRouterIdInvalid" } };
+  if (!isIPv4Address(id)) return { ids, problem: { key: "helperRouterIdInvalid" } };
   if (ids.includes(id)) return { ids, problem: { key: "helperRouterIdDuplicate" } };
   return { ids: [...ids, id], problem: null };
 }
@@ -323,7 +232,7 @@ export function ospfv3GracefulRestartOps(original: Ospfv3GracefulRestart, update
   }
   const kept = original.enabled ? original : null;
   if (!kept) ops.push({ op: "set_graceful_restart" });
-  leaf(ops, "set_graceful_restart_grace_period", "delete_graceful_restart_grace_period", undefined,
+  wholeLeaf(ops, "set_graceful_restart_grace_period", "delete_graceful_restart_grace_period", undefined,
     kept?.grace_period, updated.grace_period);
 
   const h = updated.helper;
@@ -351,7 +260,7 @@ export function ospfv3GracefulRestartOps(original: Ospfv3GracefulRestart, update
     undefined, hb?.lsa_check_disable, h.lsa_check_disable);
   flag(ops, "set_graceful_restart_helper_planned_only", "delete_graceful_restart_helper_planned_only", undefined,
     hb?.planned_only, h.planned_only);
-  leaf(ops, "set_graceful_restart_helper_supported_grace_time", "delete_graceful_restart_helper_supported_grace_time",
+  wholeLeaf(ops, "set_graceful_restart_helper_supported_grace_time", "delete_graceful_restart_helper_supported_grace_time",
     undefined, hb?.supported_grace_time, h.supported_grace_time);
   return ops;
 }
@@ -374,16 +283,17 @@ export function ospfv3AreaProblem(
   caps: Caps,
   opts: { existingIds?: string[] } = {},
 ): Ospfv3Problem | null {
-  const id = ospfv3Text(updated.area_id);
+  const id = wholeText(updated.area_id);
   if (!id) return { key: "areaIdRequired" };
   if (!areaIdOk(caps, id)) return areaIdProblem(caps, "areaIdInvalid");
-  if (opts.existingIds?.includes(id)) return { key: "areaIdExists" };
+  // `01` is area `1`: an all-digit ID that pads a loaded one exists. Dotted IDs compare as typed.
+  if (opts.existingIds?.some((existing) => wholeText(existing) === id)) return { key: "areaIdExists" };
   const seen = new Set<string>();
   for (const range of updated.ranges) {
     const prefix = ospfv3Text(range.prefix);
-    if (!isIpv6Prefix(prefix)) return { key: "rangePrefixInvalid" };
-    if (seen.has(prefix)) return { key: "rangeDuplicate" };
-    seen.add(prefix);
+    if (!isIPv6Prefix(prefix)) return { key: "rangePrefixInvalid" };
+    if (seen.has(canonicalPrefix(prefix))) return { key: "rangeDuplicate" };
+    seen.add(canonicalPrefix(prefix));
   }
   return null;
 }
@@ -413,8 +323,10 @@ export function ospfv3RangesWithDraft(
 ): { ranges: Ospfv3AreaRange[]; problem: Ospfv3Problem | null } {
   const prefix = draft.trim();
   if (!prefix) return { ranges, problem: null };
-  if (!isIpv6Prefix(prefix)) return { ranges, problem: { key: "rangePrefixInvalid" } };
-  if (ranges.some((r) => ospfv3Text(r.prefix) === prefix)) return { ranges, problem: { key: "rangeDuplicate" } };
+  if (!isIPv6Prefix(prefix)) return { ranges, problem: { key: "rangePrefixInvalid" } };
+  if (ranges.some((r) => canonicalPrefix(ospfv3Text(r.prefix)) === canonicalPrefix(prefix))) {
+    return { ranges, problem: { key: "rangeDuplicate" } };
+  }
   return {
     ranges: [...ranges, { prefix, advertise: mode === "advertise", not_advertise: mode === "not-advertise" }],
     problem: null,
@@ -427,7 +339,8 @@ export function ospfv3RangesWithDraft(
  */
 export function ospfv3AreaOps(original: Ospfv3Area | null, updated: Ospfv3Area): Op[] {
   const ops: Op[] = [];
-  const id = ospfv3Text(original?.area_id ?? updated.area_id);
+  // A loaded area is addressed by its stored ID; a new one is sent as the number the check read.
+  const id = original ? ospfv3Text(original.area_id) : wholeText(updated.area_id);
   // An area named only by `interface <if> area` has no area node yet.
   if (!original || original.configured === false) ops.push({ op: "set_area", value: id });
 
@@ -435,7 +348,8 @@ export function ospfv3AreaOps(original: Ospfv3Area | null, updated: Ospfv3Area):
   const typeAfter = ospfv3Text(updated.area_type);
   const kept = typeBefore === typeAfter ? original : null;
   if (typeBefore !== typeAfter) {
-    if (typeBefore) ops.push({ op: "delete_area_type", value: id });
+    // A switch deletes only the old type's node; back to normal deletes `area-type`.
+    if (typeBefore) ops.push({ op: typeAfter ? `delete_area_type_${typeBefore}` : "delete_area_type", value: id });
     if (typeAfter) ops.push({ op: `set_area_type_${typeAfter}`, value: id });
   }
   if (typeAfter === "stub" || typeAfter === "nssa") {
@@ -500,6 +414,7 @@ export function ospfv3InterfaceOps(original: Ospfv3Interface | null, updated: Os
   const name = ospfv3Text(original?.name ?? updated.name);
   if (!original) ops.push({ op: "set_interface", value: name });
   for (const [field, op] of INTERFACE_LEAVES) {
+    // The numbers here are number-typed (already canonical); `area` is a pick of a stored ID and is sent as stored.
     leaf(ops, `set_interface_${op}`, `delete_interface_${op}`, name,
       original?.[field] as Scalar, updated[field] as Scalar);
   }
@@ -528,7 +443,7 @@ export function ospfv3RedistributeOps(original: Ospfv3Redistribute | null, updat
   const ops: Op[] = [];
   const target = ospfv3Text(updated.protocol);
   if (!original) ops.push({ op: "set_redistribute", value: target });
-  leaf(ops, "set_redistribute_metric", "delete_redistribute_metric", target, original?.metric, updated.metric);
+  wholeLeaf(ops, "set_redistribute_metric", "delete_redistribute_metric", target, original?.metric, updated.metric);
   leaf(ops, "set_redistribute_metric_type", "delete_redistribute_metric_type", target,
     original?.metric_type, updated.metric_type);
   leaf(ops, "set_redistribute_route_map", "delete_redistribute_route_map", target,
@@ -546,3 +461,23 @@ export const ospfv3DeleteOps = {
   redistribute: (protocol: string): Op[] => [{ op: "delete_redistribute", value: protocol }],
   all: (): Op[] => [{ op: "delete_ospfv3" }],
 };
+
+// ============================================================================
+// Page deletes
+// ============================================================================
+
+/** What a page delete removes: the whole protocol, an area, an interface or one redistributed protocol. */
+export type Ospfv3DeleteSubject =
+  | { kind: "ospfv3" }
+  | { kind: "area" | "interface" | "redistribute"; name: string };
+
+/** True while the loaded config still holds the subject, so its confirm may stay open. */
+export function ospfv3DeleteSubjectPresent(config: Ospfv3Config, subject: Ospfv3DeleteSubject): boolean {
+  switch (subject.kind) {
+    case "ospfv3": return config.configured;
+    // An area only an interface names is not a node the delete could remove.
+    case "area": return config.areas.some((area) => area.area_id === subject.name && area.configured !== false);
+    case "interface": return config.interfaces.some((iface) => iface.name === subject.name);
+    case "redistribute": return config.redistribute.some((entry) => entry.protocol === subject.name);
+  }
+}

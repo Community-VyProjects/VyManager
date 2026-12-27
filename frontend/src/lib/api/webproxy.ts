@@ -1,4 +1,5 @@
 import { apiClient } from "./client";
+import { throwIfFailed } from "@/lib/api-error";
 import {
   authenticationOps,
   cachePeerOps,
@@ -183,10 +184,7 @@ class WebProxyService {
     const result = await apiClient.post<VyOSResponse>("/vyos/webproxy/batch", {
       operations,
     });
-    if (!result.success) {
-      throw new Error(result.error || "Operation failed");
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   /** An edit that changes nothing sends no batch; the router rejects an empty one. */

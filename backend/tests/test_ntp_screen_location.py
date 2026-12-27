@@ -13,7 +13,6 @@ def test_ntp_screens_live_under_service():
     assert (COMP / "NTPContent.tsx").exists()
     assert (COMP / "NTPGlobalSettingsModal.tsx").exists()
     assert (COMP / "NTPServerModal.tsx").exists()
-    assert (COMP / "DeleteNTPServerModal.tsx").exists()
 
 
 def test_ntp_page_imports_screens_from_service():

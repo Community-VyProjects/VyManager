@@ -13,7 +13,7 @@ class OspfMapperV1_5(OspfMapper):
     """VyOS 1.5 OSPF mapper."""
 
     def redistribute_protocol_list(self) -> List[str]:
-        return super().redistribute_protocol_list() + ["nhrp"]
+        return sorted(super().redistribute_protocol_list() + ["nhrp"])
 
     def authentication_modes(self) -> List[str]:
         return super().authentication_modes() + ["null"]

@@ -65,21 +65,13 @@ export interface ZonesConfigResponse {
 // Capabilities
 // ============================================================================
 
-export interface ZoneFeatureFlag {
-  supported: boolean;
-  description: string;
-}
-
 export interface ZonesCapabilities {
-  version: string;
   features: {
-    default_firewall: ZoneFeatureFlag;
-    member_interface: ZoneFeatureFlag;
-    member_vrf: ZoneFeatureFlag;
-    interface_direct: ZoneFeatureFlag;
-    from_zone_firewall: { supported: boolean };
-    intra_zone_filtering: { supported: boolean };
-    local_zone: { supported: boolean };
-    default_log: { supported: boolean };
+    /** `default-firewall name` / `ipv6-name` (VyOS 1.5). */
+    default_firewall: { supported: boolean };
+  };
+  values: {
+    default_action: string[];
+    intra_zone_action: string[];
   };
 }

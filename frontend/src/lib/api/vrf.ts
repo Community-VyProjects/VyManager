@@ -6,6 +6,17 @@
  */
 
 import { apiClient } from "./client";
+import { BgpService, type BgpCapabilities, type BgpConfig, type BgpWriteService } from "./bgp";
+import type { FailoverConfig } from "./failover";
+import { IsisService, type IsisCapabilities, type IsisConfig, type IsisWriteService } from "./isis";
+import { OspfService, type OspfCapabilities, type OspfConfig, type OspfWriteService } from "./ospf";
+import {
+  Ospfv3Service,
+  type Ospfv3Capabilities,
+  type Ospfv3Config,
+  type Ospfv3WriteService,
+} from "./ospfv3";
+import type { RpkiConfig } from "./rpki";
 import type { StaticRoute } from "./static-routes";
 import {
   deleteStaticRouteOps,
@@ -59,24 +70,8 @@ export function vrfStaticRouteFeatures(caps: VrfCapabilities): StaticRouteFeatur
 // RPKI Types
 // ============================================================================
 
-export interface VrfRpkiCacheSsh {
-  key: string | null;
-  username: string | null;
-}
-
-export interface VrfRpkiCache {
-  name: string;
-  port: number | null;
-  preference: number | null;
-  source_address: string | null;
-  ssh: VrfRpkiCacheSsh | null;
-}
-
-export interface VrfRpkiConfig {
-  caches: VrfRpkiCache[];
-  expire_interval: number | null;
-  polling_period: number | null;
-  retry_interval: number | null;
+/** `vrf name <vrf> protocols rpki` is the global RPKI tree. */
+export interface VrfRpkiConfig extends RpkiConfig {
   raw_config?: Record<string, unknown> | null;
 }
 
@@ -84,97 +79,45 @@ export interface VrfRpkiConfig {
 // Failover Types
 // ============================================================================
 
-export interface VrfFailoverCheckTarget {
-  address: string;
-  interface: string | null;
-  vrf: string | null;
-}
-
-export interface VrfFailoverCheck {
-  policy: string | null;
-  port: number | null;
-  targets: VrfFailoverCheckTarget[];
-  timeout: number | null;
-  type: string | null;
-}
-
-export interface VrfFailoverNextHop {
-  address: string;
-  check: VrfFailoverCheck | null;
-  interface: string | null;
-  metric: number | null;
-  onlink: boolean;
-}
-
-export interface VrfFailoverDhcpInterface {
-  name: string;
-  check: VrfFailoverCheck | null;
-  interface: string | null;
-  metric: number | null;
-  onlink: boolean;
-}
-
-export interface VrfFailoverRoute {
-  destination: string;
-  next_hops: VrfFailoverNextHop[];
-  dhcp_interfaces: VrfFailoverDhcpInterface[];
-}
-
-export interface VrfFailoverConfig {
-  routes: VrfFailoverRoute[];
+/** `vrf name <vrf> protocols failover` is the global failover tree. */
+export interface VrfFailoverConfig extends FailoverConfig {
   raw_config?: Record<string, unknown> | null;
 }
 
 // ============================================================================
-// Protocol Summary Types (OSPF, OSPFv3, ISIS, BGP)
+// Protocol Summary Types: the OSPF, OSPFv3, IS-IS and BGP read models
 // ============================================================================
 
+/** Always present: an unconfigured VRF has `configured` false and the empty read model. */
 export interface VrfOspfSummary {
   configured: boolean;
-  router_id: string | null;
-  areas: string[];
-  interfaces: string[];
-  redistribute: string[];
   raw_config: Record<string, unknown> | null;
+  /** The global OSPF read model of `vrf name <vrf> protocols ospf`. */
+  config: OspfConfig;
 }
 
+/** Always present: an unconfigured VRF has `configured` false and the empty read model. */
 export interface VrfOspfv3Summary {
   configured: boolean;
-  router_id: string | null;
-  areas: string[];
-  interfaces: string[];
-  redistribute: string[];
   raw_config: Record<string, unknown> | null;
+  /** The global OSPFv3 read model of `vrf name <vrf> protocols ospfv3`. */
+  config: Ospfv3Config;
 }
 
+/** Always present: an unconfigured VRF has `configured` false and the empty read model. */
 export interface VrfIsisSummary {
   configured: boolean;
-  net: string | null;
-  interfaces: string[];
-  redistribute_ipv4: string[];
-  redistribute_ipv6: string[];
   raw_config: Record<string, unknown> | null;
+  /** The global IS-IS read model of `vrf name <vrf> protocols isis`. */
+  config: IsisConfig;
 }
 
-export interface VrfBgpNetwork {
-  prefix: string;
-  route_map: string | null;
-  backdoor: boolean;
-}
-
-export interface VrfBgpAddressFamily {
-  afi: string;
-  networks: VrfBgpNetwork[];
-}
-
+/** Always present: an unconfigured VRF has `configured` false and the empty read model. */
 export interface VrfBgpSummary {
   configured: boolean;
-  system_as: number | null;
-  router_id: string | null;
-  neighbors: string[];
-  peer_groups: string[];
-  address_families: VrfBgpAddressFamily[];
   raw_config: Record<string, unknown> | null;
+  /** The global BGP read model of `vrf name <vrf> protocols bgp`. */
+  config: BgpConfig;
 }
 
 // ============================================================================
@@ -232,6 +175,8 @@ export interface VrfInstance {
   disabled: boolean;
   table: number | null;
   vni: number | null;
+  /** Interfaces bound to this VRF; its routing protocols take only these. */
+  interfaces: string[];
   ip: VrfIpSettings;
   ipv6: VrfIpSettings;
   protocols: string[];
@@ -239,10 +184,10 @@ export interface VrfInstance {
   static: VrfStaticConfig | null;
   rpki: VrfRpkiConfig | null;
   failover: VrfFailoverConfig | null;
-  ospf: VrfOspfSummary | null;
-  ospfv3: VrfOspfv3Summary | null;
-  isis: VrfIsisSummary | null;
-  bgp: VrfBgpSummary | null;
+  ospf: VrfOspfSummary;
+  ospfv3: VrfOspfv3Summary;
+  isis: VrfIsisSummary;
+  bgp: VrfBgpSummary;
   dhcp: VrfDhcpConfig | null;
   dhcpv6: VrfDhcpv6Config | null;
 }
@@ -285,13 +230,15 @@ export interface VrfCapabilities {
     static_route_ipv4_segments: VrfFeatureFlag;
     static_route_bfd_source_profile: VrfFeatureFlag;
     static_route_dhcp_interface_multi: VrfFeatureFlag;
-    ospf_retransmit_window: VrfFeatureFlag;
-    ospf_redistribute_nhrp: VrfFeatureFlag;
-    isis_fast_reroute: VrfFeatureFlag;
-    isis_redistribute_nhrp: VrfFeatureFlag;
-    bgp_redistribute_nhrp: VrfFeatureFlag;
-    l2vpn_evpn_control_flags: VrfFeatureFlag;
   };
+  /** VRF OSPF runs the global OSPF builder: its capabilities as they hold below a VRF. */
+  ospf: OspfCapabilities;
+  /** VRF OSPFv3 runs the global OSPFv3 builder: these are its capabilities. */
+  ospfv3: Ospfv3Capabilities;
+  /** VRF IS-IS runs the global IS-IS builder: these are its capabilities. */
+  isis: IsisCapabilities;
+  /** VRF BGP runs the global BGP builder: its capabilities as they hold below a VRF. */
+  bgp: BgpCapabilities;
   instance_name?: string;
   instance_id?: string;
 }
@@ -328,6 +275,43 @@ export interface VyOSResponse {
   error?: string | null;
 }
 
+/** A global batch op of a protocol whose VRF tree is the global one. */
+interface ProtocolOperation {
+  op: string;
+  value?: string | null;
+}
+
+/**
+ * A global protocol op as the VRF batch op: `set_net` of IS-IS is
+ * `set_vrf_isis_net` with the VRF in front of the value, and the protocol
+ * node delete (`delete_isis`) is `delete_vrf_isis`.
+ */
+function vrfProtocolOperation(
+  protocol: "ospf" | "ospfv3" | "isis" | "bgp",
+  vrfName: string,
+  operation: ProtocolOperation,
+): VrfBatchOperation {
+  const verb = ["set", "delete"].find((v) => operation.op.startsWith(`${v}_`));
+  if (!verb) throw new Error(`Not a set or delete op: ${operation.op}`);
+  const suffix = operation.op.slice(verb.length + 1);
+  return {
+    op: suffix === protocol ? `${verb}_vrf_${protocol}` : `${verb}_vrf_${protocol}_${suffix}`,
+    value: operation.value == null ? vrfName : `${vrfName},${operation.value}`,
+  };
+}
+
+export const vrfOspfOperation = (vrfName: string, operation: ProtocolOperation): VrfBatchOperation =>
+  vrfProtocolOperation("ospf", vrfName, operation);
+
+export const vrfOspfv3Operation = (vrfName: string, operation: ProtocolOperation): VrfBatchOperation =>
+  vrfProtocolOperation("ospfv3", vrfName, operation);
+
+export const vrfIsisOperation = (vrfName: string, operation: ProtocolOperation): VrfBatchOperation =>
+  vrfProtocolOperation("isis", vrfName, operation);
+
+export const vrfBgpOperation = (vrfName: string, operation: ProtocolOperation): VrfBatchOperation =>
+  vrfProtocolOperation("bgp", vrfName, operation);
+
 // ============================================================================
 // API Service
 // ============================================================================
@@ -351,7 +335,9 @@ class VrfService {
     const result = await apiClient.post<VyOSResponse>("/vyos/vrf/batch", {
       operations,
     });
-    await this.refreshConfig();
+    // The commit result stands when the cache refresh fails: the page
+    // re-reads the device after every save.
+    await this.refreshConfig().catch(() => undefined);
     return result;
   }
 
@@ -546,6 +532,66 @@ class VrfService {
 
   async deleteRpki(vrfName: string): Promise<VyOSResponse> {
     return this.batchConfigure(deleteVrfRpkiOps(vrfName));
+  }
+
+  // ==========================================================================
+  // OSPF
+  // ==========================================================================
+
+  /**
+   * The OSPF service of one VRF. `vrf name <vrf> protocols ospf` is the
+   * global tree, so the global save ops are sent through the VRF batch route.
+   * The config and capabilities come with the VRF's own (getConfig, getCapabilities).
+   */
+  ospf(vrfName: string): OspfWriteService {
+    return new OspfService((operations) =>
+      this.batchConfigure(operations.map((operation) => vrfOspfOperation(vrfName, operation))),
+    );
+  }
+
+  // ==========================================================================
+  // OSPFv3
+  // ==========================================================================
+
+  /**
+   * The OSPFv3 service of one VRF. `vrf name <vrf> protocols ospfv3` is the
+   * global tree, so the global save ops are sent through the VRF batch route.
+   * The config and capabilities come with the VRF's own (getConfig, getCapabilities).
+   */
+  ospfv3(vrfName: string): Ospfv3WriteService {
+    return new Ospfv3Service((operations) =>
+      this.batchConfigure(operations.map((operation) => vrfOspfv3Operation(vrfName, operation))),
+    );
+  }
+
+  // ==========================================================================
+  // IS-IS
+  // ==========================================================================
+
+  /**
+   * The IS-IS service of one VRF. `vrf name <vrf> protocols isis` is the
+   * global tree, so the global save ops are sent through the VRF batch route.
+   * The config and capabilities come with the VRF's own (getConfig, getCapabilities).
+   */
+  isis(vrfName: string): IsisWriteService {
+    return new IsisService((operations) =>
+      this.batchConfigure(operations.map((operation) => vrfIsisOperation(vrfName, operation))),
+    );
+  }
+
+  // ==========================================================================
+  // BGP
+  // ==========================================================================
+
+  /**
+   * The BGP service of one VRF. `vrf name <vrf> protocols bgp` is the global
+   * tree, so the global save ops are sent through the VRF batch route.
+   * The config and capabilities come with the VRF's own (getConfig, getCapabilities).
+   */
+  bgp(vrfName: string): BgpWriteService {
+    return new BgpService((operations) =>
+      this.batchConfigure(operations.map((operation) => vrfBgpOperation(vrfName, operation))),
+    );
   }
 }
 
