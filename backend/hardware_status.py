@@ -34,20 +34,18 @@ _PREFIXES = {"n": 1e-9, "u": 1e-6, "m": 1e-3, "k": 1e3, "M": 1e6, "G": 1e9}
 _NUMBER = re.compile(r"([-+]?\d+(?:\.\d+)?)(?:\s*([numkMG])[WVAJ]\b)?")
 
 
-def _as_numeric(value: str) -> Optional[float]:
+def _as_numeric(value: Optional[str]) -> Optional[float]:
     """The first number in ``value``, in its base unit."""
-    match = _NUMBER.search(value)
+    match = _NUMBER.search(value or "")
     if not match:
         return None
     return float(match.group(1)) * _PREFIXES.get(match.group(2), 1)
 
 
-def _threshold(name: str, text: str) -> tuple[Optional[str], Optional[float]]:
-    """The threshold ``name`` as printed (without its unit) and in its base unit."""
-    match = re.search(rf"\b{name}\s*=\s*({_NUMBER.pattern})", text)
-    if not match:
-        return None, None
-    return match.group(2), _as_numeric(match.group(1))
+def _threshold(name: str, text: str) -> Optional[str]:
+    """The threshold ``name`` as printed, unit included: the reading may be in another one."""
+    match = re.search(rf"\b{name}\s*=\s*([^,)]+)", text)
+    return match.group(1).strip() if match else None
 
 
 def _build_hardware_summary(sensors: List[HardwareSensor]) -> str:
@@ -125,12 +123,15 @@ def parse_hardware_sensors(text: str) -> HardwareSensorsResponse:
         # Build full sensor name with adapter prefix
         full_name = f"{current_adapter}: {sensor_name}" if current_adapter else sensor_name
         
-        # Parse sensor value (before parentheses)
-        sensor_value = raw_value.split("(", 1)[0].strip()
+        # The reading ends at the limits, or at the two spaces before ``ALARM`` or ``sensor = ...``
+        sensor_value = re.split(r"\(|\s{2,}", raw_value, maxsplit=1)[0].strip()
         
-        high, high_value = _threshold("high", raw_value)
-        critical, critical_value = _threshold("crit", raw_value)
+        high = _threshold("high", raw_value)
+        # Voltages and currents name it "crit max"
+        critical = _threshold("crit(?: max)?", raw_value)
         reading = _as_numeric(sensor_value)
+        high_value = _as_numeric(high)
+        critical_value = _as_numeric(critical)
         
         # Determine status
         if reading is not None:
@@ -140,7 +141,7 @@ def parse_hardware_sensors(text: str) -> HardwareSensorsResponse:
                 status = "warning"
             else:
                 status = "ok"
-        elif "ALARM" in raw_value:
+        elif "ALARM" in raw_value or "FAULT" in raw_value:
             status = "critical"
         else:
             status = "ok"
