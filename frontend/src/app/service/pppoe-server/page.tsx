@@ -1021,7 +1021,7 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
                     </Table>
                   )}
                   {shownSessionError === null && filteredSessions.length > sessionPageSize && (
-                    <div className="flex items-center justify-between border-t mt-3 pt-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-t mt-3 pt-3">
                       <span className="text-xs text-muted-foreground">
                         {t("sessions.pageOf", { page: String(currentPage), total: String(filteredPageCount) })}
                       </span>

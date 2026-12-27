@@ -921,7 +921,7 @@ function IPSecScreen({ hasWrite }: { hasWrite: boolean }) {
                     </Card>
                   </div>
 
-                  <div className="flex items-center justify-between mt-8 mb-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 mt-8 mb-4">
                     <h3 className="font-semibold">{t("page.radius.title")}</h3>
                     {hasWrite && (
                       <Button size="sm" disabled={writeBusy} onClick={() => { setEditingRadius(null); openModal("radius", setShowRadiusModal); }}>
@@ -969,7 +969,7 @@ function IPSecScreen({ hasWrite }: { hasWrite: boolean }) {
                     </Table>
                   )}
 
-                  <div className="flex items-center justify-between mt-8 mb-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 mt-8 mb-4">
                     <h3 className="font-semibold">{t("page.profiles")}</h3>
                     {hasWrite && (
                       <Button size="sm" disabled={writeBusy} onClick={() => { setEditingProfile(null); openModal("profile", setShowProfileModal); }}>

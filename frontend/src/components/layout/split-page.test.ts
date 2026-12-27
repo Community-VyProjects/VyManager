@@ -210,9 +210,9 @@ function splitPageProblems(path: string, text?: string): string[] {
     }
     // A list in a side panel scrolls inside it. Radix sizes the list to its root, so the root's
     // height has to come from its place and not from the entries: a height of its own; or
-    // `h-full` in a box that is bounded; or a share of a flex column (`flex-1 min-h-0`, or a
-    // `max-h-*` cap), with every box up to the panel bounded as well. Otherwise the list grows
-    // with its entries, past the bottom of the window.
+    // `h-full` in a box that is bounded; or a `max-h-*` cap in a flex column; or a share of a flex
+    // column (`flex-1 min-h-0`) with every box up to the panel bounded as well. Otherwise the list
+    // grows with its entries, past the bottom of the window.
     const around = ancestors(tag);
     const panel = around.findIndex((other) => nameOf(other) === "SplitPageSide");
     if (name === "ScrollArea" && panel >= 0) {
