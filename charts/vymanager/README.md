@@ -176,8 +176,8 @@ backend:
     tag: beta
 ```
 
-A release installed while the chart defaulted to `beta` runs images newer than
-`v<appVersion>`. Upgrading it with the tags left empty would start the older
+A release installed while the chart defaulted to `beta` can run images newer than
+`v<appVersion>`. Upgrading it with the tags left empty would then start the older
 release against a database that has already been migrated forward. Set
 `tag: beta`, or a release tag at least as new as the running images, before
 that upgrade.
