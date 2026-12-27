@@ -21,6 +21,7 @@ import { StaticRouteModal } from "@/components/routing/StaticRouteModal";
 import { staticRouteDeleteAction } from "@/components/routing/static-route-actions";
 import type { StaticRoute } from "@/lib/api/static-routes";
 import type { RouteFamily } from "@/lib/api/static-routes-save-ops";
+import { answeredRun } from "@/lib/api-error";
 import { VrfInstance, VrfCapabilities, vrfService, vrfStaticRouteFeatures } from "@/lib/api/vrf";
 
 /** A delete the tab confirms, with the VRF it was opened for. */
@@ -78,7 +79,7 @@ export function VrfStaticRoutesTab({
       confirmLabel: tc("delete"),
       failedMessage: t("staticRoutes.clearFailed"),
       destructive: true,
-      run: () => vrfService.deleteStatic(subject.vrf),
+      run: answeredRun(() => vrfService.deleteStatic(subject.vrf), t("staticRoutes.clearFailed")),
       onSuccess: onRefresh,
     };
   };

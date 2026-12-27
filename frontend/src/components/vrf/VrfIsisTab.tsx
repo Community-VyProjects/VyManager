@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import { useTranslations } from "next-intl";
 import { VrfInstance, VrfCapabilities, vrfService } from "@/lib/api/vrf";
+import type { ScreenBusy } from "@/components/ui/section-editor";
 import { VrfRawConfig } from "./VrfRawConfig";
 import { IsisContent } from "@/components/isis/IsisContent";
 
@@ -10,6 +11,8 @@ interface VrfIsisTabProps {
   vrf: VrfInstance;
   capabilities: VrfCapabilities;
   canWrite: boolean;
+  /** The host's commit tracker: the VRF screen is locked while a save runs. */
+  run: ScreenBusy["run"];
   onRefresh: () => Promise<void>;
 }
 
@@ -17,9 +20,9 @@ interface VrfIsisTabProps {
  * `vrf name <vrf> protocols isis` is the global IS-IS tree, so this tab is
  * the IS-IS screen with its saves sent below the VRF.
  */
-export function VrfIsisTab({ vrf, capabilities, canWrite, onRefresh }: VrfIsisTabProps) {
+export function VrfIsisTab({ vrf, capabilities, canWrite, run, onRefresh }: VrfIsisTabProps) {
   const t = useTranslations("vrfProtocols");
-  const service = useMemo(() => vrfService.isis(vrf.name), [vrf.name]);
+  const service = useMemo(() => vrfService.isis(vrf.name, run), [vrf.name, run]);
   const isis = vrf.isis;
 
   return (

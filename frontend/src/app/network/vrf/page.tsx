@@ -25,7 +25,8 @@ import { vrfService, VrfConfig, VrfCapabilities } from "@/lib/api/vrf";
 import { CreateVrfModal } from "@/components/vrf/CreateVrfModal";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
-import { answeredMessage } from "@/lib/api-error";
+import { useScreenBusy } from "@/components/ui/section-editor";
+import { answeredMessage, answeredRun } from "@/lib/api-error";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
 function VRFScreen({ hasWrite }: { hasWrite: boolean }) {
@@ -35,6 +36,8 @@ function VRFScreen({ hasWrite }: { hasWrite: boolean }) {
   const [config, setConfig] = useState<VrfConfig | null>(null);
   const [capabilities, setCapabilities] = useState<VrfCapabilities | null>(null);
   const [loading, setLoading] = useState(true);
+  // One busy state for the screen: nothing else starts while a tab commits or the page re-reads the device.
+  const screen = useScreenBusy(loading);
   const [error, setError] = useState<string | null>(null);
   const [selectedVrf, setSelectedVrf] = useState<string | null>(null);
   const [createModalOpen, setCreateModalOpen] = useState(false);
@@ -54,25 +57,20 @@ function VRFScreen({ hasWrite }: { hasWrite: boolean }) {
       ]);
       setConfig(configData);
       setCapabilities(capData);
-      // Auto-select first VRF if none selected or current selection no longer exists
-      if (configData.instances.length > 0) {
-        if (!selectedVrf || !configData.instances.find((v) => v.name === selectedVrf)) {
-          setSelectedVrf(configData.instances[0].name);
-        }
-      } else {
-        setSelectedVrf(null);
-      }
+      // Keep the selection as it is when the read lands; the first VRF when it names none.
+      setSelectedVrf((current) =>
+        configData.instances.some((v) => v.name === current) ? current : (configData.instances[0]?.name ?? null),
+      );
     } catch (err) {
       setError(answeredMessage(err, t("page.loadFailed")));
     } finally {
       setLoading(false);
     }
-  }, [selectedVrf, t]);
+  }, [t]);
 
   useEffect(() => {
     loadData();
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- load once on mount; loadData is recreated when the selection changes
-  }, []);
+  }, [loadData]);
 
   const openBindConfirm = () => {
     if (!hasWrite || !config) return;
@@ -87,7 +85,7 @@ function VRFScreen({ hasWrite }: { hasWrite: boolean }) {
     description: t(bind ? "bind.enableDescription" : "bind.disableDescription"),
     confirmLabel: tc("apply"),
     failedMessage: tc("operationFailed"),
-    run: () => vrfService.setBindToAll(bind),
+    run: answeredRun(() => vrfService.setBindToAll(bind), tc("operationFailed")),
     onSuccess: () => void loadData(true),
   });
 
@@ -232,7 +230,7 @@ function VRFScreen({ hasWrite }: { hasWrite: boolean }) {
             {/* Bind to All toggle */}
             <button
               onClick={openBindConfirm}
-              disabled={!hasWrite || loading}
+              disabled={!hasWrite || screen.busy}
               className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm hover:bg-accent/50 transition-all disabled:opacity-50"
             >
               {config?.bind_to_all ? (
@@ -252,7 +250,7 @@ function VRFScreen({ hasWrite }: { hasWrite: boolean }) {
             {hasWrite && (
               <Button
                 onClick={openCreate}
-                disabled={loading || !capabilities}
+                disabled={screen.busy || !capabilities}
                 className="w-full"
                 size="sm"
               >
@@ -278,6 +276,8 @@ function VRFScreen({ hasWrite }: { hasWrite: boolean }) {
               instances={config?.instances ?? []}
               capabilities={capabilities}
               canWrite={hasWrite}
+              screen={screen}
+              reloading={loading}
               onRefresh={() => loadData(true)}
               onVrfDeleted={handleVrfDeleted}
             />

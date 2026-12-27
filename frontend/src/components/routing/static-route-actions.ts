@@ -1,5 +1,6 @@
 import type { useTranslations } from "next-intl";
 import type { PageConfirmAction } from "@/components/ui/page-confirm-dialog";
+import { answeredRun } from "@/lib/api-error";
 import { staticRoutesService, type StaticRoute } from "@/lib/api/static-routes";
 import type {
   RouteFamily,
@@ -55,6 +56,6 @@ export function staticRouteDeleteAction(
     confirmLabel: tc("delete"),
     failedMessage: t("deleteModal.failed"),
     destructive: true,
-    run: () => deleteStaticRoute(scope, route),
+    run: answeredRun(() => deleteStaticRoute(scope, route), t("deleteModal.failed")),
   };
 }

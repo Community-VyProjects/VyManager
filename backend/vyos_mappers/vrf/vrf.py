@@ -4,11 +4,13 @@ VRF Command Mapper
 Handles command path generation for VRF (Virtual Routing and Forwarding) configuration.
 The shared class is the VyOS 1.4 tree: it names the feature trees only 1.5 has
 and returns the 1.4 ``ip``/``ipv6 protocol`` values. The 1.5 subclass in
-``vrf_versions`` turns those trees on and returns its own protocol values.
+``vrf_versions`` turns those trees on and returns its own protocol values and
+name rule.
 """
 
 from typing import Any, Dict, FrozenSet, List, Tuple
 from ..base import BaseFeatureMapper
+from ..vrf_names import VRF_NAME_COMMITS_V1_4
 
 
 class VrfMapper(BaseFeatureMapper):
@@ -53,16 +55,12 @@ class VrfMapper(BaseFeatureMapper):
             raise ValueError(f"vrf {family} protocol {protocol} is not supported on this device")
 
     # ========================================================================
-    # Lab bounds of the instance leaves (the same on both labs)
+    # Lab rules of the instance leaves
     # ========================================================================
 
-    def name_pattern(self) -> str:
-        """Regex a whole instance name has to match, next to the interface-type rules.
-
-        The 1.4 validator has no character rule, but the commit fails on a
-        slash (`ip link`) and on a leading hyphen (`nft`).
-        """
-        return r"[^\s/-][^\s/]*"
+    def vrf_name_characters(self) -> str:
+        """Regex a whole instance name has to match on this version."""
+        return VRF_NAME_COMMITS_V1_4
 
     def reserved_names(self) -> Tuple[str, ...]:
         """Names the validator takes and the commit refuses."""
@@ -147,7 +145,8 @@ class VrfMapper(BaseFeatureMapper):
         return ["vrf", "name", name, "ip", "protocol", protocol, "route-map", route_map]
 
     def get_vrf_ip_protocol_route_map_delete(self, name: str, protocol: str) -> List[str]:
-        return ["vrf", "name", name, "ip", "protocol", protocol, "route-map"]
+        """The whole ``protocol <p>`` tag: without its route-map the commit fails on both labs."""
+        return ["vrf", "name", name, "ip", "protocol", protocol]
 
     # ========================================================================
     # IPv6 Settings
@@ -170,4 +169,5 @@ class VrfMapper(BaseFeatureMapper):
         return ["vrf", "name", name, "ipv6", "protocol", protocol, "route-map", route_map]
 
     def get_vrf_ipv6_protocol_route_map_delete(self, name: str, protocol: str) -> List[str]:
-        return ["vrf", "name", name, "ipv6", "protocol", protocol, "route-map"]
+        """The whole ``protocol <p>`` tag: without its route-map the commit fails on both labs."""
+        return ["vrf", "name", name, "ipv6", "protocol", protocol]

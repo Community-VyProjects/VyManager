@@ -299,6 +299,20 @@ interface ProtocolOperation {
 }
 
 /**
+ * A global op as the VRF batch op: `<verb>_vrf_<node>_<suffix>`, or `<verb>_vrf_<node>` for the
+ * op of the node itself (`root` is that op's suffix), with `leading` in front of the value.
+ */
+function operationBelowVrf(node: string, root: string, leading: string[], operation: ProtocolOperation): VrfBatchOperation {
+  const verb = ["set", "delete"].find((v) => operation.op.startsWith(`${v}_`));
+  if (!verb) throw new Error(`Not a set or delete op: ${operation.op}`);
+  const suffix = operation.op.slice(verb.length + 1);
+  return {
+    op: suffix === root ? `${verb}_vrf_${node}` : `${verb}_vrf_${node}_${suffix}`,
+    value: (operation.value == null ? leading : [...leading, operation.value]).join(","),
+  };
+}
+
+/**
  * A global protocol op as the VRF batch op: `set_net` of IS-IS is
  * `set_vrf_isis_net` with the VRF in front of the value, and the protocol
  * node delete (`delete_isis`) is `delete_vrf_isis`.
@@ -308,13 +322,7 @@ function vrfProtocolOperation(
   vrfName: string,
   operation: ProtocolOperation,
 ): VrfBatchOperation {
-  const verb = ["set", "delete"].find((v) => operation.op.startsWith(`${v}_`));
-  if (!verb) throw new Error(`Not a set or delete op: ${operation.op}`);
-  const suffix = operation.op.slice(verb.length + 1);
-  return {
-    op: suffix === protocol ? `${verb}_vrf_${protocol}` : `${verb}_vrf_${protocol}_${suffix}`,
-    value: operation.value == null ? vrfName : `${vrfName},${operation.value}`,
-  };
+  return operationBelowVrf(protocol, protocol, [vrfName], operation);
 }
 
 export const vrfOspfOperation = (vrfName: string, operation: ProtocolOperation): VrfBatchOperation =>
@@ -339,26 +347,22 @@ export const vrfRpkiOperation = (vrfName: string, operation: ProtocolOperation):
  * `set_vrf_failover_route_next_hop_metric`, `delete_route` is
  * `delete_vrf_failover_route`.
  */
-export function vrfFailoverOperation(
+export const vrfFailoverOperation = (
   vrfName: string,
   destination: string,
   operation: ProtocolOperation,
-): VrfBatchOperation {
-  const verb = ["set", "delete"].find((v) => operation.op.startsWith(`${v}_`));
-  if (!verb) throw new Error(`Not a set or delete op: ${operation.op}`);
-  const suffix = operation.op.slice(verb.length + 1);
-  const parts = operation.value == null ? [vrfName, destination] : [vrfName, destination, operation.value];
-  return {
-    op: suffix === "route" ? `${verb}_vrf_failover_route` : `${verb}_vrf_failover_route_${suffix}`,
-    value: parts.join(","),
-  };
-}
+): VrfBatchOperation => operationBelowVrf("failover_route", "route", [vrfName, destination], operation);
 
 // ============================================================================
 // API Service
 // ============================================================================
 
 const NO_CHANGES: VyOSResponse = { success: true, data: null };
+
+/** Runs one commit; a screen passes its busy tracker (`useScreenBusy`), so nothing else starts meanwhile. */
+type CommitRunner = <T>(commit: () => Promise<T>) => Promise<T>;
+
+const runNow: CommitRunner = (commit) => commit();
 
 class VrfService {
   async getCapabilities(): Promise<VrfCapabilities> {
@@ -468,9 +472,9 @@ class VrfService {
    * global tree, so the global save ops are sent through the VRF batch route.
    * The config and capabilities come with the VRF's own (getConfig, getCapabilities).
    */
-  rpki(vrfName: string): RpkiWriteService {
+  rpki(vrfName: string, run: CommitRunner = runNow): RpkiWriteService {
     return new RpkiService((operations) =>
-      this.batchConfigure(operations.map((operation) => vrfRpkiOperation(vrfName, operation))),
+      run(() => this.batchConfigure(operations.map((operation) => vrfRpkiOperation(vrfName, operation)))),
     );
   }
 
@@ -483,9 +487,9 @@ class VrfService {
    * global tree, so the global save ops are sent through the VRF batch route.
    * The config and capabilities come with the VRF's own (getConfig, getCapabilities).
    */
-  failover(vrfName: string): FailoverWriteService {
+  failover(vrfName: string, run: CommitRunner = runNow): FailoverWriteService {
     return new FailoverService((destination, operations) =>
-      this.batchConfigure(operations.map((operation) => vrfFailoverOperation(vrfName, destination, operation))),
+      run(() => this.batchConfigure(operations.map((operation) => vrfFailoverOperation(vrfName, destination, operation)))),
     );
   }
 
@@ -498,9 +502,9 @@ class VrfService {
    * global tree, so the global save ops are sent through the VRF batch route.
    * The config and capabilities come with the VRF's own (getConfig, getCapabilities).
    */
-  ospf(vrfName: string): OspfWriteService {
+  ospf(vrfName: string, run: CommitRunner = runNow): OspfWriteService {
     return new OspfService((operations) =>
-      this.batchConfigure(operations.map((operation) => vrfOspfOperation(vrfName, operation))),
+      run(() => this.batchConfigure(operations.map((operation) => vrfOspfOperation(vrfName, operation)))),
     );
   }
 
@@ -513,9 +517,9 @@ class VrfService {
    * global tree, so the global save ops are sent through the VRF batch route.
    * The config and capabilities come with the VRF's own (getConfig, getCapabilities).
    */
-  ospfv3(vrfName: string): Ospfv3WriteService {
+  ospfv3(vrfName: string, run: CommitRunner = runNow): Ospfv3WriteService {
     return new Ospfv3Service((operations) =>
-      this.batchConfigure(operations.map((operation) => vrfOspfv3Operation(vrfName, operation))),
+      run(() => this.batchConfigure(operations.map((operation) => vrfOspfv3Operation(vrfName, operation)))),
     );
   }
 
@@ -528,9 +532,9 @@ class VrfService {
    * global tree, so the global save ops are sent through the VRF batch route.
    * The config and capabilities come with the VRF's own (getConfig, getCapabilities).
    */
-  isis(vrfName: string): IsisWriteService {
+  isis(vrfName: string, run: CommitRunner = runNow): IsisWriteService {
     return new IsisService((operations) =>
-      this.batchConfigure(operations.map((operation) => vrfIsisOperation(vrfName, operation))),
+      run(() => this.batchConfigure(operations.map((operation) => vrfIsisOperation(vrfName, operation)))),
     );
   }
 
@@ -543,9 +547,9 @@ class VrfService {
    * tree, so the global save ops are sent through the VRF batch route.
    * The config and capabilities come with the VRF's own (getConfig, getCapabilities).
    */
-  bgp(vrfName: string): BgpWriteService {
+  bgp(vrfName: string, run: CommitRunner = runNow): BgpWriteService {
     return new BgpService((operations) =>
-      this.batchConfigure(operations.map((operation) => vrfBgpOperation(vrfName, operation))),
+      run(() => this.batchConfigure(operations.map((operation) => vrfBgpOperation(vrfName, operation)))),
     );
   }
 }

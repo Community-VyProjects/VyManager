@@ -532,6 +532,15 @@ describe("failoverService saves", () => {
     assert.deepEqual(posted, [["10.0.0.0/24", [{ op: "set_next_hop_metric", value: "192.0.2.1,11" }]]]);
   });
 
+  it("a number typed with leading zeros is the number without them", async () => {
+    const { service, posted } = stubbed();
+    const stored = loaded();
+    const { metric } = stored.next_hops[0];
+    await service.updateRoute(stored, edit((f) => { nh(f).metric = `0${metric}`; }), CAPS15);
+    await service.updateRoute(stored, edit((f) => { nh(f).metric = "0077"; }), CAPS15);
+    assert.deepEqual(posted, [["10.0.0.0/24", []], ["10.0.0.0/24", [{ op: "set_next_hop_metric", value: "192.0.2.1,77" }]]]);
+  });
+
   it("posts the route delete", async () => {
     const { service, posted } = stubbed();
     await service.deleteRoute("10.0.0.0/24");

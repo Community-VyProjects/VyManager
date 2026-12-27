@@ -8,7 +8,6 @@ Prefixes global feature builders for OSPF, OSPFv3, ISIS, BGP, static,
 failover, RPKI, DHCP, and DHCPv6 (vrf name <vrf> + the global feature tree).
 """
 
-import re
 from typing import Dict, Any, cast
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.static_routes.static_routes import IPV4_SEGMENTS, SOURCE_PROFILE, StaticRoutesMapper
@@ -56,9 +55,7 @@ class VrfBatchBuilder(BatchBuilder):
         Every op names its instance, a delete too: a name the lab refuses is
         on no device.
         """
-        vrf_name("vrf name", name, None)
-        if not re.fullmatch(self.m.name_pattern(), name):
-            raise ValueError(f"vrf name {name} has a character this device does not take in a VRF name")
+        vrf_name("vrf name", name, self.m.vrf_name_characters())
         if name in self.m.reserved_names():
             raise ValueError(f"vrf name {name} is reserved")
         return name
@@ -301,8 +298,8 @@ class VrfBatchBuilder(BatchBuilder):
             # Lab rules of the instance leaves, for the create and settings forms.
             "instance": {
                 "name_max_length": VRF_NAME_MAX_LENGTH,
-                "name_pattern": vrf_mapper.name_pattern(),
-                "reserved_names": list(vrf_mapper.reserved_names()),
+                "name_pattern": vrf_mapper.vrf_name_characters(),
+                "reserved_names": ["lo", *vrf_mapper.reserved_names()],
                 "reserved_prefixes": list(VRF_RESERVED_PREFIXES),
                 "reserved_tables": list(vrf_mapper.reserved_tables()),
                 "description_max_length": DESCRIPTION_MAX_LENGTH,

@@ -92,6 +92,7 @@
   "port": "Port",
   "alreadyConfigured": "{name} is already configured.",
   "rangeError": "{field} must be a whole number from {min} to {max}.",
+  "wholeNumber": "{field} must be a whole number.",
   "rangePlaceholder": "{min}–{max}",
   "defaultPlaceholder": "Default: {value}",
   "rowError": "{name}: {error}",

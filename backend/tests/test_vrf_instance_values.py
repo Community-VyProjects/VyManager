@@ -16,7 +16,13 @@ from vyos_builders.vrf.vrf_batch_builder import VrfBatchBuilder
 from vyos_builders.vrf.vrf_protocol import PROTOCOL_BUILDERS
 
 VERSIONS = ["1.4", "1.5", "2026.09.23-0027-rolling"]
-BAD_NAMES = ["A234567890123456", "1x", "lo", "eth9", "br0", "T V", "T'V", "default", "inet", "T/x"]
+# Refused on every version. The 1.4 commit script puts the name unquoted into a
+# shell command, so a shell character must never pass.
+SHELL_NAMES = ["x;id", "$(id)", "`id`", "a|b", "a&b", "a>b", "a\\b", "a{b}", "T*x", "T%d", "#x"]
+BAD_NAMES = [
+    "A234567890123456", "1x", "lo", "eth9", "br0", "T V", "T'V", "default", "inet", "T/x",
+    "T:x", "T@x", "T+x", "T~x", "T=x", ".", "..", "T\u00e9", *SHELL_NAMES,
+]  # fmt: skip
 
 
 def _run(version, op, value):
@@ -31,6 +37,17 @@ def _instance_ops():
         for name, method in inspect.getmembers(VrfBatchBuilder, inspect.isfunction)
         if name.startswith(("set_vrf", "delete_vrf")) and "name" in inspect.signature(method).parameters
     )
+
+
+def _protocol_ops():
+    """Every op that runs a global builder below a VRF."""
+    ops = {name for name in LEGACY_OPS if "_vrf_" in name}
+    for proto, builder in PROTOCOL_BUILDERS.items():
+        for name in dir(builder):
+            verb, _, suffix = name.partition("_")
+            if verb in ("set", "delete"):
+                ops.add(f"{verb}_vrf_{proto}_{suffix}")
+    return ops
 
 
 def _instance_value(op, name):
@@ -52,13 +69,12 @@ def test_every_instance_op_checks_the_name(version):
                 _run(version, op, _instance_value(op, name))
 
 
-@pytest.mark.parametrize("name", BAD_NAMES)
-@pytest.mark.parametrize(
-    "op", ["delete_vrf_ospf", "delete_vrf_static", "delete_vrf_rpki", "delete_vrf_failover", "delete_vrf_dhcp"]
-)
-def test_every_protocol_and_service_op_checks_the_name(op, name):
-    with pytest.raises(ValueError, match="vrf name"):
-        _run("1.5", op, name)
+@pytest.mark.parametrize("version", VERSIONS)
+def test_every_protocol_and_service_op_checks_the_name(version):
+    for op in sorted(_protocol_ops()):
+        for name in ("eth9", "x;id", "default"):
+            with pytest.raises(ValueError, match="vrf name"):
+                getattr(VrfBatchBuilder(version), op)(name, "1")
 
 
 def test_the_character_rule_is_the_device_s():
@@ -66,7 +82,7 @@ def test_the_character_rule_is_the_device_s():
     assert _run("1.4", "set_vrf", "T.x") == [["vrf", "name", "T.x"]]
     assert _run("1.5", "set_vrf", "-x") == [["vrf", "name", "-x"]]
     for version, name in (("1.4", "-x"), ("1.5", "T.x")):
-        with pytest.raises(ValueError, match="has a character"):
+        with pytest.raises(ValueError, match="vrf name"):
             _run(version, "set_vrf", name)
     # Both validators take an underscore first.
     for version in VERSIONS:
@@ -164,13 +180,7 @@ def test_every_global_op_runs_below_the_vrf(proto, builder_cls, unsent):
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
 def test_no_packed_value_raises_anything_but_a_value_error(version):
     """A value that does not fit the op is a 400, never a TypeError turned into a 500."""
-    ops = set(LEGACY_OPS)
-    for proto, builder in PROTOCOL_BUILDERS.items():
-        for name in dir(builder):
-            verb, _, suffix = name.partition("_")
-            if verb in ("set", "delete"):
-                ops.add(f"{verb}_vrf_{proto}_{suffix}")
-    for op in sorted(ops):
+    for op in sorted(_protocol_ops()):
         for count in range(1, 7):
             try:
                 _run(version, op, ",".join(["T-V", *["1"] * (count - 1)]))

@@ -34,7 +34,7 @@ import {
   type FailoverWriteService,
 } from "@/lib/api/failover";
 import { failoverEffectiveCheckType, failoverSupports } from "@/lib/api/failover-save-ops";
-import { caughtMessage } from "@/lib/api-error";
+import { answeredRun, caughtMessage } from "@/lib/api-error";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { FormErrorLine } from "@/components/ui/form-error-line";
@@ -152,7 +152,7 @@ export function FailoverContent({ scope }: { scope?: FailoverScope }) {
     confirmLabel: tc("delete"),
     failedMessage: t("deleteModal.failed"),
     destructive: true,
-    run: () => service.deleteRoute(destination),
+    run: answeredRun(() => service.deleteRoute(destination), t("deleteModal.failed")),
     onSuccess: () => void reload(),
   });
 

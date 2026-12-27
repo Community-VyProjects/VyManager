@@ -25,7 +25,7 @@ import { Loader2 } from "lucide-react";
 import { vrfService, type VrfCapabilities, type VrfInstance } from "@/lib/api/vrf";
 import { routeMapService } from "@/lib/api/route-map";
 import { caughtMessage } from "@/lib/api-error";
-import type { ApiError } from "@/lib/types/api";
+import { isRefused } from "@/lib/refused-reads";
 
 export type RouteMapFamily = "ip" | "ipv6";
 
@@ -39,17 +39,20 @@ export interface ProtocolRouteMapTarget {
 }
 
 interface ProtocolRouteMapModalProps {
-  /** null = closed. An empty protocol opens the modal in Add mode. */
-  target: ProtocolRouteMapTarget | null;
-  onClose: () => void;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** An empty protocol opens the modal in Add mode. */
+  target: ProtocolRouteMapTarget;
   vrf: VrfInstance;
   capabilities: VrfCapabilities;
   onSaved: () => void;
 }
 
+/** The tab passes a `key` that changes per open, so the form is seeded from props here. */
 export function ProtocolRouteMapModal({
+  open,
+  onOpenChange,
   target,
-  onClose,
   vrf,
   capabilities,
   onSaved,
@@ -57,28 +60,16 @@ export function ProtocolRouteMapModal({
   const t = useTranslations("vrf");
   const tc = useTranslations("common");
   const trm = useTranslations("routeMap");
-  const open = target !== null;
-  const editing = !!target?.protocol;
+  const editing = target.protocol !== "";
 
-  const [family, setFamily] = useState<RouteMapFamily>(target?.family ?? "ip");
-  const [protocol, setProtocol] = useState(target?.protocol ?? "");
-  const [routeMap, setRouteMap] = useState(target?.routeMap ?? "");
+  const [family, setFamily] = useState<RouteMapFamily>(target.family);
+  const [protocol, setProtocol] = useState(target.protocol);
+  const [routeMap, setRouteMap] = useState(target.routeMap);
   const [routeMapNames, setRouteMapNames] = useState<string[]>([]);
   // A failed route-map read is shown, not taken for "no route-maps".
   const [listError, setListError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const seedKey = target ? JSON.stringify(target) : "";
-  const [seed, setSeed] = useState(seedKey);
-  if (seedKey !== seed) {
-    setSeed(seedKey);
-    setFamily(target?.family ?? "ip");
-    setProtocol(target?.protocol ?? "");
-    setRouteMap(target?.routeMap ?? "");
-    setError(null);
-    setListError(null);
-  }
 
   useEffect(() => {
     if (!open) return;
@@ -94,7 +85,7 @@ export function ProtocolRouteMapModal({
         if (!live) return;
         setRouteMapNames([]);
         // No route-map read permission leaves the picker empty without an error.
-        setListError((err as ApiError).status !== 403 ? trm("page.loadFailed") : null);
+        setListError(isRefused(err) ? null : trm("page.loadFailed"));
       });
     return () => {
       live = false;
@@ -109,7 +100,8 @@ export function ProtocolRouteMapModal({
 
   // A save in flight keeps the modal open so its result is shown.
   const handleOpenChange = (next: boolean) => {
-    if (!next && !saving) onClose();
+    if (!next && saving) return;
+    onOpenChange(next);
   };
 
   const handleFamilyChange = (next: string) => {
@@ -126,16 +118,16 @@ export function ProtocolRouteMapModal({
       setError(t("settings.routeMapRequired"));
       return;
     }
-    if (editing && routeMap === target?.routeMap) {
-      onClose();
+    if (editing && routeMap === target.routeMap) {
+      onOpenChange(false);
       return;
     }
     setSaving(true);
     setError(null);
     try {
       await vrfService.setIpProtocolRouteMap(vrf.name, family, protocol, routeMap);
+      onOpenChange(false);
       onSaved();
-      onClose();
     } catch (err) {
       setError(caughtMessage(err, t("settings.setRouteMapFailed")));
     } finally {
@@ -145,7 +137,7 @@ export function ProtocolRouteMapModal({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {editing ? t("settings.editRouteMap") : t("settings.addRouteMap")}

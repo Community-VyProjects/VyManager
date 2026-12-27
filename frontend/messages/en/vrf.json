@@ -37,7 +37,10 @@
   },
   "validation": {
     "nameRequired": "VRF name is required",
-    "nameInvalid": "Use at most {max} letters, digits, hyphens or underscores. The name cannot start with a digit or an interface type such as eth.",
+    "nameTooLong": "Name can be at most {max} characters",
+    "nameDigit": "Name cannot start with a digit",
+    "namePrefix": "Name cannot start with {prefix}, which is an interface type",
+    "nameCharacters": "Use only letters, digits, hyphens and underscores in the name, starting with a letter",
     "nameReserved": "{name} is a reserved name",
     "nameExists": "VRF \"{name}\" already exists",
     "tableRequired": "Table ID is required",

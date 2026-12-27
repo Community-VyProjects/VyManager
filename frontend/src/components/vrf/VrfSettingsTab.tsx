@@ -38,7 +38,8 @@ import {
   vrfTableLocked,
   type VrfInstanceForm,
 } from "@/lib/api/vrf-save-ops";
-import { caughtMessage } from "@/lib/api-error";
+import type { ScreenBusy } from "@/components/ui/section-editor";
+import { answeredRun, caughtMessage } from "@/lib/api-error";
 import { useVrfProblemText } from "./useVrfProblemText";
 import {
   FAMILY_LABEL,
@@ -53,6 +54,8 @@ interface VrfSettingsTabProps {
   instances: VrfInstance[];
   capabilities: VrfCapabilities;
   canWrite: boolean;
+  /** The host's commit tracker: the VRF screen is locked while the settings save runs. */
+  run: ScreenBusy["run"];
   onRefresh: () => Promise<void>;
 }
 
@@ -62,37 +65,44 @@ export function VrfSettingsTab({
   instances,
   capabilities,
   canWrite,
+  run,
   onRefresh,
 }: VrfSettingsTabProps) {
   const t = useTranslations("vrf");
   const tc = useTranslations("common");
   const problemText = useVrfProblemText();
   // Edit state
-  const [editing, setEditing] = useState(false);
+  // The instance the edit started from: the save is a diff against it, so a re-read during the edit
+  // does not turn someone else's change into one of this form's.
+  const [original, setOriginal] = useState<VrfInstance | null>(null);
+  const editing = original !== null;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState<VrfInstanceForm>(() => vrfInstanceForm(vrf));
   const patch = (next: Partial<VrfInstanceForm>) => setForm((prev) => ({ ...prev, ...next }));
 
-  // Protocol route-map add/edit, and the delete confirm. The subject stays set after close so the
-  // confirm's text does not change while it animates out.
-  const [routeMapTarget, setRouteMapTarget] = useState<ProtocolRouteMapTarget | null>(null);
+  // Protocol route-map add/edit, and the delete confirm. Each subject stays set after close so the
+  // dialog's text does not change while it animates out; the key reseeds the form on every open.
+  const [routeMapKey, setRouteMapKey] = useState(0);
+  const [routeMapOpen, setRouteMapOpen] = useState(false);
+  const [routeMapTarget, setRouteMapTarget] = useState<ProtocolRouteMapTarget>({ family: "ip", protocol: "", routeMap: "" });
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmSubject, setConfirmSubject] = useState<ProtocolRouteMapTarget | null>(null);
 
   const handleStartEdit = () => {
     setForm(vrfInstanceForm(vrf));
-    setEditing(true);
+    setOriginal(vrf);
     setError(null);
   };
 
   const handleCancel = () => {
-    setEditing(false);
+    setOriginal(null);
     setError(null);
   };
 
   const handleSave = async () => {
-    const problem = vrfInstanceProblem(vrf, form, instances, capabilities);
+    if (!original) return;
+    const problem = vrfInstanceProblem(original, form, instances, capabilities);
     if (problem) {
       setError(problemText(problem));
       return;
@@ -100,14 +110,21 @@ export function VrfSettingsTab({
     setSaving(true);
     setError(null);
     try {
-      await vrfService.updateVrf(vrf, form);
+      await run(() => vrfService.updateVrf(original, form));
       await onRefresh();
-      setEditing(false);
+      setOriginal(null);
     } catch (err) {
       setError(caughtMessage(err, t("settings.saveFailed")));
     } finally {
       setSaving(false);
     }
+  };
+
+  const openRouteMap = (target: ProtocolRouteMapTarget) => {
+    if (!canWrite) return;
+    setRouteMapTarget(target);
+    setRouteMapKey((k) => k + 1);
+    setRouteMapOpen(true);
   };
 
   const openDelete = (target: ProtocolRouteMapTarget) => {
@@ -123,7 +140,10 @@ export function VrfSettingsTab({
     confirmLabel: tc("delete"),
     failedMessage: t("settings.deleteRouteMapFailed"),
     destructive: true,
-    run: () => vrfService.deleteIpProtocolRouteMap(vrf.name, family, protocol),
+    run: answeredRun(
+      () => vrfService.deleteIpProtocolRouteMap(vrf.name, family, protocol),
+      t("settings.deleteRouteMapFailed"),
+    ),
     onSuccess: () => void onRefresh(),
   });
 
@@ -193,7 +213,7 @@ export function VrfSettingsTab({
                 value={form.table}
                 onChange={(table) => patch({ table })}
                 range={capabilities.ranges.table}
-                disabled={vrfTableLocked(vrf) || saving}
+                disabled={vrfTableLocked(original) || saving}
               />
               <NumberField
                 id="settings-vni"
@@ -350,7 +370,7 @@ export function VrfSettingsTab({
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => setRouteMapTarget({ family: "ip", protocol: "", routeMap: "" })}
+                  onClick={() => openRouteMap({ family: "ip", protocol: "", routeMap: "" })}
                 >
                   <Plus className="h-3.5 w-3.5 mr-1.5" />
                   {t("settings.addRouteMap")}
@@ -386,7 +406,7 @@ export function VrfSettingsTab({
                               variant="ghost"
                               size="sm"
                               aria-label={tc("edit")}
-                              onClick={() => setRouteMapTarget(row)}
+                              onClick={() => openRouteMap(row)}
                             >
                               <Pencil className="h-3.5 w-3.5" />
                             </Button>
@@ -411,8 +431,10 @@ export function VrfSettingsTab({
       )}
 
       <ProtocolRouteMapModal
+        key={routeMapKey}
+        open={routeMapOpen}
+        onOpenChange={setRouteMapOpen}
         target={routeMapTarget}
-        onClose={() => setRouteMapTarget(null)}
         vrf={vrf}
         capabilities={capabilities}
         onSaved={onRefresh}

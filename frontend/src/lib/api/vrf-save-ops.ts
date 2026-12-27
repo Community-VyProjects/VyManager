@@ -1,6 +1,5 @@
 import type { VrfBatchOperation, VrfCapabilities, VrfInstance } from "./vrf";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
-import { quoteIn } from "../validators/config-value";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { wholeText } from "../validators/number-range";
 
@@ -56,7 +55,10 @@ export function vrfTableLocked(original: VrfInstance | null): boolean {
 
 export type VrfInstanceProblem =
   | "nameRequired"
-  | "nameInvalid"
+  | "nameTooLong"
+  | "nameDigit"
+  | "namePrefix"
+  | "nameCharacters"
   | "nameReserved"
   | "nameExists"
   | "tableRequired"
@@ -69,17 +71,16 @@ export type VrfInstanceProblem =
 
 type Caps = Pick<VrfCapabilities, "instance" | "ranges">;
 
-function nameRefused(name: string, rules: Caps["instance"]): boolean {
-  return (
-    name.length > rules.name_max_length ||
-    name === "lo" ||
-    /^\p{Nd}/u.test(name) ||
-    rules.reserved_prefixes.some((prefix) => name.startsWith(prefix)) ||
-    // A comma would split the name from its value in the batch.
-    name.includes(",") ||
-    quoteIn(name) !== null ||
-    !new RegExp(`^(?:${rules.name_pattern})$`).test(name)
-  );
+/** What the device refuses in a new instance's name, whatever other instances there are. */
+function nameIssue(name: string, rules: Caps["instance"]): SaveIssue<VrfInstanceProblem> | null {
+  if (!name) return saveIssue("nameRequired");
+  // An anchored match of the served pattern; it takes no space, comma or quote on either version.
+  if (!new RegExp(`^(?:${rules.name_pattern})$`).test(name)) return saveIssue("nameCharacters");
+  if (name.length > rules.name_max_length) return saveIssue("nameTooLong", { max: rules.name_max_length });
+  if (/^\d/.test(name)) return saveIssue("nameDigit");
+  if (rules.reserved_names.includes(name)) return saveIssue("nameReserved", { name });
+  const prefix = rules.reserved_prefixes.find((type) => name.startsWith(type));
+  return prefix ? saveIssue("namePrefix", { prefix }) : null;
 }
 
 /**
@@ -95,9 +96,8 @@ export function vrfInstanceProblem(
   const next = normalize(form);
   const others = instances.filter((vrf) => vrf.name !== original?.name);
   if (!original) {
-    if (!next.name) return saveIssue("nameRequired");
-    if (nameRefused(next.name, caps.instance)) return saveIssue("nameInvalid", { max: caps.instance.name_max_length });
-    if (caps.instance.reserved_names.includes(next.name)) return saveIssue("nameReserved", { name: next.name });
+    const name = nameIssue(next.name, caps.instance);
+    if (name) return name;
     if (others.some((vrf) => vrf.name === next.name)) return saveIssue("nameExists", { name: next.name });
   }
   if (!vrfTableLocked(original)) {

@@ -22,6 +22,8 @@ import {
   vrfOptionalTabs,
   vrfService,
 } from "@/lib/api/vrf";
+import type { ScreenBusy } from "@/components/ui/section-editor";
+import { answeredRun } from "@/lib/api-error";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { VrfSettingsTab } from "./VrfSettingsTab";
 import { VrfStaticRoutesTab } from "./VrfStaticRoutesTab";
@@ -40,6 +42,10 @@ interface VrfContentProps {
   instances: VrfInstance[];
   capabilities: VrfCapabilities;
   canWrite: boolean;
+  /** The page's busy state: true while it re-reads the device or a tab commits. */
+  screen: ScreenBusy;
+  /** The page is re-reading the device. */
+  reloading: boolean;
   onRefresh: () => Promise<void>;
   onVrfDeleted: () => void;
 }
@@ -49,6 +55,8 @@ export function VrfContent({
   instances,
   capabilities,
   canWrite,
+  screen,
+  reloading,
   onRefresh,
   onVrfDeleted,
 }: VrfContentProps) {
@@ -58,13 +66,6 @@ export function VrfContent({
   // The name the confirm was opened for: it names the delete, also while the dialog animates out.
   const [confirmName, setConfirmName] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
-
-  const handleRefresh = async () => {
-    setRefreshing(true);
-    await onRefresh();
-    setRefreshing(false);
-  };
 
   const openDelete = () => {
     if (!canWrite) return;
@@ -82,7 +83,7 @@ export function VrfContent({
     confirmLabel: tc("delete"),
     failedMessage: t("delete.deleteFailed"),
     destructive: true,
-    run: () => vrfService.deleteVrf(name),
+    run: answeredRun(() => vrfService.deleteVrf(name), t("delete.deleteFailed")),
     onSuccess: onVrfDeleted,
   });
 
@@ -121,10 +122,10 @@ export function VrfContent({
             <Button
               variant="outline"
               size="sm"
-              onClick={handleRefresh}
-              disabled={refreshing}
+              onClick={() => void onRefresh()}
+              disabled={screen.busy}
             >
-              <RefreshCw className={`h-4 w-4 mr-2 ${refreshing ? "animate-spin" : ""}`} />
+              <RefreshCw className={`h-4 w-4 mr-2 ${reloading ? "animate-spin" : ""}`} />
               {tc("refresh")}
             </Button>
             {canWrite && (
@@ -132,7 +133,7 @@ export function VrfContent({
                 variant="outline"
                 size="sm"
                 onClick={openDelete}
-                disabled={refreshing}
+                disabled={screen.busy}
                 className="text-destructive hover:text-destructive"
               >
                 <Trash2 className="h-4 w-4 mr-2" />
@@ -328,7 +329,9 @@ export function VrfContent({
           </div>
 
           <div className="flex-1 min-h-0 overflow-y-auto">
-            <div className="p-6">
+            {/* One lock for every tab: no control starts another change while a commit or a re-read
+                runs. The dialogs are portals, so an open one is not part of it. */}
+            <fieldset disabled={screen.busy} className="p-6 min-w-0">
               <TabsContent value="settings" className="mt-0">
                 <VrfSettingsTab
                   key={vrf.name}
@@ -336,12 +339,14 @@ export function VrfContent({
                   instances={instances}
                   capabilities={capabilities}
                   canWrite={canWrite}
+                  run={screen.run}
                   onRefresh={onRefresh}
                 />
               </TabsContent>
 
               <TabsContent value="static" className="mt-0">
                 <VrfStaticRoutesTab
+                  key={vrf.name}
                   vrf={vrf}
                   capabilities={capabilities}
                   canWrite={canWrite}
@@ -354,6 +359,7 @@ export function VrfContent({
                   vrf={vrf}
                   capabilities={capabilities}
                   canWrite={canWrite}
+                  run={screen.run}
                   onRefresh={onRefresh}
                 />
               </TabsContent>
@@ -363,6 +369,7 @@ export function VrfContent({
                   vrf={vrf}
                   capabilities={capabilities}
                   canWrite={canWrite}
+                  run={screen.run}
                   onRefresh={onRefresh}
                 />
               </TabsContent>
@@ -372,6 +379,7 @@ export function VrfContent({
                   vrf={vrf}
                   capabilities={capabilities}
                   canWrite={canWrite}
+                  run={screen.run}
                   onRefresh={onRefresh}
                 />
               </TabsContent>
@@ -381,6 +389,7 @@ export function VrfContent({
                   vrf={vrf}
                   capabilities={capabilities}
                   canWrite={canWrite}
+                  run={screen.run}
                   onRefresh={onRefresh}
                 />
               </TabsContent>
@@ -391,6 +400,7 @@ export function VrfContent({
                     vrf={vrf}
                     capabilities={capabilities}
                     canWrite={canWrite}
+                    run={screen.run}
                     onRefresh={onRefresh}
                   />
                 </TabsContent>
@@ -402,6 +412,7 @@ export function VrfContent({
                     vrf={vrf}
                     capabilities={capabilities}
                     canWrite={canWrite}
+                    run={screen.run}
                     onRefresh={onRefresh}
                   />
                 </TabsContent>
@@ -410,6 +421,7 @@ export function VrfContent({
               {optionalTabs.dhcp && (
                 <TabsContent value="dhcp" className="mt-0">
                   <VrfDhcpTab
+                    key={vrf.name}
                     vrf={vrf}
                     canWrite={canWrite}
                     onRefresh={onRefresh}
@@ -420,13 +432,14 @@ export function VrfContent({
               {optionalTabs.dhcpv6 && (
                 <TabsContent value="dhcpv6" className="mt-0">
                   <VrfDhcpv6Tab
+                    key={vrf.name}
                     vrf={vrf}
                     canWrite={canWrite}
                     onRefresh={onRefresh}
                   />
                 </TabsContent>
               )}
-            </div>
+            </fieldset>
           </div>
         </Tabs>
       </div>

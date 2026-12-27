@@ -34,7 +34,7 @@ const GATED: Gated[] = [
   { dir: "network/nat", gate: "NATPageInner", screen: "NATScreen", feature: "NAT", title: "NAT", groups: true, mount: ["void fetchConfig(false);"], deps: "[fetchConfig]", firstLoad: ["loading && !config", LOADING] },
   { dir: "network/nat64", gate: "NAT64Page", screen: "NAT64Screen", feature: "NAT64", title: "NAT64", mount: ["void fetchConfig(false);"], deps: "[fetchConfig]", firstLoad: ["loading && !config", LOADING] },
   { dir: "network/nat66", gate: "NAT66Page", screen: "NAT66Screen", feature: "NAT66", title: "NAT66", groups: true, mount: ["void fetchConfig(false);"], deps: "[fetchConfig]", firstLoad: ["loading && !config", LOADING] },
-  { dir: "network/vrf", gate: "VRFPage", screen: "VRFScreen", feature: "VRF", title: "VRF", mount: ["loadData();"], deps: "[]", firstLoad: ["loading && !config", LOADING] },
+  { dir: "network/vrf", gate: "VRFPage", screen: "VRFScreen", feature: "VRF", title: "VRF", mount: ["loadData();"], deps: "[loadData]", firstLoad: ["loading && !config", LOADING] },
   { dir: "pki", gate: "PKIPageInner", screen: "PKIScreen", feature: "PKI", title: "PKI", mount: ["void loadData(false);"], deps: "[loadData]", firstLoad: ["loading", LOADING] },
   { dir: "service/ipoe-server", gate: "IPoEPageInner", screen: "IPoEServerScreen", feature: "IPOE_SERVER", title: "IPoE Server", mount: ["void loadData(false);"], deps: "[loadData]", firstLoad: ["!config", LOADING_OR_FAILED] },
   { dir: "service/pppoe-server", gate: "PPPoEPageInner", screen: "PPPoEServerScreen", feature: "PPPOE", title: "PPPoE Server", mount: ["void loadData(false);", "void loadSessionLabels();"], deps: "[loadData, loadSessionLabels]", firstLoad: ["!config", LOADING_OR_FAILED] },

@@ -46,7 +46,7 @@ import {
   type RpkiTimerKey,
 } from "@/lib/api/rpki-save-ops";
 import { pkiService } from "@/lib/api/pki";
-import { caughtMessage } from "@/lib/api-error";
+import { answeredRun, caughtMessage } from "@/lib/api-error";
 import { isRefused } from "@/lib/refused-reads";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { RpkiCacheServerModal } from "./RpkiCacheServerModal";
@@ -113,7 +113,10 @@ export function RpkiContent({ scope }: { scope?: RpkiScope }) {
   const [confirmSubject, setConfirmSubject] = useState<RpkiDeleteSubject | null>(null);
 
   // Settings inline-edit
-  const [settingsEditing, setSettingsEditing] = useState(false);
+  // The config the timers edit started from: the save is a diff against it, so a re-read during the
+  // edit does not turn someone else's change into one of this form's.
+  const [settingsOriginal, setSettingsOriginal] = useState<RpkiConfig | null>(null);
+  const settingsEditing = settingsOriginal !== null;
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [timers, setTimers] = useState<RpkiTimerFields>(() => rpkiTimerFields(null));
@@ -231,7 +234,7 @@ export function RpkiContent({ scope }: { scope?: RpkiScope }) {
           confirmLabel: t("deleteAll.title"),
           failedMessage: t("errors.deleteRpki"),
           destructive: true,
-          run: () => service.deleteRpki(),
+          run: answeredRun(() => service.deleteRpki(), t("errors.deleteRpki")),
           onSuccess: () => void reload(),
         }
       : {
@@ -240,7 +243,7 @@ export function RpkiContent({ scope }: { scope?: RpkiScope }) {
           confirmLabel: t("delete.confirm"),
           failedMessage: t("errors.deleteCache"),
           destructive: true,
-          run: () => service.deleteCacheServer(subject.name),
+          run: answeredRun(() => service.deleteCacheServer(subject.name), t("errors.deleteCache")),
           onSuccess: () => void reload(),
         };
 
@@ -253,13 +256,14 @@ export function RpkiContent({ scope }: { scope?: RpkiScope }) {
   // ============================================================================
 
   const startSettingsEdit = () => {
+    if (!config) return;
     setTimers(rpkiTimerFields(config));
     setSettingsError(null);
-    setSettingsEditing(true);
+    setSettingsOriginal(config);
   };
 
   const handleSettingsSave = async () => {
-    if (!config) return;
+    if (!settingsOriginal) return;
     const problem = rpkiTimerProblem(timers, capabilities);
     if (problem) {
       setSettingsError(problemText(problem));
@@ -269,9 +273,9 @@ export function RpkiContent({ scope }: { scope?: RpkiScope }) {
     setSettingsSaving(true);
     setSettingsError(null);
     try {
-      await service.updateGlobalSettings(config, timers);
+      await service.updateGlobalSettings(settingsOriginal, timers);
       await reload();
-      setSettingsEditing(false);
+      setSettingsOriginal(null);
     } catch (err) {
       setSettingsError(caughtMessage(err, t("errors.saveSettings")));
     } finally {
@@ -280,7 +284,7 @@ export function RpkiContent({ scope }: { scope?: RpkiScope }) {
   };
 
   const handleSettingsCancel = () => {
-    setSettingsEditing(false);
+    setSettingsOriginal(null);
     setSettingsError(null);
   };
 

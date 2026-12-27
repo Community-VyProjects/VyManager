@@ -37,7 +37,10 @@
   },
   "validation": {
     "nameRequired": "VRF 名称为必填项",
-    "nameInvalid": "最多使用 {max} 个字母、数字、连字符或下划线。名称不能以数字或接口类型（例如 eth）开头。",
+    "nameTooLong": "名称最多 {max} 个字符",
+    "nameDigit": "名称不能以数字开头",
+    "namePrefix": "名称不能以接口类型 {prefix} 开头",
+    "nameCharacters": "名称只能使用字母、数字、连字符和下划线，并以字母开头",
     "nameReserved": "{name} 是保留名称",
     "nameExists": "VRF“{name}”已存在",
     "tableRequired": "路由表 ID 为必填项",

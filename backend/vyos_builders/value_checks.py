@@ -127,9 +127,9 @@ def vrf_name(label: str, value: str, characters: str | None) -> str:
     """A VRF name the lab `vrf-name` validator takes.
 
     At most 15 characters, not ``lo``, not starting with a digit or an
-    interface-type prefix. ``characters`` is the character class of the
-    version (1.5 takes letters, digits, hyphen and underscore only; 1.4 has no
-    such rule and passes None).
+    interface-type prefix. ``characters`` is the regex the whole name has to
+    match on the version (``vyos_mappers/vrf_names.py``); None where a leaf
+    only names a VRF and the version's validator has no such rule (1.4).
     """
     word(label, value)
     if (

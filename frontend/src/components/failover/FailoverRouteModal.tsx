@@ -254,6 +254,7 @@ export function FailoverRouteModal({
                       className="h-8 text-xs"
                       value={target.vrf}
                       onValueChange={(v) => setTarget({ vrf: v })}
+                      extraOptions={[{ label: tc("default"), value: "default" }]}
                     />
                   </div>
                 )}

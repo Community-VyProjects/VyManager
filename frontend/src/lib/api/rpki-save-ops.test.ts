@@ -290,6 +290,13 @@ describe("service", () => {
     return { service, sent };
   }
 
+  it("a number typed with leading zeros is the number without them", () => {
+    assert.deepEqual(rpkiCacheOps(PLAIN, fields({ port: "03323", preference: " 010" }, PLAIN), V15), []);
+    assert.deepEqual(rpkiCacheOps(PLAIN, fields({ port: "0323" }, PLAIN), V15), [{ op: "set_cache_port", value: "192.0.2.1,323" }]);
+    const stored = { ...config(), expire_interval: 7200 };
+    assert.deepEqual(rpkiTimerOps(stored, { ...rpkiTimerFields(stored), expire_interval: "007200" }), []);
+  });
+
   it("an unchanged form sends nothing", async () => {
     const { service, sent } = stub();
     await service.updateCacheServer(SSH, fields({ sshUsername: " rpki " }, SSH), V15);

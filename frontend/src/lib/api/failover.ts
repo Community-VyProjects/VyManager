@@ -95,7 +95,7 @@ const NO_CHANGES: VyOSResponse = { success: true };
 // API Service
 // ============================================================================
 
-/** Posts one non-empty batch for a route and returns the commit result. */
+/** Posts one non-empty batch for a route; a refused commit throws the device error. */
 type FailoverBatchSender = (destination: string, operations: FailoverBatchOperation[]) => Promise<VyOSResponse>;
 
 const sendGlobalBatch: FailoverBatchSender = async (destination, operations) => {
@@ -134,7 +134,7 @@ export class FailoverService {
    */
   async batchConfigure(destination: string, operations: FailoverBatchOperation[]): Promise<VyOSResponse> {
     if (operations.length === 0) return NO_CHANGES;
-    return throwIfFailed(await this.send(destination, operations));
+    return this.send(destination, operations);
   }
 
   /** Create a route from the form in one batch. */

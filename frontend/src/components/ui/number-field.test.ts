@@ -244,7 +244,7 @@ describe("shared whole-number normalizer", () => {
   // dialogs that pass it as a chip compare key are locked in multi-value-input.test.ts.
   const CALLERS = [
     "router-advert", "openfabric", "high-availability", "tftp-server", "ssh",
-    "pim", "pim6", "nhrp", "vrf", "nat64", "ospf", "ospfv3", "isis", "qos",
+    "pim", "pim6", "nhrp", "vrf", "rpki", "failover", "nat64", "ospf", "ospfv3", "isis", "qos",
     "access-list", "babel", "conntrack-sync", "local-route", "console-server", "dhcpv6-server", "dns-forwarding", "mpls",
     "prefix-list", "snmp", "traffic-engineering", "vpp", "bgp", "mdns",
   ].map((name) => `src/lib/api/${name}-save-ops.ts`).concat("src/lib/api/bgp-ranges.ts");

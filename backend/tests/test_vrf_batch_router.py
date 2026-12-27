@@ -216,7 +216,7 @@ def test_1_4_only_protocol_on_1_4_sets_and_deletes(client, family):
     assert resp.status_code == 200, resp.text
     assert client.executed == [[
         {"op": "set", "path": VRF + [family, "protocol", "table", "route-map", "T-RM"]},
-        {"op": "delete", "path": VRF + [family, "protocol", "kernel", "route-map"]},
+        {"op": "delete", "path": VRF + [family, "protocol", "kernel"]},
     ]]
 
 

@@ -47,7 +47,7 @@
     "deleteDescription": "Delete the whole RPKI configuration of VRF {vrf}?"
   },
   "failover": {
-    "rawTitle": "Failover Raw Config — {vrf}"
+    "rawTitle": "Failover Raw Configuration — {vrf}"
   },
   "schemaEditor": {
     "addListItem": "Add {label}…"

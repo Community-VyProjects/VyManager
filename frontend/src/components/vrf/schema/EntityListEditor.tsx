@@ -139,6 +139,7 @@ export function EntityListEditor({
           <div className="flex items-center gap-2">
             <Input
               className="h-8 w-[180px]"
+              aria-label={st.group(group, "idPlaceholder", group.idPlaceholder)}
               placeholder={st.group(group, "idPlaceholder", group.idPlaceholder)}
               value={newId}
               disabled={busy}

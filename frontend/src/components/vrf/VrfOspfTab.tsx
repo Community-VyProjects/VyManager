@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import { useTranslations } from "next-intl";
 import { VrfInstance, VrfCapabilities, vrfService } from "@/lib/api/vrf";
+import type { ScreenBusy } from "@/components/ui/section-editor";
 import { VrfRawConfig } from "./VrfRawConfig";
 import { OspfContent } from "@/components/ospf/OspfContent";
 
@@ -10,6 +11,8 @@ interface VrfOspfTabProps {
   vrf: VrfInstance;
   capabilities: VrfCapabilities;
   canWrite: boolean;
+  /** The host's commit tracker: the VRF screen is locked while a save runs. */
+  run: ScreenBusy["run"];
   onRefresh: () => Promise<void>;
 }
 
@@ -17,9 +20,9 @@ interface VrfOspfTabProps {
  * `vrf name <vrf> protocols ospf` is the global OSPF tree, so this tab is
  * the OSPF screen with its saves sent below the VRF.
  */
-export function VrfOspfTab({ vrf, capabilities, canWrite, onRefresh }: VrfOspfTabProps) {
+export function VrfOspfTab({ vrf, capabilities, canWrite, run, onRefresh }: VrfOspfTabProps) {
   const t = useTranslations("vrfProtocols");
-  const service = useMemo(() => vrfService.ospf(vrf.name), [vrf.name]);
+  const service = useMemo(() => vrfService.ospf(vrf.name, run), [vrf.name, run]);
   const ospf = vrf.ospf;
 
   return (

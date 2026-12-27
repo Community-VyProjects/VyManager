@@ -11,14 +11,14 @@ const CAPS = {
   instance: {
     name_max_length: 15,
     name_pattern: "[A-Za-z0-9_-]+",
-    reserved_names: ["default", "inet"],
+    reserved_names: ["lo", "default", "inet"],
     reserved_prefixes: ["eth", "br"],
     reserved_tables: [254],
     description_max_length: 255,
   },
   ranges: { table: { min: 100, max: 65535 }, vni: { min: 1, max: 16777214 } },
 } satisfies Pick<VrfCapabilities, "instance" | "ranges">;
-const CAPS14 = { ...CAPS, instance: { ...CAPS.instance, name_pattern: "[^\\s/-][^\\s/]*" } };
+const CAPS14 = { ...CAPS, instance: { ...CAPS.instance, name_pattern: "[A-Za-z0-9_][A-Za-z0-9_.-]*" } };
 
 const ip = { disable_forwarding: false, nht_no_resolve_via_default: false, protocol_route_maps: [] };
 function vrf(over: Partial<VrfInstance>): VrfInstance {
@@ -38,17 +38,25 @@ describe("vrfInstanceProblem", () => {
 
   it("refuses the names the lab refuses", () => {
     assert.equal(key(create({ name: " " })), "nameRequired");
-    for (const name of ["1x", "lo", "eth9", "bridge", "A234567890123456", "a b", "a,b", "it's", "T.x", "T/x"]) {
-      assert.equal(key(create({ name })), "nameInvalid", name);
+    assert.equal(key(create({ name: "A234567890123456" })), "nameTooLong");
+    assert.equal(key(create({ name: "1x" })), "nameDigit");
+    for (const name of ["lo", "inet"]) assert.equal(key(create({ name })), "nameReserved", name);
+    assert.deepEqual(vrfInstanceProblem(null, create({ name: "branch" }), [RED], CAPS), {
+      problem: "namePrefix",
+      params: { prefix: "br" },
+    });
+    // Refused on both versions; the 1.4 commit puts the name into a shell command.
+    for (const name of ["a b", "a,b", "it's", "T/x", "T:x", "x;id", "$(id)", "`id`", "a|b", "a&b", "a\\b", "a\u0001b", "T\u00e9"]) {
+      for (const caps of [CAPS, CAPS14]) assert.equal(key(create({ name }), null, caps), "nameCharacters", name);
     }
-    assert.equal(key(create({ name: "inet" })), "nameReserved");
     assert.equal(key(create({ name: "RED " })), "nameExists");
   });
 
   it("reads the character rule from the device", () => {
     assert.equal(key(create({ name: "T.x" }), null, CAPS14), null);
+    assert.equal(key(create({ name: "T.x" })), "nameCharacters");
     assert.equal(key(create({ name: "-x" })), null);
-    for (const name of ["-x", "T/x"]) assert.equal(key(create({ name }), null, CAPS14), "nameInvalid", name);
+    assert.equal(key(create({ name: "-x" }), null, CAPS14), "nameCharacters");
   });
 
   it("refuses a table or VNI out of range, reserved or taken", () => {
@@ -139,6 +147,21 @@ describe("vrfService batches", () => {
     ]);
   });
 
+  it("runs a VRF's commits through the screen's busy tracker", async () => {
+    const { service, sent } = stub();
+    let running = 0;
+    const run = async <T,>(commit: () => Promise<T>): Promise<T> => {
+      running += 1;
+      return commit();
+    };
+    await service.rpki("RED", run).deleteRpki();
+    await service.failover("RED", run).deleteRoute("10.0.0.0/24");
+    await service.ospf("RED", run).deleteOspf();
+    await service.ospfv3("RED", run).deleteOspfv3();
+    await service.isis("RED", run).deleteIsis();
+    assert.deepEqual([running, sent.length], [5, 5]);
+  });
+
   it("sends the failover save ops below the VRF, the destination after the VRF", async () => {
     const { service, sent } = stub();
     const failover = service.failover("RED");
@@ -204,7 +227,35 @@ describe("the VRF screens", () => {
     assert.doesNotMatch(read("app/network/vrf/page.tsx"), /catch \{|as ApiError/);
   });
 
-  it("start the settings form over for another VRF", () => {
-    assert.match(read("components/vrf/VrfContent.tsx"), /<VrfSettingsTab\n\s*key=\{vrf\.name\}/);
+  it("start every tab over for another VRF", () => {
+    const content = read("components/vrf/VrfContent.tsx");
+    for (const name of ["Settings", "StaticRoutes", "Dhcp", "Dhcpv6"]) {
+      assert.match(content, new RegExp(`<Vrf${name}Tab\\n\\s*key=\\{vrf\\.name\\}`), name);
+    }
+  });
+
+  it("lock every tab and page control while a commit or a re-read runs", () => {
+    const content = read("components/vrf/VrfContent.tsx");
+    const tabs = /<fieldset disabled=\{screen\.busy\}[^>]*>([\s\S]*?)<\/fieldset>/.exec(content)?.[1] ?? "";
+    assert.equal(tabs.match(/<TabsContent\b/g)?.length, 10);
+    assert.equal(content.match(/<TabsContent\b/g)?.length, 10);
+    for (const name of PROTOCOL_TABS) {
+      assert.match(read(`components/vrf/Vrf${name}Tab.tsx`), /vrfService\.\w+\(vrf\.name, run\), \[vrf\.name, run\]\)/, name);
+    }
+    assert.match(read("components/vrf/VrfSettingsTab.tsx"), /await run\(\(\) => vrfService\.updateVrf\(original, form\)\);/);
+    assert.match(read("app/network/vrf/page.tsx"), /const screen = useScreenBusy\(loading\);/);
+  });
+
+  it("diff an edit against what it started from, not against a later read", () => {
+    assert.match(read("components/rpki/RpkiContent.tsx"), /updateGlobalSettings\(settingsOriginal, timers\)/);
+    assert.doesNotMatch(read("components/vrf/schema/SchemaEditor.tsx"), /useMemo/);
+  });
+
+  it("show no confirm failure in the API client's own words", () => {
+    for (const file of [...files.map((f) => `components/vrf/${f}`), "app/network/vrf/page.tsx", "components/rpki/RpkiContent.tsx", "components/failover/FailoverContent.tsx"]) {
+      for (const [, run] of read(file).matchAll(/^\s*run: (?!ScreenBusy)(.*)$/gm)) {
+        assert.match(run, /^answeredRun\(|^\(\) => deleteEntity\(id\)/, file);
+      }
+    }
   });
 });
