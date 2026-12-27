@@ -48,6 +48,7 @@ import { RouteRuleModal } from "@/components/policies/RouteRuleModal";
 import { RouteRuleRow } from "@/components/policies/RouteRuleRow";
 import { RuleReorderBanner } from "@/components/policies/RuleReorderBanner";
 import { PageLoading } from "@/components/layout/PageStates";
+import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
 type ModalKind = "createList" | "editList" | "interfaces" | "createRule" | "editRule";
 
@@ -330,9 +331,9 @@ function RouteScreen({ hasWrite }: { hasWrite: boolean }) {
 
   return (
     <AppLayout>
-      <div className="flex h-full">
+      <SplitPage>
         {/* Left sidebar: the policies */}
-        <div className="w-80 border-r border-border bg-card/50 flex flex-col">
+        <SplitPageSide className="w-80 bg-card/50">
           <div className="p-6 pb-4 shrink-0">
             <div className="flex items-center gap-3 mb-6">
               <div className="h-10 w-10 rounded-lg bg-primary/10 flex items-center justify-center">
@@ -433,10 +434,10 @@ function RouteScreen({ hasWrite }: { hasWrite: boolean }) {
               )}
             </div>
           </ScrollArea>
-        </div>
+        </SplitPageSide>
 
         {/* Main area: the rules of the selected policy */}
-        <div className="flex-1 flex flex-col">
+        <SplitPageContent className="flex flex-col">
           {reloadError !== null && (
             <div className="px-6 pt-4">
               <FormErrorLine message={reloadError} />
@@ -445,10 +446,10 @@ function RouteScreen({ hasWrite }: { hasWrite: boolean }) {
           {selectedListData ? (
             <>
               <div className="p-6 pb-4 border-b border-border">
-                <div className="flex items-center justify-between mb-4">
-                  <div>
-                    <div className="flex items-center gap-3">
-                      <h2 className="text-2xl font-bold text-foreground font-mono">{selectedListData.name}</h2>
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                  <div className="min-w-0 flex-1 basis-48 wrap-anywhere">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <h2 className="text-2xl font-bold text-foreground font-mono min-w-0">{selectedListData.name}</h2>
                       {hasWrite && (
                         <Button
                           variant="ghost"
@@ -465,7 +466,7 @@ function RouteScreen({ hasWrite }: { hasWrite: boolean }) {
                       <p className="text-sm text-muted-foreground mt-1">{selectedListData.description}</p>
                     )}
                   </div>
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-3">
                     {refreshButton}
                     {hasWrite && (
                       <Button
@@ -495,7 +496,7 @@ function RouteScreen({ hasWrite }: { hasWrite: boolean }) {
               <div className="px-6 pt-4 pb-2">
                 <Card className="border-2 border-dashed">
                   <CardContent className="p-4">
-                    <div className="flex items-center justify-between mb-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
                       <div className="flex items-center gap-2">
                         <Network className="h-4 w-4 text-muted-foreground" />
                         <h3 className="font-semibold text-sm">{t("page.appliedInterfaces")}</h3>
@@ -542,7 +543,7 @@ function RouteScreen({ hasWrite }: { hasWrite: boolean }) {
                 />
               )}
 
-              <div className="flex-1 p-6 pt-4 overflow-hidden">
+              <div className="flex-1 min-h-0 p-6 pt-4 overflow-y-auto">
                 {filteredRules.length === 0 ? (
                   <Card>
                     <CardContent className="flex flex-col items-center justify-center py-12">
@@ -614,8 +615,8 @@ function RouteScreen({ hasWrite }: { hasWrite: boolean }) {
               </div>
             </div>
           )}
-        </div>
-      </div>
+        </SplitPageContent>
+      </SplitPage>
 
       {hasWrite && capabilities && modal?.kind === "createList" && (
         <CreateRoutePolicyModal

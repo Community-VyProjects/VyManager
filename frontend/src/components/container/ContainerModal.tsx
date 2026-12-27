@@ -261,9 +261,9 @@ export function ContainerModal({
         </DialogHeader>
 
         <Tabs value={activeTab} onValueChange={setActiveTab} className="mt-1">
-          <TabsList className="w-full justify-start overflow-x-auto flex-nowrap">
+          <TabsList className="w-full justify-start">
             {tabs.map((tab) => (
-              <TabsTrigger key={tab} value={tab} className="text-xs shrink-0">
+              <TabsTrigger key={tab} value={tab} className="text-xs">
                 {t(`modal.tabs.${tab}`)}
               </TabsTrigger>
             ))}

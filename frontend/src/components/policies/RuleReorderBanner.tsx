@@ -20,15 +20,15 @@ export function RuleReorderBanner({ count, saving, error, onSave, onCancel }: Ru
   const t = useTranslations("common");
   return (
     <div className="bg-blue-500/10 border-y border-blue-500/20 px-6 py-3 space-y-2">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <AlertCircle className="h-5 w-5 text-blue-500" />
-          <div>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div className="flex min-w-0 flex-1 basis-48 wrap-anywhere items-center gap-3">
+          <AlertCircle className="h-5 w-5 shrink-0 text-blue-500" />
+          <div className="min-w-0">
             <p className="text-sm font-medium text-foreground">{t("ruleReorder.title")}</p>
             <p className="text-xs text-muted-foreground">{t("ruleReorder.renumbered", { count })}</p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" size="sm" onClick={onCancel} disabled={saving}>
             <X className="h-4 w-4 mr-2" />
             {t("cancel")}

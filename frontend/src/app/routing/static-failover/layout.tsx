@@ -12,6 +12,7 @@ import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 import { useNavTitle } from "@/i18n/nav-title";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
 type RouteType = "static" | "failover";
 
@@ -38,9 +39,9 @@ function StaticFailoverTabs({ canRead, children }: Pick<Granted, "canRead"> & { 
 
   return (
     <AppLayout>
-      <div className="flex h-full">
+      <SplitPage>
         {/* Left Sidebar - Route Type Selector */}
-        <div className="w-80 border-r border-border bg-card flex flex-col h-full">
+        <SplitPageSide className="w-80 bg-card">
           <div className="p-6 pb-4">
             <div className="flex items-center gap-3 mb-2">
               <MapPin className="h-6 w-6 text-primary" />
@@ -56,7 +57,7 @@ function StaticFailoverTabs({ canRead, children }: Pick<Granted, "canRead"> & { 
           <Separator />
 
           {/* Route Type List */}
-          <ScrollArea className="flex-1 px-3">
+          <ScrollArea className="flex-1 px-3 min-h-0">
             <div className="space-y-1 py-3">
               {routes.map((route) => {
                 const Icon = route.icon;
@@ -104,14 +105,14 @@ function StaticFailoverTabs({ canRead, children }: Pick<Granted, "canRead"> & { 
               })}
             </div>
           </ScrollArea>
-        </div>
+        </SplitPageSide>
 
         {/* Main Content Area */}
-        <div className="flex-1">
+        <SplitPageContent>
           {/* A tab mounts only when the user may read it; until the redirect lands there is nothing to show. */}
           {onReadableTab ? children : <PageLoading />}
-        </div>
-      </div>
+        </SplitPageContent>
+      </SplitPage>
     </AppLayout>
   );
 }

@@ -295,13 +295,13 @@ function L2TPScreen({ hasWrite }: { hasWrite: boolean }) {
       <div className="flex flex-col h-full overflow-hidden">
         {/* Header */}
         <div className="p-6 border-b bg-background">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-4">
-              <div className="p-3 rounded-xl bg-primary/10">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 flex-1 basis-72 wrap-anywhere flex items-center gap-4">
+              <div className="shrink-0 p-3 rounded-xl bg-primary/10">
                 <Lock className="h-8 w-8 text-primary" />
               </div>
-              <div>
-                <div className="flex items-center gap-2">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
                   <h1 className="text-2xl font-bold">{t("page.title")}</h1>
                   {config.configured ? (
                     <Badge variant="secondary" className="bg-green-500/10 text-green-600">{t("page.configured")}</Badge>
@@ -312,7 +312,7 @@ function L2TPScreen({ hasWrite }: { hasWrite: boolean }) {
                 <p className="text-muted-foreground">{t("page.subtitle")}</p>
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {hasWrite && config.configured && (
                 <Button
                   variant="outline"
@@ -397,7 +397,7 @@ function L2TPScreen({ hasWrite }: { hasWrite: boolean }) {
                   <div className="grid grid-cols-2 gap-6">
                     {/* General Settings Card */}
                     <Card className="p-4 space-y-3">
-                      <div className="flex items-center justify-between">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
                         <h4 className="text-sm font-medium">{t("general.title")}</h4>
                         {hasWrite && (
                           <Button variant="ghost" size="sm" onClick={() => openModal("general", setShowGeneralModal)} disabled={writeBusy}>
@@ -421,10 +421,10 @@ function L2TPScreen({ hasWrite }: { hasWrite: boolean }) {
 
                     {/* IPsec Settings Card */}
                     <Card className="p-4 space-y-3">
-                      <div className="flex items-center justify-between">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
                         <h4 className="text-sm font-medium">{t("ipsec.title")}</h4>
                         {hasWrite && (
-                          <div className="flex items-center gap-1">
+                          <div className="flex flex-wrap items-center gap-1">
                             {ipsec.configured && (
                               <Button
                                 variant="ghost"
@@ -459,7 +459,7 @@ function L2TPScreen({ hasWrite }: { hasWrite: boolean }) {
 
                     {/* PPP Options Card */}
                     <Card className="p-4 space-y-3">
-                      <div className="flex items-center justify-between">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
                         <h4 className="text-sm font-medium">{t("ppp.title")}</h4>
                         {hasWrite && (
                           <Button variant="ghost" size="sm" onClick={() => openModal("pppOptions", setShowPPPModal)} disabled={writeBusy}>
@@ -480,7 +480,7 @@ function L2TPScreen({ hasWrite }: { hasWrite: boolean }) {
 
                     {/* Advanced Settings Card */}
                     <Card className="p-4 space-y-3">
-                      <div className="flex items-center justify-between">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
                         <h4 className="text-sm font-medium">{t("advanced.title")}</h4>
                         {hasWrite && (
                           <Button variant="ghost" size="sm" onClick={() => openModal("advanced", setShowAdvancedModal)} disabled={writeBusy}>
@@ -505,7 +505,7 @@ function L2TPScreen({ hasWrite }: { hasWrite: boolean }) {
 
                 {/* Local Users Tab */}
                 <TabsContent value="users" className="mt-0">
-                  <div className="flex items-center justify-between mb-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                     <h3 className="font-semibold">{t("page.localUsers")}</h3>
                     {hasWrite && (
                       <Button size="sm" onClick={() => { setEditingUser(null); openModal("localUser", setShowUserModal); }} disabled={writeBusy}>
@@ -566,7 +566,7 @@ function L2TPScreen({ hasWrite }: { hasWrite: boolean }) {
                 {/* RADIUS Tab */}
                 <TabsContent value="radius" className="mt-0">
                   <div className="mb-6">
-                    <div className="flex items-center justify-between mb-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                       <h3 className="font-semibold">{t("radiusSettings.title")}</h3>
                       {hasWrite && (
                         <Button variant="outline" size="sm" onClick={() => openModal("radiusSettings", setShowRadiusSettingsModal)} disabled={writeBusy}>
@@ -599,7 +599,7 @@ function L2TPScreen({ hasWrite }: { hasWrite: boolean }) {
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between mb-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                     <h3 className="font-semibold">{t("page.radiusServers")}</h3>
                     {hasWrite && (
                       <Button size="sm" onClick={() => { setEditingRadiusServer(null); openModal("radiusServer", setShowRadiusServerModal); }} disabled={writeBusy}>
@@ -660,7 +660,7 @@ function L2TPScreen({ hasWrite }: { hasWrite: boolean }) {
 
                 {/* IP Pools Tab */}
                 <TabsContent value="pools" className="mt-0">
-                  <div className="flex items-center justify-between mb-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                     <h3 className="font-semibold">{t("page.ipv4PoolsTitle")}</h3>
                     {hasWrite && (
                       <Button size="sm" onClick={() => { setEditingIPPool(null); openModal("ipPool", setShowIPPoolModal); }} disabled={writeBusy}>
@@ -713,7 +713,7 @@ function L2TPScreen({ hasWrite }: { hasWrite: boolean }) {
 
                 {/* IPv6 Pools Tab */}
                 <TabsContent value="ipv6pools" className="mt-0">
-                  <div className="flex items-center justify-between mb-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                     <h3 className="font-semibold">{t("page.ipv6PoolsTitle")}</h3>
                     {hasWrite && (
                       <Button size="sm" onClick={() => { setEditingIPv6Pool(null); openModal("ipv6Pool", setShowIPv6PoolModal); }} disabled={writeBusy}>
@@ -779,7 +779,7 @@ function L2TPScreen({ hasWrite }: { hasWrite: boolean }) {
 
                 {/* Authentication Tab */}
                 <TabsContent value="auth" className="mt-0">
-                  <div className="flex items-center justify-between mb-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                     <h3 className="font-semibold">{t("auth.title")}</h3>
                     {hasWrite && (
                       <Button size="sm" onClick={() => openModal("auth", setShowAuthModal)} disabled={writeBusy}>

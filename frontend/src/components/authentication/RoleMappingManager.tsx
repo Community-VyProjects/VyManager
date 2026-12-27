@@ -457,9 +457,9 @@ export function RoleMappingManager({
           <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-[16rem_1fr] gap-5">
-          {/* Left: groups */}
-          <div className="rounded-lg border border-border">
+        <div className="flex flex-wrap gap-5">
+          {/* Left: groups. The detail goes below it when the section has no room for both. */}
+          <div className="w-64 max-w-full flex-none rounded-lg border border-border">
             <div className="flex items-center justify-between px-3 py-2 border-b border-border">
               <span className="text-sm font-semibold">{t("roleMapping.groups")}</span>
               <Button
@@ -515,7 +515,7 @@ export function RoleMappingManager({
           </div>
 
           {/* Right: group detail */}
-          <div className="rounded-lg border border-border p-4 min-h-[20rem]">
+          <div className="min-w-0 flex-1 basis-80 rounded-lg border border-border p-4 min-h-[20rem]">
             {!selectedGroup ? (
               <div className="flex flex-col items-center justify-center h-full text-center py-16 text-muted-foreground">
                 <Users className="h-10 w-10 mb-3" />
@@ -523,9 +523,9 @@ export function RoleMappingManager({
               </div>
             ) : (
               <div className="space-y-5">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-lg font-semibold flex items-center gap-2">
-                    <Users className="h-4 w-4 text-muted-foreground" />
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h3 className="min-w-0 flex-1 basis-48 wrap-anywhere text-lg font-semibold flex items-center gap-2">
+                    <Users className="h-4 w-4 shrink-0 text-muted-foreground" />
                     {selectedGroup}
                   </h3>
                   <Button
@@ -593,9 +593,9 @@ export function RoleMappingManager({
                       </div>
                     )}
                     {selected.length > 0 && (
-                      <div className="flex items-center gap-2 rounded-lg bg-muted px-3 py-2 text-sm">
+                      <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted px-3 py-2 text-sm">
                         <span className="font-medium">{t("roleMapping.selectedCount", { count: selected.length })}</span>
-                        <div className="ml-auto flex items-center gap-2">
+                        <div className="ml-auto flex flex-wrap items-center gap-2">
                           <Button
                             size="sm"
                             variant="outline"
@@ -636,7 +636,7 @@ export function RoleMappingManager({
                           const target = targetName(m);
                           return (
                             <div key={m.id} className="flex items-center justify-between gap-3 px-3 py-2">
-                              <div className="flex items-center gap-2 text-sm flex-wrap">
+                              <div className="flex min-w-0 items-center gap-2 text-sm flex-wrap wrap-anywhere">
                                 <Checkbox
                                   checked={selected.includes(m.id)}
                                   onCheckedChange={() => toggleGrantSel(m.id)}
@@ -645,12 +645,12 @@ export function RoleMappingManager({
                                 />
                                 {m.siteId ? (
                                   <span className="inline-flex items-center gap-1.5 rounded-md bg-blue-500/10 text-blue-600 dark:text-blue-400 px-2 py-0.5 font-medium">
-                                    <Building2 className="h-3.5 w-3.5" />
+                                    <Building2 className="h-3.5 w-3.5 shrink-0" />
                                     {label ?? dash}
                                   </span>
                                 ) : (
                                   <span className="inline-flex items-center gap-1.5 rounded-md bg-muted px-2 py-0.5 font-medium">
-                                    <Server className="h-3.5 w-3.5" />
+                                    <Server className="h-3.5 w-3.5 shrink-0" />
                                     {label ?? dash}
                                   </span>
                                 )}

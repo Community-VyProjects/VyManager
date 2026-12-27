@@ -79,6 +79,7 @@ import { ColumnToggleButton } from "@/components/firewall/ColumnToggleButton";
 import { isActionOption, useBridgeProblemText, useChainLabel } from "@/components/firewall/bridge-firewall-form";
 import { useColumnVisibility, type ColumnDef } from "@/hooks/useColumnVisibility";
 import { PageLoading } from "@/components/layout/PageStates";
+import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
 const BRIDGE_COLUMNS: ColumnDef[] = [
   { id: "source",          label: "Source" },
@@ -523,9 +524,9 @@ function BridgeFirewallScreen({ hasWrite }: { hasWrite: boolean }) {
 
   return (
     <AppLayout>
-      <div className="flex h-full">
+      <SplitPage>
         {/* Sidebar */}
-        <div className="w-72 border-r border-border bg-card/50 flex flex-col h-full">
+        <SplitPageSide className="w-72 bg-card/50">
           <div className="p-6 pb-4 flex flex-col min-h-0 flex-1">
             <div className="flex items-center gap-3 mb-6">
               <div className="h-10 w-10 rounded-lg bg-primary/10 flex items-center justify-center">
@@ -633,16 +634,16 @@ function BridgeFirewallScreen({ hasWrite }: { hasWrite: boolean }) {
               </div>
             </ScrollArea>
           </div>
-        </div>
+        </SplitPageSide>
 
         {/* Main Content */}
-        <div className="flex-1 flex flex-col overflow-hidden">
+        <SplitPageContent className="flex flex-col overflow-hidden">
 
           {/* Header */}
           <div className="border-b border-border bg-card/50 px-6 py-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <div className="flex items-center gap-2 text-sm text-muted-foreground mb-1">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0 flex-1 basis-48 wrap-anywhere">
+                <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground mb-1">
                   <span>{t("page.breadcrumbFirewall")}</span>
                   <ChevronRight className="h-4 w-4" />
                   <span>{t("page.breadcrumbBridge")}</span>
@@ -658,7 +659,7 @@ function BridgeFirewallScreen({ hasWrite }: { hasWrite: boolean }) {
                   {t("page.chainTitle", { chain: chainLabel(selectedChain) })}
                 </h2>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Button
                   variant="outline"
                   size="icon"
@@ -701,7 +702,7 @@ function BridgeFirewallScreen({ hasWrite }: { hasWrite: boolean }) {
 
             {/* Search and chain settings */}
             <div className="flex flex-wrap items-center gap-4 mt-4">
-              <div className="relative flex-1 max-w-md">
+              <div className="relative flex-1 basis-48 max-w-md">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 <Input
                   placeholder={t("page.searchPlaceholder")}
@@ -843,8 +844,8 @@ function BridgeFirewallScreen({ hasWrite }: { hasWrite: boolean }) {
               </div>
             </DndContext>
           </div>
-        </div>
-      </div>
+        </SplitPageContent>
+      </SplitPage>
 
       {reorderPending && hasWrite && (
         <FirewallReorderBanner
