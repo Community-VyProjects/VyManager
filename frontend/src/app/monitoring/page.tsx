@@ -39,6 +39,7 @@ import { TrafficTable } from "@/components/monitoring/TrafficTable";
 import { LogTable } from "@/components/monitoring/LogTable";
 import { FilterBuilderModal } from "@/components/monitoring/FilterBuilderModal";
 import { SSHNotConfigured } from "@/components/console/SSHNotConfigured";
+import { answeredMessage } from "@/lib/api-error";
 import { cn } from "@/lib/utils";
 
 // Commands that use the parsed table views
@@ -59,8 +60,9 @@ function getTableView(command: string): TableView | null {
   return TABLE_COMMANDS[command as keyof typeof TABLE_COMMANDS] ?? null;
 }
 
-function MonitoringScreen() {
+function MonitoringScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("monitoring");
+  const tc = useTranslations("common");
   const searchParams = useSearchParams();
   const [session, setSession] = useState<ActiveSession | null>(null);
   const [sshStatus, setSSHStatus] = useState<MonitoringStatus | null>(null);
@@ -110,9 +112,7 @@ function MonitoringScreen() {
           setSelectedCommand(commandsData.commands[0].name);
         }
       } catch (err: unknown) {
-        const message =
-          err instanceof Error ? err.message : t("page.loadFailed");
-        setLoadError(message);
+        setLoadError(answeredMessage(err, t("page.loadFailed")));
       } finally {
         setLoading(false);
       }
@@ -125,6 +125,8 @@ function MonitoringScreen() {
     setSessionKey((k) => k + 1);
     setActiveCommand(command);
     setActiveParams(params);
+    // The tables start over: the last run's lines are not this one's.
+    clear();
     start(command, params);
   };
 
@@ -205,7 +207,10 @@ function MonitoringScreen() {
             <Activity className="h-6 w-6 text-primary" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold">{t("page.title")}</h1>
+            <h1 className="text-2xl font-bold flex flex-wrap items-center gap-2">
+              {t("page.title")}
+              {!hasWrite && <Badge variant="secondary">{tc("readOnly")}</Badge>}
+            </h1>
             <p className="text-sm text-muted-foreground">
               {t("page.subtitle")}
             </p>
@@ -240,7 +245,7 @@ function MonitoringScreen() {
           </Card>
         ) : !sshStatus?.configured ? (
           <SSHNotConfigured />
-        ) : (
+        ) : hasWrite && (
           <>
             {/* Command Controls */}
             <Card>
@@ -318,28 +323,26 @@ function MonitoringScreen() {
                     </Button>
                   )}
 
-                  {/* Live status indicator */}
-                  {(isRunning || statusLabel) && (
+                  {/* Live status, and why a run failed */}
+                  {(isRunning || error) && (
                     <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                      <div
-                        className={cn(
-                          "h-2 w-2 rounded-full",
-                          isRunning && status === "running"
-                            ? "bg-green-500 animate-pulse"
-                            : isRunning
-                            ? "bg-yellow-500 animate-pulse"
-                            : "bg-gray-400"
-                        )}
-                      />
-                      <span>{statusLabel}</span>
-                      {statusMessage && (
-                        <span className="text-muted-foreground/70 truncate max-w-[200px]">
-                          — {statusMessage}
-                        </span>
+                      {isRunning && (
+                        <>
+                          <div
+                            className={cn(
+                              "h-2 w-2 rounded-full animate-pulse",
+                              status === "running" ? "bg-green-500" : "bg-yellow-500"
+                            )}
+                          />
+                          <span>{statusLabel}</span>
+                          {statusMessage && (
+                            <span className="text-muted-foreground/70 truncate max-w-[200px]">
+                              — {statusMessage}
+                            </span>
+                          )}
+                        </>
                       )}
-                      {error && (
-                        <span className="text-destructive">— {error}</span>
-                      )}
+                      {error && <span className="text-destructive">{error}</span>}
                     </div>
                   )}
                 </div>
@@ -467,7 +470,7 @@ function MonitoringPageInner() {
   const navTitle = useNavTitle();
   return (
     <ReadGate feature={FeatureGroup.MONITORING} page={navTitle("Monitoring")}>
-      <MonitoringScreen />
+      {({ hasWrite }) => <MonitoringScreen hasWrite={hasWrite} />}
     </ReadGate>
   );
 }

@@ -9,11 +9,13 @@ import { FeatureGroup } from "@/lib/api/user-management";
 import { RebootModal } from "@/components/system/RebootModal";
 import { PoweroffModal } from "@/components/system/PoweroffModal";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Power, PowerOff, Settings as SettingsIcon } from "lucide-react";
 
-function SettingsScreen() {
+function SettingsScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("settings");
+  const tc = useTranslations("common");
   const [rebootModalOpen, setRebootModalOpen] = useState(false);
   const [poweroffModalOpen, setPoweroffModalOpen] = useState(false);
 
@@ -32,9 +34,10 @@ function SettingsScreen() {
       <div className="p-8 space-y-6">
         {/* Header */}
         <div>
-          <h1 className="text-3xl font-bold flex items-center gap-2">
+          <h1 className="text-3xl font-bold flex flex-wrap items-center gap-2">
             <SettingsIcon className="h-8 w-8" />
             {t("title")}
+            {!hasWrite && <Badge variant="secondary">{tc("readOnly")}</Badge>}
           </h1>
           <p className="text-muted-foreground mt-2">
             {t("description")}
@@ -56,16 +59,18 @@ function SettingsScreen() {
                   {t("rebootDescription")}
                 </CardDescription>
               </CardHeader>
-              <CardContent>
-                <Button
-                  variant="outline"
-                  className="w-full"
-                  onClick={() => setRebootModalOpen(true)}
-                >
-                  <Power className="h-4 w-4 mr-2" />
-                  {t("scheduleReboot")}
-                </Button>
-              </CardContent>
+              {hasWrite && (
+                <CardContent>
+                  <Button
+                    variant="outline"
+                    className="w-full"
+                    onClick={() => setRebootModalOpen(true)}
+                  >
+                    <Power className="h-4 w-4 mr-2" />
+                    {t("scheduleReboot")}
+                  </Button>
+                </CardContent>
+              )}
             </Card>
 
             {/* Poweroff Card */}
@@ -79,16 +84,18 @@ function SettingsScreen() {
                   {t("poweroffDescription")}
                 </CardDescription>
               </CardHeader>
-              <CardContent>
-                <Button
-                  variant="outline"
-                  className="w-full"
-                  onClick={() => setPoweroffModalOpen(true)}
-                >
-                  <PowerOff className="h-4 w-4 mr-2" />
-                  {t("schedulePoweroff")}
-                </Button>
-              </CardContent>
+              {hasWrite && (
+                <CardContent>
+                  <Button
+                    variant="outline"
+                    className="w-full"
+                    onClick={() => setPoweroffModalOpen(true)}
+                  >
+                    <PowerOff className="h-4 w-4 mr-2" />
+                    {t("schedulePoweroff")}
+                  </Button>
+                </CardContent>
+              )}
             </Card>
           </div>
         </div>
@@ -114,7 +121,7 @@ export default function SettingsPage() {
   const navTitle = useNavTitle();
   return (
     <ReadGate feature={FeatureGroup.POWER} page={navTitle("Settings")}>
-      <SettingsScreen />
+      {({ hasWrite }) => <SettingsScreen hasWrite={hasWrite} />}
     </ReadGate>
   );
 }

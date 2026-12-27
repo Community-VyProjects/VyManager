@@ -8,12 +8,14 @@ import { ReadGate } from "@/components/layout/ReadGate";
 import { useNavTitle } from "@/i18n/nav-title";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { Card, CardContent } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AlertCircle, RefreshCw, Terminal } from "lucide-react";
 import { consoleService, type ConsoleStatus } from "@/lib/api/console";
 import { ConsoleTerminal } from "@/components/console/ConsoleTerminal";
 import { SSHNotConfigured } from "@/components/console/SSHNotConfigured";
 import type { ConsoleStatus as WsStatus } from "@/hooks/useConsoleWebSocket";
+import { answeredMessage } from "@/lib/api-error";
 import { cn } from "@/lib/utils";
 
 const STATUS_COLORS: Record<WsStatus, string> = {
@@ -30,7 +32,7 @@ const STATUS_LABEL_KEYS = {
   error: "status.error",
 } as const satisfies Record<WsStatus, string>;
 
-function ConsoleScreen() {
+function ConsoleScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("console");
   const tc = useTranslations("common");
   const [sshStatus, setSshStatus] = useState<ConsoleStatus | null>(null);
@@ -61,8 +63,7 @@ function ConsoleScreen() {
         const data = await consoleService.getStatus();
         setSshStatus(data);
       } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : t("loadFailed");
-        setLoadError(msg);
+        setLoadError(answeredMessage(err, t("loadFailed")));
       } finally {
         setLoading(false);
       }
@@ -89,7 +90,10 @@ function ConsoleScreen() {
               <Terminal className="h-5 w-5 text-primary" />
             </div>
             <div>
-              <h1 className="text-xl font-semibold">{t("title")}</h1>
+              <h1 className="text-xl font-semibold flex flex-wrap items-center gap-2">
+                {t("title")}
+                {!hasWrite && <Badge variant="secondary">{tc("readOnly")}</Badge>}
+              </h1>
               <p className="text-sm text-muted-foreground">
                 {t("subtitle")}
               </p>
@@ -98,7 +102,7 @@ function ConsoleScreen() {
 
           <div className="flex items-center gap-3">
             {/* Connection status indicator */}
-            {sshStatus?.configured && (
+            {hasWrite && sshStatus?.configured && (
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <span
                   className={cn("h-2 w-2 rounded-full", STATUS_COLORS[wsStatus])}
@@ -108,7 +112,7 @@ function ConsoleScreen() {
             )}
 
             {/* Reconnect / Disconnect buttons */}
-            {sshStatus?.configured && (
+            {hasWrite && sshStatus?.configured && (
               wsStatus === "disconnected" || wsStatus === "error" ? (
                 <Button size="sm" onClick={handleReconnect} variant="outline">
                   <RefreshCw className="h-4 w-4 mr-2" />
@@ -138,7 +142,7 @@ function ConsoleScreen() {
           </Card>
         ) : !sshStatus?.configured ? (
           <SSHNotConfigured />
-        ) : (
+        ) : hasWrite && (
           <>
             {/* WebSocket error banner — only when not currently connected */}
             {wsError && wsStatus !== "connected" && (
@@ -170,7 +174,7 @@ export default function ConsolePage() {
   const navTitle = useNavTitle();
   return (
     <ReadGate feature={FeatureGroup.SSH_CONSOLE} page={navTitle("Console")}>
-      <ConsoleScreen />
+      {({ hasWrite }) => <ConsoleScreen hasWrite={hasWrite} />}
     </ReadGate>
   );
 }
