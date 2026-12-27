@@ -165,6 +165,7 @@
     "pdAddressRange": "The address of {name} in prefix delegation {id} must be a whole number from {min} to {max}.",
     "pdSlaIdRange": "The SLA ID of {name} in prefix delegation {id} must be a whole number from {min} to {max}.",
     "pdSlaIdDuplicate": "SLA ID {sla} is used twice in prefix delegation {id}.",
+    "pdSlaIdPosition": "{name} has no SLA ID in prefix delegation {id} and counts as {sla}, which another interface uses. Set an SLA ID for it.",
     "ipAdjustMssInvalid": "IPv4 adjust MSS must be a whole number from {min} to {max} or {keywords}.",
     "ipv6AdjustMssInvalid": "IPv6 adjust MSS must be a whole number from {min} to {max} or {keywords}.",
     "eui64Invalid": "{value} is not an IPv6 /64 prefix.",

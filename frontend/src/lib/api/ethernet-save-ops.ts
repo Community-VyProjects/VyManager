@@ -962,6 +962,7 @@ export type EthernetProblemKey =
   | "pdAddressRange"
   | "pdSlaIdRange"
   | "pdSlaIdDuplicate"
+  | "pdSlaIdPosition"
   | "ipAdjustMssInvalid"
   | "ipv6AdjustMssInvalid"
   | "eui64Invalid"
@@ -1015,12 +1016,14 @@ function setMtu(mtu: string | null | undefined): number | null {
 /**
  * The SLA id two delegated interfaces of one prefix delegation share, or null.
  * The device counts an interface without one as its position among them in
- * name order (`dum97` before `dum100`), starting at 0.
+ * name order (`dum97` before `dum100`), starting at 0; `unset` names that one.
  */
-function repeatedSlaId(interfaces: readonly { name: string; sla_id: string }[]): string | null {
+function repeatedSlaId(interfaces: readonly { name: string; sla_id: string }[]): { sla: string; unset?: string } | null {
   const byName = [...interfaces].sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }));
   const ids = byName.map((i, position) => wholeText(i.sla_id) || String(position));
-  return ids.find((id, n) => ids.indexOf(id) !== n) ?? null;
+  const sla = ids.find((id, n) => ids.indexOf(id) !== n);
+  if (sla === undefined) return null;
+  return { sla, unset: byName.find((i, n) => ids[n] === sla && !i.sla_id)?.name };
 }
 
 /**
@@ -1121,7 +1124,8 @@ export function subProblem(
       }
     }
     const repeated = rules.pdSlaIdUnique === false ? null : repeatedSlaId(p.interfaces);
-    if (repeated) return problem("pdSlaIdDuplicate", "dhcp", { id: p.id, sla: repeated });
+    if (repeated?.unset) return problem("pdSlaIdPosition", "dhcp", { id: p.id, sla: repeated.sla, name: repeated.unset });
+    if (repeated) return problem("pdSlaIdDuplicate", "dhcp", { id: p.id, sla: repeated.sla });
   }
 
   // Mirror / redirect

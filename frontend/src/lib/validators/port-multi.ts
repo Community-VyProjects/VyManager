@@ -10,10 +10,13 @@ export function isPortOrRange(value: string): boolean {
   return parts.length === 1 || Number(parts[0]) <= Number(parts[1]);
 }
 
-/** The shape of every service name in the labs' `/etc/services` (`http`, `ftp-data`): lowercase letters, digits and `-`. */
+/** A service name or alias from `/etc/services` (`http`, `krb_prop`): a letter, then letters, digits, `-` and `_`. */
 export function isServiceName(value: string): boolean {
-  return /^(?=[a-z0-9-]*[a-z])[a-z0-9][a-z0-9-]*$/.test(value);
+  return /^[A-Za-z][\w-]*$/.test(value);
 }
+
+/** The shape of every service name proper in the labs' `/etc/services`; the `port-range` validator takes no alias. */
+const LISTED_SERVICE = /^(?=[a-z0-9-]*[a-z])[a-z0-9][a-z0-9-]*$/;
 
 /**
  * A value the lab `port-range` validator takes: a port with any leading zeros (`080`), an `a-b` range
@@ -22,7 +25,7 @@ export function isServiceName(value: string): boolean {
 export function isPortRangeValue(value: string): boolean {
   if (/^\d+$/.test(value)) return inRange(wholeText(value), PORT_RANGE);
   const [, from, to] = /^(\d{1,5})-(\d{1,5})$/.exec(value) ?? [];
-  if (from === undefined) return isServiceName(value);
+  if (from === undefined) return LISTED_SERVICE.test(value);
   return inRange(from, PORT_RANGE) && inRange(to, PORT_RANGE) && Number(from) <= Number(to);
 }
 

@@ -165,6 +165,7 @@
     "pdAddressRange": "前缀委派 {id} 中 {name} 的地址必须是 {min} 到 {max} 之间的整数。",
     "pdSlaIdRange": "前缀委派 {id} 中 {name} 的 SLA ID 必须是 {min} 到 {max} 之间的整数。",
     "pdSlaIdDuplicate": "SLA ID {sla} 在前缀委派 {id} 中被使用了两次。",
+    "pdSlaIdPosition": "{name} 在前缀委派 {id} 中没有 SLA ID，按 {sla} 计算，而另一个接口已使用该值。请为其设置 SLA ID。",
     "ipAdjustMssInvalid": "IPv4 调整 MSS 必须是 {min} 到 {max} 之间的整数或 {keywords}。",
     "ipv6AdjustMssInvalid": "IPv6 调整 MSS 必须是 {min} 到 {max} 之间的整数或 {keywords}。",
     "eui64Invalid": "{value} 不是 IPv6 /64 前缀。",
