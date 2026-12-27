@@ -206,9 +206,9 @@ export function EntityListEditor({
           vrfName={vrfName}
           sections={group.schema}
           scope={groupScope(group)}
-          rawConfig={entities[editId]}
+          rawConfig={Object.hasOwn(entities, editId) ? entities[editId] : undefined}
           contextArgs={[...contextArgs, editId]}
-          createOp={editId in entities ? undefined : group.createOp}
+          createOp={Object.hasOwn(entities, editId) ? undefined : group.createOp}
           canWrite={canWrite}
           onSaved={onRefresh}
         />

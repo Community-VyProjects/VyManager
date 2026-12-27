@@ -34,13 +34,17 @@
     "settingsTitle": "DHCP 服务器设置 — {vrf}",
     "rawTitle": "DHCP 服务器原始配置 — {vrf}",
     "configure": "配置 DHCP",
-    "server": "DHCP 服务器"
+    "server": "DHCP 服务器",
+    "delete": "删除 DHCP 服务器",
+    "deleteDescription": "删除 VRF {vrf} 的全部 DHCP 服务器配置？"
   },
   "dhcpv6": {
     "settingsTitle": "DHCPv6 服务器设置 — {vrf}",
     "rawTitle": "DHCPv6 服务器原始配置 — {vrf}",
     "configure": "配置 DHCPv6",
-    "server": "DHCPv6 服务器"
+    "server": "DHCPv6 服务器",
+    "delete": "删除 DHCPv6 服务器",
+    "deleteDescription": "删除 VRF {vrf} 的全部 DHCPv6 服务器配置？"
   },
   "rpki": {
     "rawTitle": "RPKI 原始配置 — {vrf}",

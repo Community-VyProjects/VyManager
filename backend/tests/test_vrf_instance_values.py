@@ -200,6 +200,8 @@ def test_no_packed_value_raises_anything_but_a_value_error(version):
 
 
 @pytest.mark.parametrize("op, value, tail", [
+    ("vrf_dhcp", "", ["dhcp-server"]),
+    ("vrf_dhcpv6", "", ["dhcpv6-server"]),
     ("vrf_dhcp_shared_network", "LAN", []),
     ("vrf_dhcp_subnet", "LAN,10.0.0.0/24", ["10.0.0.0/24"]),
     ("vrf_dhcp_subnet_range", "LAN,10.0.0.0/24,R1", ["R1"]),
@@ -212,6 +214,6 @@ def test_no_packed_value_raises_anything_but_a_value_error(version):
     ("vrf_dhcpv6_subnet_pd_prefix", "LAN,2001:db8::/64,2001:db8:1::", ["2001:db8:1::"]),
 ])  # fmt: skip
 def test_every_dhcp_entity_the_vrf_tab_adds_can_be_created_alone(op, value, tail):
-    paths = _run("1.5", f"set_{op}", f"T-V,{value}")
+    paths = _run("1.5", f"set_{op}", f"T-V,{value}".rstrip(","))
     assert len(paths) == 1 and paths[0][:4] == ["vrf", "name", "T-V", "service"]
     assert paths[0][-1:] == (tail or ["LAN"])

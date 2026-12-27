@@ -64,8 +64,17 @@ describe("VRF schema entity create", () => {
       { op: "set_vrf_dhcp_subnet", value: "BLUE,LAN,10.0.0.0/24" },
     ]);
     assert.deepEqual(schemaCreateOps(undefined, SUBNET_ID), []);
-    const editor = readFileSync(new URL("../../components/vrf/schema/EntityListEditor.tsx", import.meta.url), "utf8");
-    assert.match(editor, /createOp=\{editId in entities \? undefined : group\.createOp\}/);
+  });
+
+  it("tells every editor whether its subject is on the device", () => {
+    const read = (file: string) => readFileSync(new URL(`../../components/vrf/${file}`, import.meta.url), "utf8");
+    // hasOwn: an entity named `constructor` is not on the device just because every object has that key.
+    assert.match(
+      read("schema/EntityListEditor.tsx"),
+      /createOp=\{Object\.hasOwn\(entities, editId\) \? undefined : group\.createOp\}/,
+    );
+    assert.match(read("VrfDhcpTab.tsx"), /createOp=\{dhcp\?\.configured \? undefined : "vrf_dhcp"\}/);
+    assert.match(read("VrfDhcpv6Tab.tsx"), /createOp=\{dhcpv6\?\.configured \? undefined : "vrf_dhcpv6"\}/);
   });
 });
 

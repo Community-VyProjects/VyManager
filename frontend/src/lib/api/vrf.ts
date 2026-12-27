@@ -359,6 +359,9 @@ export const vrfFailoverOperation = (
 
 const NO_CHANGES: VyOSResponse = { success: true, data: null };
 
+/** The DHCP servers of a VRF, as its capabilities and batch ops name them. */
+export type VrfDhcpService = "dhcp" | "dhcpv6";
+
 /** Runs one commit; a screen passes its busy tracker (`useScreenBusy`), so nothing else starts meanwhile. */
 type CommitRunner = <T>(commit: () => Promise<T>) => Promise<T>;
 
@@ -461,6 +464,11 @@ class VrfService {
   /** Removes `vrf name <vrf> protocols static`, routes included. */
   async deleteStatic(vrfName: string): Promise<VyOSResponse> {
     return this.batchConfigure([{ op: "delete_vrf_static", value: vrfName }]);
+  }
+
+  /** Removes `vrf name <vrf> service dhcp-server` or `dhcpv6-server`, shared networks included. */
+  async deleteDhcpService(vrfName: string, service: VrfDhcpService): Promise<VyOSResponse> {
+    return this.batchConfigure([{ op: `delete_vrf_${service}`, value: vrfName }]);
   }
 
   // ==========================================================================

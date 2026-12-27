@@ -182,6 +182,13 @@ describe("vrfService batches", () => {
     ]);
   });
 
+  it("removes a VRF's DHCP servers whole", async () => {
+    const { service, sent } = stub();
+    await service.deleteDhcpService("RED", "dhcp");
+    await service.deleteDhcpService("RED", "dhcpv6");
+    assert.deepEqual(sent, [[{ op: "delete_vrf_dhcp", value: "RED" }], [{ op: "delete_vrf_dhcpv6", value: "RED" }]]);
+  });
+
   it("throws a refused commit without a refresh, and sends no empty batch", async () => {
     const posts: string[] = [];
     const original = apiClient.post;

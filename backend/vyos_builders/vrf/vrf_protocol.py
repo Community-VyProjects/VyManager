@@ -38,8 +38,9 @@ PROTOCOL_BUILDERS = {
     "isis": IsisBatchBuilder,
     "bgp": BgpBatchBuilder,
 }
-# Service and static trees. A set of the root exists where a bare node commits
-# (RPKI, DHCP, DHCPv6). A delete of the feature root exists for every entry.
+# Service and static trees. A set of the root exists for RPKI, DHCP and DHCPv6: a
+# bare RPKI node commits, a DHCP server once the same commit gives it a shared
+# network. A delete of the feature root exists for every entry.
 FEATURE_BUILDERS = {
     "dhcpv6": DHCPv6ServerBatchBuilder,
     "dhcp": DHCPServerBatchBuilder,

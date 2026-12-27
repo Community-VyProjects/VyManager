@@ -100,6 +100,7 @@ const CALLERS = [
   "src/components/user-management/ManageUserAccessView.tsx",
   "src/components/user-management/UsersTab.tsx",
   "src/components/vrf/VrfContent.tsx",
+  "src/components/vrf/VrfDeleteService.tsx",
   "src/components/vrf/VrfSettingsTab.tsx",
   "src/components/vrf/VrfStaticRoutesTab.tsx",
 ];

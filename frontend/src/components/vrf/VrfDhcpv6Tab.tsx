@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Server, Settings2 } from "lucide-react";
 import { VrfInstance } from "@/lib/api/vrf";
+import { VrfDeleteService } from "./VrfDeleteService";
 import { VrfRawConfig } from "./VrfRawConfig";
 import { SchemaEditor } from "./schema/SchemaEditor";
 import { DHCPV6_SCHEMA } from "./schema/schemas";
@@ -36,6 +37,7 @@ export function VrfDhcpv6Tab({ vrf, canWrite, locked, onRefresh }: VrfDhcpv6TabP
       sections={DHCPV6_SCHEMA}
       scope="dhcpv6"
       rawConfig={dhcpv6?.raw_config}
+      createOp={dhcpv6?.configured ? undefined : "vrf_dhcpv6"}
       canWrite={canWrite}
       onSaved={onRefresh}
     />
@@ -116,6 +118,7 @@ export function VrfDhcpv6Tab({ vrf, canWrite, locked, onRefresh }: VrfDhcpv6TabP
             {t("tabs.editSettings")}
           </Button>
         )}
+        {canWrite && <VrfDeleteService vrfName={vrf.name} service="dhcpv6" onDeleted={onRefresh} />}
         <VrfRawConfig title={t("dhcpv6.rawTitle", { vrf: vrf.name })} config={dhcpv6.raw_config} />
       </div>
       {editor}
