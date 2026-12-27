@@ -53,24 +53,20 @@ function splitIpPort(addr: string): { ip: string; port: string } {
 
   if (!potentialIp.length) return { ip: addr, port: "" };
 
+  // After a complete address, whatever follows the last dot is the port:
+  // tcpdump prints the service name ("microsoft-ds", "tftp") unless run with -n.
+  // IPv6 addresses contain colons; the port is appended with a trailing dot.
+  // e.g. "::1.443" or "2001:db8::1.https"
+  // IPv4 needs all 4 octets: "192.168.99.110" has only 3 before the last dot.
+  if (potentialIp.includes(":") || IPV4_RE.test(potentialIp)) {
+    return { ip: potentialIp, port: potentialPort };
+  }
+
   const isValidPort =
     /^\d{1,5}$/.test(potentialPort) ||
     KNOWN_SERVICES.has(potentialPort.toLowerCase());
 
   if (!isValidPort) return { ip: addr, port: "" };
-
-  // IPv6 addresses contain colons; the port is appended with a trailing dot.
-  // e.g. "::1.443" or "2001:db8::1.https"
-  if (potentialIp.includes(":")) {
-    return { ip: potentialIp, port: potentialPort };
-  }
-
-  // IPv4+port: the IP part must be a COMPLETE 4-octet address.
-  // e.g. "192.168.1.1.80"  → ip="192.168.1.1"  port="80"  ✓
-  //      "192.168.99.110"  → potentialIp="192.168.99" (3 octets) → no split ✓
-  if (IPV4_RE.test(potentialIp)) {
-    return { ip: potentialIp, port: potentialPort };
-  }
 
   // Hostname: only split when the last label of potentialIp is non-numeric
   // (i.e. it really is a TLD/label, not an IP octet that got left behind).
