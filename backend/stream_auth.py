@@ -1,6 +1,7 @@
 """Authorization helpers for long-lived streams."""
 
 import logging
+import time
 from dataclasses import dataclass
 
 from fastapi import WebSocket
@@ -26,6 +27,32 @@ class StreamRecheck:
         if not self.allowed:
             return DENIED
         return None
+
+
+RECHECK_EVERY = 30.0  # seconds
+
+
+class RecheckClock:
+    """When a stream's access is next asked again: on a fixed deadline, however busy the stream is.
+
+    A recheck that waits for the stream to fall quiet never runs on a stream that keeps sending.
+    """
+
+    def __init__(self, every: float = RECHECK_EVERY, now=time.monotonic) -> None:
+        self._every = every
+        self._now = now
+        self._due_at = now() + every
+
+    def remaining(self) -> float:
+        """Seconds until the next recheck is due, never below zero."""
+        return max(0.0, self._due_at - self._now())
+
+    def due(self) -> bool:
+        """True once per deadline: the caller rechecks now, and the next deadline starts."""
+        if self._now() < self._due_at:
+            return False
+        self._due_at = self._now() + self._every
+        return True
 
 
 async def fail_closed(check) -> StreamRecheck:

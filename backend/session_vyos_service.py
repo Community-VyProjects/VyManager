@@ -10,6 +10,7 @@ import time
 from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from fastapi import Request, HTTPException
+from middleware.session import active_instance, no_instance_hint, uses_api_token
 from utils import api_cert
 from vyos_service import VyOSService, VyOSDeviceConfig, VyOSDeviceRegistry, settings_changed
 import appliance_mode
@@ -59,13 +60,13 @@ def require_session_instance(request: Request) -> dict:
     longer the row's settings, or whose settings cannot be served yet (see
     ``_admit``): the row's router is noted from neither.
     """
-    instance = getattr(request.state, "instance", None)
+    instance = active_instance(request)
     if not instance:
         raise HTTPException(
             status_code=400,
             detail={
                 "error": "No active instance",
-                "message": "You must connect to a VyOS instance first.",
+                "message": no_instance_hint(request),
                 "redirect": appliance_mode.no_instance_redirect(),
             },
         )
@@ -102,7 +103,7 @@ def _staged_feature(request: Request) -> Optional[str]:
     url = getattr(request, "url", None)
     if url is None:
         return None  # not an HTTP request (a background caller with a request-like object)
-    if getattr(request.state, "auth_method", None) == "api_token":
+    if uses_api_token(request):
         if request.headers.get(STAGE_HEADER) != "1":
             return None
     parts = [part for part in url.path.split("/") if part]
@@ -131,7 +132,7 @@ def get_session_vyos_service(request: Request) -> VyOSService:
 
     This function:
     1. Checks if user has an active session (set by SessionMiddleware)
-    2. Retrieves instance details from request.state.instance
+    2. Retrieves the request's instance (``active_instance``)
     3. Creates or returns cached VyOS service for that instance, with no device I/O
     4. Returns the service for use in route handlers
 
@@ -177,7 +178,7 @@ def instance_service(instance: dict, org_id: Optional[str]) -> VyOSService:
 
     For the request's active instance (``get_session_vyos_service``) and for a
     row an administrator acts on without being connected to it. ``instance``
-    is the row as ``request.state.instance`` carries one, with
+    is the row as the request's instance (``active_instance``) carries one, with
     ``device_keys.ROW_READ`` taken before it was read; ``org_id`` is its
     organization. The row is admitted and noted with the lookup, so a retire
     on another thread comes before all of it or after all of it.

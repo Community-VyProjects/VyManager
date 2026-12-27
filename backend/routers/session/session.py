@@ -24,14 +24,20 @@ import json
 import os
 from vyos_service import certificate_refused
 from session_vyos_service import instance_service, mark_changed, retire_marked
-from middleware.session import SERVICE_SELECT, service_instance
+from middleware.session import (
+    granted_connection,
+    granted_instance,
+    login_token,
+    service_instance,
+    session_row_is_of_this_login,
+    uses_api_token,
+)
 from utils import api_cert
 from utils.ssh import forget_replaced_router_pin
-from session_cookie import get_session_cookie, verify_session_cookie
 import appliance_mode
 import commit_confirm_state
 import device_keys
-from fastapi_permissions import reject_read_only_token, require_super_admin
+from fastapi_permissions import reject_api_token, reject_read_only_token, require_super_admin
 from managed_instance import UNCHANGED, managed_instance, write_ssh_key
 from rbac_permissions import is_super_admin
 from backup_crypto import (
@@ -278,7 +284,13 @@ async def get_onboarding_status(request: Request, conn: asyncpg.Connection = Dep
 
 
 @router.get("/current", response_model=Optional[ActiveSessionResponse])
-async def get_current_session(request: Request, conn: asyncpg.Connection = Depends(org_conn_admin)):
+async def get_current_session(
+    request: Request,
+    org_id: Optional[str] = Query(
+        None,
+        description="Organization to act in; defaults to your sole organization.",
+    ),
+):
     """
     Get the user's current active session (which instance they're connected to).
 
@@ -291,27 +303,21 @@ async def get_current_session(request: Request, conn: asyncpg.Connection = Depen
     user = request.state.user
     user_id = user["id"]
 
-    # Get database pool from app state
+    # A token client has no connection: it names its instance in each request. The row
+    # of its owner's browser is not its own, so it is told there is none, before any
+    # connection is opened (which would ask a member of several organizations for one).
+    if uses_api_token(request):
+        return None
+
     try:
-        # Get active session with instance and site details
-        session = await conn.fetchrow(
-            """
-            SELECT
-                a.id as session_id,
-                a."instanceId" as instance_id,
-                a."connectedAt" as connected_at,
-                i.name as instance_name,
-                i.host,
-                i.port,
-                i."siteId" as site_id,
-                s.name as site_name
-            FROM active_sessions a
-            JOIN instances i ON a."instanceId" = i.id
-            JOIN sites s ON i."siteId" = s.id
-            WHERE a."userId" = $1
-            """,
-            user_id,
-        )
+        async with org_unit_of_work(request, org_id) as conn:
+            # The connection as the middleware would give it to a request: the user's
+            # grants still reach the instance, and this login made the row.
+            role = await conn.fetchval("SELECT role FROM users WHERE id = $1", user_id)
+            session = await granted_connection(conn, user_id, role)
+
+        if session and not session_row_is_of_this_login(session["session_token"], request):
+            session = None
 
         if not session:
             return None
@@ -326,6 +332,8 @@ async def get_current_session(request: Request, conn: asyncpg.Connection = Depen
             connected_at=session["connected_at"],
         )
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.exception("Unhandled error")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -348,6 +356,7 @@ async def connect_to_instance(request: Request, body: ConnectRequest):
     if not hasattr(request.state, "user") or not request.state.user:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
+    reject_api_token(request)
     user = request.state.user
     user_id = user["id"]
     instance_id = body.instance_id
@@ -359,43 +368,13 @@ async def connect_to_instance(request: Request, body: ConnectRequest):
         # connection idle-in-transaction.
         row_read = device_keys.read_time()
         async with org_unit_of_work(request) as conn:
-            # Check if user is site-level ADMIN
+            # A site ADMIN reaches any instance; anyone else needs a grant on it or on
+            # its site: the same lookup a token client's instance goes through.
             user_site_role = await conn.fetchval(
-                """
-                SELECT role FROM users WHERE id = $1
-                """,
-                user_id
+                "SELECT role FROM users WHERE id = $1",
+                user_id,
             )
-
-            # Site ADMIN users can access any instance
-            # Other users need explicit instance-level permissions
-            if user_site_role == "ADMIN":
-                # ADMIN can access any instance - no instance role check needed
-                instance = await conn.fetchrow(
-                    f"""
-                    SELECT {SERVICE_SELECT}, s.name as site_name, s."orgId" as org_id
-                    FROM instances i
-                    JOIN sites s ON i."siteId" = s.id
-                    WHERE i.id = $1
-                    """,
-                    instance_id,
-                )
-            else:
-                # VIEWER users need explicit instance-level role assignment
-                instance = await conn.fetchrow(
-                    f"""
-                    SELECT {SERVICE_SELECT}, s.name as site_name, s."orgId" as org_id
-                    FROM instances i
-                    JOIN sites s ON i."siteId" = s.id
-                    JOIN user_instance_roles uir
-                        ON (uir."instanceId" = i.id OR uir."siteId" = i."siteId")
-                        AND uir."userId" = $1
-                    WHERE i.id = $2
-                    LIMIT 1
-                    """,
-                    user_id,
-                    instance_id,
-                )
+            instance = await granted_instance(conn, user_id, user_site_role, instance_id)
 
         if not instance:
             raise HTTPException(
@@ -439,8 +418,7 @@ async def connect_to_instance(request: Request, body: ConnectRequest):
 
         # Get current auth session token from cookie and verify its signature
         # This allows us to track which auth session created this VyOS connection
-        cookie_token = get_session_cookie(request)
-        current_session_token = verify_session_cookie(cookie_token) if cookie_token else None
+        current_session_token = login_token(request)
 
         # Create or update active session (upsert)
         # Generate a 32-character ID similar to CUIDs used elsewhere in the database
@@ -490,6 +468,7 @@ async def connect_local(request: Request):
     """Connect to the seeded appliance instance. 404 when not in appliance mode."""
     if not appliance_mode.is_appliance():
         raise HTTPException(status_code=404, detail="Not an appliance deployment")
+    reject_api_token(request)
     async with org_unit_of_work(request) as conn:
         instance_id = await appliance_mode.local_instance_id(conn)
     if not instance_id:
@@ -515,7 +494,7 @@ async def connect_local(request: Request):
 # ============================================================================
 
 
-@router.post("/disconnect", response_model=ApiResponse)
+@router.post("/disconnect", response_model=ApiResponse, dependencies=[Depends(reject_api_token)])
 async def disconnect_from_instance(request: Request, conn: asyncpg.Connection = Depends(org_conn_admin)):
     """
     Disconnect from the current VyOS instance.
@@ -2001,12 +1980,8 @@ async def get_active_auth_sessions(request: Request, conn: asyncpg.Connection = 
     user = request.state.user
     user_id = user["id"]
 
-    # Get current session token from cookie
-    cookie_token = get_session_cookie(request)
-
-    # Better-auth stores compound tokens in the format: {session_id}.{base64(HMAC-SHA256)}
-    # Verify the signature and extract the session ID
-    current_token = verify_session_cookie(cookie_token) if cookie_token else None
+    # The session token of this login, from its verified cookie
+    current_token = login_token(request)
 
     try:
         # Get all active sessions for this user from better-auth's session table
@@ -2072,9 +2047,8 @@ async def revoke_auth_session(request: Request, body: RevokeSessionRequest, conn
     user = request.state.user
     user_id = user["id"]
 
-    # Get current session token to prevent self-logout; verify its signature
-    cookie_token = get_session_cookie(request)
-    current_token = verify_session_cookie(cookie_token) if cookie_token else None
+    # Get current session token to prevent self-logout
+    current_token = login_token(request)
 
     if body.session_token == current_token:
         raise HTTPException(
@@ -2133,8 +2107,7 @@ async def logout_auth_session(
     user = getattr(request.state, "user", None)
     if not user:
         raise HTTPException(status_code=401, detail="Not authenticated")
-    cookie_token = get_session_cookie(request)
-    current_token = verify_session_cookie(cookie_token) if cookie_token else None
+    current_token = login_token(request)
     if current_token:
         await conn.execute(
             'DELETE FROM sessions WHERE token = $1 AND "userId" = $2',

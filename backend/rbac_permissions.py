@@ -897,53 +897,6 @@ async def is_super_admin(db_pool: DbSource, user_id: str) -> bool:
     return await is_admin(db_pool, user_id)
 
 
-async def get_user_accessible_instances(
-    db_pool: asyncpg.Pool,
-    user_id: str
-) -> List[str]:
-    """
-    Get list of instance IDs that a user has access to.
-
-    Args:
-        db_pool: Database connection pool
-        user_id: User ID
-
-    Returns:
-        List of instance IDs
-    """
-    async with _acquire(db_pool) as conn:
-        # Check if user is ADMIN
-        user_is_admin = await is_admin(db_pool, user_id)
-
-        if user_is_admin:
-            # ADMIN has access to all instances
-            instances = await conn.fetch(
-                """
-                SELECT id FROM instances WHERE "isActive" = true
-                """
-            )
-        else:
-            # Instances the user can reach via a direct instance grant OR a
-            # whole-site grant (every instance in a granted site).
-            instances = await conn.fetch(
-                """
-                SELECT DISTINCT i.id
-                FROM instances i
-                WHERE i.id IN (
-                        SELECT "instanceId" FROM user_instance_roles
-                        WHERE "userId" = $1 AND "instanceId" IS NOT NULL
-                    )
-                   OR i."siteId" IN (
-                        SELECT "siteId" FROM user_instance_roles
-                        WHERE "userId" = $1 AND "siteId" IS NOT NULL
-                    )
-                """,
-                user_id
-            )
-
-        return [inst["id"] for inst in instances]
-
-
 # ============================================================================
 # Helper Functions
 # ============================================================================
