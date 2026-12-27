@@ -22,7 +22,7 @@ import { NumberField } from "@/components/ui/number-field";
 import { sshService, type SSHCapabilities, type SSHConfig } from "@/lib/api/ssh";
 import { sshProblem, type SSHRanges } from "@/lib/api/ssh-save-ops";
 import { caughtMessage } from "@/lib/api-error";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
 import { canonicalAddress } from "@/lib/validators/ip-address";
 import { wholeText } from "@/lib/validators/number-range";
 import { useSSHProblemMessage } from "./ssh-form";
@@ -62,10 +62,7 @@ export function SSHConnectionModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const edit = <T,>(setter: (value: T) => void) => (value: T) => {
-    setter(value);
-    setError(null);
-  };
+  const editList = listEditor(() => setError(null));
 
   const handleOpenChange = (next: boolean) => {
     if (!next && submitting) return;
@@ -115,9 +112,10 @@ export function SSHConnectionModal({
             label={t("content.ports")}
             placeholder={t("content.defaultValue", { value: defaults.port ?? "" })}
             values={ports}
-            onChange={edit(setPorts)}
+            onChange={editList(setPorts)}
             draft={portDraft}
-            onDraftChange={edit(setPortDraft)}
+            onDraftChange={editList(setPortDraft)}
+            compareKey={wholeText}
             addLabel={tc("addValue", { label: t("content.ports") })}
             removeLabel={(value) => tc("removeValue", { value })}
           />
@@ -129,9 +127,10 @@ export function SSHConnectionModal({
             label={t("content.listenAddresses")}
             placeholder={t("connection.listenPlaceholder")}
             values={listenAddresses}
-            onChange={edit(setListenAddresses)}
+            onChange={editList(setListenAddresses)}
             draft={listenDraft}
-            onDraftChange={edit(setListenDraft)}
+            onDraftChange={editList(setListenDraft)}
+            compareKey={canonicalAddress}
             addLabel={tc("addValue", { label: t("content.listenAddresses") })}
             removeLabel={(value) => tc("removeValue", { value })}
           />
@@ -145,7 +144,7 @@ export function SSHConnectionModal({
             <VrfMultiSelect
               id="ssh-vrfs"
               values={vrfs}
-              onChange={edit(setVrfs)}
+              onChange={editList(setVrfs)}
               placeholder={t("connection.selectVrf")}
               extraOptions={[{ label: tc("default"), value: "default" }]}
               disabled={submitting}
@@ -162,7 +161,7 @@ export function SSHConnectionModal({
               id="ssh-loglevel"
               value={loglevel}
               names={capabilities.values.loglevels || []}
-              onValueChange={edit(setLoglevel)}
+              onValueChange={editList(setLoglevel)}
               noneLabel={t("content.defaultValue", { value: defaults.loglevel ?? "" })}
               disabled={submitting}
             />
@@ -175,7 +174,7 @@ export function SSHConnectionModal({
             label={t("connection.keepaliveInterval")}
             range={ranges.client_keepalive_interval}
             value={keepalive}
-            onChange={edit(setKeepalive)}
+            onChange={editList(setKeepalive)}
           />
 
           <Separator />
@@ -190,7 +189,7 @@ export function SSHConnectionModal({
                 label={t("connection.dataMb")}
                 range={ranges.rekey_data}
                 value={rekeyData}
-                onChange={edit(setRekeyData)}
+                onChange={editList(setRekeyData)}
               />
               <NumberField
                 id="ssh-rekey-time"
@@ -199,7 +198,7 @@ export function SSHConnectionModal({
                 label={t("connection.timeMinutes")}
                 range={ranges.rekey_time}
                 value={rekeyTime}
-                onChange={edit(setRekeyTime)}
+                onChange={editList(setRekeyTime)}
               />
             </div>
           </div>

@@ -9,6 +9,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { Label } from "@/components/ui/label";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { canonicalPrefix } from "@/lib/validators/ip-address";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { NumberField } from "@/components/ui/number-field";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -129,6 +130,7 @@ export function LocalRouteModal({
             onChange={(values) => set({ [addresses]: values })}
             draft={drafts[addresses]}
             onDraftChange={(draft) => setDrafts((current) => ({ ...current, [addresses]: draft }))}
+            compareKey={canonicalPrefix}
             placeholder={t("modal.exampleOr", { first, second })}
             disabled={saving}
           />

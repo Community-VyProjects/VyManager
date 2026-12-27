@@ -10,6 +10,8 @@ VyOS 1.5 adds:
 
 from typing import List
 
+from vyos_builders.value_checks import interface_name
+
 from ..failover import FailoverMapper
 
 
@@ -21,7 +23,7 @@ class FailoverMapperV1_5(FailoverMapper):
     # ========================================================================
 
     def get_next_hop_check_target_interface(self, destination: str, next_hop: str, target: str, value: str) -> List[str]:
-        return self._base() + ["route", destination, "next-hop", next_hop, "check", "target", target, "interface", value]
+        return self._base() + ["route", destination, "next-hop", next_hop, "check", "target", target, "interface", interface_name("check target interface", value)]
 
     def get_next_hop_check_target_vrf(self, destination: str, next_hop: str, target: str, value: str) -> List[str]:
         return self._base() + ["route", destination, "next-hop", next_hop, "check", "target", target, "vrf", value]
@@ -36,64 +38,69 @@ class FailoverMapperV1_5(FailoverMapper):
     # DHCP-Interface Paths
     # ========================================================================
 
+    def _dhcp_interface(self, destination: str, dhcp_interface: str) -> List[str]:
+        return self._base() + [
+            "route", destination, "dhcp-interface", interface_name("dhcp-interface", dhcp_interface),
+        ]
+
     def get_dhcp_interface_path(self, destination: str, dhcp_interface: str) -> List[str]:
-        return self._base() + ["route", destination, "dhcp-interface", dhcp_interface]
+        return self._dhcp_interface(destination, dhcp_interface)
 
     def get_dhcp_interface_check_policy(self, destination: str, dhcp_interface: str, value: str) -> List[str]:
-        return self._base() + ["route", destination, "dhcp-interface", dhcp_interface, "check", "policy", value]
+        return self._dhcp_interface(destination, dhcp_interface) + ["check", "policy", value]
 
     def get_dhcp_interface_check_port(self, destination: str, dhcp_interface: str, value: str) -> List[str]:
-        return self._base() + ["route", destination, "dhcp-interface", dhcp_interface, "check", "port", value]
+        return self._dhcp_interface(destination, dhcp_interface) + ["check", "port", value]
 
     def get_dhcp_interface_check_target(self, destination: str, dhcp_interface: str, target: str) -> List[str]:
-        return self._base() + ["route", destination, "dhcp-interface", dhcp_interface, "check", "target", target]
+        return self._dhcp_interface(destination, dhcp_interface) + ["check", "target", target]
 
     def get_dhcp_interface_check_target_interface(self, destination: str, dhcp_interface: str, target: str, value: str) -> List[str]:
-        return self._base() + ["route", destination, "dhcp-interface", dhcp_interface, "check", "target", target, "interface", value]
+        return self._dhcp_interface(destination, dhcp_interface) + ["check", "target", target, "interface", interface_name("check target interface", value)]
 
     def get_dhcp_interface_check_target_vrf(self, destination: str, dhcp_interface: str, target: str, value: str) -> List[str]:
-        return self._base() + ["route", destination, "dhcp-interface", dhcp_interface, "check", "target", target, "vrf", value]
+        return self._dhcp_interface(destination, dhcp_interface) + ["check", "target", target, "vrf", value]
 
     def get_dhcp_interface_check_timeout(self, destination: str, dhcp_interface: str, value: str) -> List[str]:
-        return self._base() + ["route", destination, "dhcp-interface", dhcp_interface, "check", "timeout", value]
+        return self._dhcp_interface(destination, dhcp_interface) + ["check", "timeout", value]
 
     def get_dhcp_interface_check_type(self, destination: str, dhcp_interface: str, value: str) -> List[str]:
-        return self._base() + ["route", destination, "dhcp-interface", dhcp_interface, "check", "type", value]
+        return self._dhcp_interface(destination, dhcp_interface) + ["check", "type", value]
 
     def get_dhcp_interface_interface(self, destination: str, dhcp_interface: str, value: str) -> List[str]:
-        return self._base() + ["route", destination, "dhcp-interface", dhcp_interface, "interface", value]
+        return self._dhcp_interface(destination, dhcp_interface) + ["interface", interface_name("interface", value)]
 
     def get_dhcp_interface_metric(self, destination: str, dhcp_interface: str, value: str) -> List[str]:
-        return self._base() + ["route", destination, "dhcp-interface", dhcp_interface, "metric", value]
+        return self._dhcp_interface(destination, dhcp_interface) + ["metric", value]
 
     def get_dhcp_interface_onlink(self, destination: str, dhcp_interface: str) -> List[str]:
-        return self._base() + ["route", destination, "dhcp-interface", dhcp_interface, "onlink"]
+        return self._dhcp_interface(destination, dhcp_interface) + ["onlink"]
 
     # --- delete helper paths (no value leaf) ---
 
     def get_dhcp_interface_check_policy_path(self, destination: str, dhcp_interface: str) -> List[str]:
-        return self._base() + ["route", destination, "dhcp-interface", dhcp_interface, "check", "policy"]
+        return self._dhcp_interface(destination, dhcp_interface) + ["check", "policy"]
 
     def get_dhcp_interface_check_port_path(self, destination: str, dhcp_interface: str) -> List[str]:
-        return self._base() + ["route", destination, "dhcp-interface", dhcp_interface, "check", "port"]
+        return self._dhcp_interface(destination, dhcp_interface) + ["check", "port"]
 
     def get_dhcp_interface_check_target_path(self, destination: str, dhcp_interface: str) -> List[str]:
-        return self._base() + ["route", destination, "dhcp-interface", dhcp_interface, "check", "target"]
+        return self._dhcp_interface(destination, dhcp_interface) + ["check", "target"]
 
     def get_dhcp_interface_check_target_interface_path(self, destination: str, dhcp_interface: str, target: str) -> List[str]:
-        return self._base() + ["route", destination, "dhcp-interface", dhcp_interface, "check", "target", target, "interface"]
+        return self._dhcp_interface(destination, dhcp_interface) + ["check", "target", target, "interface"]
 
     def get_dhcp_interface_check_target_vrf_path(self, destination: str, dhcp_interface: str, target: str) -> List[str]:
-        return self._base() + ["route", destination, "dhcp-interface", dhcp_interface, "check", "target", target, "vrf"]
+        return self._dhcp_interface(destination, dhcp_interface) + ["check", "target", target, "vrf"]
 
     def get_dhcp_interface_check_timeout_path(self, destination: str, dhcp_interface: str) -> List[str]:
-        return self._base() + ["route", destination, "dhcp-interface", dhcp_interface, "check", "timeout"]
+        return self._dhcp_interface(destination, dhcp_interface) + ["check", "timeout"]
 
     def get_dhcp_interface_check_type_path(self, destination: str, dhcp_interface: str) -> List[str]:
-        return self._base() + ["route", destination, "dhcp-interface", dhcp_interface, "check", "type"]
+        return self._dhcp_interface(destination, dhcp_interface) + ["check", "type"]
 
     def get_dhcp_interface_interface_path(self, destination: str, dhcp_interface: str) -> List[str]:
-        return self._base() + ["route", destination, "dhcp-interface", dhcp_interface, "interface"]
+        return self._dhcp_interface(destination, dhcp_interface) + ["interface"]
 
     def get_dhcp_interface_metric_path(self, destination: str, dhcp_interface: str) -> List[str]:
-        return self._base() + ["route", destination, "dhcp-interface", dhcp_interface, "metric"]
+        return self._dhcp_interface(destination, dhcp_interface) + ["metric"]

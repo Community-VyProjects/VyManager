@@ -55,6 +55,7 @@ import {
 } from "@/components/policies/route-map-overview";
 import { NO_PICKERS, type RouteMapPickers } from "@/components/policies/route-map-rule-form";
 import { PageLoading } from "@/components/layout/PageStates";
+import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
 type ModalKind = "createMap" | "editMap" | "createRule" | "editRule";
 
@@ -424,9 +425,9 @@ function RouteMapScreen({ hasWrite }: { hasWrite: boolean }) {
 
   return (
     <AppLayout>
-      <div className="flex h-full">
+      <SplitPage>
         {/* Left Sidebar - Route Map List */}
-        <div className="w-80 border-r border-border bg-card/50 flex flex-col">
+        <SplitPageSide className="w-80 bg-card/50">
           <div className="p-6 pb-4 shrink-0">
             <div className="flex items-center gap-3 mb-6">
               <div className="h-10 w-10 rounded-lg bg-primary/10 flex items-center justify-center">
@@ -518,10 +519,10 @@ function RouteMapScreen({ hasWrite }: { hasWrite: boolean }) {
               )}
             </div>
           </ScrollArea>
-        </div>
+        </SplitPageSide>
 
         {/* Main Content Area - Rules Table */}
-        <div className="flex-1 flex flex-col">
+        <SplitPageContent className="flex flex-col">
           {reloadError !== null && (
             <div className="px-6 pt-4">
               <FormErrorLine message={reloadError} />
@@ -530,10 +531,10 @@ function RouteMapScreen({ hasWrite }: { hasWrite: boolean }) {
           {selectedRouteMapData ? (
             <>
               <div className="p-6 pb-4 border-b border-border">
-                <div className="flex items-center justify-between mb-4">
-                  <div>
-                    <div className="flex items-center gap-3">
-                      <h2 className="text-2xl font-bold text-foreground font-mono">{selectedRouteMapData.name}</h2>
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                  <div className="min-w-0 flex-1 basis-48 wrap-anywhere">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <h2 className="text-2xl font-bold text-foreground font-mono min-w-0">{selectedRouteMapData.name}</h2>
                       {hasWrite && (
                         <Button
                           variant="ghost"
@@ -550,7 +551,7 @@ function RouteMapScreen({ hasWrite }: { hasWrite: boolean }) {
                       <p className="text-sm text-muted-foreground mt-1">{selectedRouteMapData.description}</p>
                     )}
                   </div>
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-3">
                     {refreshButton}
                     {hasWrite && (
                       <Button
@@ -587,7 +588,7 @@ function RouteMapScreen({ hasWrite }: { hasWrite: boolean }) {
                 />
               )}
 
-              <div className="flex-1 p-6 pt-4 overflow-hidden">
+              <div className="flex-1 min-h-0 p-6 pt-4 overflow-y-auto">
                 {filteredRules.length === 0 ? (
                   <Card>
                     <CardContent className="flex flex-col items-center justify-center py-12">
@@ -657,8 +658,8 @@ function RouteMapScreen({ hasWrite }: { hasWrite: boolean }) {
               </div>
             </div>
           )}
-        </div>
-      </div>
+        </SplitPageContent>
+      </SplitPage>
 
       {hasWrite && capabilities && modal?.kind === "createMap" && (
         <CreateRouteMapModal

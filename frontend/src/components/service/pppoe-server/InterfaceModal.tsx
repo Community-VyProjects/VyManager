@@ -20,7 +20,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Loader2, Network } from "lucide-react";
 import { pppoeServerService, PPPoECapabilities, PPPoEInterface } from "@/lib/api/pppoe-server";
 import { interfaceProblem, type PPPoEInterfaceDraft } from "@/lib/api/pppoe-server-save-ops";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
 import { caughtMessage } from "@/lib/api-error";
 
 interface InterfaceModalProps {
@@ -56,6 +56,7 @@ export function InterfaceModal({
   const [pendingVlan, setPendingVlan] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const editList = listEditor(() => setError(null));
 
   const vlanMonSupported = capabilities?.features.vlan_mon ?? false;
   const update = (patch: Partial<PPPoEInterfaceDraft>) => setDraft((current) => ({ ...current, ...patch }));
@@ -120,15 +121,9 @@ export function InterfaceModal({
             label={tc("shown.vlans")}
             values={draft.vlans}
             placeholder={t("interfaceModal.vlanPlaceholder")}
-            onChange={(vlans) => {
-              update({ vlans });
-              setError(null);
-            }}
+            onChange={editList((vlans: string[]) => update({ vlans }))}
             draft={pendingVlan}
-            onDraftChange={(text) => {
-              setPendingVlan(text);
-              setError(null);
-            }}
+            onDraftChange={editList(setPendingVlan)}
             disabled={loading}
           />
 

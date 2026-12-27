@@ -31,7 +31,7 @@ import {
   type SNMPGeneralDraft,
   type SNMPUserRekeyDraft,
 } from "@/lib/api/snmp-save-ops";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
 import { caughtMessage } from "@/lib/api-error";
 import { SNMPSecretField } from "./SNMPv3CredentialFields";
 
@@ -54,6 +54,7 @@ export function SNMPGeneralSettingsModal({ open, onOpenChange, config, capabilit
   const [pendingSmuxPeer, setPendingSmuxPeer] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const editList = listEditor(() => setError(null));
 
   const update = (patch: Partial<SNMPGeneralDraft>) => {
     setDraft((prev) => ({ ...prev, ...patch }));
@@ -252,10 +253,7 @@ export function SNMPGeneralSettingsModal({ open, onOpenChange, config, capabilit
             values={draft.smuxPeers}
             onChange={(smuxPeers) => update({ smuxPeers })}
             draft={pendingSmuxPeer}
-            onDraftChange={(text) => {
-              setPendingSmuxPeer(text);
-              setError(null);
-            }}
+            onDraftChange={editList(setPendingSmuxPeer)}
             placeholder={t("general.smuxPeersPlaceholder")}
             disabled={saving}
           />

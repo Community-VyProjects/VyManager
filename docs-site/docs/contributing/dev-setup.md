@@ -46,7 +46,7 @@ npx prisma migrate deploy
 npm run dev
 ```
 
-`npm run lint` runs ESLint; `npm run build` is the production build. Schema changes go through Prisma: edit `prisma/schema.prisma`, then `npx prisma migrate dev --name <migration_name>` — never edit an applied migration.
+`npm run lint` runs ESLint and then every test (`npm test`); `npm run build` is the production build. Schema changes go through Prisma: edit `prisma/schema.prisma`, then `npx prisma migrate dev --name <migration_name>` — never edit an applied migration.
 
 ## Dev containers
 

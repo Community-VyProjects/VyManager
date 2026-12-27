@@ -143,7 +143,7 @@ export function dhcpRelayTypedCheck(
 ): DHCPRelayTypedCheck {
   const submitted: DHCPRelayDraft = { ...draft, servers: withPendingValue(draft.servers, typed) };
   // Text equal to a server already in the list adds nothing, so that server is checked as usual.
-  const unfinished = draft.servers.includes(typed.trim()) ? "" : typed.trim();
+  const unfinished = submitted.servers === draft.servers ? "" : typed.trim();
   return {
     submitted,
     onSave: dhcpRelayProblem(original, submitted, capabilities),

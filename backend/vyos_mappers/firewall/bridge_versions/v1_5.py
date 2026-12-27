@@ -1,10 +1,11 @@
 """VyOS 1.5 bridge firewall mapper.
 
 1.5 adds the input, output and prerouting base chains and the rule nodes
-listed in ``versioned_nodes()``. Every path method for those nodes lives
-here, not on the shared class. Path methods do not re-check the node: the
-builder already called ``require_node``. The shared ``_rule`` helper still
-applies the per-chain table from ``excluded_rule_nodes``.
+of the shared class's ``_VERSIONED_NODES`` table. Every path method for
+those nodes lives here, not on the shared class. Path methods do not
+re-check the node: the builder already called ``require_node``. The shared
+``_rule`` helper still applies the per-chain table from
+``excluded_rule_nodes``.
 """
 
 from typing import Dict, FrozenSet, List
@@ -73,40 +74,6 @@ ICMPV6_TYPE_NAMES = (
     "mld2-listener-report",
 )
 
-# Rule nodes under ``rule <n>`` that 1.5 has and 1.4 does not (find of
-# node.def on both labs). ``vlan-ethernet-type`` is ``vlan ethernet-type``.
-_V15_RULE_NODES = frozenset({
-    "description",
-    "address",
-    "address-mask",
-    "mac-address-mask",
-    "port",
-    "group",
-    "ethernet-type",
-    "protocol",
-    "icmp",
-    "icmpv6",
-    "tcp",
-    "limit",
-    "mark",
-    "connection-mark",
-    "connection-status",
-    "state",
-    "last-used",
-    "dscp",
-    "dscp-exclude",
-    "fragment",
-    "ipsec",
-    "ttl",
-    "hop-limit",
-    "packet-type",
-    "packet-length",
-    "packet-length-exclude",
-    "time",
-    "set",
-    "vlan-ethernet-type",
-})
-
 # Rule-relative paths each 1.5 chain lacks, space-joined (find of node.def
 # and ``[x] is not valid`` on set). prerouting has ``set`` but not
 # ``set connection-mark``. Key ``name`` is every named chain.
@@ -127,9 +94,6 @@ class BridgeFirewallMapperV1_5(BridgeFirewallMapper):
     # ========================================================================
     # Version tables
     # ========================================================================
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        return _V15_RULE_NODES
 
     def excluded_rule_nodes(self, chain: str) -> FrozenSet[str]:
         return _V15_CHAIN_EXCLUDED[chain if self._is_base_chain(chain) else "name"]

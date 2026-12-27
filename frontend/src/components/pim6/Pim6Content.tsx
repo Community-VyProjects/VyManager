@@ -351,14 +351,14 @@ export function Pim6Content() {
         {/* Header                                                           */}
         {/* ================================================================ */}
         <div className="p-6 pb-4 border-b border-border">
-          <div className="flex items-center justify-between mb-4">
-            <div>
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div className="min-w-0 flex-1 basis-48 wrap-anywhere">
               <h1 className="text-2xl font-bold text-foreground">{t("content.title")}</h1>
               <p className="text-sm text-muted-foreground mt-1">
                 {t("content.subtitle")}
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {!hasWritePermission && (
                 <Badge variant="secondary">{tc("readOnly")}</Badge>
               )}

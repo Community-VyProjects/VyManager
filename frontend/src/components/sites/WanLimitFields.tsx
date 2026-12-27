@@ -9,6 +9,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { Label } from "@/components/ui/label";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { canonicalAddress } from "@/lib/validators/ip-address";
 import { sessionService, type RouterAccessPlan, type RouterAccessWan, type RouterAccessWanLimit } from "@/lib/api/session";
 import { answeredMessage } from "@/lib/api-error";
 import {
@@ -109,6 +110,7 @@ export function WanLimitFields({ offer, draft, onEdit, shown, onRetry, reasonTex
           onChange={(addresses) => onEdit({ addresses })}
           draft={draft.typed}
           onDraftChange={(typed) => onEdit({ typed })}
+          compareKey={canonicalAddress}
           disabled={disabled}
         />
       </div>

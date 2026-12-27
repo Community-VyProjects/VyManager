@@ -2,12 +2,14 @@
 
 from typing import Any, Dict
 
-from vyos_mappers.policy_list import ALPHANUMERIC_NAME, PolicyListMapper
+from vyos_builders.value_checks import PREFIX_LIST_NAME_PATTERN
+from vyos_mappers.policy_list import PolicyListMapper
 
 
 class LargeCommunityListMapper(PolicyListMapper):
     kind = "large-community-list"
-    name_pattern = ALPHANUMERIC_NAME
+    # The lab tag regex of the list name is the shared prefix-list name one.
+    name_pattern = PREFIX_LIST_NAME_PATTERN
 
     def regex_format(self) -> Dict[str, Any]:
         """The 1.4 ``bgp-large-community-list`` validator: exactly three colon-separated parts."""

@@ -1,4 +1,5 @@
 import type { VrfBatchOperation } from "./vrf";
+import { withPendingValue } from "../multi-value-pending";
 
 /** The parts of a schema field (components/vrf/schema FieldSpec) the save reads. */
 export interface SchemaField {
@@ -43,6 +44,22 @@ export function initialSchemaValue(field: SchemaField, raw: SchemaRaw): SchemaVa
   if (typeof node === "string") return node;
   if (typeof node === "number") return String(node);
   return "";
+}
+
+/** The values with each list field's add-box text (held by field key) merged into its list. */
+export function schemaValuesWithDrafts(
+  fields: SchemaField[],
+  values: Record<string, SchemaValue>,
+  drafts: Record<string, string>,
+): Record<string, SchemaValue> {
+  const merged = { ...values };
+  for (const f of fields) {
+    if (f.type !== "list") continue;
+    const key = schemaFieldKey(f);
+    const list = values[key];
+    merged[key] = withPendingValue(Array.isArray(list) ? list : [], drafts[key] ?? "");
+  }
+  return merged;
 }
 
 /** The one normaliser the change check and the emit read a value field through. */

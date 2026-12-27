@@ -16,6 +16,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { canonicalPrefix } from "@/lib/validators/ip-address";
+import { listEditor } from "@/lib/multi-value-pending";
 import { Loader2 } from "lucide-react";
 import { snmpService, SNMPCapabilities, SNMPCommunity } from "@/lib/api/snmp";
 import {
@@ -56,10 +58,7 @@ export function SNMPCommunityModal({ open, onOpenChange, entry, existingNames, c
     setError(null);
   };
 
-  const updatePending = (patch: Partial<SNMPCommunityTyped>) => {
-    setPending((prev) => ({ ...prev, ...patch }));
-    setError(null);
-  };
+  const editList = listEditor(() => setError(null));
 
   // An error only the unfinished add-box text causes waits for Save.
   const { submitted, onSave, shown: problem } = snmpCommunityTypedCheck(entry, draft, pending, existingNames, capabilities);
@@ -130,7 +129,8 @@ export function SNMPCommunityModal({ open, onOpenChange, entry, existingNames, c
             values={draft.clients}
             onChange={(clients) => update({ clients })}
             draft={pending.clients}
-            onDraftChange={(clients) => updatePending({ clients })}
+            onDraftChange={editList((clients: string) => setPending((prev) => ({ ...prev, clients })))}
+            compareKey={canonicalPrefix}
             placeholder={t("community.clientPlaceholder")}
             disabled={saving}
           />
@@ -140,7 +140,8 @@ export function SNMPCommunityModal({ open, onOpenChange, entry, existingNames, c
             values={draft.networks}
             onChange={(networks) => update({ networks })}
             draft={pending.networks}
-            onDraftChange={(networks) => updatePending({ networks })}
+            onDraftChange={editList((networks: string) => setPending((prev) => ({ ...prev, networks })))}
+            compareKey={canonicalPrefix}
             placeholder={t("community.networkPlaceholder")}
             disabled={saving}
           />

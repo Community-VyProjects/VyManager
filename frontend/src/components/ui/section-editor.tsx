@@ -51,7 +51,9 @@ export function useSectionEditor<F, P>(failedText: string, problemText: (problem
     /** A commit or reload runs somewhere on the screen: nothing else may start. */
     busy: saving || (screen?.busy ?? false),
     error,
-    update: (patch: Partial<F>) => setForm((prev) => (prev === null ? prev : { ...prev, ...patch })),
+    /** A patch, or a function of the form as it is when the update lands (two updates in one event both count). */
+    update: (patch: Partial<F> | ((form: F) => Partial<F>)) =>
+      setForm((prev) => (prev === null ? prev : { ...prev, ...(typeof patch === "function" ? patch(prev) : patch) })),
     start: (loaded: F) => {
       setForm(loaded);
       setError(null);

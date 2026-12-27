@@ -14,6 +14,7 @@ import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "../validators/int
 import { isEui64Prefix } from "../validators/eui64-prefix";
 import { isMacAddress } from "../validators/mac-address";
 import { inRange } from "../validators/number-range";
+import { withPendingValue } from "../multi-value-pending";
 
 // ============================================================================
 // Lab bounds and value lists (node.def on 1.4 and 1.5)
@@ -98,13 +99,12 @@ export interface DummyDrafts {
 
 export const NO_DRAFTS: DummyDrafts = { addresses: "", ipv6_address_eui64: "" };
 
-/** The form with each pending add-box text appended to its list. */
+/** The form with each pending add-box text merged into its list. */
 export function withDrafts(form: DummyForm, drafts: DummyDrafts): DummyForm {
-  const add = (values: string[], draft: string) => (draft.trim() ? [...values, draft] : values);
   return {
     ...form,
-    addresses: add(form.addresses, drafts.addresses),
-    ipv6_address_eui64: add(form.ipv6_address_eui64, drafts.ipv6_address_eui64),
+    addresses: withPendingValue(form.addresses, drafts.addresses),
+    ipv6_address_eui64: withPendingValue(form.ipv6_address_eui64, drafts.ipv6_address_eui64),
   };
 }
 

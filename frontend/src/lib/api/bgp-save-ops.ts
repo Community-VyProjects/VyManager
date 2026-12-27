@@ -1157,6 +1157,16 @@ export interface BgpParametersForm {
   confederation: { identifier: string; peers: string[]; peersInput: string };
 }
 
+/**
+ * An edit of the confederation fields, applied to the form as it is when it lands: the chip editor
+ * sends the peers and the cleared add box in one event, and neither may undo the other.
+ */
+export function bgpConfederationPatch(
+  patch: Partial<BgpParametersForm["confederation"]>,
+): (form: BgpParametersForm) => Partial<BgpParametersForm> {
+  return (form) => ({ confederation: { ...form.confederation, ...patch } });
+}
+
 export function bgpParametersForm(p: BgpParameters): BgpParametersForm {
   const pick = <K extends string>(keys: readonly K[], read: (key: K) => boolean) =>
     Object.fromEntries(keys.map((key) => [key, read(key)])) as Record<K, boolean>;
@@ -1223,7 +1233,7 @@ function normalParameters(form: BgpParametersForm): BgpParametersForm {
     dampening: whole(form.dampening),
     confederation: {
       identifier: wholeText(form.confederation.identifier),
-      peers: wholeList(withPendingValue(form.confederation.peers, wholeText(form.confederation.peersInput))),
+      peers: wholeList(withPendingValue(form.confederation.peers, form.confederation.peersInput, wholeText)),
       peersInput: "",
     },
   };

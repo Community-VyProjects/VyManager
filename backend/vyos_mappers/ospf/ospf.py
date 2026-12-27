@@ -12,6 +12,9 @@ on the subclass in ``ospf_versions``.
 """
 
 from typing import Any, Dict, FrozenSet, List
+
+from vyos_builders.value_checks import interface_name
+
 from ..base import BaseFeatureMapper
 
 
@@ -104,7 +107,7 @@ class OspfMapper(BaseFeatureMapper):
         return ["protocols", "ospf", "area", area_id]
 
     def _interface(self, iface: str) -> List[str]:
-        return ["protocols", "ospf", "interface", iface]
+        return ["protocols", "ospf", "interface", interface_name("interface", iface)]
 
     def _redistribute(self, protocol: str) -> List[str]:
         if protocol not in self.redistribute_protocol_list():

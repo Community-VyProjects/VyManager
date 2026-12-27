@@ -4,7 +4,7 @@ Holds what only 1.5 has (lab ``node.def``): ``dhcpv6-options no-request-dns``
 / ``no-request-domain-name``, ``ipv6 address interface-identifier``, the
 ``interface-address`` validator on ``address`` and the 512-character
 ``authentication password``. The builder already called
-``_require_interface_node`` before it reaches these paths, so they do not
+``require_node`` before it reaches these paths, so they do not
 check again.
 """
 

@@ -8,6 +8,8 @@ import inspect
 
 import pytest
 
+from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
+from tests.value_check_rows import check_padded_number_reaches_the_path, check_trimmed_value_reaches_the_path
 from vyos_builders.ripng.ripng_batch_builder import RANGES, RipNgBatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.ripng import RipNgMapper
@@ -144,6 +146,9 @@ def test_every_lab_redistribute_source_has_metric_and_route_map_deletes(protocol
     ("delete_redistribute", ("rip",)),
     ("delete_redistribute_metric", ("isis",)),
     ("delete_redistribute_route_map", ("nhrp",)),
+    # Both labs refuse a quote in any value at set.
+    ("set_distribute_list_access_list_in", ("A'CL",)),
+    ("set_distribute_list_interface_access_list_out", ("eth0", 'A"CL')),
 ])
 def test_bad_value_raises_before_any_op(method, args):
     builder = RipNgBatchBuilder("1.5")
@@ -290,3 +295,37 @@ def test_access_list_name_rejects_blank_whitespace_and_control_characters(name):
     with pytest.raises(ValueError, match="access-list6 name"):
         builder.set_distribute_list_access_list_out(name)
     assert builder.get_operations() == []
+
+
+
+@pytest.mark.parametrize("method,args,path", [
+    ("set_default_metric", (" 5 ",), ["default-metric", "5"]),
+    ("set_network", (" 2001:db8::/32 ",), ["network", P]),
+    ("set_route_map", (" RM ",), ["route-map", "RM"]),
+    ("set_distribute_list_access_list_in", (" ACL6 ",), DL + ["access-list", "in", "ACL6"]),
+    ("set_distribute_list_prefix_list_in", (" PL6 ",), DL + ["prefix-list", "in", "PL6"]),
+])
+def test_surrounding_whitespace_is_trimmed_before_the_shared_check(method, args, path):
+    check_trimmed_value_reaches_the_path(RipNgBatchBuilder("1.5"), method, args, BASE + path)
+
+
+INTERFACE_ROWS = interface_rows(RipNgBatchBuilder, CASES)
+
+
+@pytest.mark.parametrize(
+    "version, method, args, index", INTERFACE_ROWS, ids=[f"{row[0]}-{row[1]}-{row[3]}" for row in INTERFACE_ROWS]
+)
+def test_interface_name_is_checked_on_every_op(version, method, args, index):
+    check_interface_argument(RipNgBatchBuilder, version, method, args, index)
+
+
+def test_every_interface_op_is_in_the_interface_rows():
+    assert {row[1] for row in INTERFACE_ROWS} == interface_ops(RipNgBatchBuilder)
+
+
+@pytest.mark.parametrize("method, args", [
+    ("set_default_metric", ("01",)),
+    ("set_timers_update", ("030",)),
+])
+def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
+    check_padded_number_reaches_the_path(RipNgBatchBuilder("1.5"), method, args)

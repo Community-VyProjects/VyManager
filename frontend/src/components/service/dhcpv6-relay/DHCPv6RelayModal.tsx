@@ -18,6 +18,8 @@ import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { canonicalPrefix } from "@/lib/validators/ip-address";
+import { listEditor } from "@/lib/multi-value-pending";
 import { Loader2, X } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { dhcpv6RelayService, DHCPv6RelayCapabilities, DHCPv6RelayConfig } from "@/lib/api/dhcpv6-relay";
@@ -51,6 +53,7 @@ export function DHCPv6RelayModal({ open, onOpenChange, config, capabilities, onS
   const [pendingServers, setPendingServers] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const editList = listEditor(() => setError(null));
 
   const update = (patch: Partial<DHCPv6RelayDraft>) => {
     setDraft((prev) => ({ ...prev, ...patch }));
@@ -194,10 +197,8 @@ export function DHCPv6RelayModal({ open, onOpenChange, config, capabilities, onS
                   values={row.addresses}
                   onChange={(addresses) => updateUpstream(row.interface, { addresses })}
                   draft={pendingServers[row.interface] ?? ""}
-                  onDraftChange={(text) => {
-                    setPendingServers((prev) => ({ ...prev, [row.interface]: text }));
-                    setError(null);
-                  }}
+                  onDraftChange={editList((text: string) => setPendingServers((prev) => ({ ...prev, [row.interface]: text })))}
+                  compareKey={canonicalPrefix}
                   placeholder={t("modal.examplePlaceholder", { example: EXAMPLE_ADDRESS })}
                 />
               </div>

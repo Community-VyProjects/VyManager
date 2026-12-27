@@ -8,6 +8,9 @@ mirror the config-dict shape returned by ``get_full_config`` for the
 
 from pathlib import Path
 
+import pytest
+
+from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
 from vyos_mappers.segment_routing import SegmentRoutingMapper, segment_routing_versions
 from vyos_mappers.segment_routing.segment_routing_versions import (
     SegmentRoutingMapperV1_5,
@@ -72,6 +75,26 @@ def test_interface_hmac_operations():
         ("set", ["protocols", "segment-routing", "interface", "eth1", "srv6"]),
         ("delete", ["protocols", "segment-routing", "interface", "eth1"]),
     ]
+
+
+INTERFACE_CASES = [
+    ("set_interface_srv6", ("eth0",)),
+    ("set_interface_hmac", ("eth0", "drop")),
+    ("delete_interface_hmac", ("eth0",)),
+    ("delete_interface", ("eth0",)),
+]
+INTERFACE_ROWS = interface_rows(SegmentRoutingBatchBuilder, INTERFACE_CASES)
+
+
+@pytest.mark.parametrize(
+    "version, method, args, index", INTERFACE_ROWS, ids=[f"{row[0]}-{row[1]}-{row[3]}" for row in INTERFACE_ROWS]
+)
+def test_interface_name_is_checked_on_every_op(version, method, args, index):
+    check_interface_argument(SegmentRoutingBatchBuilder, version, method, args, index)
+
+
+def test_every_interface_op_is_in_the_interface_rows():
+    assert {row[1] for row in INTERFACE_ROWS} == interface_ops(SegmentRoutingBatchBuilder)
 
 
 def test_delete_entire_segment_routing():

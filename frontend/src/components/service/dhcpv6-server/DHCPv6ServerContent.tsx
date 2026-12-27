@@ -68,6 +68,7 @@ import { DHCPv6ServerAddressRangeModal } from "./DHCPv6ServerAddressRangeModal";
 import { DHCPv6ServerPrefixDelegationModal } from "./DHCPv6ServerPrefixDelegationModal";
 import { DHCPv6ServerStaticMappingModal } from "./DHCPv6ServerStaticMappingModal";
 import { PageLoading } from "@/components/layout/PageStates";
+import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
 /** A page-level change that waits for Cancel/Apply. */
 type Pending =
@@ -487,9 +488,9 @@ export function DHCPv6ServerContent() {
   const text = pending ? pendingText(pending) : null;
 
   return (
-    <div className="flex h-full overflow-hidden">
+    <SplitPage className="overflow-y-hidden">
       {/* Sidebar */}
-      <div className="w-72 border-r border-border bg-card/50 flex flex-col">
+      <SplitPageSide className="w-72 bg-card/50">
         <div className="p-4 border-b border-border">
           <div className="flex items-center justify-between mb-3">
             <div>
@@ -657,10 +658,10 @@ export function DHCPv6ServerContent() {
             </div>
           </div>
         </div>
-      </div>
+      </SplitPageSide>
 
       {/* Main content */}
-      <div className="flex-1 flex flex-col overflow-hidden">
+      <SplitPageContent className="flex flex-col overflow-hidden">
         {error && (
           <div className="border-b border-border px-6 py-3 flex items-start gap-2">
             <div className="flex-1 min-w-0">
@@ -681,12 +682,12 @@ export function DHCPv6ServerContent() {
         {currentNetwork ? (
           <>
             <div className="border-b border-border bg-card/50 px-6 py-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <div className="flex items-center gap-2 text-sm text-muted-foreground mb-1">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0 flex-1 basis-48 wrap-anywhere">
+                  <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground mb-1">
                     <span>{t("content.title")}</span>
                     <ChevronRight className="h-4 w-4" />
-                    <span className="text-foreground font-medium">{currentNetwork.name}</span>
+                    <span className="min-w-0 text-foreground font-medium">{currentNetwork.name}</span>
                     {currentNetwork.disabled && (
                       <Badge variant="outline" className="bg-red-500/10 text-red-500 border-red-500/20">
                         {tc("disabled")}
@@ -714,7 +715,7 @@ export function DHCPv6ServerContent() {
 
             <Tabs value={tab} onValueChange={setTab} className="flex-1 flex flex-col overflow-hidden">
               <div className="border-b border-border px-6">
-                <TabsList className="bg-transparent h-12">
+                <TabsList className="bg-transparent min-h-12 items-stretch [&>button]:h-auto">
                   <TabsTrigger value="subnets" className="data-[state=active]:bg-accent">
                     <Network className="h-4 w-4 mr-2" />
                     {t("content.tabs.subnets")}
@@ -838,7 +839,7 @@ export function DHCPv6ServerContent() {
               {hasRanges && (
                 <TabsContent value="ranges" className="flex-1 mt-0 overflow-hidden">
                   <div className="p-6 h-full flex flex-col">
-                    <div className="flex items-center gap-4 mb-4">
+                    <div className="flex flex-wrap items-center gap-4 mb-4">
                       {subnetFilter("dhcpv6-range-filter", rangeSubnet, setRangeFilter)}
                       {hasWrite && (
                         <Button
@@ -908,7 +909,7 @@ export function DHCPv6ServerContent() {
               {hasPd && (
                 <TabsContent value="delegation" className="flex-1 mt-0 overflow-hidden">
                   <div className="p-6 h-full flex flex-col">
-                    <div className="flex items-center gap-4 mb-4">
+                    <div className="flex flex-wrap items-center gap-4 mb-4">
                       {subnetFilter("dhcpv6-pd-filter", pdSubnet, setPdFilter)}
                       {hasWrite && (
                         <Button
@@ -1005,7 +1006,7 @@ export function DHCPv6ServerContent() {
               {/* Static mappings */}
               <TabsContent value="static" className="flex-1 mt-0 overflow-hidden">
                 <div className="p-6 h-full flex flex-col">
-                  <div className="flex items-center gap-4 mb-4">
+                  <div className="flex flex-wrap items-center gap-4 mb-4">
                     {subnetFilter("dhcpv6-mapping-filter", mappingSubnet, setMappingFilter)}
                     {hasWrite && (
                       <Button
@@ -1106,7 +1107,7 @@ export function DHCPv6ServerContent() {
             </div>
           </div>
         )}
-      </div>
+      </SplitPageContent>
 
       {/* Modals */}
       <DHCPv6ServerGlobalModal
@@ -1192,6 +1193,6 @@ export function DHCPv6ServerContent() {
           }
         }
       />
-    </div>
+    </SplitPage>
   );
 }

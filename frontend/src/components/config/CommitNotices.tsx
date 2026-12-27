@@ -76,8 +76,8 @@ export function CommitNotices() {
   return (
     <div className="shrink-0 z-10 bg-sky-600 shadow-lg border-b border-sky-700/20">
       <div className="container mx-auto px-4 py-2">
-        <div className="flex items-center justify-between gap-4">
-          <div className="flex flex-col">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <div className="flex min-w-0 flex-1 basis-48 flex-col wrap-anywhere">
             <p className="text-sm font-semibold text-white">{t(bar.title)}</p>
             <p className="text-xs text-sky-100">
               {bar.by && <>{t(bar.by, { name: name(mark.entry.actor) })} </>}

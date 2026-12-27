@@ -3,12 +3,12 @@ Bridge Firewall Command Mapper
 
 Handles command path generation for bridge (layer 2) firewall rules.
 This class holds the paths both labs have (VyOS 1.4 and 1.5). Rule nodes
-that only 1.5 has live on ``bridge_versions/v1_5.py`` and are listed by
-``versioned_nodes()``; the builder checks that set through
-``require_node`` before it calls one of those path methods.
+that only 1.5 has live on ``bridge_versions/v1_5.py``; ``_VERSIONED_NODES``
+names every path method under each one, and the builder checks
+``versioned_nodes()`` through ``require_node`` before it calls one.
 """
 
-from typing import Any, Dict, FrozenSet, List
+from typing import Any, Dict, FrozenSet, List, Tuple
 from ..base import BaseFeatureMapper
 
 # Every base chain name on any version. A name outside this set is a named
@@ -39,13 +39,197 @@ class BridgeFirewallMapper(BaseFeatureMapper):
     # Version tables
     # ========================================================================
 
+    # Version-only rule node -> every path method under it (on the subclass).
+    # ``vlan-ethernet-type`` is ``vlan ethernet-type``.
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
+        "description": (
+            "get_rule_description",
+            "get_rule_description_path",
+        ),
+        "protocol": (
+            "get_rule_protocol",
+            "get_rule_protocol_path",
+        ),
+        "ethernet-type": (
+            "get_rule_ethernet_type",
+            "get_rule_ethernet_type_path",
+        ),
+        "vlan-ethernet-type": (
+            "get_rule_vlan_ethernet_type",
+            "get_rule_vlan_ethernet_type_path",
+        ),
+        "address": (
+            "get_rule_source_address",
+            "get_rule_source_address_path",
+            "get_rule_destination_address",
+            "get_rule_destination_address_path",
+        ),
+        "address-mask": (
+            "get_rule_source_address_mask",
+            "get_rule_source_address_mask_path",
+            "get_rule_destination_address_mask",
+            "get_rule_destination_address_mask_path",
+        ),
+        "mac-address-mask": (
+            "get_rule_source_mac_mask",
+            "get_rule_source_mac_mask_path",
+            "get_rule_destination_mac_mask",
+            "get_rule_destination_mac_mask_path",
+        ),
+        "port": (
+            "get_rule_source_port",
+            "get_rule_source_port_path",
+            "get_rule_destination_port",
+            "get_rule_destination_port_path",
+        ),
+        "group": (
+            "get_rule_source_groups_path",
+            "get_rule_source_group",
+            "get_rule_source_group_path",
+            "get_rule_destination_groups_path",
+            "get_rule_destination_group",
+            "get_rule_destination_group_path",
+        ),
+        "icmp": (
+            "get_rule_icmp_path",
+            "get_rule_icmp_type",
+            "get_rule_icmp_type_path",
+            "get_rule_icmp_code",
+            "get_rule_icmp_code_path",
+            "get_rule_icmp_type_name",
+            "get_rule_icmp_type_name_path",
+        ),
+        "icmpv6": (
+            "get_rule_icmpv6_path",
+            "get_rule_icmpv6_type",
+            "get_rule_icmpv6_type_path",
+            "get_rule_icmpv6_code",
+            "get_rule_icmpv6_code_path",
+            "get_rule_icmpv6_type_name",
+            "get_rule_icmpv6_type_name_path",
+        ),
+        "tcp": (
+            "get_rule_tcp_path",
+            "get_rule_tcp_flags_path",
+            "get_rule_tcp_flags_not_path",
+            "get_rule_tcp_flag",
+            "get_rule_tcp_flag_not",
+            "get_rule_tcp_mss",
+            "get_rule_tcp_mss_path",
+        ),
+        "limit": (
+            "get_rule_limit_rate",
+            "get_rule_limit_rate_path",
+            "get_rule_limit_burst",
+            "get_rule_limit_burst_path",
+            "get_rule_limit_path",
+        ),
+        "mark": (
+            "get_rule_mark",
+            "get_rule_mark_path",
+        ),
+        "connection-mark": (
+            "get_rule_connection_mark",
+        ),
+        "connection-status": (
+            "get_rule_connection_status_path",
+            "get_rule_connection_status_nat",
+            "get_rule_connection_status_nat_path",
+        ),
+        "state": (
+            "get_rule_state",
+        ),
+        "last-used": (
+            "get_rule_last_used",
+        ),
+        "dscp": (
+            "get_rule_dscp",
+        ),
+        "dscp-exclude": (
+            "get_rule_dscp_exclude",
+        ),
+        "fragment": (
+            "get_rule_fragment_path",
+            "get_rule_fragment_match_frag",
+            "get_rule_fragment_match_non_frag",
+        ),
+        "ipsec": (
+            "get_rule_ipsec_path",
+            "get_rule_ipsec_match_ipsec_in",
+            "get_rule_ipsec_match_ipsec_out",
+            "get_rule_ipsec_match_none_in",
+            "get_rule_ipsec_match_none_out",
+        ),
+        "ttl": (
+            "get_rule_ttl_path",
+            "get_rule_ttl_eq",
+            "get_rule_ttl_eq_path",
+            "get_rule_ttl_gt",
+            "get_rule_ttl_gt_path",
+            "get_rule_ttl_lt",
+            "get_rule_ttl_lt_path",
+        ),
+        "hop-limit": (
+            "get_rule_hop_limit_path",
+            "get_rule_hop_limit_eq",
+            "get_rule_hop_limit_eq_path",
+            "get_rule_hop_limit_gt",
+            "get_rule_hop_limit_gt_path",
+            "get_rule_hop_limit_lt",
+            "get_rule_hop_limit_lt_path",
+        ),
+        "packet-type": (
+            "get_rule_packet_type",
+            "get_rule_packet_type_path",
+        ),
+        "packet-length": (
+            "get_rule_packet_length",
+        ),
+        "packet-length-exclude": (
+            "get_rule_packet_length_exclude",
+        ),
+        "time": (
+            "get_rule_time_startdate",
+            "get_rule_time_startdate_path",
+            "get_rule_time_stopdate",
+            "get_rule_time_stopdate_path",
+            "get_rule_time_starttime",
+            "get_rule_time_starttime_path",
+            "get_rule_time_stoptime",
+            "get_rule_time_stoptime_path",
+            "get_rule_time_weekdays",
+            "get_rule_time_weekdays_path",
+            "get_rule_time_path",
+        ),
+        "set": (
+            "get_rule_set_dscp",
+            "get_rule_set_dscp_path",
+            "get_rule_set_mark",
+            "get_rule_set_mark_path",
+            "get_rule_set_connection_mark",
+            "get_rule_set_connection_mark_path",
+            "get_rule_set_ttl",
+            "get_rule_set_ttl_path",
+            "get_rule_set_hop_limit",
+            "get_rule_set_hop_limit_path",
+            "get_rule_set_tcp_mss",
+            "get_rule_set_tcp_mss_path",
+            "get_rule_set_path",
+        ),
+    }
+
     def versioned_nodes(self) -> FrozenSet[str]:
         """Rule nodes only one VyOS version has.
 
-        Each one has its path methods on the version subclass. Capabilities
-        and the builder read this set instead of the version string.
+        A node counts when every path method below it is on this mapper.
+        Capabilities and the builder read this set instead of the version
+        string.
         """
-        return frozenset()
+        return frozenset(
+            node
+            for node, methods in self._VERSIONED_NODES.items()
+            if all(callable(getattr(self, method, None)) for method in methods)
+        )
 
     def require_node(self, node: str) -> None:
         if node not in self.versioned_nodes():

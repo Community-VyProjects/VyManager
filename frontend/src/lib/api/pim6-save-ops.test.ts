@@ -12,7 +12,9 @@ import {
   pim6InterfaceOps,
   pim6InterfaceProblem,
   pim6JoinsForGroups,
+  pim6JoinsWithDrafts,
   pim6RpDeleteOps,
+  pim6RpGroupsWithDraft,
   pim6RpOps,
   pim6RpProblem,
   pim6RpTimerOps,
@@ -548,11 +550,10 @@ describe("screens", () => {
 
   it("adds a typed-but-not-added value on save or blocks it", () => {
     const modal = read("Pim6InterfaceModal.tsx");
-    assert.ok(modal.includes("pim6JoinsForGroups(mldJoins, withPendingValue(joinGroups, pendingJoinGroup))"));
-    assert.ok(modal.includes("sources: withPendingValue(join.sources, pendingSource(join.group)),"));
+    assert.ok(modal.includes("const joins = pim6JoinsWithDrafts(mldJoins, joinGroups, pendingJoinGroup, pendingSource);"));
     assert.ok(modal.includes("values={join.sources}"));
     assert.ok(modal.includes("draft={pendingSource(join.group)}"));
-    assert.ok(read("Pim6RpAddressModal.tsx").includes("const saved = withPendingValue(groups, pendingGroup);"));
+    assert.ok(read("Pim6RpAddressModal.tsx").includes("const saved = pim6RpGroupsWithDraft(groups, pendingGroup);"));
     // A removed join group takes its source add-box text with it, so adding it back starts empty.
     assert.ok(modal.includes("setPendingSources((prev) => Object.fromEntries(Object.entries(prev).filter(([group]) => groups.includes(group))));"));
     // A join group is free text (`constructor`), so its add-box text is only read as an own key.
@@ -713,5 +714,29 @@ describe("padded whole numbers", () => {
     assert.deepEqual(pim6RpOps({ ...RP_LIST, prefix_list6: "007" }, { ...RP_LIST, prefix_list6: "7" }), [
       { op: "set_rp_address_prefix_list6", value: `${RP_LIST.address},7` },
     ]);
+  });
+});
+
+describe("PIM6 add boxes", () => {
+  const typedSource = (typed: Record<string, string>) => (group: string) => typed[group] ?? "";
+
+  it("merge the typed join group and each group's typed source once, trimmed", () => {
+    const joins = [{ group: G, sources: [S1] }];
+    assert.deepEqual(pim6JoinsWithDrafts(joins, [G], " ff0e::2 ", typedSource({ [G]: ` ${S2} `, "ff0e::2": S1 })), [
+      { group: G, sources: [S1, S2] },
+      { group: "ff0e::2", sources: [S1] },
+    ]);
+    assert.deepEqual(pim6JoinsWithDrafts(joins, [G], "  ", typedSource({})), joins);
+    assert.deepEqual(pim6RpGroupsWithDraft(["ff0e::/16"], " ff3e::/32 "), ["ff0e::/16", "ff3e::/32"]);
+  });
+
+  it("add nothing for a listed group or source typed in another spelling, so Save sees no duplicate", () => {
+    const base = ifaceDraft().mld!;
+    const joins = pim6JoinsWithDrafts([{ group: G, sources: [S1] }], [G], "FF0E:0::1:3", typedSource({ [G]: "2001:DB8:0::10" }));
+    assert.deepEqual(joins, [{ group: G, sources: [S1] }]);
+    assert.equal(pim6InterfaceProblem(IFACE, ifaceDraft({ mld: { ...base, joins } }), CAPS), null);
+    const groups = pim6RpGroupsWithDraft(RP_GROUPS.groups, "FF0E:0::/16");
+    assert.equal(groups, RP_GROUPS.groups);
+    assert.equal(pim6RpProblem(null, { ...RP_GROUPS, groups }, []), null);
   });
 });

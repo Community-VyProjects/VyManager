@@ -130,7 +130,7 @@ def _expected_flags(v15):
 def test_v14_mapper_has_only_the_1_4_node(version):
     mapper = get_wireless_mapper(version)
     assert type(mapper) is WirelessMapper_v1_4
-    assert mapper.versioned_interface_nodes() == V14_NODES
+    assert mapper.versioned_nodes() == V14_NODES
     assert mapper.address_allows_ipv6_network() is False
     assert mapper.limits() == {"ssid": 32, "radius_key": 128}
     assert "wpa_enterprise_passphrase" not in mapper.ranges()
@@ -140,14 +140,14 @@ def test_v14_mapper_has_only_the_1_4_node(version):
 def test_v15_mapper_has_only_the_1_5_nodes(version):
     mapper = get_wireless_mapper(version)
     assert type(mapper) is WirelessMapper_v1_5
-    assert mapper.versioned_interface_nodes() == V15_NODES
+    assert mapper.versioned_nodes() == V15_NODES
     assert mapper.address_allows_ipv6_network() is True
     assert mapper.limits() == {"ssid": 32, "radius_key": 128, "wpa_username": 128}
     assert mapper.ranges()["wpa_enterprise_passphrase"] == {"min": 1, "max": 256}
 
 
 def test_shared_class_has_no_versioned_node():
-    assert WirelessInterfaceMapper("1.4.3").versioned_interface_nodes() == frozenset()
+    assert WirelessInterfaceMapper("1.4.3").versioned_nodes() == frozenset()
     assert set(WirelessInterfaceMapper._VERSIONED_NODES) == V14_NODES | V15_NODES
 
 
@@ -265,7 +265,7 @@ def test_shared_capability_keys_are_the_wwan_keys():
 @pytest.mark.parametrize("key,node", [(k, n) for k, n in FEATURE_NODES.items() if n in V15_NODES])
 def test_each_flag_reads_its_own_node(monkeypatch, key, node):
     """A handwritten version check in get_capabilities() would ignore this."""
-    monkeypatch.setattr(WirelessInterfaceMapper, "versioned_interface_nodes", lambda self: V15_NODES - {node})
+    monkeypatch.setattr(WirelessInterfaceMapper, "versioned_nodes", lambda self: V15_NODES - {node})
     flags = _flags(WirelessInterfaceBatchBuilder(version=ROLLING).get_capabilities())
     assert flags[key] is False
     assert all(value for other, value in flags.items() if other not in (key, "country_code"))
@@ -274,7 +274,7 @@ def test_each_flag_reads_its_own_node(monkeypatch, key, node):
 
 def test_a_14_string_with_every_node_reports_them_supported(monkeypatch):
     """The flags come from the mapper even when the version string says 1.4."""
-    monkeypatch.setattr(WirelessInterfaceMapper, "versioned_interface_nodes", lambda self: V14_NODES | V15_NODES)
+    monkeypatch.setattr(WirelessInterfaceMapper, "versioned_nodes", lambda self: V14_NODES | V15_NODES)
     monkeypatch.setattr(WirelessInterfaceMapper, "address_allows_ipv6_network", lambda self: True)
     flags = _flags(WirelessInterfaceBatchBuilder(version="1.4.3").get_capabilities())
     assert all(flags.values()) and set(flags) == set(FEATURE_NODES) | {BOOL_FEATURE}
@@ -283,7 +283,7 @@ def test_a_14_string_with_every_node_reports_them_supported(monkeypatch):
 @pytest.mark.parametrize("version", [ROLLING, "1.5", "latest", "1.4.3"])
 def test_a_version_string_without_nodes_reports_them_unsupported(monkeypatch, version):
     """Beta read ``"1.5" in version or "latest" in version``; the flags now follow the mapper."""
-    monkeypatch.setattr(WirelessInterfaceMapper, "versioned_interface_nodes", lambda self: frozenset())
+    monkeypatch.setattr(WirelessInterfaceMapper, "versioned_nodes", lambda self: frozenset())
     monkeypatch.setattr(WirelessMapper_v1_5, "address_allows_ipv6_network", lambda self: False)
     flags = _flags(WirelessInterfaceBatchBuilder(version=version).get_capabilities())
     assert not any(flags.values())
@@ -299,7 +299,7 @@ def test_address_ipv6_network_is_the_mapper_bool(monkeypatch):
 def test_removing_a_path_method_turns_the_node_off(monkeypatch):
     monkeypatch.delattr(WirelessMapper_v1_5, "get_security_wpa_username_path")
     mapper = WirelessMapper_v1_5(ROLLING)
-    assert "security wpa username" not in mapper.versioned_interface_nodes()
+    assert "security wpa username" not in mapper.versioned_nodes()
     builder = WirelessInterfaceBatchBuilder(version=ROLLING)
     assert builder.get_capabilities()["features"]["wpa_username"]["supported"] is False
     with pytest.raises(ValueError, match="wireless security wpa username is not supported on this device"):

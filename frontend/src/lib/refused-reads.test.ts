@@ -112,7 +112,7 @@ function interfacesScreen(): string {
 describe("the interfaces page after a load that failed", () => {
   // The lists, totals and capabilities in state are then those of an earlier load, or none.
   const inner = interfacesScreen();
-  const layout = inner.indexOf("\n  return (\n    <AppLayout>\n      <div");
+  const layout = inner.indexOf("\n  return (\n    <AppLayout>\n      <SplitPage");
 
   it("shows the error with a way to try again, and nothing of the page that shows or uses those lists", () => {
     assert.ok(layout > 0);

@@ -205,3 +205,14 @@ def test_session_400_passes_through(client, monkeypatch, method, path, body):
     resp = getattr(client.http, method)(path, **({"json": body} if body is not None else {}))
     assert resp.status_code == 400, resp.text
     assert resp.json()["detail"] == "No active session"
+
+
+@pytest.mark.parametrize("operation", [
+    {"op": "set_ipv4_route_interface", "value": "198.51.100.0/24,eth 0"},
+    {"op": "delete_ipv4_route_interface", "value": "198.51.100.0/24,eth'0"},
+])
+def test_batch_bad_interface_name_is_400(client, operation):
+    resp = _post(client, [{"op": "set_ipv4_route", "value": "198.51.100.0/24"}, operation])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "interface must be an interface name"
+    assert client.executed == []

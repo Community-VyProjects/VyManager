@@ -15,12 +15,12 @@ import {
 import { configManagementOps, configManagementValues, maskArchiveLocation, SECRET_MASK } from "@/lib/api/system-save-ops";
 import { ArchiveRestoreModal } from "./ArchiveRestoreModal";
 import { EditableCard, TextField, useCardDraft, useSettingsSave } from "./EditableCard";
-import { rangeProblem, type NumberBounds } from "./settings-ranges";
+import { firstRangeProblem, type NumberRange } from "@/lib/validators/number-range";
 
 interface Props {
   config: SystemConfig;
   /** `config-management commit-revisions` bounds (capabilities `ranges`). */
-  commitRevisionsRange: NumberBounds;
+  commitRevisionsRange: NumberRange;
   canEdit: boolean;
   onRefresh: () => Promise<void>;
 }
@@ -40,8 +40,8 @@ export function ConfigManagementCard({ config, commitRevisionsRange, canEdit, on
     opsOf: configManagementOps,
     save: (before, after) => systemSettingsService.saveConfigManagement(before, after),
     check: (draft) => {
-      const range = rangeProblem([[t("cm.commitRevisions"), draft.commitRevisions, commitRevisionsRange]]);
-      return range ? tc("rangeError", { ...range }) : null;
+      const bad = firstRangeProblem({ commitRevisions: draft.commitRevisions }, { commitRevisions: commitRevisionsRange });
+      return bad ? tc("rangeError", { field: t("cm.commitRevisions"), ...bad.range }) : null;
     },
     savedToast: t("cm.saved"),
     onRefresh,

@@ -22,15 +22,15 @@ A grant (`user_instance_roles`) ties a user to either one instance or a whole si
 |---|---|
 | `ADMIN` | Full write access to all VyOS features on the granted instance(s) |
 | `OPERATOR` | Access only to the features listed in the grant's feature permissions, with per-feature read or write |
-| `VIEWER` | Read-only access to the features listed in the grant's feature permissions |
+| `VIEWER` | Read-only access to the features listed in the grant's feature permissions: a VIEWER grant never gives write |
 
 (`EDITOR` still exists in the database enum for compatibility; it is deprecated in favor of `OPERATOR`.)
 
-If a user holds multiple grants that reach the same instance (for example an instance grant and a site grant), the grants are merged feature by feature and the higher level wins for each feature: an ADMIN grant gives write on every VyOS feature, and two OPERATOR grants add up.
+If a user holds multiple grants that reach the same instance (for example an instance grant and a site grant), the grants are merged feature by feature and the higher level wins for each feature: an ADMIN grant gives write on every VyOS feature, and two OPERATOR grants add up. A VIEWER grant adds read and never lowers the write another grant gives.
 
 ## Feature permissions
 
-For OPERATOR and VIEWER grants, `user_feature_permissions` rows list the allowed features with `canView`/`canEdit` flags. Features come from the `FeatureGroup` taxonomy in `backend/rbac_permissions.py` — roughly 100 keys covering every dashboard area, from broad parents (`FIREWALL`, `ROUTING`, `VPN`, `SERVICE`) down to individual pages (`FIREWALL_ZONES`, `BGP`, `WIREGUARD`, `SSH_CONSOLE`).
+For OPERATOR and VIEWER grants, `user_feature_permissions` rows list the allowed features with `canView`/`canEdit` flags. A VIEWER grant holds view rows only: the grant and role-mapping endpoints refuse one with `canEdit` set (400), and a row stored with it earlier is read as a view row everywhere (the permission check, the grant lists, SSO role mapping). Live monitoring, the SSH console and saving the dashboard layout ask for write, so they need an OPERATOR or ADMIN grant. Features come from the `FeatureGroup` taxonomy in `backend/rbac_permissions.py` — roughly 100 keys covering every dashboard area, from broad parents (`FIREWALL`, `ROUTING`, `VPN`, `SERVICE`) down to individual pages (`FIREWALL_ZONES`, `BGP`, `WIREGUARD`, `SSH_CONSOLE`).
 
 Parents propagate to children: granting `ROUTING` grants `UNICAST_PROTOCOLS` and through it `BGP`, `OSPF` and the other unicast protocols at the same level. Permission levels are `NONE`, `READ`, `WRITE`.
 

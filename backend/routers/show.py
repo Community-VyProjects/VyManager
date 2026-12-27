@@ -24,9 +24,10 @@ from vyos_mappers.interfaces.catalog import InterfaceCatalogMapper
 from vyos_mappers.system.environment import SystemEnvironmentMapper
 from vyos_mappers.system.updates import SystemUpdatesMapper
 from fastapi_permissions import has_permission, require_any_read_permission, require_read_permission
+from middleware.session import still_acts_on
 from org_scope import request_scoped_conn
 from rbac_permissions import FeatureGroup, PermissionLevel
-from stream_auth import fail_closed
+from stream_auth import RecheckClock, fail_closed
 from system_updates import SystemUpdatesInfo, parse_system_updates
 from hardware_status import (
     HARDWARE_READ_FAILED,
@@ -59,15 +60,15 @@ import logging
 logger = logging.getLogger(__name__)
 
 
-async def dashboard_session_closed(open_conn, user_id: str, instance_id: str) -> bool:
-    """Close the dashboard stream when the session is gone or cannot be checked."""
-    from routers.events import _has_active_session
+async def dashboard_session_closed(request: Request, user_id: str, instance_id: str) -> bool:
+    """Close the dashboard stream when the request no longer acts on the instance, or that cannot be checked."""
+    async def still_holds() -> bool:
+        # One short org-scoped connection per check: a stream must never hold a
+        # transaction open between ticks.
+        async with request_scoped_conn(request) as conn:
+            return await still_acts_on(conn, request, user_id, instance_id)
 
-    async def still_signed_in() -> bool:
-        async with open_conn() as conn:
-            return await _has_active_session(conn, user_id, instance_id)
-
-    result = await fail_closed(still_signed_in)
+    result = await fail_closed(still_holds)
     return result.close_reason is not None
 
 
@@ -585,21 +586,20 @@ async def dashboard_stream(
         queue = broadcaster.subscribe(requested)
         try:
             yield 'event: connected\ndata: {"message":"Dashboard stream connected"}\n\n'
+            clock = RecheckClock()
             while True:
                 if await request.is_disconnected():
                     break
                 try:
-                    event = await asyncio.wait_for(queue.get(), timeout=30.0)
+                    event = await asyncio.wait_for(queue.get(), timeout=clock.remaining())
                 except asyncio.TimeoutError:
-                    # Close the stream if the user's session has expired.
-                    # One short org-scoped connection per tick - a stream
-                    # must never hold a transaction open between ticks.
-                    if await dashboard_session_closed(
-                        lambda: request_scoped_conn(request),
-                        user_id,
-                        instance_id,
-                    ):
-                        break
+                    event = None
+                # Close the stream once the request no longer acts on the instance. Asked on
+                # a deadline: the broadcaster sends every few seconds, so a check that waited
+                # for a quiet stream would never run.
+                if clock.due() and await dashboard_session_closed(request, user_id, instance_id):
+                    break
+                if event is None:
                     yield ": keep-alive\n\n"
                     continue
                 kind = event["type"]

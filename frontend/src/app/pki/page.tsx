@@ -385,13 +385,13 @@ function PKIScreen({ hasWrite }: { hasWrite: boolean }) {
     <AppLayout>
       <div className="flex flex-col h-full overflow-hidden">
         <div className="p-6 border-b bg-background">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-4">
-              <div className="p-3 rounded-xl bg-primary/10">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 flex-1 basis-72 wrap-anywhere flex items-center gap-4">
+              <div className="shrink-0 p-3 rounded-xl bg-primary/10">
                 <ShieldCheck className="h-8 w-8 text-primary" />
               </div>
-              <div>
-                <div className="flex items-center gap-2">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
                   <h1 className="text-2xl font-bold">{t("page.title")}</h1>
                   {config.configured ? (
                     <Badge variant="secondary" className="bg-green-500/10 text-green-600">{t("page.configured")}</Badge>
@@ -403,7 +403,7 @@ function PKIScreen({ hasWrite }: { hasWrite: boolean }) {
                 <p className="text-muted-foreground">{t("page.subtitle")}</p>
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {hasWrite && config.configured && (
                 <Button variant="outline" size="sm" onClick={() => openConfirm({ kind: "all" })} disabled={refreshing}>
                   <Trash2 className="h-4 w-4 mr-2 text-destructive" />

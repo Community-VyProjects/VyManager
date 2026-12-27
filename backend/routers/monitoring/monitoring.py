@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 from monitoring_commands import build_command, get_available_commands
 from rbac_permissions import FeatureGroup, check_permission, PermissionLevel
 from fastapi_permissions import require_read_permission
+from middleware.session import active_instance
 from managed_instance import NOT_FOUND, managed_instance, write_ssh_key
 from org_scope import (
     request_scoped_conn,
@@ -156,19 +157,14 @@ async def reset_ssh_host_key(instance_id: str, request: Request):
 async def get_monitoring_status(request: Request):
     """Get SSH monitoring availability for the current user's active instance. Requires MONITORING read permission."""
     await require_read_permission(request, FeatureGroup.MONITORING)
-    user_id = request.state.user_id
+    active = active_instance(request)
+    if not active:
+        raise HTTPException(status_code=404, detail="No active instance")
 
     async with request_scoped_conn(request) as conn:
-        active = await conn.fetchrow(
-            'SELECT "instanceId" FROM active_sessions WHERE "userId" = $1',
-            user_id,
-        )
-        if not active:
-            raise HTTPException(status_code=404, detail="No active instance")
-
         instance = await conn.fetchrow(
             'SELECT "sshKeyConfigured" FROM instances WHERE id = $1',
-            active["instanceId"],
+            active["id"],
         )
 
     if not instance:

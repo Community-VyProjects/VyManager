@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
 import { Label } from "@/components/ui/label";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { listEditor } from "@/lib/multi-value-pending";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { firewallGroupsService } from "@/lib/api/firewall-groups";
 import {
@@ -81,10 +82,7 @@ export function GroupModal({ open, onOpenChange, onSuccess, group, config, capab
     clearErrors();
     setDraft((current) => ({ ...current, ...patch }));
   };
-  const setPending = (members: string) => {
-    clearErrors();
-    setDrafts({ members });
-  };
+  const editList = listEditor(clearErrors);
   const changeType = (type: GroupType) => {
     clearErrors();
     setDraft((current) => draftOfType(current, type));
@@ -144,7 +142,8 @@ export function GroupModal({ open, onOpenChange, onSuccess, group, config, capab
             values={patterns}
             onChange={(next) => set({ members: joinInterfaceMembers(names, next) })}
             draft={drafts.members}
-            onDraftChange={setPending}
+            onDraftChange={editList((members: string) => setDrafts({ members }))}
+            compareKey={entry.members?.key}
             placeholder={t("memberPlaceholders.interfaceGroup")}
             disabled={saving}
           />
@@ -333,7 +332,8 @@ export function GroupModal({ open, onOpenChange, onSuccess, group, config, capab
                     values={draft.members}
                     onChange={(members) => set({ members })}
                     draft={drafts.members}
-                    onDraftChange={setPending}
+                    onDraftChange={editList((members: string) => setDrafts({ members }))}
+                    compareKey={entry.members.key}
                     placeholder={t(`memberPlaceholders.${entry.message}`)}
                     disabled={saving}
                   />

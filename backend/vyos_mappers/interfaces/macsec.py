@@ -7,41 +7,49 @@ over Ethernet links using IEEE 802.1AE.
 Command paths live here; the config walk is ``macsec_config_parse``.
 """
 
-from typing import Any, Dict, FrozenSet, List
+from typing import Any, Dict, FrozenSet, List, Tuple
 from ..base import BaseFeatureMapper
 
 # The lab tag regex for `interfaces macsec <name>` (same on 1.4 and 1.5).
 MACSEC_NAME_PATTERN = r"macsec[0-9]+"
 
-# 1.5-only MACsec leaves, keyed by capability flag, with the set path method
-# the 1.5 subclass defines for each.
-_VERSIONED_INTERFACE_NODES = {
-    "ipv6_address_interface_identifier": "get_ipv6_address_interface_identifier",
-    "dhcpv6_options_no_request_dns": "get_dhcpv6_options_no_request_dns",
-    "dhcpv6_options_no_request_domain_name": "get_dhcpv6_options_no_request_domain_name",
-}
-
 
 class MacsecInterfaceMapper(BaseFeatureMapper):
     """MACsec interface mapper with all MACsec interface operations."""
+
+    # Version-only node -> every path method under it (on the subclass).
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
+        "ipv6_address_interface_identifier": (
+            "get_ipv6_address_interface_identifier",
+            "get_ipv6_address_interface_identifier_path",
+        ),
+        "dhcpv6_options_no_request_dns": (
+            "get_dhcpv6_options_no_request_dns",
+        ),
+        "dhcpv6_options_no_request_domain_name": (
+            "get_dhcpv6_options_no_request_domain_name",
+        ),
+    }
 
     def __init__(self, version: str):
         super().__init__(version)
         self.interface_type = "macsec"
 
-    def versioned_interface_nodes(self) -> FrozenSet[str]:
+    def versioned_nodes(self) -> FrozenSet[str]:
         """1.5-only macsec leaves this device has.
 
-        Each leaf's path methods live on the 1.5 subclass. Capabilities and
-        builders read this set instead of the version string.
+        A leaf counts when every path method below it is on this mapper.
+        Capabilities and the builder read this set instead of the version
+        string.
         """
         return frozenset(
-            node for node, method in _VERSIONED_INTERFACE_NODES.items()
-            if callable(getattr(self, method, None))
+            node
+            for node, methods in self._VERSIONED_NODES.items()
+            if all(callable(getattr(self, method, None)) for method in methods)
         )
 
-    def _require_interface_node(self, node: str) -> None:
-        if node not in self.versioned_interface_nodes():
+    def require_node(self, node: str) -> None:
+        if node not in self.versioned_nodes():
             raise ValueError(f"macsec {node} is not supported on this device")
 
     # ========================================================================

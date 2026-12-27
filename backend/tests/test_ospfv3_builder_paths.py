@@ -9,6 +9,8 @@ import inspect
 
 import pytest
 
+from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
+from tests.value_check_rows import check_padded_number_reaches_the_path, check_trimmed_value_reaches_the_path
 from vyos_builders.ospfv3.ospfv3_batch_builder import RANGES, Ospfv3BatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.ospfv3 import Ospfv3Mapper
@@ -219,6 +221,9 @@ def test_paths_the_labs_lack_have_no_op(method):
     ("set_interface_bfd_profile", ("eth0", "P.1")),
     ("set_interface_bfd_profile", ("eth0", "P" * 33)),
     ("set_interface_bfd_profile", ("eth0", "")),
+    # Both labs refuse a quote in any value at set.
+    ("set_area_export_list", ("1", "A'CL")),
+    ("set_area_import_list", ("1", 'A"CL')),
 ])
 def test_bad_value_raises_before_any_op(method, args):
     builder = Ospfv3BatchBuilder("1.5")
@@ -323,3 +328,41 @@ def test_range_prefix_with_zone_or_padded_length_is_rejected(prefix):
     with pytest.raises(ValueError, match="IPv6 prefix"):
         builder.set_area_range("1", prefix)
     assert builder.get_operations() == []
+
+
+
+@pytest.mark.parametrize("method,args,path", [
+    ("set_interface_cost", ("eth0", " 10 "), I + ["cost", "10"]),
+    ("set_area", (" 0.0.0.1 ",), ["area", "0.0.0.1"]),
+    ("set_router_id", (" 192.0.2.1 ",), ["parameters", "router-id", "192.0.2.1"]),
+    ("set_area_range", ("1", " 2001:db8::/32 "), A + ["range", P]),
+    ("set_area_export_list", ("1", " ACL6 "), A + ["export-list", "ACL6"]),
+    ("set_redistribute_route_map", ("bgp", " RM "), ["redistribute", "bgp", "route-map", "RM"]),
+    ("set_interface_bfd_profile", ("eth0", " BFD "), I + ["bfd", "profile", "BFD"]),
+    ("set_redistribute_metric_type", ("bgp", " 2 "), ["redistribute", "bgp", "metric-type", "2"]),
+])
+def test_surrounding_whitespace_is_trimmed_before_the_shared_check(method, args, path):
+    check_trimmed_value_reaches_the_path(Ospfv3BatchBuilder("1.5"), method, args, BASE + path)
+
+
+INTERFACE_ROWS = interface_rows(Ospfv3BatchBuilder, CASES)
+
+
+@pytest.mark.parametrize(
+    "version, method, args, index", INTERFACE_ROWS, ids=[f"{row[0]}-{row[1]}-{row[3]}" for row in INTERFACE_ROWS]
+)
+def test_interface_name_is_checked_on_every_op(version, method, args, index):
+    check_interface_argument(Ospfv3BatchBuilder, version, method, args, index)
+
+
+def test_every_interface_op_is_in_the_interface_rows():
+    assert {row[1] for row in INTERFACE_ROWS} == interface_ops(Ospfv3BatchBuilder)
+
+
+@pytest.mark.parametrize("method, args", [
+    ("set_interface_cost", ("eth0", "010")),
+    ("set_area", ("010",)),
+    ("set_interface_area", ("eth0", "00")),
+])
+def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
+    check_padded_number_reaches_the_path(Ospfv3BatchBuilder("1.5"), method, args)

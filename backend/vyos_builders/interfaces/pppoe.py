@@ -7,7 +7,7 @@ interface and obtains an IPv4 and/or IPv6 address.
 
 The 1.5-only leaves (`address dhcpv6`, `dhcpv6-options no-request-dns` /
 `no-request-domain-name`, `ipv6 address interface-identifier`) are gated on the
-mapper's `versioned_interface_nodes()`.
+mapper's `versioned_nodes()`.
 """
 
 from typing import List, Dict, Any, cast
@@ -50,7 +50,7 @@ class PppoeInterfaceBuilderMixin(BatchBuilder):
     def _versioned_path(self, node: str, method: str, *args: str) -> List[str]:
         """Path of a 1.5-only leaf; ValueError when this device lacks it."""
         mapper = self._mapper()
-        mapper._require_interface_node(node)
+        mapper.require_node(node)
         return getattr(mapper, method)(*args)
 
     # ========================================================================
@@ -59,7 +59,7 @@ class PppoeInterfaceBuilderMixin(BatchBuilder):
 
     def get_capabilities(self) -> Dict[str, Any]:
         mapper = self._mapper()
-        nodes = mapper.versioned_interface_nodes()
+        nodes = mapper.versioned_nodes()
         return {
             "version": self.version,
             "features": {

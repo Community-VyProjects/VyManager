@@ -133,10 +133,10 @@ export function PowerActionBanner({ powerStatus: status }: PowerActionBannerProp
     return (
       <div className="bg-green-50 dark:bg-green-950/20 border-b border-green-200 dark:border-green-900">
         <div className="container mx-auto px-4 py-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <Power className="h-5 w-5 text-green-600 dark:text-green-400" />
-              <div>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 flex-1 basis-48 wrap-anywhere flex items-center gap-3">
+              <Power className="h-5 w-5 shrink-0 text-green-600 dark:text-green-400" />
+              <div className="min-w-0">
                 <p className="text-sm font-medium text-green-900 dark:text-green-100">
                   {status.action_type === "reboot" ? t("rebootCancelled") : t("poweroffCancelled")}
                 </p>
@@ -175,14 +175,14 @@ export function PowerActionBanner({ powerStatus: status }: PowerActionBannerProp
   return (
     <div className={`${bgColor} border-b`}>
       <div className="container mx-auto px-4 py-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 flex-1 basis-48 wrap-anywhere flex items-center gap-3">
             {isReboot ? (
-              <Power className={`h-5 w-5 ${iconColor} animate-pulse`} />
+              <Power className={`h-5 w-5 shrink-0 ${iconColor} animate-pulse`} />
             ) : (
-              <PowerOff className={`h-5 w-5 ${iconColor} animate-pulse`} />
+              <PowerOff className={`h-5 w-5 shrink-0 ${iconColor} animate-pulse`} />
             )}
-            <div>
+            <div className="min-w-0">
               <p className={`text-sm font-medium ${textColor}`}>
                 <AlertTriangle className="h-4 w-4 inline mr-1" />
                 {isReboot ? t("rebootScheduled") : t("poweroffScheduled")}
@@ -220,7 +220,7 @@ export function PowerActionBanner({ powerStatus: status }: PowerActionBannerProp
         <DialogContent className="sm:max-w-[420px]">
           <DialogHeader>
             <DialogTitle>{isReboot ? t("cancelRebootTitle") : t("cancelPoweroffTitle")}</DialogTitle>
-            <DialogDescription>
+            <DialogDescription className="wrap-anywhere">
               {t("scheduledBy", { name: status?.scheduled_by_name || t("unknown") })}
               {status?.scheduled_time &&
                 ` • ${new Date(status.scheduled_time).toLocaleString()}`}

@@ -2,7 +2,7 @@
  * NHRP diff saves: every emit and save check in nhrp-save-ops.ts, plus the
  * service posting nothing for an empty diff and throwing on a refused commit.
  * The two capability sets are what the builder serves for VyOS 1.4 and 1.5.
- * Run: npm run test:nhrp-save
+ * Run: node --experimental-test-module-mocks --import tsx --test src/lib/api/nhrp-save-ops.test.ts
  */
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";

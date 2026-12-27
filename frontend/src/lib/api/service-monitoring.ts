@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
+import type { NumberRange } from "@/lib/validators/number-range";
 
 // ============================================================================
 // Interfaces
@@ -206,10 +207,10 @@ export interface ServiceMonitoringCapabilities {
       vrf: { supported: boolean };
       log_debug_levels: string[];
       limits: {
-        buffer_flush_interval: { min: number; max: number; default: number };
-        buffer_size: { min: number; max: number; default: number };
+        buffer_flush_interval: NumberRange & { default: number };
+        buffer_size: NumberRange & { default: number };
       };
-      timeout: { min: number; max: number; default: number };
+      timeout: NumberRange & { default: number };
     };
     prometheus: {
       supported: boolean;
@@ -232,7 +233,7 @@ export interface ServiceMonitoringCapabilities {
       supported: boolean;
       log_level_values: string[];
       event_types: string[];
-      queue_size: { min: number; max: number };
+      queue_size: NumberRange;
     };
   };
 }

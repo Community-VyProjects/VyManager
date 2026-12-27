@@ -9,7 +9,7 @@ import { listedNames } from "@/lib/named-list-select-options";
 import { isRefused } from "@/lib/refused-reads";
 import { caughtMessage } from "@/lib/api-error";
 
-/** The PKI names the IPsec pickers offer. */
+/** The PKI names the pickers offer. */
 export interface PkiPickLists {
   /** The PKI read succeeded, so an empty list means the PKI has none. */
   loaded: boolean;
@@ -20,9 +20,11 @@ export interface PkiPickLists {
   privateKeys: string[];
   /** Key pairs with a public key (an RSA remote key). */
   publicKeys: string[];
+  /** DH parameter names. */
+  dh: string[];
 }
 
-const NO_PKI: PkiPickLists = { loaded: false, cas: [], certificates: [], privateKeys: [], publicKeys: [] };
+const NO_PKI: PkiPickLists = { loaded: false, cas: [], certificates: [], privateKeys: [], publicKeys: [], dh: [] };
 
 /**
  * Reads the PKI names while the dialog is open. A refused read (403) leaves each picker with its
@@ -45,6 +47,7 @@ export function usePkiPickLists(open: boolean): { pki: PkiPickLists; pkiError: s
           certificates: config.certificates.filter((item) => !!item.private_key).map((item) => item.name),
           privateKeys: config.key_pairs.filter((item) => !!item.private_key).map((item) => item.name),
           publicKeys: config.key_pairs.filter((item) => !!item.public_key).map((item) => item.name),
+          dh: config.dh.map((item) => item.name),
         });
         setPkiError(null);
       },

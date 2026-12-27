@@ -10,7 +10,7 @@ method on ``wireless_versions.v1_4.WirelessMapper_v1_4``; ``bssid``,
 ``security wpa username``, ``dhcpv6-options no-request-dns`` /
 ``no-request-domain-name`` and ``ipv6 address interface-identifier`` exist
 only on 1.5 and are path methods on ``wireless_versions.v1_5.WirelessMapper_v1_5``.
-Capabilities and the builder read ``versioned_interface_nodes()`` instead of
+Capabilities and the builder read ``versioned_nodes()`` instead of
 the version string.
 """
 
@@ -54,7 +54,7 @@ class WirelessInterfaceMapper(BaseFeatureMapper):
         ),
     }
 
-    def versioned_interface_nodes(self) -> FrozenSet[str]:
+    def versioned_nodes(self) -> FrozenSet[str]:
         """Version-only wireless nodes this device has."""
         return frozenset(
             node
@@ -62,8 +62,8 @@ class WirelessInterfaceMapper(BaseFeatureMapper):
             if all(callable(getattr(self, method, None)) for method in methods)
         )
 
-    def _require_interface_node(self, node: str) -> None:
-        if node not in self.versioned_interface_nodes():
+    def require_node(self, node: str) -> None:
+        if node not in self.versioned_nodes():
             raise ValueError(f"wireless {node} is not supported on this device")
 
     # ========================================================================

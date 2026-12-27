@@ -1,28 +1,16 @@
 """VyOS 1.5 IPSec mapper.
 
-Path methods for leaves that do not exist on 1.4 live here. The builder
-checks the allowlist before calling them.
+Path methods for leaves that do not exist on 1.4 live here. The shared
+class's ``_VERSIONED_NODES`` table names them, and the builder checks that
+allowlist before calling them.
 """
 
-from typing import FrozenSet, List
+from typing import List
 
 from ..ipsec import IPSecMapper
 
 class IPSecMapperV1_5(IPSecMapper):
     """VyOS 1.5 IPSec mapper."""
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        return frozenset({
-            "retransmission",
-            "childless",
-            "pool_range",
-            "always_send_cert",
-            "s2s_unique",
-            "ppk",
-            "ra_bind",
-            "ra_childless",
-            "proposal_esn",
-        })
 
     def connection_types(self) -> List[str]:
         return ["initiate", "trap", "none"]

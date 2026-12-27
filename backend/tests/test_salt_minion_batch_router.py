@@ -154,7 +154,7 @@ def test_batch_value_the_mapper_rejects_is_400(client):
         {"op": "set_interval", "value": "1441"},
     ])
     assert resp.status_code == 400, resp.text
-    assert resp.json()["detail"] == "Interval must be 1-1440 minutes"
+    assert resp.json()["detail"] == "Interval in minutes must be a number from 1 to 1440"
     assert client.executed == []
 
 

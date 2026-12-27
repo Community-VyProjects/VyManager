@@ -146,15 +146,16 @@ export function dhcpv6RelayTypedCheck(
     ...draft,
     upstream: draft.upstream.map((row) => ({
       ...row,
-      addresses: withPendingValue(row.addresses, typed[row.interface] ?? ""),
+      addresses: withPendingValue(row.addresses, typed[row.interface] ?? "", canonicalPrefix),
     })),
   };
-  // Text equal to an address already in its row adds nothing, so that address is checked as usual.
+  // Text the merge did not add (blank, or an address its row lists in any spelling) is no unfinished
+  // address: the listed one is checked as usual.
   const unfinished = Object.fromEntries(
-    draft.upstream.map((row) => {
-      const text = (typed[row.interface] ?? "").trim();
-      return [row.interface, row.addresses.includes(text) ? "" : text];
-    }),
+    draft.upstream.map((row, index) => [
+      row.interface,
+      submitted.upstream[index].addresses === row.addresses ? "" : (typed[row.interface] ?? "").trim(),
+    ]),
   );
   return {
     submitted,

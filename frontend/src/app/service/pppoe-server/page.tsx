@@ -686,13 +686,13 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
       <div className="flex flex-col h-full overflow-hidden">
         {/* Header */}
         <div className="p-6 border-b bg-background">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-4">
-              <div className="p-3 rounded-xl bg-primary/10">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 flex-1 basis-72 wrap-anywhere flex items-center gap-4">
+              <div className="shrink-0 p-3 rounded-xl bg-primary/10">
                 <Lock className="h-8 w-8 text-primary" />
               </div>
-              <div>
-                <div className="flex items-center gap-2">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
                   <h1 className="text-2xl font-bold">{t("title")}</h1>
                   {config.configured ? (
                     <Badge variant="secondary" className="bg-green-500/10 text-green-600">{t("configured")}</Badge>
@@ -703,7 +703,7 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
                 <p className="text-muted-foreground">{t("subtitle")}</p>
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {hasWrite && config.configured && (
                 <Button
                   variant="outline"
@@ -806,7 +806,7 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
                 <TabsContent value="overview" className="mt-0">
                   <div className="grid grid-cols-2 gap-6">
                     <Card className="p-4 space-y-3">
-                      <div className="flex items-center justify-between">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
                         <h4 className="text-sm font-medium">{ts("general.title")}</h4>
                         {hasWrite && (
                           <Button variant="ghost" size="sm" disabled={writeBusy} onClick={() => openModal("general", setShowGeneralModal)}>
@@ -831,7 +831,7 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
                     </Card>
 
                     <Card className="p-4 space-y-3">
-                      <div className="flex items-center justify-between">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
                         <h4 className="text-sm font-medium">{ts("pppOptions.title")}</h4>
                         {hasWrite && (
                           <Button variant="ghost" size="sm" disabled={writeBusy} onClick={() => openModal("pppOptions", setShowPPPOptionsModal)}>
@@ -854,14 +854,14 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
                 </TabsContent>
 
                 <TabsContent value="sessions" className="mt-0">
-                  <div className="flex items-center justify-between mb-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                     <div>
                       <h3 className="font-semibold">{t("sessions.title")}</h3>
                       <p className="text-sm text-muted-foreground">
                         {sessionPaused ? t("sessions.paused") : t("sessions.live")}
                       </p>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       {showSessionCounts && (
                         <span className="text-xs text-muted-foreground">{t("sessions.count", { count: String(sessionTotal) })}</span>
                       )}
@@ -1021,7 +1021,7 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
                     </Table>
                   )}
                   {shownSessionError === null && filteredSessions.length > sessionPageSize && (
-                    <div className="flex items-center justify-between border-t mt-3 pt-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-t mt-3 pt-3">
                       <span className="text-xs text-muted-foreground">
                         {t("sessions.pageOf", { page: String(currentPage), total: String(filteredPageCount) })}
                       </span>
@@ -1053,7 +1053,7 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
 
                 {/* Interfaces Tab */}
                 <TabsContent value="interfaces" className="mt-0">
-                  <div className="flex items-center justify-between mb-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                     <h3 className="font-semibold">{t("interfaces.title")}</h3>
                     {hasWrite && (
                       <Button size="sm" disabled={writeBusy} onClick={() => { setEditingInterface(null); openModal("interface", setShowInterfaceModal); }}>
@@ -1138,7 +1138,7 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
                 <TabsContent value="auth" className="mt-0">
                   <div className="mb-6">
                     <Card className="p-4">
-                      <div className="flex items-center justify-between mb-3">
+                      <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
                         <h4 className="text-sm font-medium">{ts("auth.mode")}</h4>
                         {hasWrite && (
                           <Button variant="ghost" size="sm" disabled={writeBusy} onClick={() => openModal("auth", setShowAuthModal)}>
@@ -1166,7 +1166,7 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
                   </div>
 
                   {/* Both lists stay reachable: a mode switch needs its users or servers first. */}
-                  <div className="flex items-center justify-between mb-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                     <h3 className="font-semibold">{t("auth.localUsers")}</h3>
                     {hasWrite && (
                       <Button size="sm" disabled={writeBusy} onClick={() => { setEditingLocalUser(null); openModal("localUser", setShowLocalUserModal); }}>
@@ -1239,7 +1239,7 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
                   )}
 
                   <div className="mt-8 mb-6">
-                    <div className="flex items-center justify-between mb-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                       <h3 className="font-semibold">{t("radius.settingsTitle")}</h3>
                       {hasWrite && (
                         <Button variant="outline" size="sm" disabled={writeBusy} onClick={() => openModal("radiusSettings", setShowRadiusSettingsModal)}>
@@ -1275,7 +1275,7 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between mb-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                     <h3 className="font-semibold">{t("radius.serversTitle")}</h3>
                     {hasWrite && (
                       <Button size="sm" disabled={writeBusy} onClick={() => { setEditingRadiusServer(null); openModal("radiusServer", setShowRadiusServerModal); }}>
@@ -1351,7 +1351,7 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
 
                 {/* IP Pools Tab */}
                 <TabsContent value="pools" className="mt-0">
-                  <div className="flex items-center justify-between mb-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                     <h3 className="font-semibold">{t("pools.ipv4Title")}</h3>
                     {hasWrite && (
                       <Button size="sm" disabled={writeBusy} onClick={() => { setEditingIPPool(null); openModal("ipPool", setShowIPPoolModal); }}>
@@ -1419,7 +1419,7 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
 
                 {/* IPv6 Pools Tab */}
                 <TabsContent value="ipv6pools" className="mt-0">
-                  <div className="flex items-center justify-between mb-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                     <h3 className="font-semibold">{t("pools.ipv6Title")}</h3>
                     {hasWrite && (
                       <Button size="sm" disabled={writeBusy} onClick={() => { setEditingIPv6Pool(null); openModal("ipv6Pool", setShowIPv6PoolModal); }}>
@@ -1499,7 +1499,7 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
                 {/* PPP Options Tab */}
                 <TabsContent value="ppp-options" className="mt-0">
                   <Card className="p-4 space-y-3">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
                       <h4 className="text-sm font-medium">{ts("pppOptions.title")}</h4>
                       {hasWrite && (
                         <Button variant="ghost" size="sm" disabled={writeBusy} onClick={() => openModal("pppOptions", setShowPPPOptionsModal)}>
@@ -1537,7 +1537,7 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
                 {/* Advanced Tab */}
                 <TabsContent value="advanced" className="mt-0">
                   <Card className="p-4 space-y-4">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
                       <h4 className="text-sm font-medium">{ts("advanced.title")}</h4>
                       {hasWrite && (
                         <Button variant="ghost" size="sm" disabled={writeBusy} onClick={() => openModal("advanced", setShowAdvancedModal)}>

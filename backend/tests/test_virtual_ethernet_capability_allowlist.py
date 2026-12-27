@@ -54,7 +54,7 @@ def _flags(caps):
 def test_v14_mapper_is_the_shared_class(version):
     mapper = get_virtual_ethernet_mapper(version)
     assert type(mapper) is VirtualEthernetInterfaceMapper
-    assert mapper.versioned_interface_nodes() == frozenset()
+    assert mapper.versioned_nodes() == frozenset()
     assert mapper.address_allows_ipv6_network() is False
 
 
@@ -62,7 +62,7 @@ def test_v14_mapper_is_the_shared_class(version):
 def test_v15_mapper_has_every_versioned_node(version):
     mapper = get_virtual_ethernet_mapper(version)
     assert isinstance(mapper, VirtualEthernetMapper_v1_5)
-    assert mapper.versioned_interface_nodes() == V15_NODES
+    assert mapper.versioned_nodes() == V15_NODES
     assert mapper.address_allows_ipv6_network() is True
 
 
@@ -169,7 +169,7 @@ def test_each_flag_reads_its_own_node(monkeypatch, key, node):
     """A handwritten version check in get_capabilities() would ignore this."""
     monkeypatch.setattr(
         VirtualEthernetInterfaceMapper,
-        "versioned_interface_nodes",
+        "versioned_nodes",
         lambda self: V15_NODES - {node},
     )
     flags = _flags(VirtualEthernetInterfaceBuilderMixin(version=ROLLING).get_capabilities())
@@ -180,7 +180,7 @@ def test_each_flag_reads_its_own_node(monkeypatch, key, node):
 def test_a_14_string_with_every_node_reports_them_supported(monkeypatch):
     """The flags come from the mapper even when the version string says 1.4."""
     monkeypatch.setattr(
-        VirtualEthernetInterfaceMapper, "versioned_interface_nodes", lambda self: V15_NODES
+        VirtualEthernetInterfaceMapper, "versioned_nodes", lambda self: V15_NODES
     )
     monkeypatch.setattr(VirtualEthernetInterfaceMapper, "address_allows_ipv6_network", lambda self: True)
     flags = _flags(VirtualEthernetInterfaceBuilderMixin(version="1.4.3").get_capabilities())
@@ -189,7 +189,7 @@ def test_a_14_string_with_every_node_reports_them_supported(monkeypatch):
 
 def test_a_rolling_string_without_nodes_reports_them_unsupported(monkeypatch):
     monkeypatch.setattr(
-        VirtualEthernetMapper_v1_5, "versioned_interface_nodes", lambda self: frozenset()
+        VirtualEthernetMapper_v1_5, "versioned_nodes", lambda self: frozenset()
     )
     monkeypatch.setattr(VirtualEthernetMapper_v1_5, "address_allows_ipv6_network", lambda self: False)
     flags = _flags(VirtualEthernetInterfaceBuilderMixin(version=ROLLING).get_capabilities())
@@ -206,7 +206,7 @@ def test_address_ipv6_network_is_the_mapper_bool(monkeypatch):
 def test_removing_a_path_method_turns_the_node_off(monkeypatch):
     monkeypatch.delattr(VirtualEthernetMapper_v1_5, "get_vif_c_ipv6_address_interface_identifier_path")
     mapper = VirtualEthernetMapper_v1_5(ROLLING)
-    assert "ipv6 address interface-identifier" not in mapper.versioned_interface_nodes()
+    assert "ipv6 address interface-identifier" not in mapper.versioned_nodes()
     builder = VirtualEthernetInterfaceBuilderMixin(version=ROLLING)
     with pytest.raises(ValueError, match="not supported on this device"):
         builder.set_vif_ipv6_address_interface_identifier("veth0", "100", "::1:2")

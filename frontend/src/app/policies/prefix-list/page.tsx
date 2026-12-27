@@ -47,6 +47,7 @@ import { PrefixListRuleModal } from "@/components/policies/PrefixListRuleModal";
 import { PrefixListRuleRow } from "@/components/policies/PrefixListRuleRow";
 import { RuleReorderBanner } from "@/components/policies/RuleReorderBanner";
 import { PageLoading } from "@/components/layout/PageStates";
+import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
 type ModalKind = "createList" | "editList" | "createRule" | "editRule";
 
@@ -332,9 +333,9 @@ function PrefixListScreen({ hasWrite }: { hasWrite: boolean }) {
 
   return (
     <AppLayout>
-      <div className="flex h-full">
+      <SplitPage>
         {/* Left sidebar: the lists */}
-        <div className="w-80 border-r border-border bg-card/50 flex flex-col">
+        <SplitPageSide className="w-80 bg-card/50">
           <div className="p-6 pb-4 shrink-0">
             <div className="flex items-center gap-3 mb-6">
               <div className="h-10 w-10 rounded-lg bg-primary/10 flex items-center justify-center">
@@ -435,10 +436,10 @@ function PrefixListScreen({ hasWrite }: { hasWrite: boolean }) {
               )}
             </div>
           </ScrollArea>
-        </div>
+        </SplitPageSide>
 
         {/* Main area: the rules of the selected list */}
-        <div className="flex-1 flex flex-col">
+        <SplitPageContent className="flex flex-col">
           {reloadError !== null && (
             <div className="px-6 pt-4">
               <FormErrorLine message={reloadError} />
@@ -447,10 +448,10 @@ function PrefixListScreen({ hasWrite }: { hasWrite: boolean }) {
           {selectedListData ? (
             <>
               <div className="p-6 pb-4 border-b border-border">
-                <div className="flex items-center justify-between mb-4">
-                  <div>
-                    <div className="flex items-center gap-3">
-                      <h2 className="text-2xl font-bold text-foreground font-mono">{selectedListData.name}</h2>
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                  <div className="min-w-0 flex-1 basis-48 wrap-anywhere">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <h2 className="text-2xl font-bold text-foreground font-mono min-w-0">{selectedListData.name}</h2>
                       <Badge variant="outline">{family}</Badge>
                       {hasWrite && (
                         <Button
@@ -468,7 +469,7 @@ function PrefixListScreen({ hasWrite }: { hasWrite: boolean }) {
                       <p className="text-sm text-muted-foreground mt-1">{selectedListData.description}</p>
                     )}
                   </div>
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-3">
                     {refreshButton}
                     {hasWrite && (
                       <Button
@@ -505,7 +506,7 @@ function PrefixListScreen({ hasWrite }: { hasWrite: boolean }) {
                 />
               )}
 
-              <div className="flex-1 p-6 pt-4 overflow-hidden">
+              <div className="flex-1 min-h-0 p-6 pt-4 overflow-y-auto">
                 {filteredRules.length === 0 ? (
                   <Card>
                     <CardContent className="flex flex-col items-center justify-center py-12">
@@ -578,8 +579,8 @@ function PrefixListScreen({ hasWrite }: { hasWrite: boolean }) {
               </div>
             </div>
           )}
-        </div>
-      </div>
+        </SplitPageContent>
+      </SplitPage>
 
       {hasWrite && capabilities && modal?.kind === "createList" && (
         <CreatePrefixListModal
