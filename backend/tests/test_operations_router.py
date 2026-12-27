@@ -36,11 +36,12 @@ def _vocabulary(feature: str) -> dict:
 
 
 def _builder_ops(builder_cls: type) -> set[str]:
+    """Every public function of the builder that is not one of its internal names."""
     internal = internal_builder_methods(builder_cls)
     return {
         name
         for name, _ in inspect.getmembers(builder_cls, inspect.isfunction)
-        if name.startswith(("set_", "delete_", "create_")) and name not in internal
+        if not name.startswith("_") and name not in internal
     }
 
 
@@ -111,26 +112,41 @@ def _interface_batch_routers() -> dict[str, str]:
     return found
 
 
-def _single_subject_routers() -> dict[str, str]:
-    """slug -> body field, for every router whose only dispatch is one item call on one field.
+def _single_subject_routers() -> tuple[dict[str, str], set[str]]:
+    """Routers whose only dispatch is one item call with no ``bound``: (slug -> body field, unread slugs).
 
     Read from the router source: the file calls ``call_item_batch_op`` once,
-    with ``<request>.<field>`` as the item and no ``bound``, and uses no other
-    dispatch helper. That field is then the first argument of every op.
+    with no ``bound``, and uses no other dispatch helper, so the item is the
+    first argument of every op. When the POST /batch handler passes
+    ``<body parameter>.<field>`` as the item, that field is the subject; any
+    other item expression cannot be read here and the slug is returned as
+    unread.
     """
     found: dict[str, str] = {}
+    unread: set[str] = set()
     for path in sorted(ROUTERS.rglob("*.py")):
         tree = ast.parse(path.read_text())
         calls = _calls(tree, "call_item_batch_op")
         if len(calls) != 1 or _references(tree, "call_comma_batch_op"):
             continue
         call = calls[0]
-        if any(keyword.arg == "bound" for keyword in call.keywords) or len(call.args) < 3:
+        if any(keyword.arg == "bound" for keyword in call.keywords):
             continue
-        item = call.args[2]
-        if isinstance(item, ast.Attribute) and isinstance(item.value, ast.Name):
-            found[_slug(tree, path)] = item.attr
-    return found
+        slug = _slug(tree, path)
+        handlers = [node for node in ast.walk(tree) if _posts_batch(node)]
+        item = call.args[2] if len(call.args) > 2 else None
+        if (
+            len(handlers) == 1
+            and isinstance(handlers[0], ast.AsyncFunctionDef)
+            and any(node is call for node in ast.walk(handlers[0]))
+            and isinstance(item, ast.Attribute)
+            and isinstance(item.value, ast.Name)
+            and item.value.id in {arg.arg for arg in handlers[0].args.args}
+        ):
+            found[slug] = item.attr
+        else:
+            unread.add(slug)
+    return found, unread
 
 
 def test_bonding_vocabulary_lists_every_builder_op():
@@ -204,11 +220,12 @@ def test_interface_vocabulary_binds_the_interface_first(feature):
 
 def test_subject_fields_are_the_fields_the_handlers_bind():
     """Every registered single-subject router names its field, and no entry lacks a handler that binds it."""
-    scanned = _single_subject_routers()
+    scanned, unread = _single_subject_routers()
     assert scanned["vpn/l2tp"] == "item_name" and scanned["failover"] == "destination"
     registered = {slug: field for slug, field in scanned.items() if slug in _BUILDER_REGISTRY}
     assert len(registered) >= 11
-    assert not set(PINNED_SUBJECTS) & set(registered)
+    # A registered router whose item the scan cannot read is pinned by hand, and only those are.
+    assert {slug for slug in unread if slug in _BUILDER_REGISTRY} == set(PINNED_SUBJECTS)
     assert _SUBJECT_FIELDS == {
         **registered,
         **PINNED_SUBJECTS,

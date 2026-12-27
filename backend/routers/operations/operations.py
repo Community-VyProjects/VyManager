@@ -253,9 +253,8 @@ def _public_operations(builder_cls: type) -> list[tuple[str, Any, list[str]]]:
 def describe_batch_builder(builder_cls: type, max_args: int = 2) -> list[dict[str, Any]]:
     """Introspect a batch builder into its callable operation vocabulary.
 
-    Generic-dispatch features cap at 2 args (the dispatcher's limit). Subject
-    features inject one arg from a top-level field and their VLAN ops take more,
-    so they pass a higher max_args.
+    Features without a subject cap at 2 args. Subject features dispatch ops of
+    any arity, so they pass a higher max_args.
     """
     operations: list[dict[str, Any]] = []
     for name, method, params in _public_operations(builder_cls):
