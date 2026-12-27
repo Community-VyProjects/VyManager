@@ -39,6 +39,7 @@ import { TrafficTable } from "@/components/monitoring/TrafficTable";
 import { LogTable } from "@/components/monitoring/LogTable";
 import { FilterBuilderModal } from "@/components/monitoring/FilterBuilderModal";
 import { SSHNotConfigured } from "@/components/console/SSHNotConfigured";
+import { answeredMessage } from "@/lib/api-error";
 import { cn } from "@/lib/utils";
 
 // Commands that use the parsed table views
@@ -59,8 +60,9 @@ function getTableView(command: string): TableView | null {
   return TABLE_COMMANDS[command as keyof typeof TABLE_COMMANDS] ?? null;
 }
 
-function MonitoringScreen() {
+function MonitoringScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("monitoring");
+  const tc = useTranslations("common");
   const searchParams = useSearchParams();
   const [session, setSession] = useState<ActiveSession | null>(null);
   const [sshStatus, setSSHStatus] = useState<MonitoringStatus | null>(null);
@@ -110,9 +112,7 @@ function MonitoringScreen() {
           setSelectedCommand(commandsData.commands[0].name);
         }
       } catch (err: unknown) {
-        const message =
-          err instanceof Error ? err.message : t("page.loadFailed");
-        setLoadError(message);
+        setLoadError(answeredMessage(err, t("page.loadFailed")));
       } finally {
         setLoading(false);
       }
@@ -205,7 +205,10 @@ function MonitoringScreen() {
             <Activity className="h-6 w-6 text-primary" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold">{t("page.title")}</h1>
+            <h1 className="text-2xl font-bold flex flex-wrap items-center gap-2">
+              {t("page.title")}
+              {!hasWrite && <Badge variant="secondary">{tc("readOnly")}</Badge>}
+            </h1>
             <p className="text-sm text-muted-foreground">
               {t("page.subtitle")}
             </p>
@@ -240,7 +243,7 @@ function MonitoringScreen() {
           </Card>
         ) : !sshStatus?.configured ? (
           <SSHNotConfigured />
-        ) : (
+        ) : hasWrite && (
           <>
             {/* Command Controls */}
             <Card>
@@ -467,7 +470,7 @@ function MonitoringPageInner() {
   const navTitle = useNavTitle();
   return (
     <ReadGate feature={FeatureGroup.MONITORING} page={navTitle("Monitoring")}>
-      <MonitoringScreen />
+      {({ hasWrite }) => <MonitoringScreen hasWrite={hasWrite} />}
     </ReadGate>
   );
 }

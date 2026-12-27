@@ -1384,6 +1384,26 @@ describe("the read gate", () => {
   });
 });
 
+describe("the pages whose every action needs write", () => {
+  for (const [path, screen, control] of [
+    ["console", "ConsoleScreen", "<ConsoleTerminal"],
+    ["monitoring", "MonitoringScreen", "onClick={handleStartClick}"],
+  ]) {
+    it(`offers nothing to run on a read grant: ${path}`, () => {
+      const page = readFileSync(`src/app/${path}/page.tsx`, "utf8");
+      assert.ok(page.includes(`{({ hasWrite }) => <${screen} hasWrite={hasWrite} />}`));
+      const body = page.indexOf(") : hasWrite && (");
+      assert.ok(body > 0 && page.indexOf(control) > body, "the controls sit in the branch write opens");
+      assert.equal(page.split(control).length, 2, "and nowhere else");
+    });
+  }
+
+  it("keeps the console's connect button behind write too", () => {
+    const page = readFileSync("src/app/console/page.tsx", "utf8");
+    assert.match(page, /\{hasWrite && sshStatus\?\.configured && \(\s*wsStatus === "disconnected"/);
+  });
+});
+
 describe("the settings page's power actions", () => {
   it("are offered only with POWER write", () => {
     const page = readFileSync("src/app/settings/page.tsx", "utf8");
