@@ -645,12 +645,12 @@ export function RoleMappingManager({
                                 />
                                 {m.siteId ? (
                                   <span className="inline-flex items-center gap-1.5 rounded-md bg-blue-500/10 text-blue-600 dark:text-blue-400 px-2 py-0.5 font-medium">
-                                    <Building2 className="h-3.5 w-3.5" />
+                                    <Building2 className="h-3.5 w-3.5 shrink-0" />
                                     {label ?? dash}
                                   </span>
                                 ) : (
                                   <span className="inline-flex items-center gap-1.5 rounded-md bg-muted px-2 py-0.5 font-medium">
-                                    <Server className="h-3.5 w-3.5" />
+                                    <Server className="h-3.5 w-3.5 shrink-0" />
                                     {label ?? dash}
                                   </span>
                                 )}
