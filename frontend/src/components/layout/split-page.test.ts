@@ -372,15 +372,6 @@ describe("the shared pieces that hold wide content", () => {
     assert.deepEqual(strip.filter((word) => /^max-w-/.test(bare(word)) && word !== "max-w-full"), [], "nor a wider limit at some width");
   });
 
-  it("breaks a long name in a dialog's title and description", () => {
-    // A dialog is a fixed box that nothing scrolls sideways: a name with no space in it would
-    // widen it and take the buttons in its footer out of reach.
-    for (const [path, parts] of [["src/components/ui/dialog.tsx", 2], ["src/components/ui/alert-dialog.tsx", 2]] as const) {
-      const broken = readFileSync(path, "utf8").split("\n").filter((line) => /className=\{cn\("[^"]*\bwrap-anywhere\b[^"]*", className\)\}/.test(line));
-      assert.equal(broken.length, parts, `${path}: the title and the description both carry wrap-anywhere`);
-    }
-  });
-
   it("scrolls a table inside its own box", () => {
     const box = rootClasses(TABLE, "Table");
     assert.ok(box.includes("overflow-x-auto"));

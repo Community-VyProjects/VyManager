@@ -220,7 +220,7 @@ export function PowerActionBanner({ powerStatus: status }: PowerActionBannerProp
         <DialogContent className="sm:max-w-[420px]">
           <DialogHeader>
             <DialogTitle>{isReboot ? t("cancelRebootTitle") : t("cancelPoweroffTitle")}</DialogTitle>
-            <DialogDescription>
+            <DialogDescription className="wrap-anywhere">
               {t("scheduledBy", { name: status?.scheduled_by_name || t("unknown") })}
               {status?.scheduled_time &&
                 ` • ${new Date(status.scheduled_time).toLocaleString()}`}
