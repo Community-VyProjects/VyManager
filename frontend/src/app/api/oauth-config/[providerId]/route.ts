@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 const backendPath = (providerId: string) =>
   `/oauth-config/${encodeURIComponent(providerId)}`;
 
-// GET /api/oauth-config/[providerId] — single provider (includes clientSecret)
+// GET /api/oauth-config/[providerId] — single provider (never includes clientSecret)
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ providerId: string }> }

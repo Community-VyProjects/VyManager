@@ -8,7 +8,6 @@ export interface OAuthProviderConfig {
   displayName: string;
   enabled: boolean;
   clientId: string;
-  clientSecret?: string; // the single-item GET returns it; no screen reads it
   discoveryUrl?: string | null;
   authorizationUrl?: string | null;
   tokenUrl?: string | null;
