@@ -5,6 +5,7 @@ import base64
 import hashlib
 import hmac
 import os
+from pathlib import Path
 
 import asyncpg
 import pytest
@@ -14,6 +15,10 @@ requires_db = pytest.mark.skipif(
     reason="user list test needs DATABASE_URL")
 
 SECRET = b"user-list-secret"
+
+LOWER_CASE_MIGRATION = (
+    Path(__file__).resolve().parents[2] / "frontend" / "prisma" / "migrations"
+    / "20261227120000_lower_case_user_emails" / "migration.sql")
 
 INSTANCES = {"uc_a": ["uc_a1", "uc_a2", "uc_a3"], "uc_b": ["uc_b1", "uc_b2"], "uc_empty": []}
 
@@ -162,3 +167,43 @@ def test_an_edit_does_not_save_an_email_the_sign_in_refuses(client, email):
 def test_an_edit_saves_the_unusual_emails_the_sign_in_takes(client, email):
     saved = client.put("/user-management/users/uc_none", json={"email": email})
     assert (saved.status_code, saved.json()["email"]) == (200, email)
+
+
+def _emails(*users):
+    found = {}
+
+    async def read(conn):
+        rows = await conn.fetch("SELECT id, email FROM users WHERE id = ANY($1::text[])", list(users))
+        found.update({row["id"]: row["email"] for row in rows})
+
+    _run(read)
+    return [found[user] for user in users]
+
+
+@requires_db
+def test_the_migration_lower_cases_only_the_emails_no_other_user_has(client):
+    users = {
+        "uc_none": "Jane.Doe@Example.com",
+        "uc_site": "sam@example.com",  # signs in today and keeps the address
+        "uc_mixed": "Sam@example.com",
+        "uc_instance": "Kim@example.com",  # neither can be told to be the owner
+        "uc_overlap": "kIM@example.com",
+    }
+    for user, email in users.items():
+        _sql(f"UPDATE users SET email = '{email}' WHERE id = '{user}'")
+    for _ in range(2):
+        _sql(LOWER_CASE_MIGRATION.read_text(encoding="utf-8"))
+        assert _emails(*users) == ["jane.doe@example.com", *list(users.values())[1:]]
+
+
+@requires_db
+def test_a_restore_does_not_bring_emails_with_capitals_back(client):
+    _sql("UPDATE users SET email = 'Jane.Doe@Example.com' WHERE id = 'uc_none'")
+    backup = client.post("/session/backup", json={"passphrase": "pw"})
+    _sql("UPDATE users SET email = 'jane.doe@example.com' WHERE id = 'uc_none'")
+
+    restored = client.post(
+        "/session/restore", files={"file": ("b.vymgr", backup.content)},
+        data={"passphrase": "pw", "mode": "merge", "confirm": "merge"})
+    assert restored.status_code == 200, restored.text
+    assert _emails("uc_none") == ["jane.doe@example.com"]

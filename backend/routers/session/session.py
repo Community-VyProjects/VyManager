@@ -1591,6 +1591,18 @@ BACKUP_CONFLICT_KEYS: Dict[str, List[str]] = {
 
 BACKUP_FORMAT_VERSION = 1
 
+# The statement of migration 20261227120000: a backup from before it brings back
+# emails with capitals, and those users cannot sign in.
+LOWER_CASE_EMAILS = """
+    UPDATE users u
+    SET email = lower(u.email), "updatedAt" = NOW()
+    WHERE u.email <> lower(u.email)
+      AND NOT EXISTS (
+          SELECT 1 FROM users o
+          WHERE o.id <> u.id AND lower(o.email) = lower(u.email)
+      )
+"""
+
 
 class BackupRequest(BaseModel):
     """Request body for creating a backup."""
@@ -1908,6 +1920,8 @@ async def restore_backup(
             updated_counts[table] = updated
             if skipped:
                 skipped_counts[table] = skipped
+
+        await conn.execute(LOWER_CASE_EMAILS)
 
     _retire_once_committed(request, (instance_id for instance_id in affected_instance_ids if instance_id))
     # The pinned API certificates are the restored ones from here on.
