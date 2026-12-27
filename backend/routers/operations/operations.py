@@ -75,6 +75,7 @@ from vyos_builders.l2tp import L2TPBatchBuilder
 from vyos_builders.large_community_list import LargeCommunityListBatchBuilder
 from vyos_builders.lldp import LLDPBatchBuilder
 from vyos_builders.load_balancing import LoadBalancingBatchBuilder
+from vyos_builders.mdns import MdnsBatchBuilder
 from vyos_builders.mpls import MplsBatchBuilder
 from vyos_builders.nat import NATBatchBuilder
 from vyos_builders.nat64 import NAT64BatchBuilder
@@ -154,6 +155,7 @@ _BUILDER_REGISTRY: dict[str, type] = {
     "large-community-list": LargeCommunityListBatchBuilder,
     "lldp": LLDPBatchBuilder,
     "load-balancing": LoadBalancingBatchBuilder,
+    "mdns": MdnsBatchBuilder,
     "mpls": MplsBatchBuilder,
     "nat": NATBatchBuilder,
     "nat64": NAT64BatchBuilder,
