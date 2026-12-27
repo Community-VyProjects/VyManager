@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-from batch_dispatch import INTERNAL_BUILDER_METHODS
+from batch_dispatch import internal_builder_methods
 from vyos_builders.firewall.family_batch_builder import FirewallFamilyBatchBuilder
 
 BOTH = ("1.4", "1.5")
@@ -266,7 +266,7 @@ def test_v1_5_base_chain_ops(family):
 
 def test_every_batch_op_has_a_golden_row():
     builder = FirewallFamilyBatchBuilder("1.5")
-    internal = INTERNAL_BUILDER_METHODS | builder._INTERNAL_BUILDER_METHODS
+    internal = internal_builder_methods(builder)
     ops = {
         name for name, _ in inspect.getmembers(builder, callable) if not name.startswith("_") and name not in internal
     }

@@ -1,4 +1,4 @@
-"""Bonding, bridge, GENEVE, input, L2TPv3, loopback, MACsec, OpenVPN, PPPoE, pseudo-ethernet, SSTPC, tunnel, virtual-ethernet, VTI, wireless and WWAN routers: registry mapper, 400 passthrough, batch off the loop.
+"""Bonding, bridge, GENEVE, input, L2TPv3, loopback, MACsec, OpenVPN, PPPoE, pseudo-ethernet, SSTPC, tunnel, virtual-ethernet, VTI, VXLAN, wireless and WWAN routers: registry mapper, 400 passthrough, batch off the loop.
 
 GET /config loads the mapper from ``CommandMapperRegistry`` for 1.4 and for
 the rolling 1.5 string. A stub service records what the handlers send; the app
@@ -17,6 +17,7 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
+from routers.operations.operations import _INTERFACE_BUILDERS
 from vyos_builders.interfaces.bonding import BondingInterfaceBuilderMixin
 from vyos_builders.interfaces.bridge import BridgeInterfaceBuilderMixin
 from vyos_builders.interfaces.geneve import GeneveInterfaceBuilderMixin
@@ -31,9 +32,11 @@ from vyos_builders.interfaces.sstpc import SstpcInterfaceBuilderMixin
 from vyos_builders.interfaces.tunnel import TunnelInterfaceBuilderMixin
 from vyos_builders.interfaces.virtual_ethernet import VirtualEthernetInterfaceBuilderMixin
 from vyos_builders.interfaces.vti import VtiInterfaceBuilderMixin
+from vyos_builders.interfaces.vxlan import VxlanInterfaceBuilderMixin
 from vyos_builders.interfaces.wireless import WirelessInterfaceBatchBuilder
 from vyos_builders.interfaces.wwan import WwanInterfaceBatchBuilder
 from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.config_sync.config_sync import SECTIONS
 from vyos_mappers.interfaces.geneve import GeneveInterfaceMapper
 from vyos_mappers.interfaces.input import InputInterfaceMapper
 from vyos_mappers.interfaces.l2tpv3 import L2TPv3InterfaceMapper
@@ -78,6 +81,8 @@ ROUTERS = [
      VirtualEthernetInterfaceBuilderMixin, "VIRTUAL_ETHERNET"),
     ("vti", "/vyos/vti", "vti", "vti0",
      VtiInterfaceBuilderMixin, "VTI"),
+    ("vxlan", "/vyos/vxlan", "vxlan", "vxlan0",
+     VxlanInterfaceBuilderMixin, "VXLAN"),
     ("wireless", "/vyos/wireless", "wireless", "wlan0",
      WirelessInterfaceBatchBuilder, "WIRELESS"),
     ("wwan", "/vyos/wwan", "wwan", "wwan0",
@@ -1831,3 +1836,29 @@ def test_macsec_and_sstpc_mappers_keep_only_the_delegating_parse(module, mapper_
     parse_source = (BACKEND / "vyos_mappers" / "interfaces" / f"{module}_config_parse.py").read_text()
     assert "from .ethernet_config_parse import" in parse_source
     assert 'MASKED_SECRET = "***"' not in parse_source
+
+
+# Kept outside the interface packages on purpose: WireGuard, whose page is under VPN.
+OUTSIDE_INTERFACE_PACKAGES = {"wireguard"}
+# Every `interfaces <type>` node both labs have, as a module name.
+INTERFACE_TYPES = sorted(name.replace("-", "_") for name in SECTIONS["interfaces"])
+
+
+@pytest.mark.parametrize("package", ["vyos_mappers", "vyos_builders", "routers"])
+def test_every_interface_type_backend_lives_in_the_interface_packages(package):
+    """An interface type in a package of its own is a second home for one kind of work."""
+    root = BACKEND / package
+    missing = {name for name in INTERFACE_TYPES if not (root / "interfaces" / f"{name}.py").is_file()}
+    own_package = {
+        name for name in INTERFACE_TYPES if (root / f"{name}.py").is_file() or any((root / name).glob("*.py"))
+    }
+    assert missing == own_package == OUTSIDE_INTERFACE_PACKAGES
+
+
+@pytest.mark.parametrize("version", ["1.4.3", ROLLING])
+@pytest.mark.parametrize("feature", sorted(_INTERFACE_BUILDERS))
+def test_no_interface_capabilities_carry_version_flags(feature, version):
+    """The screens read feature flags, never a version split made from the version string."""
+    capabilities = _INTERFACE_BUILDERS[feature](version=version).get_capabilities()
+    assert "version_info" not in capabilities
+    assert capabilities["version"] == version

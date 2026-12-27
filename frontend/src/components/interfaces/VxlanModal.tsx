@@ -50,7 +50,7 @@ import {
   type VxlanProblemKey,
   type VxlanVlanRow,
 } from "@/lib/api/vxlan-save-ops";
-import { FLOWLABEL_INHERIT } from "@/lib/validators/flowlabel";
+import { FLOWLABEL_BOUNDS, FLOWLABEL_INHERIT } from "@/lib/validators/flowlabel";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
@@ -145,7 +145,7 @@ export function VxlanModal({
 
   const name = form.name;
   const lockedName = lockedIdentity(existing, (i) => i.name, name);
-  // An interface cannot mirror to itself.
+  // An interface cannot be its own source or mirror target.
   const ownName = lockedName.value.trim();
   const notSelf = (iface: { name: string }) => iface.name !== ownName;
 
@@ -319,6 +319,7 @@ export function VxlanModal({
                   id="vxlan-sourceInterface"
                   value={form.source_interface}
                   onValueChange={(source_interface) => update({ source_interface })}
+                  filter={notSelf}
                   noneOption={none}
                   placeholder={tc("selectInterface")}
                 />
@@ -428,7 +429,7 @@ export function VxlanModal({
                   none: tc("default"),
                   custom: t("modal.advanced.flowLabelCustom"),
                 }}
-                placeholder={t("modal.advanced.flowLabelPlaceholder")}
+                placeholder={tc("rangePlaceholder", FLOWLABEL_BOUNDS)}
                 value={form.parameters.ipv6_flowlabel}
                 onChange={(ipv6_flowlabel) => updateParams({ ipv6_flowlabel })}
                 compact

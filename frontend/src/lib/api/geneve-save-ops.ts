@@ -18,7 +18,7 @@ import { inRange, type NumberRange } from "@/lib/validators/number-range";
 import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "@/lib/validators/ipv6-min-mtu";
 import { adjustMssProblem } from "@/lib/validators/adjust-mss";
 import { utf8Length } from "@/lib/validators/utf8-length";
-import { FLOWLABEL_RE } from "@/lib/validators/flowlabel";
+import { FLOWLABEL_BOUNDS, FLOWLABEL_MAX, FLOWLABEL_RE } from "@/lib/validators/flowlabel";
 import { withPendingValue } from "../multi-value-pending";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import { isIPAddress } from "@/lib/validators/ip-address";
@@ -37,8 +37,6 @@ export const ARP_CACHE_TIMEOUT_RANGE: NumberRange = { min: 1, max: 86400 };
 export const BASE_REACHABLE_TIME_RANGE: NumberRange = { min: 1, max: 86400 };
 /** `description` is `.{0,255}`, counted in UTF-8 bytes. */
 export const DESCRIPTION_MAX = 255;
-/** Largest `parameters ipv6 flowlabel` (20 bits). */
-export const FLOWLABEL_MAX = 0xfffff;
 
 const INTERFACE_NAME_RE = /^gnv[0-9]+$/;
 
@@ -534,7 +532,7 @@ export function geneveProblem(
   if (params) return params;
   if (n.parameters_ipv6_flowlabel) {
     if (!flowlabelValid(n.parameters_ipv6_flowlabel)) {
-      return problem("flowlabelInvalid", { max: `0x${FLOWLABEL_MAX.toString(16)}` });
+      return problem("flowlabelInvalid", { max: FLOWLABEL_BOUNDS.max });
     }
     if (!n.remote.includes(":")) return problem("flowlabelNeedsIpv6Remote");
   }

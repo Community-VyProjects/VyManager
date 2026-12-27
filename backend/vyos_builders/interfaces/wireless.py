@@ -25,11 +25,6 @@ from vyos_mappers.interfaces.wireless import WirelessInterfaceMapper
 class WirelessInterfaceBatchBuilder(BatchBuilder):
     """Batch builder for wireless interface operations."""
 
-    _INTERNAL_BUILDER_METHODS = frozenset({
-        "add_set", "add_delete", "add_multiple_sets", "clear",
-        "get_operations", "operation_count", "is_empty", "get_capabilities",
-    })
-
     def __init__(self, version: str):
         super().__init__(version)
         self.interface_mapper_key = "interface_wireless"

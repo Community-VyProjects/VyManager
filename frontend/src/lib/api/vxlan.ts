@@ -110,8 +110,6 @@ export interface VxlanCapabilities {
   defaults: {
     port: string;
   };
-  instance_name?: string;
-  instance_id?: string;
 }
 
 export interface VyOSResponse {
@@ -156,7 +154,7 @@ class VxlanService {
   ): Promise<VyOSResponse> {
     if (operations.length === 0) return NO_CHANGES;
     const result = await apiClient.post<VyOSResponse>("/vyos/vxlan/batch", {
-      interface_name: interfaceName,
+      interface: interfaceName,
       operations,
     });
     throwIfFailed(result);

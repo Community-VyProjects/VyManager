@@ -164,19 +164,19 @@ function full(): VxlanInterface {
 /** Every op that turns nothing into `full()` on 1.5, in emit order (after set_interface). */
 const FULL_SETS: VxlanBatchOperation[] = [
   { op: "set_vni", value: "100" },
-  { op: "set_description", value: "overlay" },
-  { op: "set_address", value: "10.0.0.1/24" },
-  { op: "set_address", value: "2001:db8::1/64" },
+  { op: "set_interface_description", value: "overlay" },
+  { op: "set_interface_address", value: "10.0.0.1/24" },
+  { op: "set_interface_address", value: "2001:db8::1/64" },
   { op: "set_source_address", value: "192.0.2.1" },
   { op: "set_source_interface", value: "eth0" },
   { op: "set_group", value: "239.1.1.1" },
   { op: "set_remote", value: "192.0.2.2" },
   { op: "set_remote", value: "192.0.2.3" },
   { op: "set_port", value: "4789" },
-  { op: "set_mtu", value: "1450" },
+  { op: "set_interface_mtu", value: "1450" },
   { op: "set_mac", value: "00:11:22:33:44:55" },
-  { op: "set_vrf", value: "red" },
-  { op: "set_disable" },
+  { op: "set_interface_vrf", value: "red" },
+  { op: "set_interface_disable" },
   { op: "set_gpe" },
   { op: "set_parameters_external" },
   { op: "set_parameters_nolearning" },
@@ -211,26 +211,26 @@ const FULL_SETS: VxlanBatchOperation[] = [
   { op: "set_ipv6_dup_addr_detect_transmits", value: "1" },
   { op: "set_ipv6_source_validation", value: "loose" },
   { op: "set_vlan_to_vni", value: "10" },
-  { op: "set_vlan_to_vni_vni", value: "10|10010" },
-  { op: "set_vlan_to_vni_description", value: "10|users" },
+  { op: "set_vlan_to_vni_vni", value: "10:10010" },
+  { op: "set_vlan_to_vni_description", value: "10:users" },
   { op: "set_vlan_to_vni", value: "20-21" },
-  { op: "set_vlan_to_vni_vni", value: "20-21|20020-20021" },
+  { op: "set_vlan_to_vni_vni", value: "20-21:20020-20021" },
 ];
 
 /** Every op that clears `full()` down to a name, in emit order. */
 const FULL_DELETES: VxlanBatchOperation[] = [
   { op: "delete_vni" },
-  { op: "delete_description" },
-  { op: "delete_all_addresses" },
+  { op: "delete_interface_description" },
+  { op: "delete_interface_addresses" },
   { op: "delete_source_address" },
   { op: "delete_source_interface" },
   { op: "delete_group" },
-  { op: "delete_all_remotes" },
+  { op: "delete_remote_all" },
   { op: "delete_port" },
-  { op: "delete_mtu" },
+  { op: "delete_interface_mtu" },
   { op: "delete_mac" },
-  { op: "delete_vrf" },
-  { op: "delete_disable" },
+  { op: "delete_interface_vrf" },
+  { op: "delete_interface_disable" },
   { op: "delete_gpe" },
   { op: "delete_parameters_external" },
   { op: "delete_parameters_nolearning" },
@@ -255,7 +255,7 @@ const FULL_DELETES: VxlanBatchOperation[] = [
   { op: "delete_ip_source_validation" },
   { op: "delete_ipv6_accept_dad" },
   { op: "delete_ipv6_address_autoconf" },
-  { op: "delete_all_ipv6_address_eui64" },
+  { op: "delete_ipv6_address_eui64_all" },
   { op: "delete_ipv6_address_interface_identifier" },
   { op: "delete_ipv6_address_no_default_link_local" },
   { op: "delete_ipv6_adjust_mss" },
@@ -263,7 +263,7 @@ const FULL_DELETES: VxlanBatchOperation[] = [
   { op: "delete_ipv6_disable_forwarding" },
   { op: "delete_ipv6_dup_addr_detect_transmits" },
   { op: "delete_ipv6_source_validation" },
-  { op: "delete_all_vlan_to_vni" },
+  { op: "delete_vlan_to_vni_all" },
 ];
 
 const is14Only = (o: VxlanBatchOperation) =>
@@ -418,14 +418,14 @@ describe("edit", () => {
     });
     assert.deepEqual(vxlanUpdateOps(full(), f, CAPS15), [
       { op: "set_vni", value: "200" },
-      { op: "set_description", value: "core" },
+      { op: "set_interface_description", value: "core" },
       { op: "set_source_address", value: "192.0.2.9" },
       { op: "set_source_interface", value: "eth9" },
       { op: "set_group", value: "239.2.2.2" },
       { op: "set_port", value: "8472" },
-      { op: "set_mtu", value: "1500" },
+      { op: "set_interface_mtu", value: "1500" },
       { op: "set_mac", value: "00:11:22:33:44:66" },
-      { op: "set_vrf", value: "blue" },
+      { op: "set_interface_vrf", value: "blue" },
       { op: "set_parameters_ip_df", value: "unset" },
       { op: "set_parameters_ip_tos", value: "20" },
       { op: "set_parameters_ip_ttl", value: "0" },
@@ -452,8 +452,8 @@ describe("edit", () => {
       d.ipv6.address_eui64 = ["2001:db8:1::/64", "2001:db8:2::/64"];
     });
     assert.deepEqual(vxlanUpdateOps(full(), f, CAPS15), [
-      { op: "delete_address", value: "10.0.0.1/24" },
-      { op: "set_address", value: "10.0.0.2/24" },
+      { op: "delete_interface_address", value: "10.0.0.1/24" },
+      { op: "set_interface_address", value: "10.0.0.2/24" },
       { op: "delete_remote", value: "192.0.2.2" },
       { op: "set_remote", value: "192.0.2.4" },
       { op: "set_ipv6_address_eui64", value: "2001:db8:2::/64" },
@@ -465,7 +465,7 @@ describe("edit", () => {
       d.addresses = ["10.0.0.1/24"];
       d.ipv6.address_eui64 = ["2001:db8:1::/64"];
     });
-    assert.deepEqual(vxlanUpdateOps(full(), f, CAPS15), [{ op: "delete_address", value: "2001:db8::1/64" }]);
+    assert.deepEqual(vxlanUpdateOps(full(), f, CAPS15), [{ op: "delete_interface_address", value: "2001:db8::1/64" }]);
   });
 
   it("empties each list with its bulk delete", () => {
@@ -476,10 +476,10 @@ describe("edit", () => {
       d.vlan_to_vni = [];
     });
     assert.deepEqual(vxlanUpdateOps(full(), f, CAPS15), [
-      { op: "delete_all_addresses" },
-      { op: "delete_all_remotes" },
-      { op: "delete_all_ipv6_address_eui64" },
-      { op: "delete_all_vlan_to_vni" },
+      { op: "delete_interface_addresses" },
+      { op: "delete_remote_all" },
+      { op: "delete_ipv6_address_eui64_all" },
+      { op: "delete_vlan_to_vni_all" },
     ]);
   });
 
@@ -507,7 +507,7 @@ describe("edit", () => {
     });
     const names = vxlanUpdateOps(full(), off, CAPS15).map((o) => o.op);
     assert.deepEqual(names, [
-      "delete_disable",
+      "delete_interface_disable",
       "delete_gpe",
       "delete_parameters_external",
       "delete_parameters_nolearning",
@@ -541,19 +541,19 @@ describe("edit", () => {
       ];
     });
     assert.deepEqual(vxlanUpdateOps(bare(), f, CAPS15), [
-      { op: "set_description", value: "core" },
-      { op: "set_address", value: "10.0.0.1/24" },
+      { op: "set_interface_description", value: "core" },
+      { op: "set_interface_address", value: "10.0.0.1/24" },
       { op: "set_vlan_to_vni", value: "10" },
-      { op: "set_vlan_to_vni_vni", value: "10|10010" },
-      { op: "set_vlan_to_vni_description", value: "10|users" },
+      { op: "set_vlan_to_vni_vni", value: "10:10010" },
+      { op: "set_vlan_to_vni_description", value: "10:users" },
     ]);
   });
 
-  it("keeps a description with a pipe whole in the last value part", () => {
+  it("keeps a description with the separator whole in the last value part", () => {
     const f = edit(bare(), (d) => {
-      d.vlan_to_vni = [{ vlan_id: "10", vni: "10", description: "a|b" }];
+      d.vlan_to_vni = [{ vlan_id: "10", vni: "10", description: "a:b" }];
     });
-    assert.deepEqual(vxlanUpdateOps(bare(), f, CAPS15).at(-1), { op: "set_vlan_to_vni_description", value: "10|a|b" });
+    assert.deepEqual(vxlanUpdateOps(bare(), f, CAPS15).at(-1), { op: "set_vlan_to_vni_description", value: "10:a:b" });
   });
 });
 
@@ -564,7 +564,7 @@ describe("vlan-to-vni diff", () => {
     });
     assert.deepEqual(vxlanUpdateOps(full(), f, CAPS15), [
       { op: "set_vlan_to_vni", value: "30" },
-      { op: "set_vlan_to_vni_vni", value: "30|30030" },
+      { op: "set_vlan_to_vni_vni", value: "30:30030" },
     ]);
   });
 
@@ -579,7 +579,7 @@ describe("vlan-to-vni diff", () => {
     const none = edit(full(), (d) => {
       d.vlan_to_vni = [];
     });
-    assert.deepEqual(vxlanUpdateOps(full(), none, CAPS15), [{ op: "delete_all_vlan_to_vni" }]);
+    assert.deepEqual(vxlanUpdateOps(full(), none, CAPS15), [{ op: "delete_vlan_to_vni_all" }]);
     const replaced = edit(full(), (d) => {
       d.vlan_to_vni = [{ vlan_id: "40", vni: "40040", description: "" }];
     });
@@ -587,7 +587,7 @@ describe("vlan-to-vni diff", () => {
       { op: "delete_vlan_to_vni", value: "10" },
       { op: "delete_vlan_to_vni", value: "20-21" },
       { op: "set_vlan_to_vni", value: "40" },
-      { op: "set_vlan_to_vni_vni", value: "40|40040" },
+      { op: "set_vlan_to_vni_vni", value: "40:40040" },
     ]);
   });
 
@@ -595,7 +595,7 @@ describe("vlan-to-vni diff", () => {
     const f = edit(full(), (d) => {
       d.vlan_to_vni[0].vni = "10099";
     });
-    assert.deepEqual(vxlanUpdateOps(full(), f, CAPS15), [{ op: "set_vlan_to_vni_vni", value: "10|10099" }]);
+    assert.deepEqual(vxlanUpdateOps(full(), f, CAPS15), [{ op: "set_vlan_to_vni_vni", value: "10:10099" }]);
   });
 
   it("sets, changes and clears a description", () => {
@@ -605,13 +605,13 @@ describe("vlan-to-vni diff", () => {
     });
     assert.deepEqual(vxlanUpdateOps(full(), f, CAPS15), [
       { op: "delete_vlan_to_vni_description", value: "10" },
-      { op: "set_vlan_to_vni_description", value: "20-21|guests" },
+      { op: "set_vlan_to_vni_description", value: "20-21:guests" },
     ]);
     const changed = edit(full(), (d) => {
       d.vlan_to_vni[0].description = "staff";
     });
     assert.deepEqual(vxlanUpdateOps(full(), changed, CAPS15), [
-      { op: "set_vlan_to_vni_description", value: "10|staff" },
+      { op: "set_vlan_to_vni_description", value: "10:staff" },
     ]);
   });
 
@@ -622,8 +622,8 @@ describe("vlan-to-vni diff", () => {
     assert.deepEqual(vxlanUpdateOps(full(), f, CAPS15), [
       { op: "delete_vlan_to_vni", value: "10" },
       { op: "set_vlan_to_vni", value: "11" },
-      { op: "set_vlan_to_vni_vni", value: "11|10010" },
-      { op: "set_vlan_to_vni_description", value: "11|users" },
+      { op: "set_vlan_to_vni_vni", value: "11:10010" },
+      { op: "set_vlan_to_vni_description", value: "11:users" },
     ]);
   });
 
@@ -635,7 +635,7 @@ describe("vlan-to-vni diff", () => {
     });
     assert.deepEqual(vxlanUpdateOps(loaded, f, CAPS14), [
       { op: "set_vlan_to_vni", value: "20" },
-      { op: "set_vlan_to_vni_vni", value: "20|20" },
+      { op: "set_vlan_to_vni_vni", value: "20:20" },
     ]);
   });
 
@@ -750,7 +750,10 @@ describe("save checks", () => {
       assert.equal(key(null, f), null, label);
     }
     f.parameters.ipv6_flowlabel = CUSTOM_UNTYPED;
-    assert.equal(key(null, f), "flowlabelInvalid");
+    assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), {
+      key: "flowlabelInvalid",
+      values: { min: "0x0", max: "0xfffff", keyword: "inherit" },
+    });
   });
 
   it("takes adjust-mss as a number up to 65534 or the clamp keyword, and names both in the problem", () => {
@@ -1092,6 +1095,25 @@ describe("screen", () => {
     assert.equal(/keywordMode|flowlabelModeOf|flowlabelCustom|MssCustom|mssLabels|CLAMP_MSS_TO_PMTU|<SelectItem/.test(modal), false);
   });
 
+  it("takes the flow label keyword and bounds from the validator, not from the catalogs", () => {
+    assert.equal(modal.includes('placeholder={tc("rangePlaceholder", FLOWLABEL_BOUNDS)}'), true);
+    for (const locale of ["en", "zh-CN"]) {
+      const catalog = readFileSync(new URL(`../../../messages/${locale}/vxlan.json`, import.meta.url), "utf8");
+      const text: string = JSON.parse(catalog).modal.errors.flowlabelInvalid;
+      for (const slot of ["{keyword}", "{min}", "{max}"]) assert.equal(text.includes(slot), true, `${locale} ${slot}`);
+      assert.equal(/0xfffff/.test(catalog), false, locale);
+    }
+  });
+
+  it("filters the interface itself out of the source and mirror pickers, not out of redirect", () => {
+    const picker = (id: string) => modal.split(`id="${id}"`)[1].split("/>")[0];
+    for (const id of ["vxlan-sourceInterface", "vxlan-mirrorIngress", "vxlan-mirrorEgress"]) {
+      assert.equal(picker(id).includes("filter={notSelf}"), true, id);
+    }
+    // Both labs commit a redirect to itself.
+    assert.equal(picker("vxlan-redirect").includes("filter="), false);
+  });
+
   it("merges the text typed in every chip list's add box through withDrafts before the check and the emit", () => {
     for (const list of ["remotes", "addresses", "ipv6_address_eui64"]) {
       assert.equal(modal.includes(`draft={drafts.${list}}`), true, list);
@@ -1164,10 +1186,10 @@ describe("service", () => {
       [
         "vxlan0",
         [
-          { op: "set_description", value: "uplink" },
-          { op: "set_address", value: "10.0.0.2/24" },
+          { op: "set_interface_description", value: "uplink" },
+          { op: "set_interface_address", value: "10.0.0.2/24" },
           { op: "set_vlan_to_vni", value: "10" },
-          { op: "set_vlan_to_vni_vni", value: "10|20" },
+          { op: "set_vlan_to_vni_vni", value: "10:20" },
         ],
       ],
       [
@@ -1231,7 +1253,7 @@ describe("batchConfigure", () => {
         return true;
       });
       assert.deepEqual(log.posts, [
-        ["/vyos/vxlan/batch", { interface_name: "vxlan0", operations: [{ op: "delete_interface" }] }],
+        ["/vyos/vxlan/batch", { interface: "vxlan0", operations: [{ op: "delete_interface" }] }],
       ]);
       assert.equal(log.refreshes, 0);
     });
