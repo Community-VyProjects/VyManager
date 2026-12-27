@@ -11,6 +11,7 @@ import inspect
 
 import pytest
 
+from tests.value_check_rows import BAD_ROUTE_MAP_NAMES, ROUTE_MAP_REFUSAL, check_refused_argument
 from vyos_builders.dhcp_server.dhcp_server_batch_builder import DHCPServerBatchBuilder
 
 BOTH_CASES = [
@@ -244,3 +245,23 @@ def test_every_builder_op_has_a_golden_row():
     }
     covered = {row[0] for row in BOTH_CASES + V14_CASES + V15_CASES}
     assert ops - covered == set()
+
+
+CLIENT_CLASS_ROWS = [(method, tuple(args)) for method, args, *_ in V15_CASES if "_client_class" in method]
+
+
+@pytest.mark.parametrize("method, args", CLIENT_CLASS_ROWS, ids=[row[0] for row in CLIENT_CLASS_ROWS])
+def test_client_class_name_follows_the_lab_tag_regex(method, args):
+    """1.5 ``service dhcp-server client-class`` has the route-map name regex: a
+    non-ASCII letter and a trailing newline are refused, on set and delete ops."""
+    assert {"set_client_class", "delete_client_class", "delete_client_class_remote_id"} <= {
+        row[0] for row in CLIENT_CLASS_ROWS
+    }
+    check_refused_argument(
+        lambda: DHCPServerBatchBuilder(version="1.5"),
+        method,
+        args,
+        0,
+        (*BAD_ROUTE_MAP_NAMES, "CL\u00e9", "CLS\n"),
+        "^client-class name" + ROUTE_MAP_REFUSAL,
+    )

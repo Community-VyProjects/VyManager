@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { canonicalPrefix } from "@/lib/validators/ip-address";
 import { Separator } from "@/components/ui/separator";
 import { Plus, Trash2 } from "lucide-react";
 import { CheckField, TextField } from "@/components/network/EthernetSubInterfaceFields";
@@ -308,6 +309,7 @@ export function OpenvpnServerFields({ form, update, capabilities, disabled, quic
                       onChange={(subnet) => updateClient(index, { subnet })}
                       draft={row.subnet_draft}
                       onDraftChange={(subnet_draft) => updateClient(index, { subnet_draft })}
+                      compareKey={canonicalPrefix}
                       addLabel={tc("addValue", { label: subnetsLabel })}
                       removeLabel={(value) => tc("removeValue", { value })}
                       disabled={disabled}
@@ -319,6 +321,7 @@ export function OpenvpnServerFields({ form, update, capabilities, disabled, quic
                       onChange={(push_route) => updateClient(index, { push_route })}
                       draft={row.push_route_draft}
                       onDraftChange={(push_route_draft) => updateClient(index, { push_route_draft })}
+                      compareKey={canonicalPrefix}
                       addLabel={tc("addValue", { label: routesLabel })}
                       removeLabel={(value) => tc("removeValue", { value })}
                       disabled={disabled}

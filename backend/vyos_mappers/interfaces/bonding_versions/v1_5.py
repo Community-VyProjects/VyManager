@@ -4,7 +4,7 @@ Holds the path methods for the leaves only 1.5 has (lab ``node.def``): the
 whole ``eapol`` tree on the interface, and ``dhcpv6-options no-request-dns`` /
 ``no-request-domain-name`` and ``ipv6 address interface-identifier`` on the
 interface and every vif, vif-s and vif-c. 1.5 also validates ``address`` as
-``interface-address``. The builder already called ``_require_interface_node``
+``interface-address``. The builder already called ``require_node``
 before it reaches these, so they do not check again.
 """
 

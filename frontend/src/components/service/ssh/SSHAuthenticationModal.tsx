@@ -21,7 +21,7 @@ import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { sshService, type SSHCapabilities, type SSHConfig } from "@/lib/api/ssh";
 import { sshProblem, type SSHRanges } from "@/lib/api/ssh-save-ops";
 import { caughtMessage } from "@/lib/api-error";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
 import { useSSHProblemMessage } from "./ssh-form";
 
 interface SSHAuthenticationModalProps {
@@ -68,6 +68,7 @@ export function SSHAuthenticationModal({
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const editList = listEditor(() => setError(null));
 
   const handleOpenChange = (next: boolean) => {
     if (!next && submitting) return;
@@ -111,15 +112,9 @@ export function SSHAuthenticationModal({
       label={label}
       placeholder={placeholder}
       values={access[key]}
-      onChange={(values) => {
-        setAccess((prev) => ({ ...prev, [key]: values }));
-        setError(null);
-      }}
+      onChange={editList((values: string[]) => setAccess((prev) => ({ ...prev, [key]: values })))}
       draft={drafts[key]}
-      onDraftChange={(text) => {
-        setDrafts((prev) => ({ ...prev, [key]: text }));
-        setError(null);
-      }}
+      onDraftChange={editList((text: string) => setDrafts((prev) => ({ ...prev, [key]: text })))}
       addLabel={tc("addValue", { label })}
       removeLabel={(value) => tc("removeValue", { value })}
     />

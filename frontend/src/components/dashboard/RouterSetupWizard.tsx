@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { Label } from "@/components/ui/label";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { canonicalAddress } from "@/lib/validators/ip-address";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { NumberField } from "@/components/ui/number-field";
 import { Progress } from "@/components/ui/progress";
@@ -260,6 +261,7 @@ export function RouterSetupWizard({ instanceId, open, onOpenChange, offer }: Rou
                     onChange={(nameServers) => update({ nameServers })}
                     draft={draft.nameServerTyped}
                     onDraftChange={(nameServerTyped) => update({ nameServerTyped })}
+                    compareKey={canonicalAddress}
                     placeholder="9.9.9.9"
                   />
                 </>

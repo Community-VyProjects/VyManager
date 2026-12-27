@@ -40,7 +40,7 @@ class VxlanMapper(BaseFeatureMapper):
     # ========================================================================
 
     # Each 1.5-only CLI node and every path method under it.
-    _VERSIONED_INTERFACE_NODES: Dict[str, Tuple[str, ...]] = {
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
         "ipv6_address_interface_identifier": (
             "get_ipv6_address_interface_identifier",
             "get_ipv6_address_interface_identifier_path",
@@ -51,7 +51,7 @@ class VxlanMapper(BaseFeatureMapper):
         ),
     }
 
-    def versioned_interface_nodes(self) -> FrozenSet[str]:
+    def versioned_nodes(self) -> FrozenSet[str]:
         """1.5-only vxlan leaves this device has.
 
         IPv6 address interface-identifier and the vlan-to-vni description live
@@ -60,12 +60,12 @@ class VxlanMapper(BaseFeatureMapper):
         """
         return frozenset(
             node
-            for node, methods in self._VERSIONED_INTERFACE_NODES.items()
+            for node, methods in self._VERSIONED_NODES.items()
             if all(callable(getattr(self, method, None)) for method in methods)
         )
 
-    def _require_interface_node(self, node: str) -> None:
-        if node not in self.versioned_interface_nodes():
+    def require_node(self, node: str) -> None:
+        if node not in self.versioned_nodes():
             raise ValueError(f"vxlan {node} is not supported on this device")
 
     # ========================================================================

@@ -217,7 +217,7 @@ V15_ONLY = [
 )
 def test_frr_collector_values_come_from_the_lab_list(op, value):
     """A collector or bgp option outside the lab's child nodes is a ValueError (400), not a path."""
-    with pytest.raises(ValueError, match="Unknown frr-exporter"):
+    with pytest.raises(ValueError, match="^frr-exporter (collector|bgp option|peer-description) must be one of: "):
         _run("1.5", op, (value,))
 
 

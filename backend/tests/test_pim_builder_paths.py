@@ -8,6 +8,8 @@ import inspect
 
 import pytest
 
+from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
+from tests.value_check_rows import check_padded_number_reaches_the_path, check_trimmed_value_reaches_the_path
 from vyos_builders.pim.pim_batch_builder import RANGES, PimBatchBuilder
 
 BASE = ["protocols", "pim"]
@@ -152,13 +154,10 @@ def test_every_op_has_a_golden_path():
     ("delete_interface_igmp_join", ("eth0", "224.0.0.22")),
     ("set_interface_igmp_join_source", ("eth0", "224.0.0.5", S)),
     ("delete_interface_igmp_join_source", ("eth0", "224.0.0.5", S)),
-    ("set_interface", ("eth0.1.2.3",)),
-    ("set_interface", ("eth0x1",)),
     ("set_interface_igmp_join_source", ("eth0", G, "2001:db8::1")),
     ("delete_interface_igmp_join_source", ("eth0", "bad", S)),
     # names
     ("set_interface", ("eth 0",)),
-    ("set_interface", ("foo0",)),
     ("set_interface", ("",)),
     ("delete_interface_bfd", ("eth0,x",)),
     ("set_register_accept_list_prefix_list", ("PL.1",)),
@@ -167,6 +166,9 @@ def test_every_op_has_a_golden_path():
     ("set_interface_bfd_profile", ("eth0", "a b")),
     ("set_interface_bfd_profile", ("eth0", "a,b")),
     ("set_interface_bfd_profile", ("eth0", "")),
+    # A `protocols bfd profile` name is [-_a-zA-Z0-9]{1,32} on both labs.
+    ("set_interface_bfd_profile", ("eth0", "a.b")),
+    ("set_interface_bfd_profile", ("eth0", "x" * 33)),
 ])
 def test_bad_value_raises_before_any_op(method, args):
     builder = PimBatchBuilder("1.5")
@@ -177,10 +179,32 @@ def test_bad_value_raises_before_any_op(method, args):
 
 @pytest.mark.parametrize("iface", [
     "eth0", "eth0.10", "eth0.100.10", "bond0.5.6", "br1", "bond0", "wg0", "dum0", "lo", "pod-web_1", "vtun3", "vpptap0",
+    # The lab takes its regex OR any existing interface.
+    "pim6reg", "eth0.1.2.3", "eth0x1", "foo0",
 ])
 def test_lab_interface_names_are_accepted(iface):
     builder = PimBatchBuilder("1.4").set_interface(iface)
     assert builder.get_operations() == [{"op": "set", "path": BASE + ["interface", iface]}]
+
+
+INTERFACE_ROWS = interface_rows(PimBatchBuilder, CASES)
+
+
+@pytest.mark.parametrize(
+    "version, method, args, index", INTERFACE_ROWS, ids=[f"{row[0]}-{row[1]}-{row[3]}" for row in INTERFACE_ROWS]
+)
+def test_interface_name_is_checked_on_every_op(version, method, args, index):
+    check_interface_argument(PimBatchBuilder, version, method, args, index)
+
+
+def test_every_interface_op_is_in_the_interface_rows():
+    assert {row[1] for row in INTERFACE_ROWS} == interface_ops(PimBatchBuilder)
+
+
+def test_interface_rows_cover_set_and_delete():
+    methods = {row[1] for row in INTERFACE_ROWS}
+    assert {method.split("_", 1)[0] for method in methods} == {"set", "delete"}
+    assert len(methods) >= 30
 
 
 @pytest.mark.parametrize("prefix", ["224.0.0.0/4", "239.1.1.0/24", "232.1.1.1/32", "239.255.255.255/32"])
@@ -247,3 +271,24 @@ def test_builder_ops_take_named_parameters_for_comma_dispatch():
     builder = PimBatchBuilder("1.5")
     assert list(inspect.signature(builder.set_interface_igmp_join_source).parameters) == ["iface", "group", "source"]
     assert list(inspect.signature(builder.set_rp_address_group).parameters) == ["address", "group"]
+
+
+@pytest.mark.parametrize("method, args", [
+    ("set_packets", ("010",)),
+    ("set_interface_hello", ("eth0", "030")),
+])
+def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
+    check_padded_number_reaches_the_path(PimBatchBuilder("1.5"), method, args)
+
+
+# One row per builder helper that trims: number, IPv4 address, rp group, igmp join group, prefix-list, bfd profile.
+@pytest.mark.parametrize("method, args, path", [
+    ("set_packets", (" 10 ",), ["packets", "10"]),
+    ("set_rp_address", (f" {RP} ",), ["rp", "address", RP]),
+    ("set_rp_address_group", (RP, f" {NET} "), ["rp", "address", RP, "group", NET]),
+    ("set_interface_igmp_join", ("eth0", f" {G} "), I + ["igmp", "join", G]),
+    ("set_ssm_prefix_list", (" SSM ",), ["ssm", "prefix-list", "SSM"]),
+    ("set_interface_bfd_profile", ("eth0", " fast "), I + ["bfd", "profile", "fast"]),
+])
+def test_surrounding_whitespace_is_trimmed_before_the_shared_check(method, args, path):
+    check_trimmed_value_reaches_the_path(PimBatchBuilder("1.5"), method, args, BASE + path)

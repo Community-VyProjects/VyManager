@@ -27,6 +27,9 @@ import {
   MACVLAN_PARENT_TYPES,
   NETWORK_MTU_RANGE,
   networkProblem,
+  networkWithDrafts,
+  NO_NETWORK_DRAFTS,
+  type NetworkDrafts,
 } from "@/lib/api/container-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
@@ -69,6 +72,7 @@ export function NetworkModal({ open, onOpenChange, network, capabilities, existi
     prefixes: [...(network?.prefixes ?? [])],
     gateways: [...(network?.gateways ?? [])],
   }));
+  const [drafts, setDrafts] = useState<NetworkDrafts>(NO_NETWORK_DRAFTS);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -80,7 +84,8 @@ export function NetworkModal({ open, onOpenChange, network, capabilities, existi
   };
 
   const handleSubmit = async () => {
-    const issue = networkProblem(network, draft, { features, existingNames, rules: capabilities, containers });
+    const saved = networkWithDrafts(draft, drafts);
+    const issue = networkProblem(network, saved, { features, existingNames, rules: capabilities, containers });
     if (issue) {
       setError(t(`networkProblems.${issue.key}`, issue.values));
       return;
@@ -88,7 +93,7 @@ export function NetworkModal({ open, onOpenChange, network, capabilities, existi
     setSaving(true);
     setError(null);
     try {
-      await onSubmit(draft);
+      await onSubmit(saved);
       onOpenChange(false);
     } catch (err: unknown) {
       setError(caughtMessage(err, tc("operationFailed")));
@@ -207,6 +212,8 @@ export function NetworkModal({ open, onOpenChange, network, capabilities, existi
               label={t("networks.prefixes")}
               values={draft.prefixes}
               onChange={(prefixes) => set({ prefixes })}
+              draft={drafts.prefixes}
+              onDraftChange={(prefixes) => setDrafts((d) => ({ ...d, prefixes }))}
               placeholder={t("networkModal.prefixPlaceholder")}
             />
 
@@ -215,6 +222,8 @@ export function NetworkModal({ open, onOpenChange, network, capabilities, existi
                 label={t("networks.gateways")}
                 values={draft.gateways}
                 onChange={(gateways) => set({ gateways })}
+                draft={drafts.gateways}
+                onDraftChange={(gateways) => setDrafts((d) => ({ ...d, gateways }))}
                 placeholder={t("networkModal.gatewayPlaceholder")}
               />
             )}

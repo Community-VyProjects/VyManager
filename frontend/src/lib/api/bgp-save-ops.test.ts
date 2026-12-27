@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import type { BgpAddressFamily, BgpAddressFamilyVpn } from "./bgp";
 import {
   bgpAfDistanceForm,
@@ -36,6 +38,7 @@ import {
   bgpOverviewForm,
   bgpOverviewOps,
   bgpOverviewProblem,
+  bgpConfederationPatch,
   bgpParametersForm,
   bgpParametersOps,
   bgpParametersProblem,
@@ -610,6 +613,10 @@ describe("parameters", () => {
     const typed = { ...form, confederation: { ...form.confederation, peersInput: " 065103 " } };
     assert.deepEqual(bgpParametersOps(parameters({ confederation }), typed), [{ op: "set_parameters_confederation_peers", value: "65103" }]);
     assert.equal(bgpParametersProblem(bgpConfig({ parameters: parameters({ confederation }) }), typed, RANGES), null);
+    // A listed peer typed with a leading zero is that peer: nothing is sent.
+    const padded = { ...form, confederation: { ...form.confederation, peersInput: "065101" } };
+    assert.deepEqual(bgpParametersOps(parameters({ confederation }), padded), []);
+    assert.equal(bgpParametersProblem(bgpConfig({ parameters: parameters({ confederation }) }), padded, RANGES), null);
     const bad = { ...form, confederation: { ...form.confederation, peersInput: "0" } };
     assert.deepEqual(bgpParametersProblem(bgpConfig(), bad, RANGES), {
       key: "content.params.confederationPeerInvalid", values: { value: "0", min: 1, max: 4294967294 },
@@ -1044,5 +1051,24 @@ describe("BMP", () => {
     assert.deepEqual(bgpBmpTargetProblem(BMP_FULL, { ...form, min_retry: "99" }, context), {
       key: "form.rangeInvalid", values: { min: 100, max: 86400000 }, fieldKey: "content.bmp.minRetry",
     });
+  });
+});
+
+describe("confederation peers chip editor", () => {
+  it("keeps both writes of an add: the new peer and the cleared add box, in either order", () => {
+    const form = bgpParametersForm(parameters({ confederation: { identifier: 65100, peers: ["65101"] } }));
+    const typed = { ...form, confederation: { ...form.confederation, peersInput: "65102" } };
+    const apply = (f: typeof form, patch: ReturnType<typeof bgpConfederationPatch>) => ({ ...f, ...patch(f) });
+    const peers = bgpConfederationPatch({ peers: ["65101", "65102"] });
+    const cleared = bgpConfederationPatch({ peersInput: "" });
+    const expected = { identifier: "65100", peers: ["65101", "65102"], peersInput: "" };
+    assert.deepEqual(apply(apply(typed, peers), cleared).confederation, expected);
+    assert.deepEqual(apply(apply(typed, cleared), peers).confederation, expected);
+    // The screen sends both through it, and the section editor applies a function to the form it holds then.
+    const screen = readFileSync(fileURLToPath(new URL("../../components/bgp/BgpContent.tsx", import.meta.url)), "utf8");
+    assert.ok(screen.includes("onChange={(peers) => updateParams(bgpConfederationPatch({ peers }))}"));
+    assert.ok(screen.includes("onDraftChange={(peersInput) => updateParams(bgpConfederationPatch({ peersInput }))}"));
+    const editor = readFileSync(fileURLToPath(new URL("../../components/ui/section-editor.tsx", import.meta.url)), "utf8");
+    assert.ok(editor.includes('...(typeof patch === "function" ? patch(prev) : patch)'));
   });
 });

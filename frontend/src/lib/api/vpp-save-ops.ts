@@ -213,8 +213,8 @@ export const NO_DRAFTS: VppDrafts = { addresses: "", vifAddresses: [] };
 export function withDrafts(form: VppForm, drafts: VppDrafts): VppForm {
   return {
     ...form,
-    addresses: withPendingValue(form.addresses, drafts.addresses),
-    vifs: form.vifs.map((v, i) => ({ ...v, addresses: withPendingValue(v.addresses, drafts.vifAddresses[i] ?? "") })),
+    addresses: withPendingValue(form.addresses, drafts.addresses, canonicalPrefix),
+    vifs: form.vifs.map((v, i) => ({ ...v, addresses: withPendingValue(v.addresses, drafts.vifAddresses[i] ?? "", canonicalPrefix) })),
   };
 }
 

@@ -18,6 +18,7 @@ import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { listEditor } from "@/lib/multi-value-pending";
 import { Loader2 } from "lucide-react";
 import {
   dnsForwardingService,
@@ -29,6 +30,7 @@ import {
   settingsProblem,
   type SettingsDraft,
   type SettingsListKey,
+  addressKey,
 } from "@/lib/api/dns-forwarding-save-ops";
 import type { ApiError } from "@/lib/types/api";
 import { NumberField } from "@/components/ui/number-field";
@@ -51,6 +53,7 @@ export function DNSForwardingSettingsModal({ open, onOpenChange, config, capabil
   const [tab, setTab] = useState("listener");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const editList = listEditor(() => setError(null));
 
   const { features, ranges, values } = capabilities;
 
@@ -92,10 +95,8 @@ export function DNSForwardingSettingsModal({ open, onOpenChange, config, capabil
       values={draft[key]}
       onChange={(next) => update({ [key]: next } as Partial<SettingsDraft>)}
       draft={pending[key] ?? ""}
-      onDraftChange={(text) => {
-        setPending((prev) => ({ ...prev, [key]: text }));
-        setError(null);
-      }}
+      onDraftChange={editList((text: string) => setPending((prev) => ({ ...prev, [key]: text })))}
+      compareKey={addressKey}
       addLabel={tc("addValue", { label: t(`labels.${key}`) })}
       removeLabel={(value) => tc("removeValue", { value })}
     />

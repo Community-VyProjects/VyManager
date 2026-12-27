@@ -7,6 +7,8 @@
 
 from typing import List
 
+from vyos_builders.value_checks import choice
+
 from ..service_monitoring import (
     NETWORK_EVENT,
     PROMETHEUS,
@@ -54,13 +56,6 @@ class ServiceMonitoringMapperV1_5(ServiceMonitoringMapper):
 
     # frr-exporter collector bgp peer-description: allowed "json plain-text".
     _FRR_PEER_DESCRIPTIONS = ("json", "plain-text")
-
-    @staticmethod
-    def _member(value: str, allowed: List[str], what: str) -> str:
-        """value when it is one of the lab's allowed values, else ValueError (a 400)."""
-        if value not in allowed:
-            raise ValueError(f"Unknown {what}: {value}")
-        return value
 
     def zabbix_auth_modes(self) -> List[str]:
         return list(self._AUTH_MODES)
@@ -188,15 +183,15 @@ class ServiceMonitoringMapperV1_5(ServiceMonitoringMapper):
         return FRR_EXPORTER + ["vrf"]
 
     def get_prometheus_frr_exporter_collector(self, collector: str) -> List[str]:
-        return FRR_COLLECTOR + [self._member(collector, self.frr_exporter_collectors(), "frr-exporter collector")]
+        return FRR_COLLECTOR + [choice("frr-exporter collector", collector, tuple(self.frr_exporter_collectors()))]
 
     def get_prometheus_frr_exporter_bgp_option(self, option: str) -> List[str]:
-        return FRR_BGP + [self._member(option, self.frr_exporter_bgp_options(), "frr-exporter bgp option")]
+        return FRR_BGP + [choice("frr-exporter bgp option", option, tuple(self.frr_exporter_bgp_options()))]
 
     def get_prometheus_frr_exporter_bgp_peer_description(self, value: str) -> List[str]:
         return FRR_BGP + [
             "peer-description",
-            self._member(value, self.frr_exporter_peer_description_values(), "frr-exporter peer-description"),
+            choice("frr-exporter peer-description", value, tuple(self.frr_exporter_peer_description_values())),
         ]
 
     def get_prometheus_frr_exporter_bgp_peer_description_delete(self) -> List[str]:

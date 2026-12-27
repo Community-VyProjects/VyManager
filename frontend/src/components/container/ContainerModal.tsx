@@ -37,7 +37,9 @@ import type {
   ContainerNetworkConfig,
 } from "@/lib/api/container";
 import {
+  containerPortPatched,
   containerProblem,
+  containerWithDrafts,
   emptyContainer,
   DESCRIPTION_MAX,
   HEALTH_INTERVAL_RANGE,
@@ -45,11 +47,15 @@ import {
   HEALTH_TIMEOUT_RANGE,
   ID_RANGE,
   MEMORY_RANGE,
+  NO_CONTAINER_DRAFTS,
   removableVolumeDirs,
   SHARED_MEMORY_RANGE,
   STOP_TIMEOUT_RANGE,
   TMPFS_SIZE_RANGE,
   VOLUME_BASE,
+  type ContainerDrafts,
+  type ContainerForm,
+  type ContainerPortRow,
   type ContainerProblem,
 } from "@/lib/api/container-save-ops";
 import { AttachmentMacSelect } from "./AttachmentMacSelect";
@@ -76,7 +82,7 @@ interface Props {
 /** Select item for a typed interval in seconds. */
 const CUSTOM = "custom";
 
-function seed(container: ContainerInstance | null): ContainerInstance {
+function seed(container: ContainerInstance | null): ContainerForm {
   const c = container ?? emptyContainer();
   return {
     ...c,
@@ -111,7 +117,8 @@ export function ContainerModal({
   const isEditMode = !!container;
   const { features, values } = capabilities;
 
-  const [draft, setDraft] = useState<ContainerInstance>(() => seed(container));
+  const [draft, setDraft] = useState<ContainerForm>(() => seed(container));
+  const [drafts, setDrafts] = useState<ContainerDrafts>(NO_CONTAINER_DRAFTS);
   const attachment: ContainerNetworkAttachment | undefined = draft.networks[0];
   const health: ContainerHealthCheck = draft.health_check ?? {};
   const macKeywords = values.network_mac_keywords || [];
@@ -126,9 +133,12 @@ export function ContainerModal({
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState("general");
 
-  const set = (patch: Partial<ContainerInstance>) => setDraft((d) => ({ ...d, ...patch }));
+  const set = (patch: Partial<ContainerForm>) => setDraft((d) => ({ ...d, ...patch }));
   const setHealth = (patch: Partial<ContainerHealthCheck>) =>
     setDraft((d) => ({ ...d, health_check: { ...(d.health_check ?? {}), ...patch } }));
+  // Every field of a port row is patched from the latest form: its chip editor writes twice in one event.
+  const patchPort = (index: number, patch: Partial<ContainerPortRow>) =>
+    setDraft((d) => containerPortPatched(d, index, patch));
   const setAttachment = (patch: Partial<ContainerNetworkAttachment>) =>
     setDraft((d) => (d.networks[0] ? { ...d, networks: [{ ...d.networks[0], ...patch }] } : d));
 
@@ -150,7 +160,8 @@ export function ContainerModal({
   );
 
   const handleSubmit = async () => {
-    const issue = containerProblem(container, draft, {
+    const saved = containerWithDrafts(draft, drafts);
+    const issue = containerProblem(container, saved, {
       features,
       existingNames: containers.map((c) => c.name),
       networks: availableNetworks,
@@ -177,7 +188,7 @@ export function ContainerModal({
         return;
       }
 
-      await onSubmit(draft);
+      await onSubmit(saved);
 
       // Best-effort: remove a host path this edit stopped using, unless a kept
       // volume of this container or any volume of another container still uses it.
@@ -206,8 +217,15 @@ export function ContainerModal({
     }
   };
 
-  const pickNetwork = (name: string) =>
-    set(name ? { networks: [{ name, addresses: [], mac: "" }], allow_host_networks: false } : { networks: [] });
+  // The attachment's add-box text goes with the attachment.
+  const dropAttachment = () => {
+    set({ networks: [] });
+    setDrafts((d) => ({ ...d, addresses: "" }));
+  };
+  const pickNetwork = (name: string) => {
+    dropAttachment();
+    if (name) set({ networks: [{ name, addresses: [], mac: "" }], allow_host_networks: false });
+  };
 
   const capabilityNames = [
     ...(values.capabilities || []),
@@ -509,9 +527,10 @@ export function ContainerModal({
                   <Checkbox
                     id="c-ahn"
                     checked={draft.allow_host_networks}
-                    onCheckedChange={(v) =>
-                      set(v === true ? { allow_host_networks: true, networks: [] } : { allow_host_networks: false })
-                    }
+                    onCheckedChange={(v) => {
+                      set({ allow_host_networks: v === true });
+                      if (v === true) dropAttachment();
+                    }}
                   />
                   <Label htmlFor="c-ahn" className="cursor-pointer">{t("modal.allowHostNetworks")}</Label>
                 </div>
@@ -534,6 +553,8 @@ export function ContainerModal({
                           label={t("modal.addresses")}
                           values={attachment.addresses}
                           onChange={(addresses) => setAttachment({ addresses })}
+                          draft={drafts.addresses}
+                          onDraftChange={(addresses) => setDrafts((d) => ({ ...d, addresses }))}
                           placeholder={t("modal.addressPlaceholder")}
                         />
                         {features.network_mac && (
@@ -561,9 +582,9 @@ export function ContainerModal({
                   removeLabel={t("modal.removeRow")}
                   disabled={saving}
                 >
-                  {(row, index, update) => (
+                  {(row, index) => (
                     <>
-                      <Input aria-label={t("modal.portNamePlaceholder")} value={row.name} onChange={(e) => update({ name: e.target.value })} placeholder={t("modal.portNamePlaceholder")} className="font-mono self-end" />
+                      <Input aria-label={t("modal.portNamePlaceholder")} value={row.name} onChange={(e) => patchPort(index, { name: e.target.value })} placeholder={t("modal.portNamePlaceholder")} className="font-mono self-end" />
                       <div className="space-y-1">
                         <Label htmlFor={`c-port-proto-${index}`} className="text-xs">{t("modal.protocol")}</Label>
                         <NamedListSelect
@@ -571,17 +592,19 @@ export function ContainerModal({
                           disabled={saving}
                           value={row.protocol ?? ""}
                           names={values.port_protocols || []}
-                          onValueChange={(v) => update({ protocol: v })}
+                          onValueChange={(v) => patchPort(index, { protocol: v })}
                           noneLabel={t("modal.defaultOption")}
                         />
                       </div>
-                      <Input aria-label={t("modal.hostPort")} value={row.source ?? ""} onChange={(e) => update({ source: e.target.value })} placeholder={t("modal.hostPort")} className="font-mono" />
-                      <Input aria-label={t("modal.containerPort")} value={row.destination ?? ""} onChange={(e) => update({ destination: e.target.value })} placeholder={t("modal.containerPort")} className="font-mono" />
+                      <Input aria-label={t("modal.hostPort")} value={row.source ?? ""} onChange={(e) => patchPort(index, { source: e.target.value })} placeholder={t("modal.hostPort")} className="font-mono" />
+                      <Input aria-label={t("modal.containerPort")} value={row.destination ?? ""} onChange={(e) => patchPort(index, { destination: e.target.value })} placeholder={t("modal.containerPort")} className="font-mono" />
                       <div className="col-span-2">
                         <MultiValueInput
                           label={t("modal.listenAddresses")}
                           values={row.listen_addresses}
-                          onChange={(listen_addresses) => update({ listen_addresses })}
+                          onChange={(listen_addresses) => patchPort(index, { listen_addresses })}
+                          draft={row.pendingListen ?? ""}
+                          onDraftChange={(pendingListen) => patchPort(index, { pendingListen })}
                           placeholder={t("modal.addressPlaceholder")}
                         />
                       </div>
@@ -593,6 +616,8 @@ export function ContainerModal({
                   label={t("modal.nameServers")}
                   values={draft.name_servers}
                   onChange={(name_servers) => set({ name_servers })}
+                  draft={drafts.nameServers}
+                  onDraftChange={(nameServers) => setDrafts((d) => ({ ...d, nameServers }))}
                   placeholder={t("modal.dnsServerIp")}
                 />
               </div>

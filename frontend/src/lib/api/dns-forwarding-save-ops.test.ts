@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import {
   authDomainDraftFromConfig,
   authDomainOps,
   authDomainProblem,
+  authDomainRowPatched,
   deleteAuthDomainOps,
   deleteDomainOps,
   deleteNameServerOps,
@@ -213,6 +216,23 @@ describe("settings", () => {
     assert.deepEqual(settingsOps(STORED, settings(), V15, { allowFrom: " 198.51.100.0/24 " }), [
       { op: "set_allow_from", value: "198.51.100.0/24" },
     ]);
+  });
+
+  it("ignores add-box text that is a listed value in another spelling, negation included", () => {
+    for (const listed of ["2001:db8::/32", "!2001:db8::/32"]) {
+      const draft = settings({ allowFrom: ["192.0.2.0/24", listed] });
+      const pending = { allowFrom: listed.toUpperCase().replace("::", ":0::") };
+      assert.deepEqual(settingsOps(STORED, draft, V15, pending), settingsOps(STORED, draft, V15));
+      assert.deepEqual(settingsProblem(STORED, draft, V15, pending), settingsProblem(STORED, draft, V15));
+    }
+    // A negated prefix is not the plain one.
+    const both = settingsOps(STORED, settings({ allowFrom: ["192.0.2.0/24", "2001:db8::/32"] }), V15, { allowFrom: "!2001:db8::/32" });
+    assert.ok(both.some((op) => op.value === "!2001:db8::/32"));
+    // Record values: an address by its canonical form, a name server by its lowercased name.
+    assert.deepEqual(authDomainOps(AUTH, auth((d) => {
+      d.records.aaaa[0].pending = "2001:DB8:0::1";
+      d.records.ns[0].pending = d.records.ns[0].values[0].toUpperCase();
+    })), []);
   });
 
   it("sets, replaces and deletes single leaves and flags", () => {
@@ -847,5 +867,21 @@ describe("client", () => {
       [],
       [{ op: "set_name_server", value: "192.0.2.53" }],
     ]);
+  });
+});
+
+describe("auth-domain record chip editors", () => {
+  it("keep both writes of an add: the new value and the cleared add box, in either order", () => {
+    const draft = auth((d) => { d.records.a[0].pending = "192.0.2.9"; });
+    const values = [...draft.records.a[0].values, "192.0.2.9"];
+    for (const order of [[{ values }, { pending: "" }], [{ pending: "" }, { values }]]) {
+      const next = order.reduce((d, patch) => authDomainRowPatched(d, "a", 0, patch), draft);
+      assert.deepEqual(next.records.a[0], { ...draft.records.a[0], values, pending: "" });
+      assert.deepEqual(next.records.aaaa, draft.records.aaaa);
+    }
+    // The dialog patches a row from the draft as it is then, not from the rows it rendered.
+    const modal = readFileSync(fileURLToPath(new URL("../../components/service/dns-forwarding/DNSForwardingAuthDomainModal.tsx", import.meta.url)), "utf8");
+    assert.ok(modal.includes("setDraft((prev) => authDomainRowPatched(prev, type, index, patch));"));
+    assert.ok(!modal.includes("setRows(type, rowsOf(type).map("));
   });
 });

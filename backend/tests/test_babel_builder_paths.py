@@ -8,6 +8,8 @@ import inspect
 
 import pytest
 
+from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
+from tests.value_check_rows import check_padded_number_reaches_the_path
 from vyos_builders.babel import BabelBatchBuilder
 from vyos_mappers.babel.babel import RANGES
 
@@ -159,6 +161,9 @@ def test_every_op_has_a_golden_path():
     ("set_distribute_list_ipv6_iface_prefix_list_out", ("eth0", "P L")),
     ("set_redistribute_ipv4", ("ospfv3",)),
     ("delete_redistribute_ipv6", ("rip",)),
+    # Both labs refuse a quote in any value at set.
+    ("set_distribute_list_ipv6_access_list_in", ("A'CL",)),
+    ("set_distribute_list_ipv6_iface_access_list_out", ("eth0", 'A"CL')),
 ])
 def test_bad_value_raises_before_any_op(method, args):
     builder = BabelBatchBuilder("1.5")
@@ -186,3 +191,26 @@ def test_capabilities_serve_a_copy_of_the_ranges(version):
     assert served == RANGES
     served["rxcost"]["max"] = 1
     assert RANGES["rxcost"]["max"] == 65534
+
+
+INTERFACE_ROWS = interface_rows(BabelBatchBuilder, CASES) + interface_rows(BabelBatchBuilder, CASES_1_5, versions=("1.5",))
+
+
+@pytest.mark.parametrize(
+    "version, method, args, index", INTERFACE_ROWS, ids=[f"{row[0]}-{row[1]}-{row[3]}" for row in INTERFACE_ROWS]
+)
+def test_interface_name_is_checked_on_every_op(version, method, args, index):
+    check_interface_argument(BabelBatchBuilder, version, method, args, index)
+
+
+def test_every_interface_op_is_in_the_interface_rows():
+    assert {row[1] for row in INTERFACE_ROWS} == interface_ops(BabelBatchBuilder)
+
+
+@pytest.mark.parametrize("method, args", [
+    ("set_interface_rxcost", ("eth0", "010")),
+    ("set_interface_channel", ("eth0", "010")),
+    ("set_distribute_list_ipv4_access_list_in", ("010",)),
+])
+def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
+    check_padded_number_reaches_the_path(BabelBatchBuilder("1.5"), method, args)

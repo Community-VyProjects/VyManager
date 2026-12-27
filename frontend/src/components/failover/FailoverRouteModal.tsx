@@ -38,6 +38,7 @@ import {
 } from "@/lib/api/failover-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalIsEdit } from "@/lib/modal-mode";
+import type { NumberRange } from "@/lib/validators/number-range";
 
 interface FailoverRouteModalProps {
   open: boolean;
@@ -152,7 +153,7 @@ export function FailoverRouteModal({
     label: string,
     value: string,
     onChange: (value: string) => void,
-    range: { min: number; max: number },
+    range: NumberRange,
   ) => (
     <NumberField
       id={id}

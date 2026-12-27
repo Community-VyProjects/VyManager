@@ -24,7 +24,7 @@ import {
   type LLDPSettingsDraft,
 } from "@/lib/api/lldp-save-ops";
 import { caughtMessage } from "@/lib/api-error";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
 import { canonicalAddress } from "@/lib/validators/ip-address";
 
 interface LLDPSettingsModalProps {
@@ -48,6 +48,7 @@ export function LLDPSettingsModal({
   const [addressDraft, setAddressDraft] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const editList = listEditor(() => setError(null));
 
   const protocolNames: Record<string, string> = {
     cdp: t("settings.legacyProtocolNames.cdp"),
@@ -106,10 +107,8 @@ export function LLDPSettingsModal({
             values={draft.managementAddresses}
             onChange={(managementAddresses) => update({ managementAddresses })}
             draft={addressDraft}
-            onDraftChange={(text) => {
-              setAddressDraft(text);
-              setError(null);
-            }}
+            onDraftChange={editList(setAddressDraft)}
+            compareKey={canonicalAddress}
             addLabel={tc("addValue", { label: t("content.managementAddresses") })}
             removeLabel={(value) => tc("removeValue", { value })}
           />

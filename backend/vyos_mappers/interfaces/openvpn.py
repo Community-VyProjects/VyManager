@@ -7,7 +7,7 @@ method on ``openvpn_versions.v1_4.OpenvpnMapper_v1_4``; ``encryption
 data-ciphers``, ``encryption data-ciphers-fallback``, ``ipv6 address
 interface-identifier`` and ``ip-version`` exist only on 1.5 and are path
 methods on ``openvpn_versions.v1_5.OpenvpnMapper_v1_5``. Capabilities and the
-builder read ``versioned_interface_nodes()`` instead of the version string.
+builder read ``versioned_nodes()`` instead of the version string.
 The config walk is ``openvpn_config_parse``.
 """
 
@@ -49,7 +49,7 @@ class OpenvpnInterfaceMapper(BaseFeatureMapper):
         ),
     }
 
-    def versioned_interface_nodes(self) -> FrozenSet[str]:
+    def versioned_nodes(self) -> FrozenSet[str]:
         """Version-only openvpn nodes this device has."""
         return frozenset(
             node
@@ -57,8 +57,8 @@ class OpenvpnInterfaceMapper(BaseFeatureMapper):
             if all(callable(getattr(self, method, None)) for method in methods)
         )
 
-    def _require_interface_node(self, node: str) -> None:
-        if node not in self.versioned_interface_nodes():
+    def require_node(self, node: str) -> None:
+        if node not in self.versioned_nodes():
             raise ValueError(f"openvpn {node} is not supported on this device")
 
     # ========================================================================

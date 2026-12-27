@@ -75,6 +75,7 @@ import {
   BGP_BESTPATH_FLAGS,
   BGP_PARAMETER_FLAGS,
   bgpBmpMirrorBufferProblem,
+  bgpConfederationPatch,
   bgpBmpTargetForm,
   bgpBmpTargetProblem,
   bgpDeleteProblem,
@@ -2050,16 +2051,17 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                     <div className="grid grid-cols-2 gap-4">
                       {numberParam(
                         "bgp-param-confederation-id", t("content.params.confederationIdentifier"), params.confederation.identifier, "asn",
-                        (identifier) => updateParams({ confederation: { ...params.confederation, identifier } }),
+                        (identifier) => updateParams(bgpConfederationPatch({ identifier })),
                       )}
                       {paramsEditing ? (
                         <MultiValueInput
                           id="bgp-param-confederation-peers"
                           label={t("content.params.confederationPeers")}
                           values={params.confederation.peers}
-                          onChange={(peers) => updateParams({ confederation: { ...params.confederation, peers } })}
+                          onChange={(peers) => updateParams(bgpConfederationPatch({ peers }))}
                           draft={params.confederation.peersInput}
-                          onDraftChange={(peersInput) => updateParams({ confederation: { ...params.confederation, peersInput } })}
+                          onDraftChange={(peersInput) => updateParams(bgpConfederationPatch({ peersInput }))}
+                          compareKey={wholeText}
                           placeholder={t("eg", { value: "65001" })}
                           addLabel={tc("addValue", { label: t("content.params.confederationPeers") })}
                           removeLabel={(value) => tc("removeValue", { value })}

@@ -120,10 +120,10 @@ describe("suricata review", () => {
   });
 
   it("accepts the ports the device port-range validator accepts", () => {
-    for (const value of ["080", "00080", "1-080", "065535", "http", "http-alt"]) {
+    for (const value of ["080", "00080", "00000000000080", "1-080", "065535", "http", "http-alt"]) {
       assert.equal(isPort(value), true, value);
     }
-    for (const value of ["0", "00", "0065536", "1-100000", "80-", "1-2-3", "000001-2", "HTTP", "+80", "80,443", "!80", ""]) {
+    for (const value of ["0", "00", "0065536", "00000000065536", "1-100000", "80-", "1-2-3", "000001-2", "HTTP", "+80", "80,443", "!80", ""]) {
       assert.equal(isPort(value), false, value);
     }
   });

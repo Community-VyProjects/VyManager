@@ -7,7 +7,8 @@ Permission Resolution:
 1. Get all user's roles for the instance (from user_instance_roles table)
 2. For each role, determine permissions:
    - ADMIN on the instance: WRITE on every VyOS feature of it
-   - Any other role: the rows of user_feature_permissions for that grant
+   - Any other role: the rows of user_feature_permissions for that grant,
+     as `grant_row_flags` reads them: a VIEWER grant gives READ at most
 3. Combine permissions (WRITE > READ > NONE)
 4. Apply special rules (WRITE on CONFIGURATION implies READ on the features a save shows)
 5. Pass each parent feature's permission, granted or implied, on to its children
@@ -16,7 +17,7 @@ of the instance's organization while organization enforcement is on.
 """
 
 from contextlib import asynccontextmanager
-from typing import Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 from enum import Enum
 import asyncpg
 
@@ -654,6 +655,53 @@ _INSTANCE_ADMIN_FEATURES = [
 ]
 
 
+# The grant roles that are read-only: their feature rows never give WRITE.
+READ_ONLY_GRANT_ROLES = frozenset({"VIEWER"})
+
+
+def grant_role_is_read_only(role: Optional[str]) -> bool:
+    """Whether a grant of `role` is read-only. What stores a grant refuses an edit row for one."""
+    return role in READ_ONLY_GRANT_ROLES
+
+
+def grant_row_flags(role: Optional[str], can_edit: Any, can_view: Any) -> Tuple[bool, bool]:
+    """The (edit, view) one feature row stands for in a grant of `role`.
+
+    Everything that reads a stored row goes through here (the resolver, the grant
+    lists, the SSO rules), so a row of a read-only grant that was stored with
+    canEdit counts as a view row everywhere and needs no migration.
+    """
+    if grant_role_is_read_only(role):
+        return False, bool(can_edit or can_view)
+    return bool(can_edit), bool(can_view)
+
+
+def read_only_grant_refuses(role: Optional[str], edit_flags: Any) -> bool:
+    """Whether a grant of `role` may not be stored with these edit flags, one per feature row."""
+    return grant_role_is_read_only(role) and any(edit_flags)
+
+
+def grant_feature_rows(role: Optional[str], rows: Any) -> List[Dict[str, Any]]:
+    """`rows` (dicts with feature, canEdit and canView) as a grant of `role` holds them.
+
+    The role-mapping column once took any JSON: an entry that is no row of a
+    feature grants nothing and is left out, for every reader alike.
+    """
+    held = []
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict) or not isinstance(row.get("feature"), str):
+            continue
+        can_edit, can_view = grant_row_flags(role, row.get("canEdit"), row.get("canView"))
+        held.append({**row, "canEdit": can_edit, "canView": can_view})
+    return held
+
+
+# Which role wins when several grants or SSO rules reach one instance: the role the instance
+# list shows a user with, and the role the SSO merge stores for the merged grant (the rows of
+# each rule are read under its own role before that). EDITOR is the deprecated name of OPERATOR.
+GRANT_ROLE_RANK = {"ADMIN": 3, "OPERATOR": 2, "EDITOR": 2, "VIEWER": 1}
+
+
 async def _apply_instance_grant(conn, role, assignment_id, permissions):
     """Merge one user_instance_roles grant into `permissions` (upgrade-only,
     so the most-privileged of an instance grant and a whole-site grant wins)."""
@@ -674,9 +722,10 @@ async def _apply_instance_grant(conn, role, assignment_id, permissions):
             feature = FeatureGroup(fp["feature"])
         except ValueError:
             continue
-        if fp["canEdit"]:
+        can_edit, can_view = grant_row_flags(role, fp["canEdit"], fp["canView"])
+        if can_edit:
             permissions[feature] = PermissionLevel.WRITE
-        elif fp["canView"] and permissions[feature] != PermissionLevel.WRITE:
+        elif can_view and permissions[feature] != PermissionLevel.WRITE:
             permissions[feature] = PermissionLevel.READ
 
 
@@ -846,53 +895,6 @@ async def is_admin(db_pool: DbSource, user_id: str) -> bool:
 async def is_super_admin(db_pool: DbSource, user_id: str) -> bool:
     """Deprecated: Use is_admin() instead."""
     return await is_admin(db_pool, user_id)
-
-
-async def get_user_accessible_instances(
-    db_pool: asyncpg.Pool,
-    user_id: str
-) -> List[str]:
-    """
-    Get list of instance IDs that a user has access to.
-
-    Args:
-        db_pool: Database connection pool
-        user_id: User ID
-
-    Returns:
-        List of instance IDs
-    """
-    async with _acquire(db_pool) as conn:
-        # Check if user is ADMIN
-        user_is_admin = await is_admin(db_pool, user_id)
-
-        if user_is_admin:
-            # ADMIN has access to all instances
-            instances = await conn.fetch(
-                """
-                SELECT id FROM instances WHERE "isActive" = true
-                """
-            )
-        else:
-            # Instances the user can reach via a direct instance grant OR a
-            # whole-site grant (every instance in a granted site).
-            instances = await conn.fetch(
-                """
-                SELECT DISTINCT i.id
-                FROM instances i
-                WHERE i.id IN (
-                        SELECT "instanceId" FROM user_instance_roles
-                        WHERE "userId" = $1 AND "instanceId" IS NOT NULL
-                    )
-                   OR i."siteId" IN (
-                        SELECT "siteId" FROM user_instance_roles
-                        WHERE "userId" = $1 AND "siteId" IS NOT NULL
-                    )
-                """,
-                user_id
-            )
-
-        return [inst["id"] for inst in instances]
 
 
 # ============================================================================

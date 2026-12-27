@@ -13,6 +13,7 @@ import type {
 } from "./dhcpv6-server";
 import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { canonicalPrefix } from "../validators/ip-address";
+import { withPendingValue } from "../multi-value-pending";
 
 // ============================================================================
 // Core helpers
@@ -78,13 +79,13 @@ function multi(
   for (const [k, value] of wanted) if (!stored.has(k)) push(ops, setOp, [...parts, value]);
 }
 
-/** Trimmed, non-empty values; `pending` is add-box text typed but not added. */
+/** Trimmed, non-empty values; `pending` is add-box text typed but not added, compared by `valueKey`. */
 function list(values: string[], pending = ""): string[] {
-  return [...values, pending].map(text).filter(Boolean);
+  return withPendingValue(values, pending, valueKey).map(text).filter(Boolean);
 }
 
 /** One spelling per address, prefix or name: IPv6 lowercased and expanded, names lowercased. */
-function valueKey(value: string): string {
+export function valueKey(value: string): string {
   return canonicalPrefix(text(value));
 }
 
@@ -294,6 +295,24 @@ export interface OptionsDraft {
   lists: Record<string, string[]>;
   /** Add-box text typed but not added. */
   pending: Record<string, string>;
+}
+
+/**
+ * An edit of the option editor, applied to the options as they are when it lands: a chip editor
+ * sends a list and its cleared add box in one event, and neither may undo the other.
+ */
+export type OptionsEdit = (options: OptionsDraft) => OptionsDraft;
+
+export function optionValueEdit(name: string, value: string): OptionsEdit {
+  return (options) => ({ ...options, values: { ...options.values, [name]: value } });
+}
+
+export function optionListEdit(name: string, values: string[]): OptionsEdit {
+  return (options) => ({ ...options, lists: { ...options.lists, [name]: values } });
+}
+
+export function optionPendingEdit(name: string, text: string): OptionsEdit {
+  return (options) => ({ ...options, pending: { ...options.pending, [name]: text } });
 }
 
 function storedList(options: DHCPv6Options | null, field: keyof DHCPv6Options): string[] {

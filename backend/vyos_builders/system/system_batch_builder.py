@@ -36,6 +36,7 @@ performance profile.
 from typing import Any, Dict, List, Sequence, Tuple, cast
 
 from vyos_builders.base import BatchBuilder
+from vyos_builders.value_checks import IP_PROTOCOL, choice, padded_number
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.system.archive_location import MASKED_SECRET
 from vyos_mappers.system.system import (
@@ -111,13 +112,6 @@ class SystemBatchBuilder(BatchBuilder):
         self.mapper.require_node(node)
         return getattr(self.mapper, method)(*args)
 
-    @staticmethod
-    def _one_of(value: str, allowed: Sequence[str], label: str) -> str:
-        """A value the lab takes only from a fixed list."""
-        if value not in allowed:
-            raise ValueError(f"Invalid {label}: {value}")
-        return value
-
     def _in_range(self, value: str, key: str, label: str) -> str:
         """A number inside this version's ``value_ranges()[key]``."""
         low, high = self.mapper.value_ranges()[key]
@@ -159,22 +153,22 @@ class SystemBatchBuilder(BatchBuilder):
         Both labs commit a number (``6``); a negated name (``!tcp``) passes the
         validator but fails the commit on both, so it is refused here.
         """
-        if proto.isascii() and proto.isdigit() and int(proto) <= 255:
-            return proto
-        return self._one_of(proto, self.mapper.conntrack_ignore_protocols(), "conntrack ignore protocol")
+        if proto.isascii() and proto.isdigit():
+            return padded_number("conntrack ignore protocol", proto, IP_PROTOCOL)
+        return choice("conntrack ignore protocol", proto, self.mapper.conntrack_ignore_protocols())
 
     def _rule(self, ip_version: str, rule: str) -> Tuple[str, str]:
         """(family, rule number) of a conntrack ignore or timeout custom rule, both checked."""
         return self._family(ip_version), self._in_range(rule, "conntrack_rule", "conntrack rule number")
 
     def _family(self, ip_version: str) -> str:
-        return self._one_of(ip_version, CONNTRACK_RULE_FAMILIES, "conntrack rule family")
+        return choice("conntrack rule family", ip_version, CONNTRACK_RULE_FAMILIES)
 
     def _facility(self, facility: str) -> str:
-        return self._one_of(facility, self.mapper.syslog_facilities(), "syslog facility")
+        return choice("syslog facility", facility, self.mapper.syslog_facilities())
 
     def _level(self, level: str) -> str:
-        return self._one_of(level, self.mapper.syslog_levels(), "syslog level")
+        return choice("syslog level", level, self.mapper.syslog_levels())
 
     # =========================================================================
     # Capabilities
@@ -275,7 +269,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_domain_search_path(domain))
 
     def set_time_zone(self, scope: str, tz: str) -> "SystemBatchBuilder":
-        self._one_of(tz, TIME_ZONES, "time zone")
+        choice("time zone", tz, TIME_ZONES)
         return self.add_set(self.mapper.get_time_zone_path(tz))
 
     def delete_time_zone(self, scope: str) -> "SystemBatchBuilder":
@@ -283,7 +277,7 @@ class SystemBatchBuilder(BatchBuilder):
 
     # ``system option performance``: one profile on 1.4, ``multi:`` on 1.5.
     def set_performance(self, scope: str, profile: str) -> "SystemBatchBuilder":
-        self._one_of(profile, self.mapper.performance_profiles(), "performance profile")
+        choice("performance profile", profile, self.mapper.performance_profiles())
         return self.add_set(self.mapper.get_performance_path(profile))
 
     def delete_performance(self, scope: str) -> "SystemBatchBuilder":
@@ -292,7 +286,7 @@ class SystemBatchBuilder(BatchBuilder):
 
     def delete_performance_profile(self, scope: str, profile: str) -> "SystemBatchBuilder":
         """One profile; on 1.5 (``multi:``) the others stay."""
-        self._one_of(profile, self.mapper.performance_profiles(), "performance profile")
+        choice("performance profile", profile, self.mapper.performance_profiles())
         return self.add_delete(self.mapper.get_performance_path(profile))
 
     # =========================================================================
@@ -318,7 +312,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_set(self.mapper.get_user_encrypted_password_path(username, enc_pw))
 
     def set_user_public_key_type(self, username: str, key_name: str, key_type: str) -> "SystemBatchBuilder":
-        self._one_of(key_type, SSH_KEY_TYPES, "SSH key type")
+        choice("SSH key type", key_type, SSH_KEY_TYPES)
         return self.add_set(self.mapper.get_user_public_key_type_path(username, key_name, key_type))
 
     def set_user_public_key(self, username: str, key_name: str, key_value: str) -> "SystemBatchBuilder":
@@ -392,7 +386,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_radius_server_disable_path(server))
 
     def set_radius_security_mode(self, scope: str, mode: str) -> "SystemBatchBuilder":
-        self._one_of(mode, SECURITY_MODES, "RADIUS security mode")
+        choice("RADIUS security mode", mode, SECURITY_MODES)
         return self.add_set(self.mapper.get_radius_security_mode_path(mode))
 
     def delete_radius_security_mode(self, scope: str) -> "SystemBatchBuilder":
@@ -438,7 +432,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_tacacs_server_disable_path(server))
 
     def set_tacacs_security_mode(self, scope: str, mode: str) -> "SystemBatchBuilder":
-        self._one_of(mode, SECURITY_MODES, "TACACS security mode")
+        choice("TACACS security mode", mode, SECURITY_MODES)
         return self.add_set(self.mapper.get_tacacs_security_mode_path(mode))
 
     def delete_tacacs_security_mode(self, scope: str) -> "SystemBatchBuilder":
@@ -596,7 +590,7 @@ class SystemBatchBuilder(BatchBuilder):
     # =========================================================================
 
     def add_conntrack_module(self, scope: str, module: str) -> "SystemBatchBuilder":
-        self._one_of(module, self.mapper.conntrack_modules(), "conntrack module")
+        choice("conntrack module", module, self.mapper.conntrack_modules())
         return self.add_set(self.mapper.get_conntrack_module_path(module))
 
     def delete_conntrack_module(self, scope: str, module: str) -> "SystemBatchBuilder":
@@ -624,7 +618,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_delete_conntrack_expect_table_size_path())
 
     def set_conntrack_tcp_loose(self, scope: str, value: str) -> "SystemBatchBuilder":
-        self._one_of(value, CONNTRACK_TCP_LOOSE, "conntrack tcp loose value")
+        choice("conntrack tcp loose value", value, CONNTRACK_TCP_LOOSE)
         return self.add_set(self.mapper.get_conntrack_tcp_loose_path(value))
 
     def delete_conntrack_tcp_loose(self, scope: str) -> "SystemBatchBuilder":
@@ -652,15 +646,15 @@ class SystemBatchBuilder(BatchBuilder):
 
     # Conntrack log
     def set_conntrack_log_event(self, scope: str, event: str, protocol: str) -> "SystemBatchBuilder":
-        self._one_of(event, CONNTRACK_LOG_EVENTS, "conntrack log event")
-        self._one_of(protocol, CONNTRACK_LOG_PROTOCOLS, "conntrack log protocol")
+        choice("conntrack log event", event, CONNTRACK_LOG_EVENTS)
+        choice("conntrack log protocol", protocol, CONNTRACK_LOG_PROTOCOLS)
         return self.add_set(self.mapper.get_conntrack_log_event_path(event, protocol))
 
     def delete_conntrack_log_event(self, scope: str, event: str, protocol: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_conntrack_log_event_path(event, protocol))
 
     def set_conntrack_log_level(self, scope: str, level: str) -> "SystemBatchBuilder":
-        self._one_of(level, CONNTRACK_LOG_LEVELS, "conntrack log level")
+        choice("conntrack log level", level, CONNTRACK_LOG_LEVELS)
         return self.add_set(self.mapper.get_conntrack_log_level_path(level))
 
     def delete_conntrack_log_level(self, scope: str) -> "SystemBatchBuilder":
@@ -776,7 +770,7 @@ class SystemBatchBuilder(BatchBuilder):
 
     def set_conntrack_timeout_tcp(self, scope: str, state: str, value: str) -> "SystemBatchBuilder":
         path = self._versioned_path(CONNTRACK_TIMEOUT_TCP_NODE, "get_conntrack_timeout_tcp_path", state, value)
-        self._one_of(state, CONNTRACK_TCP_STATES, "conntrack tcp state")
+        choice("conntrack tcp state", state, CONNTRACK_TCP_STATES)
         self._in_range(value, "conntrack_timeout", "conntrack tcp timeout")
         return self.add_set(path)
 
@@ -787,7 +781,7 @@ class SystemBatchBuilder(BatchBuilder):
 
     def set_conntrack_timeout_udp(self, scope: str, subtype: str, value: str) -> "SystemBatchBuilder":
         path = self._versioned_path(CONNTRACK_TIMEOUT_UDP_NODE, "get_conntrack_timeout_udp_path", subtype, value)
-        self._one_of(subtype, self.mapper.conntrack_timeout_udp_states(), "conntrack udp state")
+        choice("conntrack udp state", subtype, self.mapper.conntrack_timeout_udp_states())
         self._in_range(value, "conntrack_timeout", "conntrack udp timeout")
         return self.add_set(path)
 
@@ -885,7 +879,7 @@ class SystemBatchBuilder(BatchBuilder):
         self, ip_version: str, rule: str, protocol: str
     ) -> "SystemBatchBuilder":
         """Drop every tcp or udp timeout of a rule (the whole ``protocol <p>`` node)."""
-        self._one_of(protocol, CONNTRACK_RULE_PROTOCOLS, "conntrack rule protocol")
+        choice("conntrack rule protocol", protocol, CONNTRACK_RULE_PROTOCOLS)
         return self.add_delete(
             self.mapper.get_delete_conntrack_timeout_custom_rule_protocol_path(*self._rule(ip_version, rule), protocol)
         )
@@ -893,7 +887,7 @@ class SystemBatchBuilder(BatchBuilder):
     def set_conntrack_timeout_custom_rule_tcp_state(
         self, ip_version: str, rule: str, state: str, value: str
     ) -> "SystemBatchBuilder":
-        self._one_of(state, CONNTRACK_TCP_STATES, "conntrack tcp state")
+        choice("conntrack tcp state", state, CONNTRACK_TCP_STATES)
         self._in_range(value, "conntrack_timeout", "conntrack tcp timeout")
         return self.add_set(
             self.mapper.get_conntrack_timeout_custom_rule_tcp_state_path(*self._rule(ip_version, rule), state, value)
@@ -909,7 +903,7 @@ class SystemBatchBuilder(BatchBuilder):
     def set_conntrack_timeout_custom_rule_udp_state(
         self, ip_version: str, rule: str, subtype: str, value: str
     ) -> "SystemBatchBuilder":
-        self._one_of(subtype, CONNTRACK_RULE_UDP_STATES, "conntrack udp state")
+        choice("conntrack udp state", subtype, CONNTRACK_RULE_UDP_STATES)
         self._in_range(value, "conntrack_timeout", "conntrack udp timeout")
         return self.add_set(
             self.mapper.get_conntrack_timeout_custom_rule_udp_state_path(
@@ -972,7 +966,7 @@ class SystemBatchBuilder(BatchBuilder):
     # =========================================================================
 
     def set_console_speed(self, device: str, speed: str) -> "SystemBatchBuilder":
-        self._one_of(speed, CONSOLE_SPEEDS, "console speed")
+        choice("console speed", speed, CONSOLE_SPEEDS)
         return self.add_set(self.mapper.get_console_speed_path(device, speed))
 
     def delete_console_speed(self, device: str) -> "SystemBatchBuilder":
@@ -1027,7 +1021,7 @@ class SystemBatchBuilder(BatchBuilder):
 
     def set_wireless_country_code(self, scope: str, code: str) -> "SystemBatchBuilder":
         path = self._versioned_path(WIRELESS_NODE, "get_wireless_country_code_path", code)
-        self._one_of(code, self.mapper.wireless_country_codes(), "wireless country code")
+        choice("wireless country code", code, self.mapper.wireless_country_codes())
         return self.add_set(path)
 
     def delete_wireless_country_code(self, scope: str) -> "SystemBatchBuilder":
@@ -1039,7 +1033,7 @@ class SystemBatchBuilder(BatchBuilder):
 
     def set_frr_profile(self, scope: str, profile: str) -> "SystemBatchBuilder":
         path = self._versioned_path(FRR_PROFILE_NODE, "get_frr_profile_path", profile)
-        self._one_of(profile, self.mapper.frr_profiles(), "FRR profile")
+        choice("FRR profile", profile, self.mapper.frr_profiles())
         return self.add_set(path)
 
     def delete_frr_profile(self, scope: str) -> "SystemBatchBuilder":
@@ -1065,7 +1059,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_frr_irdp_path())
 
     def set_frr_snmp_daemon(self, scope: str, daemon: str) -> "SystemBatchBuilder":
-        self._one_of(daemon, FRR_SNMP_DAEMONS, "FRR SNMP daemon")
+        choice("FRR SNMP daemon", daemon, FRR_SNMP_DAEMONS)
         return self.add_set(self.mapper.get_frr_snmp_daemon_path(daemon))
 
     def delete_frr_snmp_daemon(self, scope: str, daemon: str) -> "SystemBatchBuilder":
@@ -1086,7 +1080,7 @@ class SystemBatchBuilder(BatchBuilder):
     # =========================================================================
 
     def set_ip_arp_table_size(self, scope: str, size: str) -> "SystemBatchBuilder":
-        self._one_of(size, TABLE_SIZES, "ARP table size")
+        choice("ARP table size", size, TABLE_SIZES)
         return self.add_set(self.mapper.get_ip_arp_table_size_path(size))
 
     def delete_ip_arp_table_size(self, scope: str) -> "SystemBatchBuilder":
@@ -1138,7 +1132,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_delete_ip_tcp_mss_floor_path())
 
     def set_ip_tcp_mss_probing(self, scope: str, mode: str) -> "SystemBatchBuilder":
-        self._one_of(mode, TCP_MSS_PROBING, "TCP MSS probing mode")
+        choice("TCP MSS probing mode", mode, TCP_MSS_PROBING)
         return self.add_set(self.mapper.get_ip_tcp_mss_probing_path(mode))
 
     def delete_ip_tcp_mss_probing(self, scope: str) -> "SystemBatchBuilder":
@@ -1155,7 +1149,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_ipv6_disable_forwarding_path())
 
     def set_ipv6_neighbor_table_size(self, scope: str, size: str) -> "SystemBatchBuilder":
-        self._one_of(size, TABLE_SIZES, "IPv6 neighbor table size")
+        choice("IPv6 neighbor table size", size, TABLE_SIZES)
         return self.add_set(self.mapper.get_ipv6_neighbor_table_size_path(size))
 
     def delete_ipv6_neighbor_table_size(self, scope: str) -> "SystemBatchBuilder":
@@ -1190,7 +1184,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_delete_lcd_device_path())
 
     def set_lcd_model(self, scope: str, model: str) -> "SystemBatchBuilder":
-        self._one_of(model, self.mapper.lcd_models(), "LCD model")
+        choice("LCD model", model, self.mapper.lcd_models())
         return self.add_set(self.mapper.get_lcd_model_path(model))
 
     def delete_lcd_model(self, scope: str) -> "SystemBatchBuilder":
@@ -1236,7 +1230,7 @@ class SystemBatchBuilder(BatchBuilder):
     # =========================================================================
 
     def set_option_ctrl_alt_delete(self, scope: str, action: str) -> "SystemBatchBuilder":
-        self._one_of(action, CTRL_ALT_DELETE_ACTIONS, "ctrl-alt-delete action")
+        choice("ctrl-alt-delete action", action, CTRL_ALT_DELETE_ACTIONS)
         return self.add_set(self.mapper.get_option_ctrl_alt_delete_path(action))
 
     def delete_option_ctrl_alt_delete(self, scope: str) -> "SystemBatchBuilder":
@@ -1273,7 +1267,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_delete_option_ssh_client_source_interface_path())
 
     def set_option_keyboard_layout(self, scope: str, layout: str) -> "SystemBatchBuilder":
-        self._one_of(layout, KEYBOARD_LAYOUTS, "keyboard layout")
+        choice("keyboard layout", layout, KEYBOARD_LAYOUTS)
         return self.add_set(self.mapper.get_option_keyboard_layout_path(layout))
 
     def delete_option_keyboard_layout(self, scope: str) -> "SystemBatchBuilder":
@@ -1298,7 +1292,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_option_startup_beep_path())
 
     def set_option_time_format(self, scope: str, fmt: str) -> "SystemBatchBuilder":
-        self._one_of(fmt, TIME_FORMATS, "time format")
+        choice("time format", fmt, TIME_FORMATS)
         return self.add_set(self.mapper.get_option_time_format_path(fmt))
 
     def delete_option_time_format(self, scope: str) -> "SystemBatchBuilder":
@@ -1363,7 +1357,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_option_kernel_debug_wireguard_path())
 
     def set_option_kernel_amd_pstate_driver(self, scope: str, driver: str) -> "SystemBatchBuilder":
-        self._one_of(driver, AMD_PSTATE_DRIVERS, "AMD P-state driver")
+        choice("AMD P-state driver", driver, AMD_PSTATE_DRIVERS)
         return self.add_set(self.mapper.get_option_kernel_amd_pstate_driver_path(driver))
 
     def delete_option_kernel_amd_pstate_driver(self, scope: str) -> "SystemBatchBuilder":
@@ -1428,7 +1422,7 @@ class SystemBatchBuilder(BatchBuilder):
 
     def set_option_kernel_memory_default_hugepage_size(self, scope: str, size: str) -> "SystemBatchBuilder":
         path = self._versioned_path(KERNEL_MEMORY_NODE, "get_option_kernel_memory_default_hugepage_size_path", size)
-        self._one_of(size, self.mapper.hugepage_sizes(), "hugepage size")
+        choice("hugepage size", size, self.mapper.hugepage_sizes())
         return self.add_set(path)
 
     def delete_option_kernel_memory_default_hugepage_size(self, scope: str) -> "SystemBatchBuilder":
@@ -1448,12 +1442,12 @@ class SystemBatchBuilder(BatchBuilder):
 
     def set_option_kernel_memory_hugepage_size(self, size: str) -> "SystemBatchBuilder":
         path = self._versioned_path(KERNEL_MEMORY_NODE, "get_option_kernel_memory_hugepage_size_path", size)
-        self._one_of(size, self.mapper.hugepage_sizes(), "hugepage size")
+        choice("hugepage size", size, self.mapper.hugepage_sizes())
         return self.add_set(path)
 
     def set_option_kernel_memory_hugepage_count(self, size: str, count: str) -> "SystemBatchBuilder":
         path = self._versioned_path(KERNEL_MEMORY_NODE, "get_option_kernel_memory_hugepage_count_path", size, count)
-        self._one_of(size, self.mapper.hugepage_sizes(), "hugepage size")
+        choice("hugepage size", size, self.mapper.hugepage_sizes())
         self._in_range(count, "hugepage_count", "hugepage count")
         return self.add_set(path)
 
@@ -1547,7 +1541,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_delete_flow_accounting_netflow_server_port_path(server))
 
     def set_flow_accounting_netflow_version(self, scope: str, version: str) -> "SystemBatchBuilder":
-        self._one_of(version, NETFLOW_VERSIONS, "NetFlow version")
+        choice("NetFlow version", version, NETFLOW_VERSIONS)
         return self.add_set(self.mapper.get_flow_accounting_netflow_version_path(version))
 
     def delete_flow_accounting_netflow_version(self, scope: str) -> "SystemBatchBuilder":
@@ -1781,7 +1775,7 @@ class SystemBatchBuilder(BatchBuilder):
         (and adds nothing) when no number changes. ValueError when ``order``
         is not exactly the configured numbers.
         """
-        self._one_of(table, CONNTRACK_RULE_TABLES, "conntrack rule table")
+        choice("conntrack rule table", table, CONNTRACK_RULE_TABLES)
         family = self._family(ip_version)
         configured = sorted(int(number) for number in rules)
         if len(order) != len(set(order)) or sorted(order) != configured:

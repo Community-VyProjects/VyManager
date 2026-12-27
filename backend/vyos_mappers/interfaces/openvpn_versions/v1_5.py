@@ -4,7 +4,7 @@ Holds what only 1.5 has (lab ``node.def``): ``encryption data-ciphers``,
 ``encryption data-ciphers-fallback``, ``ipv6 address interface-identifier``
 and ``ip-version`` with their value lists, the ``subnet`` default of ``server
 topology`` and the 512-character password. The builder already called
-``_require_interface_node`` before it reaches these paths, so they do not
+``require_node`` before it reaches these paths, so they do not
 check again.
 """
 

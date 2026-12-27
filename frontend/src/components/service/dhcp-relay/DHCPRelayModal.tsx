@@ -18,6 +18,7 @@ import { Separator } from "@/components/ui/separator";
 import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { listEditor } from "@/lib/multi-value-pending";
 import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { dhcpRelayService, DHCPRelayCapabilities, DHCPRelayConfig } from "@/lib/api/dhcp-relay";
@@ -48,6 +49,7 @@ export function DHCPRelayModal({ open, onOpenChange, config, capabilities, onSuc
   const [pendingServer, setPendingServer] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const editList = listEditor(() => setError(null));
 
   const update = (patch: Partial<DHCPRelayDraft>) => {
     setDraft((prev) => ({ ...prev, ...patch }));
@@ -111,10 +113,7 @@ export function DHCPRelayModal({ open, onOpenChange, config, capabilities, onSuc
             values={draft.servers}
             onChange={(servers) => update({ servers })}
             draft={pendingServer}
-            onDraftChange={(text) => {
-              setPendingServer(text);
-              setError(null);
-            }}
+            onDraftChange={editList(setPendingServer)}
             placeholder={t("modal.examplePlaceholder", { example: "192.0.2.1" })}
           />
 

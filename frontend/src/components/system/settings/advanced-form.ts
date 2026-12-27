@@ -1,7 +1,7 @@
 // Save checks of the Advanced and IP settings cards: value shapes. Numeric bounds come from the
 // capabilities `ranges`.
 
-import type { NumberBounds } from "./settings-ranges";
+import type { NumberRange } from "@/lib/validators/number-range";
 
 /** The resource-limit value that lets the kernel decide. */
 export const AUTO_LIMIT = "auto";
@@ -12,13 +12,13 @@ const DIGITS = /^[0-9]+$/;
  * The exact max of a range that may sit past 2^53. shmmax is a u64: its max (2^64 - 1) arrives
  * rounded up to 2^64, so an unsafe max stands for the integer just below it.
  */
-export function bigMax(bounds: NumberBounds): bigint {
+export function bigMax(bounds: NumberRange): bigint {
   const max = BigInt(bounds.max);
   return Number.isSafeInteger(bounds.max) ? max : max - BigInt(1);
 }
 
 /** Blank, ``auto`` or a whole number in the bounds, compared as a bigint (the router checks the exact bounds). */
-export function optionalAutoOrRange(text: string, bounds: NumberBounds): boolean {
+export function optionalAutoOrRange(text: string, bounds: NumberRange): boolean {
   const value = text.trim();
   if (!value || value === AUTO_LIMIT) return true;
   if (!DIGITS.test(value)) return false;
@@ -31,7 +31,7 @@ export function optionalAutoOrRange(text: string, bounds: NumberBounds): boolean
  * ascending, and the CPUs the list names rising strictly (no repeat, no overlap), as the lab ``cpu``
  * validator checks (val_help: "1", "4-7", "1,2-5,7").
  */
-export function optionalCpuSet(text: string, bounds: NumberBounds): boolean {
+export function optionalCpuSet(text: string, bounds: NumberRange): boolean {
   const value = text.trim();
   if (!value) return true;
   let last = -1;

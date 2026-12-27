@@ -41,8 +41,11 @@ class GeneveInterfaceBuilderMixin(BatchBuilder):
     def _mapper(self) -> GeneveInterfaceMapper:
         return cast(GeneveInterfaceMapper, self.mappers[self.interface_mapper_key])
 
-    def _require_interface_node(self, node: str) -> None:
-        self._mapper()._require_interface_node(node)
+    def _versioned_path(self, node: str, method: str, *args: str) -> List[str]:
+        """Path of a leaf under a version-only node; ValueError when the device lacks it."""
+        mapper = self._mapper()
+        mapper.require_node(node)
+        return getattr(mapper, method)(*args)
 
     # ========================================================================
     # Capabilities
@@ -50,7 +53,7 @@ class GeneveInterfaceBuilderMixin(BatchBuilder):
 
     def get_capabilities(self) -> Dict[str, Any]:
         mapper = self._mapper()
-        nodes = mapper.versioned_interface_nodes()
+        nodes = mapper.versioned_nodes()
         return {
             "version": self.version,
             "features": {
@@ -409,14 +412,10 @@ class GeneveInterfaceBuilderMixin(BatchBuilder):
 
     # --- VyOS 1.5+ only ---
     def set_ipv6_address_interface_identifier(self, interface: str, value: str) -> "GeneveInterfaceBuilderMixin":
-        self._require_interface_node("ipv6_address_interface_identifier")
-        path = getattr(self._mapper(), "get_ipv6_address_interface_identifier")(interface, value)
-        return self.add_set(path)
+        return self.add_set(self._versioned_path("ipv6_address_interface_identifier", "get_ipv6_address_interface_identifier", interface, value))
 
     def delete_ipv6_address_interface_identifier(self, interface: str) -> "GeneveInterfaceBuilderMixin":
-        self._require_interface_node("ipv6_address_interface_identifier")
-        path = getattr(self._mapper(), "get_ipv6_address_interface_identifier_path")(interface)
-        return self.add_delete(path)
+        return self.add_delete(self._versioned_path("ipv6_address_interface_identifier", "get_ipv6_address_interface_identifier_path", interface))
 
     # ========================================================================
     # Mirror Operations

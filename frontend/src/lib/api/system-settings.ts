@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
 import type { ConfigDiff } from "./config";
+import type { NumberRange } from "../validators/number-range";
 import {
   GLOBAL_ITEM,
   conntrackLogOps,
@@ -102,11 +103,6 @@ export interface VyOSResponse {
 // ============================================================================
 // Capabilities
 // ============================================================================
-
-export interface NumberRange {
-  min: number;
-  max: number;
-}
 
 /**
  * Bounds of each numeric leaf the builder range-checks on this device (lab val_help/syntax ranges);

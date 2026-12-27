@@ -38,8 +38,8 @@ def test_form_logic_lives_in_a_tested_module():
     """The form, save checks and emitted ops have their own tests.
 
     The save ops and checks live in `lib/api/vpp-save-ops.ts`; the screen-only
-    helpers (tabs, problem tab, next free name) in `vpp-form.ts`. Both test
-    files run in CI through `npm run test:vpp-save`.
+    helpers (tabs, problem tab, next free name) in `vpp-form.ts`. `npm test`
+    runs both test files.
     """
     api = REPO / "frontend/src/lib/api"
     assert (api / "vpp-save-ops.ts").exists()
@@ -49,13 +49,6 @@ def test_form_logic_lives_in_a_tested_module():
     modal = (COMP / "VppModal.tsx").read_text()
     assert 'from "./vpp-form"' in modal
     assert 'from "@/lib/api/vpp-save-ops"' in modal
-    package = (REPO / "frontend/package.json").read_text()
-    assert (
-        '"test:vpp-save": "tsx --test src/lib/api/vpp-save-ops.test.ts '
-        'src/components/vpp/vpp-form.test.ts"'
-    ) in package
-    lint = next(line for line in package.splitlines() if '"lint":' in line)
-    assert "npm run test:vpp-save" in lint
 
 
 def test_config_ui_shows_no_version_numbers():

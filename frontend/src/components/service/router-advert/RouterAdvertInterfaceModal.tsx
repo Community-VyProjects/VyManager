@@ -22,6 +22,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { listEditor } from "@/lib/multi-value-pending";
 import { NumberField } from "@/components/ui/number-field";
 import type { NumberRange } from "@/lib/validators/number-range";
 import {
@@ -34,6 +35,7 @@ import {
   interfaceDraft,
   interfaceProblem,
   interfaceWithPending,
+  listKey,
   nat64Draft,
   nat64Problem,
   normalizeInterfaceDraft,
@@ -100,10 +102,7 @@ export function RouterAdvertInterfaceModal({
     setDraft((prev) => ({ ...prev, [key]: value }));
     setError(null);
   };
-  const setPendingText = (field: ListField, text: string) => {
-    setPending((prev) => ({ ...prev, [field]: text }));
-    setError(null);
-  };
+  const editList = listEditor(() => setError(null));
   const separator = t("shared.separator");
   const problemText = (problem: RouterAdvertProblem) =>
     t(`validation.${problem.key}`, problemValues(problem, separator));
@@ -225,7 +224,8 @@ export function RouterAdvertInterfaceModal({
       values={draft[field]}
       onChange={(next) => updateKey(field, next)}
       draft={pending[field]}
-      onDraftChange={(text) => setPendingText(field, text)}
+      onDraftChange={editList((text: string) => setPending((prev) => ({ ...prev, [field]: text })))}
+      compareKey={(value) => listKey(field, value)}
       placeholder={t("modal.examplePlaceholder", { example })}
     />
   );

@@ -13,6 +13,7 @@ import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-
 import { Edit2, Plus, Trash2 } from "lucide-react";
 import type { VyOSResponse } from "@/lib/api/system-settings";
 import { useSettingsSave } from "./EditableCard";
+import { entryText } from "./settings-lists";
 
 export interface Entry {
   name: string;
@@ -23,6 +24,11 @@ export interface Entry {
 export type EntryField =
   | { kind: "text"; placeholder?: string; numeric?: boolean }
   | { kind: "select"; options: string[]; noneLabel?: string };
+
+/** The field takes a whole number (`numeric` on a text field). */
+function numericField(field: EntryField | undefined): boolean {
+  return field?.kind === "text" && !!field.numeric;
+}
 
 interface Props {
   /** Prefix of the element ids in this list. */
@@ -37,9 +43,9 @@ interface Props {
   canEdit: boolean;
   nameField: EntryField;
   valueField?: EntryField;
-  /** Translated problem of a new entry (name and value trimmed), or null. */
+  /** Translated problem of a new entry (name and value trimmed; a numeric one without its leading zeros), or null. */
   checkAdd: (name: string, value: string) => string | null;
-  /** Translated problem of an edited value, or null. */
+  /** Translated problem of an edited value (trimmed; a numeric one without its leading zeros), or null. */
   checkEdit?: (name: string, value: string) => string | null;
   onAdd: (name: string, value: string) => Promise<VyOSResponse>;
   onEdit?: (name: string, value: string) => Promise<VyOSResponse>;
@@ -96,11 +102,11 @@ export function EntryListCard({
   };
 
   const handleAdd = async () => {
-    const name = addName.trim();
-    const value = addValue.trim();
+    const name = entryText(addName, numericField(nameField));
+    const value = entryText(addValue, numericField(valueField));
     const problem = !name
       ? t("errors.required", { field: nameLabel })
-      : entries.some((e) => e.name === name)
+      : entries.some((e) => entryText(e.name, numericField(nameField)) === name)
         ? tc("alreadyConfigured", { name })
         : checkAdd(name, value);
     if (problem) {
@@ -116,9 +122,9 @@ export function EntryListCard({
     if (!editing || !onEdit) return;
     const name = editing;
     const fail = (message: string) => setFormError(tc("rowError", { name, error: message }));
-    const value = editValue.trim();
+    const value = entryText(editValue, numericField(valueField));
     const before = entries.find((e) => e.name === editing)?.value ?? "";
-    if (value === before) {
+    if (value === entryText(before, numericField(valueField))) {
       closeForms();
       return;
     }

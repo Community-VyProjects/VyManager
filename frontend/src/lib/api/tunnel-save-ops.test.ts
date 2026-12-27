@@ -603,6 +603,9 @@ describe("withDrafts", () => {
       withDrafts(tunnelForm(loaded), { addresses: "", ipv6_address_eui64: "2001:db8::/64" }).ipv6_address_eui64,
       ["2001:db8::/64"],
     );
+    // Another spelling of a listed value is the same value to the save (valueKey), so it is not added.
+    const v6 = { ...tunnelForm(loaded), addresses: ["2001:db8::1/64"] };
+    assert.deepEqual(withDrafts(v6, { addresses: "2001:DB8:0::1/64", ipv6_address_eui64: "2001:DB8:0::/64" }), v6);
   });
 });
 

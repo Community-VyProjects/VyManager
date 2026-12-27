@@ -100,16 +100,16 @@ def test_openvpn_version_leaves_gate_the_other_version():
     assert not hasattr(get_openvpn_mapper(ROLLING), "get_encryption_ncp_cipher")
     assert not hasattr(get_openvpn_mapper("1.4.3"), "get_encryption_data_cipher")
     assert not hasattr(get_openvpn_mapper("1.4.3"), "get_encryption_data_ciphers_fallback")
-    assert get_openvpn_mapper("1.4.3").versioned_interface_nodes() == {"encryption ncp-ciphers"}
-    assert "encryption ncp-ciphers" not in get_openvpn_mapper(ROLLING).versioned_interface_nodes()
-    assert "ip-version" in get_openvpn_mapper(ROLLING).versioned_interface_nodes()
+    assert get_openvpn_mapper("1.4.3").versioned_nodes() == {"encryption ncp-ciphers"}
+    assert "encryption ncp-ciphers" not in get_openvpn_mapper(ROLLING).versioned_nodes()
+    assert "ip-version" in get_openvpn_mapper(ROLLING).versioned_nodes()
 
 
 def test_wireless_version_leaves_gate_the_other_version():
     """Each version's leaf has no path method on the other version's class."""
     assert not hasattr(get_wireless_mapper(ROLLING), "get_country_code")
     assert not hasattr(get_wireless_mapper("1.4.3"), "get_bssid")
-    assert "country-code" in get_wireless_mapper("1.4.3").versioned_interface_nodes()
-    assert "country-code" not in get_wireless_mapper(ROLLING).versioned_interface_nodes()
-    assert "bssid" in get_wireless_mapper(ROLLING).versioned_interface_nodes()
-    assert "bssid" not in get_wireless_mapper("1.4.3").versioned_interface_nodes()
+    assert "country-code" in get_wireless_mapper("1.4.3").versioned_nodes()
+    assert "country-code" not in get_wireless_mapper(ROLLING).versioned_nodes()
+    assert "bssid" in get_wireless_mapper(ROLLING).versioned_nodes()
+    assert "bssid" not in get_wireless_mapper("1.4.3").versioned_nodes()

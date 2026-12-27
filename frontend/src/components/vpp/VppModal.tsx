@@ -28,6 +28,7 @@ import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
 import type { InterfaceName } from "@/lib/api/show";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { canonicalPrefix } from "@/lib/validators/ip-address";
 import { ArrowLeft, ChevronRight, Loader2, Plus, Trash2 } from "lucide-react";
 import { vppService, type VppAnyConfig, type VppCapabilities, type VppSubType } from "@/lib/api/vpp";
 import {
@@ -56,6 +57,7 @@ import {
 import { thrownMessage } from "@/lib/api-error";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import { VPP_PROBLEM_TAB, nextVppName, vppTabs, type VppTab } from "./vpp-form";
+import type { NumberRange } from "@/lib/validators/number-range";
 
 interface VppModalProps {
   open: boolean;
@@ -203,7 +205,7 @@ export function VppModal({
   };
 
   const example = (value: string) => t("form.examplePlaceholder", { value });
-  const range = (r: { min: number; max: number }) => tc("rangePlaceholder", r);
+  const range = (r: NumberRange) => tc("rangePlaceholder", r);
 
   const textField = (
     st: VppSubType,
@@ -471,6 +473,7 @@ export function VppModal({
             onDraftChange={(text) =>
               setDrafts((d) => ({ ...d, vifAddresses: d.vifAddresses.map((x, j) => (j === i ? text : x)) }))
             }
+            compareKey={canonicalPrefix}
             suggestions={ctx.vifAddressKeywords}
             placeholder={example("192.0.2.1/24")}
             removeLabel={(value) => tc("removeValue", { value })}
@@ -527,6 +530,7 @@ export function VppModal({
                 onChange={(addresses) => patch({ addresses })}
                 draft={drafts.addresses}
                 onDraftChange={(addresses) => setDrafts((d) => ({ ...d, addresses }))}
+                compareKey={canonicalPrefix}
                 placeholder={example("192.0.2.1/24")}
                 removeLabel={(value) => tc("removeValue", { value })}
               />

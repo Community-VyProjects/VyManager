@@ -8,6 +8,7 @@ import inspect
 
 import pytest
 
+from tests.value_check_rows import check_padded_number_reaches_the_path
 from vyos_builders.access_list.access_list_batch_builder import (
     DESCRIPTION_MAX_LENGTH,
     RANGES,
@@ -258,3 +259,10 @@ def test_ranges_match_the_lab():
         "rule": {"min": 1, "max": 65535},
         "ipv4_list": {"min": 0, "max": 4294967295},
     }
+
+
+@pytest.mark.parametrize("method, args", [
+    ("create_rule", ("ipv4", "010", "0000000010")),
+])
+def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
+    check_padded_number_reaches_the_path(AccessListBatchBuilder("1.5"), method, args)

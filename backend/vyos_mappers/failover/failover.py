@@ -21,6 +21,8 @@ delete paths of one target are the same on both.
 
 from typing import Any, Dict, FrozenSet, List, Tuple
 
+from vyos_builders.value_checks import interface_name
+
 from ..base import BaseFeatureMapper
 
 # Lab `allowed:` lines, the same on 1.4 and 1.5.
@@ -150,7 +152,9 @@ class FailoverMapper(BaseFeatureMapper):
         return self._base() + ["route", destination, "next-hop", next_hop, "check", "type", value]
 
     def get_next_hop_interface(self, destination: str, next_hop: str, value: str) -> List[str]:
-        return self._base() + ["route", destination, "next-hop", next_hop, "interface", value]
+        return self._base() + [
+            "route", destination, "next-hop", next_hop, "interface", interface_name("interface", value),
+        ]
 
     def get_next_hop_metric(self, destination: str, next_hop: str, value: str) -> List[str]:
         return self._base() + ["route", destination, "next-hop", next_hop, "metric", value]

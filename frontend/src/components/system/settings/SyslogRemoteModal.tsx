@@ -31,7 +31,7 @@ import {
 import { syslogTargetValues, type SyslogTargetKind, type SyslogTargetValues } from "@/lib/api/system-save-ops";
 import type { SettingsRun } from "./EditableCard";
 import { validName } from "./log-flow-form";
-import { rangeProblem, type NumberBounds } from "./settings-ranges";
+import { firstRangeProblem, type NumberRange } from "@/lib/validators/number-range";
 
 interface Props {
   open: boolean;
@@ -44,7 +44,7 @@ interface Props {
   facilities: string[];
   levels: string[];
   /** Remote host `port` bounds (capabilities `ranges`). */
-  portRange: NumberBounds;
+  portRange: NumberRange;
   saving: boolean;
   /** The panel's save (useSettingsSave). */
   run: SettingsRun;
@@ -123,9 +123,9 @@ export function SyslogRemoteModal({
       setError(t("targetModal.facilityRequired"));
       return;
     }
-    const range = remote ? rangeProblem([[tc("port"), draft.port, portRange]]) : null;
-    if (range) {
-      setError(tc("rangeError", { ...range }));
+    const bad = remote ? firstRangeProblem({ port: draft.port }, { port: portRange }) : null;
+    if (bad) {
+      setError(tc("rangeError", { field: tc("port"), ...bad.range }));
       return;
     }
     setError(null);

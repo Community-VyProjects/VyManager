@@ -18,6 +18,7 @@ import { type LucideIcon, Loader2, RefreshCw, Shield, Eye, Edit3, User, ChevronD
 import { userManagementService, FeatureGroup, InstanceUserListItem } from "@/lib/api/user-management";
 import { answeredMessage } from "@/lib/api-error";
 import { listRead, listReadFailed, type ListLoad } from "@/lib/list-load";
+import { editorRole } from "@/components/authentication/authentication-form";
 import { roleValueKey, searchMatches } from "./user-form";
 
 interface ViewInstanceAccessModalProps {
@@ -278,7 +279,7 @@ export function ViewInstanceAccessModal({
             ) : (
               <div className="space-y-2">
                 {filteredUsers.map((user) => {
-                  const roleStyle = ROLE_STYLES[user.role] || ROLE_STYLES.VIEWER;
+                  const roleStyle = ROLE_STYLES[editorRole(user.role)] || ROLE_STYLES.VIEWER;
                   const RoleIcon = roleStyle.icon;
                   const isExpanded = expandedUserId === user.user_id;
 

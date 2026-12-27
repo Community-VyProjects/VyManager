@@ -61,7 +61,7 @@ def _parse_encryption(mapper: "OpenvpnInterfaceMapper", config: Dict[str, Any]) 
     if "encryption" not in config:
         return None
     encryption = config_section(config, "encryption")
-    nodes = mapper.versioned_interface_nodes()
+    nodes = mapper.versioned_nodes()
     return {
         "cipher": config_value(encryption, "cipher"),
         "ncp_ciphers": (
@@ -180,7 +180,7 @@ def _parse_server(config: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 
 def _parse_interface(mapper: "OpenvpnInterfaceMapper", name: str, config: Dict[str, Any]) -> Dict[str, Any]:
-    nodes = mapper.versioned_interface_nodes()
+    nodes = mapper.versioned_nodes()
     mirror = config_section(config, "mirror")
     ipv6 = parse_ipv6(config)
     if "ipv6 address interface-identifier" not in nodes:

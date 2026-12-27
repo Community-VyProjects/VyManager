@@ -45,14 +45,14 @@ FEATURE_NODES = {
 def test_v14_mapper_is_the_shared_class(version):
     mapper = get_pseudo_ethernet_mapper(version)
     assert type(mapper) is PseudoEthernetInterfaceMapper
-    assert mapper.versioned_interface_nodes() == frozenset()
+    assert mapper.versioned_nodes() == frozenset()
 
 
 @pytest.mark.parametrize("version", ["1.5", ROLLING, "latest", ""])
 def test_v15_mapper_has_every_versioned_node(version):
     mapper = get_pseudo_ethernet_mapper(version)
     assert isinstance(mapper, PseudoEthernetMapper_v1_5)
-    assert mapper.versioned_interface_nodes() == V15_NODES
+    assert mapper.versioned_nodes() == V15_NODES
 
 
 def test_registry_sends_a_rolling_version_to_the_subclass():
@@ -142,7 +142,7 @@ def test_each_flag_reads_its_own_node(monkeypatch, key, node):
     """A handwritten version check in get_capabilities() would ignore this."""
     monkeypatch.setattr(
         PseudoEthernetInterfaceMapper,
-        "versioned_interface_nodes",
+        "versioned_nodes",
         lambda self: V15_NODES - {node},
     )
     caps = PseudoEthernetInterfaceBuilderMixin(version=ROLLING).get_capabilities()
@@ -153,7 +153,7 @@ def test_each_flag_reads_its_own_node(monkeypatch, key, node):
 def test_a_14_string_with_every_node_reports_them_supported(monkeypatch):
     """The flags come from the mapper even when the version string says 1.4."""
     monkeypatch.setattr(
-        PseudoEthernetInterfaceMapper, "versioned_interface_nodes", lambda self: V15_NODES
+        PseudoEthernetInterfaceMapper, "versioned_nodes", lambda self: V15_NODES
     )
     caps = PseudoEthernetInterfaceBuilderMixin(version="1.4.3").get_capabilities()
     assert all(value["supported"] for value in caps["features"].values())
@@ -162,7 +162,7 @@ def test_a_14_string_with_every_node_reports_them_supported(monkeypatch):
 def test_removing_a_path_method_turns_the_node_off(monkeypatch):
     monkeypatch.delattr(PseudoEthernetMapper_v1_5, "get_vif_c_ipv6_address_interface_identifier_path")
     mapper = PseudoEthernetMapper_v1_5(ROLLING)
-    assert "ipv6 address interface-identifier" not in mapper.versioned_interface_nodes()
+    assert "ipv6 address interface-identifier" not in mapper.versioned_nodes()
     builder = PseudoEthernetInterfaceBuilderMixin(version=ROLLING)
     with pytest.raises(ValueError, match="not supported on this device"):
         builder.set_ipv6_address_interface_identifier("peth0", "::1:2")

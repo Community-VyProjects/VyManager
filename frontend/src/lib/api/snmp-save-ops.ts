@@ -662,17 +662,15 @@ export function snmpCommunityTypedCheck(
     clients: withPendingValue(draft.clients, typed.clients, canonicalPrefix),
     networks: withPendingValue(draft.networks, typed.networks, canonicalPrefix),
   };
-  // Text equal to a value already in the list adds nothing, so that value is checked as usual.
-  const unfinished = (listed: readonly string[], value: string) => {
-    const trimmed = value.trim();
-    return listed.some((item) => canonicalPrefix(text(item)) === canonicalPrefix(trimmed)) ? "" : trimmed;
-  };
+  // Text the merge did not add (blank, or a listed value in any spelling) is no unfinished value:
+  // the listed one is checked as usual.
+  const unfinished = (list: "clients" | "networks") => (submitted[list] === draft[list] ? "" : typed[list].trim());
   return {
     submitted,
     onSave: snmpCommunityProblem(original, submitted, existing, capabilities),
     shown: snmpCommunityProblem(original, submitted, existing, capabilities, {
-      clients: unfinished(draft.clients, typed.clients),
-      networks: unfinished(draft.networks, typed.networks),
+      clients: unfinished("clients"),
+      networks: unfinished("networks"),
     }),
   };
 }

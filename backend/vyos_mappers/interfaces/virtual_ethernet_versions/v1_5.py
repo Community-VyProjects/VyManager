@@ -5,7 +5,7 @@ Holds what only 1.5 has (lab ``node.def``): ``netns`` on the interface,
 interface and every vif, vif-s and vif-c, ``ipv6 address
 interface-identifier`` on every vif, vif-s and vif-c, and the
 ``interface-address`` validator on ``address``. The builder already called
-``_require_interface_node`` before it reaches these paths, so they do not
+``require_node`` before it reaches these paths, so they do not
 check again.
 """
 
