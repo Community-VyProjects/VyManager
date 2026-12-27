@@ -18,6 +18,7 @@ const DIRS = [
   "src/components/service/event-handler",
   "src/components/service/ipoe-server",
   "src/components/service/lldp",
+  "src/components/service/mdns",
   "src/components/service/monitoring",
   "src/components/service/ndp-proxy",
   "src/components/service/pppoe-server",
@@ -62,7 +63,7 @@ describe("the service dialogs while a save runs", () => {
   const FIELD_LOCKED = "src/components/service/broadcast-relay/BroadcastRelayInstanceModal.tsx";
 
   it("lock their fields", () => {
-    assert.equal(modals.length, 76);
+    assert.equal(modals.length, 77);
     for (const path of modals.filter((path) => path !== FIELD_LOCKED)) {
       assert.match(readFileSync(path, "utf8"), /<fieldset disabled=\{(saving|submitting|loading)\} className="[^"]*">/, path);
     }
@@ -86,13 +87,13 @@ describe("the service dialogs while a save runs", () => {
   });
 });
 
-describe("the conntrack sync, console server, dynamic DNS, event handler, IPoE server, LLDP, NDP proxy, PPPoE server, router advertisement, Salt minion, SLA, SNMP, SSH, TFTP server and web proxy screens", () => {
+describe("the conntrack sync, console server, dynamic DNS, event handler, IPoE server, LLDP, mDNS, NDP proxy, PPPoE server, router advertisement, Salt minion, SLA, SNMP, SSH, TFTP server and web proxy screens", () => {
   const swept = sources.filter((path) =>
-    /\/(conntrack-sync|console-server|dns-dynamic|event-handler|ipoe-server|lldp|ndp-proxy|pppoe-server|router-advert|salt-minion|sla|snmp|ssh|tftp-server|webproxy)\//.test(path),
+    /\/(conntrack-sync|console-server|dns-dynamic|event-handler|ipoe-server|lldp|mdns|ndp-proxy|pppoe-server|router-advert|salt-minion|sla|snmp|ssh|tftp-server|webproxy)\//.test(path),
   );
 
   it("take numbers as text and show errors through the shared error line", () => {
-    assert.equal(swept.length, 73);
+    assert.equal(swept.length, 75);
     const found = swept.flatMap((path) => {
       const source = readFileSync(path, "utf8");
       // A hand-styled error element (`<p className="text-xs text-destructive">`) counts; a red icon button does not.
@@ -119,11 +120,11 @@ describe("the SSH algorithms dialog", () => {
   });
 });
 
-describe("the dynamic DNS, Salt minion, SNMP and web proxy dialogs", () => {
-  const dialogs = sources.filter((path) => /\/(dns-dynamic|salt-minion|snmp|webproxy)\/\w+Modal\.tsx$/.test(path));
+describe("the dynamic DNS, mDNS, Salt minion, SNMP and web proxy dialogs", () => {
+  const dialogs = sources.filter((path) => /\/(dns-dynamic|mdns|salt-minion|snmp|webproxy)\/\w+Modal\.tsx$/.test(path));
 
   it("ignore a close while they save and keep their height inside the window", () => {
-    assert.equal(dialogs.length, 20);
+    assert.equal(dialogs.length, 21);
     for (const path of dialogs) {
       const source = readFileSync(path, "utf8");
       assert.match(source, /if \(!next && (saving|submitting|loading)\) return;/, path);
@@ -196,7 +197,7 @@ describe("the dynamic DNS, Salt minion, SNMP and web proxy dialogs", () => {
     }
   });
 
-  it("draw the SNMP fixed-value lists and the Salt interval with the shared controls", () => {
+  it("draw the SNMP fixed-value lists and the Salt interval and mDNS cache size with the shared controls", () => {
     const general = readFileSync("src/components/service/snmp/SNMPGeneralSettingsModal.tsx", "utf8");
     assert.match(general, /<ValueChecks\n\s*id="snmp-oid"[\s\S]*?values=\{features\.oid_enable\.values\}/);
     assert.match(general, /<ValueChecks\n\s*id="snmp-mib"[\s\S]*?values=\{features\.mib\.interface_prefixes\}/);
@@ -204,6 +205,9 @@ describe("the dynamic DNS, Salt minion, SNMP and web proxy dialogs", () => {
     const salt = readFileSync("src/components/service/salt-minion/SaltMinionSettingsModal.tsx", "utf8");
     assert.match(salt, /<NumberField\n\s*id="sm-interval"[\s\S]*?range=\{intervalRange\}/);
     assert.doesNotMatch(salt, /inputMode=/);
+    const mdns = readFileSync("src/components/service/mdns/MdnsSettingsModal.tsx", "utf8");
+    assert.match(mdns, /<NumberField\n\s*id="mdns-cache-entries"[\s\S]*?range=\{cacheEntriesRange\}/);
+    assert.doesNotMatch(mdns, /inputMode=/);
   });
 
   it("keep the web proxy tab across a reload", () => {

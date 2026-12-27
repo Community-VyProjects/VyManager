@@ -163,6 +163,7 @@
     "HTTPS": "HTTPS",
     "IPOE_SERVER": "IPoE Server",
     "LLDP": "LLDP",
+    "MDNS": "mDNS",
     "NDP_PROXY": "NDP Proxy",
     "NTP": "NTP",
     "ROUTER_ADVERT": "Router Advertisement",

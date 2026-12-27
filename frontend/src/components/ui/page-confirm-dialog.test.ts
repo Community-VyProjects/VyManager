@@ -72,6 +72,7 @@ const CALLERS = [
   "src/components/service/dns-forwarding/DNSForwardingContent.tsx",
   "src/components/service/event-handler/EventHandlerContent.tsx",
   "src/components/service/lldp/LLDPContent.tsx",
+  "src/components/service/mdns/MdnsContent.tsx",
   "src/components/service/monitoring/ServiceMonitoringContent.tsx",
   "src/components/service/ndp-proxy/NdpProxyContent.tsx",
   "src/components/service/router-advert/RouterAdvertContent.tsx",
@@ -240,6 +241,7 @@ describe("page confirm dialog", () => {
       "service/dns-dynamic/DNSDynamicContent.tsx",
       "service/event-handler/EventHandlerContent.tsx",
       "service/lldp/LLDPContent.tsx",
+      "service/mdns/MdnsContent.tsx",
       "service/monitoring/ServiceMonitoringContent.tsx",
       "service/ndp-proxy/NdpProxyContent.tsx",
       "service/salt-minion/SaltMinionContent.tsx",
@@ -407,7 +409,7 @@ describe("page confirm dialog", () => {
     assert.match(ssh, /if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/);
   });
 
-  it("closes the dynamic DNS, Salt minion and SNMP confirms when a refresh drops their subject", () => {
+  it("closes the dynamic DNS, mDNS, Salt minion and SNMP confirms when a refresh drops their subject", () => {
     const dns = read("src/components/service/dns-dynamic/DNSDynamicContent.tsx");
     assert.match(dns, /\? entries\.some\(\(entry\) => entry\.name === confirmSubject\.name\)\n\s*: configured;/);
     assert.match(dns, /if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/);
@@ -415,6 +417,12 @@ describe("page confirm dialog", () => {
     const salt = read("src/components/service/salt-minion/SaltMinionContent.tsx");
     assert.match(salt, /const subjectPresent = config\.configured;\n\s*if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/);
     assert.match(salt, /const openConfirm = \(\) => \{\n\s*if \(!hasWrite\) return;/);
+    // A bare `service mdns` still exists, so its Remove and confirm follow `configured`, not the repeater.
+    const mdns = read("src/components/service/mdns/MdnsContent.tsx");
+    assert.match(mdns, /const subjectPresent = config\.configured;\n\s*if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/);
+    assert.match(mdns, /const openConfirm = \(\) => \{\n\s*if \(!hasWrite\) return;/);
+    assert.match(mdns, /\{hasWrite && config\.configured && \(/);
+    assert.match(mdns, /run: \(\) => mdnsService\.deleteService\(\),/);
     // The SNMP extension delete reads the extensions on screen, so the action is built each render.
     const snmp = read("src/components/service/snmp/SNMPContent.tsx");
     assert.match(snmp, /<PageConfirmDialog open=\{confirmOpen\} onOpenChange=\{setConfirmOpen\} action=\{confirm\} \/>/);
