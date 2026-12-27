@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { after, before, describe, it } from "node:test";
+import { after, before, describe, it, mock } from "node:test";
 import { JSDOM } from "jsdom";
 import { NextIntlClientProvider } from "next-intl";
 import type { DashboardSSEState } from "./useDashboardSSE";
 import common from "../../messages/zh-CN/common.json";
 import dashboard from "../../messages/zh-CN/dashboard.json";
+import pppoeServer from "../../messages/zh-CN/pppoeServer.json";
 import qos from "../../messages/zh-CN/qos.json";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost:3000" });
@@ -54,6 +55,7 @@ async function renderCard() {
   const { CardLiveButton } = await import("@/components/dashboard/CardLiveButton");
   const { InterfaceStatisticsCard } = await import("@/components/dashboard/InterfaceStatisticsCard");
   const { QoSStatsCard } = await import("@/components/dashboard/QoSStatsCard");
+  const { PppoeStatsCard } = await import("@/components/dashboard/PppoeStatsCard");
   const { NetworkSpeedCard } = await import("@/components/dashboard/NetworkSpeedCard");
 
   function Card() {
@@ -72,22 +74,29 @@ async function renderCard() {
 
   const root = createRoot(document.body.appendChild(document.createElement("div")));
   const act = (step: () => void) => React.act(async () => step());
-  const intl = { locale: "zh-CN", timeZone: "UTC", messages: { dashboard, common, qos } } as React.ComponentProps<typeof NextIntlClientProvider>;
-  await act(() =>
+  const intl = { locale: "zh-CN", timeZone: "UTC", messages: { dashboard, common, qos, pppoeServer } } as React.ComponentProps<typeof NextIntlClientProvider>;
+  const pick = (picked: string) => act(() =>
     root.render(
       React.createElement(NextIntlClientProvider, intl,
         React.createElement(
           DashboardDataProvider,
           null,
           React.createElement(Card),
-          React.createElement("div", { id: "speed" }, React.createElement(NetworkSpeedCard, { config: { interface: "eth0" } })),
+          React.createElement("div", { id: "speed" }, React.createElement(NetworkSpeedCard, { config: { interface: picked } })),
+          React.createElement("div", { id: "pppoe" }, React.createElement(PppoeStatsCard)),
           React.createElement("div", { id: "qos" }, React.createElement(QoSStatsCard)),
           React.createElement("div", { id: "interfaces" }, React.createElement(InterfaceStatisticsCard)),
         ),
       ),
     ),
   );
-  return { act, unmount: () => act(() => root.unmount()) };
+  await pick("eth0");
+  const settle = (step: () => void) =>
+    React.act(async () => {
+      step();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+  return { act, pick, settle, unmount: () => act(() => root.unmount()) };
 }
 
 type Seen = Pick<DashboardSSEState, "status" | "channelErrors" | "channelErrorSeq"> & { snapshot: unknown };
@@ -102,7 +111,7 @@ describe("the dashboard stream", () => {
   const buttons = (id: string) => [...document.querySelectorAll<HTMLButtonElement>(`#${id} button`)];
   const pressIn = (id: string, label: string) =>
     act(() => buttons(id).find((button) => button.textContent!.includes(label))!.click());
-  const nextSample = () => new Promise((resolve) => setTimeout(resolve, 150));
+  const wait = (ms: number) => mock.timers.tick(ms);
   const counters = (names: string[], bytes: number) =>
     send("interface-counters", {
       interfaces: names.map((name) => ({ interface: name, rx_bytes: bytes, tx_bytes: bytes })),
@@ -113,9 +122,13 @@ describe("the dashboard stream", () => {
   const refuse = (channel: string, message: string) => send("error", { channel, message });
 
   before(async () => {
+    mock.timers.enable({ apis: ["Date"] });
     card = await renderCard();
   });
-  after(() => card.unmount());
+  after(async () => {
+    await card.unmount();
+    mock.timers.reset();
+  });
 
   it("keeps the readings and the connection when one channel's read is refused", async () => {
     await send("connected", {});
@@ -164,36 +177,69 @@ describe("the dashboard stream", () => {
     await counters(["eth0"], 0);
     assert.ok(speed().includes(dashboard.stream.loading) && !speed().includes("bps"));
     // The same payload again is no second sample.
-    await nextSample();
+    wait(2700);
     await pressIn("speed", dashboard.stream.live);
     await pressIn("speed", dashboard.stream.paused);
     assert.ok(!speed().includes("bps"));
-    await counters(["eth0"], 1000);
-    assert.ok(speed().includes("bps") && !speed().includes(dashboard.stream.loading));
+    // 3 s after the first one, however late the card resumed.
+    wait(300);
+    await counters(["eth0"], 3_000_000);
+    assert.equal(speed().split("8.00 Mbps").length - 1, 2, speed());
     // The router stopped reporting it.
     await counters(["eth1"], 1000);
     assert.ok(speed().includes(dashboard.stream.noData) && !speed().includes("bps"));
+  });
+
+  it("measures an interface picked during a pause from the time of the held payload", async () => {
+    await card.pick("eth0");
+    await counters(["eth0", "eth7"], 0);
+    await pressIn("speed", dashboard.stream.live);
+    wait(60_000);
+    await card.pick("eth7");
+    wait(1000);
+    await pressIn("speed", dashboard.stream.paused);
+    await counters(["eth0", "eth7"], 61_000_000);
+    assert.equal(speed().split("8.00 Mbps").length - 1, 2, speed());
+  });
+
+  it("adds a PPPoE payload to the chart once", async () => {
+    const button = (title: string) => buttons("pppoe").find((candidate) => candidate.title === title)!;
+    await send("pppoe-sessions", { sessions: [], total: 3 });
+    await act(() => button(dashboard.pppoe.pause).click());
+    await send("pppoe-sessions", { sessions: [], total: 4 });
+    assert.ok(shown("pppoe").includes("3"));
+    await act(() => button(dashboard.pppoe.resume).click());
+    assert.ok(shown("pppoe").includes("4"));
+    globalThis.fetch = (async () => Response.json({ sessions: [], total: 5 })) as typeof fetch;
+    await card.settle(() => button(common.refresh).click());
+    assert.ok(shown("pppoe").includes("5"), shown("pppoe"));
+    // The held payload is older than the refresh.
+    await act(() => button(dashboard.pppoe.pause).click());
+    await act(() => button(dashboard.pppoe.resume).click());
+    assert.ok(shown("pppoe").includes("5"), shown("pppoe"));
   });
 
   it("shows no QoS rate before a class and a CAKE interface have one, and keeps it over a pause", async () => {
     const stats = (bytes: number) =>
       send("qos-stats", {
         applied: true,
-        interfaces: [{ interface: "eth0", policy_name: "P", classes: [{ class_name: "10", bytes, packets: 1, drops: 1500 }] }],
+        interfaces: [{ interface: "eth0", policy_name: "P", classes: [{ class_name: "default", bytes, packets: 1, drops: 1500 }] }],
         cake: [{ interface: "eth1", bytes, drops: 1500, tins: [] }],
       });
     const rates = () => shown("qos").match(/[\d.]+ [KMGT]?bps|—/g);
     await stats(0);
     assert.deepEqual(rates(), ["—", "—"]);
     assert.ok(!shown("qos").includes("NaN"));
-    await nextSample();
-    await stats(1_000_000);
-    const measured = rates();
-    assert.ok(measured!.length === 2 && measured!.every((rate) => rate.endsWith("Mbps")), String(measured));
-    await nextSample();
+    wait(3000);
+    await stats(3_000_000);
+    assert.deepEqual(rates(), ["8.0 Mbps", "8.0 Mbps"]);
+    wait(2700);
     await pressIn("qos", dashboard.stream.live);
     await pressIn("qos", dashboard.stream.paused);
-    assert.deepEqual(rates(), measured);
+    assert.deepEqual(rates(), ["8.0 Mbps", "8.0 Mbps"]);
+    wait(300);
+    await stats(6_000_000);
+    assert.deepEqual(rates(), ["8.0 Mbps", "8.0 Mbps"]);
   });
 
   it("goes to the last page when the interfaces of the chosen one are gone", async () => {

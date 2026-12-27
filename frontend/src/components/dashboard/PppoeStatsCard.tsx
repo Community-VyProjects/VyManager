@@ -11,6 +11,7 @@ import { pppoeServerService, type PPPoESessionsResponse } from "@/lib/api/pppoe-
 import { answeredMessage } from "@/lib/api-error";
 import { PPPoEStatsChart, type PPPoEStatsPoint } from "@/components/service/pppoe-server/PPPoEStatsChart";
 import { useDashboardData } from "@/contexts/DashboardDataContext";
+import { useStreamSnapshot } from "@/hooks/useStreamSnapshot";
 import { cardPixelHeight, DEFAULT_HEIGHT } from "@/lib/dashboard-layout";
 
 interface PppoeStatsCardProps {
@@ -62,6 +63,7 @@ export function PppoeStatsCard({ onRemove, span = 1, onSpanChange, height, onHei
   const [points, setPoints] = useState<PPPoEStatsPoint[]>([]);
   const [sessionCount, setSessionCount] = useState<number | null>(null);
   const [paused, setPaused] = useState(false);
+  const response = useStreamSnapshot(data.pppoeSessions, !paused);
   const [loading, setLoading] = useState(false);
   const [refreshOutcome, setRefreshOutcome] = useState<RefreshOutcome | null>(null);
 
@@ -77,14 +79,12 @@ export function PppoeStatsCard({ onRemove, span = 1, onSpanChange, height, onHei
     : [tp("errors.loadSessions"), errorDetail].filter(Boolean).join("\n");
 
   useEffect(() => {
-    if (paused) return;
-    const response = data.pppoeSessions;
     if (!response) return;
     const now = Date.now();
     setSessionCount(response.total);
     const point = pointFromSessions(response, now);
     setPoints((current) => [...current, point].filter((item) => item.timestamp >= now - 120_000).slice(-120));
-  }, [data.pppoeSessions, paused]);
+  }, [response]);
 
   const fetchStats = async () => {
     const started = { payload: data.pppoeSessions, streamErrorSeq };

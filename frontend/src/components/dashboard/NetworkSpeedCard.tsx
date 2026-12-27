@@ -202,7 +202,7 @@ export function NetworkSpeedCard({
   useEffect(() => {
     if (!counters || !selectedIface) return;
 
-    const now = Date.now();
+    const now = counters.receivedAt;
     const iface = counters.interfaces.find(
       (i) => i.interface === selectedIface
     );

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { QoSStatsResponse } from "@/lib/api/qos";
+import type { Sampled } from "@/hooks/useDashboardSSE";
 import { useStreamSnapshot } from "@/hooks/useStreamSnapshot";
 
 /** Stable key for a shaper class's sample/rate, scoped to its interface. */
@@ -34,14 +35,14 @@ export function formatBitrate(bps: number | undefined): string {
  * Returns the snapshot it last accepted so paused views stay consistent. A key
  * has no rate until its second sample.
  */
-export function useQoSRates(live: QoSStatsResponse | null, active: boolean) {
+export function useQoSRates(live: Sampled<QoSStatsResponse> | null, active: boolean) {
   const stats = useStreamSnapshot(live, active);
   const [rates, setRates] = useState<Record<string, number>>({});
   const prevRef = useRef<Record<string, { bytes: number; ts: number }>>({});
 
   useEffect(() => {
     if (!stats) return;
-    const now = Date.now();
+    const now = stats.receivedAt;
     const nextSamples: Record<string, { bytes: number; ts: number }> = {};
     const nextRates: Record<string, number> = {};
 

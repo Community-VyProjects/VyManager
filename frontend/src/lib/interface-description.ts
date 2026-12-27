@@ -6,12 +6,15 @@ export function parseInterfaceName(name: string): { parentName: string; vlanId: 
   return { parentName, vlanId: vlanId && !isNaN(parseInt(vlanId)) ? vlanId : null };
 }
 
-/** The description the ethernet config gives an interface or VLAN, if any. */
+/** The description the ethernet config gives an interface, a VLAN or a QinQ VLAN (`eth0.100.20`), if any. */
 export function interfaceDescription(name: string, config: EthernetConfigResponse | null): string | undefined {
   const named = (wanted: string) => config?.interfaces?.find((iface) => iface.name === wanted);
-  const direct = named(name)?.description;
-  if (direct) return direct;
-  const { parentName, vlanId } = parseInterfaceName(name);
-  if (vlanId === null) return undefined;
-  return named(parentName)?.vif?.find((vif) => vif.vlan_id === vlanId)?.description || undefined;
+  const [parentName, outer, inner] = name.split(".");
+  if (outer === undefined) return named(name)?.description || undefined;
+  const parent = named(parentName);
+  const service = parent?.vif_s?.find((vlan) => vlan.vlan_id === outer);
+  const vlan = inner === undefined
+    ? parent?.vif?.find((candidate) => candidate.vlan_id === outer) ?? service
+    : service?.vif_c?.find((candidate) => candidate.vlan_id === inner);
+  return vlan?.description || undefined;
 }

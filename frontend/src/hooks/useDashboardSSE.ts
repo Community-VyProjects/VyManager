@@ -14,6 +14,9 @@ import { HardwareSensorsResponse } from "@/lib/api/show";
 
 export type SSEStatus = "disconnected" | "connecting" | "connected" | "error";
 
+/** A payload whose counters are turned into rates: `receivedAt` (ms) is the time of the sample. */
+export type Sampled<T> = T & { receivedAt: number };
+
 export interface InterfaceCountersData {
   interfaces: InterfaceCounter[];
   total: number;
@@ -177,10 +180,10 @@ export interface FirewallHitsData {
 }
 
 export interface DashboardSSEData {
-  interfaceCounters: InterfaceCountersData | null;
+  interfaceCounters: Sampled<InterfaceCountersData> | null;
   systemInfo: SystemInfoData | null;
   wireguardPeers: WireGuardPeersData | null;
-  qosStats: QoSStatsResponse | null;
+  qosStats: Sampled<QoSStatsResponse> | null;
   openvpnStatus: OpenVpnStatus | null;
   vrrpStatus: VrrpStatusData | null;
   bgpStatus: BgpStatusData | null;
@@ -277,7 +280,7 @@ export function useDashboardSSE(options?: {
 
     es.addEventListener("interface-counters", (event: MessageEvent) => {
       try {
-        const payload = JSON.parse(event.data) as InterfaceCountersData;
+        const payload = { ...(JSON.parse(event.data) as InterfaceCountersData), receivedAt: Date.now() };
         setData((prev) => ({ ...prev, interfaceCounters: payload }));
         clearChannelError("interface-counters");
       } catch {
@@ -307,7 +310,7 @@ export function useDashboardSSE(options?: {
 
     es.addEventListener("qos-stats", (event: MessageEvent) => {
       try {
-        const payload = JSON.parse(event.data) as QoSStatsResponse;
+        const payload = { ...(JSON.parse(event.data) as QoSStatsResponse), receivedAt: Date.now() };
         setData((prev) => ({ ...prev, qosStats: payload }));
         clearChannelError("qos-stats");
       } catch {
