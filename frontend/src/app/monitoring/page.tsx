@@ -125,6 +125,8 @@ function MonitoringScreen({ hasWrite }: { hasWrite: boolean }) {
     setSessionKey((k) => k + 1);
     setActiveCommand(command);
     setActiveParams(params);
+    // The tables start over: the last run's lines are not this one's.
+    clear();
     start(command, params);
   };
 
@@ -321,28 +323,26 @@ function MonitoringScreen({ hasWrite }: { hasWrite: boolean }) {
                     </Button>
                   )}
 
-                  {/* Live status indicator */}
-                  {(isRunning || statusLabel) && (
+                  {/* Live status, and how the last run ended */}
+                  {(isRunning || statusMessage || error) && (
                     <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                      <div
-                        className={cn(
-                          "h-2 w-2 rounded-full",
-                          isRunning && status === "running"
-                            ? "bg-green-500 animate-pulse"
-                            : isRunning
-                            ? "bg-yellow-500 animate-pulse"
-                            : "bg-gray-400"
-                        )}
-                      />
-                      <span>{statusLabel}</span>
-                      {statusMessage && (
+                      {isRunning && (
+                        <>
+                          <div
+                            className={cn(
+                              "h-2 w-2 rounded-full animate-pulse",
+                              status === "running" ? "bg-green-500" : "bg-yellow-500"
+                            )}
+                          />
+                          <span>{statusLabel}</span>
+                        </>
+                      )}
+                      {statusMessage && !error && (
                         <span className="text-muted-foreground/70 truncate max-w-[200px]">
-                          — {statusMessage}
+                          {isRunning && "— "}{statusMessage}
                         </span>
                       )}
-                      {error && (
-                        <span className="text-destructive">— {error}</span>
-                      )}
+                      {error && <span className="text-destructive">{error}</span>}
                     </div>
                   )}
                 </div>
