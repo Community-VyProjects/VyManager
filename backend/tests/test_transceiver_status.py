@@ -140,3 +140,26 @@ power1:        3.28 W  (interval =   0.01 s, crit =   6.00 W)""")
     assert result.sensors[1].value == "3.28 W"
     assert result.sensors[1].status == "ok"
     assert result.sensors[1].critical == "6.00"
+
+
+def test_parse_hardware_sensors_wrapped_thresholds_are_not_a_chip_name():
+    result = parse_hardware_sensors("""nvme-pci-0100
+Composite:    +38.9°C  (low  = -273.1°C, high = +81.8°C)
+                       (crit = +84.8°C)
+Sensor 1:     +38.9°C  (low  = -273.1°C, high = +65261.8°C)""")
+
+    assert [sensor.name for sensor in result.sensors] == [
+        "nvme-pci-0100: Composite",
+        "nvme-pci-0100: Sensor 1",
+    ]
+    assert result.sensors[0].critical == "+84.8"
+
+
+def test_parse_hardware_sensors_does_not_borrow_the_next_sensors_thresholds():
+    result = parse_hardware_sensors("""nct6775-isa-0290
+fan1:        1200 RPM
+temp1:        +45.0°C  (high = +80.0°C, crit = +100.0°C)""")
+
+    assert result.sensors[0].status == "ok"
+    assert result.sensors[0].critical is None
+    assert result.summary == "No issues"

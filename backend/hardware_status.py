@@ -1,5 +1,6 @@
 """Parser and models for VyOS hardware temperature sensors from `show environment sensors`."""
 
+import itertools
 import re
 from typing import List, Optional
 
@@ -96,6 +97,11 @@ def parse_hardware_sensors(text: str) -> HardwareSensorsResponse:
         if not stripped:
             continue
             
+        # Thresholds that do not fit are wrapped onto a line of their own,
+        # read below with the sensor they belong to
+        if stripped.startswith("("):
+            continue
+            
         # Adapter/Device name lines (no colon)
         if ":" not in stripped:
             current_adapter = stripped
@@ -114,10 +120,12 @@ def parse_hardware_sensors(text: str) -> HardwareSensorsResponse:
         # Parse sensor value (before parentheses)
         sensor_value = raw_value.split("(", 1)[0].strip()
         
-        # Combine current line with next line for threshold parsing (handles multi-line VyOS output)
+        # Add the wrapped lines for threshold parsing, but never the next sensor's
         combined_value = raw_value
-        if i + 1 < len(lines):
-            combined_value += " " + lines[i + 1].strip()
+        for wrapped in itertools.takewhile(
+            lambda text: text.strip().startswith("("), lines[i + 1:]
+        ):
+            combined_value += " " + wrapped.strip()
         
         # Extract thresholds
         high_match = re.search(r"high\s*[:=]\s*([-+]?\d+(?:\.\d+)?)\s*(?:°?[CFK])?", combined_value, re.I)
