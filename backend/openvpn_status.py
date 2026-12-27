@@ -13,7 +13,7 @@ from typing import List, Optional
 
 from pydantic import BaseModel
 
-from gql_show import EnumValue, gql_errors, gql_result, op_field
+from gql_show import gql_errors, gql_result, op_field
 from vyos_mappers.interfaces.openvpn import OpenvpnInterfaceMapper
 
 # (GraphQL alias, ``show openvpn`` mode, payload key).
