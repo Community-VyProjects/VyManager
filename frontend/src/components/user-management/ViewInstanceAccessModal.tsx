@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/sheet";
 import { Badge } from "@/components/ui/badge";
 
-import { type LucideIcon, Loader2, RefreshCw, Shield, Eye, Edit3, User, ChevronDown, ChevronRight, Server, Building2, Search, X, Network, Wifi, Router, Lock, Activity, Box, Waypoints, Globe, FileText, List, MapPin, Workflow, Radio, UserCircle, Power, ShieldCheck, ShieldAlert, GitBranch, Package, Terminal, ArrowLeftRight, MonitorSpeaker, Zap, Clock, Bot, Gauge, FolderUp, KeyRound } from "lucide-react";
+import { type LucideIcon, Loader2, RefreshCw, Shield, Eye, Edit3, User, ChevronDown, ChevronRight, Server, Building2, Search, X, Network, Wifi, Router, Lock, Activity, Box, Waypoints, Globe, FileText, List, MapPin, Workflow, Radio, RadioTower, UserCircle, Power, ShieldCheck, ShieldAlert, GitBranch, Package, Terminal, ArrowLeftRight, MonitorSpeaker, Zap, Clock, Bot, Gauge, FolderUp, KeyRound } from "lucide-react";
 import { userManagementService, FeatureGroup, InstanceUserListItem } from "@/lib/api/user-management";
 import { answeredMessage } from "@/lib/api-error";
 import { listRead, listReadFailed, type ListLoad } from "@/lib/list-load";
@@ -62,6 +62,7 @@ const FEATURE_ICONS: Record<FeatureGroup, LucideIcon> = {
   [FeatureGroup.HTTPS]: Lock,
   [FeatureGroup.IPOE_SERVER]: Wifi,
   [FeatureGroup.LLDP]: Network,
+  [FeatureGroup.MDNS]: RadioTower,
   [FeatureGroup.NDP_PROXY]: Network,
   [FeatureGroup.NTP]: Clock,
   [FeatureGroup.ROUTER_ADVERT]: Radio,
