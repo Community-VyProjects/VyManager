@@ -9,23 +9,11 @@ import { X, Shield, RefreshCw } from "lucide-react";
 import { CardSizeMenu } from "@/components/dashboard/CardSizeMenu";
 import { useDashboardData } from "@/contexts/DashboardDataContext";
 import { WireGuardPeerData, WireGuardInterfaceData } from "@/hooks/useDashboardSSE";
+import { handshakeAge } from "@/lib/wireguard-handshake";
 
 // ============================================================================
 // Helpers
 // ============================================================================
-
-function formatHandshake(
-  raw: string | null,
-  seconds: number | null,
-  labels: { never: string; justNow: string },
-): string {
-  if (!raw || raw.toLowerCase() === "(none)" || raw.toLowerCase() === "none") {
-    return labels.never;
-  }
-  if (seconds !== null && seconds < 30) return labels.justNow;
-  // Strip trailing "ago" and normalise spacing
-  return raw.replace(/\s*ago\s*$/i, "").trim();
-}
 
 function statusColor(status: WireGuardPeerData["status"]): string {
   switch (status) {
@@ -49,11 +37,11 @@ function statusLabelKey(status: WireGuardPeerData["status"]): "connected" | "idl
 
 function PeerRow({ peer }: { peer: WireGuardPeerData }) {
   const t = useTranslations("dashboard");
+  const tw = useTranslations("wireguard");
   const allowedIps = peer.allowed_ips.join(", ") || "—";
-  const handshake = formatHandshake(peer.latest_handshake, peer.latest_handshake_seconds, {
-    never: t("wireGuard.never"),
-    justNow: t("wireGuard.justNow"),
-  });
+  const seconds = peer.latest_handshake_seconds;
+  const handshake =
+    seconds === null ? t("wireGuard.never") : seconds < 30 ? t("wireGuard.justNow") : handshakeAge(seconds, tw);
 
   return (
     <div

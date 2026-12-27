@@ -53,31 +53,8 @@ import {
   getConnectionStatus,
 } from "@/lib/api/wireguard";
 import { peerDeleteProblem } from "@/lib/api/wireguard-save-ops";
+import { handshakeAge } from "@/lib/wireguard-handshake";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
-
-// Helper function to format handshake time in a human-readable format
-function formatHandshakeTime(
-  seconds: number,
-  t: ReturnType<typeof useTranslations<"wireguard">>
-): string {
-  if (seconds < 60) {
-    return t("page.handshake.seconds", { count: seconds });
-  } else if (seconds < 3600) {
-    const minutes = Math.floor(seconds / 60);
-    const remainingSeconds = seconds % 60;
-    if (remainingSeconds === 0) {
-      return t("page.handshake.minutes", { count: minutes });
-    }
-    return t("page.handshake.minutesSeconds", { minutes, seconds: remainingSeconds });
-  } else {
-    const hours = Math.floor(seconds / 3600);
-    const minutes = Math.floor((seconds % 3600) / 60);
-    if (minutes === 0) {
-      return t("page.handshake.hours", { count: hours });
-    }
-    return t("page.handshake.hoursMinutes", { hours, minutes });
-  }
-}
 
 // Import modals
 import { caughtMessage } from "@/lib/api-error";
@@ -895,7 +872,7 @@ function WireGuardScreen({ hasWrite }: { hasWrite: boolean }) {
                                     <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
                                   ) : peerStatus?.latest_handshake_seconds !== null && peerStatus?.latest_handshake_seconds !== undefined ? (
                                     <span className="text-sm text-muted-foreground">
-                                      {formatHandshakeTime(peerStatus.latest_handshake_seconds, t)}
+                                      {handshakeAge(peerStatus.latest_handshake_seconds, t)}
                                     </span>
                                   ) : (
                                     <span className="text-sm text-muted-foreground">{t("page.never")}</span>

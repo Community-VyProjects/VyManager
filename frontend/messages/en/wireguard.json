@@ -129,7 +129,9 @@
       "minutes": "{count, plural, one {# minute ago} other {# minutes ago}}",
       "minutesSeconds": "{minutes}m {seconds}s ago",
       "hours": "{count, plural, one {# hour ago} other {# hours ago}}",
-      "hoursMinutes": "{hours}h {minutes}m ago"
+      "hoursMinutes": "{hours}h {minutes}m ago",
+      "days": "{count, plural, one {# day ago} other {# days ago}}",
+      "daysHours": "{days}d {hours}h ago"
     }
   },
   "interfaceModal": {

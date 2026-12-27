@@ -129,7 +129,9 @@
       "minutes": "{count} 分钟前",
       "minutesSeconds": "{minutes} 分 {seconds} 秒前",
       "hours": "{count} 小时前",
-      "hoursMinutes": "{hours} 小时 {minutes} 分前"
+      "hoursMinutes": "{hours} 小时 {minutes} 分前",
+      "days": "{count} 天前",
+      "daysHours": "{days} 天 {hours} 小时前"
     }
   },
   "interfaceModal": {
