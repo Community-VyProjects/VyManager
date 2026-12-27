@@ -114,6 +114,9 @@ def _parse_wg_handshake(s: str) -> int | None:
     s = s.strip()
     if s.lower() == "now":
         return 0
+    if s.startswith("-"):
+        # "-1 day, 23:59:58": the router's clock stepped back past the handshake.
+        return None
 
     # [N days, ]H:MM:SS or M:SS
     m = re.match(r"^(?:(\d+) days?, )?(\d+):(\d{2}):(\d{2})$", s)

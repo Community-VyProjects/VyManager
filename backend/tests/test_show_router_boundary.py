@@ -158,6 +158,9 @@ def test_wireguard_handshake_keeps_days_and_reads_now():
     assert _parse_wg_handshake("1 year, 2 days ago") == 31708800
     assert _parse_wg_handshake("2 days, 3:04:05") == 183845
     assert _parse_wg_handshake("Now") == 0
+    # The router's clock stepped back: neither release prints an age.
+    assert _parse_wg_handshake("-1 day, 23:59:58") is None
+    assert _parse_wg_handshake("(System clock wound backward; connection problems may ensue.)") is None
 
 
 def test_show_read_routes_check_a_permission():
