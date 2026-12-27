@@ -39,6 +39,7 @@ import type {
   VlanParent,
   WireBatchOperation,
 } from "./types/ethernet";
+import { servedAdjustMssProblem } from "../validators/adjust-mss";
 import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "../validators/interface-address";
 import { isEui64Prefix } from "../validators/eui64-prefix";
@@ -50,6 +51,7 @@ import { IPV6_MIN_MTU, saveNeedsIpv6Off } from "../validators/ipv6-min-mtu";
 import { isMacAddress } from "../validators/mac-address";
 import { isDhcpOptionText, isDuid } from "../validators/dhcp-option";
 import { isHostName } from "../validators/host-name";
+import { utf8Length } from "../validators/utf8-length";
 
 // ============================================================================
 // Leaf lists
@@ -139,13 +141,11 @@ export function coalesceRangeKey(field: CoalesceValue): "coalesce_usecs" | "coal
 // Capabilities the shared sub-interface fields read
 // ============================================================================
 
-/** Leaves or editors one parent type or version may lack. */
+/** Leaves one version may lack. */
 type SubFeature =
   | "dhcpv6_no_request_dns"
   | "dhcpv6_no_request_domain_name"
-  | "ipv6_interface_identifier"
-  | "ipv6_address_node"
-  | "prefix_delegation";
+  | "ipv6_interface_identifier";
 
 /**
  * What the shared address/IP/DHCP/mirror fields and their checks need: the
@@ -156,18 +156,13 @@ export interface SubLeafCapabilities {
   values: SubLeafValueLists;
   /** A type without an `mtu` leaf (wireless) serves no `mtu` range; the MTU is then not checked. */
   ranges: Record<Exclude<SubLeafRangeKey, "mtu">, NumberRange> & { mtu?: NumberRange };
-  /**
-   * The separator the parent's batch router splits `value` on; every interface
-   * router splits on `:` and keeps the colons of the last part.
-   */
-  separator: ":";
   /** The verify rules of the parent's VLAN levels; unset: the ethernet ones. */
   rules?: SubRules;
   /**
    * Whether the device takes an IPv6 network address (all-zero host bits below
-   * /127) as an interface address. Unset: the address check does not ask.
+   * /127) as an interface address.
    */
-  addressIpv6Network?: boolean;
+  addressIpv6Network: boolean;
 }
 
 /**
@@ -250,12 +245,10 @@ export function ethernetSubCapabilities(caps: Caps): SubInterfaceCapabilities | 
       dhcpv6_no_request_dns: ethernetSupports(caps, "dhcpv6_no_request_dns"),
       dhcpv6_no_request_domain_name: ethernetSupports(caps, "dhcpv6_no_request_domain_name"),
       ipv6_interface_identifier: ethernetSupports(caps, "ipv6_interface_identifier"),
-      ipv6_address_node: true,
-      prefix_delegation: true,
     },
     values: caps.values,
     ranges: caps.ranges,
-    separator: ":",
+    addressIpv6Network: ethernetSupports(caps, "address_ipv6_network"),
   };
 }
 
@@ -703,16 +696,13 @@ function pdOps(e: Emitter, before: PdForm[], after: PdForm[], pdNeedsInterface: 
 
 /**
  * The ops of the leaves every level shares. `mirrorNode`: the device holds a
- * `mirror` node, even a bare one. `addressNode`: the parent's builder can
- * delete the whole `ipv6 address` node (otherwise an emptied group is cleared
- * leaf by leaf). `rules`: the level's DHCPv6 verify rules.
+ * `mirror` node, even a bare one. `rules`: the level's DHCPv6 verify rules.
  */
 export function subOps(
   e: Emitter,
   b: SubForm,
   a: SubForm,
   mirrorNode: boolean,
-  addressNode: boolean,
   rules: SubRules = ETHERNET_SUB_RULES,
 ): void {
   e.leaf("description", b.description, a.description);
@@ -759,7 +749,7 @@ export function subOps(
 
   e.section("ipv6", ipv6Empty(b.ipv6), ipv6Empty(a.ipv6), () => {
     // Clearing the last address leaf leaves a bare `ipv6 address {}`, so an emptied group goes as one node.
-    const addressCleared = addressNode && !ipv6AddressEmpty(b.ipv6) && ipv6AddressEmpty(a.ipv6);
+    const addressCleared = !ipv6AddressEmpty(b.ipv6) && ipv6AddressEmpty(a.ipv6);
     if (addressCleared) e.del("ipv6_address");
     const keep = (k: string) => !(addressCleared && IPV6_ADDRESS_LEAVES.includes(k));
     for (const k of IPV6_VALUES) if (keep(k)) e.leaf(`ipv6_${k}`, b.ipv6[k], a.ipv6[k]);
@@ -799,7 +789,7 @@ export function ethernetSaveOps(original: EthernetInterface | null, form: Ethern
   const a = normalizeEthernet(form);
   const e = new Emitter("", []);
   if (!original) e.ops.push({ op: "set_interface", args: [] });
-  subOps(e, b, a, original?.mirror.configured ?? false, true);
+  subOps(e, b, a, original?.mirror.configured ?? false);
   e.leaf("hw_id", b.hw_id, a.hw_id);
   e.leaf("speed", b.speed, a.speed);
   e.leaf("duplex", b.duplex, a.duplex);
@@ -849,7 +839,6 @@ export function vlanSaveOps(
   level: VlanLevel,
   original: VlanConfig | null,
   form: VlanForm,
-  addressNode = true,
   rules: SubRules = ETHERNET_SUB_RULES,
 ): EthernetOp[] {
   const a = normalizeVlan(form);
@@ -857,7 +846,7 @@ export function vlanSaveOps(
   const ids = vlanIds(level, a);
   const e = new Emitter(LEVEL_PREFIX[level], ids);
   if (!original) e.ops.push({ op: `set_${LEVEL_TAG[level]}`, args: ids });
-  subOps(e, b, a, original?.mirror.configured ?? false, addressNode, rules);
+  subOps(e, b, a, original?.mirror.configured ?? false, rules);
   if (level === "vif") {
     e.leaf("egress_qos", b.egress_qos, a.egress_qos);
     e.leaf("ingress_qos", b.ingress_qos, a.ingress_qos);
@@ -900,9 +889,9 @@ export function vlanDeleteOps(level: VlanLevel, ids: string[]): EthernetOp[] {
   return [{ op: `delete_${LEVEL_TAG[level]}`, args: ids }];
 }
 
-/** Ops as a batch router takes them: the arguments joined by its separator. */
-export function wireOperations(ops: EthernetOp[], separator: string): WireBatchOperation[] {
-  return ops.map((o) => (o.args.length ? { op: o.op, value: o.args.join(separator) } : { op: o.op }));
+/** Ops as every interface batch router takes them: it splits on `:` and keeps the colons of the last part. */
+export function wireOperations(ops: EthernetOp[]): WireBatchOperation[] {
+  return ops.map((o) => (o.args.length ? { op: o.op, value: o.args.join(":") } : { op: o.op }));
 }
 
 /** The full name of a VLAN (`eth0.10`, `eth0.200.30`). */
@@ -979,6 +968,8 @@ export interface EthernetProblem {
   key: EthernetProblemKey;
   area: ProblemArea;
   values?: Record<string, string | number>;
+  /** Lists the message names, joined for the locale where it is shown. */
+  lists?: { keywords: readonly string[] };
   /** Set for `range`: which field. */
   field?: RangeField;
 }
@@ -996,12 +987,6 @@ function rangeProblem(field: RangeField, area: ProblemArea, range: NumberRange):
 }
 
 const QOS_RE = /^[:0-7 ]+$/;
-
-const utf8Bytes = (v: string) => new TextEncoder().encode(v).length;
-
-function adjustMssOk(value: string, caps: SubLeafCapabilities): boolean {
-  return !value || caps.values.adjust_mss_keywords.includes(value) || (/^\d+$/.test(value) && inRange(value, caps.ranges.adjust_mss));
-}
 
 /** Effective MTU of an interface (ethernet or bond parent) whose `mtu` may be unset. */
 function parentMtu(mtu: string | null | undefined): number {
@@ -1040,13 +1025,13 @@ export function subProblem(
 ): EthernetProblem | null {
   const r = caps.ranges;
   const added = (value: string, before: string[] | undefined) => !before?.includes(value);
-  if (utf8Bytes(n.description) > r.description_bytes.max) {
+  if (utf8Length(n.description) > r.description_bytes.max) {
     return problem("descriptionTooLong", "basic", { max: r.description_bytes.max });
   }
   for (const value of n.addresses) {
     if (caps.values.address_keywords.includes(value)) continue;
     if (!added(value, stored?.addresses)) continue;
-    if (!isInterfaceAddress(value) || (caps.addressIpv6Network === false && ipv6NetworkBelowHostRoute(value))) {
+    if (!isInterfaceAddress(value) || (!caps.addressIpv6Network && ipv6NetworkBelowHostRoute(value))) {
       return problem("addressInvalid", "basic", { value });
     }
   }
@@ -1054,15 +1039,13 @@ export function subProblem(
   if (n.mac && !isMacAddress(n.mac)) return problem("macInvalid", "basic");
 
   // IPv4 / IPv6
-  if (!adjustMssOk(n.ip.adjust_mss, caps)) {
-    return problem("ipAdjustMssInvalid", "ip", { ...r.adjust_mss, keywords: caps.values.adjust_mss_keywords.join(", ") });
-  }
+  const ipMss = servedAdjustMssProblem(n.ip.adjust_mss, "ipAdjustMssInvalid", r.adjust_mss, caps.values.adjust_mss_keywords);
+  if (ipMss) return { ...ipMss, area: "ip" };
   if (!inRange(n.ip.arp_cache_timeout, r.arp_cache_timeout)) {
     return rangeProblem("arpCacheTimeout", "ip", r.arp_cache_timeout);
   }
-  if (!adjustMssOk(n.ipv6.adjust_mss, caps)) {
-    return problem("ipv6AdjustMssInvalid", "ip", { ...r.adjust_mss, keywords: caps.values.adjust_mss_keywords.join(", ") });
-  }
+  const ipv6Mss = servedAdjustMssProblem(n.ipv6.adjust_mss, "ipv6AdjustMssInvalid", r.adjust_mss, caps.values.adjust_mss_keywords);
+  if (ipv6Mss) return { ...ipv6Mss, area: "ip" };
   if (!inRange(n.ipv6.base_reachable_time, r.base_reachable_time)) {
     return rangeProblem("baseReachableTime", "ip", r.base_reachable_time);
   }

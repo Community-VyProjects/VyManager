@@ -14,6 +14,7 @@ import {
   type VxlanProblemKey,
   type VxlanSaveContext,
 } from "./vxlan-save-ops";
+import { CUSTOM_UNTYPED } from "../keyword-value-mode";
 import { ADJUST_MSS_RANGE, CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
 import { firstFreeName } from "../free-name";
 import {
@@ -748,6 +749,8 @@ describe("save checks", () => {
       f.parameters.ipv6_flowlabel = label;
       assert.equal(key(null, f), null, label);
     }
+    f.parameters.ipv6_flowlabel = CUSTOM_UNTYPED;
+    assert.equal(key(null, f), "flowlabelInvalid");
   });
 
   it("takes adjust-mss as a number up to 65534 or the clamp keyword, and names both in the problem", () => {
@@ -756,7 +759,7 @@ describe("save checks", () => {
       ["ipv6AdjustMssRange", (f: VxlanForm, v: string) => { f.ipv6.adjust_mss = v; }],
     ] as const;
     for (const [problemKey, set] of families) {
-      for (const bad of ["535", "65535", "clamp", "1e3"]) {
+      for (const bad of ["535", "65535", "clamp", "1e3", CUSTOM_UNTYPED]) {
         const f = structuredClone(validCreate());
         set(f, bad);
         assert.deepEqual(

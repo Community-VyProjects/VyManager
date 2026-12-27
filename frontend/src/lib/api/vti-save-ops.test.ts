@@ -19,6 +19,7 @@ import {
   type VtiProblemKey,
   type VtiSaveContext,
 } from "./vti-save-ops";
+import { CUSTOM_UNTYPED } from "../keyword-value-mode";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import { vtiService, type VtiBatchOperation, type VtiCapabilities, type VtiInterface } from "./vti";
 import { apiClient } from "./client";
@@ -390,7 +391,7 @@ describe("vtiProblem", () => {
 
   it("takes adjust-mss as clamp-mss-to-pmtu or 536-65534 and names the keyword", () => {
     for (const [field, k] of [["ip_adjust_mss", "ipAdjustMssRange"], ["ipv6_adjust_mss", "ipv6AdjustMssRange"]] as const) {
-      for (const bad of ["535", "65535", "clamp", "1.5"]) {
+      for (const bad of ["535", "65535", "clamp", "1.5", CUSTOM_UNTYPED]) {
         assert.deepEqual(
           vtiProblem(null, newForm((f) => (f[field] = bad)), CAPS15),
           { key: k, values: { min: ADJUST_MSS_RANGE.min, max: ADJUST_MSS_RANGE.max, keyword: CLAMP_MSS_TO_PMTU } },

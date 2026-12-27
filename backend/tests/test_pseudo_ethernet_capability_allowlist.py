@@ -119,7 +119,7 @@ def test_capabilities_follow_the_allowlist(version, supported):
     assert set(caps) == {"version", "features", "values", "ranges", "defaults"}
     assert caps["version"] == version
     assert {key: value["supported"] for key, value in caps["features"].items()} == {
-        key: supported for key in FEATURE_NODES
+        key: supported for key in (*FEATURE_NODES, "address_ipv6_network")
     }
     assert "version_info" not in caps
     assert "version_number" not in caps
@@ -156,7 +156,7 @@ def test_a_14_string_with_every_node_reports_them_supported(monkeypatch):
         PseudoEthernetInterfaceMapper, "versioned_nodes", lambda self: V15_NODES
     )
     caps = PseudoEthernetInterfaceBuilderMixin(version="1.4.3").get_capabilities()
-    assert all(value["supported"] for value in caps["features"].values())
+    assert {key for key, value in caps["features"].items() if not value["supported"]} == {"address_ipv6_network"}
 
 
 def test_removing_a_path_method_turns_the_node_off(monkeypatch):
@@ -204,7 +204,16 @@ def test_lab_value_lists_ranges_and_defaults(version):
     assert caps["defaults"] == {"mode": "private"}
     assert caps["ranges"]["mtu"] == {"min": 68, "max": 16000}
     assert caps["ranges"]["vlan_id"] == {"min": 0, "max": 4094}
-    assert caps["ranges"]["adjust_mss"] == {"min": 536, "max": 65535}
+    assert caps["ranges"]["adjust_mss"] == {"min": 536, "max": 65534}
     assert caps["ranges"]["pd_length"] == {"min": 32, "max": 64}
     # Ethernet-only bounds (ring-buffer, interrupt-coalescing) are not served.
     assert not [key for key in caps["ranges"] if key.startswith(("ring_buffer", "coalesce"))]
+
+
+@pytest.mark.parametrize("version,allowed", [("1.4.3", False), ("1.5", True), (ROLLING, True)])
+def test_address_ipv6_network_is_the_mapper_bool(monkeypatch, version, allowed):
+    """Lab: address ``2001:db8:5::/64`` fails ``ip-host`` on 1.4 and passes ``interface-address`` on 1.5."""
+    builder = PseudoEthernetInterfaceBuilderMixin(version=version)
+    assert builder.get_capabilities()["features"]["address_ipv6_network"]["supported"] is allowed
+    monkeypatch.setattr(type(get_pseudo_ethernet_mapper(version)), "address_allows_ipv6_network", lambda self: not allowed)
+    assert builder.get_capabilities()["features"]["address_ipv6_network"]["supported"] is not allowed

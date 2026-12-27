@@ -22,6 +22,7 @@ import {
   type GeneveSaveContext,
   geneveDefault,
 } from "./geneve-save-ops";
+import { CUSTOM_UNTYPED } from "../keyword-value-mode";
 import { IPV6_MIN_MTU } from "../validators/ipv6-min-mtu";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import { ADJUST_MSS_RANGE, CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
@@ -435,7 +436,7 @@ describe("geneveProblem", () => {
 
   it("takes adjust-mss as a number up to 65534 or the clamp keyword, and names both in the problem", () => {
     for (const [field, k] of [["ip_adjust_mss", "ipAdjustMssRange"], ["ipv6_adjust_mss", "ipv6AdjustMssRange"]] as const) {
-      for (const value of ["535", "65535", "clamp", "1e3"]) {
+      for (const value of ["535", "65535", "clamp", "1e3", CUSTOM_UNTYPED]) {
         assert.deepEqual(
           geneveProblem(null, newForm((f) => (f[field] = value)), CAPS15),
           { key: k, values: { min: ADJUST_MSS_RANGE.min, max: ADJUST_MSS_RANGE.max, keyword: CLAMP_MSS_TO_PMTU } },

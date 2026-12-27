@@ -10,11 +10,12 @@
  */
 
 import { useEffect, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { AdjustMssField } from "@/components/interfaces/AdjustMssField";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { NamedListSelect } from "@/components/ui/named-list-select";
@@ -41,13 +42,19 @@ import {
   type SubLeafCapabilities,
 } from "@/lib/api/ethernet-save-ops";
 
-type T = ReturnType<typeof useTranslations<"ethernet">>;
+/** The message values of a problem's lists, each joined the way the locale writes a list. */
+export function useProblemLists(): (lists: Record<string, readonly string[]> | undefined) => Record<string, string> {
+  const locale = useLocale();
+  const format = new Intl.ListFormat(locale, { type: "conjunction", style: "narrow" });
+  return (lists) => Object.fromEntries(Object.entries(lists ?? {}).map(([name, values]) => [name, format.format(values)]));
+}
 
 /** The text of a save problem, with `{field}` filled for the shared range line. */
 export function useEthernetProblemText(): (p: EthernetProblem) => string {
   const t = useTranslations("ethernet");
   const tc = useTranslations("common");
   const tv = useTranslations("vlan");
+  const list = useProblemLists();
   const rangeLabel = (field: RangeField): string => {
     switch (field) {
       case "mtu":
@@ -77,7 +84,7 @@ export function useEthernetProblemText(): (p: EthernetProblem) => string {
       return tc("rangeError", { field: rangeLabel(p.field), min: p.values?.min ?? "", max: p.values?.max ?? "" });
     }
     if (p.key === "nameRequired") return tc("interfaceNameRequired");
-    return t(`errors.${p.key as Exclude<EthernetProblemKey, "range" | "nameRequired">}`, p.values);
+    return t(`errors.${p.key as Exclude<EthernetProblemKey, "range" | "nameRequired">}`, { ...p.values, ...list(p.lists) });
   };
 }
 
@@ -256,15 +263,6 @@ interface IpFieldsProps {
   defaultTexts?: IpDefaultTexts;
 }
 
-function adjustMssPlaceholder(t: T, caps: IpLeafCapabilities | null): string | undefined {
-  if (!caps) return undefined;
-  return t("fields.adjustMssPlaceholder", {
-    min: caps.ranges.adjust_mss.min,
-    max: caps.ranges.adjust_mss.max,
-    keyword: caps.values.adjust_mss_keywords.join(", "),
-  });
-}
-
 export function IpFields({ idPrefix, form, onChange, caps, disabled, drafts, onDraftsChange, eui64Key, defaultTexts }: IpFieldsProps) {
   const t = useTranslations("ethernet");
   const tc = useTranslations("common");
@@ -278,12 +276,12 @@ export function IpFields({ idPrefix, form, onChange, caps, disabled, drafts, onD
       <div role="group" aria-labelledby={`${idPrefix}-ipv4-title`} className="space-y-3">
         <SectionTitle id={`${idPrefix}-ipv4-title`}>{t("fields.ipv4Settings")}</SectionTitle>
         <div className="grid grid-cols-2 gap-4">
-          <TextField
+          <AdjustMssField
             id={`${idPrefix}-ip-adjust-mss`}
-            label={t("fields.adjustMss")}
             value={ip.adjust_mss}
             onChange={(adjust_mss) => setIp({ adjust_mss })}
-            placeholder={adjustMssPlaceholder(t, caps)}
+            range={caps?.ranges.adjust_mss}
+            keywords={caps?.values.adjust_mss_keywords}
             disabled={disabled}
           />
           <TextField
@@ -348,12 +346,12 @@ export function IpFields({ idPrefix, form, onChange, caps, disabled, drafts, onD
               mono
             />
           )}
-          <TextField
+          <AdjustMssField
             id={`${idPrefix}-ipv6-adjust-mss`}
-            label={t("fields.adjustMss")}
             value={ipv6.adjust_mss}
             onChange={(adjust_mss) => setIpv6({ adjust_mss })}
-            placeholder={adjustMssPlaceholder(t, caps)}
+            range={caps?.ranges.adjust_mss}
+            keywords={caps?.values.adjust_mss_keywords}
             disabled={disabled}
           />
           <div className="space-y-2">
@@ -488,7 +486,12 @@ function PrefixDelegationEditor({ idPrefix, rows, stored, onChange, ownName, cap
             const setIface = (patch: Partial<PdForm["interfaces"][number]>) =>
               setRow(index, { interfaces: row.interfaces.map((x, j) => (j === ii ? { ...x, ...patch } : x)) });
             return (
-              <div key={ii} className="grid grid-cols-[1fr_1fr_1fr_auto] items-end gap-2">
+              <div
+                key={ii}
+                role="group"
+                aria-label={iface.name || t("fields.pdInterfaceRow", { position: ii + 1 })}
+                className="grid grid-cols-[1fr_1fr_1fr_auto] items-end gap-2"
+              >
                 <div className="space-y-2">
                   <Label htmlFor={`${idPrefix}-pd-${index}-if-${ii}`}>{t("fields.pdInterface")}</Label>
                   <InterfaceSelect
@@ -684,18 +687,16 @@ export function DhcpFields({
               />
             ))}
         </div>
-        {caps?.supports.prefix_delegation && (
-          <PrefixDelegationEditor
-            idPrefix={idPrefix}
-            rows={d6.pd}
-            stored={storedPd}
-            onChange={(pd) => setDhcpv6({ pd })}
-            ownName={ownName}
-            caps={caps}
-            disabled={disabled}
-            lengthPlaceholder={pdLengthPlaceholder}
-          />
-        )}
+        <PrefixDelegationEditor
+          idPrefix={idPrefix}
+          rows={d6.pd}
+          stored={storedPd}
+          onChange={(pd) => setDhcpv6({ pd })}
+          ownName={ownName}
+          caps={caps}
+          disabled={disabled}
+          lengthPlaceholder={pdLengthPlaceholder}
+        />
       </div>
     </div>
   );

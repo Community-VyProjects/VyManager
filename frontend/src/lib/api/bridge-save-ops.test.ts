@@ -53,10 +53,10 @@ function bridgeCaps(v15: boolean): BridgeCapabilities {
       mtu: r(68, 16000),
       vlan_id: r(2, 4094),
       description_bytes: r(0, 255),
-      adjust_mss: r(536, 65535),
+      adjust_mss: r(536, 65534),
       arp_cache_timeout: r(1, 86400),
       base_reachable_time: r(1, 86400),
-      dup_addr_detect_transmits: r(0, 4294967295),
+      dup_addr_detect_transmits: r(0, 2147483647),
       dhcp_default_route_distance: r(1, 255),
       pd_id: r(0, 4294967295),
       pd_length: r(32, 64),
@@ -672,7 +672,7 @@ describe("bridge vifs", () => {
   });
 
   it("emits the ethernet vif op names with the bridge capabilities", () => {
-    const ops = vlanSaveOps("vif", null, vifForm((f) => { f.description = "v"; f.egress_qos = "0:1"; }), sub.supports.ipv6_address_node, sub.rules);
+    const ops = vlanSaveOps("vif", null, vifForm((f) => { f.description = "v"; f.egress_qos = "0:1"; }), sub.rules);
     assert.deepEqual(ops, [op("set_vif", "10"), op("set_vif_description", "10", "v"), op("set_vif_egress_qos", "10", "0:1")]);
   });
 });

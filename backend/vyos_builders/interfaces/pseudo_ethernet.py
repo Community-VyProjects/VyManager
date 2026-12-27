@@ -65,6 +65,10 @@ class PseudoEthernetInterfaceBuilderMixin(BatchBuilder):
         return {
             "version": self.version,
             "features": {
+                "address_ipv6_network": {
+                    "supported": mapper.address_allows_ipv6_network(),
+                    "description": "An IPv6 network address (all-zero host bits) is a valid interface address",
+                },
                 "anycast_gateway": {
                     "supported": "anycast-gateway" in nodes,
                     "description": "EVPN anycast gateway",

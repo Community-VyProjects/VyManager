@@ -27,6 +27,7 @@ import {
 } from "./authentication-save-ops";
 import { withPendingValue } from "../multi-value-pending";
 import { firstFreeName } from "../free-name";
+import { servedAdjustMssProblem } from "../validators/adjust-mss";
 import { isEui64Prefix } from "../validators/eui64-prefix";
 import { isInterfaceIdentifier } from "../validators/interface-identifier";
 import { ipv4ToNumber, isIPv4Address } from "../validators/ipv4-address";
@@ -1223,6 +1224,8 @@ export type OpenvpnProblemKey = keyof typeof OPENVPN_PROBLEM_TAB;
 export interface OpenvpnProblem {
   key: OpenvpnProblemKey;
   values?: Record<string, string | number>;
+  /** Lists the message names, joined for the locale where it is shown. */
+  lists?: { keywords: readonly string[] };
 }
 
 function problem(key: OpenvpnProblemKey, values?: Record<string, string | number>): OpenvpnProblem {
@@ -1242,13 +1245,6 @@ function rangeProblem(
 ): OpenvpnProblem | null {
   if (!range || inRange(value, range)) return null;
   return problem(key, { ...values, min: range.min, max: range.max });
-}
-
-/** `adjust-mss`: one of the device's keywords, or a number in its range. */
-function adjustMssProblem(value: string, caps: Caps, key: OpenvpnProblemKey): OpenvpnProblem | null {
-  const keywords = openvpnValues(caps, "adjust_mss_keywords");
-  if (keywords.includes(value)) return null;
-  return rangeProblem(value, openvpnRange(caps, "adjust_mss"), key, { keywords: keywords.join(", ") });
 }
 
 const isIpv6 = (value: string) => value.includes(":");
@@ -1488,10 +1484,12 @@ function* problems(
   }
 
   // IP / IPv6
+  const mssRange = range("adjust_mss");
+  const mssKeywords = openvpnValues(caps, "adjust_mss_keywords");
   const ip = first(
-    adjustMssProblem(n.ip_adjust_mss, caps, "ipAdjustMssInvalid"),
+    mssRange && servedAdjustMssProblem(n.ip_adjust_mss, "ipAdjustMssInvalid", mssRange, mssKeywords),
     rangeProblem(n.ip_arp_cache_timeout, range("arp_cache_timeout"), "arpCacheTimeoutRange"),
-    adjustMssProblem(n.ipv6_adjust_mss, caps, "ipv6AdjustMssInvalid"),
+    mssRange && servedAdjustMssProblem(n.ipv6_adjust_mss, "ipv6AdjustMssInvalid", mssRange, mssKeywords),
     rangeProblem(n.ipv6_base_reachable_time, range("base_reachable_time"), "baseReachableTimeRange"),
     rangeProblem(n.ipv6_dup_addr_detect_transmits, range("dup_addr_detect_transmits"), "dupAddrDetectTransmitsRange"),
   );

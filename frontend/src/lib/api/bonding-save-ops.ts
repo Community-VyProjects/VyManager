@@ -82,12 +82,9 @@ export function bondingSubCapabilities(caps: Caps): SubInterfaceCapabilities | n
       dhcpv6_no_request_dns: bondingSupports(caps, "dhcpv6_no_request_dns"),
       dhcpv6_no_request_domain_name: bondingSupports(caps, "dhcpv6_no_request_domain_name"),
       ipv6_interface_identifier: bondingSupports(caps, "ipv6_interface_identifier"),
-      ipv6_address_node: true,
-      prefix_delegation: true,
     },
     values: caps.values,
     ranges: caps.ranges,
-    separator: ":",
     rules: ETHERNET_SUB_RULES,
     addressIpv6Network: bondingSupports(caps, "address_ipv6_network"),
   };
@@ -251,7 +248,7 @@ export function bondingSaveOps(original: BondingInterface | null, form: BondingF
   else e.multi("member_interface", b.members, a.members);
   e.leaf("primary", b.primary, a.primary);
 
-  subOps(e, b, a, original?.mirror.configured ?? false, true, ETHERNET_SUB_RULES);
+  subOps(e, b, a, original?.mirror.configured ?? false, ETHERNET_SUB_RULES);
 
   const arpEmpty = (m: BondingForm["arp_monitor"]) => !m.interval && m.targets.length === 0;
   e.section("arp_monitor", arpEmpty(b.arp_monitor), arpEmpty(a.arp_monitor), () => {

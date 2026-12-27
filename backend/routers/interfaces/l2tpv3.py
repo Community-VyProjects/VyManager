@@ -157,7 +157,7 @@ async def batch_configure(http_request: Request, request: BatchRequest) -> VyOSR
     | `delete_destination_port` | No | Remove destination port |
     | `set_source_port` | Yes | Set UDP source port (1-65535) |
     | `delete_source_port` | No | Remove source port |
-    | `set_ip_adjust_mss` | Yes | Set TCP MSS (clamp-mss-to-pmtu or 536-65535) |
+    | `set_ip_adjust_mss` | Yes | Set TCP MSS (clamp-mss-to-pmtu or 536-65534) |
     | `delete_ip_adjust_mss` | No | Remove TCP MSS |
     | `set_ip_arp_cache_timeout` | Yes | Set ARP cache timeout (1-86400) |
     | `delete_ip_arp_cache_timeout` | No | Remove ARP cache timeout |

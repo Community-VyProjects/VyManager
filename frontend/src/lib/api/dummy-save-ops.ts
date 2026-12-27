@@ -15,17 +15,16 @@ import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "../validators/int
 import { isEui64Prefix } from "../validators/eui64-prefix";
 import { isMacAddress } from "../validators/mac-address";
 import { inRange } from "../validators/number-range";
+import { utf8Length } from "../validators/utf8-length";
 import { withPendingValue } from "../multi-value-pending";
 
 // ============================================================================
-// Lab bounds and value lists (node.def on 1.4 and 1.5)
+// Lab bounds (node.def on 1.4 and 1.5)
 // ============================================================================
 
 export const MTU_RANGE = { min: 68, max: 16000 };
+/** UTF-8 bytes. */
 export const DESCRIPTION_MAX = 255;
-
-/** `ip source-validation` values. */
-export const SOURCE_VALIDATION_VALUES = ["strict", "loose", "disable"];
 
 const INTERFACE_NAME_RE = /^dum[0-9]+$/;
 
@@ -278,7 +277,7 @@ export function dummyProblem(
     if (!INTERFACE_NAME_RE.test(n.name)) return problem("namePattern");
     if ((ctx.others ?? []).some((o) => o.name === n.name)) return problem("nameExists", { name: n.name });
   }
-  if (n.description.length > DESCRIPTION_MAX) return problem("descriptionTooLong", { max: DESCRIPTION_MAX });
+  if (utf8Length(n.description) > DESCRIPTION_MAX) return problem("descriptionTooLong", { max: DESCRIPTION_MAX });
   for (const value of n.addresses) {
     if (added(value, stored?.addresses) && (!isInterfaceAddress(value) || ipv6NetworkRefused(value, caps))) {
       return problem("addressInvalid", { value });

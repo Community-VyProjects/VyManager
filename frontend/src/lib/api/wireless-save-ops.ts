@@ -31,6 +31,7 @@ import {
   type SubLeafGroup,
 } from "./ethernet-save-ops";
 import { MASKED_SECRET, isAscii } from "./authentication-save-ops";
+import { utf8Length } from "../validators/utf8-length";
 import { inRange, type NumberRange } from "../validators/number-range";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { withPendingValue } from "../multi-value-pending";
@@ -83,12 +84,9 @@ export function wirelessSubCapabilities(caps: Caps): SubLeafCapabilities | null 
       dhcpv6_no_request_dns: wirelessSupports(caps, "dhcpv6_no_request_dns"),
       dhcpv6_no_request_domain_name: wirelessSupports(caps, "dhcpv6_no_request_domain_name"),
       ipv6_interface_identifier: wirelessSupports(caps, "ipv6_interface_identifier"),
-      ipv6_address_node: true,
-      prefix_delegation: true,
     },
     values: caps.values,
     ranges: caps.ranges,
-    separator: ":",
     addressIpv6Network: wirelessSupports(caps, "address_ipv6_network"),
   };
 }
@@ -642,7 +640,7 @@ export function wirelessSaveOps(original: WirelessInterface | null, form: Wirele
   e.leaf("hw_id", b.hw_id, a.hw_id);
   e.leaf("country_code", b.country_code, a.country_code);
   e.leaf("bssid", b.bssid, a.bssid);
-  subOps(e, b, a, original?.mirror.configured ?? false, true, MIRROR_ONLY_SUB_RULES);
+  subOps(e, b, a, original?.mirror.configured ?? false, MIRROR_ONLY_SUB_RULES);
   for (const k of AP_FLAGS) e.flag(k, b[k], a[k]);
   for (const k of AP_VALUES) e.leaf(k, b[k], a[k]);
   securityOps(e, b, a);
@@ -728,7 +726,7 @@ type Values = Record<string, string | number>;
 export type WirelessOwnProblem =
   | { source: "wireless"; area: WirelessTab; key: WirelessOwnProblemKey; values?: Values }
   | { source: "wireless"; area: WirelessTab; key: "range"; field: WirelessRangeField; section?: WirelessSection; values: Values }
-  | { source: "wireless"; area: "capabilities"; key: "stbcRxInvalid"; section: "ht" | "vht"; values: Values }
+  | { source: "wireless"; area: "capabilities"; key: "stbcRxInvalid"; section: "ht" | "vht"; lists: { digits: readonly string[] } }
   | { source: "authentication"; area: "security"; key: "usernameNotAscii" | "usernameTooLong"; values?: Values };
 
 /** A problem of a shared leaf (texts in the `ethernet` catalog) or of an own leaf. */
@@ -843,7 +841,7 @@ export function wirelessProblem(
   // Basic
   if (type !== MONITOR && !n.ssid && touched((f) => [f.wireless_type, f.ssid])) return own("ssidRequired", "basic");
   // The device counts the SSID in UTF-8 bytes, as it does the description.
-  if (new TextEncoder().encode(n.ssid).length > caps.limits.ssid && touched((f) => f.ssid)) {
+  if (utf8Length(n.ssid) > caps.limits.ssid && touched((f) => f.ssid)) {
     return own("ssidTooLong", "basic", { max: caps.limits.ssid });
   }
   if (!inRange(n.channel, r.channel)) return range("channel", "basic", r.channel);
@@ -941,7 +939,7 @@ export function wirelessProblem(
     ["vht", vht, caps.patterns.vht_stbc_rx],
   ] as const) {
     if (sec.stbc_rx && !new RegExp(`^(?:${pattern})$`).test(sec.stbc_rx)) {
-      return { source: "wireless", area: "capabilities", key: "stbcRxInvalid", section: name, values: { digits: stbcRxDigits(pattern).join(", ") } };
+      return { source: "wireless", area: "capabilities", key: "stbcRxInvalid", section: name, lists: { digits: stbcRxDigits(pattern) } };
     }
   }
   if (!inRange(vht.antenna_count, r.vht_antenna_count)) {

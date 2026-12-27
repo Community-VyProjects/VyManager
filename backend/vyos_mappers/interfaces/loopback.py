@@ -21,6 +21,10 @@ class LoopbackInterfaceMapper(BaseFeatureMapper):
         super().__init__(version)
         self.interface_type = "loopback"
 
+    def source_validation_values(self) -> List[str]:
+        """Lab ``allowed:`` values of ``ip source-validation`` (same on 1.4 and 1.5)."""
+        return ["strict", "loose", "disable"]
+
     # ========================================================================
     # Internal helpers
     # ========================================================================

@@ -27,6 +27,7 @@ import {
   type PppoeProblemKey,
   type PppoeSaveContext,
 } from "./pppoe-save-ops";
+import { CUSTOM_UNTYPED } from "../keyword-value-mode";
 import { ADJUST_MSS_RANGE, CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
 import { firstFreeName } from "../free-name";
 import {
@@ -880,7 +881,7 @@ describe("save checks", () => {
     }
     // adjust-mss: up to 65534 (65535 fails at apply) or the clamp keyword; the problem names both.
     for (const [field, problemKey] of [["ip_adjust_mss", "ipAdjustMssRange"], ["ipv6_adjust_mss", "ipv6AdjustMssRange"]] as const) {
-      for (const bad of ["535", "65535", "clamp", "1e3"]) {
+      for (const bad of ["535", "65535", "clamp", "1e3", CUSTOM_UNTYPED]) {
         assert.deepEqual(
           pppoeProblem(null, newForm((f) => { f[field] = bad; }), CAPS15),
           { key: problemKey, values: { min: ADJUST_MSS_RANGE.min, max: ADJUST_MSS_RANGE.max, keyword: CLAMP_MSS_TO_PMTU } },

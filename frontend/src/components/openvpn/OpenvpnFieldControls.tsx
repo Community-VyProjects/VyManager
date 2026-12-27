@@ -4,6 +4,7 @@
 
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
+import { useProblemLists } from "@/components/network/EthernetSubInterfaceFields";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { caughtMessage } from "@/lib/api-error";
 import type { OpenvpnCapabilities } from "@/lib/api/openvpn";
@@ -109,6 +110,7 @@ export function useOpenvpnProblemText(): (problem: OpenvpnProblem) => string {
   const tc = useTranslations("common");
   const te = useTranslations("ethernet");
   const modeLabel = useOpenvpnModeLabel();
+  const list = useProblemLists();
   return (problem) => {
     // An empty name reuses the shared common message.
     if (problem.key === "nameRequired") return tc("interfaceNameRequired");
@@ -117,7 +119,7 @@ export function useOpenvpnProblemText(): (problem: OpenvpnProblem) => string {
     }
     // adjust-mss is the shared IP section's field, with its message.
     if (problem.key === "ipAdjustMssInvalid" || problem.key === "ipv6AdjustMssInvalid") {
-      return te(`errors.${problem.key}`, problem.values);
+      return te(`errors.${problem.key}`, { ...problem.values, ...list(problem.lists) });
     }
     return t(`errors.${problem.key}`, problem.values);
   };

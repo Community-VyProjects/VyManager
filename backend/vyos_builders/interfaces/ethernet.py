@@ -64,6 +64,10 @@ class EthernetInterfaceBuilderMixin(BatchBuilder):
         return {
             "version": self.version,
             "features": {
+                "address_ipv6_network": {
+                    "supported": mapper.address_allows_ipv6_network(),
+                    "description": "An IPv6 network address (all-zero host bits) is a valid interface address",
+                },
                 "interrupt_coalescing": {
                     "supported": "interrupt-coalescing" in nodes,
                     "description": "Interrupt coalescing",

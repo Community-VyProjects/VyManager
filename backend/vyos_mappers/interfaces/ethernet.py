@@ -13,6 +13,7 @@ read ``versioned_nodes()`` instead of the version string.
 from typing import Any, Dict, FrozenSet, List, Tuple
 
 from ..base import BaseFeatureMapper
+from .ip_ranges import ADJUST_MSS_RANGE, DAD_TRANSMITS_RANGE
 
 # ``interfaces ethernet`` tag syntax on both labs (node.def validate-value regex).
 ETHERNET_NAME_PATTERN = r"(eth|lan)[0-9]+|(eno|ens|enp|enx).+"
@@ -143,20 +144,28 @@ class EthernetInterfaceMapper(BaseFeatureMapper):
     def adjust_mss_keywords(self) -> List[str]:
         return ["clamp-mss-to-pmtu"]
 
+    def address_allows_ipv6_network(self) -> bool:
+        """1.4 validates ``address`` as ``ip-host``: an IPv6 address whose host
+        bits are all zero below /127 is rejected. The 1.5 subclass accepts it."""
+        return False
+
     def vif_s_protocol_values(self) -> List[str]:
         return ["802.1ad", "802.1q"]
 
     def ranges(self) -> Dict[str, Dict[str, int]]:
-        """Numeric bounds from the lab validators (identical on 1.4 and 1.5)."""
+        """Numeric bounds from the lab validators (identical on 1.4 and 1.5).
+
+        ``ip_ranges`` bounds the two leaves whose top fails only at apply.
+        """
         return {
             "mtu": {"min": 68, "max": 16000},
             "vlan_id": {"min": 0, "max": 4094},
             "description_bytes": {"min": 0, "max": 255},
             "ring_buffer": {"min": 80, "max": 16384},
-            "adjust_mss": {"min": 536, "max": 65535},
+            "adjust_mss": dict(ADJUST_MSS_RANGE),
             "arp_cache_timeout": {"min": 1, "max": 86400},
             "base_reachable_time": {"min": 1, "max": 86400},
-            "dup_addr_detect_transmits": {"min": 0, "max": 4294967295},
+            "dup_addr_detect_transmits": dict(DAD_TRANSMITS_RANGE),
             "dhcp_default_route_distance": {"min": 1, "max": 255},
             "pd_id": {"min": 0, "max": 4294967295},
             "pd_length": {"min": 32, "max": 64},

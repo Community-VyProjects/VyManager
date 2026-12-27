@@ -38,6 +38,7 @@ function caps(v15: boolean): PseudoEthernetCapabilities {
       dhcpv6_no_request_dns: f(v15),
       dhcpv6_no_request_domain_name: f(v15),
       ipv6_interface_identifier: f(v15),
+      address_ipv6_network: f(v15),
     },
     values: {
       mode: ["private", "vepa", "bridge", "passthru"],
@@ -51,10 +52,10 @@ function caps(v15: boolean): PseudoEthernetCapabilities {
       mtu: r(68, 16000),
       vlan_id: r(0, 4094),
       description_bytes: r(0, 255),
-      adjust_mss: r(536, 65535),
+      adjust_mss: r(536, 65534),
       arp_cache_timeout: r(1, 86400),
       base_reachable_time: r(1, 86400),
-      dup_addr_detect_transmits: r(0, 4294967295),
+      dup_addr_detect_transmits: r(0, 2147483647),
       dhcp_default_route_distance: r(1, 255),
       pd_id: r(0, 4294967295),
       pd_length: r(32, 64),
@@ -418,24 +419,21 @@ describe("the VLANs of a pseudo-ethernet interface", () => {
     assert.deepEqual(parents, [{ name: "peth0", description: null, mtu: null, vif: parent.vif, vif_s: parent.vif_s }]);
   });
 
-  it("serves the PD editor, the ipv6 address node delete, the colon separator and the device's flags", () => {
+  it("serves the device's flags and its address rule", () => {
     assert.deepEqual(SUB15.supports, {
       dhcpv6_no_request_dns: true,
       dhcpv6_no_request_domain_name: true,
       ipv6_interface_identifier: true,
-      ipv6_address_node: true,
-      prefix_delegation: true,
     });
-    assert.equal(SUB15.separator, ":");
     assert.equal(SUB15.values, CAPS15.values);
     assert.equal(SUB15.ranges, CAPS15.ranges);
     assert.deepEqual(pseudoEthernetSubCapabilities(CAPS14)?.supports, {
       dhcpv6_no_request_dns: false,
       dhcpv6_no_request_domain_name: false,
       ipv6_interface_identifier: false,
-      ipv6_address_node: true,
-      prefix_delegation: true,
     });
+    assert.equal(SUB15.addressIpv6Network, true);
+    assert.equal(pseudoEthernetSubCapabilities(CAPS14)?.addressIpv6Network, false);
     assert.equal(pseudoEthernetSubCapabilities(null), null);
   });
 
@@ -571,6 +569,16 @@ describe("pseudoEthernetProblem", () => {
     // 255 UTF-8 bytes: 85 CJK characters pass, 86 do not.
     assert.equal(create((f) => { f.description = "界".repeat(85); }), null);
     assert.deepEqual(create((f) => { f.description = "界".repeat(86); }), { key: "descriptionTooLong", area: "basic", values: { max: 255 } });
+  });
+
+  it("takes an IPv6 network address only where the device does", () => {
+    const network = (f: PseudoEthernetForm) => { f.addresses = ["2001:db8:5::/64"]; };
+    assert.equal(create(network, NO_OTHERS, CAPS15), null);
+    assert.deepEqual(create(network, NO_OTHERS, CAPS14), {
+      key: "addressInvalid",
+      area: "basic",
+      values: { value: "2001:db8:5::/64" },
+    });
   });
 
   it("reads the MTU range from the served capabilities and rejects number text", () => {

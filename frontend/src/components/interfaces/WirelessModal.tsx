@@ -50,6 +50,7 @@ import {
   MirrorFields,
   TextField,
   useEthernetProblemText,
+  useProblemLists,
 } from "@/components/network/EthernetSubInterfaceFields";
 import { SelectField } from "@/components/network/ValueFieldControls";
 import { WirelessSecurityFields } from "./WirelessSecurityFields";
@@ -86,6 +87,7 @@ export function WirelessModal({ open, onOpenChange, onSuccess, capabilities, oth
   const tp = useTranslations("pppoe");
   const tc = useTranslations("common");
   const sharedProblemText = useEthernetProblemText();
+  const list = useProblemLists();
 
   // The interface as loaded when the dialog opened: the form and the save diff start from it.
   const [original] = useState<WirelessInterface | null>(existing ?? null);
@@ -136,7 +138,7 @@ export function WirelessModal({ open, onOpenChange, onSuccess, capabilities, oth
       return p.section ? tc("rowError", { name: sectionTitle(p.section), error: line }) : line;
     }
     if (p.key === "stbcRxInvalid") {
-      return tc("rowError", { name: sectionTitle(p.section), error: t("validation.stbcRxInvalid", p.values) });
+      return tc("rowError", { name: sectionTitle(p.section), error: t("validation.stbcRxInvalid", { digits: list(p.lists).digits }) });
     }
     if (p.key === "nameRequired") return tc("interfaceNameRequired");
     if (p.key === "alreadyConfigured") return tc("alreadyConfigured", { name: p.values?.name ?? "" });

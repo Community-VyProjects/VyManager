@@ -77,6 +77,9 @@ class DummyInterfaceBuilderMixin(BatchBuilder):
                 "mac": {"supported": "mac" in nodes, "description": "MAC address configuration"},
                 "netns": {"supported": "netns" in nodes, "description": "Network namespace assignment"},
             },
+            "values": {
+                "source_validation": mapper.source_validation_values(),
+            },
         }
 
     # ========================================================================

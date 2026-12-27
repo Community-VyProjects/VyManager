@@ -126,7 +126,9 @@
       "title": "VLAN-to-VNI Mappings",
       "addMapping": "Add Mapping",
       "empty": "No VLAN-to-VNI mappings configured",
-      "vlanId": "VLAN ID"
+      "vlanId": "VLAN ID",
+      "mapping": "VLAN {id} mapping",
+      "mappingRow": "VLAN-to-VNI mapping (row {position})"
     }
   },
   "delete": {

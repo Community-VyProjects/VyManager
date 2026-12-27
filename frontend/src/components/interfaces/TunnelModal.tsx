@@ -448,10 +448,9 @@ export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, other
                     <KeywordValueField
                       id="tunnel-encaplimit"
                       label={t("parameters.encapLimit")}
-                      keyword={ENCAPLIMIT_NONE}
+                      keywords={[{ value: ENCAPLIMIT_NONE, label: t("parameters.encapLimitNone") }]}
                       labels={{
                         none: defaultText(tunnelDefault(capabilities, "parameters_ipv6_encaplimit")) ?? tc("default"),
-                        keyword: t("parameters.encapLimitNone"),
                         custom: t("parameters.encapLimitCustom"),
                       }}
                       placeholder={rangeText(ENCAPLIMIT_RANGE)}
@@ -466,10 +465,9 @@ export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, other
                     <KeywordValueField
                       id="tunnel-flowlabel"
                       label={t("parameters.flowLabel")}
-                      keyword={FLOWLABEL_INHERIT}
+                      keywords={[{ value: FLOWLABEL_INHERIT, label: t("parameters.flowLabelInherit") }]}
                       labels={{
                         none: tc("none"),
-                        keyword: t("parameters.flowLabelInherit"),
                         custom: t("parameters.flowLabelCustom"),
                       }}
                       placeholder="0x0"

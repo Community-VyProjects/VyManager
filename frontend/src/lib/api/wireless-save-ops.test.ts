@@ -85,10 +85,10 @@ function caps(v15: boolean): WirelessCapabilities {
     },
     ranges: {
       description_bytes: r(0, 255),
-      adjust_mss: r(536, 65535),
+      adjust_mss: r(536, 65534),
       arp_cache_timeout: r(1, 86400),
       base_reachable_time: r(1, 86400),
-      dup_addr_detect_transmits: r(0, 4294967295),
+      dup_addr_detect_transmits: r(0, 2147483647),
       dhcp_default_route_distance: r(1, 255),
       pd_id: r(0, 4294967295),
       pd_length: r(32, 64),
@@ -1086,7 +1086,7 @@ describe("the capabilities tree", () => {
       area: "capabilities",
       key: "stbcRxInvalid",
       section: "ht",
-      values: { digits: "1, 2, 3" },
+      lists: { digits: ["1", "2", "3"] },
     });
     assert.equal(key(of((f) => { f.capabilities.vht.stbc_rx = "5"; })), "stbcRxInvalid");
     assert.equal(of((f) => { f.capabilities.vht.stbc_rx = "4"; }), null);

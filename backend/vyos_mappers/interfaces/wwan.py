@@ -14,6 +14,7 @@ builder read ``versioned_nodes()`` instead of the version string.
 from typing import Any, Dict, FrozenSet, List, Tuple
 
 from ..base import BaseFeatureMapper
+from .ip_ranges import ADJUST_MSS_RANGE, DAD_TRANSMITS_RANGE
 
 # ``interfaces wwan`` tag syntax on both labs (node.def validate-value regex).
 WWAN_NAME_PATTERN = r"wwan[0-9]+"
@@ -84,14 +85,17 @@ class WwanInterfaceMapper(BaseFeatureMapper):
         return {"authentication_username": 128, "authentication_password": 128}
 
     def ranges(self) -> Dict[str, Dict[str, int]]:
-        """Numeric bounds from the lab validators (identical on 1.4 and 1.5)."""
+        """Numeric bounds from the lab validators (identical on 1.4 and 1.5).
+
+        ``ip_ranges`` bounds the two leaves whose top fails only at apply.
+        """
         return {
             "mtu": {"min": 68, "max": 1500},
             "description_bytes": {"min": 0, "max": 255},
-            "adjust_mss": {"min": 536, "max": 65535},
+            "adjust_mss": dict(ADJUST_MSS_RANGE),
             "arp_cache_timeout": {"min": 1, "max": 86400},
             "base_reachable_time": {"min": 1, "max": 86400},
-            "dup_addr_detect_transmits": {"min": 0, "max": 4294967295},
+            "dup_addr_detect_transmits": dict(DAD_TRANSMITS_RANGE),
             "dhcp_default_route_distance": {"min": 1, "max": 255},
             "pd_id": {"min": 0, "max": 4294967295},
             "pd_length": {"min": 32, "max": 64},

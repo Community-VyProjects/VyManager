@@ -14,6 +14,7 @@ The config walk is ``openvpn_config_parse``.
 from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
 from ..base import BaseFeatureMapper
+from .ip_ranges import ADJUST_MSS_RANGE, DAD_TRANSMITS_RANGE
 
 # ``interfaces openvpn`` tag syntax on both labs (node.def validate-value regex).
 OPENVPN_NAME_PATTERN = r"vtun[0-9]+"
@@ -157,7 +158,10 @@ class OpenvpnInterfaceMapper(BaseFeatureMapper):
         return {"authentication_username": 128, "authentication_password": 128}
 
     def ranges(self) -> Dict[str, Dict[str, int]]:
-        """Numeric bounds from the lab ``numeric --range`` validators (same on 1.4 and 1.5)."""
+        """Numeric bounds from the lab ``numeric --range`` validators (same on 1.4 and 1.5).
+
+        ``ip_ranges`` bounds the two leaves whose top fails only at apply.
+        """
         return {
             "local_port": {"min": 1, "max": 65535},
             "remote_port": {"min": 1, "max": 65535},
@@ -169,10 +173,10 @@ class OpenvpnInterfaceMapper(BaseFeatureMapper):
             "server_mfa_totp_slop": {"min": 1, "max": 65535},
             "server_mfa_totp_step": {"min": 1, "max": 65535},
             "server_push_route_metric": {"min": 0, "max": 4294967295},
-            "adjust_mss": {"min": 536, "max": 65535},
+            "adjust_mss": dict(ADJUST_MSS_RANGE),
             "arp_cache_timeout": {"min": 1, "max": 86400},
             "base_reachable_time": {"min": 1, "max": 86400},
-            "dup_addr_detect_transmits": {"min": 0, "max": 4294967295},
+            "dup_addr_detect_transmits": dict(DAD_TRANSMITS_RANGE),
         }
 
     # ========================================================================

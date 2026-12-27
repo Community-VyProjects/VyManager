@@ -9,10 +9,17 @@ export const CLAMP_MSS_TO_PMTU = "clamp-mss-to-pmtu";
  */
 export const ADJUST_MSS_RANGE: NumberRange = { min: 536, max: 65534 };
 
-/** True for an empty value, the clamp keyword, or a whole number in ADJUST_MSS_RANGE. */
-export function adjustMssValid(value: string): boolean {
+/**
+ * True for an empty value, a keyword, or a whole number in the range. A type whose capabilities
+ * serve the two passes them.
+ */
+export function adjustMssValid(
+  value: string,
+  range: NumberRange = ADJUST_MSS_RANGE,
+  keywords: readonly string[] = [CLAMP_MSS_TO_PMTU],
+): boolean {
   const v = value.trim();
-  return v === CLAMP_MSS_TO_PMTU || inRange(v, ADJUST_MSS_RANGE);
+  return keywords.includes(v) || inRange(v, range);
 }
 
 /**
@@ -26,4 +33,15 @@ export function adjustMssProblem<K extends string>(
 ): { key: K; values: { min: number; max: number; keyword: string } } | null {
   if (adjustMssValid(value)) return null;
   return { key, values: { min: ADJUST_MSS_RANGE.min, max: ADJUST_MSS_RANGE.max, keyword: CLAMP_MSS_TO_PMTU } };
+}
+
+/** The same for a type whose capabilities serve the range and the keywords; its message lists `{keywords}`. */
+export function servedAdjustMssProblem<K extends string>(
+  value: string,
+  key: K,
+  range: NumberRange,
+  keywords: readonly string[],
+) {
+  if (adjustMssValid(value, range, keywords)) return null;
+  return { key, values: { min: range.min, max: range.max }, lists: { keywords } };
 }

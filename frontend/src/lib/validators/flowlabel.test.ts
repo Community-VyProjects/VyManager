@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { FLOWLABEL_INHERIT, FLOWLABEL_RE, isFlowlabel } from "./flowlabel";
+import { CUSTOM_UNTYPED } from "../keyword-value-mode";
 
 describe("flowlabel", () => {
   it("takes what the lab regex takes", () => {
@@ -8,7 +9,7 @@ describe("flowlabel", () => {
       assert.ok(FLOWLABEL_RE.test(good), good);
       assert.ok(isFlowlabel(good), good);
     }
-    for (const bad of ["", "0x100000", "100000", "00fffff", "0x", "-1", "g", "1.5", " 1", "Inherit"]) {
+    for (const bad of ["", "0x100000", "100000", "00fffff", "0x", "-1", "g", "1.5", " 1", "Inherit", CUSTOM_UNTYPED]) {
       assert.ok(!FLOWLABEL_RE.test(bad), bad);
       assert.ok(!isFlowlabel(bad), bad);
     }

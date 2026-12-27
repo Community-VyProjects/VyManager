@@ -72,12 +72,9 @@ export function bridgeSubCapabilities(caps: Caps): SubInterfaceCapabilities | nu
       dhcpv6_no_request_dns: bridgeSupports(caps, "dhcpv6_no_request_dns"),
       dhcpv6_no_request_domain_name: bridgeSupports(caps, "dhcpv6_no_request_domain_name"),
       ipv6_interface_identifier: bridgeSupports(caps, "ipv6_interface_identifier"),
-      ipv6_address_node: true,
-      prefix_delegation: true,
     },
     values: { ...caps.values, vif_s_protocol: [] },
     ranges: caps.ranges,
-    separator: ":",
     rules: NO_VERIFY_SUB_RULES,
     addressIpv6Network: bridgeSupports(caps, "address_ipv6_network"),
   };
@@ -337,7 +334,7 @@ export function bridgeSaveOps(original: BridgeInterface | null, form: BridgeForm
     e.flag("igmp_querier", b.igmp_querier, a.igmp_querier);
   });
   memberOps(e, b.members, a.members);
-  subOps(e, b, a, original?.mirror.configured ?? false, true, ETHERNET_SUB_RULES);
+  subOps(e, b, a, original?.mirror.configured ?? false, ETHERNET_SUB_RULES);
   return e.ops;
 }
 
