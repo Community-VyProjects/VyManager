@@ -16,7 +16,14 @@ from starlette.concurrency import run_in_threadpool
 
 import candidate_state
 import config_revisions
-from bgp_status import BGP_ALIAS, bgp_configured, bgp_gql_fields, bgp_status_payload, build_bgp_status
+from bgp_status import (
+    BGP_ALIAS,
+    bgp_configured,
+    bgp_gql_fields,
+    bgp_neighbor_names,
+    bgp_status_payload,
+    build_bgp_status,
+)
 from firewall_statistics import (
     FIREWALL_STATS_INTEREST,
     fetch_firewall_statistics_text,
@@ -469,6 +476,8 @@ class DeviceDataBroadcaster:
         self._vrrp_configured: Optional[bool] = None
         # Whether BGP is configured (gates the show bgp summary fetch).
         self._bgp_configured: Optional[bool] = None
+        # Configured BGP neighbors, to name the peers in the summary.
+        self._bgp_neighbor_names: dict = {}
         # Whether IPSec is configured (gates the show ipsec connections fetch).
         self._ipsec_configured: Optional[bool] = None
         # Whether service pppoe-server is configured (gates the sessions fetch).
@@ -725,6 +734,7 @@ class DeviceDataBroadcaster:
             self._wireguard_config = wireguard.parse_config(cfg)
             self._vrrp_configured = vrrp_configured(cfg)
             self._bgp_configured = bgp_configured(cfg)
+            self._bgp_neighbor_names = bgp_neighbor_names(cfg)
             self._ipsec_configured = ipsec_configured(cfg)
             self._pppoe_configured = self._pppoe_mapper().parse_config(cfg)["configured"]
             # Physical Ethernet ports only — a VLAN sub-interface has no module.
@@ -817,7 +827,7 @@ class DeviceDataBroadcaster:
         A failed read keeps the last snapshot.
         """
         try:
-            payload = build_bgp_status(gql)
+            payload = build_bgp_status(gql, self._bgp_neighbor_names)
             if payload is None:
                 self._push_error("bgp-status", gql_errors(gql, BGP_ALIAS))
                 return
