@@ -165,7 +165,7 @@ export function RoutingTablesAccordion({ tables, features, canWrite, onRefresh, 
               <AccordionContent className="pb-4">
                 <div className="space-y-4">
                   {canWrite && (
-                    <div className="flex justify-end gap-2">
+                    <div className="flex flex-wrap justify-end gap-2">
                       <Button
                         size="sm"
                         variant="outline"

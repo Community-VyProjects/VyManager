@@ -24,6 +24,7 @@ import { useToast } from "@/hooks/useToast";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { failedSaveMessage } from "@/lib/failed-save-message";
+import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
 /** Sentinel for the diff-load fallback error, translated at render time. */
 const DIFF_LOAD_FAILED = "__diff_load_failed__";
@@ -202,9 +203,9 @@ export function ArchiveRestoreModal({
           </DialogHeader>
 
           {/* Split panel body */}
-          <div className="flex flex-1 gap-0 overflow-hidden px-6 pt-4">
+          <SplitPage className="h-auto min-h-0 flex-1 overflow-y-hidden px-6 pt-4">
             {/* Left panel — file list */}
-            <div className="w-96 flex-shrink-0 flex flex-col gap-2 overflow-hidden pr-4 border-r">
+            <SplitPageSide className="w-96 gap-2 overflow-hidden pr-4">
               <div className="relative flex-shrink-0">
                 <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
                 <Input
@@ -284,10 +285,10 @@ export function ArchiveRestoreModal({
                   className="font-mono text-xs h-8"
                 />
               </div>
-            </div>
+            </SplitPageSide>
 
             {/* Right panel — diff viewer */}
-            <div className="flex-1 flex flex-col overflow-hidden pl-4">
+            <SplitPageContent className="flex flex-col overflow-hidden pl-4">
               {!activeFilename && (
                 <div className="flex flex-col items-center justify-center h-full text-center gap-2">
                   <FileJson className="h-8 w-8 text-muted-foreground/40" />
@@ -325,8 +326,8 @@ export function ArchiveRestoreModal({
                   <p className="text-sm text-muted-foreground">{t("archive.diffNeedsConfigurationRead")}</p>
                 </div>
               )}
-            </div>
-          </div>
+            </SplitPageContent>
+          </SplitPage>
 
           <DialogFooter className="px-6 py-4 flex-shrink-0 border-t mt-0">
             <Button variant="outline" onClick={onClose}>

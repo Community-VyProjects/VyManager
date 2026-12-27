@@ -387,7 +387,7 @@ export function FirewallRuleForm({
   const tabs = RULE_TABS.filter((entry) => shownNodes(entry, draft, offered).length > 0);
   return (
     <Tabs value={tab} onValueChange={(value) => onTabChange(value as RuleTab)}>
-      <TabsList className="h-auto w-full flex-wrap">
+      <TabsList className="w-full">
         {tabs.map((entry) => (
           <TabsTrigger key={entry} value={entry} className="flex-1">
             {t(`tabs.${entry}`)}

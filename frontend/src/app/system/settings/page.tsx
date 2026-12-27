@@ -116,7 +116,7 @@ function SystemSettingsScreen({ hasWrite, canRead }: Pick<Granted, "hasWrite" | 
 
         {config && capabilities && (
           <Tabs value={settingsTab(selectedTab, showsHistory)} onValueChange={setSelectedTab} className="space-y-6">
-            <TabsList className="flex flex-wrap gap-1 h-auto">
+            <TabsList className="gap-1">
               <TabsTrigger value="general" className="flex items-center gap-2">
                 <Settings2 className="h-4 w-4" />
                 {t("page.tabs.general")}

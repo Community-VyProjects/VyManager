@@ -6,7 +6,6 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
 import {
   Network,
   Route,
@@ -99,14 +98,14 @@ export function VrfContent({
     <div className="flex flex-col h-full">
       {/* Header */}
       <div className="border-b border-border bg-card px-6 py-4">
-        <div className="flex items-center justify-between mb-3">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-lg bg-primary/10">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+          <div className="min-w-0 flex-1 basis-72 wrap-anywhere flex items-center gap-3">
+            <div className="shrink-0 p-2 rounded-lg bg-primary/10">
               <Network className="h-5 w-5 text-primary" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-xl font-semibold">{vrf.name}</h1>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="min-w-0 text-xl font-semibold">{vrf.name}</h1>
                 {vrf.disabled && (
                   <Badge variant="outline" className="text-xs">
                     {tc("disabled")}
@@ -118,7 +117,7 @@ export function VrfContent({
               )}
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="outline"
               size="sm"
@@ -200,135 +199,132 @@ export function VrfContent({
           className="flex flex-col h-full"
         >
           <div className="border-b border-border bg-card px-6">
-            <ScrollArea className="w-full" type="scroll">
-              <TabsList className="h-10 bg-transparent p-0 gap-0">
-                <TabsTrigger
-                  value="settings"
-                  className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none px-4"
-                >
-                  <Settings className="h-3.5 w-3.5 mr-1.5" />
-                  {t("content.settings")}
-                </TabsTrigger>
+            <TabsList className="min-h-10 items-stretch justify-start bg-transparent p-0 gap-0 [&>button]:h-auto [&>button]:flex-none">
+              <TabsTrigger
+                value="settings"
+                className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none px-4"
+              >
+                <Settings className="h-3.5 w-3.5 mr-1.5" />
+                {t("content.settings")}
+              </TabsTrigger>
 
+              <TabsTrigger
+                value="static"
+                className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none px-4"
+              >
+                <Route className="h-3.5 w-3.5 mr-1.5" />
+                {t("staticRoutesTitle")}
+                {routeCount > 0 && (
+                  <Badge variant="secondary" className="ml-1.5 text-[10px] px-1.5 py-0">
+                    {routeCount}
+                  </Badge>
+                )}
+              </TabsTrigger>
+
+              <TabsTrigger
+                value="ospf"
+                className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none px-4"
+              >
+                OSPF
+                {vrf.ospf.configured && (
+                  <Badge variant="secondary" className="ml-1.5 text-[10px] px-1.5 py-0">
+                    {t("on")}
+                  </Badge>
+                )}
+              </TabsTrigger>
+
+              <TabsTrigger
+                value="ospfv3"
+                className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none px-4"
+              >
+                OSPFv3
+                {vrf.ospfv3.configured && (
+                  <Badge variant="secondary" className="ml-1.5 text-[10px] px-1.5 py-0">
+                    {t("on")}
+                  </Badge>
+                )}
+              </TabsTrigger>
+
+              <TabsTrigger
+                value="isis"
+                className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none px-4"
+              >
+                IS-IS
+                {vrf.isis.configured && (
+                  <Badge variant="secondary" className="ml-1.5 text-[10px] px-1.5 py-0">
+                    {t("on")}
+                  </Badge>
+                )}
+              </TabsTrigger>
+
+              <TabsTrigger
+                value="bgp"
+                className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none px-4"
+              >
+                BGP
+                {vrf.bgp.configured && (
+                  <Badge variant="secondary" className="ml-1.5 text-[10px] px-1.5 py-0">
+                    {t("on")}
+                  </Badge>
+                )}
+              </TabsTrigger>
+
+              {optionalTabs.rpki && (
                 <TabsTrigger
-                  value="static"
+                  value="rpki"
                   className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none px-4"
                 >
-                  <Route className="h-3.5 w-3.5 mr-1.5" />
-                  {t("staticRoutesTitle")}
-                  {routeCount > 0 && (
+                  RPKI
+                  {vrf.rpki && vrf.rpki.cache_servers.length > 0 && (
                     <Badge variant="secondary" className="ml-1.5 text-[10px] px-1.5 py-0">
-                      {routeCount}
+                      {vrf.rpki.cache_servers.length}
                     </Badge>
                   )}
                 </TabsTrigger>
+              )}
 
+              {optionalTabs.failover && (
                 <TabsTrigger
-                  value="ospf"
+                  value="failover"
                   className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none px-4"
                 >
-                  OSPF
-                  {vrf.ospf.configured && (
+                  {t("content.failover")}
+                  {vrf.failover && vrf.failover.routes.length > 0 && (
+                    <Badge variant="secondary" className="ml-1.5 text-[10px] px-1.5 py-0">
+                      {vrf.failover.routes.length}
+                    </Badge>
+                  )}
+                </TabsTrigger>
+              )}
+
+              {optionalTabs.dhcp && (
+                <TabsTrigger
+                  value="dhcp"
+                  className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none px-4"
+                >
+                  DHCP
+                  {vrf.dhcp?.configured && (
                     <Badge variant="secondary" className="ml-1.5 text-[10px] px-1.5 py-0">
                       {t("on")}
                     </Badge>
                   )}
                 </TabsTrigger>
+              )}
 
+              {optionalTabs.dhcpv6 && (
                 <TabsTrigger
-                  value="ospfv3"
+                  value="dhcpv6"
                   className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none px-4"
                 >
-                  OSPFv3
-                  {vrf.ospfv3.configured && (
+                  DHCPv6
+                  {vrf.dhcpv6?.configured && (
                     <Badge variant="secondary" className="ml-1.5 text-[10px] px-1.5 py-0">
                       {t("on")}
                     </Badge>
                   )}
                 </TabsTrigger>
-
-                <TabsTrigger
-                  value="isis"
-                  className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none px-4"
-                >
-                  IS-IS
-                  {vrf.isis.configured && (
-                    <Badge variant="secondary" className="ml-1.5 text-[10px] px-1.5 py-0">
-                      {t("on")}
-                    </Badge>
-                  )}
-                </TabsTrigger>
-
-                <TabsTrigger
-                  value="bgp"
-                  className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none px-4"
-                >
-                  BGP
-                  {vrf.bgp.configured && (
-                    <Badge variant="secondary" className="ml-1.5 text-[10px] px-1.5 py-0">
-                      {t("on")}
-                    </Badge>
-                  )}
-                </TabsTrigger>
-
-                {optionalTabs.rpki && (
-                  <TabsTrigger
-                    value="rpki"
-                    className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none px-4"
-                  >
-                    RPKI
-                    {vrf.rpki && vrf.rpki.cache_servers.length > 0 && (
-                      <Badge variant="secondary" className="ml-1.5 text-[10px] px-1.5 py-0">
-                        {vrf.rpki.cache_servers.length}
-                      </Badge>
-                    )}
-                  </TabsTrigger>
-                )}
-
-                {optionalTabs.failover && (
-                  <TabsTrigger
-                    value="failover"
-                    className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none px-4"
-                  >
-                    {t("content.failover")}
-                    {vrf.failover && vrf.failover.routes.length > 0 && (
-                      <Badge variant="secondary" className="ml-1.5 text-[10px] px-1.5 py-0">
-                        {vrf.failover.routes.length}
-                      </Badge>
-                    )}
-                  </TabsTrigger>
-                )}
-
-                {optionalTabs.dhcp && (
-                  <TabsTrigger
-                    value="dhcp"
-                    className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none px-4"
-                  >
-                    DHCP
-                    {vrf.dhcp?.configured && (
-                      <Badge variant="secondary" className="ml-1.5 text-[10px] px-1.5 py-0">
-                        {t("on")}
-                      </Badge>
-                    )}
-                  </TabsTrigger>
-                )}
-
-                {optionalTabs.dhcpv6 && (
-                  <TabsTrigger
-                    value="dhcpv6"
-                    className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none px-4"
-                  >
-                    DHCPv6
-                    {vrf.dhcpv6?.configured && (
-                      <Badge variant="secondary" className="ml-1.5 text-[10px] px-1.5 py-0">
-                        {t("on")}
-                      </Badge>
-                    )}
-                  </TabsTrigger>
-                )}
-              </TabsList>
-              <ScrollBar orientation="horizontal" />
-            </ScrollArea>
+              )}
+            </TabsList>
           </div>
 
           <div className="flex-1 min-h-0 overflow-y-auto">

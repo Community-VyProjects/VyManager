@@ -86,6 +86,7 @@ import {
 import { isRefused } from "@/lib/refused-reads";
 import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
 import { cn } from "@/lib/utils";
+import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
 const POLICIES_COLUMNS = [
   { id: "protocol" },
@@ -588,10 +589,10 @@ function FirewallPoliciesScreen({ hasWrite }: { hasWrite: boolean }) {
 
   return (
     <AppLayout>
-      <div className="flex h-full">
-        <div
+      <SplitPage>
+        <SplitPageSide
           className={cn(
-            "flex h-full shrink-0 flex-col border-r border-border bg-card/50 transition-all duration-300",
+            "bg-card/50 transition-all duration-300",
             sidebarCollapsed ? "w-12 items-center py-4" : "w-80 p-6 pb-4",
           )}
         >
@@ -675,12 +676,12 @@ function FirewallPoliciesScreen({ hasWrite }: { hasWrite: boolean }) {
               </ScrollArea>
             </>
           )}
-        </div>
+        </SplitPageSide>
 
-        <div className="flex flex-1 flex-col overflow-hidden">
+        <SplitPageContent className="flex flex-col overflow-hidden">
           <div className="space-y-4 border-b border-border bg-card/50 px-6 py-4">
-            <div className="flex items-start justify-between gap-4">
-              <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 flex-1 basis-48 wrap-anywhere space-y-1">
                 <h2 className={cn("truncate text-2xl font-bold text-foreground", !selected.isCustom && "capitalize")}>
                   {t("page.chainTitle", { chain: label })}
                 </h2>
@@ -698,7 +699,7 @@ function FirewallPoliciesScreen({ hasWrite }: { hasWrite: boolean }) {
                 </div>
                 {chain?.description && <p className="text-sm text-muted-foreground">{chain.description}</p>}
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Button
                   variant="outline"
                   size="icon"
@@ -773,8 +774,8 @@ function FirewallPoliciesScreen({ hasWrite }: { hasWrite: boolean }) {
               <LoadingSpinner message={tc("loading")} />
             )}
           </div>
-        </div>
-      </div>
+        </SplitPageContent>
+      </SplitPage>
 
       {loaded && ruleEditor && (
         <FirewallRuleModal

@@ -53,6 +53,7 @@ import {
   getConnectionStatus,
 } from "@/lib/api/wireguard";
 import { peerDeleteProblem } from "@/lib/api/wireguard-save-ops";
+import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
 // Helper function to format handshake time in a human-readable format
 function formatHandshakeTime(
@@ -385,9 +386,9 @@ function WireGuardScreen({ hasWrite }: { hasWrite: boolean }) {
 
   return (
     <AppLayout>
-      <div className="flex h-full overflow-hidden">
+      <SplitPage className="overflow-y-hidden">
         {/* Left Sidebar - Interface List */}
-        <div className="w-72 border-r border-border bg-card/50 flex flex-col">
+        <SplitPageSide className="w-72 bg-card/50">
           {/* Header */}
           <div className="p-4 border-b border-border">
             <div className="flex items-center justify-between mb-3">
@@ -545,10 +546,10 @@ function WireGuardScreen({ hasWrite }: { hasWrite: boolean }) {
               </div>
             </div>
           </div>
-        </div>
+        </SplitPageSide>
 
         {/* Main Content Area */}
-        <div className="flex-1 flex flex-col overflow-hidden">
+        <SplitPageContent className="flex flex-col overflow-hidden">
           {error && (
             <div className="p-4 pb-0">
               <FormErrorLine message={error} />
@@ -580,10 +581,10 @@ function WireGuardScreen({ hasWrite }: { hasWrite: boolean }) {
             <>
               {/* Interface Header */}
               <div className="p-6 border-b bg-background">
-                <div className="flex items-start justify-between">
-                  <div className="flex items-center gap-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1 basis-72 wrap-anywhere flex items-center gap-4">
                     <div className={cn(
-                      "p-3 rounded-xl",
+                      "shrink-0 p-3 rounded-xl",
                       currentInterface.disabled ? "bg-gray-500/10" : "bg-primary/10"
                     )}>
                       <Shield className={cn(
@@ -591,8 +592,8 @@ function WireGuardScreen({ hasWrite }: { hasWrite: boolean }) {
                         currentInterface.disabled ? "text-gray-500" : "text-primary"
                       )} />
                     </div>
-                    <div>
-                      <div className="flex items-center gap-3">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-3">
                         <h1 className="text-2xl font-bold text-foreground">
                           {currentInterface.name}
                         </h1>
@@ -609,7 +610,7 @@ function WireGuardScreen({ hasWrite }: { hasWrite: boolean }) {
                     </div>
                   </div>
                   {hasWrite && (
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <Button
                         variant="outline"
                         size="sm"
@@ -748,15 +749,15 @@ function WireGuardScreen({ hasWrite }: { hasWrite: boolean }) {
 
               {/* Peers Section */}
               <div className="flex-1 overflow-hidden flex flex-col">
-                <div className="p-4 border-b flex items-center justify-between">
-                  <div className="flex items-center gap-4">
+                <div className="p-4 border-b flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-4">
                     <h3 className="font-semibold">{t("page.peers")}</h3>
                     <Input
                       aria-label={t("page.searchPeers")}
                       placeholder={t("page.searchPeers")}
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      className="w-64"
+                      className="w-64 max-w-full"
                     />
                     <Button
                       variant="outline"
@@ -994,8 +995,8 @@ function WireGuardScreen({ hasWrite }: { hasWrite: boolean }) {
               </div>
             </>
           )}
-        </div>
-      </div>
+        </SplitPageContent>
+      </SplitPage>
 
       {/* Modals */}
       {hasWrite && (

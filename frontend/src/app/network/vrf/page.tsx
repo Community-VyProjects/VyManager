@@ -25,6 +25,7 @@ import { FeatureGroup } from "@/lib/api/user-management";
 import { vrfService, VrfConfig, VrfCapabilities } from "@/lib/api/vrf";
 import { CreateVrfModal } from "@/components/vrf/CreateVrfModal";
 import type { ApiError } from "@/lib/types/api";
+import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
 function VRFScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("vrf");
@@ -119,9 +120,9 @@ function VRFScreen({ hasWrite }: { hasWrite: boolean }) {
 
   return (
     <AppLayout>
-      <div className="flex h-full">
+      <SplitPage>
         {/* Left Sidebar - VRF Instance Selector */}
-        <div className="w-80 border-r border-border bg-card flex flex-col h-full">
+        <SplitPageSide className="w-80 bg-card">
           <div className="p-6 pb-4">
             <div className="flex items-center gap-3 mb-2">
               <Network className="h-6 w-6 text-primary" />
@@ -137,7 +138,7 @@ function VRFScreen({ hasWrite }: { hasWrite: boolean }) {
           <Separator />
 
           {/* VRF Instance List */}
-          <ScrollArea className="flex-1 px-3">
+          <ScrollArea className="flex-1 px-3 min-h-0">
             <div className="space-y-1 py-3">
               {config && config.instances.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-8 px-4 text-center">
@@ -256,10 +257,10 @@ function VRFScreen({ hasWrite }: { hasWrite: boolean }) {
               </Button>
             )}
           </div>
-        </div>
+        </SplitPageSide>
 
         {/* Main Content Area */}
-        <div className="flex-1 overflow-hidden flex flex-col">
+        <SplitPageContent className="overflow-hidden flex flex-col">
           {/* A re-read that failed after a save: the tabs below still show the earlier read. */}
           {error && (
             <div className="m-6 mb-0 p-3 rounded-md bg-destructive/10 text-destructive text-sm flex items-start gap-2">
@@ -294,8 +295,8 @@ function VRFScreen({ hasWrite }: { hasWrite: boolean }) {
             </div>
           )}
           </div>
-        </div>
-      </div>
+        </SplitPageContent>
+      </SplitPage>
 
       {/* Create VRF Modal */}
       <CreateVrfModal

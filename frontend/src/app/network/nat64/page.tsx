@@ -49,6 +49,7 @@ import { NAT64RuleDialog } from "@/components/network/NAT64RuleDialog";
 import { NAT64PoolDialog } from "@/components/network/NAT64PoolDialog";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { answeredMessage } from "@/lib/api-error";
+import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
 /** What a page confirm was opened for: a rule delete, a pool delete, or a rule enable/disable. */
 type ConfirmSubject =
@@ -179,9 +180,9 @@ function NAT64Screen({ hasWrite }: { hasWrite: boolean }) {
 
   return (
     <AppLayout>
-      <div className="flex h-full">
+      <SplitPage>
         {/* Left Sidebar - Rule List */}
-        <div className="w-80 border-r border-border bg-card flex flex-col h-full">
+        <SplitPageSide className="w-80 bg-card">
           <div className="p-6 pb-4">
             <div className="flex items-center justify-between mb-4">
               <div>
@@ -304,17 +305,17 @@ function NAT64Screen({ hasWrite }: { hasWrite: boolean }) {
               </div>
             )}
           </ScrollArea>
-        </div>
+        </SplitPageSide>
 
         {/* Right Main Area - Rule Detail */}
-        <div className="flex-1 flex flex-col overflow-auto">
+        <SplitPageContent className="flex flex-col overflow-auto">
           {selectedRule ? (
             <div className="flex-1 flex flex-col">
               {/* Rule Header */}
               <div className="p-6 pb-4 border-b border-border">
-                <div className="flex items-start justify-between mb-4">
-                  <div>
-                    <div className="flex items-center gap-3 mb-2">
+                <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
+                  <div className="min-w-0 flex-1 basis-48 wrap-anywhere">
+                    <div className="flex flex-wrap items-center gap-3 mb-2">
                       <h1 className="text-2xl font-bold text-foreground">
                         {t("page.ruleTitle", { number: String(selectedRule.rule_number) })}
                       </h1>
@@ -334,7 +335,7 @@ function NAT64Screen({ hasWrite }: { hasWrite: boolean }) {
                     )}
                   </div>
                   {hasWrite && (
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <Button
                         variant="outline"
                         size="sm"
@@ -564,8 +565,8 @@ function NAT64Screen({ hasWrite }: { hasWrite: boolean }) {
               </div>
             </div>
           )}
-        </div>
-      </div>
+        </SplitPageContent>
+      </SplitPage>
 
       {/* Dialogs: mounted for writers only, remounted on every open */}
       {hasWrite && (
