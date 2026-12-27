@@ -1,6 +1,5 @@
 """Parser and models for VyOS hardware temperature sensors from `show environment sensors`."""
 
-import itertools
 import re
 from typing import List, Optional
 
@@ -30,13 +29,25 @@ class HardwareSensorsResponse(BaseModel):
     error: Optional[str] = None
 
 
-def _as_numeric(value: Optional[str]) -> Optional[float]:
-    if value is None:
-        return None
-    match = re.search(r"[-+]?\d+(?:\.\d+)?", value)
+# ``sensors`` scales electrical readings and limits one by one: ``800.00 mW  (crit =   6.00 W)``.
+_PREFIXES = {"n": 1e-9, "u": 1e-6, "m": 1e-3, "k": 1e3, "M": 1e6, "G": 1e9}
+_NUMBER = re.compile(r"([-+]?\d+(?:\.\d+)?)(?:\s*([numkMG])[WVAJ]\b)?")
+
+
+def _as_numeric(value: str) -> Optional[float]:
+    """The first number in ``value``, in its base unit."""
+    match = _NUMBER.search(value)
     if not match:
         return None
-    return float(match.group(0))
+    return float(match.group(1)) * _PREFIXES.get(match.group(2), 1)
+
+
+def _threshold(name: str, text: str) -> tuple[Optional[str], Optional[float]]:
+    """The threshold ``name`` as printed (without its unit) and in its base unit."""
+    match = re.search(rf"\b{name}\s*=\s*({_NUMBER.pattern})", text)
+    if not match:
+        return None, None
+    return match.group(2), _as_numeric(match.group(1))
 
 
 def _build_hardware_summary(sensors: List[HardwareSensor]) -> str:
@@ -86,20 +97,17 @@ def parse_hardware_sensors(text: str) -> HardwareSensorsResponse:
     if "no sensors available" in lower_text or "no sensors found" in lower_text:
         return HardwareSensorsResponse(sensors=[], raw=text or "", summary="")
     
-    lines = (text or "").splitlines()
+    # Thresholds that do not fit are wrapped onto lines of their own, each opening
+    # with a parenthesis: join them to the sensor they belong to.
+    lines = re.sub(r"\n[ \t]*\(", " (", text or "").splitlines()
     current_adapter = None
     
-    for i, raw_line in enumerate(lines):
+    for raw_line in lines:
         line = raw_line.rstrip()
         stripped = line.strip()
         
         # Skip empty lines
         if not stripped:
-            continue
-            
-        # Thresholds that do not fit are wrapped onto a line of their own,
-        # read below with the sensor they belong to
-        if stripped.startswith("("):
             continue
             
         # Adapter/Device name lines (no colon)
@@ -120,20 +128,9 @@ def parse_hardware_sensors(text: str) -> HardwareSensorsResponse:
         # Parse sensor value (before parentheses)
         sensor_value = raw_value.split("(", 1)[0].strip()
         
-        # Add the wrapped lines for threshold parsing, but never the next sensor's
-        combined_value = raw_value
-        for wrapped in itertools.takewhile(
-            lambda text: text.strip().startswith("("), lines[i + 1:]
-        ):
-            combined_value += " " + wrapped.strip()
-        
-        # Extract thresholds
-        high_match = re.search(r"high\s*[:=]\s*([-+]?\d+(?:\.\d+)?)\s*(?:°?[CFK])?", combined_value, re.I)
-        critical_match = re.search(r"crit(?:ical)?\s*[:=]\s*([-+]?\d+(?:\.\d+)?)\s*(?:°?[CFK])?", combined_value, re.I)
-        
+        high, high_value = _threshold("high", raw_value)
+        critical, critical_value = _threshold("crit", raw_value)
         reading = _as_numeric(sensor_value)
-        high_value = _as_numeric(high_match.group(1) if high_match else None)
-        critical_value = _as_numeric(critical_match.group(1) if critical_match else None)
         
         # Determine status
         if reading is not None:
@@ -143,10 +140,8 @@ def parse_hardware_sensors(text: str) -> HardwareSensorsResponse:
                 status = "warning"
             else:
                 status = "ok"
-        elif "alarm" in raw_value.lower() or "crit" in raw_value.lower():
+        elif "ALARM" in raw_value:
             status = "critical"
-        elif "warn" in raw_value.lower():
-            status = "warning"
         else:
             status = "ok"
         
@@ -154,8 +149,8 @@ def parse_hardware_sensors(text: str) -> HardwareSensorsResponse:
             name=full_name.strip(),
             value=sensor_value,
             status=status,
-            high=high_match.group(1).strip() if high_match else None,
-            critical=critical_match.group(1).strip() if critical_match else None,
+            high=high,
+            critical=critical,
         ))
     
     return HardwareSensorsResponse(sensors=sensors, raw=text or "", summary=_build_hardware_summary(sensors))

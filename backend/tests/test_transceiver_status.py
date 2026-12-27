@@ -163,3 +163,32 @@ temp1:        +45.0°C  (high = +80.0°C, crit = +100.0°C)""")
     assert result.sensors[0].status == "ok"
     assert result.sensors[0].critical is None
     assert result.summary == "No issues"
+
+
+def test_parse_hardware_sensors_joins_every_wrapped_line():
+    result = parse_hardware_sensors("""coretemp-isa-0000
+temp1:        +90.0°C  (low  =  +0.0°C, high = +120.0°C)
+                       (hyst = +75.0°C)
+                       (crit = +85.0°C, hyst = +80.0°C)  sensor = thermistor""")
+
+    assert [sensor.name for sensor in result.sensors] == ["coretemp-isa-0000: temp1"]
+    assert result.sensors[0].critical == "+85.0"
+    assert result.sensors[0].status == "critical"
+
+
+def test_parse_hardware_sensors_compares_electrical_readings_in_one_unit():
+    result = parse_hardware_sensors("""ina226-i2c-1-40
+power1:      800.00 mW (crit =   6.00 W)
+power2:        1.20 kW (crit = 900.00 W)""")
+
+    assert [sensor.status for sensor in result.sensors] == ["ok", "critical"]
+    assert result.sensors[0].critical == "6.00"
+
+
+def test_parse_hardware_sensors_reports_an_alarm_only_when_the_device_does():
+    result = parse_hardware_sensors("""nct6775-isa-0290
+temp1:            N/A  (high = +80.0°C, crit = +100.0°C)
+intrusion0:  ALARM
+intrusion1:  OK""")
+
+    assert [sensor.status for sensor in result.sensors] == ["ok", "critical", "ok"]
