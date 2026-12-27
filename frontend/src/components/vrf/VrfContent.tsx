@@ -199,7 +199,7 @@ export function VrfContent({
           className="flex flex-col h-full"
         >
           <div className="border-b border-border bg-card px-6">
-              <TabsList className="min-h-10 bg-transparent p-0 gap-0">
+              <TabsList className="min-h-10 justify-start bg-transparent p-0 gap-0 [&>button]:flex-none">
                 <TabsTrigger
                   value="settings"
                   className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none px-4"
