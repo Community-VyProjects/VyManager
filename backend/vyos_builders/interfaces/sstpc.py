@@ -8,9 +8,10 @@ connectivity through restrictive firewalls that only allow HTTPS traffic.
 The SSTPC command tree is the same on VyOS 1.4 and 1.5.
 """
 
-from typing import List, Dict, Any
+from typing import List, Dict, Any, cast
 from vyos_mappers import CommandMapperRegistry
 from vyos_builders.base import BatchBuilder
+from vyos_mappers.interfaces.sstpc import SstpcInterfaceMapper
 
 
 class SstpcInterfaceBuilderMixin(BatchBuilder):
@@ -36,8 +37,8 @@ class SstpcInterfaceBuilderMixin(BatchBuilder):
     def operation_count(self) -> int:
         return len(self._operations)
 
-    def _mapper(self):
-        return self.mappers[self.interface_mapper_key]
+    def _mapper(self) -> SstpcInterfaceMapper:
+        return cast(SstpcInterfaceMapper, self.mappers[self.interface_mapper_key])
 
     # ========================================================================
     # Capabilities
