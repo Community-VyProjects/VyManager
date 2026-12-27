@@ -9,7 +9,7 @@ const hook = readFileSync("src/hooks/useDashboardSSE.ts", "utf8");
 const streamCards = readdirSync(DIR)
   .filter((name) => name.endsWith(".tsx"))
   .map((name) => ({ name, source: readFileSync(`${DIR}/${name}`, "utf8") }))
-  .filter(({ source }) => /= useDashboardData\(\)/.test(source));
+  .filter(({ source }) => /\bdata\b.*= useDashboardData\(\)/.test(source));
 
 /** `sseData.bgpStatus` -> `bgp-status`, from the hook's own listeners. */
 const channelOfField = new Map(
@@ -37,6 +37,8 @@ describe("a failed read on the dashboard", () => {
       }
       assert.ok(source.includes(`const streamError = useChannelError("${channel}");`));
       assert.match(source, /<CardStreamError message=\{streamError\} \/>/);
+      assert.match(source, /<CardWaiting live=\{autoRefresh\} error=\{streamError\} \/>/);
+      assert.match(source, /<CardLiveButton live=\{autoRefresh\} onLiveChange=\{setAutoRefresh\}/);
     });
   }
 });

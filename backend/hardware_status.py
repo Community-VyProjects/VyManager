@@ -115,15 +115,16 @@ def parse_hardware_sensors(text: str) -> HardwareSensorsResponse:
         high_value = _as_numeric(high)
         critical_value = _as_numeric(critical)
         
-        # Determine status
+        # The chip's own verdict; it also covers the limits without a field here (min, max).
+        flagged = "ALARM" in raw_value or "FAULT" in raw_value
         if reading is not None:
             if critical_value is not None and reading >= critical_value:
                 status = "critical"
-            elif high_value is not None and reading >= high_value:
+            elif flagged or (high_value is not None and reading >= high_value):
                 status = "warning"
             else:
                 status = "ok"
-        elif "ALARM" in raw_value or "FAULT" in raw_value:
+        elif flagged:
             status = "critical"
         else:
             status = "ok"

@@ -17,7 +17,6 @@ import { Badge } from "@/components/ui/badge";
 import {
   X,
   TrendingUp,
-  RefreshCw,
   ArrowDown,
   ArrowUp,
   Network,
@@ -31,7 +30,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { CardSizeMenu } from "@/components/dashboard/CardSizeMenu";
+import { CardLiveButton } from "@/components/dashboard/CardLiveButton";
 import { CardStreamError } from "@/components/dashboard/CardStreamError";
+import { CardWaiting } from "@/components/dashboard/CardWaiting";
 import Link from "next/link";
 import { useDashboardData } from "@/contexts/DashboardDataContext";
 import { useChannelError } from "@/hooks/useChannelError";
@@ -164,7 +165,7 @@ export function NetworkSpeedCard({
   const t = useTranslations("dashboard");
   const tc = useTranslations("common");
   const [autoRefresh, setAutoRefresh] = useState(true);
-  const { status: sseStatus, data: sseData } = useDashboardData();
+  const { data: sseData } = useDashboardData();
   const streamError = useChannelError("interface-counters");
   const [ethernetConfig, setEthernetConfig] = useState<EthernetConfigResponse | null>(null);
 
@@ -175,8 +176,6 @@ export function NetworkSpeedCard({
   const selectedIface = (config?.interface as string) || "";
   const [history, setHistory] = useState<SpeedPoint[]>([]);
   const prevRef = useRef<PrevCounter | null>(null);
-
-  const isConnected = sseStatus === "connected";
 
   // Build sorted list of available interfaces from SSE data
   const availableInterfaces = (
@@ -276,7 +275,8 @@ export function NetworkSpeedCard({
   const maxSpeed = Math.max(...history.map((p) => Math.max(p.rx, p.tx)), 0);
   const yMax = Math.max(maxSpeed * 1.1, 10_000);
 
-  const isLoading = !sseData.interfaceCounters && sseStatus === "connecting";
+  // Nothing was measured yet: that is no speed of 0.
+  const isWaiting = history.length === 0 && (!autoRefresh || !sseData.interfaceCounters);
 
   return (
     <Card className="flex flex-col h-full">
@@ -358,17 +358,7 @@ export function NetworkSpeedCard({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          <Button
-            variant={autoRefresh ? "default" : "outline"}
-            size="sm"
-            onClick={() => setAutoRefresh((v) => !v)}
-            title={autoRefresh ? t("stream.streaming", { status: sseStatus }) : t("stream.paused")}
-          >
-            <RefreshCw
-              className={`h-4 w-4 mr-1 ${autoRefresh && isConnected ? "animate-spin" : ""}`}
-            />
-            {autoRefresh ? t("stream.live") : t("stream.paused")}
-          </Button>
+          <CardLiveButton live={autoRefresh} onLiveChange={setAutoRefresh} />
 
           {onSpanChange && (
             <CardSizeMenu
@@ -390,11 +380,7 @@ export function NetworkSpeedCard({
       <CardStreamError message={streamError} />
 
       <CardContent className="flex flex-col flex-1 min-h-0 px-4 pb-4">
-        {isLoading ? (
-          <div className="flex-1 flex items-center justify-center text-muted-foreground text-sm">
-            {t("stream.connecting")}
-          </div>
-        ) : !selectedIface ? (
+        {!selectedIface ? (
           <div className="flex-1 flex flex-col items-center justify-center gap-2 text-center">
             <Network className="h-10 w-10 text-muted-foreground/40" />
             <p className="text-sm text-muted-foreground">{t("networkSpeed.noInterfaceSelected")}</p>
@@ -408,6 +394,8 @@ export function NetworkSpeedCard({
               </p>
             )}
           </div>
+        ) : isWaiting ? (
+          <CardWaiting live={autoRefresh} error={streamError} />
         ) : (
           <>
             {/* Current speed stats */}

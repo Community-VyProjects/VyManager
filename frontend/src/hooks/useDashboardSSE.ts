@@ -395,20 +395,21 @@ export function useDashboardSSE(options?: {
       }
     });
 
-    es.addEventListener("error", (event: MessageEvent) => {
+    // The backend's `error` events and the browser's own connection errors share this name.
+    es.addEventListener("error", (event: Event) => {
+      if (!("data" in event)) {
+        // EventSource auto-reconnects; update status to show it's recovering
+        setStatus("error");
+        return;
+      }
       try {
-        const payload = JSON.parse(event.data) as { channel: DashboardChannel; message: string };
+        const payload = JSON.parse(event.data as string) as { channel: DashboardChannel; message: string };
         setChannelErrors((prev) => ({ ...prev, [payload.channel]: payload.message }));
         setChannelErrorSeq((prev) => ({ ...prev, [payload.channel]: (prev[payload.channel] ?? 0) + 1 }));
       } catch {
         // Ignore malformed payloads
       }
     });
-
-    es.onerror = () => {
-      // EventSource auto-reconnects; update status to show it's recovering
-      setStatus("error");
-    };
 
     return () => {
       es.close();

@@ -6,7 +6,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 export function CardStreamError({ message }: { message: string | null }) {
   if (message === null) return null;
   return (
-    <div className="shrink-0 px-6">
+    <div className="max-h-32 shrink-0 overflow-y-auto break-words px-6">
       <FormErrorLine message={message} />
     </div>
   );

@@ -102,10 +102,6 @@ class ShowService {
     return apiClient.get<{ interfaces: string[] }>("/vyos/show/available-ethernet-interfaces");
   }
 
-  async getHardwareSensors(): Promise<HardwareSensorsResponse> {
-    return apiClient.get<HardwareSensorsResponse>("/vyos/show/hardware-sensors");
-  }
-
   /** Live packets/bytes for every firewall ruleset rule. */
   async getFirewallStatistics(): Promise<FirewallStatisticsResponse> {
     return apiClient.get<FirewallStatisticsResponse>("/vyos/show/firewall-statistics");

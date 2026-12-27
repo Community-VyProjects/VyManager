@@ -39,7 +39,7 @@ export function QoSCakeInterfaceView({ cake, live }: { cake: QoSCakeStats; live:
         {cake.drops > 0 ? (
           <span className="flex items-center gap-1 text-xs text-amber-600 dark:text-amber-400 shrink-0">
             <AlertTriangle className="h-3.5 w-3.5" />
-            {t("cake.drops", { count: cake.drops.toLocaleString() })}
+            {t("cake.drops", { count: cake.drops })}
           </span>
         ) : (
           <span className="flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400 shrink-0">

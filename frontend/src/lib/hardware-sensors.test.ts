@@ -11,6 +11,8 @@ describe("hardware sensors card", () => {
   it("reads only a temperature in °C", () => {
     assert.equal(temperature("+54.6°C"), 54.6);
     assert.equal(temperature("-3.0 °C"), -3);
+    // lm-sensors without a UTF-8 locale prints no degree sign.
+    assert.equal(temperature("+54.6 C"), 54.6);
     for (const value of ["1200 RPM", "1.05 V", "N/A", "FAULT", "", "65.00 W"]) {
       assert.equal(temperature(value), null, value);
     }

@@ -95,11 +95,15 @@
     "live": "Live",
     "paused": "Paused",
     "liveVia": "Live via dashboard stream ({status})",
-    "streaming": "Streaming ({status})",
     "loading": "Loading…",
-    "connecting": "Connecting...",
     "noData": "No data",
-    "readFailed": "The last read of this data failed."
+    "readFailed": "The last read of this data failed.",
+    "status": {
+      "connected": "Connected",
+      "connecting": "Connecting",
+      "error": "Connection lost",
+      "disconnected": "Disconnected"
+    }
   },
   "severity": {
     "critical": "Critical",
@@ -127,7 +131,6 @@
     "title": "Hardware Sensors",
     "high": "High {value}",
     "criticalThreshold": "Critical {value}",
-    "reading": "Reading sensors...",
     "noSensors": "No hardware sensors available (may be running in a virtualized environment).",
     "noIssues": "No issues",
     "inCritical": "{count} critical",
@@ -264,7 +267,6 @@
     "key": "Key: {value}",
     "disabled": "disabled",
     "noPeers": "No peers configured",
-    "noDataPaused": "No data — paused or stream not yet received.",
     "noInterfaces": "No WireGuard interfaces configured."
   },
   "connectFirstInstance": {

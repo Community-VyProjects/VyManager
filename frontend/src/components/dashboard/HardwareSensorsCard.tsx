@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -8,8 +8,6 @@ import { Badge } from "@/components/ui/badge";
 import {
   X,
   Thermometer,
-  RefreshCw,
-  Loader2,
   AlertTriangle,
   CheckCircle2,
   CircleAlert,
@@ -23,10 +21,13 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { CardSizeMenu } from "@/components/dashboard/CardSizeMenu";
+import { CardLiveButton } from "@/components/dashboard/CardLiveButton";
 import { CardStreamError } from "@/components/dashboard/CardStreamError";
-import type { HardwareSensor, HardwareSensorsResponse } from "@/lib/api/show";
+import { CardWaiting } from "@/components/dashboard/CardWaiting";
+import type { HardwareSensor } from "@/lib/api/show";
 import { useDashboardData } from "@/contexts/DashboardDataContext";
 import { useChannelError } from "@/hooks/useChannelError";
+import { useStreamSnapshot } from "@/hooks/useStreamSnapshot";
 import { countByStatus, sensorTiles, worstStatus } from "@/lib/hardware-sensors";
 import { hardwareSensorsLayout } from "@/lib/hardware-sensors-layout";
 
@@ -125,17 +126,12 @@ export function HardwareSensorsCard({
   const t = useTranslations("dashboard");
   const layout = hardwareSensorsLayout(span);
   const [autoRefresh, setAutoRefresh] = useState(true);
-  const { status: sseStatus, data: sseData } = useDashboardData();
+  const { data: sseData } = useDashboardData();
   const streamError = useChannelError("hardware-sensors");
-  // Snapshot the stream so "Paused" freezes the displayed readings.
-  const [snapshot, setSnapshot] = useState<HardwareSensorsResponse | null>(null);
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- freeze the last SSE snapshot for the paused view
-    if (autoRefresh && sseData.hardwareSensors) setSnapshot(sseData.hardwareSensors);
-  }, [autoRefresh, sseData.hardwareSensors]);
+  const snapshot = useStreamSnapshot(sseData.hardwareSensors, autoRefresh);
 
   const showData = snapshot;
-  const isLoading = showData === null && autoRefresh;
+  const isLoading = showData === null;
 
   const sensors = showData?.sensors ?? [];
   const { cpu, single } = sensorTiles(sensors);
@@ -154,15 +150,7 @@ export function HardwareSensorsCard({
           <CardTitle className="text-lg font-medium">{t("hardwareSensors.title")}</CardTitle>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          <Button
-            variant={autoRefresh ? "default" : "outline"}
-            size="sm"
-            onClick={() => setAutoRefresh((v) => !v)}
-            title={autoRefresh ? t("stream.liveVia", { status: sseStatus }) : t("stream.paused")}
-          >
-            <RefreshCw className={`h-4 w-4 ${layout.showLiveLabel ? "mr-1" : ""} ${autoRefresh && sseStatus === "connected" ? "animate-spin" : ""}`} />
-            {layout.showLiveLabel ? (autoRefresh ? t("stream.live") : t("stream.paused")) : null}
-          </Button>
+          <CardLiveButton live={autoRefresh} onLiveChange={setAutoRefresh} showLabel={layout.showLiveLabel} />
           {onSpanChange && (
             <CardSizeMenu
               span={span}
@@ -182,11 +170,8 @@ export function HardwareSensorsCard({
       <CardStreamError message={streamError} />
 
       <CardContent className="space-y-4 overflow-y-auto flex-1 min-h-0">
-        {isLoading ? streamError === null && (
-          <div className="flex items-center gap-2 py-8 text-muted-foreground">
-            <Loader2 className="animate-spin" />
-            {t("hardwareSensors.reading")}
-          </div>
+        {isLoading ? (
+          <CardWaiting live={autoRefresh} error={streamError} />
         ) : showData?.error ? (
           <p className="py-8 text-sm text-destructive">{showData.error}</p>
         ) : showData && !showData.sensors.length ? (

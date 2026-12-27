@@ -194,3 +194,4 @@ temp1:        +45.0°C    sensor = thermistor
 in0:           1.02 V  (min =  +0.00 V, max =  +1.74 V)  ALARM""")
 
     assert [sensor.value for sensor in result.sensors] == ["1200 RPM", "+45.0°C", "1.02 V"]
+    assert [sensor.status for sensor in result.sensors] == ["warning", "ok", "warning"]

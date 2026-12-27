@@ -6,8 +6,9 @@ returns. VyOS answers a command that failed with ``success: false``,
 ``data: null`` and the command output in ``errors``; a field error leaves the
 alias out or null. Both are a failed read, never empty output, so the fields
 built here select ``success errors`` and are read through ``gql_result``. A
-typed op (``ShowSummaryBgp``) that raised its own op-mode error carries the
-marker ``op_mode_error`` in ``errors`` and the text in a field of that name.
+typed op (``ShowSummaryBgp``) that raised its own op-mode error carries it in
+the field ``op_mode_error``. A query also puts that name in ``errors`` as a
+marker; a mutation leaves ``errors`` null (both labs).
 """
 
 import json
@@ -70,13 +71,19 @@ def gql_result(gql: Optional[dict], alias: str) -> Optional[Any]:
     node = (gql or {}).get(alias)
     if not isinstance(node, dict):
         return None
-    if node.get("success") is not True:
+    if not gql_succeeded(gql, alias):
         logger.debug("GraphQL %s failed: %s", alias, node.get("errors"))
         return None
     data = node.get("data")
     if not isinstance(data, dict):
         return None
     return data.get("result")
+
+
+def gql_succeeded(gql: Optional[dict], alias: str) -> bool:
+    """Whether the op of one alias ran, whatever it returned."""
+    node = (gql or {}).get(alias)
+    return isinstance(node, dict) and node.get("success") is True
 
 
 def _error_lines(gql: Optional[dict], alias: str) -> List[str]:
@@ -92,20 +99,20 @@ def _op_error(gql: Optional[dict], alias: str) -> dict:
 
 
 def op_reported(gql: Optional[dict], alias: str) -> bool:
-    """True when the op raised its own op-mode error; any other exception has its repr in ``errors``."""
+    """True when a query's op raised its own op-mode error; any other exception has its repr in ``errors``."""
     return _error_lines(gql, alias) == [_OP_ERROR_MARKER]
 
 
 def op_unconfigured(gql: Optional[dict], alias: str) -> bool:
     """True when the op says its subsystem is not set up or not running."""
-    return op_reported(gql, alias) and _op_error(gql, alias).get("name") == "UnconfiguredSubsystem"
+    return _op_error(gql, alias).get("name") == "UnconfiguredSubsystem"
 
 
 def gql_errors(gql: Optional[dict], alias: str) -> str:
-    """The device's error lines for one failed alias, joined; ``""`` when none."""
+    """The device's error text for one failed alias: the op's own, then the other lines; ``""`` when none."""
     message = str(_op_error(gql, alias).get("message") or "")
-    lines = [message if line == _OP_ERROR_MARKER else line for line in _error_lines(gql, alias)]
-    return "\n".join(line for line in lines if line)
+    lines = [line for line in _error_lines(gql, alias) if line != _OP_ERROR_MARKER]
+    return "\n".join([message, *lines] if message else lines)
 
 
 def gql_text(gql: Optional[dict], alias: str) -> Optional[str]:

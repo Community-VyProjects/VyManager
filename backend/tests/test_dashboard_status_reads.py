@@ -6,11 +6,13 @@ card's channel. The op answers are the ones both labs give.
 """
 
 import asyncio
+import json
 from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
-from fastapi import HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.testclient import TestClient
 
 import dashboard_broadcaster as pump
 import routers.ipsec.ipsec as ipsec_router
@@ -87,8 +89,8 @@ def test_every_op_name_comes_from_the_registered_mapper(monkeypatch):
             return "TaggedIpsec"
 
     class TaggedOpenvpn(OpenvpnInterfaceMapper):
-        def get_status_op(self):
-            return "TaggedOpenvpn"
+        def get_status_op(self, mode):
+            return "TaggedOpenvpn", {"mode": mode}
 
     monkeypatch.setitem(CommandMapperRegistry._features, "bgp", TaggedBgp)
     monkeypatch.setitem(CommandMapperRegistry._features, "ipsec", TaggedIpsec)
@@ -103,6 +105,10 @@ def test_every_op_name_comes_from_the_registered_mapper(monkeypatch):
 
 
 def test_the_op_error_text_stands_for_its_marker():
+    # A mutation names no marker: ``errors`` is null beside the op's own error.
+    mutation = {**NOT_RUNNING, "errors": None}
+    assert gql_errors({"A": mutation}, "A") == "IPsec not initialized"
+    assert op_unconfigured({"A": mutation}, "A")
     gql = {"A": NOT_RUNNING, "B": CRASHED, "C": _refused("Error", "")}
     assert gql_errors(gql, "A") == "IPsec not initialized"
     assert gql_errors(gql, "B") == "KeyError('peers')"
@@ -235,6 +241,54 @@ def test_a_refused_openvpn_mode_stops_the_snapshot_until_the_next_good_read():
     asyncio.run(scenario())
 
 
+def test_an_openvpn_answer_that_cannot_be_parsed_does_not_stop_the_reads(monkeypatch):
+    async def scenario():
+        broadcaster, pushed = _pump()
+        answers: list = [OPENVPN_UP, {**OPENVPN_UP, "OpenvpnS2S": _ok([{"intf": "vtun1", "local_port": 1194}])}, OPENVPN_UP, OPENVPN_UP]
+
+        async def fetch(service):
+            return answers.pop(0)
+
+        monkeypatch.setattr(pump, "_fetch_gql_openvpn_status", fetch)
+        monkeypatch.setattr(pump, "_OPENVPN_MIN_INTERVAL", 0)
+        seen = []
+        for _ in range(5):
+            pushed.clear()
+            broadcaster._handle_openvpn_cycle()
+            seen.append([event["type"] for event in pushed])
+            if broadcaster._openvpn_task is not None:
+                await asyncio.wait([broadcaster._openvpn_task])
+        assert seen == [[], ["openvpn-status"], ["error"], [], ["openvpn-status"]]
+
+    asyncio.run(scenario())
+
+
+def test_a_slow_cycle_sends_every_configured_card_and_the_empty_ones(monkeypatch):
+    def types(service, answer):
+        broadcaster, pushed = _pump(service)
+
+        async def fetch(service, **_kwargs):
+            return answer
+
+        monkeypatch.setattr(pump, "_fetch_graphql_dashboard", fetch)
+        assert asyncio.run(broadcaster._poll()) is True
+        return [event["type"] for event in pushed]
+
+    configured = _Service(tree={
+        "protocols": {"bgp": {"system-as": "1"}},
+        "high-availability": {"vrrp": {"group": {"g": {}}}},
+        "vpn": {"ipsec": {"site-to-site": {"peer": {"p": {}}}}},
+    })
+    gated = {"vrrp-status", "bgp-status", "ipsec-status"}
+    for channel in gated:
+        monkeypatch.setattr(pump.DeviceDataBroadcaster, f"_broadcast_{channel.split('-')[0]}",
+                            lambda self, gql, channel=channel: self._push_to_all({"type": channel, "data": gql}))
+    assert gated <= set(types(configured, {}))
+    assert not gated & set(types(configured, None))
+    # A missed poll does not keep an unconfigured card waiting.
+    assert gated | {"openvpn-status"} <= set(types(_Service(), None))
+
+
 # ---------------------------------------------------------------------------
 # An edited instance: the pump leaves the retired service
 # ---------------------------------------------------------------------------
@@ -322,6 +376,55 @@ def test_an_answer_that_outlives_the_edit_is_dropped(monkeypatch):
     assert counted == ["b.lab"]
 
 
+def test_a_service_retired_during_the_config_read_sends_no_query(monkeypatch, caplog):
+    class Edited(_Service):
+        def get_full_config(self, refresh=False):
+            self.retired = True
+            raise HTTPException(status_code=409, detail="edited")
+
+    broadcaster, pushed = _pump(Edited())
+    sent = _fetches(monkeypatch)
+    assert asyncio.run(broadcaster._poll()) is False
+    assert (sent, pushed) == ([], [])
+    assert "config-state refresh error" not in caplog.text
+
+
+def test_moving_to_a_new_service_forgets_everything_the_old_one_said():
+    old, new = _Service(), _Service("b.lab", "k-new")
+    broadcaster = pump.DeviceDataBroadcaster("inst", old)
+    fresh = vars(pump.DeviceDataBroadcaster("inst", new))
+    for name in fresh.keys() - {"_key", "_service", "_subscribers", "_task"}:
+        if not name.endswith("_task"):
+            setattr(broadcaster, name, "from the old router")
+    old.retired = True
+    broadcaster.use_service(new)
+    assert vars(broadcaster) == fresh
+
+
+def test_the_side_reads_of_a_retired_service_stop_before_there_is_a_new_one(monkeypatch):
+    async def scenario():
+        old = _Service()
+        monkeypatch.setattr(pump, "cached_session_service", lambda key: None)
+        broadcaster, _pushed = _pump(old)
+        fetch = broadcaster._openvpn_task = asyncio.create_task(asyncio.sleep(60))
+        old.retired = True
+        assert broadcaster._service_is_current() is False
+        await asyncio.gather(fetch, return_exceptions=True)
+        assert fetch.cancelled() and broadcaster._openvpn_task is None
+
+    asyncio.run(scenario())
+
+
+def test_a_pump_that_crashed_does_not_unregister_its_replacement(monkeypatch):
+    monkeypatch.setattr(pump, "_broadcasters", {})
+    crashed = pump._get_broadcaster(_Service())
+    replacement = pump._broadcasters["inst"] = pump.DeviceDataBroadcaster("inst", _Service())
+    crashed.unsubscribe(asyncio.Queue())
+    assert pump._broadcasters == {"inst": replacement}
+    replacement.unsubscribe(asyncio.Queue())
+    assert pump._broadcasters == {}
+
+
 def test_the_config_of_the_router_before_the_edit_sets_no_gate(monkeypatch):
     async def scenario():
         old, new = _Service(tree=OLD_TREE), _Service("b.lab", "k-new")
@@ -380,7 +483,7 @@ def _status_route(monkeypatch, node: Any) -> dict:
 
     async def answer(service, query):
         assert f'ShowConnectionsSummaryIpsec(data: {{key: "k-old"}}) {SELECTION}' in query
-        return {"data": {"IpsecSummary": node}}
+        return {"IpsecSummary": node}
 
     monkeypatch.setattr(ipsec_router, "require_read_permission", allow)
     monkeypatch.setattr(ipsec_router, "get_session_vyos_service", lambda request: _Service())
@@ -393,8 +496,104 @@ def test_the_ipsec_page_reads_the_tunnels(monkeypatch):
     assert _status_route(monkeypatch, NOT_RUNNING) == empty_ipsec_status()
 
 
-@pytest.mark.parametrize("node, detail", [(CRASHED, "KeyError('peers')"), (None, "Unable to read IPSec status")])
+@pytest.mark.parametrize("node, detail", [(CRASHED, "KeyError('peers')"), (None, "")])
 def test_a_failed_ipsec_status_read_is_a_502(monkeypatch, node, detail):
     with pytest.raises(HTTPException) as failed:
         _status_route(monkeypatch, node)
     assert (failed.value.status_code, failed.value.detail) == (502, detail)
+
+
+# ---------------------------------------------------------------------------
+# The other IPsec routes
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def ipsec_client(monkeypatch):
+    async def allow(request, feature):
+        return None
+
+    service: Any = _Service()
+    service.save = SimpleNamespace(status=200, result="", error=None)
+    service.execute_batch = lambda batch: service.save
+    for name in ("require_read_permission", "require_write_permission"):
+        monkeypatch.setattr(ipsec_router, name, allow)
+    monkeypatch.setattr(ipsec_router, "get_session_vyos_service", lambda request: service)
+    app = FastAPI()
+    app.include_router(ipsec_router.router)
+    return TestClient(app), service
+
+
+PREFIX = ipsec_router.router.prefix
+
+
+@pytest.mark.parametrize("path, body, op, args", [
+    ("peer", {"peer": 'p"1'}, "ResetPeerIpsec", ', peer: "p\\"1"'),
+    ("peer", {"peer": "p1", "tunnel": "2"}, "ResetPeerIpsec", ', peer: "p1", tunnel: "2"'),
+    ("all", {}, "ResetAllPeersIpsec", ""),
+    ("remote-access", {}, "ResetRaIpsec", ""),
+    ("remote-access", {"username": "bob"}, "ResetRaIpsec", ', username: "bob"'),
+])
+def test_a_reset_sends_its_op_and_answers_with_the_routers_refusal(monkeypatch, ipsec_client, path, body, op, args):
+    client, _service = ipsec_client
+    answer: dict = {"data": {op: _ok(None)}}
+    queries = _posted(monkeypatch, answer)
+    url = f"{PREFIX}/reset/{path}"
+    assert client.post(url, json=body).json() == {"success": True, "data": None, "error": None}
+    assert queries == [f'mutation {{ {op}: {op}(data: {{key: "k-old"{args}}}) {SELECTION} }}']
+    # Both labs leave ``errors`` null when a mutation's op refuses.
+    answer["data"] = {op: {**_refused("UnconfiguredSubsystem", "not configured"), "errors": None}}
+    assert client.post(url, json=body).json() == {"success": False, "data": None, "error": "not configured"}
+    # Without a text the page shows its own.
+    answer["data"] = {op: None}
+    assert client.post(url, json=body).json() == {"success": False, "data": None, "error": None}
+
+
+def test_an_answer_that_is_no_json_is_a_502(monkeypatch, ipsec_client):
+    client, _service = ipsec_client
+    _posted(monkeypatch, None)
+
+    def no_json():
+        raise ValueError("no JSON")
+
+    async def post(self, _url, json, auth):
+        return SimpleNamespace(status_code=200, json=no_json)
+
+    monkeypatch.setattr(pump.httpx.AsyncClient, "post", post)
+    assert client.get(f"{PREFIX}/status").status_code == 502
+
+
+def test_a_rejected_ipsec_save_does_not_say_it_was_updated(ipsec_client):
+    client, service = ipsec_client
+    body = {"item_name": "psk1", "operations": [{"op": "delete_auth_psk"}]}
+    assert client.post(f"{PREFIX}/batch", json=body).json()["data"] == {"message": "IPSec configuration updated"}
+    service.save = SimpleNamespace(status=400, result="", error="no such node")
+    assert client.post(f"{PREFIX}/batch", json=body).json() == {
+        "success": False, "data": None, "error": "no such node",
+    }
+
+
+def test_the_proposals_and_tunnels_are_in_numeric_order(ipsec_client):
+    client, service = ipsec_client
+    numbered = {number: {} for number in ("10", "2", "1")}
+    service.tree = {"vpn": {"ipsec": {
+        "ike-group": {"i": {"proposal": numbered}},
+        "esp-group": {"e": {"proposal": numbered}},
+        "site-to-site": {"peer": {"p": {"tunnel": numbered}}},
+    }}}
+    text = client.get(f"{PREFIX}/config").text
+    config = json.loads(text)
+    found: list = []
+
+    def walk(node):
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key in ("proposals", "tunnels") and isinstance(value, list):
+                    found.append([str(item["number"]) for item in value])
+                walk(value)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+
+    walk(config)
+    assert found == [["1", "2", "10"]] * 3

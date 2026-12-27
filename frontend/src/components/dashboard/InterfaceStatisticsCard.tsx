@@ -9,7 +9,6 @@ import { Badge } from "@/components/ui/badge";
 import {
   X,
   Network,
-  RefreshCw,
   ChevronLeft,
   ChevronRight,
   ChevronDown,
@@ -22,7 +21,9 @@ import { getInterfaceType, formatBytes } from "@/lib/utils";
 import { useDashboardData } from "@/contexts/DashboardDataContext";
 import { useChannelError } from "@/hooks/useChannelError";
 import { CardSizeMenu } from "@/components/dashboard/CardSizeMenu";
+import { CardLiveButton } from "@/components/dashboard/CardLiveButton";
 import { CardStreamError } from "@/components/dashboard/CardStreamError";
+import { CardWaiting } from "@/components/dashboard/CardWaiting";
 import { ethernetService } from "@/lib/api/ethernet";
 
 // ============================================================================
@@ -288,7 +289,7 @@ export function InterfaceStatisticsCard({
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [currentPage, setCurrentPage] = useState(0);
 
-  const { status: sseStatus, data: sseData } = useDashboardData();
+  const { data: sseData } = useDashboardData();
   const streamError = useChannelError("interface-counters");
   const ethernetConfigRef = useRef<Awaited<ReturnType<typeof ethernetService.getConfig>> | null>(null);
 
@@ -409,7 +410,6 @@ export function InterfaceStatisticsCard({
 
   const pageCount = Math.ceil(filtered.length / PAGE_SIZE);
   const paged = filtered.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE);
-  const isConnected = sseStatus === "connected";
 
   return (
     <Card className="flex flex-col h-full">
@@ -425,17 +425,7 @@ export function InterfaceStatisticsCard({
             onChange={(e) => setFilter(e.target.value)}
             className="h-7 w-28 text-xs"
           />
-          <Button
-            variant={autoRefresh ? "default" : "outline"}
-            size="sm"
-            onClick={() => setAutoRefresh((v) => !v)}
-            title={autoRefresh ? t("stream.streaming", { status: sseStatus }) : t("stream.paused")}
-          >
-            <RefreshCw
-              className={`h-4 w-4 mr-1 ${autoRefresh && isConnected ? "animate-spin" : ""}`}
-            />
-            {autoRefresh ? t("stream.live") : t("stream.paused")}
-          </Button>
+          <CardLiveButton live={autoRefresh} onLiveChange={setAutoRefresh} />
           {onSpanChange && (
             <CardSizeMenu
               span={span}
@@ -455,8 +445,8 @@ export function InterfaceStatisticsCard({
       <CardStreamError message={streamError} />
 
       <CardContent className="flex flex-col flex-1 min-h-0 p-0">
-        {loading ? streamError === null && (
-          <div className="px-4 py-6 text-center text-muted-foreground text-sm">{t("stream.connecting")}</div>
+        {loading ? (
+          <CardWaiting live={autoRefresh} error={streamError} />
         ) : (
           <>
             {/* Sort + count bar — pinned */}

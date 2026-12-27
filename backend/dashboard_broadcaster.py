@@ -122,20 +122,28 @@ def _build_gql_wg_status_payload(api_key: str, version: str, iface_names: List[s
     return {"query": "{ " + " ".join(fields) + " }"}
 
 
-def _is_live_timeout(exc: BaseException) -> bool:
-    """True when this error, or one it wraps, is an HTTP timeout.
-
-    GraphQL reads time out with httpx; REST reads through pyvyos (the PPPoE
-    text-table fallback) time out with requests.
-    """
+def _wraps(exc: BaseException, kinds: tuple[type[BaseException], ...]) -> bool:
+    """Whether this error, or one it wraps, is one of ``kinds``."""
     current: BaseException | None = exc
     for _ in range(5):
         if current is None:
             return False
-        if isinstance(current, (httpx.TimeoutException, requests.exceptions.Timeout)):
+        if isinstance(current, kinds):
             return True
         current = current.__cause__
     return False
+
+
+# GraphQL reads go through httpx; REST reads through pyvyos (the PPPoE
+# text-table fallback) through requests.
+def _is_live_timeout(exc: BaseException) -> bool:
+    """True for an HTTP timeout."""
+    return _wraps(exc, (httpx.TimeoutException, requests.exceptions.Timeout))
+
+
+def _got_no_answer(exc: BaseException) -> bool:
+    """True when the router was not reached or did not answer in time."""
+    return _wraps(exc, (httpx.TransportError, requests.exceptions.ConnectionError, requests.exceptions.Timeout))
 
 
 def _log_live_gql_failure(label: str, exc: BaseException) -> None:
@@ -514,7 +522,12 @@ class DeviceDataBroadcaster:
             if self._task and not self._task.done():
                 self._task.cancel()
             self._cancel_fetches()
-            _broadcasters.pop(self._key, None)
+            self._unregister()
+
+    def _unregister(self) -> None:
+        """Leave the registry, unless a newer pump of this instance took the place."""
+        if _broadcasters.get(self._key) is self:
+            del _broadcasters[self._key]
 
     def _has_interest(self, name: str) -> bool:
         return any(name in interests for _, interests in self._subscribers)
@@ -542,9 +555,9 @@ class DeviceDataBroadcaster:
     def _service_is_current(self) -> bool:
         """Whether there is a service to poll with, after moving off a retired one.
 
-        A retired service holds the instance's old address and key: nothing
-        more is sent with it. Until a request builds the instance's new
-        service there is none.
+        A retired service holds the instance's old address and key: no read
+        starts with it any more, and those under way are cancelled here. Until
+        a request builds the instance's new service there is none.
         """
         if self._service.retired:
             self._cancel_fetches()
@@ -700,8 +713,8 @@ class DeviceDataBroadcaster:
         physical Ethernet ports and the zone chain names. A failed read keeps
         the previous values.
         """
+        service = self._service
         try:
-            service = self._service
             cfg = await run_in_threadpool(service.get_full_config, refresh=False)
             if self._service is not service:
                 return  # the config of the router before the instance was edited
@@ -718,6 +731,8 @@ class DeviceDataBroadcaster:
             self._transceiver_interfaces = physical_ethernet_interfaces(cfg)
             self._zone_chains = zone_chain_names(cfg)
         except Exception:
+            if service.retired:
+                return  # The instance was edited: its old service refuses to read.
             logger.exception("Broadcaster: config-state refresh error")
 
     def _push_unconfigured(self) -> None:
@@ -758,12 +773,14 @@ class DeviceDataBroadcaster:
                         result = task.result()
                     except Exception:
                         logger.exception("Broadcaster: OpenVPN status fetch error")
+                # First: an answer that cannot be parsed must not be collected again.
+                self._openvpn_task = None
+                self._last_openvpn_query_time = asyncio.get_event_loop().time()
                 if result is not None:
+                    self._openvpn_payload = None
                     self._openvpn_payload = build_openvpn_status(result)
                     if self._openvpn_payload is None:
                         self._push_error("openvpn-status", openvpn_read_errors(result))
-                self._openvpn_task = None
-                self._last_openvpn_query_time = asyncio.get_event_loop().time()
 
             # Start a new fetch if the cooldown has elapsed.
             now = asyncio.get_event_loop().time()
@@ -851,7 +868,7 @@ class DeviceDataBroadcaster:
         ``ShowSessionsAccelppp`` is a ~2s GraphQL call, so it runs off the shared
         query path (same pattern as OpenVPN) and is only started when pppoe-server
         is configured and a subscriber asked for ``pppoe-sessions``. A failed
-        fetch pushes a ``pppoe-sessions`` error; a timeout is a missed poll.
+        fetch pushes a ``pppoe-sessions`` error; one that got no answer is a missed poll.
         """
         try:
             if self._pppoe_task is not None and self._pppoe_task.done():
@@ -867,7 +884,7 @@ class DeviceDataBroadcaster:
                         logger.warning("Broadcaster: pppoe-sessions unavailable: %s", exc.detail)
                     else:
                         _log_live_gql_failure("Broadcaster: pppoe-sessions fetch", exc)
-                    if not _is_live_timeout(exc):
+                    if not _got_no_answer(exc):
                         self._push_error(
                             "pppoe-sessions", exc.detail if isinstance(exc, PPPoESessionsUnavailable) else ""
                         )
@@ -1020,7 +1037,7 @@ class DeviceDataBroadcaster:
         exc = fut.exception()
         if exc:
             logger.error("Broadcaster _run crashed for %s: %s", self._key, exc)
-            _broadcasters.pop(self._key, None)
+            self._unregister()
             self._cancel_fetches()
 
     # ------------------------------------------------------------------
@@ -1028,7 +1045,7 @@ class DeviceDataBroadcaster:
     # ------------------------------------------------------------------
 
     async def _poll(self) -> bool:
-        """One poll cycle; False when the service was retired or replaced while it answered."""
+        """One poll cycle; False when the service was retired while it answered."""
         service = self._service
         slow = self._cycle % _SLOW_EVERY == 0
         if slow:
@@ -1038,7 +1055,7 @@ class DeviceDataBroadcaster:
         vrrp = self._vrrp_configured is True
         bgp = self._bgp_configured is True
         ipsec = self._ipsec_configured is True
-        if service.retired or self._service is not service:
+        if service.retired:
             return False
         if slow:
             # Full query: counters + system info + QoS + sensors + VRRP + BGP + IPSec
@@ -1046,7 +1063,7 @@ class DeviceDataBroadcaster:
         else:
             # Fast query: interface counters + QoS
             gql = await _fetch_graphql_fast(service, qos_targets=targets)
-        if service.retired or self._service is not service:
+        if service.retired:
             return False
 
         # A missed sample (None) keeps the last snapshot. A timeout is not a card error.

@@ -17,7 +17,7 @@ from vyos_mappers.ipsec import IPSecMapper
 from vyos_mappers import CommandMapperRegistry
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
-from gql_show import gql_errors
+from gql_show import gql_errors, gql_succeeded, op_field
 from ipsec_status import IPSEC_ALIAS, ipsec_gql_fields, build_ipsec_status
 import httpx
 import inspect
@@ -94,6 +94,11 @@ async def get_ipsec_capabilities(request: Request):
 # Endpoint 2: Config (Generalized Data)
 # ========================================================================
 
+def _number(item: Dict[str, Any]) -> int:
+    """A proposal's or tunnel's number, to sort 2 before 10."""
+    return int(item.get("number") or 0)
+
+
 @router.get("/config")
 async def get_ipsec_config(request: Request, refresh: bool = False):
     """
@@ -126,7 +131,7 @@ async def get_ipsec_config(request: Request, refresh: bool = False):
                 proposals.append(prop_data)
             ike_groups.append({
                 **data,
-                "proposals": sorted(proposals, key=lambda p: str(p.get("number", "0"))),
+                "proposals": sorted(proposals, key=_number),
             })
 
         esp_groups = []
@@ -136,7 +141,7 @@ async def get_ipsec_config(request: Request, refresh: bool = False):
                 proposals.append(prop_data)
             esp_groups.append({
                 **data,
-                "proposals": sorted(proposals, key=lambda p: str(p.get("number", "0"))),
+                "proposals": sorted(proposals, key=_number),
             })
 
         site_to_site_peers = []
@@ -147,7 +152,7 @@ async def get_ipsec_config(request: Request, refresh: bool = False):
             auth = data.get("authentication")
             peer = {
                 **data,
-                "tunnels": sorted(tunnels, key=lambda t: str(t.get("number", "0"))),
+                "tunnels": sorted(tunnels, key=_number),
             }
             if isinstance(auth, dict):
                 masked_auth = dict(auth)
@@ -340,8 +345,8 @@ async def ipsec_batch_configure(http_request: Request, request: IPSecBatchReques
 # batch/config endpoint.
 # ========================================================================
 
-async def _ipsec_graphql(service, query: str) -> dict:
-    """POST a GraphQL query/mutation to VyOS and return the parsed body.
+async def _ipsec_graphql(service, query: str) -> Dict[str, Any]:
+    """POST a GraphQL query/mutation to VyOS and return its ``data`` by alias.
 
     Raises HTTPException(502) on transport/HTTP failure so callers can stay terse.
     """
@@ -350,33 +355,37 @@ async def _ipsec_graphql(service, query: str) -> dict:
     try:
         async with httpx.AsyncClient(verify=service.config.verify, timeout=15.0) as client:
             resp = await client.post(url, json={"query": query}, auth=("vyos", api_key))
+        if resp.status_code != 200:
+            logger.error("IPSec GraphQL HTTP error %d", resp.status_code)
+            raise HTTPException(status_code=502, detail="VyOS GraphQL request failed")
+        body = resp.json()
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("IPSec GraphQL request failed")
         raise HTTPException(status_code=502, detail="VyOS GraphQL request failed")
-    if resp.status_code != 200:
-        logger.error("IPSec GraphQL HTTP error %d", resp.status_code)
-        raise HTTPException(status_code=502, detail="VyOS GraphQL request failed")
-    return resp.json()
+    if body.get("errors"):
+        logger.warning("IPSec GraphQL errors: %s", body["errors"])
+    return body.get("data") or {}
 
 
-def _reset_response(body: dict, mutation_name: str) -> VyOSResponse:
-    """Fold a Reset*Ipsec mutation response into a VyOSResponse.
+def _ipsec_mapper(service) -> IPSecMapper:
+    return cast(IPSecMapper, CommandMapperRegistry.get_mapper("ipsec", service.get_version() or ""))
+
+
+async def _reset(service, op: str, args: Dict[str, Any]) -> VyOSResponse:
+    """Run one reset op. ``error`` is the router's text, or None when it gave none.
 
     Note: ResetPeerIpsec reports ``success: true`` even for a non-existent peer
     (strongSwan simply issues the reset), so this success flag confirms the
     command was accepted, not that a tunnel re-established. Callers should
     re-query status to confirm tunnel state.
     """
-    if body.get("errors"):
-        logger.warning("IPSec %s GraphQL errors: %s", mutation_name, body["errors"])
-        return VyOSResponse(success=False, error="VyOS reported an error")
-    node = (body.get("data") or {}).get(mutation_name) or {}
-    success = bool(node.get("success"))
-    error = None
-    if not success:
-        errs = node.get("errors") or []
-        error = "; ".join(str(e) for e in errs) if errs else "Reset failed"
-    return VyOSResponse(success=success, error=error)
+    field = op_field(op, op, json.dumps(str(service.config.apikey)), args, op_error=True)
+    data = await _ipsec_graphql(service, "mutation { " + field + " }")
+    if gql_succeeded(data, op):
+        return VyOSResponse(success=True)
+    return VyOSResponse(success=False, error=gql_errors(data, op) or None)
 
 
 @router.get("/status")
@@ -393,15 +402,12 @@ async def get_ipsec_status(request: Request):
     try:
         service = get_session_vyos_service(request)
         key_literal = json.dumps(str(service.config.apikey))
-        mapper = cast(IPSecMapper, CommandMapperRegistry.get_mapper("ipsec", service.get_version() or ""))
-        query = "{ " + " ".join(ipsec_gql_fields(key_literal, mapper)) + " }"
-        body = await _ipsec_graphql(service, query)
-        if body.get("errors"):
-            logger.warning("IPSec status GraphQL errors: %s", body["errors"])
-        status = build_ipsec_status(body.get("data"))
+        query = "{ " + " ".join(ipsec_gql_fields(key_literal, _ipsec_mapper(service))) + " }"
+        data = await _ipsec_graphql(service, query)
+        status = build_ipsec_status(data)
         if status is None:
-            detail = gql_errors(body.get("data"), IPSEC_ALIAS) or "Unable to read IPSec status"
-            raise HTTPException(status_code=502, detail=detail)
+            # Without the router's text the page shows its own.
+            raise HTTPException(status_code=502, detail=gql_errors(data, IPSEC_ALIAS))
         return status
     except HTTPException:
         raise
@@ -416,17 +422,7 @@ async def reset_ipsec_peer(http_request: Request, request: IPSecResetPeerRequest
     await require_write_permission(http_request, FeatureGroup.IPSEC)
     try:
         service = get_session_vyos_service(http_request)
-        key_literal = json.dumps(str(service.config.apikey))
-        peer_literal = json.dumps(request.peer)
-        data = f"key: {key_literal}, peer: {peer_literal}"
-        if request.tunnel is not None:
-            data += f", tunnel: {json.dumps(request.tunnel)}"
-        query = (
-            "mutation { ResetPeerIpsec(data: {" + data + "}) "
-            "{ success errors } }"
-        )
-        body = await _ipsec_graphql(service, query)
-        return _reset_response(body, "ResetPeerIpsec")
+        return await _reset(service, *_ipsec_mapper(service).get_reset_peer_op(request.peer, request.tunnel))
     except HTTPException:
         raise
     except Exception:
@@ -440,13 +436,7 @@ async def reset_ipsec_all_peers(http_request: Request):
     await require_write_permission(http_request, FeatureGroup.IPSEC)
     try:
         service = get_session_vyos_service(http_request)
-        key_literal = json.dumps(str(service.config.apikey))
-        query = (
-            "mutation { ResetAllPeersIpsec(data: {key: " + key_literal + "}) "
-            "{ success errors } }"
-        )
-        body = await _ipsec_graphql(service, query)
-        return _reset_response(body, "ResetAllPeersIpsec")
+        return await _reset(service, *_ipsec_mapper(service).get_reset_all_peers_op())
     except HTTPException:
         raise
     except Exception:
@@ -460,16 +450,7 @@ async def reset_ipsec_remote_access(http_request: Request, request: IPSecResetRe
     await require_write_permission(http_request, FeatureGroup.IPSEC)
     try:
         service = get_session_vyos_service(http_request)
-        key_literal = json.dumps(str(service.config.apikey))
-        data = f"key: {key_literal}"
-        if request.username is not None:
-            data += f", username: {json.dumps(request.username)}"
-        query = (
-            "mutation { ResetRaIpsec(data: {" + data + "}) "
-            "{ success errors } }"
-        )
-        body = await _ipsec_graphql(service, query)
-        return _reset_response(body, "ResetRaIpsec")
+        return await _reset(service, *_ipsec_mapper(service).get_reset_remote_access_op(request.username))
     except HTTPException:
         raise
     except Exception:

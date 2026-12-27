@@ -2,7 +2,7 @@
 
 Parses the structured ``ShowOpenvpn`` GraphQL op (one per mode: server / client /
 site_to_site) into per-tunnel status with connected clients, and builds the
-GraphQL alias fields the dashboard broadcaster folds into its shared query.
+GraphQL alias fields of the query the dashboard broadcaster sends for them.
 
 Note: the op-mode reports ``rx_bytes`` / ``tx_bytes`` as human-formatted strings
 (e.g. "2.8 MB"), not raw integers — so this is connection/status data, not a live
@@ -58,8 +58,9 @@ def openvpn_gql_fields(key_literal: str, mapper: OpenvpnInterfaceMapper) -> List
     ``key_literal`` must be a JSON-encoded API key (``json.dumps(key)``).
     """
     return [
-        op_field(alias, mapper.get_status_op(), key_literal, {"mode": EnumValue(mode)}, op_error=True)
+        op_field(alias, op, key_literal, args, op_error=True)
         for alias, mode, _key in _OPENVPN_MODES
+        for op, args in [mapper.get_status_op(mode)]
     ]
 
 

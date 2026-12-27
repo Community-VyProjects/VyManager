@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -8,18 +8,20 @@ import { Badge } from "@/components/ui/badge";
 import {
   X,
   Lock,
-  RefreshCw,
   ArrowDownToLine,
   ArrowUpFromLine,
   ArrowLeftRight,
   ShieldOff,
 } from "lucide-react";
 import { CardSizeMenu } from "@/components/dashboard/CardSizeMenu";
+import { CardLiveButton } from "@/components/dashboard/CardLiveButton";
 import { CardStreamError } from "@/components/dashboard/CardStreamError";
+import { CardWaiting } from "@/components/dashboard/CardWaiting";
 import { cn, formatBytes } from "@/lib/utils";
-import { IPSecStatus, IPSecTunnelStatus } from "@/lib/api/ipsec";
+import { IPSecTunnelStatus } from "@/lib/api/ipsec";
 import { useDashboardData } from "@/contexts/DashboardDataContext";
 import { useChannelError } from "@/hooks/useChannelError";
+import { useStreamSnapshot } from "@/hooks/useStreamSnapshot";
 
 interface IpsecCardProps {
   onRemove?: () => void;
@@ -139,14 +141,9 @@ function TunnelRow({ tunnel }: { tunnel: IPSecTunnelStatus }) {
 export function IpsecCard({ onRemove, span = 1, onSpanChange, height, onHeightChange }: IpsecCardProps) {
   const t = useTranslations("dashboard");
   const [autoRefresh, setAutoRefresh] = useState(true);
-  const { status: sseStatus, data: sseData } = useDashboardData();
+  const { data: sseData } = useDashboardData();
   const streamError = useChannelError("ipsec-status");
-  // Snapshot the stream so "Paused" freezes the displayed status.
-  const [snapshot, setSnapshot] = useState<IPSecStatus | null>(null);
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- freeze the last SSE snapshot for the paused view
-    if (autoRefresh && sseData.ipsecStatus) setSnapshot(sseData.ipsecStatus);
-  }, [autoRefresh, sseData.ipsecStatus]);
+  const snapshot = useStreamSnapshot(sseData.ipsecStatus, autoRefresh);
 
   const status = snapshot;
   const loading = status === null;
@@ -162,15 +159,7 @@ export function IpsecCard({ onRemove, span = 1, onSpanChange, height, onHeightCh
           <CardTitle className="text-lg font-medium">IPSec</CardTitle>
         </div>
         <div className="flex items-center gap-1.5">
-          <Button
-            variant={autoRefresh ? "default" : "outline"}
-            size="sm"
-            onClick={() => setAutoRefresh((v) => !v)}
-            title={autoRefresh ? t("stream.liveVia", { status: sseStatus }) : t("stream.paused")}
-          >
-            <RefreshCw className={`h-4 w-4 mr-1 ${autoRefresh && sseStatus === "connected" ? "animate-spin" : ""}`} />
-            {autoRefresh ? t("stream.live") : t("stream.paused")}
-          </Button>
+          <CardLiveButton live={autoRefresh} onLiveChange={setAutoRefresh} />
           {onSpanChange && (
             <CardSizeMenu
               span={span}
@@ -199,8 +188,8 @@ export function IpsecCard({ onRemove, span = 1, onSpanChange, height, onHeightCh
       )}
 
       <CardContent className="flex flex-col flex-1 min-h-0 p-0">
-        {loading ? streamError === null && (
-          <div className="px-4 py-6 text-center text-muted-foreground text-sm">{t("stream.loading")}</div>
+        {loading ? (
+          <CardWaiting live={autoRefresh} error={streamError} />
         ) : !hasTunnels ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-sm text-muted-foreground">
             <ShieldOff className="h-8 w-8 opacity-40" />

@@ -95,11 +95,15 @@
     "live": "实时",
     "paused": "已暂停",
     "liveVia": "通过仪表盘数据流实时更新（{status}）",
-    "streaming": "数据流（{status}）",
     "loading": "加载中…",
-    "connecting": "连接中...",
     "noData": "暂无数据",
-    "readFailed": "上次读取此数据失败。"
+    "readFailed": "上次读取此数据失败。",
+    "status": {
+      "connected": "已连接",
+      "connecting": "连接中",
+      "error": "连接中断",
+      "disconnected": "已断开"
+    }
   },
   "severity": {
     "critical": "严重",
@@ -127,7 +131,6 @@
     "title": "硬件传感器",
     "high": "高温 {value}",
     "criticalThreshold": "临界 {value}",
-    "reading": "正在读取传感器...",
     "noSensors": "没有可用的硬件传感器（可能运行在虚拟化环境中）。",
     "noIssues": "无异常",
     "inCritical": "{count} 个严重",
@@ -264,7 +267,6 @@
     "key": "密钥：{value}",
     "disabled": "已禁用",
     "noPeers": "未配置对等体",
-    "noDataPaused": "暂无数据 — 已暂停或尚未收到数据流。",
     "noInterfaces": "未配置 WireGuard 接口。"
   },
   "connectFirstInstance": {

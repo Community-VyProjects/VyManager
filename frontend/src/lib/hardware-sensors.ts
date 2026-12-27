@@ -1,7 +1,7 @@
 import type { HardwareSensor } from "@/lib/api/show";
 
 const CPU_NAME = /coretemp|k10temp|package id|core \d|cpu/i;
-const TEMPERATURE = /^([-+]?\d+(?:\.\d+)?)\s*°C$/;
+const TEMPERATURE = /^([-+]?\d+(?:\.\d+)?)\s*°?C$/;
 
 /** The reading of a temperature in °C; null for another unit and for a sensor that gave none (`N/A`, `FAULT`). */
 export function temperature(value: string): number | null {

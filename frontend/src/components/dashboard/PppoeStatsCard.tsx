@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { CardSizeMenu } from "@/components/dashboard/CardSizeMenu";
 import { pppoeServerService, type PPPoESessionsResponse } from "@/lib/api/pppoe-server";
-import type { ApiError } from "@/lib/types/api";
+import { answeredMessage } from "@/lib/api-error";
 import { PPPoEStatsChart, type PPPoEStatsPoint } from "@/components/service/pppoe-server/PPPoEStatsChart";
 import { useDashboardData } from "@/contexts/DashboardDataContext";
 import { cardPixelHeight, DEFAULT_HEIGHT } from "@/lib/dashboard-layout";
@@ -97,7 +97,7 @@ export function PppoeStatsCard({ onRemove, span = 1, onSpanChange, height, onHei
       const point = pointFromSessions(response, now);
       setPoints((current) => [...current, point].filter((item) => item.timestamp >= now - 120_000).slice(-120));
     } catch (err) {
-      setRefreshOutcome({ ...started, error: (err as ApiError).message || "" });
+      setRefreshOutcome({ ...started, error: answeredMessage(err, "") });
     } finally {
       setLoading(false);
     }
