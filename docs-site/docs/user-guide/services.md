@@ -20,6 +20,6 @@ The Service menu collects the router's service daemons. Each page follows the st
 - **HTTPS** — the router's own management interface and HTTP API: port, listen addresses, allowed clients, TLS versions, certificates, API keys, REST and GraphQL toggles. Careful here: this edits the same API VyManager uses to reach the router.
 - **IPoE Server** — the IPoE access concentrator: interfaces, local MAC-based authentication or RADIUS, IPv4/IPv6 pools, advanced options. The whole server can be deleted in one action.
 - **PPPoE Server** — same layout for PPPoE: interfaces (with VLAN monitoring where supported), local users or RADIUS, pools, PPP options, advanced settings.
-- **LLDP, NDP Proxy, NTP, Router Advert, Salt Minion, SLA, SNMP, SSH, TFTP Server** — one page each for the corresponding VyOS service, same table/dialog pattern.
+- **LLDP, mDNS, NDP Proxy, NTP, Router Advert, Salt Minion, SLA, SNMP, SSH, TFTP Server** — one page each for the corresponding VyOS service, same table/dialog pattern.
 - **Web Proxy** — Squid and squidGuard: proxy and cache settings, authentication (including LDAP), cache peers, listen addresses, and URL filtering with source groups, time periods and filter rules.
 - **Monitoring** (service) — the router's monitoring service configuration; distinct from the live [Monitoring](monitoring) page.
