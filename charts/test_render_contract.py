@@ -212,8 +212,18 @@ def main() -> None:
         "tag beta still rendered IfNotPresent on the migration Job",
     )
 
-    airgap = helm("--set", "frontend.image.pullPolicy=Never", "--set", "backend.image.pullPolicy=Never")
-    require("imagePullPolicy: Never" in section(airgap, "Deployment", "frontend"), "Never must stay an explicit air-gap choice")
+    airgap = helm(
+        "--set", "frontend.image.tag=beta",
+        "--set", "frontend.image.pullPolicy=Never",
+        "--set", "backend.image.tag=beta",
+        "--set", "backend.image.pullPolicy=Never",
+    )
+    for component in ("frontend", "backend"):
+        deployment = section(airgap, "Deployment", component)
+        require(
+            "imagePullPolicy: Never" in deployment and "imagePullPolicy: Always" not in deployment,
+            "Never must stay an explicit air-gap choice",
+        )
 
     with tempfile.NamedTemporaryFile("w", suffix=".yaml") as override:
         override.write(

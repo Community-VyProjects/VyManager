@@ -165,7 +165,7 @@ deploy `v<appVersion>`, the release this chart belongs to, with
 `migrations.image.tag` is set.
 
 To follow the `beta` branch instead, set the tag. A tag that is not a version
-is always pulled:
+is always pulled, unless `pullPolicy` is `Never`:
 
 ```yaml
 frontend:

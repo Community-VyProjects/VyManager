@@ -45,7 +45,7 @@ An empty image tag means the release this chart belongs to. Release images
 are published as v<version>, so Chart.AppVersion gets the v prefix.
 */}}
 {{- define "vymanager.appVersionTag" -}}
-{{- printf "v%s" (trimPrefix "v" .Chart.AppVersion) }}
+{{- printf "v%s" (trimPrefix "v" (required "Chart.yaml appVersion is required" .Chart.AppVersion)) }}
 {{- end }}
 
 {{- define "vymanager.frontendTag" -}}
@@ -71,7 +71,7 @@ are published as v<version>, so Chart.AppVersion gets the v prefix.
 {{- end }}
 
 {{- define "vymanager.pullPolicyFor" -}}
-{{- $tag := required "image tag is required" .tag -}}
+{{- $tag := .tag -}}
 {{- $policy := required "image pullPolicy is required" .policy -}}
 {{- $pinned := regexMatch "^(v|V)?[0-9]+\\.[0-9]+" $tag -}}
 {{- if and (not $pinned) (ne $policy "Never") -}}

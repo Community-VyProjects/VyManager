@@ -59,7 +59,7 @@ frontend:
   image:
     repository: ghcr.io/community-vyprojects/vymanager-frontend
     # Empty means v<Chart.AppVersion>, the release this chart ships with.
-    # A moving tag such as beta is always pulled with pullPolicy Always.
+    # A moving tag such as beta is always pulled, unless pullPolicy is Never.
     tag: ""
     pullPolicy: IfNotPresent
   podAnnotations: {}
@@ -121,7 +121,7 @@ backend:
   image:
     repository: ghcr.io/community-vyprojects/vymanager-backend
     # Empty means v<Chart.AppVersion>, the release this chart ships with.
-    # A moving tag such as beta is always pulled with pullPolicy Always.
+    # A moving tag such as beta is always pulled, unless pullPolicy is Never.
     tag: ""
     pullPolicy: IfNotPresent
   podAnnotations: {}
