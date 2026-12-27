@@ -145,7 +145,7 @@ export function VxlanModal({
 
   const name = form.name;
   const lockedName = lockedIdentity(existing, (i) => i.name, name);
-  // An interface cannot mirror to itself.
+  // An interface cannot be its own source or mirror target.
   const ownName = lockedName.value.trim();
   const notSelf = (iface: { name: string }) => iface.name !== ownName;
 
@@ -319,6 +319,7 @@ export function VxlanModal({
                   id="vxlan-sourceInterface"
                   value={form.source_interface}
                   onValueChange={(source_interface) => update({ source_interface })}
+                  filter={notSelf}
                   noneOption={none}
                   placeholder={tc("selectInterface")}
                 />

@@ -38,6 +38,7 @@ import {
   KEY_RANGE,
   MTU_RANGE,
   NO_DRAFTS,
+  TCLASS_BOUNDS,
   TOS_RANGE,
   TTL_RANGE,
   tunnelControls,
@@ -55,7 +56,7 @@ import {
   valueKey,
 } from "@/lib/api/tunnel-save-ops";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
-import { FLOWLABEL_INHERIT } from "@/lib/validators/flowlabel";
+import { FLOWLABEL_BOUNDS, FLOWLABEL_INHERIT } from "@/lib/validators/flowlabel";
 import type { NumberRange } from "@/lib/validators/number-range";
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
@@ -470,7 +471,7 @@ export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, other
                         none: tc("none"),
                         custom: t("parameters.flowLabelCustom"),
                       }}
-                      placeholder="0x0"
+                      placeholder={tc("rangePlaceholder", FLOWLABEL_BOUNDS)}
                       value={form.parameters_ipv6_flowlabel}
                       onChange={(parameters_ipv6_flowlabel) => update({ parameters_ipv6_flowlabel })}
                       inputClassName="font-mono"
@@ -481,7 +482,7 @@ export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, other
                         id="tunnel-tclass"
                         value={form.parameters_ipv6_tclass}
                         onChange={(e) => update({ parameters_ipv6_tclass: e.target.value })}
-                        placeholder="0x0"
+                        placeholder={tc("rangePlaceholder", TCLASS_BOUNDS)}
                         className="font-mono"
                       />
                     </div>

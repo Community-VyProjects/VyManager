@@ -549,11 +549,11 @@ describe("edit", () => {
     ]);
   });
 
-  it("keeps a description with a pipe whole in the last value part", () => {
+  it("keeps a description with the separator whole in the last value part", () => {
     const f = edit(bare(), (d) => {
-      d.vlan_to_vni = [{ vlan_id: "10", vni: "10", description: "a|b" }];
+      d.vlan_to_vni = [{ vlan_id: "10", vni: "10", description: "a:b" }];
     });
-    assert.deepEqual(vxlanUpdateOps(bare(), f, CAPS15).at(-1), { op: "set_vlan_to_vni_description", value: "10:a|b" });
+    assert.deepEqual(vxlanUpdateOps(bare(), f, CAPS15).at(-1), { op: "set_vlan_to_vni_description", value: "10:a:b" });
   });
 });
 
@@ -1103,6 +1103,15 @@ describe("screen", () => {
       for (const slot of ["{keyword}", "{min}", "{max}"]) assert.equal(text.includes(slot), true, `${locale} ${slot}`);
       assert.equal(/0xfffff/.test(catalog), false, locale);
     }
+  });
+
+  it("filters the interface itself out of the source and mirror pickers, not out of redirect", () => {
+    const picker = (id: string) => modal.split(`id="${id}"`)[1].split("/>")[0];
+    for (const id of ["vxlan-sourceInterface", "vxlan-mirrorIngress", "vxlan-mirrorEgress"]) {
+      assert.equal(picker(id).includes("filter={notSelf}"), true, id);
+    }
+    // Both labs commit a redirect to itself.
+    assert.equal(picker("vxlan-redirect").includes("filter="), false);
   });
 
   it("merges the text typed in every chip list's add box through withDrafts before the check and the emit", () => {

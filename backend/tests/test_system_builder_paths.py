@@ -18,6 +18,7 @@ import inspect
 
 import pytest
 
+from batch_dispatch import internal_builder_methods
 from vyos_builders.system.system_batch_builder import SystemBatchBuilder
 
 ROLLING = "2026.09.23-0027-rolling"
@@ -509,7 +510,7 @@ def test_every_builder_op_has_a_golden_row():
     ops = {
         name
         for name, _ in inspect.getmembers(SystemBatchBuilder, inspect.isfunction)
-        if name.startswith(("set_", "delete_", "create_", "add_")) and name not in ("add_set", "add_delete")
+        if name.startswith(("set_", "delete_", "create_", "add_")) and name not in internal_builder_methods(SystemBatchBuilder)
     }
     assert ops == {case[0] for case in COMMON_CASES + V14_CASES + V15_CASES}
 
@@ -686,7 +687,7 @@ def test_domain_search_is_a_multi_leaf(version):
 OPS = {
     name: function
     for name, function in inspect.getmembers(SystemBatchBuilder, inspect.isfunction)
-    if name.startswith(("set_", "delete_", "create_", "add_")) and name not in ("add_set", "add_delete")
+    if name.startswith(("set_", "delete_", "create_", "add_")) and name not in internal_builder_methods(SystemBatchBuilder)
 }
 
 # The first parameter of every op that writes under a named entry.
