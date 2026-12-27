@@ -71,12 +71,9 @@ export function wwanSubCapabilities(caps: Caps): SubLeafCapabilities | null {
       dhcpv6_no_request_dns: wwanSupports(caps, "dhcpv6_no_request_dns"),
       dhcpv6_no_request_domain_name: wwanSupports(caps, "dhcpv6_no_request_domain_name"),
       ipv6_interface_identifier: wwanSupports(caps, "ipv6_interface_identifier"),
-      ipv6_address_node: true,
-      prefix_delegation: true,
     },
     values: caps.values,
     ranges: caps.ranges,
-    separator: ":",
     addressIpv6Network: wwanSupports(caps, "address_ipv6_network"),
   };
 }
@@ -142,7 +139,7 @@ export function wwanSaveOps(original: WwanInterface | null, form: WwanForm, caps
   const e = new Emitter("", []);
   // Required on the device: set or changed, never deleted.
   if (a.apn && a.apn !== b.apn) e.set("apn", a.apn);
-  subOps(e, b, a, original?.mirror.configured ?? false, true, INTERFACE_RULES);
+  subOps(e, b, a, original?.mirror.configured ?? false, INTERFACE_RULES);
   for (const o of authenticationOps(b, a)) e.ops.push({ op: o.op, args: o.value === undefined ? [] : [o.value] });
   e.flag("connect_on_demand", b.connect_on_demand, a.connect_on_demand);
   return e.ops;

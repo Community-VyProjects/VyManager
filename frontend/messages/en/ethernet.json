@@ -86,7 +86,6 @@
     "ipv4Settings": "IPv4",
     "ipv6Settings": "IPv6",
     "adjustMss": "Adjust MSS",
-    "adjustMssPlaceholder": "{min}–{max} or {keyword}",
     "arpCacheTimeout": "ARP cache timeout",
     "sourceValidation": "Source validation",
     "disableArpFilter": "Disable ARP filter",

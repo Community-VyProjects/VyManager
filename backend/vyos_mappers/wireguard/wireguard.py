@@ -26,6 +26,7 @@ from vyos_builders.value_checks import DESCRIPTION_MAX_LENGTH, choice, padded_nu
 from vyos_builders.value_checks import description as description_value
 
 from ..base import BaseFeatureMapper
+from ..interfaces.ip_ranges import ADJUST_MSS_RANGE, DAD_TRANSMITS_RANGE
 
 BASE = ["interfaces", "wireguard"]
 
@@ -43,19 +44,15 @@ SOURCE_VALIDATION_VALUES = ("strict", "loose", "disable")
 # ``ipv6 accept-dad`` val_help values (both labs; the leaf has no validator).
 ACCEPT_DAD_VALUES = ("0", "1", "2")
 
-# Lab `numeric --range` validators both labs share. ``dad_transmits`` is
-# ``numeric --non-negative``; the kernel sysctl is a signed int, so both labs
-# fail at apply above 2147483647.
+# Lab `numeric --range` validators both labs share.
 RANGES: Dict[str, Dict[str, int]] = {
     "port": {"min": 1, "max": 65535},
     "mtu": {"min": 68, "max": 16000},
     "fwmark": {"min": 0, "max": 4294967295},
-    # val_help says 65535, but that fails at apply on both labs (the nft rule
-    # matches ``maxseg size 65536-65535``), so 65534 is the top a commit reaches.
-    "adjust_mss": {"min": 536, "max": 65534},
+    "adjust_mss": dict(ADJUST_MSS_RANGE),
     "arp_cache_timeout": {"min": 1, "max": 86400},
     "base_reachable_time": {"min": 1, "max": 86400},
-    "dad_transmits": {"min": 0, "max": 2147483647},
+    "dad_transmits": dict(DAD_TRANSMITS_RANGE),
     "peer_port": {"min": 1, "max": 65535},
     "persistent_keepalive": {"min": 1, "max": 65535},
 }

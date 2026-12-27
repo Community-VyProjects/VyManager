@@ -37,6 +37,7 @@ import {
   type QuickSetupInput,
   type WireGuardProblemKey,
 } from "./wireguard-save-ops";
+import { CUSTOM_UNTYPED } from "../keyword-value-mode";
 import {
   wireguardService,
   type PeerBatchGroup,
@@ -537,6 +538,7 @@ describe("vrf, mirror, redirect, ip and ipv6 options", () => {
     assert.deepEqual(check((f) => (f.ipv6.mss = "100")), ipv6Mss);
     assert.deepEqual(check((f) => (f.ipv6.mss = "65535")), ipv6Mss);
     assert.deepEqual(check((f) => (f.ipv6.mss = "clamp")), ipv6Mss);
+    assert.deepEqual(check((f) => (f.ipv6.mss = CUSTOM_UNTYPED)), ipv6Mss);
     assert.equal(check((f) => (f.ipv6.mss = " 65534 ")), null);
     assert.deepEqual(check((f) => (f.ipv6.eui64 = [" 2001:db8::1/64 "])),
       { key: "eui64Invalid", values: { value: "2001:db8::1/64" } });
@@ -728,6 +730,7 @@ describe("interfaceProblem", () => {
     assert.deepEqual(check((f) => (f.mss = "500")), ipMss);
     assert.deepEqual(check((f) => (f.mss = "65535")), ipMss);
     assert.deepEqual(check((f) => (f.mss = "1e3")), ipMss);
+    assert.deepEqual(check((f) => (f.mss = CUSTOM_UNTYPED)), ipMss);
     assert.equal(check((f) => (f.mss = "536")), null);
     assert.equal(check((f) => (f.mss = " clamp-mss-to-pmtu ")), null);
     // A stored value the shared field would refuse does not block an unrelated edit.

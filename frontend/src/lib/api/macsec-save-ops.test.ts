@@ -16,6 +16,7 @@ import {
   type MacsecDraft,
   type MacsecProblemKey,
 } from "./macsec-save-ops";
+import { CUSTOM_UNTYPED } from "../keyword-value-mode";
 import { ADJUST_MSS_RANGE, CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
 import { firstFreeName } from "../free-name";
 import {
@@ -990,7 +991,7 @@ describe("save checks", () => {
       ["ipv6AdjustMssRange", (d: MacsecDraft, v: string) => { d.ipv6.adjust_mss = v; }],
     ] as const;
     for (const [key, set] of families) {
-      for (const bad of ["535", "65535", "clamp", "1e3"]) {
+      for (const bad of ["535", "65535", "clamp", "1e3", CUSTOM_UNTYPED]) {
         const d = structuredClone(validCreate());
         set(d, bad);
         assert.deepEqual(

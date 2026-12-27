@@ -418,10 +418,9 @@ export function VxlanModal({
               <KeywordValueField
                 id="vxlan-ipv6Flowlabel"
                 label={t("modal.advanced.flowLabel")}
-                keyword={FLOWLABEL_INHERIT}
+                keywords={[{ value: FLOWLABEL_INHERIT, label: t("modal.advanced.flowLabelInherit") }]}
                 labels={{
                   none: tc("default"),
-                  keyword: t("modal.advanced.flowLabelInherit"),
                   custom: t("modal.advanced.flowLabelCustom"),
                 }}
                 placeholder={t("modal.advanced.flowLabelPlaceholder")}

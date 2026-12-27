@@ -17,6 +17,7 @@ the version string.
 from typing import Any, Dict, FrozenSet, List, Tuple
 
 from ..base import BaseFeatureMapper
+from .ip_ranges import ADJUST_MSS_RANGE, DAD_TRANSMITS_RANGE
 
 # ``interfaces virtual-ethernet`` tag syntax and the ``peer-name`` value syntax
 # on both labs (node.def validate-value regex).
@@ -99,10 +100,10 @@ class VirtualEthernetInterfaceMapper(BaseFeatureMapper):
             "mtu": {"min": 68, "max": 16000},
             "vlan_id": {"min": 0, "max": 4094},
             "description_bytes": {"min": 0, "max": 255},
-            "adjust_mss": {"min": 536, "max": 65535},
+            "adjust_mss": dict(ADJUST_MSS_RANGE),
             "arp_cache_timeout": {"min": 1, "max": 86400},
             "base_reachable_time": {"min": 1, "max": 86400},
-            "dup_addr_detect_transmits": {"min": 0, "max": 4294967295},
+            "dup_addr_detect_transmits": dict(DAD_TRANSMITS_RANGE),
             "dhcp_default_route_distance": {"min": 1, "max": 255},
             "pd_id": {"min": 0, "max": 4294967295},
             "pd_length": {"min": 32, "max": 64},

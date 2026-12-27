@@ -192,3 +192,12 @@ def test_modal_gates_mac_and_netns_on_capability():
     assert 'const hasNetns = dummySupports(capabilities, "netns")' in text
     assert "version_info" not in text
     assert "is_1_5" not in text
+
+
+@pytest.mark.parametrize("version", ["1.4.3", ROLLING])
+def test_source_validation_values_come_from_the_mapper(monkeypatch, version):
+    """Lab ``allowed:`` of ``ip source-validation`` on both versions."""
+    builder = DummyInterfaceBuilderMixin(version=version)
+    assert builder.get_capabilities()["values"] == {"source_validation": ["strict", "loose", "disable"]}
+    monkeypatch.setattr(DummyInterfaceMapper, "source_validation_values", lambda self: ["loose"])
+    assert builder.get_capabilities()["values"] == {"source_validation": ["loose"]}

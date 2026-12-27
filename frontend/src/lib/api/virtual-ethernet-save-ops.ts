@@ -65,12 +65,9 @@ export function virtualEthernetSubCapabilities(caps: Caps): SubInterfaceCapabili
       dhcpv6_no_request_dns: virtualEthernetSupports(caps, "dhcpv6_no_request_dns"),
       dhcpv6_no_request_domain_name: virtualEthernetSupports(caps, "dhcpv6_no_request_domain_name"),
       ipv6_interface_identifier: virtualEthernetSupports(caps, "ipv6_interface_identifier"),
-      ipv6_address_node: true,
-      prefix_delegation: true,
     },
     values: caps.values,
     ranges: caps.ranges,
-    separator: ":",
     rules: NO_VERIFY_SUB_RULES,
     addressIpv6Network: virtualEthernetSupports(caps, "address_ipv6_network"),
   };
@@ -192,8 +189,8 @@ export function virtualEthernetSaveOps(
     const old = removedPeer(original, a, others);
     if (old) e.del("peer_interface", old);
   }
-  // The level has neither a mirror node nor an `ipv6 address` node.
-  subOps(e, b, a, false, false, NO_VERIFY_SUB_RULES);
+  // The level has no mirror node.
+  subOps(e, b, a, false, NO_VERIFY_SUB_RULES);
   if (a.netns && !b.netns) e.set("netns", a.netns);
   return e.ops;
 }

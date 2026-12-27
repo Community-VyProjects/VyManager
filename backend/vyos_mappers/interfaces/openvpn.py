@@ -14,6 +14,7 @@ The config walk is ``openvpn_config_parse``.
 from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
 from ..base import BaseFeatureMapper
+from .ip_ranges import ADJUST_MSS_RANGE, DAD_TRANSMITS_RANGE
 
 # ``interfaces openvpn`` tag syntax on both labs (node.def validate-value regex).
 OPENVPN_NAME_PATTERN = r"vtun[0-9]+"
@@ -169,10 +170,10 @@ class OpenvpnInterfaceMapper(BaseFeatureMapper):
             "server_mfa_totp_slop": {"min": 1, "max": 65535},
             "server_mfa_totp_step": {"min": 1, "max": 65535},
             "server_push_route_metric": {"min": 0, "max": 4294967295},
-            "adjust_mss": {"min": 536, "max": 65535},
+            "adjust_mss": dict(ADJUST_MSS_RANGE),
             "arp_cache_timeout": {"min": 1, "max": 86400},
             "base_reachable_time": {"min": 1, "max": 86400},
-            "dup_addr_detect_transmits": {"min": 0, "max": 4294967295},
+            "dup_addr_detect_transmits": dict(DAD_TRANSMITS_RANGE),
         }
 
     # ========================================================================

@@ -68,10 +68,10 @@ function caps(v15: boolean): VirtualEthernetCapabilities {
       mtu: r(68, 16000),
       vlan_id: r(0, 4094),
       description_bytes: r(0, 255),
-      adjust_mss: r(536, 65535),
+      adjust_mss: r(536, 65534),
       arp_cache_timeout: r(1, 86400),
       base_reachable_time: r(1, 86400),
-      dup_addr_detect_transmits: r(0, 4294967295),
+      dup_addr_detect_transmits: r(0, 2147483647),
       dhcp_default_route_distance: r(1, 255),
       pd_id: r(0, 4294967295),
       pd_length: r(32, 64),
@@ -528,15 +528,12 @@ describe("the VLANs of a virtual-ethernet interface", () => {
     assert.deepEqual(parents, [{ name: "veth0", description: null, mtu: null, vif: parent.vif, vif_s: parent.vif_s }]);
   });
 
-  it("serves the PD editor, the ipv6 address node delete, the colon separator, the device's flags and its own rules", () => {
+  it("serves the device's flags and its own rules", () => {
     assert.deepEqual(SUB15.supports, {
       dhcpv6_no_request_dns: true,
       dhcpv6_no_request_domain_name: true,
       ipv6_interface_identifier: true,
-      ipv6_address_node: true,
-      prefix_delegation: true,
     });
-    assert.equal(SUB15.separator, ":");
     assert.equal(SUB15.values, CAPS15.values);
     assert.equal(SUB15.ranges, CAPS15.ranges);
     assert.equal(SUB15.addressIpv6Network, true);
@@ -545,8 +542,6 @@ describe("the VLANs of a virtual-ethernet interface", () => {
       dhcpv6_no_request_dns: false,
       dhcpv6_no_request_domain_name: false,
       ipv6_interface_identifier: false,
-      ipv6_address_node: true,
-      prefix_delegation: true,
     });
     for (const sub of [SUB14, SUB15]) assert.equal(sub.rules, NO_VERIFY_SUB_RULES);
     assert.equal(virtualEthernetSubCapabilities(null), null);
@@ -556,7 +551,7 @@ describe("the VLANs of a virtual-ethernet interface", () => {
     it(`drops the ethernet verify rules on a ${level}`, () => {
       const base = editVlan(form(), (f) => { f.vlan_id = id; });
       assert.equal(vlanProblem(level, null, base, SUB15, parents), null);
-      assert.deepEqual(vlanSaveOps(level, null, base, true, SUB15.rules), [op(`set_${tag}`, ...ids)]);
+      assert.deepEqual(vlanSaveOps(level, null, base, SUB15.rules), [op(`set_${tag}`, ...ids)]);
 
       const both = editVlan(base, (f) => {
         f.dhcpv6_options.temporary = true;
@@ -567,7 +562,7 @@ describe("the VLANs of a virtual-ethernet interface", () => {
       // A PD row with no interface is the level's bare node.
       const barePd = editVlan(base, (f) => { f.dhcpv6_options.pd = [{ id: "0", length: "", interfaces: [] }]; });
       assert.equal(vlanProblem(level, null, barePd, SUB15, parents), null);
-      assert.deepEqual(vlanSaveOps(level, null, barePd, true, SUB15.rules), [
+      assert.deepEqual(vlanSaveOps(level, null, barePd, SUB15.rules), [
         op(`set_${tag}`, ...ids),
         op(`set_${tag}_dhcpv6_options_pd`, ...ids, "0"),
       ]);
@@ -580,7 +575,7 @@ describe("the VLANs of a virtual-ethernet interface", () => {
       const self = `veth0.${ids.join(".")}`;
       const mirrored = editVlan(base, (f) => { f.mirror_ingress = self; f.redirect = "eth4"; });
       assert.equal(vlanProblem(level, null, mirrored, SUB15, parents), null);
-      assert.deepEqual(names(vlanSaveOps(level, null, mirrored, true, SUB15.rules)), [
+      assert.deepEqual(names(vlanSaveOps(level, null, mirrored, SUB15.rules)), [
         `set_${tag}`,
         `set_${tag}_mirror_ingress`,
         `set_${tag}_redirect`,
@@ -596,7 +591,7 @@ describe("the VLANs of a virtual-ethernet interface", () => {
     const loaded = vlanForm(stored, { parent: "veth0" });
     const form = editVlan(loaded, (f) => { f.dhcpv6_options.pd[0].interfaces = []; f.mirror_ingress = ""; });
     assert.equal(vlanProblem("vif", stored, form, SUB15, parents), null);
-    assert.deepEqual(vlanSaveOps("vif", stored, form, true, SUB15.rules), [
+    assert.deepEqual(vlanSaveOps("vif", stored, form, SUB15.rules), [
       op("delete_vif_mirror", "10"),
       op("delete_vif_dhcpv6_options_pd_interface", "10", "0", "eth2"),
     ]);

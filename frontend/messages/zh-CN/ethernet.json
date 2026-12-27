@@ -86,7 +86,6 @@
     "ipv4Settings": "IPv4",
     "ipv6Settings": "IPv6",
     "adjustMss": "调整 MSS",
-    "adjustMssPlaceholder": "{min}–{max} 或 {keyword}",
     "arpCacheTimeout": "ARP 缓存超时",
     "sourceValidation": "源地址验证",
     "disableArpFilter": "禁用 ARP 过滤",

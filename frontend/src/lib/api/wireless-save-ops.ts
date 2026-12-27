@@ -83,12 +83,9 @@ export function wirelessSubCapabilities(caps: Caps): SubLeafCapabilities | null 
       dhcpv6_no_request_dns: wirelessSupports(caps, "dhcpv6_no_request_dns"),
       dhcpv6_no_request_domain_name: wirelessSupports(caps, "dhcpv6_no_request_domain_name"),
       ipv6_interface_identifier: wirelessSupports(caps, "ipv6_interface_identifier"),
-      ipv6_address_node: true,
-      prefix_delegation: true,
     },
     values: caps.values,
     ranges: caps.ranges,
-    separator: ":",
     addressIpv6Network: wirelessSupports(caps, "address_ipv6_network"),
   };
 }
@@ -642,7 +639,7 @@ export function wirelessSaveOps(original: WirelessInterface | null, form: Wirele
   e.leaf("hw_id", b.hw_id, a.hw_id);
   e.leaf("country_code", b.country_code, a.country_code);
   e.leaf("bssid", b.bssid, a.bssid);
-  subOps(e, b, a, original?.mirror.configured ?? false, true, MIRROR_ONLY_SUB_RULES);
+  subOps(e, b, a, original?.mirror.configured ?? false, MIRROR_ONLY_SUB_RULES);
   for (const k of AP_FLAGS) e.flag(k, b[k], a[k]);
   for (const k of AP_VALUES) e.leaf(k, b[k], a[k]);
   securityOps(e, b, a);

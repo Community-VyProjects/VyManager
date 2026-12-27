@@ -123,7 +123,7 @@ export function ComprehensiveVLANModal({
     try {
       await service.batchConfigure(
         saved.parent.trim(),
-        vlanSaveOps(level, original, saved, capabilities?.supports.ipv6_address_node === true, capabilities?.rules),
+        vlanSaveOps(level, original, saved, capabilities?.rules),
       );
       onOpenChange(false);
       onSuccess();

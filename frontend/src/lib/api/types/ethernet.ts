@@ -198,8 +198,9 @@ export interface EthernetConfigResponse {
 // Capabilities (GET /vyos/ethernet/capabilities)
 // ============================================================================
 
-/** Leaves only some VyOS versions have; every other leaf exists on both. */
+/** Leaves only some VyOS versions have, and the 1.5 rule for an IPv6 network address; the rest is on both. */
 export type EthernetFeature =
+  | "address_ipv6_network"
   | "interrupt_coalescing"
   | "switchdev"
   | "offload_rx"

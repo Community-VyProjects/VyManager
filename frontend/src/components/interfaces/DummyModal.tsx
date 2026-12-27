@@ -26,7 +26,6 @@ import {
   DESCRIPTION_MAX,
   MTU_RANGE,
   NO_DRAFTS,
-  SOURCE_VALIDATION_VALUES,
   dummyForm,
   dummyProblem,
   dummySupports,
@@ -269,7 +268,7 @@ export function DummyModal({
                 <NamedListSelect
                   id="dummy-sourceValidation"
                   value={form.ip_source_validation}
-                  names={SOURCE_VALIDATION_VALUES}
+                  names={capabilities?.values.source_validation ?? []}
                   onValueChange={(ip_source_validation) => update({ ip_source_validation })}
                 />
               </div>

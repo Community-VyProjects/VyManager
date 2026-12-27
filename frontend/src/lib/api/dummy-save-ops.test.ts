@@ -29,6 +29,7 @@ function caps(v15: boolean): DummyCapabilities {
   return {
     version: v15 ? "1.5" : "1.4",
     features: { address: f(true), address_ipv6_network: f(v15), mac: f(v15), netns: f(v15) },
+    values: { source_validation: ["strict", "loose", "disable"] },
   };
 }
 const CAPS14 = caps(false);
@@ -286,12 +287,15 @@ describe("dummyProblem", () => {
     assert.deepEqual(dummyCreateOps(dummyForm(null), CAPS15), [{ op: "set_interface" }]);
   });
 
-  it("limits the description to DESCRIPTION_MAX characters after trim", () => {
+  it("limits the description to DESCRIPTION_MAX UTF-8 bytes after trim", () => {
     assert.deepEqual(dummyProblem(null, create((f) => (f.description = "x".repeat(DESCRIPTION_MAX + 1))), CAPS15), {
       key: "descriptionTooLong",
       values: { max: DESCRIPTION_MAX },
     });
     assert.equal(key(null, create((f) => (f.description = ` ${"x".repeat(DESCRIPTION_MAX)} `))), null);
+    // 85 CJK characters are 255 bytes; both labs refuse 86.
+    assert.equal(key(null, create((f) => (f.description = "中".repeat(85)))), null);
+    assert.equal(key(null, create((f) => (f.description = "中".repeat(86)))), "descriptionTooLong");
     const loaded = bare();
     assert.equal(
       key(loaded, edit(loaded, (f) => (f.description = "x".repeat(DESCRIPTION_MAX + 1)))),

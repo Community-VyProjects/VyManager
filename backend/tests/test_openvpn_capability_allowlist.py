@@ -230,10 +230,10 @@ def test_lab_defaults_limits_and_ranges_per_version():
         "server_mfa_totp_slop": {"min": 1, "max": 65535},
         "server_mfa_totp_step": {"min": 1, "max": 65535},
         "server_push_route_metric": {"min": 0, "max": 4294967295},
-        "adjust_mss": {"min": 536, "max": 65535},
+        "adjust_mss": {"min": 536, "max": 65534},
         "arp_cache_timeout": {"min": 1, "max": 86400},
         "base_reachable_time": {"min": 1, "max": 86400},
-        "dup_addr_detect_transmits": {"min": 0, "max": 4294967295},
+        "dup_addr_detect_transmits": {"min": 0, "max": 2147483647},
     }
 
 

@@ -64,12 +64,10 @@ export function pseudoEthernetSubCapabilities(caps: Caps): SubInterfaceCapabilit
       dhcpv6_no_request_dns: pseudoEthernetSupports(caps, "dhcpv6_no_request_dns"),
       dhcpv6_no_request_domain_name: pseudoEthernetSupports(caps, "dhcpv6_no_request_domain_name"),
       ipv6_interface_identifier: pseudoEthernetSupports(caps, "ipv6_interface_identifier"),
-      ipv6_address_node: true,
-      prefix_delegation: true,
     },
     values: caps.values,
     ranges: caps.ranges,
-    separator: ":",
+    addressIpv6Network: pseudoEthernetSupports(caps, "address_ipv6_network"),
   };
 }
 
@@ -140,7 +138,7 @@ export function pseudoEthernetSaveOps(
     e.set("source_interface", a.source_interface);
   }
   e.leaf("mode", b.mode, a.mode);
-  subOps(e, b, a, original?.mirror.configured ?? false, true, INTERFACE_RULES);
+  subOps(e, b, a, original?.mirror.configured ?? false, INTERFACE_RULES);
   e.flag("anycast_gateway", b.anycast_gateway, a.anycast_gateway);
   return e.ops;
 }

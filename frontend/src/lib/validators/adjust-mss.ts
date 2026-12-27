@@ -9,10 +9,17 @@ export const CLAMP_MSS_TO_PMTU = "clamp-mss-to-pmtu";
  */
 export const ADJUST_MSS_RANGE: NumberRange = { min: 536, max: 65534 };
 
-/** True for an empty value, the clamp keyword, or a whole number in ADJUST_MSS_RANGE. */
-export function adjustMssValid(value: string): boolean {
+/**
+ * True for an empty value, a keyword, or a whole number in the range. A type whose capabilities
+ * serve the two passes them.
+ */
+export function adjustMssValid(
+  value: string,
+  range: NumberRange = ADJUST_MSS_RANGE,
+  keywords: readonly string[] = [CLAMP_MSS_TO_PMTU],
+): boolean {
   const v = value.trim();
-  return v === CLAMP_MSS_TO_PMTU || inRange(v, ADJUST_MSS_RANGE);
+  return keywords.includes(v) || inRange(v, range);
 }
 
 /**

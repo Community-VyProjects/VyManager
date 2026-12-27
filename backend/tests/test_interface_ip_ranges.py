@@ -1,0 +1,34 @@
+"""Every interface type that serves adjust-mss and DAD bounds serves the ones a commit reaches.
+
+Both labs (1.4.3 and rolling 1.5) pass ``adjust-mss 65535`` and
+``ipv6 dup-addr-detect-transmits 2147483648`` at set and fail them at apply;
+65534 and 2147483647 commit.
+"""
+
+import pytest
+
+from vyos_mappers import CommandMapperRegistry
+
+ROLLING = "2026.09.23-0027-rolling"
+DAD_KEYS = ("dup_addr_detect_transmits", "dad_transmits")
+
+
+def _served(version):
+    """Mapper key -> its ranges, for every registered mapper that serves an adjust-mss range."""
+    found = {}
+    for key, mapper in CommandMapperRegistry.get_all_mappers(version).items():
+        ranges = getattr(mapper, "ranges", None)
+        served = ranges() if callable(ranges) else ranges
+        if isinstance(served, dict) and "adjust_mss" in served:
+            found[key] = served
+    return found
+
+
+@pytest.mark.parametrize("version", ["1.4.3", ROLLING])
+def test_served_bounds_are_the_ones_a_commit_reaches(version):
+    served = _served(version)
+    assert len(served) >= 8, sorted(served)
+    for key, ranges in served.items():
+        assert ranges["adjust_mss"] == {"min": 536, "max": 65534}, key
+        dad = [ranges[name] for name in DAD_KEYS if name in ranges]
+        assert dad == [{"min": 0, "max": 2147483647}], key

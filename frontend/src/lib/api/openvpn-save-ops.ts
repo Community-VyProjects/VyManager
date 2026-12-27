@@ -27,6 +27,7 @@ import {
 } from "./authentication-save-ops";
 import { withPendingValue } from "../multi-value-pending";
 import { firstFreeName } from "../free-name";
+import { adjustMssValid } from "../validators/adjust-mss";
 import { isEui64Prefix } from "../validators/eui64-prefix";
 import { isInterfaceIdentifier } from "../validators/interface-identifier";
 import { ipv4ToNumber, isIPv4Address } from "../validators/ipv4-address";
@@ -1223,6 +1224,8 @@ export type OpenvpnProblemKey = keyof typeof OPENVPN_PROBLEM_TAB;
 export interface OpenvpnProblem {
   key: OpenvpnProblemKey;
   values?: Record<string, string | number>;
+  /** Lists the message names, joined for the locale where it is shown. */
+  lists?: { keywords: readonly string[] };
 }
 
 function problem(key: OpenvpnProblemKey, values?: Record<string, string | number>): OpenvpnProblem {
@@ -1246,9 +1249,10 @@ function rangeProblem(
 
 /** `adjust-mss`: one of the device's keywords, or a number in its range. */
 function adjustMssProblem(value: string, caps: Caps, key: OpenvpnProblemKey): OpenvpnProblem | null {
+  const range = openvpnRange(caps, "adjust_mss");
   const keywords = openvpnValues(caps, "adjust_mss_keywords");
-  if (keywords.includes(value)) return null;
-  return rangeProblem(value, openvpnRange(caps, "adjust_mss"), key, { keywords: keywords.join(", ") });
+  if (!range || adjustMssValid(value, range, keywords)) return null;
+  return { ...problem(key, { min: range.min, max: range.max }), lists: { keywords } };
 }
 
 const isIpv6 = (value: string) => value.includes(":");

@@ -4,8 +4,9 @@ Holds the path methods for the leaves only 1.5 has (lab ``node.def``):
 ``interrupt-coalescing`` (whole tree), ``switchdev``, ``offload rx``, and
 ``dhcpv6-options no-request-dns`` / ``no-request-domain-name`` and
 ``ipv6 address interface-identifier`` on the interface and every vif, vif-s
-and vif-c. The builder already called ``require_node`` before it
-reaches these, so they do not check again.
+and vif-c, and the ``interface-address`` validator on ``address``. The builder
+already called ``require_node`` before it reaches the paths, so they do not
+check again.
 """
 
 from typing import List
@@ -15,6 +16,10 @@ from ..ethernet import EthernetInterfaceMapper
 
 class EthernetMapper_v1_5(EthernetInterfaceMapper):
     """Ethernet interface mapper for VyOS 1.5 and rolling."""
+
+    def address_allows_ipv6_network(self) -> bool:
+        """1.5 validates ``address`` as ``interface-address`` (2001:db8::/64 commits)."""
+        return True
 
     # ========================================================================
     # Interface paths

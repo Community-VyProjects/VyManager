@@ -80,10 +80,10 @@ LAB_VALUES = {
 }
 LAB_RANGES = {
     "description_bytes": {"min": 0, "max": 255},
-    "adjust_mss": {"min": 536, "max": 65535},
+    "adjust_mss": {"min": 536, "max": 65534},
     "arp_cache_timeout": {"min": 1, "max": 86400},
     "base_reachable_time": {"min": 1, "max": 86400},
-    "dup_addr_detect_transmits": {"min": 0, "max": 4294967295},
+    "dup_addr_detect_transmits": {"min": 0, "max": 2147483647},
     "dhcp_default_route_distance": {"min": 1, "max": 255},
     "pd_id": {"min": 0, "max": 4294967295},
     "pd_length": {"min": 32, "max": 64},

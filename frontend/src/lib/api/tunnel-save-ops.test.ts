@@ -29,6 +29,7 @@ import {
   type TunnelProblemKey,
   type TunnelSaveContext,
 } from "./tunnel-save-ops";
+import { CUSTOM_UNTYPED } from "../keyword-value-mode";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import { FLOWLABEL_INHERIT } from "../validators/flowlabel";
 import { tunnelService, type TunnelBatchOperation, type TunnelCapabilities, type TunnelInterface } from "./tunnel";
@@ -732,7 +733,7 @@ describe("tunnelProblem", () => {
 
   it("takes adjust-mss as clamp-mss-to-pmtu or 536-65534 and names the keyword", () => {
     for (const [field, k] of [["ip_adjust_mss", "ipAdjustMssRange"], ["ipv6_adjust_mss", "ipv6AdjustMssRange"]] as const) {
-      for (const bad of ["535", "65535", "clamp", "1.5"]) {
+      for (const bad of ["535", "65535", "clamp", "1.5", CUSTOM_UNTYPED]) {
         assert.deepEqual(
           tunnelProblem(null, newForm((f) => (f[field] = bad)), CAPS15),
           { key: k, values: { min: ADJUST_MSS_RANGE.min, max: ADJUST_MSS_RANGE.max, keyword: CLAMP_MSS_TO_PMTU } },
@@ -754,7 +755,7 @@ describe("tunnelProblem", () => {
     for (const good of ["inherit", "fffff", "0xfffff", "99", "089", "0x0fffff"]) {
       assert.equal(key(null, v6((f) => (f.parameters_ipv6_flowlabel = good))), null, good);
     }
-    for (const bad of ["0x100000", "100000", "INHERIT", "g"]) {
+    for (const bad of ["0x100000", "100000", "INHERIT", "g", CUSTOM_UNTYPED]) {
       assert.deepEqual(
         tunnelProblem(null, v6((f) => (f.parameters_ipv6_flowlabel = bad)), CAPS15),
         { key: "flowlabelInvalid", values: { ...FLOWLABEL_BOUNDS, keyword: FLOWLABEL_INHERIT } },
@@ -770,7 +771,7 @@ describe("tunnelProblem", () => {
       );
     }
     for (const good of ["none", "0", "255"]) assert.equal(key(null, v6((f) => (f.parameters_ipv6_encaplimit = good))), null, good);
-    for (const bad of ["256", "None", "-1"]) {
+    for (const bad of ["256", "None", "-1", CUSTOM_UNTYPED]) {
       assert.deepEqual(
         tunnelProblem(null, v6((f) => (f.parameters_ipv6_encaplimit = bad)), CAPS15),
         { key: "encaplimitInvalid", values: { min: ENCAPLIMIT_RANGE.min, max: ENCAPLIMIT_RANGE.max, keyword: "none" } },
