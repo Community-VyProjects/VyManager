@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { QoSStatsResponse } from "@/lib/api/qos";
+import { useStreamSnapshot } from "@/hooks/useStreamSnapshot";
 
 /** Stable key for a shaper class's sample/rate, scoped to its interface. */
 export const qosSampleKey = (iface: string, cls: string) => `${iface}::${cls}`;
@@ -9,8 +10,9 @@ export const qosSampleKey = (iface: string, cls: string) => `${iface}::${cls}`;
 /** Rate key for a CAKE interface's aggregate bandwidth. */
 export const qosCakeKey = (iface: string) => `cake::${iface}`;
 
-/** Format a bits-per-second value, e.g. 1_500_000 -> "1.5 Mbps". */
-export function formatBitrate(bps: number): string {
+/** Format a bits-per-second value, e.g. 1_500_000 -> "1.5 Mbps"; a dash for one not measured yet. */
+export function formatBitrate(bps: number | undefined): string {
+  if (bps === undefined) return "—";
   if (!isFinite(bps) || bps <= 0) return "0 bps";
   const units = ["bps", "Kbps", "Mbps", "Gbps", "Tbps"];
   let v = bps;
@@ -29,15 +31,16 @@ export function formatBitrate(bps: number): string {
  *
  * `active` gates updates: when false, the last snapshot and rates are frozen
  * (a "pause"), so the card can stop moving without tearing down the stream.
- * Returns the snapshot it last accepted so paused views stay consistent.
+ * Returns the snapshot it last accepted so paused views stay consistent. A key
+ * has no rate until its second sample.
  */
 export function useQoSRates(live: QoSStatsResponse | null, active: boolean) {
-  const [stats, setStats] = useState<QoSStatsResponse | null>(null);
+  const stats = useStreamSnapshot(live, active);
   const [rates, setRates] = useState<Record<string, number>>({});
   const prevRef = useRef<Record<string, { bytes: number; ts: number }>>({});
 
   useEffect(() => {
-    if (!active || !live) return;
+    if (!stats) return;
     const now = Date.now();
     const nextSamples: Record<string, { bytes: number; ts: number }> = {};
     const nextRates: Record<string, number> = {};
@@ -52,16 +55,15 @@ export function useQoSRates(live: QoSStatsResponse | null, active: boolean) {
       nextSamples[key] = { bytes, ts: now };
     };
 
-    for (const iface of live.interfaces) {
+    for (const iface of stats.interfaces) {
       for (const c of iface.classes) sample(qosSampleKey(iface.interface, c.class_name), c.bytes);
     }
-    for (const ck of live.cake ?? []) sample(qosCakeKey(ck.interface), ck.bytes);
+    for (const ck of stats.cake ?? []) sample(qosCakeKey(ck.interface), ck.bytes);
 
     prevRef.current = nextSamples;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- recompute rates when a new live sample arrives
-    setStats(live);
     setRates(nextRates);
-  }, [live, active]);
+  }, [stats]);
 
   return { stats, rates };
 }

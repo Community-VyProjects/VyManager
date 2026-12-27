@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { InterfaceCounter } from "@/lib/api/show";
 import { getInterfaceType, formatBytes } from "@/lib/utils";
+import { interfaceDescription, parseInterfaceName } from "@/lib/interface-description";
 import { useDashboardData } from "@/contexts/DashboardDataContext";
 import { useChannelError } from "@/hooks/useChannelError";
 import { useStreamSnapshot } from "@/hooks/useStreamSnapshot";
@@ -264,30 +265,15 @@ function IfaceRow({ iface, expanded, onToggle, maxRx, maxTx, indent = false }: I
 // Helpers
 // ============================================================================
 
-const parseInterfaceName = (name: string) => {
-  const [parentName, vlanId] = name.split(".");
-  return { parentName, vlanId, isVif: !!vlanId && !isNaN(parseInt(vlanId)) };
-};
-
 /** The counters with each VLAN under its parent interface, and the descriptions of the config. */
 function groupInterfaces(raw: InterfaceCounter[], cfg: EthernetConfigResponse | null): InterfaceWithType[] {
   const all = raw.map((iface) => {
-    const { parentName, vlanId, isVif } = parseInterfaceName(iface.interface);
-    let description: string | undefined;
-
-    const direct = cfg?.interfaces?.find((i) => i.name === iface.interface);
-    if (direct) {
-      description = direct.description ?? undefined;
-    } else if (isVif && parentName) {
-      const parent = cfg?.interfaces?.find((i) => i.name === parentName);
-      const vif = parent?.vif?.find((v) => v.vlan_id === vlanId);
-      description = vif?.description ?? undefined;
-    }
-
+    const { parentName, vlanId } = parseInterfaceName(iface.interface);
+    const isVif = vlanId !== null;
     return {
       ...iface,
       type: getInterfaceType(iface.interface),
-      description,
+      description: interfaceDescription(iface.interface, cfg),
       isVif,
       parentInterface: isVif ? parentName : undefined,
     };
@@ -407,7 +393,9 @@ export function InterfaceStatisticsCard({
     });
 
   const pageCount = Math.ceil(filtered.length / PAGE_SIZE);
-  const paged = filtered.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE);
+  // The live list can shrink below the chosen page.
+  const page = Math.min(currentPage, Math.max(pageCount - 1, 0));
+  const paged = filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
 
   return (
     <Card className="flex flex-col h-full">
@@ -510,21 +498,21 @@ export function InterfaceStatisticsCard({
                   variant="ghost"
                   size="sm"
                   className="h-6 px-2 text-xs"
-                  disabled={currentPage === 0}
-                  onClick={() => setCurrentPage((p) => p - 1)}
+                  disabled={page === 0}
+                  onClick={() => setCurrentPage(page - 1)}
                 >
                   <ChevronLeft className="h-3 w-3 mr-1" />
                   {t("interfaceStatistics.prev")}
                 </Button>
                 <span>
-                  {t("interfaceStatistics.page", { current: currentPage + 1, total: pageCount })}
+                  {t("interfaceStatistics.page", { current: page + 1, total: pageCount })}
                 </span>
                 <Button
                   variant="ghost"
                   size="sm"
                   className="h-6 px-2 text-xs"
-                  disabled={currentPage === pageCount - 1}
-                  onClick={() => setCurrentPage((p) => p + 1)}
+                  disabled={page === pageCount - 1}
+                  onClick={() => setCurrentPage(page + 1)}
                 >
                   {t("interfaceStatistics.next")}
                   <ChevronRight className="h-3 w-3 ml-1" />

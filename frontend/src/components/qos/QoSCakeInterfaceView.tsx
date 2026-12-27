@@ -12,10 +12,10 @@ import { formatBitrate } from "@/hooks/useQoSRates";
  * aggregate live-bandwidth bar, and the per-tin counters table. CAKE is a
  * single qdisc, so its "classes" are diffserv tins rather than config classes.
  */
-export function QoSCakeInterfaceView({ cake, live }: { cake: QoSCakeStats; live: number }) {
+export function QoSCakeInterfaceView({ cake, live }: { cake: QoSCakeStats; live: number | undefined }) {
   const t = useTranslations("qos");
   const cap = cake.bandwidth ?? cake.capacity_estimate ?? 0;
-  const pct = cap > 0 ? Math.min(100, (live / cap) * 100) : 0;
+  const pct = cap > 0 ? Math.min(100, ((live ?? 0) / cap) * 100) : 0;
   const color = pct >= 90 ? "bg-red-500" : pct >= 60 ? "bg-amber-500" : "bg-emerald-500";
 
   return (

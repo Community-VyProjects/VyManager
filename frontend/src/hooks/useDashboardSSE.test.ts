@@ -5,6 +5,7 @@ import { NextIntlClientProvider } from "next-intl";
 import type { DashboardSSEState } from "./useDashboardSSE";
 import common from "../../messages/zh-CN/common.json";
 import dashboard from "../../messages/zh-CN/dashboard.json";
+import qos from "../../messages/zh-CN/qos.json";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost:3000" });
 for (const [name, value] of Object.entries({
@@ -51,6 +52,8 @@ async function renderCard() {
   const { CardStreamError } = await import("@/components/dashboard/CardStreamError");
   const { CardWaiting } = await import("@/components/dashboard/CardWaiting");
   const { CardLiveButton } = await import("@/components/dashboard/CardLiveButton");
+  const { InterfaceStatisticsCard } = await import("@/components/dashboard/InterfaceStatisticsCard");
+  const { QoSStatsCard } = await import("@/components/dashboard/QoSStatsCard");
   const { NetworkSpeedCard } = await import("@/components/dashboard/NetworkSpeedCard");
 
   function Card() {
@@ -69,15 +72,17 @@ async function renderCard() {
 
   const root = createRoot(document.body.appendChild(document.createElement("div")));
   const act = (step: () => void) => React.act(async () => step());
-  const intl = { locale: "zh-CN", timeZone: "UTC", messages: { dashboard, common } } as React.ComponentProps<typeof NextIntlClientProvider>;
+  const intl = { locale: "zh-CN", timeZone: "UTC", messages: { dashboard, common, qos } } as React.ComponentProps<typeof NextIntlClientProvider>;
   await act(() =>
     root.render(
-      React.createElement(NextIntlClientProvider, intl, 
+      React.createElement(NextIntlClientProvider, intl,
         React.createElement(
           DashboardDataProvider,
           null,
           React.createElement(Card),
           React.createElement("div", { id: "speed" }, React.createElement(NetworkSpeedCard, { config: { interface: "eth0" } })),
+          React.createElement("div", { id: "qos" }, React.createElement(QoSStatsCard)),
+          React.createElement("div", { id: "interfaces" }, React.createElement(InterfaceStatisticsCard)),
         ),
       ),
     ),
@@ -91,7 +96,18 @@ describe("the dashboard stream", () => {
   let card: Awaited<ReturnType<typeof renderCard>>;
   const seen = () => JSON.parse(document.getElementById("card")!.dataset.seen!) as Seen;
   const act = (step: () => void) => card.act(step);
-  const text = () => document.getElementById("card")!.textContent ?? "";
+  const shown = (id: string) => document.getElementById(id)!.textContent ?? "";
+  const text = () => shown("card");
+  const speed = () => shown("speed");
+  const buttons = (id: string) => [...document.querySelectorAll<HTMLButtonElement>(`#${id} button`)];
+  const pressIn = (id: string, label: string) =>
+    act(() => buttons(id).find((button) => button.textContent!.includes(label))!.click());
+  const nextSample = () => new Promise((resolve) => setTimeout(resolve, 150));
+  const counters = (names: string[], bytes: number) =>
+    send("interface-counters", {
+      interfaces: names.map((name) => ({ interface: name, rx_bytes: bytes, tx_bytes: bytes })),
+      total: names.length,
+    });
   const send = (name: string, data: unknown) => act(() => FakeEventSource.last.send(name, data));
   const press = () => act(() => document.querySelector("button")!.click());
   const refuse = (channel: string, message: string) => send("error", { channel, message });
@@ -145,23 +161,51 @@ describe("the dashboard stream", () => {
   });
 
   it("shows no speed for an interface before it has one", async () => {
-    const speed = () => document.getElementById("speed")!.textContent ?? "";
-    const counters = (name: string, bytes: number) =>
-      send("interface-counters", { interfaces: [{ interface: name, rx_bytes: bytes, tx_bytes: bytes }], total: 1 });
-    await counters("eth0", 0);
+    await counters(["eth0"], 0);
     assert.ok(speed().includes(dashboard.stream.loading) && !speed().includes("bps"));
-    await new Promise((resolve) => setTimeout(resolve, 150));
-    await counters("eth0", 1000);
+    // The same payload again is no second sample.
+    await nextSample();
+    await pressIn("speed", dashboard.stream.live);
+    await pressIn("speed", dashboard.stream.paused);
+    assert.ok(!speed().includes("bps"));
+    await counters(["eth0"], 1000);
     assert.ok(speed().includes("bps") && !speed().includes(dashboard.stream.loading));
     // The router stopped reporting it.
-    await counters("eth1", 1000);
+    await counters(["eth1"], 1000);
     assert.ok(speed().includes(dashboard.stream.noData) && !speed().includes("bps"));
   });
 
+  it("shows no QoS rate before a class and a CAKE interface have one, and keeps it over a pause", async () => {
+    const stats = (bytes: number) =>
+      send("qos-stats", {
+        applied: true,
+        interfaces: [{ interface: "eth0", policy_name: "P", classes: [{ class_name: "10", bytes, packets: 1, drops: 1500 }] }],
+        cake: [{ interface: "eth1", bytes, drops: 1500, tins: [] }],
+      });
+    const rates = () => shown("qos").match(/[\d.]+ [KMGT]?bps|—/g);
+    await stats(0);
+    assert.deepEqual(rates(), ["—", "—"]);
+    assert.ok(!shown("qos").includes("NaN"));
+    await nextSample();
+    await stats(1_000_000);
+    const measured = rates();
+    assert.ok(measured!.length === 2 && measured!.every((rate) => rate.endsWith("Mbps")), String(measured));
+    await nextSample();
+    await pressIn("qos", dashboard.stream.live);
+    await pressIn("qos", dashboard.stream.paused);
+    assert.deepEqual(rates(), measured);
+  });
+
+  it("goes to the last page when the interfaces of the chosen one are gone", async () => {
+    const names = Array.from({ length: 9 }, (_, index) => `eth${index}`);
+    await counters(names, 1);
+    await pressIn("interfaces", dashboard.interfaceStatistics.next);
+    assert.ok(shown("interfaces").includes("eth8") && !shown("interfaces").includes("eth0"));
+    await counters(names.slice(0, 8), 1);
+    assert.ok(shown("interfaces").includes("eth0"));
+  });
+
   it("says the connection is lost to a card that waits", async () => {
-    const speed = () => document.getElementById("speed")!.textContent ?? "";
-    await send("interface-counters", { interfaces: [{ interface: "eth0", rx_bytes: 0, tx_bytes: 0 }], total: 1 });
-    assert.ok(speed().includes("bps"));
     const waiting = await renderCard();
     await waiting.act(() => FakeEventSource.last.dispatchEvent(new Event("error")));
     const cards = document.querySelectorAll("#card");

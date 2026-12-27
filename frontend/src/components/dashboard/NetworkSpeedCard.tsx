@@ -36,6 +36,8 @@ import { CardWaiting } from "@/components/dashboard/CardWaiting";
 import Link from "next/link";
 import { useDashboardData } from "@/contexts/DashboardDataContext";
 import { useChannelError } from "@/hooks/useChannelError";
+import { useStreamSnapshot } from "@/hooks/useStreamSnapshot";
+import { interfaceDescription } from "@/lib/interface-description";
 import { ethernetService } from "@/lib/api/ethernet";
 import type { EthernetConfigResponse } from "@/lib/api/types/ethernet";
 
@@ -167,6 +169,7 @@ export function NetworkSpeedCard({
   const [autoRefresh, setAutoRefresh] = useState(true);
   const { data: sseData } = useDashboardData();
   const streamError = useChannelError("interface-counters");
+  const counters = useStreamSnapshot(sseData.interfaceCounters, autoRefresh);
   const [ethernetConfig, setEthernetConfig] = useState<EthernetConfigResponse | null>(null);
 
   useEffect(() => {
@@ -182,22 +185,7 @@ export function NetworkSpeedCard({
     sseData.interfaceCounters?.interfaces.map((i) => i.interface) ?? []
   ).sort();
 
-  // Look up a description for an interface name from the ethernet config
-  const getIfaceDescription = (name: string): string | undefined => {
-    const cfg = ethernetConfig;
-    if (!cfg) return undefined;
-    const direct = cfg.interfaces?.find((i) => i.name === name);
-    if (direct?.description) return direct.description;
-    const [parentName, vlanId] = name.split(".");
-    if (vlanId && !isNaN(parseInt(vlanId))) {
-      const parent = cfg.interfaces?.find((i) => i.name === parentName);
-      const vif = parent?.vif?.find((v) => v.vlan_id === vlanId);
-      if (vif?.description) return vif.description;
-    }
-    return undefined;
-  };
-
-  const interfaceDescription = selectedIface ? getIfaceDescription(selectedIface) : undefined;
+  const selectedDescription = selectedIface ? interfaceDescription(selectedIface, ethernetConfig) : undefined;
 
   // Clear history when selected interface changes
   useEffect(() => {
@@ -210,12 +198,12 @@ export function NetworkSpeedCard({
   // Buffer of recent raw speed samples for smoothing
   const rawBufferRef = useRef<{ rx: number; tx: number }[]>([]);
 
-  // Compute speed deltas on each SSE counter update
+  // Compute speed deltas on each new payload; pausing and resuming brings none
   useEffect(() => {
-    if (!autoRefresh || !sseData.interfaceCounters || !selectedIface) return;
+    if (!counters || !selectedIface) return;
 
     const now = Date.now();
-    const iface = sseData.interfaceCounters.interfaces.find(
+    const iface = counters.interfaces.find(
       (i) => i.interface === selectedIface
     );
     if (!iface) return;
@@ -256,7 +244,7 @@ export function NetworkSpeedCard({
       tx_bytes: iface.tx_bytes,
       ts: now,
     };
-  }, [sseData.interfaceCounters, selectedIface, autoRefresh]);
+  }, [counters, selectedIface]);
 
   const latestPoint = history[history.length - 1];
   const currentRx = latestPoint?.rx ?? 0;
@@ -276,8 +264,8 @@ export function NetworkSpeedCard({
   const yMax = Math.max(maxSpeed * 1.1, 10_000);
 
   // A speed takes two samples, and an interface the router does not report has none: neither is 0 bps.
-  const isMissing = sseData.interfaceCounters !== null && !availableInterfaces.includes(selectedIface);
-  const isWaiting = history.length === 0 || (autoRefresh && isMissing);
+  const isMissing = counters !== null && !counters.interfaces.some((i) => i.interface === selectedIface);
+  const isWaiting = history.length === 0 || isMissing;
 
   return (
     <Card className="flex flex-col h-full">
@@ -310,7 +298,7 @@ export function NetworkSpeedCard({
                     <DropdownMenuItem disabled>{t("networkSpeed.noInterfacesAvailable")}</DropdownMenuItem>
                   ) : (
                     availableInterfaces.map((name) => {
-                      const desc = getIfaceDescription(name);
+                      const desc = interfaceDescription(name, ethernetConfig);
                       return (
                         <DropdownMenuItem
                           key={name}
@@ -348,12 +336,12 @@ export function NetworkSpeedCard({
           </div>
 
           {/* Interface description */}
-          {interfaceDescription && (
+          {selectedDescription && (
             <p
               className="text-xs text-muted-foreground truncate pl-7 mt-0.5"
-              title={interfaceDescription}
+              title={selectedDescription}
             >
-              {interfaceDescription}
+              {selectedDescription}
             </p>
           )}
         </div>

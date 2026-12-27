@@ -140,9 +140,9 @@ export function QoSStatsCard({ onRemove, span = 1, onSpanChange, height, onHeigh
 
                   {/* Per-class rows */}
                   {iface.classes.map((c) => {
-                    const live = rates[qosSampleKey(iface.interface, c.class_name)] ?? 0;
+                    const live = rates[qosSampleKey(iface.interface, c.class_name)];
                     const cap = c.ceiling ?? c.bandwidth ?? 0;
-                    const pct = cap > 0 ? Math.min(100, (live / cap) * 100) : 0;
+                    const pct = cap > 0 ? Math.min(100, ((live ?? 0) / cap) * 100) : 0;
                     const color = pct >= 90 ? "bg-red-500" : pct >= 60 ? "bg-amber-500" : "bg-emerald-500";
                     return (
                       <div
@@ -190,7 +190,7 @@ export function QoSStatsCard({ onRemove, span = 1, onSpanChange, height, onHeigh
             {/* CAKE interfaces */}
             {shownCake.map((ck) => (
               <div key={`cake-${ck.interface}`} className="border-b last:border-0 p-3">
-                <QoSCakeInterfaceView cake={ck} live={rates[qosCakeKey(ck.interface)] ?? 0} />
+                <QoSCakeInterfaceView cake={ck} live={rates[qosCakeKey(ck.interface)]} />
               </div>
             ))}
           </div>
