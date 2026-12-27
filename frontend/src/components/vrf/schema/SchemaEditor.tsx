@@ -23,6 +23,7 @@ import { vrfService } from "@/lib/api/vrf";
 import {
   buildSchemaOps,
   initialSchemaValue,
+  schemaCreateOps,
   schemaFieldKey,
   schemaNumberProblem,
   schemaValuesWithDrafts,
@@ -42,6 +43,8 @@ interface SchemaEditorProps {
   rawConfig: SchemaRaw;
   /** Extra path args inserted between the VRF name and the value (e.g. a neighbor). */
   contextArgs?: string[];
+  /** Set for an entity the device does not have yet: the save creates it first. */
+  createOp?: string;
   canWrite: boolean;
   onSaved: () => void;
   /** Message scope for field labels: the protocol (e.g. "dhcp") or an entity group scope. */
@@ -56,6 +59,7 @@ export function SchemaEditor({
   sections,
   rawConfig,
   contextArgs = [],
+  createOp,
   canWrite,
   onSaved,
   scope,
@@ -97,7 +101,10 @@ export function SchemaEditor({
       setError(tc("wholeNumber", { field: st.field(scope, badNumber) }));
       return;
     }
-    const ops = buildSchemaOps(allFields, prefix, initial, schemaValuesWithDrafts(allFields, values, pending));
+    const ops = [
+      ...schemaCreateOps(createOp, prefix),
+      ...buildSchemaOps(allFields, prefix, initial, schemaValuesWithDrafts(allFields, values, pending)),
+    ];
     if (ops.length === 0) {
       onOpenChange(false);
       return;

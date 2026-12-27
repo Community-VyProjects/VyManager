@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import * as dhcpEntities from "@/components/vrf/schema/dhcpEntities";
 import * as dhcpv6Entities from "@/components/vrf/schema/dhcpv6Entities";
@@ -7,6 +8,7 @@ import type { EntityGroupSpec, FieldSpec, SectionSpec } from "@/components/vrf/s
 import {
   buildSchemaOps,
   initialSchemaValue,
+  schemaCreateOps,
   schemaFieldKey,
   schemaNumberProblem,
   schemaValuesWithDrafts,
@@ -53,6 +55,17 @@ describe("VRF schema number fields", () => {
     const stored = (value: string) => ({ option: { "time-offset": value } });
     assert.deepEqual(save([offset], stored("-18000"), { [schemaFieldKey(offset)]: "-018000" }, ["BLUE", "LAN"]), []);
     assert.deepEqual(save([offset], stored("0"), { [schemaFieldKey(offset)]: "-00" }, ["BLUE", "LAN"]), []);
+  });
+});
+
+describe("VRF schema entity create", () => {
+  it("creates an entity saved with no field filled, and nothing for a loaded one", () => {
+    assert.deepEqual(schemaCreateOps("vrf_dhcp_subnet", SUBNET_ID), [
+      { op: "set_vrf_dhcp_subnet", value: "BLUE,LAN,10.0.0.0/24" },
+    ]);
+    assert.deepEqual(schemaCreateOps(undefined, SUBNET_ID), []);
+    const editor = readFileSync(new URL("../../components/vrf/schema/EntityListEditor.tsx", import.meta.url), "utf8");
+    assert.match(editor, /createOp=\{editId in entities \? undefined : group\.createOp\}/);
   });
 });
 

@@ -197,3 +197,21 @@ def test_no_packed_value_raises_anything_but_a_value_error(version):
                 _run(version, op, ",".join(["T-V", *["1"] * (count - 1)]))
             except ValueError:
                 continue  # the batch route answers 400
+
+
+@pytest.mark.parametrize("op, value, tail", [
+    ("vrf_dhcp_shared_network", "LAN", []),
+    ("vrf_dhcp_subnet", "LAN,10.0.0.0/24", ["10.0.0.0/24"]),
+    ("vrf_dhcp_subnet_range", "LAN,10.0.0.0/24,R1", ["R1"]),
+    ("vrf_dhcp_static_mapping", "LAN,10.0.0.0/24,HOST", ["HOST"]),
+    ("vrf_dhcp_client_class", "CLASS", ["CLASS"]),
+    ("vrf_dhcpv6_shared_network", "LAN", []),
+    ("vrf_dhcpv6_subnet", "LAN,2001:db8::/64", ["2001:db8::/64"]),
+    ("vrf_dhcpv6_subnet_range", "LAN,2001:db8::/64,R1", ["R1"]),
+    ("vrf_dhcpv6_subnet_static_mapping", "LAN,2001:db8::/64,HOST", ["HOST"]),
+    ("vrf_dhcpv6_subnet_pd_prefix", "LAN,2001:db8::/64,2001:db8:1::", ["2001:db8:1::"]),
+])  # fmt: skip
+def test_every_dhcp_entity_the_vrf_tab_adds_can_be_created_alone(op, value, tail):
+    paths = _run("1.5", f"set_{op}", f"T-V,{value}")
+    assert len(paths) == 1 and paths[0][:4] == ["vrf", "name", "T-V", "service"]
+    assert paths[0][-1:] == (tail or ["LAN"])

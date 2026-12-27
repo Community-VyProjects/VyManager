@@ -97,6 +97,14 @@ function unchanged(f: SchemaField, cur: SchemaValue | undefined, orig: SchemaVal
 }
 
 /**
+ * The op that creates an entity the device does not have yet (`target` ends in its id), so one saved
+ * with no field filled is created too; none for a loaded entity.
+ */
+export function schemaCreateOps(createOp: string | undefined, target: string[]): VrfBatchOperation[] {
+  return createOp ? [{ op: `set_${createOp}`, value: target.join(",") }] : [];
+}
+
+/**
  * Batch ops for every field whose value differs from the loaded one. Deletes
  * come first: a clear-all list delete removes the whole leaf, and running it
  * after the re-adds would remove the values just set.

@@ -130,7 +130,7 @@ export function EntityListEditor({
     const id = newId.trim();
     if (!id) return;
     setNewId("");
-    setEditId(id); // saving the editor's fields creates the entity
+    setEditId(id); // the editor's save creates the entity
   };
 
   return (
@@ -208,6 +208,7 @@ export function EntityListEditor({
           scope={groupScope(group)}
           rawConfig={entities[editId]}
           contextArgs={[...contextArgs, editId]}
+          createOp={editId in entities ? undefined : group.createOp}
           canWrite={canWrite}
           onSaved={onRefresh}
         />
