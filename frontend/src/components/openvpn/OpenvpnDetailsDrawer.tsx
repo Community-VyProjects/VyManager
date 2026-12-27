@@ -75,6 +75,7 @@ export function OpenvpnDetailsDrawer({ open, onOpenChange, interfaceData }: Open
   const tc = useTranslations("common");
   // The IP and mirror leaves are the ones every interface type has, under the names its dialog shows.
   const te = useTranslations("ethernet");
+  const ti = useTranslations("interfaces");
   const modeLabel = useOpenvpnModeLabel();
   if (!interfaceData) return null;
   const i = interfaceData;
@@ -84,7 +85,7 @@ export function OpenvpnDetailsDrawer({ open, onOpenChange, interfaceData }: Open
   const server = i.server;
   const rows = (pairs: [string, ReactNode][]) => pairs.filter(([, value]) => isSet(value));
   const ipv4 = rows([
-    [te("fields.adjustMss"), i.ip.adjust_mss],
+    [ti("adjustMss.label"), i.ip.adjust_mss],
     [te("fields.arpCacheTimeout"), i.ip.arp_cache_timeout],
     [te("fields.sourceValidation"), i.ip.source_validation],
     [te("fields.disableArpFilter"), on(i.ip.disable_arp_filter)],
@@ -99,7 +100,7 @@ export function OpenvpnDetailsDrawer({ open, onOpenChange, interfaceData }: Open
   const ipv6 = rows([
     [te("fields.eui64Prefixes"), list(i.ipv6.address_eui64)],
     [te("fields.interfaceIdentifier"), i.ipv6.address_interface_identifier],
-    [te("fields.adjustMss"), i.ipv6.adjust_mss],
+    [ti("adjustMss.label"), i.ipv6.adjust_mss],
     [te("fields.acceptDad"), i.ipv6.accept_dad],
     [te("fields.baseReachableTime"), i.ipv6.base_reachable_time],
     [te("fields.dadTransmits"), i.ipv6.dup_addr_detect_transmits],

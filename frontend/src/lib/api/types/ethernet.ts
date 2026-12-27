@@ -287,7 +287,7 @@ export interface TransceiverStatus {
 
 /**
  * One builder op with the arguments that follow `interface` in its signature.
- * Each service packs `args` into the wire `value` with its own separator.
+ * `wireOperations` packs `args` into the wire `value`.
  */
 export interface EthernetOp {
   op: string;

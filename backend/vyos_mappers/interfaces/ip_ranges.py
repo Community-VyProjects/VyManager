@@ -1,6 +1,6 @@
 """Bounds of the ``ip`` / ``ipv6`` leaves whose top fails only at apply.
 
-Every interface type has these leaves with the same validators, and the shared
+The interface types that have these leaves share their validators, and the
 interface code of both labs (1.4 and 1.5) refuses the end of what they accept,
 so the range a commit reaches is narrower than ``val_help``.
 """

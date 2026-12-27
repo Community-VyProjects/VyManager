@@ -98,7 +98,10 @@ class PseudoEthernetInterfaceMapper(BaseFeatureMapper):
         return {"mode": "private"}
 
     def ranges(self) -> Dict[str, Dict[str, int]]:
-        """Numeric bounds from the lab validators (identical on 1.4 and 1.5)."""
+        """Numeric bounds from the lab validators (identical on 1.4 and 1.5).
+
+        ``ip_ranges`` bounds the two leaves whose top fails only at apply.
+        """
         return {
             "mtu": {"min": 68, "max": 16000},
             "vlan_id": {"min": 0, "max": 4094},

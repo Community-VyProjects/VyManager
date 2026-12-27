@@ -115,6 +115,7 @@ class BondingInterfaceMapper(BaseFeatureMapper):
     def ranges(self) -> Dict[str, Dict[str, int]]:
         """Numeric bounds from the lab validators (identical on 1.4 and 1.5).
 
+        ``ip_ranges`` bounds the two leaves whose top fails only at apply.
         ``mii-mon-interval`` accepts 0 (off) or 50-1000: both pieces are here.
         ``evpn es-id`` is this number or a 10-byte ``xx:..:xx`` id.
         """

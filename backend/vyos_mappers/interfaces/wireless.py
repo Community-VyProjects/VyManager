@@ -185,6 +185,7 @@ class WirelessInterfaceMapper(BaseFeatureMapper):
     def ranges(self) -> Dict[str, Dict[str, int]]:
         """Numeric bounds from the lab validators.
 
+        ``ip_ranges`` bounds the two leaves whose top fails only at apply.
         ``wpa_passphrase`` is the WPA-Personal length both versions enforce
         (1.4 at set time, 1.5 at commit). The 1.5 subclass adds the
         WPA-Enterprise length it takes beside ``security wpa username``.

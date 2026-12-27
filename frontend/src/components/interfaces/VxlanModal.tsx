@@ -452,114 +452,118 @@ export function VxlanModal({
 
           {/* IP Settings Tab */}
           <TabsContent value="ip" className="space-y-4 mt-4">
-            <h4 className="text-sm font-medium">{t("modal.ip.ipv4Settings")}</h4>
-            <div className="grid grid-cols-2 gap-4">
-              <AdjustMssField
-                id="vxlan-ipAdjustMss"
-                value={form.ip.adjust_mss}
-                onChange={(adjust_mss) => updateIp({ adjust_mss })}
-                compact
-              />
-              {numberField(
-                "vxlan-ipArpCacheTimeout",
-                t("modal.ip.arpCacheTimeout"),
-                form.ip.arp_cache_timeout,
-                (arp_cache_timeout) => updateIp({ arp_cache_timeout }),
-                ARP_CACHE_TIMEOUT_RANGE,
-              )}
-              <div className="space-y-2">
-                <Label htmlFor="vxlan-ipSourceValidation" className="text-xs">{t("modal.ip.sourceValidation")}</Label>
-                <NamedListSelect
-                  id="vxlan-ipSourceValidation"
-                  value={form.ip.source_validation}
-                  names={vxlanValues(capabilities, "source_validation")}
-                  labels={sourceValidationLabels}
-                  onValueChange={(source_validation) => updateIp({ source_validation })}
+            <div role="group" aria-labelledby="vxlan-ipv4-title" className="space-y-4">
+              <h4 id="vxlan-ipv4-title" className="text-sm font-medium">{t("modal.ip.ipv4Settings")}</h4>
+              <div className="grid grid-cols-2 gap-4">
+                <AdjustMssField
+                  id="vxlan-ipAdjustMss"
+                  value={form.ip.adjust_mss}
+                  onChange={(adjust_mss) => updateIp({ adjust_mss })}
+                  compact
                 />
+                {numberField(
+                  "vxlan-ipArpCacheTimeout",
+                  t("modal.ip.arpCacheTimeout"),
+                  form.ip.arp_cache_timeout,
+                  (arp_cache_timeout) => updateIp({ arp_cache_timeout }),
+                  ARP_CACHE_TIMEOUT_RANGE,
+                )}
+                <div className="space-y-2">
+                  <Label htmlFor="vxlan-ipSourceValidation" className="text-xs">{t("modal.ip.sourceValidation")}</Label>
+                  <NamedListSelect
+                    id="vxlan-ipSourceValidation"
+                    value={form.ip.source_validation}
+                    names={vxlanValues(capabilities, "source_validation")}
+                    labels={sourceValidationLabels}
+                    onValueChange={(source_validation) => updateIp({ source_validation })}
+                  />
+                </div>
               </div>
-            </div>
-            <div className="grid grid-cols-2 gap-x-4 gap-y-2">
-              {checkField("vxlan-ipDisableArpFilter", t("modal.ip.disableArpFilter"), form.ip.disable_arp_filter, (disable_arp_filter) => updateIp({ disable_arp_filter }))}
-              {checkField("vxlan-ipDisableForwarding", t("modal.ip.disableForwarding"), form.ip.disable_forwarding, (disable_forwarding) => updateIp({ disable_forwarding }))}
-              {checkField("vxlan-ipEnableArpAccept", t("modal.ip.enableArpAccept"), form.ip.enable_arp_accept, (enable_arp_accept) => updateIp({ enable_arp_accept }))}
-              {checkField("vxlan-ipEnableArpAnnounce", t("modal.ip.enableArpAnnounce"), form.ip.enable_arp_announce, (enable_arp_announce) => updateIp({ enable_arp_announce }))}
-              {checkField("vxlan-ipEnableArpIgnore", t("modal.ip.enableArpIgnore"), form.ip.enable_arp_ignore, (enable_arp_ignore) => updateIp({ enable_arp_ignore }))}
-              {checkField("vxlan-ipEnableDirectedBroadcast", t("modal.ip.enableDirectedBroadcast"), form.ip.enable_directed_broadcast, (enable_directed_broadcast) => updateIp({ enable_directed_broadcast }))}
-              {checkField("vxlan-ipEnableProxyArp", t("modal.ip.enableProxyArp"), form.ip.enable_proxy_arp, (enable_proxy_arp) => updateIp({ enable_proxy_arp }))}
-              {checkField("vxlan-ipProxyArpPvlan", t("modal.ip.proxyArpPvlan"), form.ip.proxy_arp_pvlan, (proxy_arp_pvlan) => updateIp({ proxy_arp_pvlan }))}
+              <div className="grid grid-cols-2 gap-x-4 gap-y-2">
+                {checkField("vxlan-ipDisableArpFilter", t("modal.ip.disableArpFilter"), form.ip.disable_arp_filter, (disable_arp_filter) => updateIp({ disable_arp_filter }))}
+                {checkField("vxlan-ipDisableForwarding", t("modal.ip.disableForwarding"), form.ip.disable_forwarding, (disable_forwarding) => updateIp({ disable_forwarding }))}
+                {checkField("vxlan-ipEnableArpAccept", t("modal.ip.enableArpAccept"), form.ip.enable_arp_accept, (enable_arp_accept) => updateIp({ enable_arp_accept }))}
+                {checkField("vxlan-ipEnableArpAnnounce", t("modal.ip.enableArpAnnounce"), form.ip.enable_arp_announce, (enable_arp_announce) => updateIp({ enable_arp_announce }))}
+                {checkField("vxlan-ipEnableArpIgnore", t("modal.ip.enableArpIgnore"), form.ip.enable_arp_ignore, (enable_arp_ignore) => updateIp({ enable_arp_ignore }))}
+                {checkField("vxlan-ipEnableDirectedBroadcast", t("modal.ip.enableDirectedBroadcast"), form.ip.enable_directed_broadcast, (enable_directed_broadcast) => updateIp({ enable_directed_broadcast }))}
+                {checkField("vxlan-ipEnableProxyArp", t("modal.ip.enableProxyArp"), form.ip.enable_proxy_arp, (enable_proxy_arp) => updateIp({ enable_proxy_arp }))}
+                {checkField("vxlan-ipProxyArpPvlan", t("modal.ip.proxyArpPvlan"), form.ip.proxy_arp_pvlan, (proxy_arp_pvlan) => updateIp({ proxy_arp_pvlan }))}
+              </div>
             </div>
 
             <Separator />
 
-            <h4 className="text-sm font-medium">{t("modal.ip.ipv6Settings")}</h4>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="vxlan-ipv6AcceptDad" className="text-xs">{t("modal.ip.acceptDad")}</Label>
-                <NamedListSelect
-                  id="vxlan-ipv6AcceptDad"
-                  value={form.ipv6.accept_dad}
-                  names={vxlanValues(capabilities, "ipv6_accept_dad")}
-                  labels={acceptDadLabels}
-                  noneLabel={tc("default")}
-                  onValueChange={(accept_dad) => updateIpv6({ accept_dad })}
-                />
-              </div>
-              {numberField(
-                "vxlan-ipv6DupAddrDetect",
-                t("modal.ip.dadTransmits"),
-                form.ipv6.dup_addr_detect_transmits,
-                (dup_addr_detect_transmits) => updateIpv6({ dup_addr_detect_transmits }),
-                DAD_TRANSMITS_RANGE,
-              )}
-              {hasInterfaceIdentifier && (
+            <div role="group" aria-labelledby="vxlan-ipv6-title" className="space-y-4">
+              <h4 id="vxlan-ipv6-title" className="text-sm font-medium">{t("modal.ip.ipv6Settings")}</h4>
+              <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <Label htmlFor="vxlan-ipv6InterfaceIdentifier" className="text-xs">{t("modal.ip.interfaceIdentifier")}</Label>
-                  <Input
-                    id="vxlan-ipv6InterfaceIdentifier"
-                    value={form.ipv6.address_interface_identifier}
-                    onChange={(e) => updateIpv6({ address_interface_identifier: e.target.value })}
-                    placeholder="::1"
-                    className="h-8 text-sm font-mono"
+                  <Label htmlFor="vxlan-ipv6AcceptDad" className="text-xs">{t("modal.ip.acceptDad")}</Label>
+                  <NamedListSelect
+                    id="vxlan-ipv6AcceptDad"
+                    value={form.ipv6.accept_dad}
+                    names={vxlanValues(capabilities, "ipv6_accept_dad")}
+                    labels={acceptDadLabels}
+                    noneLabel={tc("default")}
+                    onValueChange={(accept_dad) => updateIpv6({ accept_dad })}
                   />
                 </div>
-              )}
-              <AdjustMssField
-                id="vxlan-ipv6AdjustMss"
-                value={form.ipv6.adjust_mss}
-                onChange={(adjust_mss) => updateIpv6({ adjust_mss })}
-                compact
-              />
-              {numberField(
-                "vxlan-ipv6BaseReachableTime",
-                t("modal.ip.baseReachableTime"),
-                form.ipv6.base_reachable_time,
-                (base_reachable_time) => updateIpv6({ base_reachable_time }),
-                BASE_REACHABLE_TIME_RANGE,
-              )}
-              <div className="space-y-2">
-                <Label htmlFor="vxlan-ipv6SourceValidation" className="text-xs">{t("modal.ip.sourceValidation")}</Label>
-                <NamedListSelect
-                  id="vxlan-ipv6SourceValidation"
-                  value={form.ipv6.source_validation}
-                  names={vxlanValues(capabilities, "source_validation")}
-                  labels={sourceValidationLabels}
-                  onValueChange={(source_validation) => updateIpv6({ source_validation })}
+                {numberField(
+                  "vxlan-ipv6DupAddrDetect",
+                  t("modal.ip.dadTransmits"),
+                  form.ipv6.dup_addr_detect_transmits,
+                  (dup_addr_detect_transmits) => updateIpv6({ dup_addr_detect_transmits }),
+                  DAD_TRANSMITS_RANGE,
+                )}
+                {hasInterfaceIdentifier && (
+                  <div className="space-y-2">
+                    <Label htmlFor="vxlan-ipv6InterfaceIdentifier" className="text-xs">{t("modal.ip.interfaceIdentifier")}</Label>
+                    <Input
+                      id="vxlan-ipv6InterfaceIdentifier"
+                      value={form.ipv6.address_interface_identifier}
+                      onChange={(e) => updateIpv6({ address_interface_identifier: e.target.value })}
+                      placeholder="::1"
+                      className="h-8 text-sm font-mono"
+                    />
+                  </div>
+                )}
+                <AdjustMssField
+                  id="vxlan-ipv6AdjustMss"
+                  value={form.ipv6.adjust_mss}
+                  onChange={(adjust_mss) => updateIpv6({ adjust_mss })}
+                  compact
                 />
+                {numberField(
+                  "vxlan-ipv6BaseReachableTime",
+                  t("modal.ip.baseReachableTime"),
+                  form.ipv6.base_reachable_time,
+                  (base_reachable_time) => updateIpv6({ base_reachable_time }),
+                  BASE_REACHABLE_TIME_RANGE,
+                )}
+                <div className="space-y-2">
+                  <Label htmlFor="vxlan-ipv6SourceValidation" className="text-xs">{t("modal.ip.sourceValidation")}</Label>
+                  <NamedListSelect
+                    id="vxlan-ipv6SourceValidation"
+                    value={form.ipv6.source_validation}
+                    names={vxlanValues(capabilities, "source_validation")}
+                    labels={sourceValidationLabels}
+                    onValueChange={(source_validation) => updateIpv6({ source_validation })}
+                  />
+                </div>
               </div>
-            </div>
-            <MultiValueInput
-              id="vxlan-eui64"
-              label={t("modal.ip.eui64Prefix")}
-              values={form.ipv6.address_eui64}
-              onChange={(address_eui64) => updateIpv6({ address_eui64 })}
-              draft={drafts.ipv6_address_eui64}
-              onDraftChange={(ipv6_address_eui64) => setDrafts((d) => ({ ...d, ipv6_address_eui64 }))}
-              placeholder="2001:db8::/64"
-            />
-            <div className="grid grid-cols-2 gap-x-4 gap-y-2">
-              {checkField("vxlan-ipv6AddressAutoconf", t("modal.ip.addressAutoconf"), form.ipv6.address_autoconf, (address_autoconf) => updateIpv6({ address_autoconf }))}
-              {checkField("vxlan-ipv6NoDefaultLinkLocal", t("modal.ip.noDefaultLinkLocal"), form.ipv6.address_no_default_link_local, (address_no_default_link_local) => updateIpv6({ address_no_default_link_local }))}
-              {checkField("vxlan-ipv6DisableForwarding", t("modal.ip.disableForwarding"), form.ipv6.disable_forwarding, (disable_forwarding) => updateIpv6({ disable_forwarding }))}
+              <MultiValueInput
+                id="vxlan-eui64"
+                label={t("modal.ip.eui64Prefix")}
+                values={form.ipv6.address_eui64}
+                onChange={(address_eui64) => updateIpv6({ address_eui64 })}
+                draft={drafts.ipv6_address_eui64}
+                onDraftChange={(ipv6_address_eui64) => setDrafts((d) => ({ ...d, ipv6_address_eui64 }))}
+                placeholder="2001:db8::/64"
+              />
+              <div className="grid grid-cols-2 gap-x-4 gap-y-2">
+                {checkField("vxlan-ipv6AddressAutoconf", t("modal.ip.addressAutoconf"), form.ipv6.address_autoconf, (address_autoconf) => updateIpv6({ address_autoconf }))}
+                {checkField("vxlan-ipv6NoDefaultLinkLocal", t("modal.ip.noDefaultLinkLocal"), form.ipv6.address_no_default_link_local, (address_no_default_link_local) => updateIpv6({ address_no_default_link_local }))}
+                {checkField("vxlan-ipv6DisableForwarding", t("modal.ip.disableForwarding"), form.ipv6.disable_forwarding, (disable_forwarding) => updateIpv6({ disable_forwarding }))}
+              </div>
             </div>
           </TabsContent>
 

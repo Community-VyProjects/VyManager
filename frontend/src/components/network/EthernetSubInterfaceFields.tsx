@@ -43,10 +43,10 @@ import {
 } from "@/lib/api/ethernet-save-ops";
 
 /** The message values of a problem's lists, each joined the way the locale writes a list. */
-export function useProblemLists(): (lists: EthernetProblem["lists"]) => Record<string, string> {
+export function useProblemLists(): (lists: Record<string, readonly string[]> | undefined) => Record<string, string> {
   const locale = useLocale();
   const format = new Intl.ListFormat(locale, { type: "conjunction", style: "narrow" });
-  return (lists): Record<string, string> => (lists ? { keywords: format.format(lists.keywords) } : {});
+  return (lists) => Object.fromEntries(Object.entries(lists ?? {}).map(([name, values]) => [name, format.format(values)]));
 }
 
 /** The text of a save problem, with `{field}` filled for the shared range line. */

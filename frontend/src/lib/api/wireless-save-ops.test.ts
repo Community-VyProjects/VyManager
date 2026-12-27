@@ -1086,7 +1086,7 @@ describe("the capabilities tree", () => {
       area: "capabilities",
       key: "stbcRxInvalid",
       section: "ht",
-      values: { digits: "1, 2, 3" },
+      lists: { digits: ["1", "2", "3"] },
     });
     assert.equal(key(of((f) => { f.capabilities.vht.stbc_rx = "5"; })), "stbcRxInvalid");
     assert.equal(of((f) => { f.capabilities.vht.stbc_rx = "4"; }), null);

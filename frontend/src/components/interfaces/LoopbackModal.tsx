@@ -14,13 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Textarea } from "@/components/ui/textarea";
 import { Repeat, Loader2 } from "lucide-react";
 import { loopbackService, type LoopbackInterface, type LoopbackCapabilities } from "@/lib/api/loopback";
@@ -40,6 +34,7 @@ export function LoopbackModal({
   open,
   onOpenChange,
   onSuccess,
+  capabilities,
   existing,
 }: LoopbackModalProps) {
   const t = useTranslations("loopback");
@@ -228,17 +223,17 @@ export function LoopbackModal({
               <h4 className="text-sm font-medium text-foreground">{t("modal.ipSettings")}</h4>
               <div className="space-y-2">
                 <Label htmlFor="sourceValidation">{t("modal.sourceValidation")}</Label>
-                <Select value={ipSourceValidation || "none"} onValueChange={(v) => setIpSourceValidation(v === "none" ? "" : v)}>
-                  <SelectTrigger id="sourceValidation">
-                    <SelectValue placeholder={tc("none")} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">{tc("none")}</SelectItem>
-                    <SelectItem value="strict">{t("modal.sourceValidationStrict")}</SelectItem>
-                    <SelectItem value="loose">{t("modal.sourceValidationLoose")}</SelectItem>
-                    <SelectItem value="disable">{t("modal.sourceValidationDisable")}</SelectItem>
-                  </SelectContent>
-                </Select>
+                <NamedListSelect
+                  id="sourceValidation"
+                  value={ipSourceValidation}
+                  names={capabilities?.values.source_validation ?? []}
+                  labels={{
+                    strict: t("modal.sourceValidationStrict"),
+                    loose: t("modal.sourceValidationLoose"),
+                    disable: t("modal.sourceValidationDisable"),
+                  }}
+                  onValueChange={setIpSourceValidation}
+                />
               </div>
             </div>
 

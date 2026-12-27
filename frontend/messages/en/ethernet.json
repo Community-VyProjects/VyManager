@@ -85,7 +85,6 @@
     "disableLinkDetect": "Disable link detection",
     "ipv4Settings": "IPv4",
     "ipv6Settings": "IPv6",
-    "adjustMss": "Adjust MSS",
     "arpCacheTimeout": "ARP cache timeout",
     "sourceValidation": "Source validation",
     "disableArpFilter": "Disable ARP filter",

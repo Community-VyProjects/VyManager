@@ -10,6 +10,18 @@ import pytest
 from vyos_mappers import CommandMapperRegistry
 
 ROLLING = "2026.09.23-0027-rolling"
+# The registered mappers that serve an adjust-mss range.
+SERVING = {
+    "interface_bonding",
+    "interface_bridge",
+    "interface_ethernet",
+    "interface_openvpn",
+    "interface_pseudo_ethernet",
+    "interface_virtual_ethernet",
+    "interface_wireless",
+    "interface_wwan",
+    "wireguard",
+}
 DAD_KEYS = ("dup_addr_detect_transmits", "dad_transmits")
 
 
@@ -27,7 +39,7 @@ def _served(version):
 @pytest.mark.parametrize("version", ["1.4.3", ROLLING])
 def test_served_bounds_are_the_ones_a_commit_reaches(version):
     served = _served(version)
-    assert len(served) >= 8, sorted(served)
+    assert set(served) == SERVING
     for key, ranges in served.items():
         assert ranges["adjust_mss"] == {"min": 536, "max": 65534}, key
         dad = [ranges[name] for name in DAD_KEYS if name in ranges]

@@ -23,6 +23,8 @@ export interface LoopbackConfigResponse {
 export interface LoopbackCapabilities {
   version: string;
   features: Record<string, { supported: boolean; description: string }>;
+  /** Fixed values of a leaf. */
+  values: { source_validation: string[] };
 }
 
 export interface VyOSResponse {

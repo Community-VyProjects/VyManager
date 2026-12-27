@@ -823,7 +823,6 @@ describe("virtualEthernetService", () => {
             f.vlan_id = "30";
             f.addresses = ["2001:db8::2/64"];
           }),
-          true,
           SUB15.rules,
         ),
       );

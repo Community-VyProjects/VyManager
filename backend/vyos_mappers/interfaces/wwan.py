@@ -85,7 +85,10 @@ class WwanInterfaceMapper(BaseFeatureMapper):
         return {"authentication_username": 128, "authentication_password": 128}
 
     def ranges(self) -> Dict[str, Dict[str, int]]:
-        """Numeric bounds from the lab validators (identical on 1.4 and 1.5)."""
+        """Numeric bounds from the lab validators (identical on 1.4 and 1.5).
+
+        ``ip_ranges`` bounds the two leaves whose top fails only at apply.
+        """
         return {
             "mtu": {"min": 68, "max": 1500},
             "description_bytes": {"min": 0, "max": 255},

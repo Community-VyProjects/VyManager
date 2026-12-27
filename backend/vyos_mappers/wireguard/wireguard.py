@@ -44,7 +44,8 @@ SOURCE_VALIDATION_VALUES = ("strict", "loose", "disable")
 # ``ipv6 accept-dad`` val_help values (both labs; the leaf has no validator).
 ACCEPT_DAD_VALUES = ("0", "1", "2")
 
-# Lab `numeric --range` validators both labs share.
+# Lab `numeric --range` validators both labs share; ``ip_ranges`` bounds the two
+# leaves whose top fails only at apply.
 RANGES: Dict[str, Dict[str, int]] = {
     "port": {"min": 1, "max": 65535},
     "mtu": {"min": 68, "max": 16000},

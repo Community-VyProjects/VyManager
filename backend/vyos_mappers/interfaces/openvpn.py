@@ -158,7 +158,10 @@ class OpenvpnInterfaceMapper(BaseFeatureMapper):
         return {"authentication_username": 128, "authentication_password": 128}
 
     def ranges(self) -> Dict[str, Dict[str, int]]:
-        """Numeric bounds from the lab ``numeric --range`` validators (same on 1.4 and 1.5)."""
+        """Numeric bounds from the lab ``numeric --range`` validators (same on 1.4 and 1.5).
+
+        ``ip_ranges`` bounds the two leaves whose top fails only at apply.
+        """
         return {
             "local_port": {"min": 1, "max": 65535},
             "remote_port": {"min": 1, "max": 65535},

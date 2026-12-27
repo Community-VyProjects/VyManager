@@ -111,6 +111,7 @@ class BridgeInterfaceMapper(BaseFeatureMapper):
     def ranges(self) -> Dict[str, Dict[str, int]]:
         """Numeric bounds from the lab validators (identical on 1.4 and 1.5).
 
+        ``ip_ranges`` bounds the two leaves whose top fails only at apply.
         ``aging`` accepts 0 (no learning, always flood) or 10-1000000: both
         pieces are here. ``member priority`` validates 1-63 although its
         val_help says 0-63; both labs refuse 0 at set. ``member_vlan`` bounds

@@ -6,6 +6,7 @@ import {
   CLAMP_MSS_TO_PMTU,
   adjustMssProblem,
   adjustMssValid,
+  servedAdjustMssProblem,
 } from "./adjust-mss";
 import { CUSTOM_UNTYPED } from "../keyword-value-mode";
 
@@ -43,6 +44,20 @@ describe("adjustMssProblem", () => {
       assert.deepEqual(adjustMssProblem(v, "ipv6AdjustMssRange"), {
         key: "ipv6AdjustMssRange",
         values: { min: 536, max: 65534, keyword: CLAMP_MSS_TO_PMTU },
+      }, v);
+    }
+  });
+});
+
+describe("servedAdjustMssProblem", () => {
+  it("names the served range and keywords, or nothing for a value they take", () => {
+    const range = { min: 600, max: 700 };
+    for (const v of ["", "650", "other"]) assert.equal(servedAdjustMssProblem(v, "ipAdjustMssInvalid", range, ["other"]), null, v);
+    for (const v of ["1400", CLAMP_MSS_TO_PMTU, CUSTOM_UNTYPED]) {
+      assert.deepEqual(servedAdjustMssProblem(v, "ipAdjustMssInvalid", range, ["other"]), {
+        key: "ipAdjustMssInvalid",
+        values: range,
+        lists: { keywords: ["other"] },
       }, v);
     }
   });

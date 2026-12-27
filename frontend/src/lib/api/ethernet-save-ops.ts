@@ -39,7 +39,7 @@ import type {
   VlanParent,
   WireBatchOperation,
 } from "./types/ethernet";
-import { adjustMssValid } from "../validators/adjust-mss";
+import { servedAdjustMssProblem } from "../validators/adjust-mss";
 import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "../validators/interface-address";
 import { isEui64Prefix } from "../validators/eui64-prefix";
@@ -988,17 +988,6 @@ function rangeProblem(field: RangeField, area: ProblemArea, range: NumberRange):
 
 const QOS_RE = /^[:0-7 ]+$/;
 
-/** An adjust-mss value the device refuses, with the served range and keywords its message names. */
-function adjustMssProblem(
-  key: "ipAdjustMssInvalid" | "ipv6AdjustMssInvalid",
-  value: string,
-  caps: SubLeafCapabilities,
-): EthernetProblem | null {
-  const range = caps.ranges.adjust_mss;
-  const keywords = caps.values.adjust_mss_keywords;
-  return adjustMssValid(value, range, keywords) ? null : { ...problem(key, "ip", { ...range }), lists: { keywords } };
-}
-
 /** Effective MTU of an interface (ethernet or bond parent) whose `mtu` may be unset. */
 function parentMtu(mtu: string | null | undefined): number {
   return mtu && /^\d+$/.test(mtu.trim()) ? Number(mtu.trim()) : PARENT_DEFAULT_MTU;
@@ -1050,13 +1039,13 @@ export function subProblem(
   if (n.mac && !isMacAddress(n.mac)) return problem("macInvalid", "basic");
 
   // IPv4 / IPv6
-  const ipMss = adjustMssProblem("ipAdjustMssInvalid", n.ip.adjust_mss, caps);
-  if (ipMss) return ipMss;
+  const ipMss = servedAdjustMssProblem(n.ip.adjust_mss, "ipAdjustMssInvalid", r.adjust_mss, caps.values.adjust_mss_keywords);
+  if (ipMss) return { ...ipMss, area: "ip" };
   if (!inRange(n.ip.arp_cache_timeout, r.arp_cache_timeout)) {
     return rangeProblem("arpCacheTimeout", "ip", r.arp_cache_timeout);
   }
-  const ipv6Mss = adjustMssProblem("ipv6AdjustMssInvalid", n.ipv6.adjust_mss, caps);
-  if (ipv6Mss) return ipv6Mss;
+  const ipv6Mss = servedAdjustMssProblem(n.ipv6.adjust_mss, "ipv6AdjustMssInvalid", r.adjust_mss, caps.values.adjust_mss_keywords);
+  if (ipv6Mss) return { ...ipv6Mss, area: "ip" };
   if (!inRange(n.ipv6.base_reachable_time, r.base_reachable_time)) {
     return rangeProblem("baseReachableTime", "ip", r.base_reachable_time);
   }
