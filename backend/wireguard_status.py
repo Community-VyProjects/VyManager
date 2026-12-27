@@ -104,25 +104,37 @@ def _parse_wg_handshake(s: str) -> int | None:
 
     Handles two formats:
       Stream release:  "1 minute, 30 seconds ago"  → 90
+                       "Now"                       → 0
       Rolling release: "0:01:30"                   → 90
+                       "1 day, 0:01:30"            → 86490
       No handshake:    "(none)"                    → None
     """
     if not s or s.strip().lower() in ("(none)", "none", "-", ""):
         return None
     s = s.strip()
+    if s.lower() == "now":
+        return 0
 
-    # H:MM:SS or M:SS
-    m = re.match(r"^(\d+):(\d{2}):(\d{2})$", s)
+    # [N days, ]H:MM:SS or M:SS
+    m = re.match(r"^(?:(\d+) days?, )?(\d+):(\d{2}):(\d{2})$", s)
     if m:
-        return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + int(m.group(3))
+        days, hours, minutes, seconds = (int(g or 0) for g in m.groups())
+        return days * 86400 + hours * 3600 + minutes * 60 + seconds
     m = re.match(r"^(\d+):(\d{2})$", s)
     if m:
         return int(m.group(1)) * 60 + int(m.group(2))
 
-    # "X minutes, Y seconds ago"
+    # "X days, Y minutes, Z seconds ago"
     total = 0
     text = s.lower().replace(" ago", "")
-    for pattern, factor in [(r"(\d+)\s*hour", 3600), (r"(\d+)\s*minute", 60), (r"(\d+)\s*second", 1)]:
+    units = [
+        (r"(\d+)\s*year", 365 * 86400),
+        (r"(\d+)\s*day", 86400),
+        (r"(\d+)\s*hour", 3600),
+        (r"(\d+)\s*minute", 60),
+        (r"(\d+)\s*second", 1),
+    ]
+    for pattern, factor in units:
         hit = re.search(pattern, text)
         if hit:
             total += int(hit.group(1)) * factor

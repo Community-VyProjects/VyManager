@@ -152,6 +152,14 @@ def test_wireguard_summary_text_records_handshake_seconds():
     assert _parse_wg_handshake("(none)") is None
 
 
+def test_wireguard_handshake_keeps_days_and_reads_now():
+    # wg words the age; the rolling release prints a Python timedelta.
+    assert _parse_wg_handshake("1 day, 30 seconds ago") == 86430
+    assert _parse_wg_handshake("1 year, 2 days ago") == 31708800
+    assert _parse_wg_handshake("2 days, 3:04:05") == 183845
+    assert _parse_wg_handshake("Now") == 0
+
+
 def test_show_read_routes_check_a_permission():
     """A device read in this router names the check. The shared catalog cannot use one feature."""
     tree = ast.parse((ROOT / "routers/show.py").read_text())
