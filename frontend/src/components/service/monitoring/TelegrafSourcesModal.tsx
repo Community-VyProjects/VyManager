@@ -24,6 +24,7 @@ import {
   serviceMonitoringService,
 } from "@/lib/api/service-monitoring";
 import { caughtMessage } from "@/lib/api-error";
+import { isPlainName } from "@/lib/validators/tag-name";
 
 interface TelegrafSourcesModalProps {
   open: boolean;
@@ -43,9 +44,6 @@ const SOURCE_LABELS: Record<string, "telegraf.sources.all" | "telegraf.sources.h
   system: "telegraf.sources.system",
   telegraf: "telegraf.sources.telegraf",
 };
-
-// The lab's global-tag name regex.
-const TAG_NAME = /^[-_a-zA-Z0-9]+$/;
 
 export function TelegrafSourcesModal({
   open,
@@ -86,7 +84,7 @@ export function TelegrafSourcesModal({
     const seen = new Set<string>();
     for (const tag of tags) {
       if (!tag.name) return t("telegraf.globalTags.nameRequired");
-      if (!TAG_NAME.test(tag.name)) return t("telegraf.globalTags.nameInvalid", { name: tag.name });
+      if (!isPlainName(tag.name)) return t("telegraf.globalTags.nameInvalid", { name: tag.name });
       if (seen.has(tag.name)) return t("telegraf.globalTags.nameDuplicate", { name: tag.name });
       if (!tag.value) return t("telegraf.globalTags.valueRequired", { name: tag.name });
       seen.add(tag.name);

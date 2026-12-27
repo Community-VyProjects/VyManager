@@ -3,8 +3,6 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
 import {
-  isAllowClient,
-  isListenAddress,
   normalizeSettings,
   ntpDeleteServerOps,
   ntpDeleteServiceOps,
@@ -337,9 +335,6 @@ describe("settings problems", () => {
     for (const [patch, key, address] of cases) {
       assert.deepEqual(ntpSettingsProblem(STORED, settings(patch), V15), { key, values: { address } }, key);
     }
-    assert.equal(isAllowClient("2001:db8::/32"), true);
-    assert.equal(isAllowClient("10.0.0.1/8"), true);
-    assert.equal(isAllowClient("192.0.2.7"), true);
     assert.equal(
       ntpSettingsProblem(STORED, settings({ listenAddresses: ["fe80::1"], allowClients: [" 10.0.0.0/8 "] }), V15),
       null,
@@ -347,11 +342,6 @@ describe("settings problems", () => {
   });
 
   it("accepts a link-local listen address with a zone, and one address per family", () => {
-    assert.equal(isListenAddress("fe80::1%eth2"), true);
-    assert.equal(isListenAddress("FEBF::1%eth2.10"), true);
-    assert.equal(isListenAddress("fec0::1%eth2"), false);
-    assert.equal(isListenAddress("fe8::1%eth2"), false);
-    assert.equal(isListenAddress("192.0.2.1%eth2"), false);
     assert.equal(
       ntpSettingsProblem(STORED, settings({ listenAddresses: ["192.0.2.1", "fe80::1%eth2"] }), V15),
       null,

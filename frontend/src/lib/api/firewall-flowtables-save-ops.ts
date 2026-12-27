@@ -1,9 +1,8 @@
 import type { Flowtable, FlowtableBatchOperation } from "./firewall-flowtables";
 import { saveIssue, type SaveIssue } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
+import { isRulesetName } from "../validators/tag-name";
 
-/** Lab `firewall flowtable <name>` syntax (VyOS 1.4 and 1.5). */
-const NAME_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/;
 
 /** Lab `description` syntax `.{0,255}`, in UTF-8 bytes. */
 const DESCRIPTION_MAX = 255;
@@ -63,7 +62,7 @@ export function flowtableProblem(
   const next = normalize(draft);
   if (!original) {
     if (!next.name) return saveIssue("nameRequired");
-    if (!NAME_PATTERN.test(next.name)) return saveIssue("nameInvalid");
+    if (!isRulesetName(next.name)) return saveIssue("nameInvalid");
     if (existingNames.includes(next.name)) return saveIssue("alreadyConfigured", { name: next.name });
   }
   // A stored description never blocks another change.

@@ -10,6 +10,7 @@ import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { isIPv6Address } from "../validators/ipv6-address";
 import { canonicalPrefix, keyed } from "../validators/ip-address";
 import { isIPv6Multicast } from "../validators/multicast-address";
+import { isPlainName } from "../validators/tag-name";
 import { withPendingValue } from "../multi-value-pending";
 
 type Op = Pim6BatchOperation;
@@ -61,11 +62,6 @@ export function isIpv6MulticastPrefix(value: string): boolean {
   if (!isIPv6Prefix(value)) return false;
   const [address, length] = value.split("/");
   return Number(length) >= 8 && isIPv6Multicast(address);
-}
-
-/** A `policy prefix-list6` name as the lab takes it. */
-export function isPrefixList6Name(value: string): boolean {
-  return /^[-_a-zA-Z0-9]+$/.test(value);
 }
 
 // ============================================================================
@@ -326,7 +322,7 @@ export function pim6RpProblem(
   const prefixList = pimValue(updated.prefix_list6);
   // An edit may not remove the last group: the user deletes the RP instead.
   if (groups.length === 0) return original === null ? { key: "groupRequired" } : { key: "groupLast" };
-  if (prefixList !== null && !isPrefixList6Name(prefixList)) return { key: "prefixListInvalid" };
+  if (prefixList !== null && !isPlainName(prefixList)) return { key: "prefixListInvalid" };
   const used = new Set(others.filter((rp) => canonicalPrefix(rp.address) !== canonicalPrefix(address))
     .flatMap((rp) => rp.groups.map(canonicalPrefix)));
   const seen = new Set<string>();

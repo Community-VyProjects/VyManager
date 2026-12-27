@@ -531,7 +531,22 @@ describe("prefix delegation", () => {
     const dupSla = check((f) => {
       f.dhcpv6_options.pd = [row({ interfaces: [{ name: "eth2", address: "", sla_id: "1" }, { name: "eth3", address: "", sla_id: "01" }] })];
     });
-    assert.deepEqual(dupSla, { key: "pdSlaIdDuplicate", area: "dhcp", values: { id: "0", sla: "01" } });
+    assert.deepEqual(dupSla, { key: "pdSlaIdDuplicate", area: "dhcp", values: { id: "0", sla: "1" } });
+    // Without an SLA id an interface counts as its position in name order (both labs).
+    const sla = (...rows: [string, string][]) => {
+      const interfaces = rows.map(([name, sla_id]) => ({ name, address: "", sla_id }));
+      return check((f) => { f.dhcpv6_options.pd = [row({ interfaces })]; });
+    };
+    const position = (sla: string, name: string) => ({ key: "pdSlaIdPosition", area: "dhcp", values: { id: "0", sla, name } });
+    assert.deepEqual(sla(["dum96", ""], ["dum97", "0"]), position("0", "dum96"));
+    assert.deepEqual(sla(["dum96", "1"], ["dum97", ""]), position("1", "dum97"));
+    assert.deepEqual(sla(["dum97", ""], ["dum96", "1"]), position("1", "dum97"));
+    assert.deepEqual(sla(["dum100", ""], ["dum97", "1"]), position("1", "dum100"));
+    assert.equal(sla(["dum96", ""], ["dum97", "1"]), null);
+    assert.equal(sla(["dum96", "0"], ["dum97", ""]), null);
+    assert.equal(sla(["dum97", ""], ["dum96", "0"]), null);
+    assert.equal(sla(["dum100", ""], ["dum97", "0"]), null);
+    assert.equal(sla(["dum96", ""], ["dum97", ""]), null);
     assert.equal(key(check((f) => { f.dhcpv6_options.pd = [row({ interfaces: [{ name: "eth2", address: "", sla_id: "65536" }] })]; })), "pdSlaIdRange");
   });
 

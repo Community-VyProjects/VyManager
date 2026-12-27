@@ -8,7 +8,8 @@
  * (mac, link detect, mirror, redirect, ip, ipv6) left out. Only its own leaves
  * (`peer-name`, `netns`) and its own rules live here. Its vif, vif-s and vif-c
  * sub-interfaces are saved by the shared VLAN save-ops under
- * `VIRTUAL_ETHERNET_RULES`.
+ * `NO_VERIFY_SUB_RULES`: the virtual-ethernet conf script runs none of the
+ * verify the ethernet VLAN levels get, at the interface or at a VLAN level.
  *
  * A pair commits only with both ends in one commit, each naming the other, and
  * one end cannot be deleted alone. A create and a peer change therefore write
@@ -18,9 +19,12 @@
  * Never emitted: `delete_peer_name` (the leaf is required) and `delete_netns`
  * (the device cannot change or remove a stored namespace).
  */
+import { IPV6_MIN_MTU } from "../validators/ipv6-min-mtu";
 import {
   Emitter,
+  NO_VERIFY_SUB_RULES,
   mtuBelowVlanProblem,
+  mtuNeedsIpv6OffProblem,
   normalizeSub,
   problem as sharedProblem,
   subForm,
@@ -32,7 +36,6 @@ import {
   type SubForm,
   type SubInterfaceCapabilities,
   type SubLeafGroup,
-  type SubRules,
 } from "./ethernet-save-ops";
 import type { EthernetOp } from "./types/ethernet";
 import type {
@@ -44,26 +47,8 @@ import type {
 /** The lab tag regex of `interfaces virtual-ethernet`, which `peer-name` shares. */
 const NAME_RE = /^veth[0-9]+$/;
 
-/**
- * The interface always gets an IPv6 link-local address (it has no
- * `ipv6 address no-default-link-local` leaf), which needs this MTU.
- */
-export const IPV6_MIN_MTU = 1280;
-
 /** The shared leaf groups the interface level lacks; its VLAN levels have them all. */
 const INTERFACE_LACKS: readonly SubLeafGroup[] = ["link", "mirror", "ip", "ipv6"];
-
-/**
- * The virtual-ethernet conf script runs none of the verify the ethernet VLAN
- * levels get: at the interface and at every VLAN level DHCPv6 `temporary`
- * commits beside `parameters-only`, a prefix delegation commits without an
- * interface, and a mirror commits beside a redirect and to the VLAN itself.
- */
-export const VIRTUAL_ETHERNET_RULES: SubRules = {
-  temporaryExcludesParametersOnly: false,
-  pdNeedsInterface: false,
-  mirrorVerified: false,
-};
 
 type Caps = VirtualEthernetCapabilities | null | undefined;
 
@@ -86,7 +71,7 @@ export function virtualEthernetSubCapabilities(caps: Caps): SubInterfaceCapabili
     values: caps.values,
     ranges: caps.ranges,
     separator: ":",
-    rules: VIRTUAL_ETHERNET_RULES,
+    rules: NO_VERIFY_SUB_RULES,
     addressIpv6Network: virtualEthernetSupports(caps, "address_ipv6_network"),
   };
 }
@@ -208,7 +193,7 @@ export function virtualEthernetSaveOps(
     if (old) e.del("peer_interface", old);
   }
   // The level has neither a mirror node nor an `ipv6 address` node.
-  subOps(e, b, a, false, false, VIRTUAL_ETHERNET_RULES);
+  subOps(e, b, a, false, false, NO_VERIFY_SUB_RULES);
   if (a.netns && !b.netns) e.set("netns", a.netns);
   return e.ops;
 }
@@ -303,11 +288,12 @@ export function virtualEthernetProblem(
     if (others.some((o) => o.name === n.peer_name)) return own("alreadyConfigured", { name: n.peer_name });
   }
 
-  const shared = subProblem(stored, n, sub, VIRTUAL_ETHERNET_RULES);
+  const shared = subProblem(stored, n, sub, NO_VERIFY_SUB_RULES);
   if (shared) return shared;
 
   if (n.mtu !== (stored?.mtu ?? "")) {
-    if (n.mtu && Number(n.mtu) < IPV6_MIN_MTU) return own("mtuBelowIpv6Minimum", { min: IPV6_MIN_MTU });
+    // IPv6 is always on here: the interface has no `ipv6 address no-default-link-local` leaf.
+    if (mtuNeedsIpv6OffProblem(null, n)) return own("mtuBelowIpv6Minimum", { min: IPV6_MIN_MTU });
     // A lower MTU must still hold every stored VLAN.
     const below = original ? mtuBelowVlanProblem(original, n.mtu) : null;
     if (below) return below;

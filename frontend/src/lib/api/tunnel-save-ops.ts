@@ -13,6 +13,7 @@
  * the encapsulation, a source and (except for gre) the remote in one batch.
  */
 import type { TunnelBatchOperation, TunnelCapabilities, TunnelInterface } from "./tunnel";
+import { firstFreeName } from "../free-name";
 import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "@/lib/validators/interface-address";
 import { isEui64Prefix } from "@/lib/validators/eui64-prefix";
 import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
@@ -210,19 +211,12 @@ export interface TunnelForm {
   redirect: string;
 }
 
-/** First `tunN` that no configured tunnel uses. */
-export function nextTunnelName(existingNames: string[]): string {
-  let n = 0;
-  while (existingNames.includes(`tun${n}`)) n += 1;
-  return `tun${n}`;
-}
-
 const s = (value: string | null | undefined): string => value ?? "";
 
 /** The dialog's starting form: the loaded tunnel, or a new one. */
 export function tunnelForm(existing: TunnelInterface | null, existingNames: string[] = []): TunnelForm {
   return {
-    name: existing ? existing.name : nextTunnelName(existingNames),
+    name: existing ? existing.name : firstFreeName("tun", existingNames),
     encapsulation: s(existing?.encapsulation),
     source_address: s(existing?.source_address),
     source_interface: s(existing?.source_interface),

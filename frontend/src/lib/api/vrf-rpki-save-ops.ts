@@ -1,12 +1,13 @@
 import type { VrfBatchOperation, VrfRpkiConfig } from "./vrf";
 import { inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { PORT_RANGE } from "../validators/port-multi";
 
 /** Lab `val_help` ranges under `vrf name <vrf> protocols rpki` (1.5). */
 export const RPKI_RANGES = {
   expire: { min: 600, max: 172800 },
   polling: { min: 1, max: 86400 },
   retry: { min: 1, max: 7200 },
-  port: { min: 1, max: 65535 },
+  port: PORT_RANGE,
   preference: { min: 1, max: 255 },
 } as const satisfies Record<string, NumberRange>;
 

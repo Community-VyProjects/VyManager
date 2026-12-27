@@ -11,9 +11,8 @@ import { quoteIn } from "../validators/config-value";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { inRange, type NumberRange } from "../validators/number-range";
 import { isPortProtocol } from "../validators/port-protocol";
+import { isRulesetName } from "../validators/tag-name";
 
-/** Lab tag syntax of a policy route / route6 name; it takes no quote character. */
-const POLICY_NAME_PATTERN = /^[a-zA-Z0-9][-_a-zA-Z0-9.]*$/;
 
 type Caps = RouteCapabilitiesResponse;
 
@@ -818,7 +817,7 @@ export function policyProblem(
   const f = normalizePolicyForm(form);
   if (existingNames) {
     if (!f.name) return { key: "nameRequired" };
-    if (!POLICY_NAME_PATTERN.test(f.name)) return { key: "nameInvalid", value: f.name };
+    if (!isRulesetName(f.name)) return { key: "nameInvalid", value: f.name };
     if (existingNames.includes(f.name)) return { key: "nameTaken", value: f.name };
   }
   const described = descriptionProblem(f.description, caps);

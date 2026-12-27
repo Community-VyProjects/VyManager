@@ -368,10 +368,10 @@ describe("containerProblem", () => {
     const port = (source: string) => containerProblem(null, web({
       ports: [{ name: "p", source, destination: "80", protocol: null, listen_addresses: [] }],
     }), ctx())?.key ?? null;
-    for (const ok of ["80", "08080", "1", "65535", "80-90", "90-90", "1-65535", "http", "ssh", "x11+tcp"]) {
+    for (const ok of ["80", "08080", "080-090", "1", "65535", "80-90", "90-90", "1-65535", "http", "http-alt"]) {
       assert.equal(port(ok), null, ok);
     }
-    for (const bad of ["90-80", "0", "65536", "80:90", "1-", "-1", "0-10", "10-65536", "123456-1", "8 0", "-http"]) {
+    for (const bad of ["90-80", "0", "65536", "80:90", "1-", "-1", "0-10", "10-65536", "123456-1", "8 0", "80 -90", "000080-90", "80-000090", "00", "-http", "z39.50"]) {
       assert.equal(port(bad), "portSourceInvalid", bad);
     }
   });

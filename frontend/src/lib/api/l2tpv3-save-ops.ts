@@ -10,16 +10,18 @@
  * extra argument, sent as `value`.
  */
 import type { L2TPv3BatchOperation, L2TPv3Capabilities, L2TPv3Interface } from "./l2tpv3";
+import { firstFreeName } from "../free-name";
 import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "@/lib/validators/interface-address";
 import { isEui64Prefix } from "@/lib/validators/eui64-prefix";
 import { isInterfaceIdentifier } from "@/lib/validators/interface-identifier";
-import { inRange, type NumberRange } from "@/lib/validators/number-range";
+import { inRange, wholeText, type NumberRange } from "@/lib/validators/number-range";
 import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "@/lib/validators/ipv6-min-mtu";
 import { adjustMssProblem } from "@/lib/validators/adjust-mss";
 import { utf8Length } from "@/lib/validators/utf8-length";
 import { withPendingValue } from "../multi-value-pending";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import { canonicalAddress, isIPAddress } from "@/lib/validators/ip-address";
+import { PORT_RANGE } from "@/lib/validators/port-multi";
 
 // ============================================================================
 // Lab bounds (node.def val_help on 1.4 and 1.5)
@@ -28,7 +30,6 @@ import { canonicalAddress, isIPAddress } from "@/lib/validators/ip-address";
 export const MTU_RANGE: NumberRange = { min: 68, max: 16000 };
 /** tunnel-id, peer-tunnel-id, session-id and peer-session-id. */
 export const ID_RANGE: NumberRange = { min: 1, max: 429496729 };
-export const PORT_RANGE: NumberRange = { min: 1, max: 65535 };
 export const ARP_CACHE_TIMEOUT_RANGE: NumberRange = { min: 1, max: 86400 };
 export const BASE_REACHABLE_TIME_RANGE: NumberRange = { min: 1, max: 86400 };
 /** `description` is `.{0,255}`, counted in UTF-8 bytes. */
@@ -113,19 +114,12 @@ export interface L2TPv3Form {
   mirror_egress: string;
 }
 
-/** First `l2tpethN` that no configured interface uses. */
-export function nextL2tpv3Name(existingNames: string[]): string {
-  let n = 0;
-  while (existingNames.includes(`l2tpeth${n}`)) n += 1;
-  return `l2tpeth${n}`;
-}
-
 const s = (value: string | null | undefined): string => value ?? "";
 
 /** The dialog's starting form: the loaded interface, or a new one. */
 export function l2tpv3Form(existing: L2TPv3Interface | null, existingNames: string[] = []): L2TPv3Form {
   return {
-    name: existing ? existing.name : nextL2tpv3Name(existingNames),
+    name: existing ? existing.name : firstFreeName("l2tpeth", existingNames),
     description: s(existing?.description),
     remote: s(existing?.remote),
     source_address: s(existing?.source_address),
@@ -448,7 +442,7 @@ function udpEndpoint(i: SourceEndpoint, caps: Caps): string | null {
   if (encapsulation !== UDP_ENCAPSULATION || !address) return null;
   const port = text(i.source_port) || l2tpv3Default(caps, "source_port");
   if (!port) return null;
-  return `${canonicalAddress(address)} ${Number(port)}`;
+  return `${canonicalAddress(address)} ${wholeText(port)}`;
 }
 
 /** The device state a save is checked against, beyond the interface itself. */
@@ -497,7 +491,7 @@ function tunnelProblem(
     if (ids) return ids;
     // A second interface on the same tunnel-id shares the first one's kernel
     // tunnel, and deleting either tears down the other.
-    const sameTunnel = others.find((o) => text(o.tunnel_id) && Number(o.tunnel_id) === Number(n.tunnel_id));
+    const sameTunnel = others.find((o) => text(o.tunnel_id) && wholeText(o.tunnel_id) === wholeText(n.tunnel_id));
     if (sameTunnel) return problem("tunnelIdInUse", { id: n.tunnel_id, name: sameTunnel.name });
   }
   const rest = first(

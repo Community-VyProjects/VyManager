@@ -1,7 +1,12 @@
 import type { BatchOperation, NTPCapabilities, NTPConfig, NTPServer } from "./ntp";
 import { inRange, type NumberRange } from "@/lib/validators/number-range";
-import { canonicalPrefix, isIPAddress, isIPAddressOrFqdn } from "@/lib/validators/ip-address";
-import { isIPv6LinkLocal } from "@/lib/validators/ipv6-link-local";
+import {
+  canonicalPrefix,
+  isIPAddress,
+  isIPAddressOrCidr,
+  isIPAddressOrFqdn,
+  isIPAddressOrLinkLocal,
+} from "@/lib/validators/ip-address";
 import { withPendingValue } from "@/lib/multi-value-pending";
 
 type Caps = Pick<NTPCapabilities, "features" | "ranges">;
@@ -9,12 +14,6 @@ type Features = NTPCapabilities["features"];
 
 function text(value: string | null | undefined): string {
   return (value ?? "").trim();
-}
-
-/** A `listen-address`: `ip-address | ipv6-link-local` (both labs commit `fe80::1%eth2`). */
-export function isListenAddress(value: string): boolean {
-  const v = text(value);
-  return isIPAddress(v) || isIPv6LinkLocal(v);
 }
 
 /** A single-value leaf: set when changed to a value (a set replaces), delete when cleared. */
@@ -157,23 +156,6 @@ export function normalizeSettings(draft: NTPSettingsDraft): NTPSettingsDraft {
   };
 }
 
-/** Prefix length digits with no leading zero. */
-const PREFIX_LENGTH = /^(0|[1-9]\d{0,2})$/;
-
-/**
- * An `allow-client address`: an IPv4/IPv6 address or prefix. The lab `ip-cidr`
- * validator accepts host bits (`10.0.0.1/8` commits), so they pass here too.
- */
-export function isAllowClient(value: string): boolean {
-  const v = text(value);
-  const slash = v.indexOf("/");
-  if (slash < 0) return isIPAddress(v);
-  const ip = v.slice(0, slash);
-  const length = v.slice(slash + 1);
-  if (!isIPAddress(ip) || !PREFIX_LENGTH.test(length)) return false;
-  return Number(length) <= (ip.includes(":") ? 128 : 32);
-}
-
 export type NTPSettingsProblem =
   | { key: "listenAddressInvalid"; values: { address: string } }
   | { key: "allowClientInvalid"; values: { address: string } }
@@ -224,9 +206,9 @@ export function ntpSettingsProblem(
   const d = normalizeSettings(draft);
   const f = caps.features;
   const problem =
-    listProblem(d.listenAddresses, isListenAddress, "listenAddressInvalid") ??
+    listProblem(d.listenAddresses, isIPAddressOrLinkLocal, "listenAddressInvalid") ??
     listenFamilyProblem(d.listenAddresses) ??
-    listProblem(d.allowClients, isAllowClient, "allowClientInvalid") ??
+    listProblem(d.allowClients, isIPAddressOrCidr, "allowClientInvalid") ??
     (f.source_address.supported
       ? listProblem(d.sourceAddresses, isIPAddress, "sourceAddressInvalid")
       : null);

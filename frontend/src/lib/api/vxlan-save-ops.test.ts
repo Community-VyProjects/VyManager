@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
-  nextVxlanName,
   vxlanCreateOps,
   vxlanDeleteOps,
   vxlanForm,
@@ -16,6 +15,7 @@ import {
   type VxlanSaveContext,
 } from "./vxlan-save-ops";
 import { ADJUST_MSS_RANGE, CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
+import { firstFreeName } from "../free-name";
 import {
   vxlanService,
   type VxlanBatchOperation,
@@ -309,7 +309,7 @@ describe("create", () => {
 
   it("seeds a new form with the next free name", () => {
     assert.equal(vxlanForm(null, ["vxlan0", "vxlan2"]).name, "vxlan1");
-    assert.equal(nextVxlanName([]), "vxlan0");
+    assert.equal(firstFreeName("vxlan", []), "vxlan0");
   });
 });
 

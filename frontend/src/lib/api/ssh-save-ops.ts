@@ -1,6 +1,5 @@
 import type { BatchOperation, SSHCapabilities, SSHConfig } from "./ssh";
-import { canonicalAddress, canonicalPrefix, isIPAddress, isIPPrefix } from "../validators/ip-address";
-import { isIPv6LinkLocal } from "../validators/ipv6-link-local";
+import { canonicalAddress, canonicalPrefix, isIPAddress, isIPAddressOrLinkLocal, isIPPrefix } from "../validators/ip-address";
 import { inRange, wholeOrNull, wholeText, type NumberRange } from "../validators/number-range";
 
 export type SSHRangeField =
@@ -85,11 +84,6 @@ export function normalizeConfig(config: SSHConfig): SSHConfig {
 const USER = /^[-_a-zA-Z0-9.]{1,100}$/;
 const GROUP = /^[a-z_][a-z0-9_-]{1,31}[$]?$/;
 
-/** A `listen-address`: `ip-address`, or an `ipv6-link-local` address (optional zone). */
-export function isListenAddress(value: string): boolean {
-  return isIPAddress(value) || isIPv6LinkLocal(value);
-}
-
 /** An `allow-from`: `ip-address` or `ip-prefix` with no host bits. */
 export function isAllowFrom(value: string): boolean {
   if (!value.includes("/")) return isIPAddress(value);
@@ -131,7 +125,7 @@ export function sshProblem(config: SSHConfig, ranges: SSHRanges): SSHProblem | n
     if (!inRange(port, ranges.port)) return { key: "portInvalid", values: { port, ...ranges.port } };
   }
   for (const address of c.listen_addresses) {
-    if (!isListenAddress(address)) return { key: "listenAddressInvalid", values: { address } };
+    if (!isIPAddressOrLinkLocal(address)) return { key: "listenAddressInvalid", values: { address } };
   }
   const ac = c.access_control;
   for (const name of [...ac.allow_users, ...ac.deny_users]) {

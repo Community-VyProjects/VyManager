@@ -11,7 +11,6 @@ import {
   emptyConfig,
   findCycle,
   isAddress,
-  isPort,
   isSuricataInterfaceName,
   mergeMissingStandardGroups,
   reviewConfig,
@@ -111,21 +110,6 @@ describe("suricata review", () => {
     assert.equal(isAddress("2001:db8::/32"), true);
     assert.equal(isAddress("2001:db8::1/32"), false);
     assert.equal(isAddress("fe80::1%eth0"), false);
-    assert.equal(isPort("1005-1001"), false);
-    assert.equal(isPort("80"), true);
-    assert.equal(isPort("65535"), true);
-    assert.equal(isPort("65536"), false);
-    assert.equal(isPort("70000"), false);
-    assert.equal(isPort("99999"), false);
-  });
-
-  it("accepts the ports the device port-range validator accepts", () => {
-    for (const value of ["080", "00080", "00000000000080", "1-080", "065535", "http", "http-alt"]) {
-      assert.equal(isPort(value), true, value);
-    }
-    for (const value of ["0", "00", "0065536", "00000000065536", "1-100000", "80-", "1-2-3", "000001-2", "HTTP", "+80", "80,443", "!80", ""]) {
-      assert.equal(isPort(value), false, value);
-    }
   });
 
   it("accepts any existing interface name the device takes", () => {

@@ -16,6 +16,7 @@ import type {
   MacsecCapabilities,
   MacsecInterface,
 } from "./macsec";
+import { firstFreeName } from "../free-name";
 import { isIPv4Address } from "@/lib/validators/ipv4-address";
 import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
 import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "@/lib/validators/interface-address";
@@ -23,11 +24,13 @@ import { isEui64Prefix } from "@/lib/validators/eui64-prefix";
 import { isInterfaceIdentifier } from "@/lib/validators/interface-identifier";
 import { inRange, type NumberRange } from "@/lib/validators/number-range";
 import { adjustMssProblem } from "@/lib/validators/adjust-mss";
-import { IPV6_MIN_MTU, mtuBelowIpv6Minimum, type Ipv6MtuState } from "@/lib/validators/ipv6-min-mtu";
+import { IPV6_MIN_MTU, saveNeedsIpv6Off } from "@/lib/validators/ipv6-min-mtu";
 import { withPendingValue } from "../multi-value-pending";
 import { utf8Length } from "@/lib/validators/utf8-length";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import { isMacAddress } from "@/lib/validators/mac-address";
+import { isDhcpOptionText, isDuid } from "@/lib/validators/dhcp-option";
+import { isHostName } from "@/lib/validators/host-name";
 
 /** Keys load from GET /config as this mask; the save never sends it. */
 export const MASKED_SECRET = "***";
@@ -57,10 +60,6 @@ export const INTERFACE_NAME_RE = /^macsec[0-9]+$/;
 const SECRET_RE = /^([A-Fa-f0-9]{32}|[A-Fa-f0-9]{64})$/;
 const CKN_RE = /^[A-Fa-f0-9]{2,64}$/;
 const PEER_NAME_RE = new RegExp(`^[^ :]{1,${PEER_NAME_MAX}}$`);
-const DHCP_TEXT_RE = /^[-_a-zA-Z0-9.\s]+$/;
-const HEX_COLON_RE = /^([0-9A-Fa-f]{2}:){2,}[0-9A-Fa-f]{2}$/;
-const HOST_NAME_RE = /^[A-Za-z0-9][-.A-Za-z0-9]*[A-Za-z0-9]$/;
-const DUID_RE = /^([0-9A-Fa-f]{2}:){0,127}[0-9A-Fa-f]{2}$/;
 
 /** Hex digits a key needs with `encrypt` on, by cipher. */
 const KEY_HEX_LENGTH: Record<string, number> = { "gcm-aes-128": 32, "gcm-aes-256": 64 };
@@ -197,22 +196,13 @@ export function macsecDefault(caps: Caps, leaf: keyof MacsecCapabilities["defaul
   return caps?.defaults?.[leaf] || "";
 }
 
-/** First `macsecN` that no configured interface uses. */
-export function nextMacsecName(existingNames: string[]): string {
-  let n = 0;
-  while (existingNames.includes(`macsec${n}`)) n += 1;
-  return `macsec${n}`;
-}
-
 /** Next `peerN` used by neither a row nor a stored peer. */
 export function nextPeerName(rows: MacsecPeerDraft[], original: MacsecInterface | null): string {
   const used = new Set([
     ...rows.map((row) => row.name.trim()),
     ...(original?.security?.static?.peers ?? []).map((peer) => peer.name),
   ]);
-  let n = 0;
-  while (used.has(`peer${n}`)) n += 1;
-  return `peer${n}`;
+  return firstFreeName("peer", used);
 }
 
 /** Next prefix delegation id used by neither a row nor a stored entry. */
@@ -298,7 +288,7 @@ export function macsecDraft(
   const dhcpv6 = existing?.dhcpv6_options ?? null;
   const addresses = existing?.addresses ?? [];
   return {
-    name: existing ? existing.name : nextMacsecName(existingNames),
+    name: existing ? existing.name : firstFreeName("macsec", existingNames),
     source_interface: s(existing?.source_interface),
     description: s(existing?.description),
     mtu: s(existing?.mtu),
@@ -917,10 +907,6 @@ function rangeProblem(value: string, range: NumberRange, key: MacsecProblemKey, 
   return inRange(value, range) ? null : problem(key, { ...extra, ...bounds(range) });
 }
 
-function dhcpTextValid(value: string): boolean {
-  return DHCP_TEXT_RE.test(value) || HEX_COLON_RE.test(value);
-}
-
 /** A typed key: hex of 32 or 64 digits, matching the cipher while encrypt is on. */
 function keyProblem(
   value: string,
@@ -1010,10 +996,10 @@ function ipv6Problem(v6: MacsecIpv6Draft, stored: string[]): MacsecProblem | nul
 }
 
 function dhcpProblem(o: MacsecDhcpDraft): MacsecProblem | null {
-  if (o.client_id && !dhcpTextValid(o.client_id)) return problem("dhcpClientIdInvalid");
-  if (o.host_name && !HOST_NAME_RE.test(o.host_name)) return problem("dhcpHostNameInvalid");
-  if (o.user_class && !dhcpTextValid(o.user_class)) return problem("dhcpUserClassInvalid");
-  if (o.vendor_class_id && !dhcpTextValid(o.vendor_class_id)) return problem("dhcpVendorClassIdInvalid");
+  if (o.client_id && !isDhcpOptionText(o.client_id)) return problem("dhcpClientIdInvalid");
+  if (o.host_name && !isHostName(o.host_name)) return problem("dhcpHostNameInvalid");
+  if (o.user_class && !isDhcpOptionText(o.user_class)) return problem("dhcpUserClassInvalid");
+  if (o.vendor_class_id && !isDhcpOptionText(o.vendor_class_id)) return problem("dhcpVendorClassIdInvalid");
   for (const value of o.reject) {
     if (!isIPv4Address(value) && !isIPv4Prefix(value)) return problem("dhcpRejectInvalid", { value });
   }
@@ -1021,7 +1007,7 @@ function dhcpProblem(o: MacsecDhcpDraft): MacsecProblem | null {
 }
 
 function dhcpv6Problem(draft: MacsecDraft, after: Norm): MacsecProblem | null {
-  if (after.dhcpv6Options.duid && !DUID_RE.test(after.dhcpv6Options.duid)) return problem("duidInvalid");
+  if (after.dhcpv6Options.duid && !isDuid(after.dhcpv6Options.duid)) return problem("duidInvalid");
   const ids = new Set<string>();
   for (const row of pdRows(draft.dhcpv6_options.pd)) {
     if (!row.id) return problem("pdIdRequired", { n: row.index + 1 });
@@ -1050,21 +1036,6 @@ function ipv6NetworkRefused(value: string, caps: Caps): boolean {
   return !macsecSupports(caps, "address_ipv6_network") && ipv6NetworkBelowHostRoute(value);
 }
 
-/** The `address` keyword that, like a static IPv6 address, keeps IPv6 on. */
-const DHCPV6_ADDRESS = "dhcpv6";
-
-/** The leaves the MTU rule reads. */
-function ipv6MtuState(n: Norm): Ipv6MtuState {
-  return {
-    mtu: n.mtu,
-    addresses: n.addresses,
-    eui64: n.ipv6.address_eui64,
-    autoconf: n.ipv6.address_autoconf,
-    noDefaultLinkLocal: n.ipv6.address_no_default_link_local,
-    interfaceIdentifier: Boolean(n.ipv6.address_interface_identifier),
-  };
-}
-
 /**
  * An MTU below the IPv6 minimum commits only with IPv6 off: no default
  * link-local, and no IPv6 address, `dhcpv6`, EUI-64 prefix, SLAAC or interface
@@ -1073,9 +1044,7 @@ function ipv6MtuState(n: Norm): Ipv6MtuState {
  * hold an unrelated edit up.
  */
 function mtuIpv6Problem(stored: Norm | null, n: Norm): MacsecProblem | null {
-  const state = ipv6MtuState(n);
-  if (stored && JSON.stringify(ipv6MtuState(stored)) === JSON.stringify(state)) return null;
-  return mtuBelowIpv6Minimum(state, [DHCPV6_ADDRESS]) ? problem("mtuNeedsIpv6Off", { min: IPV6_MIN_MTU }) : null;
+  return saveNeedsIpv6Off(stored, n) ? problem("mtuNeedsIpv6Off", { min: IPV6_MIN_MTU }) : null;
 }
 
 /**

@@ -206,14 +206,10 @@ const EXEMPT: Row[] = [
     ["src/lib/api/bgp-save-ops.ts", "> 0 && rest < 3"],
   ]),
   ...rows("parsed", "the prefix length of an address, read after its digits were checked: a part of an address, not a typed number", [
-    ["src/lib/api/cgnat-save-ops.ts", "Number(slash[1]) <= 32"],
-    ["src/lib/api/nhrp-save-ops.ts", "Number(parts[1]) <= 32"],
-    ["src/lib/api/ntp-save-ops.ts", "Number(length) <="],
     ["src/lib/api/openvpn-save-ops.ts", 'Number(subnet.split("/")[1]) > TUN_SUBNET_MAX_PREFIX'],
     ["src/lib/api/pim-save-ops.ts", "Number(length) >= 4"],
     ["src/lib/api/pim6-save-ops.ts", "Number(length) >= 8"],
-    ["src/lib/api/pppoe-server-save-ops.ts", "Number(slash[1]) <= 32"],
-    ["src/lib/api/wireguard-save-ops.ts", "Number(length) <= 32"],
+    ["src/lib/validators/ipv4-prefix.ts", "Number(length) <= 32"],
     ["src/lib/validators/ipv6-prefix.ts", "Number(length) <= 128"],
   ]),
   ...rows("parsed", "an octet of a dotted address, not a typed number", [
@@ -249,7 +245,6 @@ const EXEMPT: Row[] = [
       ["src/components/ospf/OspfInterfaceModal.tsx", "literalOutside", "< 0 || config.priority > 255", "#2210"],
       ["src/components/ospf/OspfInterfaceModal.tsx", "literalOutside", "< 0 || config.ldp_sync_holddown > 10000", "#2210"],
       ["src/components/service/dhcp-server/dhcp-server-form.ts", "floor", "isNaN(leaseNum) || leaseNum <= 0", "#2301"],
-      ["src/lib/api/virtual-ethernet-save-ops.ts", "parsed", "Number(n.mtu) < IPV6_MIN_MTU", "#2015"],
     ] satisfies [string, Shape, string, string][]
   ).flatMap(([file, shape, text, issue]) => rows(shape, `a copy still to move onto the shared check: ${issue}`, [[file, text]])),
 ];

@@ -9,7 +9,6 @@ import {
   OPENVPN_PROBLEM_TAB,
   applyOpenvpnPatch,
   isExportRemoteHost,
-  nextOpenvpnName,
   openvpnCreateOps,
   openvpnDefault,
   openvpnDeleteOps,
@@ -43,6 +42,7 @@ import {
   type OpenvpnTls,
 } from "./openvpn";
 import { apiClient } from "./client";
+import { firstFreeName } from "../free-name";
 
 // The capabilities both labs answer with (GET /vyos/openvpn/capabilities).
 const CAPS14: OpenvpnCapabilities = {
@@ -1019,8 +1019,8 @@ describe("capability helpers", () => {
 
 describe("form", () => {
   it("names a new interface after the first free vtun", () => {
-    assert.equal(nextOpenvpnName([]), "vtun0");
-    assert.equal(nextOpenvpnName(["vtun0", "vtun2"]), "vtun1");
+    assert.equal(firstFreeName("vtun", []), "vtun0");
+    assert.equal(firstFreeName("vtun", ["vtun0", "vtun2"]), "vtun1");
     assert.equal(openvpnForm(null, ["vtun0"]).name, "vtun1");
     assert.equal(openvpnForm(null).mode, "");
   });

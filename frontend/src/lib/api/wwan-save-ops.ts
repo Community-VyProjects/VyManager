@@ -15,8 +15,9 @@
  */
 import {
   Emitter,
-  SHARED_SLA_ID_SUB_RULES,
+  MIRROR_ONLY_SUB_RULES,
   normalizeSub,
+  mtuNeedsIpv6OffProblem,
   problem as sharedProblem,
   subForm,
   subOps,
@@ -34,15 +35,11 @@ import {
   type AuthenticationForm,
   type AuthenticationProblemKey,
 } from "./authentication-save-ops";
-import { IPV6_MIN_MTU, mtuBelowIpv6Minimum, type Ipv6MtuState } from "../validators/ipv6-min-mtu";
 import type { EthernetOp } from "./types/ethernet";
 import type { WwanCapabilities, WwanFeature, WwanInterface } from "./wwan";
 
 /** The lab tag regex of `interfaces wwan`. */
 const NAME_RE = /^wwan[0-9]+$/;
-
-/** The `address` keyword that, like a static IPv6 address, keeps IPv6 on. */
-const DHCPV6_ADDRESS = "dhcpv6";
 
 /** The shared leaf the interface lacks. */
 const INTERFACE_LACKS: readonly SubLeafGroup[] = ["mac"];
@@ -52,7 +49,7 @@ const INTERFACE_LACKS: readonly SubLeafGroup[] = ["mac"];
  * commits without an interface, and two of its interfaces commit with one SLA
  * id; the mirror rules hold.
  */
-const INTERFACE_RULES: SubRules = SHARED_SLA_ID_SUB_RULES;
+const INTERFACE_RULES: SubRules = MIRROR_ONLY_SUB_RULES;
 
 type Caps = WwanCapabilities | null | undefined;
 
@@ -164,11 +161,10 @@ export type WwanOwnProblemKey = "nameRequired" | "namePattern" | "alreadyConfigu
 /**
  * A problem that is not a shared leaf's own: one of the interface (`wwan`) or
  * of the `authentication` pair it shares with PPPoE, both on the dialog's
- * connection tab, or the MTU rule it shares with GENEVE, on the basic tab.
+ * connection tab.
  */
 export type WwanOwnProblem =
   | { area: "connection"; source: "wwan"; key: WwanOwnProblemKey; values?: Record<string, string | number> }
-  | { area: "basic"; source: "mtu"; key: "mtuNeedsIpv6Off"; values: { min: number } }
   | {
       area: "connection";
       source: "authentication";
@@ -186,31 +182,6 @@ export function isOwnProblem(p: WwanProblem): p is WwanOwnProblem {
 
 function own(key: WwanOwnProblemKey, values?: Record<string, string | number>): WwanOwnProblem {
   return values ? { area: "connection", source: "wwan", key, values } : { area: "connection", source: "wwan", key };
-}
-
-/** The leaves the MTU rule reads. */
-function ipv6MtuState(n: WwanForm): Ipv6MtuState {
-  return {
-    mtu: n.mtu,
-    addresses: n.addresses,
-    eui64: n.ipv6.address_eui64,
-    autoconf: n.ipv6.address_autoconf,
-    noDefaultLinkLocal: n.ipv6.address_no_default_link_local,
-  };
-}
-
-/**
- * An MTU below the IPv6 minimum commits only with IPv6 off: no default
- * link-local, and no IPv6 address, `dhcpv6`, EUI-64 prefix or SLAAC. Checked
- * only when this save changes a leaf the rule reads, so a stored state does
- * not hold an unrelated edit up.
- */
-function mtuIpv6Problem(stored: WwanForm | null, n: WwanForm): WwanOwnProblem | null {
-  const state = ipv6MtuState(n);
-  if (stored && JSON.stringify(ipv6MtuState(stored)) === JSON.stringify(state)) return null;
-  return mtuBelowIpv6Minimum(state, [DHCPV6_ADDRESS])
-    ? { area: "basic", source: "mtu", key: "mtuNeedsIpv6Off", values: { min: IPV6_MIN_MTU } }
-    : null;
 }
 
 /**
@@ -243,5 +214,5 @@ export function wwanProblem(
   });
   if (authentication) return { area: "connection", source: "authentication", ...authentication };
 
-  return subProblem(stored, n, sub, INTERFACE_RULES) ?? mtuIpv6Problem(stored, n);
+  return subProblem(stored, n, sub, INTERFACE_RULES) ?? mtuNeedsIpv6OffProblem(stored, n);
 }

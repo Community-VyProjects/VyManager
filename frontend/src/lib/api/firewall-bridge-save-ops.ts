@@ -23,6 +23,7 @@ import { isMacAddress } from "../validators/mac-address";
 import type { NumberRange } from "../validators/number-range";
 import { isPortMulti } from "../validators/port-multi";
 import { PORT_PROTOCOLS, isPortProtocol } from "../validators/port-protocol";
+import { isRulesetName } from "../validators/tag-name";
 
 // ============================================================================
 // Rule fields
@@ -939,14 +940,12 @@ export function buildChainDeleteOps(): BridgeBatchOperation[] {
 
 export type BridgeChainNameProblem = "nameRequired" | "nameInvalid" | "nameReserved" | "alreadyConfigured";
 
-/** Lab `name` tag validator, the same on both labs (no length cap). */
-const CHAIN_NAME = /^[a-zA-Z0-9][\w\-.]*$/;
 
 /** Name check of a new named chain (trimmed; tag names are case-sensitive). */
 export function chainNameProblem(name: string, existing: readonly string[]): SaveIssue<BridgeChainNameProblem> | null {
   const value = text(name);
   if (!value) return saveIssue("nameRequired");
-  if (!CHAIN_NAME.test(value)) return saveIssue("nameInvalid");
+  if (!isRulesetName(value)) return saveIssue("nameInvalid");
   if (BASE_CHAINS.includes(value)) return saveIssue("nameReserved");
   if (existing.includes(value)) return saveIssue("alreadyConfigured", { name: value });
   return null;

@@ -38,12 +38,12 @@ import {
   importForms,
   importPeerNames,
   importProblem,
-  nextInterfaceName,
   parseWireGuardConfig,
   type ParsedConfig,
 } from "@/lib/api/wireguard-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { useWireGuardProblemText } from "./wireguard-problem";
+import { firstFreeName } from "@/lib/free-name";
 
 // ============================================================================
 // Paste-step notices: parts of the file the router will not get. Problems
@@ -113,7 +113,7 @@ export function ImportConfigModal({
 
   // The paste step checks the file with the names the preview step will suggest.
   const pasteProblem = parsedConfig
-    ? importProblem(parsedConfig, nextInterfaceName(existingNames), importPeerNames(parsedConfig), capabilities, interfaces)
+    ? importProblem(parsedConfig, firstFreeName("wg", existingNames), importPeerNames(parsedConfig), capabilities, interfaces)
     : null;
   const notices = parsedConfig ? configNotices(parsedConfig, list) : [];
 
@@ -141,7 +141,7 @@ export function ImportConfigModal({
 
   const handleNextStep = () => {
     if (!parsedConfig) return;
-    setInterfaceName(nextInterfaceName(existingNames));
+    setInterfaceName(firstFreeName("wg", existingNames));
     setPeerNames(importPeerNames(parsedConfig));
     setImportError(null);
     setStep(2);

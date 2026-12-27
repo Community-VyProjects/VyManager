@@ -22,6 +22,7 @@ import {
 import { clientClassOperations, duplicateClassName, type ClientClassDraft } from "./dhcp-client-class";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { isTagName } from "@/lib/validators/tag-name";
 
 interface DHCPClientClassModalProps {
   open: boolean;
@@ -56,7 +57,7 @@ export function DHCPClientClassModal({
 
   const saveDraft = async () => {
     const name = draft.name.trim();
-    if (!/^[-_a-zA-Z0-9][\w\-.+]*$/.test(name)) {
+    if (!isTagName(name)) {
       setError(t("clientClass.nameInvalid"));
       return;
     }

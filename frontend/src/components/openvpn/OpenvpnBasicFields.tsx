@@ -17,11 +17,11 @@ import { CheckField, TextField } from "@/components/network/EthernetSubInterface
 import { SelectField } from "@/components/network/ValueFieldControls";
 import {
   DESCRIPTION_MAX,
-  nextOpenvpnName,
   openvpnShows,
   openvpnValues,
 } from "@/lib/api/openvpn-save-ops";
 import { ChipField, useOpenvpnModeLabel, useOpenvpnTexts, type OpenvpnFieldsProps } from "./OpenvpnFieldControls";
+import { firstFreeName } from "@/lib/free-name";
 
 interface OpenvpnBasicFieldsProps extends OpenvpnFieldsProps {
   /** The name field: the stored name, locked, on edit. */
@@ -49,7 +49,7 @@ export function OpenvpnBasicFields({ form, update, capabilities, disabled, quick
             id="openvpn-name"
             value={name.value}
             onChange={(e) => update({ name: e.target.value })}
-            placeholder={nextOpenvpnName([])}
+            placeholder={firstFreeName("vtun", [])}
             disabled={name.disabled || disabled}
             className={name.disabled ? "bg-muted" : undefined}
           />

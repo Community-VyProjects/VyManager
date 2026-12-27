@@ -7,7 +7,6 @@ import {
   DESCRIPTION_MAX,
   MTU_RANGE,
   NO_DRAFTS,
-  PORT_RANGE,
   TOS_RANGE,
   TTL_RANGE,
   VNI_RANGE,
@@ -17,7 +16,6 @@ import {
   geneveProblem,
   geneveUpdateOps,
   geneveValues,
-  nextGeneveName,
   withDrafts,
   type GeneveForm,
   type GeneveProblemKey,
@@ -27,6 +25,8 @@ import {
 import { IPV6_MIN_MTU } from "../validators/ipv6-min-mtu";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import { ADJUST_MSS_RANGE, CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
+import { firstFreeName } from "../free-name";
+import { PORT_RANGE } from "../validators/port-multi";
 import {
   geneveService,
   type GeneveBatchOperation,
@@ -171,8 +171,8 @@ const names = (ops: GeneveBatchOperation[]) => ops.map((o) => o.op);
 
 describe("geneveForm", () => {
   it("defaults the name to the next free gnvN", () => {
-    assert.equal(nextGeneveName([]), "gnv0");
-    assert.equal(nextGeneveName(["gnv0", "gnv2"]), "gnv1");
+    assert.equal(firstFreeName("gnv", []), "gnv0");
+    assert.equal(firstFreeName("gnv", ["gnv0", "gnv2"]), "gnv1");
     assert.equal(geneveForm(null, ["gnv0"]).name, "gnv1");
   });
 

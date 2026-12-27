@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   isAllowFrom,
-  isListenAddress,
   normalizeConfig,
   sshOps,
   sshProblem,
@@ -187,11 +186,6 @@ describe("save check", () => {
   });
 
   it("knows the lab address shapes", () => {
-    assert.ok(isListenAddress("fe80::1%eth0"));
-    assert.ok(!isListenAddress("fe8::1%eth0"));
-    assert.ok(!isListenAddress("fe80::1%"));
-    assert.ok(!isListenAddress("2001:db8::1%eth0"));
-    assert.ok(!isListenAddress("::ffff:192.0.2.1"));
     assert.ok(isAllowFrom("2001:db8::/32"));
     assert.ok(!isAllowFrom("2001:db8::1/32"));
   });

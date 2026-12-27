@@ -30,7 +30,6 @@ import {
   ID_RANGE,
   MTU_RANGE,
   NO_DRAFTS,
-  PORT_RANGE,
   l2tpv3Default,
   l2tpv3Form,
   l2tpv3Problem,
@@ -44,6 +43,7 @@ import {
 } from "@/lib/api/l2tpv3-save-ops";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import type { NumberRange } from "@/lib/validators/number-range";
+import { PORT_RANGE } from "@/lib/validators/port-multi";
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
 

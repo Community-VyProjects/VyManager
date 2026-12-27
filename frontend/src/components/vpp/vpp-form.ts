@@ -13,6 +13,7 @@ import {
   type VppProblemKey,
   type VppRows,
 } from "@/lib/api/vpp-save-ops";
+import { firstFreeName } from "@/lib/free-name";
 
 export type VppTab = "basic" | "addresses" | "members" | "vif";
 
@@ -64,7 +65,5 @@ export const VPP_PROBLEM_TAB: Record<VppProblemKey, VppTab> = {
 export function nextVppName(subType: VppSubType, rows: VppRows): string {
   const used = new Set(ALL_VPP_SUB_TYPES.flatMap((t) => rows[t].map((r) => r.name)));
   const [, prefix, start] = /^(\D+)(\d+)$/.exec(VPP_NAME_EXAMPLES[subType]) ?? ["", subType, "0"];
-  let n = Number(start);
-  while (used.has(`${prefix}${n}`)) n += 1;
-  return `${prefix}${n}`;
+  return firstFreeName(prefix, used, Number(start));
 }

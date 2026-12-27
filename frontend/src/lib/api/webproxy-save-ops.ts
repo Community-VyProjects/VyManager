@@ -3,6 +3,7 @@ import { isFqdn, isIPAddressOrFqdn } from "../validators/ip-address";
 import { isIPv4Address, isIPv4Range } from "../validators/ipv4-address";
 import { isIPv4Prefix } from "../validators/ipv4-prefix";
 import { utf8Length } from "../validators/utf8-length";
+import { PORT_RANGE } from "../validators/port-multi";
 import type {
   BatchOperation,
   CachePeer,
@@ -370,11 +371,11 @@ export const WEBPROXY_RANGES = {
   /** `authentication credentials-ttl` (minutes). */
   authCredentialsTtl: { min: 1, max: 600 },
   /** `authentication ldap port`. */
-  ldapPort: { min: 1, max: 65535 },
+  ldapPort: PORT_RANGE,
   /** `cache-peer <name> http-port`. */
   cachePeerHttpPort: { min: 1025, max: 65535 },
   /** `cache-peer <name> icp-port`. */
-  cachePeerIcpPort: { min: 1, max: 65535 },
+  cachePeerIcpPort: PORT_RANGE,
   /** `default-port`. */
   defaultPort: { min: 1025, max: 65535 },
   /** `listen-address <address> port`. */
@@ -392,7 +393,7 @@ export const WEBPROXY_RANGES = {
   /** `safe-ports`: the validator also refuses the ports in `SAFE_PORT_DEFAULTS`. */
   safePort: { min: 1, max: 1024 },
   /** `ssl-safe-ports`: the validator also refuses the ports in `SSL_SAFE_PORT_DEFAULTS`. */
-  sslSafePort: { min: 1, max: 65535 },
+  sslSafePort: PORT_RANGE,
   /** `url-filtering squidguard auto-update update-hour`. */
   autoUpdateHour: { min: 0, max: 23 },
   /** `url-filtering squidguard rule <number>`. */

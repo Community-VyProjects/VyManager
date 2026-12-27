@@ -7,7 +7,9 @@ import {
   isFamilyPrefix,
   isFqdn,
   isIPAddress,
+  isIPAddressOrCidr,
   isIPAddressOrFqdn,
+  isIPAddressOrLinkLocal,
   isIPPrefix,
   keyed,
 } from "./ip-address.ts";
@@ -131,5 +133,27 @@ describe("isFamilyPrefix / isFamilyAddress", () => {
     assert.equal(isFamilyAddress("2001:db8::1", "ipv6"), true);
     assert.equal(isFamilyAddress("2001:db8::1", "ipv4"), false);
     assert.equal(isFamilyAddress(" 192.0.2.1", "ipv4"), false);
+  });
+});
+
+// Each row run through the lab validators on 1.4 and 1.5.
+describe("isIPAddressOrCidr", () => {
+  it("takes an address, or one with a length and any host bits", () => {
+    for (const ok of ["192.0.2.7", "2001:db8::1", "10.0.0.1/8", "0.0.0.0/0", "2001:db8::1/32", "::/0"]) {
+      assert.equal(isIPAddressOrCidr(ok), true, ok);
+    }
+    const bad = ["10.0.0.0/08", "10.0.0.0/33", "010.0.0.0/8", "2001:db8::/032", "2001:db8::/129", "fe80::1%eth0/64",
+      "::ffff:1.2.3.4/96", "10.0.0.0/", "/8", "10.0.0.0/8/8", "host.example", " 10.0.0.0/8", ""];
+    for (const value of bad) assert.equal(isIPAddressOrCidr(value), false, value);
+  });
+});
+
+describe("isIPAddressOrLinkLocal", () => {
+  it("takes an address, or a link-local one with a zone", () => {
+    for (const ok of ["192.0.2.1", "2001:db8::1", "fe80::1", "fe80::1%eth2", "FEBF::1%eth2.10"]) {
+      assert.equal(isIPAddressOrLinkLocal(ok), true, ok);
+    }
+    const bad = ["fec0::1%eth2", "fe8::1%eth2", "192.0.2.1%eth2", "fe80::1%", "::ffff:192.0.2.1", "2001:db8::1%eth0", "10.0.0.0/8", ""];
+    for (const value of bad) assert.equal(isIPAddressOrLinkLocal(value), false, value);
   });
 });

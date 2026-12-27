@@ -17,9 +17,10 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import type { ContainerCapabilities, ContainerRegistry, ContainerRegistryMirror } from "@/lib/api/container";
-import { MIRROR_PORT_RANGE, REGISTRY_USERNAME_MAX, registryProblem } from "@/lib/api/container-save-ops";
+import { REGISTRY_USERNAME_MAX, registryProblem } from "@/lib/api/container-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PORT_RANGE } from "@/lib/validators/port-multi";
 
 interface Props {
   open: boolean;
@@ -178,7 +179,7 @@ export function RegistryModal({ open, onOpenChange, registry, capabilities, exis
                     </div>
                     <div className="space-y-2">
                       <Label htmlFor="mir-port">{t("registryModal.port")}</Label>
-                      <Input id="mir-port" type="number" min={MIRROR_PORT_RANGE.min} max={MIRROR_PORT_RANGE.max} value={mirror.port ?? ""} onChange={(e) => setMirrorField({ port: e.target.value })} placeholder={t("registryModal.portPlaceholder")} className="font-mono" />
+                      <Input id="mir-port" type="number" min={PORT_RANGE.min} max={PORT_RANGE.max} value={mirror.port ?? ""} onChange={(e) => setMirrorField({ port: e.target.value })} placeholder={t("registryModal.portPlaceholder")} className="font-mono" />
                     </div>
                   </div>
                 )}

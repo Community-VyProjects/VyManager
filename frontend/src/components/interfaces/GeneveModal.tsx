@@ -29,7 +29,6 @@ import {
   DESCRIPTION_MAX,
   MTU_RANGE,
   NO_DRAFTS,
-  PORT_RANGE,
   TOS_RANGE,
   TTL_RANGE,
   VNI_RANGE,
@@ -46,6 +45,7 @@ import {
 } from "@/lib/api/geneve-save-ops";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import type { NumberRange } from "@/lib/validators/number-range";
+import { PORT_RANGE } from "@/lib/validators/port-multi";
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
 

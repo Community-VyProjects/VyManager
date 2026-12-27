@@ -19,7 +19,6 @@ import {
 } from "./bridge-save-ops";
 import { bridgeService, type BridgeCapabilities, type BridgeInterface, type BridgeMember } from "./bridge";
 import { NO_VERIFY_SUB_RULES, vlanForm, vlanProblem, vlanSaveOps } from "./ethernet-save-ops";
-import { VIRTUAL_ETHERNET_RULES } from "./virtual-ethernet-save-ops";
 import { apiClient } from "./client";
 import { caughtMessage } from "../api-error";
 import type { EthernetOp, SubInterfaceConfig, VIFConfig } from "./types/ethernet";
@@ -646,7 +645,9 @@ describe("bridge vifs", () => {
   };
 
   it("runs none of the shared verify at the vif level", () => {
-    assert.deepEqual(NO_VERIFY_SUB_RULES, { ...VIRTUAL_ETHERNET_RULES, pdSlaIdUnique: false });
+    assert.deepEqual(NO_VERIFY_SUB_RULES, {
+      temporaryExcludesParametersOnly: false, pdNeedsInterface: false, mirrorVerified: false, pdSlaIdUnique: false,
+    });
     assert.equal(sub.rules, NO_VERIFY_SUB_RULES);
     const ok = (change: (f: ReturnType<typeof vlanForm>) => void) =>
       assert.equal(vlanProblem("vif", null, vifForm(change), sub, parentOf()), null);

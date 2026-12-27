@@ -13,7 +13,6 @@ import {
   PD_LENGTH_RANGE,
   SLA_ID_RANGE,
   nextPdInstance,
-  nextPppoeName,
   pppoeCreateOps,
   pppoeDefault,
   pppoeDeleteOps,
@@ -29,6 +28,7 @@ import {
   type PppoeSaveContext,
 } from "./pppoe-save-ops";
 import { ADJUST_MSS_RANGE, CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
+import { firstFreeName } from "../free-name";
 import {
   pppoeService,
   type PppoeBatchOperation,
@@ -216,8 +216,8 @@ describe("capability helpers", () => {
 
 describe("form", () => {
   it("names a new interface after the first free pppoeN", () => {
-    assert.equal(nextPppoeName([]), "pppoe0");
-    assert.equal(nextPppoeName(["pppoe0", "pppoe2"]), "pppoe1");
+    assert.equal(firstFreeName("pppoe", []), "pppoe0");
+    assert.equal(firstFreeName("pppoe", ["pppoe0", "pppoe2"]), "pppoe1");
     assert.equal(pppoeForm(null, ["pppoe0"]).name, "pppoe1");
   });
 

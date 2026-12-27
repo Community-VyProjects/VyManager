@@ -31,7 +31,6 @@ import {
   DESCRIPTION_MAX,
   MTU_RANGE,
   NO_DRAFTS,
-  PORT_RANGE,
   TOS_RANGE,
   TTL_RANGE,
   VLAN_ID_RANGE,
@@ -56,6 +55,7 @@ import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import type { NumberRange } from "@/lib/validators/number-range";
+import { PORT_RANGE } from "@/lib/validators/port-multi";
 
 type VxlanTab = "basic" | "advanced" | "ip" | "vlan-vni";
 

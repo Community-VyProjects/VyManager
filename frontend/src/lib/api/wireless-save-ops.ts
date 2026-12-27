@@ -16,7 +16,7 @@
 import {
   Emitter,
   NO_DRAFTS,
-  SHARED_SLA_ID_SUB_RULES,
+  MIRROR_ONLY_SUB_RULES,
   normalizeSub,
   problem as sharedProblem,
   subForm,
@@ -642,7 +642,7 @@ export function wirelessSaveOps(original: WirelessInterface | null, form: Wirele
   e.leaf("hw_id", b.hw_id, a.hw_id);
   e.leaf("country_code", b.country_code, a.country_code);
   e.leaf("bssid", b.bssid, a.bssid);
-  subOps(e, b, a, original?.mirror.configured ?? false, true, SHARED_SLA_ID_SUB_RULES);
+  subOps(e, b, a, original?.mirror.configured ?? false, true, MIRROR_ONLY_SUB_RULES);
   for (const k of AP_FLAGS) e.flag(k, b[k], a[k]);
   for (const k of AP_VALUES) e.leaf(k, b[k], a[k]);
   securityOps(e, b, a);
@@ -870,7 +870,7 @@ export function wirelessProblem(
     }
   }
 
-  const shared = subProblem(stored, n, sub, SHARED_SLA_ID_SUB_RULES);
+  const shared = subProblem(stored, n, sub, MIRROR_ONLY_SUB_RULES);
   if (shared) return shared;
 
   // Access point

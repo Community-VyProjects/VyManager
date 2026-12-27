@@ -29,7 +29,8 @@ import {
 import { caughtMessage } from "@/lib/api-error";
 import { firstRangeProblem, type NumberRange } from "@/lib/validators/number-range";
 import { withPendingValue } from "@/lib/multi-value-pending";
-import { MONITORING_PORT_RANGE, ZABBIX_LOG_SIZE_RANGE } from "@/lib/api/service-monitoring-ranges";
+import { ZABBIX_LOG_SIZE_RANGE } from "@/lib/api/service-monitoring-ranges";
+import { PORT_RANGE } from "@/lib/validators/port-multi";
 
 interface ZabbixModalProps {
   open: boolean;
@@ -97,7 +98,7 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
 
   /** The active-server port typed in the add row, when it is outside the lab range. */
   const activePortProblem = () =>
-    firstRangeProblem({ activePort: activePortInput }, { activePort: MONITORING_PORT_RANGE });
+    firstRangeProblem({ activePort: activePortInput }, { activePort: PORT_RANGE });
   const rangeError = (field: string, range: NumberRange) =>
     t("common.fieldRange", { field, min: range.min, max: range.max });
 
@@ -131,7 +132,7 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
     const bad = firstRangeProblem(
       { port, timeout, bufferFlushInterval, bufferSize, logSize },
       {
-        port: MONITORING_PORT_RANGE,
+        port: PORT_RANGE,
         timeout: timeoutRange,
         bufferFlushInterval: flushRange,
         bufferSize: bufferSizeRange,
@@ -224,8 +225,8 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
                 <Input
                   id="z-port"
                   type="number"
-                  min={MONITORING_PORT_RANGE.min}
-                  max={MONITORING_PORT_RANGE.max}
+                  min={PORT_RANGE.min}
+                  max={PORT_RANGE.max}
                   placeholder={String(caps.features.zabbix_agent.default_port)}
                   value={port}
                   onChange={(e) => setPort(e.target.value)}
@@ -310,8 +311,8 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
                 aria-label={t("zabbix.portOptional")}
                 placeholder={t("zabbix.portOptional")}
                 type="number"
-                min={MONITORING_PORT_RANGE.min}
-                max={MONITORING_PORT_RANGE.max}
+                min={PORT_RANGE.min}
+                max={PORT_RANGE.max}
                 value={activePortInput}
                 onChange={(e) => setActivePortInput(e.target.value)}
                 className="w-32"

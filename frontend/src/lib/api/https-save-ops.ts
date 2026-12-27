@@ -1,10 +1,8 @@
 import type { BatchOperation, HTTPSApiKey, HTTPSCapabilities, HTTPSConfig } from "./https";
 import { withPendingValue } from "../multi-value-pending";
 import { saveIssue, type SaveIssue } from "../save-issue";
-import { canonicalPrefix, keyed } from "../validators/ip-address";
+import { canonicalPrefix, isIPAddressOrCidr, isIPAddressOrLinkLocal, keyed } from "../validators/ip-address";
 import { firstRangeProblem, parseWhole, type NumberRange, type RangeProblem } from "../validators/number-range";
-import { isAllowClient } from "./ntp-save-ops";
-import { isListenAddress } from "./ssh-save-ops";
 
 /** API keys load from GET /config as this mask; the save never sends it. */
 export const MASKED_SECRET = "***";
@@ -232,9 +230,9 @@ export function httpsProblem(
   const bad = firstRangeProblem(httpsNumbers(form), ranges);
   if (bad) return bad;
   const typed = withDrafts(form, drafts);
-  const listen = firstRefused(typed.listenAddresses, isListenAddress);
+  const listen = firstRefused(typed.listenAddresses, isIPAddressOrLinkLocal);
   if (listen !== undefined) return saveIssue("listenAddressInvalid", { address: listen });
-  const client = firstRefused(typed.allowClientAddresses, isAllowClient);
+  const client = firstRefused(typed.allowClientAddresses, isIPAddressOrCidr);
   if (client !== undefined) return saveIssue("allowClientInvalid", { address: client });
   // The save diffs the keys through a map by id.
   const ids = form.keys.map((key) => key.id.trim());

@@ -8,9 +8,7 @@ import type {
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { canonicalPrefix, isFamilyPrefix } from "../validators/ip-address";
 import { inRange, wholeText, type NumberRange } from "../validators/number-range";
-
-/** Lab tag regex of a prefix-list / prefix-list6 name; it takes no quote character. */
-const LIST_NAME_PATTERN = /^[-_a-zA-Z0-9]+$/;
+import { isPlainName } from "../validators/tag-name";
 
 type Caps = PrefixListCapabilitiesResponse;
 type Op = PrefixListBatchOperation;
@@ -248,7 +246,7 @@ export function prefixListProblem(form: PrefixListForm, existingNames: string[] 
   const f = normalizeListForm(form);
   if (existingNames) {
     if (!f.name) return { key: "nameRequired" };
-    if (!LIST_NAME_PATTERN.test(f.name)) return { key: "nameInvalid", name: f.name };
+    if (!isPlainName(f.name)) return { key: "nameInvalid", name: f.name };
     if (existingNames.includes(f.name)) return { key: "nameTaken", name: f.name };
   }
   return descriptionProblem(f.description, caps);

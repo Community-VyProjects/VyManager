@@ -5,9 +5,8 @@ import type {
   ZoneIntraFiltering,
   ZonesCapabilities,
 } from "./types/firewall-zones";
+import { isRulesetName } from "../validators/tag-name";
 
-/** Lab zone and ruleset name syntax (VyOS 1.4 and 1.5), ASCII only. */
-const ZONE_NAME_PATTERN = /^[a-zA-Z0-9][\w\-.]*$/;
 
 /** The local zone /provision creates with the first zone when the device has none. */
 export const NEW_LOCAL_ZONE = "LOCAL";
@@ -163,7 +162,7 @@ export function zoneProblem(
   const next = normalizeZoneDraft(draft);
   if (!original) {
     if (!next.name.trim()) return { problem: "nameRequired" };
-    if (!ZONE_NAME_PATTERN.test(next.name)) return { problem: "nameInvalid" };
+    if (!isRulesetName(next.name)) return { problem: "nameInvalid" };
     if (zones.some((zone) => zone.name === next.name)) return { problem: "nameExists" };
     if (provisionCreatesLocal(zones) && next.name === NEW_LOCAL_ZONE) return { problem: "nameExists" };
   }

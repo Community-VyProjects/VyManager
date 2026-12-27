@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { IPV6_MIN_MTU } from "../validators/ipv6-min-mtu";
 import {
   pseudoEthernetDeleteOps,
   pseudoEthernetForm,
@@ -179,6 +180,11 @@ const NO_OTHERS: PseudoEthernetPeer[] = [];
 // ============================================================================
 // Emit
 // ============================================================================
+
+/** Two delegated interfaces of one prefix delegation with one SLA id. */
+const ONE_SLA_ID = [
+  { id: "0", length: "", interfaces: [{ name: "dum96", address: "", sla_id: "1" }, { name: "dum97", address: "", sla_id: "1" }] },
+];
 
 describe("pseudoEthernetSaveOps", () => {
   it("creates with set_source_interface first and never the bare set_interface", () => {
@@ -367,6 +373,12 @@ describe("prefix delegation on the pseudo-ethernet interface", () => {
     ]);
   });
 
+  it("takes one SLA id twice, which its VLANs refuse", () => {
+    const loaded = peth();
+    const form = edit(loaded, (f) => { f.dhcpv6_options.pd = ONE_SLA_ID; });
+    assert.equal(pseudoEthernetProblem(loaded, form, CAPS15, NO_OTHERS), null);
+  });
+
   it("still checks the rows it keeps", () => {
     const loaded = peth();
     const check = (pd: PseudoEthernetForm["dhcpv6_options"]["pd"]) =>
@@ -440,6 +452,8 @@ describe("the VLANs of a pseudo-ethernet interface", () => {
       const barePd = editVlan(base, (f) => { f.dhcpv6_options.pd = [{ id: "0", length: "", interfaces: [] }]; });
       assert.equal(vlanProblem(level, null, barePd, SUB15, parents)?.key, "pdInterfaceRequired");
       assert.ok(!names(vlanSaveOps(level, null, barePd)).some((name) => name.endsWith("dhcpv6_options_pd")));
+      const oneSla = editVlan(base, (f) => { f.dhcpv6_options.pd = ONE_SLA_ID; });
+      assert.equal(vlanProblem(level, null, oneSla, SUB15, parents)?.key, "pdSlaIdDuplicate");
       assert.deepEqual(vlanDeleteOps(level, [...ids]), [op(`delete_${tag}`, ...ids)]);
     });
   }
@@ -578,6 +592,26 @@ describe("pseudoEthernetProblem", () => {
     assert.equal(pseudoEthernetProblem(loaded, edit(loaded, (f) => { f.mtu = "2000"; }), CAPS15, NO_OTHERS), null);
     const stored = peth({ vif: [vif({ mtu: "2000" })] });
     assert.equal(pseudoEthernetProblem(stored, edit(stored, (f) => { f.description = "x"; }), CAPS15, NO_OTHERS), null);
+  });
+
+  it("takes an MTU below the IPv6 minimum only with IPv6 off on the interface", () => {
+    const low = String(IPV6_MIN_MTU - 1);
+    const refused = { key: "mtuNeedsIpv6Off", area: "basic", values: { min: IPV6_MIN_MTU } };
+    const off = (f: PseudoEthernetForm) => { f.mtu = low; f.ipv6.address_no_default_link_local = true; };
+    // The lab cases.
+    assert.equal(create((f) => { f.mtu = String(IPV6_MIN_MTU); }), null);
+    assert.deepEqual(create((f) => { f.mtu = low; }), refused);
+    assert.equal(create(off), null);
+    assert.equal(create((f) => { off(f); f.addresses = ["192.0.2.33/28"]; }), null);
+    assert.deepEqual(create((f) => { off(f); f.addresses = ["2001:db8:91::1/64"]; }), refused);
+    assert.deepEqual(create((f) => { off(f); f.addresses = ["dhcpv6"]; }), refused);
+    assert.deepEqual(create((f) => { off(f); f.ipv6.address_autoconf = true; }), refused);
+    assert.deepEqual(create((f) => { off(f); f.ipv6.address_eui64 = ["2001:db8:92::/64"]; }), refused);
+    assert.deepEqual(create((f) => { off(f); f.ipv6.address_interface_identifier = "::9"; }), refused);
+    // A stored state does not hold an unrelated edit up; a change of one of its leaves is checked.
+    const stored = peth({ mtu: low });
+    assert.equal(pseudoEthernetProblem(stored, edit(stored, (f) => { f.description = "x"; }), CAPS15, NO_OTHERS), null);
+    assert.deepEqual(pseudoEthernetProblem(stored, edit(stored, (f) => { f.mtu = "1000"; }), CAPS15, NO_OTHERS), refused);
   });
 
   it("checks and saves the add-box text that was typed but not added", () => {

@@ -22,6 +22,9 @@ import { isIPv4Address, isIPv4Range } from "../validators/ipv4-address";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { isIPAddress } from "../validators/ip-address";
 import { utf8Length } from "../validators/utf8-length";
+import { isIPv4WithLength } from "../validators/ipv4-prefix";
+import { isPlainName, isTagName } from "../validators/tag-name";
+import { PORT_RANGE } from "../validators/port-multi";
 
 /** Request item for global ops; the builder ignores it. */
 export const GLOBAL_ITEM = "pppoe";
@@ -52,7 +55,7 @@ export const PPPOE_RANGES = {
   radiusAcctInterimJitter: { min: 1, max: 60 },
   radiusAcctTimeout: { min: 0, max: 60 },
   radiusRateLimitMultiplier: { min: 0.001, max: 1000 },
-  port: { min: 1, max: 65535 },
+  port: PORT_RANGE,
   radiusFailTime: { min: 0, max: 600 },
   radiusPriority: { min: 1, max: 255 },
   /** authentication local-users username <u> rate-limit download / upload (probed on both labs). */
@@ -78,13 +81,9 @@ export const CALLING_SID = "calling-sid";
 
 /** description: `.{0,255}`, counted in UTF-8 bytes. */
 export const DESCRIPTION_MAX = 255;
-/** access-concentrator: `[-_a-zA-Z0-9]+`. */
-const ACCESS_CONCENTRATOR = /^[-_a-zA-Z0-9]+$/;
 /** service-name: `[a-zA-Z0-9-]{1,100}`. */
 export const SERVICE_NAME_MAX = 100;
 const SERVICE_NAME = /^[a-zA-Z0-9-]{1,100}$/;
-/** client-ip-pool / client-ipv6-pool name: `[-_a-zA-Z0-9][\w\-.+]*`. */
-const POOL_NAME = /^[-_a-zA-Z0-9][\w\-.+]*$/;
 /** radius server key: `[[:ascii:]]{1,128}`. */
 export const RADIUS_KEY_MAX = 128;
 const RADIUS_KEY = /^[\x00-\x7f]{1,128}$/;
@@ -97,7 +96,7 @@ const INTERFACE_ID = /^\d+(:\d+){3}$/;
  */
 export function isPoolRange(value: string): boolean {
   const slash = value.split("/");
-  if (slash.length === 2) return isIPv4Address(slash[0]) && /^(0|[1-9]\d?)$/.test(slash[1]) && Number(slash[1]) <= 32;
+  if (slash.length === 2) return isIPv4WithLength(value);
   if (!isIPv4Range(value)) return false;
   const [start, end] = value.split("-");
   return start.split(".").slice(0, 3).join(".") === end.split(".").slice(0, 3).join(".");
@@ -291,7 +290,7 @@ export function generalProblem(
     return saveIssue("descriptionTooLong", { max: DESCRIPTION_MAX });
   }
   const concentrator = changedValue(current.access_concentrator, draft.access_concentrator);
-  if (concentrator && !ACCESS_CONCENTRATOR.test(concentrator)) {
+  if (concentrator && !isPlainName(concentrator)) {
     return saveIssue("accessConcentratorInvalid", { value: concentrator });
   }
   const serviceName = addedValues(current.service_names, draft.service_names).find((name) => !SERVICE_NAME.test(name));
@@ -668,7 +667,7 @@ export function ipPoolProblem(
   const name = text(draft.name);
   if (!name) return saveIssue("poolNameRequired");
   if (!current && configured.includes(name)) return saveIssue("poolExists", { name });
-  if (!current && !POOL_NAME.test(name)) return saveIssue("poolNameInvalid", { name });
+  if (!current && !isTagName(name)) return saveIssue("poolNameInvalid", { name });
   const range = addedValues(current?.ranges, draft.ranges).find((value) => !isPoolRange(value));
   if (range) return saveIssue("rangeInvalid", { value: range });
   // Lab verify: a pool with next-pool must contain a range.
@@ -733,7 +732,7 @@ export function ipv6PoolProblem(
   const name = text(draft.name);
   if (!name) return saveIssue("poolNameRequired");
   if (!current && configured.includes(name)) return saveIssue("poolExists", { name });
-  if (!current && !POOL_NAME.test(name)) return saveIssue("poolNameInvalid", { name });
+  if (!current && !isTagName(name)) return saveIssue("poolNameInvalid", { name });
   const prefixes = draft.prefixes.filter((row) => filled(row.prefix, row.mask));
   if (prefixes.some((row) => !text(row.prefix))) return saveIssue("prefixRequired");
   // `isIPv6Prefix` also refuses the `|` that separates the op's value parameters; a kept stored

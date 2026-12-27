@@ -14,7 +14,7 @@
 
 import { isIPv4Address } from "@/lib/validators/ipv4-address";
 import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
-import { inRange, type NumberRange } from "@/lib/validators/number-range";
+import { inRange, wholeText, type NumberRange } from "@/lib/validators/number-range";
 import type {
   ArpEntry,
   MulticastRoute,
@@ -589,7 +589,8 @@ export function routingTableSaveOps(
   original: RoutingTableFields | null,
   updated: RoutingTableFields,
 ): StaticRoutesBatchOperation[] {
-  const id = String(Number(text(original ? original.tableId : updated.tableId)));
+  // A loaded table keeps its stored id; a new one is named by its number.
+  const id = original ? text(original.tableId) : wholeText(updated.tableId);
   const ops: StaticRoutesBatchOperation[] = [];
   if (!original) ops.push({ op: "set_table", value: id });
   const before = text(original?.description);

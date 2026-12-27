@@ -14,12 +14,11 @@ import { canonicalPrefix, isIPAddress } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv6Address } from "../validators/ipv6-address";
 import { inRange, type NumberRange } from "../validators/number-range";
+import { isTagName } from "../validators/tag-name";
 
 type Caps = RouteMapCapabilities;
 type Op = RouteMapBatchOperation;
 
-/** Lab tag syntax of a route-map name (`[-_a-zA-Z0-9][\w\-\.\+]*`, ASCII); it takes no quote character. */
-const ROUTE_MAP_NAME_PATTERN = /^[-_a-zA-Z0-9][\w\-.+]*$/;
 
 // ============================================================================
 // Forms
@@ -912,7 +911,7 @@ export function routeMapProblem(form: RouteMapForm, existingNames: string[] | nu
   const f = normalizeMapForm(form);
   if (existingNames) {
     if (!f.name) return { key: "nameRequired" };
-    if (!ROUTE_MAP_NAME_PATTERN.test(f.name)) return { key: "nameInvalid", name: f.name };
+    if (!isTagName(f.name)) return { key: "nameInvalid", name: f.name };
     // VyOS tag names are case-sensitive: the taken check is exact.
     if (existingNames.includes(f.name)) return { key: "nameTaken", name: f.name };
   }

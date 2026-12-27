@@ -9,6 +9,8 @@ import { inRange, parseWhole, type NumberRange } from "../validators/number-rang
 import { isFqdn, isIPAddressOrFqdn } from "../validators/ip-address";
 import { utf8Length } from "../validators/utf8-length";
 import { isWebUrl } from "../validators/web-url";
+import { isHostName } from "../validators/host-name";
+import { isPlainName } from "../validators/tag-name";
 import { withPendingValue } from "../multi-value-pending";
 
 /** What GET /config returns for a stored password. Never sent back. */
@@ -20,17 +22,14 @@ export const NSUPDATE = "nsupdate";
 /** `ip-version` when unset (the lab default; not written to the config). */
 export const IP_VERSION_DEFAULT = "ipv4";
 
-/** `name <tag>` regex on both labs. */
-const NAME_PATTERN = /^[-_a-zA-Z0-9]+$/;
-
 /** `username` is `[[:ascii:]]{1,128}` on both labs. */
 export const USERNAME_MAX_LENGTH = 128;
 
 /** `[[:ascii:]]`: the lab regex for `username` and `password`. */
 const ASCII_PATTERN = /^[\x00-\x7F]*$/;
 
-/** `host-name` regex on both labs, matched whole: a host-name, or `@`/`*` and an optional suffix. */
-const HOSTNAME_PATTERN = /^(?:[A-Za-z0-9][-.A-Za-z0-9]*[A-Za-z0-9]|[@*][-.A-Za-z0-9]*)$/;
+/** A `host-name` as both labs take it here: a host-name, or `@`/`*` and an optional suffix. */
+const isRecordName = (value: string): boolean => isHostName(value) || /^[@*][-.A-Za-z0-9]*$/.test(value);
 
 /** `description` is `.{0,255}` on both labs, which counts UTF-8 bytes. */
 export const DESCRIPTION_MAX_BYTES = 255;
@@ -223,13 +222,13 @@ export function dnsDynamicEntryProblem(
   if (leaves.length === 0 && (original !== null || updated.name === "")) return null;
 
   if (!updated.name) return { key: "nameRequired", values: {} };
-  if (!NAME_PATTERN.test(updated.name)) return { key: "nameInvalid", values: { value: updated.name } };
+  if (!isPlainName(updated.name)) return { key: "nameInvalid", values: { value: updated.name } };
   if (original === null && existingNames.includes(updated.name)) {
     return { key: "nameExists", values: { name: updated.name } };
   }
   if (!updated.protocol) return { key: "protocolRequired", values: {} };
   if (updated.hostnames.length === 0) return { key: "hostnameRequired", values: {} };
-  const hostname = updated.hostnames.find((value) => value !== unchecked && !HOSTNAME_PATTERN.test(value));
+  const hostname = updated.hostnames.find((value) => value !== unchecked && !isRecordName(value));
   if (hostname !== undefined) return { key: "hostnameInvalid", values: { value: hostname } };
   // A web source with no URL is a bare `address web` (ddclient's default lookup).
   if (!updated.address.web && !updated.address.interface) return { key: "addressRequired", values: {} };

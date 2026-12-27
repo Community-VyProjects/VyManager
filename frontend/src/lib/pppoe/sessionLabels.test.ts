@@ -122,7 +122,7 @@ describe("the session label editor", () => {
     assert.deepEqual(sessionLabelsProblem([draft({ code: "", name: "" })]), { problem: "labelUnnamed", params: {} });
     assert.deepEqual(sessionLabelsProblem([draft(), draft({ code: " traffic-skew " })]),
       { problem: "labelDuplicateCode", params: { code: "traffic-skew" } });
-    for (const factor of ["", "-1", "1e3", "abc", "."]) {
+    for (const factor of ["", "-1", "1e3", "abc", ".", "9".repeat(400)]) {
       assert.deepEqual(sessionLabelsProblem([draft({}, { factor })]), { problem: "labelFactor", params: { label: "traffic-skew" } }, factor);
     }
     for (const priority of ["", "1.5", "2147483648", "-2147483649", "x"]) {

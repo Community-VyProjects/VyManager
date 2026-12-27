@@ -8,6 +8,8 @@ import type {
 import { ipv4ToNumber, isIPv4Address } from "../validators/ipv4-address";
 import { firstFreeNumber, inRange, type NumberRange } from "../validators/number-range";
 import { PORT_RANGE, isPortOrRange } from "../validators/port-multi";
+import { isIPv4WithLength } from "../validators/ipv4-prefix";
+import { isTagName } from "../validators/tag-name";
 import { withPendingValue } from "../multi-value-pending";
 
 /** Lab `val_help` bounds of the CGNAT numeric leaves (ports use the shared `PORT_RANGE`). */
@@ -15,9 +17,6 @@ export const CGNAT_SEQ_RANGE: NumberRange = { min: 1, max: 999999 };
 export const CGNAT_RULE_RANGE: NumberRange = { min: 1, max: 999999 };
 /** First number a new rule gets, as the other NAT rule lists start. */
 export const CGNAT_FIRST_RULE = 100;
-
-/** Tag regex of `nat cgnat pool external|internal <name>` (full match). */
-const POOL_NAME = /^[-_a-zA-Z0-9][\w\-.+]*$/;
 
 export type CGNATPoolKind = "external" | "internal";
 
@@ -100,7 +99,7 @@ export function isCGNATRange(value: string): boolean {
   if (/\s/.test(v)) return false;
   const slash = v.split("/");
   if (slash.length === 2) {
-    return isIPv4Address(slash[0]) && /^(0|[1-9]\d?)$/.test(slash[1]) && Number(slash[1]) <= 32;
+    return isIPv4WithLength(v);
   }
   if (slash.length !== 1) return false;
   const dash = v.split("-");
@@ -116,7 +115,7 @@ function isPortRange(value: string): boolean {
 function nameProblem(name: string, existingNames: readonly string[] | null): CGNATProblem | null {
   const value = text(name);
   if (!value) return problem("nameRequired");
-  if (!POOL_NAME.test(value)) return problem("nameInvalid");
+  if (!isTagName(value)) return problem("nameInvalid");
   if (existingNames?.includes(value)) return problem("nameExists", { name: value });
   return null;
 }

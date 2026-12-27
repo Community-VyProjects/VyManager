@@ -10,7 +10,6 @@ import {
   dummyForm,
   dummyProblem,
   dummyUpdateOps,
-  nextDummyName,
   withDrafts,
   type DummyForm,
   type DummyProblemKey,
@@ -23,6 +22,7 @@ import {
   type DummyInterface,
 } from "./dummy";
 import { apiClient } from "./client";
+import { firstFreeName } from "../free-name";
 
 function caps(v15: boolean): DummyCapabilities {
   const f = (supported: boolean) => ({ supported, description: "" });
@@ -90,8 +90,8 @@ const names = (ops: DummyBatchOperation[]) => ops.map((o) => o.op);
 
 describe("dummyForm", () => {
   it("defaults the name to the next free dumN", () => {
-    assert.equal(nextDummyName([]), "dum0");
-    assert.equal(nextDummyName(["dum0", "dum2"]), "dum1");
+    assert.equal(firstFreeName("dum", []), "dum0");
+    assert.equal(firstFreeName("dum", ["dum0", "dum2"]), "dum1");
     assert.equal(dummyForm(null, ["dum0"]).name, "dum1");
   });
 
