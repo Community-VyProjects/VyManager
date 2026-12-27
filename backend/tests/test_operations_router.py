@@ -233,6 +233,21 @@ def test_subject_fields_are_the_fields_the_handlers_bind():
     }
 
 
+def test_only_vrf_resolves_ops_the_vocabulary_cannot_list():
+    """``_public_operations`` reads class functions, so ops a builder resolves in ``__getattr__`` are not served.
+
+    VRF is the one registered builder that does (its per-protocol ops); a
+    second one must be listed here, not found missing by a client.
+    """
+    dynamic = {
+        slug
+        for slug, builder_cls in _BUILDER_REGISTRY.items()
+        if any("__getattr__" in vars(base) for base in builder_cls.__mro__)
+    }
+    assert dynamic == {"vrf"}
+    assert "set_vrf_description" in {row["op"] for row in _vocabulary("vrf")["operations"]}
+
+
 @pytest.mark.parametrize(
     ("feature", "op", "args"),
     [

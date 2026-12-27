@@ -209,6 +209,8 @@ _BUILDER_REGISTRY: dict[str, type] = {
     "traffic-engineering": TrafficEngineeringBatchBuilder,
     "vpn/ipsec": IPSecBatchBuilder,
     "vpn/l2tp": L2TPBatchBuilder,
+    # Only the ops defined as methods; the per-protocol ops the builder
+    # resolves by name (set_vrf_bgp_..., set_vrf_ospf_...) are not listed.
     "vrf": VrfBatchBuilder,
     "vxlan": VxlanBatchBuilder,
     "webproxy": WebProxyBatchBuilder,
@@ -240,7 +242,7 @@ _SUBJECT_FIELDS: dict[str, str] = {
 
 
 def _public_operations(builder_cls: type) -> list[tuple[str, Any, list[str]]]:
-    """Every op the batch dispatch resolves on a builder: name, function, parameter names."""
+    """Every method defined on a builder class that the batch dispatch resolves: name, function, parameter names."""
     rows: list[tuple[str, Any, list[str]]] = []
     internal = internal_builder_methods(builder_cls)
     for name, method in inspect.getmembers(builder_cls, inspect.isfunction):
