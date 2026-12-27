@@ -2,10 +2,9 @@ import type { NumberRange } from "../validators/number-range";
 
 // Lab val_help bounds of the service monitoring leaves whose range capabilities do not carry
 // (both labs agree). Zabbix timeout and limits, and the network-event queue size, come from
-// capabilities instead. The dialogs check them with the shared `firstRangeProblem`.
+// capabilities instead, and the port leaves take the shared `PORT_RANGE`. The dialogs check them
+// with the shared `firstRangeProblem`.
 
-/** Every monitoring port leaf (exporters, Telegraf outputs, Zabbix agent and active servers): u32:1-65535. */
-export const MONITORING_PORT_RANGE: NumberRange = { min: 1, max: 65535 };
 /** zabbix-agent log size: u32:0-1024 (megabytes). */
 export const ZABBIX_LOG_SIZE_RANGE: NumberRange = { min: 0, max: 1024 };
 /** prometheus blackbox-exporter modules icmp|dns name <n> timeout: u32:1-60. */

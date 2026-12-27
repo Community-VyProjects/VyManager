@@ -10,10 +10,11 @@
  * parameters takes them `|`-joined in `value` (`vlan|vni`).
  */
 import type { VxlanBatchOperation, VxlanCapabilities, VxlanInterface } from "./vxlan";
+import { firstFreeName } from "../free-name";
 import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "@/lib/validators/interface-address";
 import { isEui64Prefix } from "@/lib/validators/eui64-prefix";
 import { isInterfaceIdentifier } from "@/lib/validators/interface-identifier";
-import { inRange, type NumberRange } from "@/lib/validators/number-range";
+import { inRange, wholeText, type NumberRange } from "@/lib/validators/number-range";
 import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "@/lib/validators/ipv6-min-mtu";
 import { adjustMssProblem } from "@/lib/validators/adjust-mss";
 import { utf8Length } from "@/lib/validators/utf8-length";
@@ -23,13 +24,13 @@ import { withPendingValue } from "../multi-value-pending";
 import { isIPv4Multicast, isIPv6Multicast } from "../validators/multicast-address";
 import { isIPAddress } from "@/lib/validators/ip-address";
 import { isMacAddress } from "@/lib/validators/mac-address";
+import { PORT_RANGE } from "@/lib/validators/port-multi";
 
 // ============================================================================
 // Lab bounds (node.def val_help on 1.4 and 1.5)
 // ============================================================================
 
 export const MTU_RANGE: NumberRange = { min: 1200, max: 16000 };
-export const PORT_RANGE: NumberRange = { min: 1, max: 65535 };
 export const VNI_RANGE: NumberRange = { min: 0, max: 16777214 };
 export const VLAN_ID_RANGE: NumberRange = { min: 0, max: 4094 };
 export const ARP_CACHE_TIMEOUT_RANGE: NumberRange = { min: 1, max: 86400 };
@@ -138,13 +139,6 @@ export function vxlanValues(caps: Caps, leaf: keyof VxlanCapabilities["values"])
   return caps?.values?.[leaf] || [];
 }
 
-/** First `vxlanN` that no configured interface uses. */
-export function nextVxlanName(existingNames: string[]): string {
-  let n = 0;
-  while (existingNames.includes(`vxlan${n}`)) n += 1;
-  return `vxlan${n}`;
-}
-
 const s = (value: string | null | undefined): string => value ?? "";
 
 /** The dialog's starting form: the loaded interface, or a new one. */
@@ -153,7 +147,7 @@ export function vxlanForm(existing: VxlanInterface | null, existingNames: string
   const ip = existing?.ip;
   const v6 = existing?.ipv6;
   return {
-    name: existing ? existing.name : nextVxlanName(existingNames),
+    name: existing ? existing.name : firstFreeName("vxlan", existingNames),
     vni: s(existing?.vni),
     description: s(existing?.description),
     addresses: [...(existing?.addresses ?? [])],
@@ -660,10 +654,10 @@ function verifyProblem(n: Norm, ctx: VxlanSaveContext, caps: Caps): VxlanProblem
   const clash = port
     ? others.find((o) => {
         const theirs = portOf(o.port);
-        return o.parameters.external !== p.external && theirs !== "" && Number(theirs) === Number(port);
+        return o.parameters.external !== p.external && theirs !== "" && wholeText(theirs) === wholeText(port);
       })
     : undefined;
-  if (clash) return problem("externalPortInUse", { port: String(Number(port)), name: clash.name });
+  if (clash) return problem("externalPortInUse", { port: wholeText(port), name: clash.name });
   if (n.gpe && !p.external) return problem("gpeNeedsExternal");
   if (!n.group && n.remotes.length === 0 && !n.source_address && !n.source_interface) return problem("endpointRequired");
   if (n.group && !n.source_interface) return problem("groupNeedsSourceInterface");

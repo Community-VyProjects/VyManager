@@ -16,6 +16,7 @@ import type {
 } from "./ipoe-server";
 import { decimalInRange, inRange, type NumberRange } from "../validators/number-range";
 import { isMacAddress } from "../validators/mac-address";
+import { PORT_RANGE } from "../validators/port-multi";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { CONNECTION_LIMIT_PATTERN } from "./pppoe-server-save-ops";
 
@@ -33,7 +34,7 @@ export const IPOE_RANGES = {
   /** authentication interface <i> mac <m> rate-limit download / upload (u32). */
   rateLimit: { min: 1, max: 4294967295 },
   /** authentication radius server <a> port / acct-port, and radius dynamic-author port. */
-  port: { min: 1, max: 65535 },
+  port: PORT_RANGE,
   radiusPriority: { min: 1, max: 255 },
   radiusFailTime: { min: 0, max: 600 },
   radiusTimeout: { min: 1, max: 60 },

@@ -23,10 +23,12 @@ import type {
 } from "./container";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { ipv6Groups } from "../validators/ipv6-address";
-import { isIPv6LinkLocal } from "../validators/ipv6-link-local";
-import { isFqdn, isIPPrefix } from "../validators/ip-address";
+import { isFqdn, isIPAddressOrLinkLocal, isIPPrefix } from "../validators/ip-address";
 import { isMacAddress } from "../validators/mac-address";
 import { inRange, type NumberRange } from "../validators/number-range";
+import { isPortOrRange, isServiceName, PORT_RANGE } from "../validators/port-multi";
+import { isHostName } from "../validators/host-name";
+import { isPlainName } from "../validators/tag-name";
 import { withPendingValue } from "../multi-value-pending";
 
 /** The registry password loads as this mask; the save never sends it. */
@@ -39,9 +41,7 @@ export const MASKED_SECRET = "***";
 export const CONTAINER_NAME_RE = /^[a-zA-Z0-9][-a-zA-Z0-9]{0,62}$/;
 export const NETWORK_NAME_RE = /^[-_a-zA-Z0-9]{1,11}$/;
 export const REGISTRY_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}(?::[0-9]{1,5})?$/;
-export const ENVIRONMENT_NAME_RE = /^[-_a-zA-Z0-9]+$/;
 export const LABEL_NAME_RE = /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/;
-export const HOST_NAME_RE = /^[A-Za-z0-9][-.A-Za-z0-9]*[A-Za-z0-9]$/;
 /** command, entrypoint and arguments: ASCII without `"` and `'`. */
 export const COMMAND_RE = /^[ !#-%&(-~]+$/;
 export const CPU_QUOTA_RE = /^(0|[1-9]\d*)(\.\d{1,3})?$/;
@@ -52,8 +52,6 @@ export const MACVLAN_PARENT_RE = /^(bond|br|eth)[0-9]+(\.[0-9]+)?$/;
  * keeps only eth/bond/br parents and one VLAN level.
  */
 export const MACVLAN_PARENT_TYPES = ["ethernet", "bonding", "bridge", "vif"];
-/** A service name the port-range validator looks up in /etc/services; the commit decides. */
-const SERVICE_NAME_RE = /^[A-Za-z][-A-Za-z0-9_.+]*$/;
 
 export const DESCRIPTION_MAX = 255;
 export const IMAGE_MAX = 255;
@@ -66,10 +64,8 @@ export const STOP_TIMEOUT_RANGE: NumberRange = { min: 1, max: 60 };
 export const HEALTH_INTERVAL_RANGE: NumberRange = { min: 1, max: 16384 };
 export const HEALTH_RETRY_RANGE: NumberRange = { min: 0, max: 255 };
 export const HEALTH_TIMEOUT_RANGE: NumberRange = { min: 1, max: 16384 };
-export const PORT_RANGE: NumberRange = { min: 1, max: 65535 };
 export const NETWORK_MTU_RANGE: NumberRange = { min: 68, max: 16000 };
 export const TMPFS_SIZE_RANGE: NumberRange = { min: 1, max: 65535 };
-export const MIRROR_PORT_RANGE: NumberRange = { min: 1, max: 65535 };
 
 
 // ============================================================================
@@ -269,19 +265,12 @@ function attachmentAddressIssue(address: string, ip: IpValue, net: ContainerNetw
   return null;
 }
 
-/** `ip-address | ipv6-link-local` (link-local with an optional zone): listen-address, mirror address. */
-function isListenIp(value: string): boolean {
-  return parseIp(value) !== null || isIPv6LinkLocal(value);
-}
-
-/** port-range: one port, start-end, or a service name. */
+/**
+ * port-range: one port, start-end, or a service name the validator looks up in /etc/services (the
+ * commit decides). Unlike `port-multi`, it takes a padded port (`080`) on both labs.
+ */
 function isPortRange(value: string): boolean {
-  const range = /^([0-9]{1,5})-([0-9]{1,5})$/.exec(value);
-  if (range) {
-    return inRange(range[1], PORT_RANGE) && inRange(range[2], PORT_RANGE) && Number(range[1]) <= Number(range[2]);
-  }
-  if (/^[0-9]+$/.test(value)) return inRange(value, PORT_RANGE);
-  return SERVICE_NAME_RE.test(value);
+  return isPortOrRange(value.replace(/\b0+(?=\d)/g, "")) || isServiceName(value);
 }
 
 /** A save check result: a message key and the values it names. */
@@ -832,7 +821,7 @@ export function containerProblem(
   if (c.uid && !inRange(c.uid, ID_RANGE)) return problem("uidRange", { ...ID_RANGE });
   if (c.gid && !inRange(c.gid, ID_RANGE)) return problem("gidRange", { ...ID_RANGE });
   if (c.gid && !c.uid) return problem("gidNeedsUid");
-  if (c.hostName && !HOST_NAME_RE.test(c.hostName)) return problem("hostNameInvalid");
+  if (c.hostName && !isHostName(c.hostName)) return problem("hostNameInvalid");
   if (features.stop_timeout && c.stopTimeout && !inRange(c.stopTimeout, STOP_TIMEOUT_RANGE)) {
     return problem("stopTimeoutRange", { ...STOP_TIMEOUT_RANGE });
   }
@@ -908,7 +897,7 @@ function entryProblem(c: NormalizedContainer, features: ContainerFeatures): Cont
     if (!d.destination) return problem("deviceDestinationRequired", { name });
   }
   for (const name of c.environments.keys()) {
-    if (!ENVIRONMENT_NAME_RE.test(name)) return problem("environmentNameInvalid", { name });
+    if (!isPlainName(name)) return problem("environmentNameInvalid", { name });
   }
   for (const [name, value] of c.labels) {
     if (!LABEL_NAME_RE.test(name)) return problem("labelNameInvalid", { name });
@@ -923,7 +912,7 @@ function entryProblem(c: NormalizedContainer, features: ContainerFeatures): Cont
     if (!p.destination) return problem("portDestinationRequired", { name });
     if (!isPortRange(p.destination)) return problem("portDestinationInvalid", { name, ...PORT_RANGE });
     for (const address of p.listen) {
-      if (!isListenIp(address)) return problem("listenAddressInvalid", { name, address });
+      if (!isIPAddressOrLinkLocal(address)) return problem("listenAddressInvalid", { name, address });
     }
   }
   if (c.allowHostNetworks) {
@@ -1271,10 +1260,10 @@ export function registryProblem(
   if (context.features.registry_mirror && reg.mirror) {
     const m = reg.mirror;
     if (m.address && m.hostName) return problem("mirrorExclusive");
-    if (m.address && !isListenIp(m.address)) return problem("mirrorAddressInvalid");
+    if (m.address && !isIPAddressOrLinkLocal(m.address)) return problem("mirrorAddressInvalid");
     if (m.hostName && !isFqdn(m.hostName)) return problem("mirrorHostNameInvalid");
     if (m.path && !m.path.startsWith("/")) return problem("mirrorPathInvalid");
-    if (m.port && !inRange(m.port, MIRROR_PORT_RANGE)) return problem("mirrorPortRange", { ...MIRROR_PORT_RANGE });
+    if (m.port && !inRange(m.port, PORT_RANGE)) return problem("mirrorPortRange", { ...PORT_RANGE });
   }
   return null;
 }

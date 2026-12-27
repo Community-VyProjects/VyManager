@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { IPV6_MIN_MTU } from "../validators/ipv6-min-mtu";
 import {
-  IPV6_MIN_MTU,
-  VIRTUAL_ETHERNET_RULES,
   configuredPeer,
   isOwnProblem,
   peerLocked,
@@ -26,6 +25,7 @@ import {
 } from "./virtual-ethernet";
 import {
   ETHERNET_SUB_RULES,
+  NO_VERIFY_SUB_RULES,
   NO_DRAFTS,
   subForm,
   vlanDeleteOps,
@@ -210,6 +210,11 @@ const NO_OTHERS: VirtualEthernetOther[] = [];
 // ============================================================================
 // Emit
 // ============================================================================
+
+/** Two delegated interfaces of one prefix delegation with one SLA id: commits on both labs at every level. */
+const ONE_SLA_ID = [
+  { id: "0", length: "", interfaces: [{ name: "dum96", address: "", sla_id: "1" }, { name: "dum97", address: "", sla_id: "1" }] },
+];
 
 describe("virtualEthernetSaveOps", () => {
   it("creates both ends of the pair first, then the interface's leaves", () => {
@@ -473,6 +478,8 @@ describe("netns", () => {
 describe("prefix delegation and DHCPv6 on the virtual-ethernet interface", () => {
   it("creates a PD without an interface as the bare node, or through its length", () => {
     const loaded = veth();
+    const oneSla = edit(loaded, (f) => { f.dhcpv6_options.pd = ONE_SLA_ID; });
+    assert.equal(virtualEthernetProblem(loaded, oneSla, CAPS15, []), null);
     const bare = edit(loaded, (f) => { f.dhcpv6_options.pd = [{ id: "0", length: "", interfaces: [] }]; });
     assert.equal(virtualEthernetProblem(loaded, bare, CAPS15, PEER), null);
     assert.deepEqual(virtualEthernetSaveOps(loaded, bare, CAPS15, PEER), [op("set_dhcpv6_options_pd", "0")]);
@@ -541,8 +548,7 @@ describe("the VLANs of a virtual-ethernet interface", () => {
       ipv6_address_node: true,
       prefix_delegation: true,
     });
-    for (const sub of [SUB14, SUB15]) assert.equal(sub.rules, VIRTUAL_ETHERNET_RULES);
-    assert.deepEqual(VIRTUAL_ETHERNET_RULES, { temporaryExcludesParametersOnly: false, pdNeedsInterface: false, mirrorVerified: false });
+    for (const sub of [SUB14, SUB15]) assert.equal(sub.rules, NO_VERIFY_SUB_RULES);
     assert.equal(virtualEthernetSubCapabilities(null), null);
   });
 
@@ -565,6 +571,10 @@ describe("the VLANs of a virtual-ethernet interface", () => {
         op(`set_${tag}`, ...ids),
         op(`set_${tag}_dhcpv6_options_pd`, ...ids, "0"),
       ]);
+
+      // Two delegated interfaces commit with one SLA id.
+      const oneSla = editVlan(base, (f) => { f.dhcpv6_options.pd = ONE_SLA_ID; });
+      assert.equal(vlanProblem(level, null, oneSla, SUB15, parents), null);
 
       // A mirror commits beside a redirect and to the VLAN itself.
       const self = `veth0.${ids.join(".")}`;

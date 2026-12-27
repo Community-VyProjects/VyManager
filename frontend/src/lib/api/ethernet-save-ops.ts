@@ -39,15 +39,17 @@ import type {
   VlanParent,
   WireBatchOperation,
 } from "./types/ethernet";
-import { inRange, type NumberRange } from "../validators/number-range";
+import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "../validators/interface-address";
 import { isEui64Prefix } from "../validators/eui64-prefix";
 import { isInterfaceIdentifier } from "../validators/interface-identifier";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv4Prefix } from "../validators/ipv4-prefix";
 import { withPendingValue } from "../multi-value-pending";
-import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "../validators/ipv6-min-mtu";
+import { IPV6_MIN_MTU, saveNeedsIpv6Off } from "../validators/ipv6-min-mtu";
 import { isMacAddress } from "../validators/mac-address";
+import { isDhcpOptionText, isDuid } from "../validators/dhcp-option";
+import { isHostName } from "../validators/host-name";
 
 // ============================================================================
 // Leaf lists
@@ -195,7 +197,8 @@ export interface SubRules {
   mirrorVerified: boolean;
   /**
    * The delegated interfaces of one prefix delegation need distinct SLA ids.
-   * Unset: they do. The WWAN and wireless interfaces and a bridge vif commit two interfaces with one SLA id.
+   * Unset: they do. The WWAN, wireless and virtual-ethernet interfaces, a virtual-ethernet VLAN and a
+   * bridge vif commit two interfaces with one SLA id.
    */
   pdSlaIdUnique?: boolean;
 }
@@ -224,10 +227,11 @@ export const MIRROR_ONLY_SUB_RULES: SubRules = {
 export const SHARED_SLA_ID_SUB_RULES: SubRules = { ...MIRROR_ONLY_SUB_RULES, pdSlaIdUnique: false };
 
 /**
- * The rules of a bridge vif, whose conf script runs none of the shared verify:
- * a mirror commits beside a redirect and to the vif itself, DHCPv6 `temporary`
- * commits beside `parameters-only`, a prefix delegation commits without an
- * interface, and two delegated interfaces commit with one SLA id.
+ * The rules of a bridge vif and of a virtual-ethernet interface and its VLAN
+ * levels, whose conf scripts run none of the shared verify: a mirror commits
+ * beside a redirect and to the VLAN itself, DHCPv6 `temporary` commits beside
+ * `parameters-only`, a prefix delegation commits without an interface, and two
+ * delegated interfaces commit with one SLA id.
  */
 export const NO_VERIFY_SUB_RULES: SubRules = {
   temporaryExcludesParametersOnly: false,
@@ -995,13 +999,8 @@ function rangeProblem(field: RangeField, area: ProblemArea, range: NumberRange):
   return { key: "range", area, field, values: { min: range.min, max: range.max } };
 }
 
-const HOST_NAME_RE = /^[A-Za-z0-9][-.A-Za-z0-9]*[A-Za-z0-9]$/;
-const DHCP_TEXT_RE = /^[-_a-zA-Z0-9.\s]+$/;
-const DHCP_HEX_RE = /^([a-fA-F0-9]{2}:){2,}[a-fA-F0-9]{2}$/;
-const DUID_RE = /^([0-9A-Fa-f]{2}:){0,127}[0-9A-Fa-f]{2}$/;
 const QOS_RE = /^[:0-7 ]+$/;
 
-const dhcpText = (v: string) => DHCP_TEXT_RE.test(v) || DHCP_HEX_RE.test(v);
 const utf8Bytes = (v: string) => new TextEncoder().encode(v).length;
 
 function adjustMssOk(value: string, caps: SubLeafCapabilities): boolean {
@@ -1072,10 +1071,10 @@ export function subProblem(
 
   // DHCP / DHCPv6
   const d = n.dhcp_options;
-  if (d.client_id && !dhcpText(d.client_id)) return problem("clientIdInvalid", "dhcp");
-  if (d.host_name && !HOST_NAME_RE.test(d.host_name)) return problem("hostNameInvalid", "dhcp");
-  if (d.user_class && !dhcpText(d.user_class)) return problem("userClassInvalid", "dhcp");
-  if (d.vendor_class_id && !dhcpText(d.vendor_class_id)) return problem("vendorClassIdInvalid", "dhcp");
+  if (d.client_id && !isDhcpOptionText(d.client_id)) return problem("clientIdInvalid", "dhcp");
+  if (d.host_name && !isHostName(d.host_name)) return problem("hostNameInvalid", "dhcp");
+  if (d.user_class && !isDhcpOptionText(d.user_class)) return problem("userClassInvalid", "dhcp");
+  if (d.vendor_class_id && !isDhcpOptionText(d.vendor_class_id)) return problem("vendorClassIdInvalid", "dhcp");
   if (!inRange(d.default_route_distance, r.dhcp_default_route_distance)) {
     return rangeProblem("defaultRouteDistance", "dhcp", r.dhcp_default_route_distance);
   }
@@ -1083,7 +1082,7 @@ export function subProblem(
     if (!isIPv4Address(value) && !isIPv4Prefix(value)) return problem("rejectInvalid", "dhcp", { value });
   }
   const d6 = n.dhcpv6_options;
-  if (d6.duid && !DUID_RE.test(d6.duid)) return problem("duidInvalid", "dhcp");
+  if (d6.duid && !isDuid(d6.duid)) return problem("duidInvalid", "dhcp");
   if (rules.temporaryExcludesParametersOnly && d6.temporary && d6.parameters_only) {
     return problem("temporaryWithParametersOnly", "dhcp");
   }
@@ -1116,7 +1115,7 @@ export function subProblem(
         return problem("pdSlaIdRange", "dhcp", { ...at, min: r.pd_sla_id.min, max: r.pd_sla_id.max });
       }
       if (i.sla_id && rules.pdSlaIdUnique !== false) {
-        const key = String(Number(i.sla_id));
+        const key = wholeText(i.sla_id);
         if (slaIds.has(key)) return problem("pdSlaIdDuplicate", "dhcp", { id: p.id, sla: i.sla_id });
         slaIds.add(key);
       }
@@ -1152,9 +1151,6 @@ export function mtuBelowVlanProblem(parent: VlanParent, mtu: string): EthernetPr
   return null;
 }
 
-/** The `address` keyword that, like a static IPv6 address, keeps IPv6 on. */
-const DHCPV6_ADDRESS = "dhcpv6";
-
 /**
  * An MTU below the IPv6 minimum while IPv6 is on (no `no-default-link-local`,
  * or an IPv6 address, `dhcpv6`, EUI-64 prefix, SLAAC or interface
@@ -1164,16 +1160,7 @@ const DHCPV6_ADDRESS = "dhcpv6";
  * edit up.
  */
 export function mtuNeedsIpv6OffProblem(stored: SubForm | null, n: SubForm): EthernetProblem | null {
-  const state = (f: SubForm) => ({
-    mtu: f.mtu,
-    addresses: f.addresses,
-    eui64: f.ipv6.address_eui64,
-    autoconf: f.ipv6.address_autoconf,
-    noDefaultLinkLocal: f.ipv6.address_no_default_link_local,
-    interfaceIdentifier: Boolean(f.ipv6.address_interface_identifier),
-  });
-  if (stored && JSON.stringify(state(stored)) === JSON.stringify(state(n))) return null;
-  return mtuBelowIpv6Minimum(state(n), [DHCPV6_ADDRESS]) ? problem("mtuNeedsIpv6Off", "basic", { min: IPV6_MIN_MTU }) : null;
+  return saveNeedsIpv6Off(stored, n) ? problem("mtuNeedsIpv6Off", "basic", { min: IPV6_MIN_MTU }) : null;
 }
 
 /** The first reason the lab would reject this ethernet save, or null. */
@@ -1250,7 +1237,7 @@ export function vlanProblem(
       level === "vif-c"
         ? (sVlan?.vif_c ?? []).map((c) => c.vlan_id)
         : [...parent.vif.map((v) => v.vlan_id), ...parent.vif_s.map((v) => v.vlan_id)];
-    if (taken.some((id) => Number(id) === Number(n.vlan_id))) {
+    if (taken.some((id) => wholeText(id) === wholeText(n.vlan_id))) {
       return problem("vlanIdExists", "basic", { vlan: vlanFullName(level, n) });
     }
   }

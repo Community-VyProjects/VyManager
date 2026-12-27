@@ -20,12 +20,12 @@
 import { saveIssue, type SaveIssue } from "../save-issue";
 import { quoteIn } from "../validators/config-value";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
-import { isFqdn, isIPAddress } from "../validators/ip-address";
+import { isFqdn, isIPAddressOrLinkLocal } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
-import { isIPv6LinkLocal } from "../validators/ipv6-link-local";
 import { inRange, type NumberRange } from "../validators/number-range";
 import { utf8Length } from "../validators/utf8-length";
 import { isIPv6Host, isWebUrl } from "../validators/web-url";
+import { isTagName } from "../validators/tag-name";
 import type {
   BatchOperation,
   PKICA,
@@ -71,14 +71,11 @@ type PkiProblemKey =
 
 export type PkiIssue = SaveIssue<PkiProblemKey>;
 
-/** The lab tag syntax of `ca`, `certificate` and `dh`; the backend asks it of every kind's name. */
-const PKI_NAME_PATTERN = /^[-_a-zA-Z0-9][\w\-.+]*$/;
-
-/** Add-dialog name check. */
+/** Add-dialog name check: the tag syntax of `ca`, `certificate` and `dh`, which the backend asks of every kind. */
 export function nameProblem(name: string, existingNames: readonly string[]): PkiIssue | null {
   const value = name.trim();
   if (!value) return saveIssue("nameRequired");
-  if (!PKI_NAME_PATTERN.test(value)) return saveIssue("nameInvalid");
+  if (!isTagName(value)) return saveIssue("nameInvalid");
   if (existingNames.includes(value)) return saveIssue("nameExists", { name: value });
   return null;
 }
@@ -406,7 +403,7 @@ export function certificateProblem(form: CertificateForm, listenAddressIpv6: boo
 
   const address = form.listenAddress.trim();
   if (address && !isIPv4Address(address)) {
-    if (!isIPAddress(address) && !isIPv6LinkLocal(address)) return saveIssue("listenAddressInvalid", { value: address });
+    if (!isIPAddressOrLinkLocal(address)) return saveIssue("listenAddressInvalid", { value: address });
     if (!listenAddressIpv6) return saveIssue("listenAddressIpv4Only");
   }
 

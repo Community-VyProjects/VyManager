@@ -13,6 +13,7 @@ import type {
 } from "./dhcpv6-server";
 import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { canonicalPrefix } from "../validators/ip-address";
+import { isTagName } from "../validators/tag-name";
 import { withPendingValue } from "../multi-value-pending";
 
 // ============================================================================
@@ -98,8 +99,6 @@ function supported(capabilities: DHCPv6ServerCapabilities, key: DHCPv6FeatureKey
   return capabilities.features[key]?.supported === true;
 }
 
-/** Shared-network, range and NIS domain names (lab `--regex`, the builder checks the same). */
-const NAME_PATTERN = /^[-_a-zA-Z0-9][\w\-.+]*$/;
 /** Shared-network description: one line of at most this many UTF-8 bytes (the builder checks the same). */
 const DESCRIPTION_MAX = 255;
 /** Cisco TFTP servers one subnet may list (lab verify, both versions). */
@@ -221,19 +220,19 @@ function duplicateProblem(values: string[], label: DHCPv6Label, tab?: DHCPv6Prob
 
 /**
  * The id of a new tag node: required, no comma (it is not the last op part),
- * the lab name syntax when `pattern` is given, and not already configured
+ * a name `valid` takes when it is given, and not already configured
  * (names exact, as VyOS tags are case-sensitive; addresses by `valueKey`).
  */
 function idProblem(
   value: string,
   label: DHCPv6Label,
   existing: string[],
-  pattern: RegExp | null = null,
+  valid: ((value: string) => boolean) | null = null,
   key: (value: string) => string = valueKey,
 ): DHCPv6Problem | null {
   if (!value) return problem("required", label);
   if (value.includes(",")) return problem("comma", label);
-  if (pattern && !pattern.test(value)) return problem("invalidName", label, { value });
+  if (valid && !valid(value)) return problem("invalidName", label, { value });
   if (existing.some((name) => key(text(name)) === key(value))) return problem("exists", label, { value });
   return null;
 }
@@ -377,7 +376,7 @@ function optionsProblem(
       const p = numberProblem(value, capabilities.ranges.info_refresh_time, label, "options");
       if (p) return p;
     }
-    if ((field === "nis_domain" || field === "nisplus_domain") && value && !NAME_PATTERN.test(value)) {
+    if ((field === "nis_domain" || field === "nisplus_domain") && value && !isTagName(value)) {
       return problem("invalidName", label, { value }, "options");
     }
   }
@@ -660,7 +659,7 @@ export function networkCreateProblem(
 ): DHCPv6Problem | null {
   const updated = normalizeNetwork(draft);
   return first(
-    idProblem(updated.name, "networkName", config.shared_networks.map((n) => n.name), NAME_PATTERN, exact),
+    idProblem(updated.name, "networkName", config.shared_networks.map((n) => n.name), isTagName, exact),
     networkProblem(updated, capabilities),
     subnetProblem(config, null, null, updated.subnet, capabilities),
   );
@@ -893,7 +892,7 @@ export function addressRangeProblem(
   const stored = subnet?.address_ranges ?? [];
   if (namedRanges(capabilities)) {
     if (!original) {
-      const p = idProblem(updated.rangeId, "rangeName", stored.map((r) => r.range_id), NAME_PATTERN, exact);
+      const p = idProblem(updated.rangeId, "rangeName", stored.map((r) => r.range_id), isTagName, exact);
       if (p) return { ...p, tab: "basic" };
     }
     if (!config.disabled) {
@@ -1196,7 +1195,7 @@ export function staticMappingProblem(
       updated.name,
       "mappingName",
       subnet?.static_mappings.map((m) => m.name) ?? [],
-      mappingNamePattern(capabilities),
+      (name) => mappingNamePattern(capabilities).test(name),
       exact,
     );
     if (p) return { ...p, tab: "basic" };

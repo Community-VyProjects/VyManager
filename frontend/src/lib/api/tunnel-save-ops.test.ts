@@ -16,7 +16,6 @@ import {
   TCLASS_BOUNDS,
   TOS_RANGE,
   TTL_RANGE,
-  nextTunnelName,
   tunnelControls,
   tunnelCreateOps,
   tunnelDefault,
@@ -37,6 +36,7 @@ import { apiClient } from "./client";
 import { caughtMessage } from "../api-error";
 import { ADJUST_MSS_RANGE, CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
 import { IPV6_MIN_MTU } from "../validators/ipv6-min-mtu";
+import { firstFreeName } from "../free-name";
 
 /** Capabilities as the 1.4.3 and the 1.5 rolling lab serve them. */
 function caps(v15: boolean): TunnelCapabilities {
@@ -221,8 +221,8 @@ function create(form: TunnelForm, ctx: TunnelSaveContext = {}): TunnelBatchOpera
 
 describe("tunnelForm", () => {
   it("defaults the name to the next free tunN", () => {
-    assert.equal(nextTunnelName([]), "tun0");
-    assert.equal(nextTunnelName(["tun0", "tun2"]), "tun1");
+    assert.equal(firstFreeName("tun", []), "tun0");
+    assert.equal(firstFreeName("tun", ["tun0", "tun2"]), "tun1");
     assert.equal(tunnelForm(null, ["tun0"]).name, "tun1");
   });
 

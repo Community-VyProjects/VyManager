@@ -604,7 +604,7 @@ describe("wwanProblem", () => {
 
   it("takes an MTU below the IPv6 minimum only with IPv6 off on the interface", () => {
     const low = String(IPV6_MIN_MTU - 1);
-    const refused = { area: "basic", source: "mtu", key: "mtuNeedsIpv6Off", values: { min: IPV6_MIN_MTU } };
+    const refused = { key: "mtuNeedsIpv6Off", area: "basic", values: { min: IPV6_MIN_MTU } };
     const off = (f: WwanForm) => { f.mtu = low; f.ipv6.address_no_default_link_local = true; };
     // The six lab cases.
     assert.deepEqual(create((f) => { f.mtu = low; }), refused);
@@ -616,9 +616,11 @@ describe("wwanProblem", () => {
     // IPv4 addresses and `dhcp` leave IPv6 off; the minimum itself needs nothing.
     assert.equal(create((f) => { off(f); f.addresses = ["192.0.2.1/24", "dhcp"]; }), null);
     assert.equal(create((f) => { f.mtu = String(IPV6_MIN_MTU); f.addresses = ["dhcpv6"]; }), null);
-    // The problem is an own one on the tab of the MTU field.
+    // The text is the shared one of the ethernet catalog.
     const problem = create((f) => { f.mtu = low; });
-    assert.ok(problem && isOwnProblem(problem) && problem.area === "basic");
+    assert.ok(problem && !isOwnProblem(problem));
+    // An interface identifier (1.5) keeps IPv6 on too.
+    assert.deepEqual(create((f) => { off(f); f.ipv6.address_interface_identifier = "::1:2"; }), refused);
     // The address typed but not added counts.
     const drafted = withDrafts(edit(null, off), { ...NO_DRAFTS, addresses: "2001:db8::1/64" });
     assert.equal(key(wwanProblem(null, drafted, CAPS15, NO_OTHERS)), "mtuNeedsIpv6Off");
@@ -813,7 +815,7 @@ describe("the WWAN screen's sources", () => {
       ["wwan", "validation.namePattern", ""],
       ["wwan", "validation.apnRequired", ""],
       ["wwan", "validation.apnInvalid", ""],
-      ["wwan", "validation.mtuNeedsIpv6Off", "{min"],
+      ["ethernet", "errors.mtuNeedsIpv6Off", "{min"],
       ["wwan", "create.description", ""],
       ["wwan", "edit.title", "{name"],
       ["wwan", "edit.description", ""],

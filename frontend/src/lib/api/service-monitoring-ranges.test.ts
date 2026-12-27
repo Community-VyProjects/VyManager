@@ -5,7 +5,6 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   BLACKBOX_TIMEOUT_RANGE,
-  MONITORING_PORT_RANGE,
   OSPF_INSTANCE_RANGE,
   ZABBIX_LOG_SIZE_RANGE,
 } from "./service-monitoring-ranges";
@@ -16,7 +15,6 @@ const modal = (name: string) =>
 
 describe("service monitoring ranges", () => {
   it("holds the lab val_help bounds", () => {
-    assert.deepEqual(MONITORING_PORT_RANGE, { min: 1, max: 65535 });
     assert.deepEqual(ZABBIX_LOG_SIZE_RANGE, { min: 0, max: 1024 });
     assert.deepEqual(BLACKBOX_TIMEOUT_RANGE, { min: 1, max: 60 });
     assert.deepEqual(OSPF_INSTANCE_RANGE, { min: 1, max: 65535 });
@@ -25,17 +23,17 @@ describe("service monitoring ranges", () => {
   it("checks every numeric field of the monitoring dialogs with the shared helper before saving", () => {
     const cases: [string, string[]][] = [
       ["ZabbixModal", [
-        "port: MONITORING_PORT_RANGE",
+        "port: PORT_RANGE",
         "timeout: timeoutRange",
         "bufferFlushInterval: flushRange",
         "bufferSize: bufferSizeRange",
         "logSize: ZABBIX_LOG_SIZE_RANGE",
-        "{ activePort: MONITORING_PORT_RANGE }",
+        "{ activePort: PORT_RANGE }",
       ]],
-      ["PrometheusExporterModal", ["{ port: MONITORING_PORT_RANGE }", "inRange(id, OSPF_INSTANCE_RANGE)"]],
-      ["TelegrafPrometheusClientModal", ["{ port: MONITORING_PORT_RANGE }"]],
-      ["TelegrafInfluxDBModal", ["{ port: MONITORING_PORT_RANGE }"]],
-      ["TelegrafLokiModal", ["{ port: MONITORING_PORT_RANGE }"]],
+      ["PrometheusExporterModal", ["{ port: PORT_RANGE }", "inRange(id, OSPF_INSTANCE_RANGE)"]],
+      ["TelegrafPrometheusClientModal", ["{ port: PORT_RANGE }"]],
+      ["TelegrafInfluxDBModal", ["{ port: PORT_RANGE }"]],
+      ["TelegrafLokiModal", ["{ port: PORT_RANGE }"]],
       ["BlackboxModuleModal", ["{ timeout: BLACKBOX_TIMEOUT_RANGE }"]],
       ["NetworkEventModal", ["{ queueSize: queueSizeRange }", "caps.features.network_event.queue_size"]],
     ];

@@ -10,6 +10,8 @@ import type {
   DistributeListInterfaceFilter,
 } from "./babel";
 import { inRange, wholeOrNull, type NumberRange } from "../validators/number-range";
+import { hasWhitespaceOrControl } from "../validators/config-value";
+import { isPlainName } from "../validators/tag-name";
 
 type Op = BabelBatchOperation;
 type Scalar = string | number | null | undefined;
@@ -304,17 +306,14 @@ export function babelRedistributeOps(original: BabelRedistribute, updated: Babel
 const LIST_FIELDS = ["access_list_in", "access_list_out", "prefix_list_in", "prefix_list_out"] as const;
 type ListField = (typeof LIST_FIELDS)[number];
 
-const PREFIX_LIST_NAME = /^[-_a-zA-Z0-9]+$/;
-// access-list6 is a free text tag; whitespace or a control character cannot be part of one CLI word.
-const ACCESS_LIST6_BAD = /[\s\p{Cc}]/u;
-
 /** A changed list name the mapper would refuse for this family and direction. */
 function listNameProblem(af: BabelAddressFamily, field: ListField, caps: Caps, before: Scalar, after: Scalar): BabelProblem | null {
   const text = field.startsWith("access") && af === "ipv4" ? wholeOrNull(after) : babelValue(after);
   const stored = field.startsWith("access") && af === "ipv4" ? wholeOrNull(before) : babelValue(before);
   if (text === null || text === stored) return null;
-  if (field.startsWith("prefix")) return PREFIX_LIST_NAME.test(text) ? null : { key: "prefixListInvalid", value: text };
-  if (af === "ipv6") return ACCESS_LIST6_BAD.test(text) ? { key: "accessList6Invalid", value: text } : null;
+  if (field.startsWith("prefix")) return isPlainName(text) ? null : { key: "prefixListInvalid", value: text };
+  // access-list6 is a free text tag, sent as one CLI word.
+  if (af === "ipv6") return hasWhitespaceOrControl(text) ? { key: "accessList6Invalid", value: text } : null;
   const range = babelRange(caps, "access_list");
   if (!range || inRange(text, range)) return null;
   return { key: "accessListInvalid", value: text, min: range.min, max: range.max };

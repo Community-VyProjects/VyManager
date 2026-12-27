@@ -26,6 +26,7 @@ import {
   type AuthenticationProblemKey,
 } from "./authentication-save-ops";
 import { withPendingValue } from "../multi-value-pending";
+import { firstFreeName } from "../free-name";
 import { isEui64Prefix } from "../validators/eui64-prefix";
 import { isInterfaceIdentifier } from "../validators/interface-identifier";
 import { ipv4ToNumber, isIPv4Address } from "../validators/ipv4-address";
@@ -312,13 +313,6 @@ export function openvpnDraftPatch(list: keyof OpenvpnDrafts, typed: string): Ope
   return (form) => ({ drafts: { ...form.drafts, [list]: typed } });
 }
 
-/** First `vtunN` that no configured interface uses. */
-export function nextOpenvpnName(existingNames: string[]): string {
-  let n = 0;
-  while (existingNames.includes(`vtun${n}`)) n += 1;
-  return `vtun${n}`;
-}
-
 const s = (value: string | null | undefined): string => value ?? "";
 
 /** The dialog's starting form: the loaded interface, or a new one. */
@@ -329,7 +323,7 @@ export function openvpnForm(existing: OpenvpnInterface | null, existingNames: st
   const ip = existing?.ip;
   const ipv6 = existing?.ipv6;
   return {
-    name: existing ? existing.name : nextOpenvpnName(existingNames),
+    name: existing ? existing.name : firstFreeName("vtun", existingNames),
     description: s(existing?.description),
     disabled: existing?.disabled ?? false,
     mode: s(existing?.mode),

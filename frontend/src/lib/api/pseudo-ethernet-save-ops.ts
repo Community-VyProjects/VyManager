@@ -15,6 +15,7 @@ import {
   Emitter,
   MIRROR_ONLY_SUB_RULES,
   mtuBelowVlanProblem,
+  mtuNeedsIpv6OffProblem,
   normalizeSub,
   problem as sharedProblem,
   subForm,
@@ -223,6 +224,8 @@ export function pseudoEthernetProblem(
     const below = mtuBelowVlanProblem(original, n.mtu);
     if (below) return below;
   }
+  const ipv6Off = mtuNeedsIpv6OffProblem(stored, n);
+  if (ipv6Off) return ipv6Off;
 
   // An interface in passthru mode is the only pseudo-ethernet on its source interface.
   // Checked when this save places the interface or changes its mode; a stored collision stays editable.

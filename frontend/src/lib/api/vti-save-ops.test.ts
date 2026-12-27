@@ -7,7 +7,6 @@ import {
   DESCRIPTION_MAX,
   MTU_RANGE,
   NO_DRAFTS,
-  nextVtiName,
   vtiCreateOps,
   vtiDefault,
   vtiDeleteOps,
@@ -26,6 +25,7 @@ import { apiClient } from "./client";
 import { caughtMessage } from "../api-error";
 import { ADJUST_MSS_RANGE, CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
 import { IPV6_MIN_MTU } from "../validators/ipv6-min-mtu";
+import { firstFreeName } from "../free-name";
 
 /** Capabilities as the 1.4.3 and the 1.5 rolling lab serve them. */
 function caps(v15: boolean): VtiCapabilities {
@@ -123,8 +123,8 @@ const names = (ops: VtiBatchOperation[]) => ops.map((o) => o.op);
 
 describe("vtiForm", () => {
   it("defaults the name to the next free vtiN", () => {
-    assert.equal(nextVtiName([]), "vti0");
-    assert.equal(nextVtiName(["vti0", "vti2"]), "vti1");
+    assert.equal(firstFreeName("vti", []), "vti0");
+    assert.equal(firstFreeName("vti", ["vti0", "vti2"]), "vti1");
     assert.equal(vtiForm(null, ["vti0"]).name, "vti1");
   });
 

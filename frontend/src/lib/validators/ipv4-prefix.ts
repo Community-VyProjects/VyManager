@@ -1,4 +1,4 @@
-import { ipv4ToNumber } from "./ipv4-address";
+import { ipv4ToNumber, isIPv4Address } from "./ipv4-address";
 
 /**
  * An `ipv4net` value the VyOS `ipv4-prefix` validator accepts: four decimal octets
@@ -16,4 +16,13 @@ export function isIPv4Prefix(value: string): boolean {
   const hostBits = 32 - length;
   const hostMask = hostBits === 0 ? 0 : hostBits === 32 ? 0xffffffff : (2 ** hostBits - 1) >>> 0;
   return ((ip & hostMask) >>> 0) === 0;
+}
+
+/**
+ * An IPv4 address with a prefix length, host bits allowed (`10.0.0.1/8`). A padded length (`/08`) is
+ * refused.
+ */
+export function isIPv4WithLength(value: string): boolean {
+  const [address, length, ...rest] = value.split("/");
+  return rest.length === 0 && /^(0|[1-9]\d?)$/.test(length ?? "") && Number(length) <= 32 && isIPv4Address(address);
 }

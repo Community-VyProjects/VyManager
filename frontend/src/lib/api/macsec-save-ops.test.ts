@@ -7,7 +7,6 @@ import {
   macsecSaveOps,
   macsecSaveProblem,
   MASKED_SECRET,
-  nextMacsecName,
   nextPdId,
   nextPeerName,
   NO_DRAFTS,
@@ -18,6 +17,7 @@ import {
   type MacsecProblemKey,
 } from "./macsec-save-ops";
 import { ADJUST_MSS_RANGE, CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
+import { firstFreeName } from "../free-name";
 import {
   macsecService,
   type MacsecBatchOperation,
@@ -398,7 +398,7 @@ describe("create", () => {
     assert.equal(d.name, "macsec1");
     assert.equal(d.cipher, "gcm-aes-128");
     assert.equal(macsecDraft(null, null).cipher, "");
-    assert.equal(nextMacsecName([]), "macsec0");
+    assert.equal(firstFreeName("macsec", []), "macsec0");
   });
 });
 

@@ -22,7 +22,7 @@ import {
 } from "@/lib/api/service-monitoring";
 import { caughtMessage } from "@/lib/api-error";
 import { firstRangeProblem } from "@/lib/validators/number-range";
-import { MONITORING_PORT_RANGE } from "@/lib/api/service-monitoring-ranges";
+import { PORT_RANGE } from "@/lib/validators/port-multi";
 
 interface TelegrafLokiModalProps {
   open: boolean;
@@ -65,7 +65,7 @@ export function TelegrafLokiModal({ open, onOpenChange, original, caps, onSucces
       setError(t("common.secretIsMask", { field: t("telegraf.password") }));
       return;
     }
-    const bad = firstRangeProblem({ port }, { port: MONITORING_PORT_RANGE });
+    const bad = firstRangeProblem({ port }, { port: PORT_RANGE });
     if (bad) {
       setError(t("common.fieldRange", { field: t("common.port"), min: bad.range.min, max: bad.range.max }));
       return;
@@ -112,8 +112,8 @@ export function TelegrafLokiModal({ open, onOpenChange, original, caps, onSucces
             <Input
               id="loki-port"
               type="number"
-              min={MONITORING_PORT_RANGE.min}
-              max={MONITORING_PORT_RANGE.max}
+              min={PORT_RANGE.min}
+              max={PORT_RANGE.max}
               placeholder={String(caps.features.telegraf.outputs.loki.default_port)}
               value={port}
               onChange={(e) => setPort(e.target.value)}

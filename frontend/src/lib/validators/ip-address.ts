@@ -1,7 +1,8 @@
 import { isIPv4Address } from "./ipv4-address";
-import { isIPv4Prefix } from "./ipv4-prefix";
+import { isIPv4Prefix, isIPv4WithLength } from "./ipv4-prefix";
 import { ipv6Groups, isIPv6Address } from "./ipv6-address";
-import { isIPv6Prefix } from "./ipv6-prefix";
+import { isIPv6LinkLocal } from "./ipv6-link-local";
+import { isIPv6Prefix, isIPv6WithLength } from "./ipv6-prefix";
 
 /**
  * A VyOS `ip-address` leaf value: one IPv4 address (no leading-zero octet) or one IPv6 address
@@ -14,6 +15,22 @@ export function isIPAddress(value: string): boolean {
 /** A VyOS `ip-prefix` value: an `ipv4-prefix` or `ipv6-prefix` (no host bits set). */
 export function isIPPrefix(value: string): boolean {
   return isIPv4Prefix(value) || isIPv6Prefix(value);
+}
+
+/**
+ * A value the lab `ip-address` or `ip-cidr` validator takes (`allow-client address`): an address, or
+ * one with a prefix length and any host bits. A surrounding space is refused.
+ */
+export function isIPAddressOrCidr(value: string): boolean {
+  return isIPAddress(value) || isIPv4WithLength(value) || isIPv6WithLength(value);
+}
+
+/**
+ * A value the lab `ip-address` or `ipv6-link-local` validator takes (`listen-address`): an address, or
+ * a link-local one with an optional zone (`fe80::1%eth2`). A surrounding space is refused.
+ */
+export function isIPAddressOrLinkLocal(value: string): boolean {
+  return isIPAddress(value) || isIPv6LinkLocal(value);
 }
 
 /** An address family the family-scoped checks take. */

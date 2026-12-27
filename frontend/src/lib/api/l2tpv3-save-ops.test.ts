@@ -8,7 +8,6 @@ import {
   ID_RANGE,
   MTU_RANGE,
   NO_DRAFTS,
-  PORT_RANGE,
   l2tpv3CreateOps,
   l2tpv3Default,
   l2tpv3DeleteOps,
@@ -16,7 +15,6 @@ import {
   l2tpv3Problem,
   l2tpv3UpdateOps,
   l2tpv3Values,
-  nextL2tpv3Name,
   withDrafts,
   type L2TPv3Form,
   type L2TPv3ProblemKey,
@@ -25,6 +23,8 @@ import {
 import { IPV6_MIN_MTU } from "../validators/ipv6-min-mtu";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import { ADJUST_MSS_RANGE, CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
+import { firstFreeName } from "../free-name";
+import { PORT_RANGE } from "../validators/port-multi";
 import {
   l2tpv3Service,
   type L2TPv3BatchOperation,
@@ -171,8 +171,8 @@ const names = (ops: L2TPv3BatchOperation[]) => ops.map((o) => o.op);
 
 describe("l2tpv3Form", () => {
   it("defaults the name to the next free l2tpethN", () => {
-    assert.equal(nextL2tpv3Name([]), "l2tpeth0");
-    assert.equal(nextL2tpv3Name(["l2tpeth0", "l2tpeth2"]), "l2tpeth1");
+    assert.equal(firstFreeName("l2tpeth", []), "l2tpeth0");
+    assert.equal(firstFreeName("l2tpeth", ["l2tpeth0", "l2tpeth2"]), "l2tpeth1");
     assert.equal(l2tpv3Form(null, ["l2tpeth0"]).name, "l2tpeth1");
   });
 

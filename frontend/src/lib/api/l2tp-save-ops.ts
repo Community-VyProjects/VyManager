@@ -27,6 +27,9 @@ import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { isIPAddress } from "../validators/ip-address";
 import { utf8Length } from "../validators/utf8-length";
+import { isTagName } from "../validators/tag-name";
+import { PORT_RANGE } from "../validators/port-multi";
+import { isHostName } from "../validators/host-name";
 // The client-ip-pool range leaf has the same lab validator on PPPoE and L2TP (accel-ppp).
 import { isPoolRange } from "./pppoe-server-save-ops";
 
@@ -58,7 +61,7 @@ export const L2TP_RANGES = {
   radiusAcctInterimJitter: { min: 1, max: 60 },
   radiusAcctTimeout: { min: 0, max: 60 },
   radiusRateLimitMultiplier: { min: 0.001, max: 1000 },
-  port: { min: 1, max: 65535 },
+  port: PORT_RANGE,
   radiusFailTime: { min: 0, max: 600 },
   radiusPriority: { min: 1, max: 255 },
   /** authentication local-users username <u> rate-limit download / upload. */
@@ -85,15 +88,11 @@ export const IPSEC_X509 = "x509";
 
 /** description: `.{0,255}`, counted in UTF-8 bytes. */
 export const DESCRIPTION_MAX = 255;
-/** client-ip-pool / client-ipv6-pool name: `[-_a-zA-Z0-9][\w\-.+]*`. */
-const POOL_NAME = /^[-_a-zA-Z0-9][\w\-.+]*$/;
 /** radius server key: `[[:ascii:]]{1,128}`. */
 export const RADIUS_KEY_MAX = 128;
 const RADIUS_KEY = /^[\x00-\x7f]{1,128}$/;
 /** ppp-options ipv6-interface-id and ipv6-peer-interface-id: four colon-separated digit groups. */
 const INTERFACE_ID = /^\d+(:\d+){3}$/;
-/** lns host-name: `[A-Za-z0-9][-.A-Za-z0-9]*[A-Za-z0-9]`. */
-const LNS_HOST_NAME = /^[A-Za-z0-9][-.A-Za-z0-9]*[A-Za-z0-9]$/;
 
 // ============================================================================
 // Normalizers and emit helpers
@@ -859,7 +858,7 @@ export function ipPoolProblem(
   const name = text(draft.name);
   if (!name) return saveIssue("poolNameRequired");
   if (!current && pools.some((pool) => pool.name === name)) return saveIssue("poolExists", { name });
-  if (!current && !POOL_NAME.test(name)) return saveIssue("poolNameInvalid", { name });
+  if (!current && !isTagName(name)) return saveIssue("poolNameInvalid", { name });
   const range = addedValues(current?.ranges, draft.ranges).find((value) => !isPoolRange(value));
   if (range) return saveIssue("rangeInvalid", { value: range });
   // Lab verify: a next-pool chain that comes back to this pool (itself included) is a circular reference.
@@ -927,7 +926,7 @@ export function ipv6PoolProblem(
   const name = text(draft.name);
   if (!name) return saveIssue("poolNameRequired");
   if (!current && configured.includes(name)) return saveIssue("poolExists", { name });
-  if (!current && !POOL_NAME.test(name)) return saveIssue("poolNameInvalid", { name });
+  if (!current && !isTagName(name)) return saveIssue("poolNameInvalid", { name });
   const prefixes = draft.prefixes.filter((row) => filled(row.prefix, row.mask));
   if (prefixes.some((row) => !text(row.prefix))) return saveIssue("prefixRequired");
   // `isIPv6Prefix` also refuses the `|` that separates the op's value parameters; a kept stored
@@ -1207,7 +1206,7 @@ export function advancedProblem(
   draft: L2TPAdvancedDraft,
 ): SaveIssue<L2TPAdvancedProblem> | null {
   const hostName = changedValue(current.lns.host_name, draft.lns_host_name);
-  if (hostName && !LNS_HOST_NAME.test(hostName)) return saveIssue("hostNameInvalid", { value: hostName });
+  if (hostName && !isHostName(hostName)) return saveIssue("hostNameInvalid", { value: hostName });
   if (typedMask(current.lns.shared_secret, draft.lns_shared_secret)) return saveIssue("secretIsMask");
   // Burst and timeout have no lab validator; the connection limit is a rate.
   const connectionLimit = changedValue(current.limits.connection_limit, draft.limits_connection_limit);

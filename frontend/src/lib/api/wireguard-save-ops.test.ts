@@ -21,7 +21,6 @@ import {
   interfaceWithDrafts,
   isWireGuardKey,
   nextClientAddress,
-  nextInterfaceName,
   parseWireGuardConfig,
   peerCreateBatch,
   peerDeleteBatch,
@@ -48,6 +47,7 @@ import {
 } from "./wireguard";
 import { apiClient } from "./client";
 import { caughtMessage } from "../api-error";
+import { firstFreeName } from "../free-name";
 
 // Capabilities as the backend returns them on each lab.
 function caps(v15: boolean): WireGuardCapabilities {
@@ -163,8 +163,8 @@ const key = (p: { key: WireGuardProblemKey } | null) => p?.key ?? null;
 
 describe("forms", () => {
   it("names a new interface after the first free wgN", () => {
-    assert.equal(nextInterfaceName([]), "wg0");
-    assert.equal(nextInterfaceName(["wg0", "wg2"]), "wg1");
+    assert.equal(firstFreeName("wg", []), "wg0");
+    assert.equal(firstFreeName("wg", ["wg0", "wg2"]), "wg1");
     assert.equal(interfaceForm(null, ["wg0"]).name, "wg1");
   });
 
@@ -1066,7 +1066,7 @@ PersistentKeepalive = 25`;
 
   it("checks the paste step with the preview step's suggested names", () => {
     const parsed = parseWireGuardConfig(conf);
-    const names = [nextInterfaceName(["wg0"]), importPeerNames(parsed)] as const;
+    const names = [firstFreeName("wg", ["wg0"]), importPeerNames(parsed)] as const;
     assert.deepEqual(names, ["wg1", ["vpn-example-com"]]);
     assert.equal(importProblem(parsed, names[0], names[1], CAPS15, [iface({ port: "1" })]), null);
     // The same checks as the save: MTU, keepalive, keys, the missing private key.

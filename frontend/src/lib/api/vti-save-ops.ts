@@ -10,6 +10,7 @@
  * extra argument, sent as `value`.
  */
 import type { VtiBatchOperation, VtiCapabilities, VtiInterface } from "./vti";
+import { firstFreeName } from "../free-name";
 import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "@/lib/validators/interface-address";
 import { isEui64Prefix } from "@/lib/validators/eui64-prefix";
 import { inRange, type NumberRange } from "@/lib/validators/number-range";
@@ -94,19 +95,12 @@ export interface VtiForm {
   redirect: string;
 }
 
-/** First `vtiN` that no configured interface uses. */
-export function nextVtiName(existingNames: string[]): string {
-  let n = 0;
-  while (existingNames.includes(`vti${n}`)) n += 1;
-  return `vti${n}`;
-}
-
 const s = (value: string | null | undefined): string => value ?? "";
 
 /** The dialog's starting form: the loaded interface, or a new one. */
 export function vtiForm(existing: VtiInterface | null, existingNames: string[] = []): VtiForm {
   return {
-    name: existing ? existing.name : nextVtiName(existingNames),
+    name: existing ? existing.name : firstFreeName("vti", existingNames),
     description: s(existing?.description),
     mtu: s(existing?.mtu),
     vrf: s(existing?.vrf),

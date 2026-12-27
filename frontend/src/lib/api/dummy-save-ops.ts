@@ -10,6 +10,7 @@
  * extra argument, sent as `value`.
  */
 import type { DummyBatchOperation, DummyCapabilities, DummyInterface } from "./dummy";
+import { firstFreeName } from "../free-name";
 import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "../validators/interface-address";
 import { isEui64Prefix } from "../validators/eui64-prefix";
 import { isMacAddress } from "../validators/mac-address";
@@ -60,19 +61,12 @@ export function dummySupports(caps: Caps, flag: DummyVersionedFeature): boolean 
   return caps?.features?.[flag]?.supported === true;
 }
 
-/** First `dumN` that no configured interface uses. */
-export function nextDummyName(existingNames: string[]): string {
-  let n = 0;
-  while (existingNames.includes(`dum${n}`)) n += 1;
-  return `dum${n}`;
-}
-
 const s = (value: string | null | undefined): string => value ?? "";
 
 /** The dialog's starting form: the loaded interface, or a new one. */
 export function dummyForm(existing: DummyInterface | null, existingNames: string[] = []): DummyForm {
   return {
-    name: existing ? existing.name : nextDummyName(existingNames),
+    name: existing ? existing.name : firstFreeName("dum", existingNames),
     description: s(existing?.description),
     addresses: [...(existing?.addresses ?? [])],
     mtu: s(existing?.mtu),

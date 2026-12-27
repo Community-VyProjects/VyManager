@@ -9,6 +9,7 @@ import { inRange, parseWhole, type NumberRange } from "../validators/number-rang
 import { isFqdn, isIPAddressOrFqdn } from "../validators/ip-address";
 import { utf8Length } from "../validators/utf8-length";
 import { isWebUrl } from "../validators/web-url";
+import { isPlainName } from "../validators/tag-name";
 import { withPendingValue } from "../multi-value-pending";
 
 /** What GET /config returns for a stored password. Never sent back. */
@@ -19,9 +20,6 @@ export const NSUPDATE = "nsupdate";
 
 /** `ip-version` when unset (the lab default; not written to the config). */
 export const IP_VERSION_DEFAULT = "ipv4";
-
-/** `name <tag>` regex on both labs. */
-const NAME_PATTERN = /^[-_a-zA-Z0-9]+$/;
 
 /** `username` is `[[:ascii:]]{1,128}` on both labs. */
 export const USERNAME_MAX_LENGTH = 128;
@@ -223,7 +221,7 @@ export function dnsDynamicEntryProblem(
   if (leaves.length === 0 && (original !== null || updated.name === "")) return null;
 
   if (!updated.name) return { key: "nameRequired", values: {} };
-  if (!NAME_PATTERN.test(updated.name)) return { key: "nameInvalid", values: { value: updated.name } };
+  if (!isPlainName(updated.name)) return { key: "nameInvalid", values: { value: updated.name } };
   if (original === null && existingNames.includes(updated.name)) {
     return { key: "nameExists", values: { name: updated.name } };
   }

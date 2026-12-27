@@ -10,6 +10,7 @@
  * extra argument, sent as `value`.
  */
 import type { GeneveBatchOperation, GeneveCapabilities, GeneveInterface } from "./geneve";
+import { firstFreeName } from "../free-name";
 import { ipv6Network, ipv6NetworkBelowHostRoute, isInterfaceAddress } from "@/lib/validators/interface-address";
 import { isEui64Prefix } from "@/lib/validators/eui64-prefix";
 import { isInterfaceIdentifier } from "@/lib/validators/interface-identifier";
@@ -22,6 +23,7 @@ import { withPendingValue } from "../multi-value-pending";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import { isIPAddress } from "@/lib/validators/ip-address";
 import { isMacAddress } from "@/lib/validators/mac-address";
+import { PORT_RANGE } from "@/lib/validators/port-multi";
 
 // ============================================================================
 // Lab bounds (node.def val_help on 1.4 and 1.5)
@@ -29,7 +31,6 @@ import { isMacAddress } from "@/lib/validators/mac-address";
 
 export const MTU_RANGE: NumberRange = { min: 1200, max: 16000 };
 export const VNI_RANGE: NumberRange = { min: 0, max: 16777214 };
-export const PORT_RANGE: NumberRange = { min: 1, max: 65535 };
 export const TOS_RANGE: NumberRange = { min: 0, max: 99 };
 export const TTL_RANGE: NumberRange = { min: 0, max: 255 };
 export const ARP_CACHE_TIMEOUT_RANGE: NumberRange = { min: 1, max: 86400 };
@@ -117,19 +118,12 @@ export interface GeneveForm {
   redirect: string;
 }
 
-/** First `gnvN` that no configured interface uses. */
-export function nextGeneveName(existingNames: string[]): string {
-  let n = 0;
-  while (existingNames.includes(`gnv${n}`)) n += 1;
-  return `gnv${n}`;
-}
-
 const s = (value: string | null | undefined): string => value ?? "";
 
 /** The dialog's starting form: the loaded interface, or a new one. */
 export function geneveForm(existing: GeneveInterface | null, existingNames: string[] = []): GeneveForm {
   return {
-    name: existing ? existing.name : nextGeneveName(existingNames),
+    name: existing ? existing.name : firstFreeName("gnv", existingNames),
     description: s(existing?.description),
     remote: s(existing?.remote),
     vni: s(existing?.vni),

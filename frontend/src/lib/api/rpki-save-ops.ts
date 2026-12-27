@@ -1,6 +1,6 @@
 import type { RpkiBatchOperation, RpkiCacheServer, RpkiCapabilities, RpkiConfig } from "./rpki";
 import { isIPv4Address } from "../validators/ipv4-address";
-import { inRange, type NumberRange } from "../validators/number-range";
+import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { canonicalAddress, isIPAddressOrFqdn } from "../validators/ip-address";
 
 // ============================================================================
@@ -121,7 +121,7 @@ export function rpkiCacheProblem(
   const preference = rangeProblem(caps, "preference", cache.preference);
   if (preference) return preference;
   const self = original?.address ?? cache.address;
-  const taken = servers.find((s) => s.address !== self && s.preference != null && Number(s.preference) === Number(cache.preference));
+  const taken = servers.find((s) => s.address !== self && s.preference != null && wholeText(s.preference) === wholeText(cache.preference));
   if (taken) return { key: "preferenceTaken", name: taken.address };
   if (caps?.features.cache_source_address.supported && cache.sourceAddress && !isIPv4Address(cache.sourceAddress)) {
     return { key: "sourceAddressInvalid" };

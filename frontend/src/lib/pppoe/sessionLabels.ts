@@ -1,7 +1,6 @@
 import {
   DEFAULT_LABEL_FACTOR,
   DEFAULT_LABEL_PRIORITY,
-  labelFactorValid,
   labelPriorityValid,
   PPPOE_LABEL_LIMITS,
   type PPPoESession,
@@ -9,6 +8,10 @@ import {
   type PPPoESessionLabelRule,
 } from "@/lib/api/pppoe-server";
 import { saveIssue, type SaveIssue } from "@/lib/save-issue";
+import { decimalInRange, type NumberRange } from "@/lib/validators/number-range";
+
+/** A ratio factor the backend accepts: any finite number of 0 or more. */
+const FACTOR_RANGE: NumberRange = { min: 0, max: Number.MAX_VALUE };
 
 export type SessionWithRates = PPPoESession & {
   rxRate?: number;
@@ -32,8 +35,8 @@ export function sessionLabelMatches(session: SessionWithRates, label: PPPoESessi
   const lhs = sessionMetricValue(session, rules.numerator);
   const rhs = sessionMetricValue(session, rules.denominator);
   // A stored factor the editor would reject (a row saved before the backend check) matches nothing.
-  if (!labelFactorValid(rules.factor)) return false;
   const factor = rules.factor ?? DEFAULT_LABEL_FACTOR;
+  if (!decimalInRange(plainNumber(factor), FACTOR_RANGE)) return false;
   if (rhs === 0) return false;
 
   const ratio = lhs / rhs;
@@ -98,8 +101,6 @@ export type SessionLabelProblem =
 
 /** Typed text of a whole number (an optional minus sign and digits). */
 const WHOLE = /^-?\d+$/;
-/** Typed text of a plain decimal of 0 or more (digits with an optional fraction). */
-const DECIMAL = /^\d+(\.\d+)?$/;
 
 /**
  * The first row the backend would refuse, as a keyed issue naming the label. A row with a cleared
@@ -116,7 +117,7 @@ export function sessionLabelsProblem(drafts: SessionLabelDraft[]): SaveIssue<Ses
   if (duplicate) return saveIssue("labelDuplicateCode", { code: duplicate });
   const badFactor = drafts.find((label) => {
     const factor = label.rules.factor.trim();
-    return !DECIMAL.test(factor) || !labelFactorValid(Number(factor));
+    return !factor || !decimalInRange(factor, FACTOR_RANGE);
   });
   if (badFactor) return saveIssue("labelFactor", { label: badFactor.code.trim() });
   const badPriority = drafts.find((label) => {

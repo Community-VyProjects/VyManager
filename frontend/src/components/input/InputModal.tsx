@@ -19,6 +19,7 @@ import { inputService, type InputInterface, type InputCapabilities } from "@/lib
 import { showService, type InterfaceName } from "@/lib/api/show";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { ApiError } from "@/lib/types/api";
+import { firstFreeName } from "@/lib/free-name";
 
 interface InputModalProps {
   open: boolean;
@@ -49,16 +50,8 @@ export function InputModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const getNextInterfaceName = (): string => {
-    let i = 0;
-    while (existingInterfaces.includes(`ifb${i}`)) {
-      i++;
-    }
-    return `ifb${i}`;
-  };
-
   const resetForm = () => {
-    setName(getNextInterfaceName());
+    setName(firstFreeName("ifb", existingInterfaces));
     setDescription("");
     setRedirect("");
     setDisabled(false);

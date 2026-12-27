@@ -34,6 +34,7 @@ import { isIPAddress, isIPAddressOrFqdn, isIPPrefix } from "../validators/ip-add
 import { ipv4ToNumber, isIPv4Address } from "../validators/ipv4-address";
 import { ipv6Groups } from "../validators/ipv6-address";
 import { utf8Length } from "../validators/utf8-length";
+import { PORT_RANGE } from "../validators/port-multi";
 
 /** Request item of the global settings batch; each op names its leaf value in `item_name`. */
 export const SETTINGS_ITEM = "_settings";
@@ -92,7 +93,7 @@ export const IPSEC_RANGES = {
   /** remote-access connection timeout. */
   raTimeout: { min: 0, max: 86400 },
   /** tunnel local/remote port, connection local port, RADIUS server port. */
-  port: { min: 1, max: 65535 },
+  port: PORT_RANGE,
   /** tunnel priority. */
   tunnelPriority: { min: 1, max: 100 },
   /** remote-access radius timeout. */

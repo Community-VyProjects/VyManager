@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { IPV6_MIN_MTU } from "../validators/ipv6-min-mtu";
 import {
   pseudoEthernetDeleteOps,
   pseudoEthernetForm,
@@ -578,6 +579,26 @@ describe("pseudoEthernetProblem", () => {
     assert.equal(pseudoEthernetProblem(loaded, edit(loaded, (f) => { f.mtu = "2000"; }), CAPS15, NO_OTHERS), null);
     const stored = peth({ vif: [vif({ mtu: "2000" })] });
     assert.equal(pseudoEthernetProblem(stored, edit(stored, (f) => { f.description = "x"; }), CAPS15, NO_OTHERS), null);
+  });
+
+  it("takes an MTU below the IPv6 minimum only with IPv6 off on the interface", () => {
+    const low = String(IPV6_MIN_MTU - 1);
+    const refused = { key: "mtuNeedsIpv6Off", area: "basic", values: { min: IPV6_MIN_MTU } };
+    const off = (f: PseudoEthernetForm) => { f.mtu = low; f.ipv6.address_no_default_link_local = true; };
+    // The lab cases.
+    assert.equal(create((f) => { f.mtu = String(IPV6_MIN_MTU); }), null);
+    assert.deepEqual(create((f) => { f.mtu = low; }), refused);
+    assert.equal(create(off), null);
+    assert.equal(create((f) => { off(f); f.addresses = ["192.0.2.33/28"]; }), null);
+    assert.deepEqual(create((f) => { off(f); f.addresses = ["2001:db8:91::1/64"]; }), refused);
+    assert.deepEqual(create((f) => { off(f); f.addresses = ["dhcpv6"]; }), refused);
+    assert.deepEqual(create((f) => { off(f); f.ipv6.address_autoconf = true; }), refused);
+    assert.deepEqual(create((f) => { off(f); f.ipv6.address_eui64 = ["2001:db8:92::/64"]; }), refused);
+    assert.deepEqual(create((f) => { off(f); f.ipv6.address_interface_identifier = "::9"; }), refused);
+    // A stored state does not hold an unrelated edit up; a change of one of its leaves is checked.
+    const stored = peth({ mtu: low });
+    assert.equal(pseudoEthernetProblem(stored, edit(stored, (f) => { f.description = "x"; }), CAPS15, NO_OTHERS), null);
+    assert.deepEqual(pseudoEthernetProblem(stored, edit(stored, (f) => { f.mtu = "1000"; }), CAPS15, NO_OTHERS), refused);
   });
 
   it("checks and saves the add-box text that was typed but not added", () => {

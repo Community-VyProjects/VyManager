@@ -19,9 +19,9 @@ import {
 import type { VyOSResponse } from "@/lib/types/api";
 import { isIPv4Address } from "@/lib/validators/ipv4-address";
 import { isMacAddress } from "@/lib/validators/mac-address";
+import { isPlainName } from "@/lib/validators/tag-name";
 
 const DOTTED_QUAD = /^(\d{1,3}\.){3}\d{1,3}$/;
-const MAPPING_NAME_PATTERN = /^[a-zA-Z0-9_-]+$/;
 
 /** A dotted quad with an octet above 255 (the "octets" message); any other bad text is "invalid". */
 function octetAbove255(value: string): boolean {
@@ -218,7 +218,7 @@ export function validateMappingCreate(
   if (!draft.name.trim()) {
     return "validation.mappingNameRequired";
   }
-  if (!MAPPING_NAME_PATTERN.test(draft.name.trim())) {
+  if (!isPlainName(draft.name.trim())) {
     return "validation.mappingNameInvalid";
   }
   if (!draft.ipAddress.trim()) {

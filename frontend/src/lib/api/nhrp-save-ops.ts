@@ -38,6 +38,7 @@ import { first, flag, leaf, pimRange, pimText, rangeProblem } from "./pim-save-o
 import { canonicalPrefix, isIPAddress, keyed } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { parseWhole, wholeText } from "../validators/number-range";
+import { isIPv4WithLength } from "../validators/ipv4-prefix";
 import { withPendingValue } from "../multi-value-pending";
 
 type Op = NhrpBatchOperation;
@@ -196,12 +197,6 @@ function normalizeShortcutTarget(draft: NhrpShortcutTargetDraft): NhrpShortcutTa
 // Value shapes
 // ============================================================================
 
-/** A dotted IPv4 address with a prefix length of 0-32 (host bits allowed). */
-function isIpv4WithLength(value: string): boolean {
-  const parts = value.split("/");
-  return parts.length === 2 && isIPv4Address(parts[0]) && /^(0|[1-9]\d?)$/.test(parts[1]) && Number(parts[1]) <= 32;
-}
-
 /** Free text the device takes as one word. */
 function isWord(value: string): boolean {
   return /^\S+$/.test(value);
@@ -338,7 +333,7 @@ export function nhrpMapProblem(
   if (!original) {
     if (!d.tunnelIp) return problem("tunnelIpRequired");
     if (caps.map_prefix_length) {
-      if (!isIPv4Address(d.tunnelIp) && !isIpv4WithLength(d.tunnelIp)) return problem("mapTunnelIpPrefixInvalid");
+      if (!isIPv4Address(d.tunnelIp) && !isIPv4WithLength(d.tunnelIp)) return problem("mapTunnelIpPrefixInvalid");
     } else if (!isIPv4Address(d.tunnelIp)) {
       return problem("mapTunnelIpInvalid");
     }
@@ -376,7 +371,7 @@ export function nhrpDynamicMapProblem(
   const d = normalizeDynamicMap(draft);
   if (!original) {
     if (!d.network) return problem("networkRequired");
-    if (!isIpv4WithLength(d.network)) return problem("networkInvalid");
+    if (!isIPv4WithLength(d.network)) return problem("networkInvalid");
     if (tunnel.dynamic_maps.some((map) => pimText(map.network) === d.network)) return problem("dynamicMapExists");
   }
   if (!d.nbmaDomainName) return problem("domainRequired");
@@ -393,7 +388,7 @@ export function nhrpShortcutTargetProblem(
   const d = normalizeShortcutTarget(draft);
   if (!original) {
     if (!d.target) return problem("targetRequired");
-    if (!isIpv4WithLength(d.target)) return problem("targetInvalid");
+    if (!isIPv4WithLength(d.target)) return problem("targetInvalid");
     if (tunnel.shortcut_targets.some((target) => pimText(target.target) === d.target)) return problem("targetExists");
   }
   // The node is 1.4-only, where the lab does not check the value; a stored one is not sent again.

@@ -29,7 +29,8 @@ import {
 } from "@/lib/api/service-monitoring";
 import { caughtMessage } from "@/lib/api-error";
 import { withPendingValue } from "@/lib/multi-value-pending";
-import { MONITORING_PORT_RANGE, OSPF_INSTANCE_RANGE } from "@/lib/api/service-monitoring-ranges";
+import { OSPF_INSTANCE_RANGE } from "@/lib/api/service-monitoring-ranges";
+import { PORT_RANGE } from "@/lib/validators/port-multi";
 import { firstRangeProblem, inRange, wholeText } from "@/lib/validators/number-range";
 
 type ExporterType = "node" | "frr" | "blackbox";
@@ -93,7 +94,7 @@ export function PrometheusExporterModal({
       setError(t("telegraf.frrMetricsVrfMismatch"));
       return;
     }
-    const badField = firstRangeProblem({ port }, { port: MONITORING_PORT_RANGE });
+    const badField = firstRangeProblem({ port }, { port: PORT_RANGE });
     if (badField) {
       setError(t("common.fieldRange", { field: t("common.port"), min: badField.range.min, max: badField.range.max }));
       return;
@@ -160,8 +161,8 @@ export function PrometheusExporterModal({
             <Input
               id="exp-port"
               type="number"
-              min={MONITORING_PORT_RANGE.min}
-              max={MONITORING_PORT_RANGE.max}
+              min={PORT_RANGE.min}
+              max={PORT_RANGE.max}
               placeholder={String(defaultPort)}
               value={port}
               onChange={(e) => setPort(e.target.value)}

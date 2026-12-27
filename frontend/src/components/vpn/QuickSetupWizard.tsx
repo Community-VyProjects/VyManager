@@ -22,7 +22,6 @@ import { wireguardService, type WireGuardCapabilities, type WireGuardInterface }
 import {
   clientConfigText,
   createProblem,
-  nextInterfaceName,
   peerRequiredOnCreate,
   quickSetupClientProblem,
   quickSetupForms,
@@ -34,6 +33,7 @@ import { caughtMessage } from "@/lib/api-error";
 import { copyText } from "@/lib/clipboard";
 import { downloadText } from "@/lib/download";
 import { useWireGuardProblemText } from "./wireguard-problem";
+import { firstFreeName } from "@/lib/free-name";
 
 interface QuickSetupWizardProps {
   open: boolean;
@@ -80,7 +80,7 @@ export function QuickSetupWizard({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [input, setInput] = useState<QuickSetupInput>(() => ({
-    interfaceName: nextInterfaceName(interfaces.map((i) => i.name)),
+    interfaceName: firstFreeName("wg", interfaces.map((i) => i.name)),
     serverAddress: "10.10.0.1/24",
     listenPort: nextListenPort(interfaces),
     publicEndpoint: "",

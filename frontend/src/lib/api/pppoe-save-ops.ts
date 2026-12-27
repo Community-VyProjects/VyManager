@@ -13,18 +13,22 @@
  */
 import type { PppoeBatchOperation, PppoeCapabilities, PppoeInterface } from "./pppoe";
 import { authenticationOps, authenticationProblem, type AuthenticationProblemKey } from "./authentication-save-ops";
+import { firstFreeName } from "../free-name";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isInterfaceIdentifier } from "../validators/interface-identifier";
 import { inRange, type NumberRange } from "../validators/number-range";
 import { adjustMssProblem } from "../validators/adjust-mss";
 import { utf8Length } from "../validators/utf8-length";
+import { IPV6_MIN_MTU } from "../validators/ipv6-min-mtu";
+import { isDuid } from "../validators/dhcp-option";
+import { isPlainName } from "../validators/tag-name";
 
 // ============================================================================
 // Lab bounds (node.def validators and commit checks on 1.4 and 1.5)
 // ============================================================================
 
-/** The validator takes 68-1500, but the device rejects every MTU below the IPv6 minimum of 1280. */
-export const MTU_RANGE: NumberRange = { min: 1280, max: 1500 };
+/** The validator takes 68-1500, but the device rejects every MTU below the IPv6 minimum. */
+export const MTU_RANGE: NumberRange = { min: IPV6_MIN_MTU, max: 1500 };
 export const MRU_RANGE: NumberRange = { min: 128, max: 16384 };
 export const DEFAULT_ROUTE_DISTANCE_RANGE: NumberRange = { min: 1, max: 255 };
 export const HOLDOFF_RANGE: NumberRange = { min: 0, max: 86400 };
@@ -39,10 +43,8 @@ export const HOST_UNIQ_MAX_BYTES = 18;
 export { MASKED_SECRET } from "./authentication-save-ops";
 
 const INTERFACE_NAME_RE = /^pppoe[0-9]+$/;
-const ACCESS_CONCENTRATOR_RE = /^[-_a-zA-Z0-9]+$/;
 const SERVICE_NAME_RE = /^[a-zA-Z0-9]+$/;
 const HOST_UNIQ_RE = new RegExp(`^([a-fA-F0-9]{2}){1,${HOST_UNIQ_MAX_BYTES}}$`);
-const DUID_RE = /^([0-9A-Fa-f]{2}:){0,127}[0-9A-Fa-f]{2}$/;
 const DIGITS_RE = /^[0-9]+$/;
 
 // ============================================================================
@@ -150,20 +152,13 @@ export interface PppoeForm {
   mirror_egress: string;
 }
 
-/** First `pppoeN` that no configured interface uses. */
-export function nextPppoeName(existingNames: string[]): string {
-  let n = 0;
-  while (existingNames.includes(`pppoe${n}`)) n += 1;
-  return `pppoe${n}`;
-}
-
 const s = (value: string | null | undefined): string => value ?? "";
 
 /** The dialog's starting form: the loaded interface, or a new one. */
 export function pppoeForm(existing: PppoeInterface | null, existingNames: string[] = []): PppoeForm {
   const dhcpv6 = existing?.dhcpv6_options;
   return {
-    name: existing ? existing.name : nextPppoeName(existingNames),
+    name: existing ? existing.name : firstFreeName("pppoe", existingNames),
     description: s(existing?.description),
     disabled: existing?.disabled ?? false,
     source_interface: s(existing?.source_interface),
@@ -663,7 +658,7 @@ export function pppoeProblem(
   }
   if (utf8Length(n.description) > DESCRIPTION_MAX) return problem("descriptionTooLong", { max: DESCRIPTION_MAX });
   if (!n.source_interface) return problem("sourceInterfaceRequired");
-  if (n.access_concentrator && !ACCESS_CONCENTRATOR_RE.test(n.access_concentrator)) {
+  if (n.access_concentrator && !isPlainName(n.access_concentrator)) {
     return problem("accessConcentratorInvalid");
   }
   if (n.service_name && !SERVICE_NAME_RE.test(n.service_name)) return problem("serviceNameInvalid");
@@ -699,7 +694,7 @@ export function pppoeProblem(
   }
 
   // DHCPv6
-  if (n.dhcpv6_duid && !DUID_RE.test(n.dhcpv6_duid)) return problem("duidInvalid");
+  if (n.dhcpv6_duid && !isDuid(n.dhcpv6_duid)) return problem("duidInvalid");
   const pd = pdProblem(n.pd);
   if (pd) return pd;
 
