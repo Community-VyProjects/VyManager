@@ -592,7 +592,7 @@ function FirewallPoliciesScreen({ hasWrite }: { hasWrite: boolean }) {
       <SplitPage>
         <SplitPageSide
           className={cn(
-            "h-full bg-card/50 transition-all duration-300",
+            "bg-card/50 transition-all duration-300",
             sidebarCollapsed ? "w-12 items-center py-4" : "w-80 p-6 pb-4",
           )}
         >
@@ -680,8 +680,8 @@ function FirewallPoliciesScreen({ hasWrite }: { hasWrite: boolean }) {
 
         <SplitPageContent className="flex flex-col overflow-hidden">
           <div className="space-y-4 border-b border-border bg-card/50 px-6 py-4">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 flex-1 basis-48 space-y-1">
                 <h2 className={cn("truncate text-2xl font-bold text-foreground", !selected.isCustom && "capitalize")}>
                   {t("page.chainTitle", { chain: label })}
                 </h2>

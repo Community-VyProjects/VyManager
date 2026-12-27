@@ -225,8 +225,8 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
         )}
       >
         <div className="container mx-auto px-4 py-3">
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <div className="flex min-w-0 flex-1 basis-48 items-center gap-3">
               <Clock className="h-5 w-5 text-white flex-shrink-0" />
               <div className="flex flex-col">
                 <p className="text-sm font-semibold text-white">
@@ -254,7 +254,7 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {error && (
                 <span className="text-xs text-white bg-red-600/30 px-3 py-1 rounded">
                   {error}
@@ -308,8 +308,8 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
         )}
       >
         <div className="container mx-auto px-4 py-3">
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <div className="flex min-w-0 flex-1 basis-48 items-center gap-3">
               <div className="flex-shrink-0">
                 <AlertTriangle className="h-5 w-5 text-white" />
               </div>
@@ -328,7 +328,7 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {error && (
                 <span className="text-xs text-white bg-red-600/30 px-3 py-1 rounded">
                   {error}

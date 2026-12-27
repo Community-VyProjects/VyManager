@@ -182,7 +182,7 @@ function NAT64Screen({ hasWrite }: { hasWrite: boolean }) {
     <AppLayout>
       <SplitPage>
         {/* Left Sidebar - Rule List */}
-        <SplitPageSide className="w-80 bg-card h-full">
+        <SplitPageSide className="w-80 bg-card">
           <div className="p-6 pb-4">
             <div className="flex items-center justify-between mb-4">
               <div>

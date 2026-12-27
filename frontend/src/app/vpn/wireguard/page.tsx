@@ -582,7 +582,7 @@ function WireGuardScreen({ hasWrite }: { hasWrite: boolean }) {
               {/* Interface Header */}
               <div className="p-6 border-b bg-background">
                 <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="flex items-center gap-4">
+                  <div className="min-w-0 flex-1 basis-48 flex items-center gap-4">
                     <div className={cn(
                       "p-3 rounded-xl",
                       currentInterface.disabled ? "bg-gray-500/10" : "bg-primary/10"
@@ -592,9 +592,9 @@ function WireGuardScreen({ hasWrite }: { hasWrite: boolean }) {
                         currentInterface.disabled ? "text-gray-500" : "text-primary"
                       )} />
                     </div>
-                    <div>
-                      <div className="flex items-center gap-3">
-                        <h1 className="text-2xl font-bold text-foreground">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <h1 className="text-2xl font-bold text-foreground break-words">
                           {currentInterface.name}
                         </h1>
                         {currentInterface.disabled && (
@@ -604,13 +604,13 @@ function WireGuardScreen({ hasWrite }: { hasWrite: boolean }) {
                           </Badge>
                         )}
                       </div>
-                      <p className="text-muted-foreground mt-1">
+                      <p className="text-muted-foreground mt-1 break-words">
                         {currentInterface.description || t("page.defaultDescription")}
                       </p>
                     </div>
                   </div>
                   {hasWrite && (
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <Button
                         variant="outline"
                         size="sm"
@@ -749,15 +749,15 @@ function WireGuardScreen({ hasWrite }: { hasWrite: boolean }) {
 
               {/* Peers Section */}
               <div className="flex-1 overflow-hidden flex flex-col">
-                <div className="p-4 border-b flex items-center justify-between">
-                  <div className="flex items-center gap-4">
+                <div className="p-4 border-b flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-4">
                     <h3 className="font-semibold">{t("page.peers")}</h3>
                     <Input
                       aria-label={t("page.searchPeers")}
                       placeholder={t("page.searchPeers")}
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      className="w-64"
+                      className="w-64 max-w-full"
                     />
                     <Button
                       variant="outline"

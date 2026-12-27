@@ -6,7 +6,6 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
 import {
   Network,
   Route,
@@ -99,14 +98,14 @@ export function VrfContent({
     <div className="flex flex-col h-full">
       {/* Header */}
       <div className="border-b border-border bg-card px-6 py-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-          <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+          <div className="min-w-0 flex-1 basis-48 flex items-center gap-3">
             <div className="p-2 rounded-lg bg-primary/10">
               <Network className="h-5 w-5 text-primary" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-xl font-semibold">{vrf.name}</h1>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="min-w-0 text-xl font-semibold break-words">{vrf.name}</h1>
                 {vrf.disabled && (
                   <Badge variant="outline" className="text-xs">
                     {tc("disabled")}
@@ -114,7 +113,7 @@ export function VrfContent({
                 )}
               </div>
               {vrf.description && (
-                <p className="text-sm text-muted-foreground">{vrf.description}</p>
+                <p className="text-sm text-muted-foreground break-words">{vrf.description}</p>
               )}
             </div>
           </div>
@@ -200,8 +199,7 @@ export function VrfContent({
           className="flex flex-col h-full"
         >
           <div className="border-b border-border bg-card px-6">
-            <ScrollArea className="w-full" type="scroll">
-              <TabsList className="h-10 bg-transparent p-0 gap-0">
+              <TabsList className="min-h-10 bg-transparent p-0 gap-0">
                 <TabsTrigger
                   value="settings"
                   className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none px-4"
@@ -327,8 +325,6 @@ export function VrfContent({
                   </TabsTrigger>
                 )}
               </TabsList>
-              <ScrollBar orientation="horizontal" />
-            </ScrollArea>
           </div>
 
           <div className="flex-1 min-h-0 overflow-y-auto">

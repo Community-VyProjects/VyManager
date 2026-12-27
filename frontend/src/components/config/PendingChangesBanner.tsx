@@ -294,8 +294,8 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
       {changes.length > 0 && (
         <div className="shrink-0 z-10 bg-gradient-to-r from-violet-600 to-indigo-500 shadow-lg border-b border-violet-700/20">
           <div className="container mx-auto px-4 py-3">
-            <div className="flex items-center justify-between gap-4">
-              <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+              <div className="flex min-w-0 flex-1 basis-48 items-center gap-3">
                 <ListChecks className="h-5 w-5 text-white flex-shrink-0" />
                 <div className="flex flex-col">
                   <p className="text-sm font-semibold text-white">{t("title")}</p>
@@ -308,7 +308,7 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
                   {armsTimer && <p className="text-xs font-medium text-white">{t("armsTimer")}</p>}
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Button
                   variant="outline"
                   size="sm"

@@ -6,8 +6,8 @@ import { cn } from "@/lib/utils";
 // page's own list beside its detail. The content column never grows past the room it is given,
 // so what is wider than it (a table, a long name) scrolls or wraps inside it. It never gets
 // narrower than the smallest layout the screens are built for either: when the window cannot
-// fit the panels and that width, the row scrolls sideways as a whole. Nothing is left past the
-// edge of the window where no scrolling reaches it.
+// fit the panels and that width, the row scrolls sideways as a whole. What a screen puts in the
+// column still has to fit that smallest width: a row of buttons wraps, a table scrolls in its box.
 
 /** The row. A side panel given a width keeps it; the content column takes the rest. */
 export function SplitPage({ className, ...props }: ComponentProps<"div">) {

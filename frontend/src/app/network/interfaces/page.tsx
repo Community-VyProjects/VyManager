@@ -1420,7 +1420,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
     <AppLayout>
       <SplitPage className="overflow-y-hidden">
         {/* Left Sidebar - Interface Type Selector */}
-        <SplitPageSide className="w-80 bg-card h-full min-h-0">
+        <SplitPageSide className="w-80 bg-card">
           <div className="p-6 pb-4">
             <div className="flex items-center justify-between mb-4">
               <div>

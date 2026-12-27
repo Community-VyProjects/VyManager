@@ -453,10 +453,10 @@ function AccessListScreen({ hasWrite }: { hasWrite: boolean }) {
           {selectedListData ? (
             <>
               <div className="p-6 pb-4 border-b border-border">
-                <div className="flex items-center justify-between mb-4">
-                  <div>
-                    <div className="flex items-center gap-3">
-                      <h2 className="text-2xl font-bold text-foreground font-mono">{selectedListData.number}</h2>
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                  <div className="min-w-0 flex-1 basis-48">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <h2 className="text-2xl font-bold text-foreground font-mono min-w-0 break-words">{selectedListData.number}</h2>
                       <Badge variant="outline">{family}</Badge>
                       {hasWrite && (
                         <Button
@@ -474,7 +474,7 @@ function AccessListScreen({ hasWrite }: { hasWrite: boolean }) {
                       <p className="text-sm text-muted-foreground mt-1">{selectedListData.description}</p>
                     )}
                   </div>
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-3">
                     {refreshButton}
                     {hasWrite && (
                       <Button
@@ -511,7 +511,7 @@ function AccessListScreen({ hasWrite }: { hasWrite: boolean }) {
                 />
               )}
 
-              <div className="flex-1 p-6 pt-4 overflow-hidden">
+              <div className="flex-1 min-h-0 p-6 pt-4 overflow-y-auto">
                 {filteredRules.length === 0 ? (
                   <Card>
                     <CardContent className="flex flex-col items-center justify-center py-12">

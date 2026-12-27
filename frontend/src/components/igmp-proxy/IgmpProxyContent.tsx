@@ -304,7 +304,7 @@ export function IgmpProxyContent() {
         {/* Header */}
         <div className="p-6 pb-4 border-b border-border">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-            <div>
+            <div className="min-w-0 flex-1 basis-48">
               <h1 className="text-2xl font-bold text-foreground">{t("content.title")}</h1>
               <p className="text-sm text-muted-foreground mt-1">
                 {t("content.subtitle")}

@@ -410,7 +410,7 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
     <AppLayout>
       <SplitPage>
         {/* Left Sidebar - Rule Type Selector */}
-        <SplitPageSide className="w-80 bg-card h-full">
+        <SplitPageSide className="w-80 bg-card">
           <div className="p-6 pb-4">
             <div className="flex items-center justify-between mb-4">
               <div>

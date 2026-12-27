@@ -136,7 +136,7 @@ export function Sidebar() {
   const visibleNavigation = filterNavigation(getSidebarNavigation({ appliance }));
 
   return (
-    <SplitPageSide className="h-full w-64 border-border/50 bg-card">
+    <SplitPageSide className="w-64 border-border/50 bg-card">
       {/* Header */}
       <div className="flex h-16 items-center border-b border-border/50 px-6 shrink-0">
         <div className="flex items-center gap-3">

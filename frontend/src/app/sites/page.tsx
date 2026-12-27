@@ -541,7 +541,7 @@ export default function SitesPage() {
   return (
     <SplitPage className="h-screen overflow-y-hidden bg-background">
       {/* Left Navigation */}
-      <SplitPageSide className="w-64 bg-card h-full">
+      <SplitPageSide className="w-64 bg-card">
           <div className="p-6 pb-4">
             <div className="flex items-center gap-3">
               <div className="flex h-10 w-10 items-center justify-center">
@@ -633,11 +633,11 @@ export default function SitesPage() {
               </Button>
             </div>
           </div>
-        </SplitPageSide>
+      </SplitPageSide>
 
         {/* Middle Submenu - Site List */}
         {shownSection === "sites" && (
-          <SplitPageSide className="w-80 bg-card h-full">
+          <SplitPageSide className="w-80 bg-card">
             <div className="p-6 pb-4">
               <div className="flex items-center justify-between mb-4">
                 <div>
@@ -816,18 +816,18 @@ export default function SitesPage() {
             <>
               {/* Header */}
               <div className="p-6 pb-4 border-b border-border">
-                <div className="flex flex-wrap items-start justify-between gap-2 mb-4">
-                  <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
+                  <div className="min-w-0 flex-1 basis-48">
                     <h1 className="text-2xl font-bold text-foreground break-words">
                       {selectedSite.name}
                     </h1>
                     {selectedSite.description && (
-                      <p className="text-sm text-muted-foreground mt-2">
+                      <p className="text-sm text-muted-foreground mt-2 break-words">
                         {selectedSite.description}
                       </p>
                     )}
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     {canManage && (
                       <Button
                         className="gap-2"

@@ -296,7 +296,7 @@ function L2TPScreen({ hasWrite }: { hasWrite: boolean }) {
         {/* Header */}
         <div className="p-6 border-b bg-background">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-4">
+            <div className="min-w-0 flex-1 basis-48 flex items-center gap-4">
               <div className="p-3 rounded-xl bg-primary/10">
                 <Lock className="h-8 w-8 text-primary" />
               </div>

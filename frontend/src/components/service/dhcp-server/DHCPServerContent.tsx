@@ -584,12 +584,12 @@ export function DHCPServerContent() {
 
               {/* Network Header */}
               <div className="border-b border-border bg-card/50 px-6 py-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <div className="flex items-center gap-2 text-sm text-muted-foreground mb-1">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="min-w-0 flex-1 basis-48">
+                    <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground mb-1">
                       <span>DHCP</span>
                       <ChevronRight className="h-4 w-4" />
-                      <span className="text-foreground font-medium">{currentNetwork.name}</span>
+                      <span className="min-w-0 break-words text-foreground font-medium">{currentNetwork.name}</span>
                       {currentNetwork.authoritative && (
                         <Badge variant="outline" className="ml-2 bg-blue-500/5 border-blue-500/20 text-blue-500">
                           {t("page.authoritative")}
@@ -601,7 +601,7 @@ export function DHCPServerContent() {
                         </Badge>
                       )}
                     </div>
-                    <h2 className="text-2xl font-bold text-foreground">{currentNetwork.name}</h2>
+                    <h2 className="text-2xl font-bold text-foreground break-words">{currentNetwork.name}</h2>
                     {currentNetwork.domain_name && (
                       <div className="flex items-center gap-1.5 mt-1 text-sm text-muted-foreground">
                         <Globe className="h-3.5 w-3.5" />
@@ -630,7 +630,7 @@ export function DHCPServerContent() {
               {/* Tabs */}
               <Tabs value={activeTab} onValueChange={setActiveTab} className="flex-1 flex flex-col overflow-hidden">
                 <div className="border-b border-border px-6">
-                  <TabsList className="bg-transparent h-12">
+                  <TabsList className="bg-transparent min-h-12">
                     <TabsTrigger value="subnets" className="data-[state=active]:bg-accent">
                       <Network className="h-4 w-4 mr-2" />
                       {t("page.tabs.subnets")}
@@ -668,7 +668,7 @@ export function DHCPServerContent() {
                 <TabsContent value="subnets" className="flex-1 mt-0 overflow-hidden">
                   <div className="p-6 h-full flex flex-col">
                     {/* Search and Add Button */}
-                    <div className="flex items-center gap-4 mb-4">
+                    <div className="flex flex-wrap items-center gap-4 mb-4">
                       <div className="relative flex-1 max-w-md">
                         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                         <Input
@@ -868,7 +868,7 @@ export function DHCPServerContent() {
                 <TabsContent value="ranges" className="flex-1 mt-0 overflow-hidden">
                   <div className="p-6 h-full flex flex-col">
                     {/* Filters and Add Button */}
-                    <div className="flex items-center gap-4 mb-4">
+                    <div className="flex flex-wrap items-center gap-4 mb-4">
                       <div className="flex items-center gap-2">
                         <span className="text-sm text-muted-foreground">{t("subnetLabel")}</span>
                         <Select value={rangeSubnet} onValueChange={setRangeSubnetFilter}>
@@ -1019,7 +1019,7 @@ export function DHCPServerContent() {
                 <TabsContent value="static" className="flex-1 mt-0 overflow-hidden">
                   <div className="p-6 h-full flex flex-col">
                     {/* Search and Filters */}
-                    <div className="flex items-center gap-4 mb-4">
+                    <div className="flex flex-wrap items-center gap-4 mb-4">
                       <div className="relative flex-1 max-w-md">
                         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                         <Input
@@ -1174,7 +1174,7 @@ export function DHCPServerContent() {
                 <TabsContent value="leases" className="flex-1 mt-0 overflow-hidden">
                   <div className="p-6 h-full flex flex-col">
                     {/* Search and Filters */}
-                    <div className="flex items-center gap-4 mb-4">
+                    <div className="flex flex-wrap items-center gap-4 mb-4">
                       <div className="relative flex-1 max-w-md">
                         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                         <Input

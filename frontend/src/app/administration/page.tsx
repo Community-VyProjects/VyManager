@@ -153,7 +153,7 @@ function AdministrationPageInner() {
         </div>
 
         <Tabs value={tab} onValueChange={setTab} className="space-y-6">
-          <TabsList className="flex gap-1">
+          <TabsList className="gap-1">
             <TabsTrigger value="instance" className="flex items-center gap-2">
               <Server className="h-4 w-4" />
               {t("page.tabs.instance")}

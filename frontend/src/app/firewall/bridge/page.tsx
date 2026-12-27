@@ -526,7 +526,7 @@ function BridgeFirewallScreen({ hasWrite }: { hasWrite: boolean }) {
     <AppLayout>
       <SplitPage>
         {/* Sidebar */}
-        <SplitPageSide className="w-72 bg-card/50 h-full">
+        <SplitPageSide className="w-72 bg-card/50">
           <div className="p-6 pb-4 flex flex-col min-h-0 flex-1">
             <div className="flex items-center gap-3 mb-6">
               <div className="h-10 w-10 rounded-lg bg-primary/10 flex items-center justify-center">
@@ -641,8 +641,8 @@ function BridgeFirewallScreen({ hasWrite }: { hasWrite: boolean }) {
 
           {/* Header */}
           <div className="border-b border-border bg-card/50 px-6 py-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0 flex-1 basis-48">
                 <div className="flex items-center gap-2 text-sm text-muted-foreground mb-1">
                   <span>{t("page.breadcrumbFirewall")}</span>
                   <ChevronRight className="h-4 w-4" />

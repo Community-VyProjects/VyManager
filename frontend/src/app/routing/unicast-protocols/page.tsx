@@ -54,7 +54,7 @@ function UnicastProtocolsScreen({ canRead }: Pick<Granted, "canRead">) {
     <AppLayout>
       <SplitPage>
         {/* Left Sidebar - Protocol Selector */}
-        <SplitPageSide className="w-80 bg-card h-full">
+        <SplitPageSide className="w-80 bg-card">
           <div className="p-6 pb-4">
             <div className="flex items-center gap-3 mb-2">
               <Network className="h-6 w-6 text-primary" />

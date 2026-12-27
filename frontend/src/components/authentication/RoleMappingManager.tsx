@@ -457,9 +457,9 @@ export function RoleMappingManager({
           <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-[16rem_1fr] gap-5">
-          {/* Left: groups */}
-          <div className="rounded-lg border border-border">
+        <div className="flex flex-wrap items-start gap-5">
+          {/* Left: groups. The detail goes below it when the section has no room for both. */}
+          <div className="w-64 max-w-full flex-none rounded-lg border border-border">
             <div className="flex items-center justify-between px-3 py-2 border-b border-border">
               <span className="text-sm font-semibold">{t("roleMapping.groups")}</span>
               <Button
@@ -515,7 +515,7 @@ export function RoleMappingManager({
           </div>
 
           {/* Right: group detail */}
-          <div className="rounded-lg border border-border p-4 min-h-[20rem]">
+          <div className="min-w-0 flex-1 basis-80 rounded-lg border border-border p-4 min-h-[20rem]">
             {!selectedGroup ? (
               <div className="flex flex-col items-center justify-center h-full text-center py-16 text-muted-foreground">
                 <Users className="h-10 w-10 mb-3" />
