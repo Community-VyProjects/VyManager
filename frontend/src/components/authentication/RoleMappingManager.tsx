@@ -457,7 +457,7 @@ export function RoleMappingManager({
           <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
         </div>
       ) : (
-        <div className="flex flex-wrap items-start gap-5">
+        <div className="flex flex-wrap gap-5">
           {/* Left: groups. The detail goes below it when the section has no room for both. */}
           <div className="w-64 max-w-full flex-none rounded-lg border border-border">
             <div className="flex items-center justify-between px-3 py-2 border-b border-border">

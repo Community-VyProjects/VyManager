@@ -27,8 +27,8 @@ export function FirewallReorderBanner({
   const t = useTranslations("firewallCommon");
   const tc = useTranslations("common");
   return (
-    <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 animate-in slide-in-from-bottom-5 duration-300">
-      <div className="bg-card border-2 border-primary shadow-2xl rounded-lg px-6 py-4 flex items-center gap-6">
+    <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 w-max max-w-[calc(100vw-2rem)] animate-in slide-in-from-bottom-5 duration-300">
+      <div className="bg-card border-2 border-primary shadow-2xl rounded-lg px-6 py-4 flex flex-wrap items-center gap-x-6 gap-y-3">
         <div className="flex items-center gap-3">
           <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center">
             <span className="text-lg font-bold text-primary">{changesCount}</span>
@@ -45,7 +45,7 @@ export function FirewallReorderBanner({
 
         <div className="h-8 w-px bg-border" />
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
             size="sm"

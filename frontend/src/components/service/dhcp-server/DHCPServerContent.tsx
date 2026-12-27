@@ -630,7 +630,7 @@ export function DHCPServerContent() {
               {/* Tabs */}
               <Tabs value={activeTab} onValueChange={setActiveTab} className="flex-1 flex flex-col overflow-hidden">
                 <div className="border-b border-border px-6">
-                  <TabsList className="bg-transparent min-h-12">
+                  <TabsList className="bg-transparent min-h-12 items-stretch [&>button]:h-auto">
                     <TabsTrigger value="subnets" className="data-[state=active]:bg-accent">
                       <Network className="h-4 w-4 mr-2" />
                       {t("page.tabs.subnets")}
