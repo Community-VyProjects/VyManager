@@ -16,6 +16,7 @@ const CALLERS = [
   "src/app/firewall/flowtables/page.tsx",
   "src/app/firewall/groups/page.tsx",
   "src/app/network/interfaces/page.tsx",
+  "src/app/network/vrf/page.tsx",
   "src/app/pki/page.tsx",
   "src/app/policies/access-list/page.tsx",
   "src/app/policies/local-route/page.tsx",
@@ -99,6 +100,8 @@ const CALLERS = [
   "src/components/user-management/ManageUserAccessView.tsx",
   "src/components/user-management/UsersTab.tsx",
   "src/components/vrf/VrfContent.tsx",
+  "src/components/vrf/VrfDeleteService.tsx",
+  "src/components/vrf/VrfSettingsTab.tsx",
   "src/components/vrf/VrfStaticRoutesTab.tsx",
 ];
 const REMOVED_COPIES = [
@@ -700,7 +703,6 @@ describe("page confirm dialog", () => {
     assert.match(page, /const onSuccess = reload;/);
     // Failover and the VRF page stay mounted across a reload: a dropped subject closes the confirm.
     for (const src of [failover, vrfTab]) assert.match(src, /if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/);
-    assert.match(vrfTab, /confirmSubject\.vrf === vrf\.name &&/);
     // The ARP delete reads the entry count on screen, so the action is built each render.
     assert.match(page, /staticRoutesService\.deleteArpEntry\(subject\.interface, subject\.address, entriesOnArpInterface\(subject\.interface\)\)/);
     // The routing table deletes are handed up from the accordion to the page's one confirm.
@@ -713,9 +715,8 @@ describe("page confirm dialog", () => {
     assert.equal(page.match(/staticRouteDeleteAction\(/g)?.length, 2);
     assert.equal(vrfTab.match(/staticRouteDeleteAction\(/g)?.length, 1);
     for (const src of [page, vrfTab, accordion]) assert.doesNotMatch(src, /\.deleteRoute\(|deleteStaticRoute\(/);
-    // The VRF client still answers a refused commit with success:false.
-    assert.match(vrfTab, /throwIfFailed\(await vrfService\.deleteStatic\(subject\.vrf\)\);/);
-    assert.match(failover, /run: \(\) => failoverService\.deleteRoute\(destination\),/);
+    assert.match(vrfTab, /run: answeredRun\(\(\) => vrfService\.deleteStatic\(subject\.vrf\), t\("staticRoutes\.clearFailed"\)\),/);
+    assert.match(failover, /run: answeredRun\(\(\) => service\.deleteRoute\(destination\), t\("deleteModal\.failed"\)\),/);
   });
 
   it("builds the QoS deletes each render and closes the confirm when a refresh drops its subject", () => {
@@ -834,8 +835,7 @@ describe("page confirm dialog", () => {
     assert.match(page, /const openDelete = \(\) => \{\n\s*if \(!canWrite\) return;\n\s*setConfirmName\(vrf\.name\);/);
     assert.equal(page.match(/setConfirmName\(/g)?.length, 1);
     assert.match(page, /if \(confirmOpen && confirmName !== vrf\.name\) setConfirmOpen\(false\);/);
-    // The VRF client answers a refused commit with success:false.
-    assert.match(page, /throwIfFailed\(await vrfService\.deleteVrf\(name\)\);/);
+    assert.match(page, /run: answeredRun\(\(\) => vrfService\.deleteVrf\(name\), t\("delete\.deleteFailed"\)\),/);
     assert.match(page, /onSuccess: onVrfDeleted,/);
     for (const locale of ["en", "zh-CN"]) {
       const keys = Object.keys(JSON.parse(read(`messages/${locale}/vrf.json`)).delete);

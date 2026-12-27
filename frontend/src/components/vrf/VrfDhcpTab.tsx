@@ -5,15 +5,10 @@ import { useTranslations } from "next-intl";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Code, Server, Settings2 } from "lucide-react";
+import { Server, Settings2 } from "lucide-react";
 import { VrfInstance } from "@/lib/api/vrf";
+import { VrfDeleteService } from "./VrfDeleteService";
+import { VrfRawConfig } from "./VrfRawConfig";
 import { SchemaEditor } from "./schema/SchemaEditor";
 import { DHCP_SCHEMA } from "./schema/schemas";
 import { EntityListEditor } from "./schema/EntityListEditor";
@@ -22,13 +17,14 @@ import { DHCP_SHARED_NETWORK_GROUP, DHCP_CLIENT_CLASS_GROUP } from "./schema/dhc
 interface VrfDhcpTabProps {
   vrf: VrfInstance;
   canWrite: boolean;
+  /** The VRF screen commits or re-reads the device. */
+  locked: boolean;
   onRefresh: () => void;
 }
 
-export function VrfDhcpTab({ vrf, canWrite, onRefresh }: VrfDhcpTabProps) {
+export function VrfDhcpTab({ vrf, canWrite, locked, onRefresh }: VrfDhcpTabProps) {
   const t = useTranslations("vrfProtocols");
   const tc = useTranslations("common");
-  const [rawConfigOpen, setRawConfigOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const dhcp = vrf.dhcp;
 
@@ -41,6 +37,7 @@ export function VrfDhcpTab({ vrf, canWrite, onRefresh }: VrfDhcpTabProps) {
       sections={DHCP_SCHEMA}
       scope="dhcp"
       rawConfig={dhcp?.raw_config}
+      createOp={dhcp?.configured ? undefined : "vrf_dhcp"}
       canWrite={canWrite}
       onSaved={onRefresh}
     />
@@ -110,7 +107,9 @@ export function VrfDhcpTab({ vrf, canWrite, onRefresh }: VrfDhcpTabProps) {
           vrfName={vrf.name}
           group={group}
           rawParent={dhcp.raw_config}
+          clientClasses={Object.keys(dhcp.raw_config?.["client-class"] ?? {})}
           canWrite={canWrite}
+          locked={locked}
           onRefresh={onRefresh}
         />
       ))}
@@ -123,27 +122,10 @@ export function VrfDhcpTab({ vrf, canWrite, onRefresh }: VrfDhcpTabProps) {
             {t("tabs.editSettings")}
           </Button>
         )}
-        {dhcp.raw_config && (
-          <Button variant="outline" size="sm" onClick={() => setRawConfigOpen(true)}>
-            <Code className="h-3.5 w-3.5 mr-1.5" />
-            {t("tabs.viewRawConfig")}
-          </Button>
-        )}
+        {canWrite && <VrfDeleteService vrfName={vrf.name} service="dhcp" onDeleted={onRefresh} />}
+        <VrfRawConfig title={t("dhcp.rawTitle", { vrf: vrf.name })} config={dhcp.raw_config} />
       </div>
       {editor}
-
-      <Dialog open={rawConfigOpen} onOpenChange={setRawConfigOpen}>
-        <DialogContent className="max-w-2xl max-h-[80vh]">
-          <DialogHeader>
-            <DialogTitle>{t("dhcp.rawTitle", { vrf: vrf.name })}</DialogTitle>
-          </DialogHeader>
-          <ScrollArea className="max-h-[60vh]">
-            <pre className="text-xs font-mono bg-muted p-4 rounded-lg overflow-x-auto">
-              {JSON.stringify(dhcp.raw_config, null, 2)}
-            </pre>
-          </ScrollArea>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

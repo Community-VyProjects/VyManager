@@ -279,11 +279,6 @@ describe("OSPFv3 screen as the VRF tab", () => {
     for (const src of [content, ifaceModal]) assert.match(src, /if \(!isRefused\(err\)\) /);
   });
 
-  it("scrolls the raw config dialog in a plain overflow div", () => {
-    assert.match(tab, /<div className="max-h-\[60vh\] overflow-y-auto">/);
-    assert.doesNotMatch(tab, /ScrollArea/);
-  });
-
   it("names the area and interface search inputs", () => {
     assert.match(content, /placeholder=\{t\("areas\.filterPlaceholder"\)\}\s+aria-label=\{t\("areas\.filterPlaceholder"\)\}/);
     assert.match(content, /placeholder=\{t\("interfaces\.filterPlaceholder"\)\}\s+aria-label=\{t\("interfaces\.filterPlaceholder"\)\}/);

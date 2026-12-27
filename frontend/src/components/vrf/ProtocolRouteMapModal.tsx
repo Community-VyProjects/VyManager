@@ -19,12 +19,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { NONE_SENTINEL } from "@/lib/named-list-select-options";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { Loader2 } from "lucide-react";
 import { vrfService, type VrfCapabilities, type VrfInstance } from "@/lib/api/vrf";
 import { routeMapService } from "@/lib/api/route-map";
 import { caughtMessage } from "@/lib/api-error";
-import type { ApiError } from "@/lib/types/api";
+import { isRefused } from "@/lib/refused-reads";
 
 export type RouteMapFamily = "ip" | "ipv6";
 
@@ -38,17 +38,20 @@ export interface ProtocolRouteMapTarget {
 }
 
 interface ProtocolRouteMapModalProps {
-  /** null = closed. An empty protocol opens the modal in Add mode. */
-  target: ProtocolRouteMapTarget | null;
-  onClose: () => void;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** An empty protocol opens the modal in Add mode. */
+  target: ProtocolRouteMapTarget;
   vrf: VrfInstance;
   capabilities: VrfCapabilities;
   onSaved: () => void;
 }
 
+/** The tab passes a `key` that changes per open, so the form is seeded from props here. */
 export function ProtocolRouteMapModal({
+  open,
+  onOpenChange,
   target,
-  onClose,
   vrf,
   capabilities,
   onSaved,
@@ -56,28 +59,16 @@ export function ProtocolRouteMapModal({
   const t = useTranslations("vrf");
   const tc = useTranslations("common");
   const trm = useTranslations("routeMap");
-  const open = target !== null;
-  const editing = !!target?.protocol;
+  const editing = target.protocol !== "";
 
-  const [family, setFamily] = useState<RouteMapFamily>(target?.family ?? "ip");
-  const [protocol, setProtocol] = useState(target?.protocol ?? "");
-  const [routeMap, setRouteMap] = useState(target?.routeMap ?? "");
+  const [family, setFamily] = useState<RouteMapFamily>(target.family);
+  const [protocol, setProtocol] = useState(target.protocol);
+  const [routeMap, setRouteMap] = useState(target.routeMap);
   const [routeMapNames, setRouteMapNames] = useState<string[]>([]);
   // A failed route-map read is shown, not taken for "no route-maps".
   const [listError, setListError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const seedKey = target ? JSON.stringify(target) : "";
-  const [seed, setSeed] = useState(seedKey);
-  if (seedKey !== seed) {
-    setSeed(seedKey);
-    setFamily(target?.family ?? "ip");
-    setProtocol(target?.protocol ?? "");
-    setRouteMap(target?.routeMap ?? "");
-    setError(null);
-    setListError(null);
-  }
 
   useEffect(() => {
     if (!open) return;
@@ -93,7 +84,7 @@ export function ProtocolRouteMapModal({
         if (!live) return;
         setRouteMapNames([]);
         // No route-map read permission leaves the picker empty without an error.
-        setListError((err as ApiError).status !== 403 ? trm("page.loadFailed") : null);
+        setListError(isRefused(err) ? null : trm("page.loadFailed"));
       });
     return () => {
       live = false;
@@ -108,7 +99,8 @@ export function ProtocolRouteMapModal({
 
   // A save in flight keeps the modal open so its result is shown.
   const handleOpenChange = (next: boolean) => {
-    if (!next && !saving) onClose();
+    if (!next && saving) return;
+    onOpenChange(next);
   };
 
   const handleFamilyChange = (next: string) => {
@@ -125,20 +117,16 @@ export function ProtocolRouteMapModal({
       setError(t("settings.routeMapRequired"));
       return;
     }
-    if (editing && routeMap === target?.routeMap) {
-      onClose();
+    if (editing && routeMap === target.routeMap) {
+      onOpenChange(false);
       return;
     }
     setSaving(true);
     setError(null);
     try {
-      const result = await vrfService.setIpProtocolRouteMap(vrf.name, family, protocol, routeMap);
-      if (!result.success) {
-        setError(result.error || t("settings.setRouteMapFailed"));
-        return;
-      }
+      await vrfService.setIpProtocolRouteMap(vrf.name, family, protocol, routeMap);
+      onOpenChange(false);
       onSaved();
-      onClose();
     } catch (err) {
       setError(caughtMessage(err, t("settings.setRouteMapFailed")));
     } finally {
@@ -148,7 +136,7 @@ export function ProtocolRouteMapModal({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {editing ? t("settings.editRouteMap") : t("settings.addRouteMap")}
@@ -156,13 +144,6 @@ export function ProtocolRouteMapModal({
         </DialogHeader>
 
         <div className="space-y-4">
-          {error && (
-            <div className="flex items-center gap-2 p-3 bg-destructive/10 text-destructive rounded-lg text-sm whitespace-pre-wrap">
-              <AlertCircle className="h-4 w-4 flex-shrink-0" />
-              {error}
-            </div>
-          )}
-
           <div className="space-y-2">
             <Label htmlFor="rm-family">{t("settings.family")}</Label>
             <Select value={family} onValueChange={handleFamilyChange} disabled={editing || saving}>
@@ -181,23 +162,13 @@ export function ProtocolRouteMapModal({
 
           <div className="space-y-2">
             <Label htmlFor="rm-protocol">{t("settings.protocol")}</Label>
-            <Select
-              value={protocol || NONE_SENTINEL}
-              onValueChange={(next) => setProtocol(next === NONE_SENTINEL ? "" : next)}
+            <NamedListSelect
+              id="rm-protocol"
+              value={protocol}
+              names={protocolOptions}
+              onValueChange={setProtocol}
               disabled={editing || saving}
-            >
-              <SelectTrigger id="rm-protocol">
-                <SelectValue placeholder={tc("none")} />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={NONE_SENTINEL}>{tc("none")}</SelectItem>
-                {protocolOptions.map((p) => (
-                  <SelectItem key={p} value={p} className="font-mono">
-                    {p}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            />
           </div>
 
           <div className="space-y-2">
@@ -212,6 +183,8 @@ export function ProtocolRouteMapModal({
             {listError && <p className="text-xs text-destructive">{listError}</p>}
           </div>
         </div>
+
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>

@@ -5,7 +5,8 @@ import { canonicalAddress, isIPAddressOrFqdn } from "../validators/ip-address";
 
 // ============================================================================
 // Form fields. Every value the save check and the emit read goes through
-// rpkiText, so a padded value is checked and sent the same way.
+// rpkiText (a number through wholeText, which drops leading zeros), so a padded
+// value is checked and sent the same way.
 // ============================================================================
 
 export type RpkiRangeKey = "expire_interval" | "polling_period" | "retry_interval" | "port" | "preference";
@@ -60,8 +61,8 @@ export function rpkiCacheFields(server: RpkiCacheServer | null | undefined): Rpk
 function normalizeCache(fields: RpkiCacheFields): RpkiCacheFields {
   return {
     address: rpkiText(fields.address),
-    port: rpkiText(fields.port),
-    preference: rpkiText(fields.preference),
+    port: wholeText(fields.port),
+    preference: wholeText(fields.preference),
     sourceAddress: rpkiText(fields.sourceAddress),
     sshEnabled: fields.sshEnabled,
     sshKey: rpkiText(fields.sshKey),
@@ -121,7 +122,7 @@ export function rpkiCacheProblem(
   const preference = rangeProblem(caps, "preference", cache.preference);
   if (preference) return preference;
   const self = original?.address ?? cache.address;
-  const taken = servers.find((s) => s.address !== self && s.preference != null && wholeText(s.preference) === wholeText(cache.preference));
+  const taken = servers.find((s) => s.address !== self && s.preference != null && wholeText(s.preference) === cache.preference);
   if (taken) return { key: "preferenceTaken", name: taken.address };
   if (caps?.features.cache_source_address.supported && cache.sourceAddress && !isIPv4Address(cache.sourceAddress)) {
     return { key: "sourceAddressInvalid" };
@@ -135,7 +136,7 @@ export function rpkiCacheProblem(
 
 export function rpkiTimerProblem(fields: RpkiTimerFields, caps: Caps): RpkiProblem | null {
   for (const key of RPKI_TIMER_KEYS) {
-    const problem = rangeProblem(caps, key, rpkiText(fields[key]));
+    const problem = rangeProblem(caps, key, wholeText(fields[key]));
     if (problem) return problem;
   }
   return null;
@@ -196,7 +197,7 @@ export function rpkiTimerOps(config: RpkiConfig, fields: RpkiTimerFields): RpkiB
   const before = rpkiTimerFields(config);
   const ops: RpkiBatchOperation[] = [];
   for (const key of RPKI_TIMER_KEYS) {
-    leaf(ops, key, null, before[key], rpkiText(fields[key]));
+    leaf(ops, key, null, before[key], wholeText(fields[key]));
   }
   return ops;
 }

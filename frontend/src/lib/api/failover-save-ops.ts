@@ -19,7 +19,7 @@
 import type { FailoverBatchOperation, FailoverCapabilities, FailoverRoute } from "./failover";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv4Prefix } from "../validators/ipv4-prefix";
-import { inRange, type NumberRange } from "../validators/number-range";
+import { inRange, type NumberRange, wholeText } from "../validators/number-range";
 
 // ============================================================================
 // Lab defaults (an unset leaf behaves as these)
@@ -186,8 +186,8 @@ function normCheck(check: FailoverCheckForm, caps: Caps): NormCheck {
   return {
     policy: text(check.policy),
     type: text(check.type),
-    port: text(check.port),
-    timeout: text(check.timeout),
+    port: wholeText(check.port),
+    timeout: wholeText(check.timeout),
     targets: check.targets
       .map((t, index) => ({
         index,
@@ -211,7 +211,7 @@ function normGateway(
     index,
     key: text(key),
     interface: text(row.interface),
-    metric: text(row.metric),
+    metric: wholeText(row.metric),
     onlink: row.onlink,
     check: normCheck(row.check, caps),
   };

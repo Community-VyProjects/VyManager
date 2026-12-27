@@ -6,8 +6,6 @@
   "deleteVrf": "Delete VRF",
   "addRoute": "Add Route",
   "destination": "Destination",
-  "interface": "Interface",
-  "vxlanNetworkId": "VXLAN Network Identifier",
   "example": "e.g., {value}",
   "page": {
     "loadFailed": "Failed to load VRF configuration",
@@ -20,7 +18,6 @@
     "table": "table {table}",
     "protocolCount": "{count, plural, one {# protocol} other {# protocols}}",
     "bindToAll": "Bind to all VRFs",
-    "applying": "applying…",
     "noInstancesTitle": "No VRF Instances",
     "selectVrf": "Select a VRF",
     "noInstancesHint": "Create a VRF instance to begin configuring virtual routing.",
@@ -32,19 +29,34 @@
     "settings": "Settings",
     "failover": "Failover"
   },
-  "create": {
+  "bind": {
+    "enableTitle": "Bind to all VRFs",
+    "enableDescription": "Let services listening in the default VRF accept connections in every VRF?",
+    "disableTitle": "Stop binding to all VRFs",
+    "disableDescription": "Limit services listening in the default VRF to that VRF again?"
+  },
+  "validation": {
     "nameRequired": "VRF name is required",
-    "nameInvalid": "Name must start with a letter and contain only letters, numbers, hyphens, and underscores",
+    "nameTooLong": "Name can be at most {max} characters",
+    "nameDigit": "Name cannot start with a digit",
+    "namePrefix": "Name cannot start with {prefix}, which is an interface type",
+    "nameCharacters": "Use only letters, digits, hyphens and underscores in the name, starting with a letter",
+    "nameReserved": "{name} is a reserved name",
     "nameExists": "VRF \"{name}\" already exists",
     "tableRequired": "Table ID is required",
-    "tableInvalid": "Table ID must be a number between 1 and 4294967295",
-    "vniInvalid": "VNI must be a number between 0 and 16777215",
+    "tableReserved": "Table {table} is the main routing table and cannot be used",
+    "tableTaken": "Table {table} is already used by VRF {name}",
+    "vniTaken": "VNI {vni} is already used by VRF {name}",
+    "descriptionQuote": "The description contains the quote character {character}, which a config value cannot hold.",
+    "descriptionMultiline": "The description must be a single line.",
+    "descriptionTooLong": "The description is longer than {max} bytes."
+  },
+  "create": {
     "createFailed": "Failed to create VRF",
     "title": "Create VRF Instance",
     "description": "Create a new Virtual Routing and Forwarding instance.",
     "nameLabel": "Name *",
     "tableLabel": "Table ID *",
-    "tableHint": "Unique routing table ID for this VRF (1-4294967295)",
     "createDisabled": "Create in disabled state"
   },
   "delete": {
@@ -95,35 +107,5 @@
     "clear": "Remove Static Routing",
     "clearConfirm": "Delete protocols static from VRF {name}, including every route in it?",
     "clearFailed": "Failed to remove static routing"
-  },
-  "failover": {
-    "deleteFailed": "Delete failed",
-    "title": "Failover Routes",
-    "noRoutes": "No failover routes configured.",
-    "nextHopCount": "{count, plural, one {# next-hop} other {# next-hops}}",
-    "dhcpIfaceCount": "{count} dhcp-iface",
-    "viewRawConfig": "View Raw Config",
-    "rawTitle": "Failover Raw Configuration — {name}"
-  },
-  "failoverModal": {
-    "required": "A destination and at least one next-hop (or DHCP interface) are required.",
-    "editTitle": "Edit Route — {dest}",
-    "addTitle": "Add Failover Route",
-    "nextHops": "Next Hops",
-    "dhcpInterfaces": "DHCP Interfaces",
-    "saveRoute": "Save Route",
-    "addNextHop": "Add next-hop",
-    "addDhcpInterface": "Add dhcp-interface",
-    "none": "None.",
-    "nextHopAddressPlaceholder": "Next-hop address",
-    "metric": "Metric",
-    "onLink": "On-link",
-    "checkType": "Check type",
-    "checkPolicy": "Check policy",
-    "checkPort": "Check port",
-    "checkTimeout": "Check timeout",
-    "checkTargets": "Check targets",
-    "addTarget": "Add target",
-    "targetAddress": "Target address"
   }
 }

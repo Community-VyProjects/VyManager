@@ -21,7 +21,7 @@ import { Separator } from "@/components/ui/separator";
 import { Loader2, Plus, X } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { useTranslations } from "next-intl";
-import { failoverService, type FailoverCapabilities, type FailoverRoute } from "@/lib/api/failover";
+import type { FailoverCapabilities, FailoverRoute, FailoverWriteService } from "@/lib/api/failover";
 import {
   DEFAULT_CHECK_POLICY,
   DEFAULT_CHECK_TYPE,
@@ -44,6 +44,8 @@ interface FailoverRouteModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
+  /** Sends the save: the global failover tree, or a VRF's. */
+  service: FailoverWriteService;
   capabilities: FailoverCapabilities;
   /** Destinations already configured (a create must not reuse one). */
   destinations: string[];
@@ -63,6 +65,7 @@ export function FailoverRouteModal({
   open,
   onOpenChange,
   onSuccess,
+  service,
   capabilities,
   destinations,
   existingRoute,
@@ -133,8 +136,8 @@ export function FailoverRouteModal({
     setLoading(true);
     setError(null);
     try {
-      if (original) await failoverService.updateRoute(original, form, capabilities);
-      else await failoverService.createRoute(form, capabilities);
+      if (original) await service.updateRoute(original, form, capabilities);
+      else await service.createRoute(form, capabilities);
       onOpenChange(false);
       onSuccess();
     } catch (err) {
@@ -177,6 +180,7 @@ export function FailoverRouteModal({
           <Label className="text-xs" htmlFor={`${prefix}-check-type`}>{t("healthCheck.type")}</Label>
           <NamedListSelect
             id={`${prefix}-check-type`}
+            disabled={loading}
             value={check.type}
             names={features.check_type.values}
             noneLabel={t("modal.defaultValue", { value: DEFAULT_CHECK_TYPE })}
@@ -187,6 +191,7 @@ export function FailoverRouteModal({
           <Label className="text-xs" htmlFor={`${prefix}-check-policy`}>{t("healthCheck.policy")}</Label>
           <NamedListSelect
             id={`${prefix}-check-policy`}
+            disabled={loading}
             value={check.policy}
             names={features.check_policy.values}
             noneLabel={t("modal.defaultValue", { value: DEFAULT_CHECK_POLICY })}
@@ -236,6 +241,7 @@ export function FailoverRouteModal({
                     <Label className="text-xs" htmlFor={`${targetId}-iface`}>{t("modal.interface")}</Label>
                     <InterfaceSelect
                       id={`${targetId}-iface`}
+                      disabled={loading}
                       className="h-8 text-xs"
                       value={target.interface}
                       onValueChange={(v) => setTarget({ interface: v })}
@@ -248,9 +254,11 @@ export function FailoverRouteModal({
                     <Label className="text-xs" htmlFor={`${targetId}-vrf`}>{tc("vrf")}</Label>
                     <VrfSelect
                       id={`${targetId}-vrf`}
+                      disabled={loading}
                       className="h-8 text-xs"
                       value={target.vrf}
                       onValueChange={(v) => setTarget({ vrf: v })}
+                      extraOptions={[{ label: tc("default"), value: "default" }]}
                     />
                   </div>
                 )}
@@ -308,7 +316,7 @@ export function FailoverRouteModal({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-6 pb-2">
+        <fieldset disabled={loading} className="space-y-6 pb-2 min-w-0">
           <div className="space-y-2">
             <Label htmlFor="failover-destination">{t("destination")}</Label>
             <Input
@@ -371,6 +379,7 @@ export function FailoverRouteModal({
                     <Label className="text-xs" htmlFor={`nh-${nhIndex}-iface`}>{t("modal.interfaceRequired")}</Label>
                     <InterfaceSelect
                       id={`nh-${nhIndex}-iface`}
+                      disabled={loading}
                       className="h-8 text-xs"
                       value={nh.interface}
                       onValueChange={(v) => updateRow("next_hops", nhIndex, { interface: v })}
@@ -427,6 +436,7 @@ export function FailoverRouteModal({
                           <Label className="text-xs" htmlFor={`dhcp-${dIndex}-name`}>{t("modal.nameRequired")}</Label>
                           <InterfaceSelect
                             id={`dhcp-${dIndex}-name`}
+                            disabled={loading}
                             className="h-8 text-xs"
                             value={d.name}
                             onValueChange={(v) => updateRow("dhcp_interfaces", dIndex, { name: v })}
@@ -437,6 +447,7 @@ export function FailoverRouteModal({
                           <Label className="text-xs" htmlFor={`dhcp-${dIndex}-iface`}>{t("modal.interface")}</Label>
                           <InterfaceSelect
                             id={`dhcp-${dIndex}-iface`}
+                            disabled={loading}
                             className="h-8 text-xs"
                             value={d.interface}
                             onValueChange={(v) => updateRow("dhcp_interfaces", dIndex, { interface: v })}
@@ -453,7 +464,7 @@ export function FailoverRouteModal({
               </div>
             </>
           )}
-        </div>
+        </fieldset>
 
         <FormErrorLine message={error} />
 

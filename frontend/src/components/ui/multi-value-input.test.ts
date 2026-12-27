@@ -357,7 +357,6 @@ const MERGE_SHAPE_EXEMPT: [string, string, string][] = [
   ["src/components/ospf/OspfAreaModal.tsx", ".includes(areaId.trim())", "an area ID that already exists, not a chip list"],
   ["src/components/service/monitoring/BlackboxModuleModal.tsx", ".includes(name.trim())", "a module name that already exists"],
   ["src/components/vpn/ImportConfigModal.tsx", ".includes(interfaceName.trim())", "an interface name that already exists"],
-  ["src/components/vrf/CreateVrfModal.tsx", ".includes(name.trim())", "a VRF name that already exists"],
   ["src/lib/api/tunnel-save-ops.ts", ".includes(encapsulation.trim())", "an encapsulation looked up in a fixed list"],
   ["src/lib/validators/port-protocol.ts", ".includes(protocol.trim())", "a protocol looked up in a fixed list"],
 ];

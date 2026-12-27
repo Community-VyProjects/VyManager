@@ -532,6 +532,15 @@ describe("failoverService saves", () => {
     assert.deepEqual(posted, [["10.0.0.0/24", [{ op: "set_next_hop_metric", value: "192.0.2.1,11" }]]]);
   });
 
+  it("a number typed with leading zeros is the number without them", async () => {
+    const { service, posted } = stubbed();
+    const stored = loaded();
+    const { metric } = stored.next_hops[0];
+    await service.updateRoute(stored, edit((f) => { nh(f).metric = `0${metric}`; }), CAPS15);
+    await service.updateRoute(stored, edit((f) => { nh(f).metric = "0077"; }), CAPS15);
+    assert.deepEqual(posted, [["10.0.0.0/24", []], ["10.0.0.0/24", [{ op: "set_next_hop_metric", value: "192.0.2.1,77" }]]]);
+  });
+
   it("posts the route delete", async () => {
     const { service, posted } = stubbed();
     await service.deleteRoute("10.0.0.0/24");
@@ -547,21 +556,19 @@ describe("batchConfigure", () => {
   ) {
     const log = { posts: [] as unknown[], refreshes: 0 };
     const originalPost = apiClient.post;
-    const originalRefresh = failoverService.refreshConfig;
     apiClient.post = (async (endpoint: string, body?: unknown) => {
+      if (endpoint === "/vyos/config/refresh") {
+        log.refreshes += 1;
+        if (refreshFails) throw new Error("refresh failed");
+        return { success: true };
+      }
       log.posts.push([endpoint, body]);
       return reply;
     }) as typeof apiClient.post;
-    failoverService.refreshConfig = async () => {
-      log.refreshes += 1;
-      if (refreshFails) throw new Error("refresh failed");
-      return { success: true };
-    };
     try {
       await run(log);
     } finally {
       apiClient.post = originalPost;
-      failoverService.refreshConfig = originalRefresh;
     }
   }
 

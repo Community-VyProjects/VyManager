@@ -6,8 +6,6 @@
   "deleteVrf": "删除 VRF",
   "addRoute": "添加路由",
   "destination": "目标",
-  "interface": "接口",
-  "vxlanNetworkId": "VXLAN 网络标识符",
   "example": "例如：{value}",
   "page": {
     "loadFailed": "加载 VRF 配置失败",
@@ -20,7 +18,6 @@
     "table": "路由表 {table}",
     "protocolCount": "{count} 个协议",
     "bindToAll": "绑定到所有 VRF",
-    "applying": "正在应用…",
     "noInstancesTitle": "没有 VRF 实例",
     "selectVrf": "选择一个 VRF",
     "noInstancesHint": "创建一个 VRF 实例以开始配置虚拟路由。",
@@ -32,19 +29,34 @@
     "settings": "设置",
     "failover": "故障转移"
   },
-  "create": {
+  "bind": {
+    "enableTitle": "绑定到所有 VRF",
+    "enableDescription": "允许在默认 VRF 中监听的服务接受所有 VRF 的连接？",
+    "disableTitle": "停止绑定到所有 VRF",
+    "disableDescription": "将在默认 VRF 中监听的服务重新限制在该 VRF 内？"
+  },
+  "validation": {
     "nameRequired": "VRF 名称为必填项",
-    "nameInvalid": "名称必须以字母开头，且只能包含字母、数字、连字符和下划线",
+    "nameTooLong": "名称最多 {max} 个字符",
+    "nameDigit": "名称不能以数字开头",
+    "namePrefix": "名称不能以接口类型 {prefix} 开头",
+    "nameCharacters": "名称只能使用字母、数字、连字符和下划线，并以字母开头",
+    "nameReserved": "{name} 是保留名称",
     "nameExists": "VRF“{name}”已存在",
     "tableRequired": "路由表 ID 为必填项",
-    "tableInvalid": "路由表 ID 必须是 1 到 4294967295 之间的数字",
-    "vniInvalid": "VNI 必须是 0 到 16777215 之间的数字",
+    "tableReserved": "路由表 {table} 是主路由表，不能使用",
+    "tableTaken": "路由表 {table} 已被 VRF {name} 使用",
+    "vniTaken": "VNI {vni} 已被 VRF {name} 使用",
+    "descriptionQuote": "描述包含引号字符 {character}，配置值不能包含引号。",
+    "descriptionMultiline": "描述必须为单行。",
+    "descriptionTooLong": "描述超过 {max} 字节。"
+  },
+  "create": {
     "createFailed": "创建 VRF 失败",
     "title": "创建 VRF 实例",
     "description": "创建一个新的虚拟路由与转发实例。",
     "nameLabel": "名称 *",
     "tableLabel": "路由表 ID *",
-    "tableHint": "此 VRF 唯一的路由表 ID（1-4294967295）",
     "createDisabled": "创建为禁用状态"
   },
   "delete": {
@@ -95,35 +107,5 @@
     "clear": "移除静态路由",
     "clearConfirm": "确定从 VRF {name} 删除 protocols static 及其中的所有路由吗？",
     "clearFailed": "移除静态路由失败"
-  },
-  "failover": {
-    "deleteFailed": "删除失败",
-    "title": "故障转移路由",
-    "noRoutes": "未配置故障转移路由。",
-    "nextHopCount": "{count} 个下一跳",
-    "dhcpIfaceCount": "{count} 个 DHCP 接口",
-    "viewRawConfig": "查看原始配置",
-    "rawTitle": "故障转移原始配置 — {name}"
-  },
-  "failoverModal": {
-    "required": "需要填写目标，并至少添加一个下一跳（或 DHCP 接口）。",
-    "editTitle": "编辑路由 — {dest}",
-    "addTitle": "添加故障转移路由",
-    "nextHops": "下一跳",
-    "dhcpInterfaces": "DHCP 接口",
-    "saveRoute": "保存路由",
-    "addNextHop": "添加下一跳",
-    "addDhcpInterface": "添加 DHCP 接口",
-    "none": "无。",
-    "nextHopAddressPlaceholder": "下一跳地址",
-    "metric": "度量值",
-    "onLink": "On-link",
-    "checkType": "检测类型",
-    "checkPolicy": "检测策略",
-    "checkPort": "检测端口",
-    "checkTimeout": "检测超时",
-    "checkTargets": "检测目标",
-    "addTarget": "添加目标",
-    "targetAddress": "目标地址"
   }
 }

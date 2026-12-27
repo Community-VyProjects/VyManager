@@ -116,7 +116,7 @@ def ip_address(label: str, value: str) -> str:
 # Interface-type prefixes the lab `vrf-name` validator refuses at the start of
 # a name, on 1.4 and 1.5. Its pattern breaks the `vtun` alternative across a
 # line, so a name starting with vtun passes on both labs.
-_VRF_RESERVED_PREFIXES = (
+VRF_RESERVED_PREFIXES = (
     "bond", "br", "dum", "eth", "lan", "eno", "ens", "enp", "enx", "gnv", "ipoe", "l2tp", "l2tpeth",
     "ppp", "pppoe", "peth", "tun", "vti", "vxlan", "wg", "wlan", "wwan",
 )  # fmt: skip
@@ -127,19 +127,19 @@ def vrf_name(label: str, value: str, characters: str | None) -> str:
     """A VRF name the lab `vrf-name` validator takes.
 
     At most 15 characters, not ``lo``, not starting with a digit or an
-    interface-type prefix. ``characters`` is the character class of the
-    version (1.5 takes letters, digits, hyphen and underscore only; 1.4 has no
-    such rule and passes None).
+    interface-type prefix. ``characters`` is the regex the whole name has to
+    match on the version (``vyos_mappers/vrf_names.py``); None where a leaf
+    only names a VRF and the version's validator has no such rule (1.4).
     """
     word(label, value)
     if (
         len(value) > VRF_NAME_MAX_LENGTH
         or value == "lo"
         or value[0].isdecimal()
-        or value.startswith(_VRF_RESERVED_PREFIXES)
+        or value.startswith(VRF_RESERVED_PREFIXES)
         or (characters is not None and not re.fullmatch(characters, value))
     ):
-        allowed = "" if characters is None else ", only letters, digits, hyphen and underscore"
+        allowed = "" if characters is None else ", only letters, digits, hyphen and underscore and starting with a letter"
         raise ValueError(
             f"{label} must be a VRF name: at most {VRF_NAME_MAX_LENGTH} characters{allowed}, "
             "not lo, and not starting with a digit or an interface type"

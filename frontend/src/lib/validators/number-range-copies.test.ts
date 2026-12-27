@@ -239,8 +239,6 @@ const EXEMPT: Row[] = [
       ["src/components/interfaces/SstpcModal.tsx", "literalOutside", "< 1 || p > 65535", "#2300"],
       ["src/components/interfaces/SstpcModal.tsx", "literalOutside", "< 1 || d > 255", "#2300"],
       ["src/components/interfaces/SstpcModal.tsx", "literalOutside", "< 68 || m > 1500", "#2300"],
-      ["src/components/vrf/CreateVrfModal.tsx", "literalOutside", "< 1 || tableNum > 4294967295", "#2300"],
-      ["src/components/vrf/CreateVrfModal.tsx", "literalOutside", "< 0 || vniNum > 16777215", "#2300"],
       ["src/components/ospf/OspfInterfaceModal.tsx", "literalOutside", "< 1 || config.cost > 65535", "#2210"],
       ["src/components/ospf/OspfInterfaceModal.tsx", "literalOutside", "< 0 || config.priority > 255", "#2210"],
       ["src/components/ospf/OspfInterfaceModal.tsx", "literalOutside", "< 0 || config.ldp_sync_holddown > 10000", "#2210"],

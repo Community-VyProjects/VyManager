@@ -31,6 +31,7 @@ import {
   RpkiConfig,
   RpkiCapabilities,
   RpkiCacheServer,
+  type RpkiWriteService,
 } from "@/lib/api/rpki";
 import {
   rpkiDeleteSubjectPresent,
@@ -45,7 +46,7 @@ import {
   type RpkiTimerKey,
 } from "@/lib/api/rpki-save-ops";
 import { pkiService } from "@/lib/api/pki";
-import { caughtMessage } from "@/lib/api-error";
+import { answeredRun, caughtMessage } from "@/lib/api-error";
 import { isRefused } from "@/lib/refused-reads";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { RpkiCacheServerModal } from "./RpkiCacheServerModal";
@@ -63,18 +64,40 @@ const TIMER_LABELS: Record<RpkiTimerKey, "settings.expireInterval" | "settings.p
 // Main Component
 // ============================================================================
 
-export function RpkiContent() {
+/**
+ * A host that shows this screen for its own copy of the RPKI tree (a VRF).
+ * The host owns the data, the write permission and the page header.
+ */
+interface RpkiScope {
+  /** Sends the saves below the host's node. */
+  service: RpkiWriteService;
+  config: RpkiConfig;
+  capabilities: RpkiCapabilities;
+  canWrite: boolean;
+  /** The host's words where the page's own text means the global tree. */
+  text: { timersTitle: string; deleteDescription: string };
+  /** Re-reads the device; ``config`` then arrives as a new prop. */
+  reload: () => Promise<void>;
+}
+
+export function RpkiContent({ scope }: { scope?: RpkiScope }) {
   const t = useTranslations("rpki");
   const tc = useTranslations("common");
   const { canWrite } = usePermissions();
-  const hasWritePermission = canWrite(FeatureGroup.RPKI);
+  const hasWritePermission = scope ? scope.canWrite : canWrite(FeatureGroup.RPKI);
+  const service: RpkiWriteService = scope?.service ?? rpkiService;
+  const scopeConfig = scope?.config;
+  const scoped = scope !== undefined;
 
-  const [config, setConfig] = useState<RpkiConfig | null>(null);
-  const [capabilities, setCapabilities] = useState<RpkiCapabilities | null>(null);
+  const [loadedConfig, setConfig] = useState<RpkiConfig | null>(null);
+  const [loadedCapabilities, setCapabilities] = useState<RpkiCapabilities | null>(null);
+  const config = scope ? scope.config : loadedConfig;
+  const capabilities = scope ? scope.capabilities : loadedCapabilities;
   const [sshKeyNames, setSshKeyNames] = useState<string[]>([]);
   // Picker lists that failed to load (a 403 stays silent: the user may not read PKI).
   const [listErrors, setListErrors] = useState<string[]>([]);
-  const [loading, setLoading] = useState(true);
+  // A host passes its own config and capabilities; only the SSH key names load here.
+  const [loading, setLoading] = useState(!scoped);
   // A re-read after a save; the page stays mounted and every write control waits.
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -90,7 +113,10 @@ export function RpkiContent() {
   const [confirmSubject, setConfirmSubject] = useState<RpkiDeleteSubject | null>(null);
 
   // Settings inline-edit
-  const [settingsEditing, setSettingsEditing] = useState(false);
+  // The config the timers edit started from: the save is a diff against it, so a re-read during the
+  // edit does not turn someone else's change into one of this form's.
+  const [settingsOriginal, setSettingsOriginal] = useState<RpkiConfig | null>(null);
+  const settingsEditing = settingsOriginal !== null;
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [timers, setTimers] = useState<RpkiTimerFields>(() => rpkiTimerFields(null));
@@ -132,12 +158,13 @@ export function RpkiContent() {
   }, [fetchData, t]);
 
   useEffect(() => {
-    void load(false);
-  }, [load]);
+    if (!scoped) void load(false);
+  }, [load, scoped]);
 
+  // A host's new config is a save or its own Refresh: the key names load again with it.
   useEffect(() => {
     void loadSshKeys();
-  }, [loadSshKeys]);
+  }, [loadSshKeys, scopeConfig]);
 
   const retry = () => {
     setLoading(true);
@@ -148,7 +175,7 @@ export function RpkiContent() {
   const reload = async () => {
     setRefreshing(true);
     try {
-      await Promise.all([fetchData(true), loadSshKeys()]);
+      await (scope ? scope.reload() : Promise.all([fetchData(true), loadSshKeys()]));
     } catch (err) {
       setError(caughtMessage(err, t("errors.loadConfig")));
     } finally {
@@ -185,8 +212,8 @@ export function RpkiContent() {
   };
 
   const submitCache = async (fields: RpkiCacheFields) => {
-    if (editingServer) await rpkiService.updateCacheServer(editingServer, fields, capabilities);
-    else await rpkiService.createCacheServer(fields, capabilities);
+    if (editingServer) await service.updateCacheServer(editingServer, fields, capabilities);
+    else await service.createCacheServer(fields, capabilities);
     await reload();
   };
 
@@ -203,11 +230,11 @@ export function RpkiContent() {
     subject.kind === "all"
       ? {
           title: t("deleteAll.title"),
-          description: t("deleteAll.description"),
+          description: scope ? scope.text.deleteDescription : t("deleteAll.description"),
           confirmLabel: t("deleteAll.title"),
           failedMessage: t("errors.deleteRpki"),
           destructive: true,
-          run: () => rpkiService.deleteRpki(),
+          run: answeredRun(() => service.deleteRpki(), t("errors.deleteRpki")),
           onSuccess: () => void reload(),
         }
       : {
@@ -216,7 +243,7 @@ export function RpkiContent() {
           confirmLabel: t("delete.confirm"),
           failedMessage: t("errors.deleteCache"),
           destructive: true,
-          run: () => rpkiService.deleteCacheServer(subject.name),
+          run: answeredRun(() => service.deleteCacheServer(subject.name), t("errors.deleteCache")),
           onSuccess: () => void reload(),
         };
 
@@ -229,13 +256,14 @@ export function RpkiContent() {
   // ============================================================================
 
   const startSettingsEdit = () => {
+    if (!config) return;
     setTimers(rpkiTimerFields(config));
     setSettingsError(null);
-    setSettingsEditing(true);
+    setSettingsOriginal(config);
   };
 
   const handleSettingsSave = async () => {
-    if (!config) return;
+    if (!settingsOriginal) return;
     const problem = rpkiTimerProblem(timers, capabilities);
     if (problem) {
       setSettingsError(problemText(problem));
@@ -245,9 +273,9 @@ export function RpkiContent() {
     setSettingsSaving(true);
     setSettingsError(null);
     try {
-      await rpkiService.updateGlobalSettings(config, timers);
+      await service.updateGlobalSettings(settingsOriginal, timers);
       await reload();
-      setSettingsEditing(false);
+      setSettingsOriginal(null);
     } catch (err) {
       setSettingsError(caughtMessage(err, t("errors.saveSettings")));
     } finally {
@@ -256,7 +284,7 @@ export function RpkiContent() {
   };
 
   const handleSettingsCancel = () => {
-    setSettingsEditing(false);
+    setSettingsOriginal(null);
     setSettingsError(null);
   };
 
@@ -302,23 +330,25 @@ export function RpkiContent() {
 
   return (
     <>
-      <div className="flex flex-col h-full">
+      <div className={scoped ? "flex flex-col" : "flex flex-col h-full"}>
         {/* Header */}
-        <div className="p-6 pb-4 border-b border-border">
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <div className="flex items-center gap-2">
-                <Shield className="h-6 w-6 text-primary" />
-                <h1 className="text-2xl font-bold text-foreground">RPKI</h1>
-                {!hasWritePermission && (
-                  <Badge variant="secondary" className="text-xs">{tc("readOnly")}</Badge>
-                )}
+        <div className={scoped ? "pb-4 border-b border-border" : "p-6 pb-4 border-b border-border"}>
+          <div className={scoped ? "flex items-center justify-end" : "flex items-center justify-between mb-4"}>
+            {!scoped && (
+              <div>
+                <div className="flex items-center gap-2">
+                  <Shield className="h-6 w-6 text-primary" />
+                  <h1 className="text-2xl font-bold text-foreground">RPKI</h1>
+                  {!hasWritePermission && (
+                    <Badge variant="secondary" className="text-xs">{tc("readOnly")}</Badge>
+                  )}
+                </div>
+                <p className="text-sm text-muted-foreground mt-1">
+                  {t("header.subtitle")}
+                </p>
               </div>
-              <p className="text-sm text-muted-foreground mt-1">
-                {t("header.subtitle")}
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
+            )}
+            <div className={scoped ? "flex items-center gap-2 mb-4 empty:hidden" : "flex items-center gap-2"}>
               {hasWritePermission && config?.configured && (
                 <Button
                   variant="outline"
@@ -331,10 +361,12 @@ export function RpkiContent() {
                   {t("deleteAll.title")}
                 </Button>
               )}
-              <Button variant="outline" size="sm" onClick={() => void reload()} disabled={refreshing}>
-                <RefreshCw className={`h-4 w-4 mr-2${refreshing ? " animate-spin" : ""}`} />
-                {tc("refresh")}
-              </Button>
+              {!scoped && (
+                <Button variant="outline" size="sm" onClick={() => void reload()} disabled={refreshing}>
+                  <RefreshCw className={`h-4 w-4 mr-2${refreshing ? " animate-spin" : ""}`} />
+                  {tc("refresh")}
+                </Button>
+              )}
             </div>
           </div>
 
@@ -408,9 +440,9 @@ export function RpkiContent() {
         </div>
 
         {/* Tabs */}
-        <div className="flex border-b border-border px-6">
+        <div className={scoped ? "flex border-b border-border" : "flex border-b border-border px-6"}>
           <button
-            className={`px-4 py-3 text-sm font-medium border-b-2 transition-colors ${
+            className={`px-4 py-3 text-sm font-medium border-b-2 transition-colors disabled:pointer-events-none disabled:opacity-50 ${
               activeTab === "cache-servers"
                 ? "border-primary text-primary"
                 : "border-transparent text-muted-foreground hover:text-foreground"
@@ -420,7 +452,7 @@ export function RpkiContent() {
             {t("cacheServers")}
           </button>
           <button
-            className={`px-4 py-3 text-sm font-medium border-b-2 transition-colors ${
+            className={`px-4 py-3 text-sm font-medium border-b-2 transition-colors disabled:pointer-events-none disabled:opacity-50 ${
               activeTab === "settings"
                 ? "border-primary text-primary"
                 : "border-transparent text-muted-foreground hover:text-foreground"
@@ -432,7 +464,7 @@ export function RpkiContent() {
         </div>
 
         {/* Tab Content */}
-        <div className="flex-1 overflow-auto p-6">
+        <div className={scoped ? "pt-4" : "flex-1 overflow-auto p-6"}>
           {activeTab === "cache-servers" && (
             <div className="space-y-4">
               <div className="flex items-center justify-between">
@@ -532,7 +564,7 @@ export function RpkiContent() {
           {activeTab === "settings" && (
             <Card className="max-w-lg">
               <CardHeader className="pb-3 flex flex-row items-center justify-between">
-                <CardTitle className="text-base">{t("settings.globalTimers")}</CardTitle>
+                <CardTitle className="text-base">{scope ? scope.text.timersTitle : t("settings.globalTimers")}</CardTitle>
                 {hasWritePermission && !settingsEditing && (
                   <Button
                     variant="outline"

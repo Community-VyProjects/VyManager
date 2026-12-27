@@ -86,10 +86,10 @@ def test_rpki_presence_is_key_membership():
     # A bare ``protocols rpki`` commits on 1.5 and parses as {}; the screen
     # offers Remove only when the node is reported.
     bare = _rpki_from({"rpki": {}})
-    assert bare is not None
-    assert bare.configured is True
-    assert bare.cache_servers == [] and bare.expire_interval is None
-    assert _rpki_from({"static": {}}) is None
+    assert bare.configured is True and bare.config.configured is True
+    assert bare.config.cache_servers == [] and bare.config.expire_interval is None
+    absent = _rpki_from({"static": {}})
+    assert absent.configured is False and absent.config.configured is False
 
 
 def test_path_prefix_has_no_version_check():

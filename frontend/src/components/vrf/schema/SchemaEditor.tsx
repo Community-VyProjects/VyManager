@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo, useState } from "react";
+import { useId, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import {
   Dialog,
@@ -16,12 +16,16 @@ import { InterfaceSelect } from "@/components/ui/interface-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { Label } from "@/components/ui/label";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { AlertTriangle, Loader2 } from "lucide-react";
+import { NumberField } from "@/components/ui/number-field";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { Loader2 } from "lucide-react";
 import { vrfService } from "@/lib/api/vrf";
 import {
   buildSchemaOps,
   initialSchemaValue,
+  schemaCreateOps,
   schemaFieldKey,
+  schemaNumberProblem,
   schemaValuesWithDrafts,
   type SchemaRaw,
   type SchemaValue,
@@ -39,6 +43,10 @@ interface SchemaEditorProps {
   rawConfig: SchemaRaw;
   /** Extra path args inserted between the VRF name and the value (e.g. a neighbor). */
   contextArgs?: string[];
+  /** Set for an entity the device does not have yet: the save creates it first. */
+  createOp?: string;
+  /** Names a `clientClass` field picks from. */
+  clientClasses?: string[];
   canWrite: boolean;
   onSaved: () => void;
   /** Message scope for field labels: the protocol (e.g. "dhcp") or an entity group scope. */
@@ -53,32 +61,36 @@ export function SchemaEditor({
   sections,
   rawConfig,
   contextArgs = [],
+  createOp,
+  clientClasses = [],
   canWrite,
   onSaved,
   scope,
 }: SchemaEditorProps) {
   const tc = useTranslations("common");
   const st = useSchemaText();
-  const initial = useMemo(() => {
-    const v: Record<string, SchemaValue> = {};
-    for (const s of sections) {
-      for (const f of s.fields) v[schemaFieldKey(f)] = initialSchemaValue(f, rawConfig);
-    }
-    return v;
-  }, [sections, rawConfig]);
+  const loadedValues = () =>
+    Object.fromEntries(
+      sections.flatMap((s) => s.fields).map((f) => [schemaFieldKey(f), initialSchemaValue(f, rawConfig)]),
+    ) as Record<string, SchemaValue>;
 
+  // What the dialog opened with: the save is a diff against it, so a reload that lands while the
+  // dialog is open does not turn someone else's change into one of this form's.
+  const [initial, setInitial] = useState<Record<string, SchemaValue>>(loadedValues);
   const [values, setValues] = useState<Record<string, SchemaValue>>(initial);
   // The add-box text of each list field, by field key.
   const [pending, setPending] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Re-seed when the dialog (re)opens for a different VRF/raw config.
+  // Re-seed when the dialog opens or closes, or shows another VRF; a new raw config alone does not.
   const seedKey = `${vrfName}:${open}`;
   const [lastSeed, setLastSeed] = useState(seedKey);
   if (seedKey !== lastSeed) {
+    const loaded = loadedValues();
     setLastSeed(seedKey);
-    setValues(initial);
+    setInitial(loaded);
+    setValues(loaded);
     setPending({});
     setError(null);
   }
@@ -87,7 +99,15 @@ export function SchemaEditor({
   const allFields = sections.flatMap((s) => s.fields);
 
   const handleSave = async () => {
-    const ops = buildSchemaOps(allFields, prefix, initial, schemaValuesWithDrafts(allFields, values, pending));
+    const badNumber = schemaNumberProblem(allFields, values);
+    if (badNumber) {
+      setError(tc("wholeNumber", { field: st.field(scope, badNumber) }));
+      return;
+    }
+    const ops = [
+      ...schemaCreateOps(createOp, prefix),
+      ...buildSchemaOps(allFields, prefix, initial, schemaValuesWithDrafts(allFields, values, pending)),
+    ];
     if (ops.length === 0) {
       onOpenChange(false);
       return;
@@ -95,11 +115,7 @@ export function SchemaEditor({
     setSaving(true);
     setError(null);
     try {
-      const result = await vrfService.batchConfigure(ops);
-      if (!result.success) {
-        setError(result.error || tc("operationFailed"));
-        return;
-      }
+      await vrfService.batchConfigure(ops);
       onSaved();
       onOpenChange(false);
     } catch (err) {
@@ -136,6 +152,7 @@ export function SchemaEditor({
                       key={schemaFieldKey(field)}
                       field={field}
                       scope={scope}
+                      clientClasses={clientClasses}
                       value={values[schemaFieldKey(field)]}
                       disabled={!canWrite || saving}
                       onChange={(v) => setField(schemaFieldKey(field), v)}
@@ -149,12 +166,7 @@ export function SchemaEditor({
           </div>
         </div>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-            <pre className="whitespace-pre-wrap break-words font-mono text-xs">{error}</pre>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
@@ -173,6 +185,7 @@ export function SchemaEditor({
 function FieldControl({
   field,
   scope,
+  clientClasses,
   value,
   disabled,
   onChange,
@@ -181,6 +194,7 @@ function FieldControl({
 }: {
   field: FieldSpec;
   scope?: string;
+  clientClasses: string[];
   value: SchemaValue;
   disabled: boolean;
   onChange: (v: SchemaValue) => void;
@@ -210,6 +224,21 @@ function FieldControl({
             // Lower-casing only suits English labels.
             label: locale.startsWith("en") ? label.toLowerCase() : label,
           })}
+        />
+      </div>
+    );
+  }
+
+  if (field.type === "text" && field.clientClass) {
+    return (
+      <div className="space-y-1.5">
+        <Label htmlFor={id} className="text-xs">{label}</Label>
+        <NamedListSelect
+          id={id}
+          value={(value as string) || ""}
+          names={clientClasses}
+          disabled={disabled}
+          onValueChange={onChange}
         />
       </div>
     );
@@ -261,12 +290,27 @@ function FieldControl({
     );
   }
 
+  if (field.type === "number") {
+    return (
+      <NumberField
+        id={id}
+        label={label}
+        value={(value as string) || ""}
+        onChange={onChange}
+        range={null}
+        signed={field.signed}
+        disabled={disabled}
+        className="space-y-1.5"
+        labelClassName="text-xs"
+      />
+    );
+  }
+
   return (
     <div className="space-y-1.5">
       <Label htmlFor={id} className="text-xs">{label}</Label>
       <Input
         id={id}
-        type={field.type === "number" ? "number" : "text"}
         value={(value as string) || ""}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}

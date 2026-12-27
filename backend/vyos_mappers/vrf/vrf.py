@@ -4,11 +4,13 @@ VRF Command Mapper
 Handles command path generation for VRF (Virtual Routing and Forwarding) configuration.
 The shared class is the VyOS 1.4 tree: it names the feature trees only 1.5 has
 and returns the 1.4 ``ip``/``ipv6 protocol`` values. The 1.5 subclass in
-``vrf_versions`` turns those trees on and returns its own protocol values.
+``vrf_versions`` turns those trees on and returns its own protocol values and
+name rule.
 """
 
-from typing import Any, Dict, FrozenSet, List
+from typing import Any, Dict, FrozenSet, List, Tuple
 from ..base import BaseFeatureMapper
+from ..vrf_names import VRF_NAME_COMMITS_V1_4, VRF_RESERVED_NAMES
 
 
 class VrfMapper(BaseFeatureMapper):
@@ -51,6 +53,33 @@ class VrfMapper(BaseFeatureMapper):
         allowed = self.ip_protocols() if family == "ip" else self.ipv6_protocols()
         if protocol not in allowed:
             raise ValueError(f"vrf {family} protocol {protocol} is not supported on this device")
+
+    # ========================================================================
+    # Lab rules of the instance leaves
+    # ========================================================================
+
+    def vrf_name_characters(self) -> str:
+        """Regex a whole instance name has to match on this version."""
+        return VRF_NAME_COMMITS_V1_4
+
+    def reserved_names(self) -> Tuple[str, ...]:
+        """Names the validator takes and the commit refuses, the same on both labs."""
+        return tuple(sorted(VRF_RESERVED_NAMES))
+
+    def reserved_tables(self) -> Tuple[int, ...]:
+        """Tables inside the ``table`` range the commit refuses: 254 is the main table."""
+        return (254,)
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        """Bounds of the numeric leaves.
+
+        ``vni``: the template takes 0, but FRR refuses the rendered line, so
+        the commit fails.
+        """
+        return {
+            "table": {"min": 100, "max": 65535},
+            "vni": {"min": 1, "max": 16777214},
+        }
 
     def parse_config(self, full_config: Any) -> Dict[str, Any]:
         from .config_parse import parse_config as parse_vrf_config
@@ -113,7 +142,8 @@ class VrfMapper(BaseFeatureMapper):
         return ["vrf", "name", name, "ip", "protocol", protocol, "route-map", route_map]
 
     def get_vrf_ip_protocol_route_map_delete(self, name: str, protocol: str) -> List[str]:
-        return ["vrf", "name", name, "ip", "protocol", protocol, "route-map"]
+        """The whole ``protocol <p>`` tag: without its route-map the commit fails on both labs."""
+        return ["vrf", "name", name, "ip", "protocol", protocol]
 
     # ========================================================================
     # IPv6 Settings
@@ -136,4 +166,5 @@ class VrfMapper(BaseFeatureMapper):
         return ["vrf", "name", name, "ipv6", "protocol", protocol, "route-map", route_map]
 
     def get_vrf_ipv6_protocol_route_map_delete(self, name: str, protocol: str) -> List[str]:
-        return ["vrf", "name", name, "ipv6", "protocol", protocol, "route-map"]
+        """The whole ``protocol <p>`` tag: without its route-map the commit fails on both labs."""
+        return ["vrf", "name", name, "ipv6", "protocol", protocol]

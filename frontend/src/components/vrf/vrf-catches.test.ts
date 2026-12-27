@@ -133,9 +133,6 @@ describe("the VRF and BGP dialogs", () => {
   it("keep the VRF dialogs open while they save", () => {
     const read = (name: string) => readFileSync(`src/components/vrf/${name}`, "utf8");
     assert.match(read("CreateVrfModal.tsx"), /const handleClose = \(isOpen: boolean\) => \{\n\s*if \(!isOpen && saving\) return;/);
-    const failover = read("FailoverRouteModal.tsx");
-    assert.match(failover, /const handleOpenChange = \(next: boolean\) => \{\n\s*if \(!next && saving\) return;/);
-    assert.match(failover, /<Dialog open=\{open\} onOpenChange=\{handleOpenChange\}>/);
   });
 
   it("keep the nested entity list open while it deletes", () => {
