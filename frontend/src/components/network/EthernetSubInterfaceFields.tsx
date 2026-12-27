@@ -486,7 +486,12 @@ function PrefixDelegationEditor({ idPrefix, rows, stored, onChange, ownName, cap
             const setIface = (patch: Partial<PdForm["interfaces"][number]>) =>
               setRow(index, { interfaces: row.interfaces.map((x, j) => (j === ii ? { ...x, ...patch } : x)) });
             return (
-              <div key={ii} className="grid grid-cols-[1fr_1fr_1fr_auto] items-end gap-2">
+              <div
+                key={ii}
+                role="group"
+                aria-label={iface.name || t("fields.pdInterfaceRow", { position: ii + 1 })}
+                className="grid grid-cols-[1fr_1fr_1fr_auto] items-end gap-2"
+              >
                 <div className="space-y-2">
                   <Label htmlFor={`${idPrefix}-pd-${index}-if-${ii}`}>{t("fields.pdInterface")}</Label>
                   <InterfaceSelect

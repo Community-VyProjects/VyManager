@@ -158,6 +158,11 @@ export function VxlanModal({
   // VLAN-to-VNI rows (row key is the index)
   const addVlanMapping = () =>
     setForm((f) => ({ ...f, vlan_to_vni: [...f.vlan_to_vni, { vlan_id: "", vni: "", description: "" }] }));
+  const mappingName = (vlanId: string, index: number) =>
+    vlanId.trim()
+      ? t("modal.vlanVni.mapping", { id: vlanId.trim() })
+      : t("modal.vlanVni.mappingRow", { position: index + 1 });
+
   const removeVlanMapping = (index: number) =>
     setForm((f) => ({ ...f, vlan_to_vni: f.vlan_to_vni.filter((_, i) => i !== index) }));
   const updateVlanMapping = (index: number, patch: Partial<VxlanVlanRow>) =>
@@ -581,7 +586,7 @@ export function VxlanModal({
             ) : (
               <div className="space-y-2">
                 {form.vlan_to_vni.map((mapping, index) => (
-                  <div key={index} className="flex items-end gap-2 rounded-lg border p-3">
+                  <div key={index} role="group" aria-label={mappingName(mapping.vlan_id, index)} className="flex items-end gap-2 rounded-lg border p-3">
                     <div className={`flex-1 grid gap-2 ${hasVlanDescription ? "grid-cols-3" : "grid-cols-2"}`}>
                       <div className="space-y-1">
                         <Label htmlFor={`vxlan-vlanId${index}`} className="text-xs">{t("modal.vlanVni.vlanId")}</Label>
@@ -623,7 +628,7 @@ export function VxlanModal({
                       size="icon"
                       onClick={() => removeVlanMapping(index)}
                       className="h-8 w-8 shrink-0 text-destructive"
-                      aria-label={tc("delete")}
+                      aria-label={tc("removeValue", { value: mappingName(mapping.vlan_id, index) })}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </Button>

@@ -124,6 +124,7 @@
     "pdId": "ID",
     "pdLength": "Length",
     "pdInterface": "Interface",
+    "pdInterfaceRow": "Interface (row {position})",
     "pdAddress": "Address",
     "pdSlaId": "SLA ID",
     "addPd": "Add prefix delegation",

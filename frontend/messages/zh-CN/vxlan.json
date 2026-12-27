@@ -126,7 +126,9 @@
       "title": "VLAN 到 VNI 映射",
       "addMapping": "添加映射",
       "empty": "未配置 VLAN 到 VNI 映射",
-      "vlanId": "VLAN ID"
+      "vlanId": "VLAN ID",
+      "mapping": "VLAN {id} 映射",
+      "mappingRow": "VLAN 到 VNI 映射（第 {position} 行）"
     }
   },
   "delete": {

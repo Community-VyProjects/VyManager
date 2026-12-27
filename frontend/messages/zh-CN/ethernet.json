@@ -124,6 +124,7 @@
     "pdId": "ID",
     "pdLength": "长度",
     "pdInterface": "接口",
+    "pdInterfaceRow": "接口（第 {position} 行）",
     "pdAddress": "地址",
     "pdSlaId": "SLA ID",
     "addPd": "添加前缀委派",
