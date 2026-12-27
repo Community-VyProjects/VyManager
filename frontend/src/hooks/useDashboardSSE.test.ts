@@ -211,12 +211,28 @@ describe("the dashboard stream", () => {
     await act(() => button(dashboard.pppoe.resume).click());
     assert.ok(shown("pppoe").includes("4"));
     globalThis.fetch = (async () => Response.json({ sessions: [], total: 5 })) as typeof fetch;
+    wait(1000);
     await card.settle(() => button(common.refresh).click());
     assert.ok(shown("pppoe").includes("5"), shown("pppoe"));
-    // The held payload is older than the refresh.
+    // The payload on the chart does not come again, nor one held since before a refresh.
     await act(() => button(dashboard.pppoe.pause).click());
     await act(() => button(dashboard.pppoe.resume).click());
     assert.ok(shown("pppoe").includes("5"), shown("pppoe"));
+    await act(() => button(dashboard.pppoe.pause).click());
+    wait(1000);
+    await send("pppoe-sessions", { sessions: [], total: 6 });
+    wait(1000);
+    await card.settle(() => button(common.refresh).click());
+    await act(() => button(dashboard.pppoe.resume).click());
+    assert.ok(shown("pppoe").includes("5"), shown("pppoe"));
+    // A payload that comes while a refresh runs is newer than its answer.
+    let answer!: (response: Response) => void;
+    globalThis.fetch = (() => new Promise<Response>((resolve) => (answer = resolve))) as typeof fetch;
+    await card.settle(() => button(common.refresh).click());
+    wait(1000);
+    await send("pppoe-sessions", { sessions: [], total: 7 });
+    await card.settle(() => answer(Response.json({ sessions: [], total: 8 })));
+    assert.ok(shown("pppoe").includes("7") && !button(common.refresh).disabled, shown("pppoe"));
   });
 
   it("shows no QoS rate before a class and a CAKE interface have one, and keeps it over a pause", async () => {

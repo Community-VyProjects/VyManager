@@ -14,7 +14,7 @@ import { HardwareSensorsResponse } from "@/lib/api/show";
 
 export type SSEStatus = "disconnected" | "connecting" | "connected" | "error";
 
-/** A payload whose counters are turned into rates: `receivedAt` (ms) is the time of the sample. */
+/** A payload drawn over time: `receivedAt` (ms) is the time of the sample. */
 export type Sampled<T> = T & { receivedAt: number };
 
 export interface InterfaceCountersData {
@@ -188,7 +188,7 @@ export interface DashboardSSEData {
   vrrpStatus: VrrpStatusData | null;
   bgpStatus: BgpStatusData | null;
   ipsecStatus: IPSecStatus | null;
-  pppoeSessions: PPPoESessionsResponse | null;
+  pppoeSessions: Sampled<PPPoESessionsResponse> | null;
   hardwareSensors: HardwareSensorsResponse | null;
   transceiverHealth: TransceiverHealthData | null;
   firewallHits: FirewallHitsData | null;
@@ -360,7 +360,7 @@ export function useDashboardSSE(options?: {
 
     es.addEventListener("pppoe-sessions", (event: MessageEvent) => {
       try {
-        const payload = JSON.parse(event.data) as PPPoESessionsResponse;
+        const payload = { ...(JSON.parse(event.data) as PPPoESessionsResponse), receivedAt: Date.now() };
         setData((prev) => ({ ...prev, pppoeSessions: payload }));
         clearChannelError("pppoe-sessions");
       } catch {
