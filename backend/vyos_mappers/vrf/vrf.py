@@ -7,7 +7,7 @@ and returns the 1.4 ``ip``/``ipv6 protocol`` values. The 1.5 subclass in
 ``vrf_versions`` turns those trees on and returns its own protocol values.
 """
 
-from typing import Any, Dict, FrozenSet, List
+from typing import Any, Dict, FrozenSet, List, Tuple
 from ..base import BaseFeatureMapper
 
 
@@ -51,6 +51,40 @@ class VrfMapper(BaseFeatureMapper):
         allowed = self.ip_protocols() if family == "ip" else self.ipv6_protocols()
         if protocol not in allowed:
             raise ValueError(f"vrf {family} protocol {protocol} is not supported on this device")
+
+    # ========================================================================
+    # Lab bounds of the instance leaves (the same on both labs)
+    # ========================================================================
+
+    def name_pattern(self) -> str:
+        """Regex a whole instance name has to match, next to the interface-type rules.
+
+        The 1.4 validator has no character rule, but the commit fails on a
+        slash (`ip link`) and on a leading hyphen (`nft`).
+        """
+        return r"[^\s/-][^\s/]*"
+
+    def reserved_names(self) -> Tuple[str, ...]:
+        """Names the validator takes and the commit refuses."""
+        return (
+            "add", "all", "broadcast", "default", "delete", "dev", "down",
+            "get", "inet", "link", "mtu", "type", "up", "vrf",
+        )
+
+    def reserved_tables(self) -> Tuple[int, ...]:
+        """Tables inside the ``table`` range the commit refuses: 254 is the main table."""
+        return (254,)
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        """Bounds of the numeric leaves.
+
+        ``vni``: the template takes 0, but FRR refuses the rendered line, so
+        the commit fails.
+        """
+        return {
+            "table": {"min": 100, "max": 65535},
+            "vni": {"min": 1, "max": 16777214},
+        }
 
     def parse_config(self, full_config: Any) -> Dict[str, Any]:
         from .config_parse import parse_config as parse_vrf_config

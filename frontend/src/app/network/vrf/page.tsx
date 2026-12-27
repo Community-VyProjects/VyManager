@@ -16,7 +16,6 @@ import {
   AlertCircle,
   ToggleLeft,
   ToggleRight,
-  Loader2,
 } from "lucide-react";
 import { useState, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
@@ -24,7 +23,9 @@ import { cn } from "@/lib/utils";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { vrfService, VrfConfig, VrfCapabilities } from "@/lib/api/vrf";
 import { CreateVrfModal } from "@/components/vrf/CreateVrfModal";
-import type { ApiError } from "@/lib/types/api";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
+import { answeredMessage } from "@/lib/api-error";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
 function VRFScreen({ hasWrite }: { hasWrite: boolean }) {
@@ -37,7 +38,11 @@ function VRFScreen({ hasWrite }: { hasWrite: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [selectedVrf, setSelectedVrf] = useState<string | null>(null);
   const [createModalOpen, setCreateModalOpen] = useState(false);
-  const [bindingToAll, setBindingToAll] = useState(false);
+  // Remounts the create dialog on every open, so its form starts empty.
+  const [createModalKey, setCreateModalKey] = useState(0);
+  // Page confirm: whether it was opened to bind stays set after close so the text does not flip.
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmBind, setConfirmBind] = useState<boolean | null>(null);
 
   const loadData = useCallback(async (refresh = false) => {
     try {
@@ -58,8 +63,7 @@ function VRFScreen({ hasWrite }: { hasWrite: boolean }) {
         setSelectedVrf(null);
       }
     } catch (err) {
-      // The client throws an ApiError, which is not an Error instance.
-      setError((err as ApiError).message || t("page.loadFailed"));
+      setError(answeredMessage(err, t("page.loadFailed")));
     } finally {
       setLoading(false);
     }
@@ -70,22 +74,27 @@ function VRFScreen({ hasWrite }: { hasWrite: boolean }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- load once on mount; loadData is recreated when the selection changes
   }, []);
 
-  const handleToggleBindToAll = async () => {
-    if (!config || bindingToAll) return;
-    setBindingToAll(true);
-    try {
-      await vrfService.setBindToAll(!config.bind_to_all);
-      await loadData(true);
-    } catch {
-      // Error handled by loadData
-    } finally {
-      setBindingToAll(false);
-    }
+  const openBindConfirm = () => {
+    if (!hasWrite || !config) return;
+    setConfirmBind(!config.bind_to_all);
+    setConfirmOpen(true);
   };
+  // A reload that already shows the asked state closes the confirm.
+  if (confirmOpen && config?.bind_to_all === confirmBind) setConfirmOpen(false);
+  /** The confirm for the bind-to-all toggle; a refused commit keeps it open with the device error. */
+  const bindConfirm = (bind: boolean): PageConfirmAction => ({
+    title: t(bind ? "bind.enableTitle" : "bind.disableTitle"),
+    description: t(bind ? "bind.enableDescription" : "bind.disableDescription"),
+    confirmLabel: tc("apply"),
+    failedMessage: tc("operationFailed"),
+    run: () => vrfService.setBindToAll(bind),
+    onSuccess: () => void loadData(true),
+  });
 
-  const handleVrfCreated = async () => {
-    setCreateModalOpen(false);
-    await loadData(true);
+  const openCreate = () => {
+    if (!hasWrite || !capabilities) return;
+    setCreateModalKey((k) => k + 1);
+    setCreateModalOpen(true);
   };
 
   const handleVrfDeleted = async () => {
@@ -222,33 +231,28 @@ function VRFScreen({ hasWrite }: { hasWrite: boolean }) {
           <div className="p-3 space-y-2">
             {/* Bind to All toggle */}
             <button
-              onClick={handleToggleBindToAll}
-              disabled={!hasWrite || bindingToAll}
+              onClick={openBindConfirm}
+              disabled={!hasWrite || loading}
               className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm hover:bg-accent/50 transition-all disabled:opacity-50"
             >
-              {bindingToAll ? (
-                <Loader2 className="h-4 w-4 text-primary animate-spin" />
-              ) : config?.bind_to_all ? (
+              {config?.bind_to_all ? (
                 <ToggleRight className="h-4 w-4 text-primary" />
               ) : (
                 <ToggleLeft className="h-4 w-4 text-muted-foreground" />
               )}
               <span className="text-muted-foreground">{t("page.bindToAll")}</span>
-              {bindingToAll ? (
-                <Badge variant="secondary" className="ml-auto text-[10px]">
-                  {t("page.applying")}
-                </Badge>
-              ) : config?.bind_to_all ? (
+              {config?.bind_to_all && (
                 <Badge variant="secondary" className="ml-auto text-[10px]">
                   {t("on")}
                 </Badge>
-              ) : null}
+              )}
             </button>
 
             {/* Create VRF button */}
             {hasWrite && (
               <Button
-                onClick={() => setCreateModalOpen(true)}
+                onClick={openCreate}
+                disabled={loading || !capabilities}
                 className="w-full"
                 size="sm"
               >
@@ -263,15 +267,15 @@ function VRFScreen({ hasWrite }: { hasWrite: boolean }) {
         <SplitPageContent className="overflow-hidden flex flex-col">
           {/* A re-read that failed after a save: the tabs below still show the earlier read. */}
           {error && (
-            <div className="m-6 mb-0 p-3 rounded-md bg-destructive/10 text-destructive text-sm flex items-start gap-2">
-              <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
-              <pre className="whitespace-pre-wrap font-sans">{error}</pre>
+            <div className="m-6 mb-0">
+              <FormErrorLine message={error} />
             </div>
           )}
           <div className="flex-1 min-h-0">
           {selectedInstance && capabilities ? (
             <VrfContent
               vrf={selectedInstance}
+              instances={config?.instances ?? []}
               capabilities={capabilities}
               canWrite={hasWrite}
               onRefresh={() => loadData(true)}
@@ -299,11 +303,21 @@ function VRFScreen({ hasWrite }: { hasWrite: boolean }) {
       </SplitPage>
 
       {/* Create VRF Modal */}
-      <CreateVrfModal
-        open={createModalOpen}
-        onOpenChange={setCreateModalOpen}
-        onCreated={handleVrfCreated}
-        existingNames={config?.instances.map((v) => v.name) ?? []}
+      {hasWrite && capabilities && (
+        <CreateVrfModal
+          key={createModalKey}
+          open={createModalOpen}
+          onOpenChange={setCreateModalOpen}
+          onCreated={() => void loadData(true)}
+          instances={config?.instances ?? []}
+          capabilities={capabilities}
+        />
+      )}
+
+      <PageConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        action={confirmBind === null ? null : bindConfirm(confirmBind)}
       />
     </AppLayout>
   );

@@ -22,7 +22,6 @@ import { staticRouteDeleteAction } from "@/components/routing/static-route-actio
 import type { StaticRoute } from "@/lib/api/static-routes";
 import type { RouteFamily } from "@/lib/api/static-routes-save-ops";
 import { VrfInstance, VrfCapabilities, vrfService, vrfStaticRouteFeatures } from "@/lib/api/vrf";
-import { throwIfFailed } from "@/lib/api-error";
 
 /** A delete the tab confirms, with the VRF it was opened for. */
 type ConfirmSubject = { kind: "route"; vrf: string; route: StaticRoute } | { kind: "clear"; vrf: string };
@@ -79,9 +78,7 @@ export function VrfStaticRoutesTab({
       confirmLabel: tc("delete"),
       failedMessage: t("staticRoutes.clearFailed"),
       destructive: true,
-      run: async () => {
-        throwIfFailed(await vrfService.deleteStatic(subject.vrf));
-      },
+      run: () => vrfService.deleteStatic(subject.vrf),
       onSuccess: onRefresh,
     };
   };

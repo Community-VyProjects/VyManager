@@ -116,7 +116,7 @@ def ip_address(label: str, value: str) -> str:
 # Interface-type prefixes the lab `vrf-name` validator refuses at the start of
 # a name, on 1.4 and 1.5. Its pattern breaks the `vtun` alternative across a
 # line, so a name starting with vtun passes on both labs.
-_VRF_RESERVED_PREFIXES = (
+VRF_RESERVED_PREFIXES = (
     "bond", "br", "dum", "eth", "lan", "eno", "ens", "enp", "enx", "gnv", "ipoe", "l2tp", "l2tpeth",
     "ppp", "pppoe", "peth", "tun", "vti", "vxlan", "wg", "wlan", "wwan",
 )  # fmt: skip
@@ -136,7 +136,7 @@ def vrf_name(label: str, value: str, characters: str | None) -> str:
         len(value) > VRF_NAME_MAX_LENGTH
         or value == "lo"
         or value[0].isdecimal()
-        or value.startswith(_VRF_RESERVED_PREFIXES)
+        or value.startswith(VRF_RESERVED_PREFIXES)
         or (characters is not None and not re.fullmatch(characters, value))
     ):
         allowed = "" if characters is None else ", only letters, digits, hyphen and underscore"

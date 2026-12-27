@@ -547,21 +547,19 @@ describe("batchConfigure", () => {
   ) {
     const log = { posts: [] as unknown[], refreshes: 0 };
     const originalPost = apiClient.post;
-    const originalRefresh = failoverService.refreshConfig;
     apiClient.post = (async (endpoint: string, body?: unknown) => {
+      if (endpoint === "/vyos/config/refresh") {
+        log.refreshes += 1;
+        if (refreshFails) throw new Error("refresh failed");
+        return { success: true };
+      }
       log.posts.push([endpoint, body]);
       return reply;
     }) as typeof apiClient.post;
-    failoverService.refreshConfig = async () => {
-      log.refreshes += 1;
-      if (refreshFails) throw new Error("refresh failed");
-      return { success: true };
-    };
     try {
       await run(log);
     } finally {
       apiClient.post = originalPost;
-      failoverService.refreshConfig = originalRefresh;
     }
   }
 

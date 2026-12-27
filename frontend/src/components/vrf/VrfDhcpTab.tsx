@@ -5,15 +5,9 @@ import { useTranslations } from "next-intl";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Code, Server, Settings2 } from "lucide-react";
+import { Server, Settings2 } from "lucide-react";
 import { VrfInstance } from "@/lib/api/vrf";
+import { VrfRawConfig } from "./VrfRawConfig";
 import { SchemaEditor } from "./schema/SchemaEditor";
 import { DHCP_SCHEMA } from "./schema/schemas";
 import { EntityListEditor } from "./schema/EntityListEditor";
@@ -28,7 +22,6 @@ interface VrfDhcpTabProps {
 export function VrfDhcpTab({ vrf, canWrite, onRefresh }: VrfDhcpTabProps) {
   const t = useTranslations("vrfProtocols");
   const tc = useTranslations("common");
-  const [rawConfigOpen, setRawConfigOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const dhcp = vrf.dhcp;
 
@@ -123,27 +116,9 @@ export function VrfDhcpTab({ vrf, canWrite, onRefresh }: VrfDhcpTabProps) {
             {t("tabs.editSettings")}
           </Button>
         )}
-        {dhcp.raw_config && (
-          <Button variant="outline" size="sm" onClick={() => setRawConfigOpen(true)}>
-            <Code className="h-3.5 w-3.5 mr-1.5" />
-            {t("tabs.viewRawConfig")}
-          </Button>
-        )}
+        <VrfRawConfig title={t("dhcp.rawTitle", { vrf: vrf.name })} config={dhcp.raw_config} />
       </div>
       {editor}
-
-      <Dialog open={rawConfigOpen} onOpenChange={setRawConfigOpen}>
-        <DialogContent className="max-w-2xl max-h-[80vh]">
-          <DialogHeader>
-            <DialogTitle>{t("dhcp.rawTitle", { vrf: vrf.name })}</DialogTitle>
-          </DialogHeader>
-          <ScrollArea className="max-h-[60vh]">
-            <pre className="text-xs font-mono bg-muted p-4 rounded-lg overflow-x-auto">
-              {JSON.stringify(dhcp.raw_config, null, 2)}
-            </pre>
-          </ScrollArea>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

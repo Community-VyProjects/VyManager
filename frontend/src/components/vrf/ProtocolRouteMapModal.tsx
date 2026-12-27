@@ -20,7 +20,8 @@ import {
 } from "@/components/ui/select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { NONE_SENTINEL } from "@/lib/named-list-select-options";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { Loader2 } from "lucide-react";
 import { vrfService, type VrfCapabilities, type VrfInstance } from "@/lib/api/vrf";
 import { routeMapService } from "@/lib/api/route-map";
 import { caughtMessage } from "@/lib/api-error";
@@ -132,11 +133,7 @@ export function ProtocolRouteMapModal({
     setSaving(true);
     setError(null);
     try {
-      const result = await vrfService.setIpProtocolRouteMap(vrf.name, family, protocol, routeMap);
-      if (!result.success) {
-        setError(result.error || t("settings.setRouteMapFailed"));
-        return;
-      }
+      await vrfService.setIpProtocolRouteMap(vrf.name, family, protocol, routeMap);
       onSaved();
       onClose();
     } catch (err) {
@@ -156,13 +153,6 @@ export function ProtocolRouteMapModal({
         </DialogHeader>
 
         <div className="space-y-4">
-          {error && (
-            <div className="flex items-center gap-2 p-3 bg-destructive/10 text-destructive rounded-lg text-sm whitespace-pre-wrap">
-              <AlertCircle className="h-4 w-4 flex-shrink-0" />
-              {error}
-            </div>
-          )}
-
           <div className="space-y-2">
             <Label htmlFor="rm-family">{t("settings.family")}</Label>
             <Select value={family} onValueChange={handleFamilyChange} disabled={editing || saving}>
@@ -212,6 +202,8 @@ export function ProtocolRouteMapModal({
             {listError && <p className="text-xs text-destructive">{listError}</p>}
           </div>
         </div>
+
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>

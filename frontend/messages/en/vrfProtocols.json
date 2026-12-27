@@ -43,40 +43,11 @@
     "server": "DHCPv6 Server"
   },
   "rpki": {
-    "caches": "Caches",
-    "expireIntervalTitle": "Expire Interval",
-    "pollingPeriodTitle": "Polling Period",
-    "retryIntervalTitle": "Retry Interval",
-    "default": "default",
-    "noCaches": "No RPKI caches configured.",
-    "configure": "Configure RPKI",
     "rawTitle": "RPKI Raw Configuration — {vrf}",
-    "intervals": "Intervals",
-    "expireInterval": "Expire interval",
-    "pollingPeriod": "Polling period",
-    "retryInterval": "Retry interval",
-    "addCache": "Add cache",
-    "none": "None.",
-    "cacheNamePlaceholder": "Cache name / address",
-    "port": "Port",
-    "preference": "Preference",
-    "sourceAddress": "Source address",
-    "sshUsername": "SSH username",
-    "sshKey": "SSH key",
-    "modalTitle": "RPKI — {vrf}",
-    "cacheNameRequired": "Each cache needs a name.",
-    "cacheNameDuplicate": "Cache {name} is listed twice.",
-    "cacheNameComma": "Cache name {name} cannot contain a comma.",
-    "portRequired": "Cache {name} needs a port.",
-    "preferenceRequired": "Cache {name} needs a preference.",
-    "sshIncomplete": "Cache {name} needs both an SSH username and an SSH key.",
-    "range": "{label} must be between {min} and {max}.",
-    "cacheRange": "Cache {name}: {label} must be between {min} and {max}.",
-    "enable": "Enable RPKI",
-    "enableDescription": "Create the RPKI node in VRF {vrf}?",
-    "remove": "Remove RPKI",
-    "removeDescription": "Delete the whole RPKI configuration of VRF {vrf}?",
-    "apply": "Apply"
+    "deleteDescription": "Delete the whole RPKI configuration of VRF {vrf}?"
+  },
+  "failover": {
+    "rawTitle": "Failover Raw Config — {vrf}"
   },
   "schemaEditor": {
     "addListItem": "Add {label}…"

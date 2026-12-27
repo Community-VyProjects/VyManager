@@ -22,7 +22,6 @@ import {
   vrfOptionalTabs,
   vrfService,
 } from "@/lib/api/vrf";
-import { throwIfFailed } from "@/lib/api-error";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { VrfSettingsTab } from "./VrfSettingsTab";
 import { VrfStaticRoutesTab } from "./VrfStaticRoutesTab";
@@ -37,6 +36,8 @@ import { VrfDhcpv6Tab } from "./VrfDhcpv6Tab";
 
 interface VrfContentProps {
   vrf: VrfInstance;
+  /** Every configured instance. */
+  instances: VrfInstance[];
   capabilities: VrfCapabilities;
   canWrite: boolean;
   onRefresh: () => Promise<void>;
@@ -45,6 +46,7 @@ interface VrfContentProps {
 
 export function VrfContent({
   vrf,
+  instances,
   capabilities,
   canWrite,
   onRefresh,
@@ -80,9 +82,7 @@ export function VrfContent({
     confirmLabel: tc("delete"),
     failedMessage: t("delete.deleteFailed"),
     destructive: true,
-    run: async () => {
-      throwIfFailed(await vrfService.deleteVrf(name));
-    },
+    run: () => vrfService.deleteVrf(name),
     onSuccess: onVrfDeleted,
   });
 
@@ -275,9 +275,9 @@ export function VrfContent({
                   className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none px-4"
                 >
                   RPKI
-                  {vrf.rpki && vrf.rpki.cache_servers.length > 0 && (
+                  {vrf.rpki.config.cache_servers.length > 0 && (
                     <Badge variant="secondary" className="ml-1.5 text-[10px] px-1.5 py-0">
-                      {vrf.rpki.cache_servers.length}
+                      {vrf.rpki.config.cache_servers.length}
                     </Badge>
                   )}
                 </TabsTrigger>
@@ -289,9 +289,9 @@ export function VrfContent({
                   className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none px-4"
                 >
                   {t("content.failover")}
-                  {vrf.failover && vrf.failover.routes.length > 0 && (
+                  {vrf.failover.config.routes.length > 0 && (
                     <Badge variant="secondary" className="ml-1.5 text-[10px] px-1.5 py-0">
-                      {vrf.failover.routes.length}
+                      {vrf.failover.config.routes.length}
                     </Badge>
                   )}
                 </TabsTrigger>
@@ -331,7 +331,9 @@ export function VrfContent({
             <div className="p-6">
               <TabsContent value="settings" className="mt-0">
                 <VrfSettingsTab
+                  key={vrf.name}
                   vrf={vrf}
+                  instances={instances}
                   capabilities={capabilities}
                   canWrite={canWrite}
                   onRefresh={onRefresh}

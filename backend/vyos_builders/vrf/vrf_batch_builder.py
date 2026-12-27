@@ -8,6 +8,7 @@ Prefixes global feature builders for OSPF, OSPFv3, ISIS, BGP, static,
 failover, RPKI, DHCP, and DHCPv6 (vrf name <vrf> + the global feature tree).
 """
 
+import re
 from typing import Dict, Any, cast
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.static_routes.static_routes import IPV4_SEGMENTS, SOURCE_PROFILE, StaticRoutesMapper
@@ -20,6 +21,15 @@ from .vrf_protocol import (
     vrf_protocol_op_exists,
 )
 from vyos_builders.base import BatchBuilder
+from vyos_builders.value_checks import (
+    DESCRIPTION_MAX_LENGTH,
+    VRF_NAME_MAX_LENGTH,
+    VRF_RESERVED_PREFIXES,
+    description,
+    number,
+    route_map_name,
+    vrf_name,
+)
 
 
 class VrfBatchBuilder(BatchBuilder):
@@ -39,6 +49,19 @@ class VrfBatchBuilder(BatchBuilder):
     @property
     def m(self) -> VrfMapper:
         return cast(VrfMapper, self.mappers[self.mapper_key])
+
+    def _checked_name(self, name: str) -> str:
+        """``name`` when an instance on this device can have it, else ValueError.
+
+        Every op names its instance, a delete too: a name the lab refuses is
+        on no device.
+        """
+        vrf_name("vrf name", name, None)
+        if not re.fullmatch(self.m.name_pattern(), name):
+            raise ValueError(f"vrf name {name} has a character this device does not take in a VRF name")
+        if name in self.m.reserved_names():
+            raise ValueError(f"vrf name {name} is reserved")
+        return name
 
     def __getattr__(self, name: str):
         parsed = parse_vrf_protocol_op(name)
@@ -73,43 +96,48 @@ class VrfBatchBuilder(BatchBuilder):
     # ========================================================================
 
     def set_vrf(self, name: str) -> "VrfBatchBuilder":
-        path = self.m.get_vrf_path(name)
+        path = self.m.get_vrf_path(self._checked_name(name))
         return self.add_set(path)
 
     def delete_vrf(self, name: str) -> "VrfBatchBuilder":
-        path = self.m.get_vrf_path(name)
+        path = self.m.get_vrf_path(self._checked_name(name))
         return self.add_delete(path)
 
     def set_vrf_description(self, name: str, value: str) -> "VrfBatchBuilder":
-        path = self.m.get_vrf_description(name, value)
+        path = self.m.get_vrf_description(self._checked_name(name), description(value))
         return self.add_set(path)
 
     def delete_vrf_description(self, name: str) -> "VrfBatchBuilder":
-        path = self.m.get_vrf_description_delete(name)
+        path = self.m.get_vrf_description_delete(self._checked_name(name))
         return self.add_delete(path)
 
     def set_vrf_disable(self, name: str) -> "VrfBatchBuilder":
-        path = self.m.get_vrf_disable(name)
+        path = self.m.get_vrf_disable(self._checked_name(name))
         return self.add_set(path)
 
     def delete_vrf_disable(self, name: str) -> "VrfBatchBuilder":
-        path = self.m.get_vrf_disable(name)
+        path = self.m.get_vrf_disable(self._checked_name(name))
         return self.add_delete(path)
 
     def set_vrf_table(self, name: str, value: str) -> "VrfBatchBuilder":
-        path = self.m.get_vrf_table(name, value)
+        name = self._checked_name(name)
+        # `ip` reads a leading zero as octal: `0201` commits and creates table 129.
+        table = number("vrf table", value, self.m.ranges()["table"])
+        if int(table) in self.m.reserved_tables():
+            raise ValueError(f"vrf table {table} is reserved")
+        path = self.m.get_vrf_table(name, table)
         return self.add_set(path)
 
     def delete_vrf_table(self, name: str) -> "VrfBatchBuilder":
-        path = self.m.get_vrf_table_delete(name)
+        path = self.m.get_vrf_table_delete(self._checked_name(name))
         return self.add_delete(path)
 
     def set_vrf_vni(self, name: str, value: str) -> "VrfBatchBuilder":
-        path = self.m.get_vrf_vni(name, value)
+        path = self.m.get_vrf_vni(self._checked_name(name), number("vrf vni", value, self.m.ranges()["vni"]))
         return self.add_set(path)
 
     def delete_vrf_vni(self, name: str) -> "VrfBatchBuilder":
-        path = self.m.get_vrf_vni_delete(name)
+        path = self.m.get_vrf_vni_delete(self._checked_name(name))
         return self.add_delete(path)
 
     # ========================================================================
@@ -117,19 +145,19 @@ class VrfBatchBuilder(BatchBuilder):
     # ========================================================================
 
     def set_vrf_ip_disable_forwarding(self, name: str) -> "VrfBatchBuilder":
-        path = self.m.get_vrf_ip_disable_forwarding(name)
+        path = self.m.get_vrf_ip_disable_forwarding(self._checked_name(name))
         return self.add_set(path)
 
     def delete_vrf_ip_disable_forwarding(self, name: str) -> "VrfBatchBuilder":
-        path = self.m.get_vrf_ip_disable_forwarding(name)
+        path = self.m.get_vrf_ip_disable_forwarding(self._checked_name(name))
         return self.add_delete(path)
 
     def set_vrf_ip_nht_no_resolve_via_default(self, name: str) -> "VrfBatchBuilder":
-        path = self.m.get_vrf_ip_nht_no_resolve_via_default(name)
+        path = self.m.get_vrf_ip_nht_no_resolve_via_default(self._checked_name(name))
         return self.add_set(path)
 
     def delete_vrf_ip_nht_no_resolve_via_default(self, name: str) -> "VrfBatchBuilder":
-        path = self.m.get_vrf_ip_nht_no_resolve_via_default(name)
+        path = self.m.get_vrf_ip_nht_no_resolve_via_default(self._checked_name(name))
         return self.add_delete(path)
 
     def set_vrf_ip_protocol_route_map(self, name: str, value: str) -> "VrfBatchBuilder":
@@ -138,13 +166,14 @@ class VrfBatchBuilder(BatchBuilder):
         if not protocol or not route_map:
             raise ArityError("Operation set_vrf_ip_protocol_route_map requires 'protocol,route-map'")
         self.m.require_protocol("ip", protocol)
-        path = self.m.get_vrf_ip_protocol_route_map(name, protocol, route_map)
+        name = self._checked_name(name)
+        path = self.m.get_vrf_ip_protocol_route_map(name, protocol, route_map_name("route-map", route_map))
         return self.add_set(path)
 
     def delete_vrf_ip_protocol_route_map(self, name: str, value: str) -> "VrfBatchBuilder":
         """Delete IP protocol route-map. Value is the protocol name."""
         self.m.require_protocol("ip", value)
-        path = self.m.get_vrf_ip_protocol_route_map_delete(name, value)
+        path = self.m.get_vrf_ip_protocol_route_map_delete(self._checked_name(name), value)
         return self.add_delete(path)
 
     # ========================================================================
@@ -152,19 +181,19 @@ class VrfBatchBuilder(BatchBuilder):
     # ========================================================================
 
     def set_vrf_ipv6_disable_forwarding(self, name: str) -> "VrfBatchBuilder":
-        path = self.m.get_vrf_ipv6_disable_forwarding(name)
+        path = self.m.get_vrf_ipv6_disable_forwarding(self._checked_name(name))
         return self.add_set(path)
 
     def delete_vrf_ipv6_disable_forwarding(self, name: str) -> "VrfBatchBuilder":
-        path = self.m.get_vrf_ipv6_disable_forwarding(name)
+        path = self.m.get_vrf_ipv6_disable_forwarding(self._checked_name(name))
         return self.add_delete(path)
 
     def set_vrf_ipv6_nht_no_resolve_via_default(self, name: str) -> "VrfBatchBuilder":
-        path = self.m.get_vrf_ipv6_nht_no_resolve_via_default(name)
+        path = self.m.get_vrf_ipv6_nht_no_resolve_via_default(self._checked_name(name))
         return self.add_set(path)
 
     def delete_vrf_ipv6_nht_no_resolve_via_default(self, name: str) -> "VrfBatchBuilder":
-        path = self.m.get_vrf_ipv6_nht_no_resolve_via_default(name)
+        path = self.m.get_vrf_ipv6_nht_no_resolve_via_default(self._checked_name(name))
         return self.add_delete(path)
 
     def set_vrf_ipv6_protocol_route_map(self, name: str, value: str) -> "VrfBatchBuilder":
@@ -173,13 +202,14 @@ class VrfBatchBuilder(BatchBuilder):
         if not protocol or not route_map:
             raise ArityError("Operation set_vrf_ipv6_protocol_route_map requires 'protocol,route-map'")
         self.m.require_protocol("ipv6", protocol)
-        path = self.m.get_vrf_ipv6_protocol_route_map(name, protocol, route_map)
+        name = self._checked_name(name)
+        path = self.m.get_vrf_ipv6_protocol_route_map(name, protocol, route_map_name("route-map", route_map))
         return self.add_set(path)
 
     def delete_vrf_ipv6_protocol_route_map(self, name: str, value: str) -> "VrfBatchBuilder":
         """Delete IPv6 protocol route-map. Value is the protocol name."""
         self.m.require_protocol("ipv6", value)
-        path = self.m.get_vrf_ipv6_protocol_route_map_delete(name, value)
+        path = self.m.get_vrf_ipv6_protocol_route_map_delete(self._checked_name(name), value)
         return self.add_delete(path)
 
     # ========================================================================
@@ -268,11 +298,23 @@ class VrfBatchBuilder(BatchBuilder):
                     "description": "Several DHCP interfaces per IPv4 static route (one on 1.4)",
                 },
             },
-            # VRF OSPF, OSPFv3, IS-IS and BGP ops run the global builders, so
-            # the VRF tabs read those builders' capabilities as they hold below
-            # a VRF.
+            # Lab rules of the instance leaves, for the create and settings forms.
+            "instance": {
+                "name_max_length": VRF_NAME_MAX_LENGTH,
+                "name_pattern": vrf_mapper.name_pattern(),
+                "reserved_names": list(vrf_mapper.reserved_names()),
+                "reserved_prefixes": list(VRF_RESERVED_PREFIXES),
+                "reserved_tables": list(vrf_mapper.reserved_tables()),
+                "description_max_length": DESCRIPTION_MAX_LENGTH,
+            },
+            "ranges": vrf_mapper.ranges(),
+            # VRF OSPF, OSPFv3, IS-IS, BGP, RPKI and failover ops run the global
+            # builders, so the VRF tabs read those builders' capabilities as
+            # they hold below a VRF.
             "ospf": vrf_protocol_capabilities("ospf", self.version),
             "ospfv3": vrf_protocol_capabilities("ospfv3", self.version),
             "isis": vrf_protocol_capabilities("isis", self.version),
             "bgp": vrf_protocol_capabilities("bgp", self.version),
+            "rpki": vrf_protocol_capabilities("rpki", self.version),
+            "failover": vrf_protocol_capabilities("failover", self.version),
         }

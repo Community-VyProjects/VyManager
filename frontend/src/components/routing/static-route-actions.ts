@@ -1,6 +1,5 @@
 import type { useTranslations } from "next-intl";
 import type { PageConfirmAction } from "@/components/ui/page-confirm-dialog";
-import { throwIfFailed } from "@/lib/api-error";
 import { staticRoutesService, type StaticRoute } from "@/lib/api/static-routes";
 import type {
   RouteFamily,
@@ -22,9 +21,7 @@ export async function saveStaticRoute(
   features: StaticRouteFeatures,
 ): Promise<void> {
   if (scope.kind === "vrf") {
-    // The VRF client answers an unchanged form with null and a refused commit with success:false.
-    const result = await vrfService.saveStaticRoute(scope.vrf, family, original, updated, features);
-    if (result) throwIfFailed(result);
+    await vrfService.saveStaticRoute(scope.vrf, family, original, updated, features);
     return;
   }
   const tableId = scope.kind === "table" ? scope.tableId : null;
@@ -33,7 +30,7 @@ export async function saveStaticRoute(
 
 async function deleteStaticRoute(scope: StaticRouteScope, route: StaticRoute): Promise<void> {
   if (scope.kind === "vrf") {
-    throwIfFailed(await vrfService.deleteStaticRoute(scope.vrf, route.route_type, route.destination));
+    await vrfService.deleteStaticRoute(scope.vrf, route.route_type, route.destination);
     return;
   }
   const tableId = scope.kind === "table" ? scope.tableId : null;

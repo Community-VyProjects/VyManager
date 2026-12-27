@@ -16,7 +16,8 @@ import { InterfaceSelect } from "@/components/ui/interface-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { Label } from "@/components/ui/label";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { AlertTriangle, Loader2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { Loader2 } from "lucide-react";
 import { vrfService } from "@/lib/api/vrf";
 import {
   buildSchemaOps,
@@ -95,11 +96,7 @@ export function SchemaEditor({
     setSaving(true);
     setError(null);
     try {
-      const result = await vrfService.batchConfigure(ops);
-      if (!result.success) {
-        setError(result.error || tc("operationFailed"));
-        return;
-      }
+      await vrfService.batchConfigure(ops);
       onSaved();
       onOpenChange(false);
     } catch (err) {
@@ -149,12 +146,7 @@ export function SchemaEditor({
           </div>
         </div>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-            <pre className="whitespace-pre-wrap break-words font-mono text-xs">{error}</pre>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>

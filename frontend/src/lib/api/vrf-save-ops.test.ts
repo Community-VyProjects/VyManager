@@ -1,0 +1,210 @@
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import { apiClient } from "./client";
+import { vrfService, type VrfBatchOperation, type VrfCapabilities, type VrfInstance } from "./vrf";
+import { vrfInstanceForm, vrfInstanceOps, vrfInstanceProblem, type VrfInstanceForm } from "./vrf-save-ops";
+
+const CAPS = {
+  instance: {
+    name_max_length: 15,
+    name_pattern: "[A-Za-z0-9_-]+",
+    reserved_names: ["default", "inet"],
+    reserved_prefixes: ["eth", "br"],
+    reserved_tables: [254],
+    description_max_length: 255,
+  },
+  ranges: { table: { min: 100, max: 65535 }, vni: { min: 1, max: 16777214 } },
+} satisfies Pick<VrfCapabilities, "instance" | "ranges">;
+const CAPS14 = { ...CAPS, instance: { ...CAPS.instance, name_pattern: "[^\\s/-][^\\s/]*" } };
+
+const ip = { disable_forwarding: false, nht_no_resolve_via_default: false, protocol_route_maps: [] };
+function vrf(over: Partial<VrfInstance>): VrfInstance {
+  return { name: "RED", description: null, disabled: false, table: 200, vni: null, ip, ipv6: ip, ...over } as VrfInstance;
+}
+const create = (over: Partial<VrfInstanceForm> = {}): VrfInstanceForm => ({ ...vrfInstanceForm(null), name: "BLUE", table: "300", ...over });
+const RED = vrf({ vni: 77 });
+const key = (form: VrfInstanceForm, original: VrfInstance | null = null, caps: typeof CAPS = CAPS) =>
+  vrfInstanceProblem(original, form, [RED], caps)?.problem ?? null;
+
+describe("vrfInstanceProblem", () => {
+  it("passes a valid create, padded or not", () => {
+    assert.equal(key(create()), null);
+    assert.equal(key(create({ name: " BLUE ", table: " 0300 ", vni: " 5 ", description: "a, b" })), null);
+    assert.equal(key(create({ name: "_x" })), null);
+  });
+
+  it("refuses the names the lab refuses", () => {
+    assert.equal(key(create({ name: " " })), "nameRequired");
+    for (const name of ["1x", "lo", "eth9", "bridge", "A234567890123456", "a b", "a,b", "it's", "T.x", "T/x"]) {
+      assert.equal(key(create({ name })), "nameInvalid", name);
+    }
+    assert.equal(key(create({ name: "inet" })), "nameReserved");
+    assert.equal(key(create({ name: "RED " })), "nameExists");
+  });
+
+  it("reads the character rule from the device", () => {
+    assert.equal(key(create({ name: "T.x" }), null, CAPS14), null);
+    assert.equal(key(create({ name: "-x" })), null);
+    for (const name of ["-x", "T/x"]) assert.equal(key(create({ name }), null, CAPS14), "nameInvalid", name);
+  });
+
+  it("refuses a table or VNI out of range, reserved or taken", () => {
+    assert.equal(key(create({ table: "" })), "tableRequired");
+    for (const table of ["99", "65536", "1e3", "12abc", "-200"]) assert.equal(key(create({ table })), "tableRange", table);
+    assert.equal(key(create({ table: "0254" })), "tableReserved");
+    assert.deepEqual(vrfInstanceProblem(null, create({ table: "0200" }), [RED], CAPS), {
+      problem: "tableTaken",
+      params: { table: "200", name: "RED" },
+    });
+    for (const vni of ["0", "16777215", "1e3"]) assert.equal(key(create({ vni })), "vniRange", vni);
+    assert.equal(key(create({ vni: "077" })), "vniTaken");
+  });
+
+  it("refuses a description the device refuses", () => {
+    assert.equal(key(create({ description: "it's" })), "descriptionQuote");
+    assert.equal(key(create({ description: "x".repeat(256) })), "descriptionTooLong");
+  });
+
+  it("does not hold the loaded instance against itself, or check its fixed name and table", () => {
+    assert.equal(key(vrfInstanceForm(RED), RED), null);
+    // Stored on the device by another tool: the screen cannot change either.
+    const odd = vrf({ name: "RED", table: 254 });
+    assert.equal(vrfInstanceProblem(odd, { ...vrfInstanceForm(odd), description: "a" }, [odd], CAPS), null);
+  });
+});
+
+describe("vrfInstanceOps", () => {
+  it("creates with every set leaf, normalized", () => {
+    const form = create({
+      name: " BLUE ", table: " 0300", vni: "5 ", description: " a, b ", disabled: true,
+      ipDisableForwarding: true, ipNhtNoResolve: true, ipv6DisableForwarding: true, ipv6NhtNoResolve: true,
+    });
+    assert.deepEqual(vrfInstanceOps(null, form), [
+      { op: "set_vrf", value: "BLUE" },
+      { op: "set_vrf_table", value: "BLUE,300" },
+      { op: "set_vrf_description", value: "BLUE,a, b" },
+      { op: "set_vrf_vni", value: "BLUE,5" },
+      { op: "set_vrf_disable", value: "BLUE" },
+      { op: "set_vrf_ip_disable_forwarding", value: "BLUE" },
+      { op: "set_vrf_ip_nht_no_resolve_via_default", value: "BLUE" },
+      { op: "set_vrf_ipv6_disable_forwarding", value: "BLUE" },
+      { op: "set_vrf_ipv6_nht_no_resolve_via_default", value: "BLUE" },
+    ]);
+  });
+
+  it("sends only what changed, and deletes a cleared leaf", () => {
+    const stored = vrf({ vni: 77, description: "old", disabled: true });
+    assert.deepEqual(vrfInstanceOps(stored, { ...vrfInstanceForm(stored), vni: " 077 ", description: "old " }), []);
+    assert.deepEqual(vrfInstanceOps(stored, { ...vrfInstanceForm(stored), vni: "", description: "", disabled: false }), [
+      { op: "delete_vrf_description", value: "RED" },
+      { op: "delete_vrf_vni", value: "RED" },
+      { op: "delete_vrf_disable", value: "RED" },
+    ]);
+  });
+
+  it("never changes the table of an instance that has one", () => {
+    assert.deepEqual(vrfInstanceOps(RED, { ...vrfInstanceForm(RED), table: "201" }), []);
+    const bare = vrf({ table: null });
+    assert.deepEqual(vrfInstanceOps(bare, { ...vrfInstanceForm(bare), table: "201" }), [{ op: "set_vrf_table", value: "RED,201" }]);
+  });
+});
+
+describe("vrfService batches", () => {
+  function stub() {
+    const sent: VrfBatchOperation[][] = [];
+    const service = Object.create(vrfService) as typeof vrfService;
+    service.batchConfigure = async (operations: VrfBatchOperation[]) => {
+      sent.push(operations);
+      return { success: true };
+    };
+    return { service, sent };
+  }
+
+  it("sends the RPKI save ops below the VRF", async () => {
+    const { service, sent } = stub();
+    const rpki = service.rpki("RED");
+    await rpki.updateGlobalSettings(
+      { configured: true, cache_servers: [], expire_interval: 7200, polling_period: null, retry_interval: null },
+      { expire_interval: "", polling_period: "300", retry_interval: "" },
+    );
+    await rpki.deleteCacheServer("192.0.2.1");
+    await rpki.deleteRpki();
+    assert.deepEqual(sent, [
+      [{ op: "delete_vrf_rpki_expire_interval", value: "RED" }, { op: "set_vrf_rpki_polling_period", value: "RED,300" }],
+      [{ op: "delete_vrf_rpki_cache", value: "RED,192.0.2.1" }],
+      [{ op: "delete_vrf_rpki", value: "RED" }],
+    ]);
+  });
+
+  it("sends the failover save ops below the VRF, the destination after the VRF", async () => {
+    const { service, sent } = stub();
+    const failover = service.failover("RED");
+    await failover.batchConfigure("10.0.0.0/24", [
+      { op: "set_route" },
+      { op: "set_next_hop_metric", value: "192.0.2.1,10" },
+      { op: "delete_dhcp_interface", value: "eth1" },
+    ]);
+    await failover.deleteRoute("10.0.0.0/24");
+    assert.deepEqual(sent, [
+      [
+        { op: "set_vrf_failover_route", value: "RED,10.0.0.0/24" },
+        { op: "set_vrf_failover_route_next_hop_metric", value: "RED,10.0.0.0/24,192.0.2.1,10" },
+        { op: "delete_vrf_failover_route_dhcp_interface", value: "RED,10.0.0.0/24,eth1" },
+      ],
+      [{ op: "delete_vrf_failover_route", value: "RED,10.0.0.0/24" }],
+    ]);
+  });
+
+  it("throws a refused commit without a refresh, and sends no empty batch", async () => {
+    const posts: string[] = [];
+    const original = apiClient.post;
+    apiClient.post = (async (endpoint: string) => {
+      posts.push(endpoint);
+      return { success: false, error: "Commit failed" };
+    }) as typeof apiClient.post;
+    try {
+      assert.deepEqual(await vrfService.updateVrf(RED, vrfInstanceForm(RED)), { success: true, data: null });
+      assert.deepEqual(posts, []);
+      await assert.rejects(vrfService.setBindToAll(true), { message: "Commit failed" });
+      assert.deepEqual(posts, ["/vyos/vrf/batch"]);
+    } finally {
+      apiClient.post = original;
+    }
+  });
+});
+
+describe("the VRF screens", () => {
+  const src = fileURLToPath(new URL("../..", import.meta.url));
+  const read = (file: string) => readFileSync(join(src, file), "utf8");
+  const files = readdirSync(join(src, "components/vrf"), { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".tsx"));
+  const PROTOCOL_TABS = ["Ospf", "Ospfv3", "Isis", "Bgp", "Rpki", "Failover"];
+
+  it("run every shared protocol on its global screen", () => {
+    for (const name of PROTOCOL_TABS) {
+      const tab = read(`components/vrf/Vrf${name}Tab.tsx`);
+      assert.match(tab, new RegExp(`<${name}Content\\n\\s*key=\\{vrf\\.name\\}\\n\\s*scope=`), name);
+    }
+  });
+
+  it("show every raw config in the one scrolling dialog", () => {
+    for (const name of [...PROTOCOL_TABS, "Dhcp", "Dhcpv6"]) {
+      assert.match(read(`components/vrf/Vrf${name}Tab.tsx`), /<VrfRawConfig title=/, name);
+    }
+    for (const file of files.filter((f) => f !== "VrfRawConfig.tsx")) {
+      assert.doesNotMatch(read(`components/vrf/${file}`), /<pre\b|<ScrollArea\b/, file);
+    }
+    assert.match(read("components/vrf/VrfRawConfig.tsx"), /className="max-h-\[60vh\] overflow-y-auto"/);
+  });
+
+  it("read a refused commit from the thrown error only", () => {
+    for (const file of files) assert.doesNotMatch(read(`components/vrf/${file}`), /\.success\b|throwIfFailed/, file);
+    assert.doesNotMatch(read("app/network/vrf/page.tsx"), /catch \{|as ApiError/);
+  });
+
+  it("start the settings form over for another VRF", () => {
+    assert.match(read("components/vrf/VrfContent.tsx"), /<VrfSettingsTab\n\s*key=\{vrf\.name\}/);
+  });
+});

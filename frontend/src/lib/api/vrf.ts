@@ -5,9 +5,16 @@
  * OSPF, OSPFv3, IS-IS, BGP, DHCP server, DHCPv6 server.
  */
 
+import { throwIfFailed } from "@/lib/api-error";
+import type { NumberRange } from "@/lib/validators/number-range";
 import { apiClient } from "./client";
 import { BgpService, type BgpCapabilities, type BgpConfig, type BgpWriteService } from "./bgp";
-import type { FailoverConfig } from "./failover";
+import {
+  FailoverService,
+  type FailoverCapabilities,
+  type FailoverConfig,
+  type FailoverWriteService,
+} from "./failover";
 import { IsisService, type IsisCapabilities, type IsisConfig, type IsisWriteService } from "./isis";
 import { OspfService, type OspfCapabilities, type OspfConfig, type OspfWriteService } from "./ospf";
 import {
@@ -16,7 +23,7 @@ import {
   type Ospfv3Config,
   type Ospfv3WriteService,
 } from "./ospfv3";
-import type { RpkiConfig } from "./rpki";
+import { RpkiService, type RpkiCapabilities, type RpkiConfig, type RpkiWriteService } from "./rpki";
 import type { StaticRoute } from "./static-routes";
 import {
   deleteStaticRouteOps,
@@ -25,12 +32,7 @@ import {
   type StaticRouteFeatures,
   type StaticRouteFields,
 } from "./static-routes-save-ops";
-import {
-  buildVrfRpkiSaveOps,
-  deleteVrfRpkiOps,
-  enableVrfRpkiOps,
-  type VrfRpkiFields,
-} from "./vrf-rpki-save-ops";
+import { vrfInstanceOps, type VrfInstanceForm } from "./vrf-save-ops";
 
 // ============================================================================
 // Core VRF Types
@@ -67,25 +69,7 @@ export function vrfStaticRouteFeatures(caps: VrfCapabilities): StaticRouteFeatur
 }
 
 // ============================================================================
-// RPKI Types
-// ============================================================================
-
-/** `vrf name <vrf> protocols rpki` is the global RPKI tree. */
-export interface VrfRpkiConfig extends RpkiConfig {
-  raw_config?: Record<string, unknown> | null;
-}
-
-// ============================================================================
-// Failover Types
-// ============================================================================
-
-/** `vrf name <vrf> protocols failover` is the global failover tree. */
-export interface VrfFailoverConfig extends FailoverConfig {
-  raw_config?: Record<string, unknown> | null;
-}
-
-// ============================================================================
-// Protocol Summary Types: the OSPF, OSPFv3, IS-IS and BGP read models
+// Protocol Summary Types: the OSPF, OSPFv3, IS-IS, BGP, RPKI and failover read models
 // ============================================================================
 
 /** Always present: an unconfigured VRF has `configured` false and the empty read model. */
@@ -118,6 +102,22 @@ export interface VrfBgpSummary {
   raw_config: Record<string, unknown> | null;
   /** The global BGP read model of `vrf name <vrf> protocols bgp`. */
   config: BgpConfig;
+}
+
+/** Always present: an unconfigured VRF has `configured` false and the empty read model. */
+export interface VrfRpkiSummary {
+  configured: boolean;
+  raw_config: Record<string, unknown> | null;
+  /** The global RPKI read model of `vrf name <vrf> protocols rpki`. */
+  config: RpkiConfig;
+}
+
+/** Always present: an unconfigured VRF has `configured` false and the empty read model. */
+export interface VrfFailoverSummary {
+  configured: boolean;
+  raw_config: Record<string, unknown> | null;
+  /** The global failover read model of `vrf name <vrf> protocols failover`. */
+  config: FailoverConfig;
 }
 
 // ============================================================================
@@ -182,8 +182,8 @@ export interface VrfInstance {
   protocols: string[];
   services: string[];
   static: VrfStaticConfig | null;
-  rpki: VrfRpkiConfig | null;
-  failover: VrfFailoverConfig | null;
+  rpki: VrfRpkiSummary;
+  failover: VrfFailoverSummary;
   ospf: VrfOspfSummary;
   ospfv3: VrfOspfv3Summary;
   isis: VrfIsisSummary;
@@ -231,6 +231,19 @@ export interface VrfCapabilities {
     static_route_bfd_source_profile: VrfFeatureFlag;
     static_route_dhcp_interface_multi: VrfFeatureFlag;
   };
+  /** Lab rules of the instance leaves, served by the mapper. */
+  instance: {
+    name_max_length: number;
+    /** Regex the whole name has to match. */
+    name_pattern: string;
+    /** Names the commit refuses. */
+    reserved_names: string[];
+    /** Interface types a name cannot start with. */
+    reserved_prefixes: string[];
+    reserved_tables: number[];
+    description_max_length: number;
+  };
+  ranges: { table: NumberRange; vni: NumberRange };
   /** VRF OSPF runs the global OSPF builder: its capabilities as they hold below a VRF. */
   ospf: OspfCapabilities;
   /** VRF OSPFv3 runs the global OSPFv3 builder: these are its capabilities. */
@@ -239,6 +252,10 @@ export interface VrfCapabilities {
   isis: IsisCapabilities;
   /** VRF BGP runs the global BGP builder: its capabilities as they hold below a VRF. */
   bgp: BgpCapabilities;
+  /** VRF RPKI runs the global RPKI builder: these are its capabilities. */
+  rpki: RpkiCapabilities;
+  /** VRF failover runs the global failover builder: these are its capabilities. */
+  failover: FailoverCapabilities;
   instance_name?: string;
   instance_id?: string;
 }
@@ -287,7 +304,7 @@ interface ProtocolOperation {
  * node delete (`delete_isis`) is `delete_vrf_isis`.
  */
 function vrfProtocolOperation(
-  protocol: "ospf" | "ospfv3" | "isis" | "bgp",
+  protocol: "ospf" | "ospfv3" | "isis" | "bgp" | "rpki",
   vrfName: string,
   operation: ProtocolOperation,
 ): VrfBatchOperation {
@@ -312,9 +329,36 @@ export const vrfIsisOperation = (vrfName: string, operation: ProtocolOperation):
 export const vrfBgpOperation = (vrfName: string, operation: ProtocolOperation): VrfBatchOperation =>
   vrfProtocolOperation("bgp", vrfName, operation);
 
+export const vrfRpkiOperation = (vrfName: string, operation: ProtocolOperation): VrfBatchOperation =>
+  vrfProtocolOperation("rpki", vrfName, operation);
+
+/**
+ * A global failover op as the VRF batch op. The global route binds the
+ * destination from the request; here it follows the VRF in the value, and the
+ * op names the route node: `set_next_hop_metric` is
+ * `set_vrf_failover_route_next_hop_metric`, `delete_route` is
+ * `delete_vrf_failover_route`.
+ */
+export function vrfFailoverOperation(
+  vrfName: string,
+  destination: string,
+  operation: ProtocolOperation,
+): VrfBatchOperation {
+  const verb = ["set", "delete"].find((v) => operation.op.startsWith(`${v}_`));
+  if (!verb) throw new Error(`Not a set or delete op: ${operation.op}`);
+  const suffix = operation.op.slice(verb.length + 1);
+  const parts = operation.value == null ? [vrfName, destination] : [vrfName, destination, operation.value];
+  return {
+    op: suffix === "route" ? `${verb}_vrf_failover_route` : `${verb}_vrf_failover_route_${suffix}`,
+    value: parts.join(","),
+  };
+}
+
 // ============================================================================
 // API Service
 // ============================================================================
+
+const NO_CHANGES: VyOSResponse = { success: true, data: null };
 
 class VrfService {
   async getCapabilities(): Promise<VrfCapabilities> {
@@ -327,17 +371,13 @@ class VrfService {
     });
   }
 
-  async refreshConfig(): Promise<VyOSResponse> {
-    return apiClient.post<VyOSResponse>("/vyos/config/refresh");
-  }
-
+  /** Commit one batch; a rejected commit throws the device error. An empty batch is not sent. */
   async batchConfigure(operations: VrfBatchOperation[]): Promise<VyOSResponse> {
-    const result = await apiClient.post<VyOSResponse>("/vyos/vrf/batch", {
-      operations,
-    });
+    if (operations.length === 0) return NO_CHANGES;
+    const result = throwIfFailed(await apiClient.post<VyOSResponse>("/vyos/vrf/batch", { operations }));
     // The commit result stands when the cache refresh fails: the page
     // re-reads the device after every save.
-    await this.refreshConfig().catch(() => undefined);
+    await apiClient.post<VyOSResponse>("/vyos/config/refresh").catch(() => undefined);
     return result;
   }
 
@@ -345,107 +385,17 @@ class VrfService {
   // VRF Instance CRUD
   // ==========================================================================
 
-  async createVrf(
-    name: string,
-    config: { table: string; description?: string; vni?: string; disabled?: boolean }
-  ): Promise<VyOSResponse> {
-    const ops: VrfBatchOperation[] = [
-      { op: "set_vrf", value: name },
-      { op: "set_vrf_table", value: `${name},${config.table}` },
-    ];
-    if (config.description) {
-      ops.push({ op: "set_vrf_description", value: `${name},${config.description}` });
-    }
-    if (config.vni) {
-      ops.push({ op: "set_vrf_vni", value: `${name},${config.vni}` });
-    }
-    if (config.disabled) {
-      ops.push({ op: "set_vrf_disable", value: name });
-    }
-    return this.batchConfigure(ops);
+  async createVrf(form: VrfInstanceForm): Promise<VyOSResponse> {
+    return this.batchConfigure(vrfInstanceOps(null, form));
+  }
+
+  /** Edit an instance: only the leaves the form changed are sent. */
+  async updateVrf(original: VrfInstance, form: VrfInstanceForm): Promise<VyOSResponse> {
+    return this.batchConfigure(vrfInstanceOps(original, form));
   }
 
   async deleteVrf(name: string): Promise<VyOSResponse> {
     return this.batchConfigure([{ op: "delete_vrf", value: name }]);
-  }
-
-  async updateVrfSettings(
-    name: string,
-    current: VrfInstance,
-    updates: {
-      description?: string | null;
-      table?: string;
-      vni?: string | null;
-      disabled?: boolean;
-      ip_disable_forwarding?: boolean;
-      ip_nht_no_resolve?: boolean;
-      ipv6_disable_forwarding?: boolean;
-      ipv6_nht_no_resolve?: boolean;
-    }
-  ): Promise<VyOSResponse> {
-    const ops: VrfBatchOperation[] = [];
-
-    // Description
-    if (updates.description !== undefined) {
-      if (updates.description) {
-        ops.push({ op: "set_vrf_description", value: `${name},${updates.description}` });
-      } else if (current.description) {
-        ops.push({ op: "delete_vrf_description", value: name });
-      }
-    }
-
-    // Table
-    if (updates.table !== undefined && updates.table !== current.table?.toString()) {
-      ops.push({ op: "set_vrf_table", value: `${name},${updates.table}` });
-    }
-
-    // VNI
-    if (updates.vni !== undefined) {
-      if (updates.vni) {
-        ops.push({ op: "set_vrf_vni", value: `${name},${updates.vni}` });
-      } else if (current.vni) {
-        ops.push({ op: "delete_vrf_vni", value: name });
-      }
-    }
-
-    // Disable
-    if (updates.disabled !== undefined && updates.disabled !== current.disabled) {
-      ops.push({
-        op: updates.disabled ? "set_vrf_disable" : "delete_vrf_disable",
-        value: name,
-      });
-    }
-
-    // IP settings
-    if (updates.ip_disable_forwarding !== undefined && updates.ip_disable_forwarding !== current.ip.disable_forwarding) {
-      ops.push({
-        op: updates.ip_disable_forwarding ? "set_vrf_ip_disable_forwarding" : "delete_vrf_ip_disable_forwarding",
-        value: name,
-      });
-    }
-    if (updates.ip_nht_no_resolve !== undefined && updates.ip_nht_no_resolve !== current.ip.nht_no_resolve_via_default) {
-      ops.push({
-        op: updates.ip_nht_no_resolve ? "set_vrf_ip_nht_no_resolve_via_default" : "delete_vrf_ip_nht_no_resolve_via_default",
-        value: name,
-      });
-    }
-
-    // IPv6 settings
-    if (updates.ipv6_disable_forwarding !== undefined && updates.ipv6_disable_forwarding !== current.ipv6.disable_forwarding) {
-      ops.push({
-        op: updates.ipv6_disable_forwarding ? "set_vrf_ipv6_disable_forwarding" : "delete_vrf_ipv6_disable_forwarding",
-        value: name,
-      });
-    }
-    if (updates.ipv6_nht_no_resolve !== undefined && updates.ipv6_nht_no_resolve !== current.ipv6.nht_no_resolve_via_default) {
-      ops.push({
-        op: updates.ipv6_nht_no_resolve ? "set_vrf_ipv6_nht_no_resolve_via_default" : "delete_vrf_ipv6_nht_no_resolve_via_default",
-        value: name,
-      });
-    }
-
-    if (ops.length === 0) return { success: true };
-    return this.batchConfigure(ops);
   }
 
   // ==========================================================================
@@ -496,10 +446,8 @@ class VrfService {
     original: StaticRouteFields | null,
     updated: StaticRouteFields,
     features: StaticRouteFeatures,
-  ): Promise<VyOSResponse | null> {
-    const ops = staticRouteSaveOps({ kind: "vrf", vrf: vrfName }, family, original, updated, features);
-    if (ops.length === 0) return null;
-    return this.batchConfigure(ops);
+  ): Promise<VyOSResponse> {
+    return this.batchConfigure(staticRouteSaveOps({ kind: "vrf", vrf: vrfName }, family, original, updated, features));
   }
 
   async deleteStaticRoute(vrfName: string, family: RouteFamily, destination: string): Promise<VyOSResponse> {
@@ -515,23 +463,30 @@ class VrfService {
   // RPKI
   // ==========================================================================
 
-  /** Diff save of the RPKI tree; null when nothing changed (no request sent). */
-  async saveRpki(
-    vrfName: string,
-    original: VrfRpkiFields,
-    updated: VrfRpkiFields
-  ): Promise<VyOSResponse | null> {
-    const ops = buildVrfRpkiSaveOps(vrfName, original, updated);
-    if (ops.length === 0) return null;
-    return this.batchConfigure(ops);
+  /**
+   * The RPKI service of one VRF. `vrf name <vrf> protocols rpki` is the
+   * global tree, so the global save ops are sent through the VRF batch route.
+   * The config and capabilities come with the VRF's own (getConfig, getCapabilities).
+   */
+  rpki(vrfName: string): RpkiWriteService {
+    return new RpkiService((operations) =>
+      this.batchConfigure(operations.map((operation) => vrfRpkiOperation(vrfName, operation))),
+    );
   }
 
-  async enableRpki(vrfName: string): Promise<VyOSResponse> {
-    return this.batchConfigure(enableVrfRpkiOps(vrfName));
-  }
+  // ==========================================================================
+  // Failover
+  // ==========================================================================
 
-  async deleteRpki(vrfName: string): Promise<VyOSResponse> {
-    return this.batchConfigure(deleteVrfRpkiOps(vrfName));
+  /**
+   * The failover service of one VRF. `vrf name <vrf> protocols failover` is the
+   * global tree, so the global save ops are sent through the VRF batch route.
+   * The config and capabilities come with the VRF's own (getConfig, getCapabilities).
+   */
+  failover(vrfName: string): FailoverWriteService {
+    return new FailoverService((destination, operations) =>
+      this.batchConfigure(operations.map((operation) => vrfFailoverOperation(vrfName, destination, operation))),
+    );
   }
 
   // ==========================================================================

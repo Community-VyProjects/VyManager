@@ -16,8 +16,10 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { NumberField } from "@/components/ui/number-field";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import {
-  AlertCircle,
   Loader2,
   Pencil,
   Plus,
@@ -26,19 +28,18 @@ import {
   Trash2,
 } from "lucide-react";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
   VrfInstance,
   VrfCapabilities,
   vrfService,
 } from "@/lib/api/vrf";
+import {
+  vrfInstanceForm,
+  vrfInstanceProblem,
+  vrfTableLocked,
+  type VrfInstanceForm,
+} from "@/lib/api/vrf-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { useVrfProblemText } from "./useVrfProblemText";
 import {
   FAMILY_LABEL,
   ProtocolRouteMapModal,
@@ -48,49 +49,39 @@ import {
 
 interface VrfSettingsTabProps {
   vrf: VrfInstance;
+  /** Every configured instance (the VNI is unique). */
+  instances: VrfInstance[];
   capabilities: VrfCapabilities;
   canWrite: boolean;
-  onRefresh: () => void;
+  onRefresh: () => Promise<void>;
 }
 
+/** The host keys this tab by VRF, so an open edit never carries over to another VRF. */
 export function VrfSettingsTab({
   vrf,
+  instances,
   capabilities,
   canWrite,
   onRefresh,
 }: VrfSettingsTabProps) {
   const t = useTranslations("vrf");
   const tc = useTranslations("common");
+  const problemText = useVrfProblemText();
   // Edit state
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [form, setForm] = useState<VrfInstanceForm>(() => vrfInstanceForm(vrf));
+  const patch = (next: Partial<VrfInstanceForm>) => setForm((prev) => ({ ...prev, ...next }));
 
-  // Protocol route-map add/edit and delete
+  // Protocol route-map add/edit, and the delete confirm. The subject stays set after close so the
+  // confirm's text does not change while it animates out.
   const [routeMapTarget, setRouteMapTarget] = useState<ProtocolRouteMapTarget | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<ProtocolRouteMapTarget | null>(null);
-  const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-
-  // Form fields
-  const [description, setDescription] = useState(vrf.description ?? "");
-  const [table, setTable] = useState(vrf.table?.toString() ?? "");
-  const [vni, setVni] = useState(vrf.vni?.toString() ?? "");
-  const [disabled, setDisabled] = useState(vrf.disabled);
-  const [ipDisableForwarding, setIpDisableForwarding] = useState(vrf.ip.disable_forwarding);
-  const [ipNhtNoResolve, setIpNhtNoResolve] = useState(vrf.ip.nht_no_resolve_via_default);
-  const [ipv6DisableForwarding, setIpv6DisableForwarding] = useState(vrf.ipv6.disable_forwarding);
-  const [ipv6NhtNoResolve, setIpv6NhtNoResolve] = useState(vrf.ipv6.nht_no_resolve_via_default);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmSubject, setConfirmSubject] = useState<ProtocolRouteMapTarget | null>(null);
 
   const handleStartEdit = () => {
-    setDescription(vrf.description ?? "");
-    setTable(vrf.table?.toString() ?? "");
-    setVni(vrf.vni?.toString() ?? "");
-    setDisabled(vrf.disabled);
-    setIpDisableForwarding(vrf.ip.disable_forwarding);
-    setIpNhtNoResolve(vrf.ip.nht_no_resolve_via_default);
-    setIpv6DisableForwarding(vrf.ipv6.disable_forwarding);
-    setIpv6NhtNoResolve(vrf.ipv6.nht_no_resolve_via_default);
+    setForm(vrfInstanceForm(vrf));
     setEditing(true);
     setError(null);
   };
@@ -101,25 +92,17 @@ export function VrfSettingsTab({
   };
 
   const handleSave = async () => {
+    const problem = vrfInstanceProblem(vrf, form, instances, capabilities);
+    if (problem) {
+      setError(problemText(problem));
+      return;
+    }
     setSaving(true);
     setError(null);
-
     try {
-      const result = await vrfService.updateVrfSettings(vrf.name, vrf, {
-        description: description.trim() || null,
-        table: table.trim(),
-        vni: vni.trim() || null,
-        disabled,
-        ip_disable_forwarding: ipDisableForwarding,
-        ip_nht_no_resolve: ipNhtNoResolve,
-        ipv6_disable_forwarding: ipv6DisableForwarding,
-        ipv6_nht_no_resolve: ipv6NhtNoResolve,
-      });
-      if (!result.success) {
-        throw new Error(result.error || t("settings.saveFailed"));
-      }
+      await vrfService.updateVrf(vrf, form);
+      await onRefresh();
       setEditing(false);
-      onRefresh();
     } catch (err) {
       setError(caughtMessage(err, t("settings.saveFailed")));
     } finally {
@@ -127,36 +110,22 @@ export function VrfSettingsTab({
     }
   };
 
-  // A delete in flight keeps the dialog open so its result is shown.
-  const handleDeleteOpenChange = (next: boolean) => {
-    if (!next && !deleting) {
-      setDeleteTarget(null);
-      setDeleteError(null);
-    }
+  const openDelete = (target: ProtocolRouteMapTarget) => {
+    if (!canWrite) return;
+    setConfirmSubject(target);
+    setConfirmOpen(true);
   };
 
-  const handleDeleteRouteMap = async () => {
-    if (!deleteTarget) return;
-    setDeleting(true);
-    setDeleteError(null);
-    try {
-      const result = await vrfService.deleteIpProtocolRouteMap(
-        vrf.name,
-        deleteTarget.family,
-        deleteTarget.protocol
-      );
-      if (!result.success) {
-        setDeleteError(result.error || t("settings.deleteRouteMapFailed"));
-        return;
-      }
-      setDeleteTarget(null);
-      onRefresh();
-    } catch (err) {
-      setDeleteError(caughtMessage(err, t("settings.deleteRouteMapFailed")));
-    } finally {
-      setDeleting(false);
-    }
-  };
+  /** The confirm for a route-map delete; a refused commit keeps it open with the device error. */
+  const pageConfirm = ({ family, protocol, routeMap }: ProtocolRouteMapTarget): PageConfirmAction => ({
+    title: t("settings.deleteRouteMapTitle"),
+    description: t("settings.deleteRouteMapDescription", { routeMap, family: FAMILY_LABEL[family], protocol }),
+    confirmLabel: tc("delete"),
+    failedMessage: t("settings.deleteRouteMapFailed"),
+    destructive: true,
+    run: () => vrfService.deleteIpProtocolRouteMap(vrf.name, family, protocol),
+    onSuccess: () => void onRefresh(),
+  });
 
   const routeMapRows = (["ip", "ipv6"] as RouteMapFamily[]).flatMap((family) =>
     vrf[family].protocol_route_maps.map((rm) => ({
@@ -166,14 +135,15 @@ export function VrfSettingsTab({
     }))
   );
 
+  // A refresh that drops the entry closes its confirm instead of offering a delete the device would refuse.
+  const subjectPresent =
+    !!confirmSubject &&
+    routeMapRows.some((row) => row.family === confirmSubject.family && row.protocol === confirmSubject.protocol);
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
+
   return (
     <div className="space-y-6">
-      {error && (
-        <div className="flex items-center gap-2 p-3 bg-destructive/10 text-destructive rounded-lg text-sm">
-          <AlertCircle className="h-4 w-4 flex-shrink-0" />
-          {error}
-        </div>
-      )}
+      <FormErrorLine message={error} />
 
       {/* Core Settings */}
       <Card>
@@ -208,37 +178,37 @@ export function VrfSettingsTab({
           {editing ? (
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label>{tc("description")}</Label>
+                <Label htmlFor="settings-description">{tc("description")}</Label>
                 <Input
+                  id="settings-description"
                   placeholder={tc("optionalDescription")}
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
+                  value={form.description}
+                  onChange={(e) => patch({ description: e.target.value })}
+                  disabled={saving}
                 />
               </div>
-              <div className="space-y-2">
-                <Label>{t("tableId")}</Label>
-                <Input
-                  type="number"
-                  min={1}
-                  value={table}
-                  onChange={(e) => setTable(e.target.value)}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label>VNI</Label>
-                <Input
-                  placeholder={t("vxlanNetworkId")}
-                  type="number"
-                  min={0}
-                  value={vni}
-                  onChange={(e) => setVni(e.target.value)}
-                />
-              </div>
+              <NumberField
+                id="settings-table"
+                label={t("tableId")}
+                value={form.table}
+                onChange={(table) => patch({ table })}
+                range={capabilities.ranges.table}
+                disabled={vrfTableLocked(vrf) || saving}
+              />
+              <NumberField
+                id="settings-vni"
+                label="VNI"
+                value={form.vni}
+                onChange={(vni) => patch({ vni })}
+                range={capabilities.ranges.vni}
+                disabled={saving}
+              />
               <div className="flex items-center gap-2 pt-6">
                 <Checkbox
                   id="settings-disabled"
-                  checked={disabled}
-                  onCheckedChange={(checked) => setDisabled(checked === true)}
+                  checked={form.disabled}
+                  onCheckedChange={(checked) => patch({ disabled: checked === true })}
+                  disabled={saving}
                 />
                 <Label htmlFor="settings-disabled" className="text-sm font-normal">
                   {t("settings.disableVrf")}
@@ -281,8 +251,9 @@ export function VrfSettingsTab({
               <div className="flex items-center gap-2">
                 <Checkbox
                   id="ip-disable-fwd"
-                  checked={ipDisableForwarding}
-                  onCheckedChange={(checked) => setIpDisableForwarding(checked === true)}
+                  checked={form.ipDisableForwarding}
+                  onCheckedChange={(checked) => patch({ ipDisableForwarding: checked === true })}
+                  disabled={saving}
                 />
                 <Label htmlFor="ip-disable-fwd" className="text-sm font-normal">
                   {t("settings.disableIpv4Forwarding")}
@@ -291,8 +262,9 @@ export function VrfSettingsTab({
               <div className="flex items-center gap-2">
                 <Checkbox
                   id="ip-nht"
-                  checked={ipNhtNoResolve}
-                  onCheckedChange={(checked) => setIpNhtNoResolve(checked === true)}
+                  checked={form.ipNhtNoResolve}
+                  onCheckedChange={(checked) => patch({ ipNhtNoResolve: checked === true })}
+                  disabled={saving}
                 />
                 <Label htmlFor="ip-nht" className="text-sm font-normal">
                   {t("settings.nhtNoResolve")}
@@ -329,8 +301,9 @@ export function VrfSettingsTab({
               <div className="flex items-center gap-2">
                 <Checkbox
                   id="ipv6-disable-fwd"
-                  checked={ipv6DisableForwarding}
-                  onCheckedChange={(checked) => setIpv6DisableForwarding(checked === true)}
+                  checked={form.ipv6DisableForwarding}
+                  onCheckedChange={(checked) => patch({ ipv6DisableForwarding: checked === true })}
+                  disabled={saving}
                 />
                 <Label htmlFor="ipv6-disable-fwd" className="text-sm font-normal">
                   {t("settings.disableIpv6Forwarding")}
@@ -339,8 +312,9 @@ export function VrfSettingsTab({
               <div className="flex items-center gap-2">
                 <Checkbox
                   id="ipv6-nht"
-                  checked={ipv6NhtNoResolve}
-                  onCheckedChange={(checked) => setIpv6NhtNoResolve(checked === true)}
+                  checked={form.ipv6NhtNoResolve}
+                  onCheckedChange={(checked) => patch({ ipv6NhtNoResolve: checked === true })}
+                  disabled={saving}
                 />
                 <Label htmlFor="ipv6-nht" className="text-sm font-normal">
                   {t("settings.nhtNoResolve")}
@@ -420,10 +394,7 @@ export function VrfSettingsTab({
                               variant="ghost"
                               size="sm"
                               aria-label={tc("delete")}
-                              onClick={() => {
-                                setDeleteError(null);
-                                setDeleteTarget(row);
-                              }}
+                              onClick={() => openDelete(row)}
                             >
                               <Trash2 className="h-3.5 w-3.5 text-destructive" />
                             </Button>
@@ -447,43 +418,11 @@ export function VrfSettingsTab({
         onSaved={onRefresh}
       />
 
-      <Dialog open={deleteTarget !== null} onOpenChange={handleDeleteOpenChange}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-destructive">
-              <Trash2 className="h-5 w-5" />
-              {t("settings.deleteRouteMapTitle")}
-            </DialogTitle>
-            <DialogDescription>
-              {deleteTarget &&
-                t("settings.deleteRouteMapDescription", {
-                  routeMap: deleteTarget.routeMap,
-                  family: FAMILY_LABEL[deleteTarget.family],
-                  protocol: deleteTarget.protocol,
-                })}
-            </DialogDescription>
-          </DialogHeader>
-          {deleteError && (
-            <div className="flex items-center gap-2 p-3 bg-destructive/10 text-destructive rounded-lg text-sm whitespace-pre-wrap">
-              <AlertCircle className="h-4 w-4 flex-shrink-0" />
-              {deleteError}
-            </div>
-          )}
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => handleDeleteOpenChange(false)}
-              disabled={deleting}
-            >
-              {tc("cancel")}
-            </Button>
-            <Button variant="destructive" onClick={handleDeleteRouteMap} disabled={deleting}>
-              {deleting && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-              {tc("delete")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <PageConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        action={confirmSubject && pageConfirm(confirmSubject)}
+      />
 
       {/* Configured Protocols Overview */}
       <Card>

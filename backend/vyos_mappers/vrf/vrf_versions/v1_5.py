@@ -2,6 +2,7 @@
 
 from typing import FrozenSet, List
 
+from ...vrf_names import VRF_NAME_CHARACTERS_V1_5
 from ..vrf import VrfMapper
 
 
@@ -11,6 +12,10 @@ class VrfMapperV1_5(VrfMapper):
 
     def versioned_nodes(self) -> FrozenSet[str]:
         return frozenset(self._VERSIONED_FEATURES.values())
+
+    def name_pattern(self) -> str:
+        """The lab ``vrf-name`` validator's own pattern; it takes a leading hyphen."""
+        return VRF_NAME_CHARACTERS_V1_5
 
     def ip_protocols(self) -> List[str]:
         return ["any", "babel", "bgp", "eigrp", "isis", "ospf", "rip", "static"]

@@ -99,15 +99,11 @@ export function EntityListEditor({
   const deleteEntity = async (id: string) => {
     markBusy(true);
     try {
-      let result;
-      try {
-        result = await vrfService.batchConfigure([
-          { op: `delete_${group.createOp}`, value: [...prefix, id].join(",") },
-        ]);
-      } catch (e) {
-        throw new Error(caughtMessage(e, t("entityList.deleteFailed")));
-      }
-      if (!result.success) throw new Error(result.error || t("entityList.deleteFailed"));
+      await vrfService.batchConfigure([
+        { op: `delete_${group.createOp}`, value: [...prefix, id].join(",") },
+      ]);
+    } catch (e) {
+      throw new Error(caughtMessage(e, t("entityList.deleteFailed")));
     } finally {
       markBusy(false);
     }

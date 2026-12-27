@@ -43,6 +43,8 @@ const FIELD_CALLERS = [
   "src/components/rpki/RpkiContent.tsx",
   "src/components/service/conntrack-sync/ConntrackSyncModal.tsx",
   "src/components/rpki/RpkiCacheServerModal.tsx",
+  "src/components/vrf/CreateVrfModal.tsx",
+  "src/components/vrf/VrfSettingsTab.tsx",
   "src/components/traffic-engineering/AdminGroupModal.tsx",
   "src/components/traffic-engineering/TeInterfaceModal.tsx",
   "src/components/qos/QoSClassEditor.tsx",
@@ -182,7 +184,7 @@ describe("shared range check", () => {
   it("is the only range check in the save-ops moved onto it since", () => {
     const features = [
       "ndp-proxy", "dhcp-relay", "dhcpv6-relay", "router-advert", "sla", "ssh", "tftp-server", "mdns",
-      "pim", "pim6", "openfabric", "nhrp", "igmp-proxy", "vrf-rpki",
+      "pim", "pim6", "openfabric", "nhrp", "igmp-proxy",
       "high-availability", "nat64", "qos", "ospf", "ospfv3", "isis",
     ];
     for (const name of features) {
@@ -201,7 +203,7 @@ describe("shared range check", () => {
       // Nor checks digits itself before a compare: the whole-number test is the shared helper's.
       if (name === "nhrp") assert.doesNotMatch(source, /\\d\+\$\/\.test\(/, name);
       assert.doesNotMatch(source, privateRange, name);
-      if (name !== "vrf-rpki") assert.doesNotMatch(read(`src/lib/api/${name}.ts`), privateRange, name);
+      assert.doesNotMatch(read(`src/lib/api/${name}.ts`), privateRange, name);
     }
     assert.doesNotMatch(read("src/lib/api/ndp-proxy-save-ops.ts"), /export \{ parseWhole \}|outOfRange\(/);
   });
@@ -242,7 +244,7 @@ describe("shared whole-number normalizer", () => {
   // dialogs that pass it as a chip compare key are locked in multi-value-input.test.ts.
   const CALLERS = [
     "router-advert", "openfabric", "high-availability", "tftp-server", "ssh",
-    "pim", "pim6", "nhrp", "vrf-rpki", "nat64", "ospf", "ospfv3", "isis", "qos",
+    "pim", "pim6", "nhrp", "vrf", "nat64", "ospf", "ospfv3", "isis", "qos",
     "access-list", "babel", "conntrack-sync", "local-route", "console-server", "dhcpv6-server", "dns-forwarding", "mpls",
     "prefix-list", "snmp", "traffic-engineering", "vpp", "bgp", "mdns",
   ].map((name) => `src/lib/api/${name}-save-ops.ts`).concat("src/lib/api/bgp-ranges.ts");
