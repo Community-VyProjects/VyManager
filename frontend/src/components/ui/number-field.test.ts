@@ -45,6 +45,7 @@ const FIELD_CALLERS = [
   "src/components/rpki/RpkiCacheServerModal.tsx",
   "src/components/vrf/CreateVrfModal.tsx",
   "src/components/vrf/VrfSettingsTab.tsx",
+  "src/components/vrf/schema/SchemaEditor.tsx",
   "src/components/traffic-engineering/AdminGroupModal.tsx",
   "src/components/traffic-engineering/TeInterfaceModal.tsx",
   "src/components/qos/QoSClassEditor.tsx",
