@@ -5,6 +5,8 @@ protocol and service ops included, because each one builds ``vrf name <name>``.
 """
 
 import inspect
+import re
+from pathlib import Path
 
 import pytest
 
@@ -217,3 +219,36 @@ def test_every_dhcp_entity_the_vrf_tab_adds_can_be_created_alone(op, value, tail
     paths = _run("1.5", f"set_{op}", f"T-V,{value}".rstrip(","))
     assert len(paths) == 1 and paths[0][:4] == ["vrf", "name", "T-V", "service"]
     assert paths[0][-1:] == (tail or ["LAN"])
+
+
+SCHEMA_DIR = Path(__file__).resolve().parents[2] / "frontend" / "src" / "components" / "vrf" / "schema"
+# The entity ids in front of a schema value, outermost first.
+SCHEMA_IDS = ["LAN", "10.9.0.0/24", "X1"]
+SCHEMA_IDS_V6 = ["LAN", "2001:db8::/64", "2001:db8:1::"]
+SCHEMA_VALUES = ["1", "10.9.0.5", "2001:db8::5", "00:11:22:33:44:55", "active-active", "primary", "eth1", "C1", "64"]
+
+
+def _schema_value_fields():
+    text = "".join((SCHEMA_DIR / name).read_text() for name in ("schemas.ts", "dhcpEntities.ts", "dhcpv6Entities.ts"))
+    return re.findall(r'op: "(vrf_dhcp\w+)", label: "[^"]*", type: "(?:text|number|select)"', text)
+
+
+def _accepts(op, parts):
+    try:
+        _run("1.5", op, ",".join(parts))
+    except ValueError:
+        return False
+    return True
+
+
+def test_every_dhcp_value_field_of_the_vrf_tab_can_be_cleared():
+    """The editor clears a field with the ids alone: a delete that also wants the value is refused."""
+    fields = _schema_value_fields()
+    assert len(fields) > 30
+    for op in fields:
+        ids = SCHEMA_IDS_V6 if "dhcpv6" in op else SCHEMA_IDS
+        prefixes = [["T-V", *ids[:depth]] for depth in range(4)] + [["T-V", *ids[:2], "X1"]]
+        # The shortest that fits: too few ids are refused, and one too many ends up in the value.
+        fits = next((p for p in prefixes if any(_accepts(f"set_{op}", [*p, v]) for v in SCHEMA_VALUES)), None)
+        assert fits, f"no sample fits set_{op}"
+        assert _accepts(f"delete_{op}", fits), op

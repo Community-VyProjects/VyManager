@@ -30,6 +30,8 @@ interface EntityListEditorProps {
   group: EntityGroupSpec;
   /** Raw config object whose [group.rawKey] holds the entity map. */
   rawParent: Raw;
+  /** The server's client classes, for the fields that name one. */
+  clientClasses?: string[];
   canWrite: boolean;
   /** The host screen commits or re-reads the device. A nested list sits in a portal, outside the host's fieldset. */
   locked: boolean;
@@ -53,6 +55,7 @@ export function EntityListEditor({
   contextArgs = [],
   group,
   rawParent,
+  clientClasses,
   canWrite,
   locked,
   onRefresh,
@@ -209,6 +212,7 @@ export function EntityListEditor({
           rawConfig={Object.hasOwn(entities, editId) ? entities[editId] : undefined}
           contextArgs={[...contextArgs, editId]}
           createOp={Object.hasOwn(entities, editId) ? undefined : group.createOp}
+          clientClasses={clientClasses}
           canWrite={canWrite}
           onSaved={onRefresh}
         />
@@ -236,6 +240,7 @@ export function EntityListEditor({
               contextArgs={[...contextArgs, childCtx.id]}
               group={group.children[childCtx.index]}
               rawParent={entities[childCtx.id]}
+              clientClasses={clientClasses}
               canWrite={canWrite}
               locked={locked}
               onRefresh={onRefresh}

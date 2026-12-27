@@ -29,6 +29,8 @@ export interface FieldSpec {
   options?: SelectOption[];
   /** The value of a `text` field is a router interface name: it renders a picker. */
   interface?: boolean;
+  /** The value of a `text` field names a client class of the same DHCP server: it renders a picker. */
+  clientClass?: boolean;
 }
 
 export interface SectionSpec {

@@ -19,7 +19,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { NONE_SENTINEL } from "@/lib/named-list-select-options";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Loader2 } from "lucide-react";
 import { vrfService, type VrfCapabilities, type VrfInstance } from "@/lib/api/vrf";
@@ -163,23 +162,13 @@ export function ProtocolRouteMapModal({
 
           <div className="space-y-2">
             <Label htmlFor="rm-protocol">{t("settings.protocol")}</Label>
-            <Select
-              value={protocol || NONE_SENTINEL}
-              onValueChange={(next) => setProtocol(next === NONE_SENTINEL ? "" : next)}
+            <NamedListSelect
+              id="rm-protocol"
+              value={protocol}
+              names={protocolOptions}
+              onValueChange={setProtocol}
               disabled={editing || saving}
-            >
-              <SelectTrigger id="rm-protocol">
-                <SelectValue placeholder={tc("none")} />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={NONE_SENTINEL}>{tc("none")}</SelectItem>
-                {protocolOptions.map((p) => (
-                  <SelectItem key={p} value={p} className="font-mono">
-                    {p}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            />
           </div>
 
           <div className="space-y-2">

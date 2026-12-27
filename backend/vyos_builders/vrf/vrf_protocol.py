@@ -40,7 +40,7 @@ PROTOCOL_BUILDERS = {
 }
 # Service and static trees. A set of the root exists for RPKI, DHCP and DHCPv6: a
 # bare RPKI node commits, a DHCP server once the same commit gives it a shared
-# network. A delete of the feature root exists for every entry.
+# network with a subnet. A delete of the feature root exists for every entry.
 FEATURE_BUILDERS = {
     "dhcpv6": DHCPv6ServerBatchBuilder,
     "dhcp": DHCPServerBatchBuilder,

@@ -45,6 +45,8 @@ interface SchemaEditorProps {
   contextArgs?: string[];
   /** Set for an entity the device does not have yet: the save creates it first. */
   createOp?: string;
+  /** Names a `clientClass` field picks from. */
+  clientClasses?: string[];
   canWrite: boolean;
   onSaved: () => void;
   /** Message scope for field labels: the protocol (e.g. "dhcp") or an entity group scope. */
@@ -60,6 +62,7 @@ export function SchemaEditor({
   rawConfig,
   contextArgs = [],
   createOp,
+  clientClasses = [],
   canWrite,
   onSaved,
   scope,
@@ -80,7 +83,7 @@ export function SchemaEditor({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Re-seed when the dialog (re)opens for a different VRF/raw config.
+  // Re-seed when the dialog opens or closes, or shows another VRF; a new raw config alone does not.
   const seedKey = `${vrfName}:${open}`;
   const [lastSeed, setLastSeed] = useState(seedKey);
   if (seedKey !== lastSeed) {
@@ -149,6 +152,7 @@ export function SchemaEditor({
                       key={schemaFieldKey(field)}
                       field={field}
                       scope={scope}
+                      clientClasses={clientClasses}
                       value={values[schemaFieldKey(field)]}
                       disabled={!canWrite || saving}
                       onChange={(v) => setField(schemaFieldKey(field), v)}
@@ -181,6 +185,7 @@ export function SchemaEditor({
 function FieldControl({
   field,
   scope,
+  clientClasses,
   value,
   disabled,
   onChange,
@@ -189,6 +194,7 @@ function FieldControl({
 }: {
   field: FieldSpec;
   scope?: string;
+  clientClasses: string[];
   value: SchemaValue;
   disabled: boolean;
   onChange: (v: SchemaValue) => void;
@@ -218,6 +224,21 @@ function FieldControl({
             // Lower-casing only suits English labels.
             label: locale.startsWith("en") ? label.toLowerCase() : label,
           })}
+        />
+      </div>
+    );
+  }
+
+  if (field.type === "text" && field.clientClass) {
+    return (
+      <div className="space-y-1.5">
+        <Label htmlFor={id} className="text-xs">{label}</Label>
+        <NamedListSelect
+          id={id}
+          value={(value as string) || ""}
+          names={clientClasses}
+          disabled={disabled}
+          onValueChange={onChange}
         />
       </div>
     );

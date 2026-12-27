@@ -38,7 +38,7 @@ const RANGE_GROUP: EntityGroupSpec = {
       fields: [
         { op: "vrf_dhcp_subnet_range_start", label: "Start", type: "text", path: ["start"] },
         { op: "vrf_dhcp_subnet_range_stop", label: "Stop", type: "text", path: ["stop"] },
-        { op: "vrf_dhcp_subnet_range_client_class", label: "Client class", type: "text", path: ["client-class"] },
+        { op: "vrf_dhcp_subnet_range_client_class", label: "Client class", type: "text", path: ["client-class"], clientClass: true },
       ],
     },
     { title: "Options", fields: optionFields("vrf_dhcp_subnet_range_option") },
@@ -78,7 +78,7 @@ const SUBNET_GROUP: EntityGroupSpec = {
         { op: "vrf_dhcp_subnet_description", label: "Description", type: "text", path: ["description"] },
         { op: "vrf_dhcp_subnet_disable", label: "Disable", type: "toggle", path: ["disable"] },
         { op: "vrf_dhcp_subnet_id", label: "Subnet ID", type: "number", path: ["subnet-id"] },
-        { op: "vrf_dhcp_subnet_client_class", label: "Client class", type: "text", path: ["client-class"] },
+        { op: "vrf_dhcp_subnet_client_class", label: "Client class", type: "text", path: ["client-class"], clientClass: true },
         { op: "vrf_dhcp_subnet_ignore_client_id", label: "Ignore client ID", type: "toggle", path: ["ignore-client-id"] },
         { op: "vrf_dhcp_subnet_ping_check", label: "Ping check", type: "toggle", path: ["ping-check"] },
         { op: "vrf_dhcp_subnet_option_ip_forwarding", label: "IP forwarding", type: "toggle", path: ["option", "ip-forwarding"] },
