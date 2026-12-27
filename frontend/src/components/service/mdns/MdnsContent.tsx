@@ -116,6 +116,12 @@ export function MdnsContent() {
     : config.disable
       ? tc("disabled")
       : tc("enabled");
+  // Repeating on VRRP interfaces that are not master: off with the flag, and with the repeater itself.
+  const vrrpNonMaster = !config.repeater_configured
+    ? tc("notConfigured")
+    : config.disable || config.vrrp_disable
+      ? tc("disabled")
+      : tc("enabled");
 
   return (
     <>
@@ -212,7 +218,7 @@ export function MdnsContent() {
                 <ValueList label={t("content.browseDomains")} values={config.browse_domains} empty={tc("notConfigured")} />
                 <div>
                   <p className="text-xs text-muted-foreground">{t("content.vrrpNonMaster")}</p>
-                  <p className="text-sm font-medium">{config.vrrp_disable ? tc("disabled") : tc("enabled")}</p>
+                  <p className="text-sm font-medium">{vrrpNonMaster}</p>
                 </div>
               </div>
             </CardContent>

@@ -153,7 +153,7 @@ def test_batch_missing_value_is_400(client, operation):
     "delete_ip_version",
 ])
 def test_batch_value_on_zero_arg_op_is_400(client, op):
-    """A list delete that lost its "s" must not run as the delete of the whole list."""
+    """A zero-argument op given a value is refused: dropping the value would run the wider delete."""
     resp = _post(client, [
         {"op": "set_interface", "value": "eth0"},
         {"op": op, "value": "x"},

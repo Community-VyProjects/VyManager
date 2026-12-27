@@ -1,7 +1,7 @@
 {
   "content": {
     "loadFailed": "加载 mDNS 配置失败",
-    "subtitle": "在本路由器的接口之间转发多播 DNS",
+    "subtitle": "在本路由器的接口之间转发组播 DNS",
     "editSettings": "编辑设置",
     "removeService": "移除 mDNS",
     "repeater": "中继器",

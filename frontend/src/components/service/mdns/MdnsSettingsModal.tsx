@@ -101,8 +101,6 @@ export function MdnsSettingsModal({
           <DialogDescription>{t("settings.description")}</DialogDescription>
         </DialogHeader>
 
-        <FormErrorLine message={error} />
-
         <fieldset disabled={submitting} className="space-y-6 py-1 min-w-0">
           <div className="space-y-3">
             <div className="flex items-center gap-3">
@@ -179,8 +177,6 @@ export function MdnsSettingsModal({
             onChange={(allowServices) => update({ allowServices })}
             draft={pendingService}
             onDraftChange={editList(setPendingService)}
-            addLabel={tc("addValue", { label: t("content.allowServices") })}
-            removeLabel={(value) => tc("removeValue", { value })}
             disabled={submitting}
           />
 
@@ -194,11 +190,11 @@ export function MdnsSettingsModal({
             onChange={(browseDomains) => update({ browseDomains })}
             draft={pendingDomain}
             onDraftChange={editList(setPendingDomain)}
-            addLabel={tc("addValue", { label: t("content.browseDomains") })}
-            removeLabel={(value) => tc("removeValue", { value })}
             disabled={submitting}
           />
         </fieldset>
+
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={submitting}>

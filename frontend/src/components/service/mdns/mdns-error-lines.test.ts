@@ -19,10 +19,15 @@ describe("mDNS error lines", () => {
     assert.match(read("MdnsContent.tsx"), /\{error && \(\s*<div className="mt-3">\s*<FormErrorLine message=\{error\} \/>/);
   });
 
-  it("the settings dialog shows its error above the fields", () => {
+  it("the settings dialog shows its error between the fields and the buttons", () => {
     const modal = read("MdnsSettingsModal.tsx");
+    const fields = modal.indexOf("</fieldset>");
     const line = modal.indexOf("<FormErrorLine message={error} />");
+    const buttons = modal.indexOf("<DialogFooter>");
+    assert.notEqual(fields, -1);
     assert.notEqual(line, -1);
-    assert.ok(line < modal.indexOf("<fieldset"));
+    assert.notEqual(buttons, -1);
+    assert.ok(fields < line && line < buttons);
+    assert.equal(modal.split("<FormErrorLine").length, 2);
   });
 });
