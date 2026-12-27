@@ -521,11 +521,25 @@ function text(value: string | null | undefined): string {
 
 const same = (value: string): string => value;
 
+/** The chip lists that hold addresses or prefixes. */
+const ADDRESS_LISTS: readonly (keyof OpenvpnDrafts)[] = [
+  "remote_address",
+  "remote_host",
+  "server_subnets",
+  "server_name_servers",
+  "ipv6_address_eui64",
+];
+
+/** The compare key of a chip list: an address or prefix by `canonicalPrefix`, free text as typed. */
+export function openvpnListKey(name: keyof OpenvpnDrafts): (value: string) => string {
+  return ADDRESS_LISTS.includes(name) ? canonicalPrefix : same;
+}
+
 /** Trimmed, non-empty list in input order with the add-box text merged; one entry per `key`. */
 function list(values: string[], typed = "", key: (value: string) => string = same): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
-  for (const value of withPendingValue(values, typed)) {
+  for (const value of withPendingValue(values, typed, key)) {
     const v = text(value);
     if (!v || seen.has(key(v))) continue;
     seen.add(key(v));
@@ -533,8 +547,6 @@ function list(values: string[], typed = "", key: (value: string) => string = sam
   }
   return out;
 }
-
-const addresses = (values: string[], typed = ""): string[] => list(values, typed, canonicalPrefix);
 
 const localAddressBlank = (row: OpenvpnLocalAddressForm) => !row.address && !row.subnet_mask;
 const pushRouteBlank = (row: OpenvpnPushRouteForm) => !row.route && !row.metric;
@@ -554,8 +566,8 @@ function clientRow(row: OpenvpnClientForm): OpenvpnClientForm {
     name: text(row.name),
     disable: row.disable,
     ip: text(row.ip),
-    subnet: addresses(row.subnet, row.subnet_draft),
-    push_route: addresses(row.push_route, row.push_route_draft),
+    subnet: list(row.subnet, row.subnet_draft, canonicalPrefix),
+    push_route: list(row.push_route, row.push_route_draft, canonicalPrefix),
     subnet_draft: "",
     push_route_draft: "",
   };
@@ -579,6 +591,11 @@ function normalize(f: OpenvpnForm, caps: Caps, stored: OpenvpnForm): OpenvpnForm
     gate(key, text(f[field]), text(stored[field]), "");
   const gateFlag = (key: keyof OpenvpnShows, field: BooleanField): boolean =>
     gate(key, f[field], stored[field], false);
+  /** A chip list with its add-box text, one entry per the list's compare key. */
+  const chips = (name: keyof OpenvpnDrafts): string[] => list(f[name], f.drafts[name], openvpnListKey(name));
+  /** A gated chip list: the stored side is read by the same key. */
+  const gateChips = (key: keyof OpenvpnShows, name: keyof OpenvpnDrafts): string[] =>
+    gate(key, chips(name), list(stored[name], "", openvpnListKey(name)), []);
 
   const username = gateText("authentication", "username");
   const typed = gate("authentication", f.password, "", "");
@@ -602,7 +619,7 @@ function normalize(f: OpenvpnForm, caps: Caps, stored: OpenvpnForm): OpenvpnForm
     replace_default_route: replace,
     replace_default_route_local: replace ? text(f.replace_default_route_local) : "",
     offload_dco: f.offload_dco,
-    openvpn_options: list(f.openvpn_options, f.drafts.openvpn_options),
+    openvpn_options: chips("openvpn_options"),
     local_addresses: gate(
       "tunnelAddresses",
       f.local_addresses.map(localAddressRow).filter((row) => !localAddressBlank(row)),
@@ -611,18 +628,8 @@ function normalize(f: OpenvpnForm, caps: Caps, stored: OpenvpnForm): OpenvpnForm
     ),
     local_host: gateText("localEndpoint", "local_host"),
     local_port: gateText("localEndpoint", "local_port"),
-    remote_address: gate(
-      "tunnelAddresses",
-      addresses(f.remote_address, f.drafts.remote_address),
-      addresses(stored.remote_address),
-      [],
-    ),
-    remote_host: gate(
-      "remoteEndpoint",
-      addresses(f.remote_host, f.drafts.remote_host),
-      addresses(stored.remote_host),
-      [],
-    ),
+    remote_address: gateChips("tunnelAddresses", "remote_address"),
+    remote_host: gateChips("remoteEndpoint", "remote_host"),
     remote_port: gateText("remoteEndpoint", "remote_port"),
     keep_alive_interval: text(f.keep_alive_interval),
     keep_alive_failure_count: text(f.keep_alive_failure_count),
@@ -638,27 +645,17 @@ function normalize(f: OpenvpnForm, caps: Caps, stored: OpenvpnForm): OpenvpnForm
     tls_ca_certificates: gate("tls", list(f.tls_ca_certificates), list(stored.tls_ca_certificates), []),
     tls_certificate: gateText("tls", "tls_certificate"),
     tls_dh_params: gateText("dhParams", "tls_dh_params"),
-    tls_peer_fingerprints: gate(
-      "tls",
-      list(f.tls_peer_fingerprints, f.drafts.tls_peer_fingerprints),
-      list(stored.tls_peer_fingerprints),
-      [],
-    ),
+    tls_peer_fingerprints: gateChips("tls", "tls_peer_fingerprints"),
     tls_role: gateText("tlsRole", "tls_role"),
     tls_version_min: gateText("tls", "tls_version_min"),
     username,
     password: typed || (username && gate("authentication", f.password_stored, stored.password_stored, false) ? MASKED_SECRET : ""),
     password_stored: stored.password_stored,
-    server_subnets: gate("server", addresses(f.server_subnets, f.drafts.server_subnets), addresses(stored.server_subnets), []),
+    server_subnets: gateChips("server", "server_subnets"),
     server_topology: gateText("server", "server_topology"),
     server_domain_name: gateText("server", "server_domain_name"),
     server_max_connections: gateText("server", "server_max_connections"),
-    server_name_servers: gate(
-      "server",
-      addresses(f.server_name_servers, f.drafts.server_name_servers),
-      addresses(stored.server_name_servers),
-      [],
-    ),
+    server_name_servers: gateChips("server", "server_name_servers"),
     server_reject_unconfigured_clients: gateFlag("server", "server_reject_unconfigured_clients"),
     server_push_routes: gate(
       "server",
@@ -702,7 +699,7 @@ function normalize(f: OpenvpnForm, caps: Caps, stored: OpenvpnForm): OpenvpnForm
     ip_source_validation: text(f.ip_source_validation),
     ipv6_accept_dad: text(f.ipv6_accept_dad),
     ipv6_address_autoconf: f.ipv6_address_autoconf,
-    ipv6_address_eui64: addresses(f.ipv6_address_eui64, f.drafts.ipv6_address_eui64),
+    ipv6_address_eui64: chips("ipv6_address_eui64"),
     ipv6_address_no_default_link_local: f.ipv6_address_no_default_link_local,
     ipv6_address_interface_identifier: gateText("interfaceIdentifier", "ipv6_address_interface_identifier"),
     ipv6_adjust_mss: text(f.ipv6_adjust_mss),

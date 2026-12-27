@@ -21,7 +21,9 @@ builder already called ``require_node``.
 
 from typing import Dict, List
 
-from ..dns_forwarding import BASE, DNSForwardingMapper, choice, number
+from vyos_builders.value_checks import choice, padded_number
+
+from ..dns_forwarding import BASE, LABELS, DNSForwardingMapper
 
 # Lab `allowed:` lines.
 NOTHING_BELOW_NXDOMAIN_VALUES = ("no", "dnssec", "yes")
@@ -40,7 +42,7 @@ RANGES_V1_5: Dict[str, Dict[str, int]] = {
 
 
 def _n(value: str, key: str) -> str:
-    return number(value, key, RANGES_V1_5[key])
+    return padded_number(LABELS[key], value, RANGES_V1_5[key])
 
 
 class DNSForwardingMapperV1_5(DNSForwardingMapper):
@@ -78,7 +80,7 @@ class DNSForwardingMapperV1_5(DNSForwardingMapper):
     def get_nothing_below_nxdomain(self, value: str) -> List[str]:
         return BASE + [
             "nothing-below-nxdomain",
-            choice(value, self.nothing_below_nxdomain_values(), "nothing-below-nxdomain value"),
+            choice("nothing-below-nxdomain value", value, tuple(self.nothing_below_nxdomain_values())),
         ]
 
     def get_nothing_below_nxdomain_delete(self) -> List[str]:
@@ -127,7 +129,7 @@ class DNSForwardingMapperV1_5(DNSForwardingMapper):
 
     def get_zone_cache_dnssec(self, zone: str, mode: str) -> List[str]:
         return self._zone(zone) + [
-            "options", "dnssec", choice(mode, self.zone_cache_dnssec_values(), "zone-cache DNSSEC mode"),
+            "options", "dnssec", choice("zone-cache DNSSEC mode", mode, tuple(self.zone_cache_dnssec_values())),
         ]
 
     def get_zone_cache_dnssec_delete(self, zone: str) -> List[str]:
@@ -164,7 +166,7 @@ class DNSForwardingMapperV1_5(DNSForwardingMapper):
 
     def get_zone_cache_zonemd(self, zone: str, mode: str) -> List[str]:
         return self._zone(zone) + [
-            "options", "zonemd", choice(mode, self.zone_cache_zonemd_values(), "zone-cache ZONEMD mode"),
+            "options", "zonemd", choice("zone-cache ZONEMD mode", mode, tuple(self.zone_cache_zonemd_values())),
         ]
 
     def get_zone_cache_zonemd_delete(self, zone: str) -> List[str]:

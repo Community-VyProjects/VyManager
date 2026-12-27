@@ -4,11 +4,11 @@ Local Route Command Mapper
 Handles command path generation for VyOS local route policy configuration.
 ``set vrf`` under a local-route or local-route6 rule exists only on 1.5; its
 path methods live on the 1.5 subclass. ``_VERSIONED_NODES`` maps that node to
-the subclass path method that defines it; ``versioned_nodes()`` is the set the
+every subclass path method under it; ``versioned_nodes()`` is the set the
 device has.
 """
 
-from typing import Any, Dict, FrozenSet, List, Tuple
+from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
 from ..base import BaseFeatureMapper
 from ..ip_protocols import IP_PROTOCOLS
@@ -30,20 +30,27 @@ SET_VRF = "set vrf"
 class LocalRouteMapper(BaseFeatureMapper):
     """Local route policy commands both VyOS versions have."""
 
-    _VERSIONED_NODES: Dict[str, str] = {
-        SET_VRF: "get_local_route_rule_set_vrf",
+    # Version-only rule node -> every path method under it (on the subclass).
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
+        SET_VRF: (
+            "get_local_route_rule_set_vrf",
+            "get_local_route_rule_set_vrf_path",
+            "get_local_route6_rule_set_vrf",
+            "get_local_route6_rule_set_vrf_path",
+        ),
     }
 
     def versioned_nodes(self) -> FrozenSet[str]:
         """Version-only rule nodes this device has.
 
-        Each one is a path method on the version subclass. Capabilities and
-        the builder read this set instead of the version string.
+        A node counts when every method below it is on this mapper.
+        Capabilities and the builder read this set instead of the version
+        string.
         """
         return frozenset(
             node
-            for node, method in self._VERSIONED_NODES.items()
-            if callable(getattr(self, method, None))
+            for node, methods in self._VERSIONED_NODES.items()
+            if all(callable(getattr(self, method, None)) for method in methods)
         )
 
     def require_node(self, node: str) -> None:
@@ -51,6 +58,10 @@ class LocalRouteMapper(BaseFeatureMapper):
             raise ValueError(
                 f"policy local-route/local-route6 rule {node} is not supported on this device"
             )
+
+    def vrf_name_characters(self) -> Optional[str]:
+        """Character class of the lab ``vrf-name`` validator; None when it has none (1.4)."""
+        return None
 
     def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
         from .config_parse import parse_config as parse_local_route_config

@@ -22,6 +22,7 @@ import {
   buildSchemaOps,
   initialSchemaValue,
   schemaFieldKey,
+  schemaValuesWithDrafts,
   type SchemaRaw,
   type SchemaValue,
 } from "@/lib/api/vrf-schema-save-ops";
@@ -67,6 +68,8 @@ export function SchemaEditor({
   }, [sections, rawConfig]);
 
   const [values, setValues] = useState<Record<string, SchemaValue>>(initial);
+  // The add-box text of each list field, by field key.
+  const [pending, setPending] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -76,6 +79,7 @@ export function SchemaEditor({
   if (seedKey !== lastSeed) {
     setLastSeed(seedKey);
     setValues(initial);
+    setPending({});
     setError(null);
   }
 
@@ -83,7 +87,7 @@ export function SchemaEditor({
   const allFields = sections.flatMap((s) => s.fields);
 
   const handleSave = async () => {
-    const ops = buildSchemaOps(allFields, prefix, initial, values);
+    const ops = buildSchemaOps(allFields, prefix, initial, schemaValuesWithDrafts(allFields, values, pending));
     if (ops.length === 0) {
       onOpenChange(false);
       return;
@@ -135,6 +139,8 @@ export function SchemaEditor({
                       value={values[schemaFieldKey(field)]}
                       disabled={!canWrite || saving}
                       onChange={(v) => setField(schemaFieldKey(field), v)}
+                      pending={pending[schemaFieldKey(field)] ?? ""}
+                      onPendingChange={(text) => setPending((prev) => ({ ...prev, [schemaFieldKey(field)]: text }))}
                     />
                   ))}
                 </div>
@@ -170,12 +176,17 @@ function FieldControl({
   value,
   disabled,
   onChange,
+  pending,
+  onPendingChange,
 }: {
   field: FieldSpec;
   scope?: string;
   value: SchemaValue;
   disabled: boolean;
   onChange: (v: SchemaValue) => void;
+  /** The add-box text of a list field. */
+  pending: string;
+  onPendingChange: (text: string) => void;
 }) {
   const t = useTranslations("vrfProtocols");
   const tc = useTranslations("common");
@@ -192,6 +203,8 @@ function FieldControl({
           label={label}
           values={(value as string[]) || []}
           onChange={onChange}
+          draft={pending}
+          onDraftChange={onPendingChange}
           disabled={disabled}
           placeholder={t("schemaEditor.addListItem", {
             // Lower-casing only suits English labels.

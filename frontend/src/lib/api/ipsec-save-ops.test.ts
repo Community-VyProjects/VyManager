@@ -330,6 +330,21 @@ describe("ESP groups", () => {
     assert.equal(espGroupProblem(null, espDraft({ life_bytes: "26843545600000" }), [], []), null);
     assert.equal(espGroupProblem(null, espDraft({ life_bytes: "26843545600001" }), [], [])?.problem, "lifeBytesRange");
     assert.equal(espGroupProblem(null, espDraft({ life_packets: "999" }), [], [])?.problem, "lifePacketsRange");
+    // The bounds are wider than u32: the shared check reads the fourteen digits of the max, and no more.
+    const bytes = { problem: "lifeBytesRange", params: { ...IPSEC_RANGES.lifeBytes } };
+    const packets = { problem: "lifePacketsRange", params: { ...IPSEC_RANGES.lifePackets } };
+    assert.equal(espGroupProblem(null, espDraft({ life_bytes: "10000000000000", life_packets: " 26843545600000 " }), [], []), null);
+    assert.equal(espGroupProblem(null, espDraft({ life_bytes: "00000000001024", life_packets: "1000" }), [], []), null);
+    assert.deepEqual(espGroupProblem(null, espDraft({ life_bytes: "99999999999999" }), [], []), bytes);
+    assert.deepEqual(espGroupProblem(null, espDraft({ life_bytes: "000000000001024" }), [], []), bytes);
+    assert.deepEqual(espGroupProblem(null, espDraft({ life_bytes: "100000000000000" }), [], []), bytes);
+    assert.deepEqual(espGroupProblem(null, espDraft({ life_bytes: "1023" }), [], []), bytes);
+    assert.deepEqual(espGroupProblem(null, espDraft({ life_packets: "000000000001000" }), [], []), packets);
+    for (const bad of ["1e13", "2048.5", "-2048", "2048k"]) {
+      assert.deepEqual(espGroupProblem(null, espDraft({ life_bytes: bad }), [], []), bytes, bad);
+      assert.deepEqual(espGroupProblem(null, espDraft({ life_packets: bad }), [], []), packets, bad);
+    }
+    assert.equal(espGroupProblem(null, espDraft({ life_bytes: "  ", life_packets: "" }), [], []), null);
     assert.equal(espGroupProblem(null, espDraft({ lifetime: "29" }), [], [])?.problem, "lifetimeRange");
   });
 });

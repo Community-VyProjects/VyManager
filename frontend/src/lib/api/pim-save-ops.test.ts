@@ -14,6 +14,8 @@ import {
   pimInterfaceOps,
   pimInterfaceProblem,
   pimJoinsForGroups,
+  pimJoinsWithDrafts,
+  pimRpGroupsWithDraft,
   pimProblemArgs,
   pimRange,
   pimRpDeleteOps,
@@ -356,6 +358,28 @@ describe("interfaces", () => {
     assert.equal(pimJoinsForGroups(joins, ["239.1.1.1"])[0], joins[0]);
     assert.deepEqual(pimJoinsForGroups(joins, []), []);
   });
+
+  it("merges the typed join group and each group's typed source once, trimmed and compared as typed", () => {
+    const joins = [{ group: "239.1.1.1", source_addresses: ["192.0.2.1"] }];
+    const typedSource = (typed: Record<string, string>) => (group: string) => typed[group] ?? "";
+    assert.deepEqual(pimJoinsWithDrafts(joins, ["239.1.1.1"], " 239.2.2.2 ", typedSource({ "239.1.1.1": " 192.0.2.2 ", "239.2.2.2": "192.0.2.3" })), [
+      { group: "239.1.1.1", source_addresses: ["192.0.2.1", "192.0.2.2"] },
+      { group: "239.2.2.2", source_addresses: ["192.0.2.3"] },
+    ]);
+    // A blank box, or text that is already listed, adds nothing.
+    assert.deepEqual(pimJoinsWithDrafts(joins, ["239.1.1.1"], "  ", typedSource({})), joins);
+    assert.deepEqual(pimJoinsWithDrafts(joins, ["239.1.1.1"], " 239.1.1.1", typedSource({ "239.1.1.1": "192.0.2.1 " })), joins);
+    // No compare key: another spelling of a listed group or source is a value of its own.
+    assert.deepEqual(pimJoinsWithDrafts(joins, ["239.1.1.1"], "239.1.1.01", typedSource({ "239.1.1.1": "192.0.2.01" })), [
+      { group: "239.1.1.1", source_addresses: ["192.0.2.1", "192.0.2.01"] },
+      { group: "239.1.1.01", source_addresses: [] },
+    ]);
+    assert.deepEqual(pimRpGroupsWithDraft(["239.0.0.0/8"], "239.00.0.0/8"), ["239.0.0.0/8", "239.00.0.0/8"]);
+    const groups = ["239.0.0.0/8"];
+    assert.deepEqual(pimRpGroupsWithDraft(groups, " 224.0.0.0/4 "), ["239.0.0.0/8", "224.0.0.0/4"]);
+    assert.equal(pimRpGroupsWithDraft(groups, " 239.0.0.0/8 "), groups);
+    assert.equal(pimRpGroupsWithDraft(groups, ""), groups);
+  });
 });
 
 describe("rp addresses", () => {
@@ -570,11 +594,10 @@ describe("screens", () => {
 
   it("adds a typed-but-not-added value on save or blocks it", () => {
     const modal = read("PimInterfaceModal.tsx");
-    assert.ok(modal.includes("pimJoinsForGroups(igmpJoins, withPendingValue(joinGroups, pendingJoinGroup))"));
-    assert.ok(modal.includes("source_addresses: withPendingValue(join.source_addresses, pendingSource(join.group)),"));
+    assert.ok(modal.includes("const joins = pimJoinsWithDrafts(igmpJoins, joinGroups, pendingJoinGroup, pendingSource);"));
     assert.ok(modal.includes("values={join.source_addresses}"));
     assert.ok(modal.includes("draft={pendingSource(join.group)}"));
-    assert.ok(read("PimRpAddressModal.tsx").includes("const saved = withPendingValue(groups, pendingGroup);"));
+    assert.ok(read("PimRpAddressModal.tsx").includes("const saved = pimRpGroupsWithDraft(groups, pendingGroup);"));
     // A removed join group takes its source add-box text with it, so adding it back starts empty.
     assert.ok(modal.includes("setPendingSources((prev) => Object.fromEntries(Object.entries(prev).filter(([group]) => groups.includes(group))));"));
     // A join group is free text (`constructor`), so its add-box text is only read as an own key.

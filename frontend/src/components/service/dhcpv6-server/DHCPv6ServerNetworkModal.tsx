@@ -30,6 +30,7 @@ import {
   scopeOptionLeaves,
   type NetworkCreateDraft,
   type SubnetDraft,
+  type OptionsEdit,
 } from "@/lib/api/dhcpv6-server-save-ops";
 import type { ApiError } from "@/lib/types/api";
 import { SubnetBasicFields, TextField, useProblemText } from "./DHCPv6ServerFields";
@@ -69,6 +70,10 @@ export function DHCPv6ServerNetworkModal({ open, onOpenChange, network, config, 
 
   const update = (patch: Partial<NetworkCreateDraft>) => {
     setDraft((prev) => ({ ...prev, ...patch }));
+    setError(null);
+  };
+  const updateOptions = (edit: OptionsEdit) => {
+    setDraft((prev) => ({ ...prev, options: edit(prev.options) }));
     setError(null);
   };
   const updateSubnet = (patch: Partial<SubnetDraft>) => {
@@ -169,7 +174,7 @@ export function DHCPv6ServerNetworkModal({ open, onOpenChange, network, config, 
                   scope="shared_network"
                   capabilities={capabilities}
                   value={draft.options}
-                  onChange={(options) => update({ options })}
+                  onChange={updateOptions}
                   idPrefix="dhcpv6-network-option"
                 />
               </TabsContent>

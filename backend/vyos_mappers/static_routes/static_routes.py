@@ -16,6 +16,8 @@ that defines it; ``versioned_nodes()`` is the set of those the device has.
 from abc import abstractmethod
 from typing import Any, Dict, FrozenSet, List, Optional
 
+from vyos_builders.value_checks import bfd_profile_name, interface_name
+
 from ..base import BaseFeatureMapper
 
 ROOT = ["protocols", "static"]
@@ -72,7 +74,7 @@ class StaticRoutesMapper(BaseFeatureMapper):
         return self._route(family, table, destination) + ["next-hop", next_hop]
 
     def _interface(self, family: str, table: Optional[str], destination: str, interface: str) -> List[str]:
-        return self._route(family, table, destination) + ["interface", interface]
+        return self._route(family, table, destination) + ["interface", interface_name("interface", interface)]
 
     # ========================================================================
     # Route
@@ -124,7 +126,7 @@ class StaticRoutesMapper(BaseFeatureMapper):
     def get_route_dhcp_interface(self, table: Optional[str], destination: str, interface: str) -> List[str]:
         """IPv4 only. One value on 1.4 (a set replaces it), a multi leaf on 1.5;
         the delete names the value on both."""
-        return self._route("ipv4", table, destination) + ["dhcp-interface", interface]
+        return self._route("ipv4", table, destination) + ["dhcp-interface", interface_name("dhcp-interface", interface)]
 
     # ========================================================================
     # Interface
@@ -180,7 +182,10 @@ class StaticRoutesMapper(BaseFeatureMapper):
     def get_route_next_hop_bfd_profile(
         self, family: str, table: Optional[str], destination: str, next_hop: str, value: str
     ) -> List[str]:
-        return self.get_route_next_hop_bfd(family, table, destination, next_hop) + ["profile", value]
+        return self.get_route_next_hop_bfd(family, table, destination, next_hop) + [
+            "profile",
+            bfd_profile_name("bfd profile", value),
+        ]
 
     def get_route_next_hop_bfd_profile_delete(
         self, family: str, table: Optional[str], destination: str, next_hop: str
@@ -221,7 +226,9 @@ class StaticRoutesMapper(BaseFeatureMapper):
     def get_route_next_hop_interface(
         self, family: str, table: Optional[str], destination: str, next_hop: str, value: str
     ) -> List[str]:
-        return self._next_hop(family, table, destination, next_hop) + ["interface", value]
+        return self._next_hop(family, table, destination, next_hop) + [
+            "interface", interface_name("next-hop interface", value),
+        ]
 
     def get_route_next_hop_interface_delete(
         self, family: str, table: Optional[str], destination: str, next_hop: str
@@ -276,7 +283,7 @@ class StaticRoutesMapper(BaseFeatureMapper):
     # ========================================================================
 
     def get_arp_interface(self, interface: str) -> List[str]:
-        return ROOT + ["arp", "interface", interface]
+        return ROOT + ["arp", "interface", interface_name("interface", interface)]
 
     def get_arp_entry(self, interface: str, address: str) -> List[str]:
         return self.get_arp_interface(interface) + ["address", address]
@@ -332,4 +339,4 @@ class StaticRoutesMapper(BaseFeatureMapper):
 
     def get_neighbor_proxy_interface(self, kind: str, address: str, interface: str) -> List[str]:
         """``interface`` is a multi leaf, so the delete keeps the value."""
-        return self.get_neighbor_proxy(kind, address) + ["interface", interface]
+        return self.get_neighbor_proxy(kind, address) + ["interface", interface_name("interface", interface)]

@@ -5,7 +5,7 @@ Holds the path methods for the leaves only 1.5 has (lab ``node.def``):
 address interface-identifier`` on the interface and every vif, and ``member
 interface <name> bpdu-guard`` / ``root-guard`` / ``disable-learning``. 1.5 also
 validates ``address`` as ``interface-address``. The builder already called
-``_require_interface_node`` before it reaches these, so they do not check
+``require_node`` before it reaches these, so they do not check
 again.
 """
 

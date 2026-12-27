@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { canonicalPrefix } from "@/lib/validators/ip-address";
 import { caughtMessage } from "@/lib/api-error";
 import { nhrpService, type NhrpCapabilities, type NhrpNhsEntry, type NhrpTunnel } from "@/lib/api/nhrp";
 import { nhrpNhsDraft, nhrpNhsProblem, type NhrpNhsDraft } from "@/lib/api/nhrp-save-ops";
@@ -98,6 +99,7 @@ export function NhrpNhsModal({ open, onOpenChange, tunnel, existing, capabilitie
             onChange={(nbmaAddresses) => update({ nbmaAddresses })}
             draft={draft.nbmaPending}
             onDraftChange={(nbmaPending) => update({ nbmaPending })}
+            compareKey={canonicalPrefix}
             placeholder={t("eg", { value: "192.0.2.1" })}
             addLabel={tc("addValue", { label: t("shared.nbmaAddresses") })}
             removeLabel={(value) => tc("removeValue", { value })}

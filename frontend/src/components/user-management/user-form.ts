@@ -23,7 +23,7 @@ import {
   type UserInstanceAssignment,
   type UserListItem,
 } from "@/lib/api/user-management";
-import type { GrantSeed } from "@/components/authentication/authentication-form";
+import { editorRole, type GrantSeed } from "@/components/authentication/authentication-form";
 
 const emptyToNull = (value: string): string | null => value.trim() || null;
 
@@ -119,8 +119,9 @@ const ROLE_VALUE_KEYS: Record<string, RoleValueKey> = {
   VIEWER: "roleValues.VIEWER",
 };
 
+/** The label of a stored role. EDITOR, the old name of OPERATOR, is labelled as OPERATOR. */
 export function roleValueKey(role: string): RoleValueKey | null {
-  return ROLE_VALUE_KEYS[role] ?? null;
+  return ROLE_VALUE_KEYS[editorRole(role)] ?? null;
 }
 
 export function buildUserCreate(draft: UserDraft): CreateUserRequest {
@@ -272,7 +273,7 @@ export function assignmentGrantSeed(
   return {
     targetType: grant.is_site_grant ? "site" : "instance",
     targetId: grant.is_site_grant ? grant.site_id : grant.instance_id ?? "",
-    role: `${grant.role}`,
+    role: editorRole(`${grant.role}`),
     features: (grant.feature_permissions ?? []).map((item) => ({
       feature: item.feature,
       canEdit: item.can_edit,

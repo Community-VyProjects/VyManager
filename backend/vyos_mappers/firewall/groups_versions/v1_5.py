@@ -4,7 +4,7 @@
 the builder already called ``require_node``.
 """
 
-from typing import Dict, FrozenSet, List, Mapping
+from typing import Dict, List, Mapping
 
 from ..groups import FirewallGroupsMapper
 
@@ -14,9 +14,6 @@ _REMOTE_INTERVAL = {"min": 60, "max": 2419200}
 
 class FirewallGroupsMapperV1_5(FirewallGroupsMapper):
     """Firewall groups mapper for VyOS 1.5 and rolling."""
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        return frozenset({"remote-group"})
 
     def interface_patterns(self) -> bool:
         return False

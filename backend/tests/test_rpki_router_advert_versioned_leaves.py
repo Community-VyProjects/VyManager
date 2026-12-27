@@ -158,7 +158,7 @@ def test_capabilities_follow_version(version, expected):
 
 def test_rpki_capability_reads_the_mapper(monkeypatch):
     """A second handwritten version check in get_capabilities() would ignore this."""
-    monkeypatch.setattr(RpkiMapper, "versioned_cache_nodes", lambda self: frozenset())
+    monkeypatch.setattr(RpkiMapper, "versioned_nodes", lambda self: frozenset())
     features = RpkiBatchBuilder(version="1.5").get_capabilities()["features"]
     assert features["cache_source_address"]["supported"] is False
 

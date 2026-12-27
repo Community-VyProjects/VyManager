@@ -25,6 +25,7 @@ import {
   mplsLdpTargetedDraft,
   mplsLdpTargetedProblem,
   mplsLdpTargetedSaveOps,
+  mplsLdpTargetedTypedCheck,
   mplsParametersDraft,
   mplsParametersProblem,
   mplsParametersSaveOps,
@@ -33,6 +34,7 @@ import {
   normalizeLdpNeighborDraft,
   normalizeLdpSetupDraft,
   normalizeLdpTargetedDraft,
+  NO_TARGETED_TYPED,
   normalizeParametersDraft,
   type MplsLdpFiltersDraft,
   type MplsLdpGeneralDraft,
@@ -769,6 +771,67 @@ describe("targeted neighbors", () => {
 // ---------------------------------------------------------------------------
 // Whole-feature deletes and the client
 // ---------------------------------------------------------------------------
+
+describe("targeted neighbor add boxes", () => {
+  const check = (ldp: MplsLdpConfig, typed: { ipv4: string; ipv6: string }, edit: (draft: MplsLdpTargetedDraft) => void = () => {}) => {
+    const draft = mplsLdpTargetedDraft(ldp);
+    edit(draft);
+    return { draft, ...mplsLdpTargetedTypedCheck(ldp, draft, typed, RANGES) };
+  };
+  const ops = (ldp: MplsLdpConfig, submitted: MplsLdpTargetedDraft) =>
+    record(mplsLdpTargetedSaveOps(ldp, normalizeLdpTargetedDraft(submitted))).map((op) => op.op);
+
+  it("merges each family's typed address once, trimmed", () => {
+    const { draft, submitted } = check(emptyLdp(), { ipv4: " 192.0.2.2 ", ipv6: " 2001:db8::1 " }, (d) => { d.ipv4.addresses = ["192.0.2.1"]; });
+    assert.deepEqual(submitted.ipv4.addresses, ["192.0.2.1", "192.0.2.2"]);
+    assert.deepEqual(submitted.ipv6.addresses, ["2001:db8::1"]);
+    assert.deepEqual(mplsLdpTargetedTypedCheck(emptyLdp(), draft, NO_TARGETED_TYPED, RANGES).submitted, draft);
+  });
+
+  it("ignores a blank box and an address already listed in another spelling", () => {
+    const listed = (d: MplsLdpTargetedDraft) => { d.ipv4.addresses = ["192.0.2.1"]; d.ipv6.addresses = ["2001:db8::1"]; };
+    const same = check(emptyLdp(), { ipv4: "192.0.2.1", ipv6: "2001:DB8:0::1" }, listed);
+    assert.deepEqual(same.submitted, same.draft);
+    assert.equal(same.onSave, null);
+    assert.equal(same.shown, null);
+    const blank = check(emptyLdp(), { ipv4: "  ", ipv6: "" }, listed);
+    assert.deepEqual(blank.submitted, blank.draft);
+  });
+
+  it("has a typed-only valid address in what Save sends, so Save is enabled", () => {
+    const ldp = emptyLdp();
+    const typed = check(ldp, { ipv4: "192.0.2.9", ipv6: "" });
+    assert.deepEqual(typed.submitted.ipv4.addresses, ["192.0.2.9"]);
+    assert.deepEqual(ops(ldp, typed.submitted), ["set_ldp_targeted_neighbor_ipv4_address"]);
+    assert.equal(typed.onSave, null);
+    assert.equal(typed.shown, null);
+  });
+
+  it("shows nothing for half-typed text, keeps Save enabled and has Save return the problem", () => {
+    const ldp = emptyLdp();
+    for (const [typed, family, address] of [[{ ipv4: "192.", ipv6: "" }, "IPv4", "192."], [{ ipv4: "", ipv6: " 2001:db8: " }, "IPv6", "2001:db8:"]] as const) {
+      const half = check(ldp, typed);
+      assert.equal(half.shown, null);
+      assert.ok(ops(ldp, half.submitted).length > 0);
+      assert.deepEqual(half.onSave, { key: "targetedAddressInvalid", values: { family, address } });
+    }
+  });
+
+  it("shows a problem of the listed values live, typed text or not", () => {
+    const ldp = emptyLdp();
+    const duplicate = (d: MplsLdpTargetedDraft) => { d.ipv6.addresses = ["2001:db8::1", "2001:DB8:0::1"]; };
+    const expected = { key: "targetedAddressDuplicate", values: { family: "IPv6", address: "2001:DB8:0::1" } };
+    assert.deepEqual(check(ldp, NO_TARGETED_TYPED, duplicate).shown, expected);
+    assert.deepEqual(check(ldp, { ipv4: "192.", ipv6: "" }, duplicate).shown, expected);
+    const invalid = check(ldp, { ipv4: "192.", ipv6: "" }, (d) => { d.ipv4.addresses = ["2001:db8::1"]; });
+    assert.deepEqual(invalid.shown, { key: "targetedAddressInvalid", values: { family: "IPv4", address: "2001:db8::1" } });
+    // Typed text that is a listed address adds nothing, so the listed one is still checked.
+    assert.deepEqual(check(ldp, { ipv4: " 2001:db8::1 ", ipv6: "" }, (d) => { d.ipv4.addresses = ["2001:db8::1"]; }).shown, invalid.shown);
+    // A number out of range next to half-typed text shows too.
+    const range = check(ldp, { ipv4: "192.", ipv6: "" }, (d) => { d.ipv4.hello_holdtime = "0"; });
+    assert.equal(range.shown?.key, "targetedHoldtimeRange");
+  });
+});
 
 describe("deletes", () => {
   it("removes LDP and MPLS", () => {

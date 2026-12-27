@@ -20,6 +20,14 @@ on:
   pull_request:
     branches: [ "beta", "test-publish" ]
 
+# Runs for one ref finish in the order they started, so an older commit cannot
+# be tagged after a newer one. The nightly run is on beta and tags the same
+# image as a push to beta, so it waits in the same group. A pull request only
+# builds, so a new push replaces the run before it.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   # Use docker.io for Docker Hub if empty
   REGISTRY: ghcr.io
@@ -125,12 +133,29 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  # An image is tagged only from a commit that passes the backend tests and the
+  # frontend checks (tests and ESLint). They run beside the platform builds, so
+  # a publish waits for the slower of the two.
+  backend-tests:
+    if: github.event_name != 'pull_request'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/backend-tests.yml
+
+  frontend-checks:
+    if: github.event_name != 'pull_request'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/frontend-checks.yml
+
   merge:
 
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     needs:
       - build
+      - backend-tests
+      - frontend-checks
     permissions:
       contents: read
       packages: write

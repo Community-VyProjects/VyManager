@@ -6,7 +6,7 @@ Dummy interfaces do not support physical properties like speed/duplex.
 Command paths live here; the config walk is ``dummy_config_parse``.
 """
 
-from typing import FrozenSet, List, Dict, Any
+from typing import FrozenSet, List, Dict, Any, Tuple
 from ..base import BaseFeatureMapper
 
 # The lab tag regex for `interfaces dummy <name>` (same on 1.4 and 1.5).
@@ -16,25 +16,37 @@ DUMMY_NAME_PATTERN = r"dum[0-9]+"
 class DummyInterfaceMapper(BaseFeatureMapper):
     """Dummy interface mapper with all dummy interface operations."""
 
+    # Version-only node -> every path method under it (on the subclass).
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
+        "mac": (
+            "get_mac",
+            "get_mac_path",
+        ),
+        "netns": (
+            "get_netns",
+            "get_netns_path",
+        ),
+    }
+
     def __init__(self, version: str):
         super().__init__(version)
         self.interface_type = "dummy"
 
-    def versioned_interface_nodes(self) -> FrozenSet[str]:
+    def versioned_nodes(self) -> FrozenSet[str]:
         """1.5-only dummy leaves this device has.
 
-        MAC and netns live on the 1.5 subclass as path methods. Capabilities
-        and builders read this set instead of the version string.
+        A leaf counts when every path method below it is on this mapper.
+        Capabilities and the builder read this set instead of the version
+        string.
         """
-        nodes = []
-        if callable(getattr(self, "get_mac", None)):
-            nodes.append("mac")
-        if callable(getattr(self, "get_netns", None)):
-            nodes.append("netns")
-        return frozenset(nodes)
+        return frozenset(
+            node
+            for node, methods in self._VERSIONED_NODES.items()
+            if all(callable(getattr(self, method, None)) for method in methods)
+        )
 
-    def _require_interface_node(self, node: str) -> None:
-        if node not in self.versioned_interface_nodes():
+    def require_node(self, node: str) -> None:
+        if node not in self.versioned_nodes():
             raise ValueError(f"dummy {node} is not supported on this device")
 
     def address_allows_ipv6_network(self) -> bool:

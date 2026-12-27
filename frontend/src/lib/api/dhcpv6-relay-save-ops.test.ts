@@ -290,12 +290,13 @@ describe("upstream address typed into a row's add box but not added", () => {
     assert.equal(check.shown, null);
   });
 
-  it("shows its invalid or duplicate address only on Save", () => {
+  it("shows its invalid address only on Save and ignores a listed address in another spelling", () => {
     const invalid = typed(STORED, {}, { eth0: "2001:db8:" });
     assert.deepEqual(invalid.onSave, { key: "upstreamInvalid", values: { iface: "eth0", addr: "2001:db8:" } });
     assert.equal(invalid.shown, null);
     const duplicate = typed(STORED, { maxHopCount: "6" }, { eth0: "2001:db8:0::10" });
-    assert.deepEqual(duplicate.onSave, { key: "duplicateAddress", values: { iface: "eth0", addr: "2001:db8:0::10" } });
+    assert.deepEqual(duplicate.submitted.upstream, draft(STORED, {}).upstream);
+    assert.equal(duplicate.onSave, null);
     assert.equal(duplicate.shown, null);
   });
 

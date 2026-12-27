@@ -22,6 +22,7 @@ import asyncpg
 from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel
 
+from rbac_permissions import GRANT_ROLE_RANK as INSTANCE_ROLE_RANK, grant_feature_rows
 from sso_jwt_verify import (
     TokenInvalid,
     VerificationUnavailable,
@@ -36,7 +37,6 @@ router = APIRouter(prefix="/internal", tags=["internal"])
 SSO_ASSIGNED_BY = "sso"
 DEFAULT_GROUPS_CLAIM = "groups"
 SITE_ROLE_RANK = {"ADMIN": 2, "VIEWER": 1}
-INSTANCE_ROLE_RANK = {"ADMIN": 3, "OPERATOR": 2, "EDITOR": 2, "VIEWER": 1}
 
 
 class SsoReconcileRequest(BaseModel):
@@ -108,7 +108,9 @@ def _build_grants(matched: List[dict], key: str) -> List[dict]:
         role = rule.get("instanceRole")
         if not ident or not role:
             continue
-        perms = rule.get("featurePermissions") or []
+        # As a grant of this rule's own role holds them, before the rules of one target are
+        # merged: the edit rows of a read-only rule must not become write under another's role.
+        perms = grant_feature_rows(role, rule.get("featurePermissions"))
         cur = by_id.get(ident)
         if not cur:
             by_id[ident] = {"id": ident, "instanceRole": role,

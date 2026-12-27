@@ -63,7 +63,7 @@ class VirtualEthernetInterfaceBuilderMixin(BatchBuilder):
     def _versioned_path(self, node: str, method: str, *args: str) -> List[str]:
         """Path of a leaf under a version-only node; ValueError when the device lacks it."""
         mapper = self._mapper()
-        mapper._require_interface_node(node)
+        mapper.require_node(node)
         return getattr(mapper, method)(*args)
 
     # ========================================================================
@@ -72,7 +72,7 @@ class VirtualEthernetInterfaceBuilderMixin(BatchBuilder):
 
     def get_capabilities(self) -> Dict[str, Any]:
         mapper = self._mapper()
-        nodes = mapper.versioned_interface_nodes()
+        nodes = mapper.versioned_nodes()
         return {
             "version": self.version,
             "features": {

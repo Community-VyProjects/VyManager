@@ -27,6 +27,7 @@ import type { NumberRange } from "@/lib/validators/number-range";
 import {
   authDomainDraftFromConfig,
   authDomainProblem,
+  authDomainRowPatched,
   emptyMxServer,
   emptyNaptrRule,
   emptyRecord,
@@ -37,6 +38,7 @@ import {
   type MultiRecordType,
   type RecordType,
   type SingleRecordType,
+  multiRecordKey,
 } from "@/lib/api/dns-forwarding-save-ops";
 import type { ApiError } from "@/lib/types/api";
 import { NumberField } from "@/components/ui/number-field";
@@ -195,8 +197,10 @@ export function DNSForwardingAuthDomainModal({
 
   const rowsOf = <T extends RecordType>(type: T): RowOf<T>[] => draft.records[type] as RowOf<T>[];
 
-  const patchRow = <T extends RecordType>(type: T, index: number, patch: Partial<RowOf<T>>) =>
-    setRows(type, rowsOf(type).map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  const patchRow = <T extends RecordType>(type: T, index: number, patch: Partial<RowOf<T>>) => {
+    setDraft((prev) => authDomainRowPatched(prev, type, index, patch));
+    setError(null);
+  };
 
   const removeRow = (type: RecordType, index: number) =>
     setRows(type, rowsOf(type).filter((_, i) => i !== index));
@@ -256,6 +260,7 @@ export function DNSForwardingAuthDomainModal({
         onChange={(values) => patchRow(type, index, { values })}
         draft={row.pending}
         onDraftChange={(pending) => patchRow(type, index, { pending })}
+        compareKey={multiRecordKey(type)}
         addLabel={tc("addValue", { label })}
         removeLabel={(value) => tc("removeValue", { value })}
       />

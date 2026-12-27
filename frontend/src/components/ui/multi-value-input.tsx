@@ -1,12 +1,13 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId } from "react";
 import { useTranslations } from "next-intl";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { Plus, X } from "lucide-react";
+import { withPendingValue } from "@/lib/multi-value-pending";
 
 interface Props {
   label: string;
@@ -25,9 +26,22 @@ interface Props {
   suggestions?: string[];
   /** Id of the add box; generated when omitted. */
   id?: string;
-  /** Controlled add-box text, so a caller can merge text typed but not added on save. */
-  draft?: string;
-  onDraftChange?: (draft: string) => void;
+  /**
+   * The add-box text, held by the caller: text typed but not added is merged on save with
+   * `withPendingValue`, so it is never dropped.
+   *
+   * An add calls `onChange` and then `onDraftChange("")` in one event. A caller whose two handlers
+   * write the same state must update it from the previous state (`setX((prev) => ...)`), not from
+   * the values of this render, or the second write undoes the first and the new chip is lost.
+   */
+  draft: string;
+  onDraftChange: (draft: string) => void;
+  /**
+   * The compare key of a list whose values have more than one spelling (an IPv6 address, a
+   * padded number): the same key the caller's save merge passes to `withPendingValue`, so the
+   * add button refuses what the save would not add.
+   */
+  compareKey?: (value: string) => string;
   /** Accessible names of the icon-only add and remove buttons; default to the common add/remove names. */
   addLabel?: string;
   removeLabel?: (value: string) => string;
@@ -49,8 +63,9 @@ export function MultiValueInput({
   normalize,
   suggestions,
   id,
-  draft: controlledDraft,
+  draft,
   onDraftChange,
+  compareKey,
   addLabel,
   removeLabel,
   chipText,
@@ -59,23 +74,15 @@ export function MultiValueInput({
   const tc = useTranslations("common");
   const autoId = useId();
   const inputId = id ?? autoId;
-  const [localDraft, setLocalDraft] = useState("");
-  const draft = controlledDraft ?? localDraft;
-  const setDraft = (next: string) => {
-    if (onDraftChange) onDraftChange(next);
-    else setLocalDraft(next);
-  };
   // The add-box id is unique per form; the label is not (rows of one list repeat it).
   const listId = suggestions ? `${inputId}-options` : undefined;
 
   const add = () => {
     const v = normalize ? normalize(draft.trim()) : draft.trim();
-    if (!v || values.includes(v)) {
-      setDraft("");
-      return;
-    }
-    onChange([...values, v]);
-    setDraft("");
+    // The save-time merge decides: a blank or already listed value is not added.
+    const next = withPendingValue(values, v, compareKey);
+    if (next !== values) onChange(next);
+    onDraftChange("");
   };
 
   const remove = (value: string) => onChange(values.filter((v) => v !== value));
@@ -110,7 +117,7 @@ export function MultiValueInput({
           min={min}
           max={max}
           list={listId}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => onDraftChange(e.target.value)}
           placeholder={placeholder}
           className="flex-1 font-mono"
           disabled={disabled}

@@ -16,6 +16,7 @@ import type {
   ContainerHealthCheck,
   ContainerInstance,
   ContainerNetworkConfig,
+  ContainerPort,
   ContainerRegistry,
   ContainerValues,
   ContainerVerifyRules,
@@ -26,6 +27,7 @@ import { isIPv6LinkLocal } from "../validators/ipv6-link-local";
 import { isFqdn, isIPPrefix } from "../validators/ip-address";
 import { isMacAddress } from "../validators/mac-address";
 import { inRange, type NumberRange } from "../validators/number-range";
+import { withPendingValue } from "../multi-value-pending";
 
 /** The registry password loads as this mask; the save never sends it. */
 export const MASKED_SECRET = "***";
@@ -381,6 +383,45 @@ export function emptyContainer(name = ""): ContainerInstance {
     sysctl_params: [],
     tmpfs_mounts: [],
     volumes: [],
+  };
+}
+
+/** A port row of the container editor: it holds the add-box text of its own listen addresses. */
+export type ContainerPortRow = ContainerPort & { pendingListen?: string };
+
+/** The container as the editor holds it. */
+export type ContainerForm = Omit<ContainerInstance, "ports"> & { ports: ContainerPortRow[] };
+
+/** The add-box text of the attachment addresses and the name servers. */
+export interface ContainerDrafts {
+  addresses: string;
+  nameServers: string;
+}
+
+/**
+ * The form with port row `index` patched, from the form as it is when the edit lands: the chip
+ * editor sends a row's addresses and its cleared add box in one event, and neither may undo the other.
+ */
+export function containerPortPatched(form: ContainerForm, index: number, patch: Partial<ContainerPortRow>): ContainerForm {
+  return { ...form, ports: form.ports.map((row, i) => (i === index ? { ...row, ...patch } : row)) };
+}
+
+export const NO_CONTAINER_DRAFTS: ContainerDrafts = { addresses: "", nameServers: "" };
+
+/**
+ * The container with each pending add-box text merged into its list. The attachment text
+ * belongs to the one attachment; a port row's text is merged into that row and dropped.
+ */
+export function containerWithDrafts(form: ContainerForm, drafts: ContainerDrafts): ContainerInstance {
+  return {
+    ...form,
+    name_servers: withPendingValue(form.name_servers, drafts.nameServers),
+    networks: form.networks.map((net, index) =>
+      index === 0 ? { ...net, addresses: withPendingValue(net.addresses, drafts.addresses) } : net),
+    ports: form.ports.map(({ pendingListen, ...row }) => ({
+      ...row,
+      listen_addresses: withPendingValue(row.listen_addresses, pendingListen ?? ""),
+    })),
   };
 }
 
@@ -931,6 +972,23 @@ function normalizeNetwork(net: ContainerNetworkConfig | null): NormalizedNetwork
     type,
     macvlanMode: type === "macvlan" ? text(net?.macvlan_mode) : "",
     macvlanParent: type === "macvlan" ? text(net?.macvlan_parent) : "",
+  };
+}
+
+/** The add-box text of the network editor's prefix and gateway lists. */
+export interface NetworkDrafts {
+  prefixes: string;
+  gateways: string;
+}
+
+export const NO_NETWORK_DRAFTS: NetworkDrafts = { prefixes: "", gateways: "" };
+
+/** The network with each pending add-box text merged into its list. */
+export function networkWithDrafts(draft: ContainerNetworkConfig, drafts: NetworkDrafts): ContainerNetworkConfig {
+  return {
+    ...draft,
+    prefixes: withPendingValue(draft.prefixes, drafts.prefixes),
+    gateways: withPendingValue(draft.gateways, drafts.gateways),
   };
 }
 

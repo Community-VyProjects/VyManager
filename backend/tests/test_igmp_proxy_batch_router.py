@@ -269,3 +269,22 @@ def test_routes_check_the_igmp_proxy_permission(monkeypatch, method, path, kind)
     resp = getattr(TestClient(app), method)(path, **kwargs)
     assert resp.status_code == 403, resp.text
     assert seen == [(kind, FeatureGroup.IGMP_PROXY)]
+
+
+@pytest.mark.parametrize("interface", ["eth0,x", "eth'0", 'eth"0', "eth\u00e9"])
+@pytest.mark.parametrize("operation", [
+    {"op": "set_interface"},
+    {"op": "delete_interface"},
+    {"op": "set_interface_role", "value": "upstream"},
+    {"op": "delete_interface_role"},
+])
+def test_bad_interface_name_is_400(client, interface, operation):
+    """The mapper's ValueError is a 400 with its text, and nothing is committed."""
+    test_client, service = client
+    resp = _post(test_client, [
+        {"operations": [{"op": "set_disable"}]},
+        {"interface": interface, "operations": [operation]},
+    ])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "interface must be an interface name"
+    assert service.executed == []

@@ -15,7 +15,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { systemSettingsService, type OperatorGroup } from "@/lib/api/system-settings";
 import { useSettingsSave } from "./EditableCard";
-import { listWithDraft } from "./settings-lists";
+import { withPendingValue } from "@/lib/multi-value-pending";
 import { operatorGroupProblem } from "./login-form";
 
 interface Props {
@@ -48,7 +48,7 @@ export function OperatorGroupModal({ open, onOpenChange, group, existingNames, o
     e.preventDefault();
     setError(null);
     // A command typed but not yet added with "+" or Enter still counts.
-    const commands = listWithDraft(allow, allowInput);
+    const commands = withPendingValue(allow, allowInput);
     setAllow(commands);
     setAllowInput("");
     const problem = operatorGroupProblem({ name, allow: commands }, isEdit ? null : existingNames);

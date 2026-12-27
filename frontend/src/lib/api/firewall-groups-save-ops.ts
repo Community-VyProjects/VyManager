@@ -16,7 +16,7 @@ import { isIPv4Prefix } from "../validators/ipv4-prefix";
 import { isIPv6Address, isIPv6Range } from "../validators/ipv6-address";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { isMacAddress } from "../validators/mac-address";
-import { wholeText, type NumberRange } from "../validators/number-range";
+import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { isPortOrRange, isServiceName } from "../validators/port-multi";
 
 type Caps = FirewallGroupsCapabilities;
@@ -402,7 +402,7 @@ function intervalSeconds(text: string): number | null {
 
 function intervalIssue(value: string, range: NumberRange): SaveIssue<GroupProblemKey> | null {
   const seconds = intervalSeconds(value);
-  if (seconds !== null && seconds >= range.min && seconds <= range.max) return null;
+  if (seconds !== null && inRange(String(seconds), range)) return null;
   return saveIssue("intervalInvalid", { value, min: range.min, max: range.max });
 }
 

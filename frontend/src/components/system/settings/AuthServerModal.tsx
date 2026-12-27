@@ -17,7 +17,7 @@ import { systemSettingsService, type RadiusServer, type SystemRanges, type Tacac
 import { leafText, type AuthServerValues } from "@/lib/api/system-save-ops";
 import { useSettingsSave } from "./EditableCard";
 import { authServerProblem } from "./login-form";
-import { rangeProblem, type NumberBounds } from "./settings-ranges";
+import { firstRangeProblem } from "@/lib/validators/number-range";
 
 export type AuthProtocol = "radius" | "tacacs";
 
@@ -72,17 +72,17 @@ export function AuthServerModal({ protocol, open, onOpenChange, server, servers,
       setError(problem === "exists" ? tc("alreadyConfigured", { name: address.trim() }) : t(`auth.${problem}`));
       return;
     }
-    const out = rangeProblem([
-      [tc("port"), values.port, portRange],
-      ...(isRadius
-        ? ([
-            [t("auth.priority"), values.priority, ranges.radius_server_priority],
-            [tc("timeoutSeconds"), values.timeout, ranges.radius_server_timeout],
-          ] as [string, string, NumberBounds][])
-        : []),
-    ]);
-    if (out) {
-      setError(tc("rangeError", { ...out }));
+    const bad = firstRangeProblem(
+      { port: values.port, priority: values.priority, timeout: values.timeout },
+      {
+        port: portRange,
+        priority: isRadius ? ranges.radius_server_priority : undefined,
+        timeout: isRadius ? ranges.radius_server_timeout : undefined,
+      },
+    );
+    if (bad) {
+      const labels = { port: tc("port"), priority: t("auth.priority"), timeout: tc("timeoutSeconds") };
+      setError(tc("rangeError", { field: labels[bad.field], ...bad.range }));
       return;
     }
 

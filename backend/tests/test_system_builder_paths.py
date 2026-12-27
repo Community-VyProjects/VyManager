@@ -570,49 +570,51 @@ BAD_VALUES = [
 @pytest.mark.parametrize("method, args", BAD_VALUES)
 def test_a_value_outside_the_lab_list_is_rejected(version, method, args):
     builder = SystemBatchBuilder(version=version)
-    with pytest.raises(ValueError, match="Invalid "):
+    with pytest.raises(ValueError, match=" must be one of(: | the [0-9]+ allowed values$)"):
         getattr(builder, method)(*args)
     assert builder.is_empty()
 
 
 # 1.5-only sets with a lab list: the 1.4 gate fires first, the list on 1.5.
 V15_BAD_VALUES = [
-    ("set_frr_profile", ("_", "traditional-with-members"), "Invalid FRR profile: traditional-with-members"),
-    ("set_wireless_country_code", ("_", "xx"), "Invalid wireless country code: xx"),
-    ("set_option_kernel_memory_default_hugepage_size", ("_", "4K"), "Invalid hugepage size: 4K"),
-    ("set_option_kernel_memory_hugepage_size", ("4K",), "Invalid hugepage size: 4K"),
-    ("set_option_kernel_memory_hugepage_count", ("4K", "2"), "Invalid hugepage size: 4K"),
+    ("set_frr_profile", ("_", "traditional-with-members"), "FRR profile must be one of: "),
+    ("set_wireless_country_code", ("_", "xx"), "wireless country code must be one of: "),
+    ("set_option_kernel_memory_default_hugepage_size", ("_", "4K"), "hugepage size must be one of: "),
+    ("set_option_kernel_memory_hugepage_size", ("4K",), "hugepage size must be one of: "),
+    ("set_option_kernel_memory_hugepage_count", ("4K", "2"), "hugepage size must be one of: "),
 ]
 
 
 @pytest.mark.parametrize("method, args, message", V15_BAD_VALUES)
 def test_a_1_5_value_outside_the_lab_list_is_rejected(method, args, message):
     builder = SystemBatchBuilder(version="1.5")
-    with pytest.raises(ValueError, match=f"^{message}$"):
+    with pytest.raises(ValueError, match=f"^{message}") as refusal:
         getattr(builder, method)(*args)
+    assert args[-2 if method.endswith("_count") else -1] not in str(refusal.value).split(": ", 1)[1].split(", ")
     assert builder.is_empty()
     with pytest.raises(ValueError, match="is not supported on this device"):
         getattr(SystemBatchBuilder(version="1.4"), method)(*args)
 
 
 def test_version_lists_reject_the_other_versions_values():
-    with pytest.raises(ValueError, match="Invalid conntrack module: rtsp"):
+    with pytest.raises(ValueError, match="^conntrack module must be one of: "):
         SystemBatchBuilder(version="1.4").add_conntrack_module("_", "rtsp")
     assert _run("1.5", "add_conntrack_module", ("_", "rtsp")) == [("set", ["system", "conntrack", "modules", "rtsp"])]
-    with pytest.raises(ValueError, match="Invalid LCD model: mtc-s16209x"):
+    with pytest.raises(ValueError, match="^LCD model must be one of: "):
         SystemBatchBuilder(version="1.4").set_lcd_model("_", "mtc-s16209x")
     assert _run("1.5", "set_lcd_model", ("_", "mtc-s16209x")) == [("set", ["system", "lcd", "model", "mtc-s16209x"])]
-    with pytest.raises(ValueError, match="Invalid conntrack udp state: replied"):
+    with pytest.raises(ValueError, match="^conntrack udp state must be one of: "):
         SystemBatchBuilder(version="1.4").set_conntrack_timeout_udp("_", "replied", "30")
-    with pytest.raises(ValueError, match="Invalid conntrack tcp state"):
+    with pytest.raises(ValueError, match="^conntrack tcp state must be one of: "):
         SystemBatchBuilder(version="1.4").set_conntrack_timeout_tcp("_", "open", "30")
-    with pytest.raises(ValueError, match="Invalid syslog facility"):
+    with pytest.raises(ValueError, match="^syslog facility must be one of: "):
         SystemBatchBuilder(version="1.4").set_syslog_file_facility("router.log", "security", "info")
-    with pytest.raises(ValueError, match="^Invalid performance profile: network-latency$"):
+    with pytest.raises(ValueError, match="^performance profile must be one of: throughput, latency$"):
         SystemBatchBuilder(version="1.4").set_performance("_", "network-latency")
-    with pytest.raises(ValueError, match="^Invalid performance profile: latency$"):
+    with pytest.raises(ValueError, match="^performance profile must be one of: ") as refusal:
         SystemBatchBuilder(version="1.5").set_performance("_", "latency")
-    with pytest.raises(ValueError, match="^Invalid performance profile: power-save$"):
+    assert "latency" not in str(refusal.value).split(": ", 1)[1].split(", ")
+    with pytest.raises(ValueError, match="^performance profile must be one of: throughput, latency$"):
         SystemBatchBuilder(version="1.4").delete_performance_profile("_", "power-save")
 
 
@@ -957,12 +959,14 @@ def test_every_conntrack_rule_op_checks_the_rule_number(version, method, args):
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
 def test_conntrack_ignore_protocol_takes_a_lab_name_or_a_number(version):
-    for value in ("tcp", "0", "6", "255"):
-        assert _run(version, "set_conntrack_ignore_rule_protocol", ("ipv4", "10", value))
+    for value in ("tcp", "0", "6", "006", "255"):
+        assert _run(version, "set_conntrack_ignore_rule_protocol", ("ipv4", "10", value))[0][1][-1] == value
     # ``!tcp`` passes the validator but fails the commit on both labs.
-    for value in ("256", "-1", "!tcp", "\u0666", "nope"):
-        with pytest.raises(ValueError, match="Invalid conntrack ignore protocol"):
+    for value in ("-1", "!tcp", "\u0666", "nope", ""):
+        with pytest.raises(ValueError, match="^conntrack ignore protocol must be one of: "):
             SystemBatchBuilder(version).set_conntrack_ignore_rule_protocol("ipv4", "10", value)
+    with pytest.raises(ValueError, match="^conntrack ignore protocol must be a number from 0 to 255$"):
+        SystemBatchBuilder(version).set_conntrack_ignore_rule_protocol("ipv4", "10", "256")
 
 
 @pytest.mark.parametrize("version", V14_VERSIONS + V15_VERSIONS)
@@ -1069,7 +1073,7 @@ def test_an_order_that_is_not_the_configured_numbers_is_refused(order):
 
 @pytest.mark.parametrize("table, family", [("custom", "ipv4"), ("ignore", "ip")])
 def test_reorder_checks_the_table_and_family(table, family):
-    with pytest.raises(ValueError, match="Invalid conntrack rule"):
+    with pytest.raises(ValueError, match="^conntrack rule (table|family) must be one of: "):
         SystemBatchBuilder("1.5").reorder_conntrack_rules(table, family, RULES, [10, 20, 30])
 
 

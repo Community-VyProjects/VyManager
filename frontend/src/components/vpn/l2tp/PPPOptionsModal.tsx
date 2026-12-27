@@ -22,7 +22,6 @@ import { Loader2, Settings } from "lucide-react";
 import { l2tpService, L2TPCapabilities, L2TPPPPOptions } from "@/lib/api/l2tp";
 import {
   CALLING_SID,
-  L2TP_MINIMUMS,
   L2TP_RANGES,
   pppOptionsProblem,
   type L2TPPppOptionsDraft,
@@ -80,7 +79,7 @@ export function PPPOptionsModal({ open, onOpenChange, onSuccess, currentOptions,
   const showSecret = secretSupported && draft.ipv6_peer_interface_id.trim() === CALLING_SID;
   const mppeLabels = mppeModeLabels(t);
   // The LCP echo leaves are `numeric --positive`: a lower bound and no upper one.
-  const atLeast = t("ppp.atLeastPlaceholder", { min: L2TP_MINIMUMS.lcpEcho });
+  const atLeast = t("ppp.atLeastPlaceholder", { min: L2TP_RANGES.lcpEcho.min });
   const update = (patch: Partial<L2TPPppOptionsDraft>) => setDraft((d) => ({ ...d, ...patch }));
 
   const handleOpenChange = (next: boolean) => {

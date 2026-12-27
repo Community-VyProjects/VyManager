@@ -8,6 +8,7 @@ import {
   buildSchemaOps,
   initialSchemaValue,
   schemaFieldKey,
+  schemaValuesWithDrafts,
   type SchemaRaw,
   type SchemaValue,
 } from "./vrf-schema-save-ops";
@@ -119,5 +120,30 @@ describe("VRF schema fields", () => {
 
   it("no longer carry VRF OSPFv3 ops: the OSPFv3 tab is the global OSPFv3 screen", () => {
     assert.deepEqual(allFields().filter((f) => f.op.startsWith("vrf_ospfv3_")).map((f) => f.op), []);
+  });
+});
+
+describe("VRF schema list add boxes", () => {
+  const SERVERS: FieldSpec = { op: "vrf_dhcp_subnet_name_server", label: "Name servers", type: "list", path: ["option", "name-server"] };
+  const fields = [CLIENT_CLASS, SERVERS];
+  const key = schemaFieldKey(SERVERS);
+  const values = { [CLIENT_CLASS.op]: "A", [key]: ["192.0.2.1"] };
+
+  it("merges a list field's typed text once, trimmed", () => {
+    assert.deepEqual(schemaValuesWithDrafts(fields, values, { [key]: " 192.0.2.2 " }), { ...values, [key]: ["192.0.2.1", "192.0.2.2"] });
+  });
+
+  it("ignores a blank box, a value already listed and text held for a field that is no list", () => {
+    assert.deepEqual(schemaValuesWithDrafts(fields, values, {}), values);
+    assert.deepEqual(schemaValuesWithDrafts(fields, values, { [key]: "  " }), values);
+    assert.deepEqual(schemaValuesWithDrafts(fields, values, { [key]: " 192.0.2.1" }), values);
+    assert.deepEqual(schemaValuesWithDrafts(fields, values, { [CLIENT_CLASS.op]: "B" }), values);
+  });
+
+  it("emits the typed value with the list", () => {
+    const before = { [CLIENT_CLASS.op]: "A", [key]: ["192.0.2.1"] };
+    assert.deepEqual(buildSchemaOps(fields, SUBNET_ID, before, schemaValuesWithDrafts(fields, before, { [key]: "192.0.2.2" })), [
+      { op: "set_vrf_dhcp_subnet_name_server", value: "BLUE,LAN,10.0.0.0/24,192.0.2.2" },
+    ]);
   });
 });

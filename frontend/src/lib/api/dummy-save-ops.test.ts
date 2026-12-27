@@ -247,7 +247,7 @@ describe("dummyUpdateOps", () => {
 describe("withDrafts", () => {
   it("adds text typed but not added", () => {
     const f = withDrafts(dummyForm(null), { addresses: " 10.0.0.9/32 ", ipv6_address_eui64: "" });
-    assert.deepEqual(f.addresses, [" 10.0.0.9/32 "]);
+    assert.deepEqual(f.addresses, ["10.0.0.9/32"]);
     assert.deepEqual(dummyCreateOps(f, CAPS14), [
       { op: "set_interface" },
       { op: "set_interface_address", value: "10.0.0.9/32" },

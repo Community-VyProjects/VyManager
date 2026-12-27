@@ -24,6 +24,7 @@ import {
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { listEditor } from "@/lib/multi-value-pending";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { NumberField } from "@/components/ui/number-field";
 import { Loader2 } from "lucide-react";
@@ -61,6 +62,7 @@ export function DNSDynamicEntryModal({ open, onOpenChange, entry, existingNames,
   const [pendingHostname, setPendingHostname] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const editList = listEditor(() => setError(null));
 
   const update = (patch: Partial<DNSDynamicEntryDraft>) => {
     setDraft((prev) => ({ ...prev, ...patch }));
@@ -180,10 +182,7 @@ export function DNSDynamicEntryModal({ open, onOpenChange, entry, existingNames,
                   values={draft.hostnames}
                   onChange={(hostnames) => update({ hostnames })}
                   draft={pendingHostname}
-                  onDraftChange={(text) => {
-                    setPendingHostname(text);
-                    setError(null);
-                  }}
+                  onDraftChange={editList(setPendingHostname)}
                   placeholder={t("example", { value: "host.example.com" })}
                   disabled={saving}
                 />

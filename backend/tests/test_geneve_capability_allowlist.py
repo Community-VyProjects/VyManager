@@ -45,14 +45,14 @@ def _ops(builder):
 def test_v14_mapper_has_no_interface_identifier_path():
     mapper = get_geneve_mapper("1.4")
     assert type(mapper) is GeneveInterfaceMapper
-    assert mapper.versioned_interface_nodes() == frozenset()
+    assert mapper.versioned_nodes() == frozenset()
     assert not hasattr(mapper, "get_ipv6_address_interface_identifier")
 
 
 def test_v15_mapper_emits_interface_identifier_path():
     mapper = get_geneve_mapper("1.5")
     assert isinstance(mapper, GeneveMapper_v1_5)
-    assert mapper.versioned_interface_nodes() == frozenset({"ipv6_address_interface_identifier"})
+    assert mapper.versioned_nodes() == frozenset({"ipv6_address_interface_identifier"})
     assert mapper.get_ipv6_address_interface_identifier(IFACE, IID) == [
         "interfaces", "geneve", IFACE, "ipv6", "address", "interface-identifier", IID,
     ]
@@ -96,7 +96,7 @@ def test_interface_identifier_capability_reads_the_mapper(monkeypatch):
     """A handwritten version check in get_capabilities() would ignore this."""
     monkeypatch.setattr(
         GeneveInterfaceMapper,
-        "versioned_interface_nodes",
+        "versioned_nodes",
         lambda self: frozenset(),
     )
     caps = GeneveInterfaceBuilderMixin(version="1.5").get_capabilities()

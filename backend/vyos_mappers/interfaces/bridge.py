@@ -9,7 +9,7 @@ no-request-dns`` / ``no-request-domain-name`` and ``ipv6 address
 interface-identifier`` on the interface and each vif, and ``member interface
 bpdu-guard`` / ``root-guard`` / ``disable-learning``) are path methods on
 ``bridge_versions.v1_5.BridgeMapper_v1_5``; capabilities and the builder read
-``versioned_interface_nodes()`` instead of the version string.
+``versioned_nodes()`` instead of the version string.
 """
 
 from typing import Any, Dict, FrozenSet, List, Tuple
@@ -53,7 +53,7 @@ class BridgeInterfaceMapper(BaseFeatureMapper):
         ),
     }
 
-    def versioned_interface_nodes(self) -> FrozenSet[str]:
+    def versioned_nodes(self) -> FrozenSet[str]:
         """Version-only bridge nodes this device has."""
         return frozenset(
             node
@@ -61,8 +61,8 @@ class BridgeInterfaceMapper(BaseFeatureMapper):
             if all(callable(getattr(self, method, None)) for method in methods)
         )
 
-    def _require_interface_node(self, node: str) -> None:
-        if node not in self.versioned_interface_nodes():
+    def require_node(self, node: str) -> None:
+        if node not in self.versioned_nodes():
             raise ValueError(f"bridge {node} is not supported on this device")
 
     # ========================================================================

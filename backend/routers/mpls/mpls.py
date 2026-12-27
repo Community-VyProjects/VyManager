@@ -12,7 +12,6 @@ Endpoints:
 """
 
 import logging
-import re
 from typing import Any, Dict, List, Optional, cast
 
 from fastapi import APIRouter, HTTPException, Request
@@ -30,25 +29,6 @@ from vyos_mappers.mpls import MplsMapper
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/vyos/mpls", tags=["mpls"])
-
-# The object each op names comes first in its value. An LDP neighbor is the
-# lab's ipv4-address (dotted quad, no leading zeros); an interface name is
-# refused only when empty or holding whitespace, a comma or a quote (the lab
-# accepts any existing interface besides its name regex).
-_OCTET = r"(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])"
-NEIGHBOR_ADDRESS = re.compile(rf"{_OCTET}(?:\.{_OCTET}){{3}}")
-INTERFACE_NAME = re.compile(r"[^\s,'\"]+")
-
-
-def _name_pattern(op: str) -> Optional["re.Pattern[str]"]:
-    if op.startswith(("set_ldp_neighbor", "delete_ldp_neighbor")):
-        return NEIGHBOR_ADDRESS
-    if op in ("set_interface", "delete_interface") or op.startswith(
-        ("set_ldp_interface", "delete_ldp_interface")
-    ):
-        return INTERFACE_NAME
-    return None
-
 
 # ============================================================================
 # Pydantic Models
@@ -232,13 +212,12 @@ async def mpls_batch_configure(http_request: Request, body: MplsBatchRequest):
         service = get_session_vyos_service(http_request)
         builder = MplsBatchBuilder(version=service.get_version())
 
-        for operation in body.operations:
-            call_comma_batch_op(
-                builder,
-                operation.op,
-                operation.value,
-                name_pattern=_name_pattern(operation.op),
-            )
+        try:
+            for operation in body.operations:
+                call_comma_batch_op(builder, operation.op, operation.value)
+        except ValueError as exc:
+            # The mapper raises ValueError for an interface name or neighbor address the lab refuses.
+            raise HTTPException(status_code=400, detail=str(exc))
 
         response = await run_in_threadpool(service.execute_batch, builder)
         return VyOSResponse(
