@@ -56,7 +56,7 @@ def ipsec_gql_fields(key_literal: str, mapper: IPSecMapper) -> List[str]:
 
     ``key_literal`` must be a JSON-encoded API key (``json.dumps(key)``).
     """
-    return [op_field(IPSEC_ALIAS, mapper.get_connections_summary_op(), key_literal)]
+    return [op_field(IPSEC_ALIAS, mapper.get_connections_summary_op(), key_literal, op_error=True)]
 
 
 def _parse_proposal(raw) -> Optional[IPSecProposal]:
@@ -76,7 +76,8 @@ def _parse_tunnels(result: dict) -> List[IPSecTunnel]:
     for t in (result.get("tunnels") or []):
         if not isinstance(t, dict):
             continue
-        sa = t.get("sa") if isinstance(t.get("sa"), dict) else {}
+        sa = t.get("sa")
+        sa = sa if isinstance(sa, dict) else {}
         tunnels.append(IPSecTunnel(
             name=t.get("name"),
             state=t.get("state"),

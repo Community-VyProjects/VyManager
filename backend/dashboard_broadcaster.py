@@ -23,7 +23,7 @@ from firewall_statistics import (
     parse_firewall_statistics,
     zone_chain_names,
 )
-from gql_show import composite_field, gql_errors, gql_result, gql_text, op_field, show_field
+from gql_show import gql_errors, gql_result, gql_text, op_field, show_field
 from hardware_status import HARDWARE_ALIAS, build_hardware_status, hardware_gql_fields
 from interface_show import parse_gql_interface_counters
 from ipsec_status import IPSEC_ALIAS, build_ipsec_status, empty_ipsec_status, ipsec_configured, ipsec_gql_fields
@@ -93,7 +93,7 @@ def _build_gql_payload(api_key: str, version: str, qos_targets: Optional[StatsTa
     fields = [
         op_field("CPU", "ShowSummaryCpu", k),
         op_field("Storage", "ShowStorage", k),
-        composite_field("SystemStatus", "SystemStatus", k),
+        op_field("SystemStatus", "SystemStatus", k),
         _interface_counters_field(k),
     ]
     fields += qos_gql_fields(k, _qos_mapper(version), qos_targets or {})

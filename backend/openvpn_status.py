@@ -58,7 +58,7 @@ def openvpn_gql_fields(key_literal: str, mapper: OpenvpnInterfaceMapper) -> List
     ``key_literal`` must be a JSON-encoded API key (``json.dumps(key)``).
     """
     return [
-        op_field(alias, mapper.get_status_op(), key_literal, {"mode": EnumValue(mode)})
+        op_field(alias, mapper.get_status_op(), key_literal, {"mode": EnumValue(mode)}, op_error=True)
         for alias, mode, _key in _OPENVPN_MODES
     ]
 

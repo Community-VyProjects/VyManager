@@ -7,8 +7,7 @@ returns. VyOS answers a command that failed with ``success: false``,
 alias out or null. Both are a failed read, never empty output, so the fields
 built here select ``success errors`` and are read through ``gql_result``. A
 typed op (``ShowSummaryBgp``) that raised its own op-mode error carries the
-marker ``op_mode_error`` in ``errors`` and the text beside it, so its fields
-select that too. ``Show`` and the composite ``SystemStatus`` have no such field.
+marker ``op_mode_error`` in ``errors`` and the text in a field of that name.
 """
 
 import json
@@ -17,10 +16,10 @@ from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
-# Selection set of a ``Show`` or composite field.
+# Selection set of every field built by this module.
 RESULT_SELECTION = "{ success errors data { result } }"
-# Selection set of a typed op field.
-OP_SELECTION = "{ success errors op_mode_error { name message } data { result } }"
+# The same with the text of the op's own error.
+OP_ERROR_SELECTION = "{ success errors op_mode_error { name message } data { result } }"
 
 # The line in ``errors`` that stands for the error under ``op_mode_error``.
 _OP_ERROR_MARKER = "op_mode_error"
@@ -39,20 +38,22 @@ def _field(alias: str, op: str, key_literal: str, args: Optional[Dict[str, Any]]
     return f"{alias}: {op}(data: {{key: {key_literal}{inputs}}}) {selection}"
 
 
-def op_field(alias: str, op: str, key_literal: str, args: Optional[Dict[str, Any]] = None) -> str:
+def op_field(
+    alias: str, op: str, key_literal: str, args: Optional[Dict[str, Any]] = None, *, op_error: bool = False
+) -> str:
     """One aliased typed op field with no path (``ShowSummaryCpu``).
 
     ``key_literal`` must be a JSON-encoded API key (``json.dumps(key)``): the
     VyOS schema takes the key inside ``data``. ``args`` are the op's other
     inputs (``{"detail": True}``), each JSON-encoded after the key, or bare
     for an ``EnumValue``.
+
+    ``op_error`` selects the text of the op's own error. Only for an op that
+    raises the named kinds (``UnconfiguredSubsystem``): on both labs the plain
+    ``vyos.opmode.Error`` of the QoS ops is not in the schema and makes that
+    selection a GraphQL error, and the composite ``SystemStatus`` has no such field.
     """
-    return _field(alias, op, key_literal, args, OP_SELECTION)
-
-
-def composite_field(alias: str, op: str, key_literal: str) -> str:
-    """One aliased composite op field (``SystemStatus``)."""
-    return _field(alias, op, key_literal, None, RESULT_SELECTION)
+    return _field(alias, op, key_literal, args, OP_ERROR_SELECTION if op_error else RESULT_SELECTION)
 
 
 def show_field(alias: str, key_literal: str, path: List[str]) -> str:

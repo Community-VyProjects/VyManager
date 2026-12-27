@@ -322,7 +322,7 @@ async def ipsec_batch_configure(http_request: Request, request: IPSecBatchReques
 
         return VyOSResponse(
             success=response.status == 200,
-            data={"message": "IPSec configuration updated"},
+            data={"message": "IPSec configuration updated"} if response.status == 200 else None,
             error=response.error if response.error else None,
         )
     except HTTPException:

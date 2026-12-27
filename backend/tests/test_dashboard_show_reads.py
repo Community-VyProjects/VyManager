@@ -22,7 +22,7 @@ from fastapi import HTTPException, Request
 import dashboard_broadcaster as pump
 import routers.show as show_router
 from firewall_statistics import fetch_firewall_statistics_text, firewall_gql_fields
-from gql_show import composite_field, gql_errors, gql_result, gql_text, op_field, show_field
+from gql_show import gql_errors, gql_result, gql_text, op_field, show_field
 from hardware_status import build_hardware_status, hardware_gql_fields
 from transceiver_status import transceiver_gql_fields
 from vrrp_status import build_vrrp_status, vrrp_gql_fields
@@ -40,7 +40,6 @@ ROOT = Path(__file__).resolve().parents[1]
 VERSIONS = ["1.4", "1.4.3", "2026.09.23-0027-rolling", "1.5"]
 
 SELECTION = "{ success errors data { result } }"
-OP_SELECTION = "{ success errors op_mode_error { name message } data { result } }"
 FAILED = {"success": False, "errors": ["ConfigSessionError('Invalid command')"], "data": None}
 PUBKEY = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOP="
 OTHER_KEY = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnop="
@@ -86,12 +85,14 @@ def _wg_config(*names: str) -> dict:
 
 def test_show_field_is_one_aliased_show_with_the_mapper_path():
     assert show_field("Vrrp", '"k"', ["vrrp"]) == 'Vrrp: Show(data: {key: "k", path: ["vrrp"]}) ' + SELECTION
-    assert op_field("CPU", "ShowSummaryCpu", '"k"') == 'CPU: ShowSummaryCpu(data: {key: "k"}) ' + OP_SELECTION
-    # The composite op's result type has no ``op_mode_error`` on either lab.
-    assert composite_field("S", "SystemStatus", '"k"') == 'S: SystemStatus(data: {key: "k"}) ' + SELECTION
+    assert op_field("CPU", "ShowSummaryCpu", '"k"') == 'CPU: ShowSummaryCpu(data: {key: "k"}) ' + SELECTION
+    # On both labs a plain ``vyos.opmode.Error`` makes this selection a GraphQL error.
+    assert op_field("B", "ShowSummaryBgp", '"k"', op_error=True) == (
+        'B: ShowSummaryBgp(data: {key: "k"}) { success errors op_mode_error { name message } data { result } }'
+    )
     assert (
         op_field("Cake", "ShowCakeQos", '"k"', {"ifname": 'e"1', "detail": True})
-        == 'Cake: ShowCakeQos(data: {key: "k", ifname: "e\\"1", detail: true}) ' + OP_SELECTION
+        == 'Cake: ShowCakeQos(data: {key: "k", ifname: "e\\"1", detail: true}) ' + SELECTION
     )
 
 
@@ -167,10 +168,10 @@ def test_firewall_statistics_field_is_the_old_query(version):
 def test_slow_payload_reads_every_op_with_success_and_errors(version):
     query = pump._build_gql_payload("key", version, include_vrrp=True)["query"]
     for field in (
-        'CPU: ShowSummaryCpu(data: {key: "key"}) ' + OP_SELECTION,
-        'Storage: ShowStorage(data: {key: "key"}) ' + OP_SELECTION,
+        'CPU: ShowSummaryCpu(data: {key: "key"}) ' + SELECTION,
+        'Storage: ShowStorage(data: {key: "key"}) ' + SELECTION,
         'SystemStatus: SystemStatus(data: {key: "key"}) ' + SELECTION,
-        'InterfaceCounters: ShowCountersInterfaces(data: {key: "key"}) ' + OP_SELECTION,
+        'InterfaceCounters: ShowCountersInterfaces(data: {key: "key"}) ' + SELECTION,
         'HardwareSensors: Show(data: {key: "key", path: ["environment", "sensors"]}) ' + SELECTION,
         'Vrrp: Show(data: {key: "key", path: ["vrrp"]}) ' + SELECTION,
     ):
@@ -188,7 +189,7 @@ def test_gated_fields_are_left_out():
 
 def test_fast_payload_counters_select_success():
     query = pump._build_fast_gql_payload("key", "1.4")["query"]
-    assert 'InterfaceCounters: ShowCountersInterfaces(data: {key: "key"}) ' + OP_SELECTION in query
+    assert 'InterfaceCounters: ShowCountersInterfaces(data: {key: "key"}) ' + SELECTION in query
 
 
 @pytest.mark.parametrize("version", VERSIONS)

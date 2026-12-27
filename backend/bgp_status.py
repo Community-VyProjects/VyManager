@@ -74,7 +74,7 @@ def bgp_gql_fields(key_literal: str, mapper: BgpMapper) -> List[str]:
 
     ``key_literal`` must be a JSON-encoded API key (``json.dumps(key)``).
     """
-    return [op_field(BGP_ALIAS, mapper.get_summary_op(), key_literal)]
+    return [op_field(BGP_ALIAS, mapper.get_summary_op(), key_literal, op_error=True)]
 
 
 def _int(value) -> Optional[int]:

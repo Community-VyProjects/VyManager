@@ -185,7 +185,7 @@ def _posted(monkeypatch, body) -> list:
 def _pump(service=None):
     broadcaster = pump.DeviceDataBroadcaster("inst", service or _Service())
     pushed: list = []
-    broadcaster._push_to_all = pushed.append
+    broadcaster._push_to_all = lambda event: pushed.append(event)
     return broadcaster, pushed
 
 

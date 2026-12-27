@@ -21,7 +21,7 @@ from vyos_mappers.qos.qos import QoSMapper
 
 # 1.4, the 1.5 lab's rolling string, and a bare 1.5.
 VERSIONS = ["1.4", "1.4.3", "2026.09.23-0027-rolling", "1.5"]
-SELECTION = "{ success errors op_mode_error { name message } data { result } }"
+SELECTION = "{ success errors data { result } }"
 
 
 # ``ShowShaperQos(detail:true).result`` — class 10 counters edited non-zero.
