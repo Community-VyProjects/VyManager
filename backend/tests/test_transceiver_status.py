@@ -133,10 +133,76 @@ power1:        3.28 W  (interval =   0.01 s, crit =   6.00 W)""")
     assert result.sensors[0].name == "k10temp-pci-00c3: temp1"
     assert result.sensors[0].value == "+54.6°C"
     assert result.sensors[0].status == "ok"
-    assert result.sensors[0].high == "+70.0"
-    assert result.sensors[0].critical == "+105.0"
+    assert result.sensors[0].high == "+70.0°C"
+    assert result.sensors[0].critical == "+105.0°C"
     
     assert result.sensors[1].name == "fam15h_power-pci-00c4: power1"
     assert result.sensors[1].value == "3.28 W"
     assert result.sensors[1].status == "ok"
-    assert result.sensors[1].critical == "6.00"
+    assert result.sensors[1].critical == "6.00 W"
+
+
+def test_parse_hardware_sensors_wrapped_thresholds_are_not_a_chip_name():
+    result = parse_hardware_sensors("""nvme-pci-0100
+Composite:    +38.9°C  (low  = -273.1°C, high = +81.8°C)
+                       (crit = +84.8°C)
+Sensor 1:     +38.9°C  (low  = -273.1°C, high = +65261.8°C)""")
+
+    assert [sensor.name for sensor in result.sensors] == [
+        "nvme-pci-0100: Composite",
+        "nvme-pci-0100: Sensor 1",
+    ]
+    assert result.sensors[0].critical == "+84.8°C"
+
+
+def test_parse_hardware_sensors_does_not_borrow_the_next_sensors_thresholds():
+    result = parse_hardware_sensors("""nct6775-isa-0290
+fan1:        1200 RPM
+temp1:        +45.0°C  (high = +80.0°C, crit = +100.0°C)""")
+
+    assert result.sensors[0].status == "ok"
+    assert result.sensors[0].critical is None
+    assert result.summary == "No issues"
+
+
+def test_parse_hardware_sensors_joins_every_wrapped_line():
+    result = parse_hardware_sensors("""coretemp-isa-0000
+temp1:        +90.0°C  (low  =  +0.0°C, high = +120.0°C)
+                       (hyst = +75.0°C)
+                       (crit = +85.0°C, hyst = +80.0°C)  sensor = thermistor""")
+
+    assert [sensor.name for sensor in result.sensors] == ["coretemp-isa-0000: temp1"]
+    assert result.sensors[0].critical == "+85.0°C"
+    assert result.sensors[0].status == "critical"
+
+
+def test_parse_hardware_sensors_compares_electrical_readings_in_one_unit():
+    result = parse_hardware_sensors("""ina226-i2c-1-40
+power1:      800.00 mW (crit =   6.00 W)
+power2:        1.20 kW (crit = 900.00 W)
+curr1:         7.00 A  (crit min =  +0.00 A, max =  +5.00 A)
+                       (crit max =  +6.00 A)""")
+
+    assert [sensor.status for sensor in result.sensors] == ["ok", "critical", "critical"]
+    assert result.sensors[2].critical == "+6.00 A"
+    assert result.sensors[0].critical == "6.00 W"
+
+
+def test_parse_hardware_sensors_reports_a_missing_reading_only_when_the_device_does():
+    result = parse_hardware_sensors("""nct6775-isa-0290
+temp1:            N/A  (high = +80.0°C, crit = +100.0°C)
+temp2:           FAULT  (high = +80.0°C, crit = +100.0°C)
+fan1:           FAULT  (min =    0 RPM)
+intrusion0:  ALARM
+intrusion1:  OK""")
+
+    assert [sensor.status for sensor in result.sensors] == ["ok", "critical", "critical", "critical", "ok"]
+
+
+def test_parse_hardware_sensors_keeps_only_the_reading_as_the_value():
+    result = parse_hardware_sensors("""nct6775-isa-0290
+fan1:        1200 RPM  ALARM
+temp1:        +45.0°C    sensor = thermistor
+in0:           1.02 V  (min =  +0.00 V, max =  +1.74 V)  ALARM""")
+
+    assert [sensor.value for sensor in result.sensors] == ["1200 RPM", "+45.0°C", "1.02 V"]
