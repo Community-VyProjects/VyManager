@@ -10,7 +10,7 @@ from fastapi import Depends, APIRouter, HTTPException, Request
 from org_scope import assert_row_in_acting_org, org_conn_admin, request_scoped_conn
 import revocation_bus
 from pydantic import BaseModel, Field, EmailStr
-from typing import List, Dict, Optional
+from typing import Annotated, List, Dict, Optional
 from datetime import datetime
 import asyncpg
 import httpx
@@ -31,6 +31,13 @@ FRONTEND_INTERNAL_URL = os.getenv("FRONTEND_INTERNAL_URL", "http://frontend:3000
 # ============================================================================
 # Pydantic Models
 # ============================================================================
+
+# An address its user can sign in with: `EmailStr` takes more than Better Auth, which checks
+# `z.email()` on every sign-in. This is the pattern of that check.
+AccountEmail = Annotated[EmailStr, Field(
+    pattern=r"^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$",
+)]
+
 
 class UserListItem(BaseModel):
     """User in list view"""
@@ -57,7 +64,7 @@ class UserDetail(BaseModel):
 class CreateUserRequest(BaseModel):
     """Request to create a new user"""
     name: Optional[str] = None
-    email: EmailStr
+    email: AccountEmail
     password: str = Field(..., min_length=8, max_length=128)
     site_role: str = Field(..., description="Site role: ADMIN or VIEWER")
 
@@ -65,7 +72,7 @@ class CreateUserRequest(BaseModel):
 class UpdateUserRequest(BaseModel):
     """Request to update a user"""
     name: Optional[str] = None
-    email: Optional[EmailStr] = None
+    email: Optional[AccountEmail] = None
     password: Optional[str] = Field(None, min_length=8)
     site_role: Optional[str] = Field(None, description="Site role: ADMIN or VIEWER")
 
