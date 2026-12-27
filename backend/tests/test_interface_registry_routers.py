@@ -7,7 +7,6 @@ middleware records the event-loop thread so a device call made on it is caught.
 
 import ast
 import importlib
-import inspect
 import re
 import threading
 from pathlib import Path
@@ -1837,22 +1836,30 @@ def test_macsec_and_sstpc_mappers_keep_only_the_delegating_parse(module, mapper_
     assert 'MASKED_SECRET = "***"' not in parse_source
 
 
-# Kept outside the interface packages on purpose: the WireGuard slice (its page is under VPN).
+# Kept outside the interface packages on purpose: WireGuard, whose page is under VPN.
 OUTSIDE_INTERFACE_PACKAGES = {"wireguard"}
 
 
-@pytest.mark.parametrize("version", ["1.4.3", ROLLING])
-def test_every_interface_type_mapper_lives_in_the_interface_package(version):
-    """A registered mapper whose paths start at ``interfaces <type>`` is in ``vyos_mappers/interfaces``."""
-    outside = set()
-    for key, mapper in CommandMapperRegistry.get_all_mappers(version).items():
-        base = getattr(mapper, "_base", None)
-        if type(mapper).__module__.startswith("vyos_mappers.interfaces.") or not callable(base):
-            continue
-        required = [p for p in inspect.signature(base).parameters.values() if p.default is inspect.Parameter.empty]
-        if base(*["x"] * len(required))[:1] == ["interfaces"]:
-            outside.add(key)
-    assert outside <= OUTSIDE_INTERFACE_PACKAGES
+def _interface_path_files(root):
+    """Files under ``root`` that spell a command path starting at ``interfaces``."""
+    return {
+        path.relative_to(root)
+        for path in root.rglob("*.py")
+        for node in ast.walk(ast.parse(path.read_text()))
+        if isinstance(node, ast.List)
+        and node.elts
+        and isinstance(node.elts[0], ast.Constant)
+        and node.elts[0].value == "interfaces"
+    }
+
+
+@pytest.mark.parametrize("package", ["vyos_mappers", "vyos_builders", "routers"])
+def test_every_interface_type_backend_lives_in_the_interface_packages(package):
+    """An interface type in a package of its own is a second home for one kind of work."""
+    found = {path.parts[0] for path in _interface_path_files(BACKEND / package)}
+    assert found <= {"interfaces"} | OUTSIDE_INTERFACE_PACKAGES
+    if package == "vyos_mappers":
+        assert found == {"interfaces"} | OUTSIDE_INTERFACE_PACKAGES
 
 
 @pytest.mark.parametrize("version", ["1.4.3", ROLLING])
