@@ -9,17 +9,26 @@ from typing import cast
 import pytest
 from fastapi import Request
 
-from batch_dispatch import INTERNAL_BUILDER_METHODS, resolve_batch_method
+import batch_dispatch
+from batch_dispatch import internal_builder_methods, resolve_batch_method
+from routers.operations import operations
 from routers.operations.operations import (
     _BUILDER_REGISTRY,
     _INTERFACE_BUILDERS,
     _SUBJECT_FIELDS,
+    _public_operations,
     get_feature_operations,
     list_discoverable_features,
 )
 from vyos_builders.interfaces import BondingInterfaceBuilderMixin
 
-INTERFACE_ROUTERS = Path(__file__).resolve().parents[1] / "routers" / "interfaces"
+ROUTERS = Path(__file__).resolve().parents[1] / "routers"
+
+# A subject the source scan below cannot read off the handler, with the reason.
+PINNED_SUBJECTS = {
+    # The handler passes ``op.item_name`` when the op carries one, else ``request.item_name``.
+    "load-balancing": "item_name",
+}
 
 
 def _vocabulary(feature: str) -> dict:
@@ -27,51 +36,68 @@ def _vocabulary(feature: str) -> dict:
 
 
 def _builder_ops(builder_cls: type) -> set[str]:
+    internal = internal_builder_methods(builder_cls)
     return {
         name
         for name, _ in inspect.getmembers(builder_cls, inspect.isfunction)
-        if name.startswith(("set_", "delete_", "create_")) and name not in INTERNAL_BUILDER_METHODS
+        if name.startswith(("set_", "delete_", "create_")) and name not in internal
     }
 
 
 def _posts_batch(func: ast.AST) -> bool:
-    """True for a handler decorated ``@router.post("/batch", ...)``."""
-    return any(
-        isinstance(decorator, ast.Call)
-        and isinstance(decorator.func, ast.Attribute)
-        and decorator.func.attr == "post"
-        and bool(decorator.args)
-        and isinstance(decorator.args[0], ast.Constant)
-        and decorator.args[0].value == "/batch"
-        for decorator in getattr(func, "decorator_list", [])
-    )
+    """True for a handler whose route decorator is a POST naming ``/batch``."""
+    for decorator in getattr(func, "decorator_list", []):
+        if not (isinstance(decorator, ast.Call) and isinstance(decorator.func, ast.Attribute)):
+            continue
+        if decorator.func.attr != "post":
+            continue
+        values = [*decorator.args, *(keyword.value for keyword in decorator.keywords)]
+        if any(isinstance(value, ast.Constant) and value.value == "/batch" for value in values):
+            return True
+    return False
+
+
+def _slug(tree: ast.AST, path: Path) -> str:
+    prefixes: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "APIRouter":
+            for keyword in node.keywords:
+                value = keyword.value
+                if keyword.arg == "prefix" and isinstance(value, ast.Constant) and isinstance(value.value, str):
+                    prefixes.append(value.value)
+    assert len(prefixes) == 1 and prefixes[0].startswith("/vyos/"), path
+    return prefixes[0].removeprefix("/vyos/")
+
+
+def _calls(tree: ast.AST, name: str) -> list[ast.Call]:
+    return [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == name
+    ]
+
+
+def _references(tree: ast.AST, name: str) -> bool:
+    return any(isinstance(node, ast.Name) and node.id == name for node in ast.walk(tree))
 
 
 def _interface_batch_routers() -> dict[str, str]:
-    """slug -> builder class name, for each interface router's POST /batch handler.
+    """slug -> builder class name, for every router that uses ``run_interface_batch``.
 
-    Read from the router source: the handler builds ``batch = <Builder>(...)``
-    and hands it to ``run_interface_batch``. A batch handler of another shape
-    fails here, so a new interface router cannot skip the vocabulary.
+    Read from the router source: the POST /batch handler builds
+    ``batch = <Builder>(...)`` and hands it to ``run_interface_batch``. A file
+    that uses the helper in another shape fails here, so a new interface
+    router cannot skip the vocabulary.
     """
     found: dict[str, str] = {}
-    for path in sorted(INTERFACE_ROUTERS.glob("*.py")):
+    for path in sorted(ROUTERS.rglob("*.py")):
         tree = ast.parse(path.read_text())
-        handlers = [node for node in ast.walk(tree) if _posts_batch(node)]
-        if not handlers:
+        if not _references(tree, "run_interface_batch"):
             continue
-        assert len(handlers) == 1, path.name
+        handlers = [node for node in ast.walk(tree) if _posts_batch(node)]
+        assert len(handlers) == 1, path
         handler = handlers[0]
-        names = {node.id for node in ast.walk(handler) if isinstance(node, ast.Name)}
-        assert "run_interface_batch" in names, path.name
-        prefixes: list[str] = []
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "APIRouter":
-                for keyword in node.keywords:
-                    value = keyword.value
-                    if keyword.arg == "prefix" and isinstance(value, ast.Constant) and isinstance(value.value, str):
-                        prefixes.append(value.value)
-        assert len(prefixes) == 1 and prefixes[0].startswith("/vyos/"), path.name
+        assert _references(handler, "run_interface_batch"), path
         builders: list[str] = []
         for node in ast.walk(handler):
             if not isinstance(node, ast.Assign):
@@ -80,8 +106,30 @@ def _interface_batch_routers() -> dict[str, str]:
             call = node.value
             if targets == ["batch"] and isinstance(call, ast.Call) and isinstance(call.func, ast.Name):
                 builders.append(call.func.id)
-        assert len(builders) == 1, path.name
-        found[prefixes[0].removeprefix("/vyos/")] = builders[0]
+        assert len(builders) == 1, path
+        found[_slug(tree, path)] = builders[0]
+    return found
+
+
+def _single_subject_routers() -> dict[str, str]:
+    """slug -> body field, for every router whose only dispatch is one item call on one field.
+
+    Read from the router source: the file calls ``call_item_batch_op`` once,
+    with ``<request>.<field>`` as the item and no ``bound``, and uses no other
+    dispatch helper. That field is then the first argument of every op.
+    """
+    found: dict[str, str] = {}
+    for path in sorted(ROUTERS.rglob("*.py")):
+        tree = ast.parse(path.read_text())
+        calls = _calls(tree, "call_item_batch_op")
+        if len(calls) != 1 or _references(tree, "call_comma_batch_op"):
+            continue
+        call = calls[0]
+        if any(keyword.arg == "bound" for keyword in call.keywords) or len(call.args) < 3:
+            continue
+        item = call.args[2]
+        if isinstance(item, ast.Attribute) and isinstance(item.value, ast.Name):
+            found[_slug(tree, path)] = item.attr
     return found
 
 
@@ -107,18 +155,33 @@ def test_subject_feature_vocabulary_lists_every_builder_op(feature):
     assert _builder_ops(_BUILDER_REGISTRY[feature]) <= listed
 
 
+@pytest.mark.parametrize("feature", sorted(_SUBJECT_FIELDS))
+def test_subject_feature_binds_a_first_parameter_of_every_op(feature):
+    """The subject is passed by position, so an op with no parameter could not take it."""
+    assert [name for name, _, params in _public_operations(_BUILDER_REGISTRY[feature]) if not params] == []
+
+
 @pytest.mark.parametrize("feature", sorted(_BUILDER_REGISTRY))
-def test_vocabulary_lists_only_ops_the_dispatch_resolves(feature):
-    """A builder's own internal names (restore_rule) are a 400 in the batch route."""
+def test_vocabulary_reads_only_ops_the_dispatch_resolves(feature):
+    """Before the argument cap: a builder's own internal names (restore_rule) are a 400 in the batch route."""
     builder_cls = _BUILDER_REGISTRY[feature]
-    for row in _vocabulary(feature)["operations"]:
-        assert resolve_batch_method(builder_cls, row["op"]) is getattr(builder_cls, row["op"])
+    for name, method, _ in _public_operations(builder_cls):
+        assert resolve_batch_method(builder_cls, name) is method
 
 
-def test_vocabulary_leaves_out_a_builders_internal_methods():
-    assert callable(getattr(_BUILDER_REGISTRY["firewall/ipv4"], "restore_rule"))
-    assert "restore_rule" not in {row["op"] for row in _vocabulary("firewall/ipv4")["operations"]}
+def test_vocabulary_leaves_out_a_builders_internal_methods(monkeypatch):
+    def names(feature: str) -> set[str]:
+        return {name for name, _, _ in _public_operations(_BUILDER_REGISTRY[feature])}
+
+    assert "restore_rule" not in names("firewall/ipv4")
+    assert "restore_rule" not in names("as-path-list")
+    assert "reorder_conntrack_rules" not in names("system")
     assert "reorder_conntrack_rules" not in {row["op"] for row in _vocabulary("system")["operations"]}
+
+    # The shared denylist alone would list them: the builder's own names are what hides them.
+    monkeypatch.setattr(operations, "internal_builder_methods", lambda _builder: batch_dispatch.INTERNAL_BUILDER_METHODS)
+    assert "restore_rule" in names("firewall/ipv4")
+    assert "reorder_conntrack_rules" in {row["op"] for row in _vocabulary("system")["operations"]}
 
 
 def test_every_interface_batch_router_is_discoverable():
@@ -131,8 +194,41 @@ def test_every_interface_batch_router_is_discoverable():
 
 @pytest.mark.parametrize("feature", sorted(_INTERFACE_BUILDERS))
 def test_interface_vocabulary_binds_the_interface_first(feature):
-    """run_interface_batch passes the interface by position, so every op needs a first parameter."""
     body = _vocabulary(feature)
     assert body["subject_field"] == "interface"
     assert body["operations"]
-    assert [row["op"] for row in body["operations"] if row["arg_count"] < 1] == []
+    # VPP names the interface ``name``; run_interface_batch binds it by position.
+    first = "name" if feature == "vpp" else "interface"
+    assert [row["op"] for row in body["operations"] if row["args"][:1] != [first]] == []
+
+
+def test_subject_fields_are_the_fields_the_handlers_bind():
+    """Every registered single-subject router names its field, and no entry lacks a handler that binds it."""
+    scanned = _single_subject_routers()
+    assert scanned["vpn/l2tp"] == "item_name" and scanned["failover"] == "destination"
+    registered = {slug: field for slug, field in scanned.items() if slug in _BUILDER_REGISTRY}
+    assert len(registered) >= 11
+    assert not set(PINNED_SUBJECTS) & set(registered)
+    assert _SUBJECT_FIELDS == {
+        **registered,
+        **PINNED_SUBJECTS,
+        **dict.fromkeys(_interface_batch_routers(), "interface"),
+    }
+
+
+@pytest.mark.parametrize(
+    ("feature", "op", "args"),
+    [
+        ("failover", "delete_dhcp_interface_check_target_interface", ["destination", "dhcp_interface", "target"]),
+        ("firewall/zones", "set_zone_from_firewall_name", ["zone_name", "from_zone", "ruleset"]),
+        ("high-availability", "set_virtual_server_real_server_health_check_script", ["name", "real_server", "script"]),
+        ("nat66", "set_destination_rule_source_group", ["rule_number", "group_type", "value"]),
+        ("pppoe-server", "set_ipv6_pool_prefix_mask", ["name", "prefix", "mask"]),
+        ("system", "delete_conntrack_log_event", ["scope", "event", "protocol"]),
+        ("vpn/l2tp", "set_client_ipv6_pool_prefix_mask", ["pool", "prefix", "mask"]),
+    ],
+)
+def test_subject_feature_lists_ops_past_two_arguments(feature, op, args):
+    rows = {row["op"]: row for row in _vocabulary(feature)["operations"]}
+    assert rows[op]["args"] == args
+    assert rows[op]["arg_count"] == 3

@@ -141,10 +141,8 @@ _INTERFACE_BUILDERS: dict[str, type] = {
 
 # feature slug -> batch builder class; extend when a new feature router is added.
 #
-# Left out: handlers that bind top-level body fields to builder parameters in
-# their own way (firewall/bridge, route, local-route, prefix-list, access-list,
-# route-map, vpn/wireguard), where the builder signature would not match how
-# ops are invoked.
+# Not registered: firewall/bridge, route, local-route, prefix-list,
+# access-list, route-map and vpn/wireguard.
 _BUILDER_REGISTRY: dict[str, type] = {
     "as-path-list": AsPathListBatchBuilder,
     "babel": BabelBatchBuilder,
@@ -214,16 +212,28 @@ _BUILDER_REGISTRY: dict[str, type] = {
     "vrf": VrfBatchBuilder,
     "vxlan": VxlanBatchBuilder,
     "webproxy": WebProxyBatchBuilder,
-    # Subject injection too: the group name is the first arg of every op.
     "firewall/groups": FirewallGroupsBatchBuilder,
     **_INTERFACE_BUILDERS,
 }
 
-# Features whose batch handler injects a top-level body field as the first
+# Features whose batch handler injects one top-level body field as the first
 # positional arg of every op (so an op's value supplies args AFTER the subject).
 # A generic client must send this field and provide arg_count-1 value args.
+# Every registered router that hands that one field to call_item_batch_op is
+# listed, and every interface type.
 _SUBJECT_FIELDS: dict[str, str] = {
+    "failover": "destination",
+    "firewall/flowtables": "flowtable_name",
     "firewall/groups": "group_name",
+    "firewall/zones": "zone_name",
+    "high-availability": "item_name",
+    "ipoe-server": "item_name",
+    # An op may carry its own item_name, which replaces the request's.
+    "load-balancing": "item_name",
+    "nat66": "rule_number",
+    "pppoe-server": "item_name",
+    "system": "item_name",
+    "vpn/l2tp": "item_name",
     "vxlan": "interface_name",
     **dict.fromkeys(_INTERFACE_BUILDERS, "interface"),
 }
@@ -263,8 +273,8 @@ def describe_batch_builder(builder_cls: type, max_args: int = 2) -> list[dict[st
 
 
 # Subject features dispatch every op whatever its arity, so their cap is the
-# longest signature among their builders (the bond / pseudo-ethernet vif-c
-# DHCPv6-PD ops take 6).
+# longest signature among their builders (the ethernet-family vif-c DHCPv6-PD
+# ops take 6).
 _SUBJECT_MAX_ARGS = max(
     len(params)
     for slug in _SUBJECT_FIELDS
