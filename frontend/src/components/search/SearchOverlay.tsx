@@ -273,7 +273,7 @@ export function SearchOverlay({ open, onOpenChange }: SearchOverlayProps) {
 
           {/* Scrollable results */}
           <div className="scrollbar-themed min-h-0 flex-1 overflow-y-auto overscroll-contain">
-            {!indexReady ? (
+            {!indexReady && displayResults.length === 0 ? (
               <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
                 <Loader2 className="h-4 w-4 animate-spin" />
                 {t("buildingIndex")}

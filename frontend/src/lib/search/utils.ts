@@ -88,14 +88,27 @@ export function buildLocalized(
   });
 }
 
+// A browser holds six connections to a site over HTTP/1.1, and a read of a router that does not
+// answer keeps one until it times out: the index leaves the others to the open page.
+const MAX_READS = 2;
+let reading = 0;
+const waiting: (() => void)[] = [];
+
+/** One source of the index, in its turn. A source that fails adds nothing. */
 export const safeIndex = async (
   label: string,
   fn: () => Promise<SearchResult[]>
 ): Promise<SearchResult[]> => {
+  if (reading < MAX_READS) reading += 1;
+  else await new Promise<void>((turn) => waiting.push(turn));
   try {
     return await fn();
   } catch (error) {
     console.warn(`Search indexer [${label}] failed:`, error);
     return [];
+  } finally {
+    const next = waiting.shift();
+    if (next) next();
+    else reading -= 1;
   }
 };

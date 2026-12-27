@@ -79,9 +79,10 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
     const favs = loadFavorites();
     setFavorites(favs);
     const favSet = new Set(favs);
+    // The pages can be searched while the router answers; the last router's entries are gone.
+    setIndexedData(applyFavorites(dedupeSearchResults(navigationSearchIndex), favSet));
 
     if (!instanceId) {
-      setIndexedData(applyFavorites(dedupeSearchResults(navigationSearchIndex), favSet));
       setIndexReady(true);
       return;
     }
@@ -93,7 +94,6 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
       setIndexedData(applyFavorites(combined, favSet));
     } catch (error) {
       console.error("Failed to build search index:", error);
-      setIndexedData(applyFavorites(dedupeSearchResults(navigationSearchIndex), favSet));
     } finally {
       setIsIndexing(false);
       setIndexReady(true);
