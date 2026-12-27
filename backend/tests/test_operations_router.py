@@ -9,8 +9,7 @@ from typing import cast
 import pytest
 from fastapi import Request
 
-import batch_dispatch
-from batch_dispatch import internal_builder_methods, resolve_batch_method
+from batch_dispatch import INTERNAL_BUILDER_METHODS, internal_builder_methods, resolve_batch_method
 from routers.operations import operations
 from routers.operations.operations import (
     _BUILDER_REGISTRY,
@@ -195,7 +194,7 @@ def test_vocabulary_leaves_out_a_builders_internal_methods(monkeypatch):
     assert "reorder_conntrack_rules" not in {row["op"] for row in _vocabulary("system")["operations"]}
 
     # The shared denylist alone would list them: the builder's own names are what hides them.
-    monkeypatch.setattr(operations, "internal_builder_methods", lambda _builder: batch_dispatch.INTERNAL_BUILDER_METHODS)
+    monkeypatch.setattr(operations, "internal_builder_methods", lambda _builder: INTERNAL_BUILDER_METHODS)
     assert "restore_rule" in names("firewall/ipv4")
     assert "reorder_conntrack_rules" in {row["op"] for row in _vocabulary("system")["operations"]}
 
