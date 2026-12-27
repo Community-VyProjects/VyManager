@@ -642,8 +642,8 @@ function BridgeFirewallScreen({ hasWrite }: { hasWrite: boolean }) {
           {/* Header */}
           <div className="border-b border-border bg-card/50 px-6 py-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="min-w-0 flex-1 basis-48">
-                <div className="flex items-center gap-2 text-sm text-muted-foreground mb-1">
+              <div className="min-w-0 flex-1 basis-48 wrap-anywhere">
+                <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground mb-1">
                   <span>{t("page.breadcrumbFirewall")}</span>
                   <ChevronRight className="h-4 w-4" />
                   <span>{t("page.breadcrumbBridge")}</span>
@@ -702,7 +702,7 @@ function BridgeFirewallScreen({ hasWrite }: { hasWrite: boolean }) {
 
             {/* Search and chain settings */}
             <div className="flex flex-wrap items-center gap-4 mt-4">
-              <div className="relative flex-1 max-w-md">
+              <div className="relative flex-1 basis-48 max-w-md">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 <Input
                   placeholder={t("page.searchPlaceholder")}

@@ -523,9 +523,9 @@ export function RoleMappingManager({
               </div>
             ) : (
               <div className="space-y-5">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-lg font-semibold flex items-center gap-2">
-                    <Users className="h-4 w-4 text-muted-foreground" />
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h3 className="min-w-0 flex-1 basis-48 wrap-anywhere text-lg font-semibold flex items-center gap-2">
+                    <Users className="h-4 w-4 shrink-0 text-muted-foreground" />
                     {selectedGroup}
                   </h3>
                   <Button
@@ -593,9 +593,9 @@ export function RoleMappingManager({
                       </div>
                     )}
                     {selected.length > 0 && (
-                      <div className="flex items-center gap-2 rounded-lg bg-muted px-3 py-2 text-sm">
+                      <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted px-3 py-2 text-sm">
                         <span className="font-medium">{t("roleMapping.selectedCount", { count: selected.length })}</span>
-                        <div className="ml-auto flex items-center gap-2">
+                        <div className="ml-auto flex flex-wrap items-center gap-2">
                           <Button
                             size="sm"
                             variant="outline"

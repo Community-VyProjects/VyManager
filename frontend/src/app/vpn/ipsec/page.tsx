@@ -409,11 +409,11 @@ function IPSecScreen({ hasWrite }: { hasWrite: boolean }) {
         {/* Header */}
         <div className="p-6 border-b bg-background">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0 flex-1 basis-48 flex items-center gap-4">
-              <div className="p-3 rounded-xl bg-primary/10">
+            <div className="min-w-0 flex-1 basis-48 wrap-anywhere flex items-center gap-4">
+              <div className="shrink-0 p-3 rounded-xl bg-primary/10">
                 <Shield className="h-8 w-8 text-primary" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <h1 className="text-2xl font-bold">{t("page.title")}</h1>
                 <p className="text-muted-foreground">{t("page.subtitle")}</p>
               </div>
@@ -459,9 +459,9 @@ function IPSecScreen({ hasWrite }: { hasWrite: boolean }) {
               <div className="p-6">
                 {/* Site-to-Site Tab */}
                 <TabsContent value="s2s" className="mt-0">
-                  <div className="flex items-center justify-between mb-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                     <h3 className="font-semibold">{t("page.s2s.title")}</h3>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <Button variant="outline" size="sm" onClick={refreshStatus} disabled={statusLoading}>
                         <RefreshCw className={cn("h-4 w-4 mr-1", statusLoading && "animate-spin")} /> {t("page.s2s.refreshStatus")}
                       </Button>

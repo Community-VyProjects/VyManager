@@ -293,12 +293,12 @@ function IPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
         {/* Header */}
         <div className="p-6 border-b bg-background">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0 flex-1 basis-48 flex items-center gap-4">
-              <div className="p-3 rounded-xl bg-primary/10">
+            <div className="min-w-0 flex-1 basis-48 wrap-anywhere flex items-center gap-4">
+              <div className="shrink-0 p-3 rounded-xl bg-primary/10">
                 <Wifi className="h-8 w-8 text-primary" />
               </div>
-              <div>
-                <div className="flex items-center gap-2">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
                   <h1 className="text-2xl font-bold">{t("title")}</h1>
                   {config.configured ? (
                     <Badge variant="secondary" className="bg-green-500/10 text-green-600">{t("configured")}</Badge>

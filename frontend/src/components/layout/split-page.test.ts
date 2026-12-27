@@ -7,8 +7,9 @@ import ts from "typescript";
 // A screen of side panels beside a content column is laid out by SplitPage and nothing else, so
 // no content column can grow past the window or shrink to nothing: what does not fit scrolls.
 // These tests read the source. They do not see a row that is too wide for its column (a toolbar
-// that does not wrap); that is found by opening the screen in a narrow window. A panel with no
-// border and no fixed track (a bare `w-80` beside a `flex-1`) is not told apart from a form row.
+// that does not wrap); that is found by opening the screen in a narrow window. Outside a
+// SplitPage, a panel with no border and no fixed track (a bare `w-80` beside a `flex-1`) is not
+// told apart from a form row.
 
 const SPLIT = "src/components/layout/SplitPage.tsx";
 const APP_LAYOUT = "src/components/layout/AppLayout.tsx";
@@ -54,7 +55,7 @@ function classes(tag: Tag): string[] {
   const words: string[] = [];
   const walk = (node: ts.Node) => {
     if (ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) {
-      words.push(...node.text.split(/\s+/).filter(Boolean));
+      words.push(...node.text.split(/\s+/).filter((word) => word && !forChildren(word)));
     }
     ts.forEachChild(node, walk);
   };
@@ -62,8 +63,11 @@ function classes(tag: Tag): string[] {
   return words;
 }
 
-/** A class name without its variants: `md:hover:w-80` is `w-80`. */
-const bare = (word: string) => word.slice(word.lastIndexOf(":") + 1).replace(/^!/, "");
+/** A class name without its variants and its important mark: `md:hover:w-80!` is `w-80`. */
+const bare = (word: string) => word.slice(word.lastIndexOf(":") + 1).replace(/^!|!$/g, "");
+
+/** A class that styles the element's children (`[&>button]:h-8`, `*:w-full`), not the element. */
+const forChildren = (word: string) => /^(\[&|\*{1,2}:)/.test(word) || /:(\[&|\*{1,2}:)/.test(word);
 
 /** The nearest element around a tag: the one it is a child of, or the one it is passed to as a prop. */
 function parentTag(tag: Tag): Tag | null {
@@ -127,22 +131,31 @@ const shared = (part: string) => classes(rootTag(SPLIT, part));
 // What a caller may not pass, because it would undo what the part is for.
 const SIDEWAYS_CLIP = /^overflow(-x)?-(hidden|clip|visible)$/;
 const WIDTH = /^(w|min-w|max-w|basis|size)-/;
+// The row is a single line of panels: no other direction, no second line, no other layout.
+const NOT_A_ROW = /^(flex-col|flex-col-reverse|flex-row-reverse|flex-wrap|flex-wrap-reverse|block|inline|inline-block|inline-flex|grid|inline-grid|hidden|contents)$/;
+// A box whose height is its place's, not its content's: a smallest height of zero, or an overflow that is not visible.
+const BOUNDED = /^(min-h-0|overflow(-y)?-(hidden|auto|scroll|clip))$/;
 const GROWS_OR_SHRINKS = /^(flex-(1|auto|initial|none|\[.*\])|grow(-.*)?|shrink(-.*)?|flex-shrink(-.*)?|flex-grow(-.*)?)$/;
 // A panel built by hand: a column with a border on its right; a box with a border on the side it
-// meets the content and a panel's width of its own; or a grid whose first track is a fixed width
-// of that size. Twelve rem is the line: a label column or a scrollbar is narrower, no side panel is.
-const PANEL_REM = 12;
+// meets the content and a panel's width of its own; or a grid whose first or last track is a fixed
+// width of that size. Fourteen rem is the line: a label column, a table cell or a scrollbar is
+// narrower, no side panel is (the narrowest is 16rem). A share of the row (`w-1/3`, `w-[30%]`) counts.
+const PANEL_REM = 14;
 function rem(length: string): number {
+  if (/^\d+\/\d+$/.test(length) || /^[\d.]+%$/.test(length)) return PANEL_REM;
   const [, amount, unit] = /^([\d.]+)(rem|px|em)?$/.exec(length) ?? [];
   if (amount === undefined) return 0;
   return unit === "px" ? Number(amount) / 16 : unit ? Number(amount) : Number(amount) / 4;
 }
-/** `w-80`, `w-[22rem]`: a width of its own, wide enough to be a panel. */
+/** `w-80`, `w-[22rem]`, `w-1/3`: a width of its own, wide enough to be a panel. */
 const panelWide = (word: string) => /^w-/.test(word) && rem(word.slice(2).replace(/^\[|\]$/g, "")) >= PANEL_REM;
-/** `grid-cols-[16rem_1fr]`: a first track of a fixed width, wide enough to be a panel. */
-const panelTrack = (word: string) => rem(/^grid-cols-\[([^_\]]+)_/.exec(word)?.[1] ?? "") >= PANEL_REM;
+/** `grid-cols-[16rem_1fr]`, `grid-cols-[1fr_320px]`: a first or last track of a fixed width, wide enough to be a panel. */
+function panelTrack(word: string): boolean {
+  const tracks = /^grid-cols-\[(.+)\]$/.exec(word)?.[1].split("_") ?? [];
+  return tracks.length > 1 && [tracks[0], tracks[tracks.length - 1]].some((track) => !track.endsWith("%") && rem(track) >= PANEL_REM);
+}
 // A tab strip wraps (ui/tabs.tsx); a height or a single line of its own puts the second row out of reach.
-const STRIP_UNDONE = /^(h-(\d|\[)|flex-nowrap|overflow(-x)?-(auto|scroll|hidden))/;
+const STRIP_UNDONE = /^(h-(\d|\[|full|screen)|max-h-|flex-nowrap|overflow(-x)?-(auto|scroll|hidden)|max-w-none|min-w-max|w-max)/;
 
 /** What is wrong with the panels of one source text. */
 function splitPageProblems(path: string, text?: string): string[] {
@@ -167,9 +180,16 @@ function splitPageProblems(path: string, text?: string): string[] {
       if (clip) problems.push(`${at(tag)}: SplitPage is given ${clip}, which cuts off what the row cannot fit`);
       const wide = words.find((word) => WIDTH.test(word));
       if (wide) problems.push(`${at(tag)}: SplitPage is given ${wide}; the row is as wide as its place and scrolls`);
+      const other = words.find((word) => NOT_A_ROW.test(word));
+      if (other) problems.push(`${at(tag)}: SplitPage is given ${other}; the panels sit side by side on one line`);
       const columns = all.filter((other) => nameOf(other) === "SplitPageContent" && rowOf(other) === tag);
       const places = new Set(columns.map(placeOf));
       if (places.size !== 1) problems.push(`${at(tag)}: SplitPage holds ${places.size} content columns, not one`);
+    }
+    // What sits directly in the row is a panel, the content column, or a component (a dialog, the
+    // toaster): a plain element there is a panel or a column built by hand.
+    if (/^[a-z]/.test(name) && rowOf(tag)) {
+      problems.push(`${at(tag)}: a plain <${name}> directly inside a SplitPage; use SplitPageSide or SplitPageContent`);
     }
     if (name === "SplitPageContent") {
       if (!rowOf(tag)) problems.push(`${at(tag)}: SplitPageContent is not directly inside a SplitPage`);
@@ -181,19 +201,18 @@ function splitPageProblems(path: string, text?: string): string[] {
       if (parentTag(tag) && !rowOf(tag)) problems.push(`${at(tag)}: SplitPageSide is not directly inside a SplitPage`);
       const undo = words.find((word) => GROWS_OR_SHRINKS.test(word) || /^(min-w|max-w|basis)-/.test(word));
       if (undo) problems.push(`${at(tag)}: SplitPageSide is given ${undo}; a side panel keeps the width it is given`);
-      if (!words.some((word) => /^w-/.test(word))) problems.push(`${at(tag)}: SplitPageSide is given no width`);
+      // A width of its own at every window width: `md:w-80` alone or `w-auto` leaves it as wide as its longest entry.
+      if (!classes(tag).some((word) => /^w-(\d|\[)/.test(word))) problems.push(`${at(tag)}: SplitPageSide is given no width`);
     }
-    // A list that fills a side panel scrolls inside it: without a smallest height of zero, on it and
-    // on every box between it and the panel that fills its place, it grows with its entries instead,
-    // past the bottom of the window.
+    // A list in a side panel scrolls inside it: it and every box between it and the panel take
+    // their height from their place. One that takes it from its content grows with the entries
+    // instead, past the bottom of the window.
     const around = ancestors(tag);
     const panel = around.findIndex((other) => nameOf(other) === "SplitPageSide");
-    if (name === "ScrollArea" && panel >= 0 && words.includes("flex-1")) {
-      const loose = [tag, ...around.slice(0, panel)].find((box) => {
-        const own = classes(box).map(bare);
-        return own.includes("flex-1") && !own.includes("min-h-0");
-      });
-      if (loose) problems.push(`${at(loose)}: a list that fills a side panel has a box with flex-1 and no min-h-0, so a long list cannot scroll`);
+    if (name === "ScrollArea" && panel >= 0) {
+      const fixed = words.some((word) => /^(h|max-h)-(\d|\[)/.test(word));
+      const loose = fixed ? undefined : [tag, ...around.slice(0, panel)].find((box) => !classes(box).map(bare).some((word) => BOUNDED.test(word)));
+      if (loose) problems.push(`${at(loose)}: a list in a side panel sits in a box that grows with it (no min-h-0), so a long list cannot scroll`);
     }
     if (name === "TabsList") {
       const undo = words.find((word) => STRIP_UNDONE.test(word));
@@ -209,7 +228,9 @@ describe("the shared side-panel layout", () => {
     // would undo it is looked for under every variant (`md:overflow-hidden`).
     const row = shared("SplitPage");
     assert.ok(row.includes("flex") && row.includes("overflow-x-auto"), "the row scrolls sideways");
+    assert.ok(row.includes("h-full"), "the row fills its place, which is what gives the panels their height");
     assert.deepEqual(row.filter((word) => SIDEWAYS_CLIP.test(bare(word))), [], "the row does not clip sideways");
+    assert.deepEqual(row.filter((word) => NOT_A_ROW.test(bare(word)) || WIDTH.test(bare(word))), [], "the row is one line, as wide as its place");
 
     const side = shared("SplitPageSide");
     assert.ok(side.includes("shrink-0"), "a side panel is not squeezed");
@@ -264,7 +285,7 @@ describe("the shared side-panel layout", () => {
     assert.deepEqual(report(`<div className="flex"><span className="border-r px-2">a</span><div className="h-full w-2.5 border-l">s</div><div className="grid grid-cols-[180px_1fr] gap-2">l</div><div className="grid grid-cols-[1fr_auto] gap-2">b</div><div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))]">c</div></div>`), []);
     one(fine.replace("overflow-y-hidden", "overflow-hidden"), /cuts off/);
     one(fine.replace("overflow-y-hidden", "overflow-x-hidden"), /cuts off/);
-    one(`<SplitPage><SplitPageSide className="w-80">a</SplitPageSide><div className="flex-1">b</div></SplitPage>`, /holds 0 content columns/);
+    one(`<SplitPage><SplitPageSide className="w-80">a</SplitPageSide><Detail /></SplitPage>`, /holds 0 content columns/);
     one(fine.replace("</SplitPage>", "<SplitPageContent>c</SplitPageContent></SplitPage>"), /holds 2 content columns/);
     one(fine.replace("overflow-y-hidden", "w-max overflow-y-hidden"), /is given w-max/);
     one(fine.replace(`"flex flex-col overflow-hidden"`, `"min-w-0 flex flex-col"`), /is given min-w-0/);
@@ -281,6 +302,30 @@ describe("the shared side-panel layout", () => {
     // A panel that is a component of its own, and a column written once per branch.
     assert.deepEqual(report(`<SplitPageSide className="w-64">a</SplitPageSide>`), []);
     assert.deepEqual(report(`<SplitPage><SplitPageSide className="w-80">a</SplitPageSide>{picked ? <SplitPageContent>b</SplitPageContent> : <SplitPageContent className="overflow-hidden">c</SplitPageContent>}</SplitPage>`), []);
+    // What sits directly in the row, and the row's own layout.
+    one(`<SplitPage><div className="w-80 shrink-0 flex flex-col bg-card">a</div><SplitPageContent>b</SplitPageContent></SplitPage>`, /plain <div> directly inside/);
+    assert.match(report(`<SplitPage><SplitPageSide className="w-80">a</SplitPageSide>{x ? <SplitPageContent>b</SplitPageContent> : <div className="flex-1 flex flex-col">c</div>}</SplitPage>`).join("; "), /plain <div> directly inside/);
+    assert.deepEqual(report(fine.replace("</SplitPage>", "<Toaster />{open && <Dialog><div>d</div></Dialog>}</SplitPage>")), []);
+    one(fine.replace("overflow-y-hidden", "flex-col md:flex-row"), /is given flex-col/);
+    one(fine.replace("overflow-y-hidden", "flex-wrap"), /is given flex-wrap/);
+    one(fine.replace("overflow-y-hidden", "overflow-hidden!"), /cuts off/);
+    one(fine.replace(`"w-80 bg-card"`, `"md:w-80 bg-card"`), /no width/);
+    one(fine.replace(`"w-80 bg-card"`, `"w-auto bg-card"`), /no width/);
+    // Panels in other spellings.
+    one(`<div className="flex h-full"><div className="w-1/3 border-r bg-card overflow-y-auto">a</div><div className="flex-1">b</div></div>`, /built by hand/);
+    one(`<div className="flex h-full"><div className="flex-1">b</div><div className="w-[30%] border-l">a</div></div>`, /built by hand/);
+    one(`<div className="grid lg:grid-cols-[1fr_320px] gap-5"><div>a</div><div>b</div></div>`, /built by hand/);
+    one(`<div className="grid grid-cols-[minmax(0,1fr)_20rem]"><div>a</div><div>b</div></div>`, /built by hand/);
+    assert.deepEqual(report(`<div className="grid grid-cols-[200px_1fr] gap-2"><span className="w-[200px] border-r">l</span><span>v</span></div>`), []);
+    // A list in a side panel, in every box around it.
+    one(fine.replace(">a</SplitPageSide>", `><div className="p-6 flex flex-col"><ScrollArea className="flex-1 min-h-0">a</ScrollArea></div></SplitPageSide>`), /cannot scroll/);
+    one(fine.replace(">a</SplitPageSide>", `><ScrollArea className="px-3">a</ScrollArea></SplitPageSide>`), /cannot scroll/);
+    assert.deepEqual(report(fine.replace(">a</SplitPageSide>", `><div className="flex-1 overflow-hidden"><ScrollArea className="h-full min-h-0">a</ScrollArea></div><ScrollArea className="h-40">b</ScrollArea></SplitPageSide>`)), []);
+    // A class for an element's children is not a class of the element.
+    assert.deepEqual(report(`<SplitPage><SplitPageSide className="w-80">a</SplitPageSide><SplitPageContent className="[&>div]:w-full">b</SplitPageContent></SplitPage>`), []);
+    assert.deepEqual(report(`<TabsList className="min-h-10 [&>button]:h-8 *:flex-none">a</TabsList>`), []);
+    one(`<TabsList className="w-max max-w-none">a</TabsList>`, /TabsList is given/);
+    one(`<TabsList className="h-full">a</TabsList>`, /TabsList is given h-full/);
     // A tab strip with a height or a single line of its own.
     one(`<TabsList className="bg-transparent h-12">a</TabsList>`, /TabsList is given h-12/);
     one(`<TabsList className="w-full justify-start overflow-x-auto">a</TabsList>`, /TabsList is given overflow-x-auto/);
@@ -298,10 +343,13 @@ describe("the shared pieces that hold wide content", () => {
     const strip = rootClasses(TABS, "TabsList");
     assert.ok(strip.includes("flex-wrap") && strip.includes("max-w-full") && strip.includes("h-auto"), strip.join(" "));
     assert.deepEqual(strip.filter((word) => STRIP_UNDONE.test(bare(word))), [], "the strip has no fixed height to spill out of, at any width");
+    assert.deepEqual(strip.filter((word) => /^max-w-/.test(bare(word)) && word !== "max-w-full"), [], "nor a wider limit at some width");
   });
 
   it("scrolls a table inside its own box", () => {
-    assert.ok(rootClasses(TABLE, "Table").includes("overflow-x-auto"));
+    const box = rootClasses(TABLE, "Table");
+    assert.ok(box.includes("overflow-x-auto"));
+    assert.deepEqual(box.filter((word) => SIDEWAYS_CLIP.test(bare(word))), [], "at every width");
   });
 
   it("gives a scroll area a sideways scrollbar as well", () => {
@@ -318,5 +366,11 @@ describe("the shared pieces that hold wide content", () => {
     );
     assert.ok(sideways.length >= 1, "a horizontal ScrollBar is rendered");
     assert.ok(bars.length > sideways.length, "and the vertical one still is");
+    // Radix lays the children out in a table box, which grows with them: as a block, text that
+    // should end in an ellipsis does, and a side list is not widened by one long name.
+    const viewport = tags(component(SCROLL_AREA, "ScrollArea")).find((tag) => nameOf(tag) === "ScrollAreaPrimitive.Viewport");
+    assert.ok(viewport, "the viewport is rendered");
+    const attribute = viewport.attributes.properties.find((property) => ts.isJsxAttribute(property) && property.name.getText() === "className");
+    assert.match(attribute?.getText() ?? "", /(^|[\s"])\[&>div\]:block!/, "the box around the children is a block");
   });
 });

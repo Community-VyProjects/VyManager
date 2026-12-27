@@ -389,9 +389,9 @@ export function PolicyListContent({ kind }: { kind: PolicyListKind }) {
             <>
               <div className="p-6 pb-4 border-b border-border">
                 <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-                  <div className="min-w-0 flex-1 basis-48">
+                  <div className="min-w-0 flex-1 basis-48 wrap-anywhere">
                     <div className="flex flex-wrap items-center gap-3">
-                      <h2 className="text-2xl font-bold text-foreground font-mono min-w-0 break-words">{selectedListData.name}</h2>
+                      <h2 className="text-2xl font-bold text-foreground font-mono min-w-0">{selectedListData.name}</h2>
                       {hasWrite && (
                         <Button
                           variant="ghost"

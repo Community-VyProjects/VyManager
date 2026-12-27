@@ -20,7 +20,7 @@ export function NATReorderBanner({ changesCount, onSave, onCancel, saving, error
   const t = useTranslations("nat");
   const tc = useTranslations("common");
   return (
-    <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 max-w-[calc(100vw-2rem)] animate-in slide-in-from-bottom duration-300">
+    <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 w-max max-w-[calc(100vw-2rem)] animate-in slide-in-from-bottom duration-300">
       <Card className="shadow-lg border-2 border-primary bg-card">
         <div className="flex flex-wrap items-center gap-x-8 gap-y-3 px-6 py-4">
           <div className="flex items-center gap-3">

@@ -817,12 +817,12 @@ export default function SitesPage() {
               {/* Header */}
               <div className="p-6 pb-4 border-b border-border">
                 <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
-                  <div className="min-w-0 flex-1 basis-48">
-                    <h1 className="text-2xl font-bold text-foreground break-words">
+                  <div className="min-w-0 flex-1 basis-48 wrap-anywhere">
+                    <h1 className="text-2xl font-bold text-foreground">
                       {selectedSite.name}
                     </h1>
                     {selectedSite.description && (
-                      <p className="text-sm text-muted-foreground mt-2 break-words">
+                      <p className="text-sm text-muted-foreground mt-2">
                         {selectedSite.description}
                       </p>
                     )}

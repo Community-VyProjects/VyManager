@@ -683,18 +683,18 @@ export function DHCPv6ServerContent() {
           <>
             <div className="border-b border-border bg-card/50 px-6 py-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="min-w-0 flex-1 basis-48">
+                <div className="min-w-0 flex-1 basis-48 wrap-anywhere">
                   <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground mb-1">
                     <span>{t("content.title")}</span>
                     <ChevronRight className="h-4 w-4" />
-                    <span className="min-w-0 break-words text-foreground font-medium">{currentNetwork.name}</span>
+                    <span className="min-w-0 text-foreground font-medium">{currentNetwork.name}</span>
                     {currentNetwork.disabled && (
                       <Badge variant="outline" className="bg-red-500/10 text-red-500 border-red-500/20">
                         {tc("disabled")}
                       </Badge>
                     )}
                   </div>
-                  <h2 className="text-2xl font-bold break-words">{currentNetwork.name}</h2>
+                  <h2 className="text-2xl font-bold">{currentNetwork.name}</h2>
                   {currentNetwork.description && (
                     <p className="text-sm text-muted-foreground mt-0.5">{currentNetwork.description}</p>
                   )}

@@ -585,11 +585,11 @@ export function DHCPServerContent() {
               {/* Network Header */}
               <div className="border-b border-border bg-card/50 px-6 py-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="min-w-0 flex-1 basis-48">
+                  <div className="min-w-0 flex-1 basis-48 wrap-anywhere">
                     <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground mb-1">
                       <span>DHCP</span>
                       <ChevronRight className="h-4 w-4" />
-                      <span className="min-w-0 break-words text-foreground font-medium">{currentNetwork.name}</span>
+                      <span className="min-w-0 text-foreground font-medium">{currentNetwork.name}</span>
                       {currentNetwork.authoritative && (
                         <Badge variant="outline" className="ml-2 bg-blue-500/5 border-blue-500/20 text-blue-500">
                           {t("page.authoritative")}
@@ -601,15 +601,15 @@ export function DHCPServerContent() {
                         </Badge>
                       )}
                     </div>
-                    <h2 className="text-2xl font-bold text-foreground break-words">{currentNetwork.name}</h2>
+                    <h2 className="text-2xl font-bold text-foreground">{currentNetwork.name}</h2>
                     {currentNetwork.domain_name && (
-                      <div className="flex items-center gap-1.5 mt-1 text-sm text-muted-foreground">
+                      <div className="flex flex-wrap items-center gap-1.5 mt-1 text-sm text-muted-foreground">
                         <Globe className="h-3.5 w-3.5" />
                         {currentNetwork.domain_name}
                       </div>
                     )}
                     {currentNetwork.description && (
-                      <div className="flex items-center gap-1.5 mt-1 text-sm text-muted-foreground">
+                      <div className="flex flex-wrap items-center gap-1.5 mt-1 text-sm text-muted-foreground">
                         {currentNetwork.description}
                       </div>
                     )}
@@ -669,7 +669,7 @@ export function DHCPServerContent() {
                   <div className="p-6 h-full flex flex-col">
                     {/* Search and Add Button */}
                     <div className="flex flex-wrap items-center gap-4 mb-4">
-                      <div className="relative flex-1 max-w-md">
+                      <div className="relative flex-1 basis-48 max-w-md">
                         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                         <Input
                           placeholder={t("page.searchSubnets")}
@@ -1020,7 +1020,7 @@ export function DHCPServerContent() {
                   <div className="p-6 h-full flex flex-col">
                     {/* Search and Filters */}
                     <div className="flex flex-wrap items-center gap-4 mb-4">
-                      <div className="relative flex-1 max-w-md">
+                      <div className="relative flex-1 basis-48 max-w-md">
                         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                         <Input
                           placeholder={t("page.searchMappings")}
@@ -1175,7 +1175,7 @@ export function DHCPServerContent() {
                   <div className="p-6 h-full flex flex-col">
                     {/* Search and Filters */}
                     <div className="flex flex-wrap items-center gap-4 mb-4">
-                      <div className="relative flex-1 max-w-md">
+                      <div className="relative flex-1 basis-48 max-w-md">
                         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                         <Input
                           placeholder={t("page.searchLeases")}

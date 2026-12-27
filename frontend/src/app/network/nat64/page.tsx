@@ -313,9 +313,9 @@ function NAT64Screen({ hasWrite }: { hasWrite: boolean }) {
             <div className="flex-1 flex flex-col">
               {/* Rule Header */}
               <div className="p-6 pb-4 border-b border-border">
-                <div className="flex items-start justify-between mb-4">
-                  <div>
-                    <div className="flex items-center gap-3 mb-2">
+                <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
+                  <div className="min-w-0 flex-1 basis-48 wrap-anywhere">
+                    <div className="flex flex-wrap items-center gap-3 mb-2">
                       <h1 className="text-2xl font-bold text-foreground">
                         {t("page.ruleTitle", { number: String(selectedRule.rule_number) })}
                       </h1>
@@ -335,7 +335,7 @@ function NAT64Screen({ hasWrite }: { hasWrite: boolean }) {
                     )}
                   </div>
                   {hasWrite && (
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <Button
                         variant="outline"
                         size="sm"

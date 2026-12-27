@@ -447,9 +447,9 @@ function RouteScreen({ hasWrite }: { hasWrite: boolean }) {
             <>
               <div className="p-6 pb-4 border-b border-border">
                 <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-                  <div className="min-w-0 flex-1 basis-48">
+                  <div className="min-w-0 flex-1 basis-48 wrap-anywhere">
                     <div className="flex flex-wrap items-center gap-3">
-                      <h2 className="text-2xl font-bold text-foreground font-mono min-w-0 break-words">{selectedListData.name}</h2>
+                      <h2 className="text-2xl font-bold text-foreground font-mono min-w-0">{selectedListData.name}</h2>
                       {hasWrite && (
                         <Button
                           variant="ghost"
@@ -496,7 +496,7 @@ function RouteScreen({ hasWrite }: { hasWrite: boolean }) {
               <div className="px-6 pt-4 pb-2">
                 <Card className="border-2 border-dashed">
                   <CardContent className="p-4">
-                    <div className="flex items-center justify-between mb-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
                       <div className="flex items-center gap-2">
                         <Network className="h-4 w-4 text-muted-foreground" />
                         <h3 className="font-semibold text-sm">{t("page.appliedInterfaces")}</h3>
