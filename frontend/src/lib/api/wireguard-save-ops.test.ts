@@ -1126,6 +1126,14 @@ PersistentKeepalive = 25`;
     assert.equal(parsed.peers[0].endpoint_address, "2001:db8::1");
     assert.equal(parsed.peers[0].endpoint_port, undefined);
   });
+
+  it("drops inline comments, as wg(8) does", () => {
+    const commented = conf
+      .split("\n")
+      .map((line) => (line ? `${line} # note` : line))
+      .join("\n");
+    assert.deepEqual(parseWireGuardConfig(commented), parseWireGuardConfig(conf));
+  });
 });
 
 describe("client config and quick setup", () => {

@@ -632,8 +632,9 @@ export function parseWireGuardConfig(source: string): ParsedConfig {
   let peer: ParsedPeer | null = null;
 
   for (const raw of source.split("\n")) {
-    const line = raw.trim();
-    if (!line || line.startsWith("#")) continue;
+    // As wg(8) does, drop a comment anywhere on the line.
+    const line = raw.split("#")[0].trim();
+    if (!line) continue;
     if (/^\[Interface\]/i.test(line)) {
       section = "Interface";
       peer = null;
