@@ -30,6 +30,7 @@
   "largeCommunityList": "大型团体列表",
   "loadBalancing": "负载均衡",
   "localRoute": "本地路由",
+  "mdns": "mDNS",
   "monitoring": "监控",
   "multicast": "组播",
   "ndpProxy": "NDP 代理",

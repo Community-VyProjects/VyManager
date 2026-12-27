@@ -163,6 +163,7 @@
     "HTTPS": "HTTPS",
     "IPOE_SERVER": "IPoE 服务器",
     "LLDP": "LLDP",
+    "MDNS": "mDNS",
     "NDP_PROXY": "NDP 代理",
     "NTP": "NTP",
     "ROUTER_ADVERT": "路由器通告",

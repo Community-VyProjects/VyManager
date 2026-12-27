@@ -143,6 +143,7 @@ export enum FeatureGroup {
   HTTPS = "HTTPS",
   IPOE_SERVER = "IPOE_SERVER",
   LLDP = "LLDP",
+  MDNS = "MDNS",
   NDP_PROXY = "NDP_PROXY",
   NTP = "NTP",
   ROUTER_ADVERT = "ROUTER_ADVERT",
