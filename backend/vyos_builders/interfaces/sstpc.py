@@ -5,7 +5,7 @@ Provides all SSTPC interface batch operations.
 SSTPC tunnels PPP over HTTPS to a remote SSTP server, enabling VPN
 connectivity through restrictive firewalls that only allow HTTPS traffic.
 
-No version differences exist between VyOS 1.4 and 1.5 for SSTPC.
+The SSTPC command tree is the same on VyOS 1.4 and 1.5.
 """
 
 from typing import List, Dict, Any
@@ -15,11 +15,6 @@ from vyos_builders.base import BatchBuilder
 
 class SstpcInterfaceBuilderMixin(BatchBuilder):
     """Complete batch builder for SSTPC interface operations."""
-
-    _INTERNAL_BUILDER_METHODS = frozenset({
-        "add_set", "add_delete", "add_multiple_sets", "clear",
-        "get_operations", "operation_count", "is_empty", "get_capabilities",
-    })
 
     def __init__(self, version: str):
         super().__init__(version)
@@ -49,13 +44,8 @@ class SstpcInterfaceBuilderMixin(BatchBuilder):
     # ========================================================================
 
     def get_capabilities(self) -> Dict[str, Any]:
-        is_v15 = "1.5" in self.version or "latest" in self.version
         return {
             "version": self.version,
-            "version_info": {
-                "is_1_4": not is_v15,
-                "is_1_5": is_v15,
-            },
             "features": {
                 "description": {"supported": True, "description": "Interface description"},
                 "disable": {"supported": True, "description": "Administratively disable interface"},

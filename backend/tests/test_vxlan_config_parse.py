@@ -1,6 +1,6 @@
 """VXLAN GET /config parse lives on the mapper (issue #966)."""
 
-from vyos_mappers.vxlan.vxlan_versions import get_vxlan_mapper
+from vyos_mappers.interfaces.vxlan_versions import get_vxlan_mapper
 
 
 def _tree():
@@ -133,15 +133,15 @@ def test_get_config_returns_mapper_parse(monkeypatch):
         def get_full_config(self, refresh=False):
             return tree
 
-    monkeypatch.setattr("routers.vxlan.vxlan.require_read_permission", allow)
+    monkeypatch.setattr("routers.interfaces.vxlan.require_read_permission", allow)
     monkeypatch.setattr(
-        "routers.vxlan.vxlan.get_session_vyos_service",
+        "routers.interfaces.vxlan.get_session_vyos_service",
         lambda _req: FakeService(),
     )
 
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
-    from routers.vxlan.vxlan import router
+    from routers.interfaces.vxlan import router
 
     app = FastAPI()
     app.include_router(router)

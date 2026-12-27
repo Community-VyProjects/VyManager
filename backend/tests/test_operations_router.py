@@ -201,7 +201,7 @@ def test_vocabulary_leaves_out_a_builders_internal_methods(monkeypatch):
 
 def test_every_interface_batch_router_is_discoverable():
     routers = _interface_batch_routers()
-    assert len(routers) >= 19
+    assert len(routers) >= 20
     assert {slug: builder.__name__ for slug, builder in _INTERFACE_BUILDERS.items()} == routers
     features = asyncio.run(list_discoverable_features(cast(Request, None)))["features"]
     assert set(routers) <= set(features)
@@ -222,7 +222,7 @@ def test_subject_fields_are_the_fields_the_handlers_bind():
     scanned, unread = _single_subject_routers()
     assert scanned["vpn/l2tp"] == "item_name" and scanned["failover"] == "destination"
     registered = {slug: field for slug, field in scanned.items() if slug in _BUILDER_REGISTRY}
-    assert len(registered) >= 11
+    assert len(registered) >= 10
     # A registered router whose item the scan cannot read is pinned by hand, and only those are.
     assert {slug for slug in unread if slug in _BUILDER_REGISTRY} == set(PINNED_SUBJECTS)
     assert _SUBJECT_FIELDS == {

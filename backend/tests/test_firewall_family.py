@@ -8,7 +8,7 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
-from batch_dispatch import INTERNAL_BUILDER_METHODS
+from batch_dispatch import internal_builder_methods
 from routers.firewall.family import build_router
 from vyos_builders.firewall.family_batch_builder import FirewallFamilyBatchBuilder
 from vyos_mappers.firewall.family_versions import get_firewall_family_mapper
@@ -194,7 +194,7 @@ def test_empty_batch_is_500(firewall):
 def test_every_batch_op_binds_by_name():
     bound = {"chain", "chain_name", "rule_number", "value", "is_custom"}
     builder = FirewallFamilyBatchBuilder("1.5")
-    internal = INTERNAL_BUILDER_METHODS | builder._INTERNAL_BUILDER_METHODS
+    internal = internal_builder_methods(builder)
     ops = [
         (name, method) for name, method in inspect.getmembers(builder, callable)
         if not name.startswith("_") and name not in internal

@@ -8,7 +8,6 @@ import {
   ENCAPLIMIT_RANGE,
   ERSPAN_HW_ID_RANGE,
   ERSPAN_INDEX_RANGE,
-  FLOWLABEL_BOUNDS,
   HOPLIMIT_RANGE,
   KEY_RANGE,
   MTU_RANGE,
@@ -31,7 +30,7 @@ import {
 } from "./tunnel-save-ops";
 import { CUSTOM_UNTYPED } from "../keyword-value-mode";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
-import { FLOWLABEL_INHERIT } from "../validators/flowlabel";
+import { FLOWLABEL_BOUNDS, FLOWLABEL_INHERIT } from "../validators/flowlabel";
 import { tunnelService, type TunnelBatchOperation, type TunnelCapabilities, type TunnelInterface } from "./tunnel";
 import { apiClient } from "./client";
 import { caughtMessage } from "../api-error";

@@ -1,4 +1,4 @@
-"""Bonding, bridge, GENEVE, input, L2TPv3, loopback, MACsec, OpenVPN, PPPoE, pseudo-ethernet, SSTPC, tunnel, virtual-ethernet, VTI, wireless and WWAN routers: registry mapper, 400 passthrough, batch off the loop.
+"""Bonding, bridge, GENEVE, input, L2TPv3, loopback, MACsec, OpenVPN, PPPoE, pseudo-ethernet, SSTPC, tunnel, virtual-ethernet, VTI, VXLAN, wireless and WWAN routers: registry mapper, 400 passthrough, batch off the loop.
 
 GET /config loads the mapper from ``CommandMapperRegistry`` for 1.4 and for
 the rolling 1.5 string. A stub service records what the handlers send; the app
@@ -7,6 +7,7 @@ middleware records the event-loop thread so a device call made on it is caught.
 
 import ast
 import importlib
+import inspect
 import re
 import threading
 from pathlib import Path
@@ -31,6 +32,7 @@ from vyos_builders.interfaces.sstpc import SstpcInterfaceBuilderMixin
 from vyos_builders.interfaces.tunnel import TunnelInterfaceBuilderMixin
 from vyos_builders.interfaces.virtual_ethernet import VirtualEthernetInterfaceBuilderMixin
 from vyos_builders.interfaces.vti import VtiInterfaceBuilderMixin
+from vyos_builders.interfaces.vxlan import VxlanInterfaceBuilderMixin
 from vyos_builders.interfaces.wireless import WirelessInterfaceBatchBuilder
 from vyos_builders.interfaces.wwan import WwanInterfaceBatchBuilder
 from vyos_mappers import CommandMapperRegistry
@@ -78,6 +80,8 @@ ROUTERS = [
      VirtualEthernetInterfaceBuilderMixin, "VIRTUAL_ETHERNET"),
     ("vti", "/vyos/vti", "vti", "vti0",
      VtiInterfaceBuilderMixin, "VTI"),
+    ("vxlan", "/vyos/vxlan", "vxlan", "vxlan0",
+     VxlanInterfaceBuilderMixin, "VXLAN"),
     ("wireless", "/vyos/wireless", "wireless", "wlan0",
      WirelessInterfaceBatchBuilder, "WIRELESS"),
     ("wwan", "/vyos/wwan", "wwan", "wwan0",
@@ -1831,3 +1835,34 @@ def test_macsec_and_sstpc_mappers_keep_only_the_delegating_parse(module, mapper_
     parse_source = (BACKEND / "vyos_mappers" / "interfaces" / f"{module}_config_parse.py").read_text()
     assert "from .ethernet_config_parse import" in parse_source
     assert 'MASKED_SECRET = "***"' not in parse_source
+
+
+# Kept outside the interface packages on purpose: the WireGuard slice (its page is under VPN).
+OUTSIDE_INTERFACE_PACKAGES = {"wireguard"}
+
+
+@pytest.mark.parametrize("version", ["1.4.3", ROLLING])
+def test_every_interface_type_mapper_lives_in_the_interface_package(version):
+    """A registered mapper whose paths start at ``interfaces <type>`` is in ``vyos_mappers/interfaces``."""
+    outside = set()
+    for key, mapper in CommandMapperRegistry.get_all_mappers(version).items():
+        base = getattr(mapper, "_base", None)
+        if type(mapper).__module__.startswith("vyos_mappers.interfaces.") or not callable(base):
+            continue
+        required = [p for p in inspect.signature(base).parameters.values() if p.default is inspect.Parameter.empty]
+        if base(*["x"] * len(required))[:1] == ["interfaces"]:
+            outside.add(key)
+    assert outside <= OUTSIDE_INTERFACE_PACKAGES
+
+
+@pytest.mark.parametrize("version", ["1.4.3", ROLLING])
+def test_no_interface_capabilities_carry_version_flags(monkeypatch, commit, version):
+    """The screens read feature flags, never a version split made from the version string."""
+    commit["version"] = version
+    for row in ROUTERS:
+        app, _state = _client(monkeypatch, commit, row)
+        with TestClient(app) as http:
+            resp = http.get(f"{row[1]}/capabilities")
+        assert resp.status_code == 200, resp.text
+        assert "version_info" not in resp.json(), row[0]
+        assert resp.json()["version"] == version

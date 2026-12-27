@@ -21,7 +21,7 @@ import { inRange, type NumberRange } from "@/lib/validators/number-range";
 import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "@/lib/validators/ipv6-min-mtu";
 import { adjustMssProblem } from "@/lib/validators/adjust-mss";
 import { utf8Length } from "@/lib/validators/utf8-length";
-import { FLOWLABEL_INHERIT, isFlowlabel } from "@/lib/validators/flowlabel";
+import { FLOWLABEL_BOUNDS, FLOWLABEL_INHERIT, isFlowlabel } from "@/lib/validators/flowlabel";
 import { withPendingValue } from "../multi-value-pending";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import { canonicalPrefix, isIPAddress } from "@/lib/validators/ip-address";
@@ -53,8 +53,7 @@ export const NO_PMTU_DISCOVERY_TTL = "0";
 const INTERFACE_NAME_RE = /^tun[0-9]+$/;
 /** The lab `parameters ipv6 tclass` regex (`inherit` and `0x100` are refused). */
 const TCLASS_RE = /^(0x)?0?[0-9A-Fa-f]{1,2}$/;
-/** The hex bounds the flow label and traffic class messages name. */
-export const FLOWLABEL_BOUNDS = { min: "0x0", max: "0xfffff" };
+/** The hex bounds the traffic class message names. */
 export const TCLASS_BOUNDS = { min: "0x0", max: "0xff" };
 
 // ============================================================================

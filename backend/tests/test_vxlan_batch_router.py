@@ -1,9 +1,9 @@
 """VXLAN routes driven through the handlers with a stub service.
 
-execute_batch and get_full_config run through run_in_threadpool (locked in
-test_batch_off_event_loop.py). These tests check the emitted ops and the
-400/422/500 paths of POST /batch, and that every route passes a session
-lookup's HTTPException through.
+The batch goes through the shared ``run_interface_batch``, off the event loop
+(locked in test_batch_off_event_loop.py). These tests check the emitted ops
+and the 400/500 paths of POST /batch for the VXLAN ops, and that every route
+passes a session lookup's HTTPException through.
 """
 
 import inspect
@@ -13,9 +13,9 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
-from vyos_builders.vxlan import VxlanBatchBuilder
+from vyos_builders.interfaces.vxlan import VxlanInterfaceBuilderMixin
 
-MODULE = "routers.vxlan.vxlan"
+MODULE = "routers.interfaces.vxlan"
 ROLLING = "2026.09.23-0027-rolling"
 BASE = ["interfaces", "vxlan", "vxlan0"]
 
@@ -72,7 +72,7 @@ def client_14(monkeypatch, commit):
 def _batch(test_client, operations, name="vxlan0"):
     return test_client.post(
         "/vyos/vxlan/batch",
-        json={"interface_name": name, "operations": operations},
+        json={"interface": name, "operations": operations},
     )
 
 
@@ -111,25 +111,25 @@ def test_config_returns_parsed_interfaces(monkeypatch):
     assert iface["vlan_to_vni"] == [{"vlan_id": "10", "vni": "1010", "description": "ten"}]
 
 
-def test_batch_binds_the_interface_name_and_splits_the_value(client):
+def test_batch_binds_the_interface_and_splits_the_value(client):
     test_client, executed = client
     resp = _batch(test_client, [
         {"op": "set_interface"},
         {"op": "set_vni", "value": "100"},
-        {"op": "set_description", "value": "edge, core|dc"},
+        {"op": "set_interface_description", "value": "edge, core|dc"},
         {"op": "set_remote", "value": "192.0.2.10"},
         {"op": "delete_remote", "value": "192.0.2.11"},
         {"op": "set_vlan_to_vni", "value": "10"},
-        {"op": "set_vlan_to_vni_vni", "value": "10|1010"},
-        {"op": "set_vlan_to_vni_description", "value": "10|ten: a|b"},
+        {"op": "set_vlan_to_vni_vni", "value": "10:1010"},
+        {"op": "set_vlan_to_vni_description", "value": "10:ten: a|b"},
         {"op": "delete_vlan_to_vni_description", "value": "20"},
         {"op": "set_ipv6_address_interface_identifier", "value": "::1:2"},
-        {"op": "delete_mtu"},
+        {"op": "delete_interface_mtu"},
     ])
     assert resp.status_code == 200, resp.text
     assert resp.json() == {
         "success": True,
-        "data": {"message": "VXLAN configuration updated"},
+        "data": None,
         "error": None,
     }
     assert executed == [[
@@ -147,9 +147,9 @@ def test_batch_binds_the_interface_name_and_splits_the_value(client):
     ]]
 
 
-def test_builder_ops_take_the_name_first():
-    """The handler binds interface_name to the first parameter, the value to the rest."""
-    builder = VxlanBatchBuilder(version=ROLLING)
+def test_builder_ops_take_the_interface_first():
+    """The handler binds ``interface`` to the first parameter, the value to the rest."""
+    builder = VxlanInterfaceBuilderMixin(version=ROLLING)
     ops = [
         (name, member)
         for name, member in inspect.getmembers(builder, inspect.ismethod)
@@ -158,26 +158,26 @@ def test_builder_ops_take_the_name_first():
     assert ops
     for name, method in ops:
         params = list(inspect.signature(method).parameters)
-        assert params[0] == "name", name
+        assert params[0] == "interface", name
         assert len(params) in (1, 2, 3), name
         if len(params) == 3:
             assert params[1] == "vlan_id", name
 
 
-@pytest.mark.parametrize("op", ["set_interface", "delete_interface", "delete_mtu", "delete_all_remotes"])
+@pytest.mark.parametrize("op", ["set_interface", "delete_interface", "delete_interface_mtu", "delete_remote_all"])
 def test_batch_value_on_name_only_op_is_400(client, op):
     """A dropped value would run the wider op (delete the interface, not one leaf)."""
     test_client, executed = client
     resp = _batch(test_client, [{"op": op, "value": "x"}])
     assert resp.status_code == 400, resp.text
-    assert resp.json()["detail"] == f"Operation {op} takes no value"
+    assert resp.json()["detail"] == f"Operation '{op}' takes no value"
     assert executed == []
 
 
 @pytest.mark.parametrize("operation", [
     {"op": "set_vni"},
     {"op": "set_vni", "value": None},
-    {"op": "set_mtu", "value": ""},
+    {"op": "set_interface_mtu", "value": ""},
     {"op": "delete_remote", "value": "  "},
     {"op": "delete_vlan_to_vni"},
     {"op": "set_vlan_to_vni_vni", "value": ""},
@@ -187,21 +187,21 @@ def test_batch_missing_value_is_400(client, operation):
     test_client, executed = client
     resp = _batch(test_client, [{"op": "set_interface"}, operation])
     assert resp.status_code == 400, resp.text
-    assert resp.json()["detail"] == f"Operation {operation['op']} requires a value"
+    assert resp.json()["detail"] == f"Operation '{operation['op']}' requires a value"
     assert executed == []
 
 
 @pytest.mark.parametrize("operation", [
     {"op": "set_vlan_to_vni_vni", "value": "10"},
-    {"op": "set_vlan_to_vni_vni", "value": "10|"},
-    {"op": "set_vlan_to_vni_vni", "value": "|1010"},
-    {"op": "set_vlan_to_vni_description", "value": "10| "},
+    {"op": "set_vlan_to_vni_vni", "value": "10:"},
+    {"op": "set_vlan_to_vni_vni", "value": ":1010"},
+    {"op": "set_vlan_to_vni_description", "value": "10: "},
 ])
 def test_batch_short_two_part_value_is_400(client, operation):
     test_client, executed = client
     resp = _batch(test_client, [operation])
     assert resp.status_code == 400, resp.text
-    assert resp.json()["detail"] == f"Operation {operation['op']} requires 2 values"
+    assert resp.json()["detail"] == f"Operation '{operation['op']}' requires value in 'param1:param2' format"
     assert executed == []
 
 
@@ -222,16 +222,17 @@ def test_batch_internal_op_is_400(client, op):
     assert executed == []
 
 
-@pytest.mark.parametrize("name", ["", "  "])
-def test_batch_rejects_blank_interface_name(client, name):
+@pytest.mark.parametrize("name", ["", "  ", "vxlan", "vxlan0 ", "vxlan0\n", "VXLAN0", "eth0", "vppvxlan0"])
+def test_batch_rejects_a_name_outside_the_lab_regex(client, name):
     test_client, executed = client
     resp = _batch(test_client, [{"op": "set_interface"}], name=name)
-    assert resp.status_code == 422, resp.text
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "Invalid interface name"
     assert executed == []
 
 
 @pytest.mark.parametrize("operation, node", [
-    ({"op": "set_vlan_to_vni_description", "value": "10|ten"}, "vlan_to_vni_description"),
+    ({"op": "set_vlan_to_vni_description", "value": "10:ten"}, "vlan_to_vni_description"),
     ({"op": "delete_vlan_to_vni_description", "value": "10"}, "vlan_to_vni_description"),
     ({"op": "set_ipv6_address_interface_identifier", "value": "::1:2"}, "ipv6_address_interface_identifier"),
     ({"op": "delete_ipv6_address_interface_identifier"}, "ipv6_address_interface_identifier"),
@@ -248,14 +249,13 @@ def test_batch_1_5_only_op_on_1_4_is_400(client_14, operation, node):
 
 def test_batch_shared_ops_commit_on_1_4(client_14):
     test_client, executed = client_14
-    resp = _batch(test_client, [{"op": "set_vlan_to_vni_vni", "value": "10|1010"}])
+    resp = _batch(test_client, [{"op": "set_vlan_to_vni_vni", "value": "10:1010"}])
     assert resp.status_code == 200, resp.text
     assert executed == [[("set", BASE + ["vlan-to-vni", "10", "vni", "1010"])]]
 
 
-@pytest.mark.parametrize("status, error", [(400, "Commit failed"), (200, "Commit failed")])
-def test_batch_failed_commit_is_not_a_success(client, commit, status, error):
-    commit.update(status=status, error=error)
+def test_batch_failed_commit_is_not_a_success(client, commit):
+    commit.update(status=400, error="Commit failed")
     test_client, executed = client
     resp = _batch(test_client, [{"op": "set_vni", "value": "100"}])
     assert resp.status_code == 200, resp.text
@@ -263,15 +263,12 @@ def test_batch_failed_commit_is_not_a_success(client, commit, status, error):
     assert len(executed) == 1
 
 
-def test_batch_empty_returns_success_without_the_device(client):
+def test_batch_empty_is_500_like_the_other_interface_types(client):
+    """The client never posts an empty batch; execute_batch refuses one."""
     test_client, executed = client
     resp = _batch(test_client, [])
-    assert resp.status_code == 200, resp.text
-    assert resp.json() == {
-        "success": True,
-        "data": {"message": "No operations to execute"},
-        "error": None,
-    }
+    assert resp.status_code == 500, resp.text
+    assert resp.json()["detail"] == "Internal server error"
     assert executed == []
 
 
@@ -285,7 +282,7 @@ def test_batch_execute_value_error_is_500(client, commit):
     assert executed == []
 
 
-def test_operations_vocabulary_binds_the_interface_name():
+def test_operations_vocabulary_binds_the_interface():
     """GET /vyos/operations/vxlan names the subject field and keeps the vlan ops."""
     import asyncio
     from typing import cast
@@ -295,10 +292,10 @@ def test_operations_vocabulary_binds_the_interface_name():
     from routers.operations.operations import get_feature_operations
 
     body = asyncio.run(get_feature_operations("vxlan", cast(Request, None)))
-    assert body["subject_field"] == "interface_name"
+    assert body["subject_field"] == "interface"
     ops = {row["op"]: row for row in body["operations"]}
     assert ops["set_vlan_to_vni_vni"]["arg_count"] == 3
-    assert ops["set_vlan_to_vni_vni"]["args"] == ["name", "vlan_id", "vni"]
+    assert ops["set_vlan_to_vni_vni"]["args"] == ["interface", "vlan_id", "vni"]
     assert ops["set_vlan_to_vni_description"]["arg_count"] == 3
     assert ops["delete_vlan_to_vni_description"]["arg_count"] == 2
     assert ops["set_interface"]["arg_count"] == 1
@@ -307,7 +304,7 @@ def test_operations_vocabulary_binds_the_interface_name():
 @pytest.mark.parametrize("method, path, body", [
     ("get", "/vyos/vxlan/capabilities", None),
     ("get", "/vyos/vxlan/config", None),
-    ("post", "/vyos/vxlan/batch", {"interface_name": "vxlan0", "operations": [{"op": "set_interface"}]}),
+    ("post", "/vyos/vxlan/batch", {"interface": "vxlan0", "operations": [{"op": "set_interface"}]}),
 ])
 def test_routes_pass_session_http_exception_through(monkeypatch, method, path, body):
     vxlan_client(monkeypatch, ROLLING)
