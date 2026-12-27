@@ -27,15 +27,17 @@ INTERNAL_BUILDER_METHODS: FrozenSet[str] = frozenset({
 })
 
 
+def internal_builder_methods(builder: Any) -> FrozenSet[str]:
+    """Names a builder (class or instance) exposes that are never batch ops."""
+    extra = getattr(builder, "_INTERNAL_BUILDER_METHODS", None)
+    return INTERNAL_BUILDER_METHODS | frozenset(extra) if extra else INTERNAL_BUILDER_METHODS
+
+
 def resolve_batch_method(builder: Any, op: str) -> Callable[..., Any]:
     """Return builder.op if it is a public callable, else HTTP 400."""
     if not isinstance(op, str) or not op or op.startswith("_"):
         raise HTTPException(status_code=400, detail=f"Invalid operation: {op}")
-    blocked = INTERNAL_BUILDER_METHODS
-    extra = getattr(builder, "_INTERNAL_BUILDER_METHODS", None)
-    if extra:
-        blocked = blocked | frozenset(extra)
-    if op in blocked:
+    if op in internal_builder_methods(builder):
         raise HTTPException(status_code=400, detail=f"Invalid operation: {op}")
     method = getattr(builder, op, None)
     if not callable(method):
