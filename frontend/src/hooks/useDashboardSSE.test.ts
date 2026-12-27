@@ -3,11 +3,13 @@ import { after, before, describe, it } from "node:test";
 import { JSDOM } from "jsdom";
 import { NextIntlClientProvider } from "next-intl";
 import type { DashboardSSEState } from "./useDashboardSSE";
+import common from "../../messages/zh-CN/common.json";
 import dashboard from "../../messages/zh-CN/dashboard.json";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost:3000" });
 for (const [name, value] of Object.entries({
   window: dom.window,
+  self: dom.window,
   document: dom.window.document,
   navigator: dom.window.navigator,
   HTMLElement: dom.window.HTMLElement,
@@ -15,6 +17,17 @@ for (const [name, value] of Object.entries({
 })) {
   Object.defineProperty(globalThis, name, { value, configurable: true });
 }
+
+// The cards read the ethernet descriptions; without them they show none.
+globalThis.fetch = (async () => new Response("{}", { status: 503 })) as typeof fetch;
+Object.defineProperty(globalThis, "ResizeObserver", {
+  value: class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  },
+  configurable: true,
+});
 
 class FakeEventSource extends EventTarget {
   static last: FakeEventSource;
@@ -38,6 +51,7 @@ async function renderCard() {
   const { CardStreamError } = await import("@/components/dashboard/CardStreamError");
   const { CardWaiting } = await import("@/components/dashboard/CardWaiting");
   const { CardLiveButton } = await import("@/components/dashboard/CardLiveButton");
+  const { NetworkSpeedCard } = await import("@/components/dashboard/NetworkSpeedCard");
 
   function Card() {
     const [live, setLive] = React.useState(true);
@@ -55,10 +69,17 @@ async function renderCard() {
 
   const root = createRoot(document.body.appendChild(document.createElement("div")));
   const act = (step: () => void) => React.act(async () => step());
-  const intl = { locale: "zh-CN", timeZone: "UTC", messages: { dashboard } } as React.ComponentProps<typeof NextIntlClientProvider>;
+  const intl = { locale: "zh-CN", timeZone: "UTC", messages: { dashboard, common } } as React.ComponentProps<typeof NextIntlClientProvider>;
   await act(() =>
     root.render(
-      React.createElement(NextIntlClientProvider, intl, React.createElement(DashboardDataProvider, null, React.createElement(Card))),
+      React.createElement(NextIntlClientProvider, intl, 
+        React.createElement(
+          DashboardDataProvider,
+          null,
+          React.createElement(Card),
+          React.createElement("div", { id: "speed" }, React.createElement(NetworkSpeedCard, { config: { interface: "eth0" } })),
+        ),
+      ),
     ),
   );
   return { act, unmount: () => act(() => root.unmount()) };
@@ -70,7 +91,7 @@ describe("the dashboard stream", () => {
   let card: Awaited<ReturnType<typeof renderCard>>;
   const seen = () => JSON.parse(document.getElementById("card")!.dataset.seen!) as Seen;
   const act = (step: () => void) => card.act(step);
-  const text = () => document.body.textContent ?? "";
+  const text = () => document.getElementById("card")!.textContent ?? "";
   const send = (name: string, data: unknown) => act(() => FakeEventSource.last.send(name, data));
   const press = () => act(() => document.querySelector("button")!.click());
   const refuse = (channel: string, message: string) => send("error", { channel, message });
@@ -121,5 +142,30 @@ describe("the dashboard stream", () => {
     await send("connected", {});
     assert.equal(seen().status, "connected");
     assert.deepEqual(seen().channelErrors, {});
+  });
+
+  it("shows no speed for an interface before it has one", async () => {
+    const speed = () => document.getElementById("speed")!.textContent ?? "";
+    const counters = (name: string, bytes: number) =>
+      send("interface-counters", { interfaces: [{ interface: name, rx_bytes: bytes, tx_bytes: bytes }], total: 1 });
+    await counters("eth0", 0);
+    assert.ok(speed().includes(dashboard.stream.loading) && !speed().includes("bps"));
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    await counters("eth0", 1000);
+    assert.ok(speed().includes("bps") && !speed().includes(dashboard.stream.loading));
+    // The router stopped reporting it.
+    await counters("eth1", 1000);
+    assert.ok(speed().includes(dashboard.stream.noData) && !speed().includes("bps"));
+  });
+
+  it("says the connection is lost to a card that waits", async () => {
+    const speed = () => document.getElementById("speed")!.textContent ?? "";
+    await send("interface-counters", { interfaces: [{ interface: "eth0", rx_bytes: 0, tx_bytes: 0 }], total: 1 });
+    assert.ok(speed().includes("bps"));
+    const waiting = await renderCard();
+    await waiting.act(() => FakeEventSource.last.dispatchEvent(new Event("error")));
+    const cards = document.querySelectorAll("#card");
+    assert.ok(cards[cards.length - 1].textContent!.includes(dashboard.stream.status.error));
+    await waiting.unmount();
   });
 });

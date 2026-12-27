@@ -37,7 +37,7 @@ describe("a failed read on the dashboard", () => {
       }
       assert.ok(source.includes(`const streamError = useChannelError("${channel}");`));
       assert.match(source, /<CardStreamError message=\{streamError\} \/>/);
-      assert.match(source, /<CardWaiting live=\{autoRefresh\} error=\{streamError\} \/>/);
+      assert.match(source, /<CardWaiting live=\{autoRefresh[^}]*\} error=\{streamError\} \/>/);
       assert.match(source, /<CardLiveButton live=\{autoRefresh\} onLiveChange=\{setAutoRefresh\}/);
     });
   }

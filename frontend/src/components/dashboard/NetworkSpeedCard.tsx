@@ -275,8 +275,9 @@ export function NetworkSpeedCard({
   const maxSpeed = Math.max(...history.map((p) => Math.max(p.rx, p.tx)), 0);
   const yMax = Math.max(maxSpeed * 1.1, 10_000);
 
-  // Nothing was measured yet: that is no speed of 0.
-  const isWaiting = history.length === 0 && (!autoRefresh || !sseData.interfaceCounters);
+  // A speed takes two samples, and an interface the router does not report has none: neither is 0 bps.
+  const isMissing = sseData.interfaceCounters !== null && !availableInterfaces.includes(selectedIface);
+  const isWaiting = history.length === 0 || (autoRefresh && isMissing);
 
   return (
     <Card className="flex flex-col h-full">
@@ -395,7 +396,7 @@ export function NetworkSpeedCard({
             )}
           </div>
         ) : isWaiting ? (
-          <CardWaiting live={autoRefresh} error={streamError} />
+          <CardWaiting live={autoRefresh && !isMissing} error={streamError} />
         ) : (
           <>
             {/* Current speed stats */}

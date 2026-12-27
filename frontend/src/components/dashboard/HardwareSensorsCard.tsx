@@ -130,10 +130,7 @@ export function HardwareSensorsCard({
   const streamError = useChannelError("hardware-sensors");
   const snapshot = useStreamSnapshot(sseData.hardwareSensors, autoRefresh);
 
-  const showData = snapshot;
-  const isLoading = showData === null;
-
-  const sensors = showData?.sensors ?? [];
+  const sensors = snapshot?.sensors ?? [];
   const { cpu, single } = sensorTiles(sensors);
   const overall = worstStatus(sensors);
   const { critical, warning } = countByStatus(sensors);
@@ -170,15 +167,15 @@ export function HardwareSensorsCard({
       <CardStreamError message={streamError} />
 
       <CardContent className="space-y-4 overflow-y-auto flex-1 min-h-0">
-        {isLoading ? (
+        {snapshot === null ? (
           <CardWaiting live={autoRefresh} error={streamError} />
-        ) : showData?.error ? (
-          <p className="py-8 text-sm text-destructive">{showData.error}</p>
-        ) : showData && !showData.sensors.length ? (
+        ) : snapshot.error ? (
+          <p className="py-8 text-sm text-destructive">{snapshot.error}</p>
+        ) : sensors.length === 0 ? (
           <p className="py-8 text-sm text-muted-foreground">
             {t("hardwareSensors.noSensors")}
           </p>
-        ) : showData?.sensors.length ? (
+        ) : (
           <div className="space-y-3">
             <div className={layout.statusClass}>
               <div className="flex items-center gap-2">
@@ -242,10 +239,6 @@ export function HardwareSensorsCard({
               ))}
             </div>
           </div>
-        ) : (
-          <p className="py-8 text-sm text-muted-foreground">
-            {t("hardwareSensors.clickLive")}
-          </p>
         )}
       </CardContent>
     </Card>

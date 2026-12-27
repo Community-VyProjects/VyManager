@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -20,11 +20,13 @@ import { InterfaceCounter } from "@/lib/api/show";
 import { getInterfaceType, formatBytes } from "@/lib/utils";
 import { useDashboardData } from "@/contexts/DashboardDataContext";
 import { useChannelError } from "@/hooks/useChannelError";
+import { useStreamSnapshot } from "@/hooks/useStreamSnapshot";
 import { CardSizeMenu } from "@/components/dashboard/CardSizeMenu";
 import { CardLiveButton } from "@/components/dashboard/CardLiveButton";
 import { CardStreamError } from "@/components/dashboard/CardStreamError";
 import { CardWaiting } from "@/components/dashboard/CardWaiting";
 import { ethernetService } from "@/lib/api/ethernet";
+import type { EthernetConfigResponse } from "@/lib/api/types/ethernet";
 
 // ============================================================================
 // Types & Constants
@@ -267,6 +269,55 @@ const parseInterfaceName = (name: string) => {
   return { parentName, vlanId, isVif: !!vlanId && !isNaN(parseInt(vlanId)) };
 };
 
+/** The counters with each VLAN under its parent interface, and the descriptions of the config. */
+function groupInterfaces(raw: InterfaceCounter[], cfg: EthernetConfigResponse | null): InterfaceWithType[] {
+  const all = raw.map((iface) => {
+    const { parentName, vlanId, isVif } = parseInterfaceName(iface.interface);
+    let description: string | undefined;
+
+    const direct = cfg?.interfaces?.find((i) => i.name === iface.interface);
+    if (direct) {
+      description = direct.description ?? undefined;
+    } else if (isVif && parentName) {
+      const parent = cfg?.interfaces?.find((i) => i.name === parentName);
+      const vif = parent?.vif?.find((v) => v.vlan_id === vlanId);
+      description = vif?.description ?? undefined;
+    }
+
+    return {
+      ...iface,
+      type: getInterfaceType(iface.interface),
+      description,
+      isVif,
+      parentInterface: isVif ? parentName : undefined,
+    };
+  });
+
+  const byName = new Map<string, InterfaceWithType>();
+  const vifs: InterfaceWithType[] = [];
+
+  all.forEach((iface) => {
+    if (iface.isVif && iface.parentInterface) {
+      vifs.push(iface);
+    } else {
+      byName.set(iface.interface, { ...iface, vifs: [] });
+    }
+  });
+
+  vifs.forEach((vif) => {
+    const parent = byName.get(vif.parentInterface!);
+    if (parent) parent.vifs!.push(vif);
+    else byName.set(vif.interface, { ...vif, vifs: [] });
+  });
+
+  return Array.from(byName.values())
+    .map((i) => ({
+      ...i,
+      vifs: i.vifs?.sort((a, b) => a.interface.localeCompare(b.interface)),
+    }))
+    .sort((a, b) => a.interface.localeCompare(b.interface));
+}
+
 // ============================================================================
 // Main Component
 // ============================================================================
@@ -280,8 +331,6 @@ export function InterfaceStatisticsCard({
 }: InterfaceStatisticsCardProps) {
   const t = useTranslations("dashboard");
   const tc = useTranslations("common");
-  const [interfaces, setInterfaces] = useState<InterfaceWithType[]>([]);
-  const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState("");
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [sortKey, setSortKey] = useState<SortKey>("interface");
@@ -291,71 +340,20 @@ export function InterfaceStatisticsCard({
 
   const { data: sseData } = useDashboardData();
   const streamError = useChannelError("interface-counters");
-  const ethernetConfigRef = useRef<Awaited<ReturnType<typeof ethernetService.getConfig>> | null>(null);
+  const snapshot = useStreamSnapshot(sseData.interfaceCounters, autoRefresh);
+  const [ethernetConfig, setEthernetConfig] = useState<EthernetConfigResponse | null>(null);
 
   useEffect(() => {
     ethernetService
       .getConfig()
-      .then((cfg) => { ethernetConfigRef.current = cfg; })
+      .then(setEthernetConfig)
       .catch(() => {});
   }, []);
 
-  const buildGroupedInterfaces = (raw: InterfaceCounter[]): InterfaceWithType[] => {
-    const cfg = ethernetConfigRef.current;
-
-    const all = raw.map((iface) => {
-      const { parentName, vlanId, isVif } = parseInterfaceName(iface.interface);
-      let description: string | undefined;
-
-      const direct = cfg?.interfaces?.find((i) => i.name === iface.interface);
-      if (direct) {
-        description = direct.description ?? undefined;
-      } else if (isVif && parentName) {
-        const parent = cfg?.interfaces?.find((i) => i.name === parentName);
-        const vif = parent?.vif?.find((v) => v.vlan_id === vlanId);
-        description = vif?.description ?? undefined;
-      }
-
-      return {
-        ...iface,
-        type: getInterfaceType(iface.interface),
-        description,
-        isVif,
-        parentInterface: isVif ? parentName : undefined,
-      };
-    });
-
-    const byName = new Map<string, InterfaceWithType>();
-    const vifs: InterfaceWithType[] = [];
-
-    all.forEach((iface) => {
-      if (iface.isVif && iface.parentInterface) {
-        vifs.push(iface);
-      } else {
-        byName.set(iface.interface, { ...iface, vifs: [] });
-      }
-    });
-
-    vifs.forEach((vif) => {
-      const parent = byName.get(vif.parentInterface!);
-      if (parent) parent.vifs!.push(vif);
-      else byName.set(vif.interface, { ...vif, vifs: [] });
-    });
-
-    return Array.from(byName.values())
-      .map((i) => ({
-        ...i,
-        vifs: i.vifs?.sort((a, b) => a.interface.localeCompare(b.interface)),
-      }))
-      .sort((a, b) => a.interface.localeCompare(b.interface));
-  };
-
-  useEffect(() => {
-    if (!sseData.interfaceCounters || !autoRefresh) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- sync live SSE counters into state
-    setInterfaces(buildGroupedInterfaces(sseData.interfaceCounters.interfaces));
-    setLoading(false);
-  }, [sseData.interfaceCounters, autoRefresh]);
+  const interfaces = useMemo(
+    () => groupInterfaces(snapshot?.interfaces ?? [], ethernetConfig),
+    [snapshot, ethernetConfig],
+  );
 
   // Reset to first page when filter changes
   // eslint-disable-next-line react-hooks/set-state-in-effect -- reset to first page when the filter changes
@@ -445,7 +443,7 @@ export function InterfaceStatisticsCard({
       <CardStreamError message={streamError} />
 
       <CardContent className="flex flex-col flex-1 min-h-0 p-0">
-        {loading ? (
+        {snapshot === null ? (
           <CardWaiting live={autoRefresh} error={streamError} />
         ) : (
           <>

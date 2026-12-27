@@ -348,7 +348,8 @@ async def ipsec_batch_configure(http_request: Request, request: IPSecBatchReques
 async def _ipsec_graphql(service, query: str) -> Dict[str, Any]:
     """POST a GraphQL query/mutation to VyOS and return its ``data`` by alias.
 
-    Raises HTTPException(502) on transport/HTTP failure so callers can stay terse.
+    Raises HTTPException(502) on transport/HTTP failure so callers can stay terse,
+    without a detail: the page has its own words.
     """
     api_key = str(service.config.apikey)
     url = f"{service.config.protocol}://{service.config.hostname}:{service.config.port}/graphql"
@@ -357,13 +358,13 @@ async def _ipsec_graphql(service, query: str) -> Dict[str, Any]:
             resp = await client.post(url, json={"query": query}, auth=("vyos", api_key))
         if resp.status_code != 200:
             logger.error("IPSec GraphQL HTTP error %d", resp.status_code)
-            raise HTTPException(status_code=502, detail="VyOS GraphQL request failed")
+            raise HTTPException(status_code=502, detail="")
         body = resp.json()
     except HTTPException:
         raise
     except Exception:
         logger.exception("IPSec GraphQL request failed")
-        raise HTTPException(status_code=502, detail="VyOS GraphQL request failed")
+        raise HTTPException(status_code=502, detail="")
     if body.get("errors"):
         logger.warning("IPSec GraphQL errors: %s", body["errors"])
     return body.get("data") or {}

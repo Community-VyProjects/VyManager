@@ -560,7 +560,8 @@ def test_an_answer_that_is_no_json_is_a_502(monkeypatch, ipsec_client):
         return SimpleNamespace(status_code=200, json=no_json)
 
     monkeypatch.setattr(pump.httpx.AsyncClient, "post", post)
-    assert client.get(f"{PREFIX}/status").status_code == 502
+    for failed in (client.get(f"{PREFIX}/status"), client.post(f"{PREFIX}/reset/all", json={})):
+        assert (failed.status_code, failed.json()) == (502, {"detail": ""})
 
 
 def test_a_rejected_ipsec_save_does_not_say_it_was_updated(ipsec_client):

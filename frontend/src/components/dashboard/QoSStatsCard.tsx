@@ -35,11 +35,10 @@ export function QoSStatsCard({ onRemove, span = 1, onSpanChange, height, onHeigh
   // Watched interface; "" = all. Seeded from saved card config, editable live.
   const [selected, setSelected] = useState<string>(() => (config?.interface as string) || "");
   // QoS rides the shared dashboard SSE stream (same call as interface counters).
-  const { status: sseStatus, data: sseData } = useDashboardData();
+  const { data: sseData } = useDashboardData();
   const streamError = useChannelError("qos-stats");
   const { stats, rates } = useQoSRates(sseData.qosStats, autoRefresh);
   const loading = stats === null;
-  const error = sseStatus === "error" ? t("qos.streamDisconnected") : null;
 
   const shaperIfaces = stats?.interfaces ?? [];
   const cakeIfaces = stats?.cake ?? [];
@@ -98,9 +97,7 @@ export function QoSStatsCard({ onRemove, span = 1, onSpanChange, height, onHeigh
       <CardStreamError message={streamError} />
 
       <CardContent className="flex flex-col flex-1 min-h-0 p-0">
-        {error && !stats ? (
-          <div className="px-4 py-6 text-destructive text-sm text-center">{error}</div>
-        ) : loading ? (
+        {loading ? (
           <CardWaiting live={autoRefresh} error={streamError} />
         ) : !applied ? (
           <div className="flex flex-1 items-center justify-center px-6 text-center text-sm text-muted-foreground">

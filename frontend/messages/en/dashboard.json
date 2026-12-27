@@ -137,8 +137,7 @@
     "inWarning": "{count} in warning",
     "perCoreTemps": "Per-core temps",
     "coreTemps": "CPU Core Temperatures",
-    "avgCpuTemp": "AVG CPU Temp",
-    "clickLive": "Click \"Live\" to load sensor data"
+    "avgCpuTemp": "AVG CPU Temp"
   },
   "interfaceStatistics": {
     "title": "Interface Statistics",
@@ -208,7 +207,6 @@
   },
   "qos": {
     "title": "QoS Statistics",
-    "streamDisconnected": "Dashboard stream disconnected",
     "notApplied": "QoS is not applied to any interface. Attach a policy to an interface to see live traffic here.",
     "stale": "“{name}” no longer has QoS applied — showing all interfaces.",
     "drops": "{count, plural, one {# drop} other {# drops}}",
@@ -230,7 +228,6 @@
   },
   "transceiver": {
     "title": "Digital Diagnostic Monitoring",
-    "reading": "Reading transceiver health...",
     "noDiagnostics": "No ethernet transceiver diagnostics found.",
     "scanned": "{count, plural, one {# interface scanned} other {# interfaces scanned}}",
     "okCount": "{count} OK",

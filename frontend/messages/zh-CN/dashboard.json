@@ -137,8 +137,7 @@
     "inWarning": "{count} 个警告",
     "perCoreTemps": "各核心温度",
     "coreTemps": "CPU 核心温度",
-    "avgCpuTemp": "CPU 平均温度",
-    "clickLive": "点击“实时”加载传感器数据"
+    "avgCpuTemp": "CPU 平均温度"
   },
   "interfaceStatistics": {
     "title": "接口统计",
@@ -208,7 +207,6 @@
   },
   "qos": {
     "title": "QoS 统计",
-    "streamDisconnected": "仪表盘数据流已断开",
     "notApplied": "QoS 未应用到任何接口。将策略绑定到接口后即可在此查看实时流量。",
     "stale": "“{name}”已不再应用 QoS，正在显示所有接口。",
     "drops": "{count, plural, one {# 次丢包} other {# 次丢包}}",
@@ -230,7 +228,6 @@
   },
   "transceiver": {
     "title": "数字诊断监控",
-    "reading": "正在读取光模块健康状态...",
     "noDiagnostics": "未找到以太网光模块诊断信息。",
     "scanned": "已扫描 {count} 个接口",
     "okCount": "{count} 个正常",
