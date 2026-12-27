@@ -1,0 +1,34 @@
+{
+  "content": {
+    "loadFailed": "Failed to load mDNS configuration",
+    "subtitle": "Repeats multicast DNS between the interfaces of this router",
+    "editSettings": "Edit Settings",
+    "removeService": "Remove mDNS",
+    "repeater": "Repeater",
+    "interfaces": "Interfaces",
+    "ipVersion": "IP Version",
+    "cacheEntries": "Cache Entries",
+    "allowServices": "Allowed Services",
+    "browseDomains": "Browse Domains",
+    "vrrpNonMaster": "VRRP interfaces not in master state"
+  },
+  "settings": {
+    "title": "Edit mDNS Settings",
+    "description": "Configure the mDNS repeater",
+    "disable": "Disable the repeater",
+    "vrrpDisable": "Disable on VRRP interfaces not in master state",
+    "examplePlaceholder": "e.g. {example}",
+    "saveFailed": "Failed to save mDNS settings"
+  },
+  "problem": {
+    "interfacesMin": "The repeater needs at least {min} interfaces unless it is disabled",
+    "allowServiceInvalid": "{value} is not a service name: use letters, digits, hyphens, underscores and dots",
+    "browseDomainInvalid": "{value} is not a domain name: use letters, digits, hyphens and dots, starting with a letter or digit",
+    "duplicate": "{value} is listed twice"
+  },
+  "remove": {
+    "title": "Remove mDNS?",
+    "description": "This deletes the mDNS service and every repeater setting on the router.",
+    "failed": "Failed to remove mDNS"
+  }
+}

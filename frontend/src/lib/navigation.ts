@@ -129,6 +129,7 @@ export const navigation: NavItem[] = [
       { title: "IPoE Server", href: "/service/ipoe-server", requiredPermission: FeatureGroup.IPOE_SERVER },
       { title: "LLDP", href: "/service/lldp", requiredPermission: FeatureGroup.LLDP },
       { title: "Monitoring", href: "/service/monitoring", requiredPermission: FeatureGroup.SERVICE_MONITORING },
+      { title: "mDNS", href: "/service/mdns", requiredPermission: FeatureGroup.MDNS },
       { title: "NDP Proxy", href: "/service/ndp-proxy", requiredPermission: FeatureGroup.NDP_PROXY },
       { title: "NTP", href: "/service/ntp", requiredPermission: FeatureGroup.NTP },
       { title: "PPPoE Server", href: "/service/pppoe-server", requiredPermission: FeatureGroup.PPPOE },

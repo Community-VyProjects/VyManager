@@ -142,6 +142,7 @@ const FIRST_LOAD_WHILE: Record<string, string> = {
   "src/components/service/event-handler/EventHandlerContent.tsx": "loading",
   "src/components/service/https/HTTPSContent.tsx": "loading",
   "src/components/service/lldp/LLDPContent.tsx": "loading",
+  "src/components/service/mdns/MdnsContent.tsx": "loading",
   "src/components/service/monitoring/ServiceMonitoringContent.tsx": "loading",
   "src/components/service/ndp-proxy/NdpProxyContent.tsx": "loading",
   "src/components/service/ntp/NTPContent.tsx": "loading",

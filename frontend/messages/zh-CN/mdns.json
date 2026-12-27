@@ -1,0 +1,34 @@
+{
+  "content": {
+    "loadFailed": "加载 mDNS 配置失败",
+    "subtitle": "在本路由器的接口之间转发组播 DNS",
+    "editSettings": "编辑设置",
+    "removeService": "移除 mDNS",
+    "repeater": "中继器",
+    "interfaces": "接口",
+    "ipVersion": "IP 版本",
+    "cacheEntries": "缓存条目数",
+    "allowServices": "允许的服务",
+    "browseDomains": "浏览域",
+    "vrrpNonMaster": "非主状态的 VRRP 接口"
+  },
+  "settings": {
+    "title": "编辑 mDNS 设置",
+    "description": "配置 mDNS 中继器",
+    "disable": "禁用中继器",
+    "vrrpDisable": "在非主状态的 VRRP 接口上禁用",
+    "examplePlaceholder": "例如 {example}",
+    "saveFailed": "保存 mDNS 设置失败"
+  },
+  "problem": {
+    "interfacesMin": "中继器至少需要 {min} 个接口，除非已禁用",
+    "allowServiceInvalid": "{value} 不是服务名称：只能使用字母、数字、连字符、下划线和点",
+    "browseDomainInvalid": "{value} 不是域名：只能使用字母、数字、连字符和点，且以字母或数字开头",
+    "duplicate": "{value} 重复列出"
+  },
+  "remove": {
+    "title": "移除 mDNS？",
+    "description": "这将删除路由器上的 mDNS 服务及中继器的所有设置。",
+    "failed": "移除 mDNS 失败"
+  }
+}
