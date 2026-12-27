@@ -31,6 +31,7 @@ const CALLERS = [
   "src/components/service/monitoring/TelegrafPrometheusClientModal.tsx",
   "src/components/service/monitoring/PrometheusExporterModal.tsx",
   "src/components/service/dns-dynamic/DNSDynamicEntryModal.tsx",
+  "src/components/service/mdns/MdnsSettingsModal.tsx",
   "src/components/service/salt-minion/SaltMinionSettingsModal.tsx",
   "src/components/service/snmp/SNMPCommunityModal.tsx",
   "src/components/service/snmp/SNMPGeneralSettingsModal.tsx",
@@ -832,7 +833,7 @@ describe("multi-value input", () => {
     }
   });
 
-  it("saves the dynamic DNS, Salt minion, SNMP and web proxy add-box text", () => {
+  it("saves the dynamic DNS, mDNS, Salt minion, SNMP and web proxy add-box text", () => {
     const lists: [string, string[], string[]][] = [
       [
         "src/components/service/dns-dynamic/DNSDynamicEntryModal.tsx",
@@ -843,6 +844,11 @@ describe("multi-value input", () => {
         "src/lib/api/dns-dynamic-save-ops.ts",
         [],
         ["withPendingValue(draft.hostnames, typed)"],
+      ],
+      [
+        "src/components/service/mdns/MdnsSettingsModal.tsx",
+        ["values={draft.allowServices}", "draft={pendingService}", "values={draft.browseDomains}", "draft={pendingDomain}"],
+        ["withPendingValue(draft.allowServices, pendingService)", "withPendingValue(draft.browseDomains, pendingDomain)"],
       ],
       [
         "src/components/service/salt-minion/SaltMinionSettingsModal.tsx",

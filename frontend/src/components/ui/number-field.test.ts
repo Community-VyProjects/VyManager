@@ -181,7 +181,7 @@ describe("shared range check", () => {
 
   it("is the only range check in the save-ops moved onto it since", () => {
     const features = [
-      "ndp-proxy", "dhcp-relay", "dhcpv6-relay", "router-advert", "sla", "ssh", "tftp-server",
+      "ndp-proxy", "dhcp-relay", "dhcpv6-relay", "router-advert", "sla", "ssh", "tftp-server", "mdns",
       "pim", "pim6", "openfabric", "nhrp", "igmp-proxy", "vrf-rpki",
       "high-availability", "nat64", "qos", "ospf", "ospfv3", "isis",
     ];
@@ -244,7 +244,7 @@ describe("shared whole-number normalizer", () => {
     "router-advert", "openfabric", "high-availability", "tftp-server", "ssh",
     "pim", "pim6", "nhrp", "vrf-rpki", "nat64", "ospf", "ospfv3", "isis", "qos",
     "access-list", "babel", "conntrack-sync", "local-route", "console-server", "dhcpv6-server", "dns-forwarding", "mpls",
-    "prefix-list", "snmp", "traffic-engineering", "vpp", "bgp",
+    "prefix-list", "snmp", "traffic-engineering", "vpp", "bgp", "mdns",
   ].map((name) => `src/lib/api/${name}-save-ops.ts`).concat("src/lib/api/bgp-ranges.ts");
 
   // The shapes of a private copy:

@@ -30,6 +30,7 @@
   "largeCommunityList": "Large Community List",
   "loadBalancing": "Load Balancing",
   "localRoute": "Local Route",
+  "mdns": "mDNS",
   "monitoring": "Monitoring",
   "multicast": "Multicast",
   "ndpProxy": "NDP Proxy",

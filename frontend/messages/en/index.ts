@@ -58,6 +58,7 @@ import localRoute from "./localRoute.json";
 import login from "./login.json";
 import loopback from "./loopback.json";
 import macsec from "./macsec.json";
+import mdns from "./mdns.json";
 import miscLib from "./miscLib.json";
 import monitoring from "./monitoring.json";
 import mpls from "./mpls.json";
@@ -192,6 +193,7 @@ const messages = {
   login,
   loopback,
   macsec,
+  mdns,
   miscLib,
   monitoring,
   mpls,
