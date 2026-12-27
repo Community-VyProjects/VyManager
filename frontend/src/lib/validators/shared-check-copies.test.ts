@@ -21,22 +21,47 @@ interface Shape {
 }
 
 const SHAPES: Record<string, Shape> = {
-  "isTagName / isPlainName": {
+  "isTagName / isRulesetName / isPlainName": {
     home: ["lib/validators/tag-name.ts"],
-    pattern: /\^\[(?:-_a-zA-Z0-9|a-zA-Z0-9_-)\](?:\[\\w\\-\\?\.\\?\+\]\*|\+)\$/,
+    // A first letter or digit, then a class of `_`, `.` and more; or one class of letters, digits, `-` and `_`.
+    pattern:
+      /\^\[[-_]*(?:a-zA-Z|A-Za-z)0-9[-_]*\]\[(?=[^\]]*(?:\\w|_))(?=[^\]]*\.)[^\]]*\]\*\$|\^\[(?=[^\]]*-(?:\]|_|\\w|[aA]-))(?=[^\]]*(?:\\w|_))(?:\\w|\\?-|_|(?:a-zA-Z|A-Za-z)0-9)+\]\+\$/,
     copies: [
       String.raw`const POOL_NAME = /^[-_a-zA-Z0-9][\w\-.+]*$/;`,
       String.raw`const NAME = /^[-_a-zA-Z0-9][\w\-\.\+]*$/;`,
+      String.raw`const NAME = /^[A-Za-z0-9_-][\w.+-]*$/;`,
+      String.raw`const CHAIN_NAME = /^[a-zA-Z0-9][\w\-.]*$/;`,
+      "const NAME_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/;",
+      "const POLICY_NAME_PATTERN = /^[a-zA-Z0-9][-_a-zA-Z0-9.]*$/;",
       "const PREFIX_LIST_NAME = /^[-_a-zA-Z0-9]+$/;",
       "const MAPPING_NAME_PATTERN = /^[a-zA-Z0-9_-]+$/;",
+      String.raw`const NAME = /^[\w-]+$/;`,
     ],
-    others: ["const NETWORK_NAME_RE = /^[-_a-zA-Z0-9]{1,11}$/;", "/^trust-device-[A-Za-z0-9_-]+$/"],
+    others: [
+      "const NETWORK_NAME_RE = /^[-_a-zA-Z0-9]{1,11}$/;",
+      "const GROUP_NAME = /^[a-z0-9-]+$/;",
+      "const ALIAS = /^[-_a-zA-Z0-9.]+$/;",
+      "const QOS_POLICY_NAME = /^[A-Za-z0-9][-_A-Za-z0-9]*$/;",
+      "const SERVICE_NAME_RE = /^[a-zA-Z0-9]+$/;",
+      "const FQDN = /^[A-Za-z0-9][-.A-Za-z0-9]*$/;",
+      "/^trust-device-[A-Za-z0-9_-]+$/",
+    ],
   },
   isHostName: {
     home: ["lib/validators/host-name.ts"],
-    pattern: /\/\^\[A-Za-z0-9\]\[-\.A-Za-z0-9\]\*\[A-Za-z0-9\]\$\//,
-    copies: ["const HOST_NAME_RE = /^[A-Za-z0-9][-.A-Za-z0-9]*[A-Za-z0-9]$/;"],
-    others: ["const FQDN = /^[A-Za-z0-9][-.A-Za-z0-9]*$/;"],
+    pattern: /\[(?:A-Za-z|a-zA-Z)0-9\]\[[-.]*(?:A-Za-z|a-zA-Z)0-9[-.]*\]\*\[(?:A-Za-z|a-zA-Z)0-9\]/,
+    copies: [
+      "const HOST_NAME_RE = /^[A-Za-z0-9][-.A-Za-z0-9]*[A-Za-z0-9]$/;",
+      "const HOST = /^[a-zA-Z0-9][a-zA-Z0-9.-]*[a-zA-Z0-9]$/;",
+      "const HOSTNAME_PATTERN = /^(?:[A-Za-z0-9][-.A-Za-z0-9]*[A-Za-z0-9]|[@*][-.A-Za-z0-9]*)$/;",
+    ],
+    others: ["const LABEL_NAME_RE = /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/;"],
+  },
+  isPortRangeValue: {
+    home: ["lib/validators/port-multi.ts"],
+    pattern: /(?:\\d|\[0-9\])\{1,5\}\)?-\(?(?:\\d|\[0-9\])\{1,5\}/,
+    copies: ["const PORT_SPAN = /^[0-9]{1,5}-[0-9]{1,5}$/;", String.raw`const range = /^(\d{1,5})-(\d{1,5})$/.exec(value);`],
+    others: [String.raw`const VLAN_RANGE = /^\d{1,4}-\d{1,4}$/;`],
   },
   "isDhcpOptionText / isDuid": {
     home: ["lib/validators/dhcp-option.ts"],
@@ -56,21 +81,24 @@ const SHAPES: Record<string, Shape> = {
   },
   "isIPv4WithLength / isIPv6WithLength": {
     home: ["lib/validators/ipv4-prefix.ts", "lib/validators/ipv6-prefix.ts"],
-    pattern: /\.test\([^;]*?\bNumber\([^)]*\)\s*<=\s*(?:32|128)\b/,
+    pattern: /\.test\([^;]*?\bNumber\([^)]*\)\s*<=\s*(?:32|128)\b|\|3\[0-2\]\)\$/,
     copies: [
       String.raw`return isIPv4Address(slash[0]) && /^(0|[1-9]\d?)$/.test(slash[1]) && Number(slash[1]) <= 32;`,
       String.raw`.find(([ip, length]) => isIPv4Address(ip) && /^\d+$/.test(length ?? "") && Number(length) <= 32);`,
+      String.raw`if (!isIPv4Address(address) || !/^(\d|[12]\d|3[0-2])$/.test(length ?? "")) return null;`,
     ],
     others: ["return isIPv4Address(value) && !isMulticast(value);", "return isIPv6Prefix(value) && Number(length) >= 8;"],
   },
   "isIPAddressOrLinkLocal": {
     home: ["lib/validators/ip-address.ts"],
-    pattern: /isIPAddress\((\w+)\)\s*(?:\|\||&&)\s*!?isIPv6LinkLocal\(\1\)/,
+    pattern: /(?:\|\||&&)\s*!?isIPv6LinkLocal\(|\bisIPv6LinkLocal\([^)]*\)\s*(?:\|\||&&\s*!is)/,
     copies: [
       "return isIPAddress(v) || isIPv6LinkLocal(v);",
       "if (!isIPAddress(address) && !isIPv6LinkLocal(address)) return null;",
+      "return parseIp(value) !== null || isIPv6LinkLocal(value);",
+      "return isIPv6LinkLocal(v) || isIPAddress(v);",
     ],
-    others: ["if (isIPv6LinkLocal(address)) return true;"],
+    others: ["if (isIPv6LinkLocal(address)) return true;", "isIPv6LinkLocal(fields.address) && !(fields.sourceAddress && x)"],
   },
   PORT_RANGE: {
     home: ["lib/validators/port-multi.ts"],

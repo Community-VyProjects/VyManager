@@ -15,6 +15,7 @@ import { isHostAddress, reasonKey, type RouterAccessReasonKey } from "@/componen
 import { authenticationProblem, type AuthenticationProblem } from "@/lib/api/authentication-save-ops";
 import { withPendingValue } from "@/lib/multi-value-pending";
 import { quoteIn } from "@/lib/validators/config-value";
+import { isIPv4WithLength } from "@/lib/validators/ipv4-prefix";
 import { isInterfaceAddress } from "@/lib/validators/interface-address";
 import { canonicalAddress } from "@/lib/validators/ip-address";
 import { ipv4ToNumber, isIPv4Address } from "@/lib/validators/ipv4-address";
@@ -77,8 +78,9 @@ interface Network {
 
 /** The network of an address with a length (`192.0.2.1/24`), or null for text that is none. */
 function networkOf(value: string): Network | null {
-  const [address, length, ...rest] = value.trim().split("/");
-  if (rest.length > 0 || !isIPv4Address(address) || !/^(\d|[12]\d|3[0-2])$/.test(length ?? "")) return null;
+  const text = value.trim();
+  if (!isIPv4WithLength(text)) return null;
+  const [address, length] = text.split("/");
   const size = 2 ** (32 - Number(length));
   const first = Math.floor(ipv4ToNumber(address) / size) * size;
   return { first, last: first + size - 1, length: Number(length) };
@@ -88,8 +90,6 @@ function networkOf(value: string): Network | null {
 const hostNetwork = (value: string) => (isInterfaceAddress(value.trim()) ? networkOf(value) : null);
 
 const overlaps = (a: Network, b: Network) => a.first <= b.last && b.first <= a.last;
-
-const isIPv4WithLength = (value: string) => networkOf(value) !== null;
 
 // ============================================================================
 // What the wizard starts from

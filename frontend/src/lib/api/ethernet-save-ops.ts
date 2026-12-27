@@ -197,8 +197,7 @@ export interface SubRules {
   mirrorVerified: boolean;
   /**
    * The delegated interfaces of one prefix delegation need distinct SLA ids.
-   * Unset: they do. The WWAN, wireless and virtual-ethernet interfaces, a virtual-ethernet VLAN and a
-   * bridge vif commit two interfaces with one SLA id.
+   * Unset: they do, and an interface without one counts as its position (`repeatedSlaId`).
    */
   pdSlaIdUnique?: boolean;
 }
@@ -210,21 +209,17 @@ export const ETHERNET_SUB_RULES: SubRules = {
 };
 
 /**
- * The rules of a pseudo-ethernet interface itself: DHCPv6 `temporary`
- * commits beside `parameters-only` and a prefix delegation commits without an
- * interface; the mirror rules hold.
+ * The rules of a pseudo-ethernet, WWAN or wireless interface itself: DHCPv6
+ * `temporary` commits beside `parameters-only`, a prefix delegation commits
+ * without an interface, and two of its interfaces commit with one SLA id; the
+ * mirror rules hold.
  */
 export const MIRROR_ONLY_SUB_RULES: SubRules = {
   temporaryExcludesParametersOnly: false,
   pdNeedsInterface: false,
   mirrorVerified: true,
+  pdSlaIdUnique: false,
 };
-
-/**
- * The rules of a WWAN or wireless interface: as above, and two delegated
- * interfaces of one prefix delegation commit with one SLA id.
- */
-export const SHARED_SLA_ID_SUB_RULES: SubRules = { ...MIRROR_ONLY_SUB_RULES, pdSlaIdUnique: false };
 
 /**
  * The rules of a bridge vif and of a virtual-ethernet interface and its VLAN
@@ -1018,6 +1013,17 @@ function setMtu(mtu: string | null | undefined): number | null {
 }
 
 /**
+ * The SLA id two delegated interfaces of one prefix delegation share, or null.
+ * The device counts an interface without one as its position among them in
+ * name order (`dum97` before `dum100`), starting at 0.
+ */
+function repeatedSlaId(interfaces: readonly { name: string; sla_id: string }[]): string | null {
+  const byName = [...interfaces].sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }));
+  const ids = byName.map((i, position) => wholeText(i.sla_id) || String(position));
+  return ids.find((id, n) => ids.indexOf(id) !== n) ?? null;
+}
+
+/**
  * Checks of the leaves every level shares. `stored` is the loaded form
  * (normalized) or null on create: an address or EUI-64 prefix already on the
  * device is not re-checked by the stricter client rules. `rules`: the level's
@@ -1102,7 +1108,6 @@ export function subProblem(
       return problem("pdInterfaceRequired", "dhcp", { id: p.id });
     }
     const names = new Set<string>();
-    const slaIds = new Set<string>();
     for (const i of p.interfaces) {
       if (!i.name) return problem("pdInterfaceNameRequired", "dhcp", { id: p.id });
       if (names.has(i.name)) return problem("pdInterfaceDuplicate", "dhcp", { id: p.id, name: i.name });
@@ -1114,12 +1119,9 @@ export function subProblem(
       if (!inRange(i.sla_id, r.pd_sla_id)) {
         return problem("pdSlaIdRange", "dhcp", { ...at, min: r.pd_sla_id.min, max: r.pd_sla_id.max });
       }
-      if (i.sla_id && rules.pdSlaIdUnique !== false) {
-        const key = wholeText(i.sla_id);
-        if (slaIds.has(key)) return problem("pdSlaIdDuplicate", "dhcp", { id: p.id, sla: i.sla_id });
-        slaIds.add(key);
-      }
     }
+    const repeated = rules.pdSlaIdUnique === false ? null : repeatedSlaId(p.interfaces);
+    if (repeated) return problem("pdSlaIdDuplicate", "dhcp", { id: p.id, sla: repeated });
   }
 
   // Mirror / redirect

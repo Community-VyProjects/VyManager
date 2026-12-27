@@ -5,7 +5,7 @@
 export const IPV6_MIN_MTU = 1280;
 
 /** The leaves of an interface the rule reads, as its save check normalized them. */
-export interface Ipv6MtuState {
+interface Ipv6MtuState {
   mtu: string;
   /** The `address` values: static addresses and keywords. */
   addresses: string[];

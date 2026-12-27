@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { PORT_RANGE, isPortMulti, isPortOrRange, isServiceName } from "./port-multi.ts";
+import { PORT_RANGE, isPortMulti, isPortOrRange, isPortRangeValue, isServiceName } from "./port-multi.ts";
 
 describe("isPortOrRange", () => {
   it("accepts a port number and an ascending range inside the lab bounds", () => {
@@ -17,8 +17,20 @@ describe("isPortOrRange", () => {
 
 describe("isServiceName", () => {
   it("takes one name, not a number, a list or an inversion", () => {
-    for (const ok of ["http", "ftp-data", "X11"]) assert.equal(isServiceName(ok), true, ok);
-    for (const bad of ["", "80", "http,https", "!http", "-http", "http ", "a b"]) assert.equal(isServiceName(bad), false, bad);
+    for (const ok of ["http", "ftp-data", "3com-tsmux"]) assert.equal(isServiceName(ok), true, ok);
+    for (const bad of ["", "80", "http,https", "!http", "-http", "http ", "a b", "HTTP", "x11+tcp"]) assert.equal(isServiceName(bad), false, bad);
+  });
+});
+
+// Each row run through the lab validator on 1.4 and 1.5.
+describe("isPortRangeValue", () => {
+  it("takes a padded port, a range of five digits a side and a service name", () => {
+    for (const ok of ["80", "080", "0000000000080", "065535", "80-90", "00080-00090", "1-080", "90-90", "http", "http-alt"]) {
+      assert.equal(isPortRangeValue(ok), true, ok);
+    }
+    const bad = ["", "0", "00", "65536", "0065536", "90-80", "0-10", "10-65536", "1-100000", "000080-90", "80-000090",
+      "80-", "-80", "1-2-3", "80 ", "80 -90", "HTTP", "+80", "80,443", "!80"];
+    for (const value of bad) assert.equal(isPortRangeValue(value), false, value);
   });
 });
 

@@ -587,9 +587,6 @@ export interface ParsedConfig {
   peers: ParsedPeer[];
 }
 
-/** An `address` value (`ip-address` or `ipv6-link-local`, as the peer endpoint takes). */
-const isEndpointAddress = isIPAddressOrLinkLocal;
-
 /**
  * An endpoint host that looks like an address (only digits and dots, or any `:`) goes to `address`,
  * so the save check names it when the lab would refuse it (`300.1.1.1`); other text to `host-name`.
@@ -603,7 +600,7 @@ function parseEndpoint(peer: ParsedPeer, endpoint: string): void {
   // A bare IPv6 (or link-local fe80::1%eth0) literal has no port: its colons are not a port separator.
   // A zone with a colon (`fe80::1%eth0:51820`) is a bare link-local plus a port, split below.
   const zone = endpoint.indexOf("%");
-  if (endpoint.includes(":") && isEndpointAddress(endpoint) && (zone < 0 || !endpoint.slice(zone).includes(":"))) {
+  if (endpoint.includes(":") && isIPAddressOrLinkLocal(endpoint) && (zone < 0 || !endpoint.slice(zone).includes(":"))) {
     peer.endpoint_address = endpoint;
     return;
   }
@@ -1077,7 +1074,7 @@ export function peerProblem(
   // A host name on a device without `peer host-name` (an import) would be dropped.
   if (text(form.hostName) && !hostNameSupported(caps)) return problem("hostNameUnsupported", { name });
   // `ip-address` or `ipv6-link-local` (fe80::1%eth0) on both labs.
-  if (n.address && n.address !== stored.address && !isEndpointAddress(n.address)) {
+  if (n.address && n.address !== stored.address && !isIPAddressOrLinkLocal(n.address)) {
     return problem("endpointAddressInvalid", { name, value: n.address });
   }
   // 1.5 `host-name` is `fqdn`; a stored one never blocks.

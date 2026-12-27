@@ -26,7 +26,7 @@ import { ipv6Groups } from "../validators/ipv6-address";
 import { isFqdn, isIPAddressOrLinkLocal, isIPPrefix } from "../validators/ip-address";
 import { isMacAddress } from "../validators/mac-address";
 import { inRange, type NumberRange } from "../validators/number-range";
-import { isPortOrRange, isServiceName, PORT_RANGE } from "../validators/port-multi";
+import { isPortRangeValue, PORT_RANGE } from "../validators/port-multi";
 import { isHostName } from "../validators/host-name";
 import { isPlainName } from "../validators/tag-name";
 import { withPendingValue } from "../multi-value-pending";
@@ -263,14 +263,6 @@ function attachmentAddressIssue(address: string, ip: IpValue, net: ContainerNetw
   }
   if (isFirstHost(own.prefix, ip)) return { key: "networkAddressReserved", values: { address } };
   return null;
-}
-
-/**
- * port-range: one port, start-end, or a service name the validator looks up in /etc/services (the
- * commit decides). Unlike `port-multi`, it takes a padded port (`080`) on both labs.
- */
-function isPortRange(value: string): boolean {
-  return isPortOrRange(value.replace(/\b0+(?=\d)/g, "")) || isServiceName(value);
 }
 
 /** A save check result: a message key and the values it names. */
@@ -908,9 +900,9 @@ function entryProblem(c: NormalizedContainer, features: ContainerFeatures): Cont
   }
   for (const [name, p] of c.ports) {
     if (!p.source) return problem("portSourceRequired", { name });
-    if (!isPortRange(p.source)) return problem("portSourceInvalid", { name, ...PORT_RANGE });
+    if (!isPortRangeValue(p.source)) return problem("portSourceInvalid", { name, ...PORT_RANGE });
     if (!p.destination) return problem("portDestinationRequired", { name });
-    if (!isPortRange(p.destination)) return problem("portDestinationInvalid", { name, ...PORT_RANGE });
+    if (!isPortRangeValue(p.destination)) return problem("portDestinationInvalid", { name, ...PORT_RANGE });
     for (const address of p.listen) {
       if (!isIPAddressOrLinkLocal(address)) return problem("listenAddressInvalid", { name, address });
     }

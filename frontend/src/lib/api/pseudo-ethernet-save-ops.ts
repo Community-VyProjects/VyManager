@@ -44,8 +44,8 @@ const BRIDGE_PREFIX = "br";
 
 /**
  * On the pseudo-ethernet interface itself DHCPv6 `temporary` commits beside
- * `parameters-only`, and a prefix delegation commits without an interface; the
- * mirror rules hold. Its VLAN levels keep the ethernet rules.
+ * `parameters-only`, a prefix delegation commits without an interface, and two
+ * of its interfaces commit with one SLA id; the mirror rules hold. Its VLAN levels keep the ethernet rules.
  */
 const INTERFACE_RULES = MIRROR_ONLY_SUB_RULES;
 

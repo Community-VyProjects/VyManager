@@ -1,4 +1,4 @@
-import { inRange, type NumberRange } from "./number-range";
+import { inRange, wholeText, type NumberRange } from "./number-range";
 
 /** Lab `val_help` bounds of a port number. */
 export const PORT_RANGE: NumberRange = { min: 1, max: 65535 };
@@ -10,9 +10,20 @@ export function isPortOrRange(value: string): boolean {
   return parts.length === 1 || Number(parts[0]) <= Number(parts[1]);
 }
 
-/** A service name from `/etc/services` (`http`, `ssh`): a letter, then letters, digits, `-` and `_`. */
+/** The shape of every service name in the labs' `/etc/services` (`http`, `ftp-data`): lowercase letters, digits and `-`. */
 export function isServiceName(value: string): boolean {
-  return /^[A-Za-z][\w-]*$/.test(value);
+  return /^(?=[a-z0-9-]*[a-z])[a-z0-9][a-z0-9-]*$/.test(value);
+}
+
+/**
+ * A value the lab `port-range` validator takes: a port with any leading zeros (`080`), an `a-b` range
+ * of at most five digits a side with `a` not above `b`, or a service name (the commit looks it up).
+ */
+export function isPortRangeValue(value: string): boolean {
+  if (/^\d+$/.test(value)) return inRange(wholeText(value), PORT_RANGE);
+  const [, from, to] = /^(\d{1,5})-(\d{1,5})$/.exec(value) ?? [];
+  if (from === undefined) return isServiceName(value);
+  return inRange(from, PORT_RANGE) && inRange(to, PORT_RANGE) && Number(from) <= Number(to);
 }
 
 /**
