@@ -240,8 +240,9 @@ export function LoopbackModal({
             <div className="space-y-3">
               <h4 className="text-sm font-medium text-foreground">{t("modal.trafficMirroring")}</h4>
               <div className="space-y-2">
-                <Label>{t("modal.mirrorIngress")}</Label>
+                <Label htmlFor="mirrorIngress">{t("modal.mirrorIngress")}</Label>
                 <InterfaceSelect
+                  id="mirrorIngress"
                   value={mirrorIngress || "none"}
                   onValueChange={(v) => setMirrorIngress(v === "none" ? "" : v)}
                   interfaces={availableInterfaces}
@@ -250,8 +251,9 @@ export function LoopbackModal({
                 />
               </div>
               <div className="space-y-2">
-                <Label>{t("modal.mirrorEgress")}</Label>
+                <Label htmlFor="mirrorEgress">{t("modal.mirrorEgress")}</Label>
                 <InterfaceSelect
+                  id="mirrorEgress"
                   value={mirrorEgress || "none"}
                   onValueChange={(v) => setMirrorEgress(v === "none" ? "" : v)}
                   interfaces={availableInterfaces}
@@ -260,8 +262,9 @@ export function LoopbackModal({
                 />
               </div>
               <div className="space-y-2">
-                <Label>{t("modal.redirectTo")}</Label>
+                <Label htmlFor="redirect">{t("modal.redirectTo")}</Label>
                 <InterfaceSelect
+                  id="redirect"
                   value={redirect || "none"}
                   onValueChange={(v) => setRedirect(v === "none" ? "" : v)}
                   interfaces={availableInterfaces}
