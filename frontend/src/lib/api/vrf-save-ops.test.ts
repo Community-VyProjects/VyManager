@@ -159,7 +159,8 @@ describe("vrfService batches", () => {
     await service.ospf("RED", run).deleteOspf();
     await service.ospfv3("RED", run).deleteOspfv3();
     await service.isis("RED", run).deleteIsis();
-    assert.deepEqual([running, sent.length], [5, 5]);
+    await service.bgp("RED", run).deleteBgp();
+    assert.deepEqual([running, sent.length], [6, 6]);
   });
 
   it("sends the failover save ops below the VRF, the destination after the VRF", async () => {
@@ -243,7 +244,14 @@ describe("the VRF screens", () => {
       assert.match(read(`components/vrf/Vrf${name}Tab.tsx`), /vrfService\.\w+\(vrf\.name, run\), \[vrf\.name, run\]\)/, name);
     }
     assert.match(read("components/vrf/VrfSettingsTab.tsx"), /await run\(\(\) => vrfService\.updateVrf\(original, form\)\);/);
-    assert.match(read("app/network/vrf/page.tsx"), /const screen = useScreenBusy\(loading\);/);
+    const page = read("app/network/vrf/page.tsx");
+    assert.match(page, /const screen = useScreenBusy\(loading\);/);
+    // Leaving the form mid-commit would lose a refused commit's error.
+    assert.match(page, /disabled=\{screen\.busy && !loading\}/);
+    assert.match(content, /<fieldset disabled=\{committing\}[^>]*>\s*<TabsList/);
+    // The nested entity lists are portals, outside the fieldset.
+    for (const name of ["Dhcp", "Dhcpv6"]) assert.match(read(`components/vrf/Vrf${name}Tab.tsx`), /locked=\{locked\}/, name);
+    assert.match(read("components/vrf/schema/EntityListEditor.tsx"), /const busy = deleting \|\| locked;/);
   });
 
   it("diff an edit against what it started from, not against a later read", () => {

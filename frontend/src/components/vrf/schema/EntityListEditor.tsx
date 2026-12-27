@@ -31,6 +31,8 @@ interface EntityListEditorProps {
   /** Raw config object whose [group.rawKey] holds the entity map. */
   rawParent: Raw;
   canWrite: boolean;
+  /** The host screen commits or re-reads the device. A nested list sits in a portal, outside the host's fieldset. */
+  locked: boolean;
   onRefresh: () => void;
   /** Told while this list (or a list nested in it) deletes, so a host dialog stays open. */
   onBusyChange?: (busy: boolean) => void;
@@ -52,6 +54,7 @@ export function EntityListEditor({
   group,
   rawParent,
   canWrite,
+  locked,
   onRefresh,
   onBusyChange,
 }: EntityListEditorProps) {
@@ -65,7 +68,8 @@ export function EntityListEditor({
   const [editId, setEditId] = useState<string | null>(null);
   const [childCtx, setChildCtx] = useState<{ id: string; index: number } | null>(null);
   const [newId, setNewId] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const busy = deleting || locked;
   const [childBusy, setChildBusy] = useState(false);
   // Kept after close so the dialog text does not change while it animates out.
   const [deleteAction, setDeleteAction] = useState<PageConfirmAction | null>(null);
@@ -77,7 +81,7 @@ export function EntityListEditor({
   const childBusyRef = useRef(false);
   const markBusy = (next: boolean) => {
     busyRef.current = next;
-    setBusy(next);
+    setDeleting(next);
     onBusyChange?.(next || childBusyRef.current);
   };
   const handleChildBusy = (next: boolean) => {
@@ -232,6 +236,7 @@ export function EntityListEditor({
               group={group.children[childCtx.index]}
               rawParent={entities[childCtx.id]}
               canWrite={canWrite}
+              locked={locked}
               onRefresh={onRefresh}
               onBusyChange={handleChildBusy}
             />

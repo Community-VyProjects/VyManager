@@ -16,10 +16,12 @@ import { DHCPV6_SHARED_NETWORK_GROUP } from "./schema/dhcpv6Entities";
 interface VrfDhcpv6TabProps {
   vrf: VrfInstance;
   canWrite: boolean;
+  /** The VRF screen commits or re-reads the device. */
+  locked: boolean;
   onRefresh: () => void;
 }
 
-export function VrfDhcpv6Tab({ vrf, canWrite, onRefresh }: VrfDhcpv6TabProps) {
+export function VrfDhcpv6Tab({ vrf, canWrite, locked, onRefresh }: VrfDhcpv6TabProps) {
   const t = useTranslations("vrfProtocols");
   const tc = useTranslations("common");
   const [editOpen, setEditOpen] = useState(false);
@@ -102,6 +104,7 @@ export function VrfDhcpv6Tab({ vrf, canWrite, onRefresh }: VrfDhcpv6TabProps) {
         group={DHCPV6_SHARED_NETWORK_GROUP}
         rawParent={dhcpv6.raw_config}
         canWrite={canWrite}
+        locked={locked}
         onRefresh={onRefresh}
       />
 

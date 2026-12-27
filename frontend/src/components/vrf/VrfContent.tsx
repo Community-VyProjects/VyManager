@@ -94,6 +94,8 @@ export function VrfContent({
   const serviceCount = vrf.services.length;
 
   const optionalTabs = vrfOptionalTabs(capabilities.features);
+  // Leaving a tab mid-commit would unmount its form and lose a refused commit's error.
+  const committing = screen.busy && !reloading;
 
   return (
     <div className="flex flex-col h-full">
@@ -199,7 +201,7 @@ export function VrfContent({
           onValueChange={setActiveTab}
           className="flex flex-col h-full"
         >
-          <div className="border-b border-border bg-card px-6">
+          <fieldset disabled={committing} className="border-b border-border bg-card px-6 min-w-0">
             <TabsList className="min-h-10 items-stretch justify-start bg-transparent p-0 gap-0 [&>button]:h-auto [&>button]:flex-none">
               <TabsTrigger
                 value="settings"
@@ -326,7 +328,7 @@ export function VrfContent({
                 </TabsTrigger>
               )}
             </TabsList>
-          </div>
+          </fieldset>
 
           <div className="flex-1 min-h-0 overflow-y-auto">
             {/* One lock for every tab: no control starts another change while a commit or a re-read
@@ -424,6 +426,7 @@ export function VrfContent({
                     key={vrf.name}
                     vrf={vrf}
                     canWrite={canWrite}
+                    locked={screen.busy}
                     onRefresh={onRefresh}
                   />
                 </TabsContent>
@@ -435,6 +438,7 @@ export function VrfContent({
                     key={vrf.name}
                     vrf={vrf}
                     canWrite={canWrite}
+                    locked={screen.busy}
                     onRefresh={onRefresh}
                   />
                 </TabsContent>

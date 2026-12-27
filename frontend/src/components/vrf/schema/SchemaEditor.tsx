@@ -24,12 +24,12 @@ import {
   buildSchemaOps,
   initialSchemaValue,
   schemaFieldKey,
+  schemaNumberProblem,
   schemaValuesWithDrafts,
   type SchemaRaw,
   type SchemaValue,
 } from "@/lib/api/vrf-schema-save-ops";
 import { caughtMessage } from "@/lib/api-error";
-import { ANY_WHOLE, inRange } from "@/lib/validators/number-range";
 import { FieldSpec, SectionSpec } from "./types";
 import { useSchemaText } from "./useSchemaText";
 
@@ -92,7 +92,7 @@ export function SchemaEditor({
   const allFields = sections.flatMap((s) => s.fields);
 
   const handleSave = async () => {
-    const badNumber = allFields.find((f) => f.type === "number" && !inRange(String(values[schemaFieldKey(f)] ?? ""), ANY_WHOLE));
+    const badNumber = schemaNumberProblem(allFields, values);
     if (badNumber) {
       setError(tc("wholeNumber", { field: st.field(scope, badNumber) }));
       return;

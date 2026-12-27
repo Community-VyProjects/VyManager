@@ -16,10 +16,12 @@ import { DHCP_SHARED_NETWORK_GROUP, DHCP_CLIENT_CLASS_GROUP } from "./schema/dhc
 interface VrfDhcpTabProps {
   vrf: VrfInstance;
   canWrite: boolean;
+  /** The VRF screen commits or re-reads the device. */
+  locked: boolean;
   onRefresh: () => void;
 }
 
-export function VrfDhcpTab({ vrf, canWrite, onRefresh }: VrfDhcpTabProps) {
+export function VrfDhcpTab({ vrf, canWrite, locked, onRefresh }: VrfDhcpTabProps) {
   const t = useTranslations("vrfProtocols");
   const tc = useTranslations("common");
   const [editOpen, setEditOpen] = useState(false);
@@ -104,6 +106,7 @@ export function VrfDhcpTab({ vrf, canWrite, onRefresh }: VrfDhcpTabProps) {
           group={group}
           rawParent={dhcp.raw_config}
           canWrite={canWrite}
+          locked={locked}
           onRefresh={onRefresh}
         />
       ))}

@@ -136,7 +136,7 @@ export function rpkiCacheProblem(
 
 export function rpkiTimerProblem(fields: RpkiTimerFields, caps: Caps): RpkiProblem | null {
   for (const key of RPKI_TIMER_KEYS) {
-    const problem = rangeProblem(caps, key, rpkiText(fields[key]));
+    const problem = rangeProblem(caps, key, wholeText(fields[key]));
     if (problem) return problem;
   }
   return null;

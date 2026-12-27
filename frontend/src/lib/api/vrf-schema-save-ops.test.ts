@@ -8,6 +8,7 @@ import {
   buildSchemaOps,
   initialSchemaValue,
   schemaFieldKey,
+  schemaNumberProblem,
   schemaValuesWithDrafts,
   type SchemaRaw,
   type SchemaValue,
@@ -26,6 +27,31 @@ const CLIENT_CLASS: FieldSpec = { op: "vrf_dhcp_subnet_client_class", label: "Cl
 const PING_CHECK: FieldSpec = { op: "vrf_dhcp_subnet_ping_check", label: "Ping check", type: "toggle", path: ["ping-check"] };
 const SUBNET = [CLIENT_CLASS, PING_CHECK];
 const SUBNET_ID = ["BLUE", "LAN", "10.0.0.0/24"];
+
+describe("VRF schema number fields", () => {
+  const ID: FieldSpec = { op: "vrf_dhcp_subnet_id", label: "Subnet ID", type: "number", path: ["subnet-id"] };
+  const options = sectionFields(dhcpEntities.DHCP_SHARED_NETWORK_GROUP.schema);
+  const offset = options.find((f) => f.args?.[0] === "time-offset")!;
+
+  it("takes whole numbers, and a minus sign on the time offset only", () => {
+    for (const text of ["", "7", " 007 "]) assert.equal(schemaNumberProblem([ID], { [ID.op]: text }), null, text);
+    for (const text of ["-7", "1e3", "1.5", "x"]) assert.equal(schemaNumberProblem([ID], { [ID.op]: text }), ID, text);
+    const key = schemaFieldKey(offset);
+    for (const text of ["-18000", "3600"]) assert.equal(schemaNumberProblem([offset], { [key]: text }), null, text);
+    for (const text of ["-", "--1", "-1e3"]) assert.equal(schemaNumberProblem([offset], { [key]: text }), offset, text);
+    assert.deepEqual(options.filter((f) => f.signed), [offset]);
+  });
+
+  it("compares and sends a padded number without its zeros", () => {
+    assert.deepEqual(save([ID], { "subnet-id": "7" }, { [ID.op]: "007" }, SUBNET_ID), []);
+    assert.deepEqual(save([ID], { "subnet-id": "7" }, { [ID.op]: " 08" }, SUBNET_ID), [
+      { op: "set_vrf_dhcp_subnet_id", value: "BLUE,LAN,10.0.0.0/24,8" },
+    ]);
+    assert.deepEqual(save([offset], {}, { [schemaFieldKey(offset)]: "-18000" }, ["BLUE", "LAN"]).map((op) => op.value), [
+      "BLUE,LAN,time-offset,-18000",
+    ]);
+  });
+});
 
 describe("VRF schema value fields", () => {
   it("sets a changed value, trimmed, and deletes a cleared one", () => {

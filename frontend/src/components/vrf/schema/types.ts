@@ -23,6 +23,8 @@ export interface FieldSpec {
   args?: string[];
   /** For `list` fields: the delete op clears the whole leaf (no per-value delete), so save = clear + re-add. */
   listClearAll?: boolean;
+  /** The `number` takes a minus sign (the DHCP time offset). */
+  signed?: boolean;
   /** Options for `select`. */
   options?: SelectOption[];
   /** The value of a `text` field is a router interface name: it renders a picker. */

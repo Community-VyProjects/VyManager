@@ -163,6 +163,8 @@ function VRFScreen({ hasWrite }: { hasWrite: boolean }) {
                     <button
                       key={vrf.name}
                       onClick={() => setSelectedVrf(vrf.name)}
+                      // Leaving a VRF mid-commit would lose a refused commit's error.
+                      disabled={screen.busy && !loading}
                       className={cn(
                         "w-full text-left rounded-lg px-3 py-3 transition-all",
                         active

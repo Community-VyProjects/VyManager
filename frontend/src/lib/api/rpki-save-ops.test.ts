@@ -295,6 +295,7 @@ describe("service", () => {
     assert.deepEqual(rpkiCacheOps(PLAIN, fields({ port: "0323" }, PLAIN), V15), [{ op: "set_cache_port", value: "192.0.2.1,323" }]);
     const stored = { ...config(), expire_interval: 7200 };
     assert.deepEqual(rpkiTimerOps(stored, { ...rpkiTimerFields(stored), expire_interval: "007200" }), []);
+    assert.equal(rpkiTimerProblem({ ...rpkiTimerFields(stored), expire_interval: "00000007200" }, V15), null);
   });
 
   it("an unchanged form sends nothing", async () => {
