@@ -10,7 +10,7 @@ name rule.
 
 from typing import Any, Dict, FrozenSet, List, Tuple
 from ..base import BaseFeatureMapper
-from ..vrf_names import VRF_NAME_COMMITS_V1_4
+from ..vrf_names import VRF_NAME_COMMITS_V1_4, VRF_RESERVED_NAMES
 
 
 class VrfMapper(BaseFeatureMapper):
@@ -63,11 +63,8 @@ class VrfMapper(BaseFeatureMapper):
         return VRF_NAME_COMMITS_V1_4
 
     def reserved_names(self) -> Tuple[str, ...]:
-        """Names the validator takes and the commit refuses."""
-        return (
-            "add", "all", "broadcast", "default", "delete", "dev", "down",
-            "get", "inet", "link", "mtu", "type", "up", "vrf",
-        )
+        """Names the validator takes and the commit refuses, the same on both labs."""
+        return tuple(sorted(VRF_RESERVED_NAMES))
 
     def reserved_tables(self) -> Tuple[int, ...]:
         """Tables inside the ``table`` range the commit refuses: 254 is the main table."""

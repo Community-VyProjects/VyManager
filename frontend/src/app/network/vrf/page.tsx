@@ -233,7 +233,7 @@ function VRFScreen({ hasWrite }: { hasWrite: boolean }) {
             <button
               onClick={openBindConfirm}
               disabled={!hasWrite || screen.busy}
-              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm hover:bg-accent/50 transition-all disabled:opacity-50"
+              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm hover:bg-accent/50 transition-all disabled:pointer-events-none disabled:opacity-50"
             >
               {config?.bind_to_all ? (
                 <ToggleRight className="h-4 w-4 text-primary" />

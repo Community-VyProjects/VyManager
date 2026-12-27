@@ -442,7 +442,7 @@ export function RpkiContent({ scope }: { scope?: RpkiScope }) {
         {/* Tabs */}
         <div className={scoped ? "flex border-b border-border" : "flex border-b border-border px-6"}>
           <button
-            className={`px-4 py-3 text-sm font-medium border-b-2 transition-colors ${
+            className={`px-4 py-3 text-sm font-medium border-b-2 transition-colors disabled:pointer-events-none disabled:opacity-50 ${
               activeTab === "cache-servers"
                 ? "border-primary text-primary"
                 : "border-transparent text-muted-foreground hover:text-foreground"
@@ -452,7 +452,7 @@ export function RpkiContent({ scope }: { scope?: RpkiScope }) {
             {t("cacheServers")}
           </button>
           <button
-            className={`px-4 py-3 text-sm font-medium border-b-2 transition-colors ${
+            className={`px-4 py-3 text-sm font-medium border-b-2 transition-colors disabled:pointer-events-none disabled:opacity-50 ${
               activeTab === "settings"
                 ? "border-primary text-primary"
                 : "border-transparent text-muted-foreground hover:text-foreground"

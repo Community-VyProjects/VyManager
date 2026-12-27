@@ -299,7 +299,7 @@ class VrfBatchBuilder(BatchBuilder):
             "instance": {
                 "name_max_length": VRF_NAME_MAX_LENGTH,
                 "name_pattern": vrf_mapper.vrf_name_characters(),
-                "reserved_names": ["lo", *vrf_mapper.reserved_names()],
+                "reserved_names": list(vrf_mapper.reserved_names()),
                 "reserved_prefixes": list(VRF_RESERVED_PREFIXES),
                 "reserved_tables": list(vrf_mapper.reserved_tables()),
                 "description_max_length": DESCRIPTION_MAX_LENGTH,

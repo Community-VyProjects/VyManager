@@ -77,6 +77,17 @@ def test_every_protocol_and_service_op_checks_the_name(version):
                 getattr(VrfBatchBuilder(version), op)(name, "1")
 
 
+@pytest.mark.parametrize("version", VERSIONS)
+def test_a_word_ip_link_reads_as_an_option_is_no_name(version):
+    # The commit runs `ip link add <name> type vrf`; these were run on both labs.
+    for name in ("master", "group", "state", "mode", "t", "ty", "m", "addr", "txq", "link-net", "nomaster"):
+        with pytest.raises(ValueError, match="vrf name"):
+            _run(version, "set_vrf", name)
+    # Close to such a word, and taken by both labs.
+    for name in ("na", "sta", "xd", "tr", "grou", "de", "T", "Master", "types", "set", "peer", "table"):
+        assert _run(version, "set_vrf", name) == [["vrf", "name", name]]
+
+
 def test_the_character_rule_is_the_device_s():
     # 1.4 has no character rule, but the commit fails on a leading hyphen (nft).
     assert _run("1.4", "set_vrf", "T.x") == [["vrf", "name", "T.x"]]

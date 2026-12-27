@@ -249,9 +249,18 @@ describe("the VRF screens", () => {
     // Leaving the form mid-commit would lose a refused commit's error.
     assert.match(page, /disabled=\{screen\.busy && !loading\}/);
     assert.match(content, /<fieldset disabled=\{committing\}[^>]*>\s*<TabsList/);
+    assert.match(content, /if \(!committing\) setActiveTab\(tab\);/);
     // The nested entity lists are portals, outside the fieldset.
     for (const name of ["Dhcp", "Dhcpv6"]) assert.match(read(`components/vrf/Vrf${name}Tab.tsx`), /locked=\{locked\}/, name);
     assert.match(read("components/vrf/schema/EntityListEditor.tsx"), /const busy = deleting \|\| locked;/);
+  });
+
+  it("lock every picker of the failover dialog while it saves", () => {
+    // A disabled fieldset does not stop a Radix select, which opens on pointerdown.
+    const modal = read("components/failover/FailoverRouteModal.tsx");
+    const pickers = [...modal.matchAll(/<(?:NamedListSelect|InterfaceSelect|VrfSelect)\n[\s\S]*?\/>/g)];
+    assert.equal(pickers.length, 7);
+    for (const [picker] of pickers) assert.match(picker, /disabled=\{loading\}/);
   });
 
   it("diff an edit against what it started from, not against a later read", () => {

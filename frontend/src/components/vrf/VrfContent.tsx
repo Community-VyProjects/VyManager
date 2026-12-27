@@ -198,7 +198,10 @@ export function VrfContent({
       <div className="flex-1 overflow-hidden">
         <Tabs
           value={activeTab}
-          onValueChange={setActiveTab}
+          onValueChange={(tab) => {
+            // The fieldset alone does not stop a Radix trigger, which acts on mousedown and focus.
+            if (!committing) setActiveTab(tab);
+          }}
           className="flex flex-col h-full"
         >
           <fieldset disabled={committing} className="border-b border-border bg-card px-6 min-w-0">
