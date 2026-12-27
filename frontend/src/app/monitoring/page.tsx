@@ -323,8 +323,8 @@ function MonitoringScreen({ hasWrite }: { hasWrite: boolean }) {
                     </Button>
                   )}
 
-                  {/* Live status, and how the last run ended */}
-                  {(isRunning || statusMessage || error) && (
+                  {/* Live status, and why a run failed */}
+                  {(isRunning || error) && (
                     <div className="flex items-center gap-2 text-xs text-muted-foreground">
                       {isRunning && (
                         <>
@@ -335,12 +335,12 @@ function MonitoringScreen({ hasWrite }: { hasWrite: boolean }) {
                             )}
                           />
                           <span>{statusLabel}</span>
+                          {statusMessage && (
+                            <span className="text-muted-foreground/70 truncate max-w-[200px]">
+                              — {statusMessage}
+                            </span>
+                          )}
                         </>
-                      )}
-                      {statusMessage && !error && (
-                        <span className="text-muted-foreground/70 truncate max-w-[200px]">
-                          {isRunning && "— "}{statusMessage}
-                        </span>
                       )}
                       {error && <span className="text-destructive">{error}</span>}
                     </div>
