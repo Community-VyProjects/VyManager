@@ -92,15 +92,20 @@ export function buildLocalized(
 // answer keeps one until it times out: the index leaves the others to the open page.
 const MAX_READS = 2;
 let reading = 0;
-const waiting: (() => void)[] = [];
+const waiting: ((go: boolean) => void)[] = [];
 
-/** One source of the index, in its turn. A source that fails adds nothing. */
+/** Gives up the sources still waiting: a later index has overtaken theirs, and they would read the new router. */
+export function dropWaitingReads(): void {
+  for (const turn of waiting.splice(0)) turn(false);
+}
+
+/** One source of the index, in its turn. A source that fails, or is given up, adds nothing. */
 export const safeIndex = async (
   label: string,
   fn: () => Promise<SearchResult[]>
 ): Promise<SearchResult[]> => {
   if (reading < MAX_READS) reading += 1;
-  else await new Promise<void>((turn) => waiting.push(turn));
+  else if (!(await new Promise<boolean>((turn) => waiting.push(turn)))) return [];
   try {
     return await fn();
   } catch (error) {
@@ -108,7 +113,7 @@ export const safeIndex = async (
     return [];
   } finally {
     const next = waiting.shift();
-    if (next) next();
+    if (next) next(true);
     else reading -= 1;
   }
 };

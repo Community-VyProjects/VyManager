@@ -11,9 +11,15 @@ const globals = globalThis as Globals;
 describe("the search index", () => {
   it("reads the router's config without making it the open page's", async () => {
     const asked: string[] = [];
+    let open = 0;
+    let most = 0;
     globals.window = { location: { pathname: "/service/ntp" } };
     globals.fetch = async (url: string) => {
       asked.push(String(url));
+      open += 1;
+      most = Math.max(most, open);
+      await new Promise(setImmediate);
+      open -= 1;
       return new Response("{}", { status: 200, headers: { "X-VyManager-Config-Revision": "b".repeat(32) } });
     };
     const { apiClient } = await import("@/lib/api/client");
@@ -24,6 +30,8 @@ describe("the search index", () => {
     const config = asked.filter((url) => url.includes("/vyos/"));
     assert.ok(config.length >= 15, `the index read ${config.length} endpoints`);
     assert.equal(apiClient.pageShows(), false);
+    // Every source takes its turn: the page keeps the browser's other connections.
+    assert.equal(most, 2);
 
     // The same client does take a page's own read for the page's.
     await apiClient.get("/vyos/ntp/config");

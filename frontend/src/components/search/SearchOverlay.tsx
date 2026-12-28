@@ -80,7 +80,8 @@ export function SearchOverlay({ open, onOpenChange }: SearchOverlayProps) {
   const { openUnifiedView } = useUnifiedView();
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
-  const [selectedIndex, setSelectedIndex] = useState(-1);
+  // By id: the rows change under the selection when the index is ready.
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [featureFilter, setFeatureFilter] = useState<string | null>(null);
   const [kindFilter, setKindFilter] = useState<SearchEntityKind | null>(null);
   const [visibleColumns, setVisibleColumns] = useState<Set<SearchColumn>>(
@@ -114,7 +115,7 @@ export function SearchOverlay({ open, onOpenChange }: SearchOverlayProps) {
     if (!open) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- reset search state when the overlay closes
       setQuery("");
-      setSelectedIndex(-1);
+      setSelectedId(null);
       setFeatureFilter(null);
       setKindFilter(null);
     }
@@ -142,21 +143,23 @@ export function SearchOverlay({ open, onOpenChange }: SearchOverlayProps) {
 
       if (displayResults.length === 0) return;
 
+      const last = displayResults.length - 1;
+      const selected = displayResults.findIndex((r) => r.id === selectedId);
       if (e.key === "ArrowDown") {
         e.preventDefault();
-        setSelectedIndex((i) => (i < displayResults.length - 1 ? i + 1 : 0));
+        setSelectedId(displayResults[selected < last ? selected + 1 : 0].id);
       } else if (e.key === "ArrowUp") {
         e.preventDefault();
-        setSelectedIndex((i) => (i > 0 ? i - 1 : displayResults.length - 1));
-      } else if (e.key === "Enter" && selectedIndex >= 0) {
+        setSelectedId(displayResults[selected > 0 ? selected - 1 : last].id);
+      } else if (e.key === "Enter" && selected >= 0) {
         e.preventDefault();
-        handleSelect(displayResults[selectedIndex]);
+        handleSelect(displayResults[selected]);
       }
     };
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, displayResults, selectedIndex, close, handleSelect]);
+  }, [open, displayResults, selectedId, close, handleSelect]);
 
   const toggleColumn = (col: SearchColumn) => {
     setVisibleColumns((prev) => {
@@ -190,7 +193,7 @@ export function SearchOverlay({ open, onOpenChange }: SearchOverlayProps) {
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);
-                setSelectedIndex(-1);
+                setSelectedId(null);
               }}
               placeholder={t("placeholder")}
               className="border-0 bg-transparent text-base shadow-none focus-visible:ring-0 h-11 px-0"
@@ -292,8 +295,8 @@ export function SearchOverlay({ open, onOpenChange }: SearchOverlayProps) {
                     {t("starred")}
                   </p>
                 )}
-                {displayResults.map((result, index) => {
-                  const isSelected = index === selectedIndex;
+                {displayResults.map((result) => {
+                  const isSelected = result.id === selectedId;
                   const color =
                     FEATURE_COLORS[result.feature] ??
                     "bg-muted text-muted-foreground border-border";
