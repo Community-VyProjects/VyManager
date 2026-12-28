@@ -35,7 +35,7 @@ import { ipv4ToNumber, isIPv4Address } from "../validators/ipv4-address";
 import { ipv6Groups } from "../validators/ipv6-address";
 import { utf8Length } from "../validators/utf8-length";
 import { PORT_RANGE } from "../validators/port-multi";
-import { flag, leaf, multi, requiredLeaf, text, textList, type SaveOp } from "../save-ops";
+import { addedValues, flag, leaf, multi, requiredLeaf, text, textList, type SaveOp } from "../save-ops";
 
 /** Request item of the global settings batch; each op names its leaf value in `item_name`. */
 export const SETTINGS_ITEM = "_settings";
@@ -167,12 +167,6 @@ function typedMask(stored: string | null | undefined, draft: string): boolean {
 function changedValue(before: string | null | undefined, after: string | null | undefined): string | null {
   const a = text(after);
   return a && a !== text(before) ? a : null;
-}
-
-/** The trimmed entries of a `multi:` leaf the save adds (not stored before). */
-function addedValues(before: string[] | null | undefined, after: string[]): string[] {
-  const stored = textList(before);
-  return textList(after).filter((value) => !stored.includes(value));
 }
 
 /** First trimmed value that appears twice, or null. */

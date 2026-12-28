@@ -18,7 +18,7 @@ import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { isMacAddress } from "../validators/mac-address";
 import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { isPortOrRange, isServiceName } from "../validators/port-multi";
-import { leaf, multi, requiredLeaf, text, textList, texts } from "../save-ops";
+import { addedValues, leaf, multi, requiredLeaf, text, texts } from "../save-ops";
 
 type Caps = FirewallGroupsCapabilities;
 type Op = GroupBatchOperation;
@@ -274,12 +274,6 @@ export function normalizeGroupDraft(draft: GroupDraft): GroupDraft {
   };
 }
 
-/** What an edit adds to a list; typing a stored value again in another spelling adds nothing. */
-function addedMembers(before: string[], after: string[], key: (value: string) => string): string[] {
-  const stored = new Set(before.map(key));
-  return textList(after, key).filter((value) => !stored.has(key(value)));
-}
-
 // ============================================================================
 // Emits
 // ============================================================================
@@ -411,7 +405,7 @@ export function groupProblem(
     if (description) return description;
   }
   if (members) {
-    const refused = addedMembers(b.members, a.members, members.key).find((value) => !members.valid(value));
+    const refused = addedValues(b.members, a.members, members.key).find((value) => !members.valid(value));
     if (refused !== undefined) return saveIssue(members.problem, { value: refused });
   }
   if (type === "remote-group") {

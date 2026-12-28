@@ -159,13 +159,13 @@ export function snmpGeneralDraft(config: SNMPConfig): SNMPGeneralDraft {
  */
 export function normalizeGeneralDraft(draft: SNMPGeneralDraft): SNMPGeneralSettings {
   return {
-    contact: textOrNull(text(draft.contact)),
-    description: textOrNull(text(draft.description)),
-    location: textOrNull(text(draft.location)),
-    protocol: textOrNull(text(draft.protocol)),
-    trap_source: textOrNull(text(draft.trapSource)),
-    vrf: textOrNull(text(draft.vrf)),
-    engineid: textOrNull(text(draft.engineid)),
+    contact: textOrNull(draft.contact),
+    description: textOrNull(draft.description),
+    location: textOrNull(draft.location),
+    protocol: textOrNull(draft.protocol),
+    trap_source: textOrNull(draft.trapSource),
+    vrf: textOrNull(draft.vrf),
+    engineid: textOrNull(draft.engineid),
     smux_peers: textList(draft.smuxPeers),
     oid_enable: textList(draft.oidEnable),
     mib_interfaces: textList(draft.mibInterfaces),
@@ -216,7 +216,7 @@ export function snmpCommunityDraft(entry: SNMPCommunity | null): SNMPCommunityDr
 export function normalizeCommunityDraft(draft: SNMPCommunityDraft): SNMPCommunity {
   return {
     name: text(draft.name),
-    authorization: textOrNull(text(draft.authorization)),
+    authorization: textOrNull(draft.authorization),
     clients: textList(draft.clients, canonicalPrefix),
     networks: textList(draft.networks, canonicalPrefix),
   };
@@ -248,7 +248,7 @@ export function snmpScriptExtensionDraft(entry: SNMPScriptExtension | null): SNM
 }
 
 export function normalizeScriptExtensionDraft(draft: SNMPScriptExtensionDraft): SNMPScriptExtension {
-  return { name: text(draft.name), script: textOrNull(text(draft.script)) };
+  return { name: text(draft.name), script: textOrNull(draft.script) };
 }
 
 export interface SNMPv3GroupDraft {
@@ -272,9 +272,9 @@ export function snmpV3GroupDraft(entry: SNMPv3Group | null): SNMPv3GroupDraft {
 export function normalizeV3GroupDraft(draft: SNMPv3GroupDraft): SNMPv3Group {
   return {
     name: text(draft.name),
-    mode: textOrNull(text(draft.mode)),
-    seclevel: textOrNull(text(draft.seclevel)),
-    view: textOrNull(text(draft.view)),
+    mode: textOrNull(draft.mode),
+    seclevel: textOrNull(draft.seclevel),
+    view: textOrNull(draft.view),
   };
 }
 
@@ -313,7 +313,7 @@ export function normalizeV3ViewDraft(draft: SNMPv3ViewDraft): SNMPv3View {
     name: text(draft.name),
     oids: draft.oids
       .filter((row) => !viewRowBlank(row))
-      .map((row) => ({ oid: text(row.oid), mask: textOrNull(text(row.mask)), exclude: viewRowExcludes(row) })),
+      .map((row) => ({ oid: text(row.oid), mask: textOrNull(row.mask), exclude: viewRowExcludes(row) })),
   };
 }
 
@@ -334,7 +334,7 @@ function credentialDraft(credential: SNMPv3Credential | null | undefined): Crede
 }
 
 function normalizeCredential(draft: CredentialDraft): CredentialSetting {
-  return { type: textOrNull(text(draft.type)), secret: normalizeSecret(draft.secret) };
+  return { type: textOrNull(draft.type), secret: normalizeSecret(draft.secret) };
 }
 
 export interface SNMPv3UserDraft {
@@ -368,8 +368,8 @@ export function snmpV3UserDraft(entry: SNMPv3User | null): SNMPv3UserDraft {
 export function normalizeV3UserDraft(draft: SNMPv3UserDraft): SNMPv3UserSettings {
   return {
     name: text(draft.name),
-    group: textOrNull(text(draft.group)),
-    mode: textOrNull(text(draft.mode)),
+    group: textOrNull(draft.group),
+    mode: textOrNull(draft.mode),
     auth: normalizeCredential(draft.auth),
     privacy: normalizeCredential(draft.privacy),
   };
@@ -414,9 +414,9 @@ export function snmpV3TrapTargetDraft(entry: SNMPv3TrapTarget | null): SNMPv3Tra
 export function normalizeV3TrapTargetDraft(draft: SNMPv3TrapTargetDraft): SNMPv3TrapTargetSettings {
   return {
     address: text(draft.address),
-    user: textOrNull(text(draft.user)),
-    type: textOrNull(text(draft.type)),
-    protocol: textOrNull(text(draft.protocol)),
+    user: textOrNull(draft.user),
+    type: textOrNull(draft.type),
+    protocol: textOrNull(draft.protocol),
     port: wholeOrNull(draft.port),
     auth: normalizeCredential(draft.auth),
     privacy: normalizeCredential(draft.privacy),

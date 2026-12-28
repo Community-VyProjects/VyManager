@@ -25,7 +25,7 @@ import { utf8Length } from "../validators/utf8-length";
 import { isIPv4WithLength } from "../validators/ipv4-prefix";
 import { isPlainName, isTagName } from "../validators/tag-name";
 import { PORT_RANGE } from "../validators/port-multi";
-import { flag, leaf, multi, text, textList } from "../save-ops";
+import { addedValues, flag, leaf, multi, text, textList } from "../save-ops";
 
 /** Request item for global ops; the builder ignores it. */
 export const GLOBAL_ITEM = "pppoe";
@@ -168,12 +168,6 @@ function typedMask(stored: string | null | undefined, draft: string): boolean {
 function changedValue(before: string | null | undefined, after: string | null | undefined): string | null {
   const a = text(after);
   return a && a !== text(before) ? a : null;
-}
-
-/** The trimmed entries of a `multi:` leaf the save adds (not stored before). */
-function addedValues(before: string[] | null | undefined, after: string[]): string[] {
-  const stored = textList(before);
-  return textList(after).filter((value) => !stored.includes(value));
 }
 
 /** First trimmed value that appears twice, or null. */

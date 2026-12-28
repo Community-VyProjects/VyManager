@@ -484,7 +484,7 @@ export function globalOps(
     original.global_name_servers, updated.nameServers, { key: valueKey });
   if (supported(capabilities, "listen_interface")) {
     multi(ops, "set_listen_interface", "delete_listen_interface",
-      original.listen_interfaces, updated.listenInterfaces, { key: (v) => v });
+      original.listen_interfaces, updated.listenInterfaces);
   }
   if (supported(capabilities, "log_level")) {
     leaf(ops, "set_log_level", "delete_log_level", original.log_level ?? "", updated.logLevel);

@@ -25,7 +25,7 @@ import { isIPv4Multicast, isIPv6Multicast } from "../validators/multicast-addres
 import { isIPAddress } from "@/lib/validators/ip-address";
 import { isMacAddress } from "@/lib/validators/mac-address";
 import { PORT_RANGE } from "@/lib/validators/port-multi";
-import { flag, leaf, multi, op, text, textList } from "../save-ops";
+import { flag, leaf, multi, op, requiredLeaf, text, textList } from "../save-ops";
 
 // ============================================================================
 // Lab bounds (node.def val_help on 1.4 and 1.5)
@@ -382,12 +382,8 @@ function vlanOps(ops: VxlanBatchOperation[], before: Norm["vlans"], after: Norm[
       if (now.description) ops.push(op("set_vlan_to_vni_description", [vlan, now.description], ":"));
       continue;
     }
-    if (now.vni !== was.vni) ops.push(op("set_vlan_to_vni_vni", [vlan, now.vni], ":"));
-    if (now.description !== was.description) {
-      ops.push(now.description
-        ? op("set_vlan_to_vni_description", [vlan, now.description], ":")
-        : op("delete_vlan_to_vni_description", vlan));
-    }
+    requiredLeaf(ops, "set_vlan_to_vni_vni", was.vni, now.vni, vlan, ":");
+    leaf(ops, "set_vlan_to_vni_description", "delete_vlan_to_vni_description", was.description, now.description, vlan, ":");
   }
 }
 

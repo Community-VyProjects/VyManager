@@ -53,6 +53,14 @@ export function textList(values: Iterable<Scalar> | null | undefined, key: (valu
   return [...out.values()];
 }
 
+/** The values an edit adds to a list, which a save check reads: another spelling of a stored value is not new. */
+export function addedValues(
+  before: Iterable<Scalar> | null | undefined, after: Iterable<Scalar> | null | undefined, key: (value: string) => string = sameText,
+): string[] {
+  const stored = new Set(texts(before).map(key));
+  return textList(after, key).filter((value) => !stored.has(key(value)));
+}
+
 /** Rows by the trimmed text of their key. */
 export function byKey<T>(items: Iterable<T>, key: (item: T) => Scalar): Map<string, T> {
   const map = new Map<string, T>();

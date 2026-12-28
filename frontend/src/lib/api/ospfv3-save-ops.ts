@@ -16,7 +16,7 @@ import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { canonicalPrefix } from "../validators/ip-address";
 import { ANY_WHOLE, inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { pimRange, rangeProblem } from "./pim-save-ops";
-import { byKey, flag, leaf, multi, text, wholeLeaf, type Scalar } from "../save-ops";
+import { byKey, flag, leaf, multi, text, textOrNull, type Scalar, wholeLeaf } from "../save-ops";
 
 type Op = Ospfv3BatchOperation;
 
@@ -24,13 +24,8 @@ type Op = Ospfv3BatchOperation;
 // Normalizers. The save checks and the emit read values through these.
 // ============================================================================
 
-function ospfv3Num(value: Scalar): string | null {
-  const trimmed = text(value);
-  return trimmed === "" ? null : trimmed;
-}
-
 function anyValue(values: Scalar[]): boolean {
-  return values.some((v) => ospfv3Num(v) !== null);
+  return values.some((v) => textOrNull(v) !== null);
 }
 
 // ============================================================================
@@ -227,7 +222,7 @@ export function ospfv3GracefulRestartOps(original: Ospfv3GracefulRestart, update
   const h = updated.helper;
   const hb = kept?.helper;
   const helperSet = (x: Ospfv3GracefulRestart["helper"] | undefined) =>
-    !!x && (x.enable || x.lsa_check_disable || x.planned_only || ospfv3Num(x.supported_grace_time) !== null);
+    !!x && (x.enable || x.lsa_check_disable || x.planned_only || textOrNull(x.supported_grace_time) !== null);
   if (!helperSet(h)) {
     if (helperSet(hb)) ops.push({ op: "delete_graceful_restart_helper" });
     return ops;

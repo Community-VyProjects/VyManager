@@ -32,7 +32,7 @@ import { PORT_RANGE } from "../validators/port-multi";
 import { isHostName } from "../validators/host-name";
 // The client-ip-pool range leaf has the same lab validator on PPPoE and L2TP (accel-ppp).
 import { isPoolRange } from "./pppoe-server-save-ops";
-import { flag, leaf, multi, text, textList } from "../save-ops";
+import { addedValues, flag, leaf, multi, text, textList } from "../save-ops";
 
 /** Request item for global ops (and RADIUS server ops); the builder ignores it. */
 export const GLOBAL_ITEM = "l2tp";
@@ -165,12 +165,6 @@ function typedMask(stored: string | null | undefined, draft: string): boolean {
 function changedValue(before: string | null | undefined, after: string | null | undefined): string | null {
   const a = text(after);
   return a && a !== text(before) ? a : null;
-}
-
-/** The trimmed entries of a `multi:` leaf the save adds (not stored before). */
-function addedValues(before: string[] | null | undefined, after: string[]): string[] {
-  const stored = textList(before);
-  return textList(after).filter((value) => !stored.includes(value));
 }
 
 /** First trimmed value that appears twice, or null. */

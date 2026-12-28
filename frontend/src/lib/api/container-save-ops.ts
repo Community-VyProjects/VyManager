@@ -468,7 +468,7 @@ export function containerOps(
       op("set_name_device_source", [n, key, d.source]),
       op("set_name_device_destination", [n, key, d.destination]),
     ],
-    remove: (key) => (op("delete_name_device", [n, key])),
+    remove: (key) => op("delete_name_device", [n, key]),
     update: (key, was, now) => {
       const out: BatchOperation[] = [];
       requiredLeaf(out, "set_name_device_source", was.source, now.source, [n, key]);
@@ -482,7 +482,7 @@ export function containerOps(
       op("set_name_environment", [n, key]),
       op("set_name_environment_value", [n, key, value]),
     ],
-    remove: (key) => (op("delete_name_environment", [n, key])),
+    remove: (key) => op("delete_name_environment", [n, key]),
     update: (key, was, now) => (was === now ? [] : [op("set_name_environment_value", [n, key, now])]),
     removeAll: { op: "delete_name_environments", value: n },
   });
@@ -492,7 +492,7 @@ export function containerOps(
       op("set_name_label", [n, key]),
       op("set_name_label_value", [n, key, value]),
     ],
-    remove: (key) => (op("delete_name_label", [n, key])),
+    remove: (key) => op("delete_name_label", [n, key]),
     update: (key, was, now) => (was === now ? [] : [op("set_name_label_value", [n, key, now])]),
     removeAll: { op: "delete_name_labels", value: n },
   });
@@ -508,7 +508,7 @@ export function containerOps(
       for (const address of p.listen) out.push(op("set_name_port_listen_address", [n, key, address]));
       return out;
     },
-    remove: (key) => (op("delete_name_port", [n, key])),
+    remove: (key) => op("delete_name_port", [n, key]),
     update: (key, was, now) => {
       const out: BatchOperation[] = [];
       requiredLeaf(out, "set_name_port_source", was.source, now.source, [n, key]);
@@ -525,7 +525,7 @@ export function containerOps(
       op("set_name_sysctl_parameter", [n, key]),
       op("set_name_sysctl_parameter_value", [n, key, value]),
     ],
-    remove: (key) => (op("delete_name_sysctl_parameter", [n, key])),
+    remove: (key) => op("delete_name_sysctl_parameter", [n, key]),
     update: (key, was, now) =>
       was === now ? [] : [op("set_name_sysctl_parameter_value", [n, key, now])],
     removeAll: { op: "delete_name_sysctl", value: n },
@@ -538,7 +538,7 @@ export function containerOps(
         op("set_name_tmpfs_destination", [n, key, t.destination]),
         op("set_name_tmpfs_size", [n, key, t.size]),
       ],
-      remove: (key) => (op("delete_name_tmpfs", [n, key])),
+      remove: (key) => op("delete_name_tmpfs", [n, key]),
       update: (key, was, now) => {
         const out: BatchOperation[] = [];
         requiredLeaf(out, "set_name_tmpfs_destination", was.destination, now.destination, [n, key]);
@@ -559,7 +559,7 @@ export function containerOps(
       if (v.propagation) out.push(op("set_name_volume_propagation", [n, key, v.propagation]));
       return out;
     },
-    remove: (key) => (op("delete_name_volume", [n, key])),
+    remove: (key) => op("delete_name_volume", [n, key]),
     update: (key, was, now) => {
       const out: BatchOperation[] = [];
       requiredLeaf(out, "set_name_volume_source", was.source, now.source, [n, key]);

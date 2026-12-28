@@ -4,7 +4,7 @@ import { join, sep } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
-  byKey, deletesFirst, flag, invertibleText, leaf, multi, op, rawLeaf, requiredLeaf, text, textList, textOrNull, texts, wholeLeaf,
+  addedValues, byKey, deletesFirst, flag, invertibleText, leaf, multi, op, rawLeaf, requiredLeaf, text, textList, textOrNull, texts, wholeLeaf,
   type SaveOp,
 } from "./save-ops";
 import { canonicalPrefix } from "./validators/ip-address";
@@ -27,6 +27,12 @@ describe("save-ops values", () => {
     assert.deepEqual(textList([" a", "", "a", "b"]), ["a", "b"]);
     assert.deepEqual(textList(["2001:DB8::1", "2001:db8:0::1"], canonicalPrefix), ["2001:DB8::1"]);
     assert.deepEqual([texts(null), textList(undefined)], [[], []]);
+  });
+
+  it("names the values an edit adds, once each", () => {
+    assert.deepEqual(addedValues(["a"], [" a", "b", "b "]), ["b"]);
+    assert.deepEqual(addedValues(["2001:db8::1"], ["2001:DB8:0::1", "::2"], canonicalPrefix), ["::2"]);
+    assert.deepEqual(addedValues(null, ["a"]), ["a"]);
   });
 
   it("indexes rows by the trimmed key, the last row of a key winning", () => {
@@ -125,7 +131,7 @@ interface Shape {
 const SHAPES: Record<string, Shape> = {
   "a helper under its own name": {
     pattern:
-      /(?:^|\n)(?:export )?(?:async )?(?:function (?:leaf|rawLeaf|wholeLeaf|requiredLeaf|flag|multi|text|texts|textList|textOrNull|byKey|withTarget|deletesFirst)\b|const (?:leaf|flag|multi|text|texts|textList|textOrNull|deletesFirst) = \([^)]*\)[^=\n]*=>)/,
+      /(?:^|\n)(?:export )?(?:async )?(?:function (?:leaf|rawLeaf|wholeLeaf|requiredLeaf|flag|multi|text|texts|textList|textOrNull|addedValues|byKey|withTarget|deletesFirst)\b|const (?:leaf|flag|multi|text|texts|textList|textOrNull|deletesFirst) = \([^)]*\)[^=\n]*=>)/,
     copies: [
       "\nfunction leaf(ops: Op[], setOp: string): void {",
       "\nexport function text(value: string): string {",
@@ -138,12 +144,13 @@ const SHAPES: Record<string, Shape> = {
   },
   "a leaf that picks its set or delete op": {
     pattern:
-      /\.push\(\s*\w+\s*\?\s*(?:\{ op: |op\()(?:setOp|`set_|"set_)[^;]*?:\s*(?:\{ op: |op\()(?:deleteOp|delOp|`delete_|"delete_)|\.push\(\{ op: \w+ \? (?:setOp|"set_\w+"|`set_[^`]*`) : (?:deleteOp|"delete_\w+"|`delete_[^`]*`)/,
+      /\.push\(\s*[\w.]+\s*\?\s*(?:\{ op: |op\()(?:setOp|`set_|"set_)[^;]*?:\s*(?:\{ op: |op\()(?:deleteOp|delOp|`delete_|"delete_)|\.push\(\{ op: [\w.]+ \? (?:setOp|"set_\w+"|`set_[^`]*`) : (?:deleteOp|"delete_\w+"|`delete_[^`]*`)/,
     copies: [
       "ops.push(now ? { op: setOp, value: now } : { op: deleteOp });",
       "ops.push(a ? { op: setOp, value: `${number}|${a}` } : { op: deleteOp, value: number });",
       "ops.push(now ? { op: `set_${name}`, value: now } : { op: `delete_${name}` });",
       "ops.push(after ? op(setOp, after) : op(deleteOp));",
+      "ops.push(\n      row.port\n        ? { op: \"set_port\", value: `${id},${row.port}` }\n        : { op: \"delete_port\", value: id },\n    );",
       "ops.push({ op: after ? setOp : deleteOp });",
       "ops.push({ op: on ? \"set_disable\" : \"delete_disable\" });",
     ],

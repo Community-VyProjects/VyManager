@@ -21,7 +21,7 @@ import type {
   OspfTimersThrottleSpf,
   OspfVirtualLink,
 } from "./ospf";
-import { byKey, flag, leaf, multi, text, wholeLeaf, type Scalar } from "../save-ops";
+import { byKey, flag, leaf, multi, text, textOrNull, type Scalar, wholeLeaf } from "../save-ops";
 
 /** Secrets load from GET /config as this mask. ospfAuthOps never sends it back. */
 export const MASKED_SECRET = "***";
@@ -31,11 +31,6 @@ type Op = OspfBatchOperation;
 // ============================================================================
 // Normalizers. The save checks and the emit read values through these.
 // ============================================================================
-
-function ospfNum(value: Scalar): string | null {
-  const trimmed = text(value);
-  return trimmed === "" ? null : trimmed;
-}
 
 /** Problem key for a keyed list: a blank name or a name used twice. */
 function listProblem<T, K extends string>(items: T[], key: (item: T) => Scalar, blank: K, duplicate: K): K | null {
@@ -262,7 +257,7 @@ function retransmitWindowBad(value: number | string | null | undefined): boolean
 export function ospfInterfaceProblem(
   updated: OspfInterface,
 ): "helloMultiplierDeadInterval" | "retransmitWindowRange" | null {
-  if (ospfNum(updated.hello_multiplier) !== null && ospfNum(updated.dead_interval) !== null) {
+  if (textOrNull(updated.hello_multiplier) !== null && textOrNull(updated.dead_interval) !== null) {
     return "helloMultiplierDeadInterval";
   }
   if (retransmitWindowBad(updated.retransmit_window)) return "retransmitWindowRange";
@@ -536,7 +531,7 @@ export function ospfDefaultInformationOps(original: OspfDefaultInformation, upda
 // ============================================================================
 
 function anyValue(values: Scalar[]): boolean {
-  return values.some((v) => ospfNum(v) !== null);
+  return values.some((v) => textOrNull(v) !== null);
 }
 
 export function ospfTimersOps(original: OspfTimersThrottleSpf, updated: OspfTimersThrottleSpf): Op[] {
@@ -608,7 +603,7 @@ export function ospfGracefulRestartOps(original: OspfGracefulRestart, updated: O
   const h = updated.helper;
   const hb = kept?.helper;
   const helperSet = (x: OspfGracefulRestart["helper"] | undefined) =>
-    !!x && (x.enable || x.no_strict_lsa_checking || x.planned_only || ospfNum(x.supported_grace_time) !== null);
+    !!x && (x.enable || x.no_strict_lsa_checking || x.planned_only || textOrNull(x.supported_grace_time) !== null);
   if (!helperSet(h)) {
     if (helperSet(hb)) ops.push({ op: "delete_graceful_restart_helper" });
     return ops;
@@ -632,7 +627,7 @@ export function ospfGracefulRestartOps(original: OspfGracefulRestart, updated: O
 /** enable and router-address are independent leaves; both cleared deletes mpls-te. */
 export function ospfMplsTeOps(original: OspfMplsTe, updated: OspfMplsTe): Op[] {
   const ops: Op[] = [];
-  const set = (m: OspfMplsTe) => !!m.enable || ospfNum(m.router_address) !== null;
+  const set = (m: OspfMplsTe) => !!m.enable || textOrNull(m.router_address) !== null;
   if (!set(updated)) {
     if (set(original)) ops.push({ op: "delete_mpls_te" });
     return ops;
@@ -817,16 +812,16 @@ export function ospfAdvancedProblem(draft: {
       draft.segmentRouting.prefixes || [], (p) => p.prefix, "srPrefixRequired", "srPrefixDuplicate",
     );
   if (listError) return listError;
-  if (draft.summaryAddresses.some((s) => s.no_advertise && ospfNum(s.tag) !== null)) return "summaryTagNoAdvertise";
-  if ((draft.segmentRouting.prefixes || []).some((p) => ospfNum(p.index_value) === null)) return "srIndexRequired";
+  if (draft.summaryAddresses.some((s) => s.no_advertise && textOrNull(s.tag) !== null)) return "summaryTagNoAdvertise";
+  if ((draft.segmentRouting.prefixes || []).some((p) => textOrNull(p.index_value) === null)) return "srIndexRequired";
   const sr = draft.segmentRouting;
   for (const block of ["global", "local"] as const) {
-    const low = ospfNum(sr[`${block}_block_low`]);
-    const high = ospfNum(sr[`${block}_block_high`]);
+    const low = textOrNull(sr[`${block}_block_low`]);
+    const high = textOrNull(sr[`${block}_block_high`]);
     if ((low === null) !== (high === null)) return "srBlockPair";
     if (low !== null && high !== null && Number(low) > Number(high)) return "srBlockOrder";
   }
-  if (ospfNum(sr.local_block_low) !== null && ospfNum(sr.global_block_low) === null) return "srLocalNeedsGlobal";
+  if (textOrNull(sr.local_block_low) !== null && textOrNull(sr.global_block_low) === null) return "srLocalNeedsGlobal";
   return null;
 }
 
