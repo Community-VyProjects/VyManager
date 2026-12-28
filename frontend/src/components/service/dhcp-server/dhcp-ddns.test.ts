@@ -152,6 +152,31 @@ describe("ddns numeric fields", () => {
   });
 });
 
+describe("ddns DNS server ids", () => {
+  const servers = (...ids: string[]) => ({
+    forward_domains: [{ name: "example.com", dns_servers: ids.map((id) => ({ id, address: "192.0.2.1", port: "" })) }],
+  });
+
+  it("reads `01` as server `1`: a duplicate beside it, sent as its number when new, named as stored when loaded", async () => {
+    assert.equal(problemKey(base(), { ...form(), ...servers("1", "01") }), "duplicateName");
+    const sent: DHCPBatchRequest[] = [];
+    const service = Object.create(dhcpServerService) as typeof dhcpServerService;
+    service.batchConfigure = async (request: DHCPBatchRequest) => {
+      sent.push(request);
+      return { success: true };
+    };
+    const save = (original: DHCPDdnsConfig, next: DdnsForm) => service.saveDdns(original, next, false, true, ({ problem }) => problem);
+    const stored = { ...base(), ...servers("01") };
+    await save(stored, { ...form(), ...servers("1") });
+    assert.deepEqual(sent, []);
+    await save(stored, { ...form(), ...servers("002") });
+    assert.deepEqual(sent[0].operations, [
+      { op: "delete_ddns_domain_dns_server", value: "forward-domain|example.com|01" },
+      { op: "set_ddns_domain_dns_server_address", value: "forward-domain|example.com|2|192.0.2.1" },
+    ]);
+  });
+});
+
 describe("saveDdns", () => {
   it("emits the trimmed names it validated", async () => {
     let sent: DHCPBatchRequest | undefined;

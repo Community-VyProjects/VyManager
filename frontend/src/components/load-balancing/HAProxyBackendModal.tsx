@@ -90,7 +90,10 @@ function backendToForm(b: LBBackend): FormState {
 }
 
 function formToBackend(f: FormState, existingRules: LBBackend["rules"]): LBBackend {
-  const hasHttpCheck = !!(f.http_check_method || f.http_check_uri);
+  // The expected status or text is a leaf of its own: both labs commit it with no method or URI.
+  const hasHttpCheck = !!(
+    f.http_check_method || f.http_check_uri || f.http_check_expect_status || f.http_check_expect_string
+  );
   const hasSsl = !!(f.ssl_ca_certificate || f.ssl_no_verify);
   return {
     name: f.name.trim(),

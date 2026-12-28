@@ -8,6 +8,7 @@ import {
   OSPF_INSTANCE_RANGE,
   ZABBIX_LOG_SIZE_RANGE,
 } from "./service-monitoring-ranges";
+import { withActiveServer } from "./service-monitoring";
 import { firstRangeProblem, parseWhole } from "../validators/number-range";
 import { PORT_RANGE } from "../validators/port-multi";
 
@@ -80,6 +81,14 @@ describe("service monitoring ranges", () => {
     for (const [name, needles] of cases) {
       for (const needle of needles) assert.ok(modal(name).includes(needle), `${name} ${needle}`);
     }
+  });
+
+  it("adds a typed Zabbix active server once and takes a port typed for a listed one", () => {
+    const listed = [{ address: "192.0.2.1", port: 10051 }, { address: "192.0.2.2", port: null }];
+    assert.deepEqual(withActiveServer(listed, " ", ""), listed);
+    assert.deepEqual(withActiveServer(listed, "192.0.2.3", " 010052 "), [...listed, { address: "192.0.2.3", port: 10052 }]);
+    assert.deepEqual(withActiveServer(listed, "192.0.2.1", ""), listed);
+    assert.deepEqual(withActiveServer(listed, " 192.0.2.2 ", "10053"), [listed[0], { address: "192.0.2.2", port: 10053 }]);
   });
 
   it("refuses a Zabbix active server port typed without an address", () => {

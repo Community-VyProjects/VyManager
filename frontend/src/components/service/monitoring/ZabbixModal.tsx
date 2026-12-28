@@ -26,6 +26,7 @@ import {
   ZabbixServerActive,
   ServiceMonitoringCapabilities,
   serviceMonitoringService,
+  withActiveServer,
 } from "@/lib/api/service-monitoring";
 import { caughtMessage } from "@/lib/api-error";
 import { firstRangeProblem, parseWhole, type NumberRange } from "@/lib/validators/number-range";
@@ -40,13 +41,6 @@ interface ZabbixModalProps {
   original: ZabbixConfig | null;
   caps: ServiceMonitoringCapabilities;
   onSuccess: () => void;
-}
-
-/** The active servers with the typed address (and optional port) appended once; a blank address changes nothing. */
-function withActiveServer(list: ZabbixServerActive[], address: string, port: string): ZabbixServerActive[] {
-  const addr = address.trim();
-  if (!addr || list.some((s) => s.address === addr)) return list;
-  return [...list, { address: addr, port: parseWhole(port) }];
 }
 
 export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: ZabbixModalProps) {

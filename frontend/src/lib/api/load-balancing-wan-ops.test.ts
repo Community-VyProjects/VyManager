@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, it, mock } from "node:test";
 import { apiClient } from "./client";
 import {
@@ -278,5 +279,31 @@ describe("load-balancing numbers", () => {
       [{ op: "set_rp_service_port", value: "8443" }],
       [{ op: "set_rp_service_port", value: "8443" }],
     ]);
+  });
+});
+
+describe("HAProxy dialog checks", () => {
+  const dialog = (name: string) => readFileSync(new URL(`../../components/load-balancing/${name}.tsx`, import.meta.url), "utf8");
+  /** The source from the start of a submit handler to its first request. */
+  const beforeSave = (name: string) => {
+    const source = dialog(name);
+    const start = source.indexOf("const handleSubmit =");
+    const end = source.indexOf("await lbService.", start);
+    assert.ok(start > 0 && end > start, name);
+    return source.slice(start, end);
+  };
+
+  it("refuse a port or an expected status outside its range before anything is sent", () => {
+    assert.match(beforeSave("HAProxyServiceModal"), /if \(!inRange\(wholeText\(form\.port\), PORT_RANGE\)\) \{\n\s*setError\([^;]*;\n\s*return;/);
+    const setup = beforeSave("HAProxyQuickSetupModal");
+    assert.match(setup, /if \(!inRange\(wholeText\(form\.servicePort\), PORT_RANGE\)\) \{\n\s*setError\([^;]*;\n\s*return;/);
+    assert.match(setup, /rpServerPortProblem\(backend\.servers\)/);
+    const backendDialog = beforeSave("HAProxyBackendModal");
+    assert.match(backendDialog, /rpServerPortProblem\(data\.servers\)/);
+    assert.match(backendDialog, /if \(!inRange\(wholeText\(form\.http_check_expect_status\), RP_EXPECT_STATUS_RANGE\)\) \{\n\s*setError\([^;]*;\n\s*return;/);
+  });
+
+  it("send an expected status or text that has no method or URI", async () => {
+    assert.match(dialog("HAProxyBackendModal"), /f\.http_check_method \|\| f\.http_check_uri \|\| f\.http_check_expect_status \|\| f\.http_check_expect_string/);
   });
 });

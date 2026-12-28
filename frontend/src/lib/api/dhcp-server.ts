@@ -2,7 +2,7 @@ import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
 import { VyOSResponse } from "../types/api";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
-import type { NumberRange } from "../validators/number-range";
+import { wholeText, type NumberRange } from "../validators/number-range";
 import { PORT_RANGE } from "../validators/port-multi";
 import {
   firstDuplicate,
@@ -277,7 +277,7 @@ export function ddnsProblem(original: DHCPDdnsConfig, updated: DdnsForm): SaveIs
         ?? rangeIssue("dnsServerPortRange", server.port, PORT_RANGE, { name });
       if (bad) return bad;
     }
-    if (firstDuplicate(domain.dns_servers.map((s) => s.id)) !== null) return saveIssue("duplicateName");
+    if (firstDuplicate(domain.dns_servers.map((s) => wholeText(s.id))) !== null) return saveIssue("duplicateName");
     if (domain.dns_servers.some((s) => s.id.trim() && !text(s.address))) {
       return saveIssue("dnsServerAddress");
     }
@@ -1195,21 +1195,23 @@ export class DHCPServerService {
             if (!prev) operations.push({ op: "set_ddns_domain", value: `${kind}|${name}` });
             leaf(operations, "set_ddns_domain_key_name", "delete_ddns_domain_key_name",
               prev?.key_name, domain.key_name, [kind, name], "|");
-            const origServers = new Map((prev?.dns_servers ?? []).map((s) => [s.id, s]));
+            // An id is a number (`01` is server `1`); a stored one is named as the router holds it.
+            const origServers = new Map((prev?.dns_servers ?? []).map((s) => [wholeText(s.id), s]));
             const nextServers = new Map(
-              domain.dns_servers.filter((s) => s.id.trim()).map((s) => [s.id.trim(), s])
+              domain.dns_servers.filter((s) => s.id.trim()).map((s) => [wholeText(s.id), s])
             );
-            for (const id of origServers.keys()) {
+            for (const [id, stored] of origServers) {
               if (!nextServers.has(id)) {
-                operations.push({ op: "delete_ddns_domain_dns_server", value: `${kind}|${name}|${id}` });
+                operations.push({ op: "delete_ddns_domain_dns_server", value: `${kind}|${name}|${stored.id}` });
               }
             }
             for (const [id, server] of nextServers) {
               const prevS = origServers.get(id);
+              const target = [kind, name, prevS?.id ?? id];
               requiredLeaf(operations, "set_ddns_domain_dns_server_address",
-                prevS?.address, server.address, [kind, name, id], "|");
+                prevS?.address, server.address, target, "|");
               wholeLeaf(operations, "set_ddns_domain_dns_server_port", "delete_ddns_domain_dns_server_port",
-                prevS?.port, server.port, [kind, name, id], "|");
+                prevS?.port, server.port, target, "|");
             }
           }
         };
