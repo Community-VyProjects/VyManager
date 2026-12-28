@@ -324,7 +324,7 @@ export default function LoginPage() {
                   {host && t.rich("connectingTo", { host, strong: (chunks) => <strong>{chunks}</strong> })}
                 </p>
 
-                {signedOut && !error && (
+                {signedOut && !error && !forceEnroll && !twoFactorMethods && (
                   <p className={styles.prompt} role="status">{t("signedOut")}</p>
                 )}
 

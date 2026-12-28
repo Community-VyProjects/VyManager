@@ -10,7 +10,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { answeredMessage } from "@/lib/api-error";
 import { Github, Globe, MessageCircle, Sparkles, ArrowUpCircle, Tag } from "lucide-react";
 import { authClient, useSession } from "@/lib/auth-client";
-import { confirmLoggedIn } from "@/lib/session-ready";
+import { askLogin } from "@/lib/session-ready";
 import { useSessionStore } from "@/store/session-store";
 import { sessionService } from "@/lib/api/session";
 import { shouldRedirectToSites } from "@/lib/appliance";
@@ -197,8 +197,10 @@ export default function Home() {
         return;
       }
 
-      // Without a login there is nothing to load; SessionWatch sends the page to the login page.
-      if (!(await confirmLoggedIn(session, () => authClient.getSession()))) {
+      // useSession can be empty for a tick after sign-in, so the server is asked. A login that
+      // is gone leaves nothing to load, and SessionWatch sends the page to the login page; an
+      // ask that failed loads on, and each read below reports its own failure.
+      if (!session?.user && (await askLogin(() => authClient.getSession())) === "out") {
         return;
       }
 
@@ -249,11 +251,8 @@ export default function Home() {
 
       // Check if user has permission to edit the dashboard layout
       try {
-        const perms = await fetch("/api/vyos/permissions", { credentials: "include" });
-        if (perms.ok) {
-          const data = await perms.json();
-          setCanEditDashboard(data["DASHBOARD"] === "WRITE");
-        }
+        const permissions = await dashboardService.getPermissions();
+        setCanEditDashboard(permissions["DASHBOARD"] === "WRITE");
       } catch {
         // If permissions check fails, default to no edit access
       }

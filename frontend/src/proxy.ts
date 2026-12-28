@@ -27,9 +27,8 @@ export default async function proxy(request: NextRequest) {
     (session.user as { twoFactorEnabled?: boolean }).twoFactorEnabled,
   );
   if (!enrolled && (await userMustEnrollTwoFactor(enrolled, request.headers.get("cookie"), session.user.id))) {
+    // The login page and the auth routes are public and were let through above.
     const allowedWhileEnrolling =
-      pathname === "/login" ||
-      pathname.startsWith("/api/auth") ||
       pathname === "/api/session/two-factor-policy" ||
       pathname === "/api/session/logout-auth";
     if (!allowedWhileEnrolling) {

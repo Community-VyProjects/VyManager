@@ -1,12 +1,15 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { authClient, useSession } from "@/lib/auth-client";
-import { onLoginQuestioned } from "@/lib/login-signal";
-import { askLogin, type LoginSeen, SESSION_CHECK_MS, SIGNED_OUT_LOGIN, watchSession } from "@/lib/session-ready";
+import { onLoginQuestioned, pageHeld } from "@/lib/login-signal";
+import { isPublicRoute } from "@/lib/public-routes";
+import {
+  askLogin, hookLogin, type LoginSeen, SESSION_CHECK_MS, SIGNED_OUT_LOGIN, watchSession,
+} from "@/lib/session-ready";
 
-// A check must not push the session's expiry forward: an open page would then never expire.
+// A check must not move the session's own expiry (expiresAt), or an open page would keep renewing it.
 const CHECK = { query: { disableRefresh: true } };
 
 /**
@@ -17,37 +20,48 @@ const CHECK = { query: { disableRefresh: true } };
 export function SessionWatch() {
   const router = useRouter();
   const pathname = usePathname();
-  const { data, error, isPending, refetch } = useSession();
+  const { data, error, isPending } = useSession();
+  const login = hookLogin({ data, error, isPending });
   const seen = useRef<LoginSeen>("never");
-  const live = Boolean(data?.user);
+  const asking = useRef(false);
+  const needsLogin = !isPublicRoute(pathname);
 
-  useEffect(() => {
-    const step = watchSession(seen.current, { data, error, isPending }, pathname);
-    seen.current = step.seen;
-    if (step.then === "leave") router.replace(SIGNED_OUT_LOGIN);
-    if (step.then !== "ask") return;
-    let current = true;
-    void askLogin(() => authClient.getSession(CHECK)).then((login) => {
-      if (!current || login !== "out") return;
-      seen.current = "left";
-      router.replace(SIGNED_OUT_LOGIN);
+  const leave = useCallback(() => {
+    // The page may have moved on since the question was asked.
+    if (isPublicRoute(window.location.pathname) || pageHeld()) return;
+    seen.current = "left";
+    router.replace(SIGNED_OUT_LOGIN);
+  }, [router]);
+
+  // Asks the server itself, not through the hook: the hook's answer is a new object each
+  // time, and every page that reads it would load again.
+  const ask = useCallback(() => {
+    if (asking.current) return;
+    asking.current = true;
+    void askLogin(() => authClient.getSession(CHECK)).then((answer) => {
+      asking.current = false;
+      if (answer === "out") leave();
     });
-    return () => {
-      current = false;
-    };
-  }, [data, error, isPending, pathname, router]);
+  }, [leave]);
 
-  // Only a signed-in page checks. The check is not activity, so the inactivity timeout runs on.
+  // The hook hears of a sign-out in this tab or another, and reads again on return to the tab.
   useEffect(() => {
-    if (!live) return;
-    const check = () => void refetch(CHECK);
-    const timer = setInterval(check, SESSION_CHECK_MS);
-    const stop = onLoginQuestioned(check);
+    const step = watchSession(seen.current, login, pathname);
+    seen.current = step.seen;
+    if (step.then === "leave") leave();
+    if (step.then === "ask") ask();
+  }, [login, pathname, leave, ask]);
+
+  // Every page that needs a login asks, whatever the hook holds. Asking is not activity, so the inactivity timeout runs on.
+  useEffect(() => {
+    if (!needsLogin) return;
+    const timer = setInterval(ask, SESSION_CHECK_MS);
+    const stop = onLoginQuestioned(ask);
     return () => {
       clearInterval(timer);
       stop();
     };
-  }, [live, refetch]);
+  }, [needsLogin, ask]);
 
   return null;
 }
