@@ -6,7 +6,7 @@ import type {
 } from "./broadcast-relay";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { inRange, parseWhole, wholeText, type NumberRange } from "../validators/number-range";
-import { flag, leaf, text, textList } from "../save-ops";
+import { flag, leaf, multi, text, textList } from "../save-ops";
 
 /** Lab `description` syntax is `.{0,255}` on both versions. */
 export const BROADCAST_RELAY_DESCRIPTION_MAX = 255;
@@ -141,14 +141,7 @@ export function broadcastRelayUpdateOps(
   const port = (value: number | null | undefined) => (value != null ? String(value) : null);
   leaf(ops, "set_instance_port", "delete_instance_port", port(original.port), port(updated.port), id);
 
-  const before = textList(original.interfaces);
-  const after = textList(updated.interfaces);
-  for (const iface of before.filter((name) => !after.includes(name))) {
-    ops.push({ op: "delete_instance_interface", value: `${id},${iface}` });
-  }
-  for (const iface of after.filter((name) => !before.includes(name))) {
-    ops.push({ op: "set_instance_interface", value: `${id},${iface}` });
-  }
+  multi(ops, "set_instance_interface", "delete_instance_interface", original.interfaces, updated.interfaces, { target: id });
 
   leaf(ops, "set_instance_address", "delete_instance_address", original.address, updated.address, id);
   leaf(ops, "set_instance_description", "delete_instance_description",

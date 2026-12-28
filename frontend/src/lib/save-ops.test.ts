@@ -161,11 +161,13 @@ const SHAPES: Record<string, Shape> = {
   },
   "a set and a delete in an if and its else": {
     pattern:
-      /if \([^\n]*\) (?:\{\s*)?\w+\.push\((?:\{ op: |op\()(?:setOp|"set_|`set_)[^\n]*\n\s*(?:\} )?else (?:if \([^\n]*\) )?(?:\{\s*)?\w+\.push\((?:\{ op: |op\()(?:deleteOp|"delete_|`delete_)/,
+      /if \([^\n]*\)\s*(?:\{\s*)?\w+\.push\((?:\{ op: |op\()(?:(?:\w+\.)?setOp|"set_|`set_)[^\n]*\n\s*(?:\} )?else\s*(?:if \([^\n]*\)\s*)?(?:\{\s*)?\w+\.push\((?:\{ op: |op\()(?:(?:\w+\.)?deleteOp|"delete_|`delete_)/,
     copies: [
       "if (after) ops.push({ op: setOp, value: after });\n  else ops.push({ op: deleteOp });",
       "if (data.port) ops.push({ op: \"set_port\", value: data.port });\n      else if (orig?.port) ops.push({ op: \"delete_port\" });",
       "if (vrf) {\n    ops.push({ op: \"set_vrf\", value: vrf });\n  } else if (was) {\n    ops.push({ op: \"delete_vrf\" });\n  }",
+      "if (next)\n      ops.push({ op: \"set_vrf\", value: next });\n    else\n      ops.push({ op: \"delete_vrf\" });",
+      "if (next) {\n  ops.push({ op: field.setOp, value: next });\n} else if (field.was) {\n  ops.push({ op: field.deleteOp });",
       "if (a) ops.push(op(`set_${name}`, a));\n  else ops.push(op(`delete_${name}`));",
     ],
     others: ["if (!row) ops.push({ op: \"set_row\", value: id });\n  leaf(ops, \"set_a\", \"delete_a\", row?.a, next.a, id);"],
@@ -176,6 +178,8 @@ const SHAPES: Record<string, Shape> = {
       "lib/api/ipsec-save-ops.ts": "a masked secret (#2406)",
       "lib/api/isis-save-ops.ts": "an ldp-sync node that is created bare or with its value",
       "lib/api/l2tp-save-ops.ts": "a masked secret (#2406)",
+      "lib/api/load-balancing-wan-ops.ts": "the rule update misses leaves, and is reworked with them (#1338)",
+      "lib/api/load-balancing.ts": "the edits miss leaf deletes, and are reworked with them (#1963)",
       "lib/api/macsec-save-ops.ts": "a masked secret (#2406)",
       "lib/api/nat-save-ops.ts": "a redirect that is created bare or with its port",
       "lib/api/openvpn-save-ops.ts": "the value comes before its row in the packed argument",
@@ -186,10 +190,12 @@ const SHAPES: Record<string, Shape> = {
   },
   "a list diffed value by value": {
     pattern:
-      /for \(const (\w+) of [^\n]*\) ?\{?\s*if \(![\w.?]+\.(?:includes|has)\((?:\w+\()?\1\)?\)\)[^\n]*\n(?:\s*\}\s*)?\s*for \(const (\w+) of [^\n]*\) ?\{?\s*if \(![\w.?]+\.(?:includes|has)\((?:\w+\()?\2\)?\)\)[^\n]*(?:\.push|\.set|set)\(/,
+      /for \(const (\w+) of [^\n]*\) ?\{?\s*if \(![\w.?]+\.(?:includes|has)\((?:\w+\()?\1\)?\)\)[^\n]*\n(?:\s*\}\s*)?\s*for \(const (\w+) of [^\n]*\) ?\{?\s*if \(![\w.?]+\.(?:includes|has)\((?:\w+\()?\2\)?\)\)[^\n]*(?:\.push|\.set|set)\(|for \(const (\w+) of [\w.?]+\.filter\(\((\w+)\) => ![\w.?]+\.(?:includes|has)\(\4\)\)\) ?\{?\s*\w+\.push\((?:\{ op: |op\()|const \w+ = [\w.?]+\.filter\(\((\w+)\) => ![\w.?]+\.(?:includes|has)\(\5\)\);\n\s*const \w+ = [\w.?]+\.filter\(\((\w+)\) => ![\w.?]+\.(?:includes|has)\(\6\)\);/,
     copies: [
       "for (const v of before) if (!after.includes(v)) ops.push(op(deleteOp, v));\n  for (const v of after) if (!before.includes(v)) ops.push(op(setOp, v));",
       "for (const v of before) {\n    if (!after.has(key(v))) ops.push({ op: deleteOp, value: v });\n  }\n  for (const v of after) {\n    if (!before.has(key(v))) ops.push({ op: setOp, value: v });\n  }",
+      "for (const a of current.addresses.filter((x) => !addresses.includes(x))) {\n        ops.push({ op: \"delete_address\", value: a });",
+      "const removed = stored.filter((s) => !sources.includes(s));\n    const added = sources.filter((s) => !stored.includes(s));",
       "for (const name of before) if (!after.includes(name)) del(name);\n  for (const name of after) if (!before.includes(name)) set(name);",
     ],
     others: ["for (const name of before.keys()) if (!after.has(name)) ops.push(op(\"delete_row\", name));\n  for (const [name, row] of after) rowOps(name, row);"],
@@ -217,7 +223,7 @@ function sources(dir: string): string[] {
   return readdirSync(join(SRC, dir), { withFileTypes: true }).flatMap((entry) => {
     const path = `${dir}/${entry.name}`;
     if (entry.isDirectory()) return sources(path);
-    return entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts") ? [path.split(sep).join("/")] : [];
+    return /\.tsx?$/.test(entry.name) && !entry.name.endsWith(".test.ts") ? [path.split(sep).join("/")] : [];
   });
 }
 

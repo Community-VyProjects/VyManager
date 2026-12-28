@@ -6,7 +6,7 @@ import type {
   ZonesCapabilities,
 } from "./types/firewall-zones";
 import { isRulesetName } from "../validators/tag-name";
-import { flag, leaf, multi, text, textList } from "../save-ops";
+import { addedValues, flag, leaf, multi, text, textList } from "../save-ops";
 
 /** The local zone /provision creates with the first zone when the device has none. */
 export const NEW_LOCAL_ZONE = "LOCAL";
@@ -157,8 +157,8 @@ export function zoneProblem(
   if (next.interfaces.length + next.vrfs.length === 0) return { problem: "memberRequired" };
   const self = original?.name ?? next.name;
   const others = zones.filter((zone) => zone.name !== self);
-  const addedInterfaces = next.interfaces.filter((name) => !original?.interfaces.includes(name));
-  const addedVrfs = next.vrfs.filter((name) => !original?.vrfs.includes(name));
+  const addedInterfaces = addedValues(original?.interfaces, next.interfaces);
+  const addedVrfs = addedValues(original?.vrfs, next.vrfs);
   for (const member of addedInterfaces) {
     if (others.some((zone) => zone.interfaces.includes(member))) return { problem: "memberInUse", name: member };
   }
