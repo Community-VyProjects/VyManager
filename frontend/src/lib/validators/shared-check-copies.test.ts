@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 // The value checks several features share have one home each. This reads every source file and
 // fails on a file that writes one of them out again. It sees the text of a check, so a copy
-// spelled another way (a hand-written character loop) passes.
+// spelled another way (a check split over two statements) passes.
 
 const SRC = fileURLToPath(new URL("../..", import.meta.url));
 
