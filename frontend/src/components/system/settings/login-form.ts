@@ -5,11 +5,11 @@
 import { secretMaskProblem, type SecretMaskProblem, secretText } from "@/lib/save-ops";
 
 /** Keys under `userModal` in the systemLogin messages; `exists` is the shared "already configured". */
-export type UserProblem = "usernameRequired" | "exists" | "passwordMismatch";
+export type UserProblem = "usernameRequired" | "exists" | "passwordMismatch" | SecretMaskProblem;
 
 /**
  * Add mode (`existing` = the configured user names) needs a new name; a typed plain-text password
- * must match its confirmation (a crypt hash has none).
+ * must match its confirmation (a crypt hash has none). Only spaces count as no password.
  */
 export function userProblem(
   draft: { username: string; password: string; confirmPassword: string; encrypted: boolean },
@@ -20,8 +20,8 @@ export function userProblem(
     if (!name) return "usernameRequired";
     if (existing.includes(name)) return "exists";
   }
-  if (draft.password && !draft.encrypted && draft.password !== draft.confirmPassword) return "passwordMismatch";
-  return null;
+  if (secretText(draft.password) && !draft.encrypted && draft.password !== draft.confirmPassword) return "passwordMismatch";
+  return secretMaskProblem(null, draft.password);
 }
 
 /** Keys under `sshModal` in the systemLogin messages; `exists` is the shared "already configured". */

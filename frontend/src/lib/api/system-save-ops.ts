@@ -91,11 +91,8 @@ export interface TaskValues {
 export const GLOBAL_ITEM = "_";
 
 function pushUserPassword(ops: BatchOp[], values: LoginUserValues): void {
-  if (!values.password) return;
-  ops.push({
-    op: values.encrypted ? "set_user_encrypted_password" : "set_user_plaintext_password",
-    value: values.password,
-  });
+  const op = values.encrypted ? "set_user_encrypted_password" : "set_user_plaintext_password";
+  requiredSecretLeaf(ops, op, secretText(values.password));
 }
 
 /**

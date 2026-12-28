@@ -30,6 +30,11 @@ describe("userProblem", () => {
     assert.equal(userProblem(user({ password: "a", confirmPassword: "b" }), null), "passwordMismatch");
     assert.equal(userProblem(user({ password: "a", confirmPassword: "a" }), null), null);
     assert.equal(userProblem(user({ password: "$6$x$y", encrypted: true }), null), null);
+    for (const encrypted of [false, true]) {
+      assert.equal(userProblem(user({ password: "***", confirmPassword: "***", encrypted }), null), "secretIsMask");
+    }
+    // Only spaces count as no password, as in the save.
+    assert.equal(userProblem(user({ password: "  ", confirmPassword: "" }), null), null);
   });
 });
 

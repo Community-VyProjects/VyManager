@@ -1,7 +1,7 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
 import type { NumberRange } from "@/lib/validators/number-range";
-import { flag, leaf, multi, requiredLeaf, requiredSecretLeaf, secretLeaf } from "@/lib/save-ops";
+import { flag, leaf, multi, requiredLeaf, requiredSecretLeaf, secretLeaf, secretText } from "@/lib/save-ops";
 
 // ============================================================================
 // Interfaces
@@ -333,7 +333,7 @@ class ServiceMonitoringService {
     requiredLeaf(ops, "set_telegraf_influxdb_url", orig?.url, data.url);
     leaf(ops, "set_telegraf_influxdb_port", "delete_telegraf_influxdb_port", orig?.port, data.port);
     leaf(ops, "set_telegraf_influxdb_bucket", "delete_telegraf_influxdb_bucket", orig?.bucket, data.bucket);
-    requiredSecretLeaf(ops, "set_telegraf_influxdb_auth_token", data.authentication.token);
+    requiredSecretLeaf(ops, "set_telegraf_influxdb_auth_token", secretText(data.authentication.token));
     const organization = data.authentication.organization;
     requiredLeaf(ops, "set_telegraf_influxdb_auth_organization", orig?.authentication?.organization, organization);
 
@@ -370,7 +370,7 @@ class ServiceMonitoringService {
       }
     } else {
       requiredLeaf(ops, "set_telegraf_loki_auth_username", orig?.authentication?.username, username);
-      requiredSecretLeaf(ops, "set_telegraf_loki_auth_password", data.authentication.password);
+      requiredSecretLeaf(ops, "set_telegraf_loki_auth_password", secretText(data.authentication.password));
     }
 
     return this.batch(ops);
@@ -394,7 +394,7 @@ class ServiceMonitoringService {
     // url and token are required by the lab's verify: a set replaces them and
     // the output delete clears them.
     requiredLeaf(ops, "set_telegraf_splunk_url", orig?.url, data.url);
-    requiredSecretLeaf(ops, "set_telegraf_splunk_auth_token", data.authentication.token);
+    requiredSecretLeaf(ops, "set_telegraf_splunk_auth_token", secretText(data.authentication.token));
     flag(ops, "set_telegraf_splunk_auth_insecure", "delete_telegraf_splunk_auth_insecure",
       orig?.authentication?.insecure, data.authentication.insecure);
 
@@ -426,7 +426,7 @@ class ServiceMonitoringService {
     leaf(ops, "set_telegraf_azure_group_metrics", "delete_telegraf_azure_group_metrics",
       orig?.group_metrics, data.group_metrics);
     requiredLeaf(ops, "set_telegraf_azure_auth_client_id", origAuth?.client_id, auth.client_id);
-    requiredSecretLeaf(ops, "set_telegraf_azure_auth_client_secret", auth.client_secret);
+    requiredSecretLeaf(ops, "set_telegraf_azure_auth_client_secret", secretText(auth.client_secret));
     requiredLeaf(ops, "set_telegraf_azure_auth_tenant_id", origAuth?.tenant_id, auth.tenant_id);
 
     return this.batch(ops);
@@ -457,7 +457,7 @@ class ServiceMonitoringService {
     leaf(ops, "set_telegraf_prometheus_client_auth_username", "delete_telegraf_prometheus_client_auth_username",
       orig?.authentication?.username, data.authentication.username);
     secretLeaf(ops, "set_telegraf_prometheus_client_auth_password", "delete_telegraf_prometheus_client_auth_password",
-      orig?.authentication?.password, data.authentication.password);
+      orig?.authentication?.password, secretText(data.authentication.password));
 
     multi(ops, "set_telegraf_prometheus_client_allow_from", "delete_telegraf_prometheus_client_allow_from",
       orig?.allow_from, data.allow_from, { clearOp: "delete_telegraf_prometheus_client_all_allow_from" });
@@ -519,7 +519,7 @@ class ServiceMonitoringService {
     const origAuth = orig?.authentication;
     const mode = data.authentication.mode ?? null;
     const pskId = data.authentication.psk_id ?? null;
-    const pskSecret = data.authentication.psk_secret ?? null;
+    const pskSecret = secretText(data.authentication.psk_secret);
     if (!mode && !pskId && !pskSecret) {
       if (origAuth?.mode || origAuth?.psk_id || origAuth?.psk_secret) {
         ops.push({ op: "delete_zabbix_auth" });

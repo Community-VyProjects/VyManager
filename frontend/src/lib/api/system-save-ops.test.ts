@@ -782,7 +782,13 @@ describe("named entry ops", () => {
     ]);
     const user: LoginUser = { username: "ann", full_name: "Ann", has_password: true, ssh_keys: [] };
     // A blank password keeps the stored one; an unchanged name sends nothing.
-    assert.deepEqual(userUpdateOps(user, { fullName: "Ann", password: "", encrypted: false }), []);
+    for (const password of ["", "  "]) {
+      for (const encrypted of [false, true]) {
+        assert.deepEqual(userUpdateOps(user, { fullName: "Ann", password, encrypted }), []);
+      }
+    }
+    assert.deepEqual(userUpdateOps(user, { fullName: "Ann", password: " a b ", encrypted: false }),
+      [{ op: "set_user_plaintext_password", value: " a b " }]);
     assert.deepEqual(userUpdateOps(user, { fullName: "", password: "", encrypted: false }), [
       { op: "delete_user_full_name" },
     ]);

@@ -379,7 +379,7 @@ describe("whole-section deletes", () => {
 });
 
 describe("secrets of only spaces", () => {
-  it("replace the stored one, as typed, and never delete it", async () => {
+  it("count as none: they delete a stored optional secret", async () => {
     const { service, sent } = stubbed();
     const client = {
       port: null, listen_address: null, metric_version: null, allow_from: [],
@@ -389,8 +389,8 @@ describe("secrets of only spaces", () => {
     const authentication = { mode: "pre-shared-secret", psk_id: "id", psk_secret: MASKED_SECRET };
     await service.saveZabbix(zabbix({ authentication }), zabbix({ authentication: { ...authentication, psk_secret: "  " } }));
     assert.deepEqual(sent, [
-      [{ op: "set_telegraf_prometheus_client_auth_password", value: "  " }],
-      [{ op: "set_zabbix_auth_psk_secret", value: "  " }],
+      [{ op: "delete_telegraf_prometheus_client_auth_password" }],
+      [{ op: "delete_zabbix_auth_psk_secret" }],
     ]);
   });
 });
