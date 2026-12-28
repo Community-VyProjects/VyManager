@@ -124,22 +124,14 @@ def test_the_guide_names_files_that_exist():
     assert missing == []
 
 
-# What the backend answers besides the routes in its spec.
-OUTSIDE_THE_SPEC = {
-    "/docs": {"GET"},
-    "/redoc": {"GET"},
-    "/openapi.json": {"GET"},
-    **{
-        route.path: {"WEBSOCKET"}
-        for route in [*console.router.routes, *monitoring.router.routes]
-        if isinstance(route, WebSocketRoute)
-    },
-}
-
-
 def _served() -> Dict[str, Set[str]]:
-    spec = {path: {method.upper() for method in operations} for path, operations in app.openapi()["paths"].items()}
-    return {**spec, **OUTSIDE_THE_SPEC}
+    """The methods of every path the backend answers; its spec leaves out its own pages and the WebSockets."""
+    served = {path: {method.upper() for method in operations} for path, operations in app.openapi()["paths"].items()}
+    served.update({path: {"GET"} for path in ("/docs", "/redoc", "/openapi.json")})
+    for route in [*console.router.routes, *monitoring.router.routes]:
+        if isinstance(route, WebSocketRoute):
+            served[route.path] = {"WEBSOCKET"}
+    return served
 
 
 def _fits(path: str, template: str, prefix: bool = False) -> bool:
