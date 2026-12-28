@@ -178,11 +178,6 @@ async def ipsec_batch_configure(http_request: Request, request: IPSecBatchReques
 
             try:
                 method(*args)
-            except TypeError:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Invalid parameters for operation {operation.op}",
-                )
             except ValueError:
                 raise HTTPException(
                     status_code=400,
