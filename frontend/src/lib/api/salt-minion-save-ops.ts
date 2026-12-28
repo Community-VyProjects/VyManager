@@ -31,7 +31,7 @@ export function draftFromConfig(config: SaltMinionConfig): SaltMinionDraft {
   return {
     masters: [...config.masters],
     id: config.id ?? "",
-    interval: config.interval !== null ? String(config.interval) : "",
+    interval: text(config.interval),
     hash: config.hash ?? "",
     masterKey: config.master_key ?? "",
     sourceInterface: config.source_interface ?? "",

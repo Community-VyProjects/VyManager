@@ -19,10 +19,6 @@ type Op = BabelBatchOperation;
 export type BabelAddressFamily = "ipv4" | "ipv6";
 
 // ============================================================================
-// Normalizers. The save checks and the emit read values through these.
-// ============================================================================
-
-// ============================================================================
 // Save checks. Bounds and value lists come from capabilities; without them the
 // mapper's own check answers. A value the edit did not change is never checked,
 // so a stored value never blocks an unrelated edit.
@@ -165,7 +161,7 @@ export function babelInterfaceOps(original: BabelInterface | null, updated: Babe
   if (original === null) ops.push({ op: "set_interface", value: name });
   const choice = (field: "type" | "split_horizon") =>
     leaf(ops, `set_interface_${field}`, `delete_interface_${field}`,
-      textOrNull(original?.[field]), textOrNull(updated[field]), name);
+      original?.[field], updated[field], name);
   const number = (field: BabelInterfaceNumberField | "channel") =>
     leaf(ops, `set_interface_${field}`, `delete_interface_${field}`,
       wholeOrNull(original?.[field]), wholeOrNull(updated[field]), name);

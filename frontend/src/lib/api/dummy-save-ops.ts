@@ -17,7 +17,7 @@ import { isMacAddress } from "../validators/mac-address";
 import { inRange } from "../validators/number-range";
 import { utf8Length } from "../validators/utf8-length";
 import { withPendingValue } from "../multi-value-pending";
-import { flag, leaf, multi, op, text, textList } from "../save-ops";
+import { flag, leaf, multi, op, rawText, text, textList } from "../save-ops";
 
 // ============================================================================
 // Lab bounds (node.def on 1.4 and 1.5)
@@ -61,27 +61,26 @@ export function dummySupports(caps: Caps, flag: DummyVersionedFeature): boolean 
   return caps?.features?.[flag]?.supported === true;
 }
 
-const s = (value: string | null | undefined): string => value ?? "";
 
 /** The dialog's starting form: the loaded interface, or a new one. */
 export function dummyForm(existing: DummyInterface | null, existingNames: string[] = []): DummyForm {
   return {
     name: existing ? existing.name : firstFreeName("dum", existingNames),
-    description: s(existing?.description),
+    description: rawText(existing?.description),
     addresses: [...(existing?.addresses ?? [])],
-    mtu: s(existing?.mtu),
-    vrf: s(existing?.vrf),
+    mtu: rawText(existing?.mtu),
+    vrf: rawText(existing?.vrf),
     disable: existing?.disable ?? false,
     ip_disable_forwarding: existing?.ip_disable_forwarding ?? false,
-    ip_source_validation: s(existing?.ip_source_validation),
+    ip_source_validation: rawText(existing?.ip_source_validation),
     ipv6_disable_forwarding: existing?.ipv6_disable_forwarding ?? false,
     ipv6_address_eui64: [...(existing?.ipv6_address_eui64 ?? [])],
     ipv6_address_no_default_link_local: existing?.ipv6_address_no_default_link_local ?? false,
-    mirror_ingress: s(existing?.mirror_ingress),
-    mirror_egress: s(existing?.mirror_egress),
-    redirect: s(existing?.redirect),
-    mac: s(existing?.mac),
-    netns: s(existing?.netns),
+    mirror_ingress: rawText(existing?.mirror_ingress),
+    mirror_egress: rawText(existing?.mirror_egress),
+    redirect: rawText(existing?.redirect),
+    mac: rawText(existing?.mac),
+    netns: rawText(existing?.netns),
   };
 }
 

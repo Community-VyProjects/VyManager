@@ -11,7 +11,7 @@ import { PORT_RANGE, isPortOrRange } from "../validators/port-multi";
 import { isIPv4WithLength } from "../validators/ipv4-prefix";
 import { isTagName } from "../validators/tag-name";
 import { withPendingValue } from "../multi-value-pending";
-import { flag, leaf, multi, text, texts } from "../save-ops";
+import { flag, leaf, multi, requiredLeaf, text, texts } from "../save-ops";
 
 /** Lab `val_help` bounds of the CGNAT numeric leaves (ports use the shared `PORT_RANGE`). */
 export const CGNAT_SEQ_RANGE: NumberRange = { min: 1, max: 999999 };
@@ -228,12 +228,8 @@ export function ruleProblem(fields: CGNATRuleFields, ruleNumber: number | null):
 
 export function ruleOps(original: CGNATRule | null, fields: CGNATRuleFields): NATBatchOperation[] {
   const ops: NATBatchOperation[] = original ? [] : [{ op: "set_cgnat_rule" }];
-  const source = text(fields.sourcePool);
-  const translation = text(fields.translationPool);
-  if (source !== text(original?.source_pool)) ops.push({ op: "set_cgnat_rule_source_pool", value: source });
-  if (translation !== text(original?.translation_pool)) {
-    ops.push({ op: "set_cgnat_rule_translation_pool", value: translation });
-  }
+  requiredLeaf(ops, "set_cgnat_rule_source_pool", original?.source_pool, fields.sourcePool);
+  requiredLeaf(ops, "set_cgnat_rule_translation_pool", original?.translation_pool, fields.translationPool);
   return ops;
 }
 

@@ -31,7 +31,7 @@ import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import { isMacAddress } from "@/lib/validators/mac-address";
 import { isDhcpOptionText, isDuid } from "@/lib/validators/dhcp-option";
 import { isHostName } from "@/lib/validators/host-name";
-import { flag, leaf, multi, op, requiredLeaf, text, textList } from "../save-ops";
+import { flag, leaf, multi, op, rawText, requiredLeaf, text, textList } from "../save-ops";
 
 /** Keys load from GET /config as this mask; the save never sends it. */
 export const MASKED_SECRET = "***";
@@ -217,7 +217,6 @@ export function nextPdId(rows: MacsecPdDraft[], original: MacsecInterface | null
   return String(n);
 }
 
-const s = (value: string | null | undefined): string => value ?? "";
 
 function emptyIp(): MacsecIpDraft {
   return {
@@ -290,32 +289,32 @@ export function macsecDraft(
   const addresses = existing?.addresses ?? [];
   return {
     name: existing ? existing.name : firstFreeName("macsec", existingNames),
-    source_interface: s(existing?.source_interface),
-    description: s(existing?.description),
-    mtu: s(existing?.mtu),
-    vrf: s(existing?.vrf),
+    source_interface: rawText(existing?.source_interface),
+    description: rawText(existing?.description),
+    mtu: rawText(existing?.mtu),
+    vrf: rawText(existing?.vrf),
     disabled: existing?.disabled ?? false,
     addresses: addresses.filter((a) => a !== "dhcp" && a !== "dhcpv6"),
     dhcp: addresses.includes("dhcp"),
     dhcpv6: addresses.includes("dhcpv6"),
-    cipher: existing ? s(sec?.cipher) : macsecValues(caps, "cipher")[0] || "",
+    cipher: existing ? rawText(sec?.cipher) : macsecValues(caps, "cipher")[0] || "",
     encrypt: existing ? sec?.encrypt ?? false : true,
-    replay_window: s(sec?.replay_window),
+    replay_window: rawText(sec?.replay_window),
     mode: sec?.static ? "static" : "mka",
-    mka_cak: s(sec?.mka?.cak),
-    mka_ckn: s(sec?.mka?.ckn),
-    mka_priority: s(sec?.mka?.priority),
-    static_key: s(sec?.static?.key),
+    mka_cak: rawText(sec?.mka?.cak),
+    mka_ckn: rawText(sec?.mka?.ckn),
+    mka_priority: rawText(sec?.mka?.priority),
+    static_key: rawText(sec?.static?.key),
     peers: (sec?.static?.peers ?? []).map((peer) => ({
       name: peer.name,
-      key: s(peer.key),
-      mac: s(peer.mac),
+      key: rawText(peer.key),
+      mac: rawText(peer.mac),
       disable: peer.disable,
     })),
     ip: ip
       ? {
-          adjust_mss: s(ip.adjust_mss),
-          arp_cache_timeout: s(ip.arp_cache_timeout),
+          adjust_mss: rawText(ip.adjust_mss),
+          arp_cache_timeout: rawText(ip.arp_cache_timeout),
           disable_arp_filter: ip.disable_arp_filter,
           disable_forwarding: ip.disable_forwarding,
           enable_arp_accept: ip.enable_arp_accept,
@@ -324,38 +323,38 @@ export function macsecDraft(
           enable_directed_broadcast: ip.enable_directed_broadcast,
           enable_proxy_arp: ip.enable_proxy_arp,
           proxy_arp_pvlan: ip.proxy_arp_pvlan,
-          source_validation: s(ip.source_validation),
+          source_validation: rawText(ip.source_validation),
         }
       : emptyIp(),
     ipv6: ipv6
       ? {
-          accept_dad: s(ipv6.accept_dad),
+          accept_dad: rawText(ipv6.accept_dad),
           address_autoconf: ipv6.address_autoconf,
           address_eui64: [...(ipv6.address_eui64 ?? [])],
           address_no_default_link_local: ipv6.address_no_default_link_local,
-          address_interface_identifier: s(ipv6.address_interface_identifier),
-          adjust_mss: s(ipv6.adjust_mss),
-          base_reachable_time: s(ipv6.base_reachable_time),
+          address_interface_identifier: rawText(ipv6.address_interface_identifier),
+          adjust_mss: rawText(ipv6.adjust_mss),
+          base_reachable_time: rawText(ipv6.base_reachable_time),
           disable_forwarding: ipv6.disable_forwarding,
-          dup_addr_detect_transmits: s(ipv6.dup_addr_detect_transmits),
-          source_validation: s(ipv6.source_validation),
+          dup_addr_detect_transmits: rawText(ipv6.dup_addr_detect_transmits),
+          source_validation: rawText(ipv6.source_validation),
         }
       : emptyIpv6(),
     dhcp_options: dhcp
       ? {
-          client_id: s(dhcp.client_id),
-          default_route_distance: s(dhcp.default_route_distance),
-          host_name: s(dhcp.host_name),
+          client_id: rawText(dhcp.client_id),
+          default_route_distance: rawText(dhcp.default_route_distance),
+          host_name: rawText(dhcp.host_name),
           mtu: dhcp.mtu,
           no_default_route: dhcp.no_default_route,
           reject: [...(dhcp.reject ?? [])],
-          user_class: s(dhcp.user_class),
-          vendor_class_id: s(dhcp.vendor_class_id),
+          user_class: rawText(dhcp.user_class),
+          vendor_class_id: rawText(dhcp.vendor_class_id),
         }
       : emptyMacsecDhcp(),
     dhcpv6_options: dhcpv6
       ? {
-          duid: s(dhcpv6.duid),
+          duid: rawText(dhcpv6.duid),
           no_release: dhcpv6.no_release,
           no_request_dns: dhcpv6.no_request_dns,
           no_request_domain_name: dhcpv6.no_request_domain_name,
@@ -364,18 +363,18 @@ export function macsecDraft(
           temporary: dhcpv6.temporary,
           pd: Object.entries(dhcpv6.pd ?? {}).map(([id, pd]) => ({
             id,
-            length: s(pd.length),
+            length: rawText(pd.length),
             interfaces: Object.entries(pd.interfaces ?? {}).map(([name, iface]) => ({
               name,
-              address: s(iface.address),
-              sla_id: s(iface.sla_id),
+              address: rawText(iface.address),
+              sla_id: rawText(iface.sla_id),
             })),
           })),
         }
       : emptyMacsecDhcpv6(),
-    mirror_ingress: s(existing?.mirror_ingress),
-    mirror_egress: s(existing?.mirror_egress),
-    redirect: s(existing?.redirect),
+    mirror_ingress: rawText(existing?.mirror_ingress),
+    mirror_egress: rawText(existing?.mirror_egress),
+    redirect: rawText(existing?.redirect),
   };
 }
 
@@ -679,7 +678,7 @@ function pdOps(ops: MacsecBatchOperation[], before: Norm["pd"], after: Norm["pd"
   for (const [id, now] of after) {
     const was = before.get(id);
     if (!was) ops.push(op("set_dhcpv6_options_pd", id));
-    leaf(ops, "set_dhcpv6_options_pd_length", "delete_dhcpv6_options_pd_length", was?.length ?? "", now.length, id, ":");
+    leaf(ops, "set_dhcpv6_options_pd_length", "delete_dhcpv6_options_pd_length", was?.length, now.length, id, ":");
     const wasIfaces = was?.interfaces ?? new Map<string, { address: string; sla_id: string }>();
     for (const name of wasIfaces.keys()) {
       if (!now.interfaces.has(name)) ops.push(op("delete_dhcpv6_options_pd_interface", [id, name], ":"));
@@ -717,7 +716,7 @@ function peerOps(ops: MacsecBatchOperation[], before: Norm["peers"], after: Norm
     const was = before.get(name);
     if (!was) ops.push(op("set_security_static_peer", name));
     secret(ops, "set_security_static_peer_key", "delete_security_static_peer_key", [name], was?.key ?? "", now.key);
-    leaf(ops, "set_security_static_peer_mac", "delete_security_static_peer_mac", was?.mac ?? "", now.mac, name, ":");
+    leaf(ops, "set_security_static_peer_mac", "delete_security_static_peer_mac", was?.mac, now.mac, name, ":");
     flag(ops, "set_security_static_peer_disable", "delete_security_static_peer_disable",
       was?.disable ?? false, now.disable, name);
   }

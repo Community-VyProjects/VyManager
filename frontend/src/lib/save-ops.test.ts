@@ -134,6 +134,8 @@ interface Shape {
   copies: string[];
   /** Text that looks alike and is something else. */
   others: string[];
+  /** The part of `src` it holds for; all of it when unset. */
+  only?: string;
   /** Files that hold the shape for a reason the module does not cover. */
   exempt: Record<string, string>;
 }
@@ -144,7 +146,7 @@ const ENTRY = `(?:\\[\\w+, \\w+\\]|\\w+)`;
 const HAS = `[\\w.?]+\\.(?:includes|has)\\((?:\\w+\\()?(?:\\w+, )?\\w+\\)?\\)`;
 
 const NAMES =
-  "leaf|rawLeaf|wholeLeaf|requiredLeaf|flag|multi|op|text|texts|textList|textOrNull|invertibleText|addedValues|changedValue|firstDuplicate|byKey|withTarget|deletesFirst";
+  "rawText|leaf|rawLeaf|wholeLeaf|requiredLeaf|flag|multi|op|text|texts|textList|textOrNull|invertibleText|addedValues|changedValue|firstDuplicate|byKey|withTarget|deletesFirst";
 
 const SHAPES: Record<string, Shape> = {
   "a helper under its own name": {
@@ -165,15 +167,50 @@ const SHAPES: Record<string, Shape> = {
   },
   "a value read as text, whatever the helper is called": {
     pattern:
-      /(?:return|=>)\s*\(?\w+ (?:[!=]==? (?:null|undefined)(?: (?:\|\||&&) \w+ [!=]== undefined)?) \? (?:(?:""|null) : String\(\w+\)|String\(\w+\)(?:\.trim\(\))? : (?:""|null))/,
+      /(?:return|=>)\s*\(?\w+ (?:[!=]==? (?:null|undefined)(?: (?:\|\||&&) \w+ [!=]== undefined)?) \? (?:(?:""|null) : String\(\w+\)|String\(\w+\)(?:\.trim\(\))? : (?:""|null))|(?:return|=>)\s*\(?\(?\w+ \?\? ""\)?(?:\.trim\(\))?;/,
     copies: [
       "return value == null ? \"\" : String(value).trim();",
       "return value === null || value === undefined ? \"\" : String(value);",
       "const str = (value: string | number | null): string => (value == null ? \"\" : String(value));",
       "return value != null ? String(value) : \"\";",
       "return value === null ? null : String(value);",
+      "return (value ?? \"\").trim();",
+      "const s = (value: string | null | undefined): string => value ?? \"\";",
     ],
     others: ["return value == null ? tc(\"notSet\") : String(value);", "return row === undefined ? null : row.name;"],
+    exempt: {
+      "components/ospf/OspfAdvancedLists.tsx": "the OSPF forms read their numbers another way once #2210 is done",
+      "components/ospf/OspfAreaModal.tsx": "the OSPF forms read their numbers another way once #2210 is done",
+      "components/ospf/OspfInterfaceModal.tsx": "the OSPF forms read their numbers another way once #2210 is done",
+    },
+  },
+  "a value read as text in place": {
+    // The save-ops and clients only: a screen may print a stored number its own way.
+    only: "lib/",
+    pattern: /[\w.?]+\.\w+ !==? (?:null|undefined) \? String\([\w.]+\) : (?:""|null)|\([\w.?]+ \?\? ""\)\.trim\(\)/,
+    copies: ["port: config.port !== null ? String(config.port) : \"\",", "const prev = (row.stored ?? \"\").trim();"],
+    others: ["const label = row.port != null ? String(row.port) : tc(\"none\");"],
+    exempt: {
+      "lib/optic-status.ts": "a value the device reports, not a form value",
+      "lib/validators/number-range.ts": "`wholeText`, which save-ops.ts itself imports",
+    },
+  },
+  "a repeat found by hand": {
+    pattern: /\.find\(\((\w+), (\w+)\) => (\w+)\.indexOf\(\1\) !== \2\)|new Set\((\w+)\)\.size (?:!==|<) \4\.length|if \(\w+\.has\((?:\w+\()?(\w+)\)?\)\) return \5;/,
+    copies: [
+      "return values.find((value, index) => values.indexOf(value) !== index) ?? null;",
+      "if (new Set(ids).size !== ids.length) return \"duplicateName\";",
+      "if (seen.has(v)) return v;\n    seen.add(v);",
+    ],
+    others: ["const only = values.filter((value, index) => values.indexOf(value) === index);"],
+    exempt: {
+      "lib/api/suricata-save-ops.ts": "the walk that finds a cycle of groups",
+    },
+  },
+  "a changed value picked by hand": {
+    pattern: /return (\w+) && \1 !== [^\n?]+ \? \1 : null;/,
+    copies: ["return value && value !== text(before) ? value : null;"],
+    others: ["return value && value !== before ? issue(value) : null;"],
     exempt: {},
   },
   "an op built from optional arguments": {
@@ -243,15 +280,19 @@ const SHAPES: Record<string, Shape> = {
   },
   "a required leaf set by hand": {
     pattern:
-      /if \((\w[\w.]*)(?: !== null)? && \1 !== (?!MASKED_SECRET)[^\n]*\) (?:\{\s*)?(?:\w+\.push\((?:\{\s*op: |op\()|return \[\{ op: )(?:setOp|"set_|`set_)/,
+      /if \((?:(\w[\w.]*)(?: !== null)? && \1 !== (?!MASKED_SECRET)[^\n]*|[\w.()]+ !== (?!MASKED_SECRET|undefined\)|null\))[^\n&|]*)\) (?:\{\s*)?(?:\w+\.push\((?:\{\s*op: |op\()|return \[\{ op: )(?:setOp|"set_|`set_)[^\n]*\n(?!\s*(?:\} )?else)/,
     copies: [
-      "if (after && after !== before) ops.push({ op: setOp, value: after });",
-      "if (d.name && d.name !== before.name) {\n    ops.push({ op: \"set_name\", value: `${target},${d.name}` });",
-      "if (id !== null && id !== original.id) {\n    ops.push({ op: \"set_id\", value: id });",
-      "if (a.mode && a.mode !== b.mode) ops.push(op(\"set_mode\", a.mode));",
+      "if (after && after !== before) ops.push({ op: setOp, value: after });\n",
+      "if (d.name && d.name !== before.name) {\n    ops.push({ op: \"set_name\", value: `${target},${d.name}` });\n",
+      "if (id !== null && id !== original.id) {\n    ops.push({ op: \"set_id\", value: id });\n",
+      "if (a.mode && a.mode !== b.mode) ops.push(op(\"set_mode\", a.mode));\n",
+      "if (mac !== text(original?.mac)) ops.push({ op: \"set_mac\", value: mac });\n",
+      "if (text(draft.server) !== text(dae.server)) {\n      ops.push({ op: \"set_server\", value: text(draft.server) });\n    }",
     ],
     others: ["if (key && key !== MASKED_SECRET) ops.push({ op: \"set_key\", value: key });"],
-    exempt: {},
+    exempt: {
+      "lib/api/service-monitoring.ts": "a global tag whose value may be blank",
+    },
   },
   "a list diffed value by value": {
     pattern: new RegExp(
@@ -315,7 +356,7 @@ describe("save-ops copies", () => {
   for (const [name, shape] of Object.entries(SHAPES)) {
     it(`no file writes out ${name}`, () => {
       assert.ok(files.length > 300);
-      const hits = files.filter((file) => shape.pattern.test(source.get(file) ?? ""));
+      const hits = files.filter((file) => file.startsWith(shape.only ?? "") && shape.pattern.test(source.get(file) ?? ""));
       // An exemption goes with its last hit.
       assert.deepEqual(hits.sort(), Object.keys(shape.exempt).sort());
     });

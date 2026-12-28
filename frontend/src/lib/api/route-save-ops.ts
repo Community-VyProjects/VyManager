@@ -12,7 +12,7 @@ import { descriptionIssue, type DescriptionProblemKey } from "../validators/desc
 import { inRange, type NumberRange } from "../validators/number-range";
 import { isPortProtocol } from "../validators/port-protocol";
 import { isRulesetName } from "../validators/tag-name";
-import { flag, leaf, multi, text, textList, texts } from "../save-ops";
+import { flag, leaf, multi, rawText, text, textList, texts } from "../save-ops";
 
 type Caps = RouteCapabilitiesResponse;
 
@@ -115,7 +115,6 @@ export function emptyRuleForm(ruleNumber: string = ""): RouteRuleForm {
   return form;
 }
 
-const str = (value: string | null | undefined): string => value ?? "";
 const list = (value: string[] | null | undefined): string[] => [...(value ?? [])];
 
 /** The editable form of a loaded rule. */
@@ -123,20 +122,20 @@ export function ruleFormFrom(rule: PolicyRouteRule): RouteRuleForm {
   const m = rule.match;
   const s = rule.set;
   const form = emptyRuleForm(String(rule.rule_number));
-  form.description = str(rule.description);
+  form.description = rawText(rule.description);
   form.disable = rule.disable === true;
   form.log = rule.log === true;
-  form.action = str(rule.action);
+  form.action = rawText(rule.action);
   for (const key of SINGLE_KEYS) {
     if (key.startsWith("set_")) continue;
-    form[key] = str((m as unknown as Record<string, string | null>)[key]);
+    form[key] = rawText((m as unknown as Record<string, string | null>)[key]);
   }
-  form.set_connection_mark = str(s.connection_mark);
-  form.set_dscp = str(s.dscp);
-  form.set_mark = str(s.mark);
-  form.set_table = str(s.table);
-  form.set_tcp_mss = str(s.tcp_mss);
-  form.set_vrf = str(s.vrf);
+  form.set_connection_mark = rawText(s.connection_mark);
+  form.set_dscp = rawText(s.dscp);
+  form.set_mark = rawText(s.mark);
+  form.set_table = rawText(s.table);
+  form.set_tcp_mss = rawText(s.tcp_mss);
+  form.set_vrf = rawText(s.vrf);
   form.source_geoip_country_code = list(m.source_geoip?.country_code);
   form.source_geoip_asn = list(m.source_geoip?.asn);
   form.source_geoip_inverse = m.source_geoip?.inverse_match === true;
@@ -157,7 +156,7 @@ export function ruleFormFrom(rule: PolicyRouteRule): RouteRuleForm {
   ] as const) {
     form[key] = list(m[key]);
   }
-  form.time_weekdays = texts(str(m.time_weekdays).split(","));
+  form.time_weekdays = texts(rawText(m.time_weekdays).split(","));
   form.time_utc = m.time_utc === true;
   return form;
 }
@@ -165,7 +164,7 @@ export function ruleFormFrom(rule: PolicyRouteRule): RouteRuleForm {
 export function policyFormFrom(policy: PolicyRoute): PolicyForm {
   return {
     name: policy.name,
-    description: str(policy.description),
+    description: rawText(policy.description),
     default_log: policy.default_log === true,
     interfaces: list(policy.interfaces),
   };

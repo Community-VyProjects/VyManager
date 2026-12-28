@@ -19,7 +19,7 @@ import { isMacAddress } from "../validators/mac-address";
 import { PORT_RANGE } from "../validators/port-multi";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { CONNECTION_LIMIT_PATTERN } from "./pppoe-server-save-ops";
-import { firstDuplicate, flag, leaf, multi, text, textList } from "../save-ops";
+import { firstDuplicate, flag, leaf, multi, requiredLeaf, text, textList } from "../save-ops";
 
 /** Request item for global ops; the builder ignores it. */
 export const GLOBAL_ITEM = "ipoe";
@@ -641,9 +641,7 @@ export function ipv6PoolOps(current: IPoEClientIPv6Pool | null, draft: IPoEIPv6P
     if (!delegatesAfter.has(prefix)) ops.push({ op: "delete_ipv6_pool_delegate", value: prefix });
   }
   for (const [prefix, length] of delegatesAfter) {
-    if (delegatesBefore.get(prefix) !== length) {
-      ops.push({ op: "set_ipv6_pool_delegate", value: `${prefix}|${length}` });
-    }
+    requiredLeaf(ops, "set_ipv6_pool_delegate", delegatesBefore.get(prefix), length, prefix, "|");
   }
   return ops;
 }

@@ -24,9 +24,9 @@ import type {
   OspfSummaryAddress,
 } from "@/lib/api/ospf";
 import { ospfPrefixFlag, type OspfPrefixFlag } from "@/lib/api/ospf-save-ops";
-import { text } from "@/lib/save-ops";
 
 const toInt = (value: string) => (value.trim() ? parseInt(value.trim(), 10) : null);
+const toText = (value: number | null | undefined) => (value == null ? "" : String(value));
 
 interface OspfAdvancedListsProps {
   editing: boolean;
@@ -95,7 +95,7 @@ export function OspfAdvancedLists({
       <Input
         id={`ospf-sr-${field}`}
         type="number"
-        value={text(sr[field])}
+        value={toText(sr[field])}
         disabled={!editing}
         onChange={(e) => onSegmentRoutingChange({ ...sr, [field]: toInt(e.target.value) })}
       />
@@ -171,7 +171,7 @@ export function OspfAdvancedLists({
               <Input
                 aria-label={t("advanced.pollInterval")}
                 type="number"
-                value={text(n.poll_interval)}
+                value={toText(n.poll_interval)}
                 disabled={!editing}
                 placeholder={t("advanced.pollInterval")}
                 onChange={(e) => onNeighborsChange(replaceAt(neighbors, idx, { poll_interval: toInt(e.target.value) }))}
@@ -179,7 +179,7 @@ export function OspfAdvancedLists({
               <Input
                 aria-label={t("fields.priority")}
                 type="number"
-                value={text(n.priority)}
+                value={toText(n.priority)}
                 disabled={!editing}
                 placeholder={t("fields.priority")}
                 onChange={(e) => onNeighborsChange(replaceAt(neighbors, idx, { priority: toInt(e.target.value) }))}
@@ -214,7 +214,7 @@ export function OspfAdvancedLists({
               <Input
                 aria-label={t("advanced.tag")}
                 type="number"
-                value={text(s.tag)}
+                value={toText(s.tag)}
                 disabled={!editing}
                 placeholder={t("advanced.tag")}
                 onChange={(e) => onSummaryAddressesChange(replaceAt(summaryAddresses, idx, { tag: toInt(e.target.value) }))}
@@ -274,7 +274,7 @@ export function OspfAdvancedLists({
                 <Input
                   aria-label={t("advanced.sidIndex")}
                   type="number"
-                  value={text(p.index_value)}
+                  value={toText(p.index_value)}
                   disabled={!editing}
                   placeholder={t("advanced.sidIndex")}
                   onChange={(e) => setPrefix(idx, { index_value: toInt(e.target.value) })}

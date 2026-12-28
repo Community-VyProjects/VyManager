@@ -50,7 +50,7 @@ export interface BroadcastRelayDraft {
 export function draftFromInstance(instance: BroadcastRelayInstance | null): BroadcastRelayDraft {
   return {
     id: instance?.id ?? "",
-    port: instance?.port != null ? String(instance.port) : "",
+    port: text(instance?.port),
     interfaces: [...(instance?.interfaces ?? [])],
     address: instance?.address ?? "",
     description: instance?.description ?? "",

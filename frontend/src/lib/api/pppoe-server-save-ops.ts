@@ -25,7 +25,7 @@ import { utf8Length } from "../validators/utf8-length";
 import { isIPv4WithLength } from "../validators/ipv4-prefix";
 import { isPlainName, isTagName } from "../validators/tag-name";
 import { PORT_RANGE } from "../validators/port-multi";
-import { addedValues, changedValue, firstDuplicate, flag, leaf, multi, text, textList } from "../save-ops";
+import { addedValues, changedValue, firstDuplicate, flag, leaf, multi, requiredLeaf, text, textList } from "../save-ops";
 
 /** Request item for global ops; the builder ignores it. */
 export const GLOBAL_ITEM = "pppoe";
@@ -720,9 +720,7 @@ export function ipv6PoolOps(current: PPPoEIPv6Pool | null, draft: PPPoEIPv6PoolD
     if (!delegatesAfter.has(prefix)) ops.push({ op: "delete_ipv6_pool_delegate", value: prefix });
   }
   for (const [prefix, length] of delegatesAfter) {
-    if (delegatesBefore.get(prefix) !== length) {
-      ops.push({ op: "set_ipv6_pool_delegate", value: `${prefix}|${length}` });
-    }
+    requiredLeaf(ops, "set_ipv6_pool_delegate", delegatesBefore.get(prefix), length, prefix, "|");
   }
   return ops;
 }

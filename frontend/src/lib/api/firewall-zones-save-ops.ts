@@ -222,9 +222,9 @@ export function fromPolicyOps(original: ZoneFromPolicy | null, draft: ZoneFromDr
   }
   const ops: ZoneBatchOperation[] = original ? [] : [{ op: "set_zone_from", value: from }];
   leaf(ops, "set_zone_from_firewall_name", "delete_zone_from_firewall_name",
-    text(original?.firewall_name), after.firewallName, from, ":");
+    original?.firewall_name, after.firewallName, from, ":");
   leaf(ops, "set_zone_from_firewall_ipv6_name", "delete_zone_from_firewall_ipv6_name",
-    text(original?.firewall_ipv6_name), after.firewallIpv6Name, from, ":");
+    original?.firewall_ipv6_name, after.firewallIpv6Name, from, ":");
   return ops;
 }
 
@@ -238,9 +238,9 @@ export function intraZoneOps(original: ZoneIntraFiltering | null, draft: IntraZo
     return original ? [{ op: "delete_zone_intra_zone_filtering" }] : [];
   }
   const ops: ZoneBatchOperation[] = [];
-  leaf(ops, "set_zone_intra_zone_action", "delete_zone_intra_zone_action", text(original?.action), after.action);
-  leaf(ops, "set_zone_intra_zone_firewall_name", "delete_zone_intra_zone_firewall_name", text(original?.firewall_name), after.firewallName);
-  leaf(ops, "set_zone_intra_zone_firewall_ipv6_name", "delete_zone_intra_zone_firewall_ipv6_name", text(original?.firewall_ipv6_name), after.firewallIpv6Name);
+  leaf(ops, "set_zone_intra_zone_action", "delete_zone_intra_zone_action", original?.action, after.action);
+  leaf(ops, "set_zone_intra_zone_firewall_name", "delete_zone_intra_zone_firewall_name", original?.firewall_name, after.firewallName);
+  leaf(ops, "set_zone_intra_zone_firewall_ipv6_name", "delete_zone_intra_zone_firewall_ipv6_name", original?.firewall_ipv6_name, after.firewallIpv6Name);
   return ops;
 }
 

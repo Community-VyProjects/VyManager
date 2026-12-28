@@ -30,7 +30,7 @@ import { isPortRangeValue, PORT_RANGE } from "../validators/port-multi";
 import { isHostName } from "../validators/host-name";
 import { isPlainName } from "../validators/tag-name";
 import { withPendingValue } from "../multi-value-pending";
-import { flag, leaf, multi, op, requiredLeaf, text, textList } from "../save-ops";
+import { flag, leaf, multi, op, rawText, requiredLeaf, text, textList } from "../save-ops";
 
 /** The registry password loads as this mask; the save never sends it. */
 export const MASKED_SECRET = "***";
@@ -71,11 +71,6 @@ export const TMPFS_SIZE_RANGE: NumberRange = { min: 1, max: 65535 };
 // ============================================================================
 // Normalizers and emit helpers
 // ============================================================================
-
-/** A value that keeps its spaces (environment, label and sysctl values, secrets). */
-function raw(value: string | null | undefined): string {
-  return value ?? "";
-}
 
 /** Name-keyed tag entries: removed ones are deleted, new ones created, kept ones diffed. */
 function entries<T>(
@@ -392,15 +387,15 @@ function normalizeContainer(c: ContainerInstance): NormalizedContainer {
       ? { name: text(attachment.name), addresses: textList(attachment.addresses), mac: text(attachment.mac) }
       : null,
     devices: byName(c.devices, (d) => ({ source: text(d.source), destination: text(d.destination) })),
-    environments: byName(c.environments, (e) => raw(e.value)),
-    labels: byName(c.labels, (l) => raw(l.value)),
+    environments: byName(c.environments, (e) => rawText(e.value)),
+    labels: byName(c.labels, (l) => rawText(l.value)),
     ports: byName(c.ports, (p) => ({
       source: text(p.source),
       destination: text(p.destination),
       protocol: text(p.protocol),
       listen: textList(p.listen_addresses),
     })),
-    sysctl: byName(c.sysctl_params, (s) => raw(s.value)),
+    sysctl: byName(c.sysctl_params, (s) => rawText(s.value)),
     tmpfs: byName(c.tmpfs_mounts, (t) => ({ destination: text(t.destination), size: text(t.size) })),
     volumes: byName(c.volumes, (v) => ({
       source: text(v.source),
@@ -803,11 +798,11 @@ export function containerProblem(
 
   return (
     rowProblem("devices", draft.devices, (d) => !!(text(d.source) || text(d.destination))) ??
-    rowProblem("environments", draft.environments, (e) => raw(e.value) !== "") ??
-    rowProblem("labels", draft.labels, (l) => raw(l.value) !== "") ??
+    rowProblem("environments", draft.environments, (e) => rawText(e.value) !== "") ??
+    rowProblem("labels", draft.labels, (l) => rawText(l.value) !== "") ??
     rowProblem("ports", draft.ports, (p) =>
       !!(text(p.source) || text(p.destination) || text(p.protocol) || textList(p.listen_addresses).length)) ??
-    rowProblem("sysctl", draft.sysctl_params, (s) => raw(s.value) !== "") ??
+    rowProblem("sysctl", draft.sysctl_params, (s) => rawText(s.value) !== "") ??
     (features.tmpfs
       ? rowProblem("tmpfs", draft.tmpfs_mounts, (t) => !!(text(t.destination) || text(t.size)))
       : null) ??
@@ -1065,7 +1060,7 @@ interface NormalizedRegistry {
 
 function normalizeRegistry(reg: ContainerRegistry | null): NormalizedRegistry {
   const username = text(reg?.authentication?.username);
-  const password = raw(reg?.authentication?.password);
+  const password = rawText(reg?.authentication?.password);
   const mirror = reg?.mirror;
   return {
     disabled: reg?.disabled ?? false,
@@ -1105,7 +1100,7 @@ export function registryOps(
   if (!after.auth) {
     if (storedAuth) ops.push({ op: "delete_registry_auth", value: n });
   } else {
-    requiredLeaf(ops, "set_registry_auth_username", before.auth?.username ?? "", after.auth.username, n);
+    requiredLeaf(ops, "set_registry_auth_username", before.auth?.username, after.auth.username, n);
     const password = after.auth.password;
     if (password && password !== MASKED_SECRET) {
       ops.push(op("set_registry_auth_password", [n, password]));

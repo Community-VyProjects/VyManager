@@ -45,7 +45,7 @@ import { isFqdn, isIPAddressOrLinkLocal, isIPPrefix } from "../validators/ip-add
 import { isIPv4Address, ipv4ToNumber } from "../validators/ipv4-address";
 import { isIPv4WithLength } from "../validators/ipv4-prefix";
 import { withPendingValue } from "../multi-value-pending";
-import { flag, leaf, multi, op, requiredLeaf, text, textList, texts } from "../save-ops";
+import { flag, leaf, multi, op, rawText, requiredLeaf, text, textList, texts } from "../save-ops";
 
 /** Placeholder the API returns instead of a stored secret. */
 export const MASKED_SECRET = "***";
@@ -153,7 +153,6 @@ export interface PeerForm {
   hostName: string;
 }
 
-const s = (value: string | null | undefined): string => value ?? "";
 
 /** The interface dialog's starting form: the loaded interface, or a new one. */
 export function interfaceForm(existing: WireGuardInterface | null, existingNames: string[] = []): InterfaceForm {
@@ -161,22 +160,22 @@ export function interfaceForm(existing: WireGuardInterface | null, existingNames
   const v6 = existing?.ipv6;
   return {
     name: existing ? existing.name : firstFreeName("wg", existingNames),
-    description: s(existing?.description),
+    description: rawText(existing?.description),
     addresses: [...(existing?.addresses ?? [])],
-    port: s(existing?.port),
-    privateKey: s(existing?.private_key),
-    mtu: s(existing?.mtu),
-    fwmark: s(existing?.fwmark),
+    port: rawText(existing?.port),
+    privateKey: rawText(existing?.private_key),
+    mtu: rawText(existing?.mtu),
+    fwmark: rawText(existing?.fwmark),
     perClientThread: existing?.per_client_thread ?? false,
-    mss: s(existing?.mss_clamping),
-    maxDnsRetry: s(existing?.max_dns_retry),
+    mss: rawText(existing?.mss_clamping),
+    maxDnsRetry: rawText(existing?.max_dns_retry),
     disabled: existing?.disabled ?? false,
-    vrf: s(existing?.vrf),
-    redirect: s(existing?.redirect),
-    mirrorIngress: s(existing?.mirror?.ingress),
-    mirrorEgress: s(existing?.mirror?.egress),
+    vrf: rawText(existing?.vrf),
+    redirect: rawText(existing?.redirect),
+    mirrorIngress: rawText(existing?.mirror?.ingress),
+    mirrorEgress: rawText(existing?.mirror?.egress),
     ip: {
-      arpCacheTimeout: s(ip?.arp_cache_timeout),
+      arpCacheTimeout: rawText(ip?.arp_cache_timeout),
       disableArpFilter: ip?.disable_arp_filter ?? false,
       disableForwarding: ip?.disable_forwarding ?? false,
       enableArpAccept: ip?.enable_arp_accept ?? false,
@@ -185,18 +184,18 @@ export function interfaceForm(existing: WireGuardInterface | null, existingNames
       enableDirectedBroadcast: ip?.enable_directed_broadcast ?? false,
       enableProxyArp: ip?.enable_proxy_arp ?? false,
       proxyArpPvlan: ip?.proxy_arp_pvlan ?? false,
-      sourceValidation: s(ip?.source_validation),
+      sourceValidation: rawText(ip?.source_validation),
     },
     ipv6: {
-      acceptDad: s(v6?.accept_dad),
+      acceptDad: rawText(v6?.accept_dad),
       autoconf: v6?.address?.autoconf ?? false,
       eui64: [...(v6?.address?.eui64 ?? [])],
       noDefaultLinkLocal: v6?.address?.no_default_link_local ?? false,
-      mss: s(v6?.adjust_mss),
-      baseReachableTime: s(v6?.base_reachable_time),
+      mss: rawText(v6?.adjust_mss),
+      baseReachableTime: rawText(v6?.base_reachable_time),
       disableForwarding: v6?.disable_forwarding ?? false,
-      dadTransmits: s(v6?.dup_addr_detect_transmits),
-      sourceValidation: s(v6?.source_validation),
+      dadTransmits: rawText(v6?.dup_addr_detect_transmits),
+      sourceValidation: rawText(v6?.source_validation),
     },
   };
 }
@@ -204,16 +203,16 @@ export function interfaceForm(existing: WireGuardInterface | null, existingNames
 /** The peer dialog's starting form: the loaded peer, or a new one. */
 export function peerForm(existing: WireGuardPeer | null): PeerForm {
   return {
-    name: s(existing?.name),
-    publicKey: s(existing?.public_key),
+    name: rawText(existing?.name),
+    publicKey: rawText(existing?.public_key),
     allowedIps: [...(existing?.allowed_ips ?? [])],
-    presharedKey: s(existing?.preshared_key),
-    address: s(existing?.address),
-    port: s(existing?.port),
-    persistentKeepalive: s(existing?.persistent_keepalive),
-    description: s(existing?.description),
+    presharedKey: rawText(existing?.preshared_key),
+    address: rawText(existing?.address),
+    port: rawText(existing?.port),
+    persistentKeepalive: rawText(existing?.persistent_keepalive),
+    description: rawText(existing?.description),
     disabled: existing?.disabled ?? false,
-    hostName: s(existing?.host_name),
+    hostName: rawText(existing?.host_name),
   };
 }
 
@@ -677,21 +676,21 @@ export function importForms(
     ...interfaceForm(null),
     name: interfaceName,
     addresses: [...parsed.interface.addresses],
-    port: s(parsed.interface.listen_port),
-    privateKey: s(parsed.interface.private_key),
-    mtu: s(parsed.interface.mtu),
-    fwmark: s(parsed.interface.fwmark),
+    port: rawText(parsed.interface.listen_port),
+    privateKey: rawText(parsed.interface.private_key),
+    mtu: rawText(parsed.interface.mtu),
+    fwmark: rawText(parsed.interface.fwmark),
   };
   const peers = parsed.peers.map((p, idx) => ({
     ...peerForm(null),
-    name: s(peerNames[idx]),
-    publicKey: s(p.public_key),
+    name: rawText(peerNames[idx]),
+    publicKey: rawText(p.public_key),
     allowedIps: [...p.allowed_ips],
-    presharedKey: s(p.preshared_key),
-    address: s(p.endpoint_address),
-    hostName: s(p.endpoint_hostname),
-    port: s(p.endpoint_port),
-    persistentKeepalive: s(p.persistent_keepalive),
+    presharedKey: rawText(p.preshared_key),
+    address: rawText(p.endpoint_address),
+    hostName: rawText(p.endpoint_hostname),
+    port: rawText(p.endpoint_port),
+    persistentKeepalive: rawText(p.persistent_keepalive),
   }));
   return { iface, peers };
 }

@@ -25,6 +25,11 @@ export function text(value: Scalar): string {
   return value == null ? "" : String(value).trim();
 }
 
+/** A value as stored, "" when unset: what a form loads where outer spaces count (a secret, a banner). */
+export function rawText(value: string | null | undefined): string {
+  return value ?? "";
+}
+
 /** The text of a leaf that takes a leading `!` (inversion): a bare `!` is nothing. */
 export function invertibleText(value: Scalar): string {
   const trimmed = text(value);

@@ -38,7 +38,7 @@ export interface DHCPv6RelayDraft {
 export function dhcpv6RelayDraft(config: DHCPv6RelayConfig): DHCPv6RelayDraft {
   return {
     disabled: config.disabled,
-    maxHopCount: config.max_hop_count !== null ? String(config.max_hop_count) : "",
+    maxHopCount: text(config.max_hop_count),
     useInterfaceIdOption: config.use_interface_id_option,
     listen: config.listen_interfaces.map((row) => ({ interface: row.interface, address: row.address ?? "" })),
     upstream: config.upstream_interfaces.map((row) => ({ interface: row.interface, addresses: [...row.addresses] })),

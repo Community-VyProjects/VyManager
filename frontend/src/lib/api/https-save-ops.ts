@@ -3,7 +3,7 @@ import { withPendingValue } from "../multi-value-pending";
 import { saveIssue, type SaveIssue } from "../save-issue";
 import { canonicalPrefix, isIPAddressOrCidr, isIPAddressOrLinkLocal } from "../validators/ip-address";
 import { firstRangeProblem, parseWhole, type NumberRange, type RangeProblem } from "../validators/number-range";
-import { flag, leaf, multi, text, textList } from "../save-ops";
+import { firstDuplicate, flag, leaf, multi, text, textList } from "../save-ops";
 
 /** API keys load from GET /config as this mask; the save never sends it. */
 export const MASKED_SECRET = "***";
@@ -236,8 +236,8 @@ export function httpsProblem(
   const client = firstRefused(typed.allowClientAddresses, isIPAddressOrCidr);
   if (client !== undefined) return saveIssue("allowClientInvalid", { address: client });
   // The save diffs the keys through a map by id.
-  const ids = form.keys.map((key) => key.id.trim());
-  if (new Set(ids).size !== ids.length) return saveIssue("keyIdUnique");
+  const ids = form.keys.map((key) => key.id);
+  if (firstDuplicate(ids) !== null) return saveIssue("keyIdUnique");
   const key = httpsNewKeyProblem(form.keys, drafts.keyId, drafts.keySecret);
   return key && saveIssue(key);
 }
@@ -386,13 +386,13 @@ function diffGraphql(
     if (!was.enabled) ops.push({ op: "set_api_graphql" });
     const wasAuth = was.enabled ? was.authentication : {};
     leaf(ops, "set_api_graphql_auth_type", "delete_api_graphql_auth_type",
-      text(wasAuth.auth_type), text(now.authentication.auth_type));
+      wasAuth.auth_type, now.authentication.auth_type);
     flag(ops, "set_api_graphql_introspection", "delete_api_graphql_introspection",
       was.enabled && was.introspection, now.introspection);
     leaf(ops, "set_api_graphql_auth_expiration", "delete_api_graphql_auth_expiration",
-      text(wasAuth.expiration), text(now.authentication.expiration));
+      wasAuth.expiration, now.authentication.expiration);
     leaf(ops, "set_api_graphql_auth_secret_length", "delete_api_graphql_auth_secret_length",
-      text(wasAuth.secret_length), text(now.authentication.secret_length));
+      wasAuth.secret_length, now.authentication.secret_length);
   }
 
   // 1.4 CORS is an api child. 1.5 CORS lives under graphql, so it goes with
@@ -433,20 +433,20 @@ export function buildHttpsSaveOps(
     after.allow_client_addresses,
     { clearOp: "delete_allow_client_addresses", key: canonicalPrefix },
   );
-  leaf(ops, "set_port", "delete_port", text(before.port), text(after.port));
+  leaf(ops, "set_port", "delete_port", before.port, after.port);
   leaf(ops, "set_request_body_size_limit", "delete_request_body_size_limit",
-    text(before.request_body_size_limit), text(after.request_body_size_limit));
+    before.request_body_size_limit, after.request_body_size_limit);
   multi(ops, "set_tls_version", "delete_tls_version",
     before.tls_versions, after.tls_versions, { clearOp: "delete_tls_versions" });
-  leaf(ops, "set_vrf", "delete_vrf", text(before.vrf), text(after.vrf));
+  leaf(ops, "set_vrf", "delete_vrf", before.vrf, after.vrf);
   flag(ops, "set_enable_http_redirect", "delete_enable_http_redirect",
     before.enable_http_redirect, after.enable_http_redirect);
   leaf(ops, "set_certificates_certificate", "delete_certificates_certificate",
-    text(before.certificates.certificate), text(after.certificates.certificate));
+    before.certificates.certificate, after.certificates.certificate);
   leaf(ops, "set_certificates_ca_certificate", "delete_certificates_ca_certificate",
-    text(before.certificates.ca_certificate), text(after.certificates.ca_certificate));
+    before.certificates.ca_certificate, after.certificates.ca_certificate);
   leaf(ops, "set_certificates_dh_params", "delete_certificates_dh_params",
-    text(before.certificates.dh_params), text(after.certificates.dh_params));
+    before.certificates.dh_params, after.certificates.dh_params);
 
   if (!apiConfigured(after)) {
     if (apiConfigured(before)) ops.push({ op: "delete_api" });

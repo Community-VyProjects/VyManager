@@ -22,7 +22,7 @@ import type { VyOSResponse } from "@/lib/types/api";
 import { ipv4ToNumber, isIPv4Address } from "@/lib/validators/ipv4-address";
 import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
 import { isFqdn } from "@/lib/validators/ip-address";
-import { texts } from "@/lib/save-ops";
+import { text, texts } from "@/lib/save-ops";
 
 export interface ServerDraft {
   mode: "new" | "existing";
@@ -131,7 +131,7 @@ export function serverDraftFrom(network: string, subnet: DHCPSubnet): ServerDraf
     selectedNetwork: network,
     description: subnet.description ?? "",
     subnet: subnet.subnet,
-    subnetId: subnet.subnet_id != null ? String(subnet.subnet_id) : "",
+    subnetId: text(subnet.subnet_id),
     defaultRouter: subnet.default_router || "",
     domainName: subnet.domain_name || "",
     lease: subnet.lease || "",
@@ -248,13 +248,13 @@ export function validateServerShared(draft: ServerDraft, subnetCidr: string): Se
     return serverError("subnetForm.errors.leasePositive");
   }
 
-  const ranges = draft.ranges.filter((range) => (range.start ?? "").trim() && (range.stop ?? "").trim());
+  const ranges = draft.ranges.filter((range) => text(range.start) && text(range.stop));
   if (ranges.length === 0) {
     return serverError("subnetForm.errors.rangeRequired");
   }
   for (const range of ranges) {
-    const start = (range.start ?? "").trim();
-    const stop = (range.stop ?? "").trim();
+    const start = text(range.start);
+    const stop = text(range.stop);
     if (!isValidIPRange(start, stop, subnetCidr)) {
       return { key: "subnetForm.errors.rangeInvalid", values: { start, stop } };
     }
@@ -308,11 +308,11 @@ export function validateServerCreate(draft: ServerDraft): ServerFormError | null
 
 function filledRanges(ranges: DHCPRange[]): DHCPRange[] {
   return ranges
-    .filter((range) => (range.start ?? "").trim() && (range.stop ?? "").trim())
+    .filter((range) => text(range.start) && text(range.stop))
     .map((range) => ({
       range_id: range.range_id,
-      start: (range.start ?? "").trim(),
-      stop: (range.stop ?? "").trim(),
+      start: text(range.start),
+      stop: text(range.stop),
     }));
 }
 
@@ -341,7 +341,7 @@ function changedText(
   stored: string | null | undefined,
 ): { set?: string; delete: boolean } | null {
   const next = draft.trim();
-  const prev = (stored ?? "").trim();
+  const prev = text(stored);
   if (next === prev) return null;
   if (next) return { set: next, delete: false };
   return { delete: true };

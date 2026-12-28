@@ -25,7 +25,7 @@ import { isIPv6Address } from "@/lib/validators/ipv6-address";
 import { canonicalAddress, canonicalPrefix, isFamilyAddress, isFamilyPrefix, isIPAddress } from "@/lib/validators/ip-address";
 import { isMacAddress } from "@/lib/validators/mac-address";
 import { utf8Length } from "@/lib/validators/utf8-length";
-import { byKey, flag, leaf, multi, op, text, texts, type SaveOp } from "@/lib/save-ops";
+import { byKey, flag, leaf, multi, op, requiredLeaf, text, texts, type SaveOp } from "@/lib/save-ops";
 
 /** Lab `val_help` ranges under `protocols static` (1.4 and 1.5). */
 export const DISTANCE_RANGE = { min: 1, max: 255 } as const;
@@ -69,10 +69,6 @@ function rangeProblem(value: string, field: RangeField, name?: string) {
   if (inRange(value, RANGES[field])) return null;
   return { key: "range" as const, field, ...RANGES[field], name };
 }
-
-// ============================================================================
-// Leaf ops
-// ============================================================================
 
 // ============================================================================
 // Routes
@@ -616,8 +612,7 @@ export function arpSaveOps(original: ArpFields | null, updated: ArpFields): Stat
   const address = text(original ? original.address : updated.address);
   const ops: StaticRoutesBatchOperation[] = [];
   if (!original) ops.push({ op: "set_arp_interface", value: iface });
-  const mac = text(updated.mac);
-  if (mac !== text(original?.mac)) ops.push({ op: "set_arp_entry", value: `${iface},${address},${mac}` });
+  requiredLeaf(ops, "set_arp_entry", original?.mac, updated.mac, [iface, address]);
   leaf(ops, "set_arp_entry_description", "delete_arp_entry_description",
     original?.description, updated.description, [iface, address]);
   return ops;

@@ -37,8 +37,8 @@ export function dhcpRelayDraft(config: DHCPRelayConfig): DHCPRelayDraft {
     interfaces: [...config.interfaces],
     listenInterfaces: [...config.listen_interfaces],
     upstreamInterfaces: [...config.upstream_interfaces],
-    hopCount: options.hop_count !== null ? String(options.hop_count) : "",
-    maxSize: options.max_size !== null ? String(options.max_size) : "",
+    hopCount: text(options.hop_count),
+    maxSize: text(options.max_size),
     relayAgentsPackets: options.relay_agents_packets ?? "",
   };
 }

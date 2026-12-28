@@ -152,15 +152,15 @@ export function KernelOptionsCard({ config, capabilities, canEdit, onRefresh }: 
         [draft.nohzFull, t("kernel.nohzFull")],
         [draft.rcuNoCbs, t("kernel.rcuNoCbs")],
       ] as const;
-      for (const [text, field] of cpuFields) {
-        if (cpuRange && !optionalCpuSet(text, cpuRange)) return t("errors.cpuSet", { field, min: cpuRange.min, max: cpuRange.max });
+      for (const [cpus, field] of cpuFields) {
+        if (cpuRange && !optionalCpuSet(cpus, cpuRange)) return t("errors.cpuSet", { field, min: cpuRange.min, max: cpuRange.max });
       }
       const limits = [
         [draft.maxMapCount, capabilities.ranges.resource_limits_max_map_count, t("kernel.maxMapCount")],
         [draft.shmmax, capabilities.ranges.resource_limits_shmmax, t("kernel.shmmax")],
       ] as const;
-      for (const [text, bounds, field] of limits) {
-        if (bounds && !optionalAutoOrRange(text, bounds)) {
+      for (const [limit, bounds, field] of limits) {
+        if (bounds && !optionalAutoOrRange(limit, bounds)) {
           return t("errors.autoOrRange", { field, min: BigInt(bounds.min).toString(), max: bigMax(bounds).toString() });
         }
       }

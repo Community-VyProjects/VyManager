@@ -1,7 +1,7 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
 import { VyOSResponse } from "../types/api";
-import { flag, leaf, multi, requiredLeaf } from "../save-ops";
+import { firstDuplicate, flag, leaf, multi, requiredLeaf, text } from "../save-ops";
 
 // ============================================================================
 // TypeScript Interfaces
@@ -198,7 +198,7 @@ export const MASKED_SECRET = "***";
 
 /** The TSIG secret an edit writes: trimmed, and blank when it is empty or the mask. */
 function tsigSecretToWrite(key: DHCPDdnsTsigKey): string {
-  const secret = (key.secret ?? "").trim();
+  const secret = text(key.secret);
   return secret === MASKED_SECRET ? "" : secret;
 }
 
@@ -233,8 +233,7 @@ export function ddnsProblem(original: DHCPDdnsConfig, updated: DHCPDdnsConfig): 
     if (!configured.has(name) && !tsigSecretToWrite(key)) return "tsigKeyIncomplete";
   }
   for (const list of [updated.forward_domains, updated.reverse_domains]) {
-    const domainNames = list.map((d) => d.name.trim()).filter(Boolean);
-    if (new Set(domainNames).size !== domainNames.length) return "duplicateName";
+    if (firstDuplicate(list.map((d) => d.name)) !== null) return "duplicateName";
   }
   for (const domain of [...updated.forward_domains, ...updated.reverse_domains]) {
     if (!domain.name.trim()) {
@@ -242,12 +241,11 @@ export function ddnsProblem(original: DHCPDdnsConfig, updated: DHCPDdnsConfig): 
       continue;
     }
     if (domain.key_name && !names.has(domain.key_name)) return "unknownKey";
-    if (domain.dns_servers.some((s) => !s.id.trim() && ((s.address ?? "").trim() || (s.port ?? "").trim()))) {
+    if (domain.dns_servers.some((s) => !s.id.trim() && (text(s.address) || text(s.port)))) {
       return "missingName";
     }
-    const ids = domain.dns_servers.map((s) => s.id.trim()).filter(Boolean);
-    if (new Set(ids).size !== ids.length) return "duplicateName";
-    if (domain.dns_servers.some((s) => s.id.trim() && !(s.address ?? "").trim())) {
+    if (firstDuplicate(domain.dns_servers.map((s) => s.id)) !== null) return "duplicateName";
+    if (domain.dns_servers.some((s) => s.id.trim() && !text(s.address))) {
       return "dnsServerAddress";
     }
   }

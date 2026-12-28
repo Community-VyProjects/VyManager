@@ -24,7 +24,7 @@ import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import { isIPAddress } from "@/lib/validators/ip-address";
 import { isMacAddress } from "@/lib/validators/mac-address";
 import { PORT_RANGE } from "@/lib/validators/port-multi";
-import { flag, leaf, multi, op, requiredLeaf, text, textList } from "../save-ops";
+import { flag, leaf, multi, op, rawText, requiredLeaf, text, textList } from "../save-ops";
 
 // ============================================================================
 // Lab bounds (node.def val_help on 1.4 and 1.5)
@@ -117,28 +117,27 @@ export interface GeneveForm {
   redirect: string;
 }
 
-const s = (value: string | null | undefined): string => value ?? "";
 
 /** The dialog's starting form: the loaded interface, or a new one. */
 export function geneveForm(existing: GeneveInterface | null, existingNames: string[] = []): GeneveForm {
   return {
     name: existing ? existing.name : firstFreeName("gnv", existingNames),
-    description: s(existing?.description),
-    remote: s(existing?.remote),
-    vni: s(existing?.vni),
-    port: s(existing?.port),
-    mtu: s(existing?.mtu),
-    mac: s(existing?.mac),
-    vrf: s(existing?.vrf),
+    description: rawText(existing?.description),
+    remote: rawText(existing?.remote),
+    vni: rawText(existing?.vni),
+    port: rawText(existing?.port),
+    mtu: rawText(existing?.mtu),
+    mac: rawText(existing?.mac),
+    vrf: rawText(existing?.vrf),
     disable: existing?.disable ?? false,
     addresses: [...(existing?.addresses ?? [])],
-    parameters_ip_df: s(existing?.parameters_ip_df),
-    parameters_ip_tos: s(existing?.parameters_ip_tos),
-    parameters_ip_ttl: s(existing?.parameters_ip_ttl),
+    parameters_ip_df: rawText(existing?.parameters_ip_df),
+    parameters_ip_tos: rawText(existing?.parameters_ip_tos),
+    parameters_ip_ttl: rawText(existing?.parameters_ip_ttl),
     parameters_ip_innerproto: existing?.parameters_ip_innerproto ?? false,
-    parameters_ipv6_flowlabel: s(existing?.parameters_ipv6_flowlabel),
-    ip_adjust_mss: s(existing?.ip_adjust_mss),
-    ip_arp_cache_timeout: s(existing?.ip_arp_cache_timeout),
+    parameters_ipv6_flowlabel: rawText(existing?.parameters_ipv6_flowlabel),
+    ip_adjust_mss: rawText(existing?.ip_adjust_mss),
+    ip_arp_cache_timeout: rawText(existing?.ip_arp_cache_timeout),
     ip_disable_arp_filter: existing?.ip_disable_arp_filter ?? false,
     ip_disable_forwarding: existing?.ip_disable_forwarding ?? false,
     ip_enable_arp_accept: existing?.ip_enable_arp_accept ?? false,
@@ -147,20 +146,20 @@ export function geneveForm(existing: GeneveInterface | null, existingNames: stri
     ip_enable_directed_broadcast: existing?.ip_enable_directed_broadcast ?? false,
     ip_enable_proxy_arp: existing?.ip_enable_proxy_arp ?? false,
     ip_proxy_arp_pvlan: existing?.ip_proxy_arp_pvlan ?? false,
-    ip_source_validation: s(existing?.ip_source_validation),
-    ipv6_accept_dad: s(existing?.ipv6_accept_dad),
-    ipv6_adjust_mss: s(existing?.ipv6_adjust_mss),
-    ipv6_base_reachable_time: s(existing?.ipv6_base_reachable_time),
+    ip_source_validation: rawText(existing?.ip_source_validation),
+    ipv6_accept_dad: rawText(existing?.ipv6_accept_dad),
+    ipv6_adjust_mss: rawText(existing?.ipv6_adjust_mss),
+    ipv6_base_reachable_time: rawText(existing?.ipv6_base_reachable_time),
     ipv6_disable_forwarding: existing?.ipv6_disable_forwarding ?? false,
-    ipv6_dup_addr_detect_transmits: s(existing?.ipv6_dup_addr_detect_transmits),
-    ipv6_source_validation: s(existing?.ipv6_source_validation),
+    ipv6_dup_addr_detect_transmits: rawText(existing?.ipv6_dup_addr_detect_transmits),
+    ipv6_source_validation: rawText(existing?.ipv6_source_validation),
     ipv6_address_autoconf: existing?.ipv6_address_autoconf ?? false,
     ipv6_address_eui64: [...(existing?.ipv6_address_eui64 ?? [])],
     ipv6_address_no_default_link_local: existing?.ipv6_address_no_default_link_local ?? false,
-    ipv6_address_interface_identifier: s(existing?.ipv6_address_interface_identifier),
-    mirror_ingress: s(existing?.mirror_ingress),
-    mirror_egress: s(existing?.mirror_egress),
-    redirect: s(existing?.redirect),
+    ipv6_address_interface_identifier: rawText(existing?.ipv6_address_interface_identifier),
+    mirror_ingress: rawText(existing?.mirror_ingress),
+    mirror_egress: rawText(existing?.mirror_egress),
+    redirect: rawText(existing?.redirect),
   };
 }
 

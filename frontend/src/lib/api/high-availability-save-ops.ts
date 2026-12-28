@@ -9,7 +9,7 @@ import type {
   VrrpSyncGroup,
 } from "./high-availability";
 import { decimalInRange, inRange, wholeText, type NumberRange } from "../validators/number-range";
-import { flag, leaf, multi, requiredLeaf, text, textList, texts } from "../save-ops";
+import { firstDuplicate, flag, leaf, multi, requiredLeaf, text, textList, texts } from "../save-ops";
 
 type Op = BatchOperation;
 
@@ -353,7 +353,7 @@ export function vrrpGroupProblem(
   const addresses = texts(draft.addresses.map((item) => item.address));
   if (addresses.length === 0) return { key: "addressRequired" };
   for (const list of [addresses, texts(draft.excluded_addresses.map((item) => item.address))]) {
-    const repeated = list.find((address, index) => list.indexOf(address) !== index);
+    const repeated = firstDuplicate(list);
     if (repeated) return { key: "duplicateAddress", address: repeated };
   }
   const storedAuth = !!original?.authentication;
@@ -693,11 +693,11 @@ export function virtualServerSaveOps(original: VirtualServer | null, draft: Virt
     requiredLeaf(ops, "set_virtual_server_real_server_port", old?.port, item.port, address, "|");
     leaf(
       ops, "set_virtual_server_real_server_connection_timeout", "delete_virtual_server_real_server_connection_timeout",
-      old?.connection_timeout ?? "", item.connection_timeout, address, "|",
+      old?.connection_timeout, item.connection_timeout, address, "|",
     );
     leaf(
       ops, "set_virtual_server_real_server_health_check_script", "delete_virtual_server_real_server_health_check",
-      old?.health_check_script ?? "", item.health_check_script, address, "|",
+      old?.health_check_script, item.health_check_script, address, "|",
     );
   }
   return ops;

@@ -1483,7 +1483,7 @@ export function bgpNetworkPathLimitOps(afi: string, network: Pick<BgpNetwork, "p
 export function bgpNetworkRouteMapOps(afi: string, network: Pick<BgpNetwork, "prefix" | "route_map">, value: string): Ops {
   const ops: Ops = [];
   leafOp(ops, "set_af_network_route_map", "delete_af_network_route_map",
-    text(network.route_map), text(value), `${afi},${network.prefix}`);
+    network.route_map, value, `${afi},${network.prefix}`);
   return ops;
 }
 
@@ -1578,7 +1578,7 @@ export function bgpRedistributeLeafOps(
   const at = `${afi},${table ? row.table : row.protocol}`;
   const ops: Ops = [];
   if (leaf === "metric") wholeLeaf(ops, `set_${name}_metric`, `delete_${name}_metric`, row.metric, value, at);
-  else leafOp(ops, `set_${name}_route_map`, `delete_${name}_route_map`, text(row.route_map), text(value), at);
+  else leafOp(ops, `set_${name}_route_map`, `delete_${name}_route_map`, row.route_map, value, at);
   return ops;
 }
 
@@ -1603,7 +1603,7 @@ export function bgpAggregateProblem(
 export function bgpAggregateRouteMapOps(afi: string, aggregate: Pick<BgpAggregateAddress, "prefix" | "route_map">, value: string): Ops {
   const ops: Ops = [];
   leafOp(ops, "set_af_aggregate_address_route_map", "delete_af_aggregate_address_route_map",
-    text(aggregate.route_map), text(value), `${afi},${aggregate.prefix}`);
+    aggregate.route_map, value, `${afi},${aggregate.prefix}`);
   return ops;
 }
 

@@ -185,19 +185,18 @@ const NO_LEAVES: RuleLeaves = {
 
 /** The leaves the device holds, every one of them (two source leaves included). */
 function storedLeaves(rule: AccessListRule): RuleLeaves {
-  const t = (value: string | null) => text(value);
   const leaves = {
-    action: t(rule.action),
-    description: t(rule.description),
+    action: text(rule.action),
+    description: text(rule.description),
     source_any: rule.source_any,
-    source_host: t(rule.source_host),
-    source_network: t(rule.source_network),
-    source_inverse_mask: t(rule.source_inverse_mask),
+    source_host: text(rule.source_host),
+    source_network: text(rule.source_network),
+    source_inverse_mask: text(rule.source_inverse_mask),
     source_exact_match: rule.source_exact_match,
     destination_any: rule.destination_any,
-    destination_host: t(rule.destination_host),
-    destination_network: t(rule.destination_network),
-    destination_inverse_mask: t(rule.destination_inverse_mask),
+    destination_host: text(rule.destination_host),
+    destination_network: text(rule.destination_network),
+    destination_inverse_mask: text(rule.destination_inverse_mask),
   };
   const destination =
     leaves.destination_any || !!(leaves.destination_host || leaves.destination_network || leaves.destination_inverse_mask);

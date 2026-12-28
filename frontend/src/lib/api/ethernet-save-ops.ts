@@ -52,7 +52,7 @@ import { isMacAddress } from "../validators/mac-address";
 import { isDhcpOptionText, isDuid } from "../validators/dhcp-option";
 import { isHostName } from "../validators/host-name";
 import { utf8Length } from "../validators/utf8-length";
-import { multi, text, textList, type SaveOp } from "../save-ops";
+import { firstDuplicate, multi, rawText, text, textList, type SaveOp } from "../save-ops";
 
 // ============================================================================
 // Leaf lists
@@ -328,14 +328,13 @@ export interface VlanForm extends SubForm {
   protocol: string;
 }
 
-const s = (value: string | null | undefined): string => value ?? "";
 
 function flagsOf<K extends string>(keys: readonly K[], source: Partial<Record<K, boolean>> | null | undefined) {
   return Object.fromEntries(keys.map((k) => [k, source?.[k] ?? false])) as Record<K, boolean>;
 }
 
 function valuesOf<K extends string>(keys: readonly K[], source: Partial<Record<K, string | null>> | null | undefined) {
-  return Object.fromEntries(keys.map((k) => [k, s(source?.[k])])) as Record<K, string>;
+  return Object.fromEntries(keys.map((k) => [k, rawText(source?.[k])])) as Record<K, string>;
 }
 
 function dhcpForm(d: DHCPOptionsConfig | null | undefined): DhcpForm {
@@ -345,11 +344,11 @@ function dhcpForm(d: DHCPOptionsConfig | null | undefined): DhcpForm {
 function dhcpv6Form(d: DHCPv6OptionsConfig | null | undefined): Dhcpv6Form {
   return {
     ...flagsOf(DHCPV6_FLAGS, d),
-    duid: s(d?.duid),
+    duid: rawText(d?.duid),
     pd: (d?.pd ?? []).map((p) => ({
       id: p.id,
-      length: s(p.length),
-      interfaces: p.interfaces.map((i) => ({ name: i.name, address: s(i.address), sla_id: s(i.sla_id) })),
+      length: rawText(p.length),
+      interfaces: p.interfaces.map((i) => ({ name: i.name, address: rawText(i.address), sla_id: rawText(i.sla_id) })),
     })),
   };
 }
@@ -372,16 +371,16 @@ export type SubFormSource = Pick<
 /** The shared leaves of a loaded interface or VLAN, or the empty form. A leaf the level lacks stays unset. */
 export function subForm(c: SubFormSource | null): SubForm {
   return {
-    description: s(c?.description),
+    description: rawText(c?.description),
     addresses: [...(c?.addresses ?? [])],
-    mtu: s(c?.mtu),
-    mac: s(c?.mac),
-    vrf: s(c?.vrf),
+    mtu: rawText(c?.mtu),
+    mac: rawText(c?.mac),
+    vrf: rawText(c?.vrf),
     disable: c?.disable ?? false,
     disable_link_detect: c?.disable_link_detect ?? false,
-    redirect: s(c?.redirect),
-    mirror_ingress: s(c?.mirror?.ingress),
-    mirror_egress: s(c?.mirror?.egress),
+    redirect: rawText(c?.redirect),
+    mirror_ingress: rawText(c?.mirror?.ingress),
+    mirror_egress: rawText(c?.mirror?.egress),
     dhcp_options: dhcpForm(c?.dhcp_options),
     dhcpv6_options: dhcpv6Form(c?.dhcpv6_options),
     ip: ipForm(c?.ip),
@@ -419,14 +418,14 @@ export function ethernetForm(existing: EthernetInterface | null, name = ""): Eth
   return {
     ...subForm(existing),
     name: existing ? existing.name : name,
-    hw_id: s(existing?.hw_id),
-    duplex: s(existing?.duplex),
-    speed: s(existing?.speed),
+    hw_id: rawText(existing?.hw_id),
+    duplex: rawText(existing?.duplex),
+    speed: rawText(existing?.speed),
     disable_flow_control: existing?.disable_flow_control ?? false,
     switchdev: existing?.switchdev ?? false,
     evpn_uplink: existing?.evpn?.uplink ?? false,
     offload: flagsOf(OFFLOAD_FLAGS, existing?.offload),
-    ring_buffer: { rx: s(existing?.ring_buffer?.rx), tx: s(existing?.ring_buffer?.tx) },
+    ring_buffer: { rx: rawText(existing?.ring_buffer?.rx), tx: rawText(existing?.ring_buffer?.tx) },
     interrupt_coalescing: { ...flagsOf(COALESCE_FLAGS, ic), ...valuesOf(COALESCE_VALUES, ic) },
     eapol: eapolForm(existing?.eapol),
   };
@@ -436,8 +435,8 @@ export function ethernetForm(existing: EthernetInterface | null, name = ""): Eth
 export function eapolForm(e: EAPoLConfig | null | undefined): EapolForm {
   return {
     ca_certificate: [...(e?.ca_certificate ?? [])],
-    certificate: s(e?.certificate),
-    passphrase: s(e?.passphrase),
+    certificate: rawText(e?.certificate),
+    passphrase: rawText(e?.passphrase),
   };
 }
 
@@ -454,11 +453,11 @@ export function vlanForm(existing: VlanConfig | null, place: VlanPlace = { paren
   return {
     ...subForm(existing),
     parent: place.parent,
-    s_vlan_id: s(place.sVlanId),
-    vlan_id: s(existing?.vlan_id),
-    egress_qos: s(vif?.egress_qos),
-    ingress_qos: s(vif?.ingress_qos),
-    protocol: s(vifS?.protocol),
+    s_vlan_id: rawText(place.sVlanId),
+    vlan_id: rawText(existing?.vlan_id),
+    egress_qos: rawText(vif?.egress_qos),
+    ingress_qos: rawText(vif?.ingress_qos),
+    protocol: rawText(vifS?.protocol),
   };
 }
 
@@ -989,8 +988,8 @@ function setMtu(mtu: string | null | undefined): number | null {
 function repeatedSlaId(interfaces: readonly { name: string; sla_id: string }[]): { sla: string; unset?: string } | null {
   const byName = [...interfaces].sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }));
   const ids = byName.map((i, position) => wholeText(i.sla_id) || String(position));
-  const sla = ids.find((id, n) => ids.indexOf(id) !== n);
-  if (sla === undefined) return null;
+  const sla = firstDuplicate(ids);
+  if (sla === null) return null;
   return { sla, unset: byName.find((i, n) => ids[n] === sla && !i.sla_id)?.name };
 }
 

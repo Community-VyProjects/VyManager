@@ -38,7 +38,6 @@ import {
 import { caughtMessage } from "@/lib/api-error";
 import { OspfAuthFields } from "./OspfAuthFields";
 import { useTranslations } from "next-intl";
-import { text } from "@/lib/save-ops";
 
 interface OspfAreaModalProps {
   open: boolean;
@@ -71,6 +70,7 @@ interface LinkRow {
   auth: OspfAuthDraft;
 }
 
+const toText = (value: number | string | null | undefined) => (value == null ? "" : String(value));
 const toInt = (value: string) => (value.trim() ? parseInt(value.trim(), 10) : null);
 
 function emptyLink(): LinkRow {
@@ -102,7 +102,7 @@ export function OspfAreaModal({
   const [areaId, setAreaId] = useState(existingArea?.area_id ?? "");
   const [areaType, setAreaType] = useState(existingArea?.area_type ?? "");
   const [noSummary, setNoSummary] = useState(existingArea?.area_type_no_summary ?? false);
-  const [defaultCost, setDefaultCost] = useState(text(existingArea?.area_type_default_cost));
+  const [defaultCost, setDefaultCost] = useState(toText(existingArea?.area_type_default_cost));
   const [translate, setTranslate] = useState(existingArea?.area_type_translate ?? "");
   const [networks, setNetworks] = useState<string[]>([...(existingArea?.networks ?? [])]);
   const [newNetwork, setNewNetwork] = useState("");
@@ -112,17 +112,17 @@ export function OspfAreaModal({
   const [importList, setImportList] = useState(existingArea?.import_list ?? "");
   const [ranges, setRanges] = useState<RangeRow[]>(() =>
     (existingArea?.ranges ?? []).map((r) => ({
-      prefix: r.prefix, cost: text(r.cost), notAdvertise: r.not_advertise, substitute: r.substitute ?? "",
+      prefix: r.prefix, cost: toText(r.cost), notAdvertise: r.not_advertise, substitute: r.substitute ?? "",
     })),
   );
   const [links, setLinks] = useState<LinkRow[]>(() =>
     (existingArea?.virtual_links ?? []).map((v) => ({
       address: v.address,
-      deadInterval: text(v.dead_interval),
-      helloInterval: text(v.hello_interval),
-      retransmitInterval: text(v.retransmit_interval),
-      retransmitWindow: text(v.retransmit_window),
-      transmitDelay: text(v.transmit_delay),
+      deadInterval: toText(v.dead_interval),
+      helloInterval: toText(v.hello_interval),
+      retransmitInterval: toText(v.retransmit_interval),
+      retransmitWindow: toText(v.retransmit_window),
+      transmitDelay: toText(v.transmit_delay),
       auth: ospfAuthDraft(v.authentication),
     })),
   );

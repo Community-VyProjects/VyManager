@@ -16,7 +16,7 @@ import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { canonicalPrefix } from "../validators/ip-address";
 import { ANY_WHOLE, inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { pimRange, rangeProblem } from "./pim-save-ops";
-import { byKey, flag, leaf, multi, text, textOrNull, type Scalar, wholeLeaf } from "../save-ops";
+import { byKey, firstDuplicate, flag, leaf, multi, text, textOrNull, type Scalar, wholeLeaf } from "../save-ops";
 
 type Op = Ospfv3BatchOperation;
 
@@ -182,7 +182,7 @@ export function ospfv3GracefulRestartProblem(updated: Ospfv3GracefulRestart, cap
   if (!updated.enabled) return null;
   const ids = updated.helper.enable ? (updated.helper.router_ids || []).map(text) : [];
   if (ids.some((id) => !isIPv4Address(id))) return { key: "helperRouterIdInvalid" };
-  if (new Set(ids).size !== ids.length) return { key: "helperRouterIdDuplicate" };
+  if (firstDuplicate(ids) !== null) return { key: "helperRouterIdDuplicate" };
   return first(
     rangeProblem(caps, "grace_period", "gracePeriodRange", updated.grace_period),
     rangeProblem(caps, "supported_grace_time", "supportedGraceTimeRange", updated.helper.supported_grace_time),

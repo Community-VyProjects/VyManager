@@ -1,6 +1,6 @@
 import type { BatchOperation, SLAServerConfig, SLAServers } from "./sla";
 import { inRange, parseWhole, type NumberRange } from "../validators/number-range";
-import { leaf } from "../save-ops";
+import { leaf, text } from "../save-ops";
 
 export type SLAServer = "owamp" | "twamp";
 
@@ -30,9 +30,9 @@ export interface SLADraft {
 export function slaDraft(config: SLAServers): SLADraft {
   return {
     owampEnabled: config.owamp_server.enabled,
-    owampPort: config.owamp_server.port !== null ? String(config.owamp_server.port) : "",
+    owampPort: text(config.owamp_server.port),
     twampEnabled: config.twamp_server.enabled,
-    twampPort: config.twamp_server.port !== null ? String(config.twamp_server.port) : "",
+    twampPort: text(config.twamp_server.port),
   };
 }
 

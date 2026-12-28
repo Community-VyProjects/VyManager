@@ -20,7 +20,7 @@ import { utf8Length } from "@/lib/validators/utf8-length";
 import { withPendingValue } from "../multi-value-pending";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import { canonicalPrefix } from "@/lib/validators/ip-address";
-import { addedValues, flag, leaf, multi, op, text, textList } from "../save-ops";
+import { addedValues, flag, leaf, multi, op, rawText, text, textList } from "../save-ops";
 
 // ============================================================================
 // Lab bounds (node.def val_help on 1.4 and 1.5)
@@ -96,19 +96,18 @@ export interface VtiForm {
   redirect: string;
 }
 
-const s = (value: string | null | undefined): string => value ?? "";
 
 /** The dialog's starting form: the loaded interface, or a new one. */
 export function vtiForm(existing: VtiInterface | null, existingNames: string[] = []): VtiForm {
   return {
     name: existing ? existing.name : firstFreeName("vti", existingNames),
-    description: s(existing?.description),
-    mtu: s(existing?.mtu),
-    vrf: s(existing?.vrf),
+    description: rawText(existing?.description),
+    mtu: rawText(existing?.mtu),
+    vrf: rawText(existing?.vrf),
     disable: existing?.disable ?? false,
     addresses: [...(existing?.addresses ?? [])],
-    ip_adjust_mss: s(existing?.ip_adjust_mss),
-    ip_arp_cache_timeout: s(existing?.ip_arp_cache_timeout),
+    ip_adjust_mss: rawText(existing?.ip_adjust_mss),
+    ip_arp_cache_timeout: rawText(existing?.ip_arp_cache_timeout),
     ip_disable_arp_filter: existing?.ip_disable_arp_filter ?? false,
     ip_disable_forwarding: existing?.ip_disable_forwarding ?? false,
     ip_enable_arp_accept: existing?.ip_enable_arp_accept ?? false,
@@ -117,19 +116,19 @@ export function vtiForm(existing: VtiInterface | null, existingNames: string[] =
     ip_enable_directed_broadcast: existing?.ip_enable_directed_broadcast ?? false,
     ip_enable_proxy_arp: existing?.ip_enable_proxy_arp ?? false,
     ip_proxy_arp_pvlan: existing?.ip_proxy_arp_pvlan ?? false,
-    ip_source_validation: s(existing?.ip_source_validation),
-    ipv6_accept_dad: s(existing?.ipv6_accept_dad),
-    ipv6_adjust_mss: s(existing?.ipv6_adjust_mss),
-    ipv6_base_reachable_time: s(existing?.ipv6_base_reachable_time),
+    ip_source_validation: rawText(existing?.ip_source_validation),
+    ipv6_accept_dad: rawText(existing?.ipv6_accept_dad),
+    ipv6_adjust_mss: rawText(existing?.ipv6_adjust_mss),
+    ipv6_base_reachable_time: rawText(existing?.ipv6_base_reachable_time),
     ipv6_disable_forwarding: existing?.ipv6_disable_forwarding ?? false,
-    ipv6_dup_addr_detect_transmits: s(existing?.ipv6_dup_addr_detect_transmits),
-    ipv6_source_validation: s(existing?.ipv6_source_validation),
+    ipv6_dup_addr_detect_transmits: rawText(existing?.ipv6_dup_addr_detect_transmits),
+    ipv6_source_validation: rawText(existing?.ipv6_source_validation),
     ipv6_address_autoconf: existing?.ipv6_address_autoconf ?? false,
     ipv6_address_eui64: [...(existing?.ipv6_address_eui64 ?? [])],
     ipv6_address_no_default_link_local: existing?.ipv6_address_no_default_link_local ?? false,
-    mirror_ingress: s(existing?.mirror_ingress),
-    mirror_egress: s(existing?.mirror_egress),
-    redirect: s(existing?.redirect),
+    mirror_ingress: rawText(existing?.mirror_ingress),
+    mirror_egress: rawText(existing?.mirror_egress),
+    redirect: rawText(existing?.redirect),
   };
 }
 

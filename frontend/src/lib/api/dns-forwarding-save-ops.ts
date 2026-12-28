@@ -390,12 +390,12 @@ export function settingsOps(
     original.listen_addresses, updated.listenAddresses, { clearOp: "delete_listen_addresses", key: addressKey });
   multi(ops, "set_allow_from", "delete_allow_from",
     original.allow_from, updated.allowFrom, { clearOp: "delete_allow_from_all", key: addressKey });
-  leaf(ops, "set_port", "delete_port", text(original.port), updated.port);
-  leaf(ops, "set_cache_size", "delete_cache_size", text(original.cache_size), updated.cacheSize);
-  leaf(ops, "set_dnssec", "delete_dnssec", original.dnssec ?? "", updated.dnssec);
+  leaf(ops, "set_port", "delete_port", original.port, updated.port);
+  leaf(ops, "set_cache_size", "delete_cache_size", original.cache_size, updated.cacheSize);
+  leaf(ops, "set_dnssec", "delete_dnssec", original.dnssec, updated.dnssec);
   flag(ops, "set_system", "delete_system", original.system, updated.system);
-  leaf(ops, "set_negative_ttl", "delete_negative_ttl", text(original.negative_ttl), updated.negativeTtl);
-  leaf(ops, "set_timeout", "delete_timeout", text(original.timeout), updated.timeout);
+  leaf(ops, "set_negative_ttl", "delete_negative_ttl", original.negative_ttl, updated.negativeTtl);
+  leaf(ops, "set_timeout", "delete_timeout", original.timeout, updated.timeout);
   multi(ops, "set_dhcp_interface", "delete_dhcp_interface",
     original.dhcp_interfaces, updated.dhcpInterfaces, { clearOp: "delete_dhcp_interfaces", key: exactKey });
   flag(ops, "set_ignore_hosts_file", "delete_ignore_hosts_file", original.ignore_hosts_file, updated.ignoreHostsFile);
@@ -403,8 +403,8 @@ export function settingsOps(
   multi(ops, "set_source_address", "delete_source_address",
     original.source_addresses, updated.sourceAddresses, { clearOp: "delete_source_addresses", key: addressKey });
   leaf(ops, "set_serve_stale_extension", "delete_serve_stale_extension",
-    text(original.serve_stale_extension), updated.serveStaleExtension);
-  leaf(ops, "set_dns64_prefix", "delete_dns64_prefix", original.dns64_prefix ?? "", updated.dns64Prefix);
+    original.serve_stale_extension, updated.serveStaleExtension);
+  leaf(ops, "set_dns64_prefix", "delete_dns64_prefix", original.dns64_prefix, updated.dns64Prefix);
   multi(
     ops,
     "set_exclude_throttle_address",
@@ -424,7 +424,7 @@ export function settingsOps(
     multi(ops, "set_options_ecs_add_for", "delete_options_ecs_add_for",
       ecs.ecs_add_for, updated.ecsAddFor, { clearOp: "delete_options_ecs_add_for_all", key: addressKey });
     leaf(ops, "set_options_ecs_ipv4_bits", "delete_options_ecs_ipv4_bits",
-      text(ecs.ecs_ipv4_bits), updated.ecsIpv4Bits);
+      ecs.ecs_ipv4_bits, updated.ecsIpv4Bits);
     multi(
       ops,
       "set_options_edns_subnet_allow_list",
@@ -437,11 +437,11 @@ export function settingsOps(
 
   if (supported(features, "minimum_ttl_override")) {
     leaf(ops, "set_minimum_ttl_override", "delete_minimum_ttl_override",
-      text(original.minimum_ttl_override), updated.minimumTtlOverride);
+      original.minimum_ttl_override, updated.minimumTtlOverride);
   }
   if (supported(features, "nothing_below_nxdomain")) {
     leaf(ops, "set_nothing_below_nxdomain", "delete_nothing_below_nxdomain",
-      original.nothing_below_nxdomain ?? "", updated.nothingBelowNxdomain);
+      original.nothing_below_nxdomain, updated.nothingBelowNxdomain);
   }
   if (supported(features, "recursion_exclude_address")) {
     multi(
@@ -454,7 +454,7 @@ export function settingsOps(
     );
   }
   if (supported(features, "ttl_percent")) {
-    leaf(ops, "set_ttl_percent", "delete_ttl_percent", text(original.ttl_percent), updated.ttlPercent);
+    leaf(ops, "set_ttl_percent", "delete_ttl_percent", original.ttl_percent, updated.ttlPercent);
   }
   return ops;
 }
@@ -500,7 +500,7 @@ export function nameServerOps(original: NameServerEntry | null, draft: NameServe
   const ops: BatchOperation[] = [];
   const ip = original ? original.ip : updated.ip;
   if (!original) ops.push(op("set_name_server", ip));
-  leaf(ops, "set_name_server_port", "delete_name_server_port", text(original?.port), updated.port, ip);
+  leaf(ops, "set_name_server_port", "delete_name_server_port", original?.port, updated.port, ip);
   return ops;
 }
 
@@ -591,7 +591,7 @@ export function domainOps(original: DomainForwarder | null, draft: DomainDraft):
     const ip = before ? before.ip : ns.ip;
     if (!before) ops.push(op("set_domain_name_server", [domain, ip]));
     leaf(ops, "set_domain_name_server_port", "delete_domain_name_server_port",
-      text(before?.port), ns.port, [domain, ip]);
+      before?.port, ns.port, [domain, ip]);
   }
   flag(ops, "set_domain_addnta", "delete_domain_addnta", original?.addnta ?? false, updated.addnta, domain);
   flag(ops, "set_domain_recursion_desired", "delete_domain_recursion_desired",
@@ -1007,7 +1007,7 @@ function storedTags<T extends { hostname: string }>(
 
 /** The ttl and disable leaves every record type has. */
 function recordBaseOps(ops: BatchOperation[], type: RecordType, parts: string[], before: RecordBase | null, after: RecordBase): void {
-  leaf(ops, `set_auth_${type}_ttl`, `delete_auth_${type}_ttl`, before?.ttl ?? "", after.ttl, parts);
+  leaf(ops, `set_auth_${type}_ttl`, `delete_auth_${type}_ttl`, before?.ttl, after.ttl, parts);
   flag(ops, `set_auth_${type}_disable`, `delete_auth_${type}_disable`, before?.disabled ?? false, after.disabled, parts);
 }
 
@@ -1059,7 +1059,7 @@ export function authDomainOps(original: AuthoritativeDomain | null, draft: AuthD
   for (const type of SINGLE_TYPES) {
     const leafName = SINGLE_RECORDS[type].leaf;
     recordOps(ops, domain, type, s[type], u[type], (parts, before, after) => {
-      requiredLeaf(ops, `set_auth_${type}_${leafName}`, before?.value ?? "", after.value, parts);
+      requiredLeaf(ops, `set_auth_${type}_${leafName}`, before?.value, after.value, parts);
     });
   }
   recordOps(ops, domain, "mx", s.mx, u.mx, (parts, before, after) => {
@@ -1071,7 +1071,7 @@ export function authDomainOps(original: AuthoritativeDomain | null, draft: AuthD
       const server = prev ? prev.server : x.server;
       if (!prev && !x.priority) ops.push(op("set_auth_mx_server", [...parts, server]));
       else leaf(ops, "set_auth_mx_server_priority", "delete_auth_mx_server_priority",
-        prev?.priority ?? "", x.priority, [...parts, server]);
+        prev?.priority, x.priority, [...parts, server]);
     }
   });
   const naptrRule = storedTags(original?.records.naptr, (x) => x.rules.map((rule) => rule.rule));
@@ -1085,13 +1085,13 @@ export function authDomainOps(original: AuthoritativeDomain | null, draft: AuthD
       const prev = old.get(rule) ?? null;
       const p = [...parts, naptrRule(after.hostname, rule)];
       if (!prev) ops.push(op("set_auth_naptr_rule", p));
-      leaf(ops, "set_auth_naptr_rule_order", "delete_auth_naptr_rule_order", prev?.order ?? "", x.order, p);
+      leaf(ops, "set_auth_naptr_rule_order", "delete_auth_naptr_rule_order", prev?.order, x.order, p);
       leaf(ops, "set_auth_naptr_rule_preference", "delete_auth_naptr_rule_preference",
-        prev?.preference ?? "", x.preference, p);
-      leaf(ops, "set_auth_naptr_rule_regexp", "delete_auth_naptr_rule_regexp", prev?.regexp ?? "", x.regexp, p);
+        prev?.preference, x.preference, p);
+      leaf(ops, "set_auth_naptr_rule_regexp", "delete_auth_naptr_rule_regexp", prev?.regexp, x.regexp, p);
       // service and replacement are required together with the rule: replaced, never deleted alone.
-      requiredLeaf(ops, "set_auth_naptr_rule_service", prev?.service ?? "", x.service, p);
-      requiredLeaf(ops, "set_auth_naptr_rule_replacement", prev?.replacement ?? "", x.replacement, p);
+      requiredLeaf(ops, "set_auth_naptr_rule_service", prev?.service, x.service, p);
+      requiredLeaf(ops, "set_auth_naptr_rule_replacement", prev?.replacement, x.replacement, p);
       flag(ops, "set_auth_naptr_rule_lookup_a", "delete_auth_naptr_rule_lookup_a", prev?.lookupA ?? false, x.lookupA, p);
       flag(ops, "set_auth_naptr_rule_lookup_srv", "delete_auth_naptr_rule_lookup_srv",
         prev?.lookupSrv ?? false, x.lookupSrv, p);
@@ -1113,10 +1113,10 @@ export function authDomainOps(original: AuthoritativeDomain | null, draft: AuthD
       const p = [...parts, srvEntry(after.hostname, entry)];
       if (!prev) ops.push(op("set_auth_srv_entry", p));
       // hostname and port are required on an entry: replaced, never deleted alone.
-      requiredLeaf(ops, "set_auth_srv_entry_hostname", prev?.hostname ?? "", x.hostname, p);
-      requiredLeaf(ops, "set_auth_srv_entry_port", prev?.port ?? "", x.port, p);
-      leaf(ops, "set_auth_srv_entry_priority", "delete_auth_srv_entry_priority", prev?.priority ?? "", x.priority, p);
-      leaf(ops, "set_auth_srv_entry_weight", "delete_auth_srv_entry_weight", prev?.weight ?? "", x.weight, p);
+      requiredLeaf(ops, "set_auth_srv_entry_hostname", prev?.hostname, x.hostname, p);
+      requiredLeaf(ops, "set_auth_srv_entry_port", prev?.port, x.port, p);
+      leaf(ops, "set_auth_srv_entry_priority", "delete_auth_srv_entry_priority", prev?.priority, x.priority, p);
+      leaf(ops, "set_auth_srv_entry_weight", "delete_auth_srv_entry_weight", prev?.weight, x.weight, p);
     }
   });
   return ops;
@@ -1219,17 +1219,17 @@ export function zoneCacheOps(original: ZoneCache | null, draft: ZoneCacheDraft):
     if (storedUrl) ops.push(op("delete_zone_cache_url", zone));
     requiredLeaf(ops, "set_zone_cache_axfr", storedAxfr, updated.axfr, zone);
   }
-  leaf(ops, "set_zone_cache_dnssec", "delete_zone_cache_dnssec", o?.dnssec ?? "", updated.dnssec, zone);
+  leaf(ops, "set_zone_cache_dnssec", "delete_zone_cache_dnssec", o?.dnssec, updated.dnssec, zone);
   leaf(ops, "set_zone_cache_max_zone_size", "delete_zone_cache_max_zone_size",
-    text(o?.max_zone_size), updated.maxZoneSize, zone);
+    o?.max_zone_size, updated.maxZoneSize, zone);
   leaf(ops, "set_zone_cache_refresh_interval", "delete_zone_cache_refresh_interval",
-    text(o?.refresh_interval), updated.refreshInterval, zone);
+    o?.refresh_interval, updated.refreshInterval, zone);
   flag(ops, "set_zone_cache_refresh_on_reload", "delete_zone_cache_refresh_on_reload",
     o?.refresh_on_reload ?? false, updated.refreshOnReload, zone);
   leaf(ops, "set_zone_cache_retry_interval", "delete_zone_cache_retry_interval",
-    text(o?.retry_interval), updated.retryInterval, zone);
-  leaf(ops, "set_zone_cache_timeout", "delete_zone_cache_timeout", text(o?.timeout), updated.timeout, zone);
-  leaf(ops, "set_zone_cache_zonemd", "delete_zone_cache_zonemd", o?.zonemd ?? "", updated.zonemd, zone);
+    o?.retry_interval, updated.retryInterval, zone);
+  leaf(ops, "set_zone_cache_timeout", "delete_zone_cache_timeout", o?.timeout, updated.timeout, zone);
+  leaf(ops, "set_zone_cache_zonemd", "delete_zone_cache_zonemd", o?.zonemd, updated.zonemd, zone);
   return ops;
 }
 

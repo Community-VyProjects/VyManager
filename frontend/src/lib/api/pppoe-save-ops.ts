@@ -22,7 +22,7 @@ import { utf8Length } from "../validators/utf8-length";
 import { IPV6_MIN_MTU } from "../validators/ipv6-min-mtu";
 import { isDuid } from "../validators/dhcp-option";
 import { isPlainName } from "../validators/tag-name";
-import { flag, leaf, multi, op, requiredLeaf, text, textList } from "../save-ops";
+import { flag, leaf, multi, op, rawText, requiredLeaf, text, textList } from "../save-ops";
 
 // ============================================================================
 // Lab bounds (node.def validators and commit checks on 1.4 and 1.5)
@@ -153,42 +153,41 @@ export interface PppoeForm {
   mirror_egress: string;
 }
 
-const s = (value: string | null | undefined): string => value ?? "";
 
 /** The dialog's starting form: the loaded interface, or a new one. */
 export function pppoeForm(existing: PppoeInterface | null, existingNames: string[] = []): PppoeForm {
   const dhcpv6 = existing?.dhcpv6_options;
   return {
     name: existing ? existing.name : firstFreeName("pppoe", existingNames),
-    description: s(existing?.description),
+    description: rawText(existing?.description),
     disabled: existing?.disabled ?? false,
-    source_interface: s(existing?.source_interface),
-    access_concentrator: s(existing?.access_concentrator),
-    service_name: s(existing?.service_name),
-    vrf: s(existing?.vrf),
-    redirect: s(existing?.redirect),
-    username: s(existing?.authentication?.username),
-    password: s(existing?.authentication?.password),
-    mtu: s(existing?.mtu),
-    mru: s(existing?.mru),
-    local_address: s(existing?.local_address),
-    remote_address: s(existing?.remote_address),
-    holdoff: s(existing?.holdoff),
-    idle_timeout: s(existing?.idle_timeout),
-    host_uniq: s(existing?.host_uniq),
+    source_interface: rawText(existing?.source_interface),
+    access_concentrator: rawText(existing?.access_concentrator),
+    service_name: rawText(existing?.service_name),
+    vrf: rawText(existing?.vrf),
+    redirect: rawText(existing?.redirect),
+    username: rawText(existing?.authentication?.username),
+    password: rawText(existing?.authentication?.password),
+    mtu: rawText(existing?.mtu),
+    mru: rawText(existing?.mru),
+    local_address: rawText(existing?.local_address),
+    remote_address: rawText(existing?.remote_address),
+    holdoff: rawText(existing?.holdoff),
+    idle_timeout: rawText(existing?.idle_timeout),
+    host_uniq: rawText(existing?.host_uniq),
     connect_on_demand: existing?.connect_on_demand ?? false,
     no_default_route: existing?.no_default_route ?? false,
-    default_route_distance: s(existing?.default_route_distance),
+    default_route_distance: rawText(existing?.default_route_distance),
     no_peer_dns: existing?.no_peer_dns ?? false,
-    ip_adjust_mss: s(existing?.ip?.adjust_mss),
+    ip_adjust_mss: rawText(existing?.ip?.adjust_mss),
     ip_disable_forwarding: existing?.ip?.disable_forwarding ?? false,
-    ip_source_validation: s(existing?.ip?.source_validation),
+    ip_source_validation: rawText(existing?.ip?.source_validation),
     addresses: [...(existing?.addresses ?? [])],
     ipv6_address_autoconf: existing?.ipv6?.address_autoconf ?? false,
-    ipv6_adjust_mss: s(existing?.ipv6?.adjust_mss),
+    ipv6_adjust_mss: rawText(existing?.ipv6?.adjust_mss),
     ipv6_disable_forwarding: existing?.ipv6?.disable_forwarding ?? false,
-    ipv6_address_interface_identifier: s(existing?.ipv6?.address_interface_identifier),
-    dhcpv6_duid: s(dhcpv6?.duid),
+    ipv6_address_interface_identifier: rawText(existing?.ipv6?.address_interface_identifier),
+    dhcpv6_duid: rawText(dhcpv6?.duid),
     dhcpv6_no_release: dhcpv6?.no_release ?? false,
     dhcpv6_no_request_dns: dhcpv6?.no_request_dns ?? false,
     dhcpv6_no_request_domain_name: dhcpv6?.no_request_domain_name ?? false,
@@ -197,11 +196,11 @@ export function pppoeForm(existing: PppoeInterface | null, existingNames: string
     dhcpv6_temporary: dhcpv6?.temporary ?? false,
     pd: (dhcpv6?.pd ?? []).map((pd) => ({
       instance: pd.instance,
-      length: s(pd.length),
-      interfaces: (pd.interfaces ?? []).map((i) => ({ name: i.name, address: s(i.address), sla_id: s(i.sla_id) })),
+      length: rawText(pd.length),
+      interfaces: (pd.interfaces ?? []).map((i) => ({ name: i.name, address: rawText(i.address), sla_id: rawText(i.sla_id) })),
     })),
-    mirror_ingress: s(existing?.mirror_ingress),
-    mirror_egress: s(existing?.mirror_egress),
+    mirror_ingress: rawText(existing?.mirror_ingress),
+    mirror_egress: rawText(existing?.mirror_egress),
   };
 }
 
@@ -347,9 +346,9 @@ function pdInterfaceOps(
     return;
   }
   leaf(ops, "set_dhcpv6_pd_interface_address", "delete_dhcpv6_pd_interface_address",
-    before?.address ?? "", after.address, scope, ":");
+    before?.address, after.address, scope, ":");
   leaf(ops, "set_dhcpv6_pd_interface_sla_id", "delete_dhcpv6_pd_interface_sla_id",
-    before?.sla_id ?? "", after.sla_id, scope, ":");
+    before?.sla_id, after.sla_id, scope, ":");
 }
 
 /** One instance: only its changed leaves and interfaces; a kept instance is never deleted and re-created. */
@@ -363,7 +362,7 @@ function pdInstanceOps(
     ops.push(op("set_dhcpv6_pd_instance", id));
     return;
   }
-  leaf(ops, "set_dhcpv6_pd_length", "delete_dhcpv6_pd_length", before?.length ?? "", after.length, id, ":");
+  leaf(ops, "set_dhcpv6_pd_length", "delete_dhcpv6_pd_length", before?.length, after.length, id, ":");
   const stored = new Map((before?.interfaces ?? []).map((i) => [i.name, i]));
   const kept = new Set(after.interfaces.map((i) => i.name));
   for (const name of stored.keys()) if (!kept.has(name)) ops.push(op("delete_dhcpv6_pd_interface", `${id}:${name}`));

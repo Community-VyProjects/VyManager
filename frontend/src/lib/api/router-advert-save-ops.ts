@@ -475,14 +475,14 @@ function interfaceOps(
   multi(ops, "set_interface_auto_ignore", "delete_interface_auto_ignore", o?.auto_ignore ?? [], u.auto_ignore, { key: keyOf("autoIgnore") });
   // 1.5 only: a stored value on a device without the leaf is left alone.
   if (features.captive_portal) {
-    leaf(ops, "set_interface_captive_portal", "delete_interface_captive_portal", o?.captive_portal ?? null, u.captive_portal);
+    leaf(ops, "set_interface_captive_portal", "delete_interface_captive_portal", o?.captive_portal, u.captive_portal);
   }
   leaf(ops, "set_interface_default_lifetime", "delete_interface_default_lifetime",
     wholeOrNull(o?.default_lifetime), u.default_lifetime);
   leaf(ops, "set_interface_default_preference", "delete_interface_default_preference",
-    o?.default_preference ?? null, u.default_preference);
+    o?.default_preference, u.default_preference);
   multi(ops, "set_interface_dnssl", "delete_interface_dnssl", o?.dnssl ?? [], u.dnssl, { key: keyOf("dnssl") });
-  leaf(ops, "set_interface_hop_limit", "delete_interface_hop_limit", textOrNull(o?.hop_limit), textOrNull(u.hop_limit));
+  leaf(ops, "set_interface_hop_limit", "delete_interface_hop_limit", o?.hop_limit, u.hop_limit);
 
   // Deleting both interval leaves leaves a bare `interval` node on both labs: delete the node instead.
   const maxBefore = textOrNull(o?.interval_max);
@@ -496,19 +496,19 @@ function interfaceOps(
     leaf(ops, "set_interface_interval_min", "delete_interface_interval_min", minBefore, minAfter);
   }
 
-  leaf(ops, "set_interface_link_mtu", "delete_interface_link_mtu", textOrNull(o?.link_mtu), textOrNull(u.link_mtu));
+  leaf(ops, "set_interface_link_mtu", "delete_interface_link_mtu", o?.link_mtu, u.link_mtu);
   flag(ops, "set_interface_managed_flag", "delete_interface_managed_flag", o?.managed_flag, u.managed_flag);
   multi(ops, "set_interface_name_server", "delete_interface_name_server", o?.name_server ?? [], u.name_server, { key: keyOf("nameServer") });
   leaf(ops, "set_interface_name_server_lifetime", "delete_interface_name_server_lifetime",
-    textOrNull(o?.name_server_lifetime), textOrNull(u.name_server_lifetime));
+    o?.name_server_lifetime, u.name_server_lifetime);
   flag(ops, "set_interface_no_send_advert", "delete_interface_no_send_advert", o?.no_send_advert, u.no_send_advert);
   flag(ops, "set_interface_no_send_interval", "delete_interface_no_send_interval", o?.no_send_interval, u.no_send_interval);
   flag(ops, "set_interface_other_config_flag", "delete_interface_other_config_flag",
     o?.other_config_flag, u.other_config_flag);
   leaf(ops, "set_interface_reachable_time", "delete_interface_reachable_time",
-    textOrNull(o?.reachable_time), textOrNull(u.reachable_time));
+    o?.reachable_time, u.reachable_time);
   leaf(ops, "set_interface_retrans_timer", "delete_interface_retrans_timer",
-    textOrNull(o?.retrans_timer), textOrNull(u.retrans_timer));
+    o?.retrans_timer, u.retrans_timer);
   multi(ops, "set_interface_source_address", "delete_interface_source_address", o?.source_address ?? [], u.source_address, { key: keyOf("sourceAddress") });
   return ops;
 }
@@ -518,7 +518,7 @@ function prefixOps(before: RAPrefix | null, after: RAPrefix, features: RouterAdv
   if (!before) ops.push({ op: "set_prefix" });
   if (features.prefix_base_interface) {
     leaf(ops, "set_prefix_base_interface", "delete_prefix_base_interface",
-      before?.base_interface ?? null, after.base_interface);
+      before?.base_interface, after.base_interface);
   }
   flag(ops, "set_prefix_decrement_lifetime", "delete_prefix_decrement_lifetime",
     before?.decrement_lifetime, after.decrement_lifetime);
@@ -538,7 +538,7 @@ function routeOps(before: RARoute | null, after: RARoute): BatchOperation[] {
   const ops: BatchOperation[] = [];
   if (!before) ops.push({ op: "set_route" });
   flag(ops, "set_route_no_remove_route", "delete_route_no_remove_route", before?.no_remove_route, after.no_remove_route);
-  leaf(ops, "set_route_preference", "delete_route_preference", before?.route_preference ?? null, after.route_preference);
+  leaf(ops, "set_route_preference", "delete_route_preference", before?.route_preference, after.route_preference);
   leaf(ops, "set_route_valid_lifetime", "delete_route_valid_lifetime",
     wholeOrNull(before?.valid_lifetime), after.valid_lifetime);
   return ops;

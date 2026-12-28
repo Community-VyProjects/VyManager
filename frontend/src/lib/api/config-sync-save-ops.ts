@@ -44,8 +44,8 @@ export function draftFromConfig(config: ConfigSyncConfig): ConfigSyncDraft {
     mode: config.mode ?? "",
     address: config.secondary.address ?? "",
     key: "",
-    port: config.secondary.port !== null ? String(config.secondary.port) : "",
-    timeout: config.secondary.timeout !== null ? String(config.secondary.timeout) : "",
+    port: text(config.secondary.port),
+    timeout: text(config.secondary.timeout),
     sections: Object.fromEntries(
       Object.entries(config.sections).map(([name, children]) => [name, [...children]]),
     ),
@@ -161,14 +161,14 @@ export function configSyncOps(original: ConfigSyncConfig, draft: ConfigSyncDraft
     ops,
     "set_secondary_port",
     "delete_secondary_port",
-    original.secondary.port !== null ? String(original.secondary.port) : null,
+    original.secondary.port,
     updated.port,
   );
   leaf(
     ops,
     "set_secondary_timeout",
     "delete_secondary_timeout",
-    original.secondary.timeout !== null ? String(original.secondary.timeout) : null,
+    original.secondary.timeout,
     updated.timeout,
   );
 

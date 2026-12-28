@@ -1,6 +1,6 @@
 import type { BatchOperation, ConsoleDevice, ConsoleServerCapabilities } from "./console-server";
 import { inRange, wholeOrNull, type NumberRange } from "../validators/number-range";
-import { leaf, textOrNull } from "../save-ops";
+import { leaf, text, textOrNull } from "../save-ops";
 
 /** The `device` tag regex of service console-server (both labs). */
 const DEVICE_NAME = /^(ttyS\d+|usb\d+b.*p.*)$/;
@@ -51,7 +51,7 @@ export function deviceDraftFrom(device: ConsoleDevice | null): ConsoleDeviceDraf
     dataBits: device?.data_bits ?? "",
     parity: device?.parity ?? "",
     stopBits: device?.stop_bits ?? "",
-    sshPort: device?.ssh?.port != null ? String(device.ssh.port) : "",
+    sshPort: text(device?.ssh?.port),
   };
 }
 

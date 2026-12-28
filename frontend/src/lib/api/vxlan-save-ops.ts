@@ -25,7 +25,7 @@ import { isIPv4Multicast, isIPv6Multicast } from "../validators/multicast-addres
 import { isIPAddress } from "@/lib/validators/ip-address";
 import { isMacAddress } from "@/lib/validators/mac-address";
 import { PORT_RANGE } from "@/lib/validators/port-multi";
-import { flag, leaf, multi, op, requiredLeaf, text, textList } from "../save-ops";
+import { flag, leaf, multi, op, rawText, requiredLeaf, text, textList } from "../save-ops";
 
 // ============================================================================
 // Lab bounds (node.def val_help on 1.4 and 1.5)
@@ -140,7 +140,6 @@ export function vxlanValues(caps: Caps, leaf: keyof VxlanCapabilities["values"])
   return caps?.values?.[leaf] || [];
 }
 
-const s = (value: string | null | undefined): string => value ?? "";
 
 /** The dialog's starting form: the loaded interface, or a new one. */
 export function vxlanForm(existing: VxlanInterface | null, existingNames: string[] = []): VxlanForm {
@@ -149,18 +148,18 @@ export function vxlanForm(existing: VxlanInterface | null, existingNames: string
   const v6 = existing?.ipv6;
   return {
     name: existing ? existing.name : firstFreeName("vxlan", existingNames),
-    vni: s(existing?.vni),
-    description: s(existing?.description),
+    vni: rawText(existing?.vni),
+    description: rawText(existing?.description),
     addresses: [...(existing?.addresses ?? [])],
-    source_address: s(existing?.source_address),
-    source_interface: s(existing?.source_interface),
-    group: s(existing?.group),
+    source_address: rawText(existing?.source_address),
+    source_interface: rawText(existing?.source_interface),
+    group: rawText(existing?.group),
     remotes: [...(existing?.remotes ?? [])],
-    port: s(existing?.port),
-    mtu: s(existing?.mtu),
-    mac: s(existing?.mac),
-    vrf: s(existing?.vrf),
-    redirect: s(existing?.redirect),
+    port: rawText(existing?.port),
+    mtu: rawText(existing?.mtu),
+    mac: rawText(existing?.mac),
+    vrf: rawText(existing?.vrf),
+    redirect: rawText(existing?.redirect),
     disabled: existing?.disabled ?? false,
     gpe: existing?.gpe ?? false,
     parameters: {
@@ -168,16 +167,16 @@ export function vxlanForm(existing: VxlanInterface | null, existingNames: string
       nolearning: p?.nolearning ?? false,
       neighbor_suppress: p?.neighbor_suppress ?? false,
       vni_filter: p?.vni_filter ?? false,
-      ip_df: s(p?.ip?.df),
-      ip_tos: s(p?.ip?.tos),
-      ip_ttl: s(p?.ip?.ttl),
-      ipv6_flowlabel: s(p?.ipv6?.flowlabel),
+      ip_df: rawText(p?.ip?.df),
+      ip_tos: rawText(p?.ip?.tos),
+      ip_ttl: rawText(p?.ip?.ttl),
+      ipv6_flowlabel: rawText(p?.ipv6?.flowlabel),
     },
-    mirror_ingress: s(existing?.mirror?.ingress),
-    mirror_egress: s(existing?.mirror?.egress),
+    mirror_ingress: rawText(existing?.mirror?.ingress),
+    mirror_egress: rawText(existing?.mirror?.egress),
     ip: {
-      adjust_mss: s(ip?.adjust_mss),
-      arp_cache_timeout: s(ip?.arp_cache_timeout),
+      adjust_mss: rawText(ip?.adjust_mss),
+      arp_cache_timeout: rawText(ip?.arp_cache_timeout),
       disable_arp_filter: ip?.disable_arp_filter ?? false,
       disable_forwarding: ip?.disable_forwarding ?? false,
       enable_arp_accept: ip?.enable_arp_accept ?? false,
@@ -186,24 +185,24 @@ export function vxlanForm(existing: VxlanInterface | null, existingNames: string
       enable_directed_broadcast: ip?.enable_directed_broadcast ?? false,
       enable_proxy_arp: ip?.enable_proxy_arp ?? false,
       proxy_arp_pvlan: ip?.proxy_arp_pvlan ?? false,
-      source_validation: s(ip?.source_validation),
+      source_validation: rawText(ip?.source_validation),
     },
     ipv6: {
-      accept_dad: s(v6?.accept_dad),
+      accept_dad: rawText(v6?.accept_dad),
       address_autoconf: v6?.address?.autoconf ?? false,
       address_eui64: [...(v6?.address?.eui64 ?? [])],
-      address_interface_identifier: s(v6?.address?.interface_identifier),
+      address_interface_identifier: rawText(v6?.address?.interface_identifier),
       address_no_default_link_local: v6?.address?.no_default_link_local ?? false,
-      adjust_mss: s(v6?.adjust_mss),
-      base_reachable_time: s(v6?.base_reachable_time),
+      adjust_mss: rawText(v6?.adjust_mss),
+      base_reachable_time: rawText(v6?.base_reachable_time),
       disable_forwarding: v6?.disable_forwarding ?? false,
-      dup_addr_detect_transmits: s(v6?.dup_addr_detect_transmits),
-      source_validation: s(v6?.source_validation),
+      dup_addr_detect_transmits: rawText(v6?.dup_addr_detect_transmits),
+      source_validation: rawText(v6?.source_validation),
     },
     vlan_to_vni: (existing?.vlan_to_vni ?? []).map((m) => ({
       vlan_id: m.vlan_id,
-      vni: s(m.vni),
-      description: s(m.description),
+      vni: rawText(m.vni),
+      description: rawText(m.description),
     })),
   };
 }

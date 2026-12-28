@@ -24,10 +24,9 @@ import {
   type UserListItem,
 } from "@/lib/api/user-management";
 import { editorRole, type GrantSeed } from "@/components/authentication/authentication-form";
+import { rawText } from "@/lib/save-ops";
 
 const emptyToNull = (value: string): string | null => value.trim() || null;
-
-const storedText = (value: string | null | undefined): string => value ?? "";
 
 export interface UserDraft {
   name: string;
@@ -47,7 +46,7 @@ export const emptyUserDraft = (): UserDraft => ({
 
 export function userDraftFrom(user: UserListItem): UserDraft {
   return {
-    name: storedText(user.name),
+    name: rawText(user.name),
     email: user.email,
     siteRole: user.site_role,
     password: "",
@@ -140,7 +139,7 @@ export function buildUserUpdate(
   const data: UpdateUserRequest = {};
 
   const nextName = draft.name.trim();
-  if (nextName !== storedText(existing.name).trim()) data.name = nextName;
+  if (nextName !== rawText(existing.name).trim()) data.name = nextName;
 
   const email = draft.email.trim();
   if (email !== existing.email) data.email = email;

@@ -53,8 +53,8 @@ export function interfaceDraft(iface: NdpProxyInterface | null): InterfaceDraft 
     name: iface?.name ?? "",
     disabled: iface?.disabled ?? false,
     enableRouterBit: iface?.enable_router_bit ?? false,
-    timeout: iface?.timeout != null ? String(iface.timeout) : "",
-    ttl: iface?.ttl != null ? String(iface.ttl) : "",
+    timeout: text(iface?.timeout),
+    ttl: text(iface?.ttl),
     prefixes: (iface?.prefixes ?? []).map(prefixDraft),
   };
 }
@@ -171,7 +171,7 @@ function prefixOps(before: NdpProxyPrefix | null, after: NdpProxyPrefix): BatchO
   // A loaded explicit `static` and an unset mode are the same lab default.
   const beforeMode = before?.mode && before.mode !== "static" ? before.mode : null;
   leaf(ops, "set_prefix_mode", "delete_prefix_mode", beforeMode, after.mode);
-  leaf(ops, "set_prefix_interface", "delete_prefix_interface", before?.interface ?? null, after.interface);
+  leaf(ops, "set_prefix_interface", "delete_prefix_interface", before?.interface, after.interface);
   return ops;
 }
 

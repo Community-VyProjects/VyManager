@@ -698,7 +698,7 @@ export function ipsecOps(current: L2TPIPSecSettings, draft: L2TPIPSecDraft): Bat
   const auth = current.authentication;
   const before = text(auth.mode);
   const mode = text(draft.mode);
-  if (mode !== before) ops.push({ op: "set_ipsec_auth_mode", value: mode });
+  requiredLeaf(ops, "set_ipsec_auth_mode", before, mode);
   // The other mode's leaves go whatever mode was stored: the dialog shows only the target mode's
   // fields, so a leaf left from a third state (no mode, or both) could never be cleared.
   if (mode === IPSEC_PSK) {

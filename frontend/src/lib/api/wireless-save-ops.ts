@@ -43,7 +43,7 @@ import type {
   WirelessValueKey,
 } from "./wireless";
 import { isMacAddress } from "../validators/mac-address";
-import { textList, texts } from "../save-ops";
+import { rawText, textList, texts } from "../save-ops";
 
 /** The lab tag regex of `interfaces wireless`. */
 const NAME_RE = /^wlan[0-9]+$/;
@@ -225,7 +225,6 @@ export interface WirelessForm extends SubForm, Record<ApFlag, boolean>, Record<A
   capabilities: RadioCapabilitiesForm;
 }
 
-const s = (value: string | null | undefined): string => value ?? "";
 
 function pick<K extends string, V>(keys: readonly K[], read: (key: K) => V): Record<K, V> {
   return Object.fromEntries(keys.map((k) => [k, read(k)])) as Record<K, V>;
@@ -255,36 +254,36 @@ export function wirelessForm(existing: WirelessInterface | null): WirelessForm {
   return {
     ...subForm(existing),
     name: existing?.name ?? "",
-    wireless_type: s(existing?.wireless_type),
-    mode: s(existing?.mode),
-    ssid: s(existing?.ssid),
-    channel: s(existing?.channel),
-    hw_id: s(existing?.hw_id),
-    physical_device: s(existing?.physical_device),
-    country_code: s(existing?.country_code),
-    bssid: s(existing?.bssid),
+    wireless_type: rawText(existing?.wireless_type),
+    mode: rawText(existing?.mode),
+    ssid: rawText(existing?.ssid),
+    channel: rawText(existing?.channel),
+    hw_id: rawText(existing?.hw_id),
+    physical_device: rawText(existing?.physical_device),
+    country_code: rawText(existing?.country_code),
+    bssid: rawText(existing?.bssid),
     ...pick(AP_FLAGS, (k) => existing?.[k] ?? false),
-    ...pick(AP_VALUES, (k) => s(existing?.[k])),
+    ...pick(AP_VALUES, (k) => rawText(existing?.[k])),
     security_kind: wpa?.configured ? "wpa" : storedWepKeys > 0 ? "wep" : "",
     wpa: {
-      mode: s(wpa?.mode),
-      passphrase: s(wpa?.passphrase),
-      username: s(wpa?.username),
+      mode: rawText(wpa?.mode),
+      passphrase: rawText(wpa?.passphrase),
+      username: rawText(wpa?.username),
       cipher: [...(wpa?.cipher ?? [])],
-      group_cipher: s(wpa?.group_cipher),
-      group_mgmt_cipher: s(wpa?.group_mgmt_cipher),
-      radius_source_address: s(wpa?.radius.source_address),
+      group_cipher: rawText(wpa?.group_cipher),
+      group_mgmt_cipher: rawText(wpa?.group_mgmt_cipher),
+      radius_source_address: rawText(wpa?.radius.source_address),
       radius_servers: (wpa?.radius.servers ?? []).map((r) => ({
         server: r.server,
         key: "",
-        port: s(r.port),
+        port: rawText(r.port),
         accounting: r.accounting,
         disable: r.disable,
       })),
     },
     wep: { keep_stored: storedWepKeys > 0, keys: [] },
     station: {
-      mode: s(station?.mode),
+      mode: rawText(station?.mode),
       accept_mac: [...(station?.accept_mac ?? [])],
       deny_mac: [...(station?.deny_mac ?? [])],
     },
@@ -295,28 +294,28 @@ export function wirelessForm(existing: WirelessInterface | null): WirelessForm {
       ht: {
         enabled: caps?.ht.configured ?? false,
         ...pick(HT_FLAGS, (k) => caps?.ht[k] ?? false),
-        ...pick(HT_VALUES, (k) => s(caps?.ht[k])),
+        ...pick(HT_VALUES, (k) => rawText(caps?.ht[k])),
         ...pick(HT_LISTS, (k) => [...(caps?.ht[k] ?? [])]),
-        stbc_rx: s(caps?.ht.stbc_rx),
+        stbc_rx: rawText(caps?.ht.stbc_rx),
         stbc_tx: caps?.ht.stbc_tx ?? false,
       },
       vht: {
         enabled: caps?.vht.configured ?? false,
         ...pick(VHT_FLAGS, (k) => caps?.vht[k] ?? false),
-        ...pick(VHT_VALUES, (k) => s(caps?.vht[k])),
+        ...pick(VHT_VALUES, (k) => rawText(caps?.vht[k])),
         ...pick(VHT_LISTS, (k) => [...(caps?.vht[k] ?? [])]),
-        stbc_rx: s(caps?.vht.stbc_rx),
+        stbc_rx: rawText(caps?.vht.stbc_rx),
         stbc_tx: caps?.vht.stbc_tx ?? false,
-        center_channel_freq_1: s(caps?.vht.center_channel_freq_1),
-        center_channel_freq_2: s(caps?.vht.center_channel_freq_2),
+        center_channel_freq_1: rawText(caps?.vht.center_channel_freq_1),
+        center_channel_freq_2: rawText(caps?.vht.center_channel_freq_2),
       },
       he: {
         enabled: caps?.he.configured ?? false,
         ...pick(HE_FLAGS, (k) => caps?.he[k] ?? false),
-        ...pick(HE_VALUES, (k) => s(caps?.he[k])),
+        ...pick(HE_VALUES, (k) => rawText(caps?.he[k])),
         ...pick(HE_LISTS, (k) => [...(caps?.he[k] ?? [])]),
-        center_channel_freq_1: s(caps?.he.center_channel_freq_1),
-        center_channel_freq_2: s(caps?.he.center_channel_freq_2),
+        center_channel_freq_1: rawText(caps?.he.center_channel_freq_1),
+        center_channel_freq_2: rawText(caps?.he.center_channel_freq_2),
       },
     },
   };

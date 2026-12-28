@@ -22,7 +22,7 @@ import { withPendingValue } from "../multi-value-pending";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import { canonicalAddress, isIPAddress } from "@/lib/validators/ip-address";
 import { PORT_RANGE } from "@/lib/validators/port-multi";
-import { flag, leaf, multi, op, requiredLeaf, text, textList } from "../save-ops";
+import { flag, leaf, multi, op, rawText, requiredLeaf, text, textList } from "../save-ops";
 
 // ============================================================================
 // Lab bounds (node.def val_help on 1.4 and 1.5)
@@ -115,28 +115,27 @@ export interface L2TPv3Form {
   mirror_egress: string;
 }
 
-const s = (value: string | null | undefined): string => value ?? "";
 
 /** The dialog's starting form: the loaded interface, or a new one. */
 export function l2tpv3Form(existing: L2TPv3Interface | null, existingNames: string[] = []): L2TPv3Form {
   return {
     name: existing ? existing.name : firstFreeName("l2tpeth", existingNames),
-    description: s(existing?.description),
-    remote: s(existing?.remote),
-    source_address: s(existing?.source_address),
-    tunnel_id: s(existing?.tunnel_id),
-    peer_tunnel_id: s(existing?.peer_tunnel_id),
-    session_id: s(existing?.session_id),
-    peer_session_id: s(existing?.peer_session_id),
-    encapsulation: s(existing?.encapsulation),
-    destination_port: s(existing?.destination_port),
-    source_port: s(existing?.source_port),
-    mtu: s(existing?.mtu),
-    vrf: s(existing?.vrf),
+    description: rawText(existing?.description),
+    remote: rawText(existing?.remote),
+    source_address: rawText(existing?.source_address),
+    tunnel_id: rawText(existing?.tunnel_id),
+    peer_tunnel_id: rawText(existing?.peer_tunnel_id),
+    session_id: rawText(existing?.session_id),
+    peer_session_id: rawText(existing?.peer_session_id),
+    encapsulation: rawText(existing?.encapsulation),
+    destination_port: rawText(existing?.destination_port),
+    source_port: rawText(existing?.source_port),
+    mtu: rawText(existing?.mtu),
+    vrf: rawText(existing?.vrf),
     disable: existing?.disable ?? false,
     addresses: [...(existing?.addresses ?? [])],
-    ip_adjust_mss: s(existing?.ip_adjust_mss),
-    ip_arp_cache_timeout: s(existing?.ip_arp_cache_timeout),
+    ip_adjust_mss: rawText(existing?.ip_adjust_mss),
+    ip_arp_cache_timeout: rawText(existing?.ip_arp_cache_timeout),
     ip_disable_arp_filter: existing?.ip_disable_arp_filter ?? false,
     ip_disable_forwarding: existing?.ip_disable_forwarding ?? false,
     ip_enable_arp_accept: existing?.ip_enable_arp_accept ?? false,
@@ -145,19 +144,19 @@ export function l2tpv3Form(existing: L2TPv3Interface | null, existingNames: stri
     ip_enable_directed_broadcast: existing?.ip_enable_directed_broadcast ?? false,
     ip_enable_proxy_arp: existing?.ip_enable_proxy_arp ?? false,
     ip_proxy_arp_pvlan: existing?.ip_proxy_arp_pvlan ?? false,
-    ip_source_validation: s(existing?.ip_source_validation),
-    ipv6_accept_dad: s(existing?.ipv6_accept_dad),
-    ipv6_adjust_mss: s(existing?.ipv6_adjust_mss),
-    ipv6_base_reachable_time: s(existing?.ipv6_base_reachable_time),
+    ip_source_validation: rawText(existing?.ip_source_validation),
+    ipv6_accept_dad: rawText(existing?.ipv6_accept_dad),
+    ipv6_adjust_mss: rawText(existing?.ipv6_adjust_mss),
+    ipv6_base_reachable_time: rawText(existing?.ipv6_base_reachable_time),
     ipv6_disable_forwarding: existing?.ipv6_disable_forwarding ?? false,
-    ipv6_dup_addr_detect_transmits: s(existing?.ipv6_dup_addr_detect_transmits),
-    ipv6_source_validation: s(existing?.ipv6_source_validation),
+    ipv6_dup_addr_detect_transmits: rawText(existing?.ipv6_dup_addr_detect_transmits),
+    ipv6_source_validation: rawText(existing?.ipv6_source_validation),
     ipv6_address_autoconf: existing?.ipv6_address_autoconf ?? false,
     ipv6_address_eui64: [...(existing?.ipv6_address_eui64 ?? [])],
     ipv6_address_no_default_link_local: existing?.ipv6_address_no_default_link_local ?? false,
-    ipv6_address_interface_identifier: s(existing?.ipv6_address_interface_identifier),
-    mirror_ingress: s(existing?.mirror_ingress),
-    mirror_egress: s(existing?.mirror_egress),
+    ipv6_address_interface_identifier: rawText(existing?.ipv6_address_interface_identifier),
+    mirror_ingress: rawText(existing?.mirror_ingress),
+    mirror_egress: rawText(existing?.mirror_egress),
   };
 }
 

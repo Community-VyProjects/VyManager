@@ -12,7 +12,7 @@ import { isWebUrl } from "../validators/web-url";
 import { isHostName } from "../validators/host-name";
 import { isPlainName } from "../validators/tag-name";
 import { withPendingValue } from "../multi-value-pending";
-import { leaf, multi, text, textList, textOrNull } from "../save-ops";
+import { leaf, multi, text, textList, textOrNull, type Scalar } from "../save-ops";
 
 /** What GET /config returns for a stored password. Never sent back. */
 export const MASKED_SECRET = "***";
@@ -57,7 +57,7 @@ export interface DNSDynamicGlobalDraft {
 
 export function dnsDynamicGlobalDraft(config: DNSDynamicConfig): DNSDynamicGlobalDraft {
   return {
-    interval: config.interval !== null ? String(config.interval) : "",
+    interval: text(config.interval),
     vrf: config.vrf ?? "",
   };
 }
@@ -311,24 +311,24 @@ type LeafKey =
   | "wait_time"
   | "zone";
 
-type Leaves = [LeafKey, (entry: DynamicNameEntry) => string | null][];
+type Leaves = [LeafKey, (entry: DynamicNameEntry) => Scalar][];
 
 /** Builder ops per single-value entry leaf emitted before the address ops, in order. */
 const LEAVES_BEFORE_ADDRESS: Leaves = [
-  ["protocol", (e) => e.protocol ?? null],
-  ["server", (e) => e.server ?? null],
-  ["username", (e) => e.username ?? null],
-  ["ip_version", (e) => e.ip_version ?? null],
+  ["protocol", (e) => e.protocol],
+  ["server", (e) => e.server],
+  ["username", (e) => e.username],
+  ["ip_version", (e) => e.ip_version],
 ];
 
 /** The single-value entry leaves emitted after the address ops, in order. */
 const LEAVES_AFTER_ADDRESS: Leaves = [
-  ["description", (e) => e.description ?? null],
-  ["ttl", (e) => textOrNull(e.ttl)],
-  ["key", (e) => e.key ?? null],
-  ["expiry_time", (e) => textOrNull(e.expiry_time)],
-  ["wait_time", (e) => textOrNull(e.wait_time)],
-  ["zone", (e) => e.zone ?? null],
+  ["description", (e) => e.description],
+  ["ttl", (e) => e.ttl],
+  ["key", (e) => e.key],
+  ["expiry_time", (e) => e.expiry_time],
+  ["wait_time", (e) => e.wait_time],
+  ["zone", (e) => e.zone],
 ];
 
 const EMPTY_ENTRY: Omit<DynamicNameEntry, "name"> = {
@@ -415,7 +415,7 @@ export function dnsDynamicEntrySaveOps(original: DynamicNameEntry | null, update
 export function dnsDynamicGlobalSaveOps(original: DNSDynamicConfig, updated: DNSDynamicGlobalSettings): BatchOperation[] {
   const ops: BatchOperation[] = [];
   leaf(ops, "set_interval", "delete_interval", original.interval, updated.interval);
-  leaf(ops, "set_vrf", "delete_vrf", original.vrf ?? null, updated.vrf);
+  leaf(ops, "set_vrf", "delete_vrf", original.vrf, updated.vrf);
   return ops;
 }
 

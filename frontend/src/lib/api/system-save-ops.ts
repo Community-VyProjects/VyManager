@@ -16,7 +16,7 @@ import type {
   TacacsServer,
   TaskSchedulerTask,
 } from "./system-settings";
-import { flag, leaf, multi, rawLeaf, requiredLeaf, text } from "../save-ops";
+import { flag, leaf, multi, rawLeaf, rawText, requiredLeaf, text } from "../save-ops";
 
 export interface BatchOp {
   op: string;
@@ -116,7 +116,7 @@ export function generalOps(before: GeneralValues, after: GeneralValues, performa
   } else if (performanceMulti) {
     multi(ops, "set_performance", "delete_performance_profile", before.performance, after.performance);
   } else {
-    leaf(ops, "set_performance", "delete_performance", before.performance[0] ?? "", after.performance[0]);
+    leaf(ops, "set_performance", "delete_performance", before.performance[0], after.performance[0]);
   }
   return ops;
 }
@@ -453,7 +453,7 @@ export function proxyValues(config: SystemConfig): ProxyValues {
     url: text(p?.url),
     port: text(p?.port),
     username: text(p?.username),
-    password: text(p?.password),
+    password: rawText(p?.password),
   };
 }
 
@@ -532,8 +532,8 @@ export function loginSettingsValues(config: SystemConfig): LoginSettingsValues {
   return {
     timeout: text(config.login.timeout),
     maxSessions: text(config.max_login_session),
-    preBanner: config.login.banners.pre_login ?? "",
-    postBanner: config.login.banners.post_login ?? "",
+    preBanner: rawText(config.login.banners.pre_login),
+    postBanner: rawText(config.login.banners.post_login),
   };
 }
 
@@ -596,7 +596,7 @@ export function userCreateOps(values: LoginUserValues): BatchOp[] {
 /** Sets only what changed; a blank password keeps the stored one. */
 export function userUpdateOps(user: LoginUser, values: LoginUserValues): BatchOp[] {
   const ops: BatchOp[] = [];
-  leaf(ops, "set_user_full_name", "delete_user_full_name", user.full_name ?? "", values.fullName);
+  leaf(ops, "set_user_full_name", "delete_user_full_name", user.full_name, values.fullName);
   pushUserPassword(ops, values);
   return ops;
 }
@@ -639,9 +639,9 @@ export function radiusServerOps(before: RadiusServer | null, after: AuthServerVa
   const ops: BatchOp[] = [];
   if (!before) ops.push({ op: "set_radius_server" });
   if (after.key) ops.push({ op: "set_radius_server_key", value: after.key });
-  leaf(ops, "set_radius_server_port", "delete_radius_server_port", text(before?.port), after.port);
-  leaf(ops, "set_radius_server_priority", "delete_radius_server_priority", text(before?.priority), after.priority);
-  leaf(ops, "set_radius_server_timeout", "delete_radius_server_timeout", text(before?.timeout), after.timeout);
+  leaf(ops, "set_radius_server_port", "delete_radius_server_port", before?.port, after.port);
+  leaf(ops, "set_radius_server_priority", "delete_radius_server_priority", before?.priority, after.priority);
+  leaf(ops, "set_radius_server_timeout", "delete_radius_server_timeout", before?.timeout, after.timeout);
   flag(ops, "set_radius_server_disable", "delete_radius_server_disable", before?.disable ?? false, after.disable);
   return ops;
 }
@@ -651,7 +651,7 @@ export function tacacsServerOps(before: TacacsServer | null, after: AuthServerVa
   const ops: BatchOp[] = [];
   if (!before) ops.push({ op: "set_tacacs_server" });
   if (after.key) ops.push({ op: "set_tacacs_server_key", value: after.key });
-  leaf(ops, "set_tacacs_server_port", "delete_tacacs_server_port", text(before?.port), after.port);
+  leaf(ops, "set_tacacs_server_port", "delete_tacacs_server_port", before?.port, after.port);
   flag(ops, "set_tacacs_server_disable", "delete_tacacs_server_disable", before?.disable ?? false, after.disable);
   return ops;
 }
@@ -660,12 +660,12 @@ export function tacacsServerOps(before: TacacsServer | null, after: AuthServerVa
 export function taskOps(before: TaskSchedulerTask | null, after: TaskValues): BatchOp[] {
   const ops: BatchOp[] = [];
   if (!before) ops.push({ op: "set_task_scheduler_task" });
-  leaf(ops, "set_task_crontab_spec", "delete_task_crontab_spec", text(before?.crontab_spec), after.crontabSpec);
-  leaf(ops, "set_task_interval", "delete_task_interval", text(before?.interval), after.interval);
+  leaf(ops, "set_task_crontab_spec", "delete_task_crontab_spec", before?.crontab_spec, after.crontabSpec);
+  leaf(ops, "set_task_interval", "delete_task_interval", before?.interval, after.interval);
   leaf(ops, "set_task_executable_path", "delete_task_executable_path",
-    text(before?.executable_path), after.executablePath);
+    before?.executable_path, after.executablePath);
   leaf(ops, "set_task_executable_arguments", "delete_task_executable_arguments",
-    text(before?.executable_arguments), after.executableArguments);
+    before?.executable_arguments, after.executableArguments);
   return ops;
 }
 
@@ -758,10 +758,10 @@ export function syslogTargetOps(kind: SyslogTargetKind, before: SyslogTargetValu
   const kept = new Set(after.facilities.map((entry) => entry.facility));
   const ops: BatchOp[] = [...loaded.keys()].filter((facility) => !kept.has(facility)).map((facility) => ({ op: deleteOp, value: facility }));
   for (const entry of after.facilities) {
-    if (loaded.get(entry.facility) !== entry.level) ops.push({ op: setOp, value: `${entry.facility},${entry.level}` });
+    requiredLeaf(ops, setOp, loaded.get(entry.facility), entry.level, entry.facility);
   }
   if (kind === "remote") {
-    leaf(ops, "set_syslog_remote_port", "delete_syslog_remote_port", before?.port ?? "", after.port);
+    leaf(ops, "set_syslog_remote_port", "delete_syslog_remote_port", before?.port, after.port);
     flag(ops, "set_syslog_remote_format_include_timezone", "delete_syslog_remote_format_include_timezone",
       before?.includeTimezone ?? false, after.includeTimezone);
     flag(ops, "set_syslog_remote_format_octet_counted", "delete_syslog_remote_format_octet_counted",
@@ -877,10 +877,10 @@ export function conntrackTimeoutsOps(before: ConntrackTimeoutsValues, after: Con
   leaf(ops, "set_conntrack_timeout_icmp", "delete_conntrack_timeout_icmp", before.icmp, after.icmp);
   leaf(ops, "set_conntrack_timeout_other", "delete_conntrack_timeout_other", before.other, after.other);
   for (const [state, value] of Object.entries(after.tcp)) {
-    leaf(ops, "set_conntrack_timeout_tcp", "delete_conntrack_timeout_tcp", before.tcp[state] ?? "", value, state);
+    leaf(ops, "set_conntrack_timeout_tcp", "delete_conntrack_timeout_tcp", before.tcp[state], value, state);
   }
   for (const [state, value] of Object.entries(after.udp)) {
-    leaf(ops, "set_conntrack_timeout_udp", "delete_conntrack_timeout_udp", before.udp[state] ?? "", value, state);
+    leaf(ops, "set_conntrack_timeout_udp", "delete_conntrack_timeout_udp", before.udp[state], value, state);
   }
   return ops;
 }
@@ -994,7 +994,7 @@ export function conntrackRuleOps(kind: ConntrackRuleKind, before: ConntrackRuleV
     }
     const loaded = switched ? {} : (before?.states ?? {});
     for (const state of new Set([...Object.keys(loaded), ...Object.keys(after.states)])) {
-      leaf(ops, setOp, deleteOp, loaded[state] ?? "", after.states[state] ?? "", [rule, state]);
+      leaf(ops, setOp, deleteOp, loaded[state], after.states[state], [rule, state]);
     }
   }
   return ops;
@@ -1118,14 +1118,14 @@ export function netflowServerOps(before: CollectorValues | null, after: Collecto
   const ops: BatchOp[] = [];
   if (!before) ops.push({ op: "set_flow_accounting_netflow_server" });
   leaf(ops, "set_flow_accounting_netflow_server_port", "delete_flow_accounting_netflow_server_port",
-    before?.port ?? "", after.port);
+    before?.port, after.port);
   if (serverNodes.sourceAddress) {
     leaf(ops, "set_flow_accounting_netflow_server_source_address", "delete_flow_accounting_netflow_server_source_address",
-      before?.sourceAddress ?? "", after.sourceAddress);
+      before?.sourceAddress, after.sourceAddress);
   }
   if (serverNodes.sourceInterface) {
     leaf(ops, "set_flow_accounting_netflow_server_source_interface", "delete_flow_accounting_netflow_server_source_interface",
-      before?.sourceInterface ?? "", after.sourceInterface);
+      before?.sourceInterface, after.sourceInterface);
   }
   return ops;
 }
@@ -1181,7 +1181,7 @@ export function flowAccountingSflowServerOps(before: CollectorValues | null, aft
   const ops: BatchOp[] = [];
   if (!before) ops.push({ op: "set_flow_accounting_sflow_server" });
   leaf(ops, "set_flow_accounting_sflow_server_port", "delete_flow_accounting_sflow_server_port",
-    before?.port ?? "", after.port);
+    before?.port, after.port);
   return ops;
 }
 
@@ -1237,7 +1237,7 @@ export function sflowOps(before: SflowValues, after: SflowValues, enableEgressNo
 export function sflowServerOps(before: CollectorValues | null, after: CollectorValues): BatchOp[] {
   const ops: BatchOp[] = [];
   if (!before) ops.push({ op: "set_sflow_server" });
-  leaf(ops, "set_sflow_server_port", "delete_sflow_server_port", before?.port ?? "", after.port);
+  leaf(ops, "set_sflow_server_port", "delete_sflow_server_port", before?.port, after.port);
   return ops;
 }
 

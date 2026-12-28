@@ -26,7 +26,7 @@ import { withPendingValue } from "../multi-value-pending";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import { canonicalPrefix, isIPAddress } from "@/lib/validators/ip-address";
 import { isIPv6Prefix } from "@/lib/validators/ipv6-prefix";
-import { addedValues, flag, leaf, multi, op, requiredLeaf, text, textList } from "../save-ops";
+import { addedValues, flag, leaf, multi, op, rawText, requiredLeaf, text, textList } from "../save-ops";
 
 // ============================================================================
 // Lab bounds (node.def val_help on 1.4 and 1.5)
@@ -211,40 +211,39 @@ export interface TunnelForm {
   redirect: string;
 }
 
-const s = (value: string | null | undefined): string => value ?? "";
 
 /** The dialog's starting form: the loaded tunnel, or a new one. */
 export function tunnelForm(existing: TunnelInterface | null, existingNames: string[] = []): TunnelForm {
   return {
     name: existing ? existing.name : firstFreeName("tun", existingNames),
-    encapsulation: s(existing?.encapsulation),
-    source_address: s(existing?.source_address),
-    source_interface: s(existing?.source_interface),
-    remote: s(existing?.remote),
-    description: s(existing?.description),
-    mtu: s(existing?.mtu),
-    vrf: s(existing?.vrf),
+    encapsulation: rawText(existing?.encapsulation),
+    source_address: rawText(existing?.source_address),
+    source_interface: rawText(existing?.source_interface),
+    remote: rawText(existing?.remote),
+    description: rawText(existing?.description),
+    mtu: rawText(existing?.mtu),
+    vrf: rawText(existing?.vrf),
     disable: existing?.disable ?? false,
     disable_link_detect: existing?.disable_link_detect ?? false,
     enable_multicast: existing?.enable_multicast ?? false,
     addresses: [...(existing?.addresses ?? [])],
-    parameters_ip_tos: s(existing?.parameters_ip_tos),
-    parameters_ip_ttl: s(existing?.parameters_ip_ttl),
-    parameters_ip_key: s(existing?.parameters_ip_key),
+    parameters_ip_tos: rawText(existing?.parameters_ip_tos),
+    parameters_ip_ttl: rawText(existing?.parameters_ip_ttl),
+    parameters_ip_key: rawText(existing?.parameters_ip_key),
     parameters_ip_no_pmtu_discovery: existing?.parameters_ip_no_pmtu_discovery ?? false,
     parameters_ip_ignore_df: existing?.parameters_ip_ignore_df ?? false,
-    parameters_ipv6_encaplimit: s(existing?.parameters_ipv6_encaplimit),
-    parameters_ipv6_flowlabel: s(existing?.parameters_ipv6_flowlabel),
-    parameters_ipv6_hoplimit: s(existing?.parameters_ipv6_hoplimit),
-    parameters_ipv6_tclass: s(existing?.parameters_ipv6_tclass),
-    parameters_erspan_version: s(existing?.parameters_erspan_version),
-    parameters_erspan_direction: s(existing?.parameters_erspan_direction),
-    parameters_erspan_hw_id: s(existing?.parameters_erspan_hw_id),
-    parameters_erspan_index: s(existing?.parameters_erspan_index),
-    sixrd_prefix: s(existing?.sixrd_prefix),
-    sixrd_relay_prefix: s(existing?.sixrd_relay_prefix),
-    ip_adjust_mss: s(existing?.ip_adjust_mss),
-    ip_arp_cache_timeout: s(existing?.ip_arp_cache_timeout),
+    parameters_ipv6_encaplimit: rawText(existing?.parameters_ipv6_encaplimit),
+    parameters_ipv6_flowlabel: rawText(existing?.parameters_ipv6_flowlabel),
+    parameters_ipv6_hoplimit: rawText(existing?.parameters_ipv6_hoplimit),
+    parameters_ipv6_tclass: rawText(existing?.parameters_ipv6_tclass),
+    parameters_erspan_version: rawText(existing?.parameters_erspan_version),
+    parameters_erspan_direction: rawText(existing?.parameters_erspan_direction),
+    parameters_erspan_hw_id: rawText(existing?.parameters_erspan_hw_id),
+    parameters_erspan_index: rawText(existing?.parameters_erspan_index),
+    sixrd_prefix: rawText(existing?.sixrd_prefix),
+    sixrd_relay_prefix: rawText(existing?.sixrd_relay_prefix),
+    ip_adjust_mss: rawText(existing?.ip_adjust_mss),
+    ip_arp_cache_timeout: rawText(existing?.ip_arp_cache_timeout),
     ip_disable_arp_filter: existing?.ip_disable_arp_filter ?? false,
     ip_disable_forwarding: existing?.ip_disable_forwarding ?? false,
     ip_enable_arp_accept: existing?.ip_enable_arp_accept ?? false,
@@ -253,19 +252,19 @@ export function tunnelForm(existing: TunnelInterface | null, existingNames: stri
     ip_enable_directed_broadcast: existing?.ip_enable_directed_broadcast ?? false,
     ip_enable_proxy_arp: existing?.ip_enable_proxy_arp ?? false,
     ip_proxy_arp_pvlan: existing?.ip_proxy_arp_pvlan ?? false,
-    ip_source_validation: s(existing?.ip_source_validation),
-    ipv6_accept_dad: s(existing?.ipv6_accept_dad),
-    ipv6_adjust_mss: s(existing?.ipv6_adjust_mss),
-    ipv6_base_reachable_time: s(existing?.ipv6_base_reachable_time),
+    ip_source_validation: rawText(existing?.ip_source_validation),
+    ipv6_accept_dad: rawText(existing?.ipv6_accept_dad),
+    ipv6_adjust_mss: rawText(existing?.ipv6_adjust_mss),
+    ipv6_base_reachable_time: rawText(existing?.ipv6_base_reachable_time),
     ipv6_disable_forwarding: existing?.ipv6_disable_forwarding ?? false,
-    ipv6_dup_addr_detect_transmits: s(existing?.ipv6_dup_addr_detect_transmits),
-    ipv6_source_validation: s(existing?.ipv6_source_validation),
+    ipv6_dup_addr_detect_transmits: rawText(existing?.ipv6_dup_addr_detect_transmits),
+    ipv6_source_validation: rawText(existing?.ipv6_source_validation),
     ipv6_address_autoconf: existing?.ipv6_address_autoconf ?? false,
     ipv6_address_eui64: [...(existing?.ipv6_address_eui64 ?? [])],
     ipv6_address_no_default_link_local: existing?.ipv6_address_no_default_link_local ?? false,
-    mirror_ingress: s(existing?.mirror_ingress),
-    mirror_egress: s(existing?.mirror_egress),
-    redirect: s(existing?.redirect),
+    mirror_ingress: rawText(existing?.mirror_ingress),
+    mirror_egress: rawText(existing?.mirror_egress),
+    redirect: rawText(existing?.redirect),
   };
 }
 
