@@ -161,13 +161,30 @@ export function isSecretMaskProblem(problem: string): problem is SecretMaskProbl
 /**
  * Why a save refuses a typed secret rather than stripping the mask from it: the mask alone with no secret stored
  * for it to stand for, or text typed around the loaded mask. `stored` is null for a field that does not load the mask.
- * `loaded` is set for a field that still shows a mask it can no longer keep: a renamed key, a switched type.
+ * `loaded` is set for a field that still shows a mask it can no longer keep: a switched type, a renamed row.
  */
 export function secretMaskProblem(
   stored: string | null | undefined, typed: string | null | undefined, loaded = !!stored,
 ): SecretMaskProblem | null {
   if (!stored && isSecretMask(typed)) return "secretIsMask";
   return loaded && typed !== MASKED_SECRET && typed?.includes(MASKED_SECRET) ? "secretContainsMask" : null;
+}
+
+/**
+ * True while a row of a keyed list still has the key it was loaded under. Only then is its unshown secret the one
+ * stored under that key: a row renamed onto another stored entry would keep the secret of that entry. `loadedKey` is
+ * null for a new row; left out, the row counts as loaded under the key it has.
+ */
+export function hasLoadedKey(key: string, loadedKey: string | null | undefined): boolean {
+  return loadedKey === undefined || loadedKey === key;
+}
+
+/** `secretMaskProblem` of a row that loads the mask: `stored` is the secret under the `key` the row has now. */
+export function rowMaskProblem(
+  stored: string | null | undefined, typed: string | null | undefined, key: string, loadedKey: string | null | undefined,
+): SecretMaskProblem | null {
+  const loaded = loadedKey === undefined ? !!stored : loadedKey !== null;
+  return secretMaskProblem(hasLoadedKey(key, loadedKey) ? stored : null, typed, loaded);
 }
 
 /**

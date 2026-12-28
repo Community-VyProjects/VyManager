@@ -16,6 +16,7 @@ import {
   leaf,
   requiredLeaf,
   requiredSecretLeaf,
+  rowMaskProblem,
   type Scalar,
   secretMaskProblem,
   type SecretMaskProblem,
@@ -91,8 +92,8 @@ export type RipAuthMode = "" | "md5" | "plaintext";
 
 /** A key row as the editor holds it. */
 export interface RipMd5Row extends RipMd5Key {
-  /** The row was filled from a stored key, whatever its id is changed to. */
-  loaded?: boolean;
+  /** The id of the stored key the row was filled from; null for a new row or a key stored without a password. */
+  loadedId?: string | null;
 }
 
 /** An interface as the editor holds it. */
@@ -154,8 +155,7 @@ export function ripInterfaceProblem(
         continue;
       }
       // The mask keeps a stored password; on any other key it is not a password.
-      const password = stored.get(row.key_id);
-      const mask = secretMaskProblem(password, row.password, row.loaded ?? !!password);
+      const mask = rowMaskProblem(stored.get(row.key_id), row.password, row.key_id, row.loadedId);
       if (mask) return saveIssue(mask, { id: row.key_id });
       if (!isSecretMask(row.password) && passwordInvalid(row.password)) {
         return saveIssue("md5PasswordInvalid");

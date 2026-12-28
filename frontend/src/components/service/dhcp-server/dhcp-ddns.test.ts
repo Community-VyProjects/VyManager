@@ -30,6 +30,16 @@ describe("ddnsProblem", () => {
     assert.equal(problemKey(base(), blank), "tsigKeyIncomplete");
   });
 
+  it("keeps a blank secret only for the key the row was loaded from", () => {
+    const stored = { ...base(), tsig_keys: [...base().tsig_keys, { name: "K2", algorithm: "sha1", secret: "***" }] };
+    const row = (loaded_name: string | null) =>
+      ({ ...form(), tsig_keys: [{ name: "K2", algorithm: "sha256", secret: "", loaded_name }] });
+    assert.equal(problemKey(stored, row("K2")), null);
+    // K1 renamed to the removed K2 would keep the secret of K2.
+    assert.equal(problemKey(stored, row("K1")), "tsigKeyIncomplete");
+    assert.equal(problemKey(stored, row(null)), "tsigKeyIncomplete");
+  });
+
   it("refuses the mask typed as a secret, naming its key", () => {
     for (const secret of ["***", " *** "]) {
       const fresh = { ...form(), tsig_keys: [...form().tsig_keys, { name: "K2", algorithm: "sha1", secret }] };

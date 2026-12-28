@@ -31,6 +31,7 @@ import {
   multi,
   requiredLeaf,
   requiredSecretLeaf,
+  rowMaskProblem,
   type Scalar,
   secretMaskProblem,
   type SecretMaskProblem,
@@ -67,8 +68,8 @@ export type OspfAuthMode = "" | "plaintext-password" | "md5" | "null";
 export interface OspfMd5Row {
   id: string;
   value: string;
-  /** The row was filled from a stored key, whatever its id is changed to. */
-  loaded?: boolean;
+  /** The id of the stored key the row was filled from; null for a new row or a key stored without a value. */
+  loadedId?: string | null;
 }
 
 export interface OspfAuthDraft {
@@ -96,7 +97,7 @@ export function ospfAuthMode(auth: OspfAuthentication | null | undefined): OspfA
 export function ospfAuthDraft(auth: OspfAuthentication | null | undefined): OspfAuthDraft {
   return {
     mode: ospfAuthMode(auth),
-    keys: Object.entries(auth?.md5_key_ids || {}).map(([id, value]) => ({ id, value, loaded: value !== "" })),
+    keys: Object.entries(auth?.md5_key_ids || {}).map(([id, value]) => ({ id, value, loadedId: value === "" ? null : wholeText(id) })),
     password: text(auth?.plaintext_password),
     passwordLoaded: !!text(auth?.plaintext_password),
   };
@@ -158,8 +159,7 @@ export function ospfAuthProblem(
       if (seen.has(row.id)) return saveIssue("md5KeyIdDuplicate");
       seen.add(row.id);
       if (!row.value) return saveIssue("md5KeyValueRequired");
-      const stored = storedKeys.get(row.id);
-      const mask = secretMaskProblem(stored, row.value, row.loaded ?? !!stored);
+      const mask = rowMaskProblem(storedKeys.get(row.id), row.value, row.id, row.loadedId);
       if (mask) return saveIssue(mask, { id: row.id });
       if (!isSecretMask(row.value) && (/\s/.test(row.value) || row.value.length > 16)) {
         return saveIssue("md5KeyInvalid");

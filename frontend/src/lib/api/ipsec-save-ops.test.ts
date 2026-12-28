@@ -671,6 +671,18 @@ describe("remote-access connections", () => {
       "delete_ra_connection_auth_x509_cert", "delete_ra_connection_auth_x509_passphrase"]);
   });
 
+  it("keeps a blank password only for the user the row was loaded for", () => {
+    const base = storedConnection();
+    const stored = { ...base, local_users: [...base.local_users, { username: "bob", password: MASKED_SECRET }] } as RAConnection;
+    const [alice, bob] = raConnectionDraft(stored).users;
+    const check = (users: typeof alice[]) => raConnectionProblem(stored, { ...raConnectionDraft(stored), users }, raContext());
+    assert.equal(check([alice, bob]), null);
+    // alice renamed to the removed bob would keep bob's password.
+    assert.deepEqual(check([{ ...alice, username: "bob" }]), { problem: "userPasswordRequired", params: { name: "bob" } });
+    assert.equal(check([{ ...alice, username: "bob", password: "new" }]), null);
+    assert.equal(check([bob, { username: "alice", password: "", disabled: false, loadedName: null }])?.problem, "userPasswordRequired");
+  });
+
   it("needs a password for a new or renamed user; blank keeps a stored one", () => {
     const stored = storedConnection();
     const users = (rows: { username: string; password: string; disabled: boolean }[]) =>

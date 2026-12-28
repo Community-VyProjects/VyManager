@@ -43,7 +43,7 @@ import type {
   WirelessValueKey,
 } from "./wireless";
 import { isMacAddress } from "../validators/mac-address";
-import { isSecretMask, rawText, secretMaskProblem, type SecretMaskProblem, textList, texts } from "../save-ops";
+import { hasLoadedKey, isSecretMask, rawText, secretMaskProblem, type SecretMaskProblem, textList, texts } from "../save-ops";
 
 /** The lab tag regex of `interfaces wireless`. */
 const NAME_RE = /^wlan[0-9]+$/;
@@ -178,6 +178,8 @@ export interface RadiusServerForm {
   port: string;
   accounting: boolean;
   disable: boolean;
+  /** The address of the stored server the row was filled from; null for a new row. */
+  loadedServer?: string | null;
 }
 
 export interface WpaForm {
@@ -242,7 +244,9 @@ const EMPTY_WPA: WpaForm = {
 const EMPTY_WEP: WepForm = { keep_stored: false, keys: [] };
 
 /** A new RADIUS server row. */
-export const NEW_RADIUS_SERVER: RadiusServerForm = { server: "", key: "", port: "", accounting: false, disable: false };
+export const NEW_RADIUS_SERVER: RadiusServerForm = {
+  server: "", key: "", port: "", accounting: false, disable: false, loadedServer: null,
+};
 
 /** The dialog's starting form: the loaded interface, or a new one. */
 export function wirelessForm(existing: WirelessInterface | null): WirelessForm {
@@ -278,6 +282,7 @@ export function wirelessForm(existing: WirelessInterface | null): WirelessForm {
         port: rawText(r.port),
         accounting: r.accounting,
         disable: r.disable,
+        loadedServer: r.server,
       })),
     },
     wep: { keep_stored: storedWepKeys > 0, keys: [] },
@@ -752,8 +757,8 @@ function radiusProblem(
     if (!isIPv4Address(row.server)) return own("radiusServerInvalid", "security", { value: row.server });
     if (seen.has(row.server)) return own("radiusServerDuplicate", "security", at);
     seen.add(row.server);
-    const isStored = storedServers.has(row.server);
-    if (!row.key && !isStored) return own("radiusKeyRequired", "security", at);
+    const keepsKey = storedServers.has(row.server) && hasLoadedKey(row.server, row.loadedServer);
+    if (!row.key && !keepsKey) return own("radiusKeyRequired", "security", at);
     const mask = secretMaskProblem(null, row.key);
     if (mask) return own(mask, "security", at);
     if (!isAscii(row.key)) return own("radiusKeyNotAscii", "security", at);

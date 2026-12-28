@@ -623,6 +623,12 @@ describe("edit", () => {
     assert.equal(macsecSaveProblem(iface(), edit(iface(), (d) => { recipher(d); d.mka_cak = around; }), CAPS15)?.key, "secretContainsMask");
     assert.equal(macsecSaveProblem(encrypted, edit(encrypted, (d) => { recipher(d); d.static_key = around; }), CAPS15)?.key, "secretContainsMask");
     assert.equal(macsecSaveProblem(st, edit(st, (d) => { d.peers[0].name = "p9"; d.peers[0].key = around; }), CAPS15)?.key, "secretContainsMask");
+    // p1 renamed to the removed p2 would keep the key of p2.
+    const swapped = edit(st, (d) => { d.peers = [{ ...d.peers[0], name: "p2" }]; });
+    assert.deepEqual(macsecSaveProblem(st, swapped, CAPS15), { key: "secretIsMask", field: "peerKey", values: { name: "p2" } });
+    // A new peer never showed the mask.
+    const added = edit(st, (d) => { d.peers.push({ name: "p9", key: "a***b", mac: "00:11:22:33:44:99", disable: false, loadedName: null }); });
+    assert.equal(macsecSaveProblem(st, added, CAPS15)?.key, "peerKeyInvalid");
     assert.deepEqual(macsecSaveOps(noCak, typed, CAPS15), []);
     // a mode switch drops the old node whatever its masks hold
     assert.equal(macsecSaveProblem(st, edit(st, (d) => { d.mode = "mka"; d.mka_cak = MASKED_SECRET; d.mka_ckn = "ab"; }), CAPS15)?.key, "secretIsMask");

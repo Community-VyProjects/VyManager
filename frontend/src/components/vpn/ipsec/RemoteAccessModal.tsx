@@ -443,7 +443,7 @@ export function RemoteAccessModal({
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => update({ users: [...draft.users, { username: "", password: "", disabled: false }] })}
+                    onClick={() => update({ users: [...draft.users, { username: "", password: "", disabled: false, loadedName: null }] })}
                   >
                     <Plus className="mr-1 h-3 w-3" /> {tc("addUser")}
                   </Button>
@@ -453,7 +453,7 @@ export function RemoteAccessModal({
                 ) : (
                   draft.users.map((user, i) => {
                     const rowName = user.username.trim() || t("raModal.userN", { n: i + 1 });
-                    const stored = existingConnection?.local_users.some((u) => u.username === user.username.trim());
+                    const stored = !!user.loadedName && user.loadedName === user.username.trim();
                     return (
                       <div key={i} className="flex items-center gap-2">
                         <Input

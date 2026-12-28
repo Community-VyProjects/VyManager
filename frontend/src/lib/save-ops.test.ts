@@ -4,8 +4,8 @@ import { join, sep } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
-  addedValues, byKey, changedValue, deletesFirst, firstDuplicate, flag, invertibleText, isSecretMask, leaf, MASKED_SECRET, multi, op, rawLeaf,
-  rawList, rawText, requiredLeaf, requiredSecretLeaf, secretLeaf, secretMaskProblem, secretText, text, textList, textOrNull, texts, wholeLeaf,
+  addedValues, byKey, changedValue, deletesFirst, firstDuplicate, flag, hasLoadedKey, invertibleText, isSecretMask, leaf, MASKED_SECRET, multi, op, rawLeaf,
+  rawList, rawText, requiredLeaf, requiredSecretLeaf, rowMaskProblem, secretLeaf, secretMaskProblem, secretText, text, textList, textOrNull, texts, wholeLeaf,
   type SaveOp,
 } from "./save-ops";
 import { canonicalPrefix } from "./validators/ip-address";
@@ -121,6 +121,18 @@ describe("save-ops ops", () => {
     assert.equal(secretMaskProblem("", "a***b"), null);
   });
 
+  it("a row's mask stands only for the secret of the key it was loaded under", () => {
+    assert.deepEqual([hasLoadedKey("1", "1"), hasLoadedKey("1", undefined), hasLoadedKey("2", "1"), hasLoadedKey("1", null)],
+      [true, true, false, false]);
+    assert.equal(rowMaskProblem(MASKED_SECRET, MASKED_SECRET, "1", "1"), null);
+    // Renamed onto another stored entry, the row would keep that entry's secret.
+    assert.equal(rowMaskProblem(MASKED_SECRET, MASKED_SECRET, "2", "1"), "secretIsMask");
+    assert.equal(rowMaskProblem(MASKED_SECRET, "***x", "2", "1"), "secretContainsMask");
+    // A new row never showed a mask.
+    assert.equal(rowMaskProblem(MASKED_SECRET, MASKED_SECRET, "1", null), "secretIsMask");
+    assert.equal(rowMaskProblem(MASKED_SECRET, "a***b", "1", null), null);
+  });
+
   it("flag sends only a change, unset being off", () => {
     assert.deepEqual(ops((o) => flag(o, "set", "del", undefined, false)), []);
     assert.deepEqual(ops((o) => flag(o, "set", "del", null, true)), [{ op: "set" }]);
@@ -183,7 +195,7 @@ const ENTRY = `(?:\\[\\w+, \\w+\\]|\\w+)`;
 const HAS = `[\\w.?]+\\.(?:includes|has)\\((?:\\w+\\()?(?:\\w+, )?\\w+\\)?\\)`;
 
 const NAMES =
-  "rawText|rawList|leaf|rawLeaf|wholeLeaf|requiredLeaf|flag|multi|op|text|texts|textList|textOrNull|invertibleText|addedValues|changedValue|firstDuplicate|byKey|withTarget|deletesFirst|secretText|isSecretMask|secretMaskProblem|secretLeaf|requiredSecretLeaf";
+  "rawText|rawList|leaf|rawLeaf|wholeLeaf|requiredLeaf|flag|multi|op|text|texts|textList|textOrNull|invertibleText|addedValues|changedValue|firstDuplicate|byKey|withTarget|deletesFirst|secretText|isSecretMask|secretMaskProblem|secretLeaf|requiredSecretLeaf|hasLoadedKey|rowMaskProblem";
 
 const SHAPES: Record<string, Shape> = {
   "a helper under its own name": {

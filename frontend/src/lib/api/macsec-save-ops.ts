@@ -40,6 +40,7 @@ import {
   rawText,
   requiredLeaf,
   requiredSecretLeaf,
+  rowMaskProblem,
   secretLeaf,
   secretMaskProblem,
   type SecretMaskProblem,
@@ -92,6 +93,8 @@ export interface MacsecPeerDraft {
   key: string;
   mac: string;
   disable: boolean;
+  /** The name of the stored peer whose key the row was filled with; null for a new row or a peer stored without one. */
+  loadedName?: string | null;
 }
 
 export interface MacsecPdInterfaceDraft {
@@ -320,6 +323,7 @@ export function macsecDraft(
       key: rawText(peer.key),
       mac: rawText(peer.mac),
       disable: peer.disable,
+      loadedName: peer.key ? peer.name : null,
     })),
     ip: ip
       ? {
@@ -418,6 +422,7 @@ interface PeerRow {
   key: string;
   mac: string;
   disable: boolean;
+  loadedName?: string | null;
 }
 
 interface PdInterfaceRow {
@@ -437,7 +442,9 @@ interface PdRow {
 /** Trimmed peer rows; a row the user added and never filled is dropped. */
 function peerRows(peers: MacsecPeerDraft[]): PeerRow[] {
   return peers
-    .map((p, index) => ({ index, name: text(p.name), key: text(p.key), mac: text(p.mac), disable: p.disable }))
+    .map((p, index) => ({
+      index, name: text(p.name), key: text(p.key), mac: text(p.mac), disable: p.disable, loadedName: p.loadedName,
+    }))
     .filter((p) => p.name || p.key || p.mac || p.disable);
 }
 
@@ -935,7 +942,7 @@ function staticProblem(before: Norm, draft: MacsecDraft, after: Norm): MacsecPro
     if (seen.has(row.name)) return problem("peerNameDuplicate", { name: row.name });
     seen.add(row.name);
     // The mask stands for the stored key of this peer only; a renamed or new peer needs a typed key.
-    const peerMask = secretMaskProblem(rekey ? null : before.peers.get(row.name)?.key, row.key, before.peers.size > 0);
+    const peerMask = rowMaskProblem(rekey ? null : before.peers.get(row.name)?.key, row.key, row.name, row.loadedName);
     if (peerMask) return { key: peerMask, field: "peerKey", values: { name: row.name } };
     if (!row.key && (after.encrypt || !row.disable)) return problem("peerKeyRequired", { name: row.name });
     if (row.key && !isSecretMask(row.key)) {

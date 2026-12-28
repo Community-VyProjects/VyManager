@@ -71,7 +71,7 @@ export function RipInterfaceModal({
     (existingInterface?.authentication_type as RipAuthMode | null | undefined) || "",
   );
   const [md5Keys, setMd5Keys] = useState<KeyRow[]>(
-    (existingInterface?.md5_keys ?? []).map((key, uid) => ({ ...key, uid, loaded: key.password !== "" })),
+    (existingInterface?.md5_keys ?? []).map((key, uid) => ({ ...key, uid, loadedId: key.password === "" ? null : key.key_id })),
   );
   const [nextUid, setNextUid] = useState(md5Keys.length);
   const [plaintextPassword, setPlaintextPassword] = useState(existingInterface?.plaintext_password ?? "");
@@ -89,7 +89,7 @@ export function RipInterfaceModal({
 
   const addMd5Key = () => {
     const keyId = ripNextKeyId(md5Keys, existingInterface?.md5_keys);
-    setMd5Keys([...md5Keys, { uid: nextUid, key_id: keyId, password: "", loaded: false }]);
+    setMd5Keys([...md5Keys, { uid: nextUid, key_id: keyId, password: "", loadedId: null }]);
     setNextUid(nextUid + 1);
   };
 
@@ -105,7 +105,7 @@ export function RipInterfaceModal({
     const config: RipInterfaceDraft = {
       name,
       authentication_type: authType || null,
-      md5_keys: authType === "md5" ? md5Keys.map(({ key_id, password, loaded }) => ({ key_id, password, loaded })) : [],
+      md5_keys: authType === "md5" ? md5Keys.map(({ key_id, password, loadedId }) => ({ key_id, password, loadedId })) : [],
       plaintext_password: authType === "plaintext" ? plaintextPassword : null,
       send_version: sendVersion || null,
       receive_version: receiveVersion || null,

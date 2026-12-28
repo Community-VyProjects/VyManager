@@ -41,6 +41,7 @@ import {
   changedValue,
   firstDuplicate,
   flag,
+  hasLoadedKey,
   leaf,
   multi,
   requiredLeaf,
@@ -828,6 +829,8 @@ export interface RALocalUserRow {
   /** Loads blank; blank keeps a stored password (it has no delete). */
   password: string;
   disabled: boolean;
+  /** The stored user the row was filled from; null for a new row. */
+  loadedName?: string | null;
 }
 
 export interface RAConnectionDraft {
@@ -892,7 +895,8 @@ export function raConnectionDraft(conn: RAConnection | null): RAConnectionDraft 
     local_port: conn?.local_port || "",
     bind: conn?.bind || "",
     childless: conn?.childless || "",
-    users: (conn?.local_users || []).map((user) => ({ username: user.username, password: "", disabled: !!user.disabled })),
+    users: (conn?.local_users || []).map((user) => ({ username: user.username, password: "", disabled: !!user.disabled, loadedName: user.username,
+    })),
   };
 }
 
@@ -1044,7 +1048,10 @@ export function raConnectionProblem(
   }
   // A user not stored under this name (new, or renamed: a delete and a create) needs a password.
   const storedUsers = new Set((current?.local_users ?? []).map((user) => text(user.username)));
-  const noPassword = users.find((row) => !storedUsers.has(text(row.username)) && !secretText(row.password));
+  // Blank keeps the stored password, but only of the user the row was loaded for.
+  const keeps = (row: RALocalUserRow) =>
+    storedUsers.has(text(row.username)) && hasLoadedKey(text(row.username), row.loadedName);
+  const noPassword = users.find((row) => !keeps(row) && !secretText(row.password));
   if (noPassword) return saveIssue("userPasswordRequired", { name: text(noPassword.username) });
   return null;
 }

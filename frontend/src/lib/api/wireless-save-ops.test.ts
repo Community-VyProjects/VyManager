@@ -839,6 +839,12 @@ describe("the RADIUS servers", () => {
     assert.equal(problemOf(wpa, (f) => { f.wpa.radius_source_address = "2001:db8::1"; }), "radiusSourceAddressInvalid");
     // A stored server renamed is a new server: it needs its key typed.
     assert.equal(problemOf(wpa, (f) => { f.wpa.radius_servers[0].server = "192.0.2.7"; }), "radiusKeyRequired");
+    // Also when it takes the address of a removed server, whose key it would keep.
+    assert.equal(problemOf(wpa, (f) => {
+      const [first, second] = f.wpa.radius_servers;
+      f.wpa.radius_servers = [{ ...first, server: second.server }];
+    }), "radiusKeyRequired");
+    assert.equal(problemOf(wpa, (f) => { f.wpa.radius_servers.splice(0, 1); }), null);
   });
 });
 

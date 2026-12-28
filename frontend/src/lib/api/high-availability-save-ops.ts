@@ -369,11 +369,13 @@ export function vrrpGroupProblem(
     const repeated = firstDuplicate(list);
     if (repeated) return { key: "duplicateAddress", address: repeated };
   }
-  const storedAuth = !!original?.authentication;
-  const mask = secretMaskProblem(null, next.auth_password);
-  if (mask) return { key: mask };
-  if (next.auth_type && !next.auth_password && !storedAuth) return { key: "passwordRequired" };
-  if (next.auth_password.length > HA_PASSWORD_MAX) return { key: "passwordTooLong", max: HA_PASSWORD_MAX };
+  // Without a type the form hides the password and the save does not send it.
+  if (next.auth_type) {
+    const mask = secretMaskProblem(null, next.auth_password);
+    if (mask) return { key: mask };
+    if (!next.auth_password && !original?.authentication) return { key: "passwordRequired" };
+    if (next.auth_password.length > HA_PASSWORD_MAX) return { key: "passwordTooLong", max: HA_PASSWORD_MAX };
+  }
   if (next.health_check.ping && next.health_check.script) return { key: "healthCheckPingAndScript" };
   const syncGroup = syncGroups.find((group) => group.members.includes(next.name));
   if (syncGroup && HEALTH_CHECK_KEYS.some((key) => next.health_check[key])) {

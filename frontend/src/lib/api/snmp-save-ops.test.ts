@@ -516,6 +516,9 @@ describe("general save", () => {
     const masked = [{ ...rekeys[0], privacy: { mode: "encrypted" as const, value: MASKED_SECRET } }];
     assert.deepEqual(generalProblem(CONFIG, { engineid: "0a0b", rekeys: masked }),
       { key: "secretIsMask", values: { field: "credential.privacyTitle", name: rekeys[0].name } });
+    const maskedAuth = [{ ...rekeys[0], auth: { mode: "plaintext" as const, value: MASKED_SECRET } }];
+    assert.deepEqual(generalProblem(CONFIG, { engineid: "0a0b", rekeys: maskedAuth }),
+      { key: "secretIsMask", values: { field: "credential.authTitle", name: rekeys[0].name } });
     const upper = [{ ...rekeys[0], privacy: { mode: "encrypted" as const, value: "ABCD" } }];
     assert.equal(generalProblem(CONFIG, { engineid: "0a0b", rekeys: upper })?.key, "rekeyPrivacyKeyInvalid");
     const full = [{ ...rekeys[0], privacy: { mode: "encrypted" as const, value: "abcd01" } }];
@@ -996,6 +999,8 @@ describe("v3 user", () => {
     assert.equal(userProblem(null, { ...full, privacy: cred("", "encrypted", "") })?.key, "privacyRequired");
     assert.equal(userProblem(null, { ...full, auth: cred("", "plaintext", "short") })?.key, "authTooShort");
     assert.equal(userProblem(null, { ...full, auth: cred("", "encrypted", "0A") })?.key, "authKeyInvalid");
+    assert.deepEqual(userProblem(USER, { privacy: cred("aes", "plaintext", MASKED_SECRET) }),
+      { key: "secretIsMask", values: { field: "credential.privacyTitle", name: undefined } });
     assert.deepEqual(userProblem(USER, { auth: cred("sha", "plaintext", MASKED_SECRET) }),
       { key: "secretIsMask", values: { field: "credential.authTitle", name: undefined } });
     assert.equal(userProblem(USER, { privacy: cred("aes", "encrypted", "xyz") })?.key, "privacyKeyInvalid");

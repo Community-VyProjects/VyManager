@@ -68,6 +68,25 @@ describe("SecretInput", () => {
     assert.deepEqual(own, ["components/ui/secret-input.tsx"]);
   });
 
+  it("sits in keyed rows that remember the key they were loaded under, and an added row has none", () => {
+    // Without it a row renamed onto another stored entry keeps the secret of that entry.
+    const ADDED: Record<string, RegExp> = {
+      "components/interfaces/MacsecModal.tsx": /key: "", mac: "", disable: false, loadedName: null \}/,
+      "components/ospf/OspfAuthFields.tsx": /\{ id: "", value: "", loadedId: null \}/,
+      "components/ospf/OspfAreaModal.tsx": /address: "", loadedAddress: null,/,
+      "components/rip/RipInterfaceModal.tsx": /password: "", loadedId: null \}/,
+      "components/service/dhcp-server/DHCPDdnsModal.tsx": /secret: "", loaded_name: null \}/,
+      "components/vpn/ipsec/RemoteAccessModal.tsx": /password: "", disabled: false, loadedName: null \}/,
+      "lib/api/wireless-save-ops.ts": /disable: false, loadedServer: null,\n\};/,
+    };
+    for (const [file, added] of Object.entries(ADDED)) assert.match(source(file), added, file);
+    assert.match(source("components/ospf/OspfAreaModal.tsx"),
+      /link\.loadedAddress === link\.address\.trim\(\)\n\s*\? existingArea\?\.virtual_links\.find\(\(v\) => v\.address === link\.loadedAddress\)\n\s*: undefined;/);
+    assert.match(source("components/ospf/OspfAreaModal.tsx"), /address: v\.address,\n\s*loadedAddress: v\.address,/);
+    assert.match(source("components/service/dhcp-server/DHCPDdnsModal.tsx"), /secret: "", loaded_name: k\.name/);
+    assert.match(source("components/rip/RipInterfaceModal.tsx"), /loadedId: key\.password === "" \? null : key\.key_id/);
+  });
+
   it("never cuts a typed secret short: the save check reports its length", () => {
     for (const file of files) {
       for (const element of elements(source(file), "SecretInput")) assert.doesNotMatch(element, /maxLength/, file);

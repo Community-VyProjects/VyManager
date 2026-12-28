@@ -5,6 +5,7 @@ import { saveIssue, type SaveIssue } from "../save-issue";
 import {
   firstDuplicate,
   flag,
+  hasLoadedKey,
   leaf,
   multi,
   requiredLeaf,
@@ -132,6 +133,8 @@ export interface DHCPDdnsTsigKey {
   name: string;
   algorithm?: string;
   secret?: string;
+  /** Form only: the name of the stored key the row was filled from; null for a new row. */
+  loaded_name?: string | null;
 }
 
 export interface DHCPDdnsConfig {
@@ -235,7 +238,7 @@ export function ddnsProblem(original: DHCPDdnsConfig, updated: DHCPDdnsConfig): 
     const mask = secretMaskProblem(null, key.secret);
     if (mask) return saveIssue(mask, { name });
     if (!key.algorithm) return saveIssue("tsigKeyIncomplete");
-    if (!configured.has(name) && !text(key.secret)) return saveIssue("tsigKeyIncomplete");
+    if (!(configured.has(name) && hasLoadedKey(name, key.loaded_name)) && !text(key.secret)) return saveIssue("tsigKeyIncomplete");
   }
   for (const list of [updated.forward_domains, updated.reverse_domains]) {
     if (firstDuplicate(list.map((d) => d.name)) !== null) return saveIssue("duplicateName");

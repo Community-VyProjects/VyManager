@@ -179,7 +179,7 @@ export function MacsecModal({
   const addPeer = () =>
     setDraft((d) => ({
       ...d,
-      peers: [...d.peers, { name: nextPeerName(d.peers, original), key: "", mac: "", disable: false }],
+      peers: [...d.peers, { name: nextPeerName(d.peers, original), key: "", mac: "", disable: false, loadedName: null }],
     }));
   const removePeer = (index: number) => setDraft((d) => ({ ...d, peers: d.peers.filter((_, i) => i !== index) }));
   const updatePeer = (index: number, patch: Partial<MacsecPeerDraft>) =>

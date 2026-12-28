@@ -58,7 +58,7 @@ const ddnsForm = (ddns: DHCPDdnsConfig): DHCPDdnsConfig => ({
   qualifying_suffix: ddns.qualifying_suffix ?? "",
   hostname_char_replacement: ddns.hostname_char_replacement ?? "",
   hostname_char_set: ddns.hostname_char_set ?? "",
-  tsig_keys: ddns.tsig_keys.map((k) => ({ ...k, secret: "" })),
+  tsig_keys: ddns.tsig_keys.map((k) => ({ ...k, secret: "", loaded_name: k.name })),
   forward_domains: ddns.forward_domains.map((d) => ({
     ...d,
     dns_servers: d.dns_servers.map((s) => ({ ...s })),
@@ -98,7 +98,7 @@ export function DHCPDdnsModal({
     setForm((prev) => ({
       ...prev,
       present: true,
-      tsig_keys: [...prev.tsig_keys, { name: "", algorithm: "", secret: "" }],
+      tsig_keys: [...prev.tsig_keys, { name: "", algorithm: "", secret: "", loaded_name: null }],
     }));
   };
 

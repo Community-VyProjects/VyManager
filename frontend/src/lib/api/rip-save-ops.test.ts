@@ -258,11 +258,14 @@ describe("interface save check", () => {
   });
 
   it("refuses text around the loaded mask after the key id changed, naming the row", () => {
-    const row = (key_id: string, password: string, loaded: boolean) =>
-      ({ ...md5([]), md5_keys: [{ key_id, password, loaded }] });
-    assert.deepEqual(ripInterfaceProblem(MD5_STORED, row("9", "***new", true)), { problem: "secretContainsMask", params: { id: "9" } });
-    assert.deepEqual(ripInterfaceProblem(MD5_STORED, row("9", MASKED_SECRET, true)), { problem: "secretIsMask", params: { id: "9" } });
-    assert.equal(ripInterfaceProblem(MD5_STORED, row("9", "a***b", false)), null);
+    const row = (key_id: string, password: string, loadedId: string | null) =>
+      ({ ...md5([]), md5_keys: [{ key_id, password, loadedId }] });
+    assert.deepEqual(ripInterfaceProblem(MD5_STORED, row("9", "***new", "1")), { problem: "secretContainsMask", params: { id: "9" } });
+    assert.deepEqual(ripInterfaceProblem(MD5_STORED, row("9", MASKED_SECRET, "1")), { problem: "secretIsMask", params: { id: "9" } });
+    assert.equal(ripInterfaceProblem(MD5_STORED, row("9", "a***b", null)), null);
+    // Row 1 moved onto the id of the removed row 2 would keep the password of key 2.
+    assert.deepEqual(ripInterfaceProblem(MD5_STORED, row("2", MASKED_SECRET, "1")), { problem: "secretIsMask", params: { id: "2" } });
+    assert.equal(ripInterfaceProblem(MD5_STORED, row("2", MASKED_SECRET, "2")), null);
   });
 
   it("keeps a stored key that has no password and requires one on a new key", () => {

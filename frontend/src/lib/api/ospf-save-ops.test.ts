@@ -148,7 +148,16 @@ describe("authentication", () => {
       { problem: "secretContainsMask", params: { id: "9" } });
     assert.deepEqual(refused(null, (d) => { d.keys = [{ ...d.keys[1], value: "new***" }]; }), { problem: "secretContainsMask", params: { id: "2" } });
     // A new row never showed the mask.
-    assert.equal(refused(md5, (d) => { d.keys = [{ id: "1", value: "a***b", loaded: false }]; }), null);
+    assert.equal(refused(md5, (d) => { d.keys = [{ id: "1", value: "a***b", loadedId: null }]; }), null);
+    // Row 1 moved onto the id of the removed row 2 would keep the secret of key 2.
+    assert.deepEqual(refused(md5, (d) => { d.keys = [{ ...d.keys[0], id: "2" }]; }), { problem: "secretIsMask", params: { id: "2" } });
+    // The same number in another spelling is the same key.
+    assert.equal(refused(md5, (d) => { d.keys[0].id = " 01"; }), null);
+    // A stored id without a key loads blank, so it never showed the mask.
+    const bare = { ...md5, md5_key_ids: { "1": "" } };
+    const typedKey = ospfAuthDraft(bare);
+    typedKey.keys[0].value = "a***b";
+    assert.equal(ospfAuthProblem(bare, typedKey), null);
 
     const plain = { md5_key_ids: {}, plaintext_password: MASKED_SECRET, null: false };
     const typed = (password: string) => ({ ...ospfAuthDraft(plain), password });
