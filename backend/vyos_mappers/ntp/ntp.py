@@ -73,7 +73,7 @@ class NTPMapper(BaseFeatureMapper):
         """``timestamp interface <if> receive-filter`` values; none on 1.4."""
         return []
 
-    def value_ranges(self) -> Dict[str, Dict[str, int]]:
+    def ranges(self) -> Dict[str, Dict[str, int]]:
         """Lab ``val_help`` bounds of numeric leaves; none on 1.4."""
         return {}
 

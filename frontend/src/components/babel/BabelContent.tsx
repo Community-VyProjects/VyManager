@@ -45,7 +45,6 @@ import {
 import {
   babelDeleteSubjectPresent,
   babelDistributeListGlobalsProblem,
-  babelFormText,
   babelParametersProblem,
   babelRange,
   babelRedistributeProblem,
@@ -57,10 +56,9 @@ import {
   type BabelParametersDraft,
 } from "@/lib/api/babel-save-ops";
 import { useBabelProblemText } from "./useBabelProblemText";
-import { accessListService } from "@/lib/api/access-list";
-import { prefixListService } from "@/lib/api/prefix-list";
-import { isRefused } from "@/lib/refused-reads";
 import { answeredMessage, caughtMessage } from "@/lib/api-error";
+import { emptyPickLists, readPickLists } from "@/lib/pick-lists";
+import { usePickListText } from "@/hooks/usePickLists";
 import { BabelInterfaceModal } from "./BabelInterfaceModal";
 import {
   BabelDistributeListInterfaceModal,
@@ -71,10 +69,7 @@ import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import type { NumberRange } from "@/lib/validators/number-range";
-
-/** Access-list or prefix-list names per address family. */
-type FamilyNames = Record<BabelAddressFamily, string[]>;
-const NO_NAMES: FamilyNames = { ipv4: [], ipv6: [] };
+import { text } from "@/lib/save-ops";
 
 /** The commit each delete dialog runs, by the kind of object it removes. */
 const DELETE_ACTIONS: Record<BabelDeleteKind, (name: string) => Promise<unknown>> = {
@@ -92,6 +87,9 @@ interface ParametersForm {
   smoothing_half_life: string;
 }
 
+/** The lists the pickers of this screen take from other features. */
+const PICKS = ["accessLists", "prefixLists"] as const;
+
 export function BabelContent() {
   const t = useTranslations("babel");
   const tc = useTranslations("common");
@@ -105,12 +103,11 @@ export function BabelContent() {
   // A re-read after a save; the page stays mounted and every write control waits.
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const pickListText = usePickListText();
+  const [lists, setLists] = useState(() => emptyPickLists(PICKS));
   // Picker lists that failed to load (a 403 stays silent: the user may not read that feature).
   const [listErrors, setListErrors] = useState<string[]>([]);
   const [activeTab, setActiveTab] = useState("interfaces");
-
-  const [accessListNames, setAccessListNames] = useState<FamilyNames>(NO_NAMES);
-  const [prefixListNames, setPrefixListNames] = useState<FamilyNames>(NO_NAMES);
 
   // Parameters editing
   const [editingParams, setEditingParams] = useState(false);
@@ -146,39 +143,17 @@ export function BabelContent() {
   // ============================================================
 
   const fetchData = useCallback(async (refresh: boolean) => {
-    // Picker names come from features with their own permissions. A 403
-    // leaves the picker empty without a message; any other failure says so.
-    const failed: string[] = [];
-    const names = (load: Promise<FamilyNames>, message: string) =>
-      load.catch((err: unknown) => {
-        if (!isRefused(err)) failed.push(message);
-        return NO_NAMES;
-      });
-    const [configData, capData, accessLists, prefixLists] = await Promise.all([
+    const [configData, capData, picks] = await Promise.all([
       babelService.getConfig(refresh),
       babelService.getCapabilities(),
-      names(
-        accessListService.getConfig().then((c) => ({
-          ipv4: c.ipv4_lists.map((al) => al.number),
-          ipv6: c.ipv6_lists.map((al) => al.number),
-        })),
-        t("page.loadAccessListsFailed"),
-      ),
-      names(
-        prefixListService.getConfig().then((c) => ({
-          ipv4: c.ipv4_lists.map((pl) => pl.name),
-          ipv6: c.ipv6_lists.map((pl) => pl.name),
-        })),
-        t("page.loadPrefixListsFailed"),
-      ),
+      readPickLists(PICKS, pickListText),
     ]);
     setConfig(configData);
     setCapabilities(capData);
-    setAccessListNames(accessLists);
-    setPrefixListNames(prefixLists);
-    setListErrors(failed);
+    setLists(picks.lists);
+    setListErrors(picks.errors);
     setError(null);
-  }, [t]);
+  }, [pickListText]);
 
   useEffect(() => {
     fetchData(false)
@@ -213,9 +188,9 @@ export function BabelContent() {
     const p = config.parameters;
     setParamsDraft({
       diversity: p.diversity,
-      diversity_factor: babelFormText(p.diversity_factor),
-      resend_delay: babelFormText(p.resend_delay),
-      smoothing_half_life: babelFormText(p.smoothing_half_life),
+      diversity_factor: text(p.diversity_factor),
+      resend_delay: text(p.resend_delay),
+      smoothing_half_life: text(p.smoothing_half_life),
     });
     setParamsError(null);
     setEditingParams(true);
@@ -440,7 +415,7 @@ export function BabelContent() {
         type="text"
         inputMode="numeric"
         placeholder={range ? tc("rangePlaceholder", range) : ""}
-        value={editingParams ? (paramsDraft?.[field] ?? "") : babelFormText(config?.parameters[field])}
+        value={editingParams ? (paramsDraft?.[field] ?? "") : text(config?.parameters[field])}
         disabled={!editingParams || savingParams}
         onChange={(e) => paramsDraft && setParamsDraft({ ...paramsDraft, [field]: e.target.value })}
       />
@@ -477,10 +452,10 @@ export function BabelContent() {
       <CardContent className="p-6">
         <h3 className="font-semibold mb-4">{title}</h3>
         <div className="grid grid-cols-2 gap-4">
-          {renderGlobalFilter(af, t("distributeList.accessListIn"), "access_list_in", accessListNames[af], `babel-dl-${af}-acl-in`)}
-          {renderGlobalFilter(af, t("distributeList.accessListOut"), "access_list_out", accessListNames[af], `babel-dl-${af}-acl-out`)}
-          {renderGlobalFilter(af, t("distributeList.prefixListIn"), "prefix_list_in", prefixListNames[af], `babel-dl-${af}-pl-in`)}
-          {renderGlobalFilter(af, t("distributeList.prefixListOut"), "prefix_list_out", prefixListNames[af], `babel-dl-${af}-pl-out`)}
+          {renderGlobalFilter(af, t("distributeList.accessListIn"), "access_list_in", lists.accessLists[af], `babel-dl-${af}-acl-in`)}
+          {renderGlobalFilter(af, t("distributeList.accessListOut"), "access_list_out", lists.accessLists[af], `babel-dl-${af}-acl-out`)}
+          {renderGlobalFilter(af, t("distributeList.prefixListIn"), "prefix_list_in", lists.prefixLists[af], `babel-dl-${af}-pl-in`)}
+          {renderGlobalFilter(af, t("distributeList.prefixListOut"), "prefix_list_out", lists.prefixLists[af], `babel-dl-${af}-pl-out`)}
         </div>
       </CardContent>
     </Card>
@@ -980,8 +955,8 @@ export function BabelContent() {
           ipv4: config?.distribute_list.ipv4_interfaces.map((f) => f.interface) ?? [],
           ipv6: config?.distribute_list.ipv6_interfaces.map((f) => f.interface) ?? [],
         }}
-        accessListNames={accessListNames}
-        prefixListNames={prefixListNames}
+        accessListNames={lists.accessLists}
+        prefixListNames={lists.prefixLists}
         capabilities={capabilities}
         onSubmit={submitDlIface}
       />

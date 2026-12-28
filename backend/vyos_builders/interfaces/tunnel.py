@@ -13,11 +13,6 @@ from vyos_mappers.interfaces.tunnel import TunnelInterfaceMapper
 class TunnelInterfaceBuilderMixin(BatchBuilder):
     """Complete batch builder for tunnel interface operations."""
 
-    _INTERNAL_BUILDER_METHODS = frozenset({
-        "add_set", "add_delete", "add_multiple_sets", "clear",
-        "get_operations", "operation_count", "is_empty", "get_capabilities",
-    })
-
     def __init__(self, version: str):
         super().__init__(version)
         self.interface_mapper_key = "interface_tunnel"
@@ -61,8 +56,10 @@ class TunnelInterfaceBuilderMixin(BatchBuilder):
                 "ipv6_accept_dad": mapper.ipv6_accept_dad_values(),
                 "erspan_direction": mapper.erspan_direction_values(),
                 "erspan_version": mapper.erspan_version_values(),
+                "adjust_mss_keywords": mapper.adjust_mss_keywords(),
             },
             "defaults": mapper.default_values(),
+            "ranges": mapper.ranges(),
         }
 
     # =========================================================================

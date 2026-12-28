@@ -21,7 +21,6 @@ import {
   mtuBelowVlanProblem,
   mtuNeedsIpv6OffProblem,
   normalizeEapol,
-  normalizeList,
   normalizeSub,
   problem as sharedProblem,
   subForm,
@@ -41,6 +40,7 @@ import { withPendingValue } from "../multi-value-pending";
 import type { EthernetOp } from "./types/ethernet";
 import type { BondingCapabilities, BondingFeature, BondingInterface } from "./bonding";
 import { isMacAddress, isMulticastMac } from "../validators/mac-address";
+import { text, textList } from "../save-ops";
 
 /** The lab tag regex of `interfaces bonding`. */
 const NAME_RE = /^bond[0-9]+$/;
@@ -82,12 +82,9 @@ export function bondingSubCapabilities(caps: Caps): SubInterfaceCapabilities | n
       dhcpv6_no_request_dns: bondingSupports(caps, "dhcpv6_no_request_dns"),
       dhcpv6_no_request_domain_name: bondingSupports(caps, "dhcpv6_no_request_domain_name"),
       ipv6_interface_identifier: bondingSupports(caps, "ipv6_interface_identifier"),
-      ipv6_address_node: true,
-      prefix_delegation: true,
     },
     values: caps.values,
     ranges: caps.ranges,
-    separator: ":",
     rules: ETHERNET_SUB_RULES,
     addressIpv6Network: bondingSupports(caps, "address_ipv6_network"),
   };
@@ -164,11 +161,10 @@ export function withBondingDrafts(form: BondingForm, drafts: BondingDrafts): Bon
 function normalize(form: BondingForm, caps: Caps): BondingForm {
   const n = normalizeSub(form);
   const has = (feature: BondingFeature) => bondingSupports(caps, feature);
-  const text = (value: string) => value.trim();
   return {
     ...n,
-    members: normalizeList(form.members),
-    arp_monitor: { interval: text(form.arp_monitor.interval), targets: normalizeList(form.arp_monitor.targets) },
+    members: textList(form.members),
+    arp_monitor: { interval: text(form.arp_monitor.interval), targets: textList(form.arp_monitor.targets) },
     evpn: {
       es_df_pref: text(form.evpn.es_df_pref),
       es_id: text(form.evpn.es_id),
@@ -247,11 +243,10 @@ export function bondingSaveOps(original: BondingInterface | null, form: BondingF
   e.leaf("min_links", b.min_links, a.min_links);
   e.leaf("mii_mon_interval", b.mii_mon_interval, a.mii_mon_interval);
   e.leaf("system_mac", b.system_mac, a.system_mac);
-  if (b.members.length > 0 && a.members.length === 0) e.del("member");
-  else e.multi("member_interface", b.members, a.members);
+  e.multi("member_interface", b.members, a.members, "member");
   e.leaf("primary", b.primary, a.primary);
 
-  subOps(e, b, a, original?.mirror.configured ?? false, true, ETHERNET_SUB_RULES);
+  subOps(e, b, a, original?.mirror.configured ?? false, ETHERNET_SUB_RULES);
 
   const arpEmpty = (m: BondingForm["arp_monitor"]) => !m.interval && m.targets.length === 0;
   e.section("arp_monitor", arpEmpty(b.arp_monitor), arpEmpty(a.arp_monitor), () => {

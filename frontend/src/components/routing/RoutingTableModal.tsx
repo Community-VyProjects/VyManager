@@ -12,12 +12,12 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { useTranslations } from "next-intl";
-import { staticRoutesService, type RoutingTable } from "@/lib/api/static-routes";
+import { staticRoutesService, type RoutingTable, type StaticRouteRanges } from "@/lib/api/static-routes";
 import {
-  TABLE_RANGE,
   routingTableProblem,
   type RoutingTableFields,
   type RoutingTableProblem,
@@ -32,6 +32,8 @@ interface RoutingTableModalProps {
   existing?: RoutingTable | null;
   /** Table ids the device already has. */
   configured: number[];
+  /** Numeric bounds, from capabilities. */
+  ranges: StaticRouteRanges;
 }
 
 function tableFields(table: RoutingTable | null | undefined): RoutingTableFields {
@@ -44,6 +46,7 @@ export function RoutingTableModal({
   onSuccess,
   existing,
   configured,
+  ranges,
 }: RoutingTableModalProps) {
   const t = useTranslations("routingExtras");
   const ts = useTranslations("staticRoutes");
@@ -85,7 +88,7 @@ export function RoutingTableModal({
 
   const handleSubmit = async () => {
     const original = isEdit ? initial : null;
-    const problem = routingTableProblem(original, draft, configured);
+    const problem = routingTableProblem(original, draft, configured, ranges);
     if (problem) {
       setError(problemMessage(problem));
       return;
@@ -119,22 +122,16 @@ export function RoutingTableModal({
         </DialogHeader>
 
         <div className="space-y-4 py-4">
-          <FormErrorLine message={error} />
-
-          <div className="space-y-2">
-            <Label htmlFor="table-id">{t("routingTableModal.tableId", { min: TABLE_RANGE.min, max: TABLE_RANGE.max })}</Label>
-            <Input
-              id="table-id"
-              type="number"
-              min={TABLE_RANGE.min}
-              max={TABLE_RANGE.max}
-              placeholder={ts("modal.example", { value: "100" })}
-              value={lockedTableId.value}
-              disabled={lockedTableId.disabled}
-              className={lockedTableId.disabled ? "bg-muted" : undefined}
-              onChange={(e) => patch({ tableId: e.target.value })}
-            />
-          </div>
+          <NumberField
+            id="table-id"
+            label={t("routingTableModal.tableId", { min: ranges.table.min, max: ranges.table.max })}
+            value={lockedTableId.value}
+            onChange={(v) => patch({ tableId: v })}
+            range={ranges.table}
+            placeholder={ts("modal.example", { value: "100" })}
+            disabled={lockedTableId.disabled}
+            inputClassName={lockedTableId.disabled ? "bg-muted" : undefined}
+          />
 
           <div className="space-y-2">
             <Label htmlFor="description">{t("shared.descriptionOptional")}</Label>
@@ -160,6 +157,7 @@ export function RoutingTableModal({
           )}
         </div>
 
+        <FormErrorLine message={error} />
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
             {tc("cancel")}

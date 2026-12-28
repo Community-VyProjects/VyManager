@@ -51,8 +51,9 @@ export interface PseudoEthernetConfigResponse {
 // Capabilities (GET /vyos/pseudo-ethernet/capabilities)
 // ============================================================================
 
-/** Leaves only some VyOS versions have; every other leaf exists on both. */
+/** Leaves only some VyOS versions have, and the 1.5 rule for an IPv6 network address; the rest is on both. */
 export type PseudoEthernetFeature =
+  | "address_ipv6_network"
   | "anycast_gateway"
   | "dhcpv6_no_request_dns"
   | "dhcpv6_no_request_domain_name"
@@ -94,7 +95,7 @@ class PseudoEthernetService implements VlanBatchService {
     if (operations.length === 0) return NO_CHANGES;
     const result = await apiClient.post<VyOSResponse>("/vyos/pseudo-ethernet/batch", {
       interface: interfaceName,
-      operations: wireOperations(operations, ":"),
+      operations: wireOperations(operations),
     });
     return throwIfFailed(result);
   }

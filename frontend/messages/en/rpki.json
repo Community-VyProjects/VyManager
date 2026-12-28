@@ -5,8 +5,7 @@
     "saveSettings": "Failed to save settings",
     "saveCache": "Failed to save the cache server",
     "deleteCache": "Failed to delete the cache server",
-    "deleteRpki": "Failed to delete RPKI",
-    "loadSshKeys": "Failed to load the PKI OpenSSH keys"
+    "deleteRpki": "Failed to delete RPKI"
   },
   "validation": {
     "addressRequired": "Cache server address is required",
@@ -55,8 +54,7 @@
     "globalTimers": "Global Timers",
     "expireInterval": "Expire Interval",
     "pollingPeriod": "Polling Period",
-    "retryInterval": "Retry Interval",
-    "defaultValue": "(default: {value}s)"
+    "retryInterval": "Retry Interval"
   },
   "modal": {
     "editTitle": "Edit Cache Server",

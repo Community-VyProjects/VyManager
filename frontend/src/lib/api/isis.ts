@@ -242,17 +242,43 @@ export interface IsisLspTimerDefaults {
   max_lsp_lifetime: number;
 }
 
+/** The numeric leaves whose bounds the capabilities serve on both versions. */
+export type IsisRangeKey =
+  | "hello_interval"
+  | "hello_multiplier"
+  | "interface_metric"
+  | "priority"
+  | "psnp_interval"
+  | "ldp_sync_holddown"
+  | "lsp_gen_interval"
+  | "lsp_mtu"
+  | "lsp_refresh_interval"
+  | "max_lsp_lifetime"
+  | "spf_interval"
+  | "spf_delay"
+  | "sr_label"
+  | "sr_max_label_depth"
+  | "sr_prefix_index"
+  | "sr_prefix_absolute"
+  | "route_metric"
+  | "tiebreaker_index";
+
+export type IsisRanges = Record<IsisRangeKey, NumberRange> & {
+  /** 1.5 only, with `interface_fast_reroute`. */
+  remote_lfa_max_metric?: NumberRange;
+  /** 1.5 only, with `srv6`. */
+  srv6_node_msd?: NumberRange;
+};
+
 export interface IsisCapabilities {
   version: string;
   /** One entry per gate of isis-feature-flags.ts (``ldp_sync`` is off below a VRF), plus redistribute. */
   features: Record<keyof IsisFeatureFlags, IsisFeature> & {
     redistribute: IsisFeature & { protocols: { ipv4: string[]; ipv6: string[] } };
   };
-  lsp_refresh_interval: NumberRange;
+  ranges: IsisRanges;
   /** FRR defaults of the LSP timers (the same on both versions). */
   lsp_timer_defaults: IsisLspTimerDefaults;
-  /** Whether verify cross-checks the LSP timers (1.5 only). */
-  lsp_timer_checks: boolean;
   area_password_modes: string[];
   domain_password_modes: string[];
   level_values: string[];

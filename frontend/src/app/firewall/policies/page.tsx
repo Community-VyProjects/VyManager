@@ -57,6 +57,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useColumnVisibility, type ColumnDef } from "@/hooks/useColumnVisibility";
 import { answeredRun, caughtMessage } from "@/lib/api-error";
+import { readPickLists } from "@/lib/pick-lists";
+import { usePickListText } from "@/hooks/usePickLists";
 import {
   deleteRuleMoves,
   findChain,
@@ -71,7 +73,6 @@ import {
   type FirewallRule,
   type ReorderRuleItem,
 } from "@/lib/api/firewall-family";
-import { firewallGroupsService } from "@/lib/api/firewall-groups";
 import { allFirewallGroups } from "@/lib/api/firewall-groups-save-ops";
 import type { FirewallSeparator } from "@/lib/api/firewall-separators";
 import { findFirewallCounter, showService, type FirewallRuleCounter } from "@/lib/api/show";
@@ -188,6 +189,7 @@ function FirewallPoliciesScreen({ hasWrite }: { hasWrite: boolean }) {
 
   const [reordered, setReordered] = useState<FirewallRule[] | null>(null);
   const [savingReorder, setSavingReorder] = useState(false);
+  const pickListText = usePickListText();
   const [reorderError, setReorderError] = useState<string | null>(null);
 
   const columnLabel = useCallback(
@@ -251,12 +253,11 @@ function FirewallPoliciesScreen({ hasWrite }: { hasWrite: boolean }) {
   }, [t]);
 
   const loadGroups = useCallback(async () => {
-    try {
-      setGroups(allFirewallGroups(await firewallGroupsService.getConfig()));
-    } catch (err) {
-      if (!isRefused(err)) setNotice(caughtMessage(err, t("page.groupsFailed")));
-    }
-  }, [t]);
+    const { lists, errors } = await readPickLists(["firewallGroups"], pickListText);
+    // A failed re-read keeps the groups on screen.
+    if (lists.firewallGroups) setGroups(allFirewallGroups(lists.firewallGroups));
+    if (errors.length > 0) setNotice(errors.join("\n"));
+  }, [pickListText]);
 
   useEffect(() => {
     void Promise.all([...FAMILIES.map((which) => loadFamily(which, false)), loadGroups(), loadSeparators()]);

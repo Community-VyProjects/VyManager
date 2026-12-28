@@ -40,7 +40,7 @@ export function ZabbixTab({ config, caps, hasWrite, onConfirm, onSuccess }: Zabb
     onConfirm({
       title: t("zabbix.removeTitle"),
       description: t("zabbix.removeDescription"),
-      confirmLabel: t("common.remove"),
+      confirmLabel: tc("remove"),
       failedMessage: tc("operationFailed"),
       destructive: true,
       run: () => serviceMonitoringService.deleteZabbix(),
@@ -99,7 +99,7 @@ export function ZabbixTab({ config, caps, hasWrite, onConfirm, onSuccess }: Zabb
                   onClick={openDelete}
                 >
                   <Trash2 className="h-4 w-4 mr-1" />
-                  {t("common.remove")}
+                  {tc("remove")}
                 </Button>
               </div>
             )}
@@ -115,7 +115,7 @@ export function ZabbixTab({ config, caps, hasWrite, onConfirm, onSuccess }: Zabb
             )}
             {config.port && (
               <div>
-                <p className="text-xs font-medium text-muted-foreground mb-1">{t("common.port")}</p>
+                <p className="text-xs font-medium text-muted-foreground mb-1">{tc("port")}</p>
                 <p className="font-mono">{config.port}</p>
               </div>
             )}
@@ -180,7 +180,7 @@ export function ZabbixTab({ config, caps, hasWrite, onConfirm, onSuccess }: Zabb
                 <TableHeader>
                   <TableRow>
                     <TableHead>{t("zabbix.address")}</TableHead>
-                    <TableHead>{t("common.port")}</TableHead>
+                    <TableHead>{tc("port")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>

@@ -14,6 +14,7 @@ import { buildNavigationIndex } from "@/lib/search/navigation-index";
 import { buildDynamicSearchIndex } from "@/lib/search/indexers";
 import { searchIndex, getIndexFacets } from "@/lib/search/engine";
 import { dedupeSearchResults } from "@/lib/search/dedupe";
+import { Loads } from "@/lib/refused-reads";
 import { createSearchI18n, type SearchI18n } from "@/lib/search/i18n";
 import type { SearchResult, SearchFilters, ScoredSearchResult } from "@/lib/search/types";
 
@@ -61,7 +62,8 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
   );
   const navigationSearchIndex = useMemo(() => buildNavigationIndex(i18n), [i18n]);
 
-  const [indexedData, setIndexedData] = useState<SearchResult[]>(navigationSearchIndex);
+  const [entries, setEntries] = useState<SearchResult[]>(navigationSearchIndex);
+  const [builds] = useState(() => new Loads());
   const [isIndexing, setIsIndexing] = useState(false);
   const [indexReady, setIndexReady] = useState(false);
   const [favorites, setFavorites] = useState<string[]>(loadFavorites);
@@ -73,15 +75,19 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
 
   const favoriteSet = useMemo(() => new Set(favorites), [favorites]);
 
+  const indexedData = useMemo(() => applyFavorites(entries, favoriteSet), [entries, favoriteSet]);
+
   const facets = useMemo(() => getIndexFacets(indexedData), [indexedData]);
 
   const rebuildIndex = useCallback(async () => {
-    const favs = loadFavorites();
-    setFavorites(favs);
-    const favSet = new Set(favs);
+    // The build under way, if any, was for another router or language: it shows nothing more.
+    const overtaken = builds.begin();
+    setFavorites(loadFavorites());
+    // The pages can be searched while the router answers.
+    setEntries(dedupeSearchResults(navigationSearchIndex));
 
     if (!instanceId) {
-      setIndexedData(applyFavorites(dedupeSearchResults(navigationSearchIndex), favSet));
+      setIsIndexing(false);
       setIndexReady(true);
       return;
     }
@@ -89,16 +95,17 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
     setIsIndexing(true);
     try {
       const dynamic = await buildDynamicSearchIndex(i18n);
-      const combined = dedupeSearchResults([...navigationSearchIndex, ...dynamic]);
-      setIndexedData(applyFavorites(combined, favSet));
+      if (overtaken()) return;
+      setEntries(dedupeSearchResults([...navigationSearchIndex, ...dynamic]));
     } catch (error) {
       console.error("Failed to build search index:", error);
-      setIndexedData(applyFavorites(dedupeSearchResults(navigationSearchIndex), favSet));
     } finally {
-      setIsIndexing(false);
-      setIndexReady(true);
+      if (!overtaken()) {
+        setIsIndexing(false);
+        setIndexReady(true);
+      }
     }
-  }, [instanceId, i18n, navigationSearchIndex]); // Stable: instance id string + per-locale index
+  }, [instanceId, i18n, navigationSearchIndex, builds]); // Stable: instance id string + per-locale index
 
   useEffect(() => {
     setIndexReady(false);
@@ -114,8 +121,6 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
     setFavorites((prev) => {
       const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
       localStorage.setItem(FAVORITES_KEY, JSON.stringify(next));
-      const nextSet = new Set(next);
-      setIndexedData((data) => data.map((r) => ({ ...r, starred: nextSet.has(r.id) })));
       return next;
     });
   }, []);

@@ -19,7 +19,7 @@ import { NumberField } from "@/components/ui/number-field";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Loader2, Settings } from "lucide-react";
 import { ipoeServerService, IPoECapabilities, IPoEConfigResponse } from "@/lib/api/ipoe-server";
-import { generalProblem, IPOE_RANGES } from "@/lib/api/ipoe-server-save-ops";
+import { generalProblem } from "@/lib/api/ipoe-server-save-ops";
 import { withPendingValue } from "@/lib/multi-value-pending";
 import { caughtMessage } from "@/lib/api-error";
 
@@ -28,7 +28,7 @@ interface GeneralSettingsModalProps {
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   config: IPoEConfigResponse;
-  capabilities: IPoECapabilities | null;
+  capabilities: IPoECapabilities;
 }
 
 /** Mounted with a fresh key on every open, so the fields start from the config on screen. */
@@ -51,8 +51,8 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const idleTimeoutSupported = capabilities?.features.idle_timeout ?? false;
-  const threadKeywords = capabilities?.values.thread_count_keywords || [];
+  const idleTimeoutSupported = capabilities.features.idle_timeout;
+  const threadKeywords = capabilities.values.thread_count_keywords;
   const poolNames = config.client_ip_pools.map((pool) => pool.name);
   const ipv6PoolNames = config.client_ipv6_pools.map((pool) => pool.name);
 
@@ -67,7 +67,7 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
       max_concurrent_sessions: maxSessions,
       thread_count: threadCount,
       idle_timeout: idleTimeoutSupported ? idleTimeout : "",
-    }, threadKeywords);
+    }, capabilities.ranges, threadKeywords);
     if (issue) {
       setError(t(`generalModal.${issue.problem}`, issue.params));
       return;
@@ -148,7 +148,7 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
               label={t("generalModal.maxConcurrentSessions")}
               value={maxSessions}
               onChange={setMaxSessions}
-              range={IPOE_RANGES.maxConcurrentSessions}
+              range={capabilities.ranges.max_concurrent_sessions}
             />
             <div className="space-y-2">
               <Label htmlFor="ipoe-thread-count">{t("generalModal.threadCount")}</Label>
@@ -157,7 +157,7 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
                 list="ipoe-thread-count-keywords"
                 value={threadCount}
                 onChange={(e) => setThreadCount(e.target.value)}
-                placeholder={tc("rangePlaceholder", { ...IPOE_RANGES.threadCount })}
+                placeholder={tc("rangePlaceholder", { ...capabilities.ranges.thread_count })}
               />
               <datalist id="ipoe-thread-count-keywords">
                 {threadKeywords.map((keyword) => <option key={keyword} value={keyword} />)}
@@ -181,7 +181,7 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
                 label={t("generalModal.idleTimeout")}
                 value={idleTimeout}
                 onChange={setIdleTimeout}
-                range={IPOE_RANGES.idleTimeout}
+                range={capabilities.ranges.idle_timeout}
               />
             )}
           </div>

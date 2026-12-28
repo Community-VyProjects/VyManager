@@ -16,6 +16,11 @@ SOURCE_VALIDATION_VALUES = ("strict", "loose", "disable")
 STATE_ACTION_VALUES = ("accept", "drop", "reject")
 LOG_LEVEL_VALUES = ("emerg", "alert", "crit", "err", "warn", "notice", "info", "debug")
 
+# Lab syntax bounds, the same on 1.4 and 1.5.
+RANGES: Dict[str, Dict[str, int]] = {
+    "resolver_interval": {"min": 10, "max": 3600},
+}
+
 
 class FirewallGlobalOptionsMapper(BaseFeatureMapper):
     """Firewall global-options paths shared by VyOS 1.4 and 1.5."""
@@ -101,6 +106,9 @@ class FirewallGlobalOptionsMapper(BaseFeatureMapper):
         from .config_parse import parse_config as parse_global_options_config
 
         return parse_global_options_config(self, full_config)
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     # ========================================================================
     # Root

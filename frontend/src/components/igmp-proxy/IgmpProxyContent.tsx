@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -31,6 +32,7 @@ import {
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import {
   igmpProxyService,
+  type IgmpProxyCapabilities,
   IgmpProxyConfig,
   IgmpProxyInterface,
 } from "@/lib/api/igmp-proxy";
@@ -40,7 +42,7 @@ import { igmpEffectiveRole } from "./igmp-proxy-form";
 import type { IgmpToggle } from "@/lib/api/igmp-proxy-save-ops";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 
 /**
  * A page action waiting for Cancel / Apply. For a toggle, `value` is the state it turns the
@@ -58,6 +60,7 @@ export function IgmpProxyContent() {
   const hasWritePermission = canWrite(FeatureGroup.IGMP_PROXY);
 
   const [config, setConfig] = useState<IgmpProxyConfig | null>(null);
+  const [capabilities, setCapabilities] = useState<IgmpProxyCapabilities | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -78,11 +81,15 @@ export function IgmpProxyContent() {
   // Every state update comes after the request, so the mount effect sets no state synchronously.
   const loadData = useCallback(async (refresh = false) => {
     try {
-      const configData = await igmpProxyService.getConfig(refresh);
+      const [configData, capabilitiesData] = await Promise.all([
+        igmpProxyService.getConfig(refresh),
+        igmpProxyService.getCapabilities(),
+      ]);
       setConfig(configData);
+      setCapabilities(capabilitiesData);
       setError(null);
     } catch (err) {
-      setError((err as ApiError).message || t("content.loadFailed"));
+      setError(caughtMessage(err, t("content.loadFailed")));
     } finally {
       setLoading(false);
     }
@@ -188,7 +195,7 @@ export function IgmpProxyContent() {
         ...base,
         title: t("confirm.title"),
         description: t("confirm.removeProxy"),
-        confirmLabel: t("confirm.apply"),
+        confirmLabel: tc("apply"),
         failedMessage: t("content.removeFailed"),
         destructive: true,
       };
@@ -198,7 +205,7 @@ export function IgmpProxyContent() {
         ...base,
         title: t("confirm.title"),
         description: pending.value ? t("confirm.disableProxy") : t("confirm.enableProxy"),
-        confirmLabel: t("confirm.apply"),
+        confirmLabel: tc("apply"),
         failedMessage: t("content.updateStatusFailed"),
       };
     }
@@ -206,7 +213,7 @@ export function IgmpProxyContent() {
       ...base,
       title: t("confirm.title"),
       description: pending.value ? t("confirm.disableQuickleave") : t("confirm.enableQuickleave"),
-      confirmLabel: t("confirm.apply"),
+      confirmLabel: tc("apply"),
       failedMessage: t("content.updateQuickleaveFailed"),
     };
   };
@@ -290,7 +297,7 @@ export function IgmpProxyContent() {
   if (error && !config) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive">{error}</p>
+        <FormErrorLine message={error} />
         <Button variant="outline" onClick={retryLoad}>
           {tc("retry")}
         </Button>
@@ -336,8 +343,8 @@ export function IgmpProxyContent() {
           </div>
 
           {error && (
-            <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm whitespace-pre-wrap">
-              {error}
+            <div className="mb-4">
+              <FormErrorLine message={error} />
             </div>
           )}
 
@@ -506,7 +513,7 @@ export function IgmpProxyContent() {
                   <TableHeader>
                     <TableRow>
                       <TableHead>{t("content.colInterface")}</TableHead>
-                      <TableHead>{t("content.colRole")}</TableHead>
+                      <TableHead>{tc("role")}</TableHead>
                       <TableHead>{t("content.colThreshold")}</TableHead>
                       <TableHead>{t("content.colAltSubnets")}</TableHead>
                       <TableHead>{t("content.colWhitelist")}</TableHead>
@@ -600,21 +607,27 @@ export function IgmpProxyContent() {
       </div>
 
       {/* Modals */}
-      <IgmpProxySetupModal
-        key={`setup-${setupModalKey}`}
-        open={setupModalOpen}
-        onOpenChange={setSetupModalOpen}
-        onSubmit={handleSetup}
-      />
+      {capabilities && (
+        <IgmpProxySetupModal
+          key={`setup-${setupModalKey}`}
+          open={setupModalOpen}
+          onOpenChange={setSetupModalOpen}
+          onSubmit={handleSetup}
+          ranges={capabilities.ranges}
+        />
+      )}
 
-      <IgmpProxyInterfaceModal
-        key={`interface-${interfaceModalKey}`}
-        open={interfaceModalOpen}
-        onOpenChange={setInterfaceModalOpen}
-        existingInterface={editingInterface}
-        configuredInterfaces={config?.interfaces ?? []}
-        onSubmit={editingInterface ? handleUpdateInterface : handleCreateInterface}
-      />
+      {capabilities && (
+        <IgmpProxyInterfaceModal
+          key={`interface-${interfaceModalKey}`}
+          open={interfaceModalOpen}
+          onOpenChange={setInterfaceModalOpen}
+          existingInterface={editingInterface}
+          configuredInterfaces={config?.interfaces ?? []}
+          onSubmit={editingInterface ? handleUpdateInterface : handleCreateInterface}
+          ranges={capabilities.ranges}
+        />
+      )}
 
       <PageConfirmDialog
         open={actionOpen}

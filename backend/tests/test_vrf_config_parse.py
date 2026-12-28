@@ -180,8 +180,8 @@ def test_parse_instance_subtrees_and_int_coercion():
     assert inst["bgp"]["config"]["parameters"]["router_id"] == "1.1.1.1"
     assert inst["bgp"]["config"]["address_families"][0]["networks"][0]["backdoor"] is True
     assert inst["isis"]["config"]["global_config"]["net"] == "49.0001.1921.6800.1001.00"
-    assert inst["rpki"] is None
-    assert inst["failover"] is None
+    for key in ("rpki", "failover"):
+        assert inst[key]["configured"] is False and inst[key]["raw_config"] is None, key
     assert inst["ospfv3"]["configured"] is False
     assert inst["dhcpv6"] is None
     subnet = inst["dhcp"]["shared_networks"][0]["subnets"][0]
@@ -366,7 +366,7 @@ def test_bare_protocol_and_service_roots_are_present():
         "vrf": {
             "name": {
                 "BLUE": {
-                    "protocols": {"ospf": {}, "ospfv3": None, "isis": {}, "bgp": {}, "failover": {}},
+                    "protocols": {"ospf": {}, "ospfv3": None, "isis": {}, "bgp": {}, "rpki": {}, "failover": {}},
                     "service": {"dhcpv6-server": {}},
                 }
             }
@@ -374,22 +374,26 @@ def test_bare_protocol_and_service_roots_are_present():
     }
     for version in ("1.4", "1.5"):
         inst = get_vrf_mapper(version).parse_config(tree)["instances"][0]
-        for key in ("ospf", "ospfv3", "isis", "bgp"):
+        for key in ("ospf", "ospfv3", "isis", "bgp", "rpki", "failover"):
             assert inst[key]["configured"] is True, (version, key)
             assert inst[key]["raw_config"] == {}, (version, key)
-        assert inst["failover"] == {"routes": [], "raw_config": {}}
+        assert inst["failover"]["config"] == {"routes": []}
+        assert inst["rpki"]["config"]["configured"] is True
         assert inst["dhcpv6"]["configured"] is True
         assert inst["dhcpv6"]["shared_networks"] == []
     absent = {"vrf": {"name": {"BLUE": {"protocols": {}, "service": {}}}}}
     inst = get_vrf_mapper("1.5").parse_config(absent)["instances"][0]
-    for key in ("failover", "dhcp", "dhcpv6"):
+    for key in ("dhcp", "dhcpv6"):
         assert inst[key] is None, key
-    # OSPF, OSPFv3, IS-IS and BGP keep one shape: the screen needs the empty
-    # read model to configure the protocol.
-    for key in ("ospf", "ospfv3", "isis", "bgp"):
+    # Every shared protocol keeps one shape: the screen needs the empty read
+    # model to configure the protocol.
+    for key in ("ospf", "ospfv3", "isis", "bgp", "rpki", "failover"):
         assert inst[key]["configured"] is False, key
         assert inst[key]["raw_config"] is None, key
     assert inst["bgp"]["config"]["neighbors"] == []
+    assert inst["failover"]["config"] == {"routes": []}
+    assert inst["rpki"]["config"]["configured"] is False
+    assert inst["rpki"]["config"]["cache_servers"] == []
     assert inst["ospf"]["config"]["configured"] is False
     assert inst["ospf"]["config"]["areas"] == []
     from routers.vrf.vrf import VrfInstance
@@ -479,13 +483,13 @@ def test_vrf_failover_uses_the_global_failover_parse():
     tree = {"vrf": {"name": {"BLUE": {"protocols": {"failover": failover}}}}}
     inst = get_vrf_mapper("1.5").parse_config(tree)["instances"][0]
     glob = get_failover_mapper("1.5").parse_config({"protocols": {"failover": failover}})
-    assert inst["failover"] == {**glob, "raw_config": failover}
-    hops = inst["failover"]["routes"][0]["next_hops"]
+    assert inst["failover"] == {"configured": True, "raw_config": failover, "config": glob}
+    hops = inst["failover"]["config"]["routes"][0]["next_hops"]
     # A next-hop without a check has the empty check, as the global page reads it.
     assert hops[1]["check"] == {"policy": None, "port": None, "targets": [], "timeout": None, "type": None}
     assert (hops[0]["check"]["port"], hops[0]["metric"], hops[0]["onlink"]) == (443, 10, True)
     assert hops[0]["check"]["targets"][0] == {"address": "192.0.2.10", "interface": "eth1", "vrf": "BLUE"}
-    dhcp = inst["failover"]["routes"][0]["dhcp_interfaces"]
+    dhcp = inst["failover"]["config"]["routes"][0]["dhcp_interfaces"]
     assert [(d["name"], d["metric"], d["check"]["type"]) for d in dhcp] == [("eth3", 20, "icmp")]
     assert _vrf_config(tree)["failover"] == inst["failover"]
 
@@ -509,8 +513,9 @@ def test_vrf_rpki_uses_the_global_rpki_parse():
     tree = {"vrf": {"name": {"BLUE": {"protocols": {"rpki": rpki}}}}}
     inst = get_vrf_mapper("1.5").parse_config(tree)["instances"][0]
     glob = get_rpki_mapper("1.5").parse_config({"protocols": {"rpki": rpki}})
-    assert inst["rpki"] == {**glob, "raw_config": rpki}
-    assert inst["rpki"]["cache_servers"] == [
+    assert inst["rpki"] == {"configured": True, "raw_config": rpki, "config": glob}
+    parsed = inst["rpki"]["config"]
+    assert parsed["cache_servers"] == [
         {
             "address": "192.0.2.5",
             "port": 3323,
@@ -520,7 +525,7 @@ def test_vrf_rpki_uses_the_global_rpki_parse():
         },
         {"address": "rpki.example.net", "port": 8282, "preference": 2, "source_address": None, "ssh": None},
     ]
-    assert (inst["rpki"]["expire_interval"], inst["rpki"]["polling_period"], inst["rpki"]["retry_interval"]) == (
+    assert (parsed["expire_interval"], parsed["polling_period"], parsed["retry_interval"]) == (
         7200,
         300,
         600,
@@ -529,11 +534,14 @@ def test_vrf_rpki_uses_the_global_rpki_parse():
     bare = {"vrf": {"name": {"BLUE": {"protocols": {"rpki": None}}}}}
     assert _vrf_config(bare)["rpki"] == {
         "configured": True,
-        "cache_servers": [],
-        "expire_interval": None,
-        "polling_period": None,
-        "retry_interval": None,
         "raw_config": {},
+        "config": {
+            "configured": True,
+            "cache_servers": [],
+            "expire_interval": None,
+            "polling_period": None,
+            "retry_interval": None,
+        },
     }
 
 

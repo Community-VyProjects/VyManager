@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
+import type { NumberRange } from "@/lib/validators/number-range";
 import { dummyCreateOps, dummyDeleteOps, dummyUpdateOps, type DummyForm } from "./dummy-save-ops";
 
 // ============================================================================
@@ -37,9 +38,17 @@ export interface DummyConfigResponse {
   netns_names: string[];
 }
 
+/** The numeric leaves whose bounds the capabilities serve. */
+export type DummyRangeKey = "mtu";
+
+export type DummyRanges = Record<DummyRangeKey, NumberRange>;
+
 export interface DummyCapabilities {
   version: string;
   features: Record<string, { supported: boolean; description: string }>;
+  /** Fixed values of a leaf. */
+  values: { source_validation: string[] };
+  ranges: DummyRanges;
 }
 
 export interface VyOSResponse {

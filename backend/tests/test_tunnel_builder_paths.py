@@ -10,6 +10,8 @@ import inspect
 import pytest
 
 from vyos_builders.interfaces.tunnel import TunnelInterfaceBuilderMixin
+from vyos_mappers.interfaces.tunnel import TunnelInterfaceMapper
+from vyos_mappers.interfaces.tunnel_versions import get_tunnel_mapper
 
 
 def _run(version, method, args, op, expected_path):
@@ -145,3 +147,30 @@ def test_every_op_takes_the_interface_and_at_most_one_value():
         if name.startswith(("set_", "delete_")):
             params = [p for p in inspect.signature(method).parameters if p != "self"]
             assert params[0] == "interface" and len(params) in (1, 2), name
+
+
+@pytest.mark.parametrize("version", ["1.4.3", "2026.09.23-0027-rolling"])
+def test_ranges_match_the_lab_validators(version):
+    assert get_tunnel_mapper(version).ranges() == {
+        "mtu": {"min": 68, "max": 16000},
+        "parameters_ip_tos": {"min": 0, "max": 99},
+        "parameters_ip_ttl": {"min": 0, "max": 255},
+        "parameters_ip_key": {"min": 0, "max": 4294967295},
+        "parameters_ipv6_encaplimit": {"min": 0, "max": 255},
+        "parameters_ipv6_hoplimit": {"min": 0, "max": 255},
+        "parameters_erspan_index": {"min": 0, "max": 63},
+        "parameters_erspan_hw_id": {"min": 0, "max": 63},
+        "adjust_mss": {"min": 536, "max": 65534},
+        "arp_cache_timeout": {"min": 1, "max": 86400},
+        "base_reachable_time": {"min": 1, "max": 86400},
+        "dup_addr_detect_transmits": {"min": 0, "max": 2147483647},
+    }
+
+
+@pytest.mark.parametrize("version", ["1.4.3", "2026.09.23-0027-rolling"])
+def test_capabilities_serve_the_mapper_ranges(monkeypatch, version):
+    monkeypatch.setattr(TunnelInterfaceMapper, "ranges", lambda self: {"mtu": {"min": 7, "max": 9}})
+    monkeypatch.setattr(TunnelInterfaceMapper, "adjust_mss_keywords", lambda self: ["kw"])
+    caps = TunnelInterfaceBuilderMixin(version=version).get_capabilities()
+    assert caps["ranges"] == {"mtu": {"min": 7, "max": 9}}
+    assert caps["values"]["adjust_mss_keywords"] == ["kw"]

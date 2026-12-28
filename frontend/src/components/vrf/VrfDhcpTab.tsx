@@ -5,15 +5,10 @@ import { useTranslations } from "next-intl";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Code, Server, Settings2 } from "lucide-react";
-import { VrfInstance } from "@/lib/api/vrf";
+import { Server, Settings2 } from "lucide-react";
+import { VrfInstance, type VrfDhcpRanges, type VrfDhcpValues } from "@/lib/api/vrf";
+import { VrfDeleteService } from "./VrfDeleteService";
+import { VrfRawConfig } from "./VrfRawConfig";
 import { SchemaEditor } from "./schema/SchemaEditor";
 import { DHCP_SCHEMA } from "./schema/schemas";
 import { EntityListEditor } from "./schema/EntityListEditor";
@@ -21,14 +16,17 @@ import { DHCP_SHARED_NETWORK_GROUP, DHCP_CLIENT_CLASS_GROUP } from "./schema/dhc
 
 interface VrfDhcpTabProps {
   vrf: VrfInstance;
+  ranges: VrfDhcpRanges;
+  values: VrfDhcpValues;
   canWrite: boolean;
+  /** The VRF screen commits or re-reads the device. */
+  locked: boolean;
   onRefresh: () => void;
 }
 
-export function VrfDhcpTab({ vrf, canWrite, onRefresh }: VrfDhcpTabProps) {
+export function VrfDhcpTab({ vrf, ranges, values, canWrite, locked, onRefresh }: VrfDhcpTabProps) {
   const t = useTranslations("vrfProtocols");
   const tc = useTranslations("common");
-  const [rawConfigOpen, setRawConfigOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const dhcp = vrf.dhcp;
 
@@ -39,8 +37,11 @@ export function VrfDhcpTab({ vrf, canWrite, onRefresh }: VrfDhcpTabProps) {
       title={t("dhcp.settingsTitle", { vrf: vrf.name })}
       vrfName={vrf.name}
       sections={DHCP_SCHEMA}
+      ranges={ranges}
+      valueLists={values}
       scope="dhcp"
       rawConfig={dhcp?.raw_config}
+      createOp={dhcp?.configured ? undefined : "vrf_dhcp"}
       canWrite={canWrite}
       onSaved={onRefresh}
     />
@@ -51,7 +52,7 @@ export function VrfDhcpTab({ vrf, canWrite, onRefresh }: VrfDhcpTabProps) {
       <div className="flex flex-col items-center justify-center py-16">
         <Server className="h-12 w-12 text-muted-foreground mb-4" />
         <h3 className="text-lg font-semibold mb-2">{t("dhcp.server")}</h3>
-        <p className="text-sm text-muted-foreground mb-4">{t("tabs.notConfigured")}</p>
+        <p className="text-sm text-muted-foreground mb-4">{tc("notConfigured")}</p>
         {canWrite && (
           <Button variant="outline" size="sm" onClick={() => setEditOpen(true)}>
             <Settings2 className="h-3.5 w-3.5 mr-1.5" />
@@ -109,8 +110,11 @@ export function VrfDhcpTab({ vrf, canWrite, onRefresh }: VrfDhcpTabProps) {
           key={group.label}
           vrfName={vrf.name}
           group={group}
+          ranges={ranges}
           rawParent={dhcp.raw_config}
+          clientClasses={Object.keys(dhcp.raw_config?.["client-class"] ?? {})}
           canWrite={canWrite}
+          locked={locked}
           onRefresh={onRefresh}
         />
       ))}
@@ -123,27 +127,10 @@ export function VrfDhcpTab({ vrf, canWrite, onRefresh }: VrfDhcpTabProps) {
             {t("tabs.editSettings")}
           </Button>
         )}
-        {dhcp.raw_config && (
-          <Button variant="outline" size="sm" onClick={() => setRawConfigOpen(true)}>
-            <Code className="h-3.5 w-3.5 mr-1.5" />
-            {t("tabs.viewRawConfig")}
-          </Button>
-        )}
+        {canWrite && <VrfDeleteService vrfName={vrf.name} service="dhcp" onDeleted={onRefresh} />}
+        <VrfRawConfig title={t("dhcp.rawTitle", { vrf: vrf.name })} config={dhcp.raw_config} />
       </div>
       {editor}
-
-      <Dialog open={rawConfigOpen} onOpenChange={setRawConfigOpen}>
-        <DialogContent className="max-w-2xl max-h-[80vh]">
-          <DialogHeader>
-            <DialogTitle>{t("dhcp.rawTitle", { vrf: vrf.name })}</DialogTitle>
-          </DialogHeader>
-          <ScrollArea className="max-h-[60vh]">
-            <pre className="text-xs font-mono bg-muted p-4 rounded-lg overflow-x-auto">
-              {JSON.stringify(dhcp.raw_config, null, 2)}
-            </pre>
-          </ScrollArea>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

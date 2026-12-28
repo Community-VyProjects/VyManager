@@ -136,7 +136,17 @@ def test_capabilities_read_the_mapper(version, supported):
     features = caps["features"]
     assert "version_info" not in caps
     assert features["purge_timeout"]["supported"] is supported
-    assert features["purge_timeout"]["default"] == 60
+    ranges = {
+        "event_listen_queue_size": {"min": 0, "max": 4294967295},
+        "interface_port": {"min": 1, "max": 65535},
+        "sync_queue_size": {"min": 0, "max": 4294967295},
+    }
+    defaults = {"event_listen_queue_size": 8, "mcast_group": "225.0.0.50", "sync_queue_size": 1}
+    if supported:
+        ranges["purge_timeout"] = {"min": 1, "max": 2147483647}
+        defaults["purge_timeout"] = 60
+    assert caps["ranges"] == ranges
+    assert caps["defaults"] == defaults
     families = ["ipv4", "ipv6"] if supported else ["ipv4"]
     for key in ("interface_peer", "listen_address", "mcast_group"):
         assert features[key]["families"] == families

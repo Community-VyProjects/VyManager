@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { VrfSelect } from "@/components/ui/vrf-select";
@@ -28,9 +29,9 @@ import {
   type WwanProblem,
 } from "@/lib/api/wwan-save-ops";
 import { NO_DRAFTS, withDrafts, type SubDrafts, type SubForm } from "@/lib/api/ethernet-save-ops";
-import { MASKED_SECRET } from "@/lib/api/authentication-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 import {
   AddressField,
   CheckField,
@@ -91,7 +92,9 @@ export function WwanModal({ open, onOpenChange, onSuccess, capabilities, others,
   const problemText = (p: WwanProblem) => {
     if (!isOwnProblem(p)) return sharedProblemText(p);
     // The username and password texts are the ones the PPPoE dialog shows.
-    if (p.source === "authentication") return tp(`modal.errors.${p.key}`, p.values);
+    if (p.source === "authentication") {
+      return isSecretMaskProblem(p.key) ? tc(p.key, { field: tc("password") }) : tp(`modal.errors.${p.key}`, p.values);
+    }
     if (p.key === "nameRequired") return tc("interfaceNameRequired");
     if (p.key === "alreadyConfigured") return tc("alreadyConfigured", { name: p.values?.name ?? "" });
     return t(`validation.${p.key}`, p.values);
@@ -129,7 +132,7 @@ export function WwanModal({ open, onOpenChange, onSuccess, capabilities, others,
   const defaultMtu = wwanDefault(capabilities, "mtu");
   const defaultPdLength = wwanDefault(capabilities, "dhcpv6_pd_length");
   /** The device default as the placeholder; the served range until capabilities load. */
-  const defaultText = (value: string) => (value ? tp("modal.defaultPlaceholder", { value }) : undefined);
+  const defaultText = (value: string) => (value ? tc("defaultPlaceholder", { value }) : undefined);
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -140,11 +143,7 @@ export function WwanModal({ open, onOpenChange, onSuccess, capabilities, others,
             <DialogDescription>{isEdit ? t("edit.description") : t("create.description")}</DialogDescription>
           </DialogHeader>
 
-          <div className="mt-4">
-            <FormErrorLine message={error} />
-          </div>
-
-          <Tabs value={tab} onValueChange={(v) => setTab(v as WwanTab)} className="mt-2">
+          <Tabs value={tab} onValueChange={(v) => setTab(v as WwanTab)} className="mt-4">
             <TabsList className="grid w-full grid-cols-5">
               <TabsTrigger value="connection">{t("tabs.connection")}</TabsTrigger>
               <TabsTrigger value="basic">{te("modal.tabs.basic")}</TabsTrigger>
@@ -192,15 +191,9 @@ export function WwanModal({ open, onOpenChange, onSuccess, capabilities, others,
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="wwan-password">{tc("password")}</Label>
-                  <Input
+                  <SecretInput
                     id="wwan-password"
-                    type="password"
-                    autoComplete="new-password"
                     value={form.password}
-                    onFocus={(e) => {
-                      // Typing or pasting over the mask replaces it.
-                      if (e.target.value === MASKED_SECRET) e.target.select();
-                    }}
                     onChange={(e) => update({ password: e.target.value })}
                     disabled={loading}
                   />
@@ -302,6 +295,9 @@ export function WwanModal({ open, onOpenChange, onSuccess, capabilities, others,
             </TabsContent>
           </Tabs>
 
+          <div className="mt-4 empty:hidden">
+            <FormErrorLine message={error} />
+          </div>
           <DialogFooter className="mt-4">
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
               {tc("cancel")}

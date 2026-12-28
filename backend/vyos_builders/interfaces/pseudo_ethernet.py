@@ -19,11 +19,6 @@ from vyos_mappers.interfaces.pseudo_ethernet import PseudoEthernetInterfaceMappe
 class PseudoEthernetInterfaceBuilderMixin(BatchBuilder):
     """Batch builder for pseudo-ethernet interface operations."""
 
-    _INTERNAL_BUILDER_METHODS = frozenset({
-        "add_set", "add_delete", "add_multiple_sets", "clear",
-        "get_operations", "operation_count", "is_empty", "get_capabilities",
-    })
-
     def __init__(self, version: str):
         super().__init__(version)
         self.interface_mapper_key = "interface_pseudo_ethernet"
@@ -65,6 +60,10 @@ class PseudoEthernetInterfaceBuilderMixin(BatchBuilder):
         return {
             "version": self.version,
             "features": {
+                "address_ipv6_network": {
+                    "supported": mapper.address_allows_ipv6_network(),
+                    "description": "An IPv6 network address (all-zero host bits) is a valid interface address",
+                },
                 "anycast_gateway": {
                     "supported": "anycast-gateway" in nodes,
                     "description": "EVPN anycast gateway",

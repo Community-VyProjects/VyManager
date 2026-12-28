@@ -14,7 +14,6 @@ const SKIP_KEYS = new Set([
   "capabilities",
   "features",
   "version",
-  "version_info",
   "statistics",
   "operations",
   "device_name",

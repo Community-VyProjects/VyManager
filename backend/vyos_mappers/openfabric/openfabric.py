@@ -17,7 +17,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, FrozenSet, Tuple
 
-from vyos_builders.value_checks import padded_number, word
+from vyos_builders.value_checks import word
 
 from ..base import BaseFeatureMapper
 
@@ -26,20 +26,6 @@ OPENFABRIC_NODE = "protocols openfabric"
 # Lab `validate-value --regex` on `net`.
 NET_REGEX = r"[a-fA-F0-9]{2}(\.[a-fA-F0-9]{4}){3,9}\.[a-fA-F0-9]{2}"
 NET_PATTERN = re.compile(NET_REGEX)
-
-# Lab `numeric --range` validators, keyed by the response field name.
-RANGES: Dict[str, Dict[str, int]] = {
-    "fabric_tier": {"min": 0, "max": 14},
-    "lsp_gen_interval": {"min": 1, "max": 120},
-    "lsp_refresh_interval": {"min": 1, "max": 65235},
-    "max_lsp_lifetime": {"min": 360, "max": 65535},
-    "spf_interval": {"min": 1, "max": 120},
-    "csnp_interval": {"min": 1, "max": 600},
-    "hello_interval": {"min": 1, "max": 600},
-    "hello_multiplier": {"min": 2, "max": 100},
-    "psnp_interval": {"min": 0, "max": 120},
-    "metric": {"min": 0, "max": 16777215},
-}
 
 
 def net(value: str) -> str:
@@ -56,11 +42,6 @@ def domain_name(value: str) -> str:
     if "," in value or not value.isprintable():
         raise ValueError("domain name must not contain a comma or a non-printable character")
     return value
-
-
-def ranged_number(value: str, key: str) -> str:
-    """A lab `numeric --range` leaf, named as the CLI spells it."""
-    return padded_number(key.replace("_", "-"), value, RANGES[key])
 
 
 class OpenfabricMapper(BaseFeatureMapper):
@@ -134,7 +115,8 @@ class OpenfabricMapper(BaseFeatureMapper):
     # ------------------------------------------------------------------
 
     def ranges(self) -> Dict[str, Dict[str, int]]:
-        return {key: dict(bounds) for key, bounds in RANGES.items()}
+        """No bounds: 1.4 has no OpenFabric leaf."""
+        return {}
 
     def net_regex(self) -> str:
         return NET_REGEX

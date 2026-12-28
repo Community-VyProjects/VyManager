@@ -571,7 +571,7 @@ export function OpenfabricContent() {
                       <TableHead>{t("shared.fabricTier")}</TableHead>
                       <TableHead>{t("shared.interfaces")}</TableHead>
                       <TableHead>{t("shared.flags")}</TableHead>
-                      <TableHead>{t("shared.password")}</TableHead>
+                      <TableHead>{tc("password")}</TableHead>
                       {hasWritePermission && <TableHead className="w-[100px]">{tc("actions")}</TableHead>}
                     </TableRow>
                   </TableHeader>
@@ -657,7 +657,7 @@ export function OpenfabricContent() {
                         <TableHead>{t("shared.metric")}</TableHead>
                         <TableHead>{t("content.passive")}</TableHead>
                         <TableHead>{t("content.helloInterval")}</TableHead>
-                        <TableHead>{t("shared.password")}</TableHead>
+                        <TableHead>{tc("password")}</TableHead>
                         {hasWritePermission && <TableHead className="w-[100px]">{tc("actions")}</TableHead>}
                       </TableRow>
                     </TableHeader>

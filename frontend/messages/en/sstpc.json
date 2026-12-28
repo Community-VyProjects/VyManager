@@ -17,10 +17,9 @@
   },
   "validation": {
     "serverRequired": "Server address is required.",
-    "portRange": "Port must be an integer between 1 and 65535.",
-    "defaultRouteDistanceRange": "Default route distance must be between 1 and 255.",
-    "mtuRange": "MTU must be between 68 and 1500.",
-    "nameRequired": "Interface name is required.",
+    "portRange": "Port must be an integer between {min} and {max}.",
+    "defaultRouteDistanceRange": "Default route distance must be between {min} and {max}.",
+    "mtuRange": "MTU must be between {min} and {max}.",
     "nameFormat": "Interface name must be in the format 'sstpcN' (e.g. sstpc0).",
     "nameExists": "Interface ''{name}'' already exists."
   },
@@ -32,29 +31,22 @@
   "basic": {
     "interfaceName": "Interface Name",
     "nameLocked": "Interface name cannot be changed.",
-    "server": "Server",
     "serverPlaceholder": "vpn.example.com or 192.0.2.1",
     "serverHint": "Remote SSTP server hostname or IPv4 address",
-    "port": "Port",
     "disableInterface": "Administratively disable this interface"
   },
   "auth": {
-    "username": "Username",
     "usernamePlaceholder": "VPN username",
-    "password": "Password",
     "passwordKeepPlaceholder": "Leave blank to keep existing password",
     "passwordPlaceholder": "VPN password",
     "caCertificate": "CA Certificate",
-    "selectCa": "Select CA certificate",
-    "noCaInPki": "No CA certificates in PKI",
-    "noCaAvailable": "No CA certificates available",
     "caHint": "CA certificate from PKI used to verify the server's SSL certificate"
   },
   "routing": {
     "defaultRouteDistance": "Default Route Distance",
-    "defaultRouteDistanceHint": "Administrative distance for the default route (1–255)",
+    "defaultRouteDistanceHint": "Administrative distance for the default route ({min}–{max})",
     "noDefaultRoute": "Do not install default route to system",
     "noPeerDns": "Do not use DNS servers provided by the peer",
-    "mtuHint": "Maximum Transmission Unit in bytes (68–1500)"
+    "mtuHint": "Maximum Transmission Unit in bytes ({min}–{max})"
   }
 }

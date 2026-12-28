@@ -30,7 +30,7 @@ import {
   type SubLeafCapabilities,
   type SubLeafGroup,
 } from "./ethernet-save-ops";
-import { MASKED_SECRET, isAscii } from "./authentication-save-ops";
+import { utf8Length } from "../validators/utf8-length";
 import { inRange, type NumberRange } from "../validators/number-range";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { withPendingValue } from "../multi-value-pending";
@@ -42,6 +42,8 @@ import type {
   WirelessValueKey,
 } from "./wireless";
 import { isMacAddress } from "../validators/mac-address";
+import { hasLoadedKey, isSecretMask, rawText, secretMaskProblem, type SecretMaskProblem, secretText, textList, texts } from "../save-ops";
+import { isAsciiText } from "../validators/config-value";
 
 /** The lab tag regex of `interfaces wireless`. */
 const NAME_RE = /^wlan[0-9]+$/;
@@ -83,12 +85,9 @@ export function wirelessSubCapabilities(caps: Caps): SubLeafCapabilities | null 
       dhcpv6_no_request_dns: wirelessSupports(caps, "dhcpv6_no_request_dns"),
       dhcpv6_no_request_domain_name: wirelessSupports(caps, "dhcpv6_no_request_domain_name"),
       ipv6_interface_identifier: wirelessSupports(caps, "ipv6_interface_identifier"),
-      ipv6_address_node: true,
-      prefix_delegation: true,
     },
     values: caps.values,
     ranges: caps.ranges,
-    separator: ":",
     addressIpv6Network: wirelessSupports(caps, "address_ipv6_network"),
   };
 }
@@ -179,6 +178,8 @@ export interface RadiusServerForm {
   port: string;
   accounting: boolean;
   disable: boolean;
+  /** The address of the stored server the row was filled from; null for a new row. */
+  loadedServer: string | null;
 }
 
 export interface WpaForm {
@@ -226,8 +227,6 @@ export interface WirelessForm extends SubForm, Record<ApFlag, boolean>, Record<A
   capabilities: RadioCapabilitiesForm;
 }
 
-const s = (value: string | null | undefined): string => value ?? "";
-
 function pick<K extends string, V>(keys: readonly K[], read: (key: K) => V): Record<K, V> {
   return Object.fromEntries(keys.map((k) => [k, read(k)])) as Record<K, V>;
 }
@@ -245,7 +244,9 @@ const EMPTY_WPA: WpaForm = {
 const EMPTY_WEP: WepForm = { keep_stored: false, keys: [] };
 
 /** A new RADIUS server row. */
-export const NEW_RADIUS_SERVER: RadiusServerForm = { server: "", key: "", port: "", accounting: false, disable: false };
+export const NEW_RADIUS_SERVER: RadiusServerForm = {
+  server: "", key: "", port: "", accounting: false, disable: false, loadedServer: null,
+};
 
 /** The dialog's starting form: the loaded interface, or a new one. */
 export function wirelessForm(existing: WirelessInterface | null): WirelessForm {
@@ -256,36 +257,37 @@ export function wirelessForm(existing: WirelessInterface | null): WirelessForm {
   return {
     ...subForm(existing),
     name: existing?.name ?? "",
-    wireless_type: s(existing?.wireless_type),
-    mode: s(existing?.mode),
-    ssid: s(existing?.ssid),
-    channel: s(existing?.channel),
-    hw_id: s(existing?.hw_id),
-    physical_device: s(existing?.physical_device),
-    country_code: s(existing?.country_code),
-    bssid: s(existing?.bssid),
+    wireless_type: rawText(existing?.wireless_type),
+    mode: rawText(existing?.mode),
+    ssid: rawText(existing?.ssid),
+    channel: rawText(existing?.channel),
+    hw_id: rawText(existing?.hw_id),
+    physical_device: rawText(existing?.physical_device),
+    country_code: rawText(existing?.country_code),
+    bssid: rawText(existing?.bssid),
     ...pick(AP_FLAGS, (k) => existing?.[k] ?? false),
-    ...pick(AP_VALUES, (k) => s(existing?.[k])),
+    ...pick(AP_VALUES, (k) => rawText(existing?.[k])),
     security_kind: wpa?.configured ? "wpa" : storedWepKeys > 0 ? "wep" : "",
     wpa: {
-      mode: s(wpa?.mode),
-      passphrase: s(wpa?.passphrase),
-      username: s(wpa?.username),
+      mode: rawText(wpa?.mode),
+      passphrase: rawText(wpa?.passphrase),
+      username: rawText(wpa?.username),
       cipher: [...(wpa?.cipher ?? [])],
-      group_cipher: s(wpa?.group_cipher),
-      group_mgmt_cipher: s(wpa?.group_mgmt_cipher),
-      radius_source_address: s(wpa?.radius.source_address),
+      group_cipher: rawText(wpa?.group_cipher),
+      group_mgmt_cipher: rawText(wpa?.group_mgmt_cipher),
+      radius_source_address: rawText(wpa?.radius.source_address),
       radius_servers: (wpa?.radius.servers ?? []).map((r) => ({
         server: r.server,
         key: "",
-        port: s(r.port),
+        port: rawText(r.port),
         accounting: r.accounting,
         disable: r.disable,
+        loadedServer: r.server,
       })),
     },
     wep: { keep_stored: storedWepKeys > 0, keys: [] },
     station: {
-      mode: s(station?.mode),
+      mode: rawText(station?.mode),
       accept_mac: [...(station?.accept_mac ?? [])],
       deny_mac: [...(station?.deny_mac ?? [])],
     },
@@ -296,28 +298,28 @@ export function wirelessForm(existing: WirelessInterface | null): WirelessForm {
       ht: {
         enabled: caps?.ht.configured ?? false,
         ...pick(HT_FLAGS, (k) => caps?.ht[k] ?? false),
-        ...pick(HT_VALUES, (k) => s(caps?.ht[k])),
+        ...pick(HT_VALUES, (k) => rawText(caps?.ht[k])),
         ...pick(HT_LISTS, (k) => [...(caps?.ht[k] ?? [])]),
-        stbc_rx: s(caps?.ht.stbc_rx),
+        stbc_rx: rawText(caps?.ht.stbc_rx),
         stbc_tx: caps?.ht.stbc_tx ?? false,
       },
       vht: {
         enabled: caps?.vht.configured ?? false,
         ...pick(VHT_FLAGS, (k) => caps?.vht[k] ?? false),
-        ...pick(VHT_VALUES, (k) => s(caps?.vht[k])),
+        ...pick(VHT_VALUES, (k) => rawText(caps?.vht[k])),
         ...pick(VHT_LISTS, (k) => [...(caps?.vht[k] ?? [])]),
-        stbc_rx: s(caps?.vht.stbc_rx),
+        stbc_rx: rawText(caps?.vht.stbc_rx),
         stbc_tx: caps?.vht.stbc_tx ?? false,
-        center_channel_freq_1: s(caps?.vht.center_channel_freq_1),
-        center_channel_freq_2: s(caps?.vht.center_channel_freq_2),
+        center_channel_freq_1: rawText(caps?.vht.center_channel_freq_1),
+        center_channel_freq_2: rawText(caps?.vht.center_channel_freq_2),
       },
       he: {
         enabled: caps?.he.configured ?? false,
         ...pick(HE_FLAGS, (k) => caps?.he[k] ?? false),
-        ...pick(HE_VALUES, (k) => s(caps?.he[k])),
+        ...pick(HE_VALUES, (k) => rawText(caps?.he[k])),
         ...pick(HE_LISTS, (k) => [...(caps?.he[k] ?? [])]),
-        center_channel_freq_1: s(caps?.he.center_channel_freq_1),
-        center_channel_freq_2: s(caps?.he.center_channel_freq_2),
+        center_channel_freq_1: rawText(caps?.he.center_channel_freq_1),
+        center_channel_freq_2: rawText(caps?.he.center_channel_freq_2),
       },
     },
   };
@@ -352,30 +354,20 @@ export function withWirelessDrafts(form: WirelessForm, drafts: WirelessDrafts): 
 // Normalizer (read by both the save check and the emit)
 // ============================================================================
 
-/** Trimmed, non-empty, de-duplicated list in input order. */
-function list(values: string[]): string[] {
-  const out: string[] = [];
-  for (const value of values) {
-    const v = value.trim();
-    if (v && !out.includes(v)) out.push(v);
-  }
-  return out;
-}
-
 /** Every text of a section trimmed and every list cleaned; a section that is off holds nothing. */
 function section<T extends { enabled: boolean }>(sec: T, empty: T): T {
   if (!sec.enabled) return empty;
   const out: Record<string, unknown> = { ...sec };
   for (const [k, v] of Object.entries(sec as Record<string, unknown>)) {
     if (typeof v === "string") out[k] = v.trim();
-    else if (Array.isArray(v)) out[k] = list(v as string[]);
+    else if (Array.isArray(v)) out[k] = textList(v as string[]);
   }
   return out as T;
 }
 
 /** A RADIUS row as the check and the emit read it: the key as typed, the rest trimmed. */
 function radiusRow(row: RadiusServerForm): RadiusServerForm {
-  return { ...row, server: row.server.trim(), port: row.port.trim() };
+  return { ...row, server: row.server.trim(), key: secretText(row.key), port: row.port.trim() };
 }
 
 /** A row the user added and never filled. */
@@ -398,9 +390,9 @@ function normalize(form: WirelessForm, caps: Caps): WirelessForm {
     form.security_kind === "wpa"
       ? {
           mode: form.wpa.mode.trim(),
-          passphrase: form.wpa.passphrase,
+          passphrase: secretText(form.wpa.passphrase),
           username: has("wpa_username") ? form.wpa.username.trim() : "",
-          cipher: list(form.wpa.cipher),
+          cipher: textList(form.wpa.cipher),
           group_cipher: form.wpa.group_cipher.trim(),
           group_mgmt_cipher: form.wpa.group_mgmt_cipher.trim(),
           radius_source_address: form.wpa.radius_source_address.trim(),
@@ -409,7 +401,7 @@ function normalize(form: WirelessForm, caps: Caps): WirelessForm {
       : EMPTY_WPA;
   const wep: WepForm =
     form.security_kind === "wep"
-      ? { keep_stored: form.wep.keep_stored, keys: form.wep.keys.map((k) => k.trim()).filter(Boolean) }
+      ? { keep_stored: form.wep.keep_stored, keys: texts(form.wep.keys) }
       : EMPTY_WEP;
   return {
     ...n,
@@ -428,8 +420,8 @@ function normalize(form: WirelessForm, caps: Caps): WirelessForm {
     wep,
     station: {
       mode: form.station.mode.trim(),
-      accept_mac: list(form.station.accept_mac),
-      deny_mac: list(form.station.deny_mac),
+      accept_mac: textList(form.station.accept_mac),
+      deny_mac: textList(form.station.deny_mac),
     },
     capabilities: {
       ...form.capabilities,
@@ -463,26 +455,6 @@ function effectiveType(f: WirelessForm, caps: Caps): string {
 /** An access point with WPA3 crashes the device's commit unless the `capabilities` node exists. */
 function needsCapabilitiesNode(f: WirelessForm, caps: Caps): boolean {
   return effectiveType(f, caps) === ACCESS_POINT && f.security_kind === "wpa" && f.wpa.mode === WPA3;
-}
-
-/** `multi:` leaf diffed by value; a stored list that ends empty goes as one node. */
-function listOps(e: Emitter, leaf: string, all: string, before: string[], after: string[]): void {
-  if (before.length > 0 && after.length === 0) e.del(all);
-  else e.multi(leaf, before, after);
-}
-
-/** A single-value leaf under a tag (`ids`). */
-function leafAt(e: Emitter, leaf: string, ids: string[], before: string, after: string): void {
-  if (before === after) return;
-  if (after) e.set(leaf, ...ids, after);
-  else e.del(leaf, ...ids);
-}
-
-/** A valueless leaf under a tag (`ids`). */
-function flagAt(e: Emitter, leaf: string, ids: string[], before: boolean, after: boolean): void {
-  if (before === after) return;
-  if (after) e.set(leaf, ...ids);
-  else e.del(leaf, ...ids);
 }
 
 /** `stbc rx` and `stbc tx`: clearing both removes the `stbc` node, so no bare one stays. */
@@ -547,20 +519,20 @@ function capabilityOps(e: Emitter, configured: boolean, b: WirelessForm, a: Wire
   capabilitySectionOps(e, "cap_ht", cb.ht, ca.ht, () => {
     for (const k of HT_VALUES) e.leaf(`cap_ht_${k}`, cb.ht[k], ca.ht[k]);
     for (const k of HT_FLAGS) e.flag(`cap_ht_${opLeaf(k)}`, cb.ht[k], ca.ht[k]);
-    for (const k of HT_LISTS) listOps(e, `cap_ht_${k}`, `cap_ht_${k}_all`, cb.ht[k], ca.ht[k]);
+    for (const k of HT_LISTS) e.multi(`cap_ht_${k}`, cb.ht[k], ca.ht[k], `cap_ht_${k}_all`);
     stbcOps(e, "cap_ht", cb.ht, ca.ht);
   });
   capabilitySectionOps(e, "cap_vht", cb.vht, ca.vht, () => {
     for (const k of VHT_VALUES) e.leaf(`cap_vht_${k}`, cb.vht[k], ca.vht[k]);
     for (const k of VHT_FLAGS) e.flag(`cap_vht_${k}`, cb.vht[k], ca.vht[k]);
-    for (const k of VHT_LISTS) listOps(e, `cap_vht_${k}`, `cap_vht_${k}_all`, cb.vht[k], ca.vht[k]);
+    for (const k of VHT_LISTS) e.multi(`cap_vht_${k}`, cb.vht[k], ca.vht[k], `cap_vht_${k}_all`);
     stbcOps(e, "cap_vht", cb.vht, ca.vht);
     centerFreqOps(e, "cap_vht", cb.vht, ca.vht);
   });
   capabilitySectionOps(e, "cap_he", cb.he, ca.he, () => {
     for (const k of HE_VALUES) e.leaf(`cap_he_${k}`, cb.he[k], ca.he[k]);
     for (const k of HE_FLAGS) e.flag(`cap_he_${k}`, cb.he[k], ca.he[k]);
-    for (const k of HE_LISTS) listOps(e, `cap_he_${k}`, `cap_he_${k}_all`, cb.he[k], ca.he[k]);
+    for (const k of HE_LISTS) e.multi(`cap_he_${k}`, cb.he[k], ca.he[k], `cap_he_${k}_all`);
     centerFreqOps(e, "cap_he", cb.he, ca.he);
   });
 }
@@ -579,22 +551,19 @@ function radiusOps(e: Emitter, b: WpaForm, a: WpaForm): void {
     const old = stored.get(r.server);
     if (!old) e.set("security_wpa_radius_server", r.server);
     // A blank key keeps the stored one; the mask is never a key.
-    if (r.key && r.key !== MASKED_SECRET) e.set("security_wpa_radius_server_key", r.server, r.key);
-    leafAt(e, "security_wpa_radius_server_port", [r.server], old?.port ?? "", r.port);
-    flagAt(e, "security_wpa_radius_server_accounting", [r.server], old?.accounting ?? false, r.accounting);
-    flagAt(e, "security_wpa_radius_server_disable", [r.server], old?.disable ?? false, r.disable);
+    if (r.key) e.secret("security_wpa_radius_server_key", "", r.key, r.server);
+    e.leaf("security_wpa_radius_server_port", old?.port ?? "", r.port, r.server);
+    e.flag("security_wpa_radius_server_accounting", old?.accounting ?? false, r.accounting, r.server);
+    e.flag("security_wpa_radius_server_disable", old?.disable ?? false, r.disable, r.server);
   }
 }
 
 function wpaOps(e: Emitter, b: WpaForm, a: WpaForm): void {
   e.leaf("security_wpa_mode", b.mode, a.mode);
   // The stored passphrase loads as the mask: unchanged it emits nothing.
-  if (a.passphrase !== MASKED_SECRET) {
-    if (a.passphrase) e.set("security_wpa_passphrase", a.passphrase);
-    else if (b.passphrase) e.del("security_wpa_passphrase");
-  }
+  e.secret("security_wpa_passphrase", b.passphrase, a.passphrase);
   e.leaf("security_wpa_username", b.username, a.username);
-  listOps(e, "security_wpa_cipher", "security_wpa_cipher_all", b.cipher, a.cipher);
+  e.multi("security_wpa_cipher", b.cipher, a.cipher, "security_wpa_cipher_all");
   e.leaf("security_wpa_group_cipher", b.group_cipher, a.group_cipher);
   e.leaf("security_wpa_group_mgmt_cipher", b.group_mgmt_cipher, a.group_mgmt_cipher);
   radiusOps(e, b, a);
@@ -620,7 +589,7 @@ function securityOps(e: Emitter, b: WirelessForm, a: WirelessForm): void {
   }
   e.leaf("security_station_address_mode", b.station.mode, a.station.mode);
   for (const k of ["accept", "deny"] as const) {
-    listOps(e, `security_station_${k}_mac`, `security_station_${k}`, b.station[`${k}_mac`], a.station[`${k}_mac`]);
+    e.multi(`security_station_${k}_mac`, b.station[`${k}_mac`], a.station[`${k}_mac`], `security_station_${k}`);
   }
 }
 
@@ -642,7 +611,7 @@ export function wirelessSaveOps(original: WirelessInterface | null, form: Wirele
   e.leaf("hw_id", b.hw_id, a.hw_id);
   e.leaf("country_code", b.country_code, a.country_code);
   e.leaf("bssid", b.bssid, a.bssid);
-  subOps(e, b, a, original?.mirror.configured ?? false, true, MIRROR_ONLY_SUB_RULES);
+  subOps(e, b, a, original?.mirror.configured ?? false, MIRROR_ONLY_SUB_RULES);
   for (const k of AP_FLAGS) e.flag(k, b[k], a[k]);
   for (const k of AP_VALUES) e.leaf(k, b[k], a[k]);
   securityOps(e, b, a);
@@ -695,8 +664,7 @@ export type WirelessOwnProblemKey =
   | "bssidInvalid"
   | "countryCodeRequired"
   | "stationRadioTaken"
-  | "passphraseMask"
-  | "passphraseContainsMask"
+  | SecretMaskProblem
   | "passphraseLength"
   | "usernameNeedsPassphrase"
   | "wpaNeedsKey"
@@ -705,8 +673,6 @@ export type WirelessOwnProblemKey =
   | "radiusServerInvalid"
   | "radiusServerDuplicate"
   | "radiusKeyRequired"
-  | "radiusKeyIsMask"
-  | "radiusKeyMask"
   | "radiusKeyNotAscii"
   | "radiusKeyTooLong"
   | "radiusPortRange"
@@ -728,7 +694,7 @@ type Values = Record<string, string | number>;
 export type WirelessOwnProblem =
   | { source: "wireless"; area: WirelessTab; key: WirelessOwnProblemKey; values?: Values }
   | { source: "wireless"; area: WirelessTab; key: "range"; field: WirelessRangeField; section?: WirelessSection; values: Values }
-  | { source: "wireless"; area: "capabilities"; key: "stbcRxInvalid"; section: "ht" | "vht"; values: Values }
+  | { source: "wireless"; area: "capabilities"; key: "stbcRxInvalid"; section: "ht" | "vht"; lists: { digits: readonly string[] } }
   | { source: "authentication"; area: "security"; key: "usernameNotAscii" | "usernameTooLong"; values?: Values };
 
 /** A problem of a shared leaf (texts in the `ethernet` catalog) or of an own leaf. */
@@ -791,14 +757,11 @@ function radiusProblem(
     if (!isIPv4Address(row.server)) return own("radiusServerInvalid", "security", { value: row.server });
     if (seen.has(row.server)) return own("radiusServerDuplicate", "security", at);
     seen.add(row.server);
-    const isStored = storedServers.has(row.server);
-    if (!row.key && !isStored) return own("radiusKeyRequired", "security", at);
-    // The mask is never a key; around a stored key it is refused, never stripped.
-    if (isStored && row.key.includes(MASKED_SECRET)) {
-      return own("radiusKeyMask", "security", { ...at, mask: MASKED_SECRET });
-    }
-    if (row.key === MASKED_SECRET) return own("radiusKeyIsMask", "security", { ...at, mask: MASKED_SECRET });
-    if (!isAscii(row.key)) return own("radiusKeyNotAscii", "security", at);
+    const keepsKey = storedServers.has(row.server) && hasLoadedKey(row.server, row.loadedServer);
+    if (!row.key && !keepsKey) return own("radiusKeyRequired", "security", at);
+    const mask = secretMaskProblem(null, row.key);
+    if (mask) return own(mask, "security", at);
+    if (!isAsciiText(row.key)) return own("radiusKeyNotAscii", "security", at);
     if (row.key.length > caps.limits.radius_key) {
       return own("radiusKeyTooLong", "security", { ...at, max: caps.limits.radius_key });
     }
@@ -843,7 +806,7 @@ export function wirelessProblem(
   // Basic
   if (type !== MONITOR && !n.ssid && touched((f) => [f.wireless_type, f.ssid])) return own("ssidRequired", "basic");
   // The device counts the SSID in UTF-8 bytes, as it does the description.
-  if (new TextEncoder().encode(n.ssid).length > caps.limits.ssid && touched((f) => f.ssid)) {
+  if (utf8Length(n.ssid) > caps.limits.ssid && touched((f) => f.ssid)) {
     return own("ssidTooLong", "basic", { max: caps.limits.ssid });
   }
   if (!inRange(n.channel, r.channel)) return range("channel", "basic", r.channel);
@@ -882,22 +845,17 @@ export function wirelessProblem(
   // Security
   if (n.security_kind === "wpa") {
     const w = n.wpa;
-    const storedPassphrase = stored?.wpa.passphrase === MASKED_SECRET;
-    if (w.passphrase === MASKED_SECRET && !storedPassphrase) {
-      return own("passphraseMask", "security", { mask: MASKED_SECRET });
-    }
-    // Typed around the mask: refused, never stripped, and before the length check.
-    if (storedPassphrase && w.passphrase !== MASKED_SECRET && w.passphrase.includes(MASKED_SECRET)) {
-      return own("passphraseContainsMask", "security", { mask: MASKED_SECRET });
-    }
-    if (!isAscii(w.username)) return { source: "authentication", area: "security", key: "usernameNotAscii" };
+    // Before the length check: the mask is not what the user means to set.
+    const mask = secretMaskProblem(stored?.wpa.passphrase, w.passphrase);
+    if (mask) return own(mask, "security");
+    if (!isAsciiText(w.username)) return { source: "authentication", area: "security", key: "usernameNotAscii" };
     const usernameMax = caps.limits.wpa_username;
     if (usernameMax !== undefined && characters(w.username) > usernameMax) {
       return { source: "authentication", area: "security", key: "usernameTooLong", values: { max: usernameMax } };
     }
     // Only a passphrase typed in this save is measured; a stored one is the mask. Its characters
     // are left to the device: one version takes non-ASCII text, the other reports it.
-    if (w.passphrase && w.passphrase !== MASKED_SECRET) {
+    if (w.passphrase && !isSecretMask(w.passphrase)) {
       const bounds = (w.username && r.wpa_enterprise_passphrase) || r.wpa_passphrase;
       const length = characters(w.passphrase);
       if (length < bounds.min || length > bounds.max) {
@@ -941,7 +899,7 @@ export function wirelessProblem(
     ["vht", vht, caps.patterns.vht_stbc_rx],
   ] as const) {
     if (sec.stbc_rx && !new RegExp(`^(?:${pattern})$`).test(sec.stbc_rx)) {
-      return { source: "wireless", area: "capabilities", key: "stbcRxInvalid", section: name, values: { digits: stbcRxDigits(pattern).join(", ") } };
+      return { source: "wireless", area: "capabilities", key: "stbcRxInvalid", section: name, lists: { digits: stbcRxDigits(pattern) } };
     }
   }
   if (!inRange(vht.antenna_count, r.vht_antenna_count)) {

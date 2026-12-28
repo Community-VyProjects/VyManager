@@ -22,7 +22,6 @@ import { InterfaceSelect } from "@/components/ui/interface-select";
 import { Loader2, Settings } from "lucide-react";
 import { ipsecService, IPSecCapabilities, RAConnection } from "@/lib/api/ipsec";
 import {
-  IPSEC_RANGES,
   settingsDraft,
   settingsProblem,
   type SettingsCurrent,
@@ -34,7 +33,7 @@ interface SettingsModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
-  capabilities: IPSecCapabilities | null;
+  capabilities: IPSecCapabilities;
   current: SettingsCurrent;
   /** The remote-access connections: one with the `dhcp` pool keeps the DHCP server. */
   connections: RAConnection[];
@@ -45,7 +44,7 @@ export function SettingsModal({ open, onOpenChange, onSuccess, capabilities, cur
   const t = useTranslations("ipsecSettings");
   const tp = useTranslations("ipsec");
   const tc = useTranslations("common");
-  const retransmission = !!capabilities?.features.retransmission_options.supported;
+  const retransmission = capabilities.features.retransmission_options.supported;
   const [draft, setDraft] = useState<SettingsDraft>(() => settingsDraft(current));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -62,7 +61,7 @@ export function SettingsModal({ open, onOpenChange, onSuccess, capabilities, cur
   };
 
   const handleSubmit = async () => {
-    const issue = settingsProblem(current, draft, retransmission, connections);
+    const issue = settingsProblem(current, draft, capabilities.ranges, retransmission, connections);
     if (issue) {
       const { problem, params } = issue;
       switch (problem) {
@@ -94,7 +93,7 @@ export function SettingsModal({ open, onOpenChange, onSuccess, capabilities, cur
     }
   };
 
-  const ipsec = capabilities?.features.ipsec;
+  const ipsec = capabilities.features.ipsec;
   const flags: { id: string; key: keyof SettingsDraft; label: string }[] = [
     { id: "ipsec-disable-route-autoinstall", key: "disable_route_autoinstall", label: tp("page.settings.disableRouteAutoinstall") },
     { id: "ipsec-flexvpn", key: "flexvpn", label: tp("page.settings.flexvpn") },
@@ -156,7 +155,7 @@ export function SettingsModal({ open, onOpenChange, onSuccess, capabilities, cur
                 <NamedListSelect
                   id="ipsec-log-level"
                   value={draft.log_level}
-                  names={ipsec?.log_levels || []}
+                  names={ipsec.log_levels}
                   onValueChange={(log_level) => update({ log_level })}
                   noneLabel={tc("default")}
                   disabled={loading}
@@ -165,7 +164,7 @@ export function SettingsModal({ open, onOpenChange, onSuccess, capabilities, cur
               <div role="group" aria-labelledby="ipsec-subsystems" className="space-y-2">
                 <p id="ipsec-subsystems" className="text-sm">{tp("page.settings.subsystems")}</p>
                 <div className="grid grid-cols-4 gap-2">
-                  {(ipsec?.log_subsystems || []).map((name) => (
+                  {ipsec.log_subsystems.map((name) => (
                     <div key={name} className="flex items-center gap-1.5">
                       <Checkbox
                         id={`ipsec-subsystem-${name}`}
@@ -215,7 +214,7 @@ export function SettingsModal({ open, onOpenChange, onSuccess, capabilities, cur
                   label={tp("page.settings.radiusTimeout")}
                   value={draft.radius_timeout}
                   onChange={(radius_timeout) => update({ radius_timeout })}
-                  range={IPSEC_RANGES.radiusTimeout}
+                  range={capabilities.ranges.radius_timeout}
                 />
               </div>
             </div>
@@ -229,14 +228,14 @@ export function SettingsModal({ open, onOpenChange, onSuccess, capabilities, cur
                     label={tp("page.settings.attempts")}
                     value={draft.retransmission_attempts}
                     onChange={(retransmission_attempts) => update({ retransmission_attempts })}
-                    range={IPSEC_RANGES.retransmissionAttempts}
+                    range={capabilities.ranges.retransmission_attempts}
                   />
                   <NumberField
                     id="ipsec-retransmission-base"
                     label={tp("page.settings.base")}
                     value={draft.retransmission_base}
                     onChange={(retransmission_base) => update({ retransmission_base })}
-                    range={IPSEC_RANGES.retransmissionBase}
+                    range={capabilities.ranges.retransmission_base}
                     decimal
                   />
                   <NumberField
@@ -244,7 +243,7 @@ export function SettingsModal({ open, onOpenChange, onSuccess, capabilities, cur
                     label={tp("page.settings.timeout")}
                     value={draft.retransmission_timeout}
                     onChange={(retransmission_timeout) => update({ retransmission_timeout })}
-                    range={IPSEC_RANGES.retransmissionTimeout}
+                    range={capabilities.ranges.retransmission_timeout}
                   />
                 </div>
               </div>

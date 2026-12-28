@@ -106,13 +106,17 @@ def test_capabilities_have_no_version_info(builder_cls, version):
 
 
 def test_capability_ranges_match_the_lab_val_help():
-    ndp = NdpProxyBatchBuilder(version="1.5").get_capabilities()["features"]
-    assert ndp["route_refresh"]["range"] == {"min": 10000, "max": 120000}
+    caps = NdpProxyBatchBuilder(version="1.5").get_capabilities()
+    assert caps["ranges"] == {
+        "route_refresh": {"min": 10000, "max": 120000},
+        "interface_timeout": {"min": 500, "max": 120000},
+        "interface_ttl": {"min": 10000, "max": 120000},
+    }
+    ndp = caps["features"]
     assert ndp["route_refresh"]["default"] == 30000
-    assert ndp["interface_timeout"]["range"] == {"min": 500, "max": 120000}
     assert ndp["interface_timeout"]["default"] == 500
-    assert ndp["interface_ttl"]["range"] == {"min": 10000, "max": 120000}
     assert ndp["interface_ttl"]["default"] == 30000
-    sla = SLABatchBuilder(version="1.4").get_capabilities()["features"]
-    assert sla["owamp_server"]["range"] == sla["twamp_server"]["range"] == {"min": 1, "max": 65535}
+    caps = SLABatchBuilder(version="1.4").get_capabilities()
+    assert caps["ranges"] == {"owamp_port": {"min": 1, "max": 65535}, "twamp_port": {"min": 1, "max": 65535}}
+    sla = caps["features"]
     assert (sla["owamp_server"]["default"], sla["twamp_server"]["default"]) == (861, 862)

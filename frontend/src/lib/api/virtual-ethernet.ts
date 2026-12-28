@@ -106,7 +106,7 @@ class VirtualEthernetService implements VlanBatchService {
     if (operations.length === 0) return NO_CHANGES;
     const result = await apiClient.post<VyOSResponse>("/vyos/virtual-ethernet/batch", {
       interface: interfaceName,
-      operations: wireOperations(operations, ":"),
+      operations: wireOperations(operations),
     });
     return throwIfFailed(result);
   }

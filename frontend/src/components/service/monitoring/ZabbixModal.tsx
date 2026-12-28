@@ -13,24 +13,26 @@ import { VrfSelect } from "@/components/ui/vrf-select";
 import { Button } from "@/components/ui/button";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Loader2, Plus, Trash2 } from "lucide-react";
 import {
-  MASKED_SECRET,
   ZabbixConfig,
   ZabbixServerActive,
   ServiceMonitoringCapabilities,
   serviceMonitoringService,
+  withActiveServer,
 } from "@/lib/api/service-monitoring";
 import { caughtMessage } from "@/lib/api-error";
-import { firstRangeProblem, type NumberRange } from "@/lib/validators/number-range";
+import { firstRangeIssue, rangeIssue } from "@/lib/save-issue";
+import { parseWhole } from "@/lib/validators/number-range";
 import { withPendingValue } from "@/lib/multi-value-pending";
-import { ZABBIX_LOG_SIZE_RANGE } from "@/lib/api/service-monitoring-ranges";
-import { PORT_RANGE } from "@/lib/validators/port-multi";
+import { secretMaskProblem, secretText } from "@/lib/save-ops";
 
 interface ZabbixModalProps {
   open: boolean;
@@ -38,13 +40,6 @@ interface ZabbixModalProps {
   original: ZabbixConfig | null;
   caps: ServiceMonitoringCapabilities;
   onSuccess: () => void;
-}
-
-/** The active servers with the typed address (and optional port) appended once; a blank address changes nothing. */
-function withActiveServer(list: ZabbixServerActive[], address: string, port: string): ZabbixServerActive[] {
-  const addr = address.trim();
-  if (!addr || list.some((s) => s.address === addr)) return list;
-  return [...list, { address: addr, port: port.trim() ? parseInt(port, 10) : null }];
 }
 
 export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: ZabbixModalProps) {
@@ -92,20 +87,16 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
 
   const authModes = caps.features.zabbix_agent.auth_modes;
   const debugLevels = caps.features.zabbix_agent.log_debug_levels;
-  const timeoutRange = caps.features.zabbix_agent.timeout;
-  const flushRange = caps.features.zabbix_agent.limits.buffer_flush_interval;
-  const bufferSizeRange = caps.features.zabbix_agent.limits.buffer_size;
+  const defaults = caps.features.zabbix_agent.defaults;
 
-  /** The active-server port typed in the add row, when it is outside the lab range. */
+  /** The active-server port typed in the add row, when it is outside its range. */
   const activePortProblem = () =>
-    firstRangeProblem({ activePort: activePortInput }, { activePort: PORT_RANGE });
-  const rangeError = (field: string, range: NumberRange) =>
-    t("common.fieldRange", { field, min: range.min, max: range.max });
+    rangeIssue("rangeError", activePortInput, caps.ranges.zabbix_server_active_port);
 
   const addActiveServer = () => {
     const bad = activePortProblem();
     if (bad) {
-      setError(rangeError(t("zabbix.activeServerPort"), bad.range));
+      setError(tc("rangeError", { field: t("zabbix.activeServerPort"), ...bad.params }));
       return;
     }
     setError(null);
@@ -123,36 +114,42 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
   };
 
   const handleSubmit = async () => {
+    const secret = secretText(pskSecret);
     const savedServers = withPendingValue(servers, pendingServer);
     // The lab's verify requires at least one server.
     if (savedServers.length === 0) {
       setError(t("common.fieldRequired", { field: t("zabbix.passiveServers") }));
       return;
     }
-    const bad = firstRangeProblem(
+    const bad = firstRangeIssue(
       { port, timeout, bufferFlushInterval, bufferSize, logSize },
       {
-        port: PORT_RANGE,
-        timeout: timeoutRange,
-        bufferFlushInterval: flushRange,
-        bufferSize: bufferSizeRange,
-        logSize: ZABBIX_LOG_SIZE_RANGE,
+        port: caps.ranges.zabbix_port,
+        timeout: caps.ranges.zabbix_timeout,
+        bufferFlushInterval: caps.ranges.zabbix_buffer_flush_interval,
+        bufferSize: caps.ranges.zabbix_buffer_size,
+        logSize: caps.ranges.zabbix_log_size,
       }
     );
     if (bad) {
       const labels = {
-        port: t("common.port"),
-        timeout: t("prometheus.timeout"),
+        port: tc("port"),
+        timeout: t("blackbox.timeoutSeconds"),
         bufferFlushInterval: t("zabbix.flushInterval"),
         bufferSize: t("zabbix.bufferSize"),
         logSize: t("zabbix.logSizeMb"),
       };
-      setError(rangeError(labels[bad.field], bad.range));
+      setError(tc("rangeError", { field: labels[bad.field], ...bad.params }));
       return;
     }
-    const badActive = activeAddrInput.trim() ? activePortProblem() : null;
+    // A port typed with no address belongs to no server, so it is refused rather than dropped.
+    if (activePortInput.trim() && !activeAddrInput.trim()) {
+      setError(t("common.fieldRequired", { field: t("zabbix.address") }));
+      return;
+    }
+    const badActive = activePortProblem();
     if (badActive) {
-      setError(rangeError(t("zabbix.activeServerPort"), badActive.range));
+      setError(tc("rangeError", { field: t("zabbix.activeServerPort"), ...badActive.params }));
       return;
     }
     const id = pskId.trim();
@@ -160,13 +157,13 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
       setError(t("common.fieldRequired", { field: t("zabbix.pskId") }));
       return;
     }
-    if (authMode === "pre-shared-secret" && !pskSecret) {
+    if (authMode === "pre-shared-secret" && !secret) {
       setError(t("common.fieldRequired", { field: t("zabbix.pskSecret") }));
       return;
     }
-    // The mask is never sent, so typing it with no stored secret would set nothing.
-    if (pskSecret === MASKED_SECRET && !original?.authentication?.psk_secret) {
-      setError(t("common.secretIsMask", { field: t("zabbix.pskSecret") }));
+    const mask = secretMaskProblem(original?.authentication?.psk_secret, secret);
+    if (mask) {
+      setError(tc(mask, { field: t("zabbix.pskSecret") }));
       return;
     }
     setSubmitting(true);
@@ -174,25 +171,25 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
     try {
       await serviceMonitoringService.saveZabbix(original, {
         host_name: hostName || null,
-        port: port ? parseInt(port, 10) : null,
+        port: parseWhole(port),
         vrf: vrf || null,
         listen_addresses: withPendingValue(listenAddresses, pendingListen),
         directory: directory || null,
-        timeout: timeout ? parseInt(timeout, 10) : null,
+        timeout: parseWhole(timeout),
         servers: savedServers,
         servers_active: withActiveServer(serversActive, activeAddrInput, activePortInput),
         authentication: {
           mode: authMode || null,
           psk_id: id || null,
-          psk_secret: pskSecret || null,
+          psk_secret: secret || null,
         },
         limits: {
-          buffer_flush_interval: bufferFlushInterval ? parseInt(bufferFlushInterval, 10) : null,
-          buffer_size: bufferSize ? parseInt(bufferSize, 10) : null,
+          buffer_flush_interval: parseWhole(bufferFlushInterval),
+          buffer_size: parseWhole(bufferSize),
         },
         log: {
           debug_level: debugLevel || null,
-          size: logSize ? parseInt(logSize, 10) : null,
+          size: parseWhole(logSize),
           remote_commands: remoteCommands,
         },
       });
@@ -220,18 +217,14 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
                 <Label htmlFor="z-hostname">{t("zabbix.hostName")}</Label>
                 <Input id="z-hostname" value={hostName} onChange={(e) => setHostName(e.target.value)} />
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="z-port">{t("common.port")}</Label>
-                <Input
-                  id="z-port"
-                  type="number"
-                  min={PORT_RANGE.min}
-                  max={PORT_RANGE.max}
-                  placeholder={String(caps.features.zabbix_agent.default_port)}
-                  value={port}
-                  onChange={(e) => setPort(e.target.value)}
-                />
-              </div>
+              <NumberField
+                id="z-port"
+                label={tc("port")}
+                value={port}
+                onChange={setPort}
+                range={caps.ranges.zabbix_port}
+                placeholder={String(caps.features.zabbix_agent.default_port)}
+              />
             </div>
             <div className="space-y-2">
               <Label htmlFor="z-dir">{t("zabbix.directory")}</Label>
@@ -248,27 +241,16 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
           <Separator />
 
           {/* Timeout */}
-          <div className="space-y-2">
-            <Label htmlFor="z-timeout" className="text-sm font-semibold">{t("prometheus.timeout")}</Label>
-            <div className="flex items-center gap-3">
-              <Input
-                id="z-timeout"
-                type="number"
-                placeholder={String(timeoutRange.default)}
-                min={timeoutRange.min}
-                max={timeoutRange.max}
-                value={timeout}
-                onChange={(e) => setTimeout(e.target.value)}
-                className="max-w-[120px]"
-              />
-              <span className="text-sm text-muted-foreground">
-                {t("zabbix.secondsRange", {
-                  min: String(timeoutRange.min),
-                  max: String(timeoutRange.max),
-                })}
-              </span>
-            </div>
-          </div>
+          <NumberField
+            id="z-timeout"
+            label={t("blackbox.timeoutSeconds")}
+            labelClassName="text-sm font-semibold"
+            inputClassName="max-w-[120px]"
+            value={timeout}
+            onChange={setTimeout}
+            range={caps.ranges.zabbix_timeout}
+            placeholder={String(defaults.timeout)}
+          />
 
           <Separator />
 
@@ -310,9 +292,7 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
               <Input
                 aria-label={t("zabbix.portOptional")}
                 placeholder={t("zabbix.portOptional")}
-                type="number"
-                min={PORT_RANGE.min}
-                max={PORT_RANGE.max}
+                inputMode="numeric"
                 value={activePortInput}
                 onChange={(e) => setActivePortInput(e.target.value)}
                 className="w-32"
@@ -367,10 +347,8 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="z-psk-secret">{t("zabbix.pskSecret")}</Label>
-                    <Input
+                    <SecretInput
                       id="z-psk-secret"
-                      type="password"
-                      autoComplete="new-password"
                       value={pskSecret}
                       onChange={(e) => setPskSecret(e.target.value)}
                     />
@@ -386,30 +364,22 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
           <div className="space-y-3">
             <p className="text-sm font-semibold">{t("zabbix.bufferLimits")}</p>
             <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-2">
-                <Label htmlFor="z-flush">{t("zabbix.flushInterval")}</Label>
-                <Input
-                  id="z-flush"
-                  type="number"
-                  min={flushRange.min}
-                  max={flushRange.max}
-                  placeholder={String(flushRange.default)}
-                  value={bufferFlushInterval}
-                  onChange={(e) => setBufferFlushInterval(e.target.value)}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="z-buf-size">{t("zabbix.bufferSize")}</Label>
-                <Input
-                  id="z-buf-size"
-                  type="number"
-                  min={bufferSizeRange.min}
-                  max={bufferSizeRange.max}
-                  placeholder={String(bufferSizeRange.default)}
-                  value={bufferSize}
-                  onChange={(e) => setBufferSize(e.target.value)}
-                />
-              </div>
+              <NumberField
+                id="z-flush"
+                label={t("zabbix.flushInterval")}
+                value={bufferFlushInterval}
+                onChange={setBufferFlushInterval}
+                range={caps.ranges.zabbix_buffer_flush_interval}
+                placeholder={String(defaults.buffer_flush_interval)}
+              />
+              <NumberField
+                id="z-buf-size"
+                label={t("zabbix.bufferSize")}
+                value={bufferSize}
+                onChange={setBufferSize}
+                range={caps.ranges.zabbix_buffer_size}
+                placeholder={String(defaults.buffer_size)}
+              />
             </div>
           </div>
 
@@ -430,17 +400,13 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
                   noneLabel={tc("default")}
                 />
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="z-log-size">{t("zabbix.logSizeMb")}</Label>
-                <Input
-                  id="z-log-size"
-                  type="number"
-                  min={ZABBIX_LOG_SIZE_RANGE.min}
-                  max={ZABBIX_LOG_SIZE_RANGE.max}
-                  value={logSize}
-                  onChange={(e) => setLogSize(e.target.value)}
-                />
-              </div>
+              <NumberField
+                id="z-log-size"
+                label={t("zabbix.logSizeMb")}
+                value={logSize}
+                onChange={setLogSize}
+                range={caps.ranges.zabbix_log_size}
+              />
             </div>
             <div className="flex items-center gap-2">
               <Checkbox

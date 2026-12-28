@@ -15,6 +15,7 @@ bpdu-guard`` / ``root-guard`` / ``disable-learning``) are path methods on
 from typing import Any, Dict, FrozenSet, List, Tuple
 
 from ..base import BaseFeatureMapper
+from .ip_ranges import ADJUST_MSS_RANGE, DAD_TRANSMITS_RANGE
 
 # ``interfaces bridge`` tag syntax on both labs (node.def validate-value regex).
 BRIDGE_NAME_PATTERN = r"br[0-9]+"
@@ -110,6 +111,7 @@ class BridgeInterfaceMapper(BaseFeatureMapper):
     def ranges(self) -> Dict[str, Dict[str, int]]:
         """Numeric bounds from the lab validators (identical on 1.4 and 1.5).
 
+        ``ip_ranges`` bounds the two leaves whose top fails only at apply.
         ``aging`` accepts 0 (no learning, always flood) or 10-1000000: both
         pieces are here. ``member priority`` validates 1-63 although its
         val_help says 0-63; both labs refuse 0 at set. ``member_vlan`` bounds
@@ -122,10 +124,10 @@ class BridgeInterfaceMapper(BaseFeatureMapper):
             "mtu": {"min": 68, "max": 16000},
             "vlan_id": {"min": 2, "max": 4094},
             "description_bytes": {"min": 0, "max": 255},
-            "adjust_mss": {"min": 536, "max": 65535},
+            "adjust_mss": dict(ADJUST_MSS_RANGE),
             "arp_cache_timeout": {"min": 1, "max": 86400},
             "base_reachable_time": {"min": 1, "max": 86400},
-            "dup_addr_detect_transmits": {"min": 0, "max": 4294967295},
+            "dup_addr_detect_transmits": dict(DAD_TRANSMITS_RANGE),
             "dhcp_default_route_distance": {"min": 1, "max": 255},
             "pd_id": {"min": 0, "max": 4294967295},
             "pd_length": {"min": 32, "max": 64},

@@ -136,7 +136,6 @@
     "saved": "代理设置已保存",
     "title": "代理",
     "url": "URL",
-    "passwordMask": "密码不能包含 ***。请清空该字段后输入新密码，或先删除已保存的密码并保存。",
     "urlPortRequired": "代理需要设置 URL 和端口。",
     "credentialsTogether": "用户名和密码需同时设置，或同时清空。"
   },

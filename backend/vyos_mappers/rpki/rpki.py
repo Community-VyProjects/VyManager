@@ -19,6 +19,15 @@ from typing import Any, Dict, FrozenSet, List, Tuple
 
 from ..base import BaseFeatureMapper
 
+# Lab syntax bounds (protocols rpki, identical on 1.4 and 1.5).
+RANGES: Dict[str, Dict[str, int]] = {
+    "expire_interval": {"min": 600, "max": 172800},
+    "polling_period": {"min": 1, "max": 86400},
+    "retry_interval": {"min": 1, "max": 7200},
+    "port": {"min": 1, "max": 65535},
+    "preference": {"min": 1, "max": 255},
+}
+
 
 class RpkiMapper(BaseFeatureMapper):
     """RPKI paths shared by VyOS 1.4 and 1.5."""
@@ -63,6 +72,9 @@ class RpkiMapper(BaseFeatureMapper):
         from .config_parse import parse_config as parse_rpki_config
 
         return parse_rpki_config(self, full_config)
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     # ========================================================================
     # Cache servers

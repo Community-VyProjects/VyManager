@@ -10,7 +10,7 @@ interface DestinationNATModalProps {
   existing?: DestinationNATRule | null;
   /** The number a new rule gets; null when none is free. */
   ruleNumber: number | null;
-  capabilities: NATCapabilities | null;
+  capabilities: NATCapabilities;
   groups: GroupsConfigResponse | null;
   onSuccess: () => void;
   fqdnSupported: boolean;

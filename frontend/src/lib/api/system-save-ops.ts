@@ -16,6 +16,7 @@ import type {
   TacacsServer,
   TaskSchedulerTask,
 } from "./system-settings";
+import { flag, leaf, MASKED_SECRET, multi, rawLeaf, rawText, requiredLeaf, requiredSecretLeaf, secretLeaf, secretText, text } from "../save-ops";
 
 export interface BatchOp {
   op: string;
@@ -89,62 +90,9 @@ export interface TaskValues {
 /** The `item_name` of a global op (every op not under a named entry); the builder ignores it. */
 export const GLOBAL_ITEM = "_";
 
-/** A loaded number or string leaf as form text. */
-export function leafText(value: number | string | null | undefined): string {
-  return value == null ? "" : String(value);
-}
-
-function opOf(op: string, parts: string[]): BatchOp {
-  return parts.length ? { op, value: parts.join(",") } : { op };
-}
-
-/**
- * One single-value leaf: set when it changed to a value, delete when it was cleared. `parts` lead the
- * value of both ops (a rule number, a state); `keepSpaces` sends the text as typed (banners, secrets).
- */
-function leafDiffOps(
-  ops: BatchOp[],
-  before: string,
-  after: string,
-  setOp: string,
-  deleteOp: string,
-  { parts = [], keepSpaces = false }: { parts?: string[]; keepSpaces?: boolean } = {},
-): void {
-  const was = keepSpaces ? before : before.trim();
-  const now = keepSpaces ? after : after.trim();
-  if (now === was) return;
-  if (!now.trim()) {
-    if (was.trim()) ops.push(opOf(deleteOp, parts));
-    return;
-  }
-  ops.push(opOf(setOp, [...parts, now]));
-}
-
-/** A multi-value leaf (trimmed, blanks and repeats dropped): delete each removed entry, add each new one. */
-function listDiffOps(ops: BatchOp[], before: string[], after: string[], addOp: string, deleteOp: string): void {
-  const was = before.map((value) => value.trim());
-  const now = [...new Set(after.map((value) => value.trim()).filter(Boolean))];
-  for (const value of was) if (!now.includes(value)) ops.push({ op: deleteOp, value });
-  for (const value of now) if (!was.includes(value)) ops.push({ op: addOp, value });
-}
-
-/** A flag leaf: set when turned on, delete when turned off. */
-function flagDiffOps(ops: BatchOp[], before: boolean, after: boolean, setOp: string, deleteOp: string): void {
-  if (after && !before) ops.push({ op: setOp });
-  else if (!after && before) ops.push({ op: deleteOp });
-}
-
 function pushUserPassword(ops: BatchOp[], values: LoginUserValues): void {
-  if (!values.password) return;
-  ops.push({
-    op: values.encrypted ? "set_user_encrypted_password" : "set_user_plaintext_password",
-    value: values.password,
-  });
-}
-
-/** Deletes before sets, so a switch between exclusive leaves (interval / crontab-spec, tcp / udp) commits. */
-export function deletesFirst(ops: BatchOp[]): BatchOp[] {
-  return [...ops.filter((o) => o.op.startsWith("delete_")), ...ops.filter((o) => !o.op.startsWith("delete_"))];
+  const op = values.encrypted ? "set_user_encrypted_password" : "set_user_plaintext_password";
+  requiredSecretLeaf(ops, op, secretText(values.password));
 }
 
 /**
@@ -154,21 +102,18 @@ export function deletesFirst(ops: BatchOp[]): BatchOp[] {
  */
 export function generalOps(before: GeneralValues, after: GeneralValues, performanceMulti: boolean): BatchOp[] {
   const ops: BatchOp[] = [];
-  leafDiffOps(ops, before.hostname, after.hostname, "set_hostname", "delete_hostname");
-  leafDiffOps(ops, before.domainName, after.domainName, "set_domain_name", "delete_domain_name");
-  leafDiffOps(ops, before.timeZone, after.timeZone, "set_time_zone", "delete_time_zone");
-  if (after.nameServers.length === 0 && before.nameServers.length > 0) {
-    ops.push({ op: "delete_all_name_servers" });
-  } else {
-    listDiffOps(ops, before.nameServers, after.nameServers, "add_name_server", "delete_name_server");
-  }
-  listDiffOps(ops, before.domainSearch, after.domainSearch, "add_domain_search", "delete_domain_search");
+  leaf(ops, "set_hostname", "delete_hostname", before.hostname, after.hostname);
+  leaf(ops, "set_domain_name", "delete_domain_name", before.domainName, after.domainName);
+  leaf(ops, "set_time_zone", "delete_time_zone", before.timeZone, after.timeZone);
+  multi(ops, "add_name_server", "delete_name_server",
+    before.nameServers, after.nameServers, { clearOp: "delete_all_name_servers" });
+  multi(ops, "add_domain_search", "delete_domain_search", before.domainSearch, after.domainSearch);
   if (after.performance.length === 0) {
     if (before.performance.length > 0) ops.push({ op: "delete_performance" });
   } else if (performanceMulti) {
-    listDiffOps(ops, before.performance, after.performance, "set_performance", "delete_performance_profile");
+    multi(ops, "set_performance", "delete_performance_profile", before.performance, after.performance);
   } else {
-    leafDiffOps(ops, before.performance[0] ?? "", after.performance[0], "set_performance", "delete_performance");
+    leaf(ops, "set_performance", "delete_performance", before.performance[0], after.performance[0]);
   }
   return ops;
 }
@@ -176,9 +121,6 @@ export function generalOps(before: GeneralValues, after: GeneralValues, performa
 // ----------------------------------------------------------------------------
 // Advanced and IP settings cards: values as the form holds them ("" = unset) and the ops of an edit
 // ----------------------------------------------------------------------------
-
-/** A stored secret as GET /config returns it (proxy password, archive URL password); never sent as a value. */
-export const SECRET_MASK = "***";
 
 /**
  * An archive URL as GET /config shows it: the user part (up to the last `@`) has its password
@@ -192,7 +134,7 @@ export function maskArchiveLocation(url: string): string {
   if (at < 0) return url;
   const userinfo = rest.slice(0, at);
   const colon = userinfo.indexOf(":");
-  const user = colon < 0 ? SECRET_MASK : `${userinfo.slice(0, colon)}:${SECRET_MASK}`;
+  const user = colon < 0 ? MASKED_SECRET : `${userinfo.slice(0, colon)}:${MASKED_SECRET}`;
   return `${url.slice(0, sep)}://${user}@${rest.slice(at + 1)}`;
 }
 
@@ -299,30 +241,30 @@ export interface Ipv6Values {
 }
 
 export function configManagementValues(config: SystemConfig): ConfigManagementValues {
-  return { commitRevisions: leafText(config.config_management.commit_revisions) };
+  return { commitRevisions: text(config.config_management.commit_revisions) };
 }
 
 export function configManagementOps(before: ConfigManagementValues, after: ConfigManagementValues): BatchOp[] {
   const ops: BatchOp[] = [];
-  leafDiffOps(ops, before.commitRevisions, after.commitRevisions, "set_commit_revisions", "delete_commit_revisions");
+  leaf(ops, "set_commit_revisions", "delete_commit_revisions", before.commitRevisions, after.commitRevisions);
   return ops;
 }
 
 export function systemOptionValues(config: SystemConfig): SystemOptionValues {
   const o = config.options;
   return {
-    keyboardLayout: leafText(o?.keyboard_layout),
-    timeFormat: leafText(o?.time_format),
-    ctrlAltDelete: leafText(o?.ctrl_alt_delete),
+    keyboardLayout: text(o?.keyboard_layout),
+    timeFormat: text(o?.time_format),
+    ctrlAltDelete: text(o?.ctrl_alt_delete),
     startupBeep: o?.startup_beep ?? false,
     disableUsbAutosuspend: o?.disable_usb_autosuspend ?? false,
     rebootOnPanic: o?.reboot_on_panic ?? false,
     rootPartitionAutoResize: o?.root_partition_auto_resize ?? false,
-    rebootOnUpgradeFailure: leafText(o?.reboot_on_upgrade_failure),
-    httpSourceAddress: leafText(o?.http_client?.source_address),
-    httpSourceInterface: leafText(o?.http_client?.source_interface),
-    sshSourceAddress: leafText(o?.ssh_client?.source_address),
-    sshSourceInterface: leafText(o?.ssh_client?.source_interface),
+    rebootOnUpgradeFailure: text(o?.reboot_on_upgrade_failure),
+    httpSourceAddress: text(o?.http_client?.source_address),
+    httpSourceInterface: text(o?.http_client?.source_interface),
+    sshSourceAddress: text(o?.ssh_client?.source_address),
+    sshSourceInterface: text(o?.ssh_client?.source_interface),
     consolePowersave: config.console_powersave,
     accelerationQat: config.acceleration?.qat ?? false,
   };
@@ -330,20 +272,27 @@ export function systemOptionValues(config: SystemConfig): SystemOptionValues {
 
 export function systemOptionOps(before: SystemOptionValues, after: SystemOptionValues): BatchOp[] {
   const ops: BatchOp[] = [];
-  leafDiffOps(ops, before.keyboardLayout, after.keyboardLayout, "set_option_keyboard_layout", "delete_option_keyboard_layout");
-  leafDiffOps(ops, before.timeFormat, after.timeFormat, "set_option_time_format", "delete_option_time_format");
-  leafDiffOps(ops, before.ctrlAltDelete, after.ctrlAltDelete, "set_option_ctrl_alt_delete", "delete_option_ctrl_alt_delete");
-  flagDiffOps(ops, before.startupBeep, after.startupBeep, "set_option_startup_beep", "delete_option_startup_beep");
-  flagDiffOps(ops, before.disableUsbAutosuspend, after.disableUsbAutosuspend, "set_option_disable_usb_autosuspend", "delete_option_disable_usb_autosuspend");
-  flagDiffOps(ops, before.rebootOnPanic, after.rebootOnPanic, "set_option_reboot_on_panic", "delete_option_reboot_on_panic");
-  flagDiffOps(ops, before.rootPartitionAutoResize, after.rootPartitionAutoResize, "set_option_root_partition_auto_resize", "delete_option_root_partition_auto_resize");
-  leafDiffOps(ops, before.rebootOnUpgradeFailure, after.rebootOnUpgradeFailure, "set_option_reboot_on_upgrade_failure", "delete_option_reboot_on_upgrade_failure");
-  leafDiffOps(ops, before.httpSourceAddress, after.httpSourceAddress, "set_option_http_client_source_address", "delete_option_http_client_source_address");
-  leafDiffOps(ops, before.httpSourceInterface, after.httpSourceInterface, "set_option_http_client_source_interface", "delete_option_http_client_source_interface");
-  leafDiffOps(ops, before.sshSourceAddress, after.sshSourceAddress, "set_option_ssh_client_source_address", "delete_option_ssh_client_source_address");
-  leafDiffOps(ops, before.sshSourceInterface, after.sshSourceInterface, "set_option_ssh_client_source_interface", "delete_option_ssh_client_source_interface");
-  flagDiffOps(ops, before.consolePowersave, after.consolePowersave, "set_console_powersave", "delete_console_powersave");
-  flagDiffOps(ops, before.accelerationQat, after.accelerationQat, "set_acceleration_qat", "delete_acceleration_qat");
+  leaf(ops, "set_option_keyboard_layout", "delete_option_keyboard_layout", before.keyboardLayout, after.keyboardLayout);
+  leaf(ops, "set_option_time_format", "delete_option_time_format", before.timeFormat, after.timeFormat);
+  leaf(ops, "set_option_ctrl_alt_delete", "delete_option_ctrl_alt_delete", before.ctrlAltDelete, after.ctrlAltDelete);
+  flag(ops, "set_option_startup_beep", "delete_option_startup_beep", before.startupBeep, after.startupBeep);
+  flag(ops, "set_option_disable_usb_autosuspend", "delete_option_disable_usb_autosuspend",
+    before.disableUsbAutosuspend, after.disableUsbAutosuspend);
+  flag(ops, "set_option_reboot_on_panic", "delete_option_reboot_on_panic", before.rebootOnPanic, after.rebootOnPanic);
+  flag(ops, "set_option_root_partition_auto_resize", "delete_option_root_partition_auto_resize",
+    before.rootPartitionAutoResize, after.rootPartitionAutoResize);
+  leaf(ops, "set_option_reboot_on_upgrade_failure", "delete_option_reboot_on_upgrade_failure",
+    before.rebootOnUpgradeFailure, after.rebootOnUpgradeFailure);
+  leaf(ops, "set_option_http_client_source_address", "delete_option_http_client_source_address",
+    before.httpSourceAddress, after.httpSourceAddress);
+  leaf(ops, "set_option_http_client_source_interface", "delete_option_http_client_source_interface",
+    before.httpSourceInterface, after.httpSourceInterface);
+  leaf(ops, "set_option_ssh_client_source_address", "delete_option_ssh_client_source_address",
+    before.sshSourceAddress, after.sshSourceAddress);
+  leaf(ops, "set_option_ssh_client_source_interface", "delete_option_ssh_client_source_interface",
+    before.sshSourceInterface, after.sshSourceInterface);
+  flag(ops, "set_console_powersave", "delete_console_powersave", before.consolePowersave, after.consolePowersave);
+  flag(ops, "set_acceleration_qat", "delete_acceleration_qat", before.accelerationQat, after.accelerationQat);
   return ops;
 }
 
@@ -355,72 +304,82 @@ export function kernelValues(config: SystemConfig): KernelValues {
     disableMitigations: k?.disable_mitigations ?? false,
     disablePowerSaving: k?.disable_power_saving ?? false,
     debugWireguard: k?.debug_wireguard ?? false,
-    amdPstateDriver: leafText(k?.amd_pstate_driver),
+    amdPstateDriver: text(k?.amd_pstate_driver),
     disableHpet: k?.disable_hpet ?? false,
     disableMce: k?.disable_mce ?? false,
     disableSoftlockup: k?.disable_softlockup ?? false,
     disableNmiWatchdog: k?.cpu?.disable_nmi_watchdog ?? false,
-    isolateCpus: leafText(k?.cpu?.isolate_cpus),
-    nohzFull: leafText(k?.cpu?.nohz_full),
-    rcuNoCbs: leafText(k?.cpu?.rcu_no_cbs),
-    defaultHugepageSize: leafText(k?.memory?.default_hugepage_size),
+    isolateCpus: text(k?.cpu?.isolate_cpus),
+    nohzFull: text(k?.cpu?.nohz_full),
+    rcuNoCbs: text(k?.cpu?.rcu_no_cbs),
+    defaultHugepageSize: text(k?.memory?.default_hugepage_size),
     disableNumaBalancing: k?.memory?.disable_numa_balancing ?? false,
-    maxMapCount: leafText(limits?.max_map_count),
-    shmmax: leafText(limits?.shmmax),
+    maxMapCount: text(limits?.max_map_count),
+    shmmax: text(limits?.shmmax),
   };
 }
 
 export function kernelOps(before: KernelValues, after: KernelValues): BatchOp[] {
   const ops: BatchOp[] = [];
-  flagDiffOps(ops, before.quiet, after.quiet, "set_option_kernel_quiet", "delete_option_kernel_quiet");
-  flagDiffOps(ops, before.disableMitigations, after.disableMitigations, "set_option_kernel_disable_mitigations", "delete_option_kernel_disable_mitigations");
-  flagDiffOps(ops, before.disablePowerSaving, after.disablePowerSaving, "set_option_kernel_disable_power_saving", "delete_option_kernel_disable_power_saving");
-  flagDiffOps(ops, before.debugWireguard, after.debugWireguard, "set_option_kernel_debug_wireguard", "delete_option_kernel_debug_wireguard");
-  leafDiffOps(ops, before.amdPstateDriver, after.amdPstateDriver, "set_option_kernel_amd_pstate_driver", "delete_option_kernel_amd_pstate_driver");
-  flagDiffOps(ops, before.disableHpet, after.disableHpet, "set_option_kernel_disable_hpet", "delete_option_kernel_disable_hpet");
-  flagDiffOps(ops, before.disableMce, after.disableMce, "set_option_kernel_disable_mce", "delete_option_kernel_disable_mce");
-  flagDiffOps(ops, before.disableSoftlockup, after.disableSoftlockup, "set_option_kernel_disable_softlockup", "delete_option_kernel_disable_softlockup");
-  flagDiffOps(ops, before.disableNmiWatchdog, after.disableNmiWatchdog, "set_option_kernel_cpu_disable_nmi_watchdog", "delete_option_kernel_cpu_disable_nmi_watchdog");
-  leafDiffOps(ops, before.isolateCpus, after.isolateCpus, "set_option_kernel_cpu_isolate", "delete_option_kernel_cpu_isolate");
-  leafDiffOps(ops, before.nohzFull, after.nohzFull, "set_option_kernel_cpu_nohz_full", "delete_option_kernel_cpu_nohz_full");
-  leafDiffOps(ops, before.rcuNoCbs, after.rcuNoCbs, "set_option_kernel_cpu_rcu_no_cbs", "delete_option_kernel_cpu_rcu_no_cbs");
-  leafDiffOps(ops, before.defaultHugepageSize, after.defaultHugepageSize, "set_option_kernel_memory_default_hugepage_size", "delete_option_kernel_memory_default_hugepage_size");
-  flagDiffOps(ops, before.disableNumaBalancing, after.disableNumaBalancing, "set_option_kernel_memory_disable_numa_balancing", "delete_option_kernel_memory_disable_numa_balancing");
-  leafDiffOps(ops, before.maxMapCount, after.maxMapCount, "set_option_resource_limits_max_map_count", "delete_option_resource_limits_max_map_count");
-  leafDiffOps(ops, before.shmmax, after.shmmax, "set_option_resource_limits_shmmax", "delete_option_resource_limits_shmmax");
+  flag(ops, "set_option_kernel_quiet", "delete_option_kernel_quiet", before.quiet, after.quiet);
+  flag(ops, "set_option_kernel_disable_mitigations", "delete_option_kernel_disable_mitigations",
+    before.disableMitigations, after.disableMitigations);
+  flag(ops, "set_option_kernel_disable_power_saving", "delete_option_kernel_disable_power_saving",
+    before.disablePowerSaving, after.disablePowerSaving);
+  flag(ops, "set_option_kernel_debug_wireguard", "delete_option_kernel_debug_wireguard",
+    before.debugWireguard, after.debugWireguard);
+  leaf(ops, "set_option_kernel_amd_pstate_driver", "delete_option_kernel_amd_pstate_driver",
+    before.amdPstateDriver, after.amdPstateDriver);
+  flag(ops, "set_option_kernel_disable_hpet", "delete_option_kernel_disable_hpet", before.disableHpet, after.disableHpet);
+  flag(ops, "set_option_kernel_disable_mce", "delete_option_kernel_disable_mce", before.disableMce, after.disableMce);
+  flag(ops, "set_option_kernel_disable_softlockup", "delete_option_kernel_disable_softlockup",
+    before.disableSoftlockup, after.disableSoftlockup);
+  flag(ops, "set_option_kernel_cpu_disable_nmi_watchdog", "delete_option_kernel_cpu_disable_nmi_watchdog",
+    before.disableNmiWatchdog, after.disableNmiWatchdog);
+  leaf(ops, "set_option_kernel_cpu_isolate", "delete_option_kernel_cpu_isolate", before.isolateCpus, after.isolateCpus);
+  leaf(ops, "set_option_kernel_cpu_nohz_full", "delete_option_kernel_cpu_nohz_full", before.nohzFull, after.nohzFull);
+  leaf(ops, "set_option_kernel_cpu_rcu_no_cbs", "delete_option_kernel_cpu_rcu_no_cbs", before.rcuNoCbs, after.rcuNoCbs);
+  leaf(ops, "set_option_kernel_memory_default_hugepage_size", "delete_option_kernel_memory_default_hugepage_size",
+    before.defaultHugepageSize, after.defaultHugepageSize);
+  flag(ops, "set_option_kernel_memory_disable_numa_balancing", "delete_option_kernel_memory_disable_numa_balancing",
+    before.disableNumaBalancing, after.disableNumaBalancing);
+  leaf(ops, "set_option_resource_limits_max_map_count", "delete_option_resource_limits_max_map_count",
+    before.maxMapCount, after.maxMapCount);
+  leaf(ops, "set_option_resource_limits_shmmax", "delete_option_resource_limits_shmmax", before.shmmax, after.shmmax);
   return ops;
 }
 
 export function watchdogValues(config: SystemConfig): WatchdogValues {
   const w = config.watchdog;
   return {
-    timeout: leafText(w?.timeout),
-    rebootTimeout: leafText(w?.reboot_timeout),
-    shutdownTimeout: leafText(w?.shutdown_timeout),
-    module: leafText(w?.module),
+    timeout: text(w?.timeout),
+    rebootTimeout: text(w?.reboot_timeout),
+    shutdownTimeout: text(w?.shutdown_timeout),
+    module: text(w?.module),
   };
 }
 
 export function watchdogOps(before: WatchdogValues, after: WatchdogValues): BatchOp[] {
   const ops: BatchOp[] = [];
-  leafDiffOps(ops, before.timeout, after.timeout, "set_watchdog_timeout", "delete_watchdog_timeout");
-  leafDiffOps(ops, before.rebootTimeout, after.rebootTimeout, "set_watchdog_reboot_timeout", "delete_watchdog_reboot_timeout");
-  leafDiffOps(ops, before.shutdownTimeout, after.shutdownTimeout, "set_watchdog_shutdown_timeout", "delete_watchdog_shutdown_timeout");
-  leafDiffOps(ops, before.module, after.module, "set_watchdog_module", "delete_watchdog_module");
+  leaf(ops, "set_watchdog_timeout", "delete_watchdog_timeout", before.timeout, after.timeout);
+  leaf(ops, "set_watchdog_reboot_timeout", "delete_watchdog_reboot_timeout", before.rebootTimeout, after.rebootTimeout);
+  leaf(ops, "set_watchdog_shutdown_timeout", "delete_watchdog_shutdown_timeout",
+    before.shutdownTimeout, after.shutdownTimeout);
+  leaf(ops, "set_watchdog_module", "delete_watchdog_module", before.module, after.module);
   return ops;
 }
 
 export function wirelessOps(before: string, after: string): BatchOp[] {
   const ops: BatchOp[] = [];
-  leafDiffOps(ops, before, after, "set_wireless_country_code", "delete_wireless_country_code");
+  leaf(ops, "set_wireless_country_code", "delete_wireless_country_code", before, after);
   return ops;
 }
 
 export function frrValues(config: SystemConfig): FrrValues {
   const f = config.frr;
   return {
-    profile: leafText(f?.profile),
-    descriptors: leafText(f?.descriptors),
+    profile: text(f?.profile),
+    descriptors: text(f?.descriptors),
     bmp: f?.bmp ?? false,
     irdp: f?.irdp ?? false,
     snmp: f?.snmp ?? [],
@@ -429,16 +388,16 @@ export function frrValues(config: SystemConfig): FrrValues {
 
 export function frrOps(before: FrrValues, after: FrrValues): BatchOp[] {
   const ops: BatchOp[] = [];
-  leafDiffOps(ops, before.profile, after.profile, "set_frr_profile", "delete_frr_profile");
-  leafDiffOps(ops, before.descriptors, after.descriptors, "set_frr_descriptors", "delete_frr_descriptors");
-  flagDiffOps(ops, before.bmp, after.bmp, "set_frr_bmp", "delete_frr_bmp");
-  flagDiffOps(ops, before.irdp, after.irdp, "set_frr_irdp", "delete_frr_irdp");
-  listDiffOps(ops, before.snmp, after.snmp, "set_frr_snmp_daemon", "delete_frr_snmp_daemon");
+  leaf(ops, "set_frr_profile", "delete_frr_profile", before.profile, after.profile);
+  leaf(ops, "set_frr_descriptors", "delete_frr_descriptors", before.descriptors, after.descriptors);
+  flag(ops, "set_frr_bmp", "delete_frr_bmp", before.bmp, after.bmp);
+  flag(ops, "set_frr_irdp", "delete_frr_irdp", before.irdp, after.irdp);
+  multi(ops, "set_frr_snmp_daemon", "delete_frr_snmp_daemon", before.snmp, after.snmp);
   return ops;
 }
 
 export function lcdValues(config: SystemConfig): LcdValues {
-  return { model: leafText(config.lcd?.model), device: leafText(config.lcd?.device) };
+  return { model: text(config.lcd?.model), device: text(config.lcd?.device) };
 }
 
 /** Clearing both leaves deletes ``system lcd`` itself, so no empty node stays behind. */
@@ -447,47 +406,48 @@ export function lcdOps(before: LcdValues, after: LcdValues): BatchOp[] {
     return [{ op: "delete_lcd" }];
   }
   const ops: BatchOp[] = [];
-  leafDiffOps(ops, before.model, after.model, "set_lcd_model", "delete_lcd_model");
-  leafDiffOps(ops, before.device, after.device, "set_lcd_device", "delete_lcd_device");
+  leaf(ops, "set_lcd_model", "delete_lcd_model", before.model, after.model);
+  leaf(ops, "set_lcd_device", "delete_lcd_device", before.device, after.device);
   return ops;
 }
 
 export function logsValues(config: SystemConfig): LogsValues {
   return {
-    atopMaxSize: leafText(config.logs?.atop?.max_size),
-    atopRotate: leafText(config.logs?.atop?.rotate_count),
-    messagesMaxSize: leafText(config.logs?.messages?.max_size),
-    messagesRotate: leafText(config.logs?.messages?.rotate_count),
+    atopMaxSize: text(config.logs?.atop?.max_size),
+    atopRotate: text(config.logs?.atop?.rotate_count),
+    messagesMaxSize: text(config.logs?.messages?.max_size),
+    messagesRotate: text(config.logs?.messages?.rotate_count),
   };
 }
 
 export function logsOps(before: LogsValues, after: LogsValues): BatchOp[] {
   const ops: BatchOp[] = [];
-  leafDiffOps(ops, before.atopMaxSize, after.atopMaxSize, "set_logrotate_atop_max_size", "delete_logrotate_atop_max_size");
-  leafDiffOps(ops, before.atopRotate, after.atopRotate, "set_logrotate_atop_rotate", "delete_logrotate_atop_rotate");
-  leafDiffOps(ops, before.messagesMaxSize, after.messagesMaxSize, "set_logrotate_messages_max_size", "delete_logrotate_messages_max_size");
-  leafDiffOps(ops, before.messagesRotate, after.messagesRotate, "set_logrotate_messages_rotate", "delete_logrotate_messages_rotate");
+  leaf(ops, "set_logrotate_atop_max_size", "delete_logrotate_atop_max_size", before.atopMaxSize, after.atopMaxSize);
+  leaf(ops, "set_logrotate_atop_rotate", "delete_logrotate_atop_rotate", before.atopRotate, after.atopRotate);
+  leaf(ops, "set_logrotate_messages_max_size", "delete_logrotate_messages_max_size",
+    before.messagesMaxSize, after.messagesMaxSize);
+  leaf(ops, "set_logrotate_messages_rotate", "delete_logrotate_messages_rotate", before.messagesRotate, after.messagesRotate);
   return ops;
 }
 
 export function updateCheckValues(config: SystemConfig): UpdateCheckValues {
-  return { url: leafText(config.update_check?.url), autoCheck: config.update_check?.auto_check ?? false };
+  return { url: text(config.update_check?.url), autoCheck: config.update_check?.auto_check ?? false };
 }
 
 export function updateCheckOps(before: UpdateCheckValues, after: UpdateCheckValues): BatchOp[] {
   const ops: BatchOp[] = [];
-  flagDiffOps(ops, before.autoCheck, after.autoCheck, "set_update_check_auto_check", "delete_update_check_auto_check");
-  leafDiffOps(ops, before.url, after.url, "set_update_check_url", "delete_update_check_url");
+  flag(ops, "set_update_check_auto_check", "delete_update_check_auto_check", before.autoCheck, after.autoCheck);
+  leaf(ops, "set_update_check_url", "delete_update_check_url", before.url, after.url);
   return ops;
 }
 
 export function proxyValues(config: SystemConfig): ProxyValues {
   const p = config.proxy;
   return {
-    url: leafText(p?.url),
-    port: leafText(p?.port),
-    username: leafText(p?.username),
-    password: leafText(p?.password),
+    url: text(p?.url),
+    port: text(p?.port),
+    username: text(p?.username),
+    password: rawText(p?.password),
   };
 }
 
@@ -498,46 +458,47 @@ export function proxyOps(before: ProxyValues, after: ProxyValues): BatchOp[] {
     return [{ op: "delete_proxy" }];
   }
   const ops: BatchOp[] = [];
-  leafDiffOps(ops, before.url, after.url, "set_proxy_url", "delete_proxy_url");
-  leafDiffOps(ops, before.port, after.port, "set_proxy_port", "delete_proxy_port");
-  leafDiffOps(ops, before.username, after.username, "set_proxy_username", "delete_proxy_username");
-  if (after.password !== SECRET_MASK) {
-    leafDiffOps(ops, before.password, after.password, "set_proxy_password", "delete_proxy_password", { keepSpaces: true });
-  }
+  leaf(ops, "set_proxy_url", "delete_proxy_url", before.url, after.url);
+  leaf(ops, "set_proxy_port", "delete_proxy_port", before.port, after.port);
+  leaf(ops, "set_proxy_username", "delete_proxy_username", before.username, after.username);
+  secretLeaf(ops, "set_proxy_password", "delete_proxy_password", before.password, secretText(after.password));
   return ops;
 }
 
 export function ipValues(config: SystemConfig): IpValues {
   const ip = config.ip;
   return {
-    arpTableSize: leafText(ip?.arp_ndp_table_size),
+    arpTableSize: text(ip?.arp_ndp_table_size),
     disableForwarding: ip?.disable_forwarding ?? false,
     multipathIgnoreUnreachable: ip?.multipath_ignore_unreachable ?? false,
     multipathLayer4Hashing: ip?.multipath_layer4_hashing ?? false,
     nhtNoResolveViaDefault: ip?.nht_no_resolve_via_default ?? false,
-    tcpMssBase: leafText(ip?.tcp_mss_base),
-    tcpMssFloor: leafText(ip?.tcp_mss_floor),
-    tcpMssProbing: leafText(ip?.tcp_mss_probing),
+    tcpMssBase: text(ip?.tcp_mss_base),
+    tcpMssFloor: text(ip?.tcp_mss_floor),
+    tcpMssProbing: text(ip?.tcp_mss_probing),
   };
 }
 
 export function ipOps(before: IpValues, after: IpValues): BatchOp[] {
   const ops: BatchOp[] = [];
-  leafDiffOps(ops, before.arpTableSize, after.arpTableSize, "set_ip_arp_table_size", "delete_ip_arp_table_size");
-  flagDiffOps(ops, before.disableForwarding, after.disableForwarding, "set_ip_disable_forwarding", "delete_ip_disable_forwarding");
-  flagDiffOps(ops, before.multipathIgnoreUnreachable, after.multipathIgnoreUnreachable, "set_ip_multipath_ignore_unreachable", "delete_ip_multipath_ignore_unreachable");
-  flagDiffOps(ops, before.multipathLayer4Hashing, after.multipathLayer4Hashing, "set_ip_multipath_layer4_hashing", "delete_ip_multipath_layer4_hashing");
-  flagDiffOps(ops, before.nhtNoResolveViaDefault, after.nhtNoResolveViaDefault, "set_ip_nht_no_resolve_via_default", "delete_ip_nht_no_resolve_via_default");
-  leafDiffOps(ops, before.tcpMssBase, after.tcpMssBase, "set_ip_tcp_mss_base", "delete_ip_tcp_mss_base");
-  leafDiffOps(ops, before.tcpMssFloor, after.tcpMssFloor, "set_ip_tcp_mss_floor", "delete_ip_tcp_mss_floor");
-  leafDiffOps(ops, before.tcpMssProbing, after.tcpMssProbing, "set_ip_tcp_mss_probing", "delete_ip_tcp_mss_probing");
+  leaf(ops, "set_ip_arp_table_size", "delete_ip_arp_table_size", before.arpTableSize, after.arpTableSize);
+  flag(ops, "set_ip_disable_forwarding", "delete_ip_disable_forwarding", before.disableForwarding, after.disableForwarding);
+  flag(ops, "set_ip_multipath_ignore_unreachable", "delete_ip_multipath_ignore_unreachable",
+    before.multipathIgnoreUnreachable, after.multipathIgnoreUnreachable);
+  flag(ops, "set_ip_multipath_layer4_hashing", "delete_ip_multipath_layer4_hashing",
+    before.multipathLayer4Hashing, after.multipathLayer4Hashing);
+  flag(ops, "set_ip_nht_no_resolve_via_default", "delete_ip_nht_no_resolve_via_default",
+    before.nhtNoResolveViaDefault, after.nhtNoResolveViaDefault);
+  leaf(ops, "set_ip_tcp_mss_base", "delete_ip_tcp_mss_base", before.tcpMssBase, after.tcpMssBase);
+  leaf(ops, "set_ip_tcp_mss_floor", "delete_ip_tcp_mss_floor", before.tcpMssFloor, after.tcpMssFloor);
+  leaf(ops, "set_ip_tcp_mss_probing", "delete_ip_tcp_mss_probing", before.tcpMssProbing, after.tcpMssProbing);
   return ops;
 }
 
 export function ipv6Values(config: SystemConfig): Ipv6Values {
   const ip = config.ipv6;
   return {
-    neighborTableSize: leafText(ip?.neighbor_table_size),
+    neighborTableSize: text(ip?.neighbor_table_size),
     disableForwarding: ip?.disable_forwarding ?? false,
     multipathLayer4Hashing: ip?.multipath_layer4_hashing ?? false,
     nhtNoResolveViaDefault: ip?.nht_no_resolve_via_default ?? false,
@@ -547,64 +508,68 @@ export function ipv6Values(config: SystemConfig): Ipv6Values {
 
 export function ipv6Ops(before: Ipv6Values, after: Ipv6Values): BatchOp[] {
   const ops: BatchOp[] = [];
-  leafDiffOps(ops, before.neighborTableSize, after.neighborTableSize, "set_ipv6_neighbor_table_size", "delete_ipv6_neighbor_table_size");
-  flagDiffOps(ops, before.disableForwarding, after.disableForwarding, "set_ipv6_disable_forwarding", "delete_ipv6_disable_forwarding");
-  flagDiffOps(ops, before.multipathLayer4Hashing, after.multipathLayer4Hashing, "set_ipv6_multipath_layer4_hashing", "delete_ipv6_multipath_layer4_hashing");
-  flagDiffOps(ops, before.nhtNoResolveViaDefault, after.nhtNoResolveViaDefault, "set_ipv6_nht_no_resolve_via_default", "delete_ipv6_nht_no_resolve_via_default");
-  flagDiffOps(ops, before.strictDad, after.strictDad, "set_ipv6_strict_dad", "delete_ipv6_strict_dad");
+  leaf(ops, "set_ipv6_neighbor_table_size", "delete_ipv6_neighbor_table_size",
+    before.neighborTableSize, after.neighborTableSize);
+  flag(ops, "set_ipv6_disable_forwarding", "delete_ipv6_disable_forwarding",
+    before.disableForwarding, after.disableForwarding);
+  flag(ops, "set_ipv6_multipath_layer4_hashing", "delete_ipv6_multipath_layer4_hashing",
+    before.multipathLayer4Hashing, after.multipathLayer4Hashing);
+  flag(ops, "set_ipv6_nht_no_resolve_via_default", "delete_ipv6_nht_no_resolve_via_default",
+    before.nhtNoResolveViaDefault, after.nhtNoResolveViaDefault);
+  flag(ops, "set_ipv6_strict_dad", "delete_ipv6_strict_dad", before.strictDad, after.strictDad);
   return ops;
 }
 
 export function loginSettingsValues(config: SystemConfig): LoginSettingsValues {
   return {
-    timeout: leafText(config.login.timeout),
-    maxSessions: leafText(config.max_login_session),
-    preBanner: config.login.banners.pre_login ?? "",
-    postBanner: config.login.banners.post_login ?? "",
+    timeout: text(config.login.timeout),
+    maxSessions: text(config.max_login_session),
+    preBanner: rawText(config.login.banners.pre_login),
+    postBanner: rawText(config.login.banners.post_login),
   };
 }
 
 /** Banners are sent as typed (spaces kept); a cleared field deletes its leaf. */
 export function loginSettingsOps(before: LoginSettingsValues, after: LoginSettingsValues): BatchOp[] {
   const ops: BatchOp[] = [];
-  leafDiffOps(ops, before.timeout, after.timeout, "set_login_timeout", "delete_login_timeout");
-  leafDiffOps(ops, before.maxSessions, after.maxSessions, "set_max_login_session", "delete_max_login_session");
-  leafDiffOps(ops, before.preBanner, after.preBanner, "set_pre_login_banner", "delete_pre_login_banner", { keepSpaces: true });
-  leafDiffOps(ops, before.postBanner, after.postBanner, "set_post_login_banner", "delete_post_login_banner", { keepSpaces: true });
+  leaf(ops, "set_login_timeout", "delete_login_timeout", before.timeout, after.timeout);
+  leaf(ops, "set_max_login_session", "delete_max_login_session", before.maxSessions, after.maxSessions);
+  rawLeaf(ops, "set_pre_login_banner", "delete_pre_login_banner", before.preBanner, after.preBanner);
+  rawLeaf(ops, "set_post_login_banner", "delete_post_login_banner", before.postBanner, after.postBanner);
   return ops;
 }
 
 export function radiusGlobalValues(radius: RadiusConfig | null): RadiusGlobalValues {
   return {
-    securityMode: leafText(radius?.security_mode),
+    securityMode: text(radius?.security_mode),
     sourceAddresses: radius?.source_addresses ?? [],
-    vrf: leafText(radius?.vrf),
+    vrf: text(radius?.vrf),
   };
 }
 
 export function radiusGlobalOps(before: RadiusGlobalValues, after: RadiusGlobalValues): BatchOp[] {
   const ops: BatchOp[] = [];
-  leafDiffOps(ops, before.securityMode, after.securityMode, "set_radius_security_mode", "delete_radius_security_mode");
-  listDiffOps(ops, before.sourceAddresses, after.sourceAddresses, "set_radius_source_address", "delete_radius_source_address");
-  leafDiffOps(ops, before.vrf, after.vrf, "set_radius_vrf", "delete_radius_vrf");
+  leaf(ops, "set_radius_security_mode", "delete_radius_security_mode", before.securityMode, after.securityMode);
+  multi(ops, "set_radius_source_address", "delete_radius_source_address", before.sourceAddresses, after.sourceAddresses);
+  leaf(ops, "set_radius_vrf", "delete_radius_vrf", before.vrf, after.vrf);
   return ops;
 }
 
 export function tacacsGlobalValues(tacacs: TacacsConfig | null): TacacsGlobalValues {
   return {
-    securityMode: leafText(tacacs?.security_mode),
-    sourceAddress: leafText(tacacs?.source_address),
-    timeout: leafText(tacacs?.timeout),
-    vrf: leafText(tacacs?.vrf),
+    securityMode: text(tacacs?.security_mode),
+    sourceAddress: text(tacacs?.source_address),
+    timeout: text(tacacs?.timeout),
+    vrf: text(tacacs?.vrf),
   };
 }
 
 export function tacacsGlobalOps(before: TacacsGlobalValues, after: TacacsGlobalValues): BatchOp[] {
   const ops: BatchOp[] = [];
-  leafDiffOps(ops, before.securityMode, after.securityMode, "set_tacacs_security_mode", "delete_tacacs_security_mode");
-  leafDiffOps(ops, before.sourceAddress, after.sourceAddress, "set_tacacs_source_address", "delete_tacacs_source_address");
-  leafDiffOps(ops, before.timeout, after.timeout, "set_tacacs_timeout", "delete_tacacs_timeout");
-  leafDiffOps(ops, before.vrf, after.vrf, "set_tacacs_vrf", "delete_tacacs_vrf");
+  leaf(ops, "set_tacacs_security_mode", "delete_tacacs_security_mode", before.securityMode, after.securityMode);
+  leaf(ops, "set_tacacs_source_address", "delete_tacacs_source_address", before.sourceAddress, after.sourceAddress);
+  leaf(ops, "set_tacacs_timeout", "delete_tacacs_timeout", before.timeout, after.timeout);
+  leaf(ops, "set_tacacs_vrf", "delete_tacacs_vrf", before.vrf, after.vrf);
   return ops;
 }
 
@@ -623,7 +588,7 @@ export function userCreateOps(values: LoginUserValues): BatchOp[] {
 /** Sets only what changed; a blank password keeps the stored one. */
 export function userUpdateOps(user: LoginUser, values: LoginUserValues): BatchOp[] {
   const ops: BatchOp[] = [];
-  leafDiffOps(ops, user.full_name ?? "", values.fullName, "set_user_full_name", "delete_user_full_name");
+  leaf(ops, "set_user_full_name", "delete_user_full_name", user.full_name, values.fullName);
   pushUserPassword(ops, values);
   return ops;
 }
@@ -638,9 +603,7 @@ export function sshKeyAddOps(keyName: string, keyType: string, keyData: string):
 /** Edit of a stored key: the type when it changed, the key body only when a new one is given. */
 export function sshKeyUpdateOps(key: LoginSshKey, keyType: string, keyData: string): BatchOp[] {
   const ops: BatchOp[] = [];
-  if (keyType && keyType !== (key.key_type ?? "")) {
-    ops.push({ op: "set_user_public_key_type", value: `${key.key_name},${keyType}` });
-  }
+  requiredLeaf(ops, "set_user_public_key_type", key.key_type, keyType, key.key_name);
   if (keyData.trim()) ops.push({ op: "set_user_public_key", value: `${key.key_name},${keyData.trim()}` });
   return ops;
 }
@@ -648,7 +611,7 @@ export function sshKeyUpdateOps(key: LoginSshKey, keyType: string, keyData: stri
 /** Operator group (1.5): create (before null) or edit its allow list. */
 export function operatorGroupOps(before: string[] | null, after: string[]): BatchOp[] {
   const ops: BatchOp[] = [];
-  listDiffOps(ops, before ?? [], after, "set_operator_group_allow", "delete_operator_group_allow");
+  multi(ops, "set_operator_group_allow", "delete_operator_group_allow", before ?? [], after);
   return ops;
 }
 
@@ -658,8 +621,8 @@ export function operatorGroupOps(before: string[] | null, after: string[]): Batc
  */
 export function staticHostOps(before: StaticHostValues | null, after: StaticHostValues): BatchOp[] {
   const ops: BatchOp[] = [];
-  listDiffOps(ops, before?.inet ?? [], after.inet, "set_static_host", "delete_static_host_inet");
-  listDiffOps(ops, before?.aliases ?? [], after.aliases, "add_static_host_alias", "delete_static_host_alias");
+  multi(ops, "set_static_host", "delete_static_host_inet", before?.inet ?? [], after.inet);
+  multi(ops, "add_static_host_alias", "delete_static_host_alias", before?.aliases ?? [], after.aliases);
   return ops;
 }
 
@@ -667,11 +630,11 @@ export function staticHostOps(before: StaticHostValues | null, after: StaticHost
 export function radiusServerOps(before: RadiusServer | null, after: AuthServerValues): BatchOp[] {
   const ops: BatchOp[] = [];
   if (!before) ops.push({ op: "set_radius_server" });
-  if (after.key) ops.push({ op: "set_radius_server_key", value: after.key });
-  leafDiffOps(ops, leafText(before?.port), after.port, "set_radius_server_port", "delete_radius_server_port");
-  leafDiffOps(ops, leafText(before?.priority), after.priority, "set_radius_server_priority", "delete_radius_server_priority");
-  leafDiffOps(ops, leafText(before?.timeout), after.timeout, "set_radius_server_timeout", "delete_radius_server_timeout");
-  flagDiffOps(ops, before?.disable ?? false, after.disable, "set_radius_server_disable", "delete_radius_server_disable");
+  requiredSecretLeaf(ops, "set_radius_server_key", secretText(after.key));
+  leaf(ops, "set_radius_server_port", "delete_radius_server_port", before?.port, after.port);
+  leaf(ops, "set_radius_server_priority", "delete_radius_server_priority", before?.priority, after.priority);
+  leaf(ops, "set_radius_server_timeout", "delete_radius_server_timeout", before?.timeout, after.timeout);
+  flag(ops, "set_radius_server_disable", "delete_radius_server_disable", before?.disable ?? false, after.disable);
   return ops;
 }
 
@@ -679,9 +642,9 @@ export function radiusServerOps(before: RadiusServer | null, after: AuthServerVa
 export function tacacsServerOps(before: TacacsServer | null, after: AuthServerValues): BatchOp[] {
   const ops: BatchOp[] = [];
   if (!before) ops.push({ op: "set_tacacs_server" });
-  if (after.key) ops.push({ op: "set_tacacs_server_key", value: after.key });
-  leafDiffOps(ops, leafText(before?.port), after.port, "set_tacacs_server_port", "delete_tacacs_server_port");
-  flagDiffOps(ops, before?.disable ?? false, after.disable, "set_tacacs_server_disable", "delete_tacacs_server_disable");
+  requiredSecretLeaf(ops, "set_tacacs_server_key", secretText(after.key));
+  leaf(ops, "set_tacacs_server_port", "delete_tacacs_server_port", before?.port, after.port);
+  flag(ops, "set_tacacs_server_disable", "delete_tacacs_server_disable", before?.disable ?? false, after.disable);
   return ops;
 }
 
@@ -689,16 +652,12 @@ export function tacacsServerOps(before: TacacsServer | null, after: AuthServerVa
 export function taskOps(before: TaskSchedulerTask | null, after: TaskValues): BatchOp[] {
   const ops: BatchOp[] = [];
   if (!before) ops.push({ op: "set_task_scheduler_task" });
-  leafDiffOps(ops, leafText(before?.crontab_spec), after.crontabSpec, "set_task_crontab_spec", "delete_task_crontab_spec");
-  leafDiffOps(ops, leafText(before?.interval), after.interval, "set_task_interval", "delete_task_interval");
-  leafDiffOps(ops, leafText(before?.executable_path), after.executablePath, "set_task_executable_path", "delete_task_executable_path");
-  leafDiffOps(
-    ops,
-    leafText(before?.executable_arguments),
-    after.executableArguments,
-    "set_task_executable_arguments",
-    "delete_task_executable_arguments",
-  );
+  leaf(ops, "set_task_crontab_spec", "delete_task_crontab_spec", before?.crontab_spec, after.crontabSpec);
+  leaf(ops, "set_task_interval", "delete_task_interval", before?.interval, after.interval);
+  leaf(ops, "set_task_executable_path", "delete_task_executable_path",
+    before?.executable_path, after.executablePath);
+  leaf(ops, "set_task_executable_arguments", "delete_task_executable_arguments",
+    before?.executable_arguments, after.executableArguments);
   return ops;
 }
 
@@ -720,7 +679,7 @@ export interface SyslogSettingsValues {
 export function syslogSettingsValues(config: SystemConfig): SyslogSettingsValues {
   return {
     preserveFqdn: config.syslog.preserve_fqdn,
-    markerInterval: leafText(config.syslog_marker?.interval),
+    markerInterval: text(config.syslog_marker?.interval),
     markerDisabled: config.syslog_marker?.disabled ?? false,
   };
 }
@@ -728,10 +687,10 @@ export function syslogSettingsValues(config: SystemConfig): SyslogSettingsValues
 /** The marker disable flag is sent only where the device has its node. */
 export function syslogSettingsOps(before: SyslogSettingsValues, after: SyslogSettingsValues, markerDisableNode: boolean): BatchOp[] {
   const ops: BatchOp[] = [];
-  flagDiffOps(ops, before.preserveFqdn, after.preserveFqdn, "set_syslog_preserve_fqdn", "delete_syslog_preserve_fqdn");
-  leafDiffOps(ops, before.markerInterval, after.markerInterval, "set_syslog_marker_interval", "delete_syslog_marker_interval");
+  flag(ops, "set_syslog_preserve_fqdn", "delete_syslog_preserve_fqdn", before.preserveFqdn, after.preserveFqdn);
+  leaf(ops, "set_syslog_marker_interval", "delete_syslog_marker_interval", before.markerInterval, after.markerInterval);
   if (markerDisableNode) {
-    flagDiffOps(ops, before.markerDisabled, after.markerDisabled, "set_syslog_marker_disable", "delete_syslog_marker_disable");
+    flag(ops, "set_syslog_marker_disable", "delete_syslog_marker_disable", before.markerDisabled, after.markerDisabled);
   }
   return ops;
 }
@@ -769,7 +728,7 @@ export function syslogTargetValues(kind: SyslogTargetKind, config: SystemConfig,
     return {
       name,
       facilities: host.facilities,
-      port: leafText(host.port),
+      port: text(host.port),
       includeTimezone: host.format_include_timezone,
       octetCounted: host.format_octet_counted,
     };
@@ -791,24 +750,14 @@ export function syslogTargetOps(kind: SyslogTargetKind, before: SyslogTargetValu
   const kept = new Set(after.facilities.map((entry) => entry.facility));
   const ops: BatchOp[] = [...loaded.keys()].filter((facility) => !kept.has(facility)).map((facility) => ({ op: deleteOp, value: facility }));
   for (const entry of after.facilities) {
-    if (loaded.get(entry.facility) !== entry.level) ops.push({ op: setOp, value: `${entry.facility},${entry.level}` });
+    requiredLeaf(ops, setOp, loaded.get(entry.facility), entry.level, entry.facility);
   }
   if (kind === "remote") {
-    leafDiffOps(ops, before?.port ?? "", after.port, "set_syslog_remote_port", "delete_syslog_remote_port");
-    flagDiffOps(
-      ops,
-      before?.includeTimezone ?? false,
-      after.includeTimezone,
-      "set_syslog_remote_format_include_timezone",
-      "delete_syslog_remote_format_include_timezone",
-    );
-    flagDiffOps(
-      ops,
-      before?.octetCounted ?? false,
-      after.octetCounted,
-      "set_syslog_remote_format_octet_counted",
-      "delete_syslog_remote_format_octet_counted",
-    );
+    leaf(ops, "set_syslog_remote_port", "delete_syslog_remote_port", before?.port, after.port);
+    flag(ops, "set_syslog_remote_format_include_timezone", "delete_syslog_remote_format_include_timezone",
+      before?.includeTimezone ?? false, after.includeTimezone);
+    flag(ops, "set_syslog_remote_format_octet_counted", "delete_syslog_remote_format_octet_counted",
+      before?.octetCounted ?? false, after.octetCounted);
   }
   return ops;
 }
@@ -831,19 +780,20 @@ export interface ConntrackSizesValues {
 export function conntrackSizesValues(config: SystemConfig): ConntrackSizesValues {
   const ct = config.conntrack;
   return {
-    tableSize: leafText(ct.table_size),
-    hashSize: leafText(ct.hash_size),
-    expectTableSize: leafText(ct.expect_table_size),
+    tableSize: text(ct.table_size),
+    hashSize: text(ct.hash_size),
+    expectTableSize: text(ct.expect_table_size),
     flowAccounting: ct.flow_accounting,
   };
 }
 
 export function conntrackSizesOps(before: ConntrackSizesValues, after: ConntrackSizesValues): BatchOp[] {
   const ops: BatchOp[] = [];
-  leafDiffOps(ops, before.tableSize, after.tableSize, "set_conntrack_table_size", "delete_conntrack_table_size");
-  leafDiffOps(ops, before.hashSize, after.hashSize, "set_conntrack_hash_size", "delete_conntrack_hash_size");
-  leafDiffOps(ops, before.expectTableSize, after.expectTableSize, "set_conntrack_expect_table_size", "delete_conntrack_expect_table_size");
-  flagDiffOps(ops, before.flowAccounting, after.flowAccounting, "set_conntrack_flow_accounting", "delete_conntrack_flow_accounting");
+  leaf(ops, "set_conntrack_table_size", "delete_conntrack_table_size", before.tableSize, after.tableSize);
+  leaf(ops, "set_conntrack_hash_size", "delete_conntrack_hash_size", before.hashSize, after.hashSize);
+  leaf(ops, "set_conntrack_expect_table_size", "delete_conntrack_expect_table_size",
+    before.expectTableSize, after.expectTableSize);
+  flag(ops, "set_conntrack_flow_accounting", "delete_conntrack_flow_accounting", before.flowAccounting, after.flowAccounting);
   return ops;
 }
 
@@ -857,17 +807,17 @@ export interface ConntrackTcpValues {
 export function conntrackTcpValues(config: SystemConfig): ConntrackTcpValues {
   const ct = config.conntrack;
   return {
-    tcpLoose: leafText(ct.tcp_loose),
-    tcpHalfOpen: leafText(ct.tcp_half_open_connections),
-    tcpMaxRetrans: leafText(ct.tcp_max_retrans),
+    tcpLoose: text(ct.tcp_loose),
+    tcpHalfOpen: text(ct.tcp_half_open_connections),
+    tcpMaxRetrans: text(ct.tcp_max_retrans),
   };
 }
 
 export function conntrackTcpOps(before: ConntrackTcpValues, after: ConntrackTcpValues): BatchOp[] {
   const ops: BatchOp[] = [];
-  leafDiffOps(ops, before.tcpLoose, after.tcpLoose, "set_conntrack_tcp_loose", "delete_conntrack_tcp_loose");
-  leafDiffOps(ops, before.tcpHalfOpen, after.tcpHalfOpen, "set_conntrack_tcp_half_open", "delete_conntrack_tcp_half_open");
-  leafDiffOps(ops, before.tcpMaxRetrans, after.tcpMaxRetrans, "set_conntrack_tcp_max_retrans", "delete_conntrack_tcp_max_retrans");
+  leaf(ops, "set_conntrack_tcp_loose", "delete_conntrack_tcp_loose", before.tcpLoose, after.tcpLoose);
+  leaf(ops, "set_conntrack_tcp_half_open", "delete_conntrack_tcp_half_open", before.tcpHalfOpen, after.tcpHalfOpen);
+  leaf(ops, "set_conntrack_tcp_max_retrans", "delete_conntrack_tcp_max_retrans", before.tcpMaxRetrans, after.tcpMaxRetrans);
   return ops;
 }
 
@@ -879,14 +829,14 @@ export interface ConntrackLogValues {
 
 export function conntrackLogValues(config: SystemConfig): ConntrackLogValues {
   const log = config.conntrack_log;
-  return { level: leafText(log?.level), queueSize: leafText(log?.queue_size), timestamp: log?.timestamp ?? false };
+  return { level: text(log?.level), queueSize: text(log?.queue_size), timestamp: log?.timestamp ?? false };
 }
 
 export function conntrackLogOps(before: ConntrackLogValues, after: ConntrackLogValues): BatchOp[] {
   const ops: BatchOp[] = [];
-  leafDiffOps(ops, before.level, after.level, "set_conntrack_log_level", "delete_conntrack_log_level");
-  leafDiffOps(ops, before.queueSize, after.queueSize, "set_conntrack_log_queue_size", "delete_conntrack_log_queue_size");
-  flagDiffOps(ops, before.timestamp, after.timestamp, "set_conntrack_log_timestamp", "delete_conntrack_log_timestamp");
+  leaf(ops, "set_conntrack_log_level", "delete_conntrack_log_level", before.level, after.level);
+  leaf(ops, "set_conntrack_log_queue_size", "delete_conntrack_log_queue_size", before.queueSize, after.queueSize);
+  flag(ops, "set_conntrack_log_timestamp", "delete_conntrack_log_timestamp", before.timestamp, after.timestamp);
   return ops;
 }
 
@@ -901,14 +851,14 @@ export interface ConntrackTimeoutsValues {
 /** A loaded state map (`close_wait`) by CLI state (`close-wait`), as form text. */
 function statesByCliName(loaded: object | null | undefined, states: string[]): Record<string, string> {
   const values = (loaded ?? {}) as Record<string, number | null>;
-  return Object.fromEntries(states.map((state) => [state, leafText(values[state.replace(/-/g, "_")])]));
+  return Object.fromEntries(states.map((state) => [state, text(values[state.replace(/-/g, "_")])]));
 }
 
 export function conntrackTimeoutsValues(config: SystemConfig, tcpStates: string[], udpStates: string[]): ConntrackTimeoutsValues {
   const loaded = config.conntrack_global_timeouts;
   return {
-    icmp: leafText(loaded?.icmp),
-    other: leafText(loaded?.other),
+    icmp: text(loaded?.icmp),
+    other: text(loaded?.other),
     tcp: statesByCliName(loaded?.tcp, tcpStates),
     udp: statesByCliName(loaded?.udp, udpStates),
   };
@@ -916,13 +866,13 @@ export function conntrackTimeoutsValues(config: SystemConfig, tcpStates: string[
 
 export function conntrackTimeoutsOps(before: ConntrackTimeoutsValues, after: ConntrackTimeoutsValues): BatchOp[] {
   const ops: BatchOp[] = [];
-  leafDiffOps(ops, before.icmp, after.icmp, "set_conntrack_timeout_icmp", "delete_conntrack_timeout_icmp");
-  leafDiffOps(ops, before.other, after.other, "set_conntrack_timeout_other", "delete_conntrack_timeout_other");
+  leaf(ops, "set_conntrack_timeout_icmp", "delete_conntrack_timeout_icmp", before.icmp, after.icmp);
+  leaf(ops, "set_conntrack_timeout_other", "delete_conntrack_timeout_other", before.other, after.other);
   for (const [state, value] of Object.entries(after.tcp)) {
-    leafDiffOps(ops, before.tcp[state] ?? "", value, "set_conntrack_timeout_tcp", "delete_conntrack_timeout_tcp", { parts: [state] });
+    leaf(ops, "set_conntrack_timeout_tcp", "delete_conntrack_timeout_tcp", before.tcp[state], value, state);
   }
   for (const [state, value] of Object.entries(after.udp)) {
-    leafDiffOps(ops, before.udp[state] ?? "", value, "set_conntrack_timeout_udp", "delete_conntrack_timeout_udp", { parts: [state] });
+    leaf(ops, "set_conntrack_timeout_udp", "delete_conntrack_timeout_udp", before.udp[state], value, state);
   }
   return ops;
 }
@@ -964,13 +914,13 @@ export function conntrackRuleValues(
   return {
     family: rule?.ip_version ?? family,
     rule: String(rule?.rule_id ?? number),
-    description: leafText(rule?.description),
-    protocol: rule && "protocol" in rule ? leafText(rule.protocol) : "",
-    sourceAddress: leafText(rule?.source_address),
-    sourcePort: leafText(rule?.source_port),
-    destinationAddress: leafText(rule?.destination_address),
-    destinationPort: leafText(rule?.destination_port),
-    inboundInterface: leafText(rule?.inbound_interface),
+    description: text(rule?.description),
+    protocol: rule && "protocol" in rule ? text(rule.protocol) : "",
+    sourceAddress: text(rule?.source_address),
+    sourcePort: text(rule?.source_port),
+    destinationAddress: text(rule?.destination_address),
+    destinationPort: text(rule?.destination_port),
+    inboundInterface: text(rule?.inbound_interface),
     timeoutProtocol,
     states,
   };
@@ -1021,8 +971,8 @@ export function conntrackRuleOps(kind: ConntrackRuleKind, before: ConntrackRuleV
   const rule = (before?.rule ?? after.rule).trim();
   const ops: BatchOp[] = [];
   if (!before) ops.push({ op: table.rule[0], value: rule });
-  for (const [leaf, pair] of Object.entries(table.leaves) as [ConntrackRuleLeaf, [string, string] | null][]) {
-    if (pair) leafDiffOps(ops, before?.[leaf] ?? "", after[leaf], pair[0], pair[1], { parts: [rule] });
+  for (const [field, pair] of Object.entries(table.leaves) as [ConntrackRuleLeaf, [string, string] | null][]) {
+    if (pair) leaf(ops, pair[0], pair[1], before?.[field], after[field], rule);
   }
   if (kind === "timeout") {
     const [setOp, deleteOp] =
@@ -1036,7 +986,7 @@ export function conntrackRuleOps(kind: ConntrackRuleKind, before: ConntrackRuleV
     }
     const loaded = switched ? {} : (before?.states ?? {});
     for (const state of new Set([...Object.keys(loaded), ...Object.keys(after.states)])) {
-      leafDiffOps(ops, loaded[state] ?? "", after.states[state] ?? "", setOp, deleteOp, { parts: [rule, state] });
+      leaf(ops, setOp, deleteOp, loaded[state], after.states[state], [rule, state]);
     }
   }
   return ops;
@@ -1057,14 +1007,15 @@ export interface FlowAccountingValues {
 
 export function flowAccountingValues(config: SystemConfig): FlowAccountingValues {
   const fa = config.flow_accounting;
-  return { interfaces: fa?.interfaces ?? [], enableEgress: fa?.enable_egress ?? false, vrf: leafText(fa?.vrf) };
+  return { interfaces: fa?.interfaces ?? [], enableEgress: fa?.enable_egress ?? false, vrf: text(fa?.vrf) };
 }
 
 export function flowAccountingOps(before: FlowAccountingValues, after: FlowAccountingValues): BatchOp[] {
   const ops: BatchOp[] = [];
-  listDiffOps(ops, before.interfaces, after.interfaces, "set_flow_accounting_interface", "delete_flow_accounting_interface");
-  flagDiffOps(ops, before.enableEgress, after.enableEgress, "set_flow_accounting_enable_egress", "delete_flow_accounting_enable_egress");
-  leafDiffOps(ops, before.vrf, after.vrf, "set_flow_accounting_vrf", "delete_flow_accounting_vrf");
+  multi(ops, "set_flow_accounting_interface", "delete_flow_accounting_interface", before.interfaces, after.interfaces);
+  flag(ops, "set_flow_accounting_enable_egress", "delete_flow_accounting_enable_egress",
+    before.enableEgress, after.enableEgress);
+  leaf(ops, "set_flow_accounting_vrf", "delete_flow_accounting_vrf", before.vrf, after.vrf);
   return ops;
 }
 
@@ -1083,13 +1034,13 @@ export interface NetflowValues {
 export function netflowValues(config: SystemConfig): NetflowValues {
   const nf = config.flow_accounting?.netflow;
   return {
-    version: leafText(nf?.version),
-    engineId: leafText(nf?.engine_id),
-    maxFlows: leafText(nf?.max_flows),
-    samplingRate: leafText(nf?.sampling_rate),
-    sourceAddress: leafText(nf?.source_address),
-    activeTimeout: leafText(nf?.active_timeout),
-    inactiveTimeout: leafText(nf?.inactive_timeout),
+    version: text(nf?.version),
+    engineId: text(nf?.engine_id),
+    maxFlows: text(nf?.max_flows),
+    samplingRate: text(nf?.sampling_rate),
+    sourceAddress: text(nf?.source_address),
+    activeTimeout: text(nf?.active_timeout),
+    inactiveTimeout: text(nf?.inactive_timeout),
   };
 }
 
@@ -1106,42 +1057,24 @@ export interface NetflowNodes {
 /** Version-only leaves are sent only where the device has their node. */
 export function netflowOps(before: NetflowValues, after: NetflowValues, nodes: NetflowNodes): BatchOp[] {
   const ops: BatchOp[] = [];
-  leafDiffOps(ops, before.version, after.version, "set_flow_accounting_netflow_version", "delete_flow_accounting_netflow_version");
-  leafDiffOps(ops, before.engineId, after.engineId, "set_flow_accounting_netflow_engine_id", "delete_flow_accounting_netflow_engine_id");
-  leafDiffOps(ops, before.maxFlows, after.maxFlows, "set_flow_accounting_netflow_max_flows", "delete_flow_accounting_netflow_max_flows");
-  leafDiffOps(
-    ops,
-    before.samplingRate,
-    after.samplingRate,
-    "set_flow_accounting_netflow_sampling_rate",
-    "delete_flow_accounting_netflow_sampling_rate",
-  );
+  leaf(ops, "set_flow_accounting_netflow_version", "delete_flow_accounting_netflow_version", before.version, after.version);
+  leaf(ops, "set_flow_accounting_netflow_engine_id", "delete_flow_accounting_netflow_engine_id",
+    before.engineId, after.engineId);
+  leaf(ops, "set_flow_accounting_netflow_max_flows", "delete_flow_accounting_netflow_max_flows",
+    before.maxFlows, after.maxFlows);
+  leaf(ops, "set_flow_accounting_netflow_sampling_rate", "delete_flow_accounting_netflow_sampling_rate",
+    before.samplingRate, after.samplingRate);
   if (nodes.sourceAddress) {
-    leafDiffOps(
-      ops,
-      before.sourceAddress,
-      after.sourceAddress,
-      "set_flow_accounting_netflow_source_address",
-      "delete_flow_accounting_netflow_source_address",
-    );
+    leaf(ops, "set_flow_accounting_netflow_source_address", "delete_flow_accounting_netflow_source_address",
+      before.sourceAddress, after.sourceAddress);
   }
   if (nodes.activeTimeout) {
-    leafDiffOps(
-      ops,
-      before.activeTimeout,
-      after.activeTimeout,
-      "set_flow_accounting_netflow_active_timeout",
-      "delete_flow_accounting_netflow_active_timeout",
-    );
+    leaf(ops, "set_flow_accounting_netflow_active_timeout", "delete_flow_accounting_netflow_active_timeout",
+      before.activeTimeout, after.activeTimeout);
   }
   if (nodes.inactiveTimeout) {
-    leafDiffOps(
-      ops,
-      before.inactiveTimeout,
-      after.inactiveTimeout,
-      "set_flow_accounting_netflow_inactive_timeout",
-      "delete_flow_accounting_netflow_inactive_timeout",
-    );
+    leaf(ops, "set_flow_accounting_netflow_inactive_timeout", "delete_flow_accounting_netflow_inactive_timeout",
+      before.inactiveTimeout, after.inactiveTimeout);
   }
   return ops;
 }
@@ -1158,9 +1091,9 @@ export interface CollectorValues {
 export function collectorValues(server: NetflowServer | SflowServer | null): CollectorValues {
   return {
     server: server?.server ?? "",
-    port: leafText(server?.port),
-    sourceAddress: server && "source_address" in server ? leafText(server.source_address) : "",
-    sourceInterface: server && "source_interface" in server ? leafText(server.source_interface) : "",
+    port: text(server?.port),
+    sourceAddress: server && "source_address" in server ? text(server.source_address) : "",
+    sourceInterface: server && "source_interface" in server ? text(server.source_interface) : "",
   };
 }
 
@@ -1176,24 +1109,15 @@ export interface NetflowServerNodes {
 export function netflowServerOps(before: CollectorValues | null, after: CollectorValues, serverNodes: NetflowServerNodes): BatchOp[] {
   const ops: BatchOp[] = [];
   if (!before) ops.push({ op: "set_flow_accounting_netflow_server" });
-  leafDiffOps(ops, before?.port ?? "", after.port, "set_flow_accounting_netflow_server_port", "delete_flow_accounting_netflow_server_port");
+  leaf(ops, "set_flow_accounting_netflow_server_port", "delete_flow_accounting_netflow_server_port",
+    before?.port, after.port);
   if (serverNodes.sourceAddress) {
-    leafDiffOps(
-      ops,
-      before?.sourceAddress ?? "",
-      after.sourceAddress,
-      "set_flow_accounting_netflow_server_source_address",
-      "delete_flow_accounting_netflow_server_source_address",
-    );
+    leaf(ops, "set_flow_accounting_netflow_server_source_address", "delete_flow_accounting_netflow_server_source_address",
+      before?.sourceAddress, after.sourceAddress);
   }
   if (serverNodes.sourceInterface) {
-    leafDiffOps(
-      ops,
-      before?.sourceInterface ?? "",
-      after.sourceInterface,
-      "set_flow_accounting_netflow_server_source_interface",
-      "delete_flow_accounting_netflow_server_source_interface",
-    );
+    leaf(ops, "set_flow_accounting_netflow_server_source_interface", "delete_flow_accounting_netflow_server_source_interface",
+      before?.sourceInterface, after.sourceInterface);
   }
   return ops;
 }
@@ -1207,7 +1131,7 @@ export type NetflowServerRemoval = "server" | "netflow" | "flowAccounting";
  */
 export function flowAccountingSetupOps(interfaces: string[], collector: CollectorValues | null, serverNodes: NetflowServerNodes): BatchOp[] {
   const ops: BatchOp[] = [];
-  listDiffOps(ops, [], interfaces, "set_flow_accounting_interface", "delete_flow_accounting_interface");
+  multi(ops, "set_flow_accounting_interface", "delete_flow_accounting_interface", [], interfaces);
   if (collector) ops.push(...netflowServerOps(null, collector, serverNodes));
   return ops;
 }
@@ -1233,32 +1157,23 @@ export interface FlowAccountingSflowValues {
 
 export function flowAccountingSflowValues(config: SystemConfig): FlowAccountingSflowValues {
   const sf = config.flow_accounting?.sflow;
-  return { agentAddress: leafText(sf?.agent_address), samplingRate: leafText(sf?.sampling_rate) };
+  return { agentAddress: text(sf?.agent_address), samplingRate: text(sf?.sampling_rate) };
 }
 
 export function flowAccountingSflowOps(before: FlowAccountingSflowValues, after: FlowAccountingSflowValues): BatchOp[] {
   const ops: BatchOp[] = [];
-  leafDiffOps(
-    ops,
-    before.agentAddress,
-    after.agentAddress,
-    "set_flow_accounting_sflow_agent_address",
-    "delete_flow_accounting_sflow_agent_address",
-  );
-  leafDiffOps(
-    ops,
-    before.samplingRate,
-    after.samplingRate,
-    "set_flow_accounting_sflow_sampling_rate",
-    "delete_flow_accounting_sflow_sampling_rate",
-  );
+  leaf(ops, "set_flow_accounting_sflow_agent_address", "delete_flow_accounting_sflow_agent_address",
+    before.agentAddress, after.agentAddress);
+  leaf(ops, "set_flow_accounting_sflow_sampling_rate", "delete_flow_accounting_sflow_sampling_rate",
+    before.samplingRate, after.samplingRate);
   return ops;
 }
 
 export function flowAccountingSflowServerOps(before: CollectorValues | null, after: CollectorValues): BatchOp[] {
   const ops: BatchOp[] = [];
   if (!before) ops.push({ op: "set_flow_accounting_sflow_server" });
-  leafDiffOps(ops, before?.port ?? "", after.port, "set_flow_accounting_sflow_server_port", "delete_flow_accounting_sflow_server_port");
+  leaf(ops, "set_flow_accounting_sflow_server_port", "delete_flow_accounting_sflow_server_port",
+    before?.port, after.port);
   return ops;
 }
 
@@ -1283,44 +1198,45 @@ export interface SflowValues {
 export function sflowValues(config: SystemConfig): SflowValues {
   const sf = config.sflow;
   return {
-    agentAddress: leafText(sf?.agent_address),
-    agentInterface: leafText(sf?.agent_interface),
-    dropMonitorLimit: leafText(sf?.drop_monitor_limit),
+    agentAddress: text(sf?.agent_address),
+    agentInterface: text(sf?.agent_interface),
+    dropMonitorLimit: text(sf?.drop_monitor_limit),
     enableEgress: sf?.enable_egress ?? false,
     interfaces: sf?.interfaces ?? [],
-    polling: leafText(sf?.polling),
-    samplingRate: leafText(sf?.sampling_rate),
-    vrf: leafText(sf?.vrf),
+    polling: text(sf?.polling),
+    samplingRate: text(sf?.sampling_rate),
+    vrf: text(sf?.vrf),
   };
 }
 
 /** The 1.5 enable-egress flag is sent only where the device has its node. */
 export function sflowOps(before: SflowValues, after: SflowValues, enableEgressNode: boolean): BatchOp[] {
   const ops: BatchOp[] = [];
-  listDiffOps(ops, before.interfaces, after.interfaces, "set_sflow_interface", "delete_sflow_interface");
-  leafDiffOps(ops, before.agentAddress, after.agentAddress, "set_sflow_agent_address", "delete_sflow_agent_address");
-  leafDiffOps(ops, before.agentInterface, after.agentInterface, "set_sflow_agent_interface", "delete_sflow_agent_interface");
-  leafDiffOps(ops, before.dropMonitorLimit, after.dropMonitorLimit, "set_sflow_drop_monitor_limit", "delete_sflow_drop_monitor_limit");
+  multi(ops, "set_sflow_interface", "delete_sflow_interface", before.interfaces, after.interfaces);
+  leaf(ops, "set_sflow_agent_address", "delete_sflow_agent_address", before.agentAddress, after.agentAddress);
+  leaf(ops, "set_sflow_agent_interface", "delete_sflow_agent_interface", before.agentInterface, after.agentInterface);
+  leaf(ops, "set_sflow_drop_monitor_limit", "delete_sflow_drop_monitor_limit",
+    before.dropMonitorLimit, after.dropMonitorLimit);
   if (enableEgressNode) {
-    flagDiffOps(ops, before.enableEgress, after.enableEgress, "set_sflow_enable_egress", "delete_sflow_enable_egress");
+    flag(ops, "set_sflow_enable_egress", "delete_sflow_enable_egress", before.enableEgress, after.enableEgress);
   }
-  leafDiffOps(ops, before.polling, after.polling, "set_sflow_polling", "delete_sflow_polling");
-  leafDiffOps(ops, before.samplingRate, after.samplingRate, "set_sflow_sampling_rate", "delete_sflow_sampling_rate");
-  leafDiffOps(ops, before.vrf, after.vrf, "set_sflow_vrf", "delete_sflow_vrf");
+  leaf(ops, "set_sflow_polling", "delete_sflow_polling", before.polling, after.polling);
+  leaf(ops, "set_sflow_sampling_rate", "delete_sflow_sampling_rate", before.samplingRate, after.samplingRate);
+  leaf(ops, "set_sflow_vrf", "delete_sflow_vrf", before.vrf, after.vrf);
   return ops;
 }
 
 export function sflowServerOps(before: CollectorValues | null, after: CollectorValues): BatchOp[] {
   const ops: BatchOp[] = [];
   if (!before) ops.push({ op: "set_sflow_server" });
-  leafDiffOps(ops, before?.port ?? "", after.port, "set_sflow_server_port", "delete_sflow_server_port");
+  leaf(ops, "set_sflow_server_port", "delete_sflow_server_port", before?.port, after.port);
   return ops;
 }
 
 /** New `system sflow`: its interfaces and first collector in one commit (it needs both, lab). */
 export function sflowSetupOps(interfaces: string[], collector: CollectorValues): BatchOp[] {
   const ops: BatchOp[] = [];
-  listDiffOps(ops, [], interfaces, "set_sflow_interface", "delete_sflow_interface");
+  multi(ops, "set_sflow_interface", "delete_sflow_interface", [], interfaces);
   ops.push(...sflowServerOps(null, collector));
   return ops;
 }

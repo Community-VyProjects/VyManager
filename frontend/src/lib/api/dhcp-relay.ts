@@ -36,14 +36,18 @@ interface FeatureFlag {
   description: string;
 }
 
-/** A numeric leaf: the lab `numeric --range` bounds and the value the lab uses when unset. */
+/** A numeric leaf and the value the lab uses when unset. */
 export interface DHCPRelayNumericFeature extends FeatureFlag {
-  range: NumberRange;
   default: number;
 }
 
+export type DHCPRelayRangeKey = "hop_count" | "max_size";
+
+export type DHCPRelayRanges = Record<DHCPRelayRangeKey, NumberRange>;
+
 export interface DHCPRelayCapabilities {
   version: string;
+  ranges: DHCPRelayRanges;
   features: {
     dhcp_relay: FeatureFlag;
     disable: FeatureFlag;

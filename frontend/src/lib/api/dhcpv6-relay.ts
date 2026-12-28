@@ -33,13 +33,18 @@ interface FeatureFlag {
   description: string;
 }
 
+export type DHCPv6RelayRangeKey = "max_hop_count";
+
+export type DHCPv6RelayRanges = Record<DHCPv6RelayRangeKey, NumberRange>;
+
 export interface DHCPv6RelayCapabilities {
   version: string;
+  ranges: DHCPv6RelayRanges;
   features: {
     dhcpv6_relay: FeatureFlag;
     disable: FeatureFlag;
-    /** The lab `numeric --range` bounds and the value the lab uses when unset. */
-    max_hop_count: FeatureFlag & { range: NumberRange; default: number };
+    /** `default`: the value the lab uses when unset. */
+    max_hop_count: FeatureFlag & { default: number };
     use_interface_id_option: FeatureFlag;
     listen_interface: FeatureFlag;
     listen_interface_address: FeatureFlag;

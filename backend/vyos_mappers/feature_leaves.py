@@ -221,8 +221,8 @@ class DhcpExtraLeaves:
     def get_static_mapping_option_wpad_url_delete(self, a0, a1, a2) -> List[str]:
         return ['service', 'dhcp-server', 'shared-network-name', a0, 'subnet', a1, 'static-mapping', a2, 'option', 'wpad-url']
 
-    def get_subnet_client_class_delete(self, a0, a1, a2) -> List[str]:
-        return ['service', 'dhcp-server', 'shared-network-name', a0, 'subnet', a1, 'client-class', a2]
+    def get_subnet_client_class_delete(self, a0, a1) -> List[str]:
+        return ['service', 'dhcp-server', 'shared-network-name', a0, 'subnet', a1, 'client-class']
 
     def get_subnet_ddns_field_delete(self, a0, a1, a2) -> List[str]:
         return ['service', 'dhcp-server', 'shared-network-name', a0, 'subnet', a1, 'dynamic-dns-update', choice("dynamic-dns-update field", a2, DDNS_FIELDS)]
@@ -302,8 +302,8 @@ class DhcpExtraLeaves:
     def get_subnet_option_wpad_url_delete(self, a0, a1) -> List[str]:
         return ['service', 'dhcp-server', 'shared-network-name', a0, 'subnet', a1, 'option', 'wpad-url']
 
-    def get_subnet_range_client_class_delete(self, a0, a1, a2, a3) -> List[str]:
-        return ['service', 'dhcp-server', 'shared-network-name', a0, 'subnet', a1, 'range', a2, 'client-class', a3]
+    def get_subnet_range_client_class_delete(self, a0, a1, a2) -> List[str]:
+        return ['service', 'dhcp-server', 'shared-network-name', a0, 'subnet', a1, 'range', a2, 'client-class']
 
     def get_subnet_range_option_delete(self, a0, a1, a2, a3) -> List[str]:
         return ['service', 'dhcp-server', 'shared-network-name', a0, 'subnet', a1, 'range', a2, 'option', choice("option", a3, DHCP_OPTIONS)]

@@ -10,8 +10,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import {
   Select,
   SelectContent,
@@ -125,24 +125,15 @@ export function RipngRedistributeModal({
           </div>
 
           {/* Metric */}
-          <div className="space-y-2">
-            <Label htmlFor="ripng-redist-metric">
-              {t("redistribute.metric")}{" "}
-              <span className="text-muted-foreground text-xs">
-                {metricRange ? t("redistModal.metricHint", metricRange) : t("modal.optionalHint")}
-              </span>
-            </Label>
-            <Input
-              id="ripng-redist-metric"
-              type="number"
-              min={metricRange?.min}
-              max={metricRange?.max}
-              placeholder={tc("default")}
-              value={metric}
-              disabled={loading}
-              onChange={(e) => setMetric(e.target.value)}
-            />
-          </div>
+          <NumberField
+            id="ripng-redist-metric"
+            label={`${t("redistribute.metric")} ${metricRange ? t("redistModal.metricHint", metricRange) : t("modal.optionalHint")}`}
+            value={metric}
+            onChange={setMetric}
+            range={metricRange}
+            placeholder={tc("default")}
+            disabled={loading}
+          />
 
           {/* Route Map */}
           <div className="space-y-2">

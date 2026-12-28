@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  MASKED_SECRET,
   NO_DRAFTS,
   coalesceRangeKey,
   ethernetDeleteOps,
@@ -22,6 +21,7 @@ import {
   type SubInterfaceCapabilities,
   type VlanForm,
 } from "./ethernet-save-ops";
+import { CUSTOM_UNTYPED } from "../keyword-value-mode";
 import { ethernetService } from "./ethernet";
 import { apiClient } from "./client";
 import { caughtMessage, rejectedCommit } from "../api-error";
@@ -35,6 +35,7 @@ import type {
   VIFSConfig,
   VlanParent,
 } from "./types/ethernet";
+import { MASKED_SECRET } from "../save-ops";
 
 // ============================================================================
 // Fixtures
@@ -53,6 +54,7 @@ function caps(v15: boolean): EthernetCapabilities {
       dhcpv6_no_request_dns: f(v15),
       dhcpv6_no_request_domain_name: f(v15),
       ipv6_interface_identifier: f(v15),
+      address_ipv6_network: f(v15),
     },
     values: {
       duplex: ["auto", "half", "full"],
@@ -68,17 +70,16 @@ function caps(v15: boolean): EthernetCapabilities {
       vlan_id: r(0, 4094),
       description_bytes: r(0, 255),
       ring_buffer: r(80, 16384),
-      adjust_mss: r(536, 65535),
+      adjust_mss: r(536, 65534),
       arp_cache_timeout: r(1, 86400),
       base_reachable_time: r(1, 86400),
-      dup_addr_detect_transmits: r(0, 4294967295),
+      dup_addr_detect_transmits: r(0, 2147483647),
       dhcp_default_route_distance: r(1, 255),
       pd_id: r(0, 4294967295),
       pd_length: r(32, 64),
       pd_interface_address: r(0, 4294967295),
       pd_sla_id: r(0, 65535),
-      coalesce_usecs: r(0, 16384),
-      coalesce_count: r(0, 4294967295),
+      ...(v15 && { coalesce_usecs: r(0, 16384), coalesce_count: r(0, 4294967295) }),
     },
   };
 }
@@ -217,13 +218,10 @@ const key = (p: { key: EthernetProblemKey } | null) => p?.key ?? null;
 describe("wireOperations", () => {
   it("joins the arguments with the router's separator and keeps colons in the last part", () => {
     const ops = [op("set_interface"), op("set_vif_c_address", "200", "30", "2001:db8::1/64"), op("set_interface_mac", "00:11:22:33:44:55")];
-    assert.deepEqual(wireOperations(ops, ":"), [
+    assert.deepEqual(wireOperations(ops), [
       { op: "set_interface" },
       { op: "set_vif_c_address", value: "200:30:2001:db8::1/64" },
       { op: "set_interface_mac", value: "00:11:22:33:44:55" },
-    ]);
-    assert.deepEqual(wireOperations([op("set_vif_dhcpv6_options_pd_interface_sla_id", "10", "0", "eth2", "1")], ","), [
-      { op: "set_vif_dhcpv6_options_pd_interface_sla_id", value: "10,0,eth2,1" },
     ]);
   });
 });
@@ -414,7 +412,9 @@ describe("ethernetSaveOps", () => {
     assert.deepEqual(ethernetSaveOps(loaded, edit(loaded, (f) => { f.eapol.ca_certificate = ["ca1", "ca2"]; })), [
       op("set_eapol_ca_certificate", "ca2"),
     ]);
-    assert.deepEqual(ethernetSaveOps(loaded, edit(loaded, (f) => { f.eapol.passphrase = ""; })), [op("delete_eapol_passphrase")]);
+    for (const none of ["", "  "]) {
+      assert.deepEqual(ethernetSaveOps(loaded, edit(loaded, (f) => { f.eapol.passphrase = none; })), [op("delete_eapol_passphrase")]);
+    }
     assert.deepEqual(ethernetSaveOps(loaded, edit(loaded, (f) => { f.eapol.passphrase = "new secret"; })), [
       op("set_eapol_passphrase", "new secret"),
     ]);
@@ -629,6 +629,45 @@ describe("ethernetProblem", () => {
     assert.equal(check((f) => { f.ip.adjust_mss = "clamp-mss-to-pmtu"; f.ipv6.adjust_mss = "1400"; }), null);
     assert.equal(key(check((f) => { f.ip.adjust_mss = "100"; })), "ipAdjustMssInvalid");
     assert.equal(key(check((f) => { f.ipv6.adjust_mss = "clamp"; })), "ipv6AdjustMssInvalid");
+    // Custom picked with nothing typed is refused, not saved as a delete.
+    const refused = { area: "ip", values: { min: 536, max: 65534 }, lists: { keywords: ["clamp-mss-to-pmtu"] } };
+    assert.deepEqual(check((f) => { f.ip.adjust_mss = CUSTOM_UNTYPED; }), { key: "ipAdjustMssInvalid", ...refused });
+    assert.deepEqual(check((f) => { f.ipv6.adjust_mss = CUSTOM_UNTYPED; }), { key: "ipv6AdjustMssInvalid", ...refused });
+    // The served range and keywords decide.
+    const served = {
+      ...CAPS15,
+      values: { ...CAPS15.values, adjust_mss_keywords: ["other"] },
+      ranges: { ...CAPS15.ranges, adjust_mss: { min: 600, max: 700 } },
+    };
+    const under = (value: string) => {
+      const f = ethernetForm(null);
+      f.name = "eth9";
+      f.ip.adjust_mss = value;
+      return ethernetProblem(null, f, served);
+    };
+    assert.equal(under("other"), null);
+    assert.equal(under("700"), null);
+    assert.equal(under("clamp-mss-to-pmtu")?.key, "ipAdjustMssInvalid");
+    assert.deepEqual(under("701"), { key: "ipAdjustMssInvalid", area: "ip", values: { min: 600, max: 700 }, lists: { keywords: ["other"] } });
+  });
+
+  it("takes an IPv6 network address only where the device does, on the interface and a VLAN", () => {
+    const network = "2001:db8:5::/64";
+    for (const [device, supported] of [[caps(false), false], [CAPS15, true]] as const) {
+      const expected = supported ? null : { key: "addressInvalid", area: "basic", values: { value: network } };
+      const f = ethernetForm(null);
+      f.name = "eth9";
+      f.addresses = [network];
+      assert.deepEqual(ethernetProblem(null, f, device), expected);
+      const parent = { name: "eth1", description: null, mtu: null, vif: [], vif_s: [] };
+      const v = vlanForm(null, { parent: "eth1" });
+      v.vlan_id = "11";
+      v.addresses = [network];
+      assert.deepEqual(vlanProblem("vif", null, v, ethernetSubCapabilities(device), [parent]), expected);
+      // An all-zero-host /127 is a host pair and commits on both.
+      f.addresses = ["2001:db8:5::/127"];
+      assert.equal(ethernetProblem(null, f, device), null);
+    }
   });
 
   it("checks added addresses and prefixes but not stored ones", () => {
@@ -656,10 +695,10 @@ describe("ethernetProblem", () => {
 
   it("needs a certificate for any EAPoL leaf and refuses a typed mask", () => {
     assert.equal(key(check((f) => { f.eapol.ca_certificate = ["ca1"]; })), "eapolCertificateRequired");
-    assert.equal(key(check((f) => { f.eapol.certificate = "c1"; f.eapol.passphrase = MASKED_SECRET; })), "passphraseMask");
+    assert.equal(key(check((f) => { f.eapol.certificate = "c1"; f.eapol.passphrase = MASKED_SECRET; })), "secretIsMask");
     const stored = eth({ eapol: { configured: true, ca_certificate: [], certificate: "c1", passphrase: MASKED_SECRET } });
     assert.equal(check(() => {}, stored), null);
-    assert.equal(key(check((f) => { f.eapol.passphrase = `${MASKED_SECRET}x`; }, stored)), "passphraseMask");
+    assert.equal(key(check((f) => { f.eapol.passphrase = `${MASKED_SECRET}x`; }, stored)), "secretContainsMask");
     assert.equal(check((f) => { f.eapol.certificate = ""; }, stored), null);
     assert.deepEqual(ethernetSaveOps(stored, edit(stored, (f) => { f.eapol.certificate = ""; })), [op("delete_eapol")]);
   });
@@ -930,13 +969,12 @@ describe("ethernetService", () => {
   });
 });
 
-describe("a VLAN parent whose builder has no ipv6 address node delete", () => {
-  it("clears an emptied ipv6 address group leaf by leaf", () => {
+describe("an emptied ipv6 address group", () => {
+  it("is deleted as one node", () => {
     const loaded = vif();
     loaded.ipv6.address_autoconf = true;
     loaded.ipv6.disable_forwarding = true;
     const f = editVlan(vlanForm(loaded, { parent: "eth1" }), (v) => { v.ipv6.address_autoconf = false; });
-    assert.deepEqual(vlanSaveOps("vif", loaded, f, false), [op("delete_vif_ipv6_address_autoconf", "10")]);
     assert.deepEqual(vlanSaveOps("vif", loaded, f), [op("delete_vif_ipv6_address", "10")]);
   });
 });

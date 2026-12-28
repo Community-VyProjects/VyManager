@@ -1,18 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import {
-  canonicalAddress,
-  canonicalPrefix,
-  isFamilyAddress,
-  isFamilyPrefix,
-  isFqdn,
-  isIPAddress,
-  isIPAddressOrCidr,
-  isIPAddressOrFqdn,
-  isIPAddressOrLinkLocal,
-  isIPPrefix,
-  keyed,
-} from "./ip-address.ts";
+import { canonicalAddress, canonicalPrefix, isFamilyAddress, isFamilyAddressOrPrefix, isFamilyPrefix, isFqdn, isIPAddress, isIPAddressOrCidr, isIPAddressOrFqdn, isIPAddressOrLinkLocal, isIPAddressOrPrefix, isIPPrefix, isIPv4AddressPrefixOrRange, keyed } from "./ip-address.ts";
 
 describe("isIPAddress", () => {
   it("accepts one address the lab ip-address validator accepts", () => {
@@ -156,4 +144,26 @@ describe("isIPAddressOrLinkLocal", () => {
     const bad = ["fec0::1%eth2", "fe8::1%eth2", "192.0.2.1%eth2", "fe80::1%", "::ffff:192.0.2.1", "2001:db8::1%eth0", "10.0.0.0/8", ""];
     for (const value of bad) assert.equal(isIPAddressOrLinkLocal(value), false, value);
   });
+});
+
+it("the address-or-prefix checks take no host bits, zone or outer space", () => {
+  for (const ok of ["192.0.2.1", "192.0.2.0/24"]) {
+    assert.equal(isIPAddressOrPrefix(ok), true, ok);
+    assert.equal(isFamilyAddressOrPrefix(ok, "ipv4"), true, ok);
+    assert.equal(isFamilyAddressOrPrefix(ok, "ipv6"), false, ok);
+    assert.equal(isIPv4AddressPrefixOrRange(ok), true, ok);
+  }
+  for (const ok of ["2001:db8::1", "2001:db8::/32"]) {
+    assert.equal(isIPAddressOrPrefix(ok), true, ok);
+    assert.equal(isFamilyAddressOrPrefix(ok, "ipv6"), true, ok);
+    assert.equal(isFamilyAddressOrPrefix(ok, "ipv4"), false, ok);
+    assert.equal(isIPv4AddressPrefixOrRange(ok), false, ok);
+  }
+  for (const bad of ["", " 192.0.2.1", "192.0.2.1/24", "192.0.2.0/024", "192.0.2.0/24/24", "2001:db8::1/32", "fe80::1%eth0", "a,b"]) {
+    assert.equal(isIPAddressOrPrefix(bad), false, bad);
+    assert.equal(isIPv4AddressPrefixOrRange(bad), false, bad);
+  }
+  assert.equal(isIPAddressOrPrefix("192.0.2.1-192.0.2.9"), false);
+  assert.equal(isIPv4AddressPrefixOrRange("192.0.2.1-192.0.2.9"), true);
+  assert.equal(isIPv4AddressPrefixOrRange("192.0.2.9-192.0.2.1"), false);
 });

@@ -27,7 +27,7 @@ FEATURES = (
     "segment_routing",
     "traffic_engineering",
     "interface_tunnel",
-    "vxlan",
+    "interface_vxlan",
 )
 
 

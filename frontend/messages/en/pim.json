@@ -47,10 +47,6 @@
     "colAddress": "Address",
     "colGroups": "Groups"
   },
-  "errors": {
-    "loadPrefixListsFailed": "Failed to load prefix lists",
-    "loadBfdProfilesFailed": "Failed to load BFD profiles"
-  },
   "deleteModal": {
     "interface": {
       "title": "Remove Interface",
@@ -81,7 +77,6 @@
     "bfdProfile": "BFD Profile",
     "drPriority": "DR Priority",
     "helloInterval": "Hello Interval (seconds)",
-    "sourceAddress": "Source Address",
     "sourceAddressPlaceholder": "IPv4 source address (optional)",
     "flags": "Flags",
     "passive": "Passive (no PIM hello packets)",

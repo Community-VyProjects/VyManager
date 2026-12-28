@@ -23,7 +23,6 @@ import { pppoeServerService, PPPoECapabilities, PPPoEConfigResponse } from "@/li
 import {
   advancedProblem,
   PADO_DISABLE,
-  PPPOE_RANGES,
   type PPPoEAdvancedDraft,
   type PPPoEPadoDelayRow,
 } from "@/lib/api/pppoe-server-save-ops";
@@ -34,7 +33,7 @@ interface AdvancedSettingsModalProps {
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   config: PPPoEConfigResponse;
-  capabilities: PPPoECapabilities | null;
+  capabilities: PPPoECapabilities;
 }
 
 type LogLevelKey =
@@ -92,7 +91,7 @@ export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, c
   };
 
   const handleSubmit = async () => {
-    const issue = advancedProblem(draft);
+    const issue = advancedProblem(draft, capabilities.ranges);
     if (issue) {
       setError(t(`advanced.${issue.problem}`, issue.params));
       return;
@@ -110,7 +109,7 @@ export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, c
     }
   };
 
-  const { padoDelay, padoSessions } = PPPOE_RANGES;
+  const { pado_delay: padoDelay, pado_sessions: padoSessions } = capabilities.ranges;
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -129,7 +128,7 @@ export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, c
             <NamedListSelect
               id="pppoe-log-level"
               value={draft.log_level}
-              names={capabilities?.values.log_levels || []}
+              names={capabilities.values.log_levels}
               labels={logLabels}
               noneLabel={t("advanced.defaultUnset")}
               onValueChange={(log_level) => update({ log_level })}
@@ -236,7 +235,7 @@ export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, c
             label={t("advanced.fwmark")}
             value={draft.shaper_fwmark}
             onChange={(shaper_fwmark) => update({ shaper_fwmark })}
-            range={PPPOE_RANGES.shaperFwmark}
+            range={capabilities.ranges.shaper_fwmark}
             disabled={!draft.shaper_enabled}
           />
 

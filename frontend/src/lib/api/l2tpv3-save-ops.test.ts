@@ -2,11 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
-  ARP_CACHE_TIMEOUT_RANGE,
-  BASE_REACHABLE_TIME_RANGE,
   DESCRIPTION_MAX,
-  ID_RANGE,
-  MTU_RANGE,
   NO_DRAFTS,
   l2tpv3CreateOps,
   l2tpv3Default,
@@ -20,19 +16,37 @@ import {
   type L2TPv3ProblemKey,
   type L2TPv3SaveContext,
 } from "./l2tpv3-save-ops";
+import { CUSTOM_UNTYPED } from "../keyword-value-mode";
 import { IPV6_MIN_MTU } from "../validators/ipv6-min-mtu";
-import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
-import { ADJUST_MSS_RANGE, CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
+import { CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
 import { firstFreeName } from "../free-name";
-import { PORT_RANGE } from "../validators/port-multi";
 import {
   l2tpv3Service,
   type L2TPv3BatchOperation,
   type L2TPv3Capabilities,
+  type L2TPv3Ranges,
   type L2TPv3Interface,
 } from "./l2tpv3";
 import { apiClient } from "./client";
 import { caughtMessage } from "../api-error";
+
+/** The messages of the `ethernet` catalog every interface type with served bounds shares. */
+const SHARED_KEYS: readonly string[] = ["ipAdjustMssInvalid", "ipv6AdjustMssInvalid"];
+
+/** As the backend serves them. */
+const RANGES: L2TPv3Ranges = {
+  mtu: { min: 68, max: 16000 },
+  tunnel_id: { min: 1, max: 429496729 },
+  peer_tunnel_id: { min: 1, max: 429496729 },
+  session_id: { min: 1, max: 429496729 },
+  peer_session_id: { min: 1, max: 429496729 },
+  destination_port: { min: 1, max: 65535 },
+  source_port: { min: 1, max: 65535 },
+  adjust_mss: { min: 536, max: 65534 },
+  arp_cache_timeout: { min: 1, max: 86400 },
+  base_reachable_time: { min: 1, max: 86400 },
+  dup_addr_detect_transmits: { min: 0, max: 2147483647 },
+};
 
 function caps(v15: boolean): L2TPv3Capabilities {
   const f = (supported: boolean) => ({ supported, description: "" });
@@ -47,8 +61,10 @@ function caps(v15: boolean): L2TPv3Capabilities {
       encapsulation: ["udp", "ip"],
       source_validation: ["strict", "loose", "disable"],
       ipv6_accept_dad: ["0", "1", "2"],
+      adjust_mss_keywords: [CLAMP_MSS_TO_PMTU],
     },
     defaults: { mtu: "1488", encapsulation: "udp", destination_port: "5000", source_port: "5000" },
+    ranges: RANGES,
   };
 }
 const CAPS14 = caps(false);
@@ -479,16 +495,16 @@ describe("l2tpv3Problem", () => {
 
   it("checks every range with {min}/{max} and digits only", () => {
     const cases: [keyof L2TPv3Form, L2TPv3ProblemKey, { min: number; max: number }, string[], string[]][] = [
-      ["tunnel_id", "tunnelIdRange", ID_RANGE, ["0", "429496730", "1e3"], ["1", "429496729"]],
-      ["peer_tunnel_id", "peerTunnelIdRange", ID_RANGE, ["0", "429496730", "-1"], ["1", "429496729"]],
-      ["session_id", "sessionIdRange", ID_RANGE, ["0", "429496730", "1.5"], ["1", "429496729"]],
-      ["peer_session_id", "peerSessionIdRange", ID_RANGE, ["0", "429496730", "x"], ["1", "429496729"]],
-      ["destination_port", "destinationPortRange", PORT_RANGE, ["0", "65536", "5000.0"], ["1", "65535"]],
-      ["source_port", "sourcePortRange", PORT_RANGE, ["0", "65536"], ["1", "65535"]],
-      ["mtu", "mtuRange", MTU_RANGE, ["67", "16001", "abc"], ["1280", "16000"]],
-      ["ip_arp_cache_timeout", "arpCacheTimeoutRange", ARP_CACHE_TIMEOUT_RANGE, ["0", "86401"], ["1", "86400"]],
-      ["ipv6_base_reachable_time", "baseReachableTimeRange", BASE_REACHABLE_TIME_RANGE, ["0", "86401"], ["1", "86400"]],
-      ["ipv6_dup_addr_detect_transmits", "dadTransmitsRange", DAD_TRANSMITS_RANGE, ["-1", "2147483648"], ["0", "2147483647"]],
+      ["tunnel_id", "tunnelIdRange", RANGES.tunnel_id, ["0", "429496730", "1e3"], ["1", "429496729"]],
+      ["peer_tunnel_id", "peerTunnelIdRange", RANGES.peer_tunnel_id, ["0", "429496730", "-1"], ["1", "429496729"]],
+      ["session_id", "sessionIdRange", RANGES.session_id, ["0", "429496730", "1.5"], ["1", "429496729"]],
+      ["peer_session_id", "peerSessionIdRange", RANGES.peer_session_id, ["0", "429496730", "x"], ["1", "429496729"]],
+      ["destination_port", "destinationPortRange", RANGES.destination_port, ["0", "65536", "5000.0"], ["1", "65535"]],
+      ["source_port", "sourcePortRange", RANGES.source_port, ["0", "65536"], ["1", "65535"]],
+      ["mtu", "mtuRange", RANGES.mtu, ["67", "16001", "abc"], ["1280", "16000"]],
+      ["ip_arp_cache_timeout", "arpCacheTimeoutRange", RANGES.arp_cache_timeout, ["0", "86401"], ["1", "86400"]],
+      ["ipv6_base_reachable_time", "baseReachableTimeRange", RANGES.base_reachable_time, ["0", "86401"], ["1", "86400"]],
+      ["ipv6_dup_addr_detect_transmits", "dadTransmitsRange", RANGES.dup_addr_detect_transmits, ["-1", "2147483648"], ["0", "2147483647"]],
     ];
     for (const [field, k, range, bad, good] of cases) {
       for (const value of bad) {
@@ -505,11 +521,11 @@ describe("l2tpv3Problem", () => {
   });
 
   it("takes adjust-mss as a number up to 65534 or the clamp keyword, and names both in the problem", () => {
-    for (const [field, k] of [["ip_adjust_mss", "ipAdjustMssRange"], ["ipv6_adjust_mss", "ipv6AdjustMssRange"]] as const) {
-      for (const value of ["535", "65535", "clamp", "1e3"]) {
+    for (const [field, k] of [["ip_adjust_mss", "ipAdjustMssInvalid"], ["ipv6_adjust_mss", "ipv6AdjustMssInvalid"]] as const) {
+      for (const value of ["535", "65535", "clamp", "1e3", CUSTOM_UNTYPED]) {
         assert.deepEqual(
           l2tpv3Problem(null, newForm((f) => (f[field] = value)), CAPS15),
-          { key: k, values: { min: ADJUST_MSS_RANGE.min, max: ADJUST_MSS_RANGE.max, keyword: CLAMP_MSS_TO_PMTU } },
+          { key: k, values: { ...RANGES.adjust_mss }, lists: { keywords: [CLAMP_MSS_TO_PMTU] } },
           `${field}=${value}`,
         );
       }
@@ -577,17 +593,18 @@ describe("l2tpv3Problem", () => {
   it("skips the UDP endpoint check while the default source port is unknown", () => {
     const sameSource = other({ source_address: "192.0.2.1" });
     const explicitUdp = newForm((f) => (f.encapsulation = "udp"));
-    // No capabilities: an unset port has no known value, on either side.
-    assert.equal(l2tpv3Problem(null, explicitUdp, null, { others: [sameSource] }), null);
+    // No served default: an unset port has no known value, on either side.
+    const noDefault = { ...CAPS15, defaults: { ...CAPS15.defaults, source_port: "" } };
+    assert.equal(l2tpv3Problem(null, explicitUdp, noDefault, { others: [sameSource] }), null);
     const explicitPort = other({ source_address: "192.0.2.1", source_port: "5000" });
-    assert.equal(l2tpv3Problem(null, explicitUdp, null, { others: [explicitPort] }), null);
+    assert.equal(l2tpv3Problem(null, explicitUdp, noDefault, { others: [explicitPort] }), null);
     // Both ports typed: the clash is known without the defaults.
     const typed = newForm((f) => {
       f.encapsulation = "udp";
       f.source_port = "5000";
     });
     const typedOther = other({ source_address: "192.0.2.1", source_port: "5000", encapsulation: "udp" });
-    assert.equal(l2tpv3Problem(null, typed, null, { others: [typedOther] })?.key, "sourceEndpointInUse");
+    assert.equal(l2tpv3Problem(null, typed, noDefault, { others: [typedOther] })?.key, "sourceEndpointInUse");
   });
 
   it("checks the source endpoint on edit only when the save changes it", () => {
@@ -616,14 +633,12 @@ describe("l2tpv3Problem", () => {
   });
 
   it("refuses an IPv6 network address only where the device refuses it", () => {
-    const at = (value: string, c: L2TPv3Capabilities | null) => key(null, newForm((f) => (f.addresses = [value])), {}, c);
+    const at = (value: string, c: L2TPv3Capabilities) => key(null, newForm((f) => (f.addresses = [value])), {}, c);
     // 1.4 (`ip-host`): an all-zero host below /127; /127 and /128 commit.
-    for (const c of [CAPS14, null]) {
-      assert.equal(at("2001:db8:5::/64", c), "addressInvalid");
-      assert.equal(at("2001:db8:5::/127", c), null);
-      assert.equal(at("2001:db8:5::/128", c), null);
-      assert.equal(at("2001:db8::5/64", c), null);
-    }
+    assert.equal(at("2001:db8:5::/64", CAPS14), "addressInvalid");
+    assert.equal(at("2001:db8:5::/127", CAPS14), null);
+    assert.equal(at("2001:db8:5::/128", CAPS14), null);
+    assert.equal(at("2001:db8::5/64", CAPS14), null);
     // 1.5 takes the network address, a /127 one included.
     assert.equal(at("2001:db8:5::/64", CAPS15), null);
     assert.equal(at("2001:db8:5::/127", CAPS15), null);
@@ -675,7 +690,7 @@ describe("l2tpv3Problem", () => {
         change(f);
       });
     assert.equal(key(null, off()), null);
-    assert.equal(key(null, off((f) => (f.mtu = String(MTU_RANGE.min)))), null);
+    assert.equal(key(null, off((f) => (f.mtu = String(RANGES.mtu.min)))), null);
     assert.equal(key(null, off((f) => (f.addresses = ["2001:db8::5/64"]))), "mtuNeedsIpv6Off");
     assert.equal(key(null, off((f) => (f.ipv6_address_eui64 = ["2001:db8::/64"]))), "mtuNeedsIpv6Off");
     assert.equal(key(null, off((f) => (f.ipv6_address_autoconf = true))), "mtuNeedsIpv6Off");
@@ -735,9 +750,9 @@ describe("l2tpv3Problem", () => {
       ["eui64Invalid", null, (f) => (f.ipv6_address_eui64 = ["2001:db8::1/64"])],
       ["interfaceIdentifierInvalid", null, (f) => (f.ipv6_address_interface_identifier = "x")],
       ["mtuNeedsIpv6Off", null, (f) => (f.mtu = "1200")],
-      ["ipAdjustMssRange", null, (f) => (f.ip_adjust_mss = "1")],
+      ["ipAdjustMssInvalid", null, (f) => (f.ip_adjust_mss = "1")],
       ["arpCacheTimeoutRange", null, (f) => (f.ip_arp_cache_timeout = "0")],
-      ["ipv6AdjustMssRange", null, (f) => (f.ipv6_adjust_mss = "1")],
+      ["ipv6AdjustMssInvalid", null, (f) => (f.ipv6_adjust_mss = "1")],
       ["baseReachableTimeRange", null, (f) => (f.ipv6_base_reachable_time = "0")],
       ["dadTransmitsRange", null, (f) => (f.ipv6_dup_addr_detect_transmits = "x")],
       ["mirrorSelf", null, (f) => (f.mirror_ingress = "l2tpeth0")],
@@ -756,15 +771,38 @@ describe("l2tpv3Problem", () => {
       for (const k of seen) {
         // An empty name renders the shared common message.
         if (k === "nameRequired") assert.equal(typeof read("common.json").interfaceNameRequired, "string");
+        else if (k === "capabilitiesMissing") assert.equal(typeof read("common.json")[k], "string", `${locale} ${k}`);
+        else if (SHARED_KEYS.includes(k)) assert.equal(typeof read("ethernet.json").errors[k], "string", `${locale} ${k}`);
         else assert.equal(typeof catalog.modal.errors[k], "string", `${locale} ${k}`);
       }
       // No message is left for a problem the check no longer returns.
       const extra = Object.keys(catalog.modal.errors).filter(
-        (k) => !seen.has(k as L2TPv3ProblemKey) && k !== "createFailed" && k !== "updateFailed",
+        (k) => (!seen.has(k as L2TPv3ProblemKey) || SHARED_KEYS.includes(k)) && k !== "createFailed" && k !== "updateFailed",
       );
       assert.deepEqual(extra, [], locale);
     }
     assert.equal(seen.size, cases.length);
+  });
+
+  it("refuses every save while the capabilities are missing", () => {
+    assert.deepEqual(l2tpv3Problem(null, newForm(), null), { key: "capabilitiesMissing" });
+    assert.equal(key(bare(), l2tpv3Form(bare()), {}, null), "capabilitiesMissing");
+  });
+
+  it("follows the served bounds", () => {
+    const served = { ...CAPS15, ranges: { ...RANGES, mtu: { min: 1400, max: 1401 }, adjust_mss: { min: 600, max: 700 } }, values: { ...CAPS15.values, adjust_mss_keywords: ["other"] } };
+    const at = (value: string) => l2tpv3Problem(null, newForm((f) => (f.mtu = value)), served);
+    for (const value of ["1400", "1401"]) assert.equal(at(value), null, value);
+    for (const value of ["1399", "1402"]) assert.deepEqual(at(value), { key: "mtuRange", values: { min: 1400, max: 1401 } }, value);
+    const mss = (value: string) => l2tpv3Problem(null, newForm((f) => (f.ip_adjust_mss = value)), served);
+    for (const value of ["600", "700", "other"]) assert.equal(mss(value), null, value);
+    for (const value of ["599", "701", CLAMP_MSS_TO_PMTU]) {
+      assert.deepEqual(
+        mss(value),
+        { key: "ipAdjustMssInvalid", values: { min: 600, max: 700 }, lists: { keywords: ["other"] } },
+        value,
+      );
+    }
   });
 });
 
@@ -923,6 +961,8 @@ describe("screen", () => {
 
   it("renders both adjust-mss fields with the shared control and no local mode helper", () => {
     assert.equal(modal.split("<AdjustMssField").length, 3);
+    assert.equal(modal.split("range={ranges?.adjust_mss}").length, 3);
+    assert.equal(modal.split("keywords={capabilities?.values.adjust_mss_keywords}").length, 3);
     assert.equal(modal.includes('from "@/components/interfaces/AdjustMssField"'), true);
     assert.equal(/\bmssMode\b|MssCustom|mssLabels|CLAMP_MSS_TO_PMTU|<SelectItem/.test(modal), false);
   });

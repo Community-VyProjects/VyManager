@@ -13,12 +13,8 @@ BASE = ["service", "config-sync"]
 # Lab `allowed:` line of mode, the same on 1.4 and 1.5.
 MODE_VALUES = ["load", "set"]
 
-# Lab val_help ranges and help-text defaults of the secondary leaves.
-PORT_MIN = 1
-PORT_MAX = 65535
+# Help-text defaults of the secondary leaves.
 PORT_DEFAULT = 443
-TIMEOUT_MIN = 1
-TIMEOUT_MAX = 3600
 TIMEOUT_DEFAULT = 60
 
 # `section <name>` nodes both versions have, each with the children that
@@ -48,6 +44,12 @@ SECTIONS: Dict[str, Tuple[str, ...]] = {
     ),
     "vpn": (),
     "vrf": (),
+}
+
+# Numeric bounds from the lab val_help, the same on 1.4 and 1.5; the timeout is in seconds.
+RANGES: Dict[str, Dict[str, int]] = {
+    "port": {"min": 1, "max": 65535},
+    "timeout": {"min": 1, "max": 3600},
 }
 
 
@@ -101,6 +103,9 @@ class ConfigSyncMapper(BaseFeatureMapper):
         from .config_parse import parse_config as parse_config_sync_config
 
         return parse_config_sync_config(self, full_config)
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     # ========================================================================
     # Service-level

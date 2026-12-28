@@ -134,3 +134,18 @@ def test_no_version_package_and_no_short_builder_name():
         assert not (versions / name).exists()
     assert not (BACKEND / "vyos_builders" / "nat64" / "nat64.py").exists()
     assert (BACKEND / "vyos_builders" / "nat64" / "nat64_batch_builder.py").exists()
+
+
+def test_ranges_match_the_lab_validators():
+    for version in ("1.4", "2026.09.23-0027-rolling"):
+        assert NAT64BatchBuilder(version).get_capabilities()["ranges"] == {
+            "rule_number": {"min": 1, "max": 999999},
+            "pool_number": {"min": 1, "max": 999999},
+            "match_mark": {"min": 1, "max": 2147483647},
+        }
+
+
+def test_capabilities_serve_the_mapper_ranges(monkeypatch):
+    monkeypatch.setattr(NAT64Mapper, "ranges", lambda self: {"x": {"min": 7, "max": 9}})
+    for version in ("1.4", "2026.09.23-0027-rolling"):
+        assert NAT64BatchBuilder(version).get_capabilities()["ranges"] == {"x": {"min": 7, "max": 9}}

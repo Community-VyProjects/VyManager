@@ -36,14 +36,18 @@ interface FeatureFlag {
   description: string;
 }
 
-/** A numeric leaf: the lab val_help range and the default the lab applies when unset. */
+/** A numeric leaf and the default the lab applies when unset. */
 export interface NumericLeafFlag extends FeatureFlag {
-  range: NumberRange;
   default: number;
 }
 
+export type NdpProxyRangeKey = "route_refresh" | "interface_timeout" | "interface_ttl";
+
+export type NdpProxyRanges = Record<NdpProxyRangeKey, NumberRange>;
+
 export interface NdpProxyCapabilities {
   version: string;
+  ranges: NdpProxyRanges;
   features: {
     ndp_proxy: FeatureFlag;
     route_refresh: NumericLeafFlag;

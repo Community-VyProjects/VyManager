@@ -15,9 +15,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Loader2, Network, Plus, Trash2 } from "lucide-react";
-import { ipoeServerService, IPoEClientIPv6Pool } from "@/lib/api/ipoe-server";
+import { ipoeServerService, IPoECapabilities, IPoEClientIPv6Pool } from "@/lib/api/ipoe-server";
 import {
-  IPOE_RANGES,
   ipv6PoolProblem,
   type IPoEIPv6DelegateRow,
   type IPoEIPv6PrefixRow,
@@ -28,13 +27,14 @@ interface IPv6PoolModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
+  capabilities: IPoECapabilities;
   existingPool: IPoEClientIPv6Pool | null;
   /** Configured IPv6 pool names; Add rejects them. */
   poolNames: string[];
 }
 
 /** Mounted with a fresh key on every open, so the rows start from the pool on screen. */
-export function IPv6PoolModal({ open, onOpenChange, onSuccess, existingPool, poolNames }: IPv6PoolModalProps) {
+export function IPv6PoolModal({ open, onOpenChange, onSuccess, capabilities, existingPool, poolNames }: IPv6PoolModalProps) {
   const t = useTranslations("ipoeServer");
   const tc = useTranslations("common");
   const isEdit = !!existingPool;
@@ -66,7 +66,7 @@ export function IPv6PoolModal({ open, onOpenChange, onSuccess, existingPool, poo
 
   const handleSubmit = async () => {
     const draft = { name, prefixes, delegates };
-    const issue = ipv6PoolProblem(existingPool, draft, poolNames);
+    const issue = ipv6PoolProblem(existingPool, draft, capabilities.ranges, poolNames);
     if (issue) {
       setError(t(`poolChecks.${issue.problem}`, issue.params));
       return;
@@ -131,7 +131,7 @@ export function IPv6PoolModal({ open, onOpenChange, onSuccess, existingPool, poo
                   inputMode="numeric"
                   value={p.mask}
                   onChange={(e) => updatePrefix(i, { mask: e.target.value })}
-                  placeholder={tc("rangePlaceholder", { ...IPOE_RANGES.ipv6PrefixMask })}
+                  placeholder={tc("rangePlaceholder", { ...capabilities.ranges.ipv6_prefix_mask })}
                   className="w-32"
                 />
                 <Button
@@ -171,7 +171,7 @@ export function IPv6PoolModal({ open, onOpenChange, onSuccess, existingPool, poo
                   inputMode="numeric"
                   value={d.delegation_prefix}
                   onChange={(e) => updateDelegate(i, { delegation_prefix: e.target.value })}
-                  placeholder={tc("rangePlaceholder", { ...IPOE_RANGES.ipv6DelegationPrefix })}
+                  placeholder={tc("rangePlaceholder", { ...capabilities.ranges.ipv6_delegation_prefix })}
                   className="w-36"
                 />
                 <Button

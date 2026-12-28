@@ -28,7 +28,7 @@ interface InterfaceModalProps {
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   existingInterface: PPPoEInterface | null;
-  capabilities: PPPoECapabilities | null;
+  capabilities: PPPoECapabilities;
   /** Interfaces already under the server; Add does not offer them. */
   configuredInterfaces: string[];
 }
@@ -58,7 +58,7 @@ export function InterfaceModal({
   const [error, setError] = useState<string | null>(null);
   const editList = listEditor(() => setError(null));
 
-  const vlanMonSupported = capabilities?.features.vlan_mon ?? false;
+  const vlanMonSupported = capabilities.features.vlan_mon;
   const update = (patch: Partial<PPPoEInterfaceDraft>) => setDraft((current) => ({ ...current, ...patch }));
 
   const handleOpenChange = (next: boolean) => {
@@ -67,7 +67,7 @@ export function InterfaceModal({
 
   const handleSubmit = async () => {
     const saved: PPPoEInterfaceDraft = { ...draft, vlans: withPendingValue(draft.vlans, pendingVlan) };
-    const issue = interfaceProblem(existingInterface, saved, vlanMonSupported);
+    const issue = interfaceProblem(existingInterface, saved, capabilities.ranges, vlanMonSupported);
     if (issue) {
       // "Interface name is required" is the shared common text.
       setError(issue.problem === "interfaceRequired"

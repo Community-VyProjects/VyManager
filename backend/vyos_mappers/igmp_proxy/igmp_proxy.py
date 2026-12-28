@@ -21,6 +21,11 @@ from vyos_builders.value_checks import interface_name
 
 from ..base import BaseFeatureMapper
 
+# Numeric bounds from the lab validators.
+RANGES: Dict[str, Dict[str, int]] = {
+    "threshold": {"min": 1, "max": 255},
+}
+
 
 class IgmpProxyMapper(BaseFeatureMapper):
     """Mapper for IGMP Proxy commands. Identical on VyOS 1.4 and 1.5."""
@@ -29,6 +34,9 @@ class IgmpProxyMapper(BaseFeatureMapper):
         from .config_parse import parse_config as parse_igmp_proxy_config
 
         return parse_igmp_proxy_config(self, full_config)
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def _base(self) -> List[str]:
         return ["protocols", "igmp-proxy"]

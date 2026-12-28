@@ -17,6 +17,14 @@ FQDN_NODE = "nat rule fqdn"
 # Children of a source/destination rule ``source group`` / ``destination group`` on both labs.
 NAT_GROUP_TYPES: Tuple[str, ...] = ("address-group", "domain-group", "mac-group", "network-group", "port-group")
 
+# Numeric bounds from the lab validators.
+RANGES: Dict[str, Dict[str, int]] = {
+    # Source and destination rule; the static rule tag has no lab validator and keeps the same bounds.
+    "rule_number": {"min": 1, "max": 999999},
+    # load-balance backend <address> weight
+    "backend_weight": {"min": 1, "max": 100},
+}
+
 
 class NATMapper(BaseFeatureMapper):
     """Mapper for NAT configuration commands."""
@@ -105,6 +113,9 @@ class NATMapper(BaseFeatureMapper):
     def group_types(self) -> List[str]:
         """Group types under source and destination rule ``source|destination group`` on both labs."""
         return list(NAT_GROUP_TYPES)
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     # ==================== Source NAT Commands ====================
 

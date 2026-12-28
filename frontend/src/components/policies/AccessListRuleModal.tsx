@@ -53,7 +53,7 @@ export function AccessListRuleModal({
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    const problem = accessListRuleProblem(
+    const issue = accessListRuleProblem(
       accessList.list_type,
       extended,
       existing ?? null,
@@ -61,8 +61,8 @@ export function AccessListRuleModal({
       capabilities,
       accessList.rules,
     );
-    if (problem) {
-      setError(t(`errors.${problem.key}`, { ...problem }));
+    if (issue) {
+      setError(t(`errors.${issue.problem}`, issue.params));
       return;
     }
     // The write target is the stored rule number on edit, never the form.

@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,7 +14,6 @@ import type { InterfaceName } from "@/lib/api/show";
 import {
   displayedLogTypes,
   groupPreview,
-  isAddress,
   mergeMissingStandardGroups,
   referrers,
   reviewConfig,
@@ -27,6 +27,7 @@ import {
 } from "@/lib/api/suricata-save-ops";
 import { GroupDialog } from "./GroupDialog";
 import { InterfacePicker, IssueList, useIssueText } from "./SuricataFields";
+import { isIPAddressOrPrefix } from "@/lib/validators/ip-address";
 
 const PURPOSE_KEYS = {
   "home-net": "purposeHomeNet",
@@ -166,7 +167,7 @@ export function SuricataEditor({
   function addHomePrefix() {
     const value = prefix.trim();
     if (!home) return;
-    if (!isAddress(value)) {
+    if (!isIPAddressOrPrefix(value)) {
       setPrefixError(t("prefixMustBeNetwork"));
       return;
     }
@@ -268,7 +269,7 @@ export function SuricataEditor({
                 {tc("add")}
               </Button>
             </div>
-            {prefixError ? <p className="text-sm text-destructive">{prefixError}</p> : null}
+            <FormErrorLine message={prefixError} />
             <p className="text-sm text-muted-foreground">
               {externalIsDefault
                 ? t("externalNetDefault")

@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
   DESCRIPTION_MAX,
-  MTU_RANGE,
   NO_DRAFTS,
   dummyCreateOps,
   dummyDeleteOps,
@@ -19,16 +18,24 @@ import {
   dummyService,
   type DummyBatchOperation,
   type DummyCapabilities,
+  type DummyRanges,
   type DummyInterface,
 } from "./dummy";
 import { apiClient } from "./client";
 import { firstFreeName } from "../free-name";
+
+/** As the backend serves them. */
+const RANGES: DummyRanges = {
+  mtu: { min: 68, max: 16000 },
+};
 
 function caps(v15: boolean): DummyCapabilities {
   const f = (supported: boolean) => ({ supported, description: "" });
   return {
     version: v15 ? "1.5" : "1.4",
     features: { address: f(true), address_ipv6_network: f(v15), mac: f(v15), netns: f(v15) },
+    values: { source_validation: ["strict", "loose", "disable"] },
+    ranges: RANGES,
   };
 }
 const CAPS14 = caps(false);
@@ -286,12 +293,15 @@ describe("dummyProblem", () => {
     assert.deepEqual(dummyCreateOps(dummyForm(null), CAPS15), [{ op: "set_interface" }]);
   });
 
-  it("limits the description to DESCRIPTION_MAX characters after trim", () => {
+  it("limits the description to DESCRIPTION_MAX UTF-8 bytes after trim", () => {
     assert.deepEqual(dummyProblem(null, create((f) => (f.description = "x".repeat(DESCRIPTION_MAX + 1))), CAPS15), {
       key: "descriptionTooLong",
       values: { max: DESCRIPTION_MAX },
     });
     assert.equal(key(null, create((f) => (f.description = ` ${"x".repeat(DESCRIPTION_MAX)} `))), null);
+    // 85 CJK characters are 255 bytes; both labs refuse 86.
+    assert.equal(key(null, create((f) => (f.description = "中".repeat(85)))), null);
+    assert.equal(key(null, create((f) => (f.description = "中".repeat(86)))), "descriptionTooLong");
     const loaded = bare();
     assert.equal(
       key(loaded, edit(loaded, (f) => (f.description = "x".repeat(DESCRIPTION_MAX + 1)))),
@@ -350,7 +360,7 @@ describe("dummyProblem", () => {
     for (const bad of ["67", "16001", "1.5e3", "1500.0", "abc"]) {
       assert.deepEqual(dummyProblem(null, create((f) => (f.mtu = bad)), CAPS15), {
         key: "mtuRange",
-        values: { min: MTU_RANGE.min, max: MTU_RANGE.max },
+        values: { ...RANGES.mtu },
       }, bad);
     }
     assert.equal(key(null, create((f) => (f.mtu = " 68 "))), null);
@@ -423,10 +433,23 @@ describe("dummyProblem", () => {
       for (const k of seen) {
         // An empty name renders the shared common message.
         if (k === "nameRequired") assert.equal(typeof read("common.json").interfaceNameRequired, "string");
+        else if (k === "capabilitiesMissing") assert.equal(typeof read("common.json")[k], "string", `${locale} ${k}`);
         else assert.equal(typeof catalog.modal.errors[k], "string", `${locale} ${k}`);
       }
     }
     assert.equal(seen.size, cases.length);
+  });
+
+  it("refuses every save while the capabilities are missing", () => {
+    assert.deepEqual(dummyProblem(null, create(() => {}), null), { key: "capabilitiesMissing" });
+    assert.equal(key(bare(), dummyForm(bare()), {}, null), "capabilitiesMissing");
+  });
+
+  it("follows the served bounds", () => {
+    const served = { ...CAPS15, ranges: { ...RANGES, mtu: { min: 1400, max: 1401 } } };
+    const at = (value: string) => dummyProblem(null, create((f) => (f.mtu = value)), served);
+    for (const value of ["1400", "1401"]) assert.equal(at(value), null, value);
+    for (const value of ["1399", "1402"]) assert.deepEqual(at(value), { key: "mtuRange", values: { min: 1400, max: 1401 } }, value);
   });
 });
 

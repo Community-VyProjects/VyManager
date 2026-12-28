@@ -11,78 +11,19 @@ import type {
   DHCPv6StaticMapping,
   DHCPv6Subnet,
 } from "./dhcpv6-server";
-import { inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { ANY_WHOLE, firstFreeId, inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { canonicalPrefix } from "../validators/ip-address";
 import { isTagName } from "../validators/tag-name";
 import { withPendingValue } from "../multi-value-pending";
+import { firstDuplicate, flag, leaf, multi, op, requiredLeaf, text, texts } from "../save-ops";
 
 // ============================================================================
 // Core helpers
 // ============================================================================
 
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
-function numberText(value: number | null | undefined): string {
-  return value == null ? "" : String(value);
-}
-
-/** Batch values are comma-joined in parameter order; the last part keeps its commas. */
-function push(ops: BatchOperation[], op: string, parts: string[]): void {
-  ops.push(parts.length > 0 ? { op, value: parts.join(",") } : { op });
-}
-
-/** A single-value leaf: a set replaces the value, a delete only when it is cleared. */
-function leaf(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  parts: string[],
-  before: string,
-  after: string,
-): void {
-  if (before === after) return;
-  if (after) push(ops, setOp, [...parts, after]);
-  else push(ops, deleteOp, parts);
-}
-
-/** A leaf the lab requires: it is only ever replaced, never deleted alone. */
-function requiredLeaf(ops: BatchOperation[], setOp: string, parts: string[], before: string, after: string): void {
-  if (after && after !== before) push(ops, setOp, [...parts, after]);
-}
-
-/** A valueless leaf: set when turned on, delete when turned off. */
-function flag(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  parts: string[],
-  before: boolean,
-  after: boolean,
-): void {
-  if (before !== after) push(ops, after ? setOp : deleteOp, parts);
-}
-
-/** A `multi:` leaf: removed values are deleted one by one and new ones set. */
-function multi(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  parts: string[],
-  before: string[],
-  after: string[],
-  key: (value: string) => string = valueKey,
-): void {
-  const stored = new Map(before.map((value) => [key(value), value]));
-  const wanted = new Map(after.map((value) => [key(value), value]));
-  for (const [k, value] of stored) if (!wanted.has(k)) push(ops, deleteOp, [...parts, value]);
-  for (const [k, value] of wanted) if (!stored.has(k)) push(ops, setOp, [...parts, value]);
-}
-
-/** Trimmed, non-empty values; `pending` is add-box text typed but not added, compared by `valueKey`. */
+/** A list with `pending`, the add-box text typed but not added; compared by `valueKey`. */
 function list(values: string[], pending = ""): string[] {
-  return withPendingValue(values, pending, valueKey).map(text).filter(Boolean);
+  return texts(withPendingValue(values, pending, valueKey));
 }
 
 /** One spelling per address, prefix or name: IPv6 lowercased and expanded, names lowercased. */
@@ -209,13 +150,8 @@ function numberProblem(
 }
 
 function duplicateProblem(values: string[], label: DHCPv6Label, tab?: DHCPv6Problem["tab"]): DHCPv6Problem | null {
-  const seen = new Set<string>();
-  for (const value of values) {
-    const k = valueKey(value);
-    if (seen.has(k)) return problem("duplicate", label, { value }, tab);
-    seen.add(k);
-  }
-  return null;
+  const value = firstDuplicate(values, valueKey);
+  return value === null ? null : problem("duplicate", label, { value }, tab);
 }
 
 /**
@@ -396,9 +332,10 @@ function optionOps(
   for (const name of scopeOptionLeaves(capabilities, scope)) {
     const { field, op } = OPTION_LEAVES[name];
     if (name in updated.lists) {
-      multi(ops, `set_${prefix}_${op}`, `delete_${prefix}_${op}`, parts, storedList(before, field), updated.lists[name]);
+      multi(ops, `set_${prefix}_${op}`, `delete_${prefix}_${op}`,
+        storedList(before, field), updated.lists[name], { key: valueKey, target: parts });
     } else if (name in updated.values) {
-      leaf(ops, `set_${prefix}_${op}`, `delete_${prefix}_${op}`, parts, storedValue(before, field), updated.values[name]);
+      leaf(ops, `set_${prefix}_${op}`, `delete_${prefix}_${op}`, storedValue(before, field), updated.values[name], parts);
     }
   }
 }
@@ -485,7 +422,7 @@ export function serverDisableProblem(
 /** `set|delete service dhcpv6-server disable`. */
 export function serverDisableOps(original: DHCPv6ServerConfig, disabled: boolean): BatchOperation[] {
   const ops: BatchOperation[] = [];
-  flag(ops, "set_disable", "delete_disable", [], original.disabled, disabled);
+  flag(ops, "set_disable", "delete_disable", original.disabled, disabled);
   return ops;
 }
 
@@ -506,7 +443,7 @@ export interface GlobalDraft {
 
 export function globalDraftFromConfig(config: DHCPv6ServerConfig): GlobalDraft {
   return {
-    preference: numberText(config.preference),
+    preference: text(config.preference),
     nameServers: [...config.global_name_servers],
     pendingNameServer: "",
     listenInterfaces: [...config.listen_interfaces],
@@ -533,17 +470,18 @@ export function globalOps(
 ): BatchOperation[] {
   const updated = normalizeGlobal(draft);
   const ops: BatchOperation[] = [];
-  leaf(ops, "set_preference", "delete_preference", [], numberText(original.preference), updated.preference);
-  multi(ops, "set_global_name_server", "delete_global_name_server", [], original.global_name_servers, updated.nameServers);
+  leaf(ops, "set_preference", "delete_preference", original.preference, updated.preference);
+  multi(ops, "set_global_name_server", "delete_global_name_server",
+    original.global_name_servers, updated.nameServers, { key: valueKey });
   if (supported(capabilities, "listen_interface")) {
-    multi(ops, "set_listen_interface", "delete_listen_interface", [], original.listen_interfaces,
-      updated.listenInterfaces, (v) => v);
+    multi(ops, "set_listen_interface", "delete_listen_interface",
+      original.listen_interfaces, updated.listenInterfaces);
   }
   if (supported(capabilities, "log_level")) {
-    leaf(ops, "set_log_level", "delete_log_level", [], original.log_level ?? "", updated.logLevel);
+    leaf(ops, "set_log_level", "delete_log_level", original.log_level, updated.logLevel);
   }
   if (supported(capabilities, "disable_route_autoinstall")) {
-    flag(ops, "set_disable_route_autoinstall", "delete_disable_route_autoinstall", [],
+    flag(ops, "set_disable_route_autoinstall", "delete_disable_route_autoinstall",
       original.disable_route_autoinstall, updated.disableRouteAutoinstall);
   }
   return ops;
@@ -621,9 +559,9 @@ export function networkOps(
   const updated = normalizeNetwork(draft);
   const ops: BatchOperation[] = [];
   const parts = [original.name];
-  leaf(ops, "set_network_description", "delete_network_description", parts, original.description ?? "", updated.description);
+  leaf(ops, "set_network_description", "delete_network_description", original.description, updated.description, parts);
   if (supported(capabilities, "shared_network_interface")) {
-    leaf(ops, "set_network_interface", "delete_network_interface", parts, original.interface ?? "", updated.interface);
+    leaf(ops, "set_network_interface", "delete_network_interface", original.interface, updated.interface, parts);
   }
   optionOps(ops, "shared_network", parts, original.options, updated.options, capabilities);
   return ops;
@@ -642,10 +580,10 @@ export function networkCreateOps(
   const updated = normalizeNetwork(draft);
   const ops: BatchOperation[] = [];
   const parts = [updated.name];
-  push(ops, "set_shared_network", parts);
-  leaf(ops, "set_network_description", "delete_network_description", parts, "", updated.description);
+  ops.push(op("set_shared_network", parts));
+  leaf(ops, "set_network_description", "delete_network_description", "", updated.description, parts);
   if (supported(capabilities, "shared_network_interface")) {
-    leaf(ops, "set_network_interface", "delete_network_interface", parts, "", updated.interface);
+    leaf(ops, "set_network_interface", "delete_network_interface", "", updated.interface, parts);
   }
   optionOps(ops, "shared_network", parts, null, updated.options, capabilities);
   ops.push(...subnetOps(config, updated.name, null, updated.subnet, capabilities));
@@ -668,7 +606,7 @@ export function networkCreateProblem(
 /** `set|delete ... shared-network-name <n> disable` (the sidebar toggle). */
 export function networkDisableOps(original: DHCPv6SharedNetwork, disabled: boolean): BatchOperation[] {
   const ops: BatchOperation[] = [];
-  flag(ops, "set_network_disable", "delete_network_disable", [original.name], original.disabled, disabled);
+  flag(ops, "set_network_disable", "delete_network_disable", original.disabled, disabled, original.name);
   return ops;
 }
 
@@ -703,11 +641,11 @@ export function subnetDraftFromConfig(
 ): SubnetDraft {
   return {
     subnet: subnet?.subnet ?? "",
-    subnetId: numberText(subnet?.subnet_id),
+    subnetId: text(subnet?.subnet_id),
     interface: subnet?.interface ?? "",
-    leaseDefault: numberText(subnet?.lease_default),
-    leaseMinimum: numberText(subnet?.lease_minimum),
-    leaseMaximum: numberText(subnet?.lease_maximum),
+    leaseDefault: text(subnet?.lease_default),
+    leaseMinimum: text(subnet?.lease_minimum),
+    leaseMaximum: text(subnet?.lease_maximum),
     options: optionsDraftFromConfig(subnet?.options ?? null, capabilities, "subnet"),
   };
 }
@@ -725,11 +663,9 @@ function normalizeSubnet(draft: SubnetDraft): SubnetDraft {
 }
 
 /** The next subnet-id no stored subnet uses (a suggestion for a new subnet). */
-export function nextSubnetId(config: DHCPv6ServerConfig): string {
-  const used = new Set(config.shared_networks.flatMap((n) => n.subnets.map((s) => s.subnet_id)));
-  let id = 1;
-  while (used.has(id)) id += 1;
-  return String(id);
+export function nextSubnetId(config: DHCPv6ServerConfig, range: NumberRange = ANY_WHOLE): string {
+  const used = config.shared_networks.flatMap((n) => n.subnets.map((s) => text(s.subnet_id)));
+  return firstFreeId(used, 1, range);
 }
 
 /**
@@ -783,22 +719,22 @@ export function subnetOps(
   const updated = normalizeSubnet(draft);
   const ops: BatchOperation[] = [];
   const parts = [network, original ? original.subnet : updated.subnet];
-  if (!original) push(ops, "set_subnet", parts);
+  if (!original) ops.push(op("set_subnet", parts));
   if (supported(capabilities, "subnet_interface")) {
-    leaf(ops, "set_subnet_interface", "delete_subnet_interface", parts, original?.interface ?? "", updated.interface);
+    leaf(ops, "set_subnet_interface", "delete_subnet_interface", original?.interface, updated.interface, parts);
   }
   if (supported(capabilities, "subnet_id")) {
-    const before = numberText(original?.subnet_id);
+    const before = text(original?.subnet_id);
     // A running server rejects a subnet without an id: the delete only goes out while disabled.
-    if (config.disabled) leaf(ops, "set_subnet_id", "delete_subnet_id", parts, before, updated.subnetId);
-    else requiredLeaf(ops, "set_subnet_id", parts, before, updated.subnetId);
+    if (config.disabled) leaf(ops, "set_subnet_id", "delete_subnet_id", before, updated.subnetId, parts);
+    else requiredLeaf(ops, "set_subnet_id", before, updated.subnetId, parts);
   }
-  leaf(ops, "set_subnet_lease_default", "delete_subnet_lease_default", parts,
-    numberText(original?.lease_default), updated.leaseDefault);
-  leaf(ops, "set_subnet_lease_minimum", "delete_subnet_lease_minimum", parts,
-    numberText(original?.lease_minimum), updated.leaseMinimum);
-  leaf(ops, "set_subnet_lease_maximum", "delete_subnet_lease_maximum", parts,
-    numberText(original?.lease_maximum), updated.leaseMaximum);
+  leaf(ops, "set_subnet_lease_default", "delete_subnet_lease_default",
+    original?.lease_default, updated.leaseDefault, parts);
+  leaf(ops, "set_subnet_lease_minimum", "delete_subnet_lease_minimum",
+    original?.lease_minimum, updated.leaseMinimum, parts);
+  leaf(ops, "set_subnet_lease_maximum", "delete_subnet_lease_maximum",
+    original?.lease_maximum, updated.leaseMaximum, parts);
   optionOps(ops, "subnet", parts, original?.options ?? null, updated.options, capabilities);
   return ops;
 }
@@ -929,10 +865,10 @@ export function addressRangeOps(
   const base = [network, updated.subnet];
   if (namedRanges(capabilities)) {
     const parts = [...base, original ? original.range_id : updated.rangeId];
-    if (!original) push(ops, "set_subnet_range", parts);
-    leaf(ops, "set_subnet_range_start", "delete_subnet_range_start", parts, original?.start ?? "", updated.start);
-    leaf(ops, "set_subnet_range_stop", "delete_subnet_range_stop", parts, original?.stop ?? "", updated.stop);
-    leaf(ops, "set_subnet_range_prefix", "delete_subnet_range_prefix", parts, original?.prefix ?? "", updated.prefix);
+    if (!original) ops.push(op("set_subnet_range", parts));
+    leaf(ops, "set_subnet_range_start", "delete_subnet_range_start", original?.start, updated.start, parts);
+    leaf(ops, "set_subnet_range_stop", "delete_subnet_range_stop", original?.stop, updated.stop, parts);
+    leaf(ops, "set_subnet_range_prefix", "delete_subnet_range_prefix", original?.prefix, updated.prefix, parts);
     optionOps(ops, "range", parts, original?.options ?? null, updated.options, capabilities);
     return ops;
   }
@@ -940,13 +876,13 @@ export function addressRangeOps(
   const kind = original ? (original.start != null ? "start" : "prefix") : updated.kind;
   if (kind === "start") {
     const start = original?.start ?? updated.start;
-    requiredLeaf(ops, "set_subnet_addr_range_start_stop", [...base, start], original?.stop ?? "", updated.stop);
+    requiredLeaf(ops, "set_subnet_addr_range_start_stop", original?.stop, updated.stop, [...base, start]);
     return ops;
   }
   const prefix = original?.prefix ?? updated.prefix;
-  if (!original) push(ops, "set_subnet_addr_range_prefix", [...base, prefix]);
+  if (!original) ops.push(op("set_subnet_addr_range_prefix", [...base, prefix]));
   flag(ops, "set_subnet_addr_range_prefix_temporary", "delete_subnet_addr_range_prefix_temporary",
-    [...base, prefix], original?.temporary ?? false, updated.temporary);
+    original?.temporary ?? false, updated.temporary, [...base, prefix]);
   return ops;
 }
 
@@ -957,10 +893,10 @@ export function deleteAddressRangeOps(
   capabilities: DHCPv6ServerCapabilities,
 ): BatchOperation[] {
   const ops: BatchOperation[] = [];
-  if (namedRanges(capabilities)) push(ops, "delete_subnet_range", [network, subnet, range.range_id]);
+  if (namedRanges(capabilities)) ops.push(op("delete_subnet_range", [network, subnet, range.range_id]));
   else if (!classicRanges(capabilities)) return ops;
-  else if (range.start != null) push(ops, "delete_subnet_addr_range_start", [network, subnet, range.start]);
-  else if (range.prefix != null) push(ops, "delete_subnet_addr_range_prefix", [network, subnet, range.prefix]);
+  else if (range.start != null) ops.push(op("delete_subnet_addr_range_start", [network, subnet, range.start]));
+  else if (range.prefix != null) ops.push(op("delete_subnet_addr_range_prefix", [network, subnet, range.prefix]));
   return ops;
 }
 
@@ -986,10 +922,10 @@ export function prefixDelegationDraftFromConfig(
   return {
     subnet,
     prefix: entry?.prefix ?? "",
-    delegatedLength: numberText(entry?.delegated_length),
-    prefixLength: numberText(entry?.prefix_length),
+    delegatedLength: text(entry?.delegated_length),
+    prefixLength: text(entry?.prefix_length),
     excludedPrefix: entry?.excluded_prefix ?? "",
-    excludedPrefixLength: numberText(entry?.excluded_prefix_length),
+    excludedPrefixLength: text(entry?.excluded_prefix_length),
     start: entry?.start ?? "",
     stop: entry?.stop ?? "",
   };
@@ -1073,20 +1009,20 @@ export function prefixDelegationOps(
   const base = [network, updated.subnet];
   if (pdByPrefix(capabilities)) {
     const parts = [...base, original?.prefix ?? updated.prefix];
-    if (!original) push(ops, "set_subnet_pd_prefix", parts);
-    requiredLeaf(ops, "set_subnet_pd_prefix_delegated_length", parts,
-      numberText(original?.delegated_length), updated.delegatedLength);
-    requiredLeaf(ops, "set_subnet_pd_prefix_length", parts, numberText(original?.prefix_length), updated.prefixLength);
-    leaf(ops, "set_subnet_pd_prefix_excluded_prefix", "delete_subnet_pd_prefix_excluded_prefix", parts,
-      original?.excluded_prefix ?? "", updated.excludedPrefix);
-    leaf(ops, "set_subnet_pd_prefix_excluded_prefix_length", "delete_subnet_pd_prefix_excluded_prefix_length", parts,
-      numberText(original?.excluded_prefix_length), updated.excludedPrefixLength);
+    if (!original) ops.push(op("set_subnet_pd_prefix", parts));
+    requiredLeaf(ops, "set_subnet_pd_prefix_delegated_length",
+      original?.delegated_length, updated.delegatedLength, parts);
+    requiredLeaf(ops, "set_subnet_pd_prefix_length", original?.prefix_length, updated.prefixLength, parts);
+    leaf(ops, "set_subnet_pd_prefix_excluded_prefix", "delete_subnet_pd_prefix_excluded_prefix",
+      original?.excluded_prefix, updated.excludedPrefix, parts);
+    leaf(ops, "set_subnet_pd_prefix_excluded_prefix_length", "delete_subnet_pd_prefix_excluded_prefix_length",
+      original?.excluded_prefix_length, updated.excludedPrefixLength, parts);
     return ops;
   }
   if (!pdByStart(capabilities)) return ops;
   const parts = [...base, original?.start ?? updated.start];
-  requiredLeaf(ops, "set_subnet_pd_start_stop", parts, original?.stop ?? "", updated.stop);
-  requiredLeaf(ops, "set_subnet_pd_start_prefix_length", parts, numberText(original?.prefix_length), updated.prefixLength);
+  requiredLeaf(ops, "set_subnet_pd_start_stop", original?.stop, updated.stop, parts);
+  requiredLeaf(ops, "set_subnet_pd_start_prefix_length", original?.prefix_length, updated.prefixLength, parts);
   return ops;
 }
 
@@ -1098,9 +1034,9 @@ export function deletePrefixDelegationOps(
 ): BatchOperation[] {
   const ops: BatchOperation[] = [];
   const parts = [network, subnet.subnet];
-  if (subnet.prefix_delegations.length <= 1) push(ops, "delete_subnet_prefix_delegation", parts);
-  else if (entry.prefix != null) push(ops, "delete_subnet_pd_prefix", [...parts, entry.prefix]);
-  else if (entry.start != null) push(ops, "delete_subnet_pd_start", [...parts, entry.start]);
+  if (subnet.prefix_delegations.length <= 1) ops.push(op("delete_subnet_prefix_delegation", parts));
+  else if (entry.prefix != null) ops.push(op("delete_subnet_pd_prefix", [...parts, entry.prefix]));
+  else if (entry.start != null) ops.push(op("delete_subnet_pd_start", [...parts, entry.start]));
   return ops;
 }
 
@@ -1227,35 +1163,35 @@ export function staticMappingOps(
   const updated = normalizeMapping(draft);
   const ops: BatchOperation[] = [];
   const parts = [network, updated.subnet, original?.name ?? updated.name];
-  if (!original) push(ops, "set_static_mapping", parts);
-  flag(ops, "set_static_mapping_disable", "delete_static_mapping_disable", parts,
-    original?.disabled ?? false, updated.disabled);
+  if (!original) ops.push(op("set_static_mapping", parts));
+  flag(ops, "set_static_mapping_disable", "delete_static_mapping_disable",
+    original?.disabled ?? false, updated.disabled, parts);
 
   if (supported(capabilities, "static_mapping_mac")) {
     // One identifier (the lab rejects both): the other one the device holds
     // is deleted in the same batch.
     if (updated.identifyBy === "mac") {
-      leaf(ops, "set_static_mapping_mac", "delete_static_mapping_mac", parts, original?.mac ?? "", updated.mac);
-      if (original?.duid) push(ops, "delete_static_mapping_duid", parts);
+      leaf(ops, "set_static_mapping_mac", "delete_static_mapping_mac", original?.mac, updated.mac, parts);
+      if (original?.duid) ops.push(op("delete_static_mapping_duid", parts));
     } else {
-      leaf(ops, "set_static_mapping_duid", "delete_static_mapping_duid", parts, original?.duid ?? "", updated.duid);
-      if (original?.mac) push(ops, "delete_static_mapping_mac", parts);
+      leaf(ops, "set_static_mapping_duid", "delete_static_mapping_duid", original?.duid, updated.duid, parts);
+      if (original?.mac) ops.push(op("delete_static_mapping_mac", parts));
     }
   } else {
-    leaf(ops, "set_static_mapping_duid", "delete_static_mapping_duid", parts, original?.duid ?? "", updated.duid);
+    leaf(ops, "set_static_mapping_duid", "delete_static_mapping_duid", original?.duid, updated.duid, parts);
   }
 
   if (supported(capabilities, "static_mapping_multi_ipv6")) {
-    multi(ops, "set_static_mapping_ipv6_address", "delete_static_mapping_ipv6_address_value", parts,
-      original?.ipv6_addresses ?? [], updated.ipv6Addresses);
-    multi(ops, "set_static_mapping_ipv6_prefix", "delete_static_mapping_ipv6_prefix_value", parts,
-      original?.ipv6_prefixes ?? [], updated.ipv6Prefixes);
+    multi(ops, "set_static_mapping_ipv6_address", "delete_static_mapping_ipv6_address_value",
+      original?.ipv6_addresses ?? [], updated.ipv6Addresses, { key: valueKey, target: parts });
+    multi(ops, "set_static_mapping_ipv6_prefix", "delete_static_mapping_ipv6_prefix_value",
+      original?.ipv6_prefixes ?? [], updated.ipv6Prefixes, { key: valueKey, target: parts });
   } else {
     // 1.4: one value each; a set replaces it, a clear deletes the leaf.
-    leaf(ops, "set_static_mapping_ipv6_address", "delete_static_mapping_ipv6_address", parts,
-      original?.ipv6_addresses[0] ?? "", updated.ipv6Addresses[0] ?? "");
-    leaf(ops, "set_static_mapping_ipv6_prefix", "delete_static_mapping_ipv6_prefix", parts,
-      original?.ipv6_prefixes[0] ?? "", updated.ipv6Prefixes[0] ?? "");
+    leaf(ops, "set_static_mapping_ipv6_address", "delete_static_mapping_ipv6_address",
+      original?.ipv6_addresses[0], updated.ipv6Addresses[0], parts);
+    leaf(ops, "set_static_mapping_ipv6_prefix", "delete_static_mapping_ipv6_prefix",
+      original?.ipv6_prefixes[0], updated.ipv6Prefixes[0], parts);
   }
   optionOps(ops, "static_mapping", parts, original?.options ?? null, updated.options, capabilities);
   return ops;

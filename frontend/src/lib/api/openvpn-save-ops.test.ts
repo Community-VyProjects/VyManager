@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
   DESCRIPTION_MAX,
-  MASKED_SECRET,
   NEW_CLIENT,
   NO_OPENVPN_DRAFTS,
   OPENVPN_PROBLEM_TAB,
@@ -31,6 +30,7 @@ import {
   type OpenvpnProblemKey,
   type OpenvpnSaveContext,
 } from "./openvpn-save-ops";
+import { CUSTOM_UNTYPED } from "../keyword-value-mode";
 import {
   openvpnService,
   type OpenvpnBatchOperation,
@@ -43,6 +43,7 @@ import {
 } from "./openvpn";
 import { apiClient } from "./client";
 import { firstFreeName } from "../free-name";
+import { MASKED_SECRET } from "../save-ops";
 
 // The capabilities both labs answer with (GET /vyos/openvpn/capabilities).
 const CAPS14: OpenvpnCapabilities = {
@@ -351,7 +352,7 @@ const CAPS14: OpenvpnCapabilities = {
     },
     "adjust_mss": {
       "min": 536,
-      "max": 65535
+      "max": 65534
     },
     "arp_cache_timeout": {
       "min": 1,
@@ -363,7 +364,7 @@ const CAPS14: OpenvpnCapabilities = {
     },
     "dup_addr_detect_transmits": {
       "min": 0,
-      "max": 4294967295
+      "max": 2147483647
     }
   }
 };
@@ -684,7 +685,7 @@ const CAPS15: OpenvpnCapabilities = {
     },
     "adjust_mss": {
       "min": 536,
-      "max": 65535
+      "max": 65534
     },
     "arp_cache_timeout": {
       "min": 1,
@@ -696,7 +697,7 @@ const CAPS15: OpenvpnCapabilities = {
     },
     "dup_addr_detect_transmits": {
       "min": 0,
-      "max": 4294967295
+      "max": 2147483647
     }
   }
 };
@@ -728,8 +729,6 @@ const PROBLEM_PLACEHOLDERS: Partial<Record<OpenvpnProblemKey, string[]>> = {
   gcmWithSharedSecret: ["cipher"],
   fingerprintInvalid: ["value"],
   usernameTooLong: ["max"],
-  passwordMask: ["mask"],
-  passwordContainsMask: ["mask"],
   passwordTooLong: ["max"],
   serverSubnetTooSmall: ["subnet", "prefix"],
   maxConnectionsRange: ["min", "max"],
@@ -2213,7 +2212,8 @@ describe("save checks", () => {
       for (const text of ["64e", "1.5", "-1", "abc"]) assert.equal(key(loaded, CAPS14, (f) => set(f, text)), problemKey, `${problemKey} ${text}`);
     }
     // adjust-mss takes a keyword too, and its message names them.
-    const mss = { ...CAPS14.ranges.adjust_mss, keywords: CAPS14.values.adjust_mss_keywords.join(", ") };
+    const mss = CAPS14.ranges.adjust_mss;
+    const lists = { keywords: CAPS14.values.adjust_mss_keywords };
     const mssCases: [OpenvpnProblemKey, (f: OpenvpnForm, v: string) => void][] = [
       ["ipAdjustMssInvalid", (f, v) => { f.ip_adjust_mss = v; }],
       ["ipv6AdjustMssInvalid", (f, v) => { f.ipv6_adjust_mss = v; }],
@@ -2221,8 +2221,8 @@ describe("save checks", () => {
     for (const [problemKey, set] of mssCases) {
       assert.equal(key(client(), CAPS14, (f) => set(f, String(mss.min))), undefined, `${problemKey} min`);
       assert.equal(key(client(), CAPS14, (f) => set(f, ` ${mss.max} `)), undefined, `${problemKey} max`);
-      for (const text of [String(mss.max + 1), String(mss.min - 1), "64e", "clamp"]) {
-        assert.deepEqual(openvpnProblem(client(), edit(client(), (f) => set(f, text)), CAPS14), { key: problemKey, values: mss }, `${problemKey} ${text}`);
+      for (const text of [String(mss.max + 1), String(mss.min - 1), "64e", "clamp", CUSTOM_UNTYPED]) {
+        assert.deepEqual(openvpnProblem(client(), edit(client(), (f) => set(f, text)), CAPS14), { key: problemKey, values: mss, lists }, `${problemKey} ${text}`);
       }
     }
     for (const keyword of CAPS14.values.adjust_mss_keywords) {
@@ -2274,15 +2274,17 @@ describe("save checks", () => {
     const stored = client({ authentication: { username: "user", password: MASKED_SECRET } });
     assert.equal(key(client(), CAPS14, (f) => { f.username = "u"; }), "authenticationIncomplete");
     assert.equal(key(client(), CAPS14, (f) => { f.password = "p"; }), "authenticationIncomplete");
+    // Only spaces count as blank: the stored password stays, and without one the pair is incomplete.
+    assert.equal(key(client(), CAPS14, (f) => { f.username = "u"; f.password = "  "; }), "authenticationIncomplete");
+    assert.equal(key(stored, CAPS14, (f) => { f.password = "  "; }), undefined);
     assert.equal(key(stored, CAPS14, (f) => { f.username = ""; f.password = "p"; }), "authenticationIncomplete");
     assert.equal(key(stored, CAPS14, (f) => { f.username = "other"; }), undefined);
     assert.deepEqual(openvpnProblem(stored, edit(stored, (f) => { f.password = MASKED_SECRET; }), CAPS14), {
-      key: "passwordMask",
-      values: { mask: MASKED_SECRET },
+      key: "secretIsMask",
     });
-    assert.equal(key(client(), CAPS14, (f) => { f.username = "u"; f.password = MASKED_SECRET; }), "passwordMask");
-    assert.equal(key(stored, CAPS14, (f) => { f.password = `a${MASKED_SECRET}b`; }), "passwordContainsMask");
-    // With nothing stored a new password may hold the mask inside it.
+    assert.equal(key(client(), CAPS14, (f) => { f.username = "u"; f.password = MASKED_SECRET; }), "secretIsMask");
+    // The field loads blank, so text that holds the mask was typed on purpose.
+    assert.equal(key(stored, CAPS14, (f) => { f.password = `a${MASKED_SECRET}b`; }), undefined);
     assert.equal(key(client(), CAPS14, (f) => { f.username = "u"; f.password = `a${MASKED_SECRET}b`; }), undefined);
     assert.equal(key(client(), CAPS14, (f) => { f.username = "ü"; f.password = "p"; }), "usernameNotAscii");
     assert.equal(key(client(), CAPS14, (f) => { f.username = "u"; f.password = "pä"; }), "passwordNotAscii");
@@ -2494,7 +2496,7 @@ describe("service", () => {
     assert.deepEqual(sent, [["vtun0", [{ op: "set_authentication_username", value: "user2" }]]]);
     assert.equal(JSON.stringify(sent).includes(MASKED_SECRET), false);
     // The mask typed as the password is refused before anything is sent.
-    assert.equal(key(loaded, CAPS14, (f) => { f.password = MASKED_SECRET; f.username = "user2"; }), "passwordMask");
+    assert.equal(key(loaded, CAPS14, (f) => { f.password = MASKED_SECRET; f.username = "user2"; }), "secretIsMask");
   });
 });
 
@@ -2761,8 +2763,7 @@ describe("source locks", () => {
     assert.notEqual(source, undefined);
     const start = source!.indexOf('id="openvpn-password"');
     const input = source!.slice(start, source!.indexOf("/>", start));
-    assert.equal(input.includes('type="password"'), true);
-    assert.equal(input.includes('autoComplete="new-password"'), true);
+    assert.match(source!.slice(0, start), /<SecretInput\s+$/);
     assert.equal(input.includes("maxLength"), false);
     assert.equal(input.includes("form.password_stored ?"), true);
   });
@@ -2903,11 +2904,12 @@ describe("source locks", () => {
         ? Object.entries(value).flatMap(([k, v]) => flat(v, prefix ? `${prefix}.${k}` : k))
         : [prefix];
     assert.deepEqual(flat(zh), flat(en));
-    // `nameRequired` reuses the shared common message, adjust-mss the shared IP section's.
-    const elsewhere = ["nameRequired", "ipAdjustMssInvalid", "ipv6AdjustMssInvalid"];
+    // The name, capabilities and mask problems reuse the shared common messages, adjust-mss the shared IP section's.
+    const adjustMss = ["ipAdjustMssInvalid", "ipv6AdjustMssInvalid"];
+    const elsewhere = ["nameRequired", "capabilitiesMissing", "secretIsMask", "secretContainsMask", ...adjustMss];
     const expected = Object.keys(OPENVPN_PROBLEM_TAB).filter((k) => !elsewhere.includes(k));
     const ethernet = JSON.parse(read("../../../messages/en/ethernet.json"));
-    for (const k of elsewhere.slice(1)) assert.match(ethernet.errors[k], /\{min\}.*\{max\}.*\{keywords\}/, k);
+    for (const k of adjustMss) assert.match(ethernet.errors[k], /\{min\}.*\{max\}.*\{keywords\}/, k);
     assert.deepEqual(Object.keys(en.errors).filter((k) => expected.includes(k)).sort(), [...expected].sort());
     for (const locale of [en, zh]) {
       for (const [problemKey, placeholders] of Object.entries(PROBLEM_PLACEHOLDERS)) {

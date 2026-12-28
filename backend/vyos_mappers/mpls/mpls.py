@@ -17,6 +17,17 @@ from ..base import BaseFeatureMapper
 BASE = ["protocols", "mpls"]
 LDP = BASE + ["ldp"]
 
+# val_help on both labs.
+RANGES: Dict[str, Dict[str, int]] = {
+    "maximum_ttl": {"min": 1, "max": 255},
+    "hello_timer": {"min": 1, "max": 65535},
+    "session_holdtime": {"min": 15, "max": 65535},
+    # The leaf also allows `disable`, but that value fails at apply on both labs
+    # (the FRR template reads it as a dict), so the screen offers only a hop count.
+    "ttl_security_hops": {"min": 1, "max": 254},
+    "access_list": {"min": 1, "max": 2699},
+}
+
 
 class MplsMapper(BaseFeatureMapper):
     """Mapper for protocols mpls. Identical on VyOS 1.4 and 1.5."""
@@ -25,6 +36,9 @@ class MplsMapper(BaseFeatureMapper):
         from .config_parse import parse_config as parse_mpls_config
 
         return parse_mpls_config(self, full_config)
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     # -----------------------------------------------------------------------
     # Root — delete entire MPLS config

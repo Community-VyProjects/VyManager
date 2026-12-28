@@ -29,47 +29,13 @@ from vyos_builders.value_checks import (
 from vyos_builders.value_checks import description as _description
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.route_map.route_map import (
+    RANGES,
     MATCH_RPKI_EXTCOMMUNITY,
     MATCH_SOURCE_PEER,
     RouteMapMapper,
 )
 
 U32_MAX = 4294967295
-
-# Lab syntax bounds (the same on 1.4 and 1.5). ``set table`` and ``match evpn
-# vni`` come from the mapper.
-RANGES: Dict[str, Dict[str, int]] = {
-    "rule": {"min": 1, "max": 65535},
-    "continue": {"min": 1, "max": 65535},
-    "on_match_goto": {"min": 1, "max": 65535},
-    "match_local_preference": {"min": 0, "max": U32_MAX},
-    "match_metric": {"min": 1, "max": 65535},
-    "match_tag": {"min": 1, "max": 65535},
-    "ip_prefix_len": {"min": 0, "max": 32},
-    "ipv6_prefix_len": {"min": 0, "max": 128},
-    "aggregator_as": {"min": 1, "max": U32_MAX},
-    "as_number": {"min": 1, "max": U32_MAX},
-    "as_path_prepend_last_as": {"min": 1, "max": 10},
-    "distance": {"min": 0, "max": 255},
-    "local_preference": {"min": 0, "max": U32_MAX},
-    "weight": {"min": 0, "max": U32_MAX},
-    "metric": {"min": 0, "max": U32_MAX},
-    "tag": {"min": 1, "max": 65535},
-    "extcommunity_bandwidth": {"min": 1, "max": 25600},
-    "community_part": {"min": 0, "max": 65535},
-    "large_community_part": {"min": 0, "max": U32_MAX},
-    "extcommunity_asn": {"min": 0, "max": 65535},
-    "extcommunity_asn_value": {"min": 0, "max": U32_MAX},
-    "extcommunity_ip_value": {"min": 0, "max": 65535},
-    # ``match ip address|nexthop|route-source access-list``: an IPv4
-    # access-list is a u32 tag. The val_help ranges are a hint; the labs
-    # commit numbers outside them (500, 2700).
-    "ip_access_list": {"min": 0, "max": U32_MAX},
-    # ``match evpn rd`` four-byte form ASN4:NN; the two-byte ASN:NN and IPv4:NN
-    # forms use the extcommunity_* bounds above (the same lab checks).
-    "evpn_rd_asn4": {"min": 65536, "max": U32_MAX},
-    "evpn_rd_asn4_value": {"min": 0, "max": 65535},
-}
 
 
 def _ranged_number(key: str, label: str, value: str) -> str:
@@ -418,8 +384,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_match_evpn_vni(self, name: str, rule: str, vni: str) -> "RouteMapBatchBuilder":
         mapper = self._rule(name, rule)
-        low, high = mapper.evpn_vni_range()
-        return self.add_set(mapper.get_match_evpn_vni(name, rule, padded_number("match evpn vni", vni, {"min": low, "max": high})))
+        return self.add_set(mapper.get_match_evpn_vni(name, rule, padded_number("match evpn vni", vni, mapper.ranges()["evpn_vni"])))
 
     def delete_match_evpn_vni(self, name: str, rule: str) -> "RouteMapBatchBuilder":
         return self.add_delete(self._rule(name, rule).get_match_evpn_vni_path(name, rule))
@@ -990,8 +955,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_table(self, name: str, rule: str, table: str) -> "RouteMapBatchBuilder":
         mapper = self._rule(name, rule)
-        low, high = mapper.table_range()
-        return self.add_set(mapper.get_set_table(name, rule, padded_number("set table", table, {"min": low, "max": high})))
+        return self.add_set(mapper.get_set_table(name, rule, padded_number("set table", table, mapper.ranges()["table"])))
 
     def delete_set_table(self, name: str, rule: str) -> "RouteMapBatchBuilder":
         return self.add_delete(self._rule(name, rule).get_set_table_path(name, rule))
@@ -1010,8 +974,6 @@ class RouteMapBatchBuilder(BatchBuilder):
     def get_capabilities(self) -> Dict[str, Any]:
         mapper = self._mapper()
         nodes = mapper.versioned_nodes()
-        vni_min, vni_max = mapper.evpn_vni_range()
-        table_min, table_max = mapper.table_range()
         evpn_route_types = list(mapper.evpn_route_types())
         return {
             "version": self.version,
@@ -1053,11 +1015,7 @@ class RouteMapBatchBuilder(BatchBuilder):
                 "extcommunity_bandwidth_keywords": list(mapper.extcommunity_bandwidth_keywords()),
                 "community_well_known": list(mapper.community_well_known()),
             },
-            "ranges": {
-                **RANGES,
-                "evpn_vni": {"min": vni_min, "max": vni_max},
-                "table": {"min": table_min, "max": table_max},
-            },
+            "ranges": mapper.ranges(),
             "description_max_length": DESCRIPTION_MAX_LENGTH,
             # 1.5 rejects ``set as-path prepend`` together with ``prepend-last-as``.
             "as_path_prepend_exclusive": mapper.as_path_prepend_exclusive(),

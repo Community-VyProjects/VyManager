@@ -1,5 +1,7 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
+import type { NumberRange } from "@/lib/validators/number-range";
+import { text } from "@/lib/save-ops";
 import {
   advancedOps,
   authMacOps,
@@ -11,7 +13,6 @@ import {
   ipv6PoolOps,
   radiusServerOps,
   radiusSettingsOps,
-  text,
   type IPoEAdvancedDraft,
   type IPoEAuthMacDraft,
   type IPoEGeneralDraft,
@@ -165,6 +166,30 @@ export interface IPoEConfigResponse {
   };
 }
 
+/** The numeric leaves whose bounds the capabilities serve. */
+export type IPoERangeKey =
+  | "max_concurrent_sessions"
+  | "thread_count"
+  | "vlan"
+  | "rate_limit"
+  | "port"
+  | "radius_priority"
+  | "radius_fail_time"
+  | "radius_timeout"
+  | "radius_max_try"
+  | "radius_acct_interim_interval"
+  | "radius_acct_interim_jitter"
+  | "radius_acct_timeout"
+  | "radius_rate_limit_multiplier"
+  | "shaper_fwmark"
+  | "ipv6_prefix_mask"
+  | "ipv6_delegation_prefix";
+
+export type IPoERanges = Record<IPoERangeKey, NumberRange> & {
+  /** 1.5 only. */
+  idle_timeout?: NumberRange;
+};
+
 export interface IPoECapabilities {
   version: string;
   features: {
@@ -191,6 +216,7 @@ export interface IPoECapabilities {
     log_levels: string[];
     thread_count_keywords: string[];
   };
+  ranges: IPoERanges;
 }
 
 export interface VyOSResponse {

@@ -67,6 +67,7 @@ from vyos_builders.interfaces import (
     VirtualEthernetInterfaceBuilderMixin,
     VppInterfaceBuilderMixin,
     VtiInterfaceBuilderMixin,
+    VxlanInterfaceBuilderMixin,
     WirelessInterfaceBatchBuilder,
 )
 from vyos_builders.interfaces.wwan import WwanInterfaceBatchBuilder
@@ -109,7 +110,6 @@ from vyos_builders.system import SystemBatchBuilder
 from vyos_builders.tftp_server import TFTPServerBatchBuilder
 from vyos_builders.traffic_engineering import TrafficEngineeringBatchBuilder
 from vyos_builders.vrf import VrfBatchBuilder
-from vyos_builders.vxlan import VxlanBatchBuilder
 from vyos_builders.webproxy import WebProxyBatchBuilder
 
 router = APIRouter(prefix="/vyos/operations", tags=["operations"])
@@ -135,6 +135,7 @@ _INTERFACE_BUILDERS: dict[str, type] = {
     "virtual-ethernet": VirtualEthernetInterfaceBuilderMixin,
     "vpp": VppInterfaceBuilderMixin,
     "vti": VtiInterfaceBuilderMixin,
+    "vxlan": VxlanInterfaceBuilderMixin,
     "wireless": WirelessInterfaceBatchBuilder,
     "wwan": WwanInterfaceBatchBuilder,
 }
@@ -212,7 +213,6 @@ _BUILDER_REGISTRY: dict[str, type] = {
     # Only the ops defined as methods; the per-protocol ops the builder
     # resolves by name (set_vrf_bgp_..., set_vrf_ospf_...) are not listed.
     "vrf": VrfBatchBuilder,
-    "vxlan": VxlanBatchBuilder,
     "webproxy": WebProxyBatchBuilder,
     "firewall/groups": FirewallGroupsBatchBuilder,
     **_INTERFACE_BUILDERS,
@@ -236,7 +236,6 @@ _SUBJECT_FIELDS: dict[str, str] = {
     "pppoe-server": "item_name",
     "system": "item_name",
     "vpn/l2tp": "item_name",
-    "vxlan": "interface_name",
     **dict.fromkeys(_INTERFACE_BUILDERS, "interface"),
 }
 

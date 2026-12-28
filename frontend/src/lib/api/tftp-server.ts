@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
+import type { NumberRange } from "@/lib/validators/number-range";
 import {
   tftpDeleteListenOps,
   tftpDeleteOps,
@@ -27,14 +28,24 @@ export interface TFTPServerConfig {
   listen_addresses: TFTPServerListenAddress[];
 }
 
+interface FeatureFlag {
+  supported: boolean;
+  description: string;
+}
+
+export type TFTPServerRangeKey = "port";
+
+export type TFTPServerRanges = Record<TFTPServerRangeKey, NumberRange>;
+
 export interface TFTPServerCapabilities {
   version: string;
+  ranges: TFTPServerRanges;
   features: {
-    tftp_server: { supported: boolean; description: string };
-    directory: { supported: boolean; description: string };
-    allow_upload: { supported: boolean; description: string };
-    port: { supported: boolean; description: string; default: string; min: number; max: number };
-    listen_address: { supported: boolean; description: string };
+    tftp_server: FeatureFlag;
+    directory: FeatureFlag;
+    allow_upload: FeatureFlag;
+    port: FeatureFlag & { default: string };
+    listen_address: FeatureFlag;
   };
 }
 

@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  isAllowFrom,
   normalizeConfig,
   sshOps,
   sshProblem,
@@ -183,11 +182,6 @@ describe("save check", () => {
       key: "duplicate",
       values: { value: "FE80:0::1%eth0" },
     });
-  });
-
-  it("knows the lab address shapes", () => {
-    assert.ok(isAllowFrom("2001:db8::/32"));
-    assert.ok(!isAllowFrom("2001:db8::1/32"));
   });
 });
 

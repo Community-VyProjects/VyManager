@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import {
   Select,
   SelectContent,
@@ -106,6 +107,19 @@ export function DhcpCatalogFields({
                     ))}
                   </SelectContent>
                 </Select>
+                <p className="text-xs text-muted-foreground mt-1">{leaf.help}</p>
+              </div>
+            ) : leaf.range ? (
+              <div>
+                <NumberField
+                  id={id}
+                  className=""
+                  label={leaf.label}
+                  value={textValue(values[leaf.token])}
+                  onChange={(value) => onChange(leaf.token, value)}
+                  range={leaf.range}
+                  disabled={disabled}
+                />
                 <p className="text-xs text-muted-foreground mt-1">{leaf.help}</p>
               </div>
             ) : (

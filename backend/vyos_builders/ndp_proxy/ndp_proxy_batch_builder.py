@@ -115,15 +115,15 @@ class NdpProxyBatchBuilder(BatchBuilder):
     # ========================================================================
 
     def get_capabilities(self) -> Dict[str, Any]:
-        # Ranges and defaults are the lab node.def val_help/help on both versions.
+        # Defaults are the lab node.def help on both versions.
         return {
             "version": self.version,
+            "ranges": self.m.ranges(),
             "features": {
                 "ndp_proxy": {"supported": True, "description": "NDP Proxy configuration"},
                 "route_refresh": {
                     "supported": True,
                     "description": "IPv6 route refresh interval in ms",
-                    "range": {"min": 10000, "max": 120000},
                     "default": 30000,
                 },
                 "interface": {"supported": True, "description": "Listener interface configuration"},
@@ -132,13 +132,11 @@ class NdpProxyBatchBuilder(BatchBuilder):
                 "interface_timeout": {
                     "supported": True,
                     "description": "NA response timeout in ms",
-                    "range": {"min": 500, "max": 120000},
                     "default": 500,
                 },
                 "interface_ttl": {
                     "supported": True,
                     "description": "Proxy entry cache TTL in ms",
-                    "range": {"min": 10000, "max": 120000},
                     "default": 30000,
                 },
                 "prefix": {"supported": True, "description": "IPv6 prefix/address for NDP proxy"},

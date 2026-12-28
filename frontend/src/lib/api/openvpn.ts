@@ -366,13 +366,12 @@ class OpenvpnService {
     return this.batchConfigure(name, openvpnDeleteOps());
   }
 
-  /** Build a client profile; a refused request throws, a failed build answers `success: false`. */
+  /** Build a client profile; a failed build throws its error as an ApiError. */
   async exportClientConfig(
     request: OpenvpnClientExportRequest
   ): Promise<OpenvpnClientExportResponse> {
-    return apiClient.post<OpenvpnClientExportResponse>(
-      "/vyos/openvpn/client-export",
-      request
+    return throwIfFailed(
+      await apiClient.post<OpenvpnClientExportResponse>("/vyos/openvpn/client-export", request)
     );
   }
 

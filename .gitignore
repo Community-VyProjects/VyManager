@@ -26,6 +26,7 @@ frontend/build
 
 # typescript
 frontend/*.tsbuildinfo
+frontend/.eslintcache
 frontend/next-env.d.ts
 
 # ============================================

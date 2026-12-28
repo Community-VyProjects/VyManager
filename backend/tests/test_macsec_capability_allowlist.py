@@ -63,6 +63,7 @@ def test_capabilities_follow_the_allowlist(version, supported):
         "cipher": ["gcm-aes-128", "gcm-aes-256"],
         "source_validation": ["strict", "loose", "disable"],
         "ipv6_accept_dad": ["0", "1", "2"],
+        "adjust_mss_keywords": ["clamp-mss-to-pmtu"],
     }
 
 
@@ -186,3 +187,29 @@ def test_capabilities_serve_the_address_validator_difference(version, supported)
     caps = MacsecInterfaceBuilderMixin(version=version).get_capabilities()
     assert caps["features"]["address_ipv6_network"]["supported"] is supported
 
+
+def test_ranges_match_the_lab_validators():
+    assert get_macsec_mapper("1.4.3").ranges() == get_macsec_mapper(ROLLING).ranges() == {
+        "mtu": {"min": 68, "max": 16000},
+        "replay_window": {"min": 0, "max": 4294967295},
+        "mka_priority": {"min": 0, "max": 255},
+        # 65535 and 2147483648 pass the validator and fail at apply.
+        "adjust_mss": {"min": 536, "max": 65534},
+        "arp_cache_timeout": {"min": 1, "max": 86400},
+        "base_reachable_time": {"min": 1, "max": 86400},
+        "dup_addr_detect_transmits": {"min": 0, "max": 2147483647},
+        "dhcp_default_route_distance": {"min": 1, "max": 255},
+        "pd_id": {"min": 0, "max": 4294967295},
+        "pd_length": {"min": 32, "max": 64},
+        "pd_interface_address": {"min": 0, "max": 4294967295},
+        "pd_sla_id": {"min": 0, "max": 65535},
+    }
+
+
+@pytest.mark.parametrize("version", ["1.4.3", ROLLING])
+def test_capabilities_serve_the_mapper_ranges(monkeypatch, version):
+    monkeypatch.setattr(MacsecInterfaceMapper, "ranges", lambda self: {"mtu": {"min": 7, "max": 9}})
+    monkeypatch.setattr(MacsecInterfaceMapper, "adjust_mss_keywords", lambda self: ["x"])
+    caps = MacsecInterfaceBuilderMixin(version=version).get_capabilities()
+    assert caps["ranges"] == {"mtu": {"min": 7, "max": 9}}
+    assert caps["values"]["adjust_mss_keywords"] == ["x"]

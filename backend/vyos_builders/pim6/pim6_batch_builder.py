@@ -16,23 +16,10 @@ import ipaddress
 from typing import Any, Dict, cast
 
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.pim6.pim6 import Pim6Mapper
+from vyos_mappers.pim6.pim6 import RANGES, Pim6Mapper
 from vyos_builders.base import BatchBuilder
 from vyos_builders.value_checks import ipv6_address, padded_number, prefix, prefix_list_name
 
-# Lab syntax bounds (protocols pim6, identical on 1.4 and 1.5).
-RANGES: Dict[str, Dict[str, int]] = {
-    # join-prune-interval, keep-alive-timer, register-suppress-time, rp keep-alive-timer
-    "timer": {"min": 1, "max": 65535},
-    "packets": {"min": 1, "max": 255},
-    "dr_priority": {"min": 1, "max": 4294967295},
-    "hello": {"min": 1, "max": 180},
-    "mld_interval": {"min": 1, "max": 65535},
-    "last_member_query_count": {"min": 1, "max": 255},
-    "last_member_query_interval": {"min": 100, "max": 6553500},
-    "max_response_time": {"min": 100, "max": 6553500},
-    "mld_version": {"min": 1, "max": 2},
-}
 
 _MULTICAST = ipaddress.IPv6Network("ff00::/8")
 
@@ -100,7 +87,7 @@ class Pim6BatchBuilder(BatchBuilder):
                 "rp": {"supported": True, "description": "Rendezvous Point configuration"},
                 "rp_prefix_list6": {"supported": True, "description": "RP selection by IPv6 prefix-list"},
             },
-            "ranges": RANGES,
+            "ranges": self.m.ranges(),
         }
 
     # ========================================================================

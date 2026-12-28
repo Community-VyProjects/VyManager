@@ -134,7 +134,7 @@ async def _try_login(open_conn: router_access.OpenConn) -> None:
     for attempt in range(LOGIN_ATTEMPTS):
         if attempt:
             await _pause()
-        # A run from the instance's settings has the instance's turn: the row is read once this has it.
+        # A run from the instance's settings or the setup wizard has the router's turn: the row is read once this has it.
         with router_access.exclusive(appliance_mode.INSTANCE_ID) as free:
             if not free:
                 continue
@@ -151,7 +151,7 @@ async def _try_login(open_conn: router_access.OpenConn) -> None:
         if reason in _FINAL:
             break
     if reason is None:
-        logger.warning("This router's SSH login was not tried: a setup of the instance was in progress each time")
+        logger.warning("This router's SSH login was not tried: a setup of the router was in progress each time")
     else:
         logger.warning(
             "This router's SSH login with its stored key did not work (%s): retry it from the instance's SSH settings",
@@ -164,7 +164,7 @@ async def try_login(pool: asyncpg.Pool) -> None:
 
     Runs beside the application, not in a request: a failure is logged and
     left to the instance's SSH settings. Gives way to a run started from
-    there, and stops once the row no longer waits for a login.
+    there or by the setup wizard, and stops once the row no longer waits for a login.
     """
     try:
         await _try_login(_open_conn(pool))

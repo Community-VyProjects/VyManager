@@ -56,7 +56,6 @@
     "tryAdjustingSearch": "请尝试调整搜索条件",
     "addRuleToStart": "添加一条规则以开始使用",
     "capabilitiesLoadFailed": "加载 NAT 功能信息失败",
-    "groupsLoadFailed": "加载防火墙组失败",
     "masqueradeCard": "伪装"
   },
   "ruleRow": {

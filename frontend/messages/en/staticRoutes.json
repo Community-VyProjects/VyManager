@@ -98,7 +98,6 @@
     "nextHopN": "Next-Hop #{n}",
     "address": "Address",
     "distanceMetric": "Distance (Metric)",
-    "defaultOne": "Default: 1",
     "enableBfd": "Enable BFD Monitoring",
     "bfdProfile": "BFD Profile",
     "disableNextHop": "Disable this next-hop",
@@ -123,7 +122,6 @@
     "multiHopSource": "Multi-hop Source Address",
     "multiHopSourceProfile": "Source BFD Profile",
     "multiHopSources": "Multi-hop Sources",
-    "loadBfdProfilesFailed": "Failed to load BFD profiles",
     "addSource": "Add Source"
   },
   "deleteModal": {
@@ -138,8 +136,7 @@
     "title": "Static Route-map",
     "description": "Route-map applied to static routes installed in the kernel",
     "label": "Route-map",
-    "saveFailed": "Failed to save route-map",
-    "loadRouteMapsFailed": "Failed to load route maps"
+    "saveFailed": "Failed to save route-map"
   },
   "family": {
     "ipv4": "IPv4",

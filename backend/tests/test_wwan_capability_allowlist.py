@@ -55,10 +55,10 @@ LAB_RANGES = {
     # 68-1500 on both labs (ethernet's is 68-16000).
     "mtu": {"min": 68, "max": 1500},
     "description_bytes": {"min": 0, "max": 255},
-    "adjust_mss": {"min": 536, "max": 65535},
+    "adjust_mss": {"min": 536, "max": 65534},
     "arp_cache_timeout": {"min": 1, "max": 86400},
     "base_reachable_time": {"min": 1, "max": 86400},
-    "dup_addr_detect_transmits": {"min": 0, "max": 4294967295},
+    "dup_addr_detect_transmits": {"min": 0, "max": 2147483647},
     "dhcp_default_route_distance": {"min": 1, "max": 255},
     "pd_id": {"min": 0, "max": 4294967295},
     "pd_length": {"min": 32, "max": 64},
@@ -190,7 +190,8 @@ def test_shared_capability_keys_are_the_sibling_keys():
     pppoe = PppoeInterfaceBuilderMixin(version=ROLLING).get_capabilities()
     own = WwanInterfaceBatchBuilder(version=ROLLING).get_capabilities()
     # Every flag is a key pseudo-ethernet or virtual-ethernet already serves.
-    assert set(own["features"]) - set(pseudo["features"]) == {BOOL_FEATURE}
+    assert BOOL_FEATURE in own["features"]
+    assert set(own["features"]) <= set(pseudo["features"])
     assert BOOL_FEATURE in veth["features"]
     assert set(pseudo["features"]) - set(own["features"]) == {"anycast_gateway"}
     assert set(pseudo["values"]) - set(own["values"]) == {"mode", "vif_s_protocol"}

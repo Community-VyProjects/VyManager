@@ -5,7 +5,6 @@
     "createDescription": "Create a new VXLAN tunnel interface for overlay networking.",
     "editDescription": "Editing interface <code>{name}</code>",
     "createInterface": "Create Interface",
-    "defaultPlaceholder": "{value} (default)",
     "tabs": {
       "basic": "Basic",
       "advanced": "Advanced",
@@ -45,10 +44,8 @@
       "bridgeMemberAddress": "A bridge member cannot have IP addresses",
       "tosRange": "Type of service must be between {min} and {max}",
       "ttlRange": "TTL must be between {min} and {max}",
-      "flowlabelInvalid": "Flow label must be inherit or a hex value from 0x0 to 0xfffff",
-      "ipAdjustMssRange": "IPv4 adjust MSS must be between {min} and {max}, or {keyword}",
+      "flowlabelInvalid": "Flow label must be {keyword} or a hex value from {min} to {max}",
       "arpCacheTimeoutRange": "ARP cache timeout must be between {min} and {max}",
-      "ipv6AdjustMssRange": "IPv6 adjust MSS must be between {min} and {max}, or {keyword}",
       "baseReachableTimeRange": "Base reachable time must be between {min} and {max}",
       "dadTransmitsRange": "DAD transmits must be between {min} and {max}",
       "eui64Invalid": "EUI-64 prefix {value} must be an IPv6 /64 prefix with no host bits",
@@ -65,8 +62,6 @@
     "basic": {
       "interfaceName": "Interface Name",
       "descriptionPlaceholder": "VXLAN tunnel description",
-      "sourceAddress": "Source Address",
-      "sourceInterface": "Source Interface",
       "remoteAddresses": "Remote Addresses",
       "multicastGroup": "Multicast Group",
       "udpPort": "UDP Port",
@@ -89,7 +84,6 @@
       "flowLabel": "Flow Label",
       "flowLabelCustom": "Custom flow label",
       "flowLabelInherit": "Inherit from inner packet",
-      "flowLabelPlaceholder": "0x0–0xfffff",
       "mirror": "Mirror",
       "ingressInterface": "Ingress Interface",
       "egressInterface": "Egress Interface",
@@ -126,7 +120,9 @@
       "title": "VLAN-to-VNI Mappings",
       "addMapping": "Add Mapping",
       "empty": "No VLAN-to-VNI mappings configured",
-      "vlanId": "VLAN ID"
+      "vlanId": "VLAN ID",
+      "mapping": "VLAN {id} mapping",
+      "mappingRow": "VLAN-to-VNI mapping (row {position})"
     }
   },
   "delete": {

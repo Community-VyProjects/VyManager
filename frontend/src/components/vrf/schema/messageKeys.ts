@@ -23,11 +23,11 @@ export function keySegment(s: string): string {
   return /^[0-9]/.test(key) ? `n${key}` : key;
 }
 
-export function fieldSegment(field: FieldSpec): string {
+export function fieldSegment(field: FieldSpec<string>): string {
   return keySegment(field.path.join(" "));
 }
 
-export function sectionSegment(section: SectionSpec): string {
+export function sectionSegment(section: SectionSpec<string>): string {
   return keySegment(section.title);
 }
 
@@ -35,6 +35,6 @@ export function optionSegment(value: string): string {
   return keySegment(value);
 }
 
-export function groupScope(group: EntityGroupSpec): string {
+export function groupScope(group: EntityGroupSpec<string>): string {
   return keySegment(group.createOp.replace(/^vrf_/, ""));
 }

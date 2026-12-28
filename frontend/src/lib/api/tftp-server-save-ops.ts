@@ -1,19 +1,11 @@
 import type {
   BatchOperation,
-  TFTPServerCapabilities,
   TFTPServerConfig,
   TFTPServerListenAddress,
 } from "./tftp-server";
 import { canonicalAddress, isIPAddress } from "../validators/ip-address";
 import { inRange, wholeOrNull, type NumberRange } from "../validators/number-range";
-
-/** The port bounds from capabilities, or null when they are missing. */
-export function tftpPortRange(
-  capabilities: Pick<TFTPServerCapabilities, "features"> | null | undefined,
-): NumberRange | null {
-  const port = capabilities?.features?.port;
-  return typeof port?.min === "number" && typeof port?.max === "number" ? { min: port.min, max: port.max } : null;
-}
+import { flag, leaf, requiredLeaf, text, textOrNull, wholeLeaf } from "../save-ops";
 
 /** The settings modal's raw field values. */
 export interface TFTPServerGeneralDraft {
@@ -46,14 +38,10 @@ export function listenDraftFrom(listen: TFTPServerListenAddress | null): TFTPSer
   return { address: listen?.address ?? "", vrf: listen?.vrf ?? "" };
 }
 
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
 /** The one normalizer the save check and the emit both read for the settings; the port is read as `wholeText`. */
 export function normalizeGeneralDraft(draft: TFTPServerGeneralDraft): TFTPServerGeneral {
   return {
-    directory: text(draft.directory) || null,
+    directory: textOrNull(draft.directory),
     port: wholeOrNull(draft.port),
     allowUpload: draft.allowUpload,
   };
@@ -61,7 +49,7 @@ export function normalizeGeneralDraft(draft: TFTPServerGeneralDraft): TFTPServer
 
 /** The one normalizer the save check and the emit both read for a listen address. */
 export function normalizeListenDraft(draft: TFTPServerListenDraft): TFTPServerListenAddress {
-  return { address: text(draft.address), vrf: text(draft.vrf) || null };
+  return { address: text(draft.address), vrf: textOrNull(draft.vrf) };
 }
 
 export type TFTPServerGeneralProblem =
@@ -130,18 +118,9 @@ export function tftpSetupOps(general: TFTPServerGeneral, listen: TFTPServerListe
  */
 export function tftpGeneralOps(original: TFTPServerConfig, updated: TFTPServerGeneral): BatchOperation[] {
   const ops: BatchOperation[] = [];
-  const directory = text(original.directory) || null;
-  if (updated.directory && updated.directory !== directory) {
-    ops.push({ op: "set_directory", value: updated.directory });
-  }
-  const port = wholeOrNull(original.port);
-  if (updated.port !== port) {
-    if (updated.port) ops.push({ op: "set_port", value: updated.port });
-    else ops.push({ op: "delete_port" });
-  }
-  if (updated.allowUpload !== original.allow_upload) {
-    ops.push({ op: updated.allowUpload ? "set_allow_upload" : "delete_allow_upload" });
-  }
+  requiredLeaf(ops, "set_directory", original.directory, updated.directory);
+  wholeLeaf(ops, "set_port", "delete_port", original.port, updated.port);
+  flag(ops, "set_allow_upload", "delete_allow_upload", original.allow_upload, updated.allowUpload);
   return ops;
 }
 
@@ -151,10 +130,9 @@ export function tftpListenOps(
   updated: TFTPServerListenAddress,
 ): BatchOperation[] {
   if (original === null) return listenCreateOps(updated);
-  const vrf = text(original.vrf) || null;
-  if (updated.vrf === vrf) return [];
-  if (updated.vrf) return [{ op: "set_listen_address_vrf", value: `${original.address},${updated.vrf}` }];
-  return [{ op: "delete_listen_address_vrf", value: original.address }];
+  const ops: BatchOperation[] = [];
+  leaf(ops, "set_listen_address_vrf", "delete_listen_address_vrf", original.vrf, updated.vrf, original.address);
+  return ops;
 }
 
 /**

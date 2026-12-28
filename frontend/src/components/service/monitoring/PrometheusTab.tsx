@@ -92,7 +92,7 @@ export function PrometheusTab({ config, telegraf, caps, hasWrite, onConfirm, onS
     onConfirm({
       title: deleteTitle(subject),
       description: deleteDescription(subject),
-      confirmLabel: t("common.remove"),
+      confirmLabel: tc("remove"),
       failedMessage: tc("operationFailed"),
       destructive: true,
       run: () => removeSubject(subject),
@@ -167,7 +167,7 @@ export function PrometheusTab({ config, telegraf, caps, hasWrite, onConfirm, onS
               {config?.blackbox_exporter ? (
                 <Badge variant="secondary" className="bg-green-500/10 text-green-600 dark:text-green-500 text-xs">{t("common.active")}</Badge>
               ) : (
-                <Badge variant="secondary" className="text-xs">{t("common.notConfigured")}</Badge>
+                <Badge variant="secondary" className="text-xs">{tc("notConfigured")}</Badge>
               )}
             </CardTitle>
             {hasWrite && (
@@ -176,7 +176,7 @@ export function PrometheusTab({ config, telegraf, caps, hasWrite, onConfirm, onS
                   {config?.blackbox_exporter ? <><Pencil className="h-3.5 w-3.5 mr-1" />{tc("edit")}</> : <><Plus className="h-3.5 w-3.5 mr-1" />{t("common.configure")}</>}
                 </Button>
                 {config?.blackbox_exporter && (
-                  <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" aria-label={t("common.remove")} onClick={() => openDelete({ kind: "blackbox" })}>
+                  <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" aria-label={tc("remove")} onClick={() => openDelete({ kind: "blackbox" })}>
                     <Trash2 className="h-3.5 w-3.5" />
                   </Button>
                 )}
@@ -189,7 +189,7 @@ export function PrometheusTab({ config, telegraf, caps, hasWrite, onConfirm, onS
             <div className="flex gap-4 text-sm">
               {config.blackbox_exporter.port && (
                 <div>
-                  <p className="text-xs font-medium text-muted-foreground mb-1">{t("common.port")}</p>
+                  <p className="text-xs font-medium text-muted-foreground mb-1">{tc("port")}</p>
                   <p className="font-mono">{config.blackbox_exporter.port}</p>
                 </div>
               )}
@@ -243,7 +243,7 @@ export function PrometheusTab({ config, telegraf, caps, hasWrite, onConfirm, onS
                               <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={tc("edit")} onClick={() => setModuleModal({ type: "icmp", original: m })}>
                                 <Pencil className="h-3.5 w-3.5" />
                               </Button>
-                              <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive hover:text-destructive" aria-label={t("common.remove")} onClick={() => openDelete({ kind: "module", type: "icmp", name: m.name })}>
+                              <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive hover:text-destructive" aria-label={tc("remove")} onClick={() => openDelete({ kind: "module", type: "icmp", name: m.name })}>
                                 <Trash2 className="h-3.5 w-3.5" />
                               </Button>
                             </div>
@@ -290,7 +290,7 @@ export function PrometheusTab({ config, telegraf, caps, hasWrite, onConfirm, onS
                               <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={tc("edit")} onClick={() => setModuleModal({ type: "dns", original: m })}>
                                 <Pencil className="h-3.5 w-3.5" />
                               </Button>
-                              <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive hover:text-destructive" aria-label={t("common.remove")} onClick={() => openDelete({ kind: "module", type: "dns", name: m.name })}>
+                              <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive hover:text-destructive" aria-label={tc("remove")} onClick={() => openDelete({ kind: "module", type: "dns", name: m.name })}>
                                 <Trash2 className="h-3.5 w-3.5" />
                               </Button>
                             </div>
@@ -389,7 +389,7 @@ function ExporterCard({ title, description, port, listenAddresses, vrf, extraBad
             {configured ? (
               <Badge variant="secondary" className="bg-green-500/10 text-green-600 dark:text-green-500 text-xs">{t("common.active")}</Badge>
             ) : (
-              <Badge variant="secondary" className="text-xs">{t("common.notConfigured")}</Badge>
+              <Badge variant="secondary" className="text-xs">{tc("notConfigured")}</Badge>
             )}
           </CardTitle>
           {hasWrite && (
@@ -398,7 +398,7 @@ function ExporterCard({ title, description, port, listenAddresses, vrf, extraBad
                 {configured ? <><Pencil className="h-3.5 w-3.5 mr-1" />{tc("edit")}</> : <><Plus className="h-3.5 w-3.5 mr-1" />{t("common.configure")}</>}
               </Button>
               {configured && (
-                <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" aria-label={t("common.remove")} onClick={onRemove}>
+                <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" aria-label={tc("remove")} onClick={onRemove}>
                   <Trash2 className="h-3.5 w-3.5" />
                 </Button>
               )}
@@ -411,7 +411,7 @@ function ExporterCard({ title, description, port, listenAddresses, vrf, extraBad
           <div className="flex flex-wrap gap-4 text-sm">
             {port && (
               <div>
-                <p className="text-xs font-medium text-muted-foreground mb-1">{t("common.port")}</p>
+                <p className="text-xs font-medium text-muted-foreground mb-1">{tc("port")}</p>
                 <p className="font-mono">{port}</p>
               </div>
             )}

@@ -47,6 +47,13 @@ ENDPOINT_LEAVES: Dict[str, Dict[str, FrozenSet[str]]] = {
 # destination on these lists, and FRR renders the destination only for them.
 EXTENDED_RANGES: Tuple[Tuple[int, int], ...] = ((100, 199), (2000, 2699))
 
+# Lab syntax bounds (the same on 1.4 and 1.5).
+RANGES: Dict[str, Dict[str, int]] = {
+    "rule": {"min": 1, "max": 65535},
+    # IPv4 list number: u32 tag.
+    "ipv4_list": {"min": 0, "max": 4294967295},
+}
+
 
 class AccessListMapper(BaseFeatureMapper):
     """Access-list paths shared by VyOS 1.4 and 1.5."""
@@ -65,6 +72,9 @@ class AccessListMapper(BaseFeatureMapper):
         from .config_parse import parse_config as parse_access_list_config
 
         return parse_access_list_config(self, full_config)
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def rule_trees(self, full_config: Dict[str, Any], list_type: str, name: str) -> Optional[Dict[int, Any]]:
         """Raw rule subtrees of one list (reorder), or None when the list is absent."""

@@ -8,7 +8,7 @@ import pytest
 from routers.openfabric.openfabric import OpenfabricConfig
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.openfabric import OpenfabricMapper
-from vyos_mappers.openfabric.config_parse import MASKED_SECRET
+from vyos_mappers.masked_secret import MASKED_SECRET
 
 SAMPLE = {
     "protocols": {

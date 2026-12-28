@@ -34,9 +34,10 @@ import {
   type SystemConfig,
   type TaskSchedulerTask,
 } from "@/lib/api/system-settings";
-import { leafText, type TaskValues } from "@/lib/api/system-save-ops";
+import type { TaskValues } from "@/lib/api/system-save-ops";
 import { useSettingsSave } from "./EditableCard";
 import { taskProblem } from "./login-form";
+import { text } from "@/lib/save-ops";
 
 interface Props {
   config: SystemConfig;
@@ -60,10 +61,10 @@ function TaskModal({ open, onOpenChange, task, existingNames, onSuccess }: TaskM
   const tc = useTranslations("common");
   const [name, setName] = useState(task?.name ?? "");
   const [values, setValues] = useState<TaskValues>({
-    crontabSpec: leafText(task?.crontab_spec),
-    interval: leafText(task?.interval),
-    executablePath: leafText(task?.executable_path),
-    executableArguments: leafText(task?.executable_arguments),
+    crontabSpec: text(task?.crontab_spec),
+    interval: text(task?.interval),
+    executablePath: text(task?.executable_path),
+    executableArguments: text(task?.executable_arguments),
   });
   const { busy: saving, run } = useSettingsSave(onSuccess);
   const [error, setError] = useState<string | null>(null);
@@ -93,7 +94,6 @@ function TaskModal({ open, onOpenChange, task, existingNames, onSuccess }: TaskM
           <DialogTitle>{task ? t("scheduler.editTask") : t("scheduler.addTask")}</DialogTitle>
         </DialogHeader>
         <div className="space-y-4 py-2">
-          <FormErrorLine message={error} />
           <div className="space-y-2">
             <Label htmlFor="task-name">{t("scheduler.taskName")}</Label>
             <Input
@@ -150,6 +150,7 @@ function TaskModal({ open, onOpenChange, task, existingNames, onSuccess }: TaskM
             />
           </div>
         </div>
+        <FormErrorLine message={error} />
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>{tc("cancel")}</Button>
           <Button onClick={handleSave} disabled={saving}>

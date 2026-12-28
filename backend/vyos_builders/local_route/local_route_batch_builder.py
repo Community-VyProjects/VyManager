@@ -14,18 +14,7 @@ from typing import Any, Dict, List, cast
 from vyos_builders.base import BatchBuilder
 from vyos_builders.value_checks import address_or_prefix, number, vrf_name, word
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.local_route.local_route import SET_VRF, LocalRouteMapper
-
-# Lab bounds, the same on 1.4 and 1.5. ``set table`` has no validator: its bounds
-# are the val_help ones. Protocol 0 passes set, but the rule then matches every
-# protocol.
-RANGES: Dict[str, Dict[str, int]] = {
-    "rule": {"min": 1, "max": 32765},
-    "fwmark": {"min": 1, "max": 2147483647},
-    "protocol": {"min": 1, "max": 255},
-    "port": {"min": 1, "max": 65535},
-    "table": {"min": 1, "max": 200},
-}
+from vyos_mappers.local_route.local_route import RANGES, SET_VRF, LocalRouteMapper
 
 
 class LocalRouteBatchBuilder(BatchBuilder):
@@ -493,5 +482,5 @@ class LocalRouteBatchBuilder(BatchBuilder):
                 "protocols": list(mapper.protocol_values()),
                 "tables": list(mapper.table_values()),
             },
-            "ranges": {name: dict(bounds) for name, bounds in RANGES.items()},
+            "ranges": mapper.ranges(),
         }

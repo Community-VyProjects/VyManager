@@ -7,10 +7,11 @@ import { NumberField } from "@/components/ui/number-field";
 import {
   BFD_DEFAULT_INTERVAL,
   BFD_DEFAULT_MULTIPLIER,
-  BFD_RANGES,
+  BFD_RANGE_KEYS,
   type BfdNumberKey,
   type BfdTimerFields,
 } from "@/lib/api/bfd-save-ops";
+import type { BfdRanges } from "@/lib/api/bfd";
 import { BFD_NUMBER_LABELS } from "./useBfdProblemText";
 
 const DEFAULTS: Partial<Record<BfdNumberKey, number>> = {
@@ -43,13 +44,14 @@ interface BfdNumberFieldProps {
   /** Element id prefix of the dialog (`bfd-peer`, `bfd-profile`). */
   idPrefix: string;
   field: BfdNumberKey;
+  ranges: BfdRanges;
   value: string;
   onChange: (value: string) => void;
   disabled: boolean;
 }
 
-/** One numeric peer or profile leaf; bounds and the default come from bfd-save-ops. */
-export function BfdNumberField({ idPrefix, field, value, onChange, disabled }: BfdNumberFieldProps) {
+/** One numeric peer or profile leaf; the bounds are served, the default comes from bfd-save-ops. */
+export function BfdNumberField({ idPrefix, field, ranges, value, onChange, disabled }: BfdNumberFieldProps) {
   const t = useTranslations("bfd");
   const tc = useTranslations("common");
   const fallback = DEFAULTS[field];
@@ -59,7 +61,7 @@ export function BfdNumberField({ idPrefix, field, value, onChange, disabled }: B
       label={t(BFD_NUMBER_LABELS[field])}
       value={value}
       onChange={onChange}
-      range={BFD_RANGES[field]}
+      range={ranges[BFD_RANGE_KEYS[field]]}
       placeholder={fallback !== undefined ? tc("defaultPlaceholder", { value: String(fallback) }) : undefined}
       disabled={disabled}
     />
@@ -69,6 +71,7 @@ export function BfdNumberField({ idPrefix, field, value, onChange, disabled }: B
 interface BfdTimerInputsProps {
   idPrefix: string;
   fields: BfdTimerFields;
+  ranges: BfdRanges;
   onChange: (next: Partial<BfdTimerFields>) => void;
   disabled: boolean;
 }
@@ -76,7 +79,7 @@ interface BfdTimerInputsProps {
 const TIMER_KEYS = ["transmit", "receive", "echoInterval", "multiplier"] as const;
 
 /** The interval leaves shared by `peer` and `profile`. */
-export function BfdTimerInputs({ idPrefix, fields, onChange, disabled }: BfdTimerInputsProps) {
+export function BfdTimerInputs({ idPrefix, fields, ranges, onChange, disabled }: BfdTimerInputsProps) {
   const t = useTranslations("bfd");
   return (
     <div className="space-y-3">
@@ -87,6 +90,7 @@ export function BfdTimerInputs({ idPrefix, fields, onChange, disabled }: BfdTime
             key={key}
             idPrefix={idPrefix}
             field={key}
+            ranges={ranges}
             value={fields[key]}
             onChange={(value) => onChange({ [key]: value })}
             disabled={disabled}

@@ -13,11 +13,6 @@ from vyos_builders.base import BatchBuilder
 class InputInterfaceBuilderMixin(BatchBuilder):
     """Complete batch builder for input (IFB) interface operations."""
 
-    _INTERNAL_BUILDER_METHODS = frozenset({
-        "add_set", "add_delete", "add_multiple_sets", "clear",
-        "get_operations", "operation_count", "is_empty", "get_capabilities",
-    })
-
     def __init__(self, version: str):
         super().__init__(version)
         self.interface_mapper_key = "interface_input"
@@ -55,6 +50,11 @@ class InputInterfaceBuilderMixin(BatchBuilder):
     # ========================================================================
     # Interface Operations
     # ========================================================================
+
+    def set_interface(self, interface: str) -> "InputInterfaceBuilderMixin":
+        """Create the bare tag node (an interface with no other leaves commits)."""
+        path = self.mappers[self.interface_mapper_key].get_interface(interface)
+        return self.add_set(path)
 
     def set_interface_description(self, interface: str, description: str) -> "InputInterfaceBuilderMixin":
         path = self.mappers[self.interface_mapper_key].get_description(interface, description)

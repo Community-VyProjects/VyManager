@@ -1,21 +1,27 @@
 "use client";
 
-import { useState } from "react";
-
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { keywordValueMode, type KeywordValueMode } from "@/lib/keyword-value-mode";
+import {
+  CUSTOM_ITEM,
+  CUSTOM_UNTYPED,
+  UNSET_ITEM,
+  customValue,
+  itemOfValue,
+  keywordItem,
+  valueOfItem,
+} from "@/lib/keyword-value-mode";
 
 interface KeywordValueFieldProps {
   id: string;
   label: string;
-  /** The leaf's keyword the middle item sets. */
-  keyword: string;
-  /** Item labels: unset, the keyword, a typed value (also the value input's aria-label). */
-  labels: Record<KeywordValueMode, string>;
+  /** The leaf's keywords, one item each. */
+  keywords: readonly { value: string; label: string }[];
+  /** Item labels: unset, a typed value (also the value input's aria-label). */
+  labels: Record<"none" | "custom", string>;
   /** Placeholder of the value input. */
-  placeholder: string;
+  placeholder?: string;
   value: string;
   onChange: (value: string) => void;
   /** The denser control size the MACsec and VXLAN dialogs use. */
@@ -24,16 +30,17 @@ interface KeywordValueFieldProps {
   inputClassName?: string;
   /** `numeric` when the typed value is a number. */
   inputMode?: "numeric";
+  disabled?: boolean;
 }
 
 /**
- * A leaf that takes one keyword or a typed value: unset, the keyword, or custom. The dialogs that
- * render it remount per open, so the custom flag is seeded from the loaded value once.
+ * A leaf that takes a keyword or a typed value: unset, a keyword, or custom. Custom with nothing
+ * typed reports `CUSTOM_UNTYPED`, which the save checks refuse; only the unset item reports "".
  */
 export function KeywordValueField({
   id,
   label,
-  keyword,
+  keywords,
   labels,
   placeholder,
   value,
@@ -41,37 +48,38 @@ export function KeywordValueField({
   compact,
   inputClassName,
   inputMode,
+  disabled,
 }: KeywordValueFieldProps) {
-  // "Custom" with a still-empty value would read back as "none" without this.
-  const [custom, setCustom] = useState(() => keywordValueMode(value, keyword) === "custom");
-  const mode: KeywordValueMode = custom ? "custom" : keywordValueMode(value, keyword);
+  const values = keywords.map((k) => k.value);
+  const item = itemOfValue(value, values);
   const size = compact ? "h-8 text-sm" : "";
   return (
     <div className="space-y-2">
       <Label htmlFor={id} className={compact ? "text-xs" : undefined}>{label}</Label>
       <Select
-        value={mode}
-        onValueChange={(v) => {
-          setCustom(v === "custom");
-          onChange(v === "keyword" ? keyword : "");
-        }}
+        value={item}
+        onValueChange={(picked) => onChange(valueOfItem(picked, values))}
+        disabled={disabled}
       >
         <SelectTrigger id={id} className={size || undefined}><SelectValue /></SelectTrigger>
         <SelectContent>
-          <SelectItem value="none">{labels.none}</SelectItem>
-          <SelectItem value="keyword">{labels.keyword}</SelectItem>
-          <SelectItem value="custom">{labels.custom}</SelectItem>
+          <SelectItem value={UNSET_ITEM}>{labels.none}</SelectItem>
+          {keywords.map((k) => (
+            <SelectItem key={k.value} value={keywordItem(k.value)}>{k.label}</SelectItem>
+          ))}
+          <SelectItem value={CUSTOM_ITEM}>{labels.custom}</SelectItem>
         </SelectContent>
       </Select>
-      {mode === "custom" && (
+      {item === CUSTOM_ITEM && (
         <Input
           id={`${id}Value`}
           aria-label={labels.custom}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
+          value={value === CUSTOM_UNTYPED ? "" : value}
+          onChange={(e) => onChange(customValue(e.target.value))}
           placeholder={placeholder}
           className={[size, inputClassName].filter(Boolean).join(" ") || undefined}
           inputMode={inputMode}
+          disabled={disabled}
         />
       )}
     </div>

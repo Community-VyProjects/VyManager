@@ -2,7 +2,6 @@
   "actionsFor": "Actions for {name}",
   "addInstance": "Add Instance",
   "connect": "Connect",
-  "connected": "Connected",
   "connecting": "Connecting...",
   "deleteConfirm": "Are you sure you want to delete <strong>{name}</strong>?",
   "deleteInstance": "Delete Instance",
@@ -38,8 +37,6 @@
     "connectFailed": "Failed to connect",
     "loadInstancesFailed": "Failed to load instances",
     "loadSitesFailed": "Failed to load sites",
-    "logoAlt": "VyOS Logo",
-    "logout": "Logout",
     "navApiTokens": "API Tokens",
     "navAuthentication": "Authentication",
     "navOrganizations": "Organizations",
@@ -59,8 +56,7 @@
     "subtitle": "Manage infrastructure",
     "systemAdministrator": "System Administrator",
     "tableView": "Table view",
-    "title": "Site Manager",
-    "userFallback": "User"
+    "title": "Site Manager"
   },
   "instanceModal": {
     "advanced": "Advanced",

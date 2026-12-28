@@ -4,7 +4,6 @@
   "reset": "Reset",
   "unsavedChanges": "You have unsaved changes",
   "loadFailed": "Failed to load global options",
-  "flowtablesLoadFailed": "Failed to load flowtables",
   "saveSuccess": "Configuration saved successfully",
   "saveFailed": "Failed to save configuration",
   "options": {
@@ -19,7 +18,6 @@
     "emerg": "Emergency",
     "alert": "Alert",
     "crit": "Critical",
-    "err": "Error",
     "warn": "Warning",
     "notice": "Notice",
     "info": "Info",
@@ -103,7 +101,6 @@
     "maxmindKeyQuote": "The MaxMind license key contains the quote character {character}, which a config value cannot hold",
     "maxmindAccountRequired": "The MaxMind provider needs an account ID",
     "maxmindKeyRequired": "The MaxMind provider needs a license key",
-    "licenseKeyIsMask": "Enter the license key itself, not the mask",
     "sourceAddressInvalid": "Source address must be an IPv4 or IPv6 address"
   }
 }

@@ -3,7 +3,6 @@
     "loadFailed": "加载事件处理配置失败",
     "title": "事件处理",
     "configured": "已配置",
-    "unconfigured": "未配置",
     "subtitle": "基于 systemd-journal 的事件触发器",
     "addEvent": "添加事件",
     "removeService": "移除事件处理",

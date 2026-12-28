@@ -30,6 +30,7 @@ class TFTPServerBatchBuilder(BatchBuilder):
     def get_capabilities(self) -> Dict[str, Any]:
         return {
             "version": self.version,
+            "ranges": self.m.ranges(),
             "features": {
                 "tftp_server": {
                     "supported": True,
@@ -47,8 +48,6 @@ class TFTPServerBatchBuilder(BatchBuilder):
                     "supported": True,
                     "description": "UDP port the server listens on",
                     "default": "69",
-                    "min": 1,
-                    "max": 65535,
                 },
                 "listen_address": {
                     "supported": True,

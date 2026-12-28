@@ -155,7 +155,7 @@ def test_registry_returns_shared_mapper():
 
 
 def test_capabilities_read_mapper_lists(monkeypatch):
-    """get_capabilities reads the option lists from the mapper, not a version string."""
+    """get_capabilities reads the option lists and bounds from the mapper, not a version string."""
     from vyos_builders.webproxy import WebProxyBatchBuilder
 
     lists = {
@@ -165,9 +165,12 @@ def test_capabilities_read_mapper_lists(monkeypatch):
         "authentication_methods": ["m"],
         "time_period_days": ["d"],
         "reply_block_mimes": ["x/y"],
+        "default_safe_ports": [7],
+        "default_ssl_safe_ports": [8],
     }
     for name, value in lists.items():
         monkeypatch.setattr(WebProxyMapper, name, lambda self, value=value: value)
+    monkeypatch.setattr(WebProxyMapper, "ranges", lambda self: {"safe_port": {"min": 7, "max": 9}})
 
     for version in ("1.4", "2026.09.23-0027-rolling"):
         caps = WebProxyBatchBuilder(version).get_capabilities()
@@ -179,7 +182,40 @@ def test_capabilities_read_mapper_lists(monkeypatch):
             "time_period_days": ["d"],
             "reply_block_mime": ["x/y"],
         }
+        assert caps["ranges"] == {"safe_port": {"min": 7, "max": 9}}
+        assert caps["defaults"] == {"safe_ports": [7], "ssl_safe_ports": [8]}
         assert "version_info" not in caps
+
+
+def test_default_ports_are_the_ones_the_lab_validators_refuse():
+    """node.def on both labs: `--range 1-20 --range 22-69 ...` and `--range 1-442 --range 444-65535`."""
+    for version in ("1.4", "1.5"):
+        mapper = WebProxyMapper(version)
+        assert mapper.default_safe_ports() == [21, 70, 80, 210, 280, 443, 488, 591, 777, 873]
+        assert mapper.default_ssl_safe_ports() == [443]
+        mapper.default_safe_ports().clear()
+        assert mapper.default_safe_ports()
+
+
+def test_ranges_match_the_lab_validators():
+    assert WebProxyMapper("1.4").ranges() == WebProxyMapper("1.5").ranges() == {
+        "auth_children": {"min": 1, "max": 500},
+        "auth_credentials_ttl": {"min": 1, "max": 600},
+        "ldap_port": {"min": 1, "max": 65535},
+        "cache_peer_http_port": {"min": 1025, "max": 65535},
+        "cache_peer_icp_port": {"min": 1, "max": 65535},
+        "default_port": {"min": 1025, "max": 65535},
+        "listen_port": {"min": 1025, "max": 65535},
+        "cache_size": {"min": 0, "max": 4294967295},
+        "mem_cache_size": {"min": 1, "max": 100000},
+        "maximum_object_size": {"min": 1, "max": 1000000},
+        "minimum_object_size": {"min": 1, "max": 100000},
+        "reply_body_max_size": {"min": 1, "max": 100000},
+        "safe_port": {"min": 1, "max": 1024},
+        "ssl_safe_port": {"min": 1, "max": 65535},
+        "auto_update_hour": {"min": 0, "max": 23},
+        "rule_number": {"min": 1, "max": 1024},
+    }
 
 
 def test_option_lists_match_lab_allowed_values():

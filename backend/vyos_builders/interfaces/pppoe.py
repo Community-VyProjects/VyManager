@@ -19,11 +19,6 @@ from vyos_mappers.interfaces.pppoe import PppoeInterfaceMapper
 class PppoeInterfaceBuilderMixin(BatchBuilder):
     """Complete batch builder for PPPoE interface operations."""
 
-    _INTERNAL_BUILDER_METHODS = frozenset({
-        "add_set", "add_delete", "add_multiple_sets", "clear",
-        "get_operations", "operation_count", "is_empty", "get_capabilities",
-    })
-
     def __init__(self, version: str):
         super().__init__(version)
         self.interface_mapper_key = "interface_pppoe"
@@ -71,14 +66,14 @@ class PppoeInterfaceBuilderMixin(BatchBuilder):
                 "vrf": {"supported": True, "description": "VRF instance assignment"},
                 "redirect": {"supported": True, "description": "Redirect incoming packets to destination interface"},
                 "connect_on_demand": {"supported": True, "description": "Bring up session only when traffic is sent"},
-                "default_route_distance": {"supported": True, "description": "Admin distance for default route (1-255)"},
+                "default_route_distance": {"supported": True, "description": "Admin distance for default route"},
                 "no_default_route": {"supported": True, "description": "Do not install default route"},
                 "no_peer_dns": {"supported": True, "description": "Do not use peer-provided DNS servers"},
                 "holdoff": {"supported": True, "description": "Re-dial delay after peer disconnect (seconds)"},
                 "idle_timeout": {"supported": True, "description": "Disconnect after idle period (seconds)"},
                 "host_uniq": {"supported": True, "description": "PPPoE RFC2516 host-uniq tag (hex)"},
-                "mtu": {"supported": True, "description": "Maximum Transmission Unit (1280-1500)"},
-                "mru": {"supported": True, "description": "Maximum Receive Unit (128-16384, at most the MTU)"},
+                "mtu": {"supported": True, "description": "Maximum Transmission Unit"},
+                "mru": {"supported": True, "description": "Maximum Receive Unit (at most the MTU)"},
                 "local_address": {"supported": True, "description": "IPv4 address of local end of the PPPoE link"},
                 "remote_address": {"supported": True, "description": "IPv4 address of remote end of the PPPoE link"},
                 "authentication": {"supported": True, "description": "Username / password for PAP/CHAP auth"},
@@ -107,7 +102,9 @@ class PppoeInterfaceBuilderMixin(BatchBuilder):
             "values": {
                 "address": mapper.address_values(),
                 "source_validation": mapper.source_validation_values(),
+                "adjust_mss_keywords": mapper.adjust_mss_keywords(),
             },
+            "ranges": mapper.ranges(),
             "defaults": mapper.default_values(),
             "limits": mapper.limits(),
         }

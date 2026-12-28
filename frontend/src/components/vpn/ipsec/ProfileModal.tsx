@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NamedListSelect } from "@/components/ui/named-list-select";
@@ -79,7 +80,8 @@ export function ProfileModal({
         case "nameInvalid": setError(t("modal.connectionNameInvalid", params)); break;
         case "ikeGroupRequired": setError(t("modal.ikeGroupRequired")); break;
         case "espGroupRequired": setError(t("modal.espGroupRequired")); break;
-        case "secretIsMask": setError(t("modal.secretIsMask")); break;
+        case "secretIsMask":
+        case "secretContainsMask": setError(tc(problem, { field: t("modal.preSharedKey") })); break;
         case "pskRequired": setError(t("modal.pskRequired")); break;
         default: setError(t(`profileModal.${problem}`, params));
       }
@@ -161,10 +163,8 @@ export function ProfileModal({
               {draft.auth_mode === IPSEC_PSK && (
                 <div className="space-y-2">
                   <Label htmlFor="profile-psk">{t("modal.preSharedKey")}</Label>
-                  <Input
+                  <SecretInput
                     id="profile-psk"
-                    type="password"
-                    autoComplete="new-password"
                     value={draft.psk}
                     onChange={(e) => update({ psk: e.target.value })}
                     placeholder={existingProfile?.auth_psk ? t("modal.leaveBlankToKeep") : undefined}

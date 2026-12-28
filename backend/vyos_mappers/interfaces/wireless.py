@@ -17,6 +17,7 @@ the version string.
 from typing import Any, Dict, FrozenSet, List, Tuple
 
 from ..base import BaseFeatureMapper
+from .ip_ranges import ADJUST_MSS_RANGE, DAD_TRANSMITS_RANGE
 
 # ``interfaces wireless`` tag syntax on both labs (node.def validate-value regex).
 WIRELESS_NAME_PATTERN = r"wlan[0-9]+"
@@ -184,16 +185,17 @@ class WirelessInterfaceMapper(BaseFeatureMapper):
     def ranges(self) -> Dict[str, Dict[str, int]]:
         """Numeric bounds from the lab validators.
 
+        ``ip_ranges`` bounds the two leaves whose top fails only at apply.
         ``wpa_passphrase`` is the WPA-Personal length both versions enforce
         (1.4 at set time, 1.5 at commit). The 1.5 subclass adds the
         WPA-Enterprise length it takes beside ``security wpa username``.
         """
         return {
             "description_bytes": {"min": 0, "max": 255},
-            "adjust_mss": {"min": 536, "max": 65535},
+            "adjust_mss": dict(ADJUST_MSS_RANGE),
             "arp_cache_timeout": {"min": 1, "max": 86400},
             "base_reachable_time": {"min": 1, "max": 86400},
-            "dup_addr_detect_transmits": {"min": 0, "max": 4294967295},
+            "dup_addr_detect_transmits": dict(DAD_TRANSMITS_RANGE),
             "dhcp_default_route_distance": {"min": 1, "max": 255},
             "pd_id": {"min": 0, "max": 4294967295},
             "pd_length": {"min": 32, "max": 64},

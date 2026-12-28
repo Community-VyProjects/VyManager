@@ -37,17 +37,31 @@ import type {
   WireGuardPeer,
 } from "./wireguard";
 import { firstFreeName } from "../free-name";
-import { inRange, type NumberRange } from "../validators/number-range";
+import { firstFreeNumber, inRange, type NumberRange } from "../validators/number-range";
 import { isEui64Prefix } from "../validators/eui64-prefix";
 import { adjustMssProblem } from "../validators/adjust-mss";
+import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "../validators/ipv6-min-mtu";
 import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "../validators/interface-address";
 import { isFqdn, isIPAddressOrLinkLocal, isIPPrefix } from "../validators/ip-address";
 import { isIPv4Address, ipv4ToNumber } from "../validators/ipv4-address";
 import { isIPv4WithLength } from "../validators/ipv4-prefix";
 import { withPendingValue } from "../multi-value-pending";
-
-/** Placeholder the API returns instead of a stored secret. */
-export const MASKED_SECRET = "***";
+import {
+  flag,
+  isSecretMask,
+  leaf,
+  multi,
+  op,
+  rawText,
+  requiredLeaf,
+  requiredSecretLeaf,
+  secretLeaf,
+  secretMaskProblem,
+  type SecretMaskProblem,
+  text,
+  textList,
+  texts,
+} from "../save-ops";
 
 /** Keepalive the generated client peers get (inside every lab range). */
 export const CLIENT_KEEPALIVE = "25";
@@ -152,30 +166,28 @@ export interface PeerForm {
   hostName: string;
 }
 
-const s = (value: string | null | undefined): string => value ?? "";
-
 /** The interface dialog's starting form: the loaded interface, or a new one. */
 export function interfaceForm(existing: WireGuardInterface | null, existingNames: string[] = []): InterfaceForm {
   const ip = existing?.ip;
   const v6 = existing?.ipv6;
   return {
     name: existing ? existing.name : firstFreeName("wg", existingNames),
-    description: s(existing?.description),
+    description: rawText(existing?.description),
     addresses: [...(existing?.addresses ?? [])],
-    port: s(existing?.port),
-    privateKey: s(existing?.private_key),
-    mtu: s(existing?.mtu),
-    fwmark: s(existing?.fwmark),
+    port: rawText(existing?.port),
+    privateKey: rawText(existing?.private_key),
+    mtu: rawText(existing?.mtu),
+    fwmark: rawText(existing?.fwmark),
     perClientThread: existing?.per_client_thread ?? false,
-    mss: s(existing?.mss_clamping),
-    maxDnsRetry: s(existing?.max_dns_retry),
+    mss: rawText(existing?.mss_clamping),
+    maxDnsRetry: rawText(existing?.max_dns_retry),
     disabled: existing?.disabled ?? false,
-    vrf: s(existing?.vrf),
-    redirect: s(existing?.redirect),
-    mirrorIngress: s(existing?.mirror?.ingress),
-    mirrorEgress: s(existing?.mirror?.egress),
+    vrf: rawText(existing?.vrf),
+    redirect: rawText(existing?.redirect),
+    mirrorIngress: rawText(existing?.mirror?.ingress),
+    mirrorEgress: rawText(existing?.mirror?.egress),
     ip: {
-      arpCacheTimeout: s(ip?.arp_cache_timeout),
+      arpCacheTimeout: rawText(ip?.arp_cache_timeout),
       disableArpFilter: ip?.disable_arp_filter ?? false,
       disableForwarding: ip?.disable_forwarding ?? false,
       enableArpAccept: ip?.enable_arp_accept ?? false,
@@ -184,18 +196,18 @@ export function interfaceForm(existing: WireGuardInterface | null, existingNames
       enableDirectedBroadcast: ip?.enable_directed_broadcast ?? false,
       enableProxyArp: ip?.enable_proxy_arp ?? false,
       proxyArpPvlan: ip?.proxy_arp_pvlan ?? false,
-      sourceValidation: s(ip?.source_validation),
+      sourceValidation: rawText(ip?.source_validation),
     },
     ipv6: {
-      acceptDad: s(v6?.accept_dad),
+      acceptDad: rawText(v6?.accept_dad),
       autoconf: v6?.address?.autoconf ?? false,
       eui64: [...(v6?.address?.eui64 ?? [])],
       noDefaultLinkLocal: v6?.address?.no_default_link_local ?? false,
-      mss: s(v6?.adjust_mss),
-      baseReachableTime: s(v6?.base_reachable_time),
+      mss: rawText(v6?.adjust_mss),
+      baseReachableTime: rawText(v6?.base_reachable_time),
       disableForwarding: v6?.disable_forwarding ?? false,
-      dadTransmits: s(v6?.dup_addr_detect_transmits),
-      sourceValidation: s(v6?.source_validation),
+      dadTransmits: rawText(v6?.dup_addr_detect_transmits),
+      sourceValidation: rawText(v6?.source_validation),
     },
   };
 }
@@ -203,16 +215,16 @@ export function interfaceForm(existing: WireGuardInterface | null, existingNames
 /** The peer dialog's starting form: the loaded peer, or a new one. */
 export function peerForm(existing: WireGuardPeer | null): PeerForm {
   return {
-    name: s(existing?.name),
-    publicKey: s(existing?.public_key),
+    name: rawText(existing?.name),
+    publicKey: rawText(existing?.public_key),
     allowedIps: [...(existing?.allowed_ips ?? [])],
-    presharedKey: s(existing?.preshared_key),
-    address: s(existing?.address),
-    port: s(existing?.port),
-    persistentKeepalive: s(existing?.persistent_keepalive),
-    description: s(existing?.description),
+    presharedKey: rawText(existing?.preshared_key),
+    address: rawText(existing?.address),
+    port: rawText(existing?.port),
+    persistentKeepalive: rawText(existing?.persistent_keepalive),
+    description: rawText(existing?.description),
     disabled: existing?.disabled ?? false,
-    hostName: s(existing?.host_name),
+    hostName: rawText(existing?.host_name),
   };
 }
 
@@ -242,20 +254,6 @@ export function peerWithDraft(form: PeerForm, allowedIpsDraft: string): PeerForm
 // Normalizer (read by both the save check and the emit)
 // ============================================================================
 
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
-/** Trimmed, non-empty, de-duplicated list in input order. */
-function list(values: string[]): string[] {
-  const out: string[] = [];
-  for (const value of values) {
-    const v = text(value);
-    if (v && !out.includes(v)) out.push(v);
-  }
-  return out;
-}
-
 interface NormInterface {
   name: string;
   description: string;
@@ -280,7 +278,7 @@ function normInterface(f: InterfaceForm, caps: Caps): NormInterface {
   return {
     name: text(f.name),
     description: text(f.description),
-    addresses: list(f.addresses),
+    addresses: textList(f.addresses),
     port: text(f.port),
     privateKey: text(f.privateKey),
     mtu: text(f.mtu),
@@ -302,7 +300,7 @@ function normInterface(f: InterfaceForm, caps: Caps): NormInterface {
     ipv6: {
       acceptDad: text(f.ipv6.acceptDad),
       autoconf: f.ipv6.autoconf,
-      eui64: list(f.ipv6.eui64),
+      eui64: textList(f.ipv6.eui64),
       noDefaultLinkLocal: f.ipv6.noDefaultLinkLocal,
       mss: text(f.ipv6.mss),
       baseReachableTime: text(f.ipv6.baseReachableTime),
@@ -333,7 +331,7 @@ function normPeer(f: PeerForm, caps: Caps): NormPeer {
   return {
     name: text(f.name),
     publicKey: text(f.publicKey),
-    allowedIps: list(f.allowedIps),
+    allowedIps: textList(f.allowedIps),
     presharedKey: text(f.presharedKey),
     address: text(f.address),
     port: text(f.port),
@@ -362,51 +360,6 @@ const EMPTY_PEER: NormPeer = {
 // ============================================================================
 
 type Ops = WireGuardBatchOperation[];
-
-/** One op; `value` is the one extra argument (none for a name-only op). */
-function op(name: string, value?: string): WireGuardBatchOperation {
-  return value === undefined ? { op: name } : { op: name, value };
-}
-
-/** Single-value leaf: set when changed, delete when cleared. */
-function leaf(ops: Ops, setOp: string, deleteOp: string, before: string, after: string): void {
-  if (before === after) return;
-  ops.push(after ? op(setOp, after) : op(deleteOp));
-}
-
-/** Valueless leaf: set when turned on, delete when turned off. */
-function flag(ops: Ops, setOp: string, deleteOp: string, before: boolean, after: boolean): void {
-  if (before !== after) ops.push(op(after ? setOp : deleteOp));
-}
-
-/** `multi:` leaf diffed by value through keyed Maps: removed values deleted, added ones set. */
-function multi(ops: Ops, setOp: string, deleteOp: string, before: string[], after: string[]): void {
-  const kept = new Map(after.map((v) => [v, true]));
-  const stored = new Map(before.map((v) => [v, true]));
-  for (const v of before) if (!kept.has(v)) ops.push(op(deleteOp, v));
-  for (const v of after) if (!stored.has(v)) ops.push(op(setOp, v));
-}
-
-/**
- * Required secret (interface private-key): blank or the mask keeps the stored
- * key, new text replaces it. The leaf is never deleted.
- */
-function requiredSecret(ops: Ops, setOp: string, typed: string): void {
-  if (typed && typed !== MASKED_SECRET) ops.push(op(setOp, typed));
-}
-
-/**
- * Optional secret (peer preshared-key): the unchanged mask keeps it, a cleared
- * field deletes it, new text sets it.
- */
-function optionalSecret(ops: Ops, setOp: string, deleteOp: string, stored: boolean, typed: string): void {
-  if (stored && typed === MASKED_SECRET) return;
-  if (!typed) {
-    if (stored) ops.push(op(deleteOp));
-    return;
-  }
-  ops.push(op(setOp, typed));
-}
 
 /** Diff the mirror leaves; `mirrorNode` is true when the device holds a `mirror` node (maybe bare). */
 function mirrorOps(ops: Ops, before: NormInterface, after: NormInterface, mirrorNode: boolean): void {
@@ -467,7 +420,7 @@ function interfaceDiff(before: NormInterface, after: NormInterface, mirrorNode: 
   leaf(ops, "set_interface_description", "delete_interface_description", before.description, after.description);
   multi(ops, "set_interface_address", "delete_interface_address", before.addresses, after.addresses);
   leaf(ops, "set_interface_port", "delete_interface_port", before.port, after.port);
-  requiredSecret(ops, "set_interface_private_key", after.privateKey);
+  requiredSecretLeaf(ops, "set_interface_private_key", after.privateKey);
   leaf(ops, "set_interface_mtu", "delete_interface_mtu", before.mtu, after.mtu);
   leaf(ops, "set_interface_fwmark", "delete_interface_fwmark", before.fwmark, after.fwmark);
   leaf(ops, "set_interface_mss_clamping", "delete_interface_mss_clamping", before.mss, after.mss);
@@ -483,12 +436,12 @@ function interfaceDiff(before: NormInterface, after: NormInterface, mirrorNode: 
   return ops;
 }
 
-function peerDiff(before: NormPeer, after: NormPeer, storedPsk: boolean): Ops {
+function peerDiff(before: NormPeer, after: NormPeer, storedPsk: string | null | undefined): Ops {
   const ops: Ops = [];
   // A set replaces the stored key; the required leaf is never deleted.
-  if (after.publicKey && after.publicKey !== before.publicKey) ops.push(op("set_peer_public_key", after.publicKey));
+  requiredLeaf(ops, "set_peer_public_key", before.publicKey, after.publicKey);
   multi(ops, "set_peer_allowed_ips", "delete_peer_allowed_ips", before.allowedIps, after.allowedIps);
-  optionalSecret(ops, "set_peer_preshared_key", "delete_peer_preshared_key", storedPsk, after.presharedKey);
+  secretLeaf(ops, "set_peer_preshared_key", "delete_peer_preshared_key", storedPsk, after.presharedKey);
   // Switching from address to host-name deletes the address in the same batch.
   leaf(ops, "set_peer_address", "delete_peer_address", before.address, after.address);
   leaf(ops, "set_peer_host_name", "delete_peer_host_name", before.hostName, after.hostName);
@@ -513,7 +466,7 @@ export interface WireGuardBatch {
 
 function peerCreateGroup(form: PeerForm, caps: Caps): PeerBatchGroup {
   const n = normPeer(form, caps);
-  return { peer: n.name, operations: [op("create_peer"), ...peerDiff(EMPTY_PEER, n, false)] };
+  return { peer: n.name, operations: [op("create_peer"), ...peerDiff(EMPTY_PEER, n, null)] };
 }
 
 /** Create an interface, with its first peers in the same commit. Run `createProblem` first. */
@@ -545,7 +498,7 @@ export function peerCreateBatch(interfaceName: string, form: PeerForm, caps: Cap
 /** Turn the loaded peer into the form. Run `peerProblem` first. */
 export function peerUpdateBatch(interfaceName: string, original: WireGuardPeer, form: PeerForm, caps: Caps): WireGuardBatch {
   const before = normPeer(peerForm(original), caps);
-  const ops = peerDiff(before, normPeer(form, caps), original.preshared_key === MASKED_SECRET);
+  const ops = peerDiff(before, normPeer(form, caps), original.preshared_key);
   return { interface: interfaceName, operations: [], peers: [{ peer: original.name, operations: ops }] };
 }
 
@@ -653,7 +606,7 @@ export function parseWireGuardConfig(source: string): ParsedConfig {
     if (eq < 0) continue;
     const key = line.slice(0, eq).trim().toLowerCase();
     const value = line.slice(eq + 1).trim();
-    const values = () => value.split(",").map((v) => v.trim()).filter(Boolean);
+    const values = () => texts(value.split(","));
 
     if (section === "Interface") {
       if (key === "privatekey") result.interface.private_key = value;
@@ -697,9 +650,7 @@ export function importPeerNames(parsed: ParsedConfig): string[] {
   const names: string[] = [];
   parsed.peers.forEach((peer, idx) => {
     const base = suggestedPeerName(peer, idx);
-    let name = base;
-    for (let n = 2; names.includes(name); n += 1) name = `${base}-${n}`;
-    names.push(name);
+    names.push(names.includes(base) ? firstFreeName(`${base}-`, names, 2) : base);
   });
   return names;
 }
@@ -714,21 +665,21 @@ export function importForms(
     ...interfaceForm(null),
     name: interfaceName,
     addresses: [...parsed.interface.addresses],
-    port: s(parsed.interface.listen_port),
-    privateKey: s(parsed.interface.private_key),
-    mtu: s(parsed.interface.mtu),
-    fwmark: s(parsed.interface.fwmark),
+    port: rawText(parsed.interface.listen_port),
+    privateKey: rawText(parsed.interface.private_key),
+    mtu: rawText(parsed.interface.mtu),
+    fwmark: rawText(parsed.interface.fwmark),
   };
   const peers = parsed.peers.map((p, idx) => ({
     ...peerForm(null),
-    name: s(peerNames[idx]),
-    publicKey: s(p.public_key),
+    name: rawText(peerNames[idx]),
+    publicKey: rawText(p.public_key),
     allowedIps: [...p.allowed_ips],
-    presharedKey: s(p.preshared_key),
-    address: s(p.endpoint_address),
-    hostName: s(p.endpoint_hostname),
-    port: s(p.endpoint_port),
-    persistentKeepalive: s(p.persistent_keepalive),
+    presharedKey: rawText(p.preshared_key),
+    address: rawText(p.endpoint_address),
+    hostName: rawText(p.endpoint_hostname),
+    port: rawText(p.endpoint_port),
+    persistentKeepalive: rawText(p.persistent_keepalive),
   }));
   return { iface, peers };
 }
@@ -786,13 +737,14 @@ export function quickSetupForms(
 // ============================================================================
 
 export type WireGuardProblemKey =
+  | "capabilitiesMissing"
   | "interfaceNameRequired"
   | "interfaceNameFormat"
   | "interfaceExists"
   | "descriptionTooLong"
   | "privateKeyRequired"
   | "privateKeyInvalid"
-  | "privateKeyMask"
+  | SecretMaskProblem
   | "addressRequired"
   | "addressInvalid"
   | "portRequired"
@@ -802,12 +754,12 @@ export type WireGuardProblemKey =
   | "mtuBelowIpv6Min"
   | "mtuIpv6Address"
   | "fwmarkRange"
-  | "ipAdjustMssRange"
+  | "ipAdjustMssInvalid"
   | "maxDnsRetryRange"
   | "mirrorWithRedirect"
   | "mirrorSelf"
   | "arpCacheTimeoutRange"
-  | "ipv6AdjustMssRange"
+  | "ipv6AdjustMssInvalid"
   | "baseReachableTimeRange"
   | "dadTransmitsRange"
   | "eui64Invalid"
@@ -822,7 +774,6 @@ export type WireGuardProblemKey =
   | "publicKeyIsInterface"
   | "allowedIpsRequired"
   | "allowedIpInvalid"
-  | "presharedKeyMask"
   | "presharedKeyInvalid"
   | "peerDescriptionTooLong"
   | "peerPortRange"
@@ -842,6 +793,8 @@ export type WireGuardProblemKey =
 export interface WireGuardProblem {
   key: WireGuardProblemKey;
   values?: Record<string, string | number>;
+  /** Lists the message names, joined for the locale where it is shown. */
+  lists?: { keywords: readonly string[] };
 }
 
 function problem(key: WireGuardProblemKey, values?: Record<string, string | number>): WireGuardProblem {
@@ -857,14 +810,12 @@ export function isWireGuardKey(value: string, bytes: number): boolean {
   return new RegExp(`^(?:${c}{4}){${groups}}${tail}$`).test(value);
 }
 
-/** A key is checked once capabilities give the lab size. */
-function keyOk(value: string, caps: Caps): boolean {
-  const bytes = caps?.limits?.key_bytes;
-  return bytes === undefined || isWireGuardKey(value, bytes);
+function keyOk(value: string, caps: WireGuardCapabilities): boolean {
+  return isWireGuardKey(value, caps.limits.key_bytes);
 }
 
-/** The capability range a numeric leaf is outside of, or null (unchecked until capabilities load). */
-function refusingRange(value: string, caps: Caps, key: RangeKey): NumberRange | null {
+/** The capability range a numeric leaf is outside of, or null (also for a leaf this device does not have). */
+function refusingRange(value: string, caps: WireGuardCapabilities, key: RangeKey): NumberRange | null {
   const range = wireguardRange(caps, key);
   return range && !inRange(value, range) ? range : null;
 }
@@ -872,13 +823,13 @@ function refusingRange(value: string, caps: Caps, key: RangeKey): NumberRange | 
 /** Description `.{0,N}`, counted in code points. */
 function descriptionProblem(
   value: string,
-  caps: Caps,
+  caps: WireGuardCapabilities,
   tooLong: WireGuardProblemKey,
   name?: string,
 ): WireGuardProblem | null {
-  const max = caps?.limits?.description_max;
+  const max = caps.limits.description_max;
   const named: Record<string, string | number> = name === undefined ? {} : { name };
-  if (max !== undefined && [...value].length > max) return problem(tooLong, { ...named, max });
+  if ([...value].length > max) return problem(tooLong, { ...named, max });
   return null;
 }
 
@@ -890,7 +841,7 @@ function nameProblem(name: string, existingNames: string[]): WireGuardProblem | 
 }
 
 /** Listen port range, and a port another WireGuard interface already listens on. */
-function listenPortProblem(port: string, caps: Caps, others: WireGuardInterface[]): WireGuardProblem | null {
+function listenPortProblem(port: string, caps: WireGuardCapabilities, others: WireGuardInterface[]): WireGuardProblem | null {
   const range = refusingRange(port, caps, "port");
   if (range) return problem("portRange", { ...range });
   const owner = port ? others.find((o) => text(o.port) === port) : undefined;
@@ -902,7 +853,7 @@ function listenPortProblem(port: string, caps: Caps, others: WireGuardInterface[
  * The first interface address the save adds that the lab refuses: `interface-address` (1.5),
  * and on 1.4 (`ip-host`) also an IPv6 network address below /127. A stored one is not checked.
  */
-function addressProblem(addresses: string[], stored: string[], caps: Caps): WireGuardProblem | null {
+function addressProblem(addresses: string[], stored: string[], caps: WireGuardCapabilities): WireGuardProblem | null {
   const ipv6Network = wireguardSupports(caps, "address_ipv6_network");
   for (const value of addresses) {
     if (stored.includes(value)) continue;
@@ -915,7 +866,7 @@ function addressProblem(addresses: string[], stored: string[], caps: Caps): Wire
 
 /** The first client address that is no `ip-prefix`: it becomes the client peer's allowed IPs. */
 function clientAddressProblem(value: string): WireGuardProblem | null {
-  const bad = list(value.split(",")).find((v) => !isIPPrefix(v));
+  const bad = textList(value.split(",")).find((v) => !isIPPrefix(v));
   return bad === undefined ? null : problem("clientAddressInvalid", { value: bad });
 }
 
@@ -937,6 +888,7 @@ export function interfaceProblem(
   interfaces: WireGuardInterface[],
   peerCount = 0,
 ): WireGuardProblem | null {
+  if (!caps) return problem("capabilitiesMissing");
   const n = normInterface(form, caps);
   const stored = original ? normInterface(interfaceForm(original), caps) : EMPTY_INTERFACE;
   const others = interfaces.filter((i) => i.name !== original?.name);
@@ -948,9 +900,10 @@ export function interfaceProblem(
   if (description) return description;
   if (!original && !n.privateKey) return problem("privateKeyRequired");
   // The mask only stands for a key the device already has; otherwise it would be dropped.
-  if (n.privateKey === MASKED_SECRET && original?.private_key !== MASKED_SECRET) return problem("privateKeyMask");
-  if (n.privateKey && n.privateKey !== MASKED_SECRET && !keyOk(n.privateKey, caps)) {
-    return problem("privateKeyInvalid", { size: caps?.limits?.key_bytes ?? "" });
+  const mask = secretMaskProblem(original?.private_key, n.privateKey);
+  if (mask) return problem(mask);
+  if (n.privateKey && !isSecretMask(n.privateKey) && !keyOk(n.privateKey, caps)) {
+    return problem("privateKeyInvalid", { size: caps.limits.key_bytes });
   }
   const address = addressProblem(n.addresses, stored.addresses, caps);
   if (address) return address;
@@ -965,18 +918,17 @@ export function interfaceProblem(
   }
   // Both labs: below the IPv6 minimum MTU the interface needs IPv6 off, that
   // is no default link-local and no IPv6 address, SLAAC or EUI-64 prefix.
-  const ipv6Min = caps?.limits?.ipv6_min_mtu;
-  if (n.mtu && ipv6Min !== undefined && Number(n.mtu) < ipv6Min) {
-    if (!n.ipv6.noDefaultLinkLocal) return problem("mtuBelowIpv6Min", { min: ipv6Min });
-    const v6 = n.addresses.some((a) => a.includes(":")) || n.ipv6.autoconf || n.ipv6.eui64.length > 0;
-    if (v6) return problem("mtuIpv6Address", { min: ipv6Min });
+  const { autoconf, eui64, noDefaultLinkLocal } = n.ipv6;
+  if (mtuBelowIpv6Minimum({ mtu: n.mtu, addresses: n.addresses, eui64, autoconf, noDefaultLinkLocal })) {
+    // With link-local off, what is left to remove is the IPv6 addressing.
+    return problem(noDefaultLinkLocal ? "mtuIpv6Address" : "mtuBelowIpv6Min", { min: IPV6_MIN_MTU });
   }
   if (n.fwmark !== stored.fwmark) {
     const range = refusingRange(n.fwmark, caps, "fwmark");
     if (range) return problem("fwmarkRange", { ...range });
   }
   if (n.mss !== stored.mss) {
-    const mss = adjustMssProblem(n.mss, "ipAdjustMssRange");
+    const mss = adjustMssProblem(n.mss, "ipAdjustMssInvalid", caps.ranges.adjust_mss, caps.values.adjust_mss_keywords);
     if (mss) return mss;
   }
   if (n.maxDnsRetry !== stored.maxDnsRetry) {
@@ -993,7 +945,7 @@ export function interfaceProblem(
 }
 
 /** The `ip` and `ipv6` option checks of an interface save. */
-function ipOptionsProblem(n: NormInterface, stored: NormInterface, caps: Caps): WireGuardProblem | null {
+function ipOptionsProblem(n: NormInterface, stored: NormInterface, caps: WireGuardCapabilities): WireGuardProblem | null {
   // A value the user changed is range-checked; an untouched stored one never blocks a save.
   if (n.ip.arpCacheTimeout !== stored.ip.arpCacheTimeout) {
     const arp = refusingRange(n.ip.arpCacheTimeout, caps, "arp_cache_timeout");
@@ -1001,7 +953,7 @@ function ipOptionsProblem(n: NormInterface, stored: NormInterface, caps: Caps): 
   }
   const v6 = n.ipv6;
   if (v6.mss !== stored.ipv6.mss) {
-    const mss = adjustMssProblem(v6.mss, "ipv6AdjustMssRange");
+    const mss = adjustMssProblem(v6.mss, "ipv6AdjustMssInvalid", caps.ranges.adjust_mss, caps.values.adjust_mss_keywords);
     if (mss) return mss;
   }
   if (v6.baseReachableTime !== stored.ipv6.baseReachableTime) {
@@ -1009,7 +961,7 @@ function ipOptionsProblem(n: NormInterface, stored: NormInterface, caps: Caps): 
     if (reachable) return problem("baseReachableTimeRange", { ...reachable });
   }
   if (v6.dadTransmits !== stored.ipv6.dadTransmits) {
-    const dad = refusingRange(v6.dadTransmits, caps, "dad_transmits");
+    const dad = refusingRange(v6.dadTransmits, caps, "dup_addr_detect_transmits");
     if (dad) return problem("dadTransmitsRange", { ...dad });
   }
   // 1.4 commits a prefix with interface-id bits that 1.5 refuses, so only an
@@ -1039,6 +991,7 @@ export function peerProblem(
   peers: PeerRef[],
   interfacePublicKey?: string | null,
 ): WireGuardProblem | null {
+  if (!caps) return problem("capabilitiesMissing");
   const n = normPeer(form, caps);
   const stored = original ? normPeer(peerForm(original), caps) : EMPTY_PEER;
   const name = original ? original.name : n.name;
@@ -1046,12 +999,12 @@ export function peerProblem(
   if (!original) {
     if (!n.name) return problem("peerNameRequired");
     if (n.name.includes(" ")) return problem("peerNameSpaces", { name });
-    const max = caps?.limits?.peer_name_max;
-    if (max !== undefined && [...n.name].length > max) return problem("peerNameTooLong", { name, max });
+    const max = caps.limits.peer_name_max;
+    if ([...n.name].length > max) return problem("peerNameTooLong", { name, max });
     if (others.some((p) => p.name === n.name)) return problem("peerExists", { name });
   }
   if (!n.publicKey) return problem("publicKeyRequired", { name });
-  if (!keyOk(n.publicKey, caps)) return problem("publicKeyInvalid", { name, size: caps?.limits?.key_bytes ?? "" });
+  if (!keyOk(n.publicKey, caps)) return problem("publicKeyInvalid", { name, size: caps.limits.key_bytes });
   const twin = others.find((p) => text(p.public_key) === n.publicKey);
   if (twin) return problem("publicKeyDuplicate", { name, other: twin.name });
   if (!n.disabled && interfacePublicKey && n.publicKey === text(interfacePublicKey)) {
@@ -1060,10 +1013,10 @@ export function peerProblem(
   if (n.allowedIps.length === 0) return problem("allowedIpsRequired", { name });
   const allowed = allowedIpsProblem(n.allowedIps, stored.allowedIps, name);
   if (allowed) return allowed;
-  const storedPsk = original?.preshared_key === MASKED_SECRET;
-  if (n.presharedKey === MASKED_SECRET && !storedPsk) return problem("presharedKeyMask", { name });
-  if (n.presharedKey && n.presharedKey !== MASKED_SECRET && !keyOk(n.presharedKey, caps)) {
-    return problem("presharedKeyInvalid", { name, size: caps?.limits?.key_bytes ?? "" });
+  const mask = secretMaskProblem(original?.preshared_key, n.presharedKey);
+  if (mask) return problem(mask, { name });
+  if (n.presharedKey && !isSecretMask(n.presharedKey) && !keyOk(n.presharedKey, caps)) {
+    return problem("presharedKeyInvalid", { name, size: caps.limits.key_bytes });
   }
   const description = descriptionProblem(n.description, caps, "peerDescriptionTooLong", name);
   if (description) return description;
@@ -1141,6 +1094,7 @@ export function clientConfigProblem(
   caps: Caps,
   serverPublicKey: string | null,
 ): WireGuardProblem | null {
+  if (!caps) return problem("capabilitiesMissing");
   if (!text(input.endpoint)) return problem("endpointRequired");
   if (!text(iface.port)) {
     const port = text(input.endpointPort);
@@ -1214,10 +1168,8 @@ export function nextClientAddress(iface: WireGuardInterface | null): string {
       if (len === "32" && isIPv4Address(ip)) used.add(ipv4ToNumber(ip));
     }
   }
-  for (let host = network + 1; host < network + size - 1; host += 1) {
-    if (!used.has(host)) return `${numberToIpv4(host)}/32`;
-  }
-  return "";
+  const host = firstFreeNumber(used, network + 1, { min: network + 1, max: network + size - 2 });
+  return host === null ? "" : `${numberToIpv4(host)}/32`;
 }
 
 /** The wizard's server step. */
@@ -1226,10 +1178,11 @@ export function quickSetupServerProblem(
   caps: Caps,
   interfaces: WireGuardInterface[],
 ): WireGuardProblem | null {
+  if (!caps) return problem("capabilitiesMissing");
   const named = nameProblem(text(input.interfaceName), interfaces.map((i) => i.name));
   if (named) return named;
   if (!text(input.serverAddress)) return problem("addressRequired");
-  const address = addressProblem(list(input.serverAddress.split(",")), [], caps);
+  const address = addressProblem(textList(input.serverAddress.split(",")), [], caps);
   if (address) return address;
   const port = text(input.listenPort);
   if (!port) return problem("portRequired");
@@ -1242,11 +1195,12 @@ export function quickSetupServerProblem(
 /** The wizard's client step (its key is generated at the end). */
 export function quickSetupClientProblem(input: QuickSetupInput, caps: Caps): WireGuardProblem | null {
   if (!input.createClient) return null;
+  if (!caps) return problem("capabilitiesMissing");
   const name = text(input.clientName);
   if (!name) return problem("peerNameRequired");
   if (name.includes(" ")) return problem("peerNameSpaces", { name });
-  const max = caps?.limits?.peer_name_max;
-  if (max !== undefined && [...name].length > max) return problem("peerNameTooLong", { name, max });
+  const max = caps.limits.peer_name_max;
+  if ([...name].length > max) return problem("peerNameTooLong", { name, max });
   if (!text(input.clientAddress)) return problem("clientAddressRequired");
   return clientAddressProblem(input.clientAddress);
 }

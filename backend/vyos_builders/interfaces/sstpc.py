@@ -5,21 +5,17 @@ Provides all SSTPC interface batch operations.
 SSTPC tunnels PPP over HTTPS to a remote SSTP server, enabling VPN
 connectivity through restrictive firewalls that only allow HTTPS traffic.
 
-No version differences exist between VyOS 1.4 and 1.5 for SSTPC.
+The SSTPC command tree is the same on VyOS 1.4 and 1.5.
 """
 
-from typing import List, Dict, Any
+from typing import List, Dict, Any, cast
 from vyos_mappers import CommandMapperRegistry
 from vyos_builders.base import BatchBuilder
+from vyos_mappers.interfaces.sstpc import SstpcInterfaceMapper
 
 
 class SstpcInterfaceBuilderMixin(BatchBuilder):
     """Complete batch builder for SSTPC interface operations."""
-
-    _INTERNAL_BUILDER_METHODS = frozenset({
-        "add_set", "add_delete", "add_multiple_sets", "clear",
-        "get_operations", "operation_count", "is_empty", "get_capabilities",
-    })
 
     def __init__(self, version: str):
         super().__init__(version)
@@ -41,21 +37,16 @@ class SstpcInterfaceBuilderMixin(BatchBuilder):
     def operation_count(self) -> int:
         return len(self._operations)
 
-    def _mapper(self):
-        return self.mappers[self.interface_mapper_key]
+    def _mapper(self) -> SstpcInterfaceMapper:
+        return cast(SstpcInterfaceMapper, self.mappers[self.interface_mapper_key])
 
     # ========================================================================
     # Capabilities
     # ========================================================================
 
     def get_capabilities(self) -> Dict[str, Any]:
-        is_v15 = "1.5" in self.version or "latest" in self.version
         return {
             "version": self.version,
-            "version_info": {
-                "is_1_4": not is_v15,
-                "is_1_5": is_v15,
-            },
             "features": {
                 "description": {"supported": True, "description": "Interface description"},
                 "disable": {"supported": True, "description": "Administratively disable interface"},
@@ -63,12 +54,13 @@ class SstpcInterfaceBuilderMixin(BatchBuilder):
                 "port": {"supported": True, "description": "Server port number (default: 443)"},
                 "authentication": {"supported": True, "description": "Username and password for authentication"},
                 "ssl_ca_certificate": {"supported": True, "description": "CA certificate from PKI for SSL verification"},
-                "default_route_distance": {"supported": True, "description": "Admin distance for default route (1-255, default: 210)"},
+                "default_route_distance": {"supported": True, "description": "Admin distance for default route (default: 210)"},
                 "no_default_route": {"supported": True, "description": "Do not install default route"},
                 "no_peer_dns": {"supported": True, "description": "Do not use DNS servers provided by peer"},
-                "mtu": {"supported": True, "description": "Maximum Transmission Unit in bytes (68-1500, default: 1452)"},
+                "mtu": {"supported": True, "description": "Maximum Transmission Unit in bytes (default: 1452)"},
                 "vrf": {"supported": True, "description": "VRF instance assignment"},
             },
+            "ranges": self._mapper().ranges(),
         }
 
     # ========================================================================

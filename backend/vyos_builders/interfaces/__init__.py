@@ -21,6 +21,7 @@ from .virtual_ethernet import VirtualEthernetInterfaceBuilderMixin
 from .vpp import VppInterfaceBuilderMixin
 from .tunnel import TunnelInterfaceBuilderMixin
 from .vti import VtiInterfaceBuilderMixin
+from .vxlan import VxlanInterfaceBuilderMixin
 from .wireless import WirelessInterfaceBatchBuilder
 
 __all__ = [
@@ -41,5 +42,6 @@ __all__ = [
     "VppInterfaceBuilderMixin",
     "TunnelInterfaceBuilderMixin",
     "VtiInterfaceBuilderMixin",
+    "VxlanInterfaceBuilderMixin",
     "WirelessInterfaceBatchBuilder",
 ]

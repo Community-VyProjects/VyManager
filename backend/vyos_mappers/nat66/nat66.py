@@ -37,6 +37,12 @@ from typing import Any, Dict, FrozenSet, List
 from ..base import BaseFeatureMapper
 from ..ip_protocols import IP_PROTOCOLS, PROTOCOL_KEYWORDS
 
+# Numeric bounds from the lab validators.
+RANGES: Dict[str, Dict[str, int]] = {
+    # source and destination rule
+    "rule_number": {"min": 1, "max": 999999},
+}
+
 
 class NAT66Mapper(BaseFeatureMapper):
     """Shared nat66 source and destination rule commands (VyOS 1.4 and 1.5)."""
@@ -69,6 +75,9 @@ class NAT66Mapper(BaseFeatureMapper):
         from .config_parse import parse_config as parse_nat66_config
 
         return parse_nat66_config(self, full_config)
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     # ==================== Allowed values (lab ``allowed:`` lists) ====================
 

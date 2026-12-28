@@ -9,7 +9,7 @@ import {
 import { ipOps, ipValues, ipv6Ops, ipv6Values } from "@/lib/api/system-save-ops";
 import { EditableCard, FlagField, ListField, TextField, useCardDraft } from "./EditableCard";
 import { EntryListCard } from "./EntryListCard";
-import { firstRangeProblem } from "@/lib/validators/number-range";
+import { firstRangeIssue, rangeIssue } from "@/lib/save-issue";
 
 interface Props {
   config: SystemConfig;
@@ -30,13 +30,13 @@ export function IpSettingsPanel({ config, capabilities, isReadOnly, onRefresh }:
     opsOf: ipOps,
     save: (before, after) => systemSettingsService.saveIpSettings(before, after),
     check: (draft) => {
-      const bad = firstRangeProblem(
+      const bad = firstRangeIssue(
         { tcpMssBase: draft.tcpMssBase, tcpMssFloor: draft.tcpMssFloor },
         { tcpMssBase: capabilities.ranges.ip_tcp_mss_base, tcpMssFloor: capabilities.ranges.ip_tcp_mss_floor },
       );
       if (!bad) return null;
       const labels = { tcpMssBase: t("ip.tcpMssBase"), tcpMssFloor: t("ip.tcpMssFloor") };
-      return tc("rangeError", { field: labels[bad.field], ...bad.range });
+      return tc("rangeError", { field: labels[bad.field], ...bad.params });
     },
     savedToast: t("ip.ipSaved"),
     onRefresh,
@@ -123,8 +123,8 @@ export function IpSettingsPanel({ config, capabilities, isReadOnly, onRefresh }:
         canEdit={canEdit}
         nameField={{ kind: "text", numeric: true, placeholder: tc("rangePlaceholder", { ...importTableRange }) }}
         checkAdd={(table) => {
-          const bad = firstRangeProblem({ table }, { table: importTableRange });
-          return bad ? tc("rangeError", { field: t("ip.table"), ...bad.range }) : null;
+          const bad = rangeIssue("rangeError", table, importTableRange);
+          return bad ? tc("rangeError", { field: t("ip.table"), ...bad.params }) : null;
         }}
         onAdd={(table) => systemSettingsService.addIpImportTable(table)}
         onRemove={(table) => systemSettingsService.deleteIpImportTable(table)}

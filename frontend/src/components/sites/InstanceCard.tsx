@@ -55,6 +55,7 @@ export function InstanceCard({
   onDelete,
 }: InstanceCardProps) {
   const t = useTranslations("sites");
+  const ts = useTranslations("sidebar");
   const tc = useTranslations("common");
 
   return (
@@ -99,7 +100,7 @@ export function InstanceCard({
 
           {isActive && (
             <Badge variant="default" className="bg-primary">
-              {t("connected")}
+              {ts("connected")}
             </Badge>
           )}
 

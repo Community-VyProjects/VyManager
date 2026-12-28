@@ -9,22 +9,22 @@
  * EAPoL fields. Strings come from the `ethernet` catalog.
  */
 
-import { useEffect, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
+import { AdjustMssField } from "@/components/interfaces/AdjustMssField";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { NumberField } from "@/components/ui/number-field";
 import { Plus, Trash2, X } from "lucide-react";
 import type { NumberRange } from "@/lib/validators/number-range";
-import { pkiService, type PKIConfigResponse } from "@/lib/api/pki";
-import { answeredMessage } from "@/lib/api-error";
+import { CaCheckboxList } from "@/components/pki/CaCheckboxList";
+import type { PkiNames } from "@/lib/pick-lists";
 import {
-  MASKED_SECRET,
   newPdRow,
   type EapolForm,
   type DhcpForm,
@@ -40,14 +40,21 @@ import {
   type SubForm,
   type SubLeafCapabilities,
 } from "@/lib/api/ethernet-save-ops";
+import { isSecretMaskProblem, type SecretMaskProblem } from "@/lib/save-ops";
 
-type T = ReturnType<typeof useTranslations<"ethernet">>;
+/** The message values of a problem's lists, each joined the way the locale writes a list. */
+export function useProblemLists(): (lists: Record<string, readonly string[]> | undefined) => Record<string, string> {
+  const locale = useLocale();
+  const format = new Intl.ListFormat(locale, { type: "conjunction", style: "narrow" });
+  return (lists) => Object.fromEntries(Object.entries(lists ?? {}).map(([name, values]) => [name, format.format(values)]));
+}
 
 /** The text of a save problem, with `{field}` filled for the shared range line. */
 export function useEthernetProblemText(): (p: EthernetProblem) => string {
   const t = useTranslations("ethernet");
   const tc = useTranslations("common");
   const tv = useTranslations("vlan");
+  const list = useProblemLists();
   const rangeLabel = (field: RangeField): string => {
     switch (field) {
       case "mtu":
@@ -77,7 +84,9 @@ export function useEthernetProblemText(): (p: EthernetProblem) => string {
       return tc("rangeError", { field: rangeLabel(p.field), min: p.values?.min ?? "", max: p.values?.max ?? "" });
     }
     if (p.key === "nameRequired") return tc("interfaceNameRequired");
-    return t(`errors.${p.key as Exclude<EthernetProblemKey, "range" | "nameRequired">}`, p.values);
+    if (p.key === "capabilitiesMissing") return tc("capabilitiesMissing");
+    if (isSecretMaskProblem(p.key)) return tc(p.key, { field: t("modal.passphrase") });
+    return t(`errors.${p.key as Exclude<EthernetProblemKey, "range" | "nameRequired" | "capabilitiesMissing" | SecretMaskProblem>}`, { ...p.values, ...list(p.lists) });
   };
 }
 
@@ -256,15 +265,6 @@ interface IpFieldsProps {
   defaultTexts?: IpDefaultTexts;
 }
 
-function adjustMssPlaceholder(t: T, caps: IpLeafCapabilities | null): string | undefined {
-  if (!caps) return undefined;
-  return t("fields.adjustMssPlaceholder", {
-    min: caps.ranges.adjust_mss.min,
-    max: caps.ranges.adjust_mss.max,
-    keyword: caps.values.adjust_mss_keywords.join(", "),
-  });
-}
-
 export function IpFields({ idPrefix, form, onChange, caps, disabled, drafts, onDraftsChange, eui64Key, defaultTexts }: IpFieldsProps) {
   const t = useTranslations("ethernet");
   const tc = useTranslations("common");
@@ -278,12 +278,12 @@ export function IpFields({ idPrefix, form, onChange, caps, disabled, drafts, onD
       <div role="group" aria-labelledby={`${idPrefix}-ipv4-title`} className="space-y-3">
         <SectionTitle id={`${idPrefix}-ipv4-title`}>{t("fields.ipv4Settings")}</SectionTitle>
         <div className="grid grid-cols-2 gap-4">
-          <TextField
+          <AdjustMssField
             id={`${idPrefix}-ip-adjust-mss`}
-            label={t("fields.adjustMss")}
             value={ip.adjust_mss}
             onChange={(adjust_mss) => setIp({ adjust_mss })}
-            placeholder={adjustMssPlaceholder(t, caps)}
+            range={caps?.ranges.adjust_mss}
+            keywords={caps?.values.adjust_mss_keywords}
             disabled={disabled}
           />
           <TextField
@@ -348,12 +348,12 @@ export function IpFields({ idPrefix, form, onChange, caps, disabled, drafts, onD
               mono
             />
           )}
-          <TextField
+          <AdjustMssField
             id={`${idPrefix}-ipv6-adjust-mss`}
-            label={t("fields.adjustMss")}
             value={ipv6.adjust_mss}
             onChange={(adjust_mss) => setIpv6({ adjust_mss })}
-            placeholder={adjustMssPlaceholder(t, caps)}
+            range={caps?.ranges.adjust_mss}
+            keywords={caps?.values.adjust_mss_keywords}
             disabled={disabled}
           />
           <div className="space-y-2">
@@ -488,7 +488,12 @@ function PrefixDelegationEditor({ idPrefix, rows, stored, onChange, ownName, cap
             const setIface = (patch: Partial<PdForm["interfaces"][number]>) =>
               setRow(index, { interfaces: row.interfaces.map((x, j) => (j === ii ? { ...x, ...patch } : x)) });
             return (
-              <div key={ii} className="grid grid-cols-[1fr_1fr_1fr_auto] items-end gap-2">
+              <div
+                key={ii}
+                role="group"
+                aria-label={iface.name || t("fields.pdInterfaceRow", { position: ii + 1 })}
+                className="grid grid-cols-[1fr_1fr_1fr_auto] items-end gap-2"
+              >
                 <div className="space-y-2">
                   <Label htmlFor={`${idPrefix}-pd-${index}-if-${ii}`}>{t("fields.pdInterface")}</Label>
                   <InterfaceSelect
@@ -548,7 +553,7 @@ function PrefixDelegationEditor({ idPrefix, rows, stored, onChange, ownName, cap
         type="button"
         variant="outline"
         size="sm"
-        onClick={() => onChange([...rows, newPdRow(rows, stored)])}
+        onClick={() => onChange([...rows, newPdRow(rows, stored, caps?.ranges.pd_id)])}
         disabled={disabled}
       >
         <Plus className="mr-1 h-3.5 w-3.5" />
@@ -684,18 +689,16 @@ export function DhcpFields({
               />
             ))}
         </div>
-        {caps?.supports.prefix_delegation && (
-          <PrefixDelegationEditor
-            idPrefix={idPrefix}
-            rows={d6.pd}
-            stored={storedPd}
-            onChange={(pd) => setDhcpv6({ pd })}
-            ownName={ownName}
-            caps={caps}
-            disabled={disabled}
-            lengthPlaceholder={pdLengthPlaceholder}
-          />
-        )}
+        <PrefixDelegationEditor
+          idPrefix={idPrefix}
+          rows={d6.pd}
+          stored={storedPd}
+          onChange={(pd) => setDhcpv6({ pd })}
+          ownName={ownName}
+          caps={caps}
+          disabled={disabled}
+          lengthPlaceholder={pdLengthPlaceholder}
+        />
       </div>
     </div>
   );
@@ -760,46 +763,6 @@ export function MirrorFields({
 // EAPoL
 // ============================================================================
 
-/** The PKI objects the EAPoL picks offer, and the error of a failed read. */
-export interface EapolPki {
-  /** Certificates without a password-protected key. */
-  certificates: string[];
-  cas: string[];
-  error: string | null;
-}
-
-/**
- * The PKI certificates and CAs, read while `enabled` (the dialog is open and
- * the device has EAPoL); a refused read (403) leaves them empty without an
- * error.
- */
-export function useEapolPki(enabled: boolean): EapolPki {
-  const tPki = useTranslations("pki");
-  const [pki, setPki] = useState<PKIConfigResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    if (!enabled) return;
-    let cancelled = false;
-    pkiService
-      .getConfig()
-      .then((config) => {
-        if (!cancelled) setPki(config);
-      })
-      .catch((err) => {
-        if (cancelled || (err as { status?: number })?.status === 403) return;
-        setError(answeredMessage(err, tPki("page.failedToLoad")));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [enabled, tPki]);
-  return {
-    certificates: (pki?.certificates ?? []).filter((c) => !c.password_protected).map((c) => c.name),
-    cas: (pki?.ca ?? []).map((c) => c.name),
-    error,
-  };
-}
-
 /** The EAPoL certificate, CA certificates and passphrase (masked when stored). */
 export function EapolFields({
   idPrefix,
@@ -811,12 +774,10 @@ export function EapolFields({
   idPrefix: string;
   eapol: EapolForm;
   onChange: (eapol: EapolForm) => void;
-  pki: EapolPki;
+  pki: PkiNames;
   disabled: boolean;
 }) {
   const t = useTranslations("ethernet");
-  // A loaded CA the PKI list lacks stays listed, so the edit does not drop it.
-  const caNames = [...new Set([...pki.cas, ...eapol.ca_certificate])];
   return (
     <div className="space-y-4">
       <div className="space-y-2">
@@ -824,50 +785,25 @@ export function EapolFields({
         <NamedListSelect
           id={`${idPrefix}-eapol-certificate`}
           value={eapol.certificate}
-          names={pki.certificates}
+          names={pki.unlockedCertificates}
           onValueChange={(certificate) => onChange({ ...eapol, certificate })}
           disabled={disabled}
         />
       </div>
-      <div className="space-y-2">
-        <p id={`${idPrefix}-eapol-ca-label`} className="text-sm font-medium">
-          {t("modal.eapolCaCertificates")}
-        </p>
-        {caNames.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{t("modal.noCas")}</p>
-        ) : (
-          <div role="group" aria-labelledby={`${idPrefix}-eapol-ca-label`} className="grid grid-cols-2 gap-2 rounded-md border p-3">
-            {caNames.map((name) => (
-              <label key={name} className="flex items-center gap-2 text-sm">
-                <Checkbox
-                  checked={eapol.ca_certificate.includes(name)}
-                  onCheckedChange={(v) =>
-                    onChange({
-                      ...eapol,
-                      ca_certificate: v
-                        ? [...eapol.ca_certificate, name]
-                        : eapol.ca_certificate.filter((x) => x !== name),
-                    })
-                  }
-                  disabled={disabled}
-                />
-                <span className="font-mono">{name}</span>
-              </label>
-            ))}
-          </div>
-        )}
-      </div>
+      <CaCheckboxList
+        id={`${idPrefix}-eapol-ca`}
+        label={t("modal.eapolCaCertificates")}
+        values={eapol.ca_certificate}
+        onChange={(ca_certificate) => onChange({ ...eapol, ca_certificate })}
+        pki={pki}
+        disabled={disabled}
+      />
       <div className="space-y-2">
         <Label htmlFor={`${idPrefix}-eapol-passphrase`}>{t("modal.passphrase")}</Label>
-        <Input
+        <SecretInput
           id={`${idPrefix}-eapol-passphrase`}
-          type="password"
-          autoComplete="new-password"
           value={eapol.passphrase}
           onChange={(e) => onChange({ ...eapol, passphrase: e.target.value })}
-          onFocus={(e) => {
-            if (e.target.value === MASKED_SECRET) e.target.select();
-          }}
           disabled={disabled}
         />
       </div>

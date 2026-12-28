@@ -209,7 +209,7 @@ describe("distance", () => {
 
   it("checks 1-255", () => {
     assert.equal(ospfv3DistanceProblem(loaded, CAPS), null);
-    assert.deepEqual(ospfv3DistanceProblem({ ospfv3: { intra_area: 0 } }, CAPS), { key: "distanceRange", min: 1, max: 255 });
+    assert.deepEqual(ospfv3DistanceProblem({ ospfv3: { intra_area: 0 } }, CAPS), { key: "intra_area", min: 1, max: 255 });
   });
 });
 
@@ -595,13 +595,13 @@ describe("screens", () => {
 
   it("the interface modal offers only unconfigured interfaces on Add and picks area and BFD profile", () => {
     const modal = read("Ospfv3InterfaceModal.tsx");
-    assert.match(modal, /!configuredInterfaces\.includes\(i\.name\) &&\s+\(memberInterfaces === undefined \|\| memberInterfaces\.includes\(i\.name\)\)/);
+    assert.match(modal, /isEditMode \|\|\s+\(!configuredInterfaces\.includes\(iface\.name\) &&\s+\(memberInterfaces === undefined \|\| memberInterfaces\.includes\(iface\.name\)\)\)/);
     assert.match(modal, /<NamedListSelect id="ospfv3-iface-area" value=\{area\} names=\{areaIds\}/);
     assert.match(modal, /id="ospfv3-iface-bfd-profile"\s+value=\{bfdProfile\}\s+names=\{bfdProfileNames\}/);
     assert.doesNotMatch(modal, /id="ospfv3-iface-(area|bfd-profile)"[^>]*onChange=/);
     const page = read("Ospfv3Content.tsx");
     assert.match(page, /configuredInterfaces=\{\(config\?\.interfaces \?\? \[\]\)\.map\(\(i\) => i\.name\)\}/);
-    assert.match(page, /bfdProfileNames=\{bfdProfileNames\}/);
+    assert.match(page, /bfdProfileNames=\{lists\.bfdProfiles\}/);
   });
 
   it("dialogs cannot close mid-save and scroll inside an 85vh frame", () => {
@@ -621,18 +621,51 @@ describe("screens", () => {
 
   it("reports a failed picker list load unless it is a 403", () => {
     const page = read("Ospfv3Content.tsx");
-    assert.match(page, /if \(!isRefused\(err\)\) failed\.push\(message\);/);
-    for (const key of ["loadRouteMapsFailed", "loadAccessListsFailed", "loadBfdProfilesFailed"]) {
-      assert.match(page, new RegExp(`t\\("page\\.${key}"\\)`), key);
-    }
+    assert.match(page, /const PICKS = \["routeMaps", "accessLists", "bfdProfiles"\] as const;/);
+    assert.match(page, /readPickLists\(PICKS, pickListText\)/);
     assert.doesNotMatch(page, /\.catch\(\(\) => \[\]\)/);
   });
 
   it("disables the child controls while Enabled is unchecked", () => {
     const page = read("Ospfv3Content.tsx");
-    assert.equal(page.match(/disabled=\{!diEditing \|\| !diEnabled\}/g)?.length, 4);
-    assert.equal(page.match(/disabled=\{!advancedEditing \|\| !grEnabled\}/g)?.length, 5);
+    assert.equal(page.match(/disabled=\{diLocked \|\| !diEnabled\}/g)?.length, 4);
+    assert.equal(page.match(/disabled=\{advancedLocked \|\| !grEnabled\}/g)?.length, 5);
     assert.match(page, /area\.configured !== false && \(/);
+  });
+});
+
+describe("numeric fields read as text", () => {
+  it("refuses bad text in every field instead of clearing the leaf or sending another number", () => {
+    const off = gr({ enabled: false });
+    for (const bad of ["64e", "1e3", "2.5", "-1", "50abc"]) {
+      const value = parseWhole(bad);
+      for (const field of ["cost", "priority", "hello_interval", "dead_interval", "retransmit_interval", "transmit_delay", "ifmtu", "instance_id"]) {
+        assert.match(ospfv3InterfaceProblem(iface({ [field]: value }), CAPS)?.key ?? "", /Range$/, `${field} ${bad}`);
+      }
+      for (const [key, distance] of [
+        ["global_value", { global_value: value, ospfv3: {} }], ["external", { ospfv3: { external: value } }],
+        ["inter_area", { ospfv3: { inter_area: value } }], ["intra_area", { ospfv3: { intra_area: value } }],
+      ] as const) {
+        assert.deepEqual(ospfv3DistanceProblem(distance, CAPS), { key, min: 1, max: 255 }, `${key} ${bad}`);
+      }
+      assert.equal(ospfv3GracefulRestartProblem({ ...off, enabled: true, grace_period: value }, CAPS)?.key, "gracePeriodRange", bad);
+      assert.equal(ospfv3GracefulRestartProblem({ ...off, enabled: true, helper: { ...off.helper, supported_grace_time: value } }, CAPS)?.key,
+        "supportedGraceTimeRange", bad);
+      assert.equal(ospfv3DefaultInformationProblem({ enabled: true, always: false, metric: value }, CAPS)?.key, "metricRange", bad);
+      assert.equal(ospfv3ParametersProblem({
+        log_adjacency_changes: false, log_adjacency_changes_detail: false, auto_cost_reference_bandwidth: value,
+      }, CAPS)?.key, "referenceBandwidthRange", bad);
+      assert.equal(ospfv3RedistributeProblem({ protocol: "bgp", metric: bad }, CAPS)?.key, "metricRange", bad);
+    }
+  });
+
+  it("uses the shared NumberField for every numeric field of the screens", () => {
+    const FRONTEND = fileURLToPath(new URL("../../..", import.meta.url));
+    for (const [screen, fields] of [["Ospfv3Content", 8], ["Ospfv3InterfaceModal", 8], ["Ospfv3RedistributeModal", 1]] as const) {
+      const source = readFileSync(join(FRONTEND, `src/components/ospfv3/${screen}.tsx`), "utf8");
+      assert.doesNotMatch(source, /type="number"|parseInt|const numberField\b/, screen);
+      assert.equal(source.match(/<NumberField\b/g)?.length, fields, screen);
+    }
   });
 });
 
@@ -733,7 +766,7 @@ describe("shared range check", () => {
   it("is the shared helper, with no private digit check, range type or whole-number parser", () => {
     const SRC = fileURLToPath(new URL("../..", import.meta.url));
     const ops = readFileSync(join(SRC, "lib/api/ospfv3-save-ops.ts"), "utf8");
-    assert.match(ops, /import \{ ANY_WHOLE, inRange, wholeText, type NumberRange \} from "\.\.\/validators\/number-range";/);
+    assert.match(ops, /import \{ wholeText, type NumberRange \} from "\.\.\/validators\/number-range";/);
     assert.doesNotMatch(ops, /\\d\+\$|\\d\{1,10\}|< range\.min|> range\.max|\{ min: number; max: number \}|ospfv3Int\b/);
     const client = readFileSync(join(SRC, "lib/api/ospfv3.ts"), "utf8");
     assert.doesNotMatch(client, /\{ min: number; max: number \}/);

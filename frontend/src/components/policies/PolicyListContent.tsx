@@ -112,11 +112,11 @@ export function PolicyListContent({ kind }: { kind: PolicyListKind }) {
       await applyConfig(false);
       setLoadError(null);
     } catch (err) {
-      setLoadError(caughtMessage(err, t(`kinds.${family}.loadFailed`)));
+      setLoadError(caughtMessage(err, tc(`pickLists.${family}Lists`)));
     } finally {
       setLoading(false);
     }
-  }, [applyConfig, family, t]);
+  }, [applyConfig, family, tc]);
 
   /** Re-read from the device without swapping the screen (and open dialogs) for the spinner. */
   const reload = useCallback(async () => {
@@ -125,11 +125,11 @@ export function PolicyListContent({ kind }: { kind: PolicyListKind }) {
       await applyConfig(true);
       setReloadError(null);
     } catch (err) {
-      setReloadError(caughtMessage(err, t(`kinds.${family}.loadFailed`)));
+      setReloadError(caughtMessage(err, tc(`pickLists.${family}Lists`)));
     } finally {
       setRefreshing(false);
     }
-  }, [applyConfig, family, t]);
+  }, [applyConfig, family, tc]);
 
   useEffect(() => {
     void loadData();

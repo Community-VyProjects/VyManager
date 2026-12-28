@@ -1,14 +1,20 @@
 """Batch getattr dispatch must go through resolve_batch_method."""
 
+import importlib
+import inspect
+import pkgutil
 import re
 
 import pytest
 from fastapi import HTTPException
 
+import vyos_builders
+
 from batch_dispatch import (
     INTERNAL_BUILDER_METHODS,
     call_comma_batch_op,
     call_item_batch_op,
+    internal_builder_methods,
     resolve_batch_method,
 )
 from vyos_builders.ospf.ospf_batch_builder import OspfBatchBuilder
@@ -44,6 +50,26 @@ def test_allows_real_builder_method():
     method = resolve_batch_method(builder, "set_redistribute")
     assert callable(method)
     assert "add_set" in INTERNAL_BUILDER_METHODS
+
+
+def _builder_classes():
+    """Every class defined in a module under ``vyos_builders``."""
+    found = set()
+    for info in pkgutil.walk_packages(vyos_builders.__path__, "vyos_builders."):
+        module = importlib.import_module(info.name)
+        found |= {cls for _, cls in inspect.getmembers(module, inspect.isclass) if cls.__module__ == info.name}
+    return found
+
+
+def test_a_builder_names_only_internal_methods_of_its_own():
+    """``_INTERNAL_BUILDER_METHODS`` adds to the shared denylist; repeating a shared name does nothing."""
+    declaring = [cls for cls in _builder_classes() if "_INTERNAL_BUILDER_METHODS" in vars(cls)]
+    assert declaring
+    for cls in declaring:
+        own = cls._INTERNAL_BUILDER_METHODS
+        assert own and not own & INTERNAL_BUILDER_METHODS, cls.__name__
+        assert all(callable(getattr(cls, name, None)) and not name.startswith("_") for name in own), cls.__name__
+        assert internal_builder_methods(cls) == INTERNAL_BUILDER_METHODS | own
 
 
 class _CommaBuilder:

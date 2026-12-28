@@ -24,9 +24,7 @@ import { Box, Loader2 } from "lucide-react";
 import { dummyService, type DummyInterface, type DummyCapabilities } from "@/lib/api/dummy";
 import {
   DESCRIPTION_MAX,
-  MTU_RANGE,
   NO_DRAFTS,
-  SOURCE_VALIDATION_VALUES,
   dummyForm,
   dummyProblem,
   dummySupports,
@@ -43,6 +41,7 @@ type DummyTab = "basic" | "addresses" | "advanced";
 
 /** The tab holding the field a save problem names. */
 const PROBLEM_TAB: Record<DummyProblemKey, DummyTab> = {
+  capabilitiesMissing: "basic",
   nameRequired: "basic",
   namePattern: "basic",
   nameExists: "basic",
@@ -105,8 +104,11 @@ export function DummyModal({
   };
 
   // An empty name reuses the shared common message.
-  const problemText = (p: DummyProblem) =>
-    p.key === "nameRequired" ? tc("interfaceNameRequired") : t(`modal.errors.${p.key}`, p.values);
+  const problemText = (p: DummyProblem) => {
+    if (p.key === "nameRequired") return tc("interfaceNameRequired");
+    if (p.key === "capabilitiesMissing") return tc("capabilitiesMissing");
+    return t(`modal.errors.${p.key}`, p.values);
+  };
 
   const handleSubmit = async () => {
     const saved = withDrafts(form, drafts);
@@ -131,6 +133,7 @@ export function DummyModal({
     }
   };
 
+  const mtuRange = capabilities?.ranges.mtu;
   const hasMac = dummySupports(capabilities, "mac");
   const hasNetns = dummySupports(capabilities, "netns");
   const none = { label: tc("none"), value: "" };
@@ -167,8 +170,6 @@ export function DummyModal({
             )}
           </DialogDescription>
         </DialogHeader>
-
-        <FormErrorLine message={error} />
 
         <Tabs value={tab} onValueChange={(v) => setTab(v as DummyTab)} className="mt-2">
           <TabsList className="grid w-full grid-cols-3">
@@ -208,7 +209,7 @@ export function DummyModal({
                 id="dummy-mtu"
                 value={form.mtu}
                 onChange={(e) => update({ mtu: e.target.value })}
-                placeholder={tc("rangePlaceholder", MTU_RANGE)}
+                placeholder={mtuRange && tc("rangePlaceholder", mtuRange)}
                 inputMode="numeric"
               />
             </div>
@@ -269,7 +270,7 @@ export function DummyModal({
                 <NamedListSelect
                   id="dummy-sourceValidation"
                   value={form.ip_source_validation}
-                  names={SOURCE_VALIDATION_VALUES}
+                  names={capabilities?.values.source_validation ?? []}
                   onValueChange={(ip_source_validation) => update({ ip_source_validation })}
                 />
               </div>
@@ -352,6 +353,7 @@ export function DummyModal({
           </TabsContent>
         </Tabs>
 
+        <FormErrorLine message={error} />
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
             {tc("cancel")}

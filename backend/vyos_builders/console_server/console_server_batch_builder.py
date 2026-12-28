@@ -39,9 +39,9 @@ class ConsoleServerBatchBuilder(BatchBuilder):
     # -----------------------------------------------------------------------
 
     def get_capabilities(self) -> Dict[str, Any]:
-        port_range = self.m.ssh_port_range()
         return {
             "version": self.version,
+            "ranges": self.m.ranges(),
             "features": {
                 "console_server": {
                     "supported": True,
@@ -75,8 +75,6 @@ class ConsoleServerBatchBuilder(BatchBuilder):
                 "ssh_port": {
                     "supported": True,
                     "description": "TCP port for SSH remote access to this console",
-                    "min": port_range["min"],
-                    "max": port_range["max"],
                 },
                 "stop_bits": {
                     "supported": True,

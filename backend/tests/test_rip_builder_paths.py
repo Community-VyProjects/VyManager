@@ -262,3 +262,19 @@ def test_interface_name_is_checked_on_every_op(version, method, args, index):
 
 def test_every_interface_op_is_in_the_interface_rows():
     assert {row[1] for row in INTERFACE_ROWS} == interface_ops(RipBatchBuilder)
+
+
+def test_ranges_match_the_lab_validators():
+    for version in ("1.4", "2026.09.23-0027-rolling"):
+        assert RipBatchBuilder(version).get_capabilities()["ranges"] == {
+            "distance": {"min": 1, "max": 255},
+            "metric": {"min": 1, "max": 16},
+            "timer": {"min": 5, "max": 2147483647},
+            "md5_key_id": {"min": 1, "max": 255},
+        }
+
+
+def test_capabilities_serve_the_mapper_ranges(monkeypatch):
+    monkeypatch.setattr(RipMapper, "ranges", lambda self: {"x": {"min": 7, "max": 9}})
+    for version in ("1.4", "2026.09.23-0027-rolling"):
+        assert RipBatchBuilder(version).get_capabilities()["ranges"] == {"x": {"min": 7, "max": 9}}

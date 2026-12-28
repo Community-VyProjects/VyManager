@@ -12,11 +12,6 @@ from vyos_builders.base import BatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.failover.failover import FailoverMapper
 
-# Lab syntax bounds, the same on 1.4 and 1.5.
-PORT_RANGE = {"min": 1, "max": 65535}
-TIMEOUT_RANGE = {"min": 1, "max": 255}
-METRIC_RANGE = {"min": 1, "max": 255}
-
 
 class FailoverBatchBuilder(BatchBuilder):
     """Complete batch builder for failover routing operations."""
@@ -253,6 +248,7 @@ class FailoverBatchBuilder(BatchBuilder):
 
         return {
             "version": self.version,
+            "ranges": mapper.ranges(),
             "features": {
                 "routes": {"supported": True},
                 "next_hop": {"supported": True},
@@ -261,8 +257,8 @@ class FailoverBatchBuilder(BatchBuilder):
                 "check_target_vrf": {"supported": "check target vrf" in nodes},
                 "check_policy": {"supported": True, "values": list(mapper.check_policy_values())},
                 "check_type": {"supported": True, "values": list(mapper.check_type_values())},
-                "check_port": {"supported": True, **PORT_RANGE},
-                "check_timeout": {"supported": True, **TIMEOUT_RANGE},
-                "metric": {"supported": True, **METRIC_RANGE},
+                "check_port": {"supported": True},
+                "check_timeout": {"supported": True},
+                "metric": {"supported": True},
             },
         }

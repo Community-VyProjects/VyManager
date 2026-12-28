@@ -422,10 +422,10 @@ describe("overview", () => {
     assert.equal(bgpOverviewProblem(form, RANGES), null);
     assert.deepEqual(bgpOverviewProblem({ ...form, systemAs: " " }, RANGES), { key: "content.systemAsRequired" });
     assert.deepEqual(bgpOverviewProblem({ ...form, systemAs: "4294967295" }, RANGES), {
-      key: "form.rangeInvalid", values: { min: 1, max: 4294967294 }, fieldKey: "content.overview.systemAs",
+      key: "rangeError", values: { min: 1, max: 4294967294 }, fieldKey: "content.overview.systemAs",
     });
     assert.deepEqual(bgpOverviewProblem({ ...form, keepalive: "0" }, RANGES), {
-      key: "form.rangeInvalid", values: { min: 1, max: 65535 }, fieldKey: "content.overview.keepalive",
+      key: "rangeError", values: { min: 1, max: 65535 }, fieldKey: "content.overview.keepalive",
     });
     assert.deepEqual(bgpOverviewProblem({ ...form, routerId: "192.0.2.01" }, RANGES), {
       key: "form.ipv4Invalid", fieldKey: "content.overview.routerId",
@@ -465,7 +465,7 @@ describe("listen ranges", () => {
     const key = (ranges: { prefix: string; peerGroup: string }[], limit = "") => bgpListenProblem({ limit, ranges }, RANGES)?.key ?? null;
     assert.equal(key([{ prefix: "10.9.0.0/24", peerGroup: "PG" }], "5000"), null);
     assert.deepEqual(bgpListenProblem({ limit: "5001", ranges: [] }, RANGES), {
-      key: "form.rangeInvalid", values: { min: 1, max: 5000 }, fieldKey: "content.overview.connectionLimit",
+      key: "rangeError", values: { min: 1, max: 5000 }, fieldKey: "content.overview.connectionLimit",
     });
     assert.equal(key([{ prefix: "", peerGroup: "PG" }]), "content.listen.prefixRequired");
     assert.equal(key([{ prefix: "10.9.0.1/24", peerGroup: "PG" }]), "content.listen.prefixInvalid");
@@ -652,9 +652,9 @@ describe("parameters", () => {
     );
     assert.equal(key({ cluster_id: "10.0.0.01" }), "form.ipv4Invalid");
     assert.deepEqual(bgpParametersProblem(config, bgpParametersForm(parameters({ tcp_keepalive: { ...tcp, probes: 31 } })), RANGES), {
-      key: "form.rangeInvalid", values: { min: 1, max: 30 }, fieldKey: "content.params.tcpKeepalive.probes",
+      key: "rangeError", values: { min: 1, max: 30 }, fieldKey: "content.params.tcpKeepalive.probes",
     });
-    assert.equal(key({ minimum_holdtime: 0 }), "form.rangeInvalid");
+    assert.equal(key({ minimum_holdtime: 0 }), "rangeError");
     assert.equal(key({ update_delay_max_delay: 0 }), null);
     assert.equal(key({ update_delay_establish_wait: 10 }), "content.params.updateDelayNeedsMaxDelay");
     assert.equal(key({ update_delay_establish_wait: 10, update_delay_max_delay: 5 }), "content.params.updateDelayEstablishTooLarge");
@@ -674,11 +674,11 @@ describe("networks, redistribution, maximum paths, local-install", () => {
     ]);
     assert.equal(bgpNetworkProblem("ipv6-unicast", leaves, [], form, RANGES), null);
     assert.deepEqual(bgpNetworkProblem("ipv6-unicast", leaves, [], { ...form, path_limit: "256" }, RANGES), {
-      key: "form.rangeInvalid", values: { min: 0, max: 255 }, fieldKey: "content.af.pathLimit",
+      key: "rangeError", values: { min: 0, max: 255 }, fieldKey: "content.af.pathLimit",
     });
     const labeled = { ...BLANK_NETWORK, prefix: "10.9.0.0/24", label: "1048576" };
     assert.deepEqual(bgpNetworkProblem("ipv4-vpn", ["network label"], [], labeled, RANGES), {
-      key: "form.rangeInvalid", values: { min: 0, max: 1048575 }, fieldKey: "content.af.label",
+      key: "rangeError", values: { min: 0, max: 1048575 }, fieldKey: "content.af.label",
     });
     const stored = [{ prefix: "2001:DB8::/32", route_map: null, backdoor: false, path_limit: null, label: null, rd: null }];
     assert.equal(bgpNetworkProblem("ipv6-unicast", leaves, stored, form, RANGES)?.key, "content.networkExists");
@@ -694,7 +694,7 @@ describe("networks, redistribution, maximum paths, local-install", () => {
       { op: "delete_af_network_path_limit", value: "ipv6-unicast,2001:db8::/32" },
     ]);
     assert.equal(bgpPathLimitProblem("255", RANGES), null);
-    assert.deepEqual(bgpPathLimitProblem("1.5", RANGES), { key: "form.rangeInvalid", values: { min: 0, max: 255 }, fieldKey: "content.af.pathLimit" });
+    assert.deepEqual(bgpPathLimitProblem("1.5", RANGES), { key: "rangeError", values: { min: 0, max: 255 }, fieldKey: "content.af.pathLimit" });
   });
 
   it("redistributes a protocol or a table with its optional leaves", () => {
@@ -733,7 +733,7 @@ describe("networks, redistribution, maximum paths, local-install", () => {
       assert.deepEqual(bgpRedistributeLeafOps(AFI, { ...row, metric: null, route_map: null }, "metric", ""), []);
     }
     assert.deepEqual(bgpRedistributeMetricProblem("0", RANGES), {
-      key: "form.rangeInvalid", values: { min: 1, max: 4294967295 }, fieldKey: "content.af.metric",
+      key: "rangeError", values: { min: 1, max: 4294967295 }, fieldKey: "content.af.metric",
     });
     assert.equal(bgpRedistributeMetricProblem("", RANGES), null);
   });
@@ -977,7 +977,7 @@ describe("l2vpn-evpn", () => {
     assert.equal(key({ advertise_pip: "2001:db8::1" }), "content.af.evpn.advertisePipInvalid");
     assert.equal(key({ advertise_pip: "192.0.2.07" }), "content.af.evpn.advertisePipInvalid");
     assert.deepEqual(bgpEvpnProblem(loaded, { ...full, ead_es_frag_evi_limit: "1001" }, RANGES), {
-      key: "form.rangeInvalid", values: { min: 1, max: 1000 }, fieldKey: "content.af.evpn.eviLimit",
+      key: "rangeError", values: { min: 1, max: 1000 }, fieldKey: "content.af.evpn.eviLimit",
     });
     assert.equal(key({ rd: "banana" }), "content.af.vpn.rdInvalid");
     assert.equal(key({ mac_vrf_soo: "banana" }), "content.af.evpn.sooInvalid");
@@ -1049,7 +1049,7 @@ describe("BMP", () => {
     assert.deepEqual(bgpBmpTargetProblem(null, form, context), { key: "content.bmpTargetExists", values: { name: "B1" } });
     assert.deepEqual(bgpBmpTargetProblem(BMP_FULL, { ...form, address: "" }, context), { key: "form.ipAddressInvalid", fieldKey: "content.address" });
     assert.deepEqual(bgpBmpTargetProblem(BMP_FULL, { ...form, min_retry: "99" }, context), {
-      key: "form.rangeInvalid", values: { min: 100, max: 86400000 }, fieldKey: "content.bmp.minRetry",
+      key: "rangeError", values: { min: 100, max: 86400000 }, fieldKey: "content.bmp.minRetry",
     });
   });
 });

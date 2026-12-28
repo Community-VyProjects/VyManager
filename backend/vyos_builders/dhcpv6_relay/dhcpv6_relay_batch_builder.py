@@ -24,9 +24,6 @@ from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.dhcpv6_relay import DHCPv6RelayMapper
 from vyos_builders.base import BatchBuilder
 
-# val_help on both labs
-MAX_HOP_COUNT_RANGE = {"min": 1, "max": 255}
-
 
 class DHCPv6RelayBatchBuilder(BatchBuilder):
     def __init__(self, version: str):
@@ -40,6 +37,7 @@ class DHCPv6RelayBatchBuilder(BatchBuilder):
     def get_capabilities(self) -> Dict[str, Any]:
         return {
             "version": self.version,
+            "ranges": self.m.ranges(),
             "features": {
                 "dhcpv6_relay": {
                     "supported": True,
@@ -52,7 +50,6 @@ class DHCPv6RelayBatchBuilder(BatchBuilder):
                 "max_hop_count": {
                     "supported": True,
                     "description": "Maximum hop count for which requests are processed",
-                    "range": dict(MAX_HOP_COUNT_RANGE),
                     "default": 10,
                 },
                 "use_interface_id_option": {

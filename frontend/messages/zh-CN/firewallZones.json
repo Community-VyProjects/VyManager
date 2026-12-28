@@ -21,7 +21,6 @@
     "title": "区域策略矩阵",
     "allPolicies": "全部策略（{count}）",
     "intraZone": "区域内",
-    "defaultAction": "默认：{action}",
     "cell": "从 {source} 到 {dest}：{ruleset}"
   },
   "toolbar": {
@@ -85,7 +84,6 @@
     "updateFailed": "更新区域失败",
     "deleteFailed": "删除区域失败",
     "lastZoneWarning": "这是最后一个区域。删除后还会移除 {local} 区域及所有相关的防火墙链。",
-    "deleting": "正在删除…",
     "confirmDelete": "确认删除",
     "deleteZone": "删除区域",
     "cancelDelete": "取消删除"

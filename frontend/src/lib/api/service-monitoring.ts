@@ -1,6 +1,7 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
-import type { NumberRange } from "@/lib/validators/number-range";
+import { parseWhole, wholeText, type NumberRange } from "@/lib/validators/number-range";
+import { flag, leaf, multi, requiredLeaf, requiredSecretLeaf, secretLeaf, secretText } from "@/lib/save-ops";
 
 // ============================================================================
 // Interfaces
@@ -108,6 +109,18 @@ export interface ZabbixServerActive {
   port?: number | null;
 }
 
+/**
+ * The active servers with the typed address (and optional port) appended once; a blank address changes
+ * nothing, and a port typed for a listed address becomes that server's port.
+ */
+export function withActiveServer(list: ZabbixServerActive[], address: string, port: string): ZabbixServerActive[] {
+  const addr = address.trim();
+  if (!addr) return list;
+  const typed = parseWhole(port);
+  if (!list.some((s) => s.address === addr)) return [...list, { address: addr, port: typed }];
+  return typed === null ? list : list.map((s) => (s.address === addr ? { ...s, port: typed } : s));
+}
+
 export interface ZabbixConfig {
   host_name?: string | null;
   port?: number | null;
@@ -183,6 +196,30 @@ export interface ServiceMonitoringConfig {
   network_event?: NetworkEventConfig | null;
 }
 
+/** The numeric leaves whose bounds the capabilities serve. */
+export type ServiceMonitoringRangeKey =
+  | "telegraf_influxdb_port"
+  | "telegraf_loki_port"
+  | "telegraf_prometheus_client_port"
+  | "zabbix_port"
+  | "zabbix_server_active_port"
+  | "zabbix_timeout"
+  | "zabbix_buffer_flush_interval"
+  | "zabbix_buffer_size"
+  | "zabbix_log_size";
+
+/** The ones of leaves 1.4 lacks; a device without the leaf serves no bounds for it. */
+export type ServiceMonitoringV15RangeKey =
+  | "node_exporter_port"
+  | "frr_exporter_port"
+  | "frr_exporter_ospf_instance"
+  | "blackbox_exporter_port"
+  | "blackbox_module_timeout"
+  | "network_event_queue_size";
+
+export type ServiceMonitoringRanges = Record<ServiceMonitoringRangeKey, NumberRange> &
+  Partial<Record<ServiceMonitoringV15RangeKey, NumberRange>>;
+
 export interface ServiceMonitoringCapabilities {
   features: {
     telegraf: {
@@ -206,11 +243,7 @@ export interface ServiceMonitoringCapabilities {
       auth_modes: string[];
       vrf: { supported: boolean };
       log_debug_levels: string[];
-      limits: {
-        buffer_flush_interval: NumberRange & { default: number };
-        buffer_size: NumberRange & { default: number };
-      };
-      timeout: NumberRange & { default: number };
+      defaults: { timeout: number; buffer_flush_interval: number; buffer_size: number };
     };
     prometheus: {
       supported: boolean;
@@ -233,13 +266,10 @@ export interface ServiceMonitoringCapabilities {
       supported: boolean;
       log_level_values: string[];
       event_types: string[];
-      queue_size: NumberRange;
     };
   };
+  ranges: ServiceMonitoringRanges;
 }
-
-/** A configured secret comes back as this mask; it is never sent back. */
-export const MASKED_SECRET = "***";
 
 export interface BatchOperation {
   op: string;
@@ -297,31 +327,10 @@ class ServiceMonitoringService {
     data: Pick<TelegrafConfig, "sources" | "vrf" | "frr_metrics" | "global_tags">
   ): Promise<VyOSResponse> {
     const ops: BatchOperation[] = [];
-    const sources = data.sources;
-    const origSources = original?.sources ?? [];
-    const removed = origSources.filter((s) => !sources.includes(s));
-    const added = sources.filter((s) => !origSources.includes(s));
-
-    if (removed.length > 0 && added.length === 0 && sources.length === 0) {
-      ops.push({ op: "delete_telegraf_all_sources" });
-    } else {
-      for (const s of removed) ops.push({ op: "delete_telegraf_source", value: s });
-      for (const s of added) ops.push({ op: "set_telegraf_source", value: s });
-    }
-
-    const vrf = data.vrf ?? "";
-    const origVrf = original?.vrf ?? "";
-    if (vrf !== origVrf) {
-      if (vrf) {
-        ops.push({ op: "set_telegraf_vrf", value: vrf });
-      } else if (origVrf) {
-        ops.push({ op: "delete_telegraf_vrf" });
-      }
-    }
-
-    if (data.frr_metrics !== (original?.frr_metrics ?? false)) {
-      ops.push({ op: data.frr_metrics ? "set_telegraf_frr_metrics" : "delete_telegraf_frr_metrics" });
-    }
+    multi(ops, "set_telegraf_source", "delete_telegraf_source",
+      original?.sources, data.sources, { clearOp: "delete_telegraf_all_sources" });
+    leaf(ops, "set_telegraf_vrf", "delete_telegraf_vrf", original?.vrf, data.vrf);
+    flag(ops, "set_telegraf_frr_metrics", "delete_telegraf_frr_metrics", original?.frr_metrics, data.frr_metrics);
 
     // A set replaces the value of an existing tag, so only removed names are deleted.
     const origTags = new Map((original?.global_tags ?? []).map((g) => [g.name, g.value ?? ""]));
@@ -353,25 +362,12 @@ class ServiceMonitoringService {
 
     // url, token and organization are required by the lab's verify: the modal
     // requires them, a set replaces them, and the output delete clears them.
-    if (data.url && data.url !== (orig?.url ?? null)) {
-      ops.push({ op: "set_telegraf_influxdb_url", value: data.url });
-    }
-    if (data.port !== (orig?.port ?? null)) {
-      if (data.port) ops.push({ op: "set_telegraf_influxdb_port", value: String(data.port) });
-      else if (orig?.port) ops.push({ op: "delete_telegraf_influxdb_port" });
-    }
-    if (data.bucket !== (orig?.bucket ?? null)) {
-      if (data.bucket) ops.push({ op: "set_telegraf_influxdb_bucket", value: data.bucket });
-      else if (orig?.bucket) ops.push({ op: "delete_telegraf_influxdb_bucket" });
-    }
-    if (data.authentication.token && data.authentication.token !== MASKED_SECRET) {
-      // A blank field keeps the stored token.
-      ops.push({ op: "set_telegraf_influxdb_auth_token", value: data.authentication.token });
-    }
+    requiredLeaf(ops, "set_telegraf_influxdb_url", orig?.url, data.url);
+    leaf(ops, "set_telegraf_influxdb_port", "delete_telegraf_influxdb_port", orig?.port, data.port);
+    leaf(ops, "set_telegraf_influxdb_bucket", "delete_telegraf_influxdb_bucket", orig?.bucket, data.bucket);
+    requiredSecretLeaf(ops, "set_telegraf_influxdb_auth_token", secretText(data.authentication.token));
     const organization = data.authentication.organization;
-    if (organization && organization !== (orig?.authentication?.organization ?? null)) {
-      ops.push({ op: "set_telegraf_influxdb_auth_organization", value: organization });
-    }
+    requiredLeaf(ops, "set_telegraf_influxdb_auth_organization", orig?.authentication?.organization, organization);
 
     return this.batch(ops);
   }
@@ -392,34 +388,21 @@ class ServiceMonitoringService {
     const orig = original;
 
     // url is required by the lab's verify: the modal requires it and a set replaces it.
-    if (data.url && data.url !== (orig?.url ?? null)) {
-      ops.push({ op: "set_telegraf_loki_url", value: data.url });
-    }
-    if (data.port !== (orig?.port ?? null)) {
-      if (data.port) ops.push({ op: "set_telegraf_loki_port", value: String(data.port) });
-      else if (orig?.port) ops.push({ op: "delete_telegraf_loki_port" });
-    }
-    if (data.metric_name_label !== (orig?.metric_name_label ?? null)) {
-      if (data.metric_name_label) ops.push({ op: "set_telegraf_loki_metric_name_label", value: data.metric_name_label });
-      else if (orig?.metric_name_label) ops.push({ op: "delete_telegraf_loki_metric_name_label" });
-    }
+    requiredLeaf(ops, "set_telegraf_loki_url", orig?.url, data.url);
+    leaf(ops, "set_telegraf_loki_port", "delete_telegraf_loki_port", orig?.port, data.port);
+    leaf(ops, "set_telegraf_loki_metric_name_label", "delete_telegraf_loki_metric_name_label",
+      orig?.metric_name_label, data.metric_name_label);
     // Verify needs username and password together, so the password is a required
     // secret (blank keeps the stored one) and clearing the username removes the
     // authentication node rather than leaving one leaf behind.
     const username = data.authentication.username ?? null;
-    const password = data.authentication.password ?? null;
-    const newPassword = password && password !== MASKED_SECRET ? password : null;
     if (!username) {
       if (orig?.authentication?.username || orig?.authentication?.password) {
         ops.push({ op: "delete_telegraf_loki_auth" });
       }
     } else {
-      if (username !== (orig?.authentication?.username ?? null)) {
-        ops.push({ op: "set_telegraf_loki_auth_username", value: username });
-      }
-      if (newPassword) {
-        ops.push({ op: "set_telegraf_loki_auth_password", value: newPassword });
-      }
+      requiredLeaf(ops, "set_telegraf_loki_auth_username", orig?.authentication?.username, username);
+      requiredSecretLeaf(ops, "set_telegraf_loki_auth_password", secretText(data.authentication.password));
     }
 
     return this.batch(ops);
@@ -442,17 +425,10 @@ class ServiceMonitoringService {
 
     // url and token are required by the lab's verify: a set replaces them and
     // the output delete clears them.
-    if (data.url && data.url !== (orig?.url ?? null)) {
-      ops.push({ op: "set_telegraf_splunk_url", value: data.url });
-    }
-    if (data.authentication.token && data.authentication.token !== MASKED_SECRET) {
-      // A blank field keeps the stored token.
-      ops.push({ op: "set_telegraf_splunk_auth_token", value: data.authentication.token });
-    }
-    if (data.authentication.insecure !== (orig?.authentication?.insecure ?? false)) {
-      if (data.authentication.insecure) ops.push({ op: "set_telegraf_splunk_auth_insecure" });
-      else ops.push({ op: "delete_telegraf_splunk_auth_insecure" });
-    }
+    requiredLeaf(ops, "set_telegraf_splunk_url", orig?.url, data.url);
+    requiredSecretLeaf(ops, "set_telegraf_splunk_auth_token", secretText(data.authentication.token));
+    flag(ops, "set_telegraf_splunk_auth_insecure", "delete_telegraf_splunk_auth_insecure",
+      orig?.authentication?.insecure, data.authentication.insecure);
 
     return this.batch(ops);
   }
@@ -476,30 +452,14 @@ class ServiceMonitoringService {
     // lab's verify: a set replaces them and the output delete clears them.
     const auth = data.authentication;
     const origAuth = orig?.authentication;
-    if (data.url && data.url !== (orig?.url ?? null)) {
-      ops.push({ op: "set_telegraf_azure_url", value: data.url });
-    }
-    if (data.database && data.database !== (orig?.database ?? null)) {
-      ops.push({ op: "set_telegraf_azure_database", value: data.database });
-    }
-    if (data.table !== (orig?.table ?? null)) {
-      if (data.table) ops.push({ op: "set_telegraf_azure_table", value: data.table });
-      else if (orig?.table) ops.push({ op: "delete_telegraf_azure_table" });
-    }
-    if (data.group_metrics !== (orig?.group_metrics ?? null)) {
-      if (data.group_metrics) ops.push({ op: "set_telegraf_azure_group_metrics", value: data.group_metrics });
-      else if (orig?.group_metrics) ops.push({ op: "delete_telegraf_azure_group_metrics" });
-    }
-    if (auth.client_id && auth.client_id !== (origAuth?.client_id ?? null)) {
-      ops.push({ op: "set_telegraf_azure_auth_client_id", value: auth.client_id });
-    }
-    if (auth.client_secret && auth.client_secret !== MASKED_SECRET) {
-      // A blank field keeps the stored client secret.
-      ops.push({ op: "set_telegraf_azure_auth_client_secret", value: auth.client_secret });
-    }
-    if (auth.tenant_id && auth.tenant_id !== (origAuth?.tenant_id ?? null)) {
-      ops.push({ op: "set_telegraf_azure_auth_tenant_id", value: auth.tenant_id });
-    }
+    requiredLeaf(ops, "set_telegraf_azure_url", orig?.url, data.url);
+    requiredLeaf(ops, "set_telegraf_azure_database", orig?.database, data.database);
+    leaf(ops, "set_telegraf_azure_table", "delete_telegraf_azure_table", orig?.table, data.table);
+    leaf(ops, "set_telegraf_azure_group_metrics", "delete_telegraf_azure_group_metrics",
+      orig?.group_metrics, data.group_metrics);
+    requiredLeaf(ops, "set_telegraf_azure_auth_client_id", origAuth?.client_id, auth.client_id);
+    requiredSecretLeaf(ops, "set_telegraf_azure_auth_client_secret", secretText(auth.client_secret));
+    requiredLeaf(ops, "set_telegraf_azure_auth_tenant_id", origAuth?.tenant_id, auth.tenant_id);
 
     return this.batch(ops);
   }
@@ -521,38 +481,18 @@ class ServiceMonitoringService {
 
     // Every leaf is optional, so a create with none set still writes the node.
     if (!orig) ops.push({ op: "set_telegraf_prometheus_client" });
-    if (data.port !== (orig?.port ?? null)) {
-      if (data.port) ops.push({ op: "set_telegraf_prometheus_client_port", value: String(data.port) });
-      else if (orig?.port) ops.push({ op: "delete_telegraf_prometheus_client_port" });
-    }
-    if (data.listen_address !== (orig?.listen_address ?? null)) {
-      if (data.listen_address) ops.push({ op: "set_telegraf_prometheus_client_listen_address", value: data.listen_address });
-      else if (orig?.listen_address) ops.push({ op: "delete_telegraf_prometheus_client_listen_address" });
-    }
-    if (data.metric_version !== (orig?.metric_version ?? null)) {
-      if (data.metric_version) ops.push({ op: "set_telegraf_prometheus_client_metric_version", value: String(data.metric_version) });
-      else if (orig?.metric_version) ops.push({ op: "delete_telegraf_prometheus_client_metric_version" });
-    }
-    if (data.authentication.username !== (orig?.authentication?.username ?? null)) {
-      if (data.authentication.username) ops.push({ op: "set_telegraf_prometheus_client_auth_username", value: data.authentication.username });
-      else if (orig?.authentication?.username) ops.push({ op: "delete_telegraf_prometheus_client_auth_username" });
-    }
-    // The password loads as the mask: unchanged skips, cleared deletes, new text sets.
-    const password = data.authentication.password ?? null;
-    if (password !== MASKED_SECRET && password !== (orig?.authentication?.password ?? null)) {
-      if (password) ops.push({ op: "set_telegraf_prometheus_client_auth_password", value: password });
-      else if (orig?.authentication?.password) ops.push({ op: "delete_telegraf_prometheus_client_auth_password" });
-    }
+    leaf(ops, "set_telegraf_prometheus_client_port", "delete_telegraf_prometheus_client_port", orig?.port, data.port);
+    leaf(ops, "set_telegraf_prometheus_client_listen_address", "delete_telegraf_prometheus_client_listen_address",
+      orig?.listen_address, data.listen_address);
+    leaf(ops, "set_telegraf_prometheus_client_metric_version", "delete_telegraf_prometheus_client_metric_version",
+      orig?.metric_version, data.metric_version);
+    leaf(ops, "set_telegraf_prometheus_client_auth_username", "delete_telegraf_prometheus_client_auth_username",
+      orig?.authentication?.username, data.authentication.username);
+    secretLeaf(ops, "set_telegraf_prometheus_client_auth_password", "delete_telegraf_prometheus_client_auth_password",
+      orig?.authentication?.password, secretText(data.authentication.password));
 
-    const origAllowFrom = orig?.allow_from ?? [];
-    const removedAllowFrom = origAllowFrom.filter((a) => !data.allow_from.includes(a));
-    const addedAllowFrom = data.allow_from.filter((a) => !origAllowFrom.includes(a));
-    if (removedAllowFrom.length > 0 && data.allow_from.length === 0) {
-      ops.push({ op: "delete_telegraf_prometheus_client_all_allow_from" });
-    } else {
-      for (const a of removedAllowFrom) ops.push({ op: "delete_telegraf_prometheus_client_allow_from", value: a });
-      for (const a of addedAllowFrom) ops.push({ op: "set_telegraf_prometheus_client_allow_from", value: a });
-    }
+    multi(ops, "set_telegraf_prometheus_client_allow_from", "delete_telegraf_prometheus_client_allow_from",
+      orig?.allow_from, data.allow_from, { clearOp: "delete_telegraf_prometheus_client_all_allow_from" });
 
     return this.batch(ops);
   }
@@ -572,46 +512,18 @@ class ServiceMonitoringService {
     const ops: BatchOperation[] = [];
     const orig = original;
 
-    if (data.host_name !== (orig?.host_name ?? null)) {
-      if (data.host_name) ops.push({ op: "set_zabbix_host_name", value: data.host_name });
-      else if (orig?.host_name) ops.push({ op: "delete_zabbix_host_name" });
-    }
-    if (data.port !== (orig?.port ?? null)) {
-      if (data.port) ops.push({ op: "set_zabbix_port", value: String(data.port) });
-      else if (orig?.port) ops.push({ op: "delete_zabbix_port" });
-    }
-    if ((data.vrf ?? null) !== (orig?.vrf ?? null)) {
-      if (data.vrf) ops.push({ op: "set_zabbix_vrf", value: data.vrf });
-      else if (orig?.vrf) ops.push({ op: "delete_zabbix_vrf" });
-    }
-    if (data.directory !== (orig?.directory ?? null)) {
-      if (data.directory) ops.push({ op: "set_zabbix_directory", value: data.directory });
-      else if (orig?.directory) ops.push({ op: "delete_zabbix_directory" });
-    }
-    if (data.timeout !== (orig?.timeout ?? null)) {
-      if (data.timeout) ops.push({ op: "set_zabbix_timeout", value: String(data.timeout) });
-      else if (orig?.timeout) ops.push({ op: "delete_zabbix_timeout" });
-    }
+    leaf(ops, "set_zabbix_host_name", "delete_zabbix_host_name", orig?.host_name, data.host_name);
+    leaf(ops, "set_zabbix_port", "delete_zabbix_port", orig?.port, data.port);
+    leaf(ops, "set_zabbix_vrf", "delete_zabbix_vrf", orig?.vrf, data.vrf);
+    leaf(ops, "set_zabbix_directory", "delete_zabbix_directory", orig?.directory, data.directory);
+    leaf(ops, "set_zabbix_timeout", "delete_zabbix_timeout", orig?.timeout, data.timeout);
 
-    const origListenAddrs = orig?.listen_addresses ?? [];
-    const removedListen = origListenAddrs.filter((a) => !data.listen_addresses.includes(a));
-    const addedListen = data.listen_addresses.filter((a) => !origListenAddrs.includes(a));
-    if (removedListen.length > 0 && data.listen_addresses.length === 0) {
-      ops.push({ op: "delete_zabbix_all_listen_addresses" });
-    } else {
-      for (const a of removedListen) ops.push({ op: "delete_zabbix_listen_address", value: a });
-      for (const a of addedListen) ops.push({ op: "set_zabbix_listen_address", value: a });
-    }
+    multi(ops, "set_zabbix_listen_address", "delete_zabbix_listen_address",
+      orig?.listen_addresses, data.listen_addresses, { clearOp: "delete_zabbix_all_listen_addresses" });
 
     // At least one server is required by the lab's verify: the modal requires
     // one, and the agent delete clears them all.
-    const origServers = orig?.servers ?? [];
-    for (const s of origServers) {
-      if (!data.servers.includes(s)) ops.push({ op: "delete_zabbix_server", value: s });
-    }
-    for (const s of data.servers) {
-      if (!origServers.includes(s)) ops.push({ op: "set_zabbix_server", value: s });
-    }
+    multi(ops, "set_zabbix_server", "delete_zabbix_server", orig?.servers, data.servers);
 
     const origActiveMap = new Map((orig?.servers_active ?? []).map((s) => [s.address, s]));
     const newActiveMap = new Map(data.servers_active.map((s) => [s.address, s]));
@@ -630,62 +542,35 @@ class ServiceMonitoringService {
         if (newEntry.port) ops.push({ op: "set_zabbix_server_active_port", value: `${addr},${newEntry.port}` });
       } else {
         const origEntry = origActiveMap.get(addr)!;
-        if (newEntry.port !== origEntry.port) {
-          if (newEntry.port) ops.push({ op: "set_zabbix_server_active_port", value: `${addr},${newEntry.port}` });
-          else ops.push({ op: "delete_zabbix_server_active_port", value: addr });
-        }
+        leaf(ops, "set_zabbix_server_active_port", "delete_zabbix_server_active_port", origEntry.port, newEntry.port, addr);
       }
     }
 
-    // Each leaf is set or deleted on its own (the lab commits each alone). The
-    // PSK secret loads as the mask: unchanged skips, cleared deletes, new text
-    // sets. Clearing every leaf removes the node, so no empty `psk` is left.
+    // Each leaf is set or deleted on its own (the lab commits each alone).
+    // Clearing every leaf removes the node, so no empty `psk` is left.
     const origAuth = orig?.authentication;
     const mode = data.authentication.mode ?? null;
     const pskId = data.authentication.psk_id ?? null;
-    const pskSecret = data.authentication.psk_secret ?? null;
+    const pskSecret = secretText(data.authentication.psk_secret);
     if (!mode && !pskId && !pskSecret) {
       if (origAuth?.mode || origAuth?.psk_id || origAuth?.psk_secret) {
         ops.push({ op: "delete_zabbix_auth" });
       }
     } else {
-      if (mode !== (origAuth?.mode ?? null)) {
-        if (mode) ops.push({ op: "set_zabbix_auth_mode", value: mode });
-        else ops.push({ op: "delete_zabbix_auth_mode" });
-      }
-      if (pskId !== (origAuth?.psk_id ?? null)) {
-        if (pskId) ops.push({ op: "set_zabbix_auth_psk_id", value: pskId });
-        else ops.push({ op: "delete_zabbix_auth_psk_id" });
-      }
-      if (pskSecret !== MASKED_SECRET) {
-        if (pskSecret) ops.push({ op: "set_zabbix_auth_psk_secret", value: pskSecret });
-        else if (origAuth?.psk_secret) ops.push({ op: "delete_zabbix_auth_psk_secret" });
-      }
+      leaf(ops, "set_zabbix_auth_mode", "delete_zabbix_auth_mode", origAuth?.mode, mode);
+      leaf(ops, "set_zabbix_auth_psk_id", "delete_zabbix_auth_psk_id", origAuth?.psk_id, pskId);
+      secretLeaf(ops, "set_zabbix_auth_psk_secret", "delete_zabbix_auth_psk_secret", origAuth?.psk_secret, pskSecret);
     }
 
-    if (data.limits.buffer_flush_interval !== (orig?.limits?.buffer_flush_interval ?? null)) {
-      if (data.limits.buffer_flush_interval) ops.push({ op: "set_zabbix_limits_buffer_flush_interval", value: String(data.limits.buffer_flush_interval) });
-      else if (orig?.limits?.buffer_flush_interval) ops.push({ op: "delete_zabbix_limits_buffer_flush_interval" });
-    }
-    if (data.limits.buffer_size !== (orig?.limits?.buffer_size ?? null)) {
-      if (data.limits.buffer_size) ops.push({ op: "set_zabbix_limits_buffer_size", value: String(data.limits.buffer_size) });
-      else if (orig?.limits?.buffer_size) ops.push({ op: "delete_zabbix_limits_buffer_size" });
-    }
+    leaf(ops, "set_zabbix_limits_buffer_flush_interval", "delete_zabbix_limits_buffer_flush_interval",
+      orig?.limits?.buffer_flush_interval, data.limits.buffer_flush_interval);
+    leaf(ops, "set_zabbix_limits_buffer_size", "delete_zabbix_limits_buffer_size",
+      orig?.limits?.buffer_size, data.limits.buffer_size);
 
-    if (data.log.debug_level !== (orig?.log?.debug_level ?? null)) {
-      if (data.log.debug_level) ops.push({ op: "set_zabbix_log_debug_level", value: data.log.debug_level });
-      else if (orig?.log?.debug_level) ops.push({ op: "delete_zabbix_log_debug_level" });
-    }
-    // The lab range is 0-1024, so 0 is a real size, not "unset".
-    const logSize = data.log.size ?? null;
-    if (logSize !== (orig?.log?.size ?? null)) {
-      if (logSize !== null) ops.push({ op: "set_zabbix_log_size", value: String(logSize) });
-      else ops.push({ op: "delete_zabbix_log_size" });
-    }
-    if (data.log.remote_commands !== (orig?.log?.remote_commands ?? false)) {
-      if (data.log.remote_commands) ops.push({ op: "set_zabbix_log_remote_commands" });
-      else ops.push({ op: "delete_zabbix_log_remote_commands" });
-    }
+    leaf(ops, "set_zabbix_log_debug_level", "delete_zabbix_log_debug_level", orig?.log?.debug_level, data.log.debug_level);
+    leaf(ops, "set_zabbix_log_size", "delete_zabbix_log_size", orig?.log?.size, data.log.size);
+    flag(ops, "set_zabbix_log_remote_commands", "delete_zabbix_log_remote_commands",
+      orig?.log?.remote_commands, data.log.remote_commands);
 
     return this.batch(ops);
   }
@@ -716,10 +601,8 @@ class ServiceMonitoringService {
   ): Promise<VyOSResponse> {
     const ops = this._exporterBaseOps("node_exporter", original, data);
 
-    if (data.textfile_collector !== (original?.textfile_collector ?? false)) {
-      if (data.textfile_collector) ops.push({ op: "set_prometheus_node_exporter_textfile_collector" });
-      else ops.push({ op: "delete_prometheus_node_exporter_textfile_collector" });
-    }
+    flag(ops, "set_prometheus_node_exporter_textfile_collector", "delete_prometheus_node_exporter_textfile_collector",
+      original?.textfile_collector, data.textfile_collector);
 
     return this.batch(ops);
   }
@@ -738,38 +621,18 @@ class ServiceMonitoringService {
   ): Promise<VyOSResponse> {
     const ops = this._exporterBaseOps("frr_exporter", original, data);
 
-    const origCollectors = original?.collectors ?? [];
-    for (const c of origCollectors) {
-      if (!data.collectors.includes(c)) ops.push({ op: "delete_prometheus_frr_exporter_collector", value: c });
-    }
-    for (const c of data.collectors) {
-      if (!origCollectors.includes(c)) ops.push({ op: "set_prometheus_frr_exporter_collector", value: c });
-    }
+    multi(ops, "set_prometheus_frr_exporter_collector", "delete_prometheus_frr_exporter_collector",
+      original?.collectors, data.collectors);
 
-    const origOptions = original?.bgp_options ?? [];
-    for (const o of origOptions) {
-      if (!data.bgp_options.includes(o)) ops.push({ op: "delete_prometheus_frr_exporter_bgp_option", value: o });
-    }
-    for (const o of data.bgp_options) {
-      if (!origOptions.includes(o)) ops.push({ op: "set_prometheus_frr_exporter_bgp_option", value: o });
-    }
+    multi(ops, "set_prometheus_frr_exporter_bgp_option", "delete_prometheus_frr_exporter_bgp_option",
+      original?.bgp_options, data.bgp_options);
 
-    const peerDescription = data.bgp_peer_description ?? null;
-    if (peerDescription !== (original?.bgp_peer_description ?? null)) {
-      if (peerDescription) ops.push({ op: "set_prometheus_frr_exporter_bgp_peer_description", value: peerDescription });
-      else ops.push({ op: "delete_prometheus_frr_exporter_bgp_peer_description" });
-    }
+    leaf(ops, "set_prometheus_frr_exporter_bgp_peer_description", "delete_prometheus_frr_exporter_bgp_peer_description",
+      original?.bgp_peer_description, data.bgp_peer_description);
 
-    const origInstances = original?.ospf_instances ?? [];
-    const removedInstances = origInstances.filter((i) => !data.ospf_instances.includes(i));
-    if (removedInstances.length > 0 && data.ospf_instances.length === 0) {
-      ops.push({ op: "delete_prometheus_frr_exporter_all_ospf_instances" });
-    } else {
-      for (const i of removedInstances) ops.push({ op: "delete_prometheus_frr_exporter_ospf_instance", value: i });
-    }
-    for (const i of data.ospf_instances) {
-      if (!origInstances.includes(i)) ops.push({ op: "set_prometheus_frr_exporter_ospf_instance", value: i });
-    }
+    multi(ops, "set_prometheus_frr_exporter_ospf_instance", "delete_prometheus_frr_exporter_ospf_instance",
+      original?.ospf_instances, data.ospf_instances,
+      { clearOp: "delete_prometheus_frr_exporter_all_ospf_instances", key: wholeText });
 
     return this.batch(ops);
   }
@@ -812,18 +675,12 @@ class ServiceMonitoringService {
 
     // Every leaf is optional, so a create with none set still writes the module.
     if (!orig) ops.push({ op: "set_prometheus_blackbox_icmp_module", value: name });
-    if (data.preferred_ip_protocol !== (orig?.preferred_ip_protocol ?? null)) {
-      if (data.preferred_ip_protocol) ops.push({ op: "set_prometheus_blackbox_icmp_preferred_ip_protocol", value: `${name},${data.preferred_ip_protocol}` });
-      else if (orig?.preferred_ip_protocol) ops.push({ op: "delete_prometheus_blackbox_icmp_preferred_ip_protocol", value: name });
-    }
-    if (data.ip_protocol_fallback !== (orig?.ip_protocol_fallback ?? false)) {
-      if (data.ip_protocol_fallback) ops.push({ op: "set_prometheus_blackbox_icmp_ip_protocol_fallback", value: name });
-      else ops.push({ op: "delete_prometheus_blackbox_icmp_ip_protocol_fallback", value: name });
-    }
-    if (data.timeout !== (orig?.timeout ?? null)) {
-      if (data.timeout) ops.push({ op: "set_prometheus_blackbox_icmp_timeout", value: `${name},${data.timeout}` });
-      else if (orig?.timeout) ops.push({ op: "delete_prometheus_blackbox_icmp_timeout", value: name });
-    }
+    leaf(ops, "set_prometheus_blackbox_icmp_preferred_ip_protocol", "delete_prometheus_blackbox_icmp_preferred_ip_protocol",
+      orig?.preferred_ip_protocol, data.preferred_ip_protocol, name);
+    flag(ops, "set_prometheus_blackbox_icmp_ip_protocol_fallback", "delete_prometheus_blackbox_icmp_ip_protocol_fallback",
+      orig?.ip_protocol_fallback, data.ip_protocol_fallback, name);
+    leaf(ops, "set_prometheus_blackbox_icmp_timeout", "delete_prometheus_blackbox_icmp_timeout",
+      orig?.timeout, data.timeout, name);
 
     return this.batch(ops);
   }
@@ -844,27 +701,17 @@ class ServiceMonitoringService {
     const orig = original;
     const name = data.name;
 
-    if (data.preferred_ip_protocol !== (orig?.preferred_ip_protocol ?? null)) {
-      if (data.preferred_ip_protocol) ops.push({ op: "set_prometheus_blackbox_dns_preferred_ip_protocol", value: `${name},${data.preferred_ip_protocol}` });
-      else if (orig?.preferred_ip_protocol) ops.push({ op: "delete_prometheus_blackbox_dns_preferred_ip_protocol", value: name });
-    }
-    if (data.ip_protocol_fallback !== (orig?.ip_protocol_fallback ?? false)) {
-      if (data.ip_protocol_fallback) ops.push({ op: "set_prometheus_blackbox_dns_ip_protocol_fallback", value: name });
-      else ops.push({ op: "delete_prometheus_blackbox_dns_ip_protocol_fallback", value: name });
-    }
-    if (data.timeout !== (orig?.timeout ?? null)) {
-      if (data.timeout) ops.push({ op: "set_prometheus_blackbox_dns_timeout", value: `${name},${data.timeout}` });
-      else if (orig?.timeout) ops.push({ op: "delete_prometheus_blackbox_dns_timeout", value: name });
-    }
+    leaf(ops, "set_prometheus_blackbox_dns_preferred_ip_protocol", "delete_prometheus_blackbox_dns_preferred_ip_protocol",
+      orig?.preferred_ip_protocol, data.preferred_ip_protocol, name);
+    flag(ops, "set_prometheus_blackbox_dns_ip_protocol_fallback", "delete_prometheus_blackbox_dns_ip_protocol_fallback",
+      orig?.ip_protocol_fallback, data.ip_protocol_fallback, name);
+    leaf(ops, "set_prometheus_blackbox_dns_timeout", "delete_prometheus_blackbox_dns_timeout",
+      orig?.timeout, data.timeout, name);
     // query-name is required by the lab's verify: the modal requires it, its set
     // creates the module, and the module delete clears it.
-    if (data.query_name && data.query_name !== (orig?.query_name ?? null)) {
-      ops.push({ op: "set_prometheus_blackbox_dns_query_name", value: `${name},${data.query_name}` });
-    }
-    if (data.query_type !== (orig?.query_type ?? null)) {
-      if (data.query_type) ops.push({ op: "set_prometheus_blackbox_dns_query_type", value: `${name},${data.query_type}` });
-      else if (orig?.query_type) ops.push({ op: "delete_prometheus_blackbox_dns_query_type", value: name });
-    }
+    requiredLeaf(ops, "set_prometheus_blackbox_dns_query_name", orig?.query_name, data.query_name, name);
+    leaf(ops, "set_prometheus_blackbox_dns_query_type", "delete_prometheus_blackbox_dns_query_type",
+      orig?.query_type, data.query_type, name);
 
     return this.batch(ops);
   }
@@ -886,24 +733,11 @@ class ServiceMonitoringService {
 
     // Every leaf is optional, so a create with none set still writes the node.
     if (!orig) ops.push({ op: "set_network_event" });
-    if (data.log_level !== (orig?.log_level ?? null)) {
-      if (data.log_level) ops.push({ op: "set_network_event_log_level", value: data.log_level });
-      else if (orig?.log_level) ops.push({ op: "delete_network_event_log_level" });
-    }
-    if (data.queue_size !== (orig?.queue_size ?? null)) {
-      if (data.queue_size) ops.push({ op: "set_network_event_queue_size", value: String(data.queue_size) });
-      else if (orig?.queue_size) ops.push({ op: "delete_network_event_queue_size" });
-    }
+    leaf(ops, "set_network_event_log_level", "delete_network_event_log_level", orig?.log_level, data.log_level);
+    leaf(ops, "set_network_event_queue_size", "delete_network_event_queue_size", orig?.queue_size, data.queue_size);
 
-    const origEvents = orig?.events ?? [];
-    const removedEvents = origEvents.filter((e) => !data.events.includes(e));
-    const addedEvents = data.events.filter((e) => !origEvents.includes(e));
-    if (removedEvents.length > 0 && data.events.length === 0) {
-      ops.push({ op: "delete_network_event_all_events" });
-    } else {
-      for (const e of removedEvents) ops.push({ op: "delete_network_event_event", value: e });
-    }
-    for (const e of addedEvents) ops.push({ op: "set_network_event_event", value: e });
+    multi(ops, "set_network_event_event", "delete_network_event_event",
+      orig?.events, data.events, { clearOp: "delete_network_event_all_events" });
 
     return this.batch(ops);
   }
@@ -922,36 +756,14 @@ class ServiceMonitoringService {
     data: PrometheusExporterBase
   ): BatchOperation[] {
     const ops: BatchOperation[] = [];
-    const orig = original;
-    const setNode = `set_prometheus_${prefix}`;
-    const setPort = `set_prometheus_${prefix}_port`;
-    const delPort = `delete_prometheus_${prefix}_port`;
-    const setAddr = `set_prometheus_${prefix}_listen_address`;
-    const delAddr = `delete_prometheus_${prefix}_listen_address`;
-    const delAllAddr = `delete_prometheus_${prefix}_all_listen_addresses`;
-    const setVrf = `set_prometheus_${prefix}_vrf`;
-    const delVrf = `delete_prometheus_${prefix}_vrf`;
+    const node = `prometheus_${prefix}`;
 
     // Every leaf is optional, so a create with none set still writes the exporter.
-    if (!orig) ops.push({ op: setNode });
-    if (data.port !== (orig?.port ?? null)) {
-      if (data.port) ops.push({ op: setPort, value: String(data.port) });
-      else if (orig?.port) ops.push({ op: delPort });
-    }
-    if (data.vrf !== (orig?.vrf ?? null)) {
-      if (data.vrf) ops.push({ op: setVrf, value: data.vrf });
-      else if (orig?.vrf) ops.push({ op: delVrf });
-    }
-
-    const origAddrs = orig?.listen_addresses ?? [];
-    const removedAddrs = origAddrs.filter((a) => !data.listen_addresses.includes(a));
-    const addedAddrs = data.listen_addresses.filter((a) => !origAddrs.includes(a));
-    if (removedAddrs.length > 0 && data.listen_addresses.length === 0) {
-      ops.push({ op: delAllAddr });
-    } else {
-      for (const a of removedAddrs) ops.push({ op: delAddr, value: a });
-      for (const a of addedAddrs) ops.push({ op: setAddr, value: a });
-    }
+    if (!original) ops.push({ op: `set_${node}` });
+    leaf(ops, `set_${node}_port`, `delete_${node}_port`, original?.port, data.port);
+    leaf(ops, `set_${node}_vrf`, `delete_${node}_vrf`, original?.vrf, data.vrf);
+    multi(ops, `set_${node}_listen_address`, `delete_${node}_listen_address`,
+      original?.listen_addresses, data.listen_addresses, { clearOp: `delete_${node}_all_listen_addresses` });
 
     return ops;
   }

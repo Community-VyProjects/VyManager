@@ -11,9 +11,9 @@ import pytest
 from tests.value_check_rows import check_padded_number_reaches_the_path
 from vyos_builders.access_list.access_list_batch_builder import (
     DESCRIPTION_MAX_LENGTH,
-    RANGES,
     AccessListBatchBuilder,
 )
+from vyos_mappers.access_list.access_list import RANGES
 
 VERSIONS = ("1.4", "1.5", "2026.09.23-0027-rolling")
 V4 = ["policy", "access-list", "100"]
@@ -248,7 +248,7 @@ def test_capabilities_do_not_branch_on_version():
         caps_v.pop("version")
     assert caps["1.4"] == caps["1.5"] == caps["2026.09.23-0027-rolling"]
     assert "version_info" not in caps["1.5"]
-    assert caps["1.5"]["ranges"] is RANGES
+    assert caps["1.5"]["ranges"] == RANGES
     assert caps["1.5"]["values"] == {"rule_actions": ["permit", "deny"]}
     assert caps["1.5"]["extended_ranges"] == [{"min": 100, "max": 199}, {"min": 2000, "max": 2699}]
     assert caps["1.5"]["description_max_length"] == 255

@@ -10,7 +10,8 @@ import pytest
 
 from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
 from tests.value_check_rows import check_padded_number_reaches_the_path, check_trimmed_value_reaches_the_path
-from vyos_builders.pim6.pim6_batch_builder import RANGES, Pim6BatchBuilder
+from vyos_builders.pim6.pim6_batch_builder import Pim6BatchBuilder
+from vyos_mappers.pim6.pim6 import RANGES
 
 BASE = ["protocols", "pim6"]
 I = ["interface", "eth0"]
@@ -226,7 +227,7 @@ def test_capabilities_do_not_branch_on_version():
         caps_v.pop("version")
     assert caps["1.4"] == caps["1.5"] == caps["2026.09.23-0027-rolling"]
     assert "version_info" not in caps["1.5"]
-    assert caps["1.5"]["ranges"] is RANGES
+    assert caps["1.5"]["ranges"] == RANGES
 
 
 def test_ranges_match_the_lab():

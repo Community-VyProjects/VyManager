@@ -1,10 +1,11 @@
+import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 import type { PowerActionRequest } from "./power";
 
 // Same checks as backend/routers/power/power.py: powerctrl reads 'at' as HH:MM
 // (24-hour) and 'in' as a whole number of minutes, here 1 to 9999999
 // (leading zeros dropped).
 const AT_TIME = /^(?:[01]?[0-9]|2[0-3]):[0-5]?[0-9]$/;
-const IN_MINUTES = /^[1-9][0-9]{0,6}$/;
+export const SCHEDULE_MINUTES_RANGE: NumberRange = { min: 1, max: 9999999 };
 
 export type ScheduleProblem = "enterTime" | "invalidTime" | "enterMinutes" | "invalidMinutes";
 
@@ -25,10 +26,9 @@ export function scheduleRequest(
     return { request: { action, value } };
   }
   if (action === "in") {
-    const value = minutesValue.trim();
-    if (!value) return { problem: "enterMinutes" };
-    const minutes = value.replace(/^0+/, "");
-    if (!IN_MINUTES.test(minutes)) return { problem: "invalidMinutes" };
+    const minutes = wholeText(minutesValue);
+    if (!minutes) return { problem: "enterMinutes" };
+    if (!inRange(minutes, SCHEDULE_MINUTES_RANGE)) return { problem: "invalidMinutes" };
     return { request: { action, value: minutes } };
   }
   return { request: { action } };

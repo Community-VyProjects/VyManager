@@ -51,9 +51,9 @@ export function PrefixListRuleModal({
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    const problem = prefixListRuleProblem(prefixList.list_type, existing ?? null, form, capabilities, prefixList.rules);
-    if (problem) {
-      setError(t(`errors.${problem.key}`, { ...problem }));
+    const issue = prefixListRuleProblem(prefixList.list_type, existing ?? null, form, capabilities, prefixList.rules);
+    if (issue) {
+      setError(t(`errors.${issue.problem}`, issue.params));
       return;
     }
     // The write target is the stored rule number on edit, never the form.

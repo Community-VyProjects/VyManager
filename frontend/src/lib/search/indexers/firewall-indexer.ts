@@ -207,22 +207,22 @@ export const firewallIndexer: SearchIndexer = {
   index: async (i18n) => {
     const family = (which: FirewallFamily) =>
       safeIndex(`firewall-${which}`, async () => {
-        const config = await apiClient.background(() => firewallService(which).getConfig());
+        const config = await apiClient.whenFree(() => firewallService(which).getConfig());
         return buildLocalized(i18n, (l) => indexFamilyRules(which, config, l));
       });
     const [ipv4, ipv6, groups, zones, bridge] = await Promise.all([
       family("ipv4"),
       family("ipv6"),
       safeIndex("firewall-groups", async () => {
-        const config = await apiClient.background(() => firewallGroupsService.getConfig());
+        const config = await apiClient.whenFree(() => firewallGroupsService.getConfig());
         return buildLocalized(i18n, (l) => indexGroups(config, l));
       }),
       safeIndex("firewall-zones", async () => {
-        const config = await apiClient.background(() => firewallZonesService.getConfig());
+        const config = await apiClient.whenFree(() => firewallZonesService.getConfig());
         return buildLocalized(i18n, (l) => indexZones(config, l));
       }),
       safeIndex("firewall-bridge", async () => {
-        const config = await apiClient.background(() => bridgeFirewallService.getConfig());
+        const config = await apiClient.whenFree(() => bridgeFirewallService.getConfig());
         return buildLocalized(i18n, (l) => indexBridge(config, l));
       }),
     ]);

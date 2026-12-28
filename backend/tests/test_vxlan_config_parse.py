@@ -1,6 +1,6 @@
 """VXLAN GET /config parse lives on the mapper (issue #966)."""
 
-from vyos_mappers.vxlan.vxlan_versions import get_vxlan_mapper
+from vyos_mappers.interfaces.vxlan_versions import get_vxlan_mapper
 
 
 def _tree():
@@ -104,7 +104,6 @@ def test_bare_mirror_node_is_reported():
 
 
 def test_remote_dict_is_not_expanded():
-    # Old _ensure_list did not treat a dict as multi-value keys.
     parsed = get_vxlan_mapper("1.4").parse_config(
         {"interfaces": {"vxlan": {"vxlan1": {"remote": {"192.0.2.9": {}}}}}}
     )
@@ -112,11 +111,20 @@ def test_remote_dict_is_not_expanded():
     assert parsed["total"] == 1
 
 
+def test_bare_nodes_keep_their_rows():
+    """A tag or mapping with no leaf comes back as None or an empty string; it is still configured."""
+    parsed = get_vxlan_mapper("1.5").parse_config(
+        {"interfaces": {"vxlan": {"vxlan0": None, "vxlan1": {"ip": "", "vlan-to-vni": {"10": ""}}}}}
+    )
+    assert [row["name"] for row in parsed["interfaces"]] == ["vxlan0", "vxlan1"]
+    assert parsed["interfaces"][0]["vni"] is None and parsed["interfaces"][0]["vlan_to_vni"] == []
+    assert parsed["interfaces"][1]["vlan_to_vni"] == [{"vlan_id": "10", "vni": None, "description": None}]
+
+
 def test_empty_tree():
     parsed = get_vxlan_mapper("1.4").parse_config({})
     assert parsed == {"interfaces": [], "total": 0}
     assert parsed == get_vxlan_mapper("1.5").parse_config({"interfaces": {"vxlan": None}})
-
 
 
 def test_get_config_returns_mapper_parse(monkeypatch):
@@ -133,15 +141,15 @@ def test_get_config_returns_mapper_parse(monkeypatch):
         def get_full_config(self, refresh=False):
             return tree
 
-    monkeypatch.setattr("routers.vxlan.vxlan.require_read_permission", allow)
+    monkeypatch.setattr("routers.interfaces.vxlan.require_read_permission", allow)
     monkeypatch.setattr(
-        "routers.vxlan.vxlan.get_session_vyos_service",
+        "routers.interfaces.vxlan.get_session_vyos_service",
         lambda _req: FakeService(),
     )
 
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
-    from routers.vxlan.vxlan import router
+    from routers.interfaces.vxlan import router
 
     app = FastAPI()
     app.include_router(router)

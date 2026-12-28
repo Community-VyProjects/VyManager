@@ -21,7 +21,6 @@ import { NumberField } from "@/components/ui/number-field";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import type { SquidGuard, WebProxyCapabilities } from "@/lib/api/webproxy";
 import {
-  WEBPROXY_RANGES,
   squidGuardDraft,
   squidGuardFromDraft,
   squidGuardProblem,
@@ -95,7 +94,7 @@ export function WebProxySquidGuardModal({ open, onOpenChange, squidguard, caps, 
       local_ok: withPendingValue(draft.local_ok, pending.local_ok),
       local_ok_url: withPendingValue(draft.local_ok_url, pending.local_ok_url),
     };
-    const problem = squidGuardProblem(submitted);
+    const problem = squidGuardProblem(submitted, caps.ranges);
     if (problem) {
       const fieldLabels = {
         local_block: t("filter.localBlockSites"),
@@ -149,14 +148,14 @@ export function WebProxySquidGuardModal({ open, onOpenChange, squidguard, caps, 
                 value={draft.default_action ?? ""}
                 names={caps.options.default_action}
                 onValueChange={(action) => update({ default_action: action || null })}
-                noneLabel={t("content.withDefault", { value: tc("shown.allow") })}
+                noneLabel={tc("defaultPlaceholder", { value: tc("shown.allow") })}
                 disabled={loading}
               />
             </div>
             <NumberField
               id="sg-update-hour"
               label={t("squidguard.autoUpdateHour")}
-              range={WEBPROXY_RANGES.autoUpdateHour}
+              range={caps.ranges.auto_update_hour}
               value={draft.autoUpdateHour}
               onChange={(autoUpdateHour) => update({ autoUpdateHour })}
               mono

@@ -62,6 +62,7 @@ class IPoEServerBatchBuilder(BatchBuilder):
                 "log_levels": m.log_levels(),
                 "thread_count_keywords": m.thread_count_keywords(),
             },
+            "ranges": m.ranges(),
         }
 
     # ========================================================================
