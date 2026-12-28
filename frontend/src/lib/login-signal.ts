@@ -1,5 +1,5 @@
-// "This browser's login may be gone": raised by the API client when the proxy answered a
-// request with the login page. SessionWatch then asks at once instead of at its next check.
+// "This browser's login may be gone": raised by the API client when a request's answer says
+// so. SessionWatch then asks at once instead of at its next check.
 
 type Listener = () => void;
 
@@ -18,8 +18,12 @@ export function notifyLoginQuestioned(): void {
   }
 }
 
-/** Whether a request ended at the login page: the proxy redirects every request without a login there. */
-export function sentToLogin(response: { redirected?: boolean; url?: string }): boolean {
+/**
+ * Whether an answer puts the login in question: the proxy redirects every request without a
+ * login to the login page, and the backend answers 401 when it does not know the login.
+ */
+export function questionsLogin(response: { status?: number; redirected?: boolean; url?: string }): boolean {
+  if (response.status === 401) return true;
   if (!response.redirected || !response.url) return false;
   try {
     return new URL(response.url).pathname === "/login";
