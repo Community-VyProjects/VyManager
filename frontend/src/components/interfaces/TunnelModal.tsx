@@ -233,7 +233,7 @@ export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, other
             </DialogDescription>
           </DialogHeader>
 
-          <Tabs value={tab} onValueChange={(v) => setTab(v as TunnelTab)} className="mt-2">
+          <Tabs value={tab} onValueChange={(v) => setTab(v as TunnelTab)} className="mt-4">
             <TabsList className="grid w-full grid-cols-6">
               <TabsTrigger value="general">{t("tabs.general")}</TabsTrigger>
               <TabsTrigger value="addresses">{t("tabs.addresses")}</TabsTrigger>

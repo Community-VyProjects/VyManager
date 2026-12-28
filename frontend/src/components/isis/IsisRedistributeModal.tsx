@@ -107,82 +107,85 @@ export function IsisRedistributeModal({
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!saving) onOpenChange(next); }}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{isEdit ? t("redistributeModal.titleEdit") : t("redistributeModal.title")}</DialogTitle>
           <DialogDescription>{t("redistributeModal.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="isis-redist-family">{t("fields.addressFamily")}</Label>
-            <Select
-              value={family}
-              disabled={isEdit}
-              onValueChange={(v) => { setFamily(v as IsisFamily); setForm({ ...form, protocol: "", level: "" }); }}
-            >
-              <SelectTrigger id="isis-redist-family">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {ISIS_FAMILIES.map((f) => (
-                  <SelectItem key={f} value={f}>{f}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+        <fieldset disabled={saving} className="min-w-0">
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="isis-redist-family">{t("fields.addressFamily")}</Label>
+              <Select
+                value={family}
+                disabled={isEdit || saving}
+                onValueChange={(v) => { setFamily(v as IsisFamily); setForm({ ...form, protocol: "", level: "" }); }}
+              >
+                <SelectTrigger id="isis-redist-family">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {ISIS_FAMILIES.map((f) => (
+                    <SelectItem key={f} value={f}>{f}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="isis-redist-protocol">{t("fields.protocol")}</Label>
-            <Select value={form.protocol} disabled={isEdit} onValueChange={(v) => setForm({ ...form, protocol: v, level: "" })}>
-              <SelectTrigger id="isis-redist-protocol">
-                <SelectValue placeholder={t("fields.selectProtocol")} />
-              </SelectTrigger>
-              <SelectContent>
-                {protocolOptions.map((p) => (
-                  <SelectItem key={p} value={p}>{p}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+            <div className="space-y-2">
+              <Label htmlFor="isis-redist-protocol">{t("fields.protocol")}</Label>
+              <Select value={form.protocol} disabled={isEdit || saving} onValueChange={(v) => setForm({ ...form, protocol: v, level: "" })}>
+                <SelectTrigger id="isis-redist-protocol">
+                  <SelectValue placeholder={t("fields.selectProtocol")} />
+                </SelectTrigger>
+                <SelectContent>
+                  {protocolOptions.map((p) => (
+                    <SelectItem key={p} value={p}>{p}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="isis-redist-level">{t("fields.isisLevel")}</Label>
-            <Select value={form.level} disabled={isEdit} onValueChange={(v) => setForm({ ...form, level: v })}>
-              <SelectTrigger id="isis-redist-level">
-                <SelectValue placeholder={t("fields.selectLevel")} />
-              </SelectTrigger>
-              <SelectContent>
-                {levelOptions.map((l) => (
-                  <SelectItem key={l} value={l}>{l}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+            <div className="space-y-2">
+              <Label htmlFor="isis-redist-level">{t("fields.isisLevel")}</Label>
+              <Select value={form.level} disabled={isEdit || saving} onValueChange={(v) => setForm({ ...form, level: v })}>
+                <SelectTrigger id="isis-redist-level">
+                  <SelectValue placeholder={t("fields.selectLevel")} />
+                </SelectTrigger>
+                <SelectContent>
+                  {levelOptions.map((l) => (
+                    <SelectItem key={l} value={l}>{l}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="isis-redist-metric">{t("fields.metricOptional")}</Label>
-            <Input
-              id="isis-redist-metric"
-              type="number"
-              value={form.metric}
-              onChange={(e) => setForm({ ...form, metric: e.target.value })}
-              placeholder={tc("default")}
-              min={ISIS_ROUTE_METRIC.min}
-              max={ISIS_ROUTE_METRIC.max}
-            />
-          </div>
+            <div className="space-y-2">
+              <Label htmlFor="isis-redist-metric">{t("fields.metricOptional")}</Label>
+              <Input
+                id="isis-redist-metric"
+                type="number"
+                value={form.metric}
+                onChange={(e) => setForm({ ...form, metric: e.target.value })}
+                placeholder={tc("default")}
+                min={ISIS_ROUTE_METRIC.min}
+                max={ISIS_ROUTE_METRIC.max}
+              />
+            </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="isis-redist-route-map">{t("fields.routeMapOptional")}</Label>
-            <NamedListSelect
-              id="isis-redist-route-map"
-              value={form.route_map}
-              names={routeMapNames}
-              onValueChange={(v) => setForm({ ...form, route_map: v })}
-            />
+            <div className="space-y-2">
+              <Label htmlFor="isis-redist-route-map">{t("fields.routeMapOptional")}</Label>
+              <NamedListSelect
+                id="isis-redist-route-map"
+                value={form.route_map}
+                names={routeMapNames}
+                disabled={saving}
+                onValueChange={(v) => setForm({ ...form, route_map: v })}
+              />
+            </div>
           </div>
-        </div>
+        </fieldset>
 
         <FormErrorLine message={error} />
         <DialogFooter>

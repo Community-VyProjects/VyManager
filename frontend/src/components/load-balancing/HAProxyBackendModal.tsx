@@ -217,7 +217,7 @@ export function HAProxyBackendModal({ open, onOpenChange, backend, capabilities,
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <Label>{t("mode")}</Label>
-                <Select value={form.mode} onValueChange={(v) => set("mode", v)}>
+                <Select disabled={loading} value={form.mode} onValueChange={(v) => set("mode", v)}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="http">HTTP</SelectItem>
@@ -227,7 +227,7 @@ export function HAProxyBackendModal({ open, onOpenChange, backend, capabilities,
               </div>
               <div className="space-y-1.5">
                 <Label>{t("balanceAlgorithm")}</Label>
-                <Select value={form.balance} onValueChange={(v) => set("balance", v)}>
+                <Select disabled={loading} value={form.balance} onValueChange={(v) => set("balance", v)}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="round-robin">{t("balanceRoundRobin")}</SelectItem>
@@ -242,6 +242,7 @@ export function HAProxyBackendModal({ open, onOpenChange, backend, capabilities,
             <div className="space-y-1.5">
               <Label>{t("healthCheck")}</Label>
               <Select
+                disabled={loading}
                 value={form.health_check || "_none"}
                 onValueChange={(v) => set("health_check", v === "_none" ? "" : v)}
               >
@@ -334,7 +335,7 @@ export function HAProxyBackendModal({ open, onOpenChange, backend, capabilities,
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-1.5">
                     <Label className="text-sm">{t("backendModal.method")}</Label>
-                    <Select value={form.http_check_method || "_none"}
+                    <Select disabled={loading} value={form.http_check_method || "_none"}
                       onValueChange={(v) => set("http_check_method", v === "_none" ? "" : v)}>
                       <SelectTrigger><SelectValue placeholder={tc("none")} /></SelectTrigger>
                       <SelectContent>

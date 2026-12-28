@@ -229,7 +229,7 @@ export function PseudoEthernetModal({
               <DialogDescription>{isEdit ? t("edit.description") : t("create.description")}</DialogDescription>
             </DialogHeader>
 
-            <Tabs value={tab} onValueChange={(v) => setTab(v as PseudoEthernetTab)} className="mt-2">
+            <Tabs value={tab} onValueChange={(v) => setTab(v as PseudoEthernetTab)} className="mt-4">
               <TabsList className={`grid w-full ${isEdit ? "grid-cols-5" : "grid-cols-4"}`}>
                 <TabsTrigger value="basic">{te("modal.tabs.basic")}</TabsTrigger>
                 <TabsTrigger value="ip">{te("modal.tabs.ip")}</TabsTrigger>

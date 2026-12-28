@@ -164,7 +164,7 @@ export function WANInterfaceModal({ open, onOpenChange, iface, onSuccess }: Prop
                 <InterfaceSelect
                   value={form.interface}
                   onValueChange={(v) => set("interface", v)}
-                  disabled={isEdit}
+                  disabled={isEdit || loading}
                 />
               </div>
               <div className="space-y-1.5">
@@ -228,6 +228,7 @@ export function WANInterfaceModal({ open, onOpenChange, iface, onSuccess }: Prop
                     <div className="space-y-1">
                       <Label className="text-xs">{t("interfaceModal.type")}</Label>
                       <Select
+                        disabled={loading}
                         value={test.type}
                         onValueChange={(v) => setTest(idx, "type", v)}
                       >

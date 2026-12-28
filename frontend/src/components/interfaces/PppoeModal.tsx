@@ -244,7 +244,7 @@ export function PppoeModal({
             </DialogDescription>
           </DialogHeader>
 
-          <Tabs value={tab} onValueChange={(v) => setTab(v as PppoeTab)} className="mt-2">
+          <Tabs value={tab} onValueChange={(v) => setTab(v as PppoeTab)} className="mt-4">
             <TabsList className="grid w-full grid-cols-7">
               <TabsTrigger value="basic">{t("tabs.basic")}</TabsTrigger>
               <TabsTrigger value="ppp">PPP</TabsTrigger>

@@ -121,7 +121,7 @@ export function IsisFrrCard({
   };
 
   const levelSelect = (id: string, value: string, onChange: (v: string) => void, levels: readonly string[]) => (
-    <Select value={value} onValueChange={onChange}>
+    <Select value={value} onValueChange={onChange} disabled={busy}>
       <SelectTrigger id={id} className="h-8 w-32">
         <SelectValue />
       </SelectTrigger>
@@ -201,7 +201,7 @@ export function IsisFrrCard({
             <div className="flex flex-wrap gap-2 items-end">
               <div className="space-y-1">
                 <Label htmlFor="isis-pl-priority" className="text-xs">{t("advanced.priorityLimit")}</Label>
-                <Select value={plPriority} onValueChange={setPlPriority}>
+                <Select value={plPriority} onValueChange={setPlPriority} disabled={busy}>
                   <SelectTrigger id="isis-pl-priority" className="h-8 w-32">
                     <SelectValue />
                   </SelectTrigger>
@@ -254,7 +254,7 @@ export function IsisFrrCard({
             <div className="flex flex-wrap gap-2 items-end">
               <div className="space-y-1">
                 <Label htmlFor="isis-tb-type" className="text-xs">{t("advanced.type")}</Label>
-                <Select value={tbType} onValueChange={setTbType}>
+                <Select value={tbType} onValueChange={setTbType} disabled={busy}>
                   <SelectTrigger id="isis-tb-type" className="h-8 w-48">
                     <SelectValue />
                   </SelectTrigger>
@@ -272,6 +272,7 @@ export function IsisFrrCard({
                   type="number"
                   className="h-8 w-24"
                   value={tbIndex}
+                  disabled={busy}
                   min={ISIS_TIEBREAKER_INDEX.min}
                   max={ISIS_TIEBREAKER_INDEX.max}
                   onChange={(e) => setTbIndex(e.target.value)}
@@ -327,7 +328,7 @@ export function IsisFrrCard({
                   value={rplNameShown}
                   names={prefixListNames}
                   onValueChange={setRplName}
-                  disabled={rplExisting !== null}
+                  disabled={busy || rplExisting !== null}
                 />
               </div>
               <div className="space-y-1">

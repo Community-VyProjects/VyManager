@@ -45,9 +45,6 @@
     "passwordKeepPlaceholder": "留空以保留现有密码",
     "passwordPlaceholder": "VPN 密码",
     "caCertificate": "CA 证书",
-    "selectCa": "选择 CA 证书",
-    "noCaInPki": "PKI 中没有 CA 证书",
-    "noCaAvailable": "没有可用的 CA 证书",
     "caHint": "来自 PKI 的 CA 证书，用于验证服务器的 SSL 证书"
   },
   "routing": {

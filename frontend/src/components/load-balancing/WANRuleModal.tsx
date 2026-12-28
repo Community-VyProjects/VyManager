@@ -272,6 +272,7 @@ export function WANRuleModal({ open, onOpenChange, rule, interfaceHealth, capabi
               <div className="space-y-1.5">
                 <Label>{t("ruleModal.inboundInterface")}</Label>
                 <InterfaceSelect
+                  disabled={loading}
                   value={form.inbound_interface}
                   onValueChange={(v) => set("inbound_interface", v)}
                 />
@@ -279,6 +280,7 @@ export function WANRuleModal({ open, onOpenChange, rule, interfaceHealth, capabi
               <div className="space-y-1.5">
                 <Label>{t("ruleModal.protocol")}</Label>
                 <Select
+                  disabled={loading}
                   value={form.protocol || "_any"}
                   onValueChange={(v) => set("protocol", v === "_any" ? "" : v)}
                 >
@@ -329,6 +331,7 @@ export function WANRuleModal({ open, onOpenChange, rule, interfaceHealth, capabi
                   <div className="flex-1 space-y-1">
                     <Label className="text-xs">{t("interface")}</Label>
                     <InterfaceSelect
+                      disabled={loading}
                       className="h-8 text-sm"
                       value={iface.interface}
                       onValueChange={(v) => setIface(idx, "interface", v)}

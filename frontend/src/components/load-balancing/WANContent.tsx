@@ -149,75 +149,77 @@ function GlobalSettingsDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 py-2">
-          <label className="flex items-start gap-3 cursor-pointer">
-            <Checkbox
-              checked={disableSourceNat}
-              onCheckedChange={(c) => setDisableSourceNat(!!c)}
-              className="mt-0.5"
-            />
-            <div>
-              <p className="text-sm font-medium">{t("disableSourceNat")}</p>
+        <fieldset disabled={loading} className="min-w-0">
+          <div className="space-y-4 py-2">
+            <label className="flex items-start gap-3 cursor-pointer">
+              <Checkbox
+                checked={disableSourceNat}
+                onCheckedChange={(c) => setDisableSourceNat(!!c)}
+                className="mt-0.5"
+              />
+              <div>
+                <p className="text-sm font-medium">{t("disableSourceNat")}</p>
+                <p className="text-xs text-muted-foreground">
+                  {t("globals.disableSourceNatHelp")}
+                </p>
+              </div>
+            </label>
+
+            <label className="flex items-start gap-3 cursor-pointer">
+              <Checkbox
+                checked={enableLocalTraffic}
+                onCheckedChange={(c) => setEnableLocalTraffic(!!c)}
+                className="mt-0.5"
+              />
+              <div>
+                <p className="text-sm font-medium">{t("globals.enableLocalTraffic")}</p>
+                <p className="text-xs text-muted-foreground">
+                  {t("globals.enableLocalTrafficHelp")}
+                </p>
+              </div>
+            </label>
+
+            <label className="flex items-start gap-3 cursor-pointer">
+              <Checkbox
+                checked={flushConnections}
+                onCheckedChange={(c) => setFlushConnections(!!c)}
+                className="mt-0.5"
+              />
+              <div>
+                <p className="text-sm font-medium">{t("globals.flushConnections")}</p>
+                <p className="text-xs text-muted-foreground">
+                  {t("globals.flushConnectionsHelp")}
+                </p>
+              </div>
+            </label>
+
+            <label className="flex items-start gap-3 cursor-pointer">
+              <Checkbox
+                checked={stickyInbound}
+                onCheckedChange={(c) => setStickyInbound(!!c)}
+                className="mt-0.5"
+              />
+              <div>
+                <p className="text-sm font-medium">{t("globals.stickyInbound")}</p>
+                <p className="text-xs text-muted-foreground">
+                  {t("globals.stickyInboundHelp")}
+                </p>
+              </div>
+            </label>
+
+            <div className="space-y-1.5">
+              <Label>{t("globals.hookScript")}</Label>
+              <Input
+                value={hook}
+                onChange={(e) => setHook(e.target.value)}
+                placeholder="/config/scripts/wan-lb"
+              />
               <p className="text-xs text-muted-foreground">
-                {t("globals.disableSourceNatHelp")}
+                {t("globals.hookScriptHelp")}
               </p>
             </div>
-          </label>
-
-          <label className="flex items-start gap-3 cursor-pointer">
-            <Checkbox
-              checked={enableLocalTraffic}
-              onCheckedChange={(c) => setEnableLocalTraffic(!!c)}
-              className="mt-0.5"
-            />
-            <div>
-              <p className="text-sm font-medium">{t("globals.enableLocalTraffic")}</p>
-              <p className="text-xs text-muted-foreground">
-                {t("globals.enableLocalTrafficHelp")}
-              </p>
-            </div>
-          </label>
-
-          <label className="flex items-start gap-3 cursor-pointer">
-            <Checkbox
-              checked={flushConnections}
-              onCheckedChange={(c) => setFlushConnections(!!c)}
-              className="mt-0.5"
-            />
-            <div>
-              <p className="text-sm font-medium">{t("globals.flushConnections")}</p>
-              <p className="text-xs text-muted-foreground">
-                {t("globals.flushConnectionsHelp")}
-              </p>
-            </div>
-          </label>
-
-          <label className="flex items-start gap-3 cursor-pointer">
-            <Checkbox
-              checked={stickyInbound}
-              onCheckedChange={(c) => setStickyInbound(!!c)}
-              className="mt-0.5"
-            />
-            <div>
-              <p className="text-sm font-medium">{t("globals.stickyInbound")}</p>
-              <p className="text-xs text-muted-foreground">
-                {t("globals.stickyInboundHelp")}
-              </p>
-            </div>
-          </label>
-
-          <div className="space-y-1.5">
-            <Label>{t("globals.hookScript")}</Label>
-            <Input
-              value={hook}
-              onChange={(e) => setHook(e.target.value)}
-              placeholder="/config/scripts/wan-lb"
-            />
-            <p className="text-xs text-muted-foreground">
-              {t("globals.hookScriptHelp")}
-            </p>
           </div>
-        </div>
+        </fieldset>
 
         <FormErrorLine message={error} />
 
@@ -320,7 +322,7 @@ export function WANContent() {
         </div>
         <div className="flex gap-2">
           {canEdit && (
-            <Button variant="outline" size="sm" onClick={() => setGlobalSettingsOpen(true)}>
+            <Button variant="outline" size="sm" onClick={() => setGlobalSettingsOpen(true)} disabled={!config}>
               <Settings2 className="h-4 w-4 mr-2" />
               {t("globalSettings")}
             </Button>

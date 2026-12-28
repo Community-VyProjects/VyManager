@@ -12,7 +12,7 @@ export function FormErrorLine({ message }: { message: string | null }) {
   return (
     <div
       role="alert"
-      className="flex max-h-60 items-start gap-2 overflow-y-auto rounded-lg bg-destructive/10 border border-destructive/20 p-3"
+      className="flex max-h-60 shrink-0 items-start gap-2 overflow-y-auto rounded-lg bg-destructive/10 border border-destructive/20 p-3"
     >
       <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
       <p className="min-w-0 text-sm text-destructive whitespace-pre-wrap wrap-anywhere">{message}</p>

@@ -5,8 +5,8 @@ import ts from "typescript";
 
 // Every error a user reads goes through the one FormErrorLine, and a dialog shows a failed save
 // between its fields and its buttons. The scan reads the JSX of every screen, so a new one cannot
-// bring back its own box. Not followed: a class name built at run time, and an error held in a
-// variable whose name does not say so.
+// bring back its own box. Not followed: a class name built at run time, an error drawn in another
+// colour than red, and an error held in a variable whose name does not say so.
 const SRC = new URL("../../", import.meta.url);
 const SHARED = "components/ui/form-error-line.tsx";
 const files = readdirSync(SRC, { recursive: true, encoding: "utf8" })
@@ -54,17 +54,20 @@ function handDrawn(source: string): string[] {
     const classes = attribute(tag, "className");
     const box = /(?<![\w:-])bg-destructive\/\d+/.test(classes);
     const children = node.children.filter((child) => !(ts.isJsxText(child) && !child.text.trim()));
-    const text = children.length === 1 && ts.isJsxExpression(children[0]) ? children[0].expression?.getText() ?? "" : "";
-    const line = /(?<![\w:-])text-(?:destructive|red-\d+)\b/.test(classes) && /^[\w.?]*[eE]rror\b/.test(text);
+    // Beside icons only: a line with other text or elements in it is not just the error.
+    const texts = children.filter((child) => !ts.isJsxSelfClosingElement(child));
+    const text = texts.length === 1 && ts.isJsxExpression(texts[0]) ? texts[0].expression?.getText() ?? "" : "";
+    const line = /(?<![\w:-])text-(?:destructive|red-\d+)\b/.test(classes) && /^(?:[\w.?]*[eE]rror|err)\b/.test(text);
     if (box || line) found.push(node.getText());
   });
   return found;
 }
 
-const CONTENT = /^(?:Dialog|Sheet|AlertDialog)Content$/;
-const FIELD = /^(?:Input|Textarea|Select|Checkbox|RadioGroup|Tabs|fieldset|\w+(?:Select|Fields?|Input|Picker|Form))$/;
+/** A dialog, or the form a child component or render function puts in one. */
+const CONTENT = /^(?:(?:Dialog|Sheet|AlertDialog)Content|form)$/;
+const FIELD = /^(?:Input|Textarea|Select|Checkbox|RadioGroup|Tabs|fieldset|\w+(?:Select|Fields?|Input|Picker|Form|Selector))$/;
 /** A failed save by the names the dialogs use. Lists that failed to load have their own names and stay on top. */
-const SAVE_ERROR = /^\{(?:\w+\.)?(?:error|saveError|submitError)\b/;
+const SAVE_ERROR = /(?<![\w])(?:error|saveError|submitError|apiError|deployError|restoreError|importError)\b(?!["(])/;
 
 /** Errors by those names that are not of a save, so they stay where they are. */
 const ABOVE_FIELDS = [
@@ -120,7 +123,9 @@ describe("the shared error line", () => {
   }
 
   it("shows a failed save below the fields of every dialog", () => {
-    assert.deepEqual(files.flatMap((path) => aboveFields(read(path)).map((line) => `${path}: ${line}`)).sort(), ABOVE_FIELDS);
+    // A form inside a dialog is read twice.
+    const above = new Set(files.flatMap((path) => aboveFields(read(path)).map((line) => `${path}: ${line}`)));
+    assert.deepEqual([...above].sort(), ABOVE_FIELDS);
   });
 });
 
@@ -130,6 +135,7 @@ describe("the scan", () => {
     ["a box with other classes and shade", '<div className="rounded border bg-destructive/5 p-2">{t("x")}</div>'],
     ["a card", '<Card className="border-destructive/50 bg-destructive/5"><b>{error}</b></Card>'],
     ["a red line", '<p className="text-sm text-destructive">{loadError}</p>'],
+    ["a red line with an icon", '<p className="text-xs text-destructive"><AlertCircle />{err}</p>'],
     ["a red line of an object with a fallback", '<span className="text-red-500">{shown.error ?? t("failed")}</span>'],
   ]) {
     it(`finds ${name}`, () => assert.equal(handDrawn(`const x = ${jsx};`).length, 1));
@@ -149,6 +155,8 @@ describe("the scan", () => {
     assert.equal(aboveFields(dialog("<FormErrorLine message={error} /><Input />")).length, 1);
     assert.equal(aboveFields(dialog("<div><FormErrorLine message={editor.error} /></div><RuleForm></RuleForm>")).length, 1);
     assert.equal(aboveFields(dialog("<FormErrorLine message={error ?? loadError} /><Tabs></Tabs>")).length, 1);
+    assert.equal(aboveFields(dialog("<FormErrorLine message={problem ? t(problem) : error} /><TargetSelector />")).length, 1);
+    assert.equal(aboveFields("const x = <form><FormErrorLine message={error} /><Input /></form>;").length, 1);
   });
   it("leaves a save error under the fields, and a load error above them", () => {
     assert.deepEqual(aboveFields(dialog("<FormErrorLine message={loadError} /><Input /><FormErrorLine message={error} /><DialogFooter />")), []);

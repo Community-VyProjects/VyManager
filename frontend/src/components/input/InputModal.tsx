@@ -227,6 +227,7 @@ export function InputModal({
           <div className="space-y-2">
             <Label htmlFor="input-redirect">{t("modal.redirectTo")}</Label>
             <InterfaceSelect
+              disabled={loading}
               id="input-redirect"
               value={redirect || "none"}
               onValueChange={(v) => setRedirect(v === "none" ? "" : v)}

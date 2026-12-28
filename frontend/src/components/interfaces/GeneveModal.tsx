@@ -217,7 +217,7 @@ export function GeneveModal({
             </DialogDescription>
           </DialogHeader>
 
-          <Tabs value={tab} onValueChange={(v) => setTab(v as GeneveTab)} className="mt-2">
+          <Tabs value={tab} onValueChange={(v) => setTab(v as GeneveTab)} className="mt-4">
             <TabsList className="grid w-full grid-cols-5">
               <TabsTrigger value="general">{t("tabs.general")}</TabsTrigger>
               <TabsTrigger value="addresses">{t("tabs.addresses")}</TabsTrigger>

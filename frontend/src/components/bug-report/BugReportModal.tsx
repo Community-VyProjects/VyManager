@@ -31,6 +31,7 @@ import {
   type ReportRequest,
   type ReportPreview,
 } from "@/lib/api/bug-report";
+import { caughtMessage } from "@/lib/api-error";
 import {
   getRecentErrors,
   formatErrorsForReport,
@@ -196,7 +197,7 @@ export function BugReportModal({ open, onOpenChange }: BugReportModalProps) {
       const intervalMs = Math.max(res.interval, 5) * 1000;
       pollTimer.current = setTimeout(() => poll(intervalMs), intervalMs);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("bugReport.authStartFailed"));
+      setError(caughtMessage(err, t("bugReport.authStartFailed")));
     } finally {
       setBusy(false);
     }
@@ -221,7 +222,7 @@ export function BugReportModal({ open, onOpenChange }: BugReportModalProps) {
       setPreview(p);
       setStep("preview");
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("bugReport.previewFailed"));
+      setError(caughtMessage(err, t("bugReport.previewFailed")));
     } finally {
       setBusy(false);
     }
@@ -235,7 +236,7 @@ export function BugReportModal({ open, onOpenChange }: BugReportModalProps) {
       setIssueUrl(res.url);
       setStep("done");
     } catch (err) {
-      const msg = err instanceof Error ? err.message : t("bugReport.submitFailed");
+      const msg = caughtMessage(err, t("bugReport.submitFailed"));
       setError(msg);
       // A revoked/expired token sends us back to connect.
       if (/connect|authoriz/i.test(msg)) setStep("connect");
@@ -245,8 +246,8 @@ export function BugReportModal({ open, onOpenChange }: BugReportModalProps) {
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl">
+    <Dialog open={open} onOpenChange={(next) => { if (next || !busy) onOpenChange(next); }}>
+      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Github className="h-5 w-5" />
@@ -304,7 +305,7 @@ export function BugReportModal({ open, onOpenChange }: BugReportModalProps) {
         )}
 
         {step === "form" && (
-          <div className="space-y-4 py-2">
+          <fieldset disabled={busy} className="min-w-0 space-y-4 py-2">
             <div className="space-y-2">
               <Label htmlFor="br-title">{t("bugReport.titleLabel")}</Label>
               <Input
@@ -317,7 +318,7 @@ export function BugReportModal({ open, onOpenChange }: BugReportModalProps) {
             </div>
             <div className="space-y-2">
               <Label>{t("bugReport.category")}</Label>
-              <Select value={category} onValueChange={setCategory}>
+              <Select value={category} onValueChange={setCategory} disabled={busy}>
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
@@ -384,7 +385,7 @@ export function BugReportModal({ open, onOpenChange }: BugReportModalProps) {
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
               {t("bugReport.redactionNotice")}
             </p>
-          </div>
+          </fieldset>
         )}
 
         {step === "preview" && preview && (
@@ -429,7 +430,7 @@ export function BugReportModal({ open, onOpenChange }: BugReportModalProps) {
         <DialogFooter>
           {step === "form" && (
             <>
-              <Button variant="ghost" onClick={() => onOpenChange(false)}>
+              <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={busy}>
                 {tc("cancel")}
               </Button>
               <Button onClick={handlePreview} disabled={busy}>

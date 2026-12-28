@@ -16,13 +16,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
 import {
@@ -33,6 +26,9 @@ import {
 } from "@/lib/api/sstpc";
 import { pkiService, type PKIConfigResponse } from "@/lib/api/pki";
 import { answeredMessage, caughtMessage } from "@/lib/api-error";
+import { DESCRIPTION_MAX } from "@/lib/api/vti-save-ops";
+import { utf8Length } from "@/lib/validators/utf8-length";
+import { NamedListSelect } from "@/components/ui/named-list-select";
 import {
   sstpcLockedName,
   sstpcModalIsEdit,
@@ -60,6 +56,7 @@ export function SstpcModal({
   const t = useTranslations("sstpc");
   const tc = useTranslations("common");
   const tp = useTranslations("pki");
+  const te = useTranslations("ethernet");
   const isEdit = sstpcModalIsEdit(existing);
   // Basic
   const [name, setName] = useState("sstpc0");
@@ -148,6 +145,7 @@ export function SstpcModal({
   }, [open, existing]);
 
   const validateShared = (): string | null => {
+    if (utf8Length(description.trim()) > DESCRIPTION_MAX) return te("errors.descriptionTooLong", { max: DESCRIPTION_MAX });
     if (!server.trim()) return t("validation.serverRequired");
     if (port) {
       const p = Number(port);
@@ -396,24 +394,13 @@ export function SstpcModal({
 
               <div className="space-y-2">
                 <Label htmlFor="sstpc-sslCa">{t("auth.caCertificate")}</Label>
-                <Select value={sslCaCertificate} onValueChange={setSslCaCertificate}>
-                  <SelectTrigger id="sstpc-sslCa">
-                    <SelectValue placeholder={pki?.ca && pki.ca.length > 0 ? t("auth.selectCa") : t("auth.noCaInPki")} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {pki?.ca && pki.ca.length > 0 ? (
-                      pki.ca.map((c) => (
-                        <SelectItem key={c.name} value={c.name}>
-                          {c.name}
-                        </SelectItem>
-                      ))
-                    ) : (
-                      <SelectItem value="_none" disabled>
-                        {t("auth.noCaAvailable")}
-                      </SelectItem>
-                    )}
-                  </SelectContent>
-                </Select>
+                <NamedListSelect
+                  id="sstpc-sslCa"
+                  value={sslCaCertificate}
+                  names={pki?.ca.map((c) => c.name) ?? []}
+                  onValueChange={setSslCaCertificate}
+                  disabled={loading}
+                />
                 <p className="text-xs text-muted-foreground">
                   {t("auth.caHint")}
                 </p>
@@ -475,6 +462,7 @@ export function SstpcModal({
               <div className="space-y-2">
                 <Label htmlFor="sstpc-vrf">VRF</Label>
                 <VrfSelect
+                  disabled={loading}
                   id="sstpc-vrf"
                   value={vrf}
                   onValueChange={setVrf}

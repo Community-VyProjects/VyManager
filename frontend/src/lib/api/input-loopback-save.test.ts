@@ -26,15 +26,15 @@ describe("input and loopback saves", () => {
     answer = { success: true };
   });
 
-  it("creates an input interface that has only a name", async () => {
+  it("creates an interface that has only a name", async () => {
     await inputService.createInterface({ name: "ifb0" });
-    assert.deepEqual(ops(), [[{ op: "set_interface" }]]);
+    await loopbackService.createInterface({ name: "lo" });
+    assert.deepEqual(ops(), [[{ op: "set_interface" }], [{ op: "set_interface" }]]);
   });
 
   it("sends nothing when an edit changed nothing", async () => {
     await inputService.updateInterface("ifb0", ifb, { description: "a", redirect: "eth1", disabled: false });
     await loopbackService.updateInterface("lo", lo, { description: "a", addresses: ["192.0.2.1/32", "192.0.2.2/32"], redirect: null });
-    await loopbackService.createInterface({ name: "lo" });
     assert.deepEqual(posts, []);
   });
 

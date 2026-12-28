@@ -140,7 +140,7 @@ export function WwanModal({ open, onOpenChange, onSuccess, capabilities, others,
             <DialogDescription>{isEdit ? t("edit.description") : t("create.description")}</DialogDescription>
           </DialogHeader>
 
-          <Tabs value={tab} onValueChange={(v) => setTab(v as WwanTab)} className="mt-2">
+          <Tabs value={tab} onValueChange={(v) => setTab(v as WwanTab)} className="mt-4">
             <TabsList className="grid w-full grid-cols-5">
               <TabsTrigger value="connection">{t("tabs.connection")}</TabsTrigger>
               <TabsTrigger value="basic">{te("modal.tabs.basic")}</TabsTrigger>

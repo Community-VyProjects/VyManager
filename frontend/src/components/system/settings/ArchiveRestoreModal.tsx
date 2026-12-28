@@ -225,10 +225,11 @@ export function ArchiveRestoreModal({
               )}
 
               {!filesLoading && filesError && files.length === 0 && (
-                <p className="text-xs text-muted-foreground px-1">
-                  {t(filesError)}
-                  {filesErrorDetail && <span className="block">{filesErrorDetail}</span>}
-                </p>
+                filesError === "archive.noFiles" ? (
+                  <p className="text-xs text-muted-foreground px-1">{t(filesError)}</p>
+                ) : (
+                  <FormErrorLine message={[t(filesError), filesErrorDetail].filter(Boolean).join("\n")} />
+                )
               )}
 
               {!filesLoading && files.length > 0 && (

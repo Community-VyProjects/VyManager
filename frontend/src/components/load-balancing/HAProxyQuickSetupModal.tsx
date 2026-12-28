@@ -215,7 +215,7 @@ export function HAProxyQuickSetupModal({ open, onOpenChange, onSuccess }: Props)
                   </div>
                   <div className="space-y-1.5">
                     <Label>{t("mode")}</Label>
-                    <Select value={form.backendMode} onValueChange={(v) => set("backendMode", v)}>
+                    <Select disabled={loading} value={form.backendMode} onValueChange={(v) => set("backendMode", v)}>
                       <SelectTrigger><SelectValue /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="http">HTTP</SelectItem>
@@ -225,7 +225,7 @@ export function HAProxyQuickSetupModal({ open, onOpenChange, onSuccess }: Props)
                   </div>
                   <div className="space-y-1.5">
                     <Label>{t("balance")}</Label>
-                    <Select value={form.backendBalance} onValueChange={(v) => set("backendBalance", v)}>
+                    <Select disabled={loading} value={form.backendBalance} onValueChange={(v) => set("backendBalance", v)}>
                       <SelectTrigger><SelectValue /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="round-robin">{t("balanceRoundRobin")}</SelectItem>
@@ -324,7 +324,7 @@ export function HAProxyQuickSetupModal({ open, onOpenChange, onSuccess }: Props)
                   </div>
                   <div className="space-y-1.5">
                     <Label>{t("mode")}</Label>
-                    <Select value={form.serviceMode} onValueChange={(v) => set("serviceMode", v)}>
+                    <Select disabled={loading} value={form.serviceMode} onValueChange={(v) => set("serviceMode", v)}>
                       <SelectTrigger><SelectValue /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="http">HTTP</SelectItem>

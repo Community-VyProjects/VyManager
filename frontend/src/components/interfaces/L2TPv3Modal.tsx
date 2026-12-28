@@ -229,7 +229,7 @@ export function L2TPv3Modal({
             </DialogDescription>
           </DialogHeader>
 
-          <Tabs value={tab} onValueChange={(v) => setTab(v as L2TPv3Tab)} className="mt-2">
+          <Tabs value={tab} onValueChange={(v) => setTab(v as L2TPv3Tab)} className="mt-4">
             <TabsList className="grid w-full grid-cols-5">
               <TabsTrigger value="general">{t("modal.tabs.general")}</TabsTrigger>
               <TabsTrigger value="addresses">{t("modal.tabs.addresses")}</TabsTrigger>

@@ -510,8 +510,7 @@ export function VppModal({
           void handleSubmit();
         }}
       >
-        <FormErrorLine message={error} />
-        <Tabs value={tab} onValueChange={(v) => setTab(v as VppTab)} className="w-full mt-2">
+        <Tabs value={tab} onValueChange={(v) => setTab(v as VppTab)} className="w-full">
           <TabsList className="w-full flex">
             <TabsTrigger value="basic" className="flex-1">{t("tabs.basic")}</TabsTrigger>
             {tabs.addresses && <TabsTrigger value="addresses" className="flex-1">{t("tabs.addresses")}</TabsTrigger>}
@@ -540,6 +539,9 @@ export function VppModal({
           {tabs.members && renderMembers(st)}
           {tabs.vif && renderVifs()}
         </Tabs>
+        <div className="mt-4 empty:hidden">
+          <FormErrorLine message={error} />
+        </div>
       </form>
     );
   };

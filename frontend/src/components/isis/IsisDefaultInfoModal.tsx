@@ -92,65 +92,68 @@ export function IsisDefaultInfoModal({
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!saving) onOpenChange(next); }}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{isEdit ? t("defaultInfoModal.titleEdit") : t("defaultInfoModal.title")}</DialogTitle>
           <DialogDescription>{t("defaultInfoModal.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="isis-di-family">{t("fields.addressFamily")}</Label>
-            <Select value={family} disabled={isEdit} onValueChange={(v) => { setFamily(v as IsisFamily); setForm({ ...form, level: "" }); }}>
-              <SelectTrigger id="isis-di-family">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {ISIS_FAMILIES.map((f) => (
-                  <SelectItem key={f} value={f}>{f}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+        <fieldset disabled={saving} className="min-w-0">
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="isis-di-family">{t("fields.addressFamily")}</Label>
+              <Select value={family} disabled={isEdit || saving} onValueChange={(v) => { setFamily(v as IsisFamily); setForm({ ...form, level: "" }); }}>
+                <SelectTrigger id="isis-di-family">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {ISIS_FAMILIES.map((f) => (
+                    <SelectItem key={f} value={f}>{f}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="isis-di-level">{t("fields.isisLevel")}</Label>
+              <Select value={form.level} disabled={isEdit || saving} onValueChange={(v) => setForm({ ...form, level: v })}>
+                <SelectTrigger id="isis-di-level">
+                  <SelectValue placeholder={t("fields.selectLevel")} />
+                </SelectTrigger>
+                <SelectContent>
+                  {levelOptions.map((l) => (
+                    <SelectItem key={l} value={l}>{l}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex items-center gap-2">
+              <Checkbox id="isis-di-always" checked={form.always} onCheckedChange={(v) => setForm({ ...form, always: v === true })} />
+              <Label htmlFor="isis-di-always">{t("fields.always")}</Label>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="isis-di-metric">{t("fields.metricOptional")}</Label>
+              <Input
+                id="isis-di-metric"
+                type="number"
+                value={form.metric}
+                onChange={(e) => setForm({ ...form, metric: e.target.value })}
+                placeholder={tc("default")}
+                min={ISIS_ROUTE_METRIC.min}
+                max={ISIS_ROUTE_METRIC.max}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="isis-di-route-map">{t("fields.routeMapOptional")}</Label>
+              <NamedListSelect
+                id="isis-di-route-map"
+                value={form.route_map}
+                names={routeMapNames}
+                disabled={saving}
+                onValueChange={(v) => setForm({ ...form, route_map: v })}
+              />
+            </div>
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="isis-di-level">{t("fields.isisLevel")}</Label>
-            <Select value={form.level} disabled={isEdit} onValueChange={(v) => setForm({ ...form, level: v })}>
-              <SelectTrigger id="isis-di-level">
-                <SelectValue placeholder={t("fields.selectLevel")} />
-              </SelectTrigger>
-              <SelectContent>
-                {levelOptions.map((l) => (
-                  <SelectItem key={l} value={l}>{l}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="flex items-center gap-2">
-            <Checkbox id="isis-di-always" checked={form.always} onCheckedChange={(v) => setForm({ ...form, always: v === true })} />
-            <Label htmlFor="isis-di-always">{t("fields.always")}</Label>
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="isis-di-metric">{t("fields.metricOptional")}</Label>
-            <Input
-              id="isis-di-metric"
-              type="number"
-              value={form.metric}
-              onChange={(e) => setForm({ ...form, metric: e.target.value })}
-              placeholder={tc("default")}
-              min={ISIS_ROUTE_METRIC.min}
-              max={ISIS_ROUTE_METRIC.max}
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="isis-di-route-map">{t("fields.routeMapOptional")}</Label>
-            <NamedListSelect
-              id="isis-di-route-map"
-              value={form.route_map}
-              names={routeMapNames}
-              onValueChange={(v) => setForm({ ...form, route_map: v })}
-            />
-          </div>
-        </div>
+        </fieldset>
 
         <FormErrorLine message={error} />
         <DialogFooter>

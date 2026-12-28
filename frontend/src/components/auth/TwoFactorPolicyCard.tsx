@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/card";
 import { Loader2, Shield } from "lucide-react";
 import { sessionService, type TwoFactorPolicy } from "@/lib/api/session";
+import { answeredMessage, caughtMessage } from "@/lib/api-error";
 import { useOrgStore } from "@/store/org-store";
 
 export function TwoFactorPolicyCard() {
@@ -32,7 +33,7 @@ export function TwoFactorPolicyCard() {
       setPolicy(await sessionService.getTwoFactorPolicy());
     } catch (err) {
       setPolicy(null);
-      setError(err instanceof Error ? err.message : t("policy.loadFailed"));
+      setError(answeredMessage(err, t("policy.loadFailed")));
     } finally {
       setLoading(false);
     }
@@ -65,7 +66,7 @@ export function TwoFactorPolicyCard() {
     try {
       setPolicy(await sessionService.setTwoFactorPolicy(!required));
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("policy.updateFailed"));
+      setError(caughtMessage(err, t("policy.updateFailed")));
     } finally {
       setBusy(false);
     }

@@ -146,7 +146,7 @@ describe("IS-IS screen as the VRF tab", () => {
   });
 
   it("shows a failed pick-list load and keeps a 403 silent", () => {
-    assert.match(content, /\.status !== 403\) failed\.push\(message\)/);
+    assert.match(content, /if \(!isRefused\(err\)\) failed\.push\(message\)/);
     assert.doesNotMatch(content, /\.catch\(\(\) => (\[\]|\[\] as InterfaceName\[\])\)/);
     for (const key of ["loadRouteMapsFailed", "loadBfdProfilesFailed", "loadPrefixListsFailed", "loadInterfacesFailed"]) {
       assert.match(content, new RegExp(`t\\("page\\.${key}"\\)`), key);

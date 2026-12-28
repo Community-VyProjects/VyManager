@@ -192,7 +192,7 @@ export function WirelessModal({ open, onOpenChange, onSuccess, capabilities, oth
             <DialogDescription>{isEdit ? t("edit.description") : t("create.description")}</DialogDescription>
           </DialogHeader>
 
-          <Tabs value={tab} onValueChange={(v) => setTab(v as WirelessTab)} className="mt-2">
+          <Tabs value={tab} onValueChange={(v) => setTab(v as WirelessTab)} className="mt-4">
             <TabsList className="grid w-full grid-cols-8">
               <TabsTrigger value="basic">{te("modal.tabs.basic")}</TabsTrigger>
               <TabsTrigger value="ap">{t("tabs.accessPoint")}</TabsTrigger>

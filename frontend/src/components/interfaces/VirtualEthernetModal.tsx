@@ -236,7 +236,7 @@ export function VirtualEthernetModal({
               <DialogDescription>{isEdit ? t("edit.description") : t("create.description")}</DialogDescription>
             </DialogHeader>
 
-            <Tabs value={tab} onValueChange={(v) => setTab(v as VirtualEthernetTab)} className="mt-2">
+            <Tabs value={tab} onValueChange={(v) => setTab(v as VirtualEthernetTab)} className="mt-4">
               <TabsList className={`grid w-full ${isEdit ? "grid-cols-3" : "grid-cols-2"}`}>
                 <TabsTrigger value="basic">{te("modal.tabs.basic")}</TabsTrigger>
                 <TabsTrigger value="dhcp">{te("modal.tabs.dhcp")}</TabsTrigger>

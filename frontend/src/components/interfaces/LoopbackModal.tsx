@@ -246,6 +246,7 @@ export function LoopbackModal({
                 <div className="space-y-2">
                   <Label htmlFor="sourceValidation">{t("modal.sourceValidation")}</Label>
                   <NamedListSelect
+                    disabled={loading}
                     id="sourceValidation"
                     value={ipSourceValidation}
                     names={capabilities?.values.source_validation ?? []}
@@ -264,6 +265,7 @@ export function LoopbackModal({
                 <div className="space-y-2">
                   <Label htmlFor="mirrorIngress">{t("modal.mirrorIngress")}</Label>
                   <InterfaceSelect
+                    disabled={loading}
                     id="mirrorIngress"
                     value={mirrorIngress || "none"}
                     onValueChange={(v) => setMirrorIngress(v === "none" ? "" : v)}
@@ -275,6 +277,7 @@ export function LoopbackModal({
                 <div className="space-y-2">
                   <Label htmlFor="mirrorEgress">{t("modal.mirrorEgress")}</Label>
                   <InterfaceSelect
+                    disabled={loading}
                     id="mirrorEgress"
                     value={mirrorEgress || "none"}
                     onValueChange={(v) => setMirrorEgress(v === "none" ? "" : v)}
@@ -286,6 +289,7 @@ export function LoopbackModal({
                 <div className="space-y-2">
                   <Label htmlFor="redirect">{t("modal.redirectTo")}</Label>
                   <InterfaceSelect
+                    disabled={loading}
                     id="redirect"
                     value={redirect || "none"}
                     onValueChange={(v) => setRedirect(v === "none" ? "" : v)}

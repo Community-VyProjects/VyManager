@@ -64,8 +64,8 @@ import { routeMapService } from "@/lib/api/route-map";
 import { bfdService } from "@/lib/api/bfd";
 import { prefixListService } from "@/lib/api/prefix-list";
 import { showService, type InterfaceName } from "@/lib/api/show";
-import type { ApiError } from "@/lib/types/api";
-import { caughtMessage } from "@/lib/api-error";
+import { answeredMessage, caughtMessage } from "@/lib/api-error";
+import { isRefused } from "@/lib/refused-reads";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { IsisInterfaceModal } from "./IsisInterfaceModal";
 import { IsisRedistributeModal } from "./IsisRedistributeModal";
@@ -155,14 +155,28 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
   // The action stays set after close so the dialog text does not change while it animates out.
   const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const openConfirm = (action: PageConfirmAction) => {
-    setConfirm(action);
-    setConfirmOpen(true);
-  };
 
   // One busy state for the screen: every commit runs through it, and nothing else starts while one (or a reload) does.
-  const screen = useScreenBusy(loading);
+  // In a host `loading` is only the pick lists; its own reload runs inside the commit.
+  const screen = useScreenBusy(loading && !scoped);
   const general = useIsisSection<IsisGeneralForm>(t("page.saveConfigFailed"), screen);
+  /** Counts the deletes of the whole protocol; the Advanced cards start over with each. */
+  const [deletes, setDeletes] = useState(0);
+  /** Opens a confirm whose commit counts into the screen's busy state and fails with the page's own text. */
+  const openConfirm = (action: PageConfirmAction) => {
+    setConfirm({
+      ...action,
+      run: () =>
+        screen.run(async () => {
+          try {
+            await action.run();
+          } catch (err) {
+            throw new Error(caughtMessage(err, action.failedMessage));
+          }
+        }),
+    });
+    setConfirmOpen(true);
+  };
   /** A page action the lab would reject (shown above the tabs). */
   const [actionError, setActionError] = useState<string | null>(null);
   const problemText = useIsisProblemText();
@@ -192,7 +206,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
       const failed: string[] = [];
       const listed = <T,>(load: Promise<T[]>, message: string) =>
         load.catch((err: unknown) => {
-          if ((err as ApiError).status !== 403) failed.push(message);
+          if (!isRefused(err)) failed.push(message);
           return [] as T[];
         });
       const [rmNames, bfdNames, plNames, ifaces] = await Promise.all([
@@ -212,7 +226,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
       setInterfaces(ifaces);
       setListErrors(failed);
     } catch (err) {
-      setError(caughtMessage(err, t("page.loadFailed")));
+      setError(answeredMessage(err, t("page.loadFailed")));
     } finally {
       setLoading(false);
     }
@@ -261,19 +275,25 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
 
   const submitInterface = async (form: IsisInterfaceForm, net: string | null) => {
     const existing = ifaceModal?.existing ?? null;
-    if (existing) await service.updateInterface(existing, form, { fastReroute });
-    else await service.createInterface(form, { fastReroute }, net);
-    await reload();
+    await screen.run(async () => {
+      if (existing) await service.updateInterface(existing, form, { fastReroute });
+      else await service.createInterface(form, { fastReroute }, net);
+      await reload();
+    });
   };
 
   const submitRedistribute = async (family: IsisFamily, original: IsisRedistributeEntry | null, form: IsisRedistributeForm) => {
-    await service.saveRedistribute(family, original, form);
-    await reload();
+    await screen.run(async () => {
+      await service.saveRedistribute(family, original, form);
+      await reload();
+    });
   };
 
   const submitDefaultInfo = async (family: IsisFamily, original: IsisDefaultInfoEntry | null, form: IsisDefaultInfoForm) => {
-    await service.saveDefaultInfo(family, original, form);
-    await reload();
+    await screen.run(async () => {
+      await service.saveDefaultInfo(family, original, form);
+      await reload();
+    });
   };
 
   // -------------------------------------------------------------------------
@@ -344,6 +364,9 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
       destructive: true,
       run: async () => {
         await service.deleteIsis();
+        // Nothing is left to save: an edit still open would come back with the next setup.
+        general.cancel();
+        setDeletes((count) => count + 1);
         await reload();
       },
     });
@@ -976,7 +999,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
               </p>
 
               {config && (
-                <div className="grid grid-cols-2 gap-6">
+                <div key={deletes} className="grid grid-cols-2 gap-6">
                   <IsisTimersCard
                     global={config.global_config}
                     capabilities={capabilities}

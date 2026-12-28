@@ -43,8 +43,6 @@ export interface LoopbackBatchOperation {
 // API Service
 // ============================================================================
 
-const NO_CHANGES: VyOSResponse = { success: true };
-
 class LoopbackService {
   async getCapabilities(): Promise<LoopbackCapabilities> {
     return apiClient.get<LoopbackCapabilities>("/vyos/loopback/capabilities");
@@ -56,12 +54,11 @@ class LoopbackService {
     });
   }
 
-  /** Sends the ops in one commit; nothing to change sends nothing. A refused commit throws its device error. */
+  /** Sends the ops in one commit. A refused commit throws its device error. */
   async batchConfigure(
     interfaceName: string,
     operations: LoopbackBatchOperation[]
   ): Promise<VyOSResponse> {
-    if (operations.length === 0) return NO_CHANGES;
     const result = await apiClient.post<VyOSResponse>("/vyos/loopback/batch", {
       interface: interfaceName,
       operations,
@@ -78,7 +75,7 @@ class LoopbackService {
     mirror_egress?: string;
     redirect?: string;
   }): Promise<VyOSResponse> {
-    const operations: LoopbackBatchOperation[] = [];
+    const operations: LoopbackBatchOperation[] = [{ op: "set_interface" }];
 
     if (config.description) operations.push({ op: "set_interface_description", value: config.description });
     if (config.addresses) {
@@ -140,6 +137,7 @@ class LoopbackService {
       }
     }
 
+    if (operations.length === 0) return { success: true };
     return this.batchConfigure(name, operations);
   }
 
