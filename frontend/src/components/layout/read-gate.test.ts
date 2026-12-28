@@ -676,7 +676,7 @@ function gateProblems(text: string, page: Gated): string[] {
 
   // A screen of another feature that reads firewall groups does so only with the grant for them.
   const unguarded = (node: ts.Node): boolean => {
-    if (ts.isCallExpression(node) && node.expression.getText() === "firewallGroupsService.getConfig") {
+    if (ts.isCallExpression(node) && ["readPickLists", "firewallGroupsService.getConfig"].includes(node.expression.getText())) {
       for (let child: ts.Node = node, parent = node.parent; parent && parent !== screen; child = parent, parent = parent.parent) {
         if (ts.isConditionalExpression(parent) && textOf(parent.condition) === "canReadGroups" && parent.whenTrue === child) return false;
         if (ts.isBlock(parent)) {
@@ -689,7 +689,7 @@ function gateProblems(text: string, page: Gated): string[] {
     return !!ts.forEachChild(node, (child) => unguarded(child) || undefined);
   };
   if (page.feature !== "FIREWALL_GROUPS" && unguarded(screen.body)) problems.push("groups read");
-  if (page.groups && !callsOf(screen.body).includes("firewallGroupsService.getConfig")) problems.push("groups read");
+  if (page.groups && !callsOf(screen.body).includes("readPickLists")) problems.push("groups read");
   return problems;
 }
 

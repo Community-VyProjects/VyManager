@@ -35,7 +35,6 @@ import {
   type NAT66DestinationRule,
   type NAT66RuleMatch,
 } from "@/lib/api/nat66";
-import { firewallGroupsService } from "@/lib/api/firewall-groups";
 import type { GroupsConfigResponse } from "@/lib/api/types/firewall-groups";
 import { cn } from "@/lib/utils";
 import {
@@ -50,6 +49,8 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { answeredMessage } from "@/lib/api-error";
+import { readPickLists } from "@/lib/pick-lists";
+import { usePickListText } from "@/hooks/usePickLists";
 import { NAT66_FIRST_RULE, NAT66_RULE_RANGE, nextNAT66RuleNumber, type NAT66RuleType } from "@/lib/api/nat66-save-ops";
 
 /** The rule a page confirm deletes. */
@@ -75,6 +76,7 @@ function NAT66Screen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGr
   const [editingRule, setEditingRule] = useState<NAT66SourceRule | NAT66DestinationRule | null>(null);
   const [dialogKey, setDialogKey] = useState(0);
   const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
+  const pickListText = usePickListText();
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   const fetchConfig = useCallback(async (refresh: boolean) => {
@@ -94,13 +96,10 @@ function NAT66Screen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGr
     }
     // Without firewall-group read access the group pickers list no names (stored values still show).
     if (!canReadGroups) return;
-    try {
-      setGroupsConfig(await firewallGroupsService.getConfig());
-      setGroupsError(null);
-    } catch (err) {
-      setGroupsError(answeredMessage(err, t("ruleDialog.groupsLoadFailed")));
-    }
-  }, [t, canReadGroups]);
+    const { lists, errors } = await readPickLists(["firewallGroups"], pickListText);
+    setGroupsConfig(lists.firewallGroups);
+    setGroupsError(errors.join("\n") || null);
+  }, [t, canReadGroups, pickListText]);
 
   /** Reload after a change or on Refresh; the page stays mounted behind the spinner. */
   const reload = () => {

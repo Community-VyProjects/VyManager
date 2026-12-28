@@ -74,7 +74,6 @@
     },
     "eapolCertificate": "Certificate",
     "eapolCaCertificates": "CA certificates",
-    "noCas": "No PKI CA is configured.",
     "passphrase": "Passphrase"
   },
   "fields": {

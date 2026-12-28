@@ -8,6 +8,7 @@
     "leaveEmpty": "Leave empty to keep current",
     "removeStoredValue": "Remove the stored value: {label}",
     "bits": "{size} bits",
+    "noCas": "The PKI has no CA certificates.",
     "present": "Present",
     "protected": "Protected",
     "passwordProtected": "Password Protected",

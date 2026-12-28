@@ -132,8 +132,6 @@
     "certificate": "Certificate",
     "examplePlaceholder": "e.g. {example}",
     "leaveBlankToKeep": "Leave blank to keep current",
-    "loadPkiFailed": "Failed to load the PKI certificates and keys",
-    "noCas": "The PKI has no CA certificates.",
     "authMode": "Authentication Mode",
     "preSharedKey": "Pre-Shared Key",
     "pskRequired": "Pre-shared secret mode needs a pre-shared key",

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -21,7 +21,6 @@ import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Loader2, Plus, Trash2 } from "lucide-react";
 import { bridgeService, type BridgeCapabilities, type BridgeInterface } from "@/lib/api/bridge";
-import { showService, type InterfaceName } from "@/lib/api/show";
 import {
   NO_BRIDGE_DRAFTS,
   bridgeDefault,
@@ -43,8 +42,8 @@ import {
   type BridgeRangeField,
 } from "@/lib/api/bridge-save-ops";
 import type { SubDrafts, SubForm } from "@/lib/api/ethernet-save-ops";
-import { answeredMessage, caughtMessage } from "@/lib/api-error";
-import { isRefused } from "@/lib/refused-reads";
+import { caughtMessage } from "@/lib/api-error";
+import { usePickLists } from "@/hooks/usePickLists";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
 import {
   AddressField,
@@ -55,6 +54,8 @@ import {
   TextField,
   useEthernetProblemText,
 } from "@/components/network/EthernetSubInterfaceFields";
+
+const INTERFACE_PICKS = ["interfaces"] as const;
 
 type BridgeTab = "basic" | "bridge" | "members" | "ip" | "dhcp" | "advanced";
 
@@ -103,24 +104,7 @@ export function BridgeModal({
   const sub = bridgeSubCapabilities(capabilities);
 
   // The interface list is readable with bridge read alone.
-  const [shown, setShown] = useState<InterfaceName[]>([]);
-  const [shownError, setShownError] = useState<string | null>(null);
-  useEffect(() => {
-    if (!open) return;
-    let cancelled = false;
-    showService
-      .getAllInterfaces()
-      .then((res) => {
-        if (!cancelled) setShown(res.interfaces);
-      })
-      .catch((err) => {
-        if (cancelled || isRefused(err)) return;
-        setShownError(answeredMessage(err, ti("page.failedToLoadInterfaces")));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [open, ti]);
+  const { lists: { interfaces: shown }, error: shownError } = usePickLists(INTERFACE_PICKS, open);
 
   const lockedName = lockedIdentity(original, (i) => i.name, form.name);
   // An interface cannot mirror or redirect to itself, nor delegate a prefix to itself.

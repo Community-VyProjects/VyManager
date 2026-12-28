@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -22,7 +22,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { VrfSelect } from "@/components/ui/vrf-select";
 import { Plus, Trash2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import { bfdService } from "@/lib/api/bfd";
 import type { StaticRoute } from "@/lib/api/static-routes";
 import {
   DISTANCE_RANGE,
@@ -42,9 +41,11 @@ import {
   type StaticRouteScope,
 } from "@/lib/api/static-routes-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { usePickLists } from "@/hooks/usePickLists";
 import { lockedIdentity, modalIsEdit } from "@/lib/modal-mode";
-import { isRefused } from "@/lib/refused-reads";
 import { saveStaticRoute } from "./static-route-actions";
+
+const PICKS = ["bfdProfiles"] as const;
 
 interface StaticRouteModalProps {
   open: boolean;
@@ -79,8 +80,8 @@ export function StaticRouteModal({
   const [draft, setDraft] = useState<StaticRouteFields>(initial);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [bfdProfiles, setBfdProfiles] = useState<string[]>([]);
-  const [bfdLoadError, setBfdLoadError] = useState<string | null>(null);
+
+  const { lists: { bfdProfiles }, error: bfdLoadError } = usePickLists(PICKS, open);
 
   const seedKey = open ? JSON.stringify(initial) : "";
   const [seed, setSeed] = useState(seedKey);
@@ -88,29 +89,7 @@ export function StaticRouteModal({
     setSeed(seedKey);
     setDraft(initial);
     setError(null);
-    setBfdLoadError(null);
   }
-
-  useEffect(() => {
-    if (!open) return;
-    let live = true;
-    // The BFD profiles are their own feature: a 403 leaves the picker empty, any other failure says so.
-    bfdService
-      .getConfig()
-      .then((bfd) => {
-        if (!live) return;
-        setBfdProfiles(bfd.profiles.map((profile) => profile.name));
-        setBfdLoadError(null);
-      })
-      .catch((err: unknown) => {
-        if (!live) return;
-        setBfdProfiles([]);
-        setBfdLoadError(isRefused(err) ? null : t("modal.loadBfdProfilesFailed"));
-      });
-    return () => {
-      live = false;
-    };
-  }, [open, t]);
 
   // A save in flight keeps the modal open so its result is shown.
   const handleOpenChange = (next: boolean) => {
@@ -200,6 +179,7 @@ export function StaticRouteModal({
           </DialogDescription>
         </DialogHeader>
 
+        <fieldset disabled={saving} className="min-w-0">
         <Tabs defaultValue="basic" className="w-full">
           <TabsList className="grid w-full grid-cols-2">
             <TabsTrigger value="basic">{t("modal.tabs.basic")}</TabsTrigger>
@@ -242,6 +222,7 @@ export function StaticRouteModal({
                   />
                 ) : (
                   <InterfaceSelect
+                    disabled={saving}
                     id="dhcp-interfaces"
                     value={draft.dhcpInterfaces[0] ?? ""}
                     onValueChange={(value) => patch({ dhcpInterfaces: value ? [value] : [] })}
@@ -307,6 +288,7 @@ export function StaticRouteModal({
                       <div className="space-y-2">
                         <Label htmlFor={`nh-${index}-interface`}>{t("modal.nextHopInterface")}</Label>
                         <InterfaceSelect
+                          disabled={saving}
                           id={`nh-${index}-interface`}
                           value={nh.interface}
                           onValueChange={(value) => updateNextHop(index, { interface: value })}
@@ -317,6 +299,7 @@ export function StaticRouteModal({
                       <div className="space-y-2">
                         <Label htmlFor={`nh-${index}-vrf`}>{tc("vrf")}</Label>
                         <VrfSelect
+                          disabled={saving}
                           id={`nh-${index}-vrf`}
                           value={nh.vrf}
                           onValueChange={(value) => updateNextHop(index, { vrf: value })}
@@ -362,7 +345,7 @@ export function StaticRouteModal({
                             value={nh.bfdProfile}
                             names={bfdProfiles}
                             onValueChange={(value) => updateNextHop(index, { bfdProfile: value })}
-                            disabled={!nh.bfd}
+                            disabled={saving || !nh.bfd}
                           />
                         </div>
                         <div className="flex items-end space-x-2 pb-2">
@@ -409,7 +392,7 @@ export function StaticRouteModal({
                                   value={src.profile}
                                   names={bfdProfiles}
                                   onValueChange={(value) => updateSource(index, srcIndex, { profile: value })}
-                                  disabled={!nh.bfd || !nh.multiHop}
+                                  disabled={saving || !nh.bfd || !nh.multiHop}
                                 />
                               </div>
                               <Button
@@ -486,6 +469,7 @@ export function StaticRouteModal({
                           {tr("shared.interface")} <span className="text-destructive">*</span>
                         </Label>
                         <InterfaceSelect
+                          disabled={saving}
                           id={`iface-${index}-interface`}
                           value={row.interface}
                           onValueChange={(value) => updateInterface(index, { interface: value })}
@@ -503,6 +487,7 @@ export function StaticRouteModal({
                       <div className="space-y-2">
                         <Label htmlFor={`iface-${index}-vrf`}>{tc("vrf")}</Label>
                         <VrfSelect
+                          disabled={saving}
                           id={`iface-${index}-vrf`}
                           value={row.vrf}
                           onValueChange={(value) => updateInterface(index, { vrf: value })}
@@ -607,6 +592,7 @@ export function StaticRouteModal({
             </div>
           </TabsContent>
         </Tabs>
+        </fieldset>
 
         <FormErrorLine message={bfdLoadError} />
         <FormErrorLine message={error} />

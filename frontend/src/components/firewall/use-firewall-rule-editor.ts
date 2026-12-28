@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { caughtMessage } from "@/lib/api-error";
+import { usePickLists } from "@/hooks/usePickLists";
 import {
   firewallService,
   offeredRuleNodes,
@@ -11,14 +12,12 @@ import {
   type FirewallRule,
   type RuleNodes,
 } from "@/lib/api/firewall-family";
-import { flowtablesService } from "@/lib/api/firewall-flowtables";
-import { firewallGroupsService } from "@/lib/api/firewall-groups";
 import { allFirewallGroups } from "@/lib/api/firewall-groups-save-ops";
 import { chainKey, nextRuleNumber, ruleNumberProblem, ruleProblem } from "@/lib/api/firewall-rule-save-ops";
-import { vrfService } from "@/lib/api/vrf";
-import { isRefused } from "@/lib/refused-reads";
 import { tabOfNode, withPendingChips, type RuleTab } from "./firewall-rule-form";
 import { useRuleMessages, type RuleFormLists } from "./FirewallRuleForm";
+
+const PICKS = ["firewallGroups", "flowtables", "vrfs"] as const;
 
 interface RuleEditorOptions {
   /** Null until a zone pair names one. */
@@ -43,29 +42,14 @@ export function useFirewallRuleEditor({ chain, capabilities, rules, existing, cl
   const [typedNumber, setTypedNumber] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [listsError, setListsError] = useState<string | null>(null);
-  const [lists, setLists] = useState<Omit<RuleFormLists, "chains">>({ groups: [], flowtables: [], vrfs: [] });
 
   const { family } = capabilities;
-  useEffect(() => {
-    let current = true;
-    const read = async <T,>(request: Promise<T>, pick: (result: T) => Partial<typeof lists>) => {
-      try {
-        const part = pick(await request);
-        if (current) setLists((loaded) => ({ ...loaded, ...part }));
-      } catch (err) {
-        // A list this user may not read keeps only the values the rule holds.
-        if (current && !isRefused(err)) setListsError(caughtMessage(err, t("dialog.listsFailed")));
-      }
-    };
-    void read(firewallGroupsService.getConfig(), (config) => ({ groups: allFirewallGroups(config) }));
-    void read(flowtablesService.getConfig(), (config) => ({ flowtables: config.flowtables.map(({ name }) => name) }));
-    void read(vrfService.getConfig(), (config) => ({ vrfs: config.instances.map(({ name }) => name) }));
-    return () => {
-      current = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per opening; a language switch re-renders the page
-  }, []);
+  const { lists: picks, error: listsError } = usePickLists(PICKS);
+  const lists: Omit<RuleFormLists, "chains"> = {
+    groups: picks.firewallGroups ? allFirewallGroups(picks.firewallGroups) : [],
+    flowtables: picks.flowtables,
+    vrfs: picks.vrfs.map(({ name }) => name),
+  };
 
   const offered = chain ? offeredRuleNodes(capabilities, chain) : [];
   const actions = chain ? (capabilities.actions[chainKey(chain.name, chain.isCustom)] ?? []) : [];

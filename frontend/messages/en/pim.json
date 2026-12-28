@@ -47,10 +47,6 @@
     "colAddress": "Address",
     "colGroups": "Groups"
   },
-  "errors": {
-    "loadPrefixListsFailed": "Failed to load prefix lists",
-    "loadBfdProfilesFailed": "Failed to load BFD profiles"
-  },
   "deleteModal": {
     "interface": {
       "title": "Remove Interface",

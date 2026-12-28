@@ -19,12 +19,14 @@ import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Textarea } from "@/components/ui/textarea";
 import { Repeat, Loader2 } from "lucide-react";
 import { loopbackService, type LoopbackInterface, type LoopbackCapabilities } from "@/lib/api/loopback";
-import { showService, type InterfaceName } from "@/lib/api/show";
 import { InterfaceSelect } from "@/components/ui/interface-select";
-import { answeredMessage, caughtMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
+import { usePickLists } from "@/hooks/usePickLists";
 import { DESCRIPTION_MAX } from "@/lib/api/vti-save-ops";
 import { textList, textOrNull } from "@/lib/save-ops";
 import { utf8Length } from "@/lib/validators/utf8-length";
+
+const PICKS = ["interfaces"] as const;
 
 interface LoopbackModalProps {
   open: boolean;
@@ -43,7 +45,6 @@ export function LoopbackModal({
 }: LoopbackModalProps) {
   const t = useTranslations("loopback");
   const tc = useTranslations("common");
-  const ti = useTranslations("interfaces");
   const te = useTranslations("ethernet");
   const isEdit = !!existing;
   const [description, setDescription] = useState("");
@@ -53,9 +54,7 @@ export function LoopbackModal({
   const [mirrorEgress, setMirrorEgress] = useState("");
   const [redirect, setRedirect] = useState("");
 
-  const [availableInterfaces, setAvailableInterfaces] = useState<InterfaceName[]>([]);
   /** The interface list did not load: the pickers offer nothing, and the dialog says why. */
-  const [listError, setListError] = useState<string | null>(null);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -70,6 +69,8 @@ export function LoopbackModal({
     setError(null);
   };
 
+  const { lists: { interfaces: availableInterfaces }, error: listError } = usePickLists(PICKS, open);
+
   const populateForm = (interfaceData: LoopbackInterface) => {
     setDescription(interfaceData.description ?? "");
     setAddresses(interfaceData.addresses.join("\n"));
@@ -82,26 +83,11 @@ export function LoopbackModal({
 
   useEffect(() => {
     if (!open) return;
-    let active = true;
-    showService.getAllInterfaces().then(
-      (res) => {
-        if (!active) return;
-        setAvailableInterfaces(res.interfaces);
-        setListError(null);
-      },
-      (err) => {
-        if (active) setListError(answeredMessage(err, ti("page.failedToLoadInterfaces")));
-      },
-    );
     if (existing) {
       populateForm(existing);
     } else {
       resetForm();
     }
-    return () => {
-      active = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the message is resolved once, when the load fails
   }, [open, existing]);
 
   const handleOpenChange = (next: boolean) => {

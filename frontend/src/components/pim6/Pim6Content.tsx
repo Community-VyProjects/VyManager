@@ -37,14 +37,14 @@ import {
   type Pim6InterfaceDraft,
   type Pim6Problem,
 } from "@/lib/api/pim6-save-ops";
-import { prefixListService } from "@/lib/api/prefix-list";
 import { Pim6InterfaceModal } from "./Pim6InterfaceModal";
 import { Pim6RpAddressModal } from "./Pim6RpAddressModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { text } from "@/lib/save-ops";
 import { caughtMessage } from "@/lib/api-error";
-import { isRefused } from "@/lib/refused-reads";
+import { emptyPickLists, readPickLists } from "@/lib/pick-lists";
+import { usePickListText } from "@/hooks/usePickLists";
 
 type Pim6DeleteKind = "interface" | "rpAddress" | "pim6";
 
@@ -65,6 +65,9 @@ const DELETE_ACTIONS: Record<Pim6DeleteKind, (name: string, config: Pim6Config) 
 // Main Component
 // ============================================================================
 
+/** The lists the pickers of this screen take from other features. */
+const PICKS = ["prefixLists"] as const;
+
 export function Pim6Content() {
   const t = useTranslations("pim6");
   const tc = useTranslations("common");
@@ -78,10 +81,11 @@ export function Pim6Content() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Picker lists that failed to load (a 403 stays silent: the user may not read that feature).
+  const pickListText = usePickListText();
+  const [lists, setLists] = useState(() => emptyPickLists(PICKS));
   const [listErrors, setListErrors] = useState<string[]>([]);
   const [activeTab, setActiveTab] = useState("general");
 
-  const [prefixListNames, setPrefixListNames] = useState<string[]>([]);
 
   // Interface search
   const [ifaceSearch, setIfaceSearch] = useState("");
@@ -117,21 +121,13 @@ export function Pim6Content() {
       pim6Service.getConfig(refresh),
       pim6Service.getCapabilities(),
     ]);
-    // Picker names come from a feature with its own permission. A 403
-    // leaves the picker empty without a message; any other failure says so.
-    const failed: string[] = [];
-    const prefixLists = await prefixListService.getConfig()
-      .then((c) => c.ipv6_lists.map((pl) => pl.name))
-      .catch((err: unknown) => {
-        if (!isRefused(err)) failed.push(t("errors.loadPrefixListsFailed"));
-        return [] as string[];
-      });
+    const picks = await readPickLists(PICKS, pickListText);
     setConfig(configData);
     setCapabilities(capsData);
-    setPrefixListNames(prefixLists);
-    setListErrors(failed);
+    setLists(picks.lists);
+    setListErrors(picks.errors);
     setError(null);
-  }, [t]);
+  }, [pickListText]);
 
   useEffect(() => {
     fetchData(false)
@@ -791,7 +787,7 @@ export function Pim6Content() {
         onSubmit={submitRp}
         existingRp={editingRp}
         configuredRps={config?.rp?.addresses ?? []}
-        prefixListNames={prefixListNames}
+        prefixListNames={lists.prefixLists.ipv6}
       />
 
       <PageConfirmDialog

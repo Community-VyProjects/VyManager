@@ -13,10 +13,7 @@
     "addNeighborFailed": "Failed to add neighbor",
     "addRouteFailed": "Failed to add route",
     "addPassiveIfaceFailed": "Failed to add passive interface",
-    "saveFiltersFailed": "Failed to save filters",
-    "loadRouteMapsFailed": "Failed to load route maps",
-    "loadAccessListsFailed": "Failed to load access lists",
-    "loadPrefixListsFailed": "Failed to load prefix lists"
+    "saveFiltersFailed": "Failed to save filters"
   },
   "stats": {
     "version": "Version",

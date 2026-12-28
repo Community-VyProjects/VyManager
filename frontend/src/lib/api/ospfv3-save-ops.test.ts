@@ -601,7 +601,7 @@ describe("screens", () => {
     assert.doesNotMatch(modal, /id="ospfv3-iface-(area|bfd-profile)"[^>]*onChange=/);
     const page = read("Ospfv3Content.tsx");
     assert.match(page, /configuredInterfaces=\{\(config\?\.interfaces \?\? \[\]\)\.map\(\(i\) => i\.name\)\}/);
-    assert.match(page, /bfdProfileNames=\{bfdProfileNames\}/);
+    assert.match(page, /bfdProfileNames=\{lists\.bfdProfiles\}/);
   });
 
   it("dialogs cannot close mid-save and scroll inside an 85vh frame", () => {
@@ -621,17 +621,15 @@ describe("screens", () => {
 
   it("reports a failed picker list load unless it is a 403", () => {
     const page = read("Ospfv3Content.tsx");
-    assert.match(page, /if \(!isRefused\(err\)\) failed\.push\(message\);/);
-    for (const key of ["loadRouteMapsFailed", "loadAccessListsFailed", "loadBfdProfilesFailed"]) {
-      assert.match(page, new RegExp(`t\\("page\\.${key}"\\)`), key);
-    }
+    assert.match(page, /const PICKS = \["routeMaps", "accessLists", "bfdProfiles"\] as const;/);
+    assert.match(page, /readPickLists\(PICKS, pickListText\)/);
     assert.doesNotMatch(page, /\.catch\(\(\) => \[\]\)/);
   });
 
   it("disables the child controls while Enabled is unchecked", () => {
     const page = read("Ospfv3Content.tsx");
-    assert.equal(page.match(/disabled=\{!diEditing \|\| !diEnabled\}/g)?.length, 4);
-    assert.equal(page.match(/disabled=\{!advancedEditing \|\| !grEnabled\}/g)?.length, 5);
+    assert.equal(page.match(/disabled=\{diLocked \|\| !diEnabled\}/g)?.length, 4);
+    assert.equal(page.match(/disabled=\{advancedLocked \|\| !grEnabled\}/g)?.length, 5);
     assert.match(page, /area\.configured !== false && \(/);
   });
 });

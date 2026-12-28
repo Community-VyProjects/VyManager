@@ -132,5 +132,24 @@
     "renumbered": "{count} 条规则将被重新编号",
     "save": "保存顺序",
     "saving": "正在保存顺序..."
+  },
+  "pickLists": {
+    "routeMaps": "加载路由映射失败",
+    "accessLists": "加载访问列表失败",
+    "prefixLists": "加载前缀列表失败",
+    "asPathLists": "加载 AS 路径列表失败",
+    "communityLists": "加载团体列表失败",
+    "extcommunityLists": "加载扩展团体列表失败",
+    "largeCommunityLists": "加载大型团体列表失败",
+    "bfdProfiles": "加载 BFD 配置文件失败",
+    "routingTables": "加载路由表失败",
+    "vrfs": "加载 VRF 失败",
+    "bgpPeers": "加载 BGP 邻居和对等体组失败",
+    "vrfBgpPeers": "加载 VRF BGP 邻居和对等体组失败",
+    "interfaces": "加载接口失败",
+    "pki": "加载 PKI 证书和密钥失败",
+    "ipsecGroups": "加载 IPsec IKE 和 ESP 组失败",
+    "firewallGroups": "加载防火墙组失败",
+    "flowtables": "加载流表失败"
   }
 }

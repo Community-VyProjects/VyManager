@@ -9,7 +9,6 @@
  * EAPoL fields. Strings come from the `ethernet` catalog.
  */
 
-import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -23,9 +22,8 @@ import { NamedListSelect } from "@/components/ui/named-list-select";
 import { NumberField } from "@/components/ui/number-field";
 import { Plus, Trash2, X } from "lucide-react";
 import type { NumberRange } from "@/lib/validators/number-range";
-import { pkiService, type PKIConfigResponse } from "@/lib/api/pki";
-import { answeredMessage } from "@/lib/api-error";
-import { isRefused } from "@/lib/refused-reads";
+import { CaCheckboxList } from "@/components/pki/CaCheckboxList";
+import type { PkiNames } from "@/lib/pick-lists";
 import {
   newPdRow,
   type EapolForm,
@@ -764,46 +762,6 @@ export function MirrorFields({
 // EAPoL
 // ============================================================================
 
-/** The PKI objects the EAPoL picks offer, and the error of a failed read. */
-export interface EapolPki {
-  /** Certificates without a password-protected key. */
-  certificates: string[];
-  cas: string[];
-  error: string | null;
-}
-
-/**
- * The PKI certificates and CAs, read while `enabled` (the dialog is open and
- * the device has EAPoL); a refused read (403) leaves them empty without an
- * error.
- */
-export function useEapolPki(enabled: boolean): EapolPki {
-  const tPki = useTranslations("pki");
-  const [pki, setPki] = useState<PKIConfigResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    if (!enabled) return;
-    let cancelled = false;
-    pkiService
-      .getConfig()
-      .then((config) => {
-        if (!cancelled) setPki(config);
-      })
-      .catch((err) => {
-        if (cancelled || isRefused(err)) return;
-        setError(answeredMessage(err, tPki("page.failedToLoad")));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [enabled, tPki]);
-  return {
-    certificates: (pki?.certificates ?? []).filter((c) => !c.password_protected).map((c) => c.name),
-    cas: (pki?.ca ?? []).map((c) => c.name),
-    error,
-  };
-}
-
 /** The EAPoL certificate, CA certificates and passphrase (masked when stored). */
 export function EapolFields({
   idPrefix,
@@ -815,12 +773,10 @@ export function EapolFields({
   idPrefix: string;
   eapol: EapolForm;
   onChange: (eapol: EapolForm) => void;
-  pki: EapolPki;
+  pki: PkiNames;
   disabled: boolean;
 }) {
   const t = useTranslations("ethernet");
-  // A loaded CA the PKI list lacks stays listed, so the edit does not drop it.
-  const caNames = [...new Set([...pki.cas, ...eapol.ca_certificate])];
   return (
     <div className="space-y-4">
       <div className="space-y-2">
@@ -828,39 +784,19 @@ export function EapolFields({
         <NamedListSelect
           id={`${idPrefix}-eapol-certificate`}
           value={eapol.certificate}
-          names={pki.certificates}
+          names={pki.unlockedCertificates}
           onValueChange={(certificate) => onChange({ ...eapol, certificate })}
           disabled={disabled}
         />
       </div>
-      <div className="space-y-2">
-        <p id={`${idPrefix}-eapol-ca-label`} className="text-sm font-medium">
-          {t("modal.eapolCaCertificates")}
-        </p>
-        {caNames.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{t("modal.noCas")}</p>
-        ) : (
-          <div role="group" aria-labelledby={`${idPrefix}-eapol-ca-label`} className="grid grid-cols-2 gap-2 rounded-md border p-3">
-            {caNames.map((name) => (
-              <label key={name} className="flex items-center gap-2 text-sm">
-                <Checkbox
-                  checked={eapol.ca_certificate.includes(name)}
-                  onCheckedChange={(v) =>
-                    onChange({
-                      ...eapol,
-                      ca_certificate: v
-                        ? [...eapol.ca_certificate, name]
-                        : eapol.ca_certificate.filter((x) => x !== name),
-                    })
-                  }
-                  disabled={disabled}
-                />
-                <span className="font-mono">{name}</span>
-              </label>
-            ))}
-          </div>
-        )}
-      </div>
+      <CaCheckboxList
+        id={`${idPrefix}-eapol-ca`}
+        label={t("modal.eapolCaCertificates")}
+        values={eapol.ca_certificate}
+        onChange={(ca_certificate) => onChange({ ...eapol, ca_certificate })}
+        pki={pki}
+        disabled={disabled}
+      />
       <div className="space-y-2">
         <Label htmlFor={`${idPrefix}-eapol-passphrase`}>{t("modal.passphrase")}</Label>
         <SecretInput

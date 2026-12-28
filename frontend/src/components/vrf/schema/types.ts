@@ -30,6 +30,8 @@ export interface FieldSpec {
   interface?: boolean;
   /** The value of a `text` field names a client class of the same DHCP server: it renders a picker. */
   clientClass?: boolean;
+  /** The value of a `text` field names a PKI object of this list: it renders a picker. */
+  pki?: "cas" | "certificates";
 }
 
 export interface SectionSpec {

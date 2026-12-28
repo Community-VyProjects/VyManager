@@ -29,8 +29,8 @@ import {
   type SstpcCreateConfig,
   type SstpcInterface,
 } from "@/lib/api/sstpc";
-import { pkiService, type PKIConfigResponse } from "@/lib/api/pki";
-import { answeredMessage, caughtMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
+import { usePickLists } from "@/hooks/usePickLists";
 import { DESCRIPTION_MAX } from "@/lib/api/vti-save-ops";
 import { utf8Length } from "@/lib/validators/utf8-length";
 import { NamedListSelect } from "@/components/ui/named-list-select";
@@ -40,6 +40,8 @@ import {
   sstpcWriteKind,
 } from "./sstpc-modal-mode";
 import { secretMaskProblem, text } from "@/lib/save-ops";
+
+const PICKS = ["pki"] as const;
 
 interface SstpcModalProps {
   open: boolean;
@@ -67,7 +69,6 @@ export function SstpcModal({
 }: SstpcModalProps) {
   const t = useTranslations("sstpc");
   const tc = useTranslations("common");
-  const tp = useTranslations("pki");
   const te = useTranslations("ethernet");
   const isEdit = sstpcModalIsEdit(existing);
   // Basic
@@ -82,8 +83,7 @@ export function SstpcModal({
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [sslCaCertificate, setSslCaCertificate] = useState("");
-  const [pki, setPki] = useState<PKIConfigResponse | null>(null);
-  const [pkiError, setPkiError] = useState<string | null>(null);
+  const { lists: { pki }, error: pkiError } = usePickLists(PICKS, open);
 
   // Routing & Network
   const [defaultRouteDistance, setDefaultRouteDistance] = useState("");
@@ -139,21 +139,6 @@ export function SstpcModal({
     } else {
       resetForm();
     }
-    let active = true;
-    pkiService.getConfig().then(
-      (config) => {
-        if (!active) return;
-        setPki(config);
-        setPkiError(null);
-      },
-      (err) => {
-        if (active) setPkiError(answeredMessage(err, tp("page.failedToLoad")));
-      },
-    );
-    return () => {
-      active = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the message is resolved once, when the load fails
   }, [open, existing]);
 
   const typedNumbers = { port, default_route_distance: defaultRouteDistance, mtu };
@@ -388,7 +373,7 @@ export function SstpcModal({
                 <NamedListSelect
                   id="sstpc-sslCa"
                   value={sslCaCertificate}
-                  names={pki?.ca.map((c) => c.name) ?? []}
+                  names={pki.cas}
                   onValueChange={setSslCaCertificate}
                   disabled={loading}
                 />

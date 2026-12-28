@@ -56,11 +56,9 @@ import {
   type RipNgListKind,
   type RipNgSettingsProblem,
 } from "@/lib/api/ripng-save-ops";
-import { routeMapService } from "@/lib/api/route-map";
-import { accessListService } from "@/lib/api/access-list";
-import { prefixListService } from "@/lib/api/prefix-list";
-import { isRefused } from "@/lib/refused-reads";
 import { answeredMessage, caughtMessage } from "@/lib/api-error";
+import { emptyPickLists, readPickLists } from "@/lib/pick-lists";
+import { usePickListText } from "@/hooks/usePickLists";
 import { RipngInterfaceModal } from "./RipngInterfaceModal";
 import { RipngRedistributeModal } from "./RipngRedistributeModal";
 import { RipngDistributeListInterfaceModal } from "./RipngDistributeListInterfaceModal";
@@ -93,6 +91,9 @@ const DELETE_ACTIONS: Record<RipNgDeleteKind, (name: string) => Promise<unknown>
   ripng: () => ripNgService.deleteRipng(),
 };
 
+/** The lists the pickers of this screen take from other features. */
+const PICKS = ["routeMaps", "accessLists", "prefixLists"] as const;
+
 export function RipngContent() {
   const t = useTranslations("ripng");
   const tc = useTranslations("common");
@@ -106,12 +107,11 @@ export function RipngContent() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Picker lists that failed to load (a 403 stays silent: the user may not read that feature).
+  const pickListText = usePickListText();
+  const [lists, setLists] = useState(() => emptyPickLists(PICKS));
   const [listErrors, setListErrors] = useState<string[]>([]);
   const [activeTab, setActiveTab] = useState("overview");
 
-  const [routeMapNames, setRouteMapNames] = useState<string[]>([]);
-  const [accessListNames, setAccessListNames] = useState<string[]>([]);
-  const [prefixListNames, setPrefixListNames] = useState<string[]>([]);
 
   // ============================================================
   // Overview / Timers editing
@@ -167,29 +167,17 @@ export function RipngContent() {
   // ============================================================
 
   const fetchData = useCallback(async (refresh: boolean) => {
-    // Picker names come from features with their own permissions. A 403
-    // leaves the picker empty without a message; any other failure says so.
-    const failed: string[] = [];
-    const names = (load: Promise<string[]>, message: string) =>
-      load.catch((err: unknown) => {
-        if (!isRefused(err)) failed.push(message);
-        return [] as string[];
-      });
-    const [configData, capData, routeMaps, accessLists, prefixLists] = await Promise.all([
+    const [configData, capData, picks] = await Promise.all([
       ripNgService.getConfig(refresh),
       ripNgService.getCapabilities(),
-      names(routeMapService.getConfig().then((c) => c.route_maps.map((rm) => rm.name)), t("errors.loadRouteMapsFailed")),
-      names(accessListService.getConfig().then((c) => c.ipv6_lists.map((al) => al.number)), t("errors.loadAccessListsFailed")),
-      names(prefixListService.getConfig().then((c) => c.ipv6_lists.map((pl) => pl.name)), t("errors.loadPrefixListsFailed")),
+      readPickLists(PICKS, pickListText),
     ]);
     setConfig(configData);
     setCapabilities(capData);
-    setRouteMapNames(routeMaps);
-    setAccessListNames(accessLists);
-    setPrefixListNames(prefixLists);
-    setListErrors(failed);
+    setLists(picks.lists);
+    setListErrors(picks.errors);
     setError(null);
-  }, [t]);
+  }, [pickListText]);
 
   useEffect(() => {
     fetchData(false)
@@ -730,7 +718,7 @@ export function RipngContent() {
                         <NamedListSelect
                           id="ripng-route-map"
                           value={overviewEditing ? ovRouteMap : (config?.route_map ?? "")}
-                          names={routeMapNames}
+                          names={lists.routeMaps}
                           disabled={!overviewEditing || overviewSaving}
                           onValueChange={setOvRouteMap}
                         />
@@ -1037,7 +1025,7 @@ export function RipngContent() {
                               : field === "prefix_list_in" ? t("filters.prefixListIn")
                               : t("filters.prefixListOut");
                             const isAcl = field.startsWith("access");
-                            const names = isAcl ? accessListNames : prefixListNames;
+                            const names = isAcl ? lists.accessLists.ipv6 : lists.prefixLists.ipv6;
                             const currentVal = dlGlobalEditing
                               ? (dlGlobalDraft[field] ?? "")
                               : (config?.distribute_list.global_filters[field] ?? "");
@@ -1151,7 +1139,7 @@ export function RipngContent() {
         onOpenChange={setRedistModalOpen}
         existingEntry={editingRedist}
         existingProtocols={config?.redistribute.map((r) => r.protocol) ?? []}
-        routeMapNames={routeMapNames}
+        routeMapNames={lists.routeMaps}
         protocols={capabilities?.features.redistribute.protocols || []}
         capabilities={capabilities}
         onSubmit={submitRedist}
@@ -1163,8 +1151,8 @@ export function RipngContent() {
         onOpenChange={setDlIfaceModalOpen}
         existingEntry={editingDlIface}
         existingInterfaces={config?.distribute_list.interface_filters.map((f) => f.interface) ?? []}
-        accessListNames={accessListNames}
-        prefixListNames={prefixListNames}
+        accessListNames={lists.accessLists.ipv6}
+        prefixListNames={lists.prefixLists.ipv6}
         onSubmit={submitDlIface}
       />
 

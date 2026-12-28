@@ -36,13 +36,11 @@ import {
   type MplsLdpNeighbor,
 } from "@/lib/api/mpls";
 import { FAMILY_LABELS, MPLS_FAMILIES, mplsLdpInterfaceDeleteProblem } from "@/lib/api/mpls-save-ops";
-import { accessListService } from "@/lib/api/access-list";
 import { inRange } from "@/lib/validators/number-range";
 import { caughtMessage } from "@/lib/api-error";
-import { isRefused } from "@/lib/refused-reads";
+import { usePickLists } from "@/hooks/usePickLists";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { showService, type InterfaceName } from "@/lib/api/show";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { MplsInterfaceModal } from "./MplsInterfaceModal";
@@ -53,6 +51,9 @@ import { MplsLdpNeighborModal } from "./MplsLdpNeighborModal";
 import { MplsLdpSetupModal } from "./MplsLdpSetupModal";
 import { MplsLdpTargetedModal } from "./MplsLdpTargetedModal";
 import { MplsParametersCard } from "./MplsParametersCard";
+
+const INTERFACE_PICKS = ["interfaces"] as const;
+const ACCESS_LIST_PICKS = ["accessLists"] as const;
 
 type Tab = "overview" | "ldp-interfaces" | "neighbors" | "ldp-general" | "filters" | "targeted";
 
@@ -84,14 +85,9 @@ export function MplsContent() {
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<Tab>("overview");
 
-  const [interfaces, setInterfaces] = useState<InterfaceName[]>([]);
-  const [interfacesLoading, setInterfacesLoading] = useState(true);
-  const [interfacesError, setInterfacesError] = useState<string | null>(null);
 
-  // Access-list names for the filter pickers, loaded once. A 403 stays silent
-  // (the role may not read policy); any other failure is shown.
-  const [accessListNames, setAccessListNames] = useState<MplsAccessListNames>({ ipv4: [], ipv6: [] });
-  const [accessListsError, setAccessListsError] = useState<string | null>(null);
+  const { lists: { interfaces }, loading: interfacesLoading, error: interfacesError } = usePickLists(INTERFACE_PICKS);
+  const { lists: { accessLists: accessListNames }, error: accessListsError } = usePickLists(ACCESS_LIST_PICKS);
 
   const [modal, setModal] = useState<ModalState>({ kind: "none" });
   const [modalOpen, setModalOpen] = useState(false);
@@ -124,46 +120,6 @@ export function MplsContent() {
   useEffect(() => {
     void loadData(false);
   }, [loadData]);
-
-  useEffect(() => {
-    let active = true;
-    showService
-      .getAllInterfaces()
-      .then((res) => {
-        if (!active) return;
-        setInterfaces([...res.interfaces].sort((a, b) => a.name.localeCompare(b.name)));
-        setInterfacesError(null);
-      })
-      .catch((err) => {
-        if (active) setInterfacesError(caughtMessage(err, t("errors.loadInterfaces")));
-      })
-      .finally(() => {
-        if (active) setInterfacesLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [t]);
-
-  useEffect(() => {
-    let active = true;
-    accessListService
-      .getConfig()
-      .then((res) => {
-        if (!active) return;
-        setAccessListNames({
-          ipv4: res.ipv4_lists.map((list) => list.number),
-          ipv6: res.ipv6_lists.map((list) => list.number),
-        });
-        setAccessListsError(null);
-      })
-      .catch((err) => {
-        if (active && !isRefused(err)) setAccessListsError(caughtMessage(err, t("errors.loadAccessLists")));
-      });
-    return () => {
-      active = false;
-    };
-  }, [t]);
 
   const reload = () => {
     setRefreshing(true);

@@ -22,9 +22,9 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { sshService, type SSHConfig, type SSHCapabilities } from "@/lib/api/ssh";
 import { sshRanges, type SSHRanges } from "@/lib/api/ssh-save-ops";
-import { pkiService } from "@/lib/api/pki";
 import { caughtMessage } from "@/lib/api-error";
-import { isRefused } from "@/lib/refused-reads";
+import { readPickLists } from "@/lib/pick-lists";
+import { usePickListText } from "@/hooks/usePickLists";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { SSHConnectionModal } from "./SSHConnectionModal";
@@ -53,6 +53,7 @@ export function SSHContent() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [openModal, setOpenModal] = useState<ModalKey>(null);
+  const pickListText = usePickListText();
   const [openSSHKeyNames, setOpenSSHKeyNames] = useState<string[]>([]);
 
   // The action stays set after close so the dialog text does not change while it animates out.
@@ -103,16 +104,9 @@ export function SSHContent() {
   /** The authentication dialog picks `trusted-user-ca` from the `pki openssh` names. */
   const openAuthentication = async () => {
     if (capabilities?.features.trusted_user_ca) {
-      try {
-        const pki = await pkiService.getConfig();
-        setOpenSSHKeyNames(pki.openssh.map((key) => key.name));
-      } catch (err) {
-        setOpenSSHKeyNames([]);
-        // A 403 stays silent: the user may not read PKI.
-        if (!isRefused(err)) {
-          setError(caughtMessage(err, t("content.loadKeysFailed")));
-        }
-      }
+      const { lists, errors } = await readPickLists(["pki"], pickListText);
+      setOpenSSHKeyNames(lists.pki.openssh);
+      if (errors.length > 0) setError(errors.join("\n"));
     }
     setOpenModal("authentication");
   };

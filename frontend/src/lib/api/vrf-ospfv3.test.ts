@@ -276,7 +276,8 @@ describe("OSPFv3 screen as the VRF tab", () => {
   });
 
   it("shows a failed pick-list load and keeps a 403 silent", () => {
-    assert.match(content, /if \(!isRefused\(err\)\) /);
+    assert.match(content, /const PICKS = \["routeMaps", "accessLists", "bfdProfiles"\] as const;/);
+    assert.match(content, /readPickLists\(PICKS, pickListText\)/);
   });
 
   it("names the area and interface search inputs", () => {

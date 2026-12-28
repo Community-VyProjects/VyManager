@@ -53,6 +53,7 @@ export function ValueChecks({
   selected,
   onChange,
   disabled,
+  emptyText,
 }: {
   id: string;
   label: string;
@@ -60,6 +61,8 @@ export function ValueChecks({
   selected: string[];
   onChange: (selected: string[]) => void;
   disabled?: boolean;
+  /** Shown when there is nothing to tick. */
+  emptyText?: string;
 }) {
   // A stored value missing from the served list stays visible so it can be removed.
   const options = [...values, ...selected.filter((v) => !values.includes(v))];
@@ -68,6 +71,7 @@ export function ValueChecks({
       <p id={`${id}-label`} className="text-sm font-medium leading-none">
         {label}
       </p>
+      {options.length === 0 && emptyText && <p className="text-xs text-muted-foreground">{emptyText}</p>}
       <div className="flex flex-wrap gap-x-6 gap-y-2">
         {options.map((value) => (
           <div key={value} className="flex items-center gap-2">

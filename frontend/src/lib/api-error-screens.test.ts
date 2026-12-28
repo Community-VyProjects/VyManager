@@ -234,21 +234,20 @@ describe("the scans", () => {
 
 describe("the shared pickers", () => {
   it("show a failed load of their own list as an error, with the backend's text or the translated one", () => {
-    for (const [path, key] of [
-      ["src/components/ui/interface-select.tsx", "interfaceSelect"],
-      ["src/components/ui/vrf-select.tsx", "vrfSelect"],
+    for (const [path, key, kind] of [
+      ["src/components/ui/interface-select.tsx", "interfaceSelect", "interfaces"],
+      ["src/components/ui/vrf-select.tsx", "vrfSelect", "vrfs"],
     ]) {
       const source = read(path);
-      // A user who may not read the list gets an empty picker, no error.
-      assert.match(source, /setLoadError\(isRefused\(err\) \? null : answeredMessage\(err, ""\)\);/, path);
+      assert.match(source, /const \{ lists, loading, error: loadError \} = usePickLists\(PICKS, !provided\);/, path);
       assert.match(source, /const loadFailed = !provided && loadError !== null;/, path);
-      assert.match(source, new RegExp(`\\? t\\("${key}\\.loading"\\)\\n\\s*: loadFailed\\n\\s*\\? t\\("${key}\\.loadFailed"\\)`), path);
-      assert.match(source, new RegExp(`\\{loadFailed && \\(\\n\\s*<div [^>]*>\\{loadError \\|\\| t\\("${key}\\.loadFailed"\\)\\}</div>`), path);
+      assert.match(source, new RegExp(`\\? t\\("${key}\\.loading"\\)\\n\\s*: loadFailed\\n\\s*\\? pickListText\\("${kind}"\\)`), path);
+      assert.match(source, /\{loadFailed && \(\n\s*<div [^>]*>\{loadError\}<\/div>/, path);
       assert.match(source, /&& !loadFailed \? \(/, path);
     }
   });
 
-  /** Who reads the interface list besides the picker, and why the picker's own load does not do. */
+  /** Who takes the interface list besides the picker, and why the picker's own load does not do. */
   const OWN_LIST: Record<string, string> = {
     "src/components/interfaces/BondingModal.tsx": "the member checks are drawn from it",
     "src/components/interfaces/BridgeModal.tsx": "the member rows are drawn from it",
@@ -257,13 +256,11 @@ describe("the shared pickers", () => {
     "src/components/mpls/MplsContent.tsx": "three dialogs share one read",
     "src/components/service/suricata/SuricataContent.tsx": "two dialogs share one read",
     "src/components/ui/interface-select.tsx": "the picker itself",
-    "src/lib/api/show.ts": "the client",
-    "src/lib/search/indexers/network-indexer.ts": "the search index",
   };
 
   it("load the interface list themselves in every form with one picker", () => {
-    const readers = sources.filter((path) => read(path).includes("getAllInterfaces("));
-    assert.deepEqual(readers, Object.keys(OWN_LIST).sort());
+    const takers = sources.filter((path) => /PICKS = \[[^\]]*"interfaces"|PickLists\(\["interfaces"/.test(read(path)));
+    assert.deepEqual(takers, Object.keys(OWN_LIST).sort());
   });
 
   it("leave out what is configured already", () => {

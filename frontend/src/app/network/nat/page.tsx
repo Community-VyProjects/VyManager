@@ -46,10 +46,11 @@ import {
   type ReorderNATType,
 } from "@/lib/api/nat-reorder";
 import { NAT_FIRST_RULE, NAT_RANGES, nextNATRuleNumber } from "@/lib/api/nat-save-ops";
-import { firewallGroupsService } from "@/lib/api/firewall-groups";
 import type { GroupsConfigResponse } from "@/lib/api/types/firewall-groups";
 import { cn } from "@/lib/utils";
 import { answeredMessage, caughtMessage } from "@/lib/api-error";
+import { readPickLists } from "@/lib/pick-lists";
+import { usePickListText } from "@/hooks/usePickLists";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
@@ -124,6 +125,7 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
 
   // Page confirm (rule delete): the subject stays after close so the text does not change while it animates out.
   const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
+  const pickListText = usePickListText();
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   // Drag and drop sensors - require 8px movement before drag starts to prevent accidental drags
@@ -145,13 +147,10 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
       (err) => setCapabilitiesError(answeredMessage(err, t("page.capabilitiesLoadFailed"))),
     );
     const groupsLoad = canReadGroups
-      ? firewallGroupsService.getConfig().then(
-          (groups) => {
-            setGroupsConfig(groups);
-            setGroupsError(null);
-          },
-          (err) => setGroupsError(answeredMessage(err, t("page.groupsLoadFailed"))),
-        )
+      ? readPickLists(["firewallGroups"], pickListText).then(({ lists, errors }) => {
+          setGroupsConfig(lists.firewallGroups);
+          setGroupsError(errors.join("\n") || null);
+        })
       : Promise.resolve();
     try {
       const data = await natService.getConfig(refresh);
@@ -165,7 +164,7 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
       await Promise.all([capabilitiesLoad, groupsLoad]);
       setLoading(false);
     }
-  }, [t, canReadGroups]);
+  }, [t, canReadGroups, pickListText]);
 
   /** Reload after a change or on Refresh; the page stays mounted behind the spinner. */
   const reload = () => {

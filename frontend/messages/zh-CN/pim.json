@@ -47,10 +47,6 @@
     "colAddress": "地址",
     "colGroups": "组"
   },
-  "errors": {
-    "loadPrefixListsFailed": "加载前缀列表失败",
-    "loadBfdProfilesFailed": "加载 BFD 配置文件失败"
-  },
   "deleteModal": {
     "interface": {
       "title": "移除接口",

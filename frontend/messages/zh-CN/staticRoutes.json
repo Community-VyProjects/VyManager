@@ -122,7 +122,6 @@
     "multiHopSource": "多跳源地址",
     "multiHopSourceProfile": "源 BFD 配置文件",
     "multiHopSources": "多跳源",
-    "loadBfdProfilesFailed": "加载 BFD 配置文件失败",
     "addSource": "添加源"
   },
   "deleteModal": {
@@ -137,8 +136,7 @@
     "title": "静态路由映射",
     "description": "应用于安装到内核的静态路由的路由映射",
     "label": "路由映射",
-    "saveFailed": "保存路由映射失败",
-    "loadRouteMapsFailed": "加载路由映射失败"
+    "saveFailed": "保存路由映射失败"
   },
   "family": {
     "ipv4": "IPv4",

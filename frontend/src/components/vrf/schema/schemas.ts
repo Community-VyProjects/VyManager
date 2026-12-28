@@ -23,8 +23,8 @@ export const DHCP_SCHEMA: SectionSpec[] = [
       { op: "vrf_dhcp_ha_name", label: "Name", type: "text", path: ["high-availability", "name"] },
       { op: "vrf_dhcp_ha_remote", label: "Remote", type: "text", path: ["high-availability", "remote"] },
       { op: "vrf_dhcp_ha_source_address", label: "Source address", type: "text", path: ["high-availability", "source-address"] },
-      { op: "vrf_dhcp_ha_ca_certificate", label: "CA certificate", type: "text", path: ["high-availability", "ca-certificate"] },
-      { op: "vrf_dhcp_ha_certificate", label: "Certificate", type: "text", path: ["high-availability", "certificate"] },
+      { op: "vrf_dhcp_ha_ca_certificate", label: "CA certificate", type: "text", path: ["high-availability", "ca-certificate"], pki: "cas" },
+      { op: "vrf_dhcp_ha_certificate", label: "Certificate", type: "text", path: ["high-availability", "certificate"], pki: "certificates" },
     ],
   },
   {

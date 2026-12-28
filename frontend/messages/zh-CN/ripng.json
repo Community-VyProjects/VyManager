@@ -11,10 +11,7 @@
     "addAggregateFailed": "添加聚合地址失败",
     "addRouteFailed": "添加路由失败",
     "addPassiveIfaceFailed": "添加被动接口失败",
-    "saveFiltersFailed": "保存过滤器失败",
-    "loadRouteMapsFailed": "加载路由映射失败",
-    "loadAccessListsFailed": "加载 IPv6 访问列表失败",
-    "loadPrefixListsFailed": "加载 IPv6 前缀列表失败"
+    "saveFiltersFailed": "保存过滤器失败"
   },
   "stats": {
     "networks": "网络",

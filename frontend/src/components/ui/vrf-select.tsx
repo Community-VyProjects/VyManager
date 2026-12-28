@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Select,
@@ -9,9 +8,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { vrfService, VrfInstance } from "@/lib/api/vrf";
-import { answeredMessage } from "@/lib/api-error";
-import { isRefused } from "@/lib/refused-reads";
+import type { VrfInstance } from "@/lib/api/vrf";
+import { usePickLists, usePickListText } from "@/hooks/usePickLists";
+
+const PICKS = ["vrfs"] as const;
 
 /**
  * Radix Select cannot use an empty-string value, so the built-in "None" option
@@ -73,38 +73,10 @@ export function VrfSelect({
   const t = useTranslations("sharedUi");
   const tc = useTranslations("common");
   const provided = vrfs !== undefined;
-  const [fetched, setFetched] = useState<VrfInstance[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const { lists, loading, error: loadError } = usePickLists(PICKS, !provided);
+  const pickListText = usePickListText();
 
-  useEffect(() => {
-    if (provided) return;
-    let active = true;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- show loading while fetching VRF options
-    setLoading(true);
-    vrfService
-      .getConfig()
-      .then((res) => {
-        if (!active) return;
-        setFetched(res.instances);
-        setLoadError(null);
-      })
-      .catch((err) => {
-        // A failed load is an error, not an empty VRF list ("" when it gave no message). A 403
-        // leaves the picker empty: the user may not read the VRFs.
-        if (!active) return;
-        setFetched([]);
-        setLoadError(isRefused(err) ? null : answeredMessage(err, ""));
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [provided]);
-
-  let list = provided ? vrfs! : fetched;
+  let list = provided ? vrfs! : lists.vrfs;
   const loadFailed = !provided && loadError !== null;
   if (filter) list = list.filter(filter);
 
@@ -134,14 +106,14 @@ export function VrfSelect({
             loading
               ? t("vrfSelect.loading")
               : loadFailed
-                ? t("vrfSelect.loadFailed")
+                ? pickListText("vrfs")
                 : (placeholder ?? t("vrfSelect.placeholder"))
           }
         />
       </SelectTrigger>
       <SelectContent>
         {loadFailed && (
-          <div className="px-2 py-1.5 text-sm text-destructive whitespace-pre-wrap">{loadError || t("vrfSelect.loadFailed")}</div>
+          <div className="px-2 py-1.5 text-sm text-destructive whitespace-pre-wrap">{loadError}</div>
         )}
         {includeNone && <SelectItem value={NONE_SENTINEL}>{noneLabel ?? tc("none")}</SelectItem>}
         {extraOptions?.map((o) => (

@@ -203,8 +203,8 @@ describe("OSPF screen as the VRF tab", () => {
   });
 
   it("shows a failed pick-list load and keeps a 403 silent", () => {
-    assert.match(content, /if \(!isRefused\(err\)\) /);
-    assert.doesNotMatch(content, /\.catch\(\(\) => \[\]\)/);
+    assert.match(content, /const PICKS = \["routeMaps", "accessLists", "bfdProfiles", "routingTables"\] as const;/);
+    assert.match(content, /readPickLists\(PICKS, pickListText\)/);
   });
 
   it("offers only the VRF's member interfaces on Add", () => {

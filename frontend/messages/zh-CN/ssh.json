@@ -1,7 +1,6 @@
 {
   "content": {
     "loadFailed": "加载 SSH 配置失败",
-    "loadKeysFailed": "加载 PKI OpenSSH 密钥失败",
     "subtitle": "SSH 服务 — 远程管理访问此设备",
     "service": "SSH 服务",
     "connection": "连接",

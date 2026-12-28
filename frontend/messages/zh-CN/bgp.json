@@ -269,13 +269,6 @@
       "l2vpn-evpn": "L2VPN EVPN"
     },
     "bfd": "BFD",
-    "loadRouteMapsFailed": "加载路由映射失败",
-    "loadBfdProfilesFailed": "加载 BFD 配置文件失败",
-    "loadStaticTablesFailed": "加载路由表失败",
-    "loadVrfsFailed": "加载 VRF 失败",
-    "loadPrefixListsFailed": "加载前缀列表失败",
-    "loadAccessListsFailed": "加载访问列表失败",
-    "loadAsPathListsFailed": "加载 AS 路径列表失败",
     "listen": {
       "addRange": "添加范围",
       "prefixRequired": "请填写每个监听范围的前缀。",

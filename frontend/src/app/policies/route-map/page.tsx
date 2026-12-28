@@ -33,14 +33,9 @@ import {
 } from "@/lib/api/route-map";
 import { actionMessageKey, reorderMoveCount } from "@/lib/rule-list";
 import { answeredRun, caughtMessage } from "@/lib/api-error";
-import { isRefused } from "@/lib/refused-reads";
+import { readPickLists } from "@/lib/pick-lists";
+import { usePickListText } from "@/hooks/usePickLists";
 import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
-import { asPathListService } from "@/lib/api/as-path-list";
-import { communityListService, extcommunityListService, largeCommunityListService } from "@/lib/api/policy-list";
-import { accessListService } from "@/lib/api/access-list";
-import { prefixListService } from "@/lib/api/prefix-list";
-import { bgpService } from "@/lib/api/bgp";
-import { vrfService } from "@/lib/api/vrf";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { cn } from "@/lib/utils";
 import { CreateRouteMapModal } from "@/components/policies/CreateRouteMapModal";
@@ -79,11 +74,24 @@ interface PendingReorder {
 
 type PickerLists = Omit<RouteMapPickers, "routeMaps">;
 
+/** The lists the rule pickers take from other features. */
+const PICKS = [
+  "asPathLists",
+  "communityLists",
+  "extcommunityLists",
+  "largeCommunityLists",
+  "accessLists",
+  "prefixLists",
+] as const;
+/** What `match source-peer` names: the peers of the global BGP instance and of every VRF. */
+const PEER_PICKS = ["bgpPeers", "vrfBgpPeers"] as const;
+
 function RouteMapScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("routeMap");
   const tr = useTranslations("routeMapRuleModal");
   const tc = useTranslations("common");
   const badgeText = useOverviewBadgeText();
+  const pickListText = usePickListText();
 
   const [routeMaps, setRouteMaps] = useState<RouteMap[]>([]);
   const [capabilities, setCapabilities] = useState<RouteMapCapabilities | null>(null);
@@ -116,80 +124,27 @@ function RouteMapScreen({ hasWrite }: { hasWrite: boolean }) {
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
 
-  /** Lists the rule pickers name. A 403 leaves a picker empty without a message. */
+  /** Lists the rule pickers name. */
   const loadPickerLists = useCallback(async (caps: RouteMapCapabilities) => {
-    const failed: string[] = [];
-    const names = (load: Promise<string[]>, message: string) =>
-      load.catch((err: unknown) => {
-        if (!isRefused(err)) failed.push(message);
-        return [] as string[];
-      });
-    const both = (load: Promise<{ ipv4: string[]; ipv6: string[] }>, message: string) =>
-      load.catch((err: unknown) => {
-        if (!isRefused(err)) failed.push(message);
-        return { ipv4: [] as string[], ipv6: [] as string[] };
-      });
     const sourcePeers = caps.features.match_source_peer.supported === true;
-    const NONE = Promise.resolve([] as string[]);
-    const [asPathLists, communityLists, extcommunityLists, largeCommunityLists, accessLists, prefixLists, bgpPeers, vrfPeers] =
-      await Promise.all([
-        names(asPathListService.getConfig().then((c) => c.as_path_lists.map((l) => l.name)), t("page.loadAsPathListsFailed")),
-        names(communityListService.getConfig().then((c) => c.community_lists.map((l) => l.name)), t("page.loadCommunityListsFailed")),
-        names(
-          extcommunityListService.getConfig().then((c) => c.extcommunity_lists.map((l) => l.name)),
-          t("page.loadExtcommunityListsFailed"),
-        ),
-        names(
-          largeCommunityListService.getConfig().then((c) => c.large_community_lists.map((l) => l.name)),
-          t("page.loadLargeCommunityListsFailed"),
-        ),
-        both(
-          accessListService
-            .getConfig()
-            .then((c) => ({ ipv4: c.ipv4_lists.map((l) => l.number), ipv6: c.ipv6_lists.map((l) => l.number) })),
-          t("page.loadAccessListsFailed"),
-        ),
-        both(
-          prefixListService
-            .getConfig()
-            .then((c) => ({ ipv4: c.ipv4_lists.map((l) => l.name), ipv6: c.ipv6_lists.map((l) => l.name) })),
-          t("page.loadPrefixListsFailed"),
-        ),
-        // `match source-peer` (only where the device has it): neighbors, interface
-        // neighbors and peer-groups of the global BGP instance and of every VRF.
-        sourcePeers
-          ? names(
-              bgpService
-                .getConfig()
-                .then((c) => [...c.neighbors.map((n) => n.address), ...c.peer_groups.map((g) => g.name)]),
-              t("page.loadBgpPeersFailed"),
-            )
-          : NONE,
-        sourcePeers
-          ? names(
-              vrfService
-                .getConfig()
-                .then((c) => c.instances.flatMap((vrf) => [
-                  ...vrf.bgp.config.neighbors.map((n) => n.address),
-                  ...vrf.bgp.config.peer_groups.map((g) => g.name),
-                ])),
-              t("page.loadVrfBgpPeersFailed"),
-            )
-          : NONE,
-      ]);
+    const [{ lists: names, errors }, peers] = await Promise.all([
+      readPickLists(PICKS, pickListText),
+      // `match source-peer` exists only on some devices.
+      readPickLists(sourcePeers ? PEER_PICKS : [], pickListText),
+    ]);
     setLists({
-      asPathLists,
-      communityLists,
-      extcommunityLists,
-      largeCommunityLists,
-      ipv4AccessLists: accessLists.ipv4,
-      ipv6AccessLists: accessLists.ipv6,
-      ipv4PrefixLists: prefixLists.ipv4,
-      ipv6PrefixLists: prefixLists.ipv6,
-      bgpPeers: [...new Set([...bgpPeers, ...vrfPeers])].sort(),
+      asPathLists: names.asPathLists,
+      communityLists: names.communityLists,
+      extcommunityLists: names.extcommunityLists,
+      largeCommunityLists: names.largeCommunityLists,
+      ipv4AccessLists: names.accessLists.ipv4,
+      ipv6AccessLists: names.accessLists.ipv6,
+      ipv4PrefixLists: names.prefixLists.ipv4,
+      ipv6PrefixLists: names.prefixLists.ipv6,
+      bgpPeers: [...new Set([...(peers.lists.bgpPeers ?? []), ...(peers.lists.vrfBgpPeers ?? [])])].sort(),
     });
-    setPickerErrors(failed);
-  }, [t]);
+    setPickerErrors([...new Set([...errors, ...peers.errors])]);
+  }, [pickListText]);
 
   const applyConfig = useCallback(
     async (refresh: boolean) => {

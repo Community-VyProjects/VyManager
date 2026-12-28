@@ -53,9 +53,6 @@ import {
   RipDistributeListGlobal,
   RipDistributeListInterface,
 } from "@/lib/api/rip";
-import { routeMapService } from "@/lib/api/route-map";
-import { accessListService } from "@/lib/api/access-list";
-import { prefixListService } from "@/lib/api/prefix-list";
 import { NONE_SENTINEL } from "@/lib/named-list-select-options";
 import { isIPv4Address } from "@/lib/validators/ipv4-address";
 import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
@@ -68,7 +65,8 @@ import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { answeredMessage, caughtMessage } from "@/lib/api-error";
-import { isRefused } from "@/lib/refused-reads";
+import { emptyPickLists, readPickLists } from "@/lib/pick-lists";
+import { usePickListText } from "@/hooks/usePickLists";
 import {
   ripDeleteSubjectPresent,
   type RipDeleteKind,
@@ -106,6 +104,9 @@ const DELETE_ACTIONS: Record<RipDeleteKind, (name: string) => Promise<unknown>> 
   rip: () => ripService.deleteRip(),
 };
 
+/** The lists the pickers of this screen take from other features. */
+const PICKS = ["routeMaps", "accessLists", "prefixLists"] as const;
+
 export function RipContent() {
   const t = useTranslations("rip");
   const tc = useTranslations("common");
@@ -119,12 +120,11 @@ export function RipContent() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Picker lists that failed to load (a 403 stays silent: the user may not read that feature).
+  const pickListText = usePickListText();
+  const [lists, setLists] = useState(() => emptyPickLists(PICKS));
   const [listErrors, setListErrors] = useState<string[]>([]);
   const [activeTab, setActiveTab] = useState("overview");
 
-  const [routeMapNames, setRouteMapNames] = useState<string[]>([]);
-  const [accessListNames, setAccessListNames] = useState<string[]>([]);
-  const [prefixListNames, setPrefixListNames] = useState<string[]>([]);
 
   // ============================================================
   // Overview / Timers editing
@@ -185,29 +185,17 @@ export function RipContent() {
   // ============================================================
 
   const fetchData = useCallback(async (refresh: boolean) => {
-    // Picker names come from features with their own permissions. A 403
-    // leaves the picker empty without a message; any other failure says so.
-    const failed: string[] = [];
-    const names = (load: Promise<string[]>, message: string) =>
-      load.catch((err: unknown) => {
-        if (!isRefused(err)) failed.push(message);
-        return [] as string[];
-      });
-    const [configData, capData, routeMaps, accessLists, prefixLists] = await Promise.all([
+    const [configData, capData, picks] = await Promise.all([
       ripService.getConfig(refresh),
       ripService.getCapabilities(),
-      names(routeMapService.getConfig().then((c) => c.route_maps.map((rm) => rm.name)), t("errors.loadRouteMapsFailed")),
-      names(accessListService.getConfig().then((c) => c.ipv4_lists.map((al) => al.number)), t("errors.loadAccessListsFailed")),
-      names(prefixListService.getConfig().then((c) => c.ipv4_lists.map((pl) => pl.name)), t("errors.loadPrefixListsFailed")),
+      readPickLists(PICKS, pickListText),
     ]);
     setConfig(configData);
     setCapabilities(capData);
-    setRouteMapNames(routeMaps);
-    setAccessListNames(accessLists);
-    setPrefixListNames(prefixLists);
-    setListErrors(failed);
+    setLists(picks.lists);
+    setListErrors(picks.errors);
     setError(null);
-  }, [t]);
+  }, [pickListText]);
 
   useEffect(() => {
     fetchData(false)
@@ -838,7 +826,7 @@ export function RipContent() {
                         <NamedListSelect
                           id="rip-route-map"
                           value={overviewEditing ? ovRouteMap : (config?.route_map ?? "")}
-                          names={routeMapNames}
+                          names={lists.routeMaps}
                           disabled={!overviewEditing || overviewSaving}
                           onValueChange={setOvRouteMap}
                         />
@@ -1190,7 +1178,7 @@ export function RipContent() {
                               : field === "prefix_list_in" ? t("filters.prefixListIn")
                               : t("filters.prefixListOut");
                             const isAcl = field.startsWith("access");
-                            const names = isAcl ? accessListNames : prefixListNames;
+                            const names = isAcl ? lists.accessLists.ipv4 : lists.prefixLists.ipv4;
                             const currentVal = dlGlobalEditing
                               ? (dlGlobalDraft[field] ?? "")
                               : (config?.distribute_list.global_filters[field] ?? "");
@@ -1381,7 +1369,7 @@ export function RipContent() {
         onOpenChange={setRedistModalOpen}
         existingEntry={editingRedist}
         existingProtocols={config?.redistribute.map((r) => r.protocol) ?? []}
-        routeMapNames={routeMapNames}
+        routeMapNames={lists.routeMaps}
         protocols={capabilities?.features.redistribute.protocols || []}
         onSubmit={submitRedist}
       />
@@ -1392,7 +1380,7 @@ export function RipContent() {
         onOpenChange={setNdModalOpen}
         existingEntry={editingNd}
         existingPrefixes={config?.network_distances.map((nd) => nd.prefix) ?? []}
-        accessListNames={accessListNames}
+        accessListNames={lists.accessLists.ipv4}
         onSubmit={submitNd}
       />
 
@@ -1402,8 +1390,8 @@ export function RipContent() {
         onOpenChange={setDlIfaceModalOpen}
         existingEntry={editingDlIface}
         existingInterfaces={config?.distribute_list.interface_filters.map((f) => f.interface) ?? []}
-        accessListNames={accessListNames}
-        prefixListNames={prefixListNames}
+        accessListNames={lists.accessLists.ipv4}
+        prefixListNames={lists.prefixLists.ipv4}
         onSubmit={submitDlIface}
       />
 

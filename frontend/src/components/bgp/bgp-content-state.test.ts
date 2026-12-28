@@ -124,8 +124,8 @@ describe("the BGP screen's shared controls", () => {
     assert.match(fields, /pick\("distribute_list_import", "peerAf\.distributeListImport", names\.accessLists\),/);
     assert.match(fields, /pick\("distribute_list_export", "peerAf\.distributeListExport", names\.accessLists\),/);
     assert.match(fields, /accessLists: string\[\];/);
-    assert.match(source, /accessListService\.getConfig\(\)\.then\(\(c\) => c\.ipv4_lists\.map\(\(al\) => al\.number\)\)/);
-    assert.doesNotMatch(source, /accessListService[^;]*ipv6_lists/);
+    assert.match(source, /accessLists: lists\.accessLists\.ipv4,/);
+    assert.doesNotMatch(source, /accessLists\.ipv6/);
   });
 
   it("picks the SRv6 locator and an update-source address from the served lists, a stored value outside them kept", () => {

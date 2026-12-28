@@ -37,7 +37,10 @@ import {
 import { listedNames } from "@/lib/named-list-select-options";
 import { withPendingValue } from "@/lib/multi-value-pending";
 import { caughtMessage } from "@/lib/api-error";
-import { CaCheckboxList, usePkiPickLists } from "./PkiPickers";
+import { usePickLists } from "@/hooks/usePickLists";
+import { CaCheckboxList } from "@/components/pki/CaCheckboxList";
+
+const PICKS = ["pki"] as const;
 
 interface RemoteAccessModalProps {
   open: boolean;
@@ -80,7 +83,7 @@ export function RemoteAccessModal({
   const [pendingPrefix, setPendingPrefix] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { pki, pkiError } = usePkiPickLists(open);
+  const { lists: { pki }, error: pkiError } = usePickLists(PICKS, open);
 
   const update = (patch: Partial<RAConnectionDraft>) => setDraft((current) => ({ ...current, ...patch }));
   const updateUser = (index: number, patch: Partial<RALocalUserRow>) =>
@@ -400,10 +403,12 @@ export function RemoteAccessModal({
               {raUsesX509(draft) && (
                 <>
                   <CaCheckboxList
-                    idPrefix="ra-ca"
+                    id="ra-ca"
+                    label={t("modal.caCertificate")}
                     values={draft.ca_certificates}
                     onChange={(ca_certificates) => update({ ca_certificates })}
                     pki={pki}
+                    disabled={loading}
                   />
                   <div className="space-y-2">
                     <Label htmlFor="ra-certificate">{t("modal.certificate")}</Label>

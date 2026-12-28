@@ -74,7 +74,6 @@
     },
     "eapolCertificate": "证书",
     "eapolCaCertificates": "CA 证书",
-    "noCas": "尚未配置 PKI CA。",
     "passphrase": "密码短语"
   },
   "fields": {
