@@ -12,17 +12,19 @@ import {
 import { Button } from "@/components/ui/button";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Loader2 } from "lucide-react";
 import {
-  MASKED_SECRET,
   TelegrafInfluxDB,
   ServiceMonitoringCapabilities,
   serviceMonitoringService,
 } from "@/lib/api/service-monitoring";
 import { caughtMessage } from "@/lib/api-error";
-import { firstRangeProblem } from "@/lib/validators/number-range";
-import { PORT_RANGE } from "@/lib/validators/port-multi";
+import { rangeIssue } from "@/lib/save-issue";
+import { parseWhole } from "@/lib/validators/number-range";
+import { secretMaskProblem, secretText } from "@/lib/save-ops";
 
 interface TelegrafInfluxDBModalProps {
   open: boolean;
@@ -55,27 +57,28 @@ export function TelegrafInfluxDBModal({
   };
 
   const handleSubmit = async () => {
+    const secret = secretText(token);
     // url, token and organization are required by the lab's verify.
     if (!url.trim()) {
       setError(t("common.fieldRequired", { field: t("common.url") }));
       return;
     }
-    if (!token && !tokenStored) {
+    if (!secret && !tokenStored) {
       setError(t("common.fieldRequired", { field: t("telegraf.token") }));
       return;
     }
-    // The mask is never sent, so a typed mask would set nothing.
-    if (token === MASKED_SECRET) {
-      setError(t("common.secretIsMask", { field: t("telegraf.token") }));
+    const mask = secretMaskProblem(null, secret);
+    if (mask) {
+      setError(tc(mask, { field: t("telegraf.token") }));
       return;
     }
     if (!organization.trim()) {
       setError(t("common.fieldRequired", { field: t("telegraf.influxdb.organization") }));
       return;
     }
-    const bad = firstRangeProblem({ port }, { port: PORT_RANGE });
+    const bad = rangeIssue("rangeError", port, caps.ranges.telegraf_influxdb_port);
     if (bad) {
-      setError(t("common.fieldRange", { field: t("common.port"), min: bad.range.min, max: bad.range.max }));
+      setError(tc("rangeError", { field: tc("port"), ...bad.params }));
       return;
     }
     setSubmitting(true);
@@ -83,10 +86,10 @@ export function TelegrafInfluxDBModal({
     try {
       await serviceMonitoringService.saveTelegrafInfluxDB(original, {
         url: url.trim(),
-        port: port ? parseInt(port, 10) : null,
+        port: parseWhole(port),
         bucket: bucket.trim() || null,
         authentication: {
-          token: token || null,
+          token: secret || null,
           organization: organization.trim(),
         },
       });
@@ -115,18 +118,14 @@ export function TelegrafInfluxDBModal({
               onChange={(e) => setUrl(e.target.value)}
             />
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="influxdb-port">{t("common.port")}</Label>
-            <Input
-              id="influxdb-port"
-              type="number"
-              min={PORT_RANGE.min}
-              max={PORT_RANGE.max}
-              placeholder={String(caps.features.telegraf.outputs.influxdb.default_port)}
-              value={port}
-              onChange={(e) => setPort(e.target.value)}
-            />
-          </div>
+          <NumberField
+            id="influxdb-port"
+            label={tc("port")}
+            value={port}
+            onChange={setPort}
+            range={caps.ranges.telegraf_influxdb_port}
+            placeholder={String(caps.features.telegraf.outputs.influxdb.default_port)}
+          />
           <div className="space-y-2">
             <Label htmlFor="influxdb-bucket">{t("telegraf.influxdb.bucket")}</Label>
             <Input
@@ -138,10 +137,8 @@ export function TelegrafInfluxDBModal({
           </div>
           <div className="space-y-2">
             <Label htmlFor="influxdb-token">{t("telegraf.token")}</Label>
-            <Input
+            <SecretInput
               id="influxdb-token"
-              type="password"
-              autoComplete="new-password"
               placeholder={tokenStored ? t("common.secretKeep") : t("telegraf.influxdb.tokenPlaceholder")}
               value={token}
               onChange={(e) => setToken(e.target.value)}

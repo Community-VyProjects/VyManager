@@ -1,4 +1,6 @@
+import { throwIfFailed } from "@/lib/api-error";
 import { apiClient } from "./client";
+import { flag, leaf } from "@/lib/save-ops";
 
 // ============================================================================
 // TypeScript Interfaces
@@ -51,10 +53,7 @@ class InputService {
     });
   }
 
-  async refreshConfig(): Promise<VyOSResponse> {
-    return apiClient.post("/vyos/config/refresh");
-  }
-
+  /** Sends the ops in one commit. A refused commit throws its device error. */
   async batchConfigure(
     interfaceName: string,
     operations: InputBatchOperation[]
@@ -63,8 +62,7 @@ class InputService {
       interface: interfaceName,
       operations,
     });
-    await this.refreshConfig();
-    return result;
+    return throwIfFailed(result);
   }
 
   async createInterface(config: {
@@ -73,7 +71,7 @@ class InputService {
     redirect?: string;
     disabled?: boolean;
   }): Promise<VyOSResponse> {
-    const operations: InputBatchOperation[] = [];
+    const operations: InputBatchOperation[] = [{ op: "set_interface" }];
 
     if (config.description) operations.push({ op: "set_interface_description", value: config.description });
     if (config.redirect) operations.push({ op: "set_redirect", value: config.redirect });
@@ -93,32 +91,17 @@ class InputService {
   ): Promise<VyOSResponse> {
     const operations: InputBatchOperation[] = [];
 
-    // String fields
-    const stringFields: { key: keyof typeof updated; setOp: string; deleteOp: string; currentVal: string | null }[] = [
-      { key: "description", setOp: "set_interface_description", deleteOp: "delete_interface_description", currentVal: current.description },
-      { key: "redirect", setOp: "set_redirect", deleteOp: "delete_redirect", currentVal: current.redirect },
-    ];
-
-    for (const field of stringFields) {
-      if (field.key in updated) {
-        const newVal = updated[field.key] as string | null | undefined;
-        if (newVal) {
-          operations.push({ op: field.setOp, value: newVal });
-        } else if (field.currentVal) {
-          operations.push({ op: field.deleteOp });
-        }
-      }
+    // A field left out of `updated` is not edited.
+    const { description, redirect } = updated;
+    if (description !== undefined) {
+      leaf(operations, "set_interface_description", "delete_interface_description", current.description, description);
     }
-
-    // Boolean: disable
+    if (redirect !== undefined) leaf(operations, "set_redirect", "delete_redirect", current.redirect, redirect);
     if (updated.disabled !== undefined) {
-      const wasDisabled = current.disable ?? false;
-      const willDisable = updated.disabled ?? false;
-      if (willDisable !== wasDisabled) {
-        operations.push({ op: willDisable ? "set_interface_disable" : "delete_interface_disable" });
-      }
+      flag(operations, "set_interface_disable", "delete_interface_disable", current.disable, updated.disabled);
     }
 
+    if (operations.length === 0) return { success: true };
     return this.batchConfigure(name, operations);
   }
 

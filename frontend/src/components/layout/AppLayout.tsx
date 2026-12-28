@@ -10,6 +10,7 @@ import { CommitNotices } from "../config/CommitNotices";
 import { PowerActionBanner } from "../system/PowerActionBanner";
 import { Toaster } from "../ui/toaster";
 import { useSessionStore } from "@/store/session-store";
+import { isPublicRoute } from "@/lib/public-routes";
 import { shouldRedirectToSites } from "@/lib/appliance";
 import { Loader2 } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -32,8 +33,9 @@ interface AppLayoutProps {
 
 const AppLayoutContext = createContext(false);
 
-function isPublicRoute(pathname: string) {
-  return pathname === "/login" || pathname.startsWith("/onboarding") || pathname === "/sites";
+/** Pages drawn without the app frame: the ones that need no login, and the site manager. */
+function hasNoAppFrame(pathname: string) {
+  return isPublicRoute(pathname) || pathname === "/sites";
 }
 
 function AppLayoutInner({ children, allowWithoutInstance = false }: AppLayoutProps) {
@@ -130,7 +132,7 @@ export function AppLayout({ children, allowWithoutInstance }: AppLayoutProps) {
   const pathname = usePathname();
   const isNestedLayout = useContext(AppLayoutContext);
 
-  if (isNestedLayout || isPublicRoute(pathname)) {
+  if (isNestedLayout || hasNoAppFrame(pathname)) {
     return <>{children}</>;
   }
 

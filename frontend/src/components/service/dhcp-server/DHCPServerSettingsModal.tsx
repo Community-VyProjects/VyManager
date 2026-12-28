@@ -18,7 +18,7 @@ import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { withPendingValue } from "@/lib/multi-value-pending";
 import { DhcpCatalogFields } from "./DhcpCatalogFields";
-import { catalogDraftFrom, catalogOps, type CatalogDraft } from "./dhcp-catalog";
+import { catalogDraftFrom, catalogOps, catalogRangeProblem, type CatalogDraft } from "./dhcp-catalog";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import {
@@ -63,6 +63,11 @@ export function DHCPServerSettingsModal({
   const canHostDeclName = capabilities?.fields.host_decl_name?.supported ?? false;
 
   const handleSubmit = async () => {
+    const badOption = catalogRangeProblem(globalLeaves, catalogDraft);
+    if (badOption) {
+      setError(tc("rangeError", badOption));
+      return;
+    }
     setLoading(true);
     setError(null);
     try {

@@ -39,9 +39,6 @@
     "colMatch": "匹配",
     "prefixList6": "prefix-list6 {name}"
   },
-  "errors": {
-    "loadPrefixListsFailed": "加载 IPv6 前缀列表失败"
-  },
   "deleteModal": {
     "interface": {
       "title": "移除接口",

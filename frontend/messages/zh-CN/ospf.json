@@ -25,9 +25,6 @@
     "bfd": "BFD"
   },
   "values": {
-    "auto": "自动",
-    "default": "默认",
-    "none": "无",
     "yes": "是",
     "no": "否",
     "type": "类型 {type}"
@@ -38,11 +35,7 @@
     "loadFailed": "加载 OSPF 配置失败",
     "saveParametersFailed": "保存参数失败",
     "saveDefaultInfoFailed": "保存默认信息发布设置失败",
-    "saveAdvancedFailed": "保存高级设置失败",
-    "loadRouteMapsFailed": "加载路由映射失败",
-    "loadAccessListsFailed": "加载访问列表失败",
-    "loadBfdProfilesFailed": "加载 BFD 配置文件失败",
-    "loadRoutingTablesFailed": "加载路由表失败"
+    "saveAdvancedFailed": "保存高级设置失败"
   },
   "stats": {
     "areas": "区域",
@@ -65,7 +58,6 @@
     "abrType": "ABR 类型",
     "maximumPaths": "最大路径数",
     "referenceBandwidth": "参考带宽",
-    "referenceBandwidthPlaceholder": "默认 (100 Mbps)",
     "passiveInterfaceDefault": "默认被动接口",
     "logAdjacencyChanges": "记录邻接变化",
     "logAdjacencyChangesDetail": "记录邻接变化（详细）",
@@ -116,7 +108,6 @@
     "gracefulRestart": "平滑重启",
     "enableGracefulRestart": "启用平滑重启",
     "gracePeriod": "宽限期（秒）",
-    "gracePeriodPlaceholder": "默认 (120)",
     "enableHelper": "启用辅助模式",
     "helperRouterIds": "辅助路由器 ID",
     "miscellaneous": "其他",
@@ -153,8 +144,8 @@
     "srPrefixDuplicate": "每个前缀 SID 的前缀只能使用一次",
     "summaryTagNoAdvertise": "汇总地址不能同时设置标签和 no-advertise",
     "srIndexRequired": "每个前缀 SID 都需要索引",
-    "srBlockPair": "请同时设置块的下限和上限标签值",
-    "srBlockOrder": "下限标签值不能大于上限标签值",
+    "srBlockPair": "请同时设置{low}和{high}",
+    "srBlockOrder": "{low}必须小于{high}",
     "srLocalNeedsGlobal": "本地块需要先配置全局块",
     "routerIdInvalid": "请输入点分十进制 IPv4 格式的路由器 ID",
     "routerIdDuplicate": "该路由器 ID 已在列表中"
@@ -183,6 +174,7 @@
     "importList": "导入列表",
     "networkExists": "网络已存在",
     "areaIdRequired": "区域 ID 为必填项",
+    "areaIdInvalid": "区域 ID 必须是 {min} 到 {max} 之间的数字或 IPv4 地址",
     "translate": "NSSA 转换",
     "substitute": "替代",
     "notAdvertise": "不通告",
@@ -216,17 +208,16 @@
     "addKey": "添加密钥",
     "keyId": "密钥 ID",
     "selectInterface": "请选择接口",
-    "costRange": "开销必须介于 1 到 65535 之间",
-    "priorityRange": "优先级必须介于 0 到 255 之间",
-    "ldpSyncHolddownRange": "LDP 同步保持时间必须介于 0 到 10000 之间",
+    "costRange": "开销必须介于 {min} 到 {max} 之间",
+    "priorityRange": "优先级必须介于 {min} 到 {max} 之间",
+    "ldpSyncHolddownRange": "LDP 同步保持时间必须介于 {min} 到 {max} 之间",
     "helloMultiplier": "Hello 倍数",
     "passiveDisable": "非被动",
     "bfdProfile": "BFD 配置文件",
     "helloMultiplierDeadInterval": "Hello 倍数和失效间隔不能同时设置",
     "md5Keys": "MD5 密钥",
     "md5Key": "MD5 密钥",
-    "retransmitWindowRange": "重传窗口必须在 {min} 到 {max} 之间",
-    "loadInterfacesFailed": "加载接口失败"
+    "retransmitWindowRange": "重传窗口必须在 {min} 到 {max} 之间"
   },
   "redistributeModal": {
     "title": "添加路由重分发",
@@ -240,7 +231,6 @@
   "auth": {
     "md5KeyRequired": "至少添加一个 MD5 密钥",
     "md5KeyIdRequired": "每个 MD5 密钥都需要密钥 ID",
-    "md5KeyIdRange": "MD5 密钥 ID 必须在 1-255 之间",
     "md5KeyIdDuplicate": "每个 MD5 密钥 ID 只能使用一次",
     "md5KeyValueRequired": "请输入 MD5 密钥",
     "md5KeyInvalid": "MD5 密钥必须为 1-16 个字符且不含空格",

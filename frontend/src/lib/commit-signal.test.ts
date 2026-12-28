@@ -76,11 +76,11 @@ describe("commit signal", () => {
 
 describe("what a page shows", () => {
   it("is the feature a save from the page would be judged for: its directory or the one above", () => {
-    const shows = page("/vyos/firewall/groups", "/vyos/vpn/wireguard");
+    const shows = page("/vyos/firewall/groups", "/vyos/vpn/ipsec");
 
     assert.equal(shows("firewall/groups"), true);
-    assert.equal(shows("vpn/wireguard"), true);
-    assert.equal(shows("vpn/wireguard/peer"), true); // the WireGuard screen saves peers a level down
+    assert.equal(shows("vpn/ipsec"), true);
+    assert.equal(shows("vpn/ipsec/reset"), true); // the IPsec screen posts its resets a level down
     assert.equal(shows("firewall/zones"), false); // a sibling screen
     assert.equal(shows("firewall"), false);
     assert.equal(shows("ntp"), false);

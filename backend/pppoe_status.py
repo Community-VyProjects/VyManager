@@ -30,9 +30,13 @@ logger = logging.getLogger(__name__)
 
 
 class PPPoESessionsUnavailable(Exception):
-    """Both the GraphQL op and the text-table fallback failed to read sessions."""
+    """Both the GraphQL op and the text-table fallback failed to read sessions.
 
-    def __init__(self, detail: str = "Unable to read PPPoE sessions") -> None:
+    ``detail`` is the router's own text, ``""`` when it gave none: the card and
+    the page have their own words.
+    """
+
+    def __init__(self, detail: str = "") -> None:
         super().__init__(detail)
         self.detail = detail
 
@@ -370,11 +374,9 @@ async def load_pppoe_sessions(service, mapper: PPPoEServerMapper) -> List[PPPoES
                 logger.warning("PPPoE sessions text-table fallback timed out")
             else:
                 logger.exception("PPPoE sessions text-table fallback failed")
-            raise PPPoESessionsUnavailable("Unable to read PPPoE sessions") from exc
+            raise PPPoESessionsUnavailable() from exc
         if response.status != 200:
-            raise PPPoESessionsUnavailable(
-                response.error or "Unable to read PPPoE sessions"
-            )
+            raise PPPoESessionsUnavailable(response.error or "")
         output = (
             response.result.get("data", "")
             if isinstance(response.result, dict)

@@ -25,13 +25,21 @@ import {
   type StaticRouteFeatures,
   type StaticRouteFields,
 } from "./static-routes-save-ops";
-import { StaticRoutesService, type MulticastRoute, type StaticRoute } from "./static-routes";
+import { StaticRoutesService, type MulticastRoute, type StaticRoute, type StaticRouteRanges } from "./static-routes";
 import { apiClient } from "./client";
 import { caughtMessage } from "../api-error";
 
 const V14: StaticRouteFeatures = { ipv4Segments: false, bfdSourceProfile: true, dhcpInterfaceMulti: false };
 const V15: StaticRouteFeatures = { ipv4Segments: true, bfdSourceProfile: false, dhcpInterfaceMulti: true };
+/** As the capabilities serve them. */
+const RANGES: StaticRouteRanges = {
+  distance: { min: 1, max: 255 },
+  tag: { min: 1, max: 4294967295 },
+  table: { min: 1, max: 200 },
+};
 const GLOBAL = { kind: "global" as const };
+/** Text a number input reported as "" or a parse turned into another number. */
+const BAD_NUMBERS = ["64e", "1e3", "2.5", "-1", "50abc", "0"];
 
 function route(partial: Partial<StaticRoute> = {}): StaticRoute {
   return {
@@ -167,15 +175,15 @@ describe("static route save ops", () => {
     f.destination = "198.51.100.0/24";
     f.nextHops = [{ ...emptyNextHop(), address: "192.0.2.1", bfd: true, multiHop: true,
       sources: [{ address: "2001:db8::9", profile: "" }] }];
-    assert.equal(staticRouteProblem(null, f, "ipv4", [], V15)?.key, "sourceInvalid");
-    assert.equal(staticRouteProblem(null, f, "ipv4", [], V14), null);
+    assert.equal(staticRouteProblem(null, f, "ipv4", [], V15, RANGES)?.key, "sourceInvalid");
+    assert.equal(staticRouteProblem(null, f, "ipv4", [], V14, RANGES), null);
     f.nextHops[0].sources = [{ address: "192.0.2.9", profile: "" }, { address: "192.0.2.9", profile: "T-P" }];
-    assert.equal(staticRouteProblem(null, f, "ipv4", [], V14)?.key, "sourceDuplicate");
+    assert.equal(staticRouteProblem(null, f, "ipv4", [], V14, RANGES)?.key, "sourceDuplicate");
     f.nextHops[0].sources = [{ address: "", profile: "T-P" }];
-    assert.equal(staticRouteProblem(null, f, "ipv4", [], V14)?.key, "sourceRequired");
+    assert.equal(staticRouteProblem(null, f, "ipv4", [], V14, RANGES)?.key, "sourceRequired");
     f.nextHops[0].sources = [{ address: "192.0.2.09", profile: "" }];
-    assert.equal(staticRouteProblem(null, f, "ipv4", [], V14)?.key, "sourceInvalid");
-    assert.equal(staticRouteProblem(null, f, "ipv4", [], V15)?.key, "sourceInvalid");
+    assert.equal(staticRouteProblem(null, f, "ipv4", [], V14, RANGES)?.key, "sourceInvalid");
+    assert.equal(staticRouteProblem(null, f, "ipv4", [], V15, RANGES)?.key, "sourceInvalid");
   });
 
   it("IPv4 segments are emitted only where the device has them", () => {
@@ -243,41 +251,41 @@ describe("static route save ops", () => {
 
   it("rejects what the lab would refuse", () => {
     const f = staticRouteFields(null);
-    assert.equal(staticRouteProblem(null, f, "ipv4", [], V15)?.key, "destinationRequired");
+    assert.equal(staticRouteProblem(null, f, "ipv4", [], V15, RANGES)?.key, "destinationRequired");
     f.destination = "198.51.100.0/24";
-    assert.equal(staticRouteProblem(null, f, "ipv4", ["198.51.100.0/24"], V15)?.key, "destinationExists");
+    assert.equal(staticRouteProblem(null, f, "ipv4", ["198.51.100.0/24"], V15, RANGES)?.key, "destinationExists");
     f.nextHops = [{ ...emptyNextHop(), address: "192.0.2.1", distance: "256" }];
-    assert.deepEqual(staticRouteProblem(null, f, "ipv4", [], V15), {
+    assert.deepEqual(staticRouteProblem(null, f, "ipv4", [], V15, RANGES), {
       key: "range", field: "distance", min: 1, max: 255, name: "192.0.2.1",
     });
     f.nextHops = [{ ...emptyNextHop(), address: "192.0.2.1" }, { ...emptyNextHop(), address: " 192.0.2.1" }];
-    assert.equal(staticRouteProblem(null, f, "ipv4", [], V15)?.key, "nextHopDuplicate");
+    assert.equal(staticRouteProblem(null, f, "ipv4", [], V15, RANGES)?.key, "nextHopDuplicate");
     f.nextHops = [{ ...emptyNextHop(), distance: "4" }];
-    assert.equal(staticRouteProblem(null, f, "ipv4", [], V15)?.key, "nextHopAddressRequired");
+    assert.equal(staticRouteProblem(null, f, "ipv4", [], V15, RANGES)?.key, "nextHopAddressRequired");
     f.nextHops = [];
     for (const [family, destination] of [["ipv4", "198.51.100.1/24"], ["ipv6", "2001:db8:100::1/48"], ["ipv4", "010.0.0.0/8"], ["ipv4", "10.0.0.0/08"], ["ipv6", "2001:db8::/032"]] as const) {
-      assert.equal(staticRouteProblem(null, { ...f, destination }, family, [], V15)?.key, "destinationInvalid");
+      assert.equal(staticRouteProblem(null, { ...f, destination }, family, [], V15, RANGES)?.key, "destinationInvalid");
     }
     f.nextHops = [{ ...emptyNextHop(), address: "192.0.2.01" }];
-    assert.equal(staticRouteProblem(null, { ...f, destination: "198.51.100.0/24" }, "ipv4", [], V15)?.key, "nextHopAddressInvalid");
+    assert.equal(staticRouteProblem(null, { ...f, destination: "198.51.100.0/24" }, "ipv4", [], V15, RANGES)?.key, "nextHopAddressInvalid");
     f.nextHops = [];
     for (const [family, destination] of [["ipv4", "198.51.100.0/24"], ["ipv6", "2001:db8:100::/48"], ["ipv6", "::/0"]] as const) {
-      assert.equal(staticRouteProblem(null, { ...f, destination }, family, [], V15), null);
+      assert.equal(staticRouteProblem(null, { ...f, destination }, family, [], V15, RANGES), null);
     }
     f.blackhole = true;
     f.reject = true;
-    assert.equal(staticRouteProblem(null, f, "ipv4", [], V15)?.key, "blackholeAndReject");
+    assert.equal(staticRouteProblem(null, f, "ipv4", [], V15, RANGES)?.key, "blackholeAndReject");
   });
 
   it("refuses an IPv6 next-hop with a zone or a dotted tail and compares IPv6 by its key", () => {
     const f = { ...staticRouteFields(null), destination: "2001:db8:100::/48" };
     for (const address of ["fe80::1%eth0", "::ffff:192.0.2.1", "2001:db8::1.2.3.4"]) {
       const bad = { ...f, nextHops: [{ ...emptyNextHop(), address }] };
-      assert.equal(staticRouteProblem(null, bad, "ipv6", [], V15)?.key, "nextHopAddressInvalid", address);
+      assert.equal(staticRouteProblem(null, bad, "ipv6", [], V15, RANGES)?.key, "nextHopAddressInvalid", address);
     }
     const twice = { ...f, nextHops: [{ ...emptyNextHop(), address: "2001:db8::1" }, { ...emptyNextHop(), address: "2001:DB8:0::1" }] };
-    assert.equal(staticRouteProblem(null, twice, "ipv6", [], V15)?.key, "nextHopDuplicate");
-    assert.deepEqual(staticRouteProblem(null, { ...f, destination: "2001:DB8:100:0::/48" }, "ipv6", ["2001:db8:100::/48"], V15), {
+    assert.equal(staticRouteProblem(null, twice, "ipv6", [], V15, RANGES)?.key, "nextHopDuplicate");
+    assert.deepEqual(staticRouteProblem(null, { ...f, destination: "2001:DB8:100:0::/48" }, "ipv6", ["2001:db8:100::/48"], V15, RANGES), {
       key: "destinationExists",
       name: "2001:db8:100::/48",
     });
@@ -287,7 +295,63 @@ describe("static route save ops", () => {
   });
 });
 
+describe("numeric route leaves", () => {
+  const form = { ...staticRouteFields(null), destination: "198.51.100.0/24" };
+  const problem = (over: Partial<StaticRouteFields>) => staticRouteProblem(null, { ...form, ...over }, "ipv4", [], V15, RANGES);
+
+  it("refuses bad text in every distance and tag", () => {
+    for (const bad of [...BAD_NUMBERS, "4294967296"]) {
+      const distance = { key: "range", field: "distance", min: 1, max: 255 };
+      const tag = { key: "range", field: "tag", min: 1, max: 4294967295, name: undefined };
+      assert.deepEqual(problem({ nextHops: [{ ...emptyNextHop(), address: "192.0.2.1", distance: bad }] }), { ...distance, name: "192.0.2.1" }, bad);
+      assert.deepEqual(problem({ interfaces: [{ ...emptyInterface(), interface: "eth1", distance: bad }] }), { ...distance, name: "eth1" }, bad);
+      assert.deepEqual(problem({ blackhole: true, blackholeDistance: bad }), { ...distance, name: undefined }, bad);
+      assert.deepEqual(problem({ blackhole: true, blackholeTag: bad }), tag, bad);
+      assert.deepEqual(problem({ reject: true, rejectDistance: bad }), { ...distance, name: undefined }, bad);
+      assert.deepEqual(problem({ reject: true, rejectTag: bad }), tag, bad);
+    }
+    assert.equal(problem({ blackhole: true, blackholeDistance: "0255", blackholeTag: "04294967295" }), null);
+  });
+
+  it("padding is no change, and a new value is sent without it, in every scope", () => {
+    const loaded = route({
+      next_hops: [nh("192.0.2.1", { distance: 10 })],
+      interfaces: [{ interface: "eth1", distance: 20, disable: false }],
+      blackhole: true, blackhole_distance: 30, blackhole_tag: 40,
+    });
+    const typed = (hop: string, iface: string, distance: string, tag: string) =>
+      edit(loaded, (f) => ({
+        ...f,
+        nextHops: [{ ...f.nextHops[0], distance: hop }],
+        interfaces: [{ ...f.interfaces[0], distance: iface }],
+        blackholeDistance: distance,
+        blackholeTag: tag,
+      }));
+    const values = (scope: Parameters<typeof staticRouteSaveOps>[0], { original, updated }: ReturnType<typeof typed>) =>
+      staticRouteSaveOps(scope, "ipv4", original, updated, V15).map((entry) => entry.value);
+    for (const [scope, prefix] of [
+      [GLOBAL, ""], [{ kind: "table", tableId: 10 }, "10,"], [{ kind: "vrf", vrf: "T-V" }, "T-V,"],
+    ] as const) {
+      const key = `${prefix}198.51.100.0/24`;
+      assert.deepEqual(values(scope, typed("010", "020", "030", "0040")), [], scope.kind);
+      assert.deepEqual(values(scope, typed("011", "021", "031", "0041")),
+        [`${key},192.0.2.1,11`, `${key},eth1,21`, `${key},31`, `${key},41`], scope.kind);
+    }
+  });
+});
+
 describe("routing table, route-map, ARP and neighbor proxy ops", () => {
+  it("a new table id is a whole number in range, compared by its number", () => {
+    for (const tableId of [...BAD_NUMBERS, "201"]) {
+      assert.deepEqual(routingTableProblem(null, { tableId, description: "" }, [], RANGES), { key: "tableIdRange", min: 1, max: 200 }, tableId);
+    }
+    assert.deepEqual(routingTableProblem(null, { tableId: "010", description: "" }, [10], RANGES), { key: "tableExists", name: "10" });
+    // A stored table is named as loaded.
+    assert.deepEqual(routingTableSaveOps({ tableId: "010", description: "" }, { tableId: "010", description: "x" }), [
+      { op: "set_table_description", value: "010,x" },
+    ]);
+  });
+
   it("table create and description clear", () => {
     assert.deepEqual(routingTableSaveOps(null, { tableId: "010", description: "x" }), [
       { op: "set_table", value: "10" },
@@ -296,8 +360,8 @@ describe("routing table, route-map, ARP and neighbor proxy ops", () => {
     assert.deepEqual(routingTableSaveOps({ tableId: "10", description: "x" }, { tableId: "10", description: "" }), [
       { op: "delete_table_description", value: "10" },
     ]);
-    assert.equal(routingTableProblem(null, { tableId: "201", description: "" }, [])?.key, "tableIdRange");
-    assert.equal(routingTableProblem(null, { tableId: "10", description: "" }, [10])?.key, "tableExists");
+    assert.equal(routingTableProblem(null, { tableId: "201", description: "" }, [], RANGES)?.key, "tableIdRange");
+    assert.equal(routingTableProblem(null, { tableId: "10", description: "" }, [10], RANGES)?.key, "tableExists");
     assert.deepEqual(deleteRoutingTableOps(10), [{ op: "delete_table", value: "10" }]);
   });
 
@@ -306,12 +370,12 @@ describe("routing table, route-map, ARP and neighbor proxy ops", () => {
     const over = "中".repeat(86);
     const tooLong = { key: "descriptionTooLong", max: 255 };
     const r = { ...staticRouteFields(null), destination: "198.51.100.0/24" };
-    assert.equal(staticRouteProblem(null, { ...r, description: fits }, "ipv4", [], V15), null);
-    assert.deepEqual(staticRouteProblem(null, { ...r, description: over }, "ipv4", [], V15), tooLong);
-    assert.equal(staticRouteProblem(null, { ...r, description: "a".repeat(255) }, "ipv4", [], V15), null);
-    assert.deepEqual(staticRouteProblem(null, { ...r, description: "a".repeat(256) }, "ipv4", [], V15), tooLong);
-    assert.equal(routingTableProblem(null, { tableId: "10", description: fits }, []), null);
-    assert.deepEqual(routingTableProblem(null, { tableId: "10", description: over }, []), tooLong);
+    assert.equal(staticRouteProblem(null, { ...r, description: fits }, "ipv4", [], V15, RANGES), null);
+    assert.deepEqual(staticRouteProblem(null, { ...r, description: over }, "ipv4", [], V15, RANGES), tooLong);
+    assert.equal(staticRouteProblem(null, { ...r, description: "a".repeat(255) }, "ipv4", [], V15, RANGES), null);
+    assert.deepEqual(staticRouteProblem(null, { ...r, description: "a".repeat(256) }, "ipv4", [], V15, RANGES), tooLong);
+    assert.equal(routingTableProblem(null, { tableId: "10", description: fits }, [], RANGES), null);
+    assert.deepEqual(routingTableProblem(null, { tableId: "10", description: over }, [], RANGES), tooLong);
     const arp = { interface: "eth1", address: "192.0.2.5", mac: "00:11:22:33:44:55" };
     assert.equal(arpProblem(null, { ...arp, description: fits }, []), null);
     assert.deepEqual(arpProblem(null, { ...arp, description: over }, []), tooLong);
@@ -381,6 +445,24 @@ describe("multicast route ops", () => {
     ]);
   });
 
+  it("a distance is a whole number in range; padding is no change", () => {
+    const typed = (distance: string) => {
+      const form = mrouteFields(loaded);
+      form.nextHops[0].distance = distance;
+      return form;
+    };
+    for (const bad of [...BAD_NUMBERS, "256"]) {
+      assert.deepEqual(mrouteProblem(mrouteFields(loaded), typed(bad), [], { mroute: true }, RANGES),
+        { key: "range", field: "distance", min: 1, max: 255, name: "192.0.2.1" }, bad);
+      const iface = { ...mrouteFields(loaded), interfaces: [{ name: "eth1", distance: bad, disable: true }] };
+      assert.equal(mrouteProblem(mrouteFields(loaded), iface, [], { mroute: true }, RANGES)?.key, "range", bad);
+    }
+    assert.deepEqual(mrouteSaveOps(loaded, typed("005"), { mroute: true }), []);
+    assert.deepEqual(mrouteSaveOps(loaded, typed("006"), { mroute: true }), [
+      { op: "set_mroute_next_hop_distance", value: "233.252.0.0/24,192.0.2.1,6" },
+    ]);
+  });
+
   it("removing the last next-hop deletes its holder node", () => {
     const updated = mrouteFields(loaded);
     updated.nextHops = [];
@@ -392,20 +474,20 @@ describe("multicast route ops", () => {
   it("1.4 needs a target and deletes through the holder nodes", () => {
     const create = mrouteFields(null);
     create.prefix = "233.252.0.0/24";
-    assert.equal(mrouteProblem(null, create, [], { mroute: false })?.key, "targetRequired");
-    assert.equal(mrouteProblem(null, create, [], { mroute: true }), null);
+    assert.equal(mrouteProblem(null, create, [], { mroute: false }, RANGES)?.key, "targetRequired");
+    assert.equal(mrouteProblem(null, create, [], { mroute: true }, RANGES), null);
     for (const prefix of ["010.0.0.0/8", "10.0.0.0/08"]) {
-      assert.equal(mrouteProblem(null, { ...create, prefix }, [], { mroute: true })?.key, "prefixInvalid", prefix);
+      assert.equal(mrouteProblem(null, { ...create, prefix }, [], { mroute: true }, RANGES)?.key, "prefixInvalid", prefix);
     }
     const hop = { name: "192.0.2.01", distance: "", disable: false };
-    assert.equal(mrouteProblem(null, { ...create, nextHops: [hop] }, [], { mroute: true })?.key, "nextHopAddressInvalid");
+    assert.equal(mrouteProblem(null, { ...create, nextHops: [hop] }, [], { mroute: true }, RANGES)?.key, "nextHopAddressInvalid");
     const hopRange = { name: "192.0.2.1", distance: "256", disable: false };
-    assert.equal(mrouteProblem(null, { ...create, nextHops: [hopRange] }, [], { mroute: true })?.key, "range");
+    assert.equal(mrouteProblem(null, { ...create, nextHops: [hopRange] }, [], { mroute: true }, RANGES)?.key, "range");
     const emptied = mrouteFields(loaded);
     emptied.nextHops = [];
     emptied.interfaces = [];
-    assert.equal(mrouteProblem(mrouteFields(loaded), emptied, [], { mroute: false })?.key, "targetRequired");
-    assert.equal(mrouteProblem(mrouteFields(loaded), emptied, [], { mroute: true }), null);
+    assert.equal(mrouteProblem(mrouteFields(loaded), emptied, [], { mroute: false }, RANGES)?.key, "targetRequired");
+    assert.equal(mrouteProblem(mrouteFields(loaded), emptied, [], { mroute: true }, RANGES), null);
     assert.deepEqual(deleteMrouteOps(loaded, { mroute: false }), [
       { op: "delete_mroute_next_hops", value: "233.252.0.0/24" },
       { op: "delete_mroute_interfaces", value: "233.252.0.0/24" },

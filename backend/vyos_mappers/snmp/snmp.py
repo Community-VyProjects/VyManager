@@ -73,6 +73,14 @@ AUTH_TYPE_VALUES = ["md5", "sha"]
 PRIVACY_TYPE_VALUES = ["des", "aes"]
 TRAP_TYPE_VALUES = ["inform", "trap"]
 
+# Numeric bounds from the lab val_help, the same on 1.4 and 1.5.
+RANGES: Dict[str, Dict[str, int]] = {
+    "listen_port": {"min": 1, "max": 65535},
+    "trap_port": {"min": 1, "max": 65535},
+    "v3_trap_port": {"min": 1, "max": 65535},
+    "mib_interface_max": {"min": 1, "max": 4294967295},
+}
+
 
 class SNMPMapper(BaseFeatureMapper):
     """Mapper for service snmp. Identical on VyOS 1.4 and 1.5."""
@@ -81,6 +89,9 @@ class SNMPMapper(BaseFeatureMapper):
         from .config_parse import parse_config as parse_snmp_config
 
         return parse_snmp_config(self, full_config)
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     # ========================================================================
     # Allowed values

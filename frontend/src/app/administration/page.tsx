@@ -271,7 +271,8 @@ function AdministrationPageInner() {
             existing={instance}
           />
         )}
-        {canManage && (
+        {/* Open, it stays although the session is gone: a restore that replaces everything ends this login, and its result is shown once. */}
+        {(canManage || backupOpen) && (
           <BackupRestoreModal
             open={backupOpen}
             onOpenChange={setBackupOpen}

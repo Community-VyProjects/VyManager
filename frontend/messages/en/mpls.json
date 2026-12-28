@@ -2,8 +2,6 @@
   "interface": "Interface",
   "errors": {
     "loadConfig": "Failed to load MPLS configuration",
-    "loadInterfaces": "Failed to load the interface list",
-    "loadAccessLists": "Failed to load access lists",
     "addInterface": "Failed to add interface",
     "removeInterface": "Failed to remove interface",
     "saveParameters": "Failed to save parameters",
@@ -49,7 +47,6 @@
     "neighborAddressInvalid": "{address} is not a valid IPv4 address",
     "neighborExists": "Neighbor {address} is already configured",
     "neighborPasswordWhitespace": "The password for {address} cannot contain spaces",
-    "neighborPasswordMasked": "The password for {address} cannot be ***",
     "neighborHoldtimeRange": "Session holdtime for {address} must be between {min} and {max}",
     "neighborTtlSecurityRange": "TTL security hops for {address} must be between {min} and {max}",
     "ldpInterfaceLast": "{name} is the last LDP interface. LDP needs one; use Remove LDP instead.",
@@ -120,7 +117,6 @@
     "peerAddress": "Peer Address",
     "sessionHoldtime": "Session Holdtime",
     "ttlSecurity": "TTL Security",
-    "password": "Password",
     "passwordSet": "Set"
   },
   "filters": {

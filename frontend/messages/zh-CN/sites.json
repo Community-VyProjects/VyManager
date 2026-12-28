@@ -2,7 +2,6 @@
   "actionsFor": "{name} 的操作",
   "addInstance": "添加实例",
   "connect": "连接",
-  "connected": "已连接",
   "connecting": "正在连接...",
   "deleteConfirm": "确定要删除 <strong>{name}</strong> 吗？",
   "deleteInstance": "删除实例",
@@ -38,8 +37,6 @@
     "connectFailed": "连接失败",
     "loadInstancesFailed": "加载实例失败",
     "loadSitesFailed": "加载站点失败",
-    "logoAlt": "VyOS 标志",
-    "logout": "退出登录",
     "navApiTokens": "API 令牌",
     "navAuthentication": "身份验证",
     "navOrganizations": "组织",
@@ -59,8 +56,7 @@
     "subtitle": "管理基础设施",
     "systemAdministrator": "系统管理员",
     "tableView": "表格视图",
-    "title": "站点管理",
-    "userFallback": "用户"
+    "title": "站点管理"
   },
   "instanceModal": {
     "advanced": "高级",

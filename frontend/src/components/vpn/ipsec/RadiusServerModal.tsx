@@ -12,26 +12,28 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NumberField } from "@/components/ui/number-field";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Loader2, Server } from "lucide-react";
-import { ipsecService, RARadiusServer } from "@/lib/api/ipsec";
-import { IPSEC_RANGES, radiusServerProblem, type RadiusServerDraft } from "@/lib/api/ipsec-save-ops";
+import { ipsecService, IPSecCapabilities, RARadiusServer } from "@/lib/api/ipsec";
+import { radiusServerProblem, type RadiusServerDraft } from "@/lib/api/ipsec-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 
 interface RadiusServerModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
+  capabilities: IPSecCapabilities;
   existingServer: RARadiusServer | null;
   /** Configured server addresses; Add rejects them. */
   configuredServers: string[];
 }
 
 /** Mounted with a fresh key on every open, so the fields start from the server on screen. */
-export function RadiusServerModal({ open, onOpenChange, onSuccess, existingServer, configuredServers }: RadiusServerModalProps) {
+export function RadiusServerModal({ open, onOpenChange, onSuccess, capabilities, existingServer, configuredServers }: RadiusServerModalProps) {
   const t = useTranslations("ipsec");
   const tc = useTranslations("common");
   const isEdit = !!existingServer;
@@ -53,13 +55,14 @@ export function RadiusServerModal({ open, onOpenChange, onSuccess, existingServe
   };
 
   const handleSubmit = async () => {
-    const issue = radiusServerProblem(existingServer, draft, configuredServers);
+    const issue = radiusServerProblem(existingServer, draft, capabilities.ranges, configuredServers);
     if (issue) {
       const { problem, params } = issue;
       switch (problem) {
         case "addressExists": setError(tc("alreadyConfigured", { name: params.name })); break;
         case "addressInvalid": setError(t("modal.ipv4Invalid", params)); break;
-        case "keyIsMask": setError(t("modal.secretIsMask")); break;
+        case "secretIsMask":
+        case "secretContainsMask": setError(tc(problem, { field: t("radiusModal.key") })); break;
         case "portRange": setError(tc("rangeError", { field: tc("port"), ...params })); break;
         default: setError(t(`radiusModal.${problem}`, params));
       }
@@ -104,10 +107,8 @@ export function RadiusServerModal({ open, onOpenChange, onSuccess, existingServe
             </div>
             <div className="space-y-2">
               <Label htmlFor="ipsec-radius-key">{t("radiusModal.key")}</Label>
-              <Input
+              <SecretInput
                 id="ipsec-radius-key"
-                type="password"
-                autoComplete="new-password"
                 value={draft.key}
                 onChange={(e) => update({ key: e.target.value })}
                 placeholder={existingServer?.key ? t("modal.leaveBlankToKeep") : undefined}
@@ -118,7 +119,7 @@ export function RadiusServerModal({ open, onOpenChange, onSuccess, existingServe
               label={tc("port")}
               value={draft.port}
               onChange={(port) => update({ port })}
-              range={IPSEC_RANGES.port}
+              range={capabilities.ranges.port}
               placeholder={tc("defaultPlaceholder", { value: "1812" })}
             />
             <div className="flex items-center gap-2">

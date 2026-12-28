@@ -1,5 +1,4 @@
 {
-  "defaultValue": "{value}（默认）",
   "example": "例如 {value}",
   "addEntry": "添加条目",
   "protocol": "服务提供商",
@@ -56,7 +55,6 @@
       "usernameNotAscii": "用户名 {value} 只能包含 ASCII 字符",
       "usernameTooLong": "用户名最多 {max} 个字符",
       "passwordRequired": "此服务提供商需要密码",
-      "passwordMasked": "请输入密码本身，而不是掩码",
       "passwordNotAscii": "密码只能包含 ASCII 字符",
       "passwordTooLong": "密码最多 {max} 个字符",
       "serverRequired": "nsupdate 需要服务器",

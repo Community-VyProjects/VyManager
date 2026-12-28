@@ -5,11 +5,11 @@ import { useTranslations } from "next-intl";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NumberField } from "@/components/ui/number-field";
-import {
-  HA_RANGES,
-  type HAGarpDraft,
-  type HAHealthCheckDraft,
-  type HATransitionScriptDraft,
+import type { HARanges } from "@/lib/api/high-availability";
+import type {
+  HAGarpDraft,
+  HAHealthCheckDraft,
+  HATransitionScriptDraft,
 } from "@/lib/api/high-availability-save-ops";
 
 /** HA field layout: compact muted labels. */
@@ -19,11 +19,13 @@ export function HealthCheckFields({
   value,
   onChange,
   timeoutSupported,
+  ranges,
   disabled,
 }: {
   value: HAHealthCheckDraft;
   onChange: (value: HAHealthCheckDraft) => void;
   timeoutSupported: boolean;
+  ranges: HARanges;
   disabled?: boolean;
 }) {
   const t = useTranslations("highAvailability");
@@ -59,7 +61,7 @@ export function HealthCheckFields({
         label={t("intervalSeconds")}
         value={value.interval}
         onChange={set("interval")}
-        range={HA_RANGES.health_check_interval}
+        range={ranges.health_check_interval}
       />
       <NumberField
         id={`${id}-failure-count`}
@@ -68,7 +70,7 @@ export function HealthCheckFields({
         label={t("failureCount")}
         value={value.failure_count}
         onChange={set("failure_count")}
-        range={HA_RANGES.health_check_failure_count}
+        range={ranges.health_check_failure_count}
       />
       {timeoutSupported && (
         <NumberField
@@ -78,7 +80,7 @@ export function HealthCheckFields({
           label={t("scriptTimeout")}
           value={value.timeout}
           onChange={set("timeout")}
-          range={HA_RANGES.health_check_timeout}
+          range={ranges.health_check_timeout}
         />
       )}
     </div>
@@ -88,10 +90,12 @@ export function HealthCheckFields({
 export function GarpFields({
   value,
   onChange,
+  ranges,
   disabled,
 }: {
   value: HAGarpDraft;
   onChange: (value: HAGarpDraft) => void;
+  ranges: HARanges;
   disabled?: boolean;
 }) {
   const t = useTranslations("highAvailability");
@@ -106,7 +110,7 @@ export function GarpFields({
         label={t("intervalSeconds")}
         value={value.interval}
         onChange={set("interval")}
-        range={HA_RANGES.garp_interval}
+        range={ranges.garp_interval}
         decimal
       />
       <NumberField
@@ -116,7 +120,7 @@ export function GarpFields({
         label={t("garpMasterDelay")}
         value={value.master_delay}
         onChange={set("master_delay")}
-        range={HA_RANGES.garp_master_delay}
+        range={ranges.garp_master_delay}
       />
       <NumberField
         id={`${id}-master-refresh`}
@@ -125,7 +129,7 @@ export function GarpFields({
         label={t("garpMasterRefresh")}
         value={value.master_refresh}
         onChange={set("master_refresh")}
-        range={HA_RANGES.garp_master_refresh}
+        range={ranges.garp_master_refresh}
       />
       <NumberField
         id={`${id}-master-refresh-repeat`}
@@ -134,7 +138,7 @@ export function GarpFields({
         label={t("garpMasterRefreshRepeat")}
         value={value.master_refresh_repeat}
         onChange={set("master_refresh_repeat")}
-        range={HA_RANGES.garp_master_refresh_repeat}
+        range={ranges.garp_master_refresh_repeat}
       />
       <NumberField
         id={`${id}-master-repeat`}
@@ -143,7 +147,7 @@ export function GarpFields({
         label={t("garpMasterRepeat")}
         value={value.master_repeat}
         onChange={set("master_repeat")}
-        range={HA_RANGES.garp_master_repeat}
+        range={ranges.garp_master_repeat}
       />
     </div>
   );

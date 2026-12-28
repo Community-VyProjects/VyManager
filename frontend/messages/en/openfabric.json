@@ -10,7 +10,6 @@
     "netAddress": "NET Address",
     "fabricTier": "Fabric Tier",
     "flags": "Flags",
-    "password": "Password",
     "addressFamily": "Address Family",
     "ipv4": "IPv4",
     "ipv6": "IPv6",
@@ -66,8 +65,7 @@
     "general": "General",
     "timers": "Timers",
     "authentication": "Authentication",
-    "passwordType": "Password Type",
-    "interfacesLoadFailed": "Failed to load interfaces"
+    "passwordType": "Password Type"
   },
   "domainModal": {
     "editTitle": "Edit OpenFabric Domain",
@@ -114,7 +112,6 @@
     "psnpIntervalRange": "PSNP interval must be a whole number from {min} to {max}",
     "metricRange": "Metric must be a whole number from {min} to {max}",
     "passwordRequired": "Enter a password",
-    "passwordMask": "Type the new password; *** stands for the stored one",
     "domainPasswordRemove": "A stored domain password cannot be removed on its own. Delete the domain to clear it."
   }
 }

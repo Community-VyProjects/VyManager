@@ -131,13 +131,7 @@ const EXEMPT: Row[] = [
     reason: "a CPU list: the two ends of a `1-3` part, each against one bound",
   },
   {
-    file: "src/lib/api/l2tp-save-ops.ts",
-    shape: "bounds",
-    text: ">= min && value.length <= max",
-    reason: "the length of a secret, not a typed number",
-  },
-  {
-    file: "src/lib/api/pppoe-server-save-ops.ts",
+    file: "src/lib/validators/config-value.ts",
     shape: "bounds",
     text: ">= min && value.length <= max",
     reason: "the length of a secret, not a typed number",
@@ -229,24 +223,9 @@ const EXEMPT: Row[] = [
   ]),
   ...rows("parsed", "a threshold that turns a rule about other fields on; the number itself is not refused by it", [
     ["src/lib/api/bonding-save-ops.ts", "Number(arp.interval) > 0"],
-    ["src/lib/api/wireguard-save-ops.ts", "Number(n.mtu) < ipv6Min"],
     ["src/lib/api/wireless-save-ops.ts", "Number(he.channel_set_width) >= HE_6GHZ_FIRST_CLASS"],
     ["src/lib/validators/ipv6-min-mtu.ts", "Number(state.mtu) >= IPV6_MIN_MTU"],
   ]),
-  // Known leftovers: copies still to move onto the shared check, each under the issue in its reason.
-  ...(
-    [
-      ["src/components/interfaces/SstpcModal.tsx", "literalOutside", "< 1 || p > 65535", "#2300"],
-      ["src/components/interfaces/SstpcModal.tsx", "literalOutside", "< 1 || d > 255", "#2300"],
-      ["src/components/interfaces/SstpcModal.tsx", "literalOutside", "< 68 || m > 1500", "#2300"],
-      ["src/components/vrf/CreateVrfModal.tsx", "literalOutside", "< 1 || tableNum > 4294967295", "#2300"],
-      ["src/components/vrf/CreateVrfModal.tsx", "literalOutside", "< 0 || vniNum > 16777215", "#2300"],
-      ["src/components/ospf/OspfInterfaceModal.tsx", "literalOutside", "< 1 || config.cost > 65535", "#2210"],
-      ["src/components/ospf/OspfInterfaceModal.tsx", "literalOutside", "< 0 || config.priority > 255", "#2210"],
-      ["src/components/ospf/OspfInterfaceModal.tsx", "literalOutside", "< 0 || config.ldp_sync_holddown > 10000", "#2210"],
-      ["src/components/service/dhcp-server/dhcp-server-form.ts", "floor", "isNaN(leaseNum) || leaseNum <= 0", "#2301"],
-    ] satisfies [string, Shape, string, string][]
-  ).flatMap(([file, shape, text, issue]) => rows(shape, `a copy still to move onto the shared check: ${issue}`, [[file, text]])),
 ];
 
 /** Every source file under `dir`, tests left out. */
@@ -406,7 +385,7 @@ describe("shared whole-number range check and range type", () => {
     for (const fine of [
       'import { inRange, type NumberRange } from "../validators/number-range";',
       "if (!inRange(updated.port, ranges.port)) return { key: \"portRange\", values: ranges.port };",
-      "return rangeIssue(\"lifetimeRange\", draft.lifetime, IPSEC_RANGES.espLifetime);",
+      "return rangeIssue(\"lifetimeRange\", draft.lifetime, ranges.esp_lifetime);",
       "function rangeProblem(field: HAField, value: string, range: NumberRange): HAProblem<never> | null {",
       "const { inRange: ok } = checks;",
       // A type with more members than the two bounds is not the range type.

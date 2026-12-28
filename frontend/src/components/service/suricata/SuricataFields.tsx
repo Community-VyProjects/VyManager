@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -23,15 +24,9 @@ export function IssueList({
   tone: "block" | "warn";
 }) {
   if (items.length === 0) return null;
-  const block = tone === "block";
+  if (tone === "block") return <FormErrorLine message={items.join("\n")} />;
   return (
-    <div
-      className={
-        block
-          ? "rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
-          : "rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm"
-      }
-    >
+    <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm">
       <ul className="space-y-1">
         {items.map((item, index) => (
           <li key={index}>{item}</li>
@@ -137,7 +132,7 @@ export function InterfacePicker({
           {tc("add")}
         </Button>
       </div>
-      {customError ? <p className="text-sm text-destructive">{customError}</p> : null}
+      <FormErrorLine message={customError} />
       <p className="text-sm text-muted-foreground">
         <Label className="font-normal text-muted-foreground">
           {selected.length === 0 ? t("noneSelected") : t("watchingCount", { count: selected.length })}

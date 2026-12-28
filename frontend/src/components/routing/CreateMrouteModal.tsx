@@ -12,13 +12,13 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Loader2, Plus, Trash2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { useTranslations } from "next-intl";
-import { staticRoutesService, type MulticastRoute } from "@/lib/api/static-routes";
+import { staticRoutesService, type MulticastRoute, type StaticRouteRanges } from "@/lib/api/static-routes";
 import {
-  DISTANCE_RANGE,
   emptyMrouteTarget,
   mrouteFields,
   mrouteProblem,
@@ -37,6 +37,8 @@ interface CreateMrouteModalProps {
   onSuccess: () => void;
   existing?: MulticastRoute | null;
   features: MrouteFeatures;
+  /** Numeric bounds, from capabilities. */
+  ranges: StaticRouteRanges;
   /** Prefixes the device already has. */
   configured: string[];
 }
@@ -49,6 +51,7 @@ export function CreateMrouteModal({
   onSuccess,
   existing,
   features,
+  ranges,
   configured,
 }: CreateMrouteModalProps) {
   const t = useTranslations("routingExtras");
@@ -108,7 +111,7 @@ export function CreateMrouteModal({
   };
 
   const handleSubmit = async () => {
-    const problem = mrouteProblem(isEdit ? initial : null, draft, configured, features);
+    const problem = mrouteProblem(isEdit ? initial : null, draft, configured, features, ranges);
     if (problem) {
       setError(problemMessage(problem));
       return;
@@ -140,21 +143,16 @@ export function CreateMrouteModal({
     );
 
   const distanceInput = (list: TargetList, index: number, row: MrouteTargetFields) => (
-    <div className="flex items-center gap-1">
-      <Label htmlFor={`${list}-distance-${index}`} className="text-xs text-muted-foreground">
-        {t("shared.distance")}
-      </Label>
-      <Input
-        id={`${list}-distance-${index}`}
-        type="number"
-        min={DISTANCE_RANGE.min}
-        max={DISTANCE_RANGE.max}
-        placeholder={tc("rangePlaceholder", { min: DISTANCE_RANGE.min, max: DISTANCE_RANGE.max })}
-        value={row.distance}
-        onChange={(e) => updateTarget(list, index, { distance: e.target.value })}
-        className="w-20"
-      />
-    </div>
+    <NumberField
+      id={`${list}-distance-${index}`}
+      label={t("shared.distance")}
+      value={row.distance}
+      onChange={(v) => updateTarget(list, index, { distance: v })}
+      range={ranges.distance}
+      className="flex items-center gap-1"
+      labelClassName="text-xs text-muted-foreground"
+      inputClassName="w-20"
+    />
   );
 
   return (
@@ -168,8 +166,6 @@ export function CreateMrouteModal({
         </DialogHeader>
 
         <div className="space-y-4 py-4">
-          <FormErrorLine message={error} />
-
           <div className="space-y-2">
             <Label htmlFor="prefix">{t("mrouteModal.prefixCidr")}</Label>
             <Input
@@ -254,6 +250,7 @@ export function CreateMrouteModal({
           </div>
         </div>
 
+        <FormErrorLine message={error} />
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
             {tc("cancel")}

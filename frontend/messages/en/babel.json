@@ -16,8 +16,6 @@
     "subtitle": "Distance-vector routing protocol for mesh networks",
     "deleteBabel": "Delete Babel",
     "loadFailed": "Failed to load Babel configuration",
-    "loadAccessListsFailed": "Failed to load access lists",
-    "loadPrefixListsFailed": "Failed to load prefix lists",
     "saveParametersFailed": "Failed to save parameters",
     "saveRedistributionFailed": "Failed to save redistribution",
     "saveDistributeListFailed": "Failed to save distribute list"

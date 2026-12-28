@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { NumberField } from "@/components/ui/number-field";
 import { Loader2 } from "lucide-react";
-import { ndpProxyService, NdpProxyConfig, NumericLeafFlag } from "@/lib/api/ndp-proxy";
+import { ndpProxyService, NdpProxyCapabilities, NdpProxyConfig } from "@/lib/api/ndp-proxy";
 import { routeRefreshProblem } from "@/lib/api/ndp-proxy-save-ops";
 import { parseWhole } from "@/lib/validators/number-range";
 import { caughtMessage } from "@/lib/api-error";
@@ -23,7 +23,7 @@ interface NdpProxyGlobalModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   config: NdpProxyConfig;
-  routeRefresh: NumericLeafFlag;
+  capabilities: NdpProxyCapabilities;
   onSuccess: () => void;
 }
 
@@ -31,7 +31,7 @@ export function NdpProxyGlobalModal({
   open,
   onOpenChange,
   config,
-  routeRefresh: routeRefreshFlag,
+  capabilities,
   onSuccess,
 }: NdpProxyGlobalModalProps) {
   const t = useTranslations("ndpProxy");
@@ -48,7 +48,7 @@ export function NdpProxyGlobalModal({
   };
 
   const handleSubmit = async () => {
-    const problem = routeRefreshProblem(routeRefresh, routeRefreshFlag.range);
+    const problem = routeRefreshProblem(routeRefresh, capabilities.ranges.route_refresh);
     if (problem) {
       setError(t(`global.${problem.key}`, problem.values));
       return;
@@ -81,8 +81,8 @@ export function NdpProxyGlobalModal({
             id="route-refresh"
             className="space-y-1.5"
             label={t("global.routeRefresh")}
-            range={routeRefreshFlag.range}
-            placeholder={t("content.defaultValue", { value: String(routeRefreshFlag.default) })}
+            range={capabilities.ranges.route_refresh}
+            placeholder={tc("defaultPlaceholder", { value: String(capabilities.features.route_refresh.default) })}
             value={routeRefresh}
             onChange={(value) => {
               setRouteRefresh(value);

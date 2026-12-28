@@ -6,11 +6,13 @@ import type {
   AccessListType,
 } from "./access-list";
 import { hasWhitespaceOrControl, quoteIn } from "../validators/config-value";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { canonicalPrefix } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { inRange, wholeText } from "../validators/number-range";
+import { flag, leaf, requiredLeaf, text } from "../save-ops";
 
 type Caps = AccessListCapabilitiesResponse;
 type Op = AccessListBatchOperation;
@@ -74,8 +76,6 @@ export function emptyRuleForm(ruleNumber: string = "", action: string = ""): Acc
   };
 }
 
-const str = (value: string | number | null | undefined): string => (value == null ? "" : String(value));
-
 /** The device may hold two source leaves (any + network); FRR uses `any`, so any > host > network. */
 function choiceOf(any: boolean, host: string | null, network: string | null): EndpointChoice | "" {
   if (any) return "any";
@@ -88,22 +88,22 @@ function choiceOf(any: boolean, host: string | null, network: string | null): En
 export function ruleFormFrom(rule: AccessListRule): AccessListRuleForm {
   return {
     rule_number: String(rule.rule_number),
-    action: str(rule.action),
-    description: str(rule.description),
+    action: text(rule.action),
+    description: text(rule.description),
     source: choiceOf(rule.source_any, rule.source_host, rule.source_network),
-    source_host: str(rule.source_host),
-    source_network: str(rule.source_network),
-    source_inverse_mask: str(rule.source_inverse_mask),
+    source_host: text(rule.source_host),
+    source_network: text(rule.source_network),
+    source_inverse_mask: text(rule.source_inverse_mask),
     source_exact_match: rule.source_exact_match,
     destination: choiceOf(rule.destination_any, rule.destination_host, rule.destination_network) || "none",
-    destination_host: str(rule.destination_host),
-    destination_network: str(rule.destination_network),
-    destination_inverse_mask: str(rule.destination_inverse_mask),
+    destination_host: text(rule.destination_host),
+    destination_network: text(rule.destination_network),
+    destination_inverse_mask: text(rule.destination_inverse_mask),
   };
 }
 
 export function listFormFrom(list: AccessList): AccessListForm {
-  return { name: list.number, description: str(list.description) };
+  return { name: list.number, description: text(list.description) };
 }
 
 // ============================================================================
@@ -185,19 +185,18 @@ const NO_LEAVES: RuleLeaves = {
 
 /** The leaves the device holds, every one of them (two source leaves included). */
 function storedLeaves(rule: AccessListRule): RuleLeaves {
-  const t = (value: string | null) => str(value).trim();
   const leaves = {
-    action: t(rule.action),
-    description: t(rule.description),
+    action: text(rule.action),
+    description: text(rule.description),
     source_any: rule.source_any,
-    source_host: t(rule.source_host),
-    source_network: t(rule.source_network),
-    source_inverse_mask: t(rule.source_inverse_mask),
+    source_host: text(rule.source_host),
+    source_network: text(rule.source_network),
+    source_inverse_mask: text(rule.source_inverse_mask),
     source_exact_match: rule.source_exact_match,
     destination_any: rule.destination_any,
-    destination_host: t(rule.destination_host),
-    destination_network: t(rule.destination_network),
-    destination_inverse_mask: t(rule.destination_inverse_mask),
+    destination_host: text(rule.destination_host),
+    destination_network: text(rule.destination_network),
+    destination_inverse_mask: text(rule.destination_inverse_mask),
   };
   const destination =
     leaves.destination_any || !!(leaves.destination_host || leaves.destination_network || leaves.destination_inverse_mask);
@@ -257,37 +256,17 @@ function formLeaves(f: AccessListRuleForm): RuleLeaves {
   };
 }
 
-const same = (value: string) => value;
-
-/** Single-value leaf: change = one set (replaces), clear = delete with no value. */
-function leaf(setOp: string, deleteOp: string, before: string, after: string, key: (v: string) => string = same): Op[] {
-  if (after && (!before || key(after) !== key(before))) return [{ op: setOp, value: after }];
-  if (!after && before) return [{ op: deleteOp }];
-  return [];
-}
-
-/** Valueless flag leaf. */
-function flag(setOp: string, deleteOp: string, before: boolean, after: boolean): Op[] {
-  if (after && !before) return [{ op: setOp }];
-  if (!after && before) return [{ op: deleteOp }];
-  return [];
-}
-
-/** Action is required by the lab verify, so it is only ever replaced. */
-function required(setOp: string, before: string, after: string): Op[] {
-  return after && after !== before ? [{ op: setOp, value: after }] : [];
-}
-
 export function listCreateOps(form: AccessListForm): Op[] {
-  return [
-    { op: "create_access_list" },
-    ...leaf("set_access_list_description", "delete_access_list_description", "", form.description.trim()),
-  ];
+  const ops: Op[] = [{ op: "create_access_list" }];
+  leaf(ops, "set_access_list_description", "delete_access_list_description", "", form.description);
+  return ops;
 }
 
 export function listUpdateOps(original: AccessList, updated: AccessListForm): Op[] {
-  const before = listFormFrom(original).description.trim();
-  return leaf("set_access_list_description", "delete_access_list_description", before, updated.description.trim());
+  const before = listFormFrom(original).description;
+  const ops: Op[] = [];
+  leaf(ops, "set_access_list_description", "delete_access_list_description", before, updated.description);
+  return ops;
 }
 
 export function listDeleteOps(): Op[] {
@@ -301,22 +280,13 @@ export function ruleDeleteOps(): Op[] {
 function destinationOps(b: RuleLeaves, a: RuleLeaves): Op[] {
   // "none" on a standard list: the whole node goes, whatever leaves it held.
   if (!a.destination) return b.destination ? [{ op: "delete_rule_destination" }] : [];
-  return [
-    ...flag("set_rule_destination_any", "delete_rule_destination_any", b.destination_any, a.destination_any),
-    ...leaf("set_rule_destination_host", "delete_rule_destination_host", b.destination_host, a.destination_host),
-    ...leaf(
-      "set_rule_destination_network",
-      "delete_rule_destination_network",
-      b.destination_network,
-      a.destination_network,
-    ),
-    ...leaf(
-      "set_rule_destination_inverse_mask",
-      "delete_rule_destination_inverse_mask",
-      b.destination_inverse_mask,
-      a.destination_inverse_mask,
-    ),
-  ];
+  const ops: Op[] = [];
+  flag(ops, "set_rule_destination_any", "delete_rule_destination_any", b.destination_any, a.destination_any);
+  leaf(ops, "set_rule_destination_host", "delete_rule_destination_host", b.destination_host, a.destination_host);
+  leaf(ops, "set_rule_destination_network", "delete_rule_destination_network", b.destination_network, a.destination_network);
+  leaf(ops, "set_rule_destination_inverse_mask", "delete_rule_destination_inverse_mask",
+    b.destination_inverse_mask, a.destination_inverse_mask);
+  return ops;
 }
 
 /**
@@ -331,25 +301,26 @@ export function ruleSaveOps(listType: AccessListType, original: AccessListRule |
   const f = normalizeRuleForm(listType, updated);
   const a = original ? keepHidden(b, formLeaves(f), original, f) : formLeaves(f);
   if (listType === "ipv6") {
-    return [
-      ...(original ? [] : [{ op: "create_rule" }]),
-      ...required("set_rule_action", b.action, a.action),
-      ...leaf("set_rule_description", "delete_rule_description", b.description, a.description),
-      ...flag("set_rule_source_any", "delete_rule_source_any", b.source_any, a.source_any),
-      ...leaf("set_rule_source_network", "delete_rule_source_network", b.source_network, a.source_network, canonicalPrefix),
-      ...flag("set_rule_source_exact_match", "delete_rule_source_exact_match", b.source_exact_match, a.source_exact_match),
-    ];
+    const ops: Op[] = original ? [] : [{ op: "create_rule" }];
+    requiredLeaf(ops, "set_rule_action", b.action, a.action);
+    leaf(ops, "set_rule_description", "delete_rule_description", b.description, a.description);
+    flag(ops, "set_rule_source_any", "delete_rule_source_any", b.source_any, a.source_any);
+    // Another spelling of the stored prefix is no change.
+    if (canonicalPrefix(a.source_network) !== canonicalPrefix(b.source_network)) {
+      leaf(ops, "set_rule_source_network", "delete_rule_source_network", b.source_network, a.source_network);
+    }
+    flag(ops, "set_rule_source_exact_match", "delete_rule_source_exact_match", b.source_exact_match, a.source_exact_match);
+    return ops;
   }
-  return [
-    ...(original ? [] : [{ op: "create_rule" }]),
-    ...required("set_rule_action", b.action, a.action),
-    ...leaf("set_rule_description", "delete_rule_description", b.description, a.description),
-    ...flag("set_rule_source_any", "delete_rule_source_any", b.source_any, a.source_any),
-    ...leaf("set_rule_source_host", "delete_rule_source_host", b.source_host, a.source_host),
-    ...leaf("set_rule_source_network", "delete_rule_source_network", b.source_network, a.source_network),
-    ...leaf("set_rule_source_inverse_mask", "delete_rule_source_inverse_mask", b.source_inverse_mask, a.source_inverse_mask),
-    ...destinationOps(b, a),
-  ];
+  const ops: Op[] = original ? [] : [{ op: "create_rule" }];
+  requiredLeaf(ops, "set_rule_action", b.action, a.action);
+  leaf(ops, "set_rule_description", "delete_rule_description", b.description, a.description);
+  flag(ops, "set_rule_source_any", "delete_rule_source_any", b.source_any, a.source_any);
+  leaf(ops, "set_rule_source_host", "delete_rule_source_host", b.source_host, a.source_host);
+  leaf(ops, "set_rule_source_network", "delete_rule_source_network", b.source_network, a.source_network);
+  leaf(ops, "set_rule_source_inverse_mask", "delete_rule_source_inverse_mask", b.source_inverse_mask, a.source_inverse_mask);
+  ops.push(...destinationOps(b, a));
+  return ops;
 }
 
 // ============================================================================
@@ -379,18 +350,6 @@ type AccessListRuleProblemKey =
   | "destinationInverseMaskRequired"
   | "destinationInverseMaskInvalid";
 
-interface AccessListRuleProblem {
-  key: AccessListRuleProblemKey;
-  min?: number;
-  max?: number;
-  /** The taken rule number (ruleNumberTaken). */
-  rule?: number;
-  /** The refused text. */
-  value?: string;
-  /** The quote character a description holds (descriptionQuote). */
-  character?: string;
-}
-
 type AccessListProblemKey =
   | "nameRequired"
   | "numberInvalid"
@@ -398,20 +357,6 @@ type AccessListProblemKey =
   | "nameQuote"
   | "nameTaken"
   | DescriptionProblemKey;
-
-interface AccessListProblem {
-  key: AccessListProblemKey;
-  min?: number;
-  max?: number;
-  name?: string;
-  character?: string;
-}
-
-/** A description the lab refuses (a quote, a line break, more than the served bytes), or null. */
-function descriptionProblem(description: string, caps: Caps): { key: DescriptionProblemKey; max?: number; character?: string } | null {
-  const issue = descriptionIssue(description, caps.description_max_length);
-  return issue ? { key: issue.problem, ...issue.params } : null;
-}
 
 /** An IPv4 list whose number is in an extended range: every rule needs a destination. */
 export function isExtendedList(caps: Caps, listType: AccessListType, name: string): boolean {
@@ -424,23 +369,23 @@ function endpointProblem(
   f: AccessListRuleForm,
   endpoint: "source" | "destination",
   listType: AccessListType,
-): AccessListRuleProblem | null {
+): SaveIssue<AccessListRuleProblemKey> | null {
   const choice = endpoint === "source" ? f.source : f.destination;
   const host = endpoint === "source" ? f.source_host : f.destination_host;
   const network = endpoint === "source" ? f.source_network : f.destination_network;
   const mask = endpoint === "source" ? f.source_inverse_mask : f.destination_inverse_mask;
   if (choice === "host") {
-    if (!host) return { key: `${endpoint}HostRequired` };
-    if (!isIPv4Address(host)) return { key: `${endpoint}HostInvalid`, value: host };
+    if (!host) return saveIssue(`${endpoint}HostRequired`);
+    if (!isIPv4Address(host)) return saveIssue(`${endpoint}HostInvalid`, { value: host });
   }
   if (choice === "network") {
-    if (!network) return { key: `${endpoint}NetworkRequired` };
+    if (!network) return saveIssue(`${endpoint}NetworkRequired`);
     // The lab `ipv6-prefix`: no host bits, no zone index, no dotted IPv4 tail.
-    if (listType === "ipv6") return isIPv6Prefix(network) ? null : { key: "sourceNetworkInvalidIpv6", value: network };
+    if (listType === "ipv6") return isIPv6Prefix(network) ? null : saveIssue("sourceNetworkInvalidIpv6", { value: network });
     // The lab takes an address plus an inverse-mask, not a CIDR prefix.
-    if (!isIPv4Address(network)) return { key: `${endpoint}NetworkInvalid`, value: network };
-    if (!mask) return { key: `${endpoint}InverseMaskRequired` };
-    if (!isIPv4Address(mask)) return { key: `${endpoint}InverseMaskInvalid`, value: mask };
+    if (!isIPv4Address(network)) return saveIssue(`${endpoint}NetworkInvalid`, { value: network });
+    if (!mask) return saveIssue(`${endpoint}InverseMaskRequired`);
+    if (!isIPv4Address(mask)) return saveIssue(`${endpoint}InverseMaskInvalid`, { value: mask });
   }
   return null;
 }
@@ -455,26 +400,27 @@ export function accessListRuleProblem(
   caps: Caps,
   /** The list's rules as loaded. */
   existingRules: AccessListRule[],
-): AccessListRuleProblem | null {
+): SaveIssue<AccessListRuleProblemKey> | null {
   const f = normalizeRuleForm(listType, updated);
 
   if (!original) {
-    if (!f.rule_number) return { key: "ruleNumberRequired" };
-    if (!inRange(f.rule_number, caps.ranges.rule)) return { key: "ruleNumberRange", value: f.rule_number, ...caps.ranges.rule };
+    if (!f.rule_number) return saveIssue("ruleNumberRequired");
+    const outside = rangeIssue("ruleNumberRange", f.rule_number, caps.ranges.rule, { value: f.rule_number });
+    if (outside) return outside;
     const rule = Number(f.rule_number);
-    if (existingRules.some((r) => r.rule_number === rule)) return { key: "ruleNumberTaken", rule };
+    if (existingRules.some((r) => r.rule_number === rule)) return saveIssue("ruleNumberTaken", { rule });
   }
   // Lab verify: a rule needs an action and a source.
-  if (!f.action) return { key: "actionRequired" };
-  if (!caps.values.rule_actions.includes(f.action)) return { key: "actionInvalid", value: f.action };
-  const described = descriptionProblem(f.description, caps);
+  if (!f.action) return saveIssue("actionRequired");
+  if (!caps.values.rule_actions.includes(f.action)) return saveIssue("actionInvalid", { value: f.action });
+  const described = descriptionIssue(f.description, caps.description_max_length);
   if (described) return described;
-  if (!f.source) return { key: "sourceRequired" };
+  if (!f.source) return saveIssue("sourceRequired");
   const source = endpointProblem(f, "source", listType);
   if (source) return source;
   if (listType === "ipv4") {
     // An extended list commit fails with "A destination must be specified".
-    if (extended && f.destination === "none") return { key: "destinationRequired" };
+    if (extended && f.destination === "none") return saveIssue("destinationRequired");
     const destination = endpointProblem(f, "destination", listType);
     if (destination) return destination;
   }
@@ -490,23 +436,23 @@ export function accessListProblem(
   form: AccessListForm,
   existingNames: string[] | null,
   caps: Caps,
-): AccessListProblem | null {
+): SaveIssue<AccessListProblemKey> | null {
   const f = normalizeListForm(form, listType);
   if (existingNames) {
-    if (!f.name) return { key: "nameRequired" };
+    if (!f.name) return saveIssue("nameRequired");
     if (listType === "ipv4") {
       // The lab verify calls int() on the number: ASCII digits in the u32 range.
-      const range = caps.ranges.ipv4_list;
-      if (!inRange(f.name, range)) return { key: "numberInvalid", name: f.name, ...range };
+      const outside = rangeIssue("numberInvalid", f.name, caps.ranges.ipv4_list, { name: f.name });
+      if (outside) return outside;
     } else {
       // No config value takes a quote, and an access-list6 name is one CLI word.
       const quote = quoteIn(f.name);
-      if (quote) return { key: "nameQuote", name: f.name, character: quote };
-      if (hasWhitespaceOrControl(f.name)) return { key: "nameInvalid", name: f.name };
+      if (quote) return saveIssue("nameQuote", { name: f.name, character: quote });
+      if (hasWhitespaceOrControl(f.name)) return saveIssue("nameInvalid", { name: f.name });
     }
     // Configured names compare through the same normalizer (a stored `0100` is list 100).
     const taken = (name: string) => normalizeListForm({ name, description: "" }, listType).name === f.name;
-    if (existingNames.some(taken)) return { key: "nameTaken", name: f.name };
+    if (existingNames.some(taken)) return saveIssue("nameTaken", { name: f.name });
   }
-  return descriptionProblem(f.description, caps);
+  return descriptionIssue(f.description, caps.description_max_length);
 }

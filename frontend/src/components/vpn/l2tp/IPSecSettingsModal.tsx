@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -11,9 +11,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { NumberField } from "@/components/ui/number-field";
@@ -24,14 +23,12 @@ import {
   IPSEC_PSK,
   IPSEC_X509,
   ipsecProblem,
-  L2TP_RANGES,
   type L2TPIPSecDraft,
 } from "@/lib/api/l2tp-save-ops";
-import { pkiService } from "@/lib/api/pki";
-import { ipsecService } from "@/lib/api/ipsec";
-import { listedNames } from "@/lib/named-list-select-options";
-import { isRefused } from "@/lib/refused-reads";
 import { caughtMessage } from "@/lib/api-error";
+import { CaCheckboxList } from "@/components/pki/CaCheckboxList";
+import { usePickLists } from "@/hooks/usePickLists";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 
 interface IPSecSettingsModalProps {
   open: boolean;
@@ -40,7 +37,7 @@ interface IPSecSettingsModalProps {
   currentSettings: L2TPIPSecSettings;
   /** The stored outside address: IPsec settings need one. */
   outsideAddress: string | null | undefined;
-  capabilities: L2TPCapabilities | null;
+  capabilities: L2TPCapabilities;
 }
 
 /** Labels for the `ipsec-settings authentication mode` values; the page's IPsec card reads the same map. */
@@ -53,66 +50,8 @@ export function ipsecModeLabels(
   };
 }
 
-/** The names the IPsec pickers offer: PKI CAs and certificates, IPsec IKE and ESP groups. */
-interface IpsecPickLists {
-  /** The PKI read succeeded, so an empty CA list means the PKI has none. */
-  pkiLoaded: boolean;
-  cas: string[];
-  certificates: string[];
-  ikeGroups: string[];
-  espGroups: string[];
-}
-
-const NO_LISTS: IpsecPickLists = { pkiLoaded: false, cas: [], certificates: [], ikeGroups: [], espGroups: [] };
-
-/**
- * Reads the pick lists while the dialog is open. Each list comes from a feature with its own
- * permission: a refused read (403) leaves its picker with the loaded value only and stays silent;
- * any other failure is shown.
- */
-function useIpsecPickLists(open: boolean): { lists: IpsecPickLists; listErrors: string[] } {
-  const t = useTranslations("l2tp");
-  const [lists, setLists] = useState<IpsecPickLists>(NO_LISTS);
-  const [listErrors, setListErrors] = useState<string[]>([]);
-
-  useEffect(() => {
-    if (!open) return;
-    let active = true;
-    const failed: string[] = [];
-    const pki = pkiService.getConfig().then(
-      (config) => ({
-        pkiLoaded: true,
-        cas: config.ca.map((item) => item.name),
-        // x509 needs a certificate with its private key.
-        certificates: config.certificates.filter((item) => !!item.private_key).map((item) => item.name),
-      }),
-      (err: unknown) => {
-        if (!isRefused(err)) failed.push(caughtMessage(err, t("ipsec.loadPkiFailed")));
-        return { pkiLoaded: false, cas: [], certificates: [] };
-      },
-    );
-    const ipsec = ipsecService.getConfig().then(
-      (config) => ({
-        ikeGroups: config.ike_groups.map((group) => group.name),
-        espGroups: config.esp_groups.map((group) => group.name),
-      }),
-      (err: unknown) => {
-        if (!isRefused(err)) failed.push(caughtMessage(err, t("ipsec.loadGroupsFailed")));
-        return { ikeGroups: [], espGroups: [] };
-      },
-    );
-    void Promise.all([pki, ipsec]).then(([pkiLists, ipsecLists]) => {
-      if (!active) return;
-      setLists({ ...pkiLists, ...ipsecLists });
-      setListErrors(failed);
-    });
-    return () => {
-      active = false;
-    };
-  }, [open, t]);
-
-  return { lists, listErrors };
-}
+/** The PKI objects and the IPsec groups the pickers offer. */
+const PICKS = ["pki", "ipsecGroups"] as const;
 
 /** Mounted with a fresh key on every open, so the fields start from the settings on screen. */
 export function IPSecSettingsModal({
@@ -140,31 +79,20 @@ export function IPSecSettingsModal({
   }));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { lists, listErrors } = useIpsecPickLists(open);
+  const { lists, error: listsError } = usePickLists(PICKS, open);
 
   const modeLabels = ipsecModeLabels(t);
   const mode = draft.mode.trim();
-  // Every CA the PKI lists, plus any stored or ticked one it does not (still shown, so it can be unticked).
-  const caNames = draft.ca_certificates.reduce((names, name) => listedNames(names, name), lists.cas);
   const update = (patch: Partial<L2TPIPSecDraft>) => setDraft((current) => ({ ...current, ...patch }));
-  const toggleCa = (name: string, checked: boolean) => {
-    setDraft((current) => ({
-      ...current,
-      ca_certificates: checked
-        ? [...current.ca_certificates, name]
-        : current.ca_certificates.filter((item) => item !== name),
-    }));
-  };
-
   const handleOpenChange = (next: boolean) => {
     if (!loading) onOpenChange(next);
   };
 
   const handleSubmit = async () => {
-    const issue = ipsecProblem(currentSettings, draft, outsideAddress);
+    const issue = ipsecProblem(currentSettings, draft, capabilities.ranges, outsideAddress);
     if (issue) {
       const { problem, params } = issue;
-      setError(problem === "secretIsMask" ? t(problem) : t(`ipsec.${problem}`, params));
+      setError(isSecretMaskProblem(problem) ? tc(problem, { field: t(mode === IPSEC_PSK ? "ipsec.preSharedSecret" : "ipsec.passphrase") }) : t(`ipsec.${problem}`, params));
       return;
     }
     setLoading(true);
@@ -191,7 +119,7 @@ export function IPSecSettingsModal({
           <DialogDescription>{t("ipsec.description")}</DialogDescription>
         </DialogHeader>
 
-        {listErrors.map((message, i) => <FormErrorLine key={i} message={message} />)}
+        <FormErrorLine message={listsError} />
 
         <fieldset disabled={loading} className="space-y-4">
           <div className="space-y-2">
@@ -199,7 +127,7 @@ export function IPSecSettingsModal({
             <NamedListSelect
               id="l2tp-ipsec-mode"
               value={draft.mode}
-              names={capabilities?.values.ipsec_auth_modes || []}
+              names={capabilities.values.ipsec_auth_modes}
               labels={modeLabels}
               onValueChange={(next) => update({ mode: next })}
               disabled={loading}
@@ -209,10 +137,8 @@ export function IPSecSettingsModal({
           {mode === IPSEC_PSK && (
             <div className="space-y-2">
               <Label htmlFor="l2tp-ipsec-psk">{t("ipsec.preSharedSecret")}</Label>
-              <Input
+              <SecretInput
                 id="l2tp-ipsec-psk"
-                type="password"
-                autoComplete="new-password"
                 value={draft.psk}
                 onChange={(e) => update({ psk: e.target.value })}
                 placeholder={auth.pre_shared_secret ? t("leaveBlankToKeep") : t("ipsec.enterSecret")}
@@ -222,41 +148,28 @@ export function IPSecSettingsModal({
 
           {mode === IPSEC_X509 && (
             <>
-              <div role="group" aria-labelledby="l2tp-ipsec-cas" className="space-y-2">
-                <p id="l2tp-ipsec-cas" className="text-sm font-medium">{t("ipsec.caCertificates")}</p>
-                {caNames.length === 0 ? (
-                  lists.pkiLoaded && <p className="text-xs text-muted-foreground">{t("ipsec.noCas")}</p>
-                ) : (
-                  <div className="grid grid-cols-2 gap-2 rounded-md border p-3">
-                    {caNames.map((name, i) => (
-                      <div key={name} className="flex items-center gap-2">
-                        <Checkbox
-                          id={`l2tp-ipsec-ca-${i}`}
-                          checked={draft.ca_certificates.includes(name)}
-                          onCheckedChange={(v) => toggleCa(name, v === true)}
-                        />
-                        <Label htmlFor={`l2tp-ipsec-ca-${i}`} className="cursor-pointer font-mono text-sm">{name}</Label>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
+              <CaCheckboxList
+                id="l2tp-ipsec-ca"
+                label={t("ipsec.caCertificates")}
+                values={draft.ca_certificates}
+                onChange={(ca_certificates) => update({ ca_certificates })}
+                pki={lists.pki}
+                disabled={loading}
+              />
               <div className="space-y-2">
                 <Label htmlFor="l2tp-ipsec-cert">{t("ipsec.certificate")}</Label>
                 <NamedListSelect
                   id="l2tp-ipsec-cert"
                   value={draft.certificate}
-                  names={lists.certificates}
+                  names={lists.pki.certificates}
                   onValueChange={(certificate) => update({ certificate })}
                   disabled={loading}
                 />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="l2tp-ipsec-passphrase">{t("ipsec.passphrase")}</Label>
-                <Input
+                <SecretInput
                   id="l2tp-ipsec-passphrase"
-                  type="password"
-                  autoComplete="new-password"
                   value={draft.passphrase}
                   onChange={(e) => update({ passphrase: e.target.value })}
                 />
@@ -271,7 +184,7 @@ export function IPSecSettingsModal({
               <NamedListSelect
                 id="l2tp-ipsec-ike-group"
                 value={draft.ike_group}
-                names={lists.ikeGroups}
+                names={lists.ipsecGroups.ike}
                 onValueChange={(ike_group) => update({ ike_group })}
                 disabled={loading}
               />
@@ -281,7 +194,7 @@ export function IPSecSettingsModal({
               <NamedListSelect
                 id="l2tp-ipsec-esp-group"
                 value={draft.esp_group}
-                names={lists.espGroups}
+                names={lists.ipsecGroups.esp}
                 onValueChange={(esp_group) => update({ esp_group })}
                 disabled={loading}
               />
@@ -293,14 +206,14 @@ export function IPSecSettingsModal({
               label={t("ipsec.ikeLifetime")}
               value={draft.ike_lifetime}
               onChange={(ike_lifetime) => update({ ike_lifetime })}
-              range={L2TP_RANGES.ipsecLifetime}
+              range={capabilities.ranges.ipsec_lifetime}
             />
             <NumberField
               id="l2tp-ipsec-lifetime"
               label={t("ipsec.lifetime")}
               value={draft.lifetime}
               onChange={(lifetime) => update({ lifetime })}
-              range={L2TP_RANGES.ipsecLifetime}
+              range={capabilities.ranges.ipsec_lifetime}
             />
           </div>
         </fieldset>

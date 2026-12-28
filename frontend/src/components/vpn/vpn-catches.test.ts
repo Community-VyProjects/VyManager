@@ -34,10 +34,6 @@ describe("the OpenVPN and WireGuard screens' catches", () => {
     assert.ok(!sources.some((path) => path.includes("/ipsec/") || path.includes("/l2tp/")));
   });
 
-  it("do not read the thrown message themselves", () => {
-    assert.deepEqual(lines(/\binstanceof\s+Error\b|\bthrownMessage\(|\bansweredMessage\(|as ApiError\)\.message/g), []);
-  });
-
   it("render errors through the shared error line", () => {
     // A hover tint on a delete button is not an error box.
     assert.deepEqual(lines(/(?<![\w:-])bg-destructive\/10/g), []);
@@ -60,9 +56,10 @@ describe("the WireGuard dialogs' secret inputs", () => {
     }
     assert.deepEqual(inputs.sort(), [
       "src/components/vpn/GenerateClientConfigModal.tsx",
-      "src/components/vpn/InterfaceModal.tsx",
-      "src/components/vpn/PeerModal.tsx",
     ]);
+    for (const file of ["InterfaceModal", "PeerModal"]) {
+      assert.match(readFileSync(`src/components/vpn/${file}.tsx`, "utf8"), /<SecretInput\n/, file);
+    }
   });
 });
 

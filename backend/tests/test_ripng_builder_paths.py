@@ -10,7 +10,8 @@ import pytest
 
 from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
 from tests.value_check_rows import check_padded_number_reaches_the_path, check_trimmed_value_reaches_the_path
-from vyos_builders.ripng.ripng_batch_builder import RANGES, RipNgBatchBuilder
+from vyos_builders.ripng.ripng_batch_builder import RipNgBatchBuilder
+from vyos_mappers.ripng.ripng import RANGES
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.ripng import RipNgMapper
 
@@ -228,7 +229,7 @@ def test_capabilities_do_not_branch_on_version():
     assert c["features"]["redistribute"]["protocols"] == [
         "babel", "bgp", "connected", "kernel", "ospfv3", "static",
     ]
-    assert c["ranges"] is RANGES
+    assert c["ranges"] == RANGES
 
 
 def test_ranges_match_the_lab():

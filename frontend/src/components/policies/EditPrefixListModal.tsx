@@ -30,9 +30,9 @@ export function EditPrefixListModal({ open, onOpenChange, onSuccess, prefixList,
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    const problem = prefixListProblem(form, null, capabilities);
-    if (problem) {
-      setError(t(`errors.${problem.key}`, { ...problem }));
+    const issue = prefixListProblem(form, null, capabilities);
+    if (issue) {
+      setError(t(`errors.${issue.problem}`, issue.params));
       return;
     }
     setSaving(true);

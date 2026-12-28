@@ -561,11 +561,11 @@ describe("screens", () => {
     assert.match(action, /failedMessage: t\(`deleteModal\.\$\{target\.kind\}\.failed`\),/);
     assert.match(action, /destructive: true,/);
     // The last-interface block throws before the commit, so it shows in the open dialog.
-    assert.match(action, /if \(problem\) throw \{ message: problemText\(problem\) \} satisfies ApiError;\n\s*await DELETE_ACTIONS\[target\.kind\]\(target\.name, config\);/);
+    assert.match(action, /if \(problem\) throw new Error\(problemText\(problem\)\);\n\s*await DELETE_ACTIONS\[target\.kind\]\(target\.name, config\);/);
     // The re-read runs after the dialog closed, so it cannot hold it open.
     assert.match(action, /onSuccess: \(\) => void reload\(\),/);
     assert.doesNotMatch(page, /AlertCircle|setDeleteOpen\(false\)/);
-    assert.equal(page.match(/<FormErrorLine/g)?.length, 4);
+    assert.equal(page.match(/<FormErrorLine/g)?.length, 5);
   });
 
   it("every write control waits while a commit runs", () => {
@@ -581,10 +581,8 @@ describe("screens", () => {
 
   it("uses the shared pickers and reports a failed picker load unless it is a 403", () => {
     const page = read("PimContent.tsx");
-    assert.match(page, /\(err as ApiError\)\.status !== 403/);
-    for (const key of ["loadPrefixListsFailed", "loadBfdProfilesFailed"]) {
-      assert.match(page, new RegExp(`t\\("errors\\.${key}"\\)`), key);
-    }
+    assert.match(page, /const PICKS = \["prefixLists", "bfdProfiles"\] as const;/);
+    assert.match(page, /readPickLists\(PICKS, pickListText\)/);
     assert.equal(page.match(/<NamedListSelect/g)?.length, 3);
     const modal = read("PimInterfaceModal.tsx");
     assert.match(modal, /<NamedListSelect\n\s*id="pim-bfd-profile"/);

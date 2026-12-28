@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -9,6 +10,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Loader2 } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
 import { challengeMethods, type TwoFactorMethod } from "@/lib/two-factor";
+import { answeredMessage } from "@/lib/api-error";
 
 const METHOD_LABEL: Record<
   TwoFactorMethod,
@@ -54,7 +56,7 @@ export function TwoFactorChallenge({
       }
       await onVerified();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("challenge.verificationFailed"));
+      setError(answeredMessage(err, t("challenge.verificationFailed")));
     } finally {
       setIsLoading(false);
     }
@@ -71,7 +73,7 @@ export function TwoFactorChallenge({
       }
       setOtpSent(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("challenge.sendFailed"));
+      setError(answeredMessage(err, t("challenge.sendFailed")));
     } finally {
       setSending(false);
     }
@@ -150,7 +152,7 @@ export function TwoFactorChallenge({
         {t("challenge.trustDevice")}
       </label>
 
-      {error && <p className="text-sm text-destructive">{error}</p>}
+      <FormErrorLine message={error} />
 
       <Button
         type="submit"

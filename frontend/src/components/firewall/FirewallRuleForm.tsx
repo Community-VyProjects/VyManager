@@ -402,7 +402,7 @@ export function FirewallRuleForm({
               label={t("form.ruleNumber")}
               value={numberText}
               onChange={onNumberTextChange}
-              range={capabilities.rule_number}
+              range={capabilities.ranges.rule_number}
               disabled={disabled}
               mono
             />

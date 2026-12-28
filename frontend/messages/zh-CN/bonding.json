@@ -1,6 +1,5 @@
 {
   "form": {
-    "defaultValue": "默认 ({value})",
     "lacpRate": "LACP 速率",
     "minLinks": "最少链路数",
     "miiMonInterval": "MII 监测间隔",

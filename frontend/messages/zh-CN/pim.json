@@ -47,10 +47,6 @@
     "colAddress": "地址",
     "colGroups": "组"
   },
-  "errors": {
-    "loadPrefixListsFailed": "加载前缀列表失败",
-    "loadBfdProfilesFailed": "加载 BFD 配置文件失败"
-  },
   "deleteModal": {
     "interface": {
       "title": "移除接口",
@@ -81,7 +77,6 @@
     "bfdProfile": "BFD 配置文件",
     "drPriority": "DR 优先级",
     "helloInterval": "Hello 间隔（秒）",
-    "sourceAddress": "源地址",
     "sourceAddressPlaceholder": "IPv4 源地址（可选）",
     "flags": "标志",
     "passive": "被动（不发送 PIM Hello 报文）",

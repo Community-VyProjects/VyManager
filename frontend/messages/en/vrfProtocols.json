@@ -1,6 +1,5 @@
 {
   "tabs": {
-    "notConfigured": "Not configured",
     "editSettings": "Edit Settings",
     "viewRawConfig": "View Raw Config",
     "active": "Active",
@@ -34,55 +33,30 @@
     "settingsTitle": "DHCP Server Settings — {vrf}",
     "rawTitle": "DHCP Server Raw Configuration — {vrf}",
     "configure": "Configure DHCP",
-    "server": "DHCP Server"
+    "server": "DHCP Server",
+    "delete": "Delete DHCP Server",
+    "deleteDescription": "Delete the whole DHCP server configuration of VRF {vrf}?"
   },
   "dhcpv6": {
     "settingsTitle": "DHCPv6 Server Settings — {vrf}",
     "rawTitle": "DHCPv6 Server Raw Configuration — {vrf}",
     "configure": "Configure DHCPv6",
-    "server": "DHCPv6 Server"
+    "server": "DHCPv6 Server",
+    "delete": "Delete DHCPv6 Server",
+    "deleteDescription": "Delete the whole DHCPv6 server configuration of VRF {vrf}?"
   },
   "rpki": {
-    "caches": "Caches",
-    "expireIntervalTitle": "Expire Interval",
-    "pollingPeriodTitle": "Polling Period",
-    "retryIntervalTitle": "Retry Interval",
-    "default": "default",
-    "noCaches": "No RPKI caches configured.",
-    "configure": "Configure RPKI",
     "rawTitle": "RPKI Raw Configuration — {vrf}",
-    "intervals": "Intervals",
-    "expireInterval": "Expire interval",
-    "pollingPeriod": "Polling period",
-    "retryInterval": "Retry interval",
-    "addCache": "Add cache",
-    "none": "None.",
-    "cacheNamePlaceholder": "Cache name / address",
-    "port": "Port",
-    "preference": "Preference",
-    "sourceAddress": "Source address",
-    "sshUsername": "SSH username",
-    "sshKey": "SSH key",
-    "modalTitle": "RPKI — {vrf}",
-    "cacheNameRequired": "Each cache needs a name.",
-    "cacheNameDuplicate": "Cache {name} is listed twice.",
-    "cacheNameComma": "Cache name {name} cannot contain a comma.",
-    "portRequired": "Cache {name} needs a port.",
-    "preferenceRequired": "Cache {name} needs a preference.",
-    "sshIncomplete": "Cache {name} needs both an SSH username and an SSH key.",
-    "range": "{label} must be between {min} and {max}.",
-    "cacheRange": "Cache {name}: {label} must be between {min} and {max}.",
-    "enable": "Enable RPKI",
-    "enableDescription": "Create the RPKI node in VRF {vrf}?",
-    "remove": "Remove RPKI",
-    "removeDescription": "Delete the whole RPKI configuration of VRF {vrf}?",
-    "apply": "Apply"
+    "timersTitle": "RPKI timers of VRF {vrf}",
+    "deleteDescription": "Delete the whole RPKI configuration of VRF {vrf}?"
+  },
+  "failover": {
+    "rawTitle": "Failover Raw Configuration — {vrf}"
   },
   "schemaEditor": {
     "addListItem": "Add {label}…"
   },
   "entityList": {
-    "deleteFailed": "Delete failed",
     "deleteTitle": "Delete {label} {id}?",
     "deleteDescription": "Delete {label} {id} from VRF {vrf}?",
     "editTitle": "{label} {id} — {vrf}",

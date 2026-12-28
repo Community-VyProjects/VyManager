@@ -12,7 +12,6 @@ import {
   tftpDeleteOps,
   tftpGeneralOps,
   tftpListenOps,
-  tftpPortRange,
   tftpSetupOps,
   type TFTPServerGeneralDraft,
 } from "./tftp-server-save-ops";
@@ -35,17 +34,6 @@ const STORED: TFTPServerConfig = {
 function general(patch: Partial<TFTPServerGeneralDraft> = {}) {
   return normalizeGeneralDraft({ ...generalDraftFromConfig(STORED), ...patch });
 }
-
-describe("ranges", () => {
-  it("reads the port bounds from capabilities", () => {
-    const caps = {
-      features: { port: { supported: true, description: "", default: "69", min: 1, max: 65535 } },
-    } as unknown as Parameters<typeof tftpPortRange>[0];
-    assert.deepEqual(tftpPortRange(caps), RANGE);
-    assert.equal(tftpPortRange(null), null);
-    assert.equal(tftpPortRange({ features: {} } as unknown as Parameters<typeof tftpPortRange>[0]), null);
-  });
-});
 
 describe("setup", () => {
   it("commits the directory and the first listen address in one batch", () => {

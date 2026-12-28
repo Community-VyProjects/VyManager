@@ -158,7 +158,6 @@ export function ZoneRulePanel({
         <ScrollArea className="min-h-0 flex-1">
           <div className="space-y-4 px-6 py-4">
             <FormErrorLine message={editor.listsError} />
-            <FormErrorLine message={editor.error} />
             {chain && (
               <form
                 id="zone-rule-form"
@@ -174,6 +173,9 @@ export function ZoneRulePanel({
           </div>
         </ScrollArea>
 
+        <div className="shrink-0 px-6 pb-3 empty:hidden">
+          <FormErrorLine message={editor.error} />
+        </div>
         <div className="flex shrink-0 items-center gap-2 border-t bg-background px-6 py-3">
           {confirmingDelete && existing ? (
             <>

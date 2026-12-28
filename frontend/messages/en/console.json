@@ -5,8 +5,7 @@
   "status": {
     "disconnected": "Disconnected",
     "connecting": "Connecting...",
-    "connected": "Connected",
-    "error": "Error"
+    "connected": "Connected"
   },
   "connect": "Connect",
   "disconnect": "Disconnect",

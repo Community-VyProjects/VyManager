@@ -17,22 +17,9 @@ import ipaddress
 from typing import Any, Dict, cast
 
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.pim.pim import PimMapper
+from vyos_mappers.pim.pim import RANGES, PimMapper
 from vyos_builders.base import BatchBuilder
 from vyos_builders.value_checks import bfd_profile_name, ipv4_address, padded_number, prefix, prefix_list_name
-
-# Lab syntax bounds (protocols pim, identical on 1.4 and 1.5).
-RANGES: Dict[str, Dict[str, int]] = {
-    # join-prune-interval, keep-alive-timer, register-suppress-time, rp keep-alive-timer
-    "timer": {"min": 1, "max": 65535},
-    "packets": {"min": 1, "max": 255},
-    "watermark_warning": {"min": 1, "max": 65535},
-    "dr_priority": {"min": 1, "max": 4294967295},
-    "hello": {"min": 1, "max": 180},
-    "query_interval": {"min": 1, "max": 1800},
-    "query_max_response_time": {"min": 10, "max": 250},
-    "igmp_version": {"min": 2, "max": 3},
-}
 
 
 def _ranged_number(key: str, value: str) -> str:
@@ -115,7 +102,7 @@ class PimBatchBuilder(BatchBuilder):
                 "spt_switchover": {"supported": True, "description": "SPT switchover settings"},
                 "ssm": {"supported": True, "description": "Source-Specific Multicast"},
             },
-            "ranges": RANGES,
+            "ranges": self.m.ranges(),
         }
 
     # ========================================================================

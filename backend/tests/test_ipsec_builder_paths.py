@@ -337,3 +337,41 @@ def test_every_builder_op_has_a_golden_row():
     }
     covered = {case[0] for case in COMMON_CASES} | {case[0] for case in V15_ONLY_CASES}
     assert sorted(ops - covered) == []
+
+
+LAB_RANGES = {
+    "ike_lifetime": {"min": 0, "max": 86400},
+    "esp_lifetime": {"min": 30, "max": 86400},
+    "dpd_interval": {"min": 2, "max": 86400},
+    "dpd_timeout": {"min": 2, "max": 86400},
+    "life_bytes": {"min": 1024, "max": 26843545600000},
+    "life_packets": {"min": 1000, "max": 26843545600000},
+    "proposal": {"min": 1, "max": 65535},
+    "tunnel": {"min": 0, "max": 4294967295},
+    "replay_window": {"min": 0, "max": 2040},
+    "ra_timeout": {"min": 0, "max": 86400},
+    "port": {"min": 1, "max": 65535},
+    "tunnel_priority": {"min": 1, "max": 100},
+    "radius_timeout": {"min": 1, "max": 240},
+}
+V15_ONLY_RANGES = {
+    "retransmission_attempts": {"min": 1, "max": 65535},
+    "retransmission_base": {"min": 1, "max": 5},
+    "retransmission_timeout": {"min": 1, "max": 1000},
+}
+
+
+def test_ranges_match_the_lab_validators():
+    from vyos_mappers.ipsec.ipsec_versions import get_ipsec_mapper
+
+    assert get_ipsec_mapper("1.4.3").ranges() == LAB_RANGES
+    assert get_ipsec_mapper("2026.09.23-0027-rolling").ranges() == {**LAB_RANGES, **V15_ONLY_RANGES}
+
+
+@pytest.mark.parametrize("version", ["1.4.3", "2026.09.23-0027-rolling"])
+def test_capabilities_serve_the_mapper_ranges(monkeypatch, version):
+    from vyos_mappers.ipsec.ipsec_versions import get_ipsec_mapper
+
+    served = {"port": {"min": 7, "max": 9}}
+    monkeypatch.setattr(type(get_ipsec_mapper(version)), "ranges", lambda self: served)
+    assert IPSecBatchBuilder(version=version).get_capabilities()["ranges"] == served

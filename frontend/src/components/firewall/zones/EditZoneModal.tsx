@@ -22,7 +22,7 @@ import { Loader2, Trash2 } from "lucide-react";
 import { firewallZonesService } from "@/lib/api/firewall-zones";
 import { zoneDraft, zoneProblem, type ZoneDraft } from "@/lib/api/firewall-zones-save-ops";
 import type { FirewallZone, ZonesCapabilities } from "@/lib/api/types/firewall-zones";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 
 interface EditZoneModalProps {
   onOpenChange: (open: boolean) => void;
@@ -89,7 +89,7 @@ export function EditZoneModal({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || t("editZone.updateFailed"));
+      setError(caughtMessage(err, t("editZone.updateFailed")));
     } finally {
       setLoading(false);
     }
@@ -107,7 +107,7 @@ export function EditZoneModal({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || t("editZone.deleteFailed"));
+      setError(caughtMessage(err, t("editZone.deleteFailed")));
     } finally {
       setDeleteLoading(false);
     }
@@ -126,8 +126,6 @@ export function EditZoneModal({
         </DialogHeader>
 
         <div className="space-y-5 py-2">
-          <FormErrorLine message={error} />
-
           {/* Basic */}
           <div className="space-y-4">
             <p className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">{t("zoneForm.basic")}</p>
@@ -246,6 +244,7 @@ export function EditZoneModal({
           )}
         </div>
 
+        <FormErrorLine message={error} />
         <DialogFooter className="flex justify-between">
           {/* The local zone goes with the last zone's deprovision */}
           {canDelete && !zone.local_zone && (
@@ -258,7 +257,7 @@ export function EditZoneModal({
               {deleteLoading ? (
                 <>
                   <Loader2 className="h-4 w-4 mr-1 animate-spin" />
-                  {t("editZone.deleting")}
+                  {tc("deleting")}
                 </>
               ) : (
                 <>

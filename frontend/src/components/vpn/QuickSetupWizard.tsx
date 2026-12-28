@@ -34,6 +34,7 @@ import { copyText } from "@/lib/clipboard";
 import { downloadText } from "@/lib/download";
 import { useWireGuardProblemText } from "./wireguard-problem";
 import { firstFreeName } from "@/lib/free-name";
+import { firstFreeId } from "@/lib/validators/number-range";
 
 interface QuickSetupWizardProps {
   open: boolean;
@@ -55,12 +56,10 @@ interface SetupResult {
   clientName?: string;
 }
 
-/** First port from 51820 up that no configured interface listens on. */
-function nextListenPort(interfaces: WireGuardInterface[]): string {
-  const used = new Set(interfaces.map((i) => i.port).filter((p): p is string => !!p));
-  let port = 51820;
-  while (used.has(String(port))) port += 1;
-  return String(port);
+/** First port from 51820 up that no configured interface listens on (blank until capabilities load). */
+function nextListenPort(interfaces: WireGuardInterface[], capabilities: WireGuardCapabilities | null): string {
+  const range = wireguardRange(capabilities, "port");
+  return range ? firstFreeId(interfaces.map((i) => i.port ?? ""), 51820, range) : "";
 }
 
 /** Seeded from props on mount; the page remounts it (a new `key`) on every open. */
@@ -82,7 +81,7 @@ export function QuickSetupWizard({
   const [input, setInput] = useState<QuickSetupInput>(() => ({
     interfaceName: firstFreeName("wg", interfaces.map((i) => i.name)),
     serverAddress: "10.10.0.1/24",
-    listenPort: nextListenPort(interfaces),
+    listenPort: nextListenPort(interfaces, capabilities),
     publicEndpoint: "",
     createClient: true,
     clientName: "my-device",

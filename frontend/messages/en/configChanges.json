@@ -83,6 +83,7 @@
     "committedTitle": "Changes committed",
     "committedMessage": "{count, plural, one {# pending change is} other {# pending changes are}} now on the router. Save the configuration to keep them after a restart.",
     "commitFailed": "The commit did not go through. Every change is still pending.",
+    "commitUnanswered": "The answer to the commit was lost, so it may still have gone through.",
     "leftOnRouter": "Still on the router from this attempt:",
     "conflictsTitle": "The router's configuration changed under these changes since they were saved",
     "conflictChanged": "changed on the router",
@@ -136,7 +137,6 @@
   "history": {
     "title": "Commit history",
     "description": "The commits VyManager sent to this router, newest first. The latest {shown} are shown.",
-    "refresh": "Refresh",
     "loadFailed": "The history could not be loaded.",
     "none": "No commits are recorded for this router yet.",
     "scopeAll": "{name} committed everyone's pending changes",

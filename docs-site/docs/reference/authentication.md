@@ -19,7 +19,7 @@ Create a token in Site Manager under API Tokens (see [Settings and administratio
 ```bash
 curl -H "Authorization: Bearer vym_..." \
      -H "X-VyOS-Instance-Id: <instance-id>" \
-     https://vymanager.example.com:8000/vyos/interfaces/ethernet/config
+     https://vymanager.example.com:8000/vyos/ethernet/config
 ```
 
 Rules:
@@ -32,4 +32,4 @@ Rules:
 
 ## Public endpoints
 
-A handful of endpoints work without authentication: the API root `/`, the interactive docs at `/docs` and the spec at `/openapi.json`, `/session/onboarding-status`, and `/vyos/version/check`. Everything else requires a session or token.
+A handful of endpoints work without authentication: the API root `/`, the interactive docs at `/docs` and `/redoc`, the spec at `/openapi.json`, `/session/onboarding-status`, `/oauth-config/public` (the login page's provider list) and `/vyos/version/check`. `/session/restore` and `/session/restore/preview` work without one only while no user exists and `VYMANAGER_ALLOW_EMPTY_RESTORE` is set. `/internal/sso-reconcile` is for the frontend and takes a shared secret instead. Everything else requires a session or token.

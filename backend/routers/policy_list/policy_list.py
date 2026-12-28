@@ -14,9 +14,8 @@ from vyos_builders.as_path_list.as_path_list_batch_builder import AsPathListBatc
 from vyos_builders.community_list.community_list_batch_builder import CommunityListBatchBuilder
 from vyos_builders.extcommunity_list.extcommunity_list_batch_builder import ExtCommunityListBatchBuilder
 from vyos_builders.large_community_list.large_community_list_batch_builder import LargeCommunityListBatchBuilder
-from vyos_builders.policy_list.policy_list_batch_builder import RANGES
 from vyos_mappers.base import CommandMapperRegistry
-from vyos_mappers.policy_list import KIND_SPEC, POLICY_LIST_KINDS, PolicyListMapper
+from vyos_mappers.policy_list import KIND_SPEC, POLICY_LIST_KINDS, RANGES, PolicyListMapper
 import inspect
 import logging
 

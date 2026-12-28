@@ -20,21 +20,14 @@ import { adjustMssProblem } from "@/lib/validators/adjust-mss";
 import { utf8Length } from "@/lib/validators/utf8-length";
 import { FLOWLABEL_BOUNDS, FLOWLABEL_MAX, FLOWLABEL_RE } from "@/lib/validators/flowlabel";
 import { withPendingValue } from "../multi-value-pending";
-import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import { isIPAddress } from "@/lib/validators/ip-address";
 import { isMacAddress } from "@/lib/validators/mac-address";
-import { PORT_RANGE } from "@/lib/validators/port-multi";
+import { flag, leaf, multi, op, rawText, requiredLeaf, text, textList } from "../save-ops";
 
 // ============================================================================
-// Lab bounds (node.def val_help on 1.4 and 1.5)
+// Lab lengths and syntax (node.def on 1.4 and 1.5)
 // ============================================================================
 
-export const MTU_RANGE: NumberRange = { min: 1200, max: 16000 };
-export const VNI_RANGE: NumberRange = { min: 0, max: 16777214 };
-export const TOS_RANGE: NumberRange = { min: 0, max: 99 };
-export const TTL_RANGE: NumberRange = { min: 0, max: 255 };
-export const ARP_CACHE_TIMEOUT_RANGE: NumberRange = { min: 1, max: 86400 };
-export const BASE_REACHABLE_TIME_RANGE: NumberRange = { min: 1, max: 86400 };
 /** `description` is `.{0,255}`, counted in UTF-8 bytes. */
 export const DESCRIPTION_MAX = 255;
 
@@ -116,28 +109,26 @@ export interface GeneveForm {
   redirect: string;
 }
 
-const s = (value: string | null | undefined): string => value ?? "";
-
 /** The dialog's starting form: the loaded interface, or a new one. */
 export function geneveForm(existing: GeneveInterface | null, existingNames: string[] = []): GeneveForm {
   return {
     name: existing ? existing.name : firstFreeName("gnv", existingNames),
-    description: s(existing?.description),
-    remote: s(existing?.remote),
-    vni: s(existing?.vni),
-    port: s(existing?.port),
-    mtu: s(existing?.mtu),
-    mac: s(existing?.mac),
-    vrf: s(existing?.vrf),
+    description: rawText(existing?.description),
+    remote: rawText(existing?.remote),
+    vni: rawText(existing?.vni),
+    port: rawText(existing?.port),
+    mtu: rawText(existing?.mtu),
+    mac: rawText(existing?.mac),
+    vrf: rawText(existing?.vrf),
     disable: existing?.disable ?? false,
     addresses: [...(existing?.addresses ?? [])],
-    parameters_ip_df: s(existing?.parameters_ip_df),
-    parameters_ip_tos: s(existing?.parameters_ip_tos),
-    parameters_ip_ttl: s(existing?.parameters_ip_ttl),
+    parameters_ip_df: rawText(existing?.parameters_ip_df),
+    parameters_ip_tos: rawText(existing?.parameters_ip_tos),
+    parameters_ip_ttl: rawText(existing?.parameters_ip_ttl),
     parameters_ip_innerproto: existing?.parameters_ip_innerproto ?? false,
-    parameters_ipv6_flowlabel: s(existing?.parameters_ipv6_flowlabel),
-    ip_adjust_mss: s(existing?.ip_adjust_mss),
-    ip_arp_cache_timeout: s(existing?.ip_arp_cache_timeout),
+    parameters_ipv6_flowlabel: rawText(existing?.parameters_ipv6_flowlabel),
+    ip_adjust_mss: rawText(existing?.ip_adjust_mss),
+    ip_arp_cache_timeout: rawText(existing?.ip_arp_cache_timeout),
     ip_disable_arp_filter: existing?.ip_disable_arp_filter ?? false,
     ip_disable_forwarding: existing?.ip_disable_forwarding ?? false,
     ip_enable_arp_accept: existing?.ip_enable_arp_accept ?? false,
@@ -146,20 +137,20 @@ export function geneveForm(existing: GeneveInterface | null, existingNames: stri
     ip_enable_directed_broadcast: existing?.ip_enable_directed_broadcast ?? false,
     ip_enable_proxy_arp: existing?.ip_enable_proxy_arp ?? false,
     ip_proxy_arp_pvlan: existing?.ip_proxy_arp_pvlan ?? false,
-    ip_source_validation: s(existing?.ip_source_validation),
-    ipv6_accept_dad: s(existing?.ipv6_accept_dad),
-    ipv6_adjust_mss: s(existing?.ipv6_adjust_mss),
-    ipv6_base_reachable_time: s(existing?.ipv6_base_reachable_time),
+    ip_source_validation: rawText(existing?.ip_source_validation),
+    ipv6_accept_dad: rawText(existing?.ipv6_accept_dad),
+    ipv6_adjust_mss: rawText(existing?.ipv6_adjust_mss),
+    ipv6_base_reachable_time: rawText(existing?.ipv6_base_reachable_time),
     ipv6_disable_forwarding: existing?.ipv6_disable_forwarding ?? false,
-    ipv6_dup_addr_detect_transmits: s(existing?.ipv6_dup_addr_detect_transmits),
-    ipv6_source_validation: s(existing?.ipv6_source_validation),
+    ipv6_dup_addr_detect_transmits: rawText(existing?.ipv6_dup_addr_detect_transmits),
+    ipv6_source_validation: rawText(existing?.ipv6_source_validation),
     ipv6_address_autoconf: existing?.ipv6_address_autoconf ?? false,
     ipv6_address_eui64: [...(existing?.ipv6_address_eui64 ?? [])],
     ipv6_address_no_default_link_local: existing?.ipv6_address_no_default_link_local ?? false,
-    ipv6_address_interface_identifier: s(existing?.ipv6_address_interface_identifier),
-    mirror_ingress: s(existing?.mirror_ingress),
-    mirror_egress: s(existing?.mirror_egress),
-    redirect: s(existing?.redirect),
+    ipv6_address_interface_identifier: rawText(existing?.ipv6_address_interface_identifier),
+    mirror_ingress: rawText(existing?.mirror_ingress),
+    mirror_egress: rawText(existing?.mirror_egress),
+    redirect: rawText(existing?.redirect),
   };
 }
 
@@ -184,20 +175,6 @@ export function withDrafts(form: GeneveForm, drafts: GeneveDrafts): GeneveForm {
 // Normalizer (read by both the save check and the emit)
 // ============================================================================
 
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
-/** Trimmed, non-empty, de-duplicated list in input order. */
-function list(values: string[]): string[] {
-  const out: string[] = [];
-  for (const value of values) {
-    const v = text(value);
-    if (v && !out.includes(v)) out.push(v);
-  }
-  return out;
-}
-
 function normalize(f: GeneveForm, caps: Caps): GeneveForm {
   return {
     ...f,
@@ -209,7 +186,7 @@ function normalize(f: GeneveForm, caps: Caps): GeneveForm {
     mtu: text(f.mtu),
     mac: text(f.mac),
     vrf: text(f.vrf),
-    addresses: list(f.addresses),
+    addresses: textList(f.addresses),
     parameters_ip_df: text(f.parameters_ip_df),
     parameters_ip_tos: text(f.parameters_ip_tos),
     parameters_ip_ttl: text(f.parameters_ip_ttl),
@@ -222,7 +199,7 @@ function normalize(f: GeneveForm, caps: Caps): GeneveForm {
     ipv6_base_reachable_time: text(f.ipv6_base_reachable_time),
     ipv6_dup_addr_detect_transmits: text(f.ipv6_dup_addr_detect_transmits),
     ipv6_source_validation: text(f.ipv6_source_validation),
-    ipv6_address_eui64: list(f.ipv6_address_eui64),
+    ipv6_address_eui64: textList(f.ipv6_address_eui64),
     // A 1.5-only leaf the device lacks is never read or sent.
     ipv6_address_interface_identifier: geneveSupports(caps, "ipv6_address_interface_identifier")
       ? text(f.ipv6_address_interface_identifier)
@@ -236,40 +213,6 @@ function normalize(f: GeneveForm, caps: Caps): GeneveForm {
 // ============================================================================
 // Emit helpers
 // ============================================================================
-
-/** One op; `value` is the one extra argument (none for a name-only op). */
-function op(name: string, value?: string): GeneveBatchOperation {
-  return value === undefined ? { op: name } : { op: name, value };
-}
-
-/** Single-value leaf: set when changed, delete when cleared. */
-function leaf(ops: GeneveBatchOperation[], setOp: string, deleteOp: string, before: string, after: string): void {
-  if (before === after) return;
-  ops.push(after ? op(setOp, after) : op(deleteOp));
-}
-
-/** Valueless leaf: set when turned on, delete when turned off. */
-function flag(ops: GeneveBatchOperation[], setOp: string, deleteOp: string, before: boolean, after: boolean): void {
-  if (before !== after) ops.push(op(after ? setOp : deleteOp));
-}
-
-/**
- * `multi:` leaf diffed by value: removed values deleted, added ones set. The
- * builder has no bulk delete, so an emptied list deletes each value.
- */
-function multi(ops: GeneveBatchOperation[], setOp: string, deleteOp: string, before: string[], after: string[]): void {
-  for (const v of before) if (!after.includes(v)) ops.push(op(deleteOp, v));
-  for (const v of after) if (!before.includes(v)) ops.push(op(setOp, v));
-}
-
-/**
- * `remote` and `vni` are required: deleting either fails the commit, so they
- * are only ever set (the save check keeps them filled) and their delete ops
- * are never sent.
- */
-function required(ops: GeneveBatchOperation[], setOp: string, before: string, after: string): void {
-  if (after && before !== after) ops.push(op(setOp, after));
-}
 
 /** Diff the mirror leaves; `mirrorNode` is true when the device holds a `mirror` node (maybe bare). */
 function mirrorOps(ops: GeneveBatchOperation[], before: GeneveForm, after: GeneveForm, mirrorNode: boolean): void {
@@ -332,8 +275,8 @@ function ipv6Ops(ops: GeneveBatchOperation[], b: GeneveForm, a: GeneveForm): voi
 
 function diffOps(before: GeneveForm, after: GeneveForm, mirrorNode: boolean): GeneveBatchOperation[] {
   const ops: GeneveBatchOperation[] = [];
-  required(ops, "set_remote", before.remote, after.remote);
-  required(ops, "set_vni", before.vni, after.vni);
+  requiredLeaf(ops, "set_remote", before.remote, after.remote);
+  requiredLeaf(ops, "set_vni", before.vni, after.vni);
   leaf(ops, "set_port", "delete_port", before.port, after.port);
   leaf(ops, "set_interface_description", "delete_interface_description", before.description, after.description);
   multi(ops, "set_interface_address", "delete_interface_address", before.addresses, after.addresses);
@@ -368,6 +311,7 @@ export function geneveDeleteOps(): GeneveBatchOperation[] {
 // ============================================================================
 
 export type GeneveProblemKey =
+  | "capabilitiesMissing"
   | "nameRequired"
   | "namePattern"
   | "nameExists"
@@ -385,9 +329,9 @@ export type GeneveProblemKey =
   | "eui64Invalid"
   | "interfaceIdentifierInvalid"
   | "mtuNeedsIpv6Off"
-  | "ipAdjustMssRange"
+  | "ipAdjustMssInvalid"
   | "arpCacheTimeoutRange"
-  | "ipv6AdjustMssRange"
+  | "ipv6AdjustMssInvalid"
   | "baseReachableTimeRange"
   | "dadTransmitsRange"
   | "tosRange"
@@ -401,6 +345,8 @@ export type GeneveProblemKey =
 export interface GeneveProblem {
   key: GeneveProblemKey;
   values?: Record<string, string | number>;
+  /** Allowed values the message lists. */
+  lists?: Record<string, readonly string[]>;
 }
 
 function problem(key: GeneveProblemKey, values?: Record<string, string | number>): GeneveProblem {
@@ -472,6 +418,9 @@ export function geneveProblem(
   caps: Caps,
   ctx: GeneveSaveContext = {},
 ): GeneveProblem | null {
+  if (!caps) return problem("capabilitiesMissing");
+  const ranges = caps.ranges;
+  const mssKeywords = caps.values.adjust_mss_keywords;
   const n = normalize(form, caps);
   // A value already stored was committed on this device; only added values
   // get the checks one version's validator is stricter about.
@@ -490,9 +439,9 @@ export function geneveProblem(
   if (!isIPAddress(n.remote)) return problem("remoteInvalid", { value: n.remote });
   if (!n.vni) return problem("vniRequired");
   const general = first(
-    rangeProblem(n.vni, VNI_RANGE, "vniRange"),
-    rangeProblem(n.port, PORT_RANGE, "portRange"),
-    rangeProblem(n.mtu, MTU_RANGE, "mtuRange"),
+    rangeProblem(n.vni, ranges.vni, "vniRange"),
+    rangeProblem(n.port, ranges.port, "portRange"),
+    rangeProblem(n.mtu, ranges.mtu, "mtuRange"),
   );
   if (general) return general;
   if (n.mac && !isMacAddress(n.mac)) return problem("macInvalid");
@@ -516,18 +465,18 @@ export function geneveProblem(
 
   // IP / IPv6
   const ip = first(
-    adjustMssProblem(n.ip_adjust_mss, "ipAdjustMssRange"),
-    rangeProblem(n.ip_arp_cache_timeout, ARP_CACHE_TIMEOUT_RANGE, "arpCacheTimeoutRange"),
-    adjustMssProblem(n.ipv6_adjust_mss, "ipv6AdjustMssRange"),
-    rangeProblem(n.ipv6_base_reachable_time, BASE_REACHABLE_TIME_RANGE, "baseReachableTimeRange"),
-    rangeProblem(n.ipv6_dup_addr_detect_transmits, DAD_TRANSMITS_RANGE, "dadTransmitsRange"),
+    adjustMssProblem(n.ip_adjust_mss, "ipAdjustMssInvalid", ranges.adjust_mss, mssKeywords),
+    rangeProblem(n.ip_arp_cache_timeout, ranges.arp_cache_timeout, "arpCacheTimeoutRange"),
+    adjustMssProblem(n.ipv6_adjust_mss, "ipv6AdjustMssInvalid", ranges.adjust_mss, mssKeywords),
+    rangeProblem(n.ipv6_base_reachable_time, ranges.base_reachable_time, "baseReachableTimeRange"),
+    rangeProblem(n.ipv6_dup_addr_detect_transmits, ranges.dup_addr_detect_transmits, "dadTransmitsRange"),
   );
   if (ip) return ip;
 
   // Advanced: tunnel parameters
   const params = first(
-    rangeProblem(n.parameters_ip_tos, TOS_RANGE, "tosRange"),
-    rangeProblem(n.parameters_ip_ttl, TTL_RANGE, "ttlRange"),
+    rangeProblem(n.parameters_ip_tos, ranges.parameters_ip_tos, "tosRange"),
+    rangeProblem(n.parameters_ip_ttl, ranges.parameters_ip_ttl, "ttlRange"),
   );
   if (params) return params;
   if (n.parameters_ipv6_flowlabel) {

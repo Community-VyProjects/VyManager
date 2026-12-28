@@ -9,9 +9,29 @@ Command paths live here; the config walk is ``macsec_config_parse``.
 
 from typing import Any, Dict, FrozenSet, List, Tuple
 from ..base import BaseFeatureMapper
+from .ip_ranges import ADJUST_MSS_RANGE, DAD_TRANSMITS_RANGE
 
 # The lab tag regex for `interfaces macsec <name>` (same on 1.4 and 1.5).
 MACSEC_NAME_PATTERN = r"macsec[0-9]+"
+
+# Numeric bounds from the lab validators; ``ip_ranges`` bounds the two leaves
+# whose top fails only at apply.
+RANGES: Dict[str, Dict[str, int]] = {
+    "mtu": {"min": 68, "max": 16000},
+    "replay_window": {"min": 0, "max": 4294967295},
+    "mka_priority": {"min": 0, "max": 255},
+    "adjust_mss": ADJUST_MSS_RANGE,
+    "arp_cache_timeout": {"min": 1, "max": 86400},
+    "base_reachable_time": {"min": 1, "max": 86400},
+    "dup_addr_detect_transmits": DAD_TRANSMITS_RANGE,
+    "dhcp_default_route_distance": {"min": 1, "max": 255},
+    # `numeric --non-negative` with no upper bound; 4294967295 is a chosen maximum,
+    # as for pd_interface_address.
+    "pd_id": {"min": 0, "max": 4294967295},
+    "pd_length": {"min": 32, "max": 64},
+    "pd_interface_address": {"min": 0, "max": 4294967295},
+    "pd_sla_id": {"min": 0, "max": 65535},
+}
 
 
 class MacsecInterfaceMapper(BaseFeatureMapper):
@@ -383,6 +403,12 @@ class MacsecInterfaceMapper(BaseFeatureMapper):
 
     def ipv6_accept_dad_values(self) -> List[str]:
         return ["0", "1", "2"]
+
+    def adjust_mss_keywords(self) -> List[str]:
+        return ["clamp-mss-to-pmtu"]
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def default_values(self) -> Dict[str, str]:
         """Lab ``node.def`` defaults both versions share (``help: ... (default: N)``)."""

@@ -137,13 +137,14 @@ export type RouteRangeKey =
   | "limit_rate"
   | "recent_count"
   | "recent_time"
-  | "tcp_mss"
-  | "geoip_asn"
   | "set_connection_mark"
   | "set_dscp"
   | "set_mark"
   | "set_table"
   | "set_tcp_mss";
+
+/** The bounds of the leaves only 1.5 has. */
+export type RouteV15RangeKey = "tcp_mss" | "geoip_asn";
 
 export interface RouteCapabilitiesResponse {
   version: string;
@@ -168,7 +169,7 @@ export interface RouteCapabilitiesResponse {
     icmp_type_names: string[];
     icmpv6_types: string[];
   };
-  ranges: Record<RouteRangeKey, NumberRange>;
+  ranges: Record<RouteRangeKey, NumberRange> & Partial<Record<RouteV15RangeKey, NumberRange>>;
   /** In UTF-8 bytes, for the policy and the rule description. */
   description_max_length: number;
   instance_name?: string;

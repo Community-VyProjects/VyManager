@@ -25,15 +25,15 @@ import {
   pimJoinsWithDrafts,
   pimProblemArgs,
   pimRange,
-  pimText,
   type PimInterfaceDraft,
   type PimProblem,
 } from "@/lib/api/pim-save-ops";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { listEditor } from "@/lib/multi-value-pending";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import type { NumberRange } from "@/lib/validators/number-range";
+import { text } from "@/lib/save-ops";
 
 interface PimInterfaceModalProps {
   open: boolean;
@@ -46,8 +46,6 @@ interface PimInterfaceModalProps {
   bfdProfileNames: string[];
   capabilities: Pick<PimCapabilities, "ranges"> | null;
 }
-
-const str = (value: number | string | null | undefined) => pimText(value);
 
 // Problems whose field sits on the IGMP tab; every other problem is on the PIM tab.
 const IGMP_PROBLEMS: ReadonlySet<PimProblem["key"]> = new Set<PimProblem["key"]>([
@@ -86,8 +84,8 @@ export function PimInterfaceModal({
   const [name, setName] = useState(existing?.name ?? "");
   const [bfd, setBfd] = useState(existing?.bfd ?? false);
   const [bfdProfile, setBfdProfile] = useState(existing?.bfd_profile ?? "");
-  const [drPriority, setDrPriority] = useState(str(existing?.dr_priority));
-  const [hello, setHello] = useState(str(existing?.hello));
+  const [drPriority, setDrPriority] = useState(text(existing?.dr_priority));
+  const [hello, setHello] = useState(text(existing?.hello));
   const [sourceAddress, setSourceAddress] = useState(existing?.source_address ?? "");
   const [passive, setPassive] = useState(existing?.passive ?? false);
   const [noBsm, setNoBsm] = useState(existing?.no_bsm ?? false);
@@ -96,9 +94,9 @@ export function PimInterfaceModal({
   // IGMP form state
   const [igmpEnabled, setIgmpEnabled] = useState(igmp !== null);
   const [igmpDisabled, setIgmpDisabled] = useState(igmp?.disabled ?? false);
-  const [igmpQueryInterval, setIgmpQueryInterval] = useState(str(igmp?.query_interval));
-  const [igmpQueryMaxResponseTime, setIgmpQueryMaxResponseTime] = useState(str(igmp?.query_max_response_time));
-  const [igmpVersion, setIgmpVersion] = useState(str(igmp?.version));
+  const [igmpQueryInterval, setIgmpQueryInterval] = useState(text(igmp?.query_interval));
+  const [igmpQueryMaxResponseTime, setIgmpQueryMaxResponseTime] = useState(text(igmp?.query_max_response_time));
+  const [igmpVersion, setIgmpVersion] = useState(text(igmp?.version));
   const [igmpJoins, setIgmpJoins] = useState<PimIgmpJoin[]>(
     igmp?.joins.map((j) => ({ group: j.group, source_addresses: [...j.source_addresses] })) ?? [],
   );
@@ -187,7 +185,7 @@ export function PimInterfaceModal({
       await onSubmit(iface);
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setLoading(false);
     }
@@ -280,7 +278,7 @@ export function PimInterfaceModal({
 
               {/* Source Address */}
               <div className="space-y-2">
-                <Label htmlFor="pim-source-addr">{t("interfaceModal.sourceAddress")}</Label>
+                <Label htmlFor="pim-source-addr">{tc("sourceAddress")}</Label>
                 <Input
                   id="pim-source-addr"
                   value={sourceAddress}

@@ -1,12 +1,10 @@
 {
   "content": {
     "loadFailed": "Failed to load SSH configuration",
-    "loadKeysFailed": "Failed to load the PKI OpenSSH keys",
     "subtitle": "Secure Shell — remote management access to this device",
     "service": "SSH Service",
     "connection": "Connection",
     "ports": "Ports",
-    "defaultValue": "Default ({value})",
     "listenAddresses": "Listen Addresses",
     "allAddresses": "All addresses",
     "vrfs": "VRFs",

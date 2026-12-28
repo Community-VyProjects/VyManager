@@ -56,15 +56,6 @@ import {
   isisTimersForm,
   isisTimersOps,
   isisTimersProblem,
-  ISIS_HELLO_INTERVAL,
-  ISIS_INTERFACE_METRIC,
-  ISIS_REMOTE_LFA_MAX_METRIC,
-  ISIS_SR_LABEL,
-  ISIS_SR_PREFIX_ABSOLUTE,
-  ISIS_SR_PREFIX_INDEX,
-  ISIS_SPF_DELAY,
-  ISIS_TIEBREAKER_INDEX,
-  MASKED_SECRET,
 } from "./isis-save-ops";
 import { apiClient } from "./client";
 import {
@@ -73,20 +64,48 @@ import {
   type BatchOperation,
   type IsisGlobalConfig,
   type IsisInterface,
+  type IsisRanges,
   type IsisSegmentRouting,
 } from "./isis";
+import type { IsisTimersForm } from "./isis-save-ops";
+import { MASKED_SECRET } from "../save-ops";
 
 const FRR = { fastReroute: true };
 const NO_FRR = { fastReroute: false };
 const SRV6 = { srv6: true, msdTypes: ["max-end-d", "max-end-pop", "max-h-encaps", "max-segs-left"] };
 const NO_SRV6 = { srv6: false, msdTypes: [] };
 const NET = "49.0001.0000.0000.0001.00";
-const LSP14 = { min: 1, max: 65235 };
-const LSP15 = { min: 2, max: 65235 };
+const LSP_REFRESH = { min: 2, max: 65235 };
+/** As the capabilities serve them on 1.4. */
+const RANGES14: IsisRanges = {
+  hello_interval: { min: 1, max: 600 },
+  hello_multiplier: { min: 2, max: 100 },
+  interface_metric: { min: 0, max: 16777215 },
+  priority: { min: 0, max: 127 },
+  psnp_interval: { min: 0, max: 127 },
+  ldp_sync_holddown: { min: 0, max: 10000 },
+  lsp_gen_interval: { min: 1, max: 120 },
+  lsp_mtu: { min: 128, max: 4352 },
+  lsp_refresh_interval: LSP_REFRESH,
+  max_lsp_lifetime: { min: 350, max: 65535 },
+  spf_interval: { min: 1, max: 120 },
+  spf_delay: { min: 0, max: 60000 },
+  sr_label: { min: 16, max: 1048575 },
+  sr_max_label_depth: { min: 1, max: 16 },
+  sr_prefix_index: { min: 0, max: 65535 },
+  sr_prefix_absolute: { min: 16, max: 1048575 },
+  route_metric: { min: 0, max: 16777215 },
+  tiebreaker_index: { min: 1, max: 255 },
+};
+/** 1.5 adds two leaves. */
+const RANGES15 = {
+  ...RANGES14,
+  remote_lfa_max_metric: { min: 1, max: 16777215 },
+  srv6_node_msd: { min: 0, max: 255 },
+};
 const DEFAULTS = { lsp_gen_interval: 30, lsp_refresh_interval: 900, max_lsp_lifetime: 1200 };
-/** Capabilities: 1.5 runs verify's LSP timer cross-checks, 1.4 does not. */
-const DEFAULTS15 = { lsp_timer_checks: true, lsp_timer_defaults: DEFAULTS };
-const CAPS14 = { lsp_timer_checks: false, lsp_timer_defaults: DEFAULTS };
+const CAPS15 = { ranges: RANGES15, lsp_timer_defaults: DEFAULTS };
+const CAPS14 = { ranges: RANGES14, lsp_timer_defaults: DEFAULTS };
 const ONE_IFACE = { interfaceCount: 1 };
 
 function iface(partial: Partial<IsisInterface> = {}): IsisInterface {
@@ -183,14 +202,14 @@ describe("interface passwords (md5 and plaintext-password are independent)", () 
     assert.equal(form.password_md5, MASKED_SECRET);
     assert.equal(form.password_plaintext, "");
     assert.deepEqual(isisInterfaceOps(md5, form, FRR), []);
-    assert.equal(isisInterfaceProblem(md5, form, FRR), null);
+    assert.equal(isisInterfaceProblem(md5, form, RANGES15, FRR), null);
   });
 
   it("an unchanged both-modes save emits no password op", () => {
     const form = isisInterfaceForm(both);
     assert.deepEqual([form.password_md5, form.password_plaintext], [MASKED_SECRET, MASKED_SECRET]);
     assert.deepEqual(isisInterfaceOps(both, form, FRR), []);
-    assert.equal(isisInterfaceProblem(both, form, FRR), null);
+    assert.equal(isisInterfaceProblem(both, form, RANGES15, FRR), null);
   });
 
   it("clearing one stored mode deletes only that one; never because the other is set", () => {
@@ -229,10 +248,12 @@ describe("interface passwords (md5 and plaintext-password are independent)", () 
 
   it("rejects the mask typed where nothing is stored, and never sends it", () => {
     const form = { ...isisInterfaceForm(md5), password_plaintext: ` ${MASKED_SECRET} ` };
-    assert.deepEqual(isisInterfaceProblem(md5, form, FRR), { key: "passwordMask", label: "interfacePlaintextPassword" });
+    assert.deepEqual(isisInterfaceProblem(md5, form, RANGES15, FRR), { key: "secretIsMask", label: "interfacePlaintextPassword" });
     assert.ok(isisInterfaceOps(md5, form, FRR).every((op) => !(op.value || "").includes(MASKED_SECRET)));
     const fresh = { ...isisInterfaceForm(null), name: "eth1", password_md5: MASKED_SECRET };
-    assert.deepEqual(isisInterfaceProblem(null, fresh, FRR), { key: "passwordMask", label: "interfaceMd5Password" });
+    assert.deepEqual(isisInterfaceProblem(null, fresh, RANGES15, FRR), { key: "secretIsMask", label: "interfaceMd5Password" });
+    const around = { ...isisInterfaceForm(md5), password_md5: `${MASKED_SECRET}x` };
+    assert.deepEqual(isisInterfaceProblem(md5, around, RANGES15, FRR), { key: "secretContainsMask", label: "interfaceMd5Password" });
   });
 });
 
@@ -269,7 +290,7 @@ describe("area and domain password (single mode)", () => {
     const draft = isisPasswordForMode(g.area_password_md5, g.area_password_plaintext, "plaintext-password");
     assert.deepEqual(draft, { mode: "plaintext-password", password: "" });
     assert.deepEqual(isisGeneralProblem(g, { ...form, area_password: { ...draft, password: MASKED_SECRET } }, ONE_IFACE), {
-      key: "passwordMask", label: "areaPassword",
+      key: "secretIsMask", label: "areaPassword",
     });
     assert.deepEqual(isisGeneralProblem(g, { ...form, domain_password: { mode: "md5", password: " " } }, ONE_IFACE), {
       key: "passwordRequired", label: "domainPassword",
@@ -385,7 +406,7 @@ describe("interface diff", () => {
       { op: "set_interface_remote_lfa_level1_max_metric", value: "eth0,100" },
       { op: "set_interface_remote_lfa_level1_tunnel_mpls_ldp", value: "eth0" },
     ]);
-    assert.equal(isisInterfaceProblem(loaded, form, FRR), null);
+    assert.equal(isisInterfaceProblem(loaded, form, RANGES15, FRR), null);
   });
 
   it("TI-LFA levels, protection and remote LFA leaves diff one by one", () => {
@@ -439,29 +460,29 @@ describe("interface diff", () => {
 
   it("interface checks: name, ranges, LFA vs TI-LFA, remote LFA needs LFA, exclude duplicates", () => {
     const base = { ...isisInterfaceForm(null), name: "eth0" };
-    assert.deepEqual(isisInterfaceProblem(null, { ...base, name: " " }, FRR), { key: "interfaceRequired" });
-    assert.deepEqual(isisInterfaceProblem(null, { ...base, hello_interval: "601" }, FRR), {
-      key: "range", label: "helloInterval", ...ISIS_HELLO_INTERVAL,
+    assert.deepEqual(isisInterfaceProblem(null, { ...base, name: " " }, RANGES15, FRR), { key: "interfaceRequired" });
+    assert.deepEqual(isisInterfaceProblem(null, { ...base, hello_interval: "601" }, RANGES15, FRR), {
+      key: "range", label: "helloInterval", ...RANGES15.hello_interval,
     });
-    assert.deepEqual(isisInterfaceProblem(null, { ...base, metric: "16777216" }, FRR), {
-      key: "range", label: "metric", ...ISIS_INTERFACE_METRIC,
+    assert.deepEqual(isisInterfaceProblem(null, { ...base, metric: "16777216" }, RANGES15, FRR), {
+      key: "range", label: "metric", ...RANGES15.interface_metric,
     });
-    assert.equal(isisInterfaceProblem(null, { ...base, metric: " 0 " }, FRR), null);
-    assert.equal(isisInterfaceProblem(null, { ...base, priority: "128" }, FRR)?.label, "priority");
-    assert.equal(isisInterfaceProblem(null, { ...base, psnp_interval: "128" }, FRR)?.label, "psnpInterval");
-    assert.equal(isisInterfaceProblem(null, { ...base, hello_multiplier: "1" }, FRR)?.label, "helloMultiplier");
-    assert.equal(isisInterfaceProblem(null, { ...base, ldp_sync_holddown: "10001" }, FRR)?.label, "ldpSyncHolddown");
+    assert.equal(isisInterfaceProblem(null, { ...base, metric: " 0 " }, RANGES15, FRR), null);
+    assert.equal(isisInterfaceProblem(null, { ...base, priority: "128" }, RANGES15, FRR)?.label, "priority");
+    assert.equal(isisInterfaceProblem(null, { ...base, psnp_interval: "128" }, RANGES15, FRR)?.label, "psnpInterval");
+    assert.equal(isisInterfaceProblem(null, { ...base, hello_multiplier: "1" }, RANGES15, FRR)?.label, "helloMultiplier");
+    assert.equal(isisInterfaceProblem(null, { ...base, ldp_sync_holddown: "10001" }, RANGES15, FRR)?.label, "ldpSyncHolddown");
     const conflict = { ...base, tiLfa: true, level1: { ...base.level1, lfa: true, tiLfa: true } };
-    assert.deepEqual(isisInterfaceProblem(null, conflict, FRR), { key: "lfaTiLfaConflict", level: "level-1" });
-    assert.equal(isisInterfaceProblem(null, conflict, NO_FRR), null);
+    assert.deepEqual(isisInterfaceProblem(null, conflict, RANGES15, FRR), { key: "lfaTiLfaConflict", level: "level-1" });
+    assert.equal(isisInterfaceProblem(null, conflict, RANGES15, NO_FRR), null);
     const rlfa = { ...base, level2: { ...base.level2, remoteLfa: true } };
-    assert.deepEqual(isisInterfaceProblem(null, rlfa, FRR), { key: "remoteLfaNeedsLfa", level: "level-2" });
+    assert.deepEqual(isisInterfaceProblem(null, rlfa, RANGES15, FRR), { key: "remoteLfaNeedsLfa", level: "level-2" });
     const metric = { ...base, level2: { ...base.level2, lfa: true, remoteLfa: true, remoteMaxMetric: "0" } };
-    assert.deepEqual(isisInterfaceProblem(null, metric, FRR), {
-      key: "rowRange", label: "remoteLfaMaxMetric", name: "level-2", ...ISIS_REMOTE_LFA_MAX_METRIC,
+    assert.deepEqual(isisInterfaceProblem(null, metric, RANGES15, FRR), {
+      key: "rowRange", label: "remoteLfaMaxMetric", name: "level-2", ...RANGES15.remote_lfa_max_metric,
     });
     const dup = { ...base, level1: { ...base.level1, exclude: ["eth1", " eth1"] } };
-    assert.deepEqual(isisInterfaceProblem(null, dup, FRR), { key: "excludeDuplicate", level: "level-1", name: "eth1" });
+    assert.deepEqual(isisInterfaceProblem(null, dup, RANGES15, FRR), { key: "excludeDuplicate", level: "level-1", name: "eth1" });
   });
 
   it("the last interface cannot be deleted while IS-IS is configured", () => {
@@ -538,37 +559,33 @@ describe("global settings", () => {
       { op: "set_lsp_mtu", value: "1400" },
       { op: "set_spf_interval", value: "5" },
     ]);
-    assert.equal(isisTimersProblem({ ...form, lsp_refresh_interval: "1" }, LSP14, null), null);
-    assert.deepEqual(isisTimersProblem({ ...form, lsp_refresh_interval: "1" }, LSP15, null), {
-      key: "range", label: "lspRefreshInterval", ...LSP15,
+    assert.deepEqual(isisTimersProblem({ ...form, lsp_refresh_interval: "1" }, CAPS15), {
+      key: "range", label: "lspRefreshInterval", ...LSP_REFRESH,
     });
-    assert.equal(isisTimersProblem({ ...form, lsp_mtu: "127" }, LSP15, null)?.label, "lspMtu");
-    assert.equal(isisTimersProblem({ ...form, lsp_gen_interval: "121" }, LSP15, null)?.label, "lspGenInterval");
-    assert.equal(isisTimersProblem({ ...form, max_lsp_lifetime: "349" }, LSP15, null)?.label, "maxLspLifetime");
-    assert.equal(isisTimersProblem({ ...form, spf_interval: "121" }, LSP15, null)?.label, "spfInterval");
-    assert.equal(isisTimersProblem({ ...form, spf_interval: "1.5" }, LSP15, null)?.label, "spfInterval");
+    assert.equal(isisTimersProblem({ ...form, lsp_mtu: "127" }, CAPS15)?.label, "lspMtu");
+    assert.equal(isisTimersProblem({ ...form, lsp_gen_interval: "121" }, CAPS15)?.label, "lspGenInterval");
+    assert.equal(isisTimersProblem({ ...form, max_lsp_lifetime: "349" }, CAPS15)?.label, "maxLspLifetime");
+    assert.equal(isisTimersProblem({ ...form, spf_interval: "121" }, CAPS15)?.label, "spfInterval");
+    assert.equal(isisTimersProblem({ ...form, spf_interval: "1.5" }, CAPS15)?.label, "spfInterval");
   });
 
-  it("1.5 LSP timer cross-checks fill unset timers with the defaults; 1.4 skips them", () => {
+  it("LSP timer cross-checks fill unset timers with the defaults on both versions", () => {
     const form = isisTimersForm(global());
-    assert.equal(isisTimersProblem(form, LSP15, DEFAULTS15), null);
-    // gen 30 (default) is not below refresh 20.
-    assert.deepEqual(isisTimersProblem({ ...form, lsp_refresh_interval: "20" }, LSP15, DEFAULTS15), {
-      key: "lspGenNotBelowRefresh", max: 19,
-    });
-    assert.equal(isisTimersProblem({ ...form, lsp_refresh_interval: "20" }, LSP14, null), null);
-    // 1.4 caps carry the defaults too, but lsp_timer_checks false skips the cross-checks.
-    assert.equal(isisTimersProblem({ ...form, lsp_refresh_interval: "20" }, LSP14, CAPS14), null);
-    assert.equal(isisTimersProblem({ ...form, lsp_refresh_interval: "1000" }, LSP14, CAPS14), null);
-    assert.deepEqual(isisTimersProblem({ ...form, lsp_gen_interval: "60", lsp_refresh_interval: "60" }, LSP15, DEFAULTS15), {
-      key: "lspGenNotBelowRefresh", max: 59,
-    });
-    // lifetime 1200 (default) < refresh 1000 + 300.
-    assert.deepEqual(isisTimersProblem({ ...form, lsp_refresh_interval: "1000" }, LSP15, DEFAULTS15), {
-      key: "lspLifetimeTooShort", min: 1300,
-    });
-    assert.equal(isisTimersProblem({ ...form, lsp_refresh_interval: "1000", max_lsp_lifetime: "1300" }, LSP15, DEFAULTS15), null);
-    assert.equal(isisTimersProblem({ ...form, max_lsp_lifetime: "1199" }, LSP15, DEFAULTS15)?.key, "lspLifetimeTooShort");
+    for (const caps of [CAPS14, CAPS15]) {
+      const check = (patch: Partial<IsisTimersForm>) => isisTimersProblem({ ...form, ...patch }, caps);
+      assert.equal(check({}), null);
+      // gen 30 (default) is not below refresh 20.
+      assert.deepEqual(check({ lsp_refresh_interval: "20" }), { key: "lspGenNotBelowRefresh", max: 19 });
+      assert.deepEqual(check({ lsp_gen_interval: "60", lsp_refresh_interval: "60" }), { key: "lspGenNotBelowRefresh", max: 59 });
+      assert.equal(check({ lsp_gen_interval: "30", lsp_refresh_interval: "31" }), null);
+      // lifetime 1200 (default) < refresh 1000 + 300.
+      assert.deepEqual(check({ lsp_refresh_interval: "1000" }), { key: "lspLifetimeTooShort", min: 1300 });
+      assert.equal(check({ lsp_refresh_interval: "1000", max_lsp_lifetime: "1300" }), null);
+      assert.equal(check({ max_lsp_lifetime: "1199" })?.key, "lspLifetimeTooShort");
+      // The lowest lifetime both labs commit.
+      assert.equal(check({ lsp_refresh_interval: "50", max_lsp_lifetime: "350" }), null);
+      assert.equal(check({ lsp_refresh_interval: "49", max_lsp_lifetime: "349" })?.label, "maxLspLifetime");
+    }
   });
 
   it("ldp-sync: bare node, holddown alone, and the toggle", () => {
@@ -590,9 +607,9 @@ describe("global settings", () => {
     assert.deepEqual(isisTimersOps(bare, { ...isisTimersForm(bare), ldp_sync: false }), [{ op: "delete_ldp_sync" }]);
     // The holddown is ignored (and not range-checked) while the toggle is off.
     const offForm = { ...isisTimersForm(off), ldp_sync_holddown: "99999" };
-    assert.equal(isisTimersProblem(offForm, LSP15, null), null);
+    assert.equal(isisTimersProblem(offForm, CAPS15), null);
     assert.deepEqual(isisTimersOps(off, offForm), []);
-    assert.equal(isisTimersProblem({ ...offForm, ldp_sync: true }, LSP15, null)?.label, "ldpSyncHolddown");
+    assert.equal(isisTimersProblem({ ...offForm, ldp_sync: true }, CAPS15)?.label, "ldpSyncHolddown");
   });
 
   it("spf-delay-ietf: all five or none", () => {
@@ -605,13 +622,13 @@ describe("global settings", () => {
       "set_spf_delay_ietf_holddown",
       "set_spf_delay_ietf_time_to_learn",
     ]);
-    assert.deepEqual(isisSpfDelayProblem({ ...all, holddown: " " }), { key: "spfDelayAllOrNone" });
-    assert.deepEqual(isisSpfDelayProblem({ ...all, holddown: "60001" }), {
-      key: "range", label: "holddown", ...ISIS_SPF_DELAY,
+    assert.deepEqual(isisSpfDelayProblem({ ...all, holddown: " " }, RANGES15), { key: "spfDelayAllOrNone" });
+    assert.deepEqual(isisSpfDelayProblem({ ...all, holddown: "60001" }, RANGES15), {
+      key: "range", label: "holddown", ...RANGES15.spf_delay,
     });
     const stored = { init_delay: 10, short_delay: 20, long_delay: 30, holddown: 40, time_to_learn: 50 };
     const cleared = { init_delay: "", short_delay: "", long_delay: "", holddown: "", time_to_learn: "" };
-    assert.equal(isisSpfDelayProblem(cleared), null);
+    assert.equal(isisSpfDelayProblem(cleared, RANGES15), null);
     assert.deepEqual(isisSpfDelayOps(stored, cleared), [{ op: "delete_spf_delay_ietf" }]);
     assert.deepEqual(isisSpfDelayOps(stored, { ...all, init_delay: "11" }), [
       { op: "set_spf_delay_ietf_init_delay", value: "11" },
@@ -631,7 +648,7 @@ describe("segment routing", () => {
       local_block_high: "15999",
       prefixes: [{ prefix: "10.0.0.1/32", kind: "index" as const, value: "1", explicit_null: true, no_php: false }],
     };
-    assert.equal(isisSegmentRoutingProblem(form, NO_SRV6), null);
+    assert.equal(isisSegmentRoutingProblem(form, RANGES15, NO_SRV6), null);
     assert.deepEqual(isisSegmentRoutingOps(sr(), form, NO_SRV6), [
       { op: "set_sr_global_block_low", value: "16000" },
       { op: "set_sr_global_block_high", value: "23999" },
@@ -707,13 +724,13 @@ describe("segment routing", () => {
 
   it("SRv6 needs its interface whenever a locator or node-msd is set", () => {
     const empty = isisSegmentRoutingForm(sr());
-    assert.deepEqual(isisSegmentRoutingProblem({ ...empty, srv6_locator: "L" }, SRV6), { key: "srv6InterfaceRequired" });
+    assert.deepEqual(isisSegmentRoutingProblem({ ...empty, srv6_locator: "L" }, RANGES15, SRV6), { key: "srv6InterfaceRequired" });
     assert.deepEqual(
-      isisSegmentRoutingProblem({ ...empty, srv6_node_msd: { ...empty.srv6_node_msd, "max-end-d": "4" } }, SRV6),
+      isisSegmentRoutingProblem({ ...empty, srv6_node_msd: { ...empty.srv6_node_msd, "max-end-d": "4" } }, RANGES15, SRV6),
       { key: "srv6InterfaceRequired" },
     );
-    assert.equal(isisSegmentRoutingProblem({ ...empty, srv6_locator: "L", srv6_interface: "sr0" }, SRV6), null);
-    assert.equal(isisSegmentRoutingProblem({ ...empty, srv6_locator: "L" }, NO_SRV6), null);
+    assert.equal(isisSegmentRoutingProblem({ ...empty, srv6_locator: "L", srv6_interface: "sr0" }, RANGES15, SRV6), null);
+    assert.equal(isisSegmentRoutingProblem({ ...empty, srv6_locator: "L" }, RANGES15, NO_SRV6), null);
   });
 
   it("prefix SID prefix must be an IPv4 or IPv6 prefix with no host bits (lab ipv4-prefix / ipv6-prefix)", () => {
@@ -722,13 +739,13 @@ describe("segment routing", () => {
       prefixes: [{ ...emptyIsisSrPrefix(), prefix, value: "1" }],
     });
     for (const ok of ["10.0.0.1/32", "0.0.0.0/0", "2001:db8::1/128", "::/0", "fe80::/64"]) {
-      assert.equal(isisSegmentRoutingProblem(withPrefix(ok), NO_SRV6), null, ok);
+      assert.equal(isisSegmentRoutingProblem(withPrefix(ok), RANGES15, NO_SRV6), null, ok);
     }
     for (const bad of [
       "10.0.0.1/24", "fe80::1:2:3:4/64", "::ffff:10.0.0.1/128", "10.0.0.256/32", "10.0.0.1/33",
       "2001:db8::1/129", "2001:db8:::1/64", "1:2:3:4:5:6:7:8:9/64", "abc/8",
     ]) {
-      assert.deepEqual(isisSegmentRoutingProblem(withPrefix(bad), NO_SRV6), { key: "srPrefixInvalid", name: bad }, bad);
+      assert.deepEqual(isisSegmentRoutingProblem(withPrefix(bad), RANGES15, NO_SRV6), { key: "srPrefixInvalid", name: bad }, bad);
     }
     const twice = {
       ...isisSegmentRoutingForm(sr()),
@@ -737,49 +754,49 @@ describe("segment routing", () => {
         { ...emptyIsisSrPrefix(), prefix: "2001:DB8:0::/32", value: "2" },
       ],
     };
-    assert.deepEqual(isisSegmentRoutingProblem(twice, NO_SRV6), { key: "srPrefixDuplicate", name: "2001:DB8:0::/32" });
+    assert.deepEqual(isisSegmentRoutingProblem(twice, RANGES15, NO_SRV6), { key: "srPrefixDuplicate", name: "2001:DB8:0::/32" });
     const form = { ...isisSegmentRoutingForm(sr()), prefixes: [{ ...emptyIsisSrPrefix(), prefix: "10.0.0.1", value: "1" }] };
-    assert.deepEqual(isisSegmentRoutingProblem(form, NO_SRV6), { key: "srPrefixInvalid", name: "10.0.0.1" });
+    assert.deepEqual(isisSegmentRoutingProblem(form, RANGES15, NO_SRV6), { key: "srPrefixInvalid", name: "10.0.0.1" });
   });
 
   it("checks blocks, prefix SIDs and node MSD the lab rejects", () => {
     const form = { ...isisSegmentRoutingForm(blocks), srv6_interface: "sr0" };
-    assert.equal(isisSegmentRoutingProblem(form, SRV6), null);
-    assert.deepEqual(isisSegmentRoutingProblem({ ...form, global_block_high: "" }, SRV6), { key: "srBlockPair", label: "globalBlock" });
-    assert.deepEqual(isisSegmentRoutingProblem({ ...form, local_block_low: "16000", local_block_high: "16000" }, SRV6), {
+    assert.equal(isisSegmentRoutingProblem(form, RANGES15, SRV6), null);
+    assert.deepEqual(isisSegmentRoutingProblem({ ...form, global_block_high: "" }, RANGES15, SRV6), { key: "srBlockPair", label: "globalBlock" });
+    assert.deepEqual(isisSegmentRoutingProblem({ ...form, local_block_low: "16000", local_block_high: "16000" }, RANGES15, SRV6), {
       key: "srBlockOrder", label: "localBlock",
     });
-    assert.deepEqual(isisSegmentRoutingProblem({ ...form, global_block_low: "", global_block_high: "" }, SRV6), {
+    assert.deepEqual(isisSegmentRoutingProblem({ ...form, global_block_low: "", global_block_high: "" }, RANGES15, SRV6), {
       key: "srLocalNeedsGlobal",
     });
-    assert.deepEqual(isisSegmentRoutingProblem({ ...form, local_block_low: "23000", local_block_high: "25000" }, SRV6), {
+    assert.deepEqual(isisSegmentRoutingProblem({ ...form, local_block_low: "23000", local_block_high: "25000" }, RANGES15, SRV6), {
       key: "srBlockOverlap",
     });
-    assert.equal(isisSegmentRoutingProblem({ ...form, global_block_low: "15" }, SRV6)?.key, "range");
-    assert.equal(isisSegmentRoutingProblem({ ...form, maximum_label_depth: "17" }, SRV6)?.label, "maximumLabelDepth");
+    assert.equal(isisSegmentRoutingProblem({ ...form, global_block_low: "15" }, RANGES15, SRV6)?.key, "range");
+    assert.equal(isisSegmentRoutingProblem({ ...form, maximum_label_depth: "17" }, RANGES15, SRV6)?.label, "maximumLabelDepth");
 
     const row = { ...emptyIsisSrPrefix(), prefix: "10.0.0.1/32", value: "1" };
-    assert.deepEqual(isisSegmentRoutingProblem({ ...form, prefixes: [{ ...row, prefix: " " }] }, SRV6), { key: "srPrefixRequired" });
-    assert.deepEqual(isisSegmentRoutingProblem({ ...form, prefixes: [row, { ...row, prefix: " 10.0.0.1/32 " }] }, SRV6), {
+    assert.deepEqual(isisSegmentRoutingProblem({ ...form, prefixes: [{ ...row, prefix: " " }] }, RANGES15, SRV6), { key: "srPrefixRequired" });
+    assert.deepEqual(isisSegmentRoutingProblem({ ...form, prefixes: [row, { ...row, prefix: " 10.0.0.1/32 " }] }, RANGES15, SRV6), {
       key: "srPrefixDuplicate", name: "10.0.0.1/32",
     });
-    assert.deepEqual(isisSegmentRoutingProblem({ ...form, prefixes: [{ ...row, value: "" }] }, SRV6), {
+    assert.deepEqual(isisSegmentRoutingProblem({ ...form, prefixes: [{ ...row, value: "" }] }, RANGES15, SRV6), {
       key: "srPrefixValueRequired", name: "10.0.0.1/32",
     });
-    assert.deepEqual(isisSegmentRoutingProblem({ ...form, prefixes: [{ ...row, value: "7999" }] }, SRV6), null);
-    assert.deepEqual(isisSegmentRoutingProblem({ ...form, prefixes: [{ ...row, value: "8000" }] }, SRV6), {
+    assert.deepEqual(isisSegmentRoutingProblem({ ...form, prefixes: [{ ...row, value: "7999" }] }, RANGES15, SRV6), null);
+    assert.deepEqual(isisSegmentRoutingProblem({ ...form, prefixes: [{ ...row, value: "8000" }] }, RANGES15, SRV6), {
       key: "srPrefixIndexTooLarge", name: "10.0.0.1/32", max: 7999,
     });
     const noBlocks = isisSegmentRoutingForm(sr());
-    assert.deepEqual(isisSegmentRoutingProblem({ ...noBlocks, prefixes: [{ ...row, value: "65536" }] }, SRV6), {
-      key: "rowRange", label: "prefixIndex", name: "10.0.0.1/32", ...ISIS_SR_PREFIX_INDEX,
+    assert.deepEqual(isisSegmentRoutingProblem({ ...noBlocks, prefixes: [{ ...row, value: "65536" }] }, RANGES15, SRV6), {
+      key: "rowRange", label: "prefixIndex", name: "10.0.0.1/32", ...RANGES15.sr_prefix_index,
     });
-    assert.equal(isisSegmentRoutingProblem({ ...form, prefixes: [{ ...row, kind: "absolute", value: "15" }] }, SRV6)?.label, "prefixAbsolute");
-    assert.deepEqual(isisSegmentRoutingProblem({ ...form, prefixes: [{ ...row, explicit_null: true, no_php: true }] }, SRV6), {
+    assert.equal(isisSegmentRoutingProblem({ ...form, prefixes: [{ ...row, kind: "absolute", value: "15" }] }, RANGES15, SRV6)?.label, "prefixAbsolute");
+    assert.deepEqual(isisSegmentRoutingProblem({ ...form, prefixes: [{ ...row, explicit_null: true, no_php: true }] }, RANGES15, SRV6), {
       key: "srPrefixFlags", name: "10.0.0.1/32",
     });
     assert.deepEqual(
-      isisSegmentRoutingProblem({ ...form, srv6_node_msd: { ...form.srv6_node_msd, "max-end-pop": "256" } }, SRV6),
+      isisSegmentRoutingProblem({ ...form, srv6_node_msd: { ...form.srv6_node_msd, "max-end-pop": "256" } }, RANGES15, SRV6),
       { key: "rowRange", label: "nodeMsd", name: "max-end-pop", min: 0, max: 255 },
     );
   });
@@ -833,19 +850,19 @@ describe("redistribute and default-information", () => {
   it("redistribute checks, including the global level", () => {
     const form = { protocol: "bgp", level: "level-1", metric: "", route_map: "" };
     const existing = [{ protocol: "bgp", level: "level-1", metric: null, route_map: null }];
-    assert.deepEqual(isisRedistributeProblem(null, { ...form, protocol: "" }, [], null), { key: "protocolRequired" });
-    assert.deepEqual(isisRedistributeProblem(null, { ...form, level: "" }, [], null), { key: "levelRequired" });
-    assert.deepEqual(isisRedistributeProblem(null, form, existing, null), { key: "redistributeDuplicate", name: "bgp", level: "level-1" });
-    assert.equal(isisRedistributeProblem(existing[0], form, existing, null), null);
-    assert.equal(isisRedistributeProblem(null, { ...form, metric: "16777216" }, [], null)?.key, "range");
-    assert.deepEqual(isisRedistributeProblem(null, form, [], "level-2"), {
+    assert.deepEqual(isisRedistributeProblem(null, { ...form, protocol: "" }, RANGES15, [], null), { key: "protocolRequired" });
+    assert.deepEqual(isisRedistributeProblem(null, { ...form, level: "" }, RANGES15, [], null), { key: "levelRequired" });
+    assert.deepEqual(isisRedistributeProblem(null, form, RANGES15, existing, null), { key: "redistributeDuplicate", name: "bgp", level: "level-1" });
+    assert.equal(isisRedistributeProblem(existing[0], form, RANGES15, existing, null), null);
+    assert.equal(isisRedistributeProblem(null, { ...form, metric: "16777216" }, RANGES15, [], null)?.key, "range");
+    assert.deepEqual(isisRedistributeProblem(null, form, RANGES15, [], "level-2"), {
       key: "redistributeLevelMismatch", name: "level-2", level: "level-1",
     });
-    assert.deepEqual(isisRedistributeProblem(null, { ...form, level: "level-2" }, [], "level-1"), {
+    assert.deepEqual(isisRedistributeProblem(null, { ...form, level: "level-2" }, RANGES15, [], "level-1"), {
       key: "redistributeLevelMismatch", name: "level-1", level: "level-2",
     });
-    assert.equal(isisRedistributeProblem(null, form, [], "level-1"), null);
-    assert.equal(isisRedistributeProblem(null, form, [], "level-1-2"), null);
+    assert.equal(isisRedistributeProblem(null, form, RANGES15, [], "level-1"), null);
+    assert.equal(isisRedistributeProblem(null, form, RANGES15, [], "level-1-2"), null);
   });
 
   it("Add offers only combinations that are not configured yet", () => {
@@ -887,11 +904,11 @@ describe("redistribute and default-information", () => {
       { op: "delete_default_info_ipv6", value: "level-2" },
     ]);
     assert.deepEqual(isisDeleteDefaultInfoOps("ipv6", [stored], stored), [{ op: "delete_default_info_ipv6_family" }]);
-    assert.deepEqual(isisDefaultInfoProblem("ipv4", null, isisDefaultInfoForm(stored), [stored]), {
+    assert.deepEqual(isisDefaultInfoProblem("ipv4", null, isisDefaultInfoForm(stored), RANGES15, [stored]), {
       key: "defaultInfoDuplicate", name: "ipv4", level: "level-2",
     });
-    assert.deepEqual(isisDefaultInfoProblem("ipv4", null, isisDefaultInfoForm(null), []), { key: "levelRequired" });
-    assert.equal(isisDefaultInfoProblem("ipv4", stored, { ...isisDefaultInfoForm(stored), metric: "-1" }, [stored])?.key, "range");
+    assert.deepEqual(isisDefaultInfoProblem("ipv4", null, isisDefaultInfoForm(null), RANGES15, []), { key: "levelRequired" });
+    assert.equal(isisDefaultInfoProblem("ipv4", stored, { ...isisDefaultInfoForm(stored), metric: "-1" }, RANGES15, [stored])?.key, "range");
   });
 });
 
@@ -932,20 +949,20 @@ describe("global fast-reroute and deletes", () => {
 
   it("tiebreaker: one TYPE per index across levels; same type on another level is fine", () => {
     const existing = [{ tb_type: "downstream", index: "1", level: "level-1" }];
-    assert.deepEqual(isisTiebreakerProblem(existing, "node-protecting", "1", "level-1"), { key: "tiebreakerIndexTaken", name: "1" });
-    assert.deepEqual(isisTiebreakerProblem(existing, "node-protecting", "1", "level-2"), { key: "tiebreakerIndexTaken", name: "1" });
-    assert.equal(isisTiebreakerProblem(existing, "downstream", "1", "level-2"), null);
-    assert.deepEqual(isisTiebreakerProblem(existing, "downstream", " 1 ", "level-1"), { key: "tiebreakerDuplicate", name: "1" });
-    assert.equal(isisTiebreakerProblem(existing, "downstream", "2", "level-1"), null);
-    assert.equal(isisTiebreakerProblem(existing, "node-protecting", "2", "level-1"), null);
+    assert.deepEqual(isisTiebreakerProblem(existing, "node-protecting", "1", "level-1", RANGES15), { key: "tiebreakerIndexTaken", name: "1" });
+    assert.deepEqual(isisTiebreakerProblem(existing, "node-protecting", "1", "level-2", RANGES15), { key: "tiebreakerIndexTaken", name: "1" });
+    assert.equal(isisTiebreakerProblem(existing, "downstream", "1", "level-2", RANGES15), null);
+    assert.deepEqual(isisTiebreakerProblem(existing, "downstream", " 1 ", "level-1", RANGES15), { key: "tiebreakerDuplicate", name: "1" });
+    assert.equal(isisTiebreakerProblem(existing, "downstream", "2", "level-1", RANGES15), null);
+    assert.equal(isisTiebreakerProblem(existing, "node-protecting", "2", "level-1", RANGES15), null);
     // A bare leftover index (null level) still holds its index in verify.
     const bare = [{ tb_type: "downstream", index: "3", level: null }];
-    assert.deepEqual(isisTiebreakerProblem(bare, "node-protecting", "3", "level-1"), { key: "tiebreakerIndexTaken", name: "3" });
-    assert.equal(isisTiebreakerProblem(bare, "downstream", "3", "level-1"), null);
-    assert.deepEqual(isisTiebreakerProblem(existing, "downstream", "256", "level-1"), {
-      key: "range", label: "tiebreakerIndex", ...ISIS_TIEBREAKER_INDEX,
+    assert.deepEqual(isisTiebreakerProblem(bare, "node-protecting", "3", "level-1", RANGES15), { key: "tiebreakerIndexTaken", name: "3" });
+    assert.equal(isisTiebreakerProblem(bare, "downstream", "3", "level-1", RANGES15), null);
+    assert.deepEqual(isisTiebreakerProblem(existing, "downstream", "256", "level-1", RANGES15), {
+      key: "range", label: "tiebreakerIndex", ...RANGES15.tiebreaker_index,
     });
-    assert.equal(isisTiebreakerProblem(existing, "downstream", "", "level-1")?.key, "range");
+    assert.equal(isisTiebreakerProblem(existing, "downstream", "", "level-1", RANGES15)?.key, "range");
   });
 
   it("priority-limit: one per level; a bare leftover holds no level", () => {
@@ -1106,10 +1123,10 @@ describe("batchConfigure", () => {
 });
 
 describe("shared range check", () => {
-  const NOT_WHOLE = ["+5", "-5", "1e2", "1.5", "5 5", "0x10", "12345678901"];
+  const NOT_WHOLE = ["64e", "1e3", "2.5", "-1", "50abc", "+5", "-5", "1e2", "1.5", "5 5", "0x10", "12345678901"];
   const base = { ...isisInterfaceForm(null), name: "eth0" };
-  const hello = (value: string) => isisInterfaceProblem(null, { ...base, hello_interval: value }, NO_FRR);
-  const metric = (value: string) => isisInterfaceProblem(null, { ...base, metric: value }, NO_FRR);
+  const hello = (value: string) => isisInterfaceProblem(null, { ...base, hello_interval: value }, RANGES15, NO_FRR);
+  const metric = (value: string) => isisInterfaceProblem(null, { ...base, metric: value }, RANGES15, NO_FRR);
 
   it("takes a blank and both edges of the range", () => {
     for (const ok of ["", "   ", "1", "600", " 5 ", "007"]) assert.equal(hello(ok), null, ok);
@@ -1125,35 +1142,61 @@ describe("shared range check", () => {
     }
   });
 
+  it("refuses text that is not a whole number in every interface and timer field", () => {
+    const timerFields = {
+      lsp_mtu: "lspMtu", lsp_gen_interval: "lspGenInterval", lsp_refresh_interval: "lspRefreshInterval",
+      max_lsp_lifetime: "maxLspLifetime", spf_interval: "spfInterval", ldp_sync_holddown: "ldpSyncHolddown",
+    };
+    const blankTimers = {
+      lsp_mtu: "", lsp_gen_interval: "", lsp_refresh_interval: "", max_lsp_lifetime: "", spf_interval: "",
+      ldp_sync: true, ldp_sync_holddown: "",
+    };
+    for (const bad of NOT_WHOLE) {
+      for (const [field, label] of Object.entries({
+        priority: "priority", hello_multiplier: "helloMultiplier", psnp_interval: "psnpInterval", ldp_sync_holddown: "ldpSyncHolddown",
+      })) {
+        const problem = isisInterfaceProblem(null, { ...base, [field]: bad }, RANGES15, NO_FRR);
+        assert.deepEqual([problem?.key, problem?.label], ["range", label], `${field} ${bad}`);
+      }
+      const level1 = { ...base.level1, lfa: true, remoteLfa: true, remoteMaxMetric: bad };
+      const remote = isisInterfaceProblem(null, { ...base, level1 }, RANGES15, { fastReroute: true });
+      assert.deepEqual([remote?.key, remote?.label], ["rowRange", "remoteLfaMaxMetric"], bad);
+      for (const [field, label] of Object.entries(timerFields)) {
+        const problem = isisTimersProblem({ ...blankTimers, [field]: bad }, CAPS14);
+        assert.deepEqual([problem?.key, problem?.label], ["range", label], `${field} ${bad}`);
+      }
+    }
+  });
+
   it("names the row of a keyed leaf", () => {
     const remote = (value: string) => isisInterfaceProblem(null, {
       ...base, level2: { ...base.level2, lfa: true, remoteLfa: true, remoteMaxMetric: value },
-    }, FRR);
+    }, RANGES15, FRR);
     for (const ok of ["", "1", "16777215", " 9 "]) assert.equal(remote(ok), null, ok);
     for (const bad of ["0", "16777216", ...NOT_WHOLE]) {
       assert.deepEqual(remote(bad), {
-        key: "rowRange", label: "remoteLfaMaxMetric", name: "level-2", ...ISIS_REMOTE_LFA_MAX_METRIC,
+        key: "rowRange", label: "remoteLfaMaxMetric", name: "level-2", ...RANGES15.remote_lfa_max_metric,
       }, bad);
     }
   });
 
   it("checks the lsp refresh interval against the served range", () => {
-    const form = isisTimersForm(global());
+    const form = { ...isisTimersForm(global()), lsp_gen_interval: "1", max_lsp_lifetime: "65535" };
     const refresh = (value: string, range: NumberRange) =>
-      isisTimersProblem({ ...form, lsp_refresh_interval: value }, range, null);
-    for (const ok of ["", "2", "65235", " 900 "]) assert.equal(refresh(ok, LSP15), null, ok);
-    assert.equal(refresh("1", LSP14), null);
+      isisTimersProblem({ ...form, lsp_refresh_interval: value }, { ...CAPS15, ranges: { ...RANGES15, lsp_refresh_interval: range } });
+    for (const ok of ["", "2", "65235", " 900 "]) assert.equal(refresh(ok, LSP_REFRESH), null, ok);
+    assert.deepEqual(refresh("9", { min: 10, max: 65235 }), { key: "range", label: "lspRefreshInterval", min: 10, max: 65235 });
     for (const bad of ["1", "0", "65236", ...NOT_WHOLE]) {
-      assert.deepEqual(refresh(bad, LSP15), { key: "range", label: "lspRefreshInterval", ...LSP15 }, bad);
+      assert.deepEqual(refresh(bad, LSP_REFRESH), { key: "range", label: "lspRefreshInterval", ...LSP_REFRESH }, bad);
     }
   });
 
   it("checks every spf-delay-ietf timer", () => {
     const all = { init_delay: "0", short_delay: "60000", long_delay: " 30 ", holddown: "40", time_to_learn: "50" };
-    assert.equal(isisSpfDelayProblem(all), null);
+    assert.equal(isisSpfDelayProblem(all, RANGES15), null);
     for (const bad of ["60001", ...NOT_WHOLE]) {
-      assert.deepEqual(isisSpfDelayProblem({ ...all, time_to_learn: bad }), {
-        key: "range", label: "timeToLearn", ...ISIS_SPF_DELAY,
+      assert.deepEqual(isisSpfDelayProblem({ ...all, time_to_learn: bad }, RANGES15), {
+        key: "range", label: "timeToLearn", ...RANGES15.spf_delay,
       }, bad);
     }
   });
@@ -1161,25 +1204,25 @@ describe("shared range check", () => {
   it("checks both ends of a label block", () => {
     const form = isisSegmentRoutingForm(sr());
     const block = (low: string, high: string) =>
-      isisSegmentRoutingProblem({ ...form, global_block_low: low, global_block_high: high }, NO_SRV6);
-    assert.deepEqual(ISIS_SR_LABEL, { min: 16, max: 1048575 });
+      isisSegmentRoutingProblem({ ...form, global_block_low: low, global_block_high: high }, RANGES15, NO_SRV6);
+    assert.deepEqual(RANGES15.sr_label, { min: 16, max: 1048575 });
     assert.equal(block("16", "1048575"), null);
     assert.equal(block(" 016 ", "17"), null);
     for (const bad of ["15", "1048576", ...NOT_WHOLE]) {
-      assert.deepEqual(block(bad, "1048575"), { key: "range", label: "globalBlock", ...ISIS_SR_LABEL }, `low ${bad}`);
-      assert.deepEqual(block("16", bad), { key: "range", label: "globalBlock", ...ISIS_SR_LABEL }, `high ${bad}`);
+      assert.deepEqual(block(bad, "1048575"), { key: "range", label: "globalBlockLow", ...RANGES15.sr_label }, `low ${bad}`);
+      assert.deepEqual(block("16", bad), { key: "range", label: "globalBlockHigh", ...RANGES15.sr_label }, `high ${bad}`);
     }
     assert.deepEqual(
       isisSegmentRoutingProblem({
         ...form, global_block_low: "16", global_block_high: "99", local_block_low: "100", local_block_high: "1048576",
-      }, NO_SRV6),
-      { key: "range", label: "localBlock", ...ISIS_SR_LABEL },
+      }, RANGES15, NO_SRV6),
+      { key: "range", label: "localBlockHigh", ...RANGES15.sr_label },
     );
   });
 
   it("checks the label depth, a prefix SID and the node MSD", () => {
     const form = isisSegmentRoutingForm(sr());
-    const depth = (value: string) => isisSegmentRoutingProblem({ ...form, maximum_label_depth: value }, NO_SRV6);
+    const depth = (value: string) => isisSegmentRoutingProblem({ ...form, maximum_label_depth: value }, RANGES15, NO_SRV6);
     for (const ok of ["", "1", "16"]) assert.equal(depth(ok), null, ok);
     for (const bad of ["0", "17", ...NOT_WHOLE]) {
       assert.deepEqual(depth(bad), { key: "range", label: "maximumLabelDepth", min: 1, max: 16 }, bad);
@@ -1187,17 +1230,17 @@ describe("shared range check", () => {
 
     const sid = (kind: "index" | "absolute", value: string) => isisSegmentRoutingProblem({
       ...form, prefixes: [{ prefix: "10.0.0.1/32", kind, value, explicit_null: false, no_php: false }],
-    }, NO_SRV6);
+    }, RANGES15, NO_SRV6);
     for (const ok of ["0", "65535", " 7 "]) assert.equal(sid("index", ok), null, ok);
     for (const bad of ["65536", ...NOT_WHOLE]) {
       assert.deepEqual(sid("index", bad), {
-        key: "rowRange", label: "prefixIndex", name: "10.0.0.1/32", ...ISIS_SR_PREFIX_INDEX,
+        key: "rowRange", label: "prefixIndex", name: "10.0.0.1/32", ...RANGES15.sr_prefix_index,
       }, bad);
     }
     for (const ok of ["16", "1048575"]) assert.equal(sid("absolute", ok), null, ok);
     for (const bad of ["15", "1048576", ...NOT_WHOLE]) {
       assert.deepEqual(sid("absolute", bad), {
-        key: "rowRange", label: "prefixAbsolute", name: "10.0.0.1/32", ...ISIS_SR_PREFIX_ABSOLUTE,
+        key: "rowRange", label: "prefixAbsolute", name: "10.0.0.1/32", ...RANGES15.sr_prefix_absolute,
       }, bad);
     }
     // A blank SID is its own problem, checked before the range.
@@ -1205,7 +1248,7 @@ describe("shared range check", () => {
 
     const msd = (value: string) => isisSegmentRoutingProblem({
       ...form, srv6_interface: "sr0", srv6_node_msd: { ...form.srv6_node_msd, "max-end-d": value },
-    }, SRV6);
+    }, RANGES15, SRV6);
     for (const ok of ["", "0", "255"]) assert.equal(msd(ok), null, ok);
     for (const bad of ["256", ...NOT_WHOLE]) {
       assert.deepEqual(msd(bad), { key: "rowRange", label: "nodeMsd", name: "max-end-d", min: 0, max: 255 }, bad);
@@ -1214,9 +1257,9 @@ describe("shared range check", () => {
 
   it("checks a redistribute and a default-information metric", () => {
     const redistribute = (value: string) =>
-      isisRedistributeProblem(null, { protocol: "bgp", level: "level-1", metric: value, route_map: "" }, [], null);
+      isisRedistributeProblem(null, { protocol: "bgp", level: "level-1", metric: value, route_map: "" }, RANGES15, [], null);
     const defaultInfo = (value: string) =>
-      isisDefaultInfoProblem("ipv4", null, { level: "level-1", always: false, metric: value, route_map: "" }, []);
+      isisDefaultInfoProblem("ipv4", null, { level: "level-1", always: false, metric: value, route_map: "" }, RANGES15, []);
     for (const check of [redistribute, defaultInfo]) {
       for (const ok of ["", "0", "16777215", " 10 "]) assert.equal(check(ok), null, ok);
       for (const bad of ["16777216", ...NOT_WHOLE]) {
@@ -1226,8 +1269,8 @@ describe("shared range check", () => {
   });
 
   it("needs a tiebreaker index, inside 1-255", () => {
-    const index = (value: string) => isisTiebreakerProblem([], "downstream", value, "level-1");
-    const problem = { key: "range", label: "tiebreakerIndex", ...ISIS_TIEBREAKER_INDEX };
+    const index = (value: string) => isisTiebreakerProblem([], "downstream", value, "level-1", RANGES15);
+    const problem = { key: "range", label: "tiebreakerIndex", ...RANGES15.tiebreaker_index };
     for (const ok of ["1", "255", " 7 ", "007"]) assert.equal(index(ok), null, ok);
     for (const bad of ["", "  ", "0", "256", ...NOT_WHOLE]) assert.deepEqual(index(bad), problem, bad);
   });
@@ -1240,10 +1283,15 @@ describe("shared range check", () => {
     const client = readFileSync(join(SRC, "lib/api/isis.ts"), "utf8");
     assert.doesNotMatch(client, /\{ min: number; max: number \}/);
     assert.match(client, /import type \{ NumberRange \} from "\.\.\/validators\/number-range";/);
-    for (const screen of ["IsisTimersCards.tsx", "IsisInterfaceModal.tsx"]) {
+    const timers = readFileSync(join(SRC, "components/isis/IsisTimersCards.tsx"), "utf8");
+    assert.match(timers, /import type \{ NumberRange \} from "@\/lib\/validators\/number-range";/);
+    for (const screen of [
+      "IsisAdvancedCards.tsx", "IsisDefaultInfoModal.tsx", "IsisFrrCard.tsx", "IsisInterfaceModal.tsx",
+      "IsisRedistributeModal.tsx", "IsisTimersCards.tsx",
+    ]) {
       const source = readFileSync(join(SRC, "components/isis", screen), "utf8");
-      assert.doesNotMatch(source, /IsisRange\b/, screen);
-      assert.match(source, /import type \{ NumberRange \} from "@\/lib\/validators\/number-range";/, screen);
+      assert.doesNotMatch(source, /IsisRange\b|type="number"|const numberField\b/, screen);
+      assert.match(source, /<NumberField\b/, screen);
     }
   });
 });
@@ -1254,7 +1302,7 @@ describe("zero-padded whole numbers", () => {
   it("a padded interface value equal to the stored one emits nothing", () => {
     const stored = iface({ metric: 7, hello_interval: 10, ldp_sync_holddown: 5 });
     const form = { ...isisInterfaceForm(stored), metric: "007", hello_interval: " 0010 ", ldp_sync_holddown: "05" };
-    assert.equal(isisInterfaceProblem(stored, form, NO_FRR), null);
+    assert.equal(isisInterfaceProblem(stored, form, RANGES15, NO_FRR), null);
     assert.deepEqual(isisInterfaceOps(stored, form, NO_FRR), []);
   });
 
@@ -1264,7 +1312,7 @@ describe("zero-padded whole numbers", () => {
       priority: "000", psnp_interval: "09", bfd: true, bfd_profile: "007", ldp_sync_holddown: "00100",
       password_plaintext: "007",
     };
-    assert.equal(isisInterfaceProblem(null, form, NO_FRR), null);
+    assert.equal(isisInterfaceProblem(null, form, RANGES15, NO_FRR), null);
     assert.deepEqual(isisInterfaceOps(null, form, NO_FRR), [
       { op: "set_interface", value: "eth0" },
       { op: "set_interface_circuit_type", value: "eth0,level-1" },
@@ -1281,8 +1329,8 @@ describe("zero-padded whole numbers", () => {
   });
 
   it("the range check reads the number: zero plus the maximum passes, zero plus one more is refused", () => {
-    const hello = (value: string) => isisInterfaceProblem(null, { ...base, hello_interval: value }, NO_FRR);
-    assert.deepEqual(ISIS_HELLO_INTERVAL, { min: 1, max: 600 });
+    const hello = (value: string) => isisInterfaceProblem(null, { ...base, hello_interval: value }, RANGES15, NO_FRR);
+    assert.deepEqual(RANGES15.hello_interval, { min: 1, max: 600 });
     for (const ok of ["0600", "00000000005", "000000000000600"]) assert.equal(hello(ok), null, ok);
     for (const bad of ["0601", "000", "00000000000601"]) {
       assert.deepEqual(hello(bad), { key: "range", label: "helloInterval", min: 1, max: 600 }, bad);
@@ -1303,8 +1351,8 @@ describe("zero-padded whole numbers", () => {
     assert.deepEqual(isisInterfaceOps(stored, typed("040"), FRR), [
       { op: "set_interface_remote_lfa_level2_max_metric", value: "eth0,40" },
     ]);
-    assert.equal(isisInterfaceProblem(stored, typed("016777215"), FRR), null);
-    assert.equal(isisInterfaceProblem(stored, typed("016777216"), FRR)?.key, "rowRange");
+    assert.equal(isisInterfaceProblem(stored, typed("016777215"), RANGES15, FRR), null);
+    assert.equal(isisInterfaceProblem(stored, typed("016777216"), RANGES15, FRR)?.key, "rowRange");
   });
 
   it("timers and the router ldp-sync holddown: padding is no change, new values lose their zeros, the range reads the number", () => {
@@ -1316,8 +1364,8 @@ describe("zero-padded whole numbers", () => {
       { op: "set_max_lsp_lifetime", value: "400" },
       { op: "set_ldp_sync_holddown", value: "20" },
     ]);
-    assert.equal(isisTimersProblem({ ...form, lsp_mtu: "04352" }, LSP15, null), null);
-    assert.equal(isisTimersProblem({ ...form, lsp_mtu: "04353" }, LSP15, null)?.label, "lspMtu");
+    assert.equal(isisTimersProblem({ ...form, lsp_mtu: "04352" }, CAPS15), null);
+    assert.equal(isisTimersProblem({ ...form, lsp_mtu: "04353" }, CAPS15)?.label, "lspMtu");
   });
 
   it("spf-delay-ietf: padding is no change, a new value loses its zeros, the range reads the number", () => {
@@ -1327,8 +1375,8 @@ describe("zero-padded whole numbers", () => {
     assert.deepEqual(isisSpfDelayOps(stored, { ...form, holddown: "0031" }), [
       { op: "set_spf_delay_ietf_holddown", value: "31" },
     ]);
-    assert.equal(isisSpfDelayProblem({ ...form, holddown: "060000" }), null);
-    assert.equal(isisSpfDelayProblem({ ...form, holddown: "060001" })?.label, "holddown");
+    assert.equal(isisSpfDelayProblem({ ...form, holddown: "060000" }, RANGES15), null);
+    assert.equal(isisSpfDelayProblem({ ...form, holddown: "060001" }, RANGES15)?.label, "holddown");
   });
 
   it("segment routing blocks, depth, prefix SID and node MSD: padding is no change, new values lose their zeros", () => {
@@ -1347,7 +1395,7 @@ describe("zero-padded whole numbers", () => {
       prefixes: [{ ...form.prefixes[0], value: "007" }],
       srv6_node_msd: { ...form.srv6_node_msd, "max-end-d": "005" },
     };
-    assert.equal(isisSegmentRoutingProblem(same, SRV6), null);
+    assert.equal(isisSegmentRoutingProblem(same, RANGES15, SRV6), null);
     assert.deepEqual(isisSegmentRoutingOps(stored, same, SRV6), []);
     const changed = {
       ...form, global_block_low: "017000", maximum_label_depth: "09",
@@ -1374,8 +1422,8 @@ describe("zero-padded whole numbers", () => {
       { op: "set_redistribute_ipv4_metric", value: "bgp,level-1,20" },
       { op: "set_redistribute_ipv4_route_map", value: "bgp,level-1,007" },
     ]);
-    assert.equal(isisRedistributeProblem(entry, { ...form, metric: "016777215" }, [entry], null), null);
-    assert.equal(isisRedistributeProblem(entry, { ...form, metric: "016777216" }, [entry], null)?.key, "range");
+    assert.equal(isisRedistributeProblem(entry, { ...form, metric: "016777215" }, RANGES15, [entry], null), null);
+    assert.equal(isisRedistributeProblem(entry, { ...form, metric: "016777216" }, RANGES15, [entry], null)?.key, "range");
 
     const info = { level: "level-2", always: false, metric: 9, route_map: null };
     const infoForm = isisDefaultInfoForm(info);
@@ -1397,16 +1445,16 @@ describe("zero-padded whole numbers", () => {
       { op: "delete_frr_lfa_tiebreaker_index", value: "downstream,007,level-1" },
     ]);
     const existing = [{ tb_type: "downstream", index: "7", level: "level-1" }];
-    assert.deepEqual(isisTiebreakerProblem(existing, "downstream", "007", "level-1"), { key: "tiebreakerDuplicate", name: "7" });
-    assert.deepEqual(isisTiebreakerProblem(existing, "node-protecting", "07", "level-2"), { key: "tiebreakerIndexTaken", name: "7" });
-    assert.equal(isisTiebreakerProblem(existing, "downstream", "007", "level-2"), null);
+    assert.deepEqual(isisTiebreakerProblem(existing, "downstream", "007", "level-1", RANGES15), { key: "tiebreakerDuplicate", name: "7" });
+    assert.deepEqual(isisTiebreakerProblem(existing, "node-protecting", "07", "level-2", RANGES15), { key: "tiebreakerIndexTaken", name: "7" });
+    assert.equal(isisTiebreakerProblem(existing, "downstream", "007", "level-2", RANGES15), null);
     // The stored side padded.
     const padded = [{ tb_type: "downstream", index: "007", level: "level-1" }];
-    assert.deepEqual(isisTiebreakerProblem(padded, "downstream", "7", "level-1"), { key: "tiebreakerDuplicate", name: "7" });
-    assert.deepEqual(isisTiebreakerProblem(padded, "node-protecting", "7", "level-2"), { key: "tiebreakerIndexTaken", name: "7" });
-    assert.equal(isisTiebreakerProblem([], "downstream", "0255", "level-1"), null);
-    assert.equal(isisTiebreakerProblem([], "downstream", "00000000001", "level-1"), null);
-    for (const bad of ["0256", "000"]) assert.equal(isisTiebreakerProblem([], "downstream", bad, "level-1")?.key, "range", bad);
+    assert.deepEqual(isisTiebreakerProblem(padded, "downstream", "7", "level-1", RANGES15), { key: "tiebreakerDuplicate", name: "7" });
+    assert.deepEqual(isisTiebreakerProblem(padded, "node-protecting", "7", "level-2", RANGES15), { key: "tiebreakerIndexTaken", name: "7" });
+    assert.equal(isisTiebreakerProblem([], "downstream", "0255", "level-1", RANGES15), null);
+    assert.equal(isisTiebreakerProblem([], "downstream", "00000000001", "level-1", RANGES15), null);
+    for (const bad of ["0256", "000"]) assert.equal(isisTiebreakerProblem([], "downstream", bad, "level-1", RANGES15)?.key, "range", bad);
   });
 
   it("a level added under a stored padded index is set on that index as stored", () => {
@@ -1414,7 +1462,7 @@ describe("zero-padded whole numbers", () => {
       { tb_type: "downstream", index: "007", level: "level-1" },
       { tb_type: "node-protecting", index: "08", level: "level-1" },
     ];
-    assert.equal(isisTiebreakerProblem(stored, "downstream", "7", "level-2"), null);
+    assert.equal(isisTiebreakerProblem(stored, "downstream", "7", "level-2", RANGES15), null);
     assert.equal(isisTiebreakerIndex(stored, "downstream", " 7 "), "007");
     assert.deepEqual(isisTiebreakerOps("set", "downstream", "7", "level-2", stored), [
       { op: "set_frr_lfa_tiebreaker_index", value: "downstream,007,level-2" },
@@ -1449,5 +1497,20 @@ describe("zero-padded whole numbers", () => {
     assert.deepEqual(isisTiebreakerRemoveOps(tb, tb[2]), [
       { op: "delete_frr_lfa_tiebreaker_index_all_levels", value: "downstream,7" },
     ]);
+  });
+});
+
+describe("a range the device did not serve", () => {
+  it("refuses a typed value and leaves a blank one alone", () => {
+    const row = { ...isisInterfaceForm(null), name: "eth0" };
+    const remote = (remoteMaxMetric: string) =>
+      isisInterfaceProblem(
+        null,
+        { ...row, level1: { ...row.level1, lfa: true, remoteLfa: true, remoteMaxMetric } },
+        RANGES14,
+        FRR,
+      );
+    assert.equal(remote(""), null);
+    assert.deepEqual(remote("5"), { key: "capabilitiesMissing" });
   });
 });

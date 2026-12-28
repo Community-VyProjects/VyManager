@@ -11,7 +11,8 @@ import pytest
 
 from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
 from tests.value_check_rows import check_padded_number_reaches_the_path, check_trimmed_value_reaches_the_path
-from vyos_builders.ospfv3.ospfv3_batch_builder import RANGES, Ospfv3BatchBuilder
+from vyos_builders.ospfv3.ospfv3_batch_builder import Ospfv3BatchBuilder
+from vyos_mappers.ospfv3.ospfv3 import RANGES
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.ospfv3 import Ospfv3Mapper
 
@@ -272,7 +273,7 @@ def test_capabilities_do_not_branch_on_version():
     ]
     assert c["features"]["redistribute"]["metric_types"] == ["1", "2"]
     assert c["features"]["default_information"]["metric_types"] == ["1", "2"]
-    assert c["ranges"] is RANGES
+    assert c["ranges"] == RANGES
 
 
 def test_ranges_match_the_lab():

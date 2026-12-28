@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NamedListSelect } from "@/components/ui/named-list-select";
@@ -27,6 +28,7 @@ import {
   catalogCreateOps,
   catalogDraftFrom,
   catalogOps,
+  catalogRangeProblem,
   emptyCatalogDraft,
   type CatalogDraft,
 } from "./dhcp-catalog";
@@ -43,6 +45,7 @@ import {
   validateServerShared,
   type ServerDraft,
 } from "./dhcp-server-form";
+import { ANY_WHOLE, firstFreeId } from "@/lib/validators/number-range";
 
 const NO_LEAVES: never[] = [];
 
@@ -50,7 +53,7 @@ interface DHCPServerModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
-  capabilities: DHCPCapabilitiesResponse | null;
+  capabilities: DHCPCapabilitiesResponse;
   existingNetwork?: string;
   existing?: { network: string; subnet: DHCPSubnet } | null;
 }
@@ -69,7 +72,7 @@ export function DHCPServerModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const subnetLeaves = capabilities?.catalog?.subnet ?? NO_LEAVES;
+  const subnetLeaves = capabilities.catalog?.subnet ?? NO_LEAVES;
   const support = serverFieldSupport(capabilities);
 
   // The page remounts this dialog on every open, so the form starts from the stored subnet (edit),
@@ -93,7 +96,6 @@ export function DHCPServerModal({
   const [selectedNetwork, setSelectedNetwork] = useState(initial.selectedNetwork);
   const [description, setDescription] = useState(initial.description);
   const [subnet, setSubnet] = useState(initial.subnet);
-  const subnetId = initial.subnetId;
   const [defaultRouter, setDefaultRouter] = useState(initial.defaultRouter);
   const [domainName, setDomainName] = useState(initial.domainName);
   const [lease, setLease] = useState(initial.lease);
@@ -132,7 +134,6 @@ export function DHCPServerModal({
     selectedNetwork,
     description,
     subnet,
-    subnetId,
     defaultRouter,
     domainName,
     lease,
@@ -172,10 +173,20 @@ export function DHCPServerModal({
   const handleSubmit = async () => {
     const draft = readDraft();
     const validationError = isEdit && existing
-      ? validateServerShared(draft, existing.subnet.subnet)
-      : validateServerCreate(draft);
+      ? validateServerShared(draft, existing.subnet.subnet, capabilities.ranges)
+      : validateServerCreate(draft, capabilities.ranges);
     if (validationError) {
+      if (validationError.key === "rangeError") {
+        const labels = { lease: t("subnetForm.leaseTime"), clientPrefixLength: t("subnetForm.clientPrefixLength") };
+        setError(tc("rangeError", { field: labels[validationError.field], ...validationError.values }));
+        return;
+      }
       setError("values" in validationError ? t(validationError.key, validationError.values) : t(validationError.key));
+      return;
+    }
+    const badOption = catalogRangeProblem(subnetLeaves, catalogDraft);
+    if (badOption) {
+      setError(tc("rangeError", badOption));
       return;
     }
 
@@ -199,16 +210,14 @@ export function DHCPServerModal({
           dhcpServerService,
         );
       } else {
-        let calculatedSubnetId: number | undefined;
-        if (support.hasSubnetId) {
-          calculatedSubnetId = subnetId
-            ? parseInt(subnetId, 10)
-            : nextSubnetId(await dhcpServerService.getConfig());
-        }
+        const idRange = capabilities.ranges.subnet_id;
+        const subnetId = support.hasSubnetId && idRange
+          ? nextSubnetId(await dhcpServerService.getConfig(), idRange)
+          : undefined;
         await submitServerCreate(
           draft,
           support,
-          calculatedSubnetId,
+          subnetId,
           catalogCreateOps("set_subnet_catalog", subnetLeaves, catalogDraft),
           dhcpServerService,
         );
@@ -245,10 +254,8 @@ export function DHCPServerModal({
 
   const addRange = () => {
     // A removed stored id stays used, so the save deletes that range instead of reusing it.
-    const used = new Set([...ranges, ...(existing?.subnet.ranges ?? [])].map((r) => r.range_id));
-    let n = 0;
-    while (used.has(String(n))) n += 1;
-    setRanges([...ranges, { range_id: String(n), start: "", stop: "" }]);
+    const used = [...ranges, ...(existing?.subnet.ranges ?? [])].map((r) => r.range_id);
+    setRanges([...ranges, { range_id: firstFreeId(used, 0, ANY_WHOLE), start: "", stop: "" }]);
   };
   const updateRange = (index: number, field: "start" | "stop", value: string) => {
     setRanges(ranges.map((r, i) => (i === index ? { ...r, [field]: value } : r)));
@@ -461,14 +468,14 @@ export function DHCPServerModal({
                 </div>
 
                 <div>
-                  <Label htmlFor="lease" className="required">
-                    {t("subnetForm.leaseTime")}
-                  </Label>
-                  <Input
+                  <NumberField
+                    className=""
+                    labelClassName="required"
                     id="lease"
-                    type="number"
+                    label={t("subnetForm.leaseTime")}
                     value={lease}
-                    onChange={(e) => setLease(e.target.value)}
+                    onChange={setLease}
+                    range={capabilities.ranges.lease}
                     placeholder={t("examplePlaceholder", { example: "86400" })}
                   />
                   <p className="text-xs text-muted-foreground mt-1">
@@ -636,7 +643,7 @@ export function DHCPServerModal({
             {/* Advanced Tab */}
             <TabsContent value="advanced" className="space-y-4 mt-4 pb-24">
               <div className="grid gap-4">
-                {capabilities?.fields.bootfile_name.supported && (
+                {capabilities.fields.bootfile_name.supported && (
                   <div>
                     <Label htmlFor="bootfileName">{t("subnetForm.bootfileName")}</Label>
                     <Input
@@ -648,7 +655,7 @@ export function DHCPServerModal({
                   </div>
                 )}
 
-                {capabilities?.fields.bootfile_server.supported && (
+                {capabilities.fields.bootfile_server.supported && (
                   <div>
                     <Label htmlFor="bootfileServer">{t("subnetForm.bootfileServer")}</Label>
                     <Input
@@ -660,7 +667,7 @@ export function DHCPServerModal({
                   </div>
                 )}
 
-                {capabilities?.fields.tftp_server_name.supported && (
+                {capabilities.fields.tftp_server_name.supported && (
                   <div>
                     <Label htmlFor="tftpServerName">{t("subnetForm.tftpServerName")}</Label>
                     <Input
@@ -672,7 +679,7 @@ export function DHCPServerModal({
                   </div>
                 )}
 
-                {capabilities?.fields.time_servers.supported && (
+                {capabilities.fields.time_servers.supported && (
                   <div>
                     <Label id="dhcp-timeServers-label">{t("subnetForm.timeServers")}</Label>
                   <div role="group" aria-labelledby="dhcp-timeServers-label" className="space-y-2 mt-2">
@@ -709,7 +716,7 @@ export function DHCPServerModal({
                   </div>
                 )}
 
-                {capabilities?.fields.ntp_servers.supported && (
+                {capabilities.fields.ntp_servers.supported && (
                   <div>
                     <Label id="dhcp-ntpServers-label">{t("subnetForm.ntpServers")}</Label>
                     <div role="group" aria-labelledby="dhcp-ntpServers-label" className="space-y-2 mt-2">
@@ -746,7 +753,7 @@ export function DHCPServerModal({
                   </div>
                 )}
 
-                {capabilities?.fields.wins_servers.supported && (
+                {capabilities.fields.wins_servers.supported && (
                   <div>
                     <Label id="dhcp-winsServers-label">{t("subnetForm.winsServers")}</Label>
                     <div role="group" aria-labelledby="dhcp-winsServers-label" className="space-y-2 mt-2">
@@ -783,7 +790,7 @@ export function DHCPServerModal({
                   </div>
                 )}
 
-                {capabilities?.fields.time_offset.supported && (
+                {capabilities.fields.time_offset.supported && (
                   <div>
                     <Label htmlFor="timeOffset">{t("subnetForm.timeOffset")}</Label>
                     <Input
@@ -795,19 +802,19 @@ export function DHCPServerModal({
                   </div>
                 )}
 
-                {capabilities?.fields.client_prefix_length.supported && (
-                  <div>
-                    <Label htmlFor="clientPrefixLength">{t("subnetForm.clientPrefixLength")}</Label>
-                    <Input
-                      id="clientPrefixLength"
-                      value={clientPrefixLength}
-                      onChange={(e) => setClientPrefixLength(e.target.value)}
-                      placeholder={t("examplePlaceholder", { example: "24" })}
-                    />
-                  </div>
+                {capabilities.fields.client_prefix_length.supported && (
+                  <NumberField
+                    className=""
+                    id="clientPrefixLength"
+                    label={t("subnetForm.clientPrefixLength")}
+                    value={clientPrefixLength}
+                    onChange={setClientPrefixLength}
+                    range={capabilities.ranges.client_prefix_length}
+                    placeholder={t("examplePlaceholder", { example: "24" })}
+                  />
                 )}
 
-                {capabilities?.fields.wpad_url.supported && (
+                {capabilities.fields.wpad_url.supported && (
                   <div>
                     <Label htmlFor="wpadUrl">{t("subnetForm.wpadUrl")}</Label>
                     <Input
@@ -824,7 +831,7 @@ export function DHCPServerModal({
             {/* Options Tab */}
             <TabsContent value="options" className="space-y-4 mt-4">
               <div className="space-y-4">
-                {capabilities?.fields.ping_check.supported && (
+                {capabilities.fields.ping_check.supported && (
                   <div className="flex items-start space-x-3">
                     <Checkbox
                       id="pingCheck"
@@ -842,7 +849,7 @@ export function DHCPServerModal({
                   </div>
                 )}
 
-                {capabilities?.fields.enable_failover.supported && (
+                {capabilities.fields.enable_failover.supported && (
                   <div className="flex items-start space-x-3">
                     <Checkbox
                       id="enableFailover"

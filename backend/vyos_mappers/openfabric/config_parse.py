@@ -8,7 +8,7 @@ interface password comes back as MASKED_SECRET.
 
 from typing import Any, Dict, List, Optional, Tuple
 
-MASKED_SECRET = "***"
+from ..masked_secret import MASKED_SECRET
 
 
 def _safe_int(value: Any) -> Optional[int]:

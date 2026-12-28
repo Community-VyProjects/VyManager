@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { FormErrorLine } from "@/components/ui/form-error-line";
@@ -33,7 +34,6 @@ import {
   type WireGuardPeer,
 } from "@/lib/api/wireguard";
 import {
-  MASKED_SECRET,
   hostNameSupported,
   peerForm,
   peerProblem,
@@ -45,6 +45,7 @@ import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import { useWireGuardProblemText } from "./wireguard-problem";
 import type { NumberRange } from "@/lib/validators/number-range";
+import { isSecretMask } from "@/lib/save-ops";
 
 interface PeerModalProps {
   open: boolean;
@@ -221,10 +222,9 @@ export function PeerModal({
                   </Label>
                   <div className="flex gap-2">
                     <div className="relative flex-1">
-                      <Input
+                      <SecretInput
                         id="peer-psk"
                         type={showPresharedKey ? "text" : "password"}
-                        autoComplete="new-password"
                         value={form.presharedKey}
                         onChange={(e) => update({ presharedKey: e.target.value })}
                         placeholder={
@@ -261,7 +261,7 @@ export function PeerModal({
                       ) : (
                         <Sparkles className="h-4 w-4" />
                       )}
-                      {form.presharedKey === MASKED_SECRET ? t("peerModal.replace") : t("shared.generate")}
+                      {isSecretMask(form.presharedKey) ? t("peerModal.replace") : t("shared.generate")}
                     </Button>
                   </div>
                 </div>

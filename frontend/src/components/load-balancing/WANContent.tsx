@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -18,12 +19,13 @@ import {
   DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import {
-  AlertCircle, Activity, ArrowLeftRight, Globe, Loader2, Network,
+  Activity, ArrowLeftRight, Globe, Loader2, Network,
   Pencil, Plus, RefreshCw, Search, Settings2, Trash2,
 } from "lucide-react";
 import {
   lbService, LBConfig, LBCapabilities, WANInterfaceHealth, WANRule,
 } from "@/lib/api/load-balancing";
+import { caughtMessage } from "@/lib/api-error";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { WANInterfaceModal } from "./WANInterfaceModal";
@@ -43,7 +45,6 @@ function DeleteDialog({
   description: string;
   onConfirm: () => Promise<void>;
 }) {
-  const t = useTranslations("wanLoadBalancing");
   const tc = useTranslations("common");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -57,25 +58,20 @@ function DeleteDialog({
       await onConfirm();
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("deleteFailed"));
+      setError(caughtMessage(err, tc("deleteFailed")));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
+    <Dialog open={open} onOpenChange={(next) => { if (next || !loading) onOpenChange(next); }}>
+      <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
-        {error && (
-          <div className="flex gap-2 rounded-md bg-destructive/10 border border-destructive/20 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-            <pre className="whitespace-pre-wrap font-sans">{error}</pre>
-          </div>
-        )}
+        <FormErrorLine message={error} />
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
           <Button variant="destructive" onClick={handleConfirm} disabled={loading}>
@@ -136,15 +132,15 @@ function GlobalSettingsDialog({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("globals.saveFailed"));
+      setError(caughtMessage(err, tc("saveFailed")));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
+    <Dialog open={open} onOpenChange={(next) => { if (next || !loading) onOpenChange(next); }}>
+      <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("globals.title")}</DialogTitle>
           <DialogDescription>
@@ -152,82 +148,79 @@ function GlobalSettingsDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 py-2">
-          <label className="flex items-start gap-3 cursor-pointer">
-            <Checkbox
-              checked={disableSourceNat}
-              onCheckedChange={(c) => setDisableSourceNat(!!c)}
-              className="mt-0.5"
-            />
-            <div>
-              <p className="text-sm font-medium">{t("disableSourceNat")}</p>
+        <fieldset disabled={loading} className="min-w-0">
+          <div className="space-y-4 py-2">
+            <label className="flex items-start gap-3 cursor-pointer">
+              <Checkbox
+                checked={disableSourceNat}
+                onCheckedChange={(c) => setDisableSourceNat(!!c)}
+                className="mt-0.5"
+              />
+              <div>
+                <p className="text-sm font-medium">{t("disableSourceNat")}</p>
+                <p className="text-xs text-muted-foreground">
+                  {t("globals.disableSourceNatHelp")}
+                </p>
+              </div>
+            </label>
+
+            <label className="flex items-start gap-3 cursor-pointer">
+              <Checkbox
+                checked={enableLocalTraffic}
+                onCheckedChange={(c) => setEnableLocalTraffic(!!c)}
+                className="mt-0.5"
+              />
+              <div>
+                <p className="text-sm font-medium">{t("globals.enableLocalTraffic")}</p>
+                <p className="text-xs text-muted-foreground">
+                  {t("globals.enableLocalTrafficHelp")}
+                </p>
+              </div>
+            </label>
+
+            <label className="flex items-start gap-3 cursor-pointer">
+              <Checkbox
+                checked={flushConnections}
+                onCheckedChange={(c) => setFlushConnections(!!c)}
+                className="mt-0.5"
+              />
+              <div>
+                <p className="text-sm font-medium">{t("globals.flushConnections")}</p>
+                <p className="text-xs text-muted-foreground">
+                  {t("globals.flushConnectionsHelp")}
+                </p>
+              </div>
+            </label>
+
+            <label className="flex items-start gap-3 cursor-pointer">
+              <Checkbox
+                checked={stickyInbound}
+                onCheckedChange={(c) => setStickyInbound(!!c)}
+                className="mt-0.5"
+              />
+              <div>
+                <p className="text-sm font-medium">{t("globals.stickyInbound")}</p>
+                <p className="text-xs text-muted-foreground">
+                  {t("globals.stickyInboundHelp")}
+                </p>
+              </div>
+            </label>
+
+            <div className="space-y-1.5">
+              <Label>{t("globals.hookScript")}</Label>
+              <Input
+                value={hook}
+                onChange={(e) => setHook(e.target.value)}
+                placeholder="/config/scripts/wan-lb"
+              />
               <p className="text-xs text-muted-foreground">
-                {t("globals.disableSourceNatHelp")}
+                {t("globals.hookScriptHelp")}
               </p>
             </div>
-          </label>
-
-          <label className="flex items-start gap-3 cursor-pointer">
-            <Checkbox
-              checked={enableLocalTraffic}
-              onCheckedChange={(c) => setEnableLocalTraffic(!!c)}
-              className="mt-0.5"
-            />
-            <div>
-              <p className="text-sm font-medium">{t("globals.enableLocalTraffic")}</p>
-              <p className="text-xs text-muted-foreground">
-                {t("globals.enableLocalTrafficHelp")}
-              </p>
-            </div>
-          </label>
-
-          <label className="flex items-start gap-3 cursor-pointer">
-            <Checkbox
-              checked={flushConnections}
-              onCheckedChange={(c) => setFlushConnections(!!c)}
-              className="mt-0.5"
-            />
-            <div>
-              <p className="text-sm font-medium">{t("globals.flushConnections")}</p>
-              <p className="text-xs text-muted-foreground">
-                {t("globals.flushConnectionsHelp")}
-              </p>
-            </div>
-          </label>
-
-          <label className="flex items-start gap-3 cursor-pointer">
-            <Checkbox
-              checked={stickyInbound}
-              onCheckedChange={(c) => setStickyInbound(!!c)}
-              className="mt-0.5"
-            />
-            <div>
-              <p className="text-sm font-medium">{t("globals.stickyInbound")}</p>
-              <p className="text-xs text-muted-foreground">
-                {t("globals.stickyInboundHelp")}
-              </p>
-            </div>
-          </label>
-
-          <div className="space-y-1.5">
-            <Label>{t("globals.hookScript")}</Label>
-            <Input
-              value={hook}
-              onChange={(e) => setHook(e.target.value)}
-              placeholder="/config/scripts/wan-lb"
-            />
-            <p className="text-xs text-muted-foreground">
-              {t("globals.hookScriptHelp")}
-            </p>
           </div>
-        </div>
+        </fieldset>
 
-        {error && (
-          <div className="flex gap-2 rounded-md bg-destructive/10 border border-destructive/20 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-            <pre className="whitespace-pre-wrap font-sans">{error}</pre>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
@@ -281,7 +274,7 @@ export function WANContent() {
       setConfig(cfg);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("failedToLoad"));
+      setError(caughtMessage(err, t("failedToLoad")));
     } finally {
       setLoading(false);
     }
@@ -328,7 +321,7 @@ export function WANContent() {
         </div>
         <div className="flex gap-2">
           {canEdit && (
-            <Button variant="outline" size="sm" onClick={() => setGlobalSettingsOpen(true)}>
+            <Button variant="outline" size="sm" onClick={() => setGlobalSettingsOpen(true)} disabled={!config}>
               <Settings2 className="h-4 w-4 mr-2" />
               {t("globalSettings")}
             </Button>
@@ -340,12 +333,7 @@ export function WANContent() {
         </div>
       </div>
 
-      {error && (
-        <div className="flex gap-2 rounded-md bg-destructive/10 border border-destructive/20 p-3 text-sm text-destructive">
-          <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-          {error}
-        </div>
-      )}
+      <FormErrorLine message={error} />
 
       {/* Global settings summary */}
       {wan && (
@@ -620,7 +608,7 @@ export function WANContent() {
                         </span>
                       </TableCell>
                       <TableCell>
-                        <span className="text-sm font-mono">{rule.inbound_interface ?? t("rules.any")}</span>
+                        <span className="text-sm font-mono">{rule.inbound_interface ?? tc("shown.any")}</span>
                       </TableCell>
                       <TableCell>
                         <div className="flex flex-wrap gap-1">
@@ -677,6 +665,7 @@ export function WANContent() {
         open={ifaceModalOpen}
         onOpenChange={setIfaceModalOpen}
         iface={editIface}
+        capabilities={capabilities}
         onSuccess={() => loadData(true)}
       />
 
@@ -684,6 +673,7 @@ export function WANContent() {
         open={ruleModalOpen}
         onOpenChange={setRuleModalOpen}
         rule={editRule}
+        existingIds={rules.map((r) => r.rule_id)}
         interfaceHealth={interfaceHealth}
         capabilities={capabilities}
         onSuccess={() => loadData(true)}

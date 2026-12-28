@@ -171,8 +171,6 @@ class EthernetInterfaceMapper(BaseFeatureMapper):
             "pd_length": {"min": 32, "max": 64},
             "pd_interface_address": {"min": 0, "max": 4294967295},
             "pd_sla_id": {"min": 0, "max": 65535},
-            "coalesce_usecs": {"min": 0, "max": 16384},
-            "coalesce_count": {"min": 0, "max": 4294967295},
         }
 
     # ========================================================================

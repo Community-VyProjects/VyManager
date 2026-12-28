@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  cgnatRanges,
   externalPoolOps,
   externalPoolProblem,
   internalPoolOps,
@@ -28,6 +29,13 @@ import {
   type NATBatchOperation,
   type NATBatchRequest,
 } from "./nat";
+
+/** As the 1.5 capabilities serve them. */
+const RANGES = {
+  cgnat_rule_number: { min: 1, max: 999999 },
+  cgnat_range_seq: { min: 1, max: 999999 },
+  cgnat_per_user_limit_port: { min: 1, max: 65535 },
+};
 
 const EXTERNAL: CGNATExternalPool = {
   name: "T-EXT",
@@ -87,54 +95,54 @@ describe("ranges", () => {
 describe("external pool problems", () => {
   it("checks the name on create only against external pools", () => {
     const fields = externalFields(EXTERNAL);
-    assert.deepEqual(externalPoolProblem({ ...fields, name: "  " }, []), { key: "nameRequired" });
-    assert.deepEqual(externalPoolProblem({ ...fields, name: "a b" }, []), { key: "nameInvalid" });
-    assert.deepEqual(externalPoolProblem({ ...fields, name: ".x" }, []), { key: "nameInvalid" });
-    assert.deepEqual(externalPoolProblem({ ...fields, name: " T-EXT " }, ["T-EXT"]), { key: "nameExists", values: { name: "T-EXT" } });
-    assert.equal(externalPoolProblem({ ...fields, name: "T-INT" }, ["T-EXT"]), null);
-    assert.equal(externalPoolProblem({ ...fields, name: "_a.b+c-1" }, []), null);
-    assert.equal(externalPoolProblem(fields, null), null);
+    assert.deepEqual(externalPoolProblem({ ...fields, name: "  " }, RANGES, []), { key: "nameRequired" });
+    assert.deepEqual(externalPoolProblem({ ...fields, name: "a b" }, RANGES, []), { key: "nameInvalid" });
+    assert.deepEqual(externalPoolProblem({ ...fields, name: ".x" }, RANGES, []), { key: "nameInvalid" });
+    assert.deepEqual(externalPoolProblem({ ...fields, name: " T-EXT " }, RANGES, ["T-EXT"]), { key: "nameExists", values: { name: "T-EXT" } });
+    assert.equal(externalPoolProblem({ ...fields, name: "T-INT" }, RANGES, ["T-EXT"]), null);
+    assert.equal(externalPoolProblem({ ...fields, name: "_a.b+c-1" }, RANGES, []), null);
+    assert.equal(externalPoolProblem(fields, RANGES, null), null);
   });
 
   it("checks the port range and the per-user port with their bounds", () => {
     const fields = externalFields(EXTERNAL);
     const portRange = { key: "portRangeInvalid", values: { min: 1, max: 65535 } };
     for (const value of ["1024", "0-100", "100-65536", "2000-1000", "a-b", "1-2-3"]) {
-      assert.deepEqual(externalPoolProblem({ ...fields, portRange: value }, null), portRange, value);
+      assert.deepEqual(externalPoolProblem({ ...fields, portRange: value }, RANGES, null), portRange, value);
     }
-    assert.equal(externalPoolProblem({ ...fields, portRange: " 1-65535 " }, null), null);
-    assert.equal(externalPoolProblem({ ...fields, portRange: "" }, null), null);
+    assert.equal(externalPoolProblem({ ...fields, portRange: " 1-65535 " }, RANGES, null), null);
+    assert.equal(externalPoolProblem({ ...fields, portRange: "" }, RANGES, null), null);
     const perUser = { key: "perUserLimitInvalid", values: { min: 1, max: 65535 } };
     for (const value of ["0", "65536", "64e", "1.5", "-1"]) {
-      assert.deepEqual(externalPoolProblem({ ...fields, perUserLimitPort: value }, null), perUser, value);
+      assert.deepEqual(externalPoolProblem({ ...fields, perUserLimitPort: value }, RANGES, null), perUser, value);
     }
-    assert.equal(externalPoolProblem({ ...fields, perUserLimitPort: " " }, null), null);
+    assert.equal(externalPoolProblem({ ...fields, perUserLimitPort: " " }, RANGES, null), null);
   });
 
   it("checks the range rows", () => {
     const fields = externalFields(EXTERNAL);
-    assert.deepEqual(externalPoolProblem({ ...fields, ranges: [] }, null), { key: "rangesRequired" });
-    assert.deepEqual(externalPoolProblem({ ...fields, ranges: [{ range: " ", seq: "" }] }, null), { key: "rangesRequired" });
+    assert.deepEqual(externalPoolProblem({ ...fields, ranges: [] }, RANGES, null), { key: "rangesRequired" });
+    assert.deepEqual(externalPoolProblem({ ...fields, ranges: [{ range: " ", seq: "" }] }, RANGES, null), { key: "rangesRequired" });
     assert.deepEqual(
-      externalPoolProblem({ ...fields, ranges: [...fields.ranges, { range: "", seq: " 5 " }] }, null),
+      externalPoolProblem({ ...fields, ranges: [...fields.ranges, { range: "", seq: " 5 " }] }, RANGES, null),
       { key: "seqWithoutRange", values: { seq: "5" } },
     );
     assert.deepEqual(
-      externalPoolProblem({ ...fields, ranges: [{ range: "192.0.2.300", seq: "" }] }, null),
+      externalPoolProblem({ ...fields, ranges: [{ range: "192.0.2.300", seq: "" }] }, RANGES, null),
       { key: "rangeInvalid", values: { range: "192.0.2.300" } },
     );
     assert.deepEqual(
-      externalPoolProblem({ ...fields, ranges: [...fields.ranges, { range: " 192.0.2.0/24 ", seq: "" }] }, null),
+      externalPoolProblem({ ...fields, ranges: [...fields.ranges, { range: " 192.0.2.0/24 ", seq: "" }] }, RANGES, null),
       { key: "rangeDuplicate", values: { range: "192.0.2.0/24" } },
     );
     for (const seq of ["0", "1000000", "x"]) {
       assert.deepEqual(
-        externalPoolProblem({ ...fields, ranges: [{ range: "192.0.2.1/32", seq }] }, null),
+        externalPoolProblem({ ...fields, ranges: [{ range: "192.0.2.1/32", seq }] }, RANGES, null),
         { key: "seqInvalid", values: { range: "192.0.2.1/32", min: 1, max: 999999 } },
         seq,
       );
     }
-    assert.equal(externalPoolProblem({ ...fields, ranges: [...fields.ranges, { range: "", seq: "" }] }, null), null);
+    assert.equal(externalPoolProblem({ ...fields, ranges: [...fields.ranges, { range: "", seq: "" }] }, RANGES, null), null);
   });
 });
 
@@ -166,21 +174,21 @@ describe("internal pool add box", () => {
 
 describe("rule problems and helpers", () => {
   it("requires both pools and a free rule number", () => {
-    assert.deepEqual(ruleProblem({ sourcePool: " ", translationPool: "T-EXT" }, 100), { key: "sourcePoolRequired" });
-    assert.deepEqual(ruleProblem({ sourcePool: "T-INT", translationPool: "" }, 100), { key: "translationPoolRequired" });
-    assert.equal(ruleProblem({ sourcePool: "T-INT", translationPool: "T-EXT" }, 100), null);
-    assert.deepEqual(ruleProblem({ sourcePool: "T-INT", translationPool: "T-EXT" }, null), {
+    assert.deepEqual(ruleProblem({ sourcePool: " ", translationPool: "T-EXT" }, RANGES, 100), { key: "sourcePoolRequired" });
+    assert.deepEqual(ruleProblem({ sourcePool: "T-INT", translationPool: "" }, RANGES, 100), { key: "translationPoolRequired" });
+    assert.equal(ruleProblem({ sourcePool: "T-INT", translationPool: "T-EXT" }, RANGES, 100), null);
+    assert.deepEqual(ruleProblem({ sourcePool: "T-INT", translationPool: "T-EXT" }, RANGES, null), {
       key: "ruleNumbersExhausted",
       values: { min: 100, max: 999999 },
     });
   });
 
   it("numbers a new rule from the first free number from 100, null when none is free", () => {
-    assert.equal(nextCGNATRuleNumber([]), 100);
-    assert.equal(nextCGNATRuleNumber([{ rule_number: 100 }, { rule_number: 102 }, { rule_number: 5 }]), 101);
-    assert.equal(nextCGNATRuleNumber([{ rule_number: 999998 }]), 100);
+    assert.equal(nextCGNATRuleNumber([], RANGES), 100);
+    assert.equal(nextCGNATRuleNumber([{ rule_number: 100 }, { rule_number: 102 }, { rule_number: 5 }], RANGES), 101);
+    assert.equal(nextCGNATRuleNumber([{ rule_number: 999998 }], RANGES), 100);
     const all = Array.from({ length: 999999 - 99 }, (_, i) => ({ rule_number: 100 + i }));
-    assert.equal(nextCGNATRuleNumber(all), null);
+    assert.equal(nextCGNATRuleNumber(all, RANGES), null);
   });
 
   it("lists the pools other rules use, keeping the edited rule's own", () => {
@@ -487,5 +495,14 @@ describe("service", () => {
     } finally {
       apiClient.post = original;
     }
+  });
+});
+
+describe("served bounds", () => {
+  it("are null until loaded and on a version without nat cgnat", () => {
+    const shared = { rule_number: { min: 1, max: 999999 }, backend_weight: { min: 1, max: 100 } };
+    assert.equal(cgnatRanges(null), null);
+    assert.equal(cgnatRanges({ ranges: shared }), null);
+    assert.deepEqual(cgnatRanges({ ranges: { ...shared, ...RANGES } }), RANGES);
   });
 });

@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
+import type { NumberRange } from "@/lib/validators/number-range";
 import {
   buildPoolCreateOps,
   buildPoolUpdateOps,
@@ -41,10 +42,16 @@ export interface NAT64ConfigResponse {
   total: number;
 }
 
+/** The numeric leaves whose bounds the capabilities serve. */
+export type NAT64RangeKey = "rule_number" | "pool_number" | "match_mark";
+
+export type NAT64Ranges = Record<NAT64RangeKey, NumberRange>;
+
 export interface NAT64Capabilities {
   version: string;
   supported: boolean;
   features: Record<string, { supported: boolean; description: string }>;
+  ranges: NAT64Ranges;
   operations: Record<string, string[]>;
 }
 

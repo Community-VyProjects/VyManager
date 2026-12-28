@@ -2,7 +2,6 @@
   "shared": {
     "separator": "、",
     "edit": "编辑 {name}",
-    "defaultValue": "{value}（默认）",
     "dns": "DNS",
     "decrementLifetime": "递减生存时间",
     "deprecatePrefix": "关闭时弃用前缀",

@@ -42,6 +42,7 @@ import {
 import type { SubDrafts, SubForm } from "@/lib/api/ethernet-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 import {
   AddressField,
   CheckField,
@@ -141,6 +142,12 @@ export function WirelessModal({ open, onOpenChange, onSuccess, capabilities, oth
       return tc("rowError", { name: sectionTitle(p.section), error: t("validation.stbcRxInvalid", { digits: list(p.lists).digits }) });
     }
     if (p.key === "nameRequired") return tc("interfaceNameRequired");
+    if (isSecretMaskProblem(p.key)) {
+      const server = p.values?.server;
+      return server
+        ? tc("rowError", { name: server, error: tc(p.key, { field: t("security.sharedSecret") }) })
+        : tc(p.key, { field: te("modal.passphrase") });
+    }
     if (p.key === "alreadyConfigured") return tc("alreadyConfigured", { name: p.values?.name ?? "" });
     return t(`validation.${p.key}`, p.values);
   };
@@ -172,7 +179,7 @@ export function WirelessModal({ open, onOpenChange, onSuccess, capabilities, oth
   };
 
   /** The device default as a placeholder; none until capabilities load. */
-  const defaultText = (value: string) => (value ? tp("modal.defaultPlaceholder", { value }) : undefined);
+  const defaultText = (value: string) => (value ? tc("defaultPlaceholder", { value }) : undefined);
   /** The empty item of a Select whose leaf has a device default. */
   const defaultLabel = (value: string) => defaultText(value) ?? tc("default");
   const types = wirelessValues(capabilities, "type");
@@ -192,11 +199,7 @@ export function WirelessModal({ open, onOpenChange, onSuccess, capabilities, oth
             <DialogDescription>{isEdit ? t("edit.description") : t("create.description")}</DialogDescription>
           </DialogHeader>
 
-          <div className="mt-4">
-            <FormErrorLine message={error} />
-          </div>
-
-          <Tabs value={tab} onValueChange={(v) => setTab(v as WirelessTab)} className="mt-2">
+          <Tabs value={tab} onValueChange={(v) => setTab(v as WirelessTab)} className="mt-4">
             <TabsList className="grid w-full grid-cols-8">
               <TabsTrigger value="basic">{te("modal.tabs.basic")}</TabsTrigger>
               <TabsTrigger value="ap">{t("tabs.accessPoint")}</TabsTrigger>
@@ -473,6 +476,9 @@ export function WirelessModal({ open, onOpenChange, onSuccess, capabilities, oth
             </TabsContent>
           </Tabs>
 
+          <div className="mt-4 empty:hidden">
+            <FormErrorLine message={error} />
+          </div>
           <DialogFooter className="mt-4">
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
               {tc("cancel")}

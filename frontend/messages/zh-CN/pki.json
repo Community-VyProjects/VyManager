@@ -8,6 +8,7 @@
     "leaveEmpty": "留空以保留当前值",
     "removeStoredValue": "删除已保存的值：{label}",
     "bits": "{size} 位",
+    "noCas": "PKI 中没有 CA 证书。",
     "present": "已设置",
     "protected": "受保护",
     "passwordProtected": "密码保护",

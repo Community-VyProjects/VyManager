@@ -20,6 +20,7 @@ import type {
   L2TPPPPOptions,
   L2TPRadiusServer,
   L2TPRadiusSettings,
+  L2TPRanges,
 } from "./l2tp";
 import { decimalInRange, inRange, type NumberRange } from "../validators/number-range";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
@@ -28,52 +29,37 @@ import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { isIPAddress } from "../validators/ip-address";
 import { utf8Length } from "../validators/utf8-length";
 import { isTagName } from "../validators/tag-name";
-import { PORT_RANGE } from "../validators/port-multi";
 import { isHostName } from "../validators/host-name";
 // The client-ip-pool range leaf has the same lab validator on PPPoE and L2TP (accel-ppp).
 import { isPoolRange } from "./pppoe-server-save-ops";
+import {
+  addedValues,
+  changedValue,
+  firstDuplicate,
+  flag,
+  isSecretMask,
+  leaf,
+  multi,
+  requiredLeaf,
+  requiredSecretLeaf,
+  secretLeaf,
+  secretMaskProblem,
+  type SecretMaskProblem,
+  secretText,
+  text,
+  textList,
+} from "../save-ops";
+import { isPppInterfaceId } from "../validators/interface-identifier";
+import { RADIUS_KEY_MAX, isAsciiText, isPrintableWord } from "../validators/config-value";
 
 /** Request item for global ops (and RADIUS server ops); the builder ignores it. */
 export const GLOBAL_ITEM = "l2tp";
 
-/** What the config response returns for a stored secret. */
-export const MASKED_SECRET = "***";
-
-// ============================================================================
-// Lab ranges (val_help) the capabilities do not carry
-// ============================================================================
-
-export const L2TP_RANGES = {
-  mtu: { min: 128, max: 16384 },
-  maxConcurrentSessions: { min: 0, max: 65535 },
-  threadCount: { min: 1, max: 512 },
-  interfaceCache: { min: 1, max: 256000 },
-  pppMinMtu: { min: 68, max: 65535 },
-  pppMru: { min: 68, max: 65535 },
-  shaperFwmark: { min: 1, max: 2147483647 },
-  /** ipsec-settings ike-lifetime and lifetime. */
-  ipsecLifetime: { min: 30, max: 86400 },
-  ipv6PrefixMask: { min: 48, max: 128 },
-  ipv6DelegationPrefix: { min: 32, max: 64 },
-  radiusTimeout: { min: 1, max: 60 },
-  radiusMaxTry: { min: 1, max: 20 },
-  radiusAcctInterimInterval: { min: 1, max: 3600 },
-  radiusAcctInterimJitter: { min: 1, max: 60 },
-  radiusAcctTimeout: { min: 0, max: 60 },
-  radiusRateLimitMultiplier: { min: 0.001, max: 1000 },
-  port: PORT_RANGE,
-  radiusFailTime: { min: 0, max: 600 },
-  radiusPriority: { min: 1, max: 255 },
-  /** authentication local-users username <u> rate-limit download / upload. */
-  rateLimit: { min: 1, max: 10000000 },
-  /** ppp-options ipv6-peer-interface-id-secret length (1.5). */
-  peerInterfaceIdSecret: { min: 16, max: 128 },
-  /** ppp-options lcp-echo-failure, lcp-echo-interval, lcp-echo-timeout: lab `numeric --positive`, no upper bound. */
-  lcpEcho: { min: 1, max: Number.POSITIVE_INFINITY },
-} as const satisfies Record<string, NumberRange>;
-
 /** limits connection-limit: lab regex `[0-9]+/(min|sec)`, matched whole. */
 export const CONNECTION_LIMIT_PATTERN = /^[0-9]+\/(min|sec)$/;
+
+/** ppp-options ipv6-peer-interface-id-secret length (1.5). */
+const PEER_INTERFACE_ID_SECRET_LENGTH: NumberRange = { min: 16, max: 128 };
 
 /** The peer-interface-id keyword that needs the secret on 1.5. */
 export const CALLING_SID = "calling-sid";
@@ -88,85 +74,10 @@ export const IPSEC_X509 = "x509";
 
 /** description: `.{0,255}`, counted in UTF-8 bytes. */
 export const DESCRIPTION_MAX = 255;
-/** radius server key: `[[:ascii:]]{1,128}`. */
-export const RADIUS_KEY_MAX = 128;
-const RADIUS_KEY = /^[\x00-\x7f]{1,128}$/;
-/** ppp-options ipv6-interface-id and ipv6-peer-interface-id: four colon-separated digit groups. */
-const INTERFACE_ID = /^\d+(:\d+){3}$/;
 
 // ============================================================================
 // Normalizers and emit helpers
 // ============================================================================
-
-/** Text leaf as both the save checks and the emit read it. */
-export function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
-/**
- * Secret as both the save checks and the emit read it: never trimmed, and a
- * blank one counts as not typed (the router rejects a blank value).
- */
-function secret(value: string | null | undefined): string {
-  const v = value ?? "";
-  return v.trim() ? v : "";
-}
-
-/** Trimmed, non-empty, de-duplicated list in input order. */
-function list(values: (string | null | undefined)[] | null | undefined): string[] {
-  const out: string[] = [];
-  for (const value of values ?? []) {
-    const v = text(value);
-    if (v && !out.includes(v)) out.push(v);
-  }
-  return out;
-}
-
-/** Single-value leaf: set when changed, delete when cleared. */
-function leaf(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  before: string | null | undefined,
-  after: string | null | undefined,
-): void {
-  const b = text(before);
-  const a = text(after);
-  if (a === b) return;
-  ops.push(a ? { op: setOp, value: a } : { op: deleteOp });
-}
-
-/** Valueless leaf: set when turned on, delete when turned off. */
-function flag(ops: BatchOperation[], setOp: string, deleteOp: string, before: boolean, after: boolean): void {
-  if (before === after) return;
-  ops.push({ op: after ? setOp : deleteOp });
-}
-
-/**
- * `multi:` leaf: delete each removed value and set each added one. With
- * `deleteAllOp`, an emptied list deletes the node once instead.
- */
-function multi(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  before: string[] | null | undefined,
-  after: string[],
-  deleteAllOp?: string,
-): void {
-  const b = list(before);
-  const a = list(after);
-  if (deleteAllOp && a.length === 0 && b.length > 0) {
-    ops.push({ op: deleteAllOp });
-  } else {
-    for (const v of b) {
-      if (!a.includes(v)) ops.push({ op: deleteOp, value: v });
-    }
-  }
-  for (const v of a) {
-    if (!b.includes(v)) ops.push({ op: setOp, value: v });
-  }
-}
 
 /**
  * A plain section whose bare node turns a module on (shaper, snmp, limits,
@@ -189,53 +100,6 @@ function section(
   const children = leaves();
   if (!before && !children.some((op) => op.op.startsWith("set_"))) ops.push({ op: setOp });
   ops.push(...children);
-}
-
-/** Whether an optional secret loaded as the mask is still there after the save. */
-function keepsSecret(stored: string | null | undefined, draft: string): boolean {
-  return (!!stored && draft === MASKED_SECRET) || !!secret(draft);
-}
-
-/**
- * Optional secret loaded as the mask: the untouched mask skips, a cleared
- * field deletes, and new text sets.
- */
-function optionalSecret(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  stored: string | null | undefined,
-  draft: string,
-): void {
-  if (stored && draft === MASKED_SECRET) return;
-  const typed = secret(draft);
-  if (typed) ops.push({ op: setOp, value: typed });
-  else if (stored) ops.push({ op: deleteOp });
-}
-
-/** A typed secret equal to the mask while nothing is stored would never be sent. */
-function typedMask(stored: string | null | undefined, draft: string): boolean {
-  return !stored && draft === MASKED_SECRET;
-}
-
-/**
- * A leaf value the save adds or changes. Format checks read only these: a stored value a newer
- * check would refuse must not block an unrelated edit.
- */
-function changedValue(before: string | null | undefined, after: string | null | undefined): string | null {
-  const a = text(after);
-  return a && a !== text(before) ? a : null;
-}
-
-/** The trimmed entries of a `multi:` leaf the save adds (not stored before). */
-function addedValues(before: string[] | null | undefined, after: string[]): string[] {
-  const stored = list(before);
-  return list(after).filter((value) => !stored.includes(value));
-}
-
-/** First trimmed value that appears twice, or null. */
-function firstDuplicate(values: string[]): string | null {
-  return values.find((value, index) => values.indexOf(value) !== index) ?? null;
 }
 
 // ============================================================================
@@ -276,15 +140,16 @@ export const NAME_SERVER_LIMITS = { ipv4: 2, ipv6: 3, wins: 2 } as const;
 const KEYWORD_SEPARATOR = ", ";
 
 /** max-concurrent-sessions (`numeric --allow-range`): a number or a `start-end` pair inside the range. */
-export function isSessionLimit(value: string): boolean {
+export function isSessionLimit(value: string, range: NumberRange): boolean {
   const parts = text(value).split("-");
-  return parts.length <= 2 && parts.every((part) => part !== "" && inRange(part, L2TP_RANGES.maxConcurrentSessions));
+  return parts.length <= 2 && parts.every((part) => part !== "" && inRange(part, range));
 }
 
 /** Format checks read only the values the save adds or changes (see `changedValue`). */
 export function generalProblem(
   current: L2TPConfigResponse,
   draft: L2TPGeneralDraft,
+  ranges: L2TPRanges,
   threadCountKeywords: string[],
 ): SaveIssue<L2TPGeneralProblem> | null {
   const description = changedValue(current.description, draft.description);
@@ -301,28 +166,28 @@ export function generalProblem(
   if (nameServer) return saveIssue("nameServerInvalid", { value: nameServer });
   const winsServer = addedValues(current.wins_servers, draft.wins_servers).find((server) => !isIPv4Address(server));
   if (winsServer) return saveIssue("winsServerInvalid", { value: winsServer });
-  const mtu = rangeIssue("mtuRange", changedValue(current.mtu, draft.mtu), L2TP_RANGES.mtu);
+  const mtu = rangeIssue("mtuRange", changedValue(current.mtu, draft.mtu), ranges.mtu);
   if (mtu) return mtu;
   // The lab leaf also takes a `start-end` range (`numeric --allow-range`); a stored value is not rechecked.
   const sessions = changedValue(current.max_concurrent_sessions, draft.max_concurrent_sessions);
-  if (sessions && !isSessionLimit(sessions)) {
-    return saveIssue("maxSessionsRange", { ...L2TP_RANGES.maxConcurrentSessions });
+  if (sessions && !isSessionLimit(sessions, ranges.max_concurrent_sessions)) {
+    return saveIssue("maxSessionsRange", { ...ranges.max_concurrent_sessions });
   }
   const threads = changedValue(current.thread_count, draft.thread_count);
-  if (threads && !threadCountKeywords.includes(threads) && !inRange(threads, L2TP_RANGES.threadCount)) {
+  if (threads && !threadCountKeywords.includes(threads) && !inRange(threads, ranges.thread_count)) {
     return saveIssue("threadCountInvalid", {
       keywords: threadCountKeywords.join(KEYWORD_SEPARATOR),
-      ...L2TP_RANGES.threadCount,
+      ...ranges.thread_count,
     });
   }
-  const servers = list(draft.name_servers);
+  const servers = textList(draft.name_servers);
   if (servers.filter((s) => !s.includes(":")).length > NAME_SERVER_LIMITS.ipv4) {
     return saveIssue("tooManyIpv4NameServers", { max: NAME_SERVER_LIMITS.ipv4 });
   }
   if (servers.filter((s) => s.includes(":")).length > NAME_SERVER_LIMITS.ipv6) {
     return saveIssue("tooManyIpv6NameServers", { max: NAME_SERVER_LIMITS.ipv6 });
   }
-  if (list(draft.wins_servers).length > NAME_SERVER_LIMITS.wins) {
+  if (textList(draft.wins_servers).length > NAME_SERVER_LIMITS.wins) {
     return saveIssue("tooManyWinsServers", { max: NAME_SERVER_LIMITS.wins });
   }
   return null;
@@ -442,7 +307,7 @@ export type L2TPLocalUserProblem =
   | "usernameRequired"
   | "userExists"
   | "passwordRequired"
-  | "passwordIsMask"
+  | SecretMaskProblem
   | "staticIpInvalid"
   | "rateDownloadRange"
   | "rateUploadRange"
@@ -451,18 +316,20 @@ export type L2TPLocalUserProblem =
 export function localUserProblem(
   current: L2TPLocalUser | null,
   draft: L2TPLocalUserDraft,
+  ranges: L2TPRanges,
   configured: string[],
 ): SaveIssue<L2TPLocalUserProblem> | null {
   const username = text(draft.username);
   if (!username) return saveIssue("usernameRequired");
   if (!current && configured.includes(username)) return saveIssue("userExists", { username });
-  if (typedMask(null, draft.password)) return saveIssue("passwordIsMask");
-  if (!current?.password && !secret(draft.password)) return saveIssue("passwordRequired");
+  const mask = secretMaskProblem(null, draft.password);
+  if (mask) return saveIssue(mask);
+  if (!current?.password && !secretText(draft.password)) return saveIssue("passwordRequired");
   const staticIp = changedValue(current?.static_ip, draft.static_ip);
   if (staticIp && !isIPv4Address(staticIp)) return saveIssue("staticIpInvalid", { value: staticIp });
   const rate = rangeIssue("rateDownloadRange", changedValue(current?.rate_limit.download, draft.rate_download),
-    L2TP_RANGES.rateLimit)
-    ?? rangeIssue("rateUploadRange", changedValue(current?.rate_limit.upload, draft.rate_upload), L2TP_RANGES.rateLimit);
+    ranges.rate_limit)
+    ?? rangeIssue("rateUploadRange", changedValue(current?.rate_limit.upload, draft.rate_upload), ranges.rate_limit);
   if (rate) return rate;
   // Lab verify: a rate limit needs both directions ("rate-limit configured for only one direction").
   if (!text(draft.rate_download) !== !text(draft.rate_upload)) return saveIssue("rateLimitBothDirections");
@@ -473,8 +340,7 @@ export function localUserProblem(
 export function localUserOps(current: L2TPLocalUser | null, draft: L2TPLocalUserDraft): BatchOperation[] {
   const ops: BatchOperation[] = [];
   if (!current) ops.push({ op: "create_local_user" });
-  const password = secret(draft.password);
-  if (password) ops.push({ op: "set_local_user_password", value: password });
+  requiredSecretLeaf(ops, "set_local_user_password", secretText(draft.password));
   leaf(ops, "set_local_user_static_ip", "delete_local_user_static_ip", current?.static_ip, draft.static_ip);
   const download = text(draft.rate_download);
   const upload = text(draft.rate_upload);
@@ -484,12 +350,8 @@ export function localUserOps(current: L2TPLocalUser | null, draft: L2TPLocalUser
     if (hadRate) ops.push({ op: "delete_local_user_rate_limit" });
   } else {
     // Both directions are set here (the save check refuses one alone): a changed one is set.
-    if (download !== text(current?.rate_limit.download)) {
-      ops.push({ op: "set_local_user_rate_limit_download", value: download });
-    }
-    if (upload !== text(current?.rate_limit.upload)) {
-      ops.push({ op: "set_local_user_rate_limit_upload", value: upload });
-    }
+    requiredLeaf(ops, "set_local_user_rate_limit_download", current?.rate_limit.download, download);
+    requiredLeaf(ops, "set_local_user_rate_limit_upload", current?.rate_limit.upload, upload);
   }
   flag(ops, "set_local_user_disable", "delete_local_user_disable", !!current?.disabled, draft.disabled);
   return ops;
@@ -517,7 +379,7 @@ export type L2TPRadiusServerProblem =
   | "addressExists"
   | "addressInvalid"
   | "keyRequired"
-  | "keyIsMask"
+  | SecretMaskProblem
   | "keyInvalid"
   | "portRange"
   | "acctPortRange"
@@ -527,6 +389,7 @@ export type L2TPRadiusServerProblem =
 export function radiusServerProblem(
   current: L2TPRadiusServer | null,
   draft: L2TPRadiusServerDraft,
+  ranges: L2TPRanges,
   configured: string[],
 ): SaveIssue<L2TPRadiusServerProblem> | null {
   const address = text(draft.address);
@@ -535,14 +398,15 @@ export function radiusServerProblem(
   // The address names an existing server and is not editable, so only Add checks its format
   // (an IPv4 address carries no `|`, which separates the op's value parameters).
   if (!current && !isIPv4Address(address)) return saveIssue("addressInvalid", { address });
-  if (typedMask(null, draft.key)) return saveIssue("keyIsMask");
-  if (!current?.key && !secret(draft.key)) return saveIssue("keyRequired");
-  const key = secret(draft.key);
-  if (key && !RADIUS_KEY.test(key)) return saveIssue("keyInvalid", { max: RADIUS_KEY_MAX });
-  return rangeIssue("portRange", draft.port, L2TP_RANGES.port)
-    ?? rangeIssue("acctPortRange", draft.acct_port, L2TP_RANGES.port)
-    ?? rangeIssue("priorityRange", draft.priority, L2TP_RANGES.radiusPriority)
-    ?? rangeIssue("failTimeRange", draft.fail_time, L2TP_RANGES.radiusFailTime);
+  const mask = secretMaskProblem(null, draft.key);
+  if (mask) return saveIssue(mask);
+  if (!current?.key && !secretText(draft.key)) return saveIssue("keyRequired");
+  const key = secretText(draft.key);
+  if (key && !isAsciiText(key, RADIUS_KEY_MAX)) return saveIssue("keyInvalid", { max: RADIUS_KEY_MAX });
+  return rangeIssue("portRange", draft.port, ranges.port)
+    ?? rangeIssue("acctPortRange", draft.acct_port, ranges.port)
+    ?? rangeIssue("priorityRange", draft.priority, ranges.radius_priority)
+    ?? rangeIssue("failTimeRange", draft.fail_time, ranges.radius_fail_time);
 }
 
 /**
@@ -552,8 +416,7 @@ export function radiusServerProblem(
 export function radiusServerOps(current: L2TPRadiusServer | null, draft: L2TPRadiusServerDraft): BatchOperation[] {
   const address = current ? current.address : text(draft.address);
   const inner: BatchOperation[] = [];
-  const key = secret(draft.key);
-  if (key) inner.push({ op: "set_radius_server_key", value: key });
+  requiredSecretLeaf(inner, "set_radius_server_key", secretText(draft.key));
   leaf(inner, "set_radius_server_port", "delete_radius_server_port", current?.port, draft.port);
   leaf(inner, "set_radius_server_acct_port", "delete_radius_server_acct_port", current?.acct_port, draft.acct_port);
   leaf(inner, "set_radius_server_priority", "delete_radius_server_priority", current?.priority, draft.priority);
@@ -604,43 +467,45 @@ export type L2TPRadiusSettingsProblem =
   | "acctTimeoutRange"
   | "daePortRange"
   | "daeNeedsServer"
-  | "keyIsMask"
+  | SecretMaskProblem
   | "daeKeyRequired"
   | "multiplierRange";
 
 export function radiusSettingsProblem(
   current: L2TPRadiusSettings,
   draft: L2TPRadiusSettingsDraft,
+  ranges: L2TPRanges,
 ): SaveIssue<L2TPRadiusSettingsProblem> | null {
   const source = changedValue(current.source_address, draft.source_address);
   if (source && !isIPv4Address(source)) return saveIssue("sourceAddressInvalid", { value: source });
   const nasIp = changedValue(current.nas_ip_address, draft.nas_ip_address);
   if (nasIp && !isIPv4Address(nasIp)) return saveIssue("nasIpAddressInvalid", { value: nasIp });
-  const ranged = rangeIssue("timeoutRange", draft.timeout, L2TP_RANGES.radiusTimeout)
-    ?? rangeIssue("maxTryRange", draft.max_try, L2TP_RANGES.radiusMaxTry)
-    ?? rangeIssue("interimIntervalRange", draft.accounting_interim_interval, L2TP_RANGES.radiusAcctInterimInterval)
-    ?? rangeIssue("interimJitterRange", draft.acct_interim_jitter, L2TP_RANGES.radiusAcctInterimJitter)
-    ?? rangeIssue("acctTimeoutRange", draft.acct_timeout, L2TP_RANGES.radiusAcctTimeout);
+  const ranged = rangeIssue("timeoutRange", draft.timeout, ranges.radius_timeout)
+    ?? rangeIssue("maxTryRange", draft.max_try, ranges.radius_max_try)
+    ?? rangeIssue("interimIntervalRange", draft.accounting_interim_interval, ranges.radius_acct_interim_interval)
+    ?? rangeIssue("interimJitterRange", draft.acct_interim_jitter, ranges.radius_acct_interim_jitter)
+    ?? rangeIssue("acctTimeoutRange", draft.acct_timeout, ranges.radius_acct_timeout);
   if (ranged) return ranged;
   const dae = current.dynamic_author;
   if (text(draft.dae_server)) {
     const daeServer = changedValue(dae.server, draft.dae_server);
     if (daeServer && !isIPv4Address(daeServer)) return saveIssue("daeServerInvalid", { value: daeServer });
-    const port = rangeIssue("daePortRange", draft.dae_port, L2TP_RANGES.port);
+    const port = rangeIssue("daePortRange", draft.dae_port, ranges.port);
     if (port) return port;
-    if (typedMask(dae.key, draft.dae_key)) return saveIssue("keyIsMask");
+    const mask = secretMaskProblem(dae.key, draft.dae_key);
+    if (mask) return saveIssue(mask);
     // Lab verify: a DAE server needs a key, so a cleared key beside a server is refused.
-    if (!secret(draft.dae_key)) return saveIssue("daeKeyRequired");
+    if (!secretText(draft.dae_key)) return saveIssue("daeKeyRequired");
   } else if (!text(dae.server)) {
     // A port or key stored without a server can only be kept or cleared here. (Clearing a stored
     // server deletes the whole dynamic-author node, so what is typed beside it is not sent.)
     const portChanged = !!changedValue(dae.port, draft.dae_port);
-    const keyTyped = !!secret(draft.dae_key) && !(dae.key && draft.dae_key === MASKED_SECRET);
+    const keyTyped = !!secretText(draft.dae_key) && !(dae.key && isSecretMask(draft.dae_key));
     if (portChanged || keyTyped) return saveIssue("daeNeedsServer");
   }
   const multiplier = text(draft.rate_limit_multiplier);
-  if (multiplier && !decimalInRange(multiplier, L2TP_RANGES.radiusRateLimitMultiplier)) {
-    return saveIssue("multiplierRange", { ...L2TP_RANGES.radiusRateLimitMultiplier });
+  if (multiplier && !decimalInRange(multiplier, ranges.radius_rate_limit_multiplier)) {
+    return saveIssue("multiplierRange", { ...ranges.radius_rate_limit_multiplier });
   }
   return null;
 }
@@ -663,20 +528,17 @@ export function radiusSettingsOps(current: L2TPRadiusSettings, draft: L2TPRadius
   // whole when the server is cleared or nothing is left; the server and key never go alone.
   const dae = current.dynamic_author;
   if (text(draft.dae_server)) {
-    if (text(draft.dae_server) !== text(dae.server)) {
-      ops.push({ op: "set_radius_dae_server", value: text(draft.dae_server) });
-    }
+    requiredLeaf(ops, "set_radius_dae_server", dae.server, draft.dae_server);
     leaf(ops, "set_radius_dae_port", "delete_radius_dae_port", dae.port, draft.dae_port);
     // The key is required beside a server (see the save check): the mask keeps it, new text sets it.
-    const key = secret(draft.dae_key);
-    if (key && !(dae.key && draft.dae_key === MASKED_SECRET)) ops.push({ op: "set_radius_dae_key", value: key });
+    requiredSecretLeaf(ops, "set_radius_dae_key", secretText(draft.dae_key));
   } else if (text(dae.server)) {
     ops.push({ op: "delete_radius_dae" });
   } else if (text(dae.port) || dae.key) {
     // A port or key stored without a server keeps its field enabled: an untouched one is left
     // alone, a cleared one is deleted.
     const keepPort = !!text(dae.port) && !!text(draft.dae_port);
-    const keepKey = keepsSecret(dae.key, draft.dae_key);
+    const keepKey = !!secretText(draft.dae_key);
     if (!keepPort && !keepKey) {
       ops.push({ op: "delete_radius_dae" });
     } else if (dae.key && !keepKey) {
@@ -727,10 +589,9 @@ export type L2TPIPSecProblem =
   | "modeRequired"
   | "outsideAddressRequired"
   | "pskRequired"
-  | "secretIsMask"
   | "caRequired"
   | "certificateRequired"
-  | "passphraseIsMask"
+  | SecretMaskProblem
   | "ikeLifetimeRange"
   | "lifetimeRange";
 
@@ -750,6 +611,7 @@ function ipsecDraftSet(draft: L2TPIPSecDraft): boolean {
 export function ipsecProblem(
   current: L2TPIPSecSettings,
   draft: L2TPIPSecDraft,
+  ranges: L2TPRanges,
   outsideAddress: string | null | undefined,
 ): SaveIssue<L2TPIPSecProblem> | null {
   if (!ipsecDraftSet(draft)) return null;
@@ -758,15 +620,17 @@ export function ipsecProblem(
   if (!text(outsideAddress)) return saveIssue("outsideAddressRequired");
   const auth = current.authentication;
   if (mode === IPSEC_PSK) {
-    if (typedMask(null, draft.psk)) return saveIssue("secretIsMask");
-    if (!auth.pre_shared_secret && !secret(draft.psk)) return saveIssue("pskRequired");
+    const mask = secretMaskProblem(null, draft.psk);
+    if (mask) return saveIssue(mask);
+    if (!auth.pre_shared_secret && !secretText(draft.psk)) return saveIssue("pskRequired");
   } else if (mode === IPSEC_X509) {
-    if (list(draft.ca_certificates).length === 0) return saveIssue("caRequired");
+    if (textList(draft.ca_certificates).length === 0) return saveIssue("caRequired");
     if (!text(draft.certificate)) return saveIssue("certificateRequired");
-    if (typedMask(auth.x509.passphrase, draft.passphrase)) return saveIssue("passphraseIsMask");
+    const mask = secretMaskProblem(auth.x509.passphrase, draft.passphrase);
+    if (mask) return saveIssue(mask);
   }
-  return rangeIssue("ikeLifetimeRange", draft.ike_lifetime, L2TP_RANGES.ipsecLifetime)
-    ?? rangeIssue("lifetimeRange", draft.lifetime, L2TP_RANGES.ipsecLifetime);
+  return rangeIssue("ikeLifetimeRange", draft.ike_lifetime, ranges.ipsec_lifetime)
+    ?? rangeIssue("lifetimeRange", draft.lifetime, ranges.ipsec_lifetime);
 }
 
 /**
@@ -784,12 +648,11 @@ export function ipsecOps(current: L2TPIPSecSettings, draft: L2TPIPSecDraft): Bat
   const auth = current.authentication;
   const before = text(auth.mode);
   const mode = text(draft.mode);
-  if (mode !== before) ops.push({ op: "set_ipsec_auth_mode", value: mode });
+  requiredLeaf(ops, "set_ipsec_auth_mode", before, mode);
   // The other mode's leaves go whatever mode was stored: the dialog shows only the target mode's
   // fields, so a leaf left from a third state (no mode, or both) could never be cleared.
   if (mode === IPSEC_PSK) {
-    const psk = secret(draft.psk);
-    if (psk) ops.push({ op: "set_ipsec_psk", value: psk });
+    requiredSecretLeaf(ops, "set_ipsec_psk", secretText(draft.psk));
     const x509 = auth.x509;
     const storedX509 = x509.ca_certificates.length > 0 || !!text(x509.certificate) || !!x509.passphrase;
     if (storedX509) ops.push({ op: "delete_ipsec_x509" });
@@ -797,11 +660,9 @@ export function ipsecOps(current: L2TPIPSecSettings, draft: L2TPIPSecDraft): Bat
     if (auth.pre_shared_secret) ops.push({ op: "delete_ipsec_psk" });
     multi(ops, "set_ipsec_x509_ca_certificate", "delete_ipsec_x509_ca_certificate_value",
       auth.x509.ca_certificates, draft.ca_certificates);
-    if (text(draft.certificate) !== text(auth.x509.certificate)) {
-      ops.push({ op: "set_ipsec_x509_certificate", value: text(draft.certificate) });
-    }
-    optionalSecret(ops, "set_ipsec_x509_passphrase", "delete_ipsec_x509_passphrase",
-      auth.x509.passphrase, draft.passphrase);
+    requiredLeaf(ops, "set_ipsec_x509_certificate", auth.x509.certificate, draft.certificate);
+    secretLeaf(ops, "set_ipsec_x509_passphrase", "delete_ipsec_x509_passphrase",
+      auth.x509.passphrase, secretText(draft.passphrase));
   }
   leaf(ops, "set_ipsec_ike_group", "delete_ipsec_ike_group", current.ike_group, draft.ike_group);
   leaf(ops, "set_ipsec_esp_group", "delete_ipsec_esp_group", current.esp_group, draft.esp_group);
@@ -865,7 +726,7 @@ export function ipPoolProblem(
   const loop = nextPoolLoop(name, text(draft.next_pool), pools);
   if (loop) return saveIssue("nextPoolLoop", { pools: loop.join(POOL_CHAIN_SEPARATOR) });
   // Lab verify: a pool with next-pool must contain a range.
-  if (text(draft.next_pool) && list(draft.ranges).length === 0) return saveIssue("nextPoolWithoutRange");
+  if (text(draft.next_pool) && textList(draft.ranges).length === 0) return saveIssue("nextPoolWithoutRange");
   return null;
 }
 
@@ -873,8 +734,8 @@ export function ipPoolProblem(
 export function ipPoolOps(current: L2TPClientIPPool | null, draft: L2TPIPPoolDraft): BatchOperation[] {
   const ops: BatchOperation[] = [];
   if (!current) ops.push({ op: "create_client_ip_pool" });
-  multi(ops, "set_client_ip_pool_range", "delete_client_ip_pool_range_value", current?.ranges, draft.ranges,
-    "delete_client_ip_pool_range");
+  multi(ops, "set_client_ip_pool_range", "delete_client_ip_pool_range_value",
+    current?.ranges, draft.ranges, { clearOp: "delete_client_ip_pool_range" });
   leaf(ops, "set_client_ip_pool_next_pool", "delete_client_ip_pool_next_pool", current?.next_pool, draft.next_pool);
   return ops;
 }
@@ -921,6 +782,7 @@ function filled(a: string, b: string): boolean {
 export function ipv6PoolProblem(
   current: L2TPClientIPv6Pool | null,
   draft: L2TPIPv6PoolDraft,
+  ranges: L2TPRanges,
   configured: string[],
 ): SaveIssue<L2TPIPv6PoolProblem> | null {
   const name = text(draft.name);
@@ -938,7 +800,7 @@ export function ipv6PoolProblem(
   const duplicatePrefix = firstDuplicate(prefixes.map((row) => text(row.prefix)));
   if (duplicatePrefix) return saveIssue("duplicatePrefix", { prefix: duplicatePrefix });
   for (const row of prefixes) {
-    const bad = rangeIssue("maskRange", row.mask, L2TP_RANGES.ipv6PrefixMask, { prefix: text(row.prefix) });
+    const bad = rangeIssue("maskRange", row.mask, ranges.ipv6_prefix_mask, { prefix: text(row.prefix) });
     if (bad) return bad;
   }
   const delegates = draft.delegates.filter((row) => filled(row.prefix, row.delegation_prefix));
@@ -950,7 +812,7 @@ export function ipv6PoolProblem(
     .find((prefix) => !storedDelegates.includes(prefix) && !isIPv6Prefix(prefix));
   if (badDelegate) return saveIssue("delegatePrefixInvalid", { prefix: badDelegate });
   for (const row of delegates) {
-    const bad = rangeIssue("delegationPrefixRange", row.delegation_prefix, L2TP_RANGES.ipv6DelegationPrefix,
+    const bad = rangeIssue("delegationPrefixRange", row.delegation_prefix, ranges.ipv6_delegation_prefix,
       { prefix: text(row.prefix) });
     if (bad) return bad;
   }
@@ -1053,19 +915,8 @@ export type L2TPPppOptionsProblem =
   | "interfaceIdInvalid"
   | "peerInterfaceIdInvalid"
   | "peerSecretRequired"
-  | "secretIsMask"
+  | SecretMaskProblem
   | "peerSecretInvalid";
-
-/** An interface id: one of the leaf's keywords or four colon-separated digit groups. */
-function isInterfaceId(value: string, keywords: readonly string[]): boolean {
-  return keywords.includes(value) || INTERFACE_ID.test(value);
-}
-
-/** 16-128 printable ASCII characters without whitespace (lab `[!-~]{16,128}`). */
-function validPeerSecret(value: string): boolean {
-  const { min, max } = L2TP_RANGES.peerInterfaceIdSecret;
-  return value.length >= min && value.length <= max && /^[\x21-\x7e]+$/.test(value);
-}
 
 /** The keywords the two interface-id leaves take besides the digit groups (served capabilities). */
 export interface L2TPInterfaceIdKeywords {
@@ -1076,22 +927,23 @@ export interface L2TPInterfaceIdKeywords {
 export function pppOptionsProblem(
   current: L2TPPPPOptions,
   draft: L2TPPppOptionsDraft,
+  ranges: L2TPRanges,
   secretSupported: boolean,
   keywords: L2TPInterfaceIdKeywords,
 ): SaveIssue<L2TPPppOptionsProblem> | null {
-  const bounded = rangeIssue("minMtuRange", draft.min_mtu, L2TP_RANGES.pppMinMtu)
-    ?? rangeIssue("mruRange", draft.mru, L2TP_RANGES.pppMru)
-    ?? rangeIssue("interfaceCacheRange", draft.interface_cache, L2TP_RANGES.interfaceCache)
-    ?? rangeIssue("lcpEchoFailureMin", draft.lcp_echo_failure, L2TP_RANGES.lcpEcho)
-    ?? rangeIssue("lcpEchoIntervalMin", draft.lcp_echo_interval, L2TP_RANGES.lcpEcho)
-    ?? rangeIssue("lcpEchoTimeoutMin", draft.lcp_echo_timeout, L2TP_RANGES.lcpEcho);
+  const bounded = rangeIssue("minMtuRange", draft.min_mtu, ranges.ppp_min_mtu)
+    ?? rangeIssue("mruRange", draft.mru, ranges.ppp_mru)
+    ?? rangeIssue("interfaceCacheRange", draft.interface_cache, ranges.interface_cache)
+    ?? rangeIssue("lcpEchoFailureMin", draft.lcp_echo_failure, ranges.lcp_echo)
+    ?? rangeIssue("lcpEchoIntervalMin", draft.lcp_echo_interval, ranges.lcp_echo)
+    ?? rangeIssue("lcpEchoTimeoutMin", draft.lcp_echo_timeout, ranges.lcp_echo);
   if (bounded) return bounded;
   const interfaceId = changedValue(current.ipv6_interface_id, draft.ipv6_interface_id);
-  if (interfaceId && !isInterfaceId(interfaceId, keywords.interfaceId)) {
+  if (interfaceId && !isPppInterfaceId(interfaceId, keywords.interfaceId)) {
     return saveIssue("interfaceIdInvalid", { value: interfaceId, keywords: keywords.interfaceId.join(KEYWORD_SEPARATOR) });
   }
   const peerId = changedValue(current.ipv6_peer_interface_id, draft.ipv6_peer_interface_id);
-  if (peerId && !isInterfaceId(peerId, keywords.peerInterfaceId)) {
+  if (peerId && !isPppInterfaceId(peerId, keywords.peerInterfaceId)) {
     return saveIssue("peerInterfaceIdInvalid", {
       value: peerId,
       keywords: keywords.peerInterfaceId.join(KEYWORD_SEPARATOR),
@@ -1100,11 +952,12 @@ export function pppOptionsProblem(
   if (!secretSupported || text(draft.ipv6_peer_interface_id) !== CALLING_SID) return null;
   const stored = current.ipv6_peer_interface_id_secret;
   const value = draft.ipv6_peer_interface_id_secret;
-  if (typedMask(stored, value)) return saveIssue("secretIsMask");
-  if (stored && value === MASKED_SECRET) return null;
+  const mask = secretMaskProblem(stored, value);
+  if (mask) return saveIssue(mask);
+  if (isSecretMask(value)) return null;
   // Lab verify (1.5): calling-sid needs the secret.
   if (!value) return saveIssue("peerSecretRequired");
-  if (!validPeerSecret(value)) return saveIssue("peerSecretInvalid", { ...L2TP_RANGES.peerInterfaceIdSecret });
+  if (!isPrintableWord(value, PEER_INTERFACE_ID_SECRET_LENGTH)) return saveIssue("peerSecretInvalid", { ...PEER_INTERFACE_ID_SECRET_LENGTH });
   return null;
 }
 
@@ -1161,8 +1014,8 @@ export function pppOptionsOps(
   leaf(ops, "set_ppp_ipv6_peer_interface_id", "delete_ppp_ipv6_peer_interface_id",
     current.ipv6_peer_interface_id, draft.ipv6_peer_interface_id);
   if (onCallingSid) {
-    optionalSecret(ops, "set_ppp_ipv6_peer_interface_id_secret", "delete_ppp_ipv6_peer_interface_id_secret",
-      storedSecret, draft.ipv6_peer_interface_id_secret);
+    secretLeaf(ops, "set_ppp_ipv6_peer_interface_id_secret", "delete_ppp_ipv6_peer_interface_id_secret",
+      storedSecret, secretText(draft.ipv6_peer_interface_id_secret));
   } else if (leavesCallingSid && storedSecret) {
     ops.push({ op: "delete_ppp_ipv6_peer_interface_id_secret" });
   }
@@ -1197,24 +1050,26 @@ export interface L2TPAdvancedDraft {
 
 export type L2TPAdvancedProblem =
   | "hostNameInvalid"
-  | "secretIsMask"
+  | SecretMaskProblem
   | "connectionLimitFormat"
   | "fwmarkRange";
 
 export function advancedProblem(
   current: L2TPConfigResponse,
   draft: L2TPAdvancedDraft,
+  ranges: L2TPRanges,
 ): SaveIssue<L2TPAdvancedProblem> | null {
   const hostName = changedValue(current.lns.host_name, draft.lns_host_name);
   if (hostName && !isHostName(hostName)) return saveIssue("hostNameInvalid", { value: hostName });
-  if (typedMask(current.lns.shared_secret, draft.lns_shared_secret)) return saveIssue("secretIsMask");
+  const mask = secretMaskProblem(current.lns.shared_secret, draft.lns_shared_secret);
+  if (mask) return saveIssue(mask);
   // Burst and timeout have no lab validator; the connection limit is a rate.
   const connectionLimit = changedValue(current.limits.connection_limit, draft.limits_connection_limit);
   if (draft.limits_enabled && connectionLimit && !CONNECTION_LIMIT_PATTERN.test(connectionLimit)) {
     return saveIssue("connectionLimitFormat", { value: connectionLimit });
   }
   if (draft.shaper_enabled) {
-    const fwmark = rangeIssue("fwmarkRange", draft.shaper_fwmark, L2TP_RANGES.shaperFwmark);
+    const fwmark = rangeIssue("fwmarkRange", draft.shaper_fwmark, ranges.shaper_fwmark);
     if (fwmark) return fwmark;
   }
   return null;
@@ -1225,13 +1080,13 @@ export function advancedOps(current: L2TPConfigResponse, draft: L2TPAdvancedDraf
 
   const lns = current.lns;
   const lnsBefore = !!text(lns.host_name) || !!lns.shared_secret;
-  const lnsAfter = !!text(draft.lns_host_name) || keepsSecret(lns.shared_secret, draft.lns_shared_secret);
+  const lnsAfter = !!text(draft.lns_host_name) || !!secretText(draft.lns_shared_secret);
   if (lnsBefore && !lnsAfter) {
     // Both cleared: drop the node instead of leaving `lns {}`.
     ops.push({ op: "delete_lns" });
   } else {
     leaf(ops, "set_lns_host_name", "delete_lns_host_name", lns.host_name, draft.lns_host_name);
-    optionalSecret(ops, "set_lns_shared_secret", "delete_lns_shared_secret", lns.shared_secret, draft.lns_shared_secret);
+    secretLeaf(ops, "set_lns_shared_secret", "delete_lns_shared_secret", lns.shared_secret, secretText(draft.lns_shared_secret));
   }
 
   // `log` holds only the level, so a cleared level deletes `log` (delete_log_level).

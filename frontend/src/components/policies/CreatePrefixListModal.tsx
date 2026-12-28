@@ -64,15 +64,15 @@ export function CreatePrefixListModal({
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    const listProblem = prefixListProblem(listForm, created ? null : existingNames, capabilities);
-    if (listProblem) {
-      setError(t(`errors.${listProblem.key}`, { ...listProblem }));
+    const listIssue = prefixListProblem(listForm, created ? null : existingNames, capabilities);
+    if (listIssue) {
+      setError(t(`errors.${listIssue.problem}`, listIssue.params));
       setActiveTab("basic");
       return;
     }
-    const ruleProblem = prefixListRuleProblem(listType, null, ruleForm, capabilities, []);
-    if (ruleProblem) {
-      setError(t(`errors.${ruleProblem.key}`, { ...ruleProblem }));
+    const ruleIssue = prefixListRuleProblem(listType, null, ruleForm, capabilities, []);
+    if (ruleIssue) {
+      setError(t(`errors.${ruleIssue.problem}`, ruleIssue.params));
       setActiveTab("rule");
       return;
     }

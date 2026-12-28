@@ -13,6 +13,7 @@ import {
 import { VrfSelect } from "@/components/ui/vrf-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumberField } from "@/components/ui/number-field";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -25,7 +26,6 @@ import {
   DESCRIPTION_MAX,
   MACVLAN_PARENT_RE,
   MACVLAN_PARENT_TYPES,
-  NETWORK_MTU_RANGE,
   networkProblem,
   networkWithDrafts,
   NO_NETWORK_DRAFTS,
@@ -65,7 +65,7 @@ export function NetworkModal({ open, onOpenChange, network, capabilities, existi
   const tm = useTranslations("containers");
   const tc = useTranslations("common");
   const isEditMode = !!network;
-  const { features, values } = capabilities;
+  const { features, values, ranges } = capabilities;
 
   const [draft, setDraft] = useState<ContainerNetworkConfig>(() => ({
     ...(network ?? EMPTY_NETWORK),
@@ -85,7 +85,7 @@ export function NetworkModal({ open, onOpenChange, network, capabilities, existi
 
   const handleSubmit = async () => {
     const saved = networkWithDrafts(draft, drafts);
-    const issue = networkProblem(network, saved, { features, existingNames, rules: capabilities, containers });
+    const issue = networkProblem(network, saved, { features, ranges, existingNames, rules: capabilities, containers });
     if (issue) {
       setError(t(`networkProblems.${issue.key}`, issue.values));
       return;
@@ -183,19 +183,15 @@ export function NetworkModal({ open, onOpenChange, network, capabilities, existi
             )}
 
             {features.network_mtu && (
-              <div className="space-y-2">
-                <Label htmlFor="net-mtu">MTU</Label>
-                <Input
-                  id="net-mtu"
-                  type="number"
-                  min={NETWORK_MTU_RANGE.min}
-                  max={NETWORK_MTU_RANGE.max}
-                  value={draft.mtu ?? ""}
-                  onChange={(e) => set({ mtu: e.target.value })}
-                  placeholder={t("networkModal.mtuPlaceholder")}
-                  className="font-mono"
-                />
-              </div>
+              <NumberField
+                id="net-mtu"
+                label="MTU"
+                value={draft.mtu ?? ""}
+                onChange={(value) => set({ mtu: value })}
+                range={ranges.network_mtu}
+                placeholder={t("networkModal.mtuPlaceholder")}
+                mono
+              />
             )}
 
             <div className="space-y-2">

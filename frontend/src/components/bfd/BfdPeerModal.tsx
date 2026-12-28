@@ -39,7 +39,7 @@ interface BfdPeerModalProps {
   peerAddresses: string[];
   /** `protocols bfd profile` names. */
   profiles: string[];
-  capabilities: BfdCapabilities | null;
+  capabilities: BfdCapabilities;
 }
 
 export function BfdPeerModal({
@@ -54,9 +54,9 @@ export function BfdPeerModal({
   const t = useTranslations("bfd");
   const tc = useTranslations("common");
   const isEditMode = existingPeer !== null;
-  const echoSupported = capabilities?.features.echo_mode.supported ?? false;
-  const multihopSupported = capabilities?.features.multihop.supported ?? false;
-  const vrfSupported = capabilities?.features.vrf.supported ?? false;
+  const echoSupported = capabilities.features.echo_mode.supported;
+  const multihopSupported = capabilities.features.multihop.supported;
+  const vrfSupported = capabilities.features.vrf.supported;
 
   // The page remounts this dialog on every open, so the draft starts from the loaded peer.
   const [fields, setFields] = useState<BfdPeerFields>(() => bfdPeerFields(existingPeer));
@@ -73,7 +73,7 @@ export function BfdPeerModal({
   };
 
   const handleSubmit = async () => {
-    const problem = bfdPeerProblem(existingPeer, fields, peerAddresses);
+    const problem = bfdPeerProblem(existingPeer, fields, capabilities.ranges, peerAddresses);
     if (problem) {
       setError(problemText(problem));
       return;
@@ -155,7 +155,7 @@ export function BfdPeerModal({
             </div>
           </div>
 
-          <BfdTimerInputs idPrefix="bfd-peer" fields={fields} onChange={patch} disabled={loading} />
+          <BfdTimerInputs idPrefix="bfd-peer" fields={fields} ranges={capabilities.ranges} onChange={patch} disabled={loading} />
 
           <div className="space-y-3">
             <h4 className="text-sm font-medium">{t("form.advanced")}</h4>
@@ -197,6 +197,7 @@ export function BfdPeerModal({
                 <BfdNumberField
                   idPrefix="bfd-peer"
                   field="minimumTtl"
+                  ranges={capabilities.ranges}
                   value={bfdPeerMinimumTtl(fields)}
                   onChange={(minimumTtl) => patch({ minimumTtl })}
                   disabled={loading || !fields.multihop}

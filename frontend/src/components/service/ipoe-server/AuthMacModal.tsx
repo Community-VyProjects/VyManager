@@ -17,21 +17,22 @@ import { Label } from "@/components/ui/label";
 import { NumberField } from "@/components/ui/number-field";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Loader2, Shield } from "lucide-react";
-import { ipoeServerService, IPoEAuthMac, IPoEAuthInterface } from "@/lib/api/ipoe-server";
-import { authMacProblem, IPOE_RANGES, type IPoEAuthMacDraft } from "@/lib/api/ipoe-server-save-ops";
+import { ipoeServerService, IPoECapabilities, IPoEAuthMac, IPoEAuthInterface } from "@/lib/api/ipoe-server";
+import { authMacProblem, type IPoEAuthMacDraft } from "@/lib/api/ipoe-server-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 
 interface AuthMacModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
+  capabilities: IPoECapabilities;
   existingMac: IPoEAuthMac | null;
   preselectedInterface: string;
   authInterfaces: IPoEAuthInterface[];
 }
 
 /** Mounted with a fresh key on every open, so the fields start from the entry on screen. */
-export function AuthMacModal({ open, onOpenChange, onSuccess, existingMac, preselectedInterface, authInterfaces }: AuthMacModalProps) {
+export function AuthMacModal({ open, onOpenChange, onSuccess, capabilities, existingMac, preselectedInterface, authInterfaces }: AuthMacModalProps) {
   const t = useTranslations("ipoeServer");
   const tc = useTranslations("common");
   const isEdit = !!existingMac;
@@ -61,7 +62,7 @@ export function AuthMacModal({ open, onOpenChange, onSuccess, existingMac, prese
     };
     const configuredMacs = (authInterfaces.find((ai) => ai.interface === selectedIface.trim())?.macs ?? [])
       .map((entry) => entry.mac);
-    const issue = authMacProblem(existingMac, draft, configuredMacs);
+    const issue = authMacProblem(existingMac, draft, capabilities.ranges, configuredMacs);
     if (issue) {
       setError(t(`authMacModal.${issue.problem}`, issue.params));
       return;
@@ -129,7 +130,7 @@ export function AuthMacModal({ open, onOpenChange, onSuccess, existingMac, prese
             label={t("authMacModal.vlan")}
             value={vlan}
             onChange={setVlan}
-            range={IPOE_RANGES.vlan}
+            range={capabilities.ranges.vlan}
           />
           <div className="grid grid-cols-2 gap-4">
             <NumberField
@@ -137,14 +138,14 @@ export function AuthMacModal({ open, onOpenChange, onSuccess, existingMac, prese
               label={t("authMacModal.rateDownload")}
               value={rateDown}
               onChange={setRateDown}
-              range={IPOE_RANGES.rateLimit}
+              range={capabilities.ranges.rate_limit}
             />
             <NumberField
               id="ipoe-auth-mac-rate-upload"
               label={t("authMacModal.rateUpload")}
               value={rateUp}
               onChange={setRateUp}
-              range={IPOE_RANGES.rateLimit}
+              range={capabilities.ranges.rate_limit}
             />
           </div>
         </fieldset>

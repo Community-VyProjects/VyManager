@@ -64,6 +64,6 @@ export function interfaceListEmptyText(
 export function InterfaceListStatus({ loading, error }: { loading: boolean; error: string | null }) {
   const t = useTranslations("sharedUi");
   if (loading) return <p className="text-xs text-muted-foreground">{t("interfaceSelect.loading")}</p>;
-  if (error) return <p className="text-xs text-destructive whitespace-pre-wrap">{error}</p>;
+  if (error) return <FormErrorLine message={error} />;
   return null;
 }

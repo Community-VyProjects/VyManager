@@ -163,16 +163,20 @@ def test_capabilities_have_no_version_info(version):
 
 
 def test_capability_values_and_ranges_match_the_lab():
-    features = SNMPBatchBuilder(version="1.4").get_capabilities()["features"]
+    caps = SNMPBatchBuilder(version="1.4").get_capabilities()
+    assert caps["ranges"] == {
+        "listen_port": {"min": 1, "max": 65535},
+        "trap_port": {"min": 1, "max": 65535},
+        "v3_trap_port": {"min": 1, "max": 65535},
+        "mib_interface_max": {"min": 1, "max": 4294967295},
+    }
+    features = caps["features"]
     assert features["protocol"]["values"] == ["udp", "tcp"]
     assert features["protocol"]["default"] == "udp"
     assert features["oid_enable"]["values"][0] == "ip-forward"
     assert features["community"]["authorization_values"] == ["ro", "rw"]
     assert features["community"]["name_max_length"] == 100
     assert features["mib"]["interface_prefixes"][:2] == ["br", "bond"]
-    assert features["mib"]["interface_max_range"] == {"min": 1, "max": 4294967295}
-    assert features["listen_address"]["port_range"] == {"min": 1, "max": 65535}
-    assert features["trap_target"]["port_range"] == {"min": 1, "max": 65535}
     assert features["snmp"]["text_max_length"] == 255
     v3 = features["v3"]
     assert v3["auth_types"] == ["md5", "sha"]
@@ -186,5 +190,4 @@ def test_capability_values_and_ranges_match_the_lab():
     assert v3["trap_type_values"] == ["inform", "trap"]
     assert v3["default_trap_type"] == "inform"
     assert v3["trap_protocol_values"] == ["udp", "tcp"]
-    assert v3["port_range"] == {"min": 1, "max": 65535}
     assert v3["password_min_length"] == 8

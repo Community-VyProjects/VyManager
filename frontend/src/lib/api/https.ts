@@ -1,3 +1,4 @@
+import type { NumberRange } from "@/lib/validators/number-range";
 import { apiClient } from "./client";
 import { throwIfFailed } from "../api-error";
 import { buildHttpsSaveOps, type HttpsSaveOptions } from "./https-save-ops";
@@ -50,8 +51,15 @@ export interface HTTPSConfig {
   api: HTTPSApi;
 }
 
+export type HTTPSRangeKey = "port" | "request_body_size_limit" | "token_expiration" | "secret_length";
+
+export type HTTPSRanges = Record<HTTPSRangeKey, NumberRange>;
+
 export interface HTTPSCapabilities {
   version: string;
+  ranges: HTTPSRanges;
+  /** The value the device uses while the leaf is unset. */
+  defaults: Record<HTTPSRangeKey, number>;
   features: Record<string, unknown>;
 }
 

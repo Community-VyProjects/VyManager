@@ -121,7 +121,7 @@ describe("the rule form", () => {
 describe("the policies and zones screens", () => {
   it("show failures through caughtMessage", () => {
     for (const path of [...FILES, ZONES]) {
-      assert.doesNotMatch(read(path), /as ApiError|\binstanceof\s+Error\b|thrownMessage|console\.error/, path);
+      assert.doesNotMatch(read(path), /as ApiError|\binstanceof\s+Error\b|console\.error/, path);
     }
     for (const path of [POLICIES, ZONES, `${FIREWALL}/FirewallChainModal.tsx`, `${FIREWALL}/SeparatorModal.tsx`]) {
       assert.match(read(path), /caughtMessage\(err, /, path);

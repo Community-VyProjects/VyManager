@@ -1,5 +1,4 @@
 {
-  "deleteFailed": "Delete failed",
   "failedToLoad": "Failed to load configuration",
   "quickSetup": "Quick Setup",
   "backends": "Backends",
@@ -7,7 +6,6 @@
   "mode": "Mode",
   "balance": "Balance",
   "servers": "Servers",
-  "port": "Port",
   "rules": "Rules",
   "address": "Address",
   "configuration": "Configuration",
@@ -30,8 +28,8 @@
   "balanceRoundRobin": "Round Robin",
   "balanceLeastConn": "Least Connections",
   "balanceSourceHash": "Source Hash",
-  "addServer": "Add Server",
   "serverN": "Server {n}",
+  "serverNameRequired": "Server name is required",
   "serverHealthCheck": "Health check",
   "checkPort": "Check port",
   "backup": "Backup",

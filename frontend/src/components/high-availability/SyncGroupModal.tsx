@@ -25,7 +25,7 @@ import {
   type VrrpSyncGroupDraft,
   type VrrpSyncGroupProblemKey,
 } from "@/lib/api/high-availability-save-ops";
-import { HA_FIELD_LABELS } from "./ha-field-labels";
+import { haFieldLabel } from "./ha-field-labels";
 import { HealthCheckFields, TransitionScriptFields } from "./HaSectionFields";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
@@ -36,7 +36,7 @@ interface SyncGroupModalProps {
   existingGroup?: VrrpSyncGroup | null;
   existingNames: string[];
   vrrpGroups: VrrpGroup[];
-  capabilities?: HACapabilities | null;
+  capabilities: HACapabilities;
   onSubmit: (draft: VrrpSyncGroupDraft) => Promise<void>;
 }
 
@@ -56,7 +56,7 @@ export function SyncGroupModal({
   const t = useTranslations("highAvailability");
   const tc = useTranslations("common");
   const isEdit = !!existingGroup;
-  const timeoutSupported = capabilities?.features.sync_group_health_check_timeout?.supported ?? false;
+  const timeoutSupported = capabilities.features.sync_group_health_check_timeout.supported;
   const [draft, setDraft] = useState<VrrpSyncGroupDraft>(() => vrrpSyncGroupDraft(existingGroup));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -73,7 +73,7 @@ export function SyncGroupModal({
   const problemText = (problem: HAProblem<VrrpSyncGroupProblemKey>): string => {
     if (problem.key === "outOfRange") {
       return t("outOfRange", {
-        field: t(HA_FIELD_LABELS[problem.field!]),
+        field: haFieldLabel(t, tc, problem.field!),
         min: problem.min!,
         max: problem.max!,
       });
@@ -93,6 +93,7 @@ export function SyncGroupModal({
       draft,
       existingNames,
       vrrpGroups.filter(hasHealthCheck).map((group) => group.name),
+      capabilities.ranges,
     );
     if (problem) {
       setError(problemText(problem));
@@ -123,8 +124,6 @@ export function SyncGroupModal({
 
         <div className="flex-1 min-h-0 overflow-y-auto -mx-6 px-6">
           <div className="space-y-5 py-2">
-            <FormErrorLine message={error} />
-
             <div className="space-y-1.5">
               <Label htmlFor="sync-name">{t("syncModal.name")} <span className="text-destructive">*</span></Label>
               <Input
@@ -187,6 +186,7 @@ export function SyncGroupModal({
                 value={draft.health_check}
                 onChange={(health_check) => setDraft((p) => ({ ...p, health_check }))}
                 timeoutSupported={timeoutSupported}
+                ranges={capabilities.ranges}
                 disabled={loading}
               />
             </div>
@@ -202,6 +202,7 @@ export function SyncGroupModal({
           </div>
         </div>
 
+        <FormErrorLine message={error} />
         <DialogFooter className="shrink-0">
           <Button variant="outline" onClick={() => close(false)} disabled={loading}>
             {tc("cancel")}

@@ -20,7 +20,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { canonicalPrefix } from "@/lib/validators/ip-address";
 import type { Pim6Capabilities, Pim6Interface, Pim6MldJoin, Pim6RangeKey } from "@/lib/api/pim6";
-import { pimProblemArgs, pimRange, pimText } from "@/lib/api/pim-save-ops";
+import { pimProblemArgs, pimRange } from "@/lib/api/pim-save-ops";
 import {
   pim6InterfaceProblem,
   pim6JoinsForGroups,
@@ -31,7 +31,8 @@ import {
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { listEditor } from "@/lib/multi-value-pending";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
+import { text } from "@/lib/save-ops";
 
 interface Pim6InterfaceModalProps {
   open: boolean;
@@ -42,8 +43,6 @@ interface Pim6InterfaceModalProps {
   configuredInterfaces: string[];
   capabilities: Pick<Pim6Capabilities, "ranges"> | null;
 }
-
-const str = (value: number | string | null | undefined) => pimText(value);
 
 // Problems whose field sits on the MLD tab; every other problem is on the PIMv6 tab.
 const MLD_PROBLEMS: ReadonlySet<Pim6Problem["key"]> = new Set<Pim6Problem["key"]>([
@@ -78,8 +77,8 @@ export function Pim6InterfaceModal({
 
   // PIMv6 form state
   const [name, setName] = useState(existing?.name ?? "");
-  const [drPriority, setDrPriority] = useState(str(existing?.dr_priority));
-  const [hello, setHello] = useState(str(existing?.hello));
+  const [drPriority, setDrPriority] = useState(text(existing?.dr_priority));
+  const [hello, setHello] = useState(text(existing?.hello));
   const [passive, setPassive] = useState(existing?.passive ?? false);
   const [noBsm, setNoBsm] = useState(existing?.no_bsm ?? false);
   const [noUnicastBsm, setNoUnicastBsm] = useState(existing?.no_unicast_bsm ?? false);
@@ -87,14 +86,14 @@ export function Pim6InterfaceModal({
   // MLD form state
   const [mldEnabled, setMldEnabled] = useState(mld !== null);
   const [mldDisabled, setMldDisabled] = useState(mld?.disabled ?? false);
-  const [mldInterval, setMldInterval] = useState(str(mld?.interval));
-  const [mldLastMemberQueryCount, setMldLastMemberQueryCount] = useState(str(mld?.last_member_query_count));
+  const [mldInterval, setMldInterval] = useState(text(mld?.interval));
+  const [mldLastMemberQueryCount, setMldLastMemberQueryCount] = useState(text(mld?.last_member_query_count));
   // No value for these two can commit on VyOS (READ_ONLY_MLD_LEAVES): a loaded one is shown read-only and can be removed.
-  const loadedLmqi = str(mld?.last_member_query_interval);
-  const loadedMaxResponse = str(mld?.max_response_time);
+  const loadedLmqi = text(mld?.last_member_query_interval);
+  const loadedMaxResponse = text(mld?.max_response_time);
   const [removeLmqi, setRemoveLmqi] = useState(false);
   const [removeMaxResponse, setRemoveMaxResponse] = useState(false);
-  const [mldVersion, setMldVersion] = useState(str(mld?.version));
+  const [mldVersion, setMldVersion] = useState(text(mld?.version));
   const [mldJoins, setMldJoins] = useState<Pim6MldJoin[]>(
     mld?.joins.map((j) => ({ group: j.group, sources: [...j.sources] })) ?? [],
   );
@@ -182,7 +181,7 @@ export function Pim6InterfaceModal({
       await onSubmit(iface);
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setLoading(false);
     }

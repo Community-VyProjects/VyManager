@@ -7,6 +7,7 @@
 
 import { create } from "zustand";
 import { ActiveSession, sessionService } from "@/lib/api/session";
+import { answeredMessage } from "@/lib/api-error";
 import { ApiError } from "@/lib/types/api";
 import { isApplianceMode } from "@/lib/appliance";
 
@@ -17,11 +18,10 @@ interface SessionState {
   // Loading state
   isLoading: boolean;
 
-  // Error state
+  // What the backend itself said about a failed call, else null and `errorKey` is set.
   error: string | null;
 
-  // `miscLib` message key when `error` is a built-in fallback (not a backend
-  // message); UI should show t(errorKey) instead of the English `error`.
+  // `miscLib` message key for a failure the backend gave no text for.
   errorKey: SessionErrorKey | null;
 
   appliance: boolean;
@@ -40,19 +40,10 @@ export type SessionErrorKey =
   | "session.connectInstanceFailed"
   | "session.disconnectFailed";
 
-const SESSION_FALLBACKS: Record<SessionErrorKey, string> = {
-  "session.connectRouterFailed": "Failed to connect to this router",
-  "session.loadFailed": "Failed to load session",
-  "session.connectInstanceFailed": "Failed to connect to instance",
-  "session.disconnectFailed": "Failed to disconnect",
-};
-
-/** Backend message if present, otherwise the English fallback plus its key. */
+/** The backend's own text, otherwise the key of the text to show. */
 function sessionError(error: unknown, key: SessionErrorKey) {
-  const message = (error as ApiError).message;
-  return message
-    ? { error: message, errorKey: null }
-    : { error: SESSION_FALLBACKS[key], errorKey: key };
+  const said = answeredMessage(error, "") || null;
+  return { error: said, errorKey: said ? null : key };
 }
 
 function apiStatus(error: unknown): number | undefined {

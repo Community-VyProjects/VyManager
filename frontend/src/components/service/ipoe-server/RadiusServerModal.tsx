@@ -12,26 +12,29 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NumberField } from "@/components/ui/number-field";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Loader2, Server } from "lucide-react";
-import { ipoeServerService, IPoERadiusServer } from "@/lib/api/ipoe-server";
-import { IPOE_RANGES, radiusServerProblem, type IPoERadiusServerDraft } from "@/lib/api/ipoe-server-save-ops";
+import { ipoeServerService, IPoECapabilities, IPoERadiusServer } from "@/lib/api/ipoe-server";
+import { radiusServerProblem, type IPoERadiusServerDraft } from "@/lib/api/ipoe-server-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 
 interface RadiusServerModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
+  capabilities: IPoECapabilities;
   existingServer: IPoERadiusServer | null;
   /** Server addresses already configured; Add rejects them. */
   configuredServers: string[];
 }
 
 /** Mounted with a fresh key on every open, so the fields start from the server on screen. */
-export function RadiusServerModal({ open, onOpenChange, onSuccess, existingServer, configuredServers }: RadiusServerModalProps) {
+export function RadiusServerModal({ open, onOpenChange, onSuccess, capabilities, existingServer, configuredServers }: RadiusServerModalProps) {
   const t = useTranslations("ipoeServer");
   const tc = useTranslations("common");
   const isEdit = !!existingServer;
@@ -66,9 +69,11 @@ export function RadiusServerModal({ open, onOpenChange, onSuccess, existingServe
       backup,
       disable_accounting: disableAccounting,
     };
-    const issue = radiusServerProblem(existingServer, draft, configuredServers);
+    const issue = radiusServerProblem(existingServer, draft, capabilities.ranges, configuredServers);
     if (issue) {
-      setError(t(`radiusServerModal.${issue.problem}`, issue.params));
+      setError(isSecretMaskProblem(issue.problem)
+        ? tc(issue.problem, { field: t("radiusServerModal.sharedKey") })
+        : t(`radiusServerModal.${issue.problem}`, issue.params));
       return;
     }
 
@@ -109,10 +114,8 @@ export function RadiusServerModal({ open, onOpenChange, onSuccess, existingServe
           </div>
           <div className="space-y-2">
             <Label htmlFor="ipoe-radius-server-key">{t("radiusServerModal.sharedKey")}</Label>
-            <Input
+            <SecretInput
               id="ipoe-radius-server-key"
-              type="password"
-              autoComplete="new-password"
               value={key}
               onChange={(e) => setKey(e.target.value)}
               placeholder={existingServer?.key ? t("leaveBlankToKeep") : t("radiusServerModal.enterSharedKey")}
@@ -124,7 +127,7 @@ export function RadiusServerModal({ open, onOpenChange, onSuccess, existingServe
               label={t("radiusServerModal.authPort")}
               value={port}
               onChange={setPort}
-              range={IPOE_RANGES.port}
+              range={capabilities.ranges.port}
               placeholder={tc("defaultPlaceholder", { value: "1812" })}
             />
             <NumberField
@@ -132,7 +135,7 @@ export function RadiusServerModal({ open, onOpenChange, onSuccess, existingServe
               label={t("radiusServerModal.acctPort")}
               value={acctPort}
               onChange={setAcctPort}
-              range={IPOE_RANGES.port}
+              range={capabilities.ranges.port}
               placeholder={tc("defaultPlaceholder", { value: "1813" })}
             />
           </div>
@@ -142,14 +145,14 @@ export function RadiusServerModal({ open, onOpenChange, onSuccess, existingServe
               label={t("radiusServerModal.priority")}
               value={priority}
               onChange={setPriority}
-              range={IPOE_RANGES.radiusPriority}
+              range={capabilities.ranges.radius_priority}
             />
             <NumberField
               id="ipoe-radius-server-fail-time"
               label={t("radiusServerModal.failTime")}
               value={failTime}
               onChange={setFailTime}
-              range={IPOE_RANGES.radiusFailTime}
+              range={capabilities.ranges.radius_fail_time}
             />
           </div>
           <div className="space-y-2">

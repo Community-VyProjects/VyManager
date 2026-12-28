@@ -11,8 +11,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
 import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
@@ -156,35 +156,25 @@ export function DHCPRelayModal({ open, onOpenChange, config, capabilities, onSuc
           <div className="space-y-4">
             <h3 className="text-sm font-semibold">{t("content.relayOptions")}</h3>
 
-            <div className="space-y-2">
-              <Label htmlFor="dhcpr-hop-count">{t("content.hopCount")}</Label>
-              <Input
-                id="dhcpr-hop-count"
-                type="number"
-                inputMode="numeric"
-                value={draft.hopCount}
-                onChange={(e) => update({ hopCount: e.target.value })}
-                min={hopCount.range.min}
-                max={hopCount.range.max}
-                placeholder={t("modal.defaultValue", { value: String(hopCount.default) })}
-                className="font-mono"
-              />
-            </div>
+            <NumberField
+              id="dhcpr-hop-count"
+              label={t("content.hopCount")}
+              value={draft.hopCount}
+              onChange={(hopCount) => update({ hopCount })}
+              range={capabilities.ranges.hop_count}
+              placeholder={tc("defaultPlaceholder", { value: String(hopCount.default) })}
+              mono
+            />
 
-            <div className="space-y-2">
-              <Label htmlFor="dhcpr-max-size">{t("content.maxPacketSize")}</Label>
-              <Input
-                id="dhcpr-max-size"
-                type="number"
-                inputMode="numeric"
-                value={draft.maxSize}
-                onChange={(e) => update({ maxSize: e.target.value })}
-                min={maxSize.range.min}
-                max={maxSize.range.max}
-                placeholder={t("modal.defaultValue", { value: String(maxSize.default) })}
-                className="font-mono"
-              />
-            </div>
+            <NumberField
+              id="dhcpr-max-size"
+              label={t("content.maxPacketSize")}
+              value={draft.maxSize}
+              onChange={(maxSize) => update({ maxSize })}
+              range={capabilities.ranges.max_size}
+              placeholder={tc("defaultPlaceholder", { value: String(maxSize.default) })}
+              mono
+            />
 
             <div className="space-y-2">
               <Label htmlFor="dhcpr-relay-agents-policy">{t("content.relayAgentsPolicy")}</Label>
@@ -193,7 +183,7 @@ export function DHCPRelayModal({ open, onOpenChange, config, capabilities, onSuc
                 value={draft.relayAgentsPackets}
                 names={policy.options || []}
                 onValueChange={(relayAgentsPackets) => update({ relayAgentsPackets })}
-                noneLabel={t("modal.defaultValue", { value: policy.default })}
+                noneLabel={tc("defaultPlaceholder", { value: policy.default })}
                 disabled={saving}
               />
             </div>

@@ -1,7 +1,7 @@
 "use client";
 
 import { NONE_SENTINEL } from "@/lib/named-list-select-options";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -11,7 +11,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -22,6 +21,7 @@ import {
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NamedListSelect } from "@/components/ui/named-list-select";
+import { NumberField } from "@/components/ui/number-field";
 import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import type { OspfArea, OspfInterface, OspfCapabilities } from "@/lib/api/ospf";
@@ -30,18 +30,18 @@ import {
   ospfAuthDraft,
   ospfAuthFromDraft,
   ospfAuthProblem,
-  OSPF_RETRANSMIT_WINDOW,
   ospfInterfaceProblem,
   ospfPassiveMode,
+  ospfRange,
   type OspfAuthDraft,
   type OspfPassiveMode,
 } from "@/lib/api/ospf-save-ops";
-import { isRefused } from "@/lib/refused-reads";
 import { caughtMessage } from "@/lib/api-error";
-import type { NumberRange } from "@/lib/validators/number-range";
-import { showService, InterfaceName } from "@/lib/api/show";
+import { text, textOrNull } from "@/lib/save-ops";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { OspfAuthFields } from "./OspfAuthFields";
+import { useOspfAuthProblemText } from "./useOspfAuthProblemText";
+import { useOspfProblemText } from "./useOspfProblemText";
 import { useTranslations } from "next-intl";
 
 interface OspfInterfaceModalProps {
@@ -59,9 +59,6 @@ interface OspfInterfaceModalProps {
   memberInterfaces?: string[];
 }
 
-const toText = (value: number | string | null | undefined) => (value == null ? "" : String(value));
-const toInt = (value: string) => (value.trim() ? parseInt(value.trim(), 10) : null);
-
 /** Seeded from props on mount; the page remounts it with a new key on every open. */
 export function OspfInterfaceModal({
   open,
@@ -76,6 +73,8 @@ export function OspfInterfaceModal({
 }: OspfInterfaceModalProps) {
   const t = useTranslations("ospf");
   const tc = useTranslations("common");
+  const authProblemText = useOspfAuthProblemText();
+  const problemText = useOspfProblemText();
   const isEditMode = !!existingInterface;
   const showRetransmitWindow = capabilities?.features?.interfaces?.retransmit_window === true;
   // Interface ldp-sync runs only in the default VRF.
@@ -87,14 +86,14 @@ export function OspfInterfaceModal({
 
   const [name, setName] = useState(existingInterface?.name ?? "");
   const [area, setArea] = useState(existingInterface?.area ?? "");
-  const [cost, setCost] = useState(toText(existingInterface?.cost));
-  const [priority, setPriority] = useState(toText(existingInterface?.priority));
-  const [helloInterval, setHelloInterval] = useState(toText(existingInterface?.hello_interval));
-  const [deadInterval, setDeadInterval] = useState(toText(existingInterface?.dead_interval));
-  const [helloMultiplier, setHelloMultiplier] = useState(toText(existingInterface?.hello_multiplier));
-  const [retransmitInterval, setRetransmitInterval] = useState(toText(existingInterface?.retransmit_interval));
-  const [retransmitWindow, setRetransmitWindow] = useState(toText(existingInterface?.retransmit_window));
-  const [transmitDelay, setTransmitDelay] = useState(toText(existingInterface?.transmit_delay));
+  const [cost, setCost] = useState(text(existingInterface?.cost));
+  const [priority, setPriority] = useState(text(existingInterface?.priority));
+  const [helloInterval, setHelloInterval] = useState(text(existingInterface?.hello_interval));
+  const [deadInterval, setDeadInterval] = useState(text(existingInterface?.dead_interval));
+  const [helloMultiplier, setHelloMultiplier] = useState(text(existingInterface?.hello_multiplier));
+  const [retransmitInterval, setRetransmitInterval] = useState(text(existingInterface?.retransmit_interval));
+  const [retransmitWindow, setRetransmitWindow] = useState(text(existingInterface?.retransmit_window));
+  const [transmitDelay, setTransmitDelay] = useState(text(existingInterface?.transmit_delay));
   const [network, setNetwork] = useState(existingInterface?.network ?? "");
   const [passive, setPassive] = useState<OspfPassiveMode>(ospfPassiveMode(existingInterface));
   const [bfd, setBfd] = useState(existingInterface?.bfd ?? false);
@@ -102,25 +101,12 @@ export function OspfInterfaceModal({
   const [mtuIgnore, setMtuIgnore] = useState(existingInterface?.mtu_ignore ?? false);
   const [ldpSync, setLdpSync] = useState(existingInterface?.ldp_sync ?? false);
   const [ldpSyncDisable, setLdpSyncDisable] = useState(existingInterface?.ldp_sync_disable ?? false);
-  const [ldpSyncHolddown, setLdpSyncHolddown] = useState(toText(existingInterface?.ldp_sync_holddown));
-  const [bandwidth, setBandwidth] = useState(toText(existingInterface?.bandwidth));
+  const [ldpSyncHolddown, setLdpSyncHolddown] = useState(text(existingInterface?.ldp_sync_holddown));
+  const [bandwidth, setBandwidth] = useState(text(existingInterface?.bandwidth));
   const [auth, setAuth] = useState<OspfAuthDraft>(ospfAuthDraft(existingInterface?.authentication));
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [availableInterfaces, setAvailableInterfaces] = useState<InterfaceName[]>([]);
-
-  // The interface list loads once per open; the form fields are seeded from props above.
-  useEffect(() => {
-    if (!open) return;
-    showService.getAllInterfaces()
-      .then((response) => setAvailableInterfaces(response.interfaces))
-      .catch((err: unknown) => {
-        setAvailableInterfaces([]);
-        // A 403 leaves the picker empty: the user may not read the interface list.
-        if (!isRefused(err)) setError(t("interfaceModal.loadInterfacesFailed"));
-      });
-  }, [open, t]);
 
   const handleClose = () => onOpenChange(false);
 
@@ -132,43 +118,36 @@ export function OspfInterfaceModal({
   const buildConfig = (): OspfInterface => ({
     name: name.trim(),
     area: area.trim() || null,
-    cost: toInt(cost),
-    priority: toInt(priority),
-    hello_interval: toInt(helloInterval),
-    dead_interval: toInt(deadInterval),
-    hello_multiplier: toInt(helloMultiplier),
-    retransmit_interval: toInt(retransmitInterval),
-    retransmit_window: showRetransmitWindow ? toInt(retransmitWindow) : null,
-    transmit_delay: toInt(transmitDelay),
+    cost: textOrNull(cost),
+    priority: textOrNull(priority),
+    hello_interval: textOrNull(helloInterval),
+    dead_interval: textOrNull(deadInterval),
+    hello_multiplier: textOrNull(helloMultiplier),
+    retransmit_interval: textOrNull(retransmitInterval),
+    retransmit_window: showRetransmitWindow ? textOrNull(retransmitWindow) : null,
+    transmit_delay: textOrNull(transmitDelay),
     network: network || null,
     passive: passive === "passive",
     passive_disable: passive === "disable",
     bfd,
     bfd_profile: bfd ? bfdProfile || null : null,
     mtu_ignore: mtuIgnore,
-    bandwidth: toInt(bandwidth),
+    bandwidth: textOrNull(bandwidth),
     authentication: ospfAuthFromDraft(auth),
     ldp_sync: ldpSync,
     ldp_sync_disable: ldpSync && ldpSyncDisable,
-    ldp_sync_holddown: ldpSync ? toInt(ldpSyncHolddown) : null,
+    ldp_sync_holddown: ldpSync ? textOrNull(ldpSyncHolddown) : null,
   });
 
   const validateForm = (config: OspfInterface): string | null => {
     if (!config.name) return t("interfaceModal.selectInterface");
-    if (config.cost != null && (isNaN(config.cost) || config.cost < 1 || config.cost > 65535)) {
-      return t("interfaceModal.costRange");
-    }
-    if (config.priority != null && (isNaN(config.priority) || config.priority < 0 || config.priority > 255)) {
-      return t("interfaceModal.priorityRange");
-    }
-    if (config.ldp_sync_holddown != null && (isNaN(config.ldp_sync_holddown) || config.ldp_sync_holddown < 0 || config.ldp_sync_holddown > 10000)) {
-      return t("interfaceModal.ldpSyncHolddownRange");
-    }
-    const ifaceProblem = ospfInterfaceProblem(config);
-    if (ifaceProblem === "retransmitWindowRange") return t("interfaceModal.retransmitWindowRange", OSPF_RETRANSMIT_WINDOW);
-    if (ifaceProblem) return t(`interfaceModal.${ifaceProblem}`);
-    const authProblem = ospfAuthProblem(existingInterface?.authentication, auth);
-    if (authProblem) return t(`auth.${authProblem}`);
+    const ifaceProblem = ospfInterfaceProblem(config, capabilities, {
+      retransmitWindow: showRetransmitWindow,
+      ldpSync: ldpSyncSupported,
+    });
+    if (ifaceProblem) return problemText(ifaceProblem);
+    const authProblem = ospfAuthProblem(existingInterface?.authentication, auth, capabilities);
+    if (authProblem) return authProblemText(authProblem);
     const modeProblem = ospfAreaModeProblem(areas, [...interfaces.filter((i) => i.name !== config.name), config]);
     if (modeProblem) return t(`validation.${modeProblem}`);
     return null;
@@ -192,28 +171,6 @@ export function OspfInterfaceModal({
       setLoading(false);
     }
   };
-
-  const numberField = (
-    id: string,
-    label: string,
-    value: string,
-    setValue: (v: string) => void,
-    placeholder?: string,
-    range?: NumberRange,
-  ) => (
-    <div className="space-y-2">
-      <Label htmlFor={id}>{label}</Label>
-      <Input
-        id={id}
-        type="number"
-        min={range?.min}
-        max={range?.max}
-        value={value}
-        onChange={(e) => setValue(e.target.value)}
-        placeholder={placeholder}
-      />
-    </div>
-  );
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -240,14 +197,10 @@ export function OspfInterfaceModal({
                   disabled={isEditMode}
                   id="ospf-iface-name"
                   className={isEditMode ? "bg-muted" : ""}
-                  interfaces={
-                    isEditMode
-                      ? availableInterfaces
-                      : availableInterfaces.filter(
-                          (i) =>
-                            !configuredInterfaces.includes(i.name) &&
-                            (memberInterfaces === undefined || memberInterfaces.includes(i.name)),
-                        )
+                  filter={(iface) =>
+                    isEditMode ||
+                    (!configuredInterfaces.includes(iface.name) &&
+                      (memberInterfaces === undefined || memberInterfaces.includes(iface.name)))
                   }
                 />
               </div>
@@ -276,29 +229,83 @@ export function OspfInterfaceModal({
             <div className="space-y-3">
               <h4 className="text-sm font-medium">{t("interfaceModal.costAndPriority")}</h4>
               <div className="grid grid-cols-2 gap-4">
-                {numberField("ospf-iface-cost", t("fields.cost"), cost, setCost)}
-                {numberField("ospf-iface-priority", t("fields.priority"), priority, setPriority)}
-                {numberField("ospf-iface-bandwidth", t("interfaceModal.bandwidth"), bandwidth, setBandwidth, t("interfaceModal.bandwidthPlaceholder"))}
+                <NumberField
+                  id="ospf-iface-cost"
+                  label={t("fields.cost")}
+                  value={cost}
+                  onChange={setCost}
+                  range={ospfRange(capabilities, "cost")}
+                />
+                <NumberField
+                  id="ospf-iface-priority"
+                  label={t("fields.priority")}
+                  value={priority}
+                  onChange={setPriority}
+                  range={ospfRange(capabilities, "priority")}
+                />
+                <NumberField
+                  id="ospf-iface-bandwidth"
+                  label={t("interfaceModal.bandwidth")}
+                  value={bandwidth}
+                  onChange={setBandwidth}
+                  range={ospfRange(capabilities, "bandwidth")}
+                  placeholder={t("interfaceModal.bandwidthPlaceholder")}
+                />
               </div>
             </div>
 
             <div className="space-y-3">
               <h4 className="text-sm font-medium">{t("interfaceModal.timers")}</h4>
               <div className="grid grid-cols-2 gap-4">
-                {numberField("ospf-iface-hello", t("interfaceModal.helloInterval"), helloInterval, setHelloInterval, t("interfaceModal.seconds"))}
-                {numberField("ospf-iface-dead", t("interfaceModal.deadInterval"), deadInterval, setDeadInterval, t("interfaceModal.seconds"))}
-                {numberField("ospf-iface-hello-multiplier", t("interfaceModal.helloMultiplier"), helloMultiplier, setHelloMultiplier)}
-                {numberField("ospf-iface-retransmit", t("interfaceModal.retransmitInterval"), retransmitInterval, setRetransmitInterval, t("interfaceModal.seconds"))}
-                {showRetransmitWindow &&
-                  numberField(
-                    "ospf-iface-retransmit-window",
-                    t("interfaceModal.retransmitWindow"),
-                    retransmitWindow,
-                    setRetransmitWindow,
-                    t("interfaceModal.packets"),
-                    OSPF_RETRANSMIT_WINDOW,
-                  )}
-                {numberField("ospf-iface-transmit-delay", t("interfaceModal.transmitDelay"), transmitDelay, setTransmitDelay, t("interfaceModal.seconds"))}
+                <NumberField
+                  id="ospf-iface-hello"
+                  label={t("interfaceModal.helloInterval")}
+                  value={helloInterval}
+                  onChange={setHelloInterval}
+                  range={ospfRange(capabilities, "hello_interval")}
+                  placeholder={t("interfaceModal.seconds")}
+                />
+                <NumberField
+                  id="ospf-iface-dead"
+                  label={t("interfaceModal.deadInterval")}
+                  value={deadInterval}
+                  onChange={setDeadInterval}
+                  range={ospfRange(capabilities, "dead_interval")}
+                  placeholder={t("interfaceModal.seconds")}
+                />
+                <NumberField
+                  id="ospf-iface-hello-multiplier"
+                  label={t("interfaceModal.helloMultiplier")}
+                  value={helloMultiplier}
+                  onChange={setHelloMultiplier}
+                  range={ospfRange(capabilities, "hello_multiplier")}
+                />
+                <NumberField
+                  id="ospf-iface-retransmit"
+                  label={t("interfaceModal.retransmitInterval")}
+                  value={retransmitInterval}
+                  onChange={setRetransmitInterval}
+                  range={ospfRange(capabilities, "retransmit_interval")}
+                  placeholder={t("interfaceModal.seconds")}
+                />
+                {showRetransmitWindow && (
+                  <NumberField
+                    id="ospf-iface-retransmit-window"
+                    label={t("interfaceModal.retransmitWindow")}
+                    value={retransmitWindow}
+                    onChange={setRetransmitWindow}
+                    range={ospfRange(capabilities, "retransmit_window")}
+                    placeholder={t("interfaceModal.packets")}
+                  />
+                )}
+                <NumberField
+                  id="ospf-iface-transmit-delay"
+                  label={t("interfaceModal.transmitDelay")}
+                  value={transmitDelay}
+                  onChange={setTransmitDelay}
+                  range={ospfRange(capabilities, "transmit_delay")}
+                  placeholder={t("interfaceModal.seconds")}
+                />
               </div>
             </div>
 
@@ -357,18 +364,14 @@ export function OspfInterfaceModal({
                 </div>
               )}
               {ldpSyncSupported && ldpSync && (
-                <div className="space-y-2">
-                  <Label htmlFor="ospf-iface-ldp-sync-holddown">{t("interfaceModal.ldpSyncHolddown")}</Label>
-                  <Input
-                    id="ospf-iface-ldp-sync-holddown"
-                    type="number"
-                    value={ldpSyncHolddown}
-                    onChange={(e) => setLdpSyncHolddown(e.target.value)}
-                    placeholder={t("interfaceModal.seconds")}
-                    min={0}
-                    max={10000}
-                  />
-                </div>
+                <NumberField
+                  id="ospf-iface-ldp-sync-holddown"
+                  label={t("interfaceModal.ldpSyncHolddown")}
+                  value={ldpSyncHolddown}
+                  onChange={setLdpSyncHolddown}
+                  range={ospfRange(capabilities, "ldp_sync_holddown")}
+                  placeholder={t("interfaceModal.seconds")}
+                />
               )}
             </div>
 

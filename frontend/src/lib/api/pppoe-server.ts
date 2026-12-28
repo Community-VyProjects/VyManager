@@ -1,5 +1,7 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
+import type { NumberRange } from "@/lib/validators/number-range";
+import { text } from "@/lib/save-ops";
 import {
   advancedOps,
   authOps,
@@ -12,7 +14,6 @@ import {
   pppOptionsOps,
   radiusServerOps,
   radiusSettingsOps,
-  text,
   type PPPoEAdvancedDraft,
   type PPPoEAuthDraft,
   type PPPoEGeneralDraft,
@@ -257,6 +258,34 @@ export interface PPPoESessionLabelDefinition {
   rules?: PPPoESessionLabelRule | null;
 }
 
+/** The numeric leaves whose bounds the capabilities serve. */
+export type PPPoERangeKey =
+  | "mtu"
+  | "max_concurrent_sessions"
+  | "thread_count"
+  | "pado_delay"
+  | "pado_sessions"
+  | "interface_cache"
+  | "ppp_min_mtu"
+  | "ppp_mru"
+  | "shaper_fwmark"
+  | "vlan"
+  | "ipv6_prefix_mask"
+  | "ipv6_delegation_prefix"
+  | "radius_timeout"
+  | "radius_max_try"
+  | "radius_acct_interim_interval"
+  | "radius_acct_interim_jitter"
+  | "radius_acct_timeout"
+  | "radius_rate_limit_multiplier"
+  | "port"
+  | "radius_fail_time"
+  | "radius_priority"
+  | "rate_limit"
+  | "lcp_echo";
+
+export type PPPoERanges = Record<PPPoERangeKey, NumberRange>;
+
 export interface PPPoECapabilities {
   version: string;
   features: {
@@ -301,6 +330,7 @@ export interface PPPoECapabilities {
     thread_count_keywords: string[];
     log_levels: string[];
   };
+  ranges: PPPoERanges;
 }
 
 export interface VyOSResponse {

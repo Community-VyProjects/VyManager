@@ -11,6 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { CaCheckboxList } from "@/components/pki/CaCheckboxList";
 import { SelectField, ValueChecks } from "@/components/network/ValueFieldControls";
 import {
   openvpnSecurityKind,
@@ -134,12 +135,12 @@ export function OpenvpnTlsFields({ form, update, capabilities, pki, disabled, qu
 
       {shows.tls && (
         <>
-          <ValueChecks
+          <CaCheckboxList
             id="openvpn-tls-ca"
             label={t("fields.caCertificates")}
-            values={pki.cas}
-            selected={form.tls_ca_certificates}
+            values={form.tls_ca_certificates}
             onChange={(tls_ca_certificates) => update({ tls_ca_certificates })}
+            pki={pki}
             disabled={disabled}
           />
           <div className="grid grid-cols-2 gap-4">
@@ -147,7 +148,7 @@ export function OpenvpnTlsFields({ form, update, capabilities, pki, disabled, qu
               id="openvpn-tls-certificate"
               label={t("fields.certificate")}
               value={form.tls_certificate}
-              names={pki.certificates}
+              names={pki.unlockedCertificates}
               onChange={(tls_certificate) => update({ tls_certificate })}
               noneLabel={tc("none")}
               disabled={disabled}

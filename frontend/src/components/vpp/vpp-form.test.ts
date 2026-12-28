@@ -53,12 +53,12 @@ describe("VPP problem keys", () => {
 describe("VPP dialogs", () => {
   const source = (file: string) => readFileSync(new URL(file, import.meta.url), "utf8");
 
-  it("guard close while saving, show errors with FormErrorLine and thrownMessage, cap the height", () => {
+  it("guard close while saving, show errors with FormErrorLine and caughtMessage, cap the height", () => {
     const s = source("./VppModal.tsx");
     assert.ok(s.includes("if (!next && loading) return;"));
     assert.ok(s.includes("onOpenChange={handleOpenChange}"));
     assert.ok(s.includes("<FormErrorLine message={error} />"));
-    assert.ok(s.includes("thrownMessage(err,"));
+    assert.ok(s.includes("caughtMessage(err,"));
     assert.ok(s.includes("max-h-[85vh] overflow-y-auto"));
     assert.ok(!s.includes("instanceof Error"));
     assert.ok(!s.includes("useEffect"));
@@ -99,7 +99,7 @@ describe("VPP dialogs", () => {
     assert.ok(page.includes("setVppFeatureInterfaces(vpp?.feature_interfaces ?? []);"));
     assert.ok(page.includes("featureInterfaces={vppFeatureInterfaces}"));
     assert.ok(page.includes('t("table.showingVpp", { shown: items.length, total: vppRows[vppSubTab].length })'));
-    assert.ok(source("./VppModal.tsx").includes("range(vppMtuRange(st))"));
+    assert.ok(source("./VppModal.tsx").includes("range(ranges && vppMtuRange(st, ranges))"));
   });
 
   it("gates VPP writes on the VPP feature group, through the page's table of types", () => {

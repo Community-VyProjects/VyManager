@@ -39,7 +39,7 @@ import {
   valueKey,
   type OptionsEdit,
 } from "@/lib/api/dhcpv6-server-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { SubnetPicker, TextField, useProblemText } from "./DHCPv6ServerFields";
 import { DHCPv6ServerOptionsEditor } from "./DHCPv6ServerOptionsEditor";
 
@@ -110,7 +110,7 @@ export function DHCPv6ServerStaticMappingModal({
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("mapping.saveFailed"));
+      setError(caughtMessage(err, t("mapping.saveFailed")));
     } finally {
       setSaving(false);
     }
@@ -241,8 +241,6 @@ export function DHCPv6ServerStaticMappingModal({
         </DialogHeader>
 
         <form noValidate onSubmit={handleSubmit} className="space-y-4">
-          <FormErrorLine message={error} />
-
           {hasOptions ? (
             <Tabs value={tab} onValueChange={setTab}>
               <TabsList>
@@ -266,6 +264,7 @@ export function DHCPv6ServerStaticMappingModal({
             basic
           )}
 
+          <FormErrorLine message={error} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
               {tc("cancel")}

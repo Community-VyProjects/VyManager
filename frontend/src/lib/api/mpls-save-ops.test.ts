@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  MASKED_SECRET,
   mplsDeleteInterfaceOps,
   mplsDeleteLdpInterfaceOps,
   mplsDeleteLdpNeighborOps,
@@ -52,6 +51,7 @@ import {
   type MplsRanges,
 } from "./mpls";
 import { apiClient } from "./client";
+import { MASKED_SECRET } from "../save-ops";
 
 const RANGES: MplsRanges = {
   maximum_ttl: { min: 1, max: 255 },
@@ -490,15 +490,16 @@ describe("LDP neighbors", () => {
       key: "neighborPasswordWhitespace",
       values: { address: "192.0.2.3" },
     });
-    assert.equal(check(null, { address: "192.0.2.3", password: "***" })?.key, "neighborPasswordMasked");
+    assert.equal(check(null, { address: "192.0.2.3", password: "***" })?.key, "secretIsMask");
     assert.equal(check(null, { address: "192.0.2.3", password: " abc" })?.key, "neighborPasswordWhitespace");
     assert.equal(check(null, { address: "192.0.2.3", password: "abc " })?.key, "neighborPasswordWhitespace");
     assert.equal(check(null, { address: "192.0.2.3", password: " *** " })?.key, "neighborPasswordWhitespace");
     const bare: MplsLdpNeighbor = { address: "192.0.2.2", password: null, session_holdtime: null, ttl_security: null };
     assert.deepEqual(check(bare, { password: MASKED_SECRET }), {
-      key: "neighborPasswordMasked",
-      values: { address: "192.0.2.2" },
+      key: "secretIsMask",
+      values: {},
     });
+    for (const typed of ["***new", "new***"]) assert.equal(check(NEIGHBOR, { password: typed })?.key, "secretContainsMask", typed);
     assert.equal(check(NEIGHBOR, { password: MASKED_SECRET, session_holdtime: "60" }), null);
     assert.deepEqual(check(NEIGHBOR, { session_holdtime: "14" }), {
       key: "neighborHoldtimeRange",

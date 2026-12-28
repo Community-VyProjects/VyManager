@@ -330,8 +330,7 @@ def test_isis_capabilities_read_mapper_allowlists():
     assert v15["features"]["srv6"]["supported"] is True
     assert v14["features"]["te_export"]["supported"] is False
     assert v15["features"]["te_export"]["supported"] is True
-    assert v14["lsp_refresh_interval"] == {"min": 1, "max": 65235}
-    assert v15["lsp_refresh_interval"] == {"min": 2, "max": 65235}
+    assert "lsp_refresh_interval" not in v14 and "lsp_refresh_interval" not in v15
     assert v14["area_password_modes"] == v15["area_password_modes"] == ["md5", "plaintext-password"]
     assert v14["domain_password_modes"] == ["plaintext-password"]
     assert v15["domain_password_modes"] == ["md5", "plaintext-password"]
@@ -344,8 +343,6 @@ def test_isis_capabilities_read_mapper_allowlists():
     assert v14["lsp_timer_defaults"] == v15["lsp_timer_defaults"] == {
         "lsp_gen_interval": 30, "lsp_refresh_interval": 900, "max_lsp_lifetime": 1200,
     }
-    assert v14["lsp_timer_checks"] is False
-    assert v15["lsp_timer_checks"] is True
     assert set(v14["features"]) == {"interface_fast_reroute", "srv6", "te_export", "ldp_sync", "redistribute"}
     # The global tree commits router-level ldp-sync on both labs.
     assert v14["features"]["ldp_sync"]["supported"] is True
@@ -466,3 +463,38 @@ def test_lab_profile_and_route_map_names_reach_the_path(version):
     builder.set_redistribute_ipv4_route_map("bgp", "level-1", "RM.v4+x")
     builder.set_default_info_ipv6_route_map("level-2", "_rm-6")
     assert [operation["path"][-1] for operation in builder.get_operations()] == ["a" * 32, "RM.v4+x", "_rm-6"]
+
+
+def test_ranges_match_the_lab_validators():
+    old = IsisBatchBuilder("1.4").get_capabilities()["ranges"]
+    assert old == {
+        "hello_interval": {"min": 1, "max": 600},
+        "hello_multiplier": {"min": 2, "max": 100},
+        "interface_metric": {"min": 0, "max": 16777215},
+        "priority": {"min": 0, "max": 127},
+        "psnp_interval": {"min": 0, "max": 127},
+        "ldp_sync_holddown": {"min": 0, "max": 10000},
+        "lsp_gen_interval": {"min": 1, "max": 120},
+        "lsp_mtu": {"min": 128, "max": 4352},
+        "lsp_refresh_interval": {"min": 2, "max": 65235},
+        "max_lsp_lifetime": {"min": 350, "max": 65535},
+        "spf_interval": {"min": 1, "max": 120},
+        "spf_delay": {"min": 0, "max": 60000},
+        "sr_label": {"min": 16, "max": 1048575},
+        "sr_max_label_depth": {"min": 1, "max": 16},
+        "sr_prefix_index": {"min": 0, "max": 65535},
+        "sr_prefix_absolute": {"min": 16, "max": 1048575},
+        "route_metric": {"min": 0, "max": 16777215},
+        "tiebreaker_index": {"min": 1, "max": 255},
+    }
+    # The 1.5-only leaves.
+    assert IsisBatchBuilder("1.5").get_capabilities()["ranges"] == {**old, **{
+        "remote_lfa_max_metric": {"min": 1, "max": 16777215},
+        "srv6_node_msd": {"min": 0, "max": 255},
+    }}
+
+
+def test_capabilities_serve_the_mapper_ranges(monkeypatch):
+    for mapper, version in ((IsisMapper, "1.4"), (IsisMapperV1_5, "1.5")):
+        monkeypatch.setattr(mapper, "ranges", lambda self: {"x": {"min": 7, "max": 9}})
+        assert IsisBatchBuilder(version).get_capabilities()["ranges"] == {"x": {"min": 7, "max": 9}}

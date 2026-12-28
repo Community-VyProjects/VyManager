@@ -14,7 +14,6 @@ import {
   qosDeleteSubjectPresent,
   qosDeleteTmgOps,
   qosMatchDraft,
-  qosNextId,
   qosPolicyBindings,
   qosPolicyDraft,
   qosPolicyHasChanges,
@@ -1262,13 +1261,6 @@ describe("bindings and deletes", () => {
     assert.deepEqual(record(qosDeleteBindingOps("eth0")), [op("delete_interface", "eth0")]);
     assert.deepEqual(record(qosDeleteTmgOps("g")), [op("delete_tmg", "g")]);
     assert.deepEqual(record(qosDeleteOps()), [op("delete_qos")]);
-  });
-
-  it("next free id skips rows and stored entries", () => {
-    assert.equal(qosNextId(r(2, 4095), ["2", "3", "5"]), "4");
-    assert.equal(qosNextId(r(0, 1), ["0", "1"]), "");
-    // Ids are whole numbers: a row typed "02" is id 2 and takes it.
-    assert.equal(qosNextId(r(2, 4095), ["02", " 003 "]), "4");
   });
 });
 

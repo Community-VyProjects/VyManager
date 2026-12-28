@@ -108,7 +108,7 @@ export function SSHProtectionModal({
       labelClassName="text-xs font-medium"
       label={label}
       range={ranges[field]}
-      placeholder={t("content.defaultValue", { value: defaults[field] ?? "" })}
+      placeholder={tc("defaultPlaceholder", { value: defaults[field] ?? "" })}
       value={value}
       disabled={!dpEnabled}
       onChange={editList(onChange)}

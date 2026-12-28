@@ -1,7 +1,7 @@
 """Service monitoring GET /config parse lives on the mapper (issue #966)."""
 
 from vyos_mappers.service_monitoring import ServiceMonitoringMapper
-from vyos_mappers.service_monitoring.config_parse import MASKED_SECRET
+from vyos_mappers.masked_secret import MASKED_SECRET
 from vyos_mappers.service_monitoring.service_monitoring_versions import (
     get_service_monitoring_mapper,
 )

@@ -18,19 +18,7 @@ import {
 } from "./dhcpv6-relay";
 import { apiClient } from "./client";
 
-const FLAG = { supported: true, description: "" };
-const CAPS: Pick<DHCPv6RelayCapabilities, "features"> = {
-  features: {
-    dhcpv6_relay: FLAG,
-    disable: FLAG,
-    max_hop_count: { ...FLAG, range: { min: 1, max: 255 }, default: 10 },
-    use_interface_id_option: FLAG,
-    listen_interface: FLAG,
-    listen_interface_address: FLAG,
-    upstream_interface: FLAG,
-    upstream_interface_address: FLAG,
-  },
-};
+const CAPS: Pick<DHCPv6RelayCapabilities, "ranges"> = { ranges: { max_hop_count: { min: 1, max: 255 } } };
 
 /** Every op the backend builder takes (brief op list). */
 const ALL_OPS = [
@@ -256,7 +244,7 @@ describe("save check", () => {
     for (const typed of ["", "1", "255", " 10 ", "010"]) {
       assert.equal(problem(STORED, { maxHopCount: typed }), null, typed);
     }
-    for (const typed of ["0", "256", "-10", "+10", "1e1", "10.5", "00000000010"]) {
+    for (const typed of ["0", "256", "-10", "+10", "1e1", "64e", "10.5", "00000000010"]) {
       assert.deepEqual(problem(STORED, { maxHopCount: typed }), range, typed);
     }
   });

@@ -19,6 +19,7 @@ import { Loader2 } from "lucide-react";
 import type { BgpCapabilities, BgpPeerGroup } from "@/lib/api/bgp";
 import { remoteAsWords, type PeerGroupMember } from "@/lib/api/bgp-ranges";
 import { bgpPeerGroupDraft, bgpPeerGroupProblem, type BgpPeerGroupDraft } from "@/lib/api/bgp-save-ops";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 import { BgpPeerFields } from "./BgpPeerFields";
 import type { BgpPolicyNames } from "./BgpPeerAfFields";
 import { bgpProblemText } from "./bgp-problem-text";
@@ -87,7 +88,9 @@ export function BgpPeerGroupModal({
       members: existingPeerGroup ? (peerGroupMembers[existingPeerGroup.name] ?? []) : [],
     });
     if (problem) {
-      setError(bgpProblemText(t, problem));
+      setError(isSecretMaskProblem(problem.key)
+        ? tc(problem.key, { field: tc("password") })
+        : bgpProblemText(t, tc, { ...problem, key: problem.key }));
       return;
     }
     setLoading(true);

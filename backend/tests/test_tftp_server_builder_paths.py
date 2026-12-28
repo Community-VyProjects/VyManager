@@ -54,6 +54,5 @@ def test_capabilities_have_no_version_info(version):
         "supported": True,
         "description": "UDP port the server listens on",
         "default": "69",
-        "min": 1,
-        "max": 65535,
     }
+    assert caps["ranges"] == {"port": {"min": 1, "max": 65535}}

@@ -194,7 +194,7 @@ function IPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
     : (authInterfaces[0]?.interface ?? "");
   const selectedAuthIfaceData = authInterfaces.find((ai) => ai.interface === selectedAuthIface);
 
-  if (!config) {
+  if (!config || !capabilities) {
     return (
       <AppLayout>
         {loading ? <PageLoading /> : <PageLoadFailed message={error} onRetry={retry} />}
@@ -424,7 +424,7 @@ function IPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
                         <InfoRow label={t("overview.maxSessions")} value={config.max_concurrent_sessions} />
                         <InfoRow label={t("overview.threads")} value={config.thread_count} />
                         <InfoRow label={t("overview.luaFile")} value={config.lua_file} />
-                        {capabilities?.features.idle_timeout && (
+                        {capabilities.features.idle_timeout && (
                           <InfoRow label={t("overview.idleTimeout")} value={config.idle_timeout} />
                         )}
                       </div>
@@ -968,6 +968,7 @@ function IPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
         open={showRadiusSettingsModal}
         onOpenChange={setShowRadiusSettingsModal}
         onSuccess={onSuccess}
+        capabilities={capabilities}
         currentSettings={config.authentication.radius}
       />
       <AdvancedSettingsModal
@@ -993,6 +994,7 @@ function IPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
         open={showMacModal}
         onOpenChange={setShowMacModal}
         onSuccess={onSuccess}
+        capabilities={capabilities}
         existingMac={editingMac}
         preselectedInterface={selectedAuthIface}
         authInterfaces={authInterfaces}
@@ -1002,6 +1004,7 @@ function IPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
         open={showRadiusServerModal}
         onOpenChange={setShowRadiusServerModal}
         onSuccess={onSuccess}
+        capabilities={capabilities}
         existingServer={editingRadiusServer}
         configuredServers={config.authentication.radius.servers.map((srv) => srv.address)}
       />
@@ -1018,6 +1021,7 @@ function IPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
         open={showIPv6PoolModal}
         onOpenChange={setShowIPv6PoolModal}
         onSuccess={onSuccess}
+        capabilities={capabilities}
         existingPool={editingIPv6Pool}
         poolNames={config.client_ipv6_pools.map((pool) => pool.name)}
       />

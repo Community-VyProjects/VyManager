@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
   FLAG_FIELDS,
@@ -28,9 +29,50 @@ import {
   type BridgeBatchOperation,
   type BridgeCapabilities,
   type BridgeChain,
+  type BridgeRanges,
   type BridgeRule,
 } from "./firewall-bridge";
 import type { GroupsConfigResponse } from "./types/firewall-groups";
+
+/** As the backend serves them on 1.4. */
+const RANGES_1_4: BridgeRanges = {
+  rule_number: { min: 1, max: 999999 },
+  vlan_id: { min: 0, max: 4095 },
+  vlan_priority: { min: 0, max: 7 },
+  queue: { min: 0, max: 65535 },
+  log_options_group: { min: 0, max: 65535 },
+  log_options_queue_threshold: { min: 0, max: 65535 },
+  log_options_snapshot_length: { min: 0, max: 9000 },
+};
+/** 1.5 adds the bounds of its own leaves. */
+const RANGES = {
+  ...RANGES_1_4,
+  mark: { min: 0, max: 2147483647 },
+  connection_mark: { min: 0, max: 2147483647 },
+  dscp: { min: 0, max: 63 },
+  dscp_exclude: { min: 0, max: 63 },
+  packet_length: { min: 1, max: 65535 },
+  packet_length_exclude: { min: 1, max: 65535 },
+  icmp_type: { min: 0, max: 255 },
+  icmp_code: { min: 0, max: 255 },
+  icmpv6_type: { min: 0, max: 255 },
+  icmpv6_code: { min: 0, max: 255 },
+  tcp_mss: { min: 1, max: 16384 },
+  limit_burst: { min: 0, max: 4294967295 },
+  ttl_eq: { min: 0, max: 255 },
+  ttl_gt: { min: 0, max: 255 },
+  ttl_lt: { min: 0, max: 255 },
+  hop_limit_eq: { min: 0, max: 255 },
+  hop_limit_gt: { min: 0, max: 255 },
+  hop_limit_lt: { min: 0, max: 255 },
+  set_dscp: { min: 0, max: 63 },
+  set_mark: { min: 1, max: 2147483647 },
+  set_connection_mark: { min: 0, max: 2147483647 },
+  set_ttl: { min: 0, max: 255 },
+  set_hop_limit: { min: 0, max: 255 },
+  set_tcp_mss: { min: 500, max: 1460 },
+  limit_rate_count: { min: 1, max: 4294967295 },
+} satisfies BridgeRanges;
 
 function rule(fields: Partial<BridgeRule> = {}): BridgeRule {
   return {
@@ -195,7 +237,7 @@ describe("rule create", () => {
       { op: "set_rule_set_ttl", value: "32" },
       { op: "set_rule_set_tcp_mss", value: "1400" },
     ]);
-    assert.equal(bridgeRuleProblem(draft(FULL), { ruleNumber: 100 }), null);
+    assert.equal(bridgeRuleProblem(draft(FULL), RANGES, { ruleNumber: 100 }), null);
   });
 
   it("creates a 1.4 rule with only the leaves both labs have", () => {
@@ -583,7 +625,7 @@ describe("rule draft", () => {
 
   it("treats a bare ! (negate with no address) as empty in the check and the emit", () => {
     assert.equal(normalizeRuleDraft(draft({ source_address: " ! " })).source_address, "");
-    assert.equal(bridgeRuleProblem(draft({ action: "accept", source_address: "!" })), null);
+    assert.equal(bridgeRuleProblem(draft({ action: "accept", source_address: "!" }), RANGES), null);
     assert.deepEqual(buildRuleCreateOps(draft({ action: "accept", destination_address: "!" })), [
       { op: "set_rule" },
       { op: "set_rule_action", value: "accept" },
@@ -611,10 +653,10 @@ describe("rule draft", () => {
 
 describe("bridgeRuleProblem", () => {
   const ok = (fields: Partial<BridgeRuleDraft>) => draft({ action: "accept", ...fields });
-  const key = (fields: Partial<BridgeRuleDraft>) => bridgeRuleProblem(ok(fields))?.key ?? null;
+  const key = (fields: Partial<BridgeRuleDraft>) => bridgeRuleProblem(ok(fields), RANGES)?.key ?? null;
 
   it("requires an action", () => {
-    assert.equal(bridgeRuleProblem(draft({ action: " " }))?.key, "actionRequired");
+    assert.equal(bridgeRuleProblem(draft({ action: " " }), RANGES)?.key, "actionRequired");
     assert.equal(key({}), null);
   });
 
@@ -646,7 +688,7 @@ describe("bridgeRuleProblem", () => {
     assert.equal(key({ destination_group_port: "P", protocol: "icmp" }), "portNeedsProtocol");
     assert.equal(key({ source_port: "80", protocol: "tcp_udp" }), null);
     assert.equal(key({ source_port: "80", source_group_port: "P", protocol: "tcp" }), "portAndPortGroup");
-    assert.deepEqual(bridgeRuleProblem(ok({ source_port: "80" }))?.values, { protocols: ["tcp", "udp", "tcp_udp"] });
+    assert.deepEqual(bridgeRuleProblem(ok({ source_port: "80" }), RANGES)?.values, { protocols: ["tcp", "udp", "tcp_udp"] });
   });
 
   it("needs protocol tcp for tcp flags", () => {
@@ -686,17 +728,17 @@ describe("bridgeRuleProblem", () => {
   });
 
   it("checks value ranges with keyed bounds, never a delete of bad text", () => {
-    assert.deepEqual(bridgeRuleProblem(ok({ vlan_id: "4096" })), {
+    assert.deepEqual(bridgeRuleProblem(ok({ vlan_id: "4096" }), RANGES), {
       key: "rangeOrSpan",
       field: "vlan_id",
       values: { value: "4096", min: 0, max: 4095 },
     });
-    assert.deepEqual(bridgeRuleProblem(ok({ set_tcp_mss: "64e" })), {
+    assert.deepEqual(bridgeRuleProblem(ok({ set_tcp_mss: "64e" }), RANGES), {
       key: "range",
       field: "set_tcp_mss",
       values: { value: "64e", min: 500, max: 1460 },
     });
-    assert.equal(bridgeRuleProblem(ok({ dscp: ["1", "64"] }))?.values?.value, "64");
+    assert.equal(bridgeRuleProblem(ok({ dscp: ["1", "64"] }), RANGES)?.values?.value, "64");
     assert.equal(key({ log: true, log_options_snapshot_length: "9001" }), "range");
     assert.equal(key({ limit_burst: "4294967295" }), null);
     assert.equal(key({ set_mark: "0" }), "range");
@@ -704,21 +746,53 @@ describe("bridgeRuleProblem", () => {
     assert.equal(key({ connection_mark: ["!1"] }), "range");
     assert.equal(key({ ttl_eq: "1-2" }), "range");
     assert.equal(key({ limit_rate: "10/week" }), "limitRateFormat");
-    assert.deepEqual(bridgeRuleProblem(ok({ limit_rate: "0/second" }))?.values, { value: "0/second", min: 1, max: 4294967295 });
+    assert.deepEqual(bridgeRuleProblem(ok({ limit_rate: "0/second" }), RANGES)?.values, { value: "0/second", min: 1, max: 4294967295 });
     assert.equal(key({ time_startdate: "2026-13-01" }), "dateFormat");
     assert.equal(key({ time_stoptime: "24:00" }), "timeFormat");
     assert.equal(key({ description: "é".repeat(128) }), "descriptionTooLong");
     assert.equal(key({ description: "e".repeat(255) }), null);
-    assert.equal(bridgeRuleProblem(ok({}), { ruleNumber: 1000000 })?.field, "rule_number");
-    assert.equal(rangedValueValid("queue", "65535"), true);
-    assert.equal(rangedValueValid("queue", "１"), false);
+    assert.equal(bridgeRuleProblem(ok({}), RANGES, { ruleNumber: 1000000 })?.field, "rule_number");
+    assert.equal(rangedValueValid("queue", "65535", RANGES.queue), true);
+    assert.equal(rangedValueValid("queue", "１", RANGES.queue), false);
+  });
+
+  it("follows the served bounds", () => {
+    const served: BridgeRanges = {
+      ...RANGES, vlan_id: { min: 5, max: 6 }, rule_number: { min: 1, max: 9 }, limit_rate_count: { min: 1, max: 2 },
+    };
+    assert.deepEqual(bridgeRuleProblem(ok({ vlan_id: "7" }), served)?.values, { value: "7", min: 5, max: 6 });
+    assert.deepEqual(bridgeRuleProblem(ok({}), served, { ruleNumber: 10 })?.values, { max: 9 });
+    assert.equal(bridgeRuleProblem(ok({ limit_rate: "3/day" }), served)?.key, "limitRateFormat");
+  });
+
+  it("checks every served leaf", () => {
+    for (const field of Object.keys(RANGES)) {
+      if (field === "rule_number" || field === "limit_rate_count") continue;
+      const list = (LIST_FIELDS as readonly string[]).includes(field);
+      assert.match(key({ [field]: list ? ["x"] : "x" }) ?? "", /^range/, field);
+    }
+  });
+
+  it("has a control for a leaf 1.4 lacks only behind its feature flag, and still checks the shared leaves there", () => {
+    const modal = readFileSync("src/components/firewall/BridgeRuleModal.tsx", "utf8");
+    const newer = Object.keys(RANGES).filter((field) => !(field in RANGES_1_4) && field !== "limit_rate_count");
+    for (const field of newer.filter((name) => !name.startsWith("set_"))) {
+      const at = modal.search(new RegExp(`(?:ranged|multi)Field\\("${field}"`));
+      const guard = [...modal.slice(0, at).matchAll(/show\.(\w+) && /g)].at(-1)?.[1] ?? "";
+      assert.match(modal, new RegExp(`\\n    ${guard}: has\\("`), field);
+      assert.ok(at > 0 && !["groups", "description"].includes(guard), field);
+    }
+    assert.match(modal, /\{show\.limit && \([\s\S]*id="bridge-limit_rate"/);
+    assert.match(modal, /\.filter\(\(field\) => has\("packet_modifications"\) && on\(field\)\);/);
+    assert.equal(bridgeRuleProblem(ok({ vlan_id: "4095" }), RANGES_1_4), null);
+    assert.equal(bridgeRuleProblem(ok({ vlan_id: "4096" }), RANGES_1_4)?.key, "rangeOrSpan");
   });
 
   it("refuses a span that runs backwards, which only the commit refuses", () => {
-    assert.equal(rangedValueValid("vlan_id", "9-5"), false);
-    assert.equal(rangedValueValid("vlan_id", "5-9"), true);
-    assert.equal(rangedValueValid("vlan_id", "5-5"), true);
-    for (const bad of ["5-", "-5", "", " 5", "1-2-3"]) assert.equal(rangedValueValid("vlan_id", bad), false, bad);
+    assert.equal(rangedValueValid("vlan_id", "9-5", RANGES.vlan_id), false);
+    assert.equal(rangedValueValid("vlan_id", "5-9", RANGES.vlan_id), true);
+    assert.equal(rangedValueValid("vlan_id", "5-5", RANGES.vlan_id), true);
+    for (const bad of ["5-", "-5", "", " 5", "1-2-3"]) assert.equal(rangedValueValid("vlan_id", bad, RANGES.vlan_id), false, bad);
     assert.equal(key({ action: "queue", queue: "9-5" }), "rangeOrSpan");
   });
 
@@ -737,7 +811,7 @@ describe("bridgeRuleProblem", () => {
     for (const side of ["source", "destination"] as const) {
       for (const [leaf, problem, good, bad] of cases) {
         const field = `${side}_${leaf}`;
-        const check = (value: string) => bridgeRuleProblem(ok({ protocol: "tcp", [field]: value }));
+        const check = (value: string) => bridgeRuleProblem(ok({ protocol: "tcp", [field]: value }), RANGES);
         for (const value of good) assert.equal(check(value), null, `${field} ${value}`);
         for (const value of bad) assert.deepEqual(check(value), { key: problem, field, values: { value } }, `${field} ${value}`);
       }
@@ -751,25 +825,25 @@ describe("bridgeRuleProblem", () => {
   it("does not check a stored text leaf again, so it never blocks another edit", () => {
     const loaded = rule({ action: "accept", source_address: "host.example" });
     const kept = ruleDraftFrom(loaded);
-    assert.equal(bridgeRuleProblem(kept, { original: loaded }), null);
-    assert.equal(bridgeRuleProblem({ ...kept, source_address: "other.example" }, { original: loaded })?.key, "addressFormat");
+    assert.equal(bridgeRuleProblem(kept, RANGES, { original: loaded }), null);
+    assert.equal(bridgeRuleProblem({ ...kept, source_address: "other.example" }, RANGES, { original: loaded })?.key, "addressFormat");
   });
 
   it("does not check a stored number, date or rate again", () => {
     const stored = { mark: "010", dscp: ["07"], limit_rate: "05/second", time_startdate: "2026-02-30" };
     const original = rule({ action: "accept", ...stored });
-    assert.equal(bridgeRuleProblem({ ...ruleDraftFrom(original), description: "changed" }, { original }), null);
+    assert.equal(bridgeRuleProblem({ ...ruleDraftFrom(original), description: "changed" }, RANGES, { original }), null);
     for (const [field, value] of Object.entries(stored)) {
-      assert.equal(bridgeRuleProblem(draft({ action: "accept", [field]: value }))?.field, field);
+      assert.equal(bridgeRuleProblem(draft({ action: "accept", [field]: value }), RANGES)?.field, field);
     }
   });
 
   it("does not check a stored description again when something else changes", () => {
     const long = "x".repeat(256);
     const loadedRule = rule({ action: "accept", description: long });
-    assert.equal(bridgeRuleProblem({ ...ruleDraftFrom(loadedRule), action: "drop" }, { original: loadedRule }), null);
+    assert.equal(bridgeRuleProblem({ ...ruleDraftFrom(loadedRule), action: "drop" }, RANGES, { original: loadedRule }), null);
     assert.equal(
-      bridgeRuleProblem({ ...ruleDraftFrom(loadedRule), description: `${long}y` }, { original: loadedRule })?.key,
+      bridgeRuleProblem({ ...ruleDraftFrom(loadedRule), description: `${long}y` }, RANGES, { original: loadedRule })?.key,
       "descriptionTooLong",
     );
     const chain = { name: "LAN-IN", description: long } as BridgeChain;
@@ -781,7 +855,7 @@ describe("bridgeRuleProblem", () => {
   });
 
   it("refuses a quote or a second line in a description", () => {
-    assert.deepEqual(bridgeRuleProblem(ok({ description: 'a"b' })), {
+    assert.deepEqual(bridgeRuleProblem(ok({ description: 'a"b' }), RANGES), {
       key: "descriptionQuote",
       field: "description",
       values: { character: '"' },
@@ -793,7 +867,7 @@ describe("bridgeRuleProblem", () => {
   it("does not delete a configured leaf whose box holds unparsable text", () => {
     const loaded = rule({ action: "accept", set_tcp_mss: "1400" });
     const typed = { ...ruleDraftFrom(loaded), set_tcp_mss: "64e" };
-    assert.equal(bridgeRuleProblem(typed)?.key, "range");
+    assert.equal(bridgeRuleProblem(typed, RANGES)?.key, "range");
   });
 });
 
@@ -932,10 +1006,10 @@ describe("chain exclusions", () => {
 
   it("does not check a field the chain lacks", () => {
     const fields = draft({ action: "accept", set_connection_mark: "x", state: ["new"] });
-    assert.equal(bridgeRuleProblem(fields)?.key, "range");
-    assert.equal(bridgeRuleProblem(fields, { excluded: PREROUTING }), null);
+    assert.equal(bridgeRuleProblem(fields, RANGES)?.key, "range");
+    assert.equal(bridgeRuleProblem(fields, RANGES, { excluded: PREROUTING }), null);
     // set dscp is still checked on prerouting
-    assert.equal(bridgeRuleProblem(draft({ action: "accept", set_dscp: "64" }), { excluded: PREROUTING })?.key, "range");
+    assert.equal(bridgeRuleProblem(draft({ action: "accept", set_dscp: "64" }), RANGES, { excluded: PREROUTING })?.key, "range");
   });
 
   it("the service passes the chain's exclusions to the emit", async () => {

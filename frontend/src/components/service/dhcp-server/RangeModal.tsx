@@ -31,6 +31,7 @@ import {
   catalogCreateOps,
   catalogDraftFrom,
   catalogOps,
+  catalogRangeProblem,
   type CatalogDraft,
 } from "./dhcp-catalog";
 import {
@@ -97,6 +98,11 @@ export function RangeModal({
       : validateRangeCreate(draft);
     if (validationError) {
       setError(t(validationError));
+      return;
+    }
+    const badOption = catalogRangeProblem(rangeLeaves, catalogDraft);
+    if (badOption) {
+      setError(tc("rangeError", badOption));
       return;
     }
 

@@ -206,6 +206,13 @@ describe("nextRangeId", () => {
   it("picks the lowest unused numeric id", () => {
     assert.equal(nextRangeId(network, "192.168.1.0/24"), "0");
   });
+
+  it("skips a range with a name and starts at 0 for an unknown subnet", () => {
+    const ranges = ["0", "1a", "LAN", "2"].map((range_id) => ({ range_id, start: "", stop: "" }));
+    const named = { ...network, subnets: [{ ...network.subnets[0], ranges }] };
+    assert.equal(nextRangeId(named, network.subnets[0].subnet), "1");
+    assert.equal(nextRangeId(named, "203.0.113.0/24"), "0");
+  });
 });
 
 describe("range create", () => {

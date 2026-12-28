@@ -16,10 +16,9 @@ interface Props {
   placeholder?: string;
   hint?: string;
   /** "password" hides a secret while it is typed and keeps it out of the browser's autofill. */
-  type?: "text" | "number" | "password";
-  /** Bounds of a numeric add box (the lab val_help range). */
-  min?: number;
-  max?: number;
+  type?: "text" | "password";
+  /** A list of whole numbers: the numeric keypad. The text stays as typed; the save check refuses a bad value. */
+  numeric?: boolean;
   /** Rewrites a typed value before it is added, so the chip shows what is saved. */
   normalize?: (value: string) => string;
   /** Optional fixed options offered as datalist suggestions. */
@@ -58,8 +57,7 @@ export function MultiValueInput({
   placeholder,
   hint,
   type = "text",
-  min,
-  max,
+  numeric,
   normalize,
   suggestions,
   id,
@@ -114,8 +112,7 @@ export function MultiValueInput({
           value={draft}
           type={type}
           autoComplete={type === "password" ? "new-password" : undefined}
-          min={min}
-          max={max}
+          inputMode={numeric ? "numeric" : undefined}
           list={listId}
           onChange={(e) => onDraftChange(e.target.value)}
           placeholder={placeholder}

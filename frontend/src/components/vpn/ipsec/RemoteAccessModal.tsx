@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NamedListSelect } from "@/components/ui/named-list-select";
@@ -23,7 +24,6 @@ import { Loader2, Plus, Trash2, Wifi } from "lucide-react";
 import { ipsecService, RAConnection, IPSecCapabilities } from "@/lib/api/ipsec";
 import {
   IPSEC_PSK,
-  IPSEC_RANGES,
   IPSEC_X509,
   raConnectionDraft,
   raConnectionProblem,
@@ -36,13 +36,16 @@ import {
 import { listedNames } from "@/lib/named-list-select-options";
 import { withPendingValue } from "@/lib/multi-value-pending";
 import { caughtMessage } from "@/lib/api-error";
-import { CaCheckboxList, usePkiPickLists } from "./PkiPickers";
+import { usePickLists } from "@/hooks/usePickLists";
+import { CaCheckboxList } from "@/components/pki/CaCheckboxList";
+
+const PICKS = ["pki"] as const;
 
 interface RemoteAccessModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
-  capabilities: IPSecCapabilities | null;
+  capabilities: IPSecCapabilities;
   ikeGroups: string[];
   espGroups: string[];
   /** Configured remote-access pool names. */
@@ -73,13 +76,13 @@ export function RemoteAccessModal({
   const t = useTranslations("ipsec");
   const tc = useTranslations("common");
   const isEdit = !!existingConnection;
-  const ra = capabilities?.features.remote_access;
+  const ra = capabilities.features.remote_access;
   // The required PSK and user passwords load blank (blank keeps); the optional passphrase loads as the mask.
   const [draft, setDraft] = useState<RAConnectionDraft>(() => raConnectionDraft(existingConnection));
   const [pendingPrefix, setPendingPrefix] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { pki, pkiError } = usePkiPickLists(open);
+  const { lists: { pki }, error: pkiError } = usePickLists(PICKS, open);
 
   const update = (patch: Partial<RAConnectionDraft>) => setDraft((current) => ({ ...current, ...patch }));
   const updateUser = (index: number, patch: Partial<RALocalUserRow>) =>
@@ -91,7 +94,7 @@ export function RemoteAccessModal({
   // The served keywords (dhcp, radius), then every configured pool, then any stored name neither lists.
   const poolChoices = draft.pools.reduce(
     (names, name) => listedNames(names, name),
-    [...(ra?.pool_values || []), ...poolNames.filter((name) => !(ra?.pool_values || []).includes(name))],
+    [...ra.pool_values, ...poolNames.filter((name) => !ra.pool_values.includes(name))],
   );
   const togglePool = (name: string, checked: boolean) =>
     update({ pools: checked ? [...draft.pools, name] : draft.pools.filter((item) => item !== name) });
@@ -102,7 +105,7 @@ export function RemoteAccessModal({
 
   const handleSubmit = async () => {
     const saved: RAConnectionDraft = { ...draft, local_prefixes: withPendingValue(draft.local_prefixes, pendingPrefix) };
-    const issue = raConnectionProblem(existingConnection, saved, context);
+    const issue = raConnectionProblem(existingConnection, saved, capabilities.ranges, context);
     if (issue) {
       const { problem, params } = issue;
       switch (problem) {
@@ -118,11 +121,16 @@ export function RemoteAccessModal({
         case "timeoutRange": setError(tc("rangeError", { field: t("page.settings.timeout"), ...params })); break;
         case "localPortRange": setError(tc("rangeError", { field: t("modal.localPort"), ...params })); break;
         case "prefixInvalid": setError(t("modal.prefixInvalid", params)); break;
-        case "secretIsMask": setError(t("modal.secretIsMask")); break;
+        case "secretIsMask":
+        case "secretContainsMask":
+          setError(tc(problem, {
+            field: params.user ? t("raModal.passwordRow", { name: params.user })
+              : t(params.secret === "psk" ? "modal.preSharedKey" : "modal.passphrase"),
+          }));
+          break;
         case "pskRequired": setError(t("modal.pskRequired")); break;
         case "caRequired": setError(t("modal.caRequired")); break;
         case "certificateRequired": setError(t("modal.certificateRequired")); break;
-        case "passphraseIsMask": setError(t("modal.passphraseIsMask")); break;
         default: setError(t(`raModal.${problem}`, params));
       }
       return;
@@ -246,7 +254,7 @@ export function RemoteAccessModal({
                 <NamedListSelect
                   id="ra-unique"
                   value={draft.unique}
-                  names={ra?.unique_values || []}
+                  names={ra.unique_values}
                   onValueChange={(unique) => update({ unique })}
                   noneLabel={tc("default")}
                   disabled={loading}
@@ -257,23 +265,23 @@ export function RemoteAccessModal({
                 label={t("modal.replayWindow")}
                 value={draft.replay_window}
                 onChange={(replay_window) => update({ replay_window })}
-                range={IPSEC_RANGES.replayWindow}
+                range={capabilities.ranges.replay_window}
               />
               <NumberField
                 id="ra-timeout"
                 label={t("page.settings.timeout")}
                 value={draft.timeout}
                 onChange={(timeout) => update({ timeout })}
-                range={IPSEC_RANGES.raTimeout}
+                range={capabilities.ranges.ra_timeout}
               />
               <NumberField
                 id="ra-local-port"
                 label={t("modal.localPort")}
                 value={draft.local_port}
                 onChange={(local_port) => update({ local_port })}
-                range={IPSEC_RANGES.port}
+                range={capabilities.ranges.port}
               />
-              {ra?.bind && (
+              {ra.bind && (
                 <div className="space-y-2">
                   <Label htmlFor="ra-bind">{t("modal.boundInterface")}</Label>
                   <InterfaceSelect
@@ -286,13 +294,13 @@ export function RemoteAccessModal({
                   />
                 </div>
               )}
-              {ra?.childless && (
+              {ra.childless && (
                 <div className="space-y-2">
                   <Label htmlFor="ra-childless">{t("modal.childless")}</Label>
                   <NamedListSelect
                     id="ra-childless"
                     value={draft.childless}
-                    names={ra.childless_values || []}
+                    names={ra.childless_values}
                     onValueChange={(childless) => update({ childless })}
                     noneLabel={tc("default")}
                     disabled={loading}
@@ -319,7 +327,7 @@ export function RemoteAccessModal({
                   <NamedListSelect
                     id="ra-server-mode"
                     value={draft.server_mode}
-                    names={ra?.server_modes || []}
+                    names={ra.server_modes}
                     onValueChange={(server_mode) => update({ server_mode })}
                     noneLabel={tc("default")}
                     disabled={loading}
@@ -330,7 +338,7 @@ export function RemoteAccessModal({
                   <NamedListSelect
                     id="ra-client-mode"
                     value={draft.client_mode}
-                    names={ra?.client_modes || []}
+                    names={ra.client_modes}
                     onValueChange={(client_mode) => update({ client_mode })}
                     noneLabel={tc("default")}
                     disabled={loading}
@@ -357,7 +365,7 @@ export function RemoteAccessModal({
                   />
                 </div>
               </div>
-              {ra?.ppk && (
+              {ra.ppk && (
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-2">
                     <Label htmlFor="ra-ppk-id">{t("modal.ppk")}</Label>
@@ -382,10 +390,8 @@ export function RemoteAccessModal({
               {mode === IPSEC_PSK && (
                 <div className="space-y-2">
                   <Label htmlFor="ra-psk">{t("modal.preSharedKey")}</Label>
-                  <Input
+                  <SecretInput
                     id="ra-psk"
-                    type="password"
-                    autoComplete="new-password"
                     value={draft.psk}
                     onChange={(e) => update({ psk: e.target.value })}
                     placeholder={existingConnection?.auth_psk ? t("modal.leaveBlankToKeep") : undefined}
@@ -396,10 +402,12 @@ export function RemoteAccessModal({
               {raUsesX509(draft) && (
                 <>
                   <CaCheckboxList
-                    idPrefix="ra-ca"
+                    id="ra-ca"
+                    label={t("modal.caCertificate")}
                     values={draft.ca_certificates}
                     onChange={(ca_certificates) => update({ ca_certificates })}
                     pki={pki}
+                    disabled={loading}
                   />
                   <div className="space-y-2">
                     <Label htmlFor="ra-certificate">{t("modal.certificate")}</Label>
@@ -413,15 +421,13 @@ export function RemoteAccessModal({
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="ra-x509-passphrase">{t("modal.passphrase")}</Label>
-                    <Input
+                    <SecretInput
                       id="ra-x509-passphrase"
-                      type="password"
-                      autoComplete="new-password"
                       value={draft.x509_passphrase}
                       onChange={(e) => update({ x509_passphrase: e.target.value })}
                     />
                   </div>
-                  {mode === IPSEC_X509 && capabilities?.features.always_send_cert.supported && (
+                  {mode === IPSEC_X509 && capabilities.features.always_send_cert.supported && (
                     <div className="flex items-center gap-2">
                       <Checkbox
                         id="ra-always-send-cert"
@@ -441,7 +447,7 @@ export function RemoteAccessModal({
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => update({ users: [...draft.users, { username: "", password: "", disabled: false }] })}
+                    onClick={() => update({ users: [...draft.users, { username: "", password: "", disabled: false, loadedName: null }] })}
                   >
                     <Plus className="mr-1 h-3 w-3" /> {tc("addUser")}
                   </Button>
@@ -451,7 +457,7 @@ export function RemoteAccessModal({
                 ) : (
                   draft.users.map((user, i) => {
                     const rowName = user.username.trim() || t("raModal.userN", { n: i + 1 });
-                    const stored = existingConnection?.local_users.some((u) => u.username === user.username.trim());
+                    const stored = !!user.loadedName && user.loadedName === user.username.trim();
                     return (
                       <div key={i} className="flex items-center gap-2">
                         <Input
@@ -461,11 +467,9 @@ export function RemoteAccessModal({
                           onChange={(e) => updateUser(i, { username: e.target.value })}
                           placeholder={tc("username")}
                         />
-                        <Input
+                        <SecretInput
                           id={`ra-user-${i}-password`}
                           aria-label={t("raModal.passwordRow", { name: rowName })}
-                          type="password"
-                          autoComplete="new-password"
                           value={user.password}
                           onChange={(e) => updateUser(i, { password: e.target.value })}
                           placeholder={stored ? t("modal.leaveBlankToKeep") : tc("password")}

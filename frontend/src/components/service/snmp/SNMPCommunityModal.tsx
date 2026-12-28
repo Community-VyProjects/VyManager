@@ -117,7 +117,7 @@ export function SNMPCommunityModal({ open, onOpenChange, entry, existingNames, c
               names={community.authorization_values || []}
               labels={accessLabels}
               onValueChange={(authorization) => update({ authorization })}
-              noneLabel={t("general.defaultValue", {
+              noneLabel={tc("defaultPlaceholder", {
                 value: accessLabels[community.default_authorization] ?? community.default_authorization,
               })}
               disabled={saving}

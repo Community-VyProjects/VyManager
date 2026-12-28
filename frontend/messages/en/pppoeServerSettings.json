@@ -133,7 +133,6 @@
     "interfaceIdInvalid": "Interface ID {value} must be random or four colon-separated groups of digits (e.g. 1:2:3:4)",
     "peerInterfaceIdInvalid": "Peer interface ID {value} must be random, calling-sid, ipv4-addr or four colon-separated groups of digits",
     "peerSecretRequired": "Calling SID needs a peer interface ID secret",
-    "peerSecretIsMask": "Enter the actual secret, not the mask",
     "peerSecretInvalid": "The secret must be {min} to {max} printable characters without spaces"
   },
   "radiusSettings": {
@@ -171,7 +170,6 @@
     "acctTimeoutRange": "Accounting timeout must be between {min} and {max}",
     "daePortRange": "DAE port must be between {min} and {max}",
     "daeNeedsServer": "Set a DAE server before changing its port or key; clear them to delete the stored values",
-    "daeKeyIsMask": "Enter the actual DAE key, not the mask",
     "daeKeyRequired": "A DAE server needs a DAE key",
     "multiplierRange": "Multiplier must be between {min} and {max}"
   },
@@ -192,7 +190,6 @@
     "addressExists": "Server {address} already exists",
     "addressInvalid": "Server address {address} must be an IPv4 address",
     "keyRequired": "A shared key is required",
-    "keyIsMask": "Enter the actual key, not the mask",
     "keyInvalid": "The shared key must be 1 to {max} ASCII characters",
     "portRange": "Auth port must be between {min} and {max}",
     "acctPortRange": "Accounting port must be between {min} and {max}",
@@ -211,7 +208,6 @@
     "rateDownload": "Rate Limit Download",
     "rateUpload": "Rate Limit Upload",
     "userExists": "User {username} already exists",
-    "passwordIsMask": "Enter the actual password, not the mask",
     "staticIpInvalid": "Static IP {value} must be an IPv4 address",
     "rateDownloadRange": "Download rate limit must be a whole number from {min} to {max}",
     "rateUploadRange": "Upload rate limit must be a whole number from {min} to {max}",

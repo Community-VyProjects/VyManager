@@ -73,6 +73,7 @@ class RipBatchBuilder(BatchBuilder):
                     "description": "RIP update, timeout, and garbage-collection timers",
                 },
             },
+            "ranges": self.m.ranges(),
         }
 
     # ========================================================================

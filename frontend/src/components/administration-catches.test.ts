@@ -172,7 +172,7 @@ describe("the administration panels' catches", () => {
   });
 
   it("do not read the thrown message themselves", () => {
-    assert.deepEqual(lines(/\binstanceof\s+Error\b|\bthrownMessage\(|as (?:ApiError|Error)\)\.message|\bApiError\b/g), []);
+    assert.deepEqual(lines(/\binstanceof\s+Error\b|as (?:ApiError|Error)\)\.message|\bApiError\b/g), []);
   });
 
   it("read every failure through answeredMessage or answeredRun", () => {

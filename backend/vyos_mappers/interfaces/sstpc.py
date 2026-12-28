@@ -13,6 +13,13 @@ from ..base import BaseFeatureMapper
 # The lab tag regex for `interfaces sstpc <name>` (same on 1.4 and 1.5).
 SSTPC_NAME_PATTERN = r"sstpc[0-9]+"
 
+# Numeric bounds from the lab validators.
+RANGES: Dict[str, Dict[str, int]] = {
+    "port": {"min": 1, "max": 65535},
+    "default_route_distance": {"min": 1, "max": 255},
+    "mtu": {"min": 68, "max": 1500},
+}
+
 
 class SstpcInterfaceMapper(BaseFeatureMapper):
     """SSTPC interface mapper with all SSTP client interface operations."""
@@ -27,6 +34,9 @@ class SstpcInterfaceMapper(BaseFeatureMapper):
 
     def _base(self, interface: str) -> List[str]:
         return ["interfaces", self.interface_type, interface]
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     # ========================================================================
     # Basic Interface

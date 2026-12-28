@@ -2,10 +2,16 @@ import type { RpkiBatchOperation, RpkiCacheServer, RpkiCapabilities, RpkiConfig 
 import { isIPv4Address } from "../validators/ipv4-address";
 import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { canonicalAddress, isIPAddressOrFqdn } from "../validators/ip-address";
+import { leaf, requiredLeaf, text, wholeLeaf } from "../save-ops";
+import { isAsciiText } from "../validators/config-value";
+
+/** Lab `ssh username`: `[[:ascii:]]{1,128}`. */
+const SSH_USERNAME_MAX = 128;
 
 // ============================================================================
 // Form fields. Every value the save check and the emit read goes through
-// rpkiText, so a padded value is checked and sent the same way.
+// `text` (a number through wholeText, which drops leading zeros), so a padded
+// value is checked and sent the same way.
 // ============================================================================
 
 export type RpkiRangeKey = "expire_interval" | "polling_period" | "retry_interval" | "port" | "preference";
@@ -40,40 +46,35 @@ export type RpkiProblem =
   | { key: "numberInvalid"; field: RpkiRangeKey }
   | { key: "range"; field: RpkiRangeKey; min: number; max: number };
 
-/** A value as the check and the emit read it: trimmed, "" when unset. */
-export function rpkiText(value: string | number | null | undefined): string {
-  return value === null || value === undefined ? "" : String(value).trim();
-}
-
 export function rpkiCacheFields(server: RpkiCacheServer | null | undefined): RpkiCacheFields {
   return {
-    address: rpkiText(server?.address),
-    port: rpkiText(server?.port),
-    preference: rpkiText(server?.preference),
-    sourceAddress: rpkiText(server?.source_address),
+    address: text(server?.address),
+    port: text(server?.port),
+    preference: text(server?.preference),
+    sourceAddress: text(server?.source_address),
     sshEnabled: server?.ssh != null,
-    sshKey: rpkiText(server?.ssh?.key),
-    sshUsername: rpkiText(server?.ssh?.username),
+    sshKey: text(server?.ssh?.key),
+    sshUsername: text(server?.ssh?.username),
   };
 }
 
 function normalizeCache(fields: RpkiCacheFields): RpkiCacheFields {
   return {
-    address: rpkiText(fields.address),
-    port: rpkiText(fields.port),
-    preference: rpkiText(fields.preference),
-    sourceAddress: rpkiText(fields.sourceAddress),
+    address: text(fields.address),
+    port: wholeText(fields.port),
+    preference: wholeText(fields.preference),
+    sourceAddress: text(fields.sourceAddress),
     sshEnabled: fields.sshEnabled,
-    sshKey: rpkiText(fields.sshKey),
-    sshUsername: rpkiText(fields.sshUsername),
+    sshKey: text(fields.sshKey),
+    sshUsername: text(fields.sshUsername),
   };
 }
 
 export function rpkiTimerFields(config: RpkiConfig | null | undefined): RpkiTimerFields {
   return {
-    expire_interval: rpkiText(config?.expire_interval),
-    polling_period: rpkiText(config?.polling_period),
-    retry_interval: rpkiText(config?.retry_interval),
+    expire_interval: text(config?.expire_interval),
+    polling_period: text(config?.polling_period),
+    retry_interval: text(config?.retry_interval),
   };
 }
 
@@ -121,21 +122,21 @@ export function rpkiCacheProblem(
   const preference = rangeProblem(caps, "preference", cache.preference);
   if (preference) return preference;
   const self = original?.address ?? cache.address;
-  const taken = servers.find((s) => s.address !== self && s.preference != null && wholeText(s.preference) === wholeText(cache.preference));
+  const taken = servers.find((s) => s.address !== self && s.preference != null && wholeText(s.preference) === cache.preference);
   if (taken) return { key: "preferenceTaken", name: taken.address };
   if (caps?.features.cache_source_address.supported && cache.sourceAddress && !isIPv4Address(cache.sourceAddress)) {
     return { key: "sourceAddressInvalid" };
   }
   if (cache.sshEnabled) {
     if (!cache.sshKey || !cache.sshUsername) return { key: "sshIncomplete" };
-    if (!/^[\x00-\x7f]{1,128}$/.test(cache.sshUsername)) return { key: "usernameInvalid" };
+    if (!isAsciiText(cache.sshUsername, SSH_USERNAME_MAX)) return { key: "usernameInvalid" };
   }
   return null;
 }
 
 export function rpkiTimerProblem(fields: RpkiTimerFields, caps: Caps): RpkiProblem | null {
   for (const key of RPKI_TIMER_KEYS) {
-    const problem = rangeProblem(caps, key, rpkiText(fields[key]));
+    const problem = rangeProblem(caps, key, wholeText(fields[key]));
     if (problem) return problem;
   }
   return null;
@@ -144,24 +145,6 @@ export function rpkiTimerProblem(fields: RpkiTimerFields, caps: Caps): RpkiProbl
 // ============================================================================
 // Emit
 // ============================================================================
-
-/** Optional value leaf: a set replaces it, a cleared field deletes it. */
-function leaf(
-  ops: RpkiBatchOperation[],
-  op: string,
-  name: string | null,
-  before: string,
-  after: string,
-): void {
-  if (after === before) return;
-  if (after) ops.push({ op: `set_${op}`, value: name === null ? after : `${name},${after}` });
-  else ops.push(name === null ? { op: `delete_${op}` } : { op: `delete_${op}`, value: name });
-}
-
-/** Leaf the lab requires on its parent: only replaced by a set; it goes with the parent delete. */
-function requiredLeaf(ops: RpkiBatchOperation[], op: string, name: string, before: string, after: string): void {
-  if (after && after !== before) ops.push({ op: `set_${op}`, value: `${name},${after}` });
-}
 
 /**
  * Ops that turn the loaded cache (null on create) into the edited one, in
@@ -178,16 +161,17 @@ export function rpkiCacheOps(
   const name = original ? before.address : cache.address;
   const ops: RpkiBatchOperation[] = [];
   if (!original) ops.push({ op: "set_cache", value: name });
-  requiredLeaf(ops, "cache_port", name, before.port, cache.port);
-  requiredLeaf(ops, "cache_preference", name, before.preference, cache.preference);
+  requiredLeaf(ops, "set_cache_port", before.port, cache.port, name);
+  requiredLeaf(ops, "set_cache_preference", before.preference, cache.preference, name);
   if (caps?.features.cache_source_address.supported) {
-    leaf(ops, "cache_source_address", name, before.sourceAddress, cache.sourceAddress);
+    leaf(ops, "set_cache_source_address", "delete_cache_source_address",
+      before.sourceAddress, cache.sourceAddress, name);
   }
   if (!cache.sshEnabled) {
     if (before.sshEnabled) ops.push({ op: "delete_cache_ssh", value: name });
   } else {
-    requiredLeaf(ops, "cache_ssh_key", name, before.sshKey, cache.sshKey);
-    requiredLeaf(ops, "cache_ssh_username", name, before.sshUsername, cache.sshUsername);
+    requiredLeaf(ops, "set_cache_ssh_key", before.sshKey, cache.sshKey, name);
+    requiredLeaf(ops, "set_cache_ssh_username", before.sshUsername, cache.sshUsername, name);
   }
   return ops;
 }
@@ -196,7 +180,7 @@ export function rpkiTimerOps(config: RpkiConfig, fields: RpkiTimerFields): RpkiB
   const before = rpkiTimerFields(config);
   const ops: RpkiBatchOperation[] = [];
   for (const key of RPKI_TIMER_KEYS) {
-    leaf(ops, key, null, before[key], rpkiText(fields[key]));
+    wholeLeaf(ops, `set_${key}`, `delete_${key}`, before[key], fields[key]);
   }
   return ops;
 }

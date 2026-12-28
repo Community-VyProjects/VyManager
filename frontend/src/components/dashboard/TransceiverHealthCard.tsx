@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Card,
@@ -12,16 +12,19 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
   X,
-  RefreshCw,
-  Loader2,
   AlertTriangle,
   CheckCircle2,
   CircleAlert,
   Gauge,
 } from "lucide-react";
 import { CardSizeMenu } from "@/components/dashboard/CardSizeMenu";
+import { CardLiveButton } from "@/components/dashboard/CardLiveButton";
+import { CardStreamError } from "@/components/dashboard/CardStreamError";
+import { CardWaiting } from "@/components/dashboard/CardWaiting";
 import { useDashboardData } from "@/contexts/DashboardDataContext";
-import type { TransceiverHealthData, TransceiverPortData } from "@/hooks/useDashboardSSE";
+import { useChannelError } from "@/hooks/useChannelError";
+import { useStreamSnapshot } from "@/hooks/useStreamSnapshot";
+import type { TransceiverPortData } from "@/hooks/useDashboardSSE";
 import { dashboardOpticSeverity } from "@/lib/optic-status";
 
 interface TransceiverHealthCardProps {
@@ -39,6 +42,7 @@ function transceiverSeverity(port: TransceiverPortData): "ok" | "warning" | "cri
 
 function SeverityBadge({ port }: { port: TransceiverPortData }) {
   const t = useTranslations("dashboard");
+  const tc = useTranslations("common");
   const severity = transceiverSeverity(port);
 
   if (severity === "critical") {
@@ -62,7 +66,7 @@ function SeverityBadge({ port }: { port: TransceiverPortData }) {
   if (severity === "error") {
     return (
       <Badge variant="outline" className="shrink-0">
-        {t("severity.error")}
+        {tc("error")}
       </Badge>
     );
   }
@@ -93,18 +97,14 @@ export function TransceiverHealthCard({
 }: TransceiverHealthCardProps) {
   const t = useTranslations("dashboard");
   const [autoRefresh, setAutoRefresh] = useState(true);
-  const { status: sseStatus, data: sseData } = useDashboardData();
-  // Snapshot the stream so "Paused" freezes the displayed readings.
-  const [snapshot, setSnapshot] = useState<TransceiverHealthData | null>(null);
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- freeze the last SSE snapshot for the paused view
-    if (autoRefresh && sseData.transceiverHealth) setSnapshot(sseData.transceiverHealth);
-  }, [autoRefresh, sseData.transceiverHealth]);
+  const { data: sseData } = useDashboardData();
+  const streamError = useChannelError("transceiver-health");
+  const snapshot = useStreamSnapshot(sseData.transceiverHealth, autoRefresh);
 
   // The backend sweeps only physical Ethernet ports; VLAN sub-interfaces have
   // no transceiver of their own and never appear on this channel.
   const ports = snapshot?.interfaces ?? [];
-  const isLoading = snapshot === null && autoRefresh;
+  const isLoading = snapshot === null;
 
   const overallSeverity = ports.some((port) => transceiverSeverity(port) === "critical")
     ? "critical"
@@ -126,14 +126,7 @@ export function TransceiverHealthCard({
           <CardTitle className="text-lg font-medium">{t("transceiver.title")}</CardTitle>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          <Button
-            variant={autoRefresh ? "default" : "outline"}
-            size="sm"
-            onClick={() => setAutoRefresh((v) => !v)}
-            title={autoRefresh ? t("stream.liveVia", { status: sseStatus }) : t("stream.paused")}
-          >
-            <RefreshCw className={`h-4 w-4 ${autoRefresh && sseStatus === "connected" ? "animate-spin" : ""}`} />
-          </Button>
+          <CardLiveButton live={autoRefresh} onLiveChange={setAutoRefresh} showLabel={false} />
           {onSpanChange && (
             <CardSizeMenu
               span={span}
@@ -143,19 +136,18 @@ export function TransceiverHealthCard({
             />
           )}
           {onRemove && (
-            <Button variant="ghost" size="sm" onClick={onRemove}>
+            <Button variant="ghost" size="sm" onClick={onRemove} title={t("removeCard")}>
               <X className="h-4 w-4" />
             </Button>
           )}
         </div>
       </CardHeader>
 
+      <CardStreamError message={streamError} />
+
       <CardContent className="space-y-4 overflow-y-auto flex-1 min-h-0">
         {isLoading ? (
-          <div className="flex items-center gap-2 py-8 text-muted-foreground">
-            <Loader2 className="animate-spin" />
-            {t("transceiver.reading")}
-          </div>
+          <CardWaiting live={autoRefresh} error={streamError} />
         ) : ports.length === 0 ? (
           <p className="py-8 text-sm text-muted-foreground">
             {t("transceiver.noDiagnostics")}

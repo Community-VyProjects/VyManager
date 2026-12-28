@@ -1,14 +1,19 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { X, Network, RefreshCw, Clock } from "lucide-react";
+import { X, Network, Clock } from "lucide-react";
 import { CardSizeMenu } from "@/components/dashboard/CardSizeMenu";
-import { VrrpStatusData, VrrpGroupData } from "@/hooks/useDashboardSSE";
+import { CardLiveButton } from "@/components/dashboard/CardLiveButton";
+import { CardStreamError } from "@/components/dashboard/CardStreamError";
+import { CardWaiting } from "@/components/dashboard/CardWaiting";
+import { VrrpGroupData } from "@/hooks/useDashboardSSE";
 import { useDashboardData } from "@/contexts/DashboardDataContext";
+import { useChannelError } from "@/hooks/useChannelError";
+import { useStreamSnapshot } from "@/hooks/useStreamSnapshot";
 
 interface VrrpStatusCardProps {
   onRemove?: () => void;
@@ -72,13 +77,9 @@ function GroupRow({ group }: { group: VrrpGroupData }) {
 export function VrrpStatusCard({ onRemove, span = 1, onSpanChange, height, onHeightChange }: VrrpStatusCardProps) {
   const t = useTranslations("dashboard");
   const [autoRefresh, setAutoRefresh] = useState(true);
-  const { status: sseStatus, data: sseData } = useDashboardData();
-  // Snapshot the stream so "Paused" freezes the displayed status.
-  const [snapshot, setSnapshot] = useState<VrrpStatusData | null>(null);
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- freeze the last SSE snapshot for the paused view
-    if (autoRefresh && sseData.vrrpStatus) setSnapshot(sseData.vrrpStatus);
-  }, [autoRefresh, sseData.vrrpStatus]);
+  const { data: sseData } = useDashboardData();
+  const streamError = useChannelError("vrrp-status");
+  const snapshot = useStreamSnapshot(sseData.vrrpStatus, autoRefresh);
 
   const status = snapshot;
   const loading = status === null;
@@ -92,15 +93,7 @@ export function VrrpStatusCard({ onRemove, span = 1, onSpanChange, height, onHei
           <CardTitle className="text-lg font-medium">{t("vrrp.title")}</CardTitle>
         </div>
         <div className="flex items-center gap-1.5">
-          <Button
-            variant={autoRefresh ? "default" : "outline"}
-            size="sm"
-            onClick={() => setAutoRefresh((v) => !v)}
-            title={autoRefresh ? t("stream.liveVia", { status: sseStatus }) : t("stream.paused")}
-          >
-            <RefreshCw className={`h-4 w-4 mr-1 ${autoRefresh && sseStatus === "connected" ? "animate-spin" : ""}`} />
-            {autoRefresh ? t("stream.live") : t("stream.paused")}
-          </Button>
+          <CardLiveButton live={autoRefresh} onLiveChange={setAutoRefresh} />
           {onSpanChange && (
             <CardSizeMenu
               span={span}
@@ -110,16 +103,18 @@ export function VrrpStatusCard({ onRemove, span = 1, onSpanChange, height, onHei
             />
           )}
           {onRemove && (
-            <Button variant="ghost" size="sm" onClick={onRemove}>
+            <Button variant="ghost" size="sm" onClick={onRemove} title={t("removeCard")}>
               <X className="h-4 w-4" />
             </Button>
           )}
         </div>
       </CardHeader>
 
+      <CardStreamError message={streamError} />
+
       <CardContent className="flex flex-col flex-1 min-h-0 p-0">
         {loading ? (
-          <div className="px-4 py-6 text-center text-muted-foreground text-sm">{t("stream.loading")}</div>
+          <CardWaiting live={autoRefresh} error={streamError} />
         ) : groups.length === 0 ? (
           <div className="flex flex-1 items-center justify-center px-6 text-center text-sm text-muted-foreground">
             {t("vrrp.noGroups")}

@@ -306,8 +306,8 @@ async def isis_batch_configure(http_request: Request, body: IsisBatchRequest):
         service = get_session_vyos_service(http_request)
         builder = IsisBatchBuilder(version=service.get_version())
 
-        # ValueError is a leaf the device version lacks. It does not wrap
-        # execute_batch: an empty batch stays a 500.
+        # ValueError is a value or leaf the device does not support. It does
+        # not wrap execute_batch: an empty batch stays a 500.
         try:
             for operation in body.operations:
                 call_comma_batch_op(builder, operation.op, operation.value)

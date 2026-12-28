@@ -32,13 +32,32 @@ Leaves under ``protocols openfabric``:
 
 from __future__ import annotations
 
-from typing import List
+from typing import Dict, List
 
-from vyos_builders.value_checks import interface_name, secret
+from vyos_builders.value_checks import interface_name, padded_number, secret
 
-from ..openfabric import OpenfabricMapper, domain_name, net, ranged_number
+from ..openfabric import OpenfabricMapper, domain_name, net
 
 BASE = ["protocols", "openfabric"]
+
+# Lab `numeric --range` validators, keyed by the response field name.
+RANGES_V1_5: Dict[str, Dict[str, int]] = {
+    "fabric_tier": {"min": 0, "max": 14},
+    "lsp_gen_interval": {"min": 1, "max": 120},
+    "lsp_refresh_interval": {"min": 1, "max": 65235},
+    "max_lsp_lifetime": {"min": 360, "max": 65535},
+    "spf_interval": {"min": 1, "max": 120},
+    "csnp_interval": {"min": 1, "max": 600},
+    "hello_interval": {"min": 1, "max": 600},
+    "hello_multiplier": {"min": 2, "max": 100},
+    "psnp_interval": {"min": 0, "max": 120},
+    "metric": {"min": 0, "max": 16777215},
+}
+
+
+def ranged_number(value: str, key: str) -> str:
+    """A lab `numeric --range` leaf, named as the CLI spells it."""
+    return padded_number(key.replace("_", "-"), value, RANGES_V1_5[key])
 
 
 def _domain(domain: str) -> List[str]:
@@ -51,6 +70,9 @@ def _interface(domain: str, iface: str) -> List[str]:
 
 class OpenfabricMapperV1_5(OpenfabricMapper):
     """OpenFabric mapper for VyOS 1.5."""
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {**super().ranges(), **{key: dict(bounds) for key, bounds in RANGES_V1_5.items()}}
 
     # ── Root ──────────────────────────────────────────────────────────────
     def get_openfabric_path(self) -> List[str]:

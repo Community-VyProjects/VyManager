@@ -20,9 +20,8 @@ import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import { RouteMapRuleFields } from "./RouteMapRuleFields";
 import {
-  PICKED_NAME_LABEL,
   problemTab,
-  ruleProblemArgs,
+  ruleIssueParams,
   startingRuleForm,
   type RouteMapPickers,
   type RouteMapRuleTab,
@@ -67,16 +66,17 @@ export function RouteMapRuleModal({
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     const saved = withDrafts(form, drafts);
-    const problem = routeMapRuleProblem(
+    const issue = routeMapRuleProblem(
       existing ?? null,
       saved,
       capabilities,
       routeMap.rules.map((r) => r.rule_number),
     );
-    if (problem) {
-      const args = ruleProblemArgs(problem, problem.field ? t(PICKED_NAME_LABEL[problem.field]) : "");
-      setError(isDescriptionProblem(problem.key) ? tm(`mapErrors.${problem.key}`, args) : t(`errors.${problem.key}`, args));
-      setTab(problemTab(problem));
+    if (issue) {
+      const { problem: key } = issue;
+      const params = ruleIssueParams(issue, (label) => t(label));
+      setError(isDescriptionProblem(key) ? tm(`mapErrors.${key}`, params) : t(`errors.${key}`, params));
+      setTab(problemTab(issue));
       return;
     }
     // The write target is the stored rule number on edit, never the form.

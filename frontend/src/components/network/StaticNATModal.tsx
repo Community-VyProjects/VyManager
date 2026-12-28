@@ -18,10 +18,9 @@ import { InterfaceSelect } from "@/components/ui/interface-select";
 import { Textarea } from "@/components/ui/textarea";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { natService } from "@/lib/api/nat";
-import type { StaticNATRule } from "@/lib/api/nat";
+import type { NATRanges, StaticNATRule } from "@/lib/api/nat";
 import {
   NAT_FIRST_RULE,
-  NAT_RANGES,
   staticRuleFields,
   staticRuleProblem,
   type StaticRuleFields,
@@ -34,11 +33,13 @@ interface StaticNATModalProps {
   existing?: StaticNATRule | null;
   /** The number a new rule gets; null when none is free. */
   ruleNumber: number | null;
+  /** Numeric bounds, from capabilities. */
+  ranges: NATRanges;
   onSuccess: () => void;
 }
 
 /** Create (no `existing`) or edit a static NAT rule; every leaf is set, changed or cleared in one batch. */
-export function StaticNATModal({ open, onOpenChange, existing, ruleNumber, onSuccess }: StaticNATModalProps) {
+export function StaticNATModal({ open, onOpenChange, existing, ruleNumber, ranges, onSuccess }: StaticNATModalProps) {
   const t = useTranslations("nat");
   const tc = useTranslations("common");
   const isEdit = !!existing;
@@ -54,7 +55,7 @@ export function StaticNATModal({ open, onOpenChange, existing, ruleNumber, onSuc
     event.preventDefault();
     const target = original ? original.rule_number : ruleNumber;
     if (target === null) {
-      setError(t("problems.ruleNumbersExhausted", { min: NAT_FIRST_RULE, max: NAT_RANGES.rule.max }));
+      setError(t("problems.ruleNumbersExhausted", { min: NAT_FIRST_RULE, max: ranges.rule_number.max }));
       return;
     }
     const issue = staticRuleProblem(original, fields);
@@ -96,8 +97,6 @@ export function StaticNATModal({ open, onOpenChange, existing, ruleNumber, onSuc
         <form noValidate onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 gap-4">
           <div className="flex-1 min-h-0 overflow-y-auto pr-4">
             <fieldset disabled={saving} className="space-y-4">
-              <FormErrorLine message={error} />
-
               <div className="flex items-center gap-2 bg-muted/30 border border-muted rounded-md px-3 py-2">
                 <span className="text-xs text-muted-foreground">
                   {isEdit ? t("form.ruleNumber") : t("form.ruleNumberAuto")}
@@ -162,6 +161,7 @@ export function StaticNATModal({ open, onOpenChange, existing, ruleNumber, onSuc
             </fieldset>
           </div>
 
+          <FormErrorLine message={error} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
               {tc("cancel")}

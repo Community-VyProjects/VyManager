@@ -75,7 +75,8 @@ import {
   validEngineId,
   validToken,
 } from "./log-flow-form";
-import { firstRangeProblem, type NumberRange } from "@/lib/validators/number-range";
+import { firstRangeIssue, rangeIssue } from "@/lib/save-issue";
+import type { NumberRange } from "@/lib/validators/number-range";
 
 interface Props {
   config: SystemConfig;
@@ -168,9 +169,9 @@ function CollectorModal({
       setError(blocked);
       return;
     }
-    const bad = firstRangeProblem({ port: draft.port }, { port: portRange });
+    const bad = rangeIssue("rangeError", draft.port, portRange);
     if (bad) {
-      setError(tc("rangeError", { field: tc("port"), ...bad.range }));
+      setError(tc("rangeError", { field: tc("port"), ...bad.params }));
       return;
     }
     if (sourceAddressField && !validToken(draft.sourceAddress)) {
@@ -207,7 +208,6 @@ function CollectorModal({
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
         <div className="space-y-4 py-2">
-          <FormErrorLine message={error} />
           {create && (
             <div className="space-y-1">
               <Label htmlFor="collector-flow-interfaces" className="text-xs">{t("flow.interfaces")}</Label>
@@ -264,6 +264,7 @@ function CollectorModal({
             </div>
           )}
         </div>
+        <FormErrorLine message={error} />
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>{tc("cancel")}</Button>
           <Button onClick={submit} disabled={saving}>{saving ? tc("saving") : tc("save")}</Button>
@@ -339,7 +340,7 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
       if (netflowNodes.sourceAddress && !validToken(draft.sourceAddress)) {
         return tc("noSpacesOrCommas", { field: tc("sourceAddress") });
       }
-      const bad = firstRangeProblem(
+      const bad = firstRangeIssue(
         {
           maxFlows: draft.maxFlows,
           samplingRate: draft.samplingRate,
@@ -360,7 +361,7 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
         activeTimeout: t("flow.activeTimeout"),
         inactiveTimeout: t("flow.inactiveTimeout"),
       };
-      return tc("rangeError", { field: labels[bad.field], ...bad.range });
+      return tc("rangeError", { field: labels[bad.field], ...bad.params });
     },
     savedToast: t("flow.netflowSaved"),
     onRefresh,
@@ -378,8 +379,8 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
       const problem = faSflowProblem(draft, faSflowServers.length);
       if (problem) return t(`flow.${problem}`);
       if (!validToken(draft.agentAddress)) return tc("noSpacesOrCommas", { field: t("flow.agentAddress") });
-      const bad = firstRangeProblem({ samplingRate: draft.samplingRate }, { samplingRate: faSflowRateRange });
-      return bad ? tc("rangeError", { field: t("flow.samplingRate"), ...bad.range }) : null;
+      const bad = rangeIssue("rangeError", draft.samplingRate, faSflowRateRange);
+      return bad ? tc("rangeError", { field: t("flow.samplingRate"), ...bad.params }) : null;
     },
     savedToast: t("flow.faSflowSaved"),
     onRefresh,
@@ -396,7 +397,7 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
       const problem = sflowProblem(draft, sflowServers.length);
       if (problem) return t(`flow.${problem}`);
       if (!validToken(draft.agentAddress)) return tc("noSpacesOrCommas", { field: t("flow.agentAddress") });
-      const bad = firstRangeProblem(
+      const bad = firstRangeIssue(
         { dropMonitorLimit: draft.dropMonitorLimit, polling: draft.polling, samplingRate: draft.samplingRate },
         {
           dropMonitorLimit: ranges.sflow_drop_monitor_limit,
@@ -410,7 +411,7 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
         polling: t("flow.polling"),
         samplingRate: t("flow.samplingRate"),
       };
-      return tc("rangeError", { field: labels[bad.field], ...bad.range });
+      return tc("rangeError", { field: labels[bad.field], ...bad.params });
     },
     savedToast: t("flow.sflowSaved"),
     onRefresh,
