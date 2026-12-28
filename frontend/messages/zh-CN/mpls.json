@@ -119,7 +119,6 @@
     "peerAddress": "对等体地址",
     "sessionHoldtime": "会话保持时间",
     "ttlSecurity": "TTL 安全",
-    "password": "密码",
     "passwordSet": "已设置"
   },
   "filters": {

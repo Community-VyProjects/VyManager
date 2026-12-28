@@ -162,7 +162,7 @@ export function DHCPRelayModal({ open, onOpenChange, config, capabilities, onSuc
               value={draft.hopCount}
               onChange={(hopCount) => update({ hopCount })}
               range={hopCount.range}
-              placeholder={t("modal.defaultValue", { value: String(hopCount.default) })}
+              placeholder={tc("defaultPlaceholder", { value: String(hopCount.default) })}
               mono
             />
 
@@ -172,7 +172,7 @@ export function DHCPRelayModal({ open, onOpenChange, config, capabilities, onSuc
               value={draft.maxSize}
               onChange={(maxSize) => update({ maxSize })}
               range={maxSize.range}
-              placeholder={t("modal.defaultValue", { value: String(maxSize.default) })}
+              placeholder={tc("defaultPlaceholder", { value: String(maxSize.default) })}
               mono
             />
 
@@ -183,7 +183,7 @@ export function DHCPRelayModal({ open, onOpenChange, config, capabilities, onSuc
                 value={draft.relayAgentsPackets}
                 names={policy.options || []}
                 onValueChange={(relayAgentsPackets) => update({ relayAgentsPackets })}
-                noneLabel={t("modal.defaultValue", { value: policy.default })}
+                noneLabel={tc("defaultPlaceholder", { value: policy.default })}
                 disabled={saving}
               />
             </div>

@@ -19,7 +19,6 @@
     "emerg": "紧急",
     "alert": "警报",
     "crit": "严重",
-    "err": "错误",
     "warn": "警告",
     "notice": "通知",
     "info": "信息",

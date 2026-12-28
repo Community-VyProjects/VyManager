@@ -6,7 +6,6 @@
     "service": "SSH Service",
     "connection": "Connection",
     "ports": "Ports",
-    "defaultValue": "Default ({value})",
     "listenAddresses": "Listen Addresses",
     "allAddresses": "All addresses",
     "vrfs": "VRFs",

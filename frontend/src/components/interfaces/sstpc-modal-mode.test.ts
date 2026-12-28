@@ -48,7 +48,7 @@ describe("sstpcWriteKind", () => {
 describe("SSTPC password", () => {
   it("refuses a typed mask on create and on edit, through the shared checks", () => {
     const modal = readFileSync(new URL("./SstpcModal.tsx", import.meta.url), "utf8");
-    assert.match(modal, /const mask = secretMaskProblem\(null, password\);\n\s*return mask && tc\(mask, \{ field: t\("auth\.password"\) \}\);\n\s*\};\n\n\s*const validateCreate/);
+    assert.match(modal, /const mask = secretMaskProblem\(null, password\);\n\s*return mask && tc\(mask, \{ field: tc\("password"\) \}\);\n\s*\};\n\n\s*const validateCreate/);
     assert.match(modal, /return validateShared\(\);/);
     assert.match(modal, /const validationError = validateShared\(\);/);
   });

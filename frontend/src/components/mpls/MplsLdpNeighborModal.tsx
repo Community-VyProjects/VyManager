@@ -76,7 +76,7 @@ export function MplsLdpNeighborModal({ open, onOpenChange, entry, existingAddres
   };
 
   const problemText = problem && (isSecretMaskProblem(problem.key)
-    ? tc(problem.key, { field: t("neighbors.password") })
+    ? tc(problem.key, { field: tc("password") })
     : t(`problems.${problem.key}`, problem.values));
 
   return (
@@ -104,7 +104,7 @@ export function MplsLdpNeighborModal({ open, onOpenChange, entry, existingAddres
           )}
 
           <div className="space-y-1.5">
-            <Label htmlFor="ldp-neighbor-pw">{t("neighbors.password")}</Label>
+            <Label htmlFor="ldp-neighbor-pw">{tc("password")}</Label>
             <SecretInput
               id="ldp-neighbor-pw"
               value={draft.password}

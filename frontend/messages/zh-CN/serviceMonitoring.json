@@ -13,10 +13,7 @@
   },
   "common": {
     "active": "已启用",
-    "notConfigured": "未配置",
     "configure": "配置",
-    "port": "端口",
-    "remove": "移除",
     "listenAddresses": "监听地址",
     "editTitle": "编辑 {name}",
     "configureTitle": "配置 {name}",
@@ -134,8 +131,6 @@
     "removeTelegrafDescription": "这将删除整个 Telegraf 配置，包括所有输出插件。此操作无法撤销。",
     "configureOutput": "配置 {name} 输出",
     "token": "令牌",
-    "username": "用户名",
-    "password": "密码",
     "azure": {
       "endpointUrl": "端点 URL",
       "endpointPlaceholder": "例如 https://cluster.region.kusto.windows.net",

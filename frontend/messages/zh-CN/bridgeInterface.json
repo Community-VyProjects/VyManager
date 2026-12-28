@@ -1,6 +1,5 @@
 {
   "form": {
-    "defaultValue": "默认 ({value})",
     "stp": "生成树",
     "priority": "网桥优先级",
     "forwardingDelay": "转发延迟",

@@ -1611,7 +1611,7 @@ describe("the wireless screen's sources", () => {
       ["common", "port", ""],
       ["common", "sourceAddress", ""],
       ["common", "username", ""],
-      ["pppoe", "modal.defaultPlaceholder", "{value"],
+      ["common", "defaultPlaceholder", "{value"],
       ["pppoe", "modal.errors.usernameNotAscii", ""],
       ["pppoe", "modal.errors.usernameTooLong", "{max"],
       ["ethernet", "modal.passphrase", ""],

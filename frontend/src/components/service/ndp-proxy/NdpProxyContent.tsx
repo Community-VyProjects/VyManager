@@ -151,7 +151,7 @@ export function NdpProxyContent() {
   const msValue = (value: number | null, fallback: number) =>
     value !== null
       ? t("content.msValue", { value })
-      : t("content.defaultValue", { value: t("content.msValue", { value: fallback }) });
+      : tc("defaultPlaceholder", { value: t("content.msValue", { value: fallback }) });
 
   // A refresh that no longer shows the subject the confirm was opened for closes it.
   const subjectPresent =

@@ -65,12 +65,12 @@ export function TelegrafLokiModal({ open, onOpenChange, original, caps, onSucces
     }
     const mask = secretMaskProblem(null, secret);
     if (mask) {
-      setError(tc(mask, { field: t("telegraf.password") }));
+      setError(tc(mask, { field: tc("password") }));
       return;
     }
     const bad = firstRangeProblem({ port }, { port: PORT_RANGE });
     if (bad) {
-      setError(t("common.fieldRange", { field: t("common.port"), min: bad.range.min, max: bad.range.max }));
+      setError(t("common.fieldRange", { field: tc("port"), min: bad.range.min, max: bad.range.max }));
       return;
     }
     setSubmitting(true);
@@ -112,7 +112,7 @@ export function TelegrafLokiModal({ open, onOpenChange, original, caps, onSucces
           </div>
           <NumberField
             id="loki-port"
-            label={t("common.port")}
+            label={tc("port")}
             value={port}
             onChange={setPort}
             range={PORT_RANGE}
@@ -128,7 +128,7 @@ export function TelegrafLokiModal({ open, onOpenChange, original, caps, onSucces
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="loki-username">{t("telegraf.username")}</Label>
+            <Label htmlFor="loki-username">{tc("username")}</Label>
             <Input
               id="loki-username"
               value={username}
@@ -136,7 +136,7 @@ export function TelegrafLokiModal({ open, onOpenChange, original, caps, onSucces
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="loki-password">{t("telegraf.password")}</Label>
+            <Label htmlFor="loki-password">{tc("password")}</Label>
             <SecretInput
               id="loki-password"
               placeholder={passwordStored ? t("common.secretKeep") : undefined}

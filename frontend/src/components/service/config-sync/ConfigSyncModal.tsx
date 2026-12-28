@@ -183,7 +183,7 @@ export function ConfigSyncModal({ open, onOpenChange, config, capabilities, rang
                   value={draft.port}
                   onChange={(port) => update({ port })}
                   range={ranges.port}
-                  placeholder={t("modal.defaultValue", {
+                  placeholder={tc("defaultPlaceholder", {
                     value: String(capabilities.features.secondary.port.default),
                   })}
                   className="space-y-1.5"
@@ -196,7 +196,7 @@ export function ConfigSyncModal({ open, onOpenChange, config, capabilities, rang
                   value={draft.timeout}
                   onChange={(timeout) => update({ timeout })}
                   range={ranges.timeout}
-                  placeholder={t("modal.defaultValue", {
+                  placeholder={tc("defaultPlaceholder", {
                     value: String(capabilities.features.secondary.timeout.default),
                   })}
                   className="space-y-1.5"

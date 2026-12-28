@@ -55,7 +55,7 @@ export function IsisTimersCard({
   const ldpSync = isisLdpSyncSupported(capabilities?.features);
   const defaults = capabilities?.lsp_timer_defaults;
   const defaultText = (value: number | undefined) =>
-    value === undefined ? tc("default") : t("fields.defaultValue", { value: String(value) });
+    value === undefined ? tc("default") : tc("defaultPlaceholder", { value: String(value) });
 
   type TimerKey = "lsp_mtu" | "lsp_gen_interval" | "lsp_refresh_interval" | "max_lsp_lifetime" | "spf_interval";
   const fields: { key: TimerKey; label: string; range: NumberRange; placeholder: string }[] = [

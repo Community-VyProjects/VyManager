@@ -53,7 +53,6 @@
     "createDescription": "设置 DHCP 中继代理，将客户端请求转发到集中式服务器。",
     "disableService": "禁用 DHCP 中继服务",
     "examplePlaceholder": "例如 {example}",
-    "defaultValue": "{value}（默认）",
     "saveConfiguration": "保存配置",
     "selectInterface": "选择要添加的接口"
   }

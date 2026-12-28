@@ -145,7 +145,7 @@ export function DHCPFailoverModal({
             />
           </div>
           <div className="space-y-1">
-            <Label htmlFor="failover-source-address">{t("failover.sourceAddress")}</Label>
+            <Label htmlFor="failover-source-address">{tc("sourceAddress")}</Label>
             <Input
               id="failover-source-address"
               className="font-mono"

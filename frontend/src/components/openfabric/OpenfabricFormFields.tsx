@@ -82,6 +82,7 @@ interface PasswordFieldsProps {
 /** Password mode (none / md5 / plaintext) and its value; a stored password loads as the mask. */
 export function OpenfabricPasswordFields({ idPrefix, passwordType, password, onChange }: PasswordFieldsProps) {
   const t = useTranslations("openfabric");
+  const tc = useTranslations("common");
   const labels: Record<string, string> = { md5: t("shared.md5"), plaintext: t("shared.plaintext") };
 
   return (
@@ -98,7 +99,7 @@ export function OpenfabricPasswordFields({ idPrefix, passwordType, password, onC
       </div>
       {passwordType && (
         <div className="space-y-2">
-          <Label htmlFor={`${idPrefix}-password`}>{t("shared.password")}</Label>
+          <Label htmlFor={`${idPrefix}-password`}>{tc("password")}</Label>
           <SecretInput
             id={`${idPrefix}-password`}
             value={password}

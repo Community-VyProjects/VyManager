@@ -1,5 +1,4 @@
 {
-  "deleteFailed": "删除失败",
   "failedToLoad": "加载配置失败",
   "quickSetup": "快速设置",
   "backends": "后端",
@@ -7,7 +6,6 @@
   "mode": "模式",
   "balance": "负载均衡算法",
   "servers": "服务器",
-  "port": "端口",
   "rules": "规则",
   "address": "地址",
   "configuration": "配置",
@@ -30,7 +28,6 @@
   "balanceRoundRobin": "轮询",
   "balanceLeastConn": "最少连接",
   "balanceSourceHash": "源地址哈希",
-  "addServer": "添加服务器",
   "serverN": "服务器 {n}",
   "serverNameRequired": "服务器名称为必填项",
   "serverHealthCheck": "健康检查",

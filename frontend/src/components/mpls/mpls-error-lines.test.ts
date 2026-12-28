@@ -48,6 +48,6 @@ describe("MPLS error lines", () => {
   it("MplsLdpNeighborModal.tsx renders it too, a mask problem with the shared text", () => {
     const modal = read("MplsLdpNeighborModal.tsx");
     assert.match(modal, /<FormErrorLine message=\{problemText \?\? error\} \/>/);
-    assert.match(modal, /isSecretMaskProblem\(problem\.key\)\n\s*\? tc\(problem\.key, \{ field: t\("neighbors\.password"\) \}\)\n\s*: t\(`problems/);
+    assert.match(modal, /isSecretMaskProblem\(problem\.key\)\n\s*\? tc\(problem\.key, \{ field: tc\("password"\) \}\)\n\s*: t\(`problems/);
   });
 });

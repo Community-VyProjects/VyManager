@@ -6,7 +6,6 @@
     "service": "SSH 服务",
     "connection": "连接",
     "ports": "端口",
-    "defaultValue": "默认（{value}）",
     "listenAddresses": "监听地址",
     "allAddresses": "所有地址",
     "vrfs": "VRF",

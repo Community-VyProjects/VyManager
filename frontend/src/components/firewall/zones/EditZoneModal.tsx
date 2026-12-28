@@ -257,7 +257,7 @@ export function EditZoneModal({
               {deleteLoading ? (
                 <>
                   <Loader2 className="h-4 w-4 mr-1 animate-spin" />
-                  {t("editZone.deleting")}
+                  {tc("deleting")}
                 </>
               ) : (
                 <>

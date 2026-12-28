@@ -171,7 +171,7 @@ export function IsisFrrCard({
                   ask(
                     null,
                     t(v === true ? "confirm.loadSharingDisable" : "confirm.loadSharingEnable", { level: levelText(level) }),
-                    t("confirm.apply"),
+                    tc("apply"),
                     () => service.setFrrLoadSharingDisable(frr, level, v === true),
                   )
                 }
@@ -190,7 +190,7 @@ export function IsisFrrCard({
                 {removeButton(() => ask(
                   null,
                   t("confirm.removePriorityLimit", { name: e.priority, level: bareLevelText(e.level) }),
-                  t("delete.remove"),
+                  tc("remove"),
                   () => service.removeFrrPriorityLimit(frr.lfa_priority_limit, e),
                   true,
                 ))}
@@ -223,7 +223,7 @@ export function IsisFrrCard({
                 onClick={() => ask(
                   isisPriorityLimitProblem(frr.lfa_priority_limit, plLevelShown),
                   t("confirm.addPriorityLimit", { name: plPriority, level: plLevelShown }),
-                  t("confirm.apply"),
+                  tc("apply"),
                   () => service.addFrrPriorityLimit(plPriority, plLevelShown),
                 )}
               >
@@ -243,7 +243,7 @@ export function IsisFrrCard({
                 {removeButton(() => ask(
                   null,
                   t("confirm.removeTiebreaker", { name: e.tb_type, index: e.index, level: bareLevelText(e.level) }),
-                  t("delete.remove"),
+                  tc("remove"),
                   () => service.removeFrrTiebreaker(frr.lfa_tiebreaker, e),
                   true,
                 ))}
@@ -289,7 +289,7 @@ export function IsisFrrCard({
                   ask(
                     isisTiebreakerProblem(frr.lfa_tiebreaker, tbType, tbIndex, tbLevel),
                     t("confirm.addTiebreaker", { name: tbType, index, level: tbLevel }),
-                    t("confirm.apply"),
+                    tc("apply"),
                     () => service.addFrrTiebreaker(frr.lfa_tiebreaker, tbType, tbIndex, tbLevel),
                   );
                 }}
@@ -310,7 +310,7 @@ export function IsisFrrCard({
                 {removeButton(() => ask(
                   null,
                   t("confirm.removeRemotePrefixList", { name: e.prefix_list, level: levelText(e.level) }),
-                  t("delete.remove"),
+                  tc("remove"),
                   () => service.removeFrrRemotePrefixList(frr.lfa_remote_prefix_list, e),
                   true,
                 ))}
@@ -342,7 +342,7 @@ export function IsisFrrCard({
                   ask(
                     isisRemotePrefixListProblem(frr.lfa_remote_prefix_list, rplNameShown, level),
                     t("confirm.addRemotePrefixList", { name: rplNameShown, level: levelText(level) }),
-                    t("confirm.apply"),
+                    tc("apply"),
                     () => service.addFrrRemotePrefixList(rplNameShown, level),
                   );
                 }}

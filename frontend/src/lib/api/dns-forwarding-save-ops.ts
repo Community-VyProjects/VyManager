@@ -56,7 +56,7 @@ type DNSForwardingRanges = DNSForwardingCapabilities["ranges"];
 // Save checks
 // ============================================================================
 
-/** Field labels the save checks name (`labels.<key>` in the catalog). */
+/** Field labels the save checks name (`labels.<key>` in the catalog, `port` and `server` in `common`). */
 export type DNSForwardingLabel =
   | "listenAddresses"
   | "allowFrom"

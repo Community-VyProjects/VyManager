@@ -13,7 +13,6 @@
     "timeoutValue": "{value} 秒",
     "apiKey": "API 密钥",
     "keyConfigured": "已配置密钥",
-    "notSetKey": "未设置",
     "syncSections": "同步的配置段",
     "all": "全部",
     "noSections": "未选择任何配置段"
@@ -33,7 +32,6 @@
     "secondaryRouter": "辅助路由器",
     "apiKeyPlaceholder": "辅助路由器的 API 密钥",
     "apiKeyKeep": "留空则保留当前密钥",
-    "defaultValue": "{value}（默认）",
     "timeout": "超时（秒）",
     "simpleSections": "简单配置段"
   },

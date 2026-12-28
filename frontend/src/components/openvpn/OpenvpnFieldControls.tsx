@@ -129,7 +129,6 @@ export function useOpenvpnProblemText(): (problem: OpenvpnProblem) => string {
 
 /** Placeholder and unset-item texts read from the device's ranges and defaults. */
 export function useOpenvpnTexts(capabilities: OpenvpnCapabilities | null) {
-  const t = useTranslations("openvpn");
   const tc = useTranslations("common");
   /** The leaf's bounds, or nothing until capabilities load. */
   const range = (leaf: keyof OpenvpnCapabilities["ranges"]): NumberRange | undefined =>
@@ -137,12 +136,12 @@ export function useOpenvpnTexts(capabilities: OpenvpnCapabilities | null) {
   /** The device default as a placeholder; nothing while the device names none, so the range shows. */
   const defaultText = (leaf: keyof OpenvpnCapabilities["defaults"]): string | undefined => {
     const value = openvpnDefault(capabilities, leaf);
-    return value ? t("fields.defaultPlaceholder", { value }) : undefined;
+    return value ? tc("defaultPlaceholder", { value }) : undefined;
   };
   /** The unset item of a Select whose leaf the device fills in while it is unset. */
   const defaultItem = (leaf: keyof OpenvpnCapabilities["defaults"]): string => {
     const value = openvpnDefault(capabilities, leaf);
-    return value ? t("fields.defaultItem", { value }) : tc("default");
+    return value ? tc("defaultPlaceholder", { value }) : tc("default");
   };
   return { range, defaultText, defaultItem };
 }

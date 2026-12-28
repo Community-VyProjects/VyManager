@@ -72,7 +72,6 @@
     "allInterfaces": "应用于所有接口",
     "editTitle": "编辑接口覆盖配置",
     "description": "配置按接口的 LLDP 行为",
-    "defaultValue": "默认（{value}）",
     "disableFlag": "在此接口上禁用 LLDP",
     "coordinateBased": "基于坐标",
     "elin": "ELIN（紧急位置）",

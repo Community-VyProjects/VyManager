@@ -97,7 +97,6 @@
     "containerPort": "容器端口（目标）",
     "listenAddresses": "监听地址",
     "addPort": "添加端口",
-    "removeRow": "移除",
     "nameServers": "域名服务器",
     "dnsServerIp": "DNS 服务器 IP",
     "volumeMounts": "卷挂载",

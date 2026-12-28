@@ -88,7 +88,6 @@
     "locationPlaceholder": "例如 数据中心 1，机柜 4",
     "descriptionPlaceholder": "此代理的自由文本描述",
     "transportProtocol": "传输协议",
-    "defaultValue": "默认（{value}）",
     "trapSourceAddress": "陷阱源地址",
     "trapSourcePlaceholder": "例如 192.0.2.1",
     "vrfInstance": "VRF 实例",

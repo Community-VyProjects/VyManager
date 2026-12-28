@@ -1,6 +1,5 @@
 {
   "listSeparator": "、",
-  "defaultValue": "默认（{value}）",
   "content": {
     "title": "NTP",
     "loadFailed": "加载 NTP 配置失败",

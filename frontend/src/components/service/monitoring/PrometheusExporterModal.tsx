@@ -96,7 +96,7 @@ export function PrometheusExporterModal({
     }
     const badField = firstRangeProblem({ port }, { port: PORT_RANGE });
     if (badField) {
-      setError(t("common.fieldRange", { field: t("common.port"), min: badField.range.min, max: badField.range.max }));
+      setError(t("common.fieldRange", { field: tc("port"), min: badField.range.min, max: badField.range.max }));
       return;
     }
     // A pending id is normalized like an added chip; each id must be a whole number in the lab range.
@@ -158,7 +158,7 @@ export function PrometheusExporterModal({
         <fieldset disabled={submitting} className="space-y-4 py-1 min-w-0">
           <NumberField
             id="exp-port"
-            label={t("common.port")}
+            label={tc("port")}
             value={port}
             onChange={setPort}
             range={PORT_RANGE}

@@ -183,7 +183,7 @@ export function FailoverRouteModal({
             disabled={loading}
             value={check.type}
             names={features.check_type.values}
-            noneLabel={t("modal.defaultValue", { value: DEFAULT_CHECK_TYPE })}
+            noneLabel={tc("defaultPlaceholder", { value: DEFAULT_CHECK_TYPE })}
             onValueChange={(type) => updateCheck(kind, index, { type })}
           />
         </div>
@@ -194,7 +194,7 @@ export function FailoverRouteModal({
             disabled={loading}
             value={check.policy}
             names={features.check_policy.values}
-            noneLabel={t("modal.defaultValue", { value: DEFAULT_CHECK_POLICY })}
+            noneLabel={tc("defaultPlaceholder", { value: DEFAULT_CHECK_POLICY })}
             onValueChange={(policy) => updateCheck(kind, index, { policy })}
           />
         </div>

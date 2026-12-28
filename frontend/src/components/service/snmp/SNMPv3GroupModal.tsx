@@ -119,7 +119,7 @@ export function SNMPv3GroupModal({
               names={v3.mode_values || []}
               labels={accessLabels}
               onValueChange={(mode) => update({ mode })}
-              noneLabel={t("general.defaultValue", { value: accessLabels[v3.default_mode] ?? v3.default_mode })}
+              noneLabel={tc("defaultPlaceholder", { value: accessLabels[v3.default_mode] ?? v3.default_mode })}
               disabled={saving}
             />
           </div>
@@ -132,7 +132,7 @@ export function SNMPv3GroupModal({
               names={v3.seclevel_values || []}
               labels={seclevelLabels}
               onValueChange={(seclevel) => update({ seclevel })}
-              noneLabel={t("general.defaultValue", {
+              noneLabel={tc("defaultPlaceholder", {
                 value: seclevelLabels[v3.default_seclevel] ?? v3.default_seclevel,
               })}
               disabled={saving}

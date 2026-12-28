@@ -26,7 +26,6 @@
     "addresses": "IP 地址",
     "example": "例如 {value}",
     "hwId": "硬件 ID（MAC 地址）",
-    "sourceInterface": "源接口",
     "create": "创建接口",
     "update": "更新接口"
   },

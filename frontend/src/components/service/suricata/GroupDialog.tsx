@@ -218,6 +218,7 @@ function MemberList({
   onChange: (items: SuricataMember[]) => void;
 }) {
   const t = useTranslations("suricata");
+  const tc = useTranslations("common");
   if (items.length === 0) return null;
   return (
     <ul className="space-y-1">
@@ -233,7 +234,7 @@ function MemberList({
             size="sm"
             onClick={() => onChange(items.filter((candidate) => candidate !== item))}
           >
-            {t("remove")}
+            {tc("remove")}
           </Button>
         </li>
       ))}

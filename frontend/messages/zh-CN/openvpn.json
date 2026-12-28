@@ -67,8 +67,6 @@
     "replaceDefaultRoute": "替换默认路由",
     "replaceDefaultRouteLocal": "替换默认路由：local",
     "openvpnOptions": "OpenVPN 选项",
-    "defaultPlaceholder": "{value}（默认）",
-    "defaultItem": "默认（{value}）",
     "examplePlaceholder": "例如 {value}",
     "localHost": "本地主机",
     "localPort": "本地端口",

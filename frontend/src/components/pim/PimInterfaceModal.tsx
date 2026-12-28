@@ -278,7 +278,7 @@ export function PimInterfaceModal({
 
               {/* Source Address */}
               <div className="space-y-2">
-                <Label htmlFor="pim-source-addr">{t("interfaceModal.sourceAddress")}</Label>
+                <Label htmlFor="pim-source-addr">{tc("sourceAddress")}</Label>
                 <Input
                   id="pim-source-addr"
                   value={sourceAddress}

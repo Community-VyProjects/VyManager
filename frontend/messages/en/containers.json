@@ -97,7 +97,6 @@
     "containerPort": "Container port (dest)",
     "listenAddresses": "Listen Addresses",
     "addPort": "Add Port",
-    "removeRow": "Remove",
     "nameServers": "Name Servers",
     "dnsServerIp": "DNS server IP",
     "volumeMounts": "Volume Mounts",

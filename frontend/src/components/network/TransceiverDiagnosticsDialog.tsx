@@ -103,7 +103,7 @@ export function TransceiverDiagnosticsDialog({
               {currentSeverity === "alarm" ? <Badge variant="destructive"><CircleAlert /> {t("transceiver.alarm")}</Badge> : null}
               {currentSeverity === "none" ? <span className="text-sm text-muted-foreground">{t("transceiver.noOptical")}</span> : null}
               {currentSeverity === "absent" ? <span className="text-sm text-muted-foreground">{t("transceiver.notDetected")}</span> : null}
-              {currentSeverity === "error" ? <Badge variant="outline">{t("transceiver.error")}</Badge> : null}
+              {currentSeverity === "error" ? <Badge variant="outline">{tc("error")}</Badge> : null}
             </div>
             {currentSeverity === "error" ? <pre className="whitespace-pre-wrap rounded-md border bg-muted/40 p-3 text-sm">{status.raw?.trim() || t("transceiver.unableToRead")}</pre> : null}
             {currentSeverity === "ok" || currentSeverity === "warning" || currentSeverity === "alarm" ? (

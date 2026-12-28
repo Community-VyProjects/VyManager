@@ -20,7 +20,6 @@
     "prefixesOf": "{name} 的前缀",
     "routerBitBadge": "R",
     "msValue": "{value} ms",
-    "defaultValue": "{value}（默认）",
     "colPrefix": "前缀",
     "colMode": "模式",
     "colFwdInterface": "转发接口",

@@ -179,7 +179,7 @@ export function WirelessModal({ open, onOpenChange, onSuccess, capabilities, oth
   };
 
   /** The device default as a placeholder; none until capabilities load. */
-  const defaultText = (value: string) => (value ? tp("modal.defaultPlaceholder", { value }) : undefined);
+  const defaultText = (value: string) => (value ? tc("defaultPlaceholder", { value }) : undefined);
   /** The empty item of a Select whose leaf has a device default. */
   const defaultLabel = (value: string) => defaultText(value) ?? tc("default");
   const types = wirelessValues(capabilities, "type");

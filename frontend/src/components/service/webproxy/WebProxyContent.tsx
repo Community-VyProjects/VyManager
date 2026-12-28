@@ -377,9 +377,9 @@ export function WebProxyContent() {
                 </div>
                 <CardContent className="pt-4">
                   <div className="grid grid-cols-2 gap-x-8 gap-y-2 text-sm">
-                    <Row label={t("content.defaultPort")} value={config.default_port ?? t("content.withDefault", { value: "3128" })} />
-                    <Row label={t("content.diskCacheSize")} value={config.cache_size != null ? `${config.cache_size} MB` : t("content.withDefault", { value: "100 MB" })} />
-                    <Row label={t("content.memCacheSize")} value={config.mem_cache_size != null ? `${config.mem_cache_size} MB` : t("content.withDefault", { value: "20 MB" })} />
+                    <Row label={t("content.defaultPort")} value={config.default_port ?? tc("defaultPlaceholder", { value: "3128" })} />
+                    <Row label={t("content.diskCacheSize")} value={config.cache_size != null ? `${config.cache_size} MB` : tc("defaultPlaceholder", { value: "100 MB" })} />
+                    <Row label={t("content.memCacheSize")} value={config.mem_cache_size != null ? `${config.mem_cache_size} MB` : tc("defaultPlaceholder", { value: "20 MB" })} />
                     <Row label={t("content.maxObjectSize")} value={config.maximum_object_size != null ? `${config.maximum_object_size} KB` : "—"} />
                     <Row label={t("content.minObjectSize")} value={config.minimum_object_size != null ? `${config.minimum_object_size} KB` : "—"} />
                     <Row label={t("content.replyBodyMaxSize")} value={config.reply_body_max_size != null ? `${config.reply_body_max_size} KB` : "—"} />
@@ -428,11 +428,11 @@ export function WebProxyContent() {
                     <div className="grid grid-cols-2 gap-x-8 gap-y-2 text-sm">
                       <Row label={t("content.method")} value={config.authentication.method ?? "—"} />
                       <Row label={t("content.realm")} value={config.authentication.realm ?? "—"} />
-                      <Row label={t("content.helperProcesses")} value={config.authentication.children ?? t("content.withDefault", { value: "5" })} />
-                      <Row label={t("content.credentialsTtl")} value={config.authentication.credentials_ttl != null ? t("content.minutes", { value: String(config.authentication.credentials_ttl) }) : t("content.withDefault", { value: t("content.minutes", { value: "60" }) })} />
+                      <Row label={t("content.helperProcesses")} value={config.authentication.children ?? tc("defaultPlaceholder", { value: "5" })} />
+                      <Row label={t("content.credentialsTtl")} value={config.authentication.credentials_ttl != null ? t("content.minutes", { value: String(config.authentication.credentials_ttl) }) : tc("defaultPlaceholder", { value: t("content.minutes", { value: "60" }) })} />
                       <Row label={t("content.ldapServer")} value={config.authentication.ldap.server ?? "—"} />
-                      <Row label={t("content.ldapPort")} value={config.authentication.ldap.port ?? t("content.withDefault", { value: "389" })} />
-                      <Row label={t("content.ldapVersion")} value={config.authentication.ldap.version ?? t("content.withDefault", { value: "3" })} />
+                      <Row label={t("content.ldapPort")} value={config.authentication.ldap.port ?? tc("defaultPlaceholder", { value: "389" })} />
+                      <Row label={t("content.ldapVersion")} value={config.authentication.ldap.version ?? tc("defaultPlaceholder", { value: "3" })} />
                       {/* eslint-disable-next-line vymanager/no-untranslated-text -- LDAP terms */}
                       <Row label="Base DN" value={config.authentication.ldap.base_dn ?? "—"} />
                       {/* eslint-disable-next-line vymanager/no-untranslated-text -- LDAP terms */}
@@ -582,8 +582,8 @@ export function WebProxyContent() {
                 </div>
                 <CardContent className="pt-4">
                   <div className="grid grid-cols-2 gap-x-8 gap-y-2 text-sm">
-                    <Row label={t("content.defaultAction")} value={sg.default_action ?? t("content.withDefault", { value: "allow" })} />
-                    <Row label={t("content.redirectUrl")} value={sg.redirect_url ?? t("content.withDefault", { value: "block.vyos.net" })} />
+                    <Row label={t("content.defaultAction")} value={sg.default_action ?? tc("defaultPlaceholder", { value: "allow" })} />
+                    <Row label={t("content.redirectUrl")} value={sg.redirect_url ?? tc("defaultPlaceholder", { value: "block.vyos.net" })} />
                     <Row label={t("content.autoUpdateHour")} value={sg.auto_update_hour ?? "—"} />
                     <Row label={t("content.safeSearch")} value={sg.enable_safe_search ? tc("enabled") : tc("disabled")} />
                     <Row label={t("content.allowIpaddrUrl")} value={sg.allow_ipaddr_url ? t("content.yes") : t("content.no")} />

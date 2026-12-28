@@ -152,7 +152,7 @@ export function WebProxyAuthModal({ open, onOpenChange, auth, caps, onSubmit }: 
                   value={draft.version}
                   names={caps.options.ldap_version}
                   onValueChange={(version) => update({ version })}
-                  noneLabel={t("content.withDefault", { value: "3" })}
+                  noneLabel={tc("defaultPlaceholder", { value: "3" })}
                   disabled={loading}
                 />
               </div>

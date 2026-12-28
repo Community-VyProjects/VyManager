@@ -53,7 +53,6 @@
     "createDescription": "Set up the DHCP relay agent to forward client requests to a centralized server.",
     "disableService": "Disable DHCP Relay service",
     "examplePlaceholder": "e.g. {example}",
-    "defaultValue": "{value} (default)",
     "saveConfiguration": "Save Configuration",
     "selectInterface": "Select interface to add"
   }

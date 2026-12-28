@@ -20,7 +20,6 @@
     "prefixesOf": "Prefixes of {name}",
     "routerBitBadge": "R",
     "msValue": "{value} ms",
-    "defaultValue": "{value} (default)",
     "colPrefix": "Prefix",
     "colMode": "Mode",
     "colFwdInterface": "Fwd Interface",

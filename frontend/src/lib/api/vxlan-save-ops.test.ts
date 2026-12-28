@@ -1135,7 +1135,7 @@ describe("screen", () => {
 
   it("shows the device's default port from capabilities, else the range", () => {
     assert.equal(modal.includes('const defaultPort = vxlanDefault(capabilities, "port");'), true);
-    assert.equal(modal.includes('defaultPort ? t("modal.defaultPlaceholder", { value: defaultPort }) : undefined'), true);
+    assert.equal(modal.includes('defaultPort ? tc("defaultPlaceholder", { value: defaultPort }) : undefined'), true);
   });
 
   it("uses the sibling dialogs' edit header", () => {

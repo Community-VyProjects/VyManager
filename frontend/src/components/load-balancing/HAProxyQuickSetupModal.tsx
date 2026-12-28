@@ -90,7 +90,7 @@ export function HAProxyQuickSetupModal({ open, onOpenChange, onSuccess }: Props)
     const { backend, service } = quickSetupObjects(form);
     const problem = servicePortProblem(form.servicePort) ?? backendRangeProblem(backend);
     if (problem) {
-      setError(tc("rangeError", { field: problem.server ? `${problem.server}: ${t("port")}` : t("port"), ...problem.range }));
+      setError(tc("rangeError", { field: problem.server ? `${problem.server}: ${tc("port")}` : tc("port"), ...problem.range }));
       return;
     }
 
@@ -176,7 +176,7 @@ export function HAProxyQuickSetupModal({ open, onOpenChange, onSuccess }: Props)
                   <div className="flex items-center justify-between">
                     <Label className="text-xs text-muted-foreground uppercase tracking-wide">{t("servers")}</Label>
                     <Button type="button" variant="ghost" size="sm" className="h-6 text-xs" onClick={addServer}>
-                      <Plus className="h-3 w-3 mr-1" /> {t("addServer")}
+                      <Plus className="h-3 w-3 mr-1" /> {tc("addServer")}
                     </Button>
                   </div>
                   {form.servers.map((srv, idx) => (
@@ -200,11 +200,11 @@ export function HAProxyQuickSetupModal({ open, onOpenChange, onSuccess }: Props)
                         />
                       </div>
                       <div className="space-y-1">
-                        {idx === 0 && <Label className="text-xs">{t("port")}</Label>}
+                        {idx === 0 && <Label className="text-xs">{tc("port")}</Label>}
                         <Input
                           className="h-8 text-sm"
                           inputMode="numeric"
-                          aria-label={t("port")}
+                          aria-label={tc("port")}
                           value={srv.port}
                           onChange={(e) => setServer(idx, "port", e.target.value)}
                           placeholder="8080"
@@ -272,7 +272,7 @@ export function HAProxyQuickSetupModal({ open, onOpenChange, onSuccess }: Props)
                   <NumberField
                     id="haproxy-setup-service-port"
                     className="space-y-1.5"
-                    label={t("port")}
+                    label={tc("port")}
                     required
                     value={form.servicePort}
                     onChange={(value) => set("servicePort", value)}

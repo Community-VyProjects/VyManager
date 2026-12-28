@@ -1,6 +1,5 @@
 {
   "tabs": {
-    "notConfigured": "未配置",
     "editSettings": "编辑设置",
     "viewRawConfig": "查看原始配置",
     "active": "活动",
@@ -58,7 +57,6 @@
     "addListItem": "添加{label}…"
   },
   "entityList": {
-    "deleteFailed": "删除失败",
     "deleteTitle": "删除{label} {id}？",
     "deleteDescription": "从 VRF {vrf} 删除{label} {id}？",
     "editTitle": "{label} {id} — {vrf}",

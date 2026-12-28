@@ -27,7 +27,7 @@ import {
   type VirtualServerDraft,
   type VirtualServerProblemKey,
 } from "@/lib/api/high-availability-save-ops";
-import { HA_FIELD_LABELS } from "./ha-field-labels";
+import { haFieldLabel } from "./ha-field-labels";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 
@@ -76,7 +76,7 @@ export function VirtualServerModal({
   const problemText = (problem: HAProblem<VirtualServerProblemKey>): string => {
     if (problem.key === "outOfRange") {
       const values = {
-        field: t(HA_FIELD_LABELS[problem.field!]),
+        field: haFieldLabel(t, tc, problem.field!),
         min: problem.min!,
         max: problem.max!,
       };
@@ -151,7 +151,7 @@ export function VirtualServerModal({
                 id="vs-port"
                 className="space-y-1.5"
                 disabled={loading}
-                label={t("port")}
+                label={tc("port")}
                 value={draft.port}
                 onChange={set("port")}
                 range={HA_RANGES.port}
@@ -236,7 +236,7 @@ export function VirtualServerModal({
                   disabled={loading}
                   onClick={() => set("real_servers")([...draft.real_servers, emptyRealServer()])}
                 >
-                  <Plus className="h-3.5 w-3.5 mr-1" /> {t("vsModal.addServer")}
+                  <Plus className="h-3.5 w-3.5 mr-1" /> {tc("addServer")}
                 </Button>
               </div>
 
@@ -259,7 +259,7 @@ export function VirtualServerModal({
                           className="h-7 w-7 text-destructive hover:text-destructive"
                           disabled={loading}
                           onClick={() => set("real_servers")(draft.real_servers.filter((_, i) => i !== idx))}
-                          aria-label={t("remove")}
+                          aria-label={tc("remove")}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
@@ -283,7 +283,7 @@ export function VirtualServerModal({
                           className="space-y-1.5"
                           labelClassName="text-xs text-muted-foreground"
                           disabled={loading}
-                          label={t("port")}
+                          label={tc("port")}
                           required
                           value={rs.port}
                           onChange={(value) => setRealServer(idx, "port", value)}

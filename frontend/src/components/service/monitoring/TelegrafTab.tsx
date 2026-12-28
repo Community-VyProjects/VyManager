@@ -58,7 +58,7 @@ export function TelegrafTab({ config, frrExporter, caps, hasWrite, onConfirm, on
     onConfirm({
       title: target === "telegraf" ? t("telegraf.removeTelegrafTitle") : t("telegraf.removeTitle"),
       description: target === "telegraf" ? t("telegraf.removeTelegrafDescription") : t("telegraf.removeDescription"),
-      confirmLabel: t("common.remove"),
+      confirmLabel: tc("remove"),
       failedMessage: tc("operationFailed"),
       destructive: true,
       run: () => removeTarget(target),
@@ -313,7 +313,7 @@ function PluginCard({ icon, title, configured, summary, hasWrite, onEdit, onRemo
             </Badge>
           ) : (
             <Badge variant="secondary" className="text-xs shrink-0">
-              {t("common.notConfigured")}
+              {tc("notConfigured")}
             </Badge>
           )}
         </div>
@@ -336,7 +336,7 @@ function PluginCard({ icon, title, configured, summary, hasWrite, onEdit, onRemo
               )}
             </Button>
             {configured && (
-              <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" aria-label={t("common.remove")} onClick={onRemove}>
+              <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" aria-label={tc("remove")} onClick={onRemove}>
                 <Trash2 className="h-3.5 w-3.5" />
               </Button>
             )}

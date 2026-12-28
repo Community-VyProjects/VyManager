@@ -74,7 +74,7 @@ import {
 } from "@/lib/api/high-availability-save-ops";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { HA_FIELD_LABELS } from "./ha-field-labels";
+import { haFieldLabel } from "./ha-field-labels";
 import { GarpFields } from "./HaSectionFields";
 import { VrrpGroupModal } from "./VrrpGroupModal";
 import { SyncGroupModal } from "./SyncGroupModal";
@@ -146,7 +146,7 @@ function GlobalSettingsPanel({
     const problem = haGlobalsProblem(draft);
     if (problem) {
       setError(t("outOfRange", {
-        field: t(HA_FIELD_LABELS[problem.field!]),
+        field: haFieldLabel(t, tc, problem.field!),
         min: problem.min!,
         max: problem.max!,
       }));

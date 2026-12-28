@@ -763,17 +763,17 @@ describe("bgpNeighborProblem and bgpPeerGroupProblem", () => {
     });
     assert.equal(key({ update_source_kind: "address", update_source: "2001:db8::2" }), null);
     assert.deepEqual(bgpNeighborProblem(null, { ...draft, treat_as_withdraw: "256" }, context), {
-      key: "form.rangeInvalid", values: { min: 1, max: 255 }, fieldKey: "form.treatAsWithdraw",
+      key: "rangeError", values: { min: 1, max: 255 }, fieldKey: "form.treatAsWithdraw",
     });
     assert.deepEqual(bgpNeighborProblem(null, { ...draft, remote_as: "4294967295" }, context), {
-      key: "form.rangeInvalid", values: { min: 1, max: 4294967294 }, fieldKey: "form.remoteAs",
+      key: "rangeError", values: { min: 1, max: 4294967294 }, fieldKey: "form.remoteAs",
     });
     assert.deepEqual(bgpNeighborProblem(null, { ...draft, timers: { connect: "", keepalive: "0", holdtime: "" } }, context), {
-      key: "form.rangeInvalid", values: { min: 1, max: 65535 }, fieldKey: "neighborModal.keepalive",
+      key: "rangeError", values: { min: 1, max: 65535 }, fieldKey: "neighborModal.keepalive",
     });
     // A leaf whose switch is off is not read.
     assert.equal(key({ bfd: { ...draft.bfd, strict_hold_time: "0" } }), null);
-    assert.equal(key({ bfd: { ...draft.bfd, enabled: true, strict: true, strict_hold_time: "0" } }), "form.rangeInvalid");
+    assert.equal(key({ bfd: { ...draft.bfd, enabled: true, strict: true, strict_hold_time: "0" } }), "rangeError");
   });
 
   it("keeps the lab rules of local-as (#1300)", () => {
@@ -793,7 +793,7 @@ describe("bgpNeighborProblem and bgpPeerGroupProblem", () => {
     assert.equal(groupKey({}), "peerGroupModal.nameExists");
     assert.equal(groupKey({}, peerGroup()), null);
     assert.equal(groupKey({ name: "NEW", local_as: "65000" }), "form.localAsIsSystemAs");
-    assert.equal(groupKey({ name: "NEW", port: "65536" }), "form.rangeInvalid");
+    assert.equal(groupKey({ name: "NEW", port: "65536" }), "rangeError");
     assert.equal(groupKey({ name: "NEW", password: MASKED_SECRET }), "secretIsMask");
     assert.equal(groupKey({ name: "NEW", password: " spaced" }), "form.passwordWhitespace");
     const stored = peerGroup({ name: "OLD", password: MASKED_SECRET });

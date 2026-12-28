@@ -9,7 +9,6 @@
     "notConfigured": "尚未配置 TFTP 服务器。",
     "settings": "设置",
     "directory": "根目录",
-    "defaultPort": "默认 ({value})",
     "uploads": "上传",
     "allowed": "允许",
     "readOnlyUploads": "只读",

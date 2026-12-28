@@ -96,7 +96,6 @@
     "live": "实时",
     "paused": "已暂停",
     "liveVia": "通过仪表盘数据流实时更新（{status}）",
-    "loading": "加载中…",
     "noData": "暂无数据",
     "readFailed": "上次读取此数据失败。",
     "status": {
@@ -111,7 +110,6 @@
     "warning": "警告",
     "absent": "未插入",
     "na": "不适用",
-    "error": "错误",
     "ok": "正常"
   },
   "traffic": {

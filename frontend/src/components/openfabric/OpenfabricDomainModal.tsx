@@ -89,7 +89,7 @@ export function OpenfabricDomainModal({
     if (problem) {
       setTab(domainProblemTab(problem.key));
       setError(isSecretMaskProblem(problem.key)
-        ? tc(problem.key, { field: t("shared.password") })
+        ? tc(problem.key, { field: tc("password") })
         : t(`validation.${problem.key}`, pimProblemArgs(problem)));
       return;
     }

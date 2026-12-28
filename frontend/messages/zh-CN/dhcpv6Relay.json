@@ -1,5 +1,4 @@
 {
-  "defaultValue": "{value}（默认）",
   "allAddresses": "所有地址",
   "content": {
     "loadFailed": "加载 DHCPv6 中继配置失败",

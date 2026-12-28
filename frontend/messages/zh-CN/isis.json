@@ -14,7 +14,6 @@
     "selectLevel": "选择级别",
     "selectProtocol": "选择协议",
     "ldpSyncHolddown": "LDP 同步保持时间（秒）",
-    "defaultValue": "默认 ({value})",
     "addRedistribute": "添加重分发"
   },
   "values": {
@@ -72,7 +71,6 @@
     "noneConfigured": "尚未配置"
   },
   "password": {
-    "value": "密码",
     "area": "区域密码",
     "domain": "路由域密码",
     "md5": "MD5 密码",
@@ -150,7 +148,6 @@
   },
   "confirm": {
     "title": "应用 IS-IS 更改",
-    "apply": "应用",
     "failed": "应用更改失败",
     "loadSharingDisable": "要在 {level} 禁用 LFA 负载分担吗？",
     "loadSharingEnable": "要在 {level} 重新启用 LFA 负载分担吗？",
@@ -202,7 +199,6 @@
     "prefixListRequired": "请选择前缀列表。"
   },
   "delete": {
-    "remove": "移除",
     "interfaceTitle": "移除 IS-IS 接口",
     "interfaceDescription": "要从接口 <mono>{name}</mono> 移除 IS-IS 吗？这将删除此接口的所有 IS-IS 配置。",
     "redistributeTitle": "移除重分发",

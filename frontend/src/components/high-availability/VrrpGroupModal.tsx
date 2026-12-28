@@ -40,7 +40,7 @@ import {
   type VrrpGroupDraft,
   type VrrpGroupProblemKey,
 } from "@/lib/api/high-availability-save-ops";
-import { HA_FIELD_LABELS } from "./ha-field-labels";
+import { haFieldLabel } from "./ha-field-labels";
 import { GarpFields, HealthCheckFields, TransitionScriptFields } from "./HaSectionFields";
 import { caughtMessage } from "@/lib/api-error";
 import { isSecretMaskProblem } from "@/lib/save-ops";
@@ -106,13 +106,13 @@ export function VrrpGroupModal({
   const problemText = (problem: HAProblem<VrrpGroupProblemKey>): string => {
     if (problem.key === "outOfRange") {
       return t("outOfRange", {
-        field: t(HA_FIELD_LABELS[problem.field!]),
+        field: haFieldLabel(t, tc, problem.field!),
         min: problem.min!,
         max: problem.max!,
       });
     }
     if (problem.key === "healthCheckPingAndScript") return t("healthCheckPingAndScript");
-    if (isSecretMaskProblem(problem.key)) return tc(problem.key, { field: t("vrrpModal.password") });
+    if (isSecretMaskProblem(problem.key)) return tc(problem.key, { field: tc("password") });
     return t(`vrrpModal.${problem.key}`, {
       address: problem.address ?? "",
       name: problem.name ?? "",
@@ -174,7 +174,7 @@ export function VrrpGroupModal({
               className="h-8 w-8 shrink-0 text-destructive hover:text-destructive"
               onClick={() => removeRow(list, idx)}
               disabled={loading}
-              aria-label={t("remove")}
+              aria-label={tc("remove")}
             >
               <X className="h-4 w-4" />
             </Button>
@@ -241,7 +241,7 @@ export function VrrpGroupModal({
                 value={draft.priority}
                 onChange={set("priority")}
                 range={HA_RANGES.priority}
-                placeholder={t("vrrpModal.defaultValue", { value: "100" })}
+                placeholder={tc("defaultPlaceholder", { value: "100" })}
               />
             </div>
 
@@ -254,7 +254,7 @@ export function VrrpGroupModal({
                 value={draft.advertise_interval}
                 onChange={set("advertise_interval")}
                 range={HA_RANGES.advertise_interval}
-                placeholder={t("vrrpModal.defaultValue", { value: "1" })}
+                placeholder={tc("defaultPlaceholder", { value: "1" })}
               />
               <div className="space-y-1.5">
                 <Label htmlFor="vrrp-description">{tc("description")}</Label>
@@ -313,7 +313,7 @@ export function VrrpGroupModal({
                     </div>
                     {draft.auth_type && (
                       <div className="space-y-1.5">
-                        <Label htmlFor="vrrp-auth-password" className="text-xs text-muted-foreground">{t("vrrpModal.password")}</Label>
+                        <Label htmlFor="vrrp-auth-password" className="text-xs text-muted-foreground">{tc("password")}</Label>
                         <SecretInput
                           id="vrrp-auth-password"
                           disabled={loading}

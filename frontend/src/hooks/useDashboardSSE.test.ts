@@ -132,7 +132,7 @@ describe("the dashboard stream", () => {
 
   it("keeps the readings and the connection when one channel's read is refused", async () => {
     await send("connected", {});
-    assert.ok(text().includes(dashboard.stream.loading));
+    assert.ok(text().includes(common.loading));
     assert.ok(document.querySelector("button")!.title.includes(dashboard.stream.status.connected));
 
     await refuse("ipsec-status", "other");
@@ -141,7 +141,7 @@ describe("the dashboard stream", () => {
 
     await refuse("bgp-status", "");
     assert.ok(text().includes(dashboard.stream.readFailed));
-    assert.ok(!text().includes(dashboard.stream.loading));
+    assert.ok(!text().includes(common.loading));
     await refuse("bgp-status", "bgpd is not running");
     assert.ok(text().includes(`${dashboard.stream.readFailed}\nbgpd is not running`));
     assert.equal(seen().channelErrorSeq["bgp-status"], 2);
@@ -175,7 +175,7 @@ describe("the dashboard stream", () => {
 
   it("shows no speed for an interface before it has one", async () => {
     await counters(["eth0"], 0);
-    assert.ok(speed().includes(dashboard.stream.loading) && !speed().includes("bps"));
+    assert.ok(speed().includes(common.loading) && !speed().includes("bps"));
     // The same payload again is no second sample.
     wait(2700);
     await pressIn("speed", dashboard.stream.live);

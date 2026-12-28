@@ -38,9 +38,9 @@ export function VrfDeleteService({ vrfName, service, onDeleted }: VrfDeleteServi
           title: t(`${service}.delete`),
           description: t(`${service}.deleteDescription`, { vrf: vrfName }),
           confirmLabel: tc("delete"),
-          failedMessage: t("entityList.deleteFailed"),
+          failedMessage: tc("deleteFailed"),
           destructive: true,
-          run: answeredRun(() => vrfService.deleteDhcpService(vrfName, service), t("entityList.deleteFailed")),
+          run: answeredRun(() => vrfService.deleteDhcpService(vrfName, service), tc("deleteFailed")),
           onSuccess: onDeleted,
         }}
       />

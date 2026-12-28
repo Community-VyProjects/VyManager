@@ -211,7 +211,7 @@ export function RouterAdvertInterfaceModal({
 
   // ---- Field helpers ----
 
-  const defaultLabel = (value: string) => t("shared.defaultValue", { value });
+  const defaultLabel = (value: string) => tc("defaultPlaceholder", { value });
   const rangeDefaultPlaceholder = (range: NumberRange, fallback: string) =>
     t("modal.rangeDefaultPlaceholder", { ...range, value: fallback });
   const lifetimePlaceholder = (range: NumberRange, fallback: string) =>

@@ -55,8 +55,7 @@
     "globalTimers": "全局定时器",
     "expireInterval": "过期间隔",
     "pollingPeriod": "轮询周期",
-    "retryInterval": "重试间隔",
-    "defaultValue": "（默认：{value}s）"
+    "retryInterval": "重试间隔"
   },
   "modal": {
     "editTitle": "编辑缓存服务器",

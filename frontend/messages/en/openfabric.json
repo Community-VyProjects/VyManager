@@ -10,7 +10,6 @@
     "netAddress": "NET Address",
     "fabricTier": "Fabric Tier",
     "flags": "Flags",
-    "password": "Password",
     "addressFamily": "Address Family",
     "ipv4": "IPv4",
     "ipv6": "IPv6",

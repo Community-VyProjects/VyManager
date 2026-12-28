@@ -223,7 +223,7 @@ export function VtiModal({ open, onOpenChange, onSuccess, capabilities, others, 
 
               <div className="grid grid-cols-2 gap-4">
                 {numberField("vti-mtu", "MTU", form.mtu, (mtu) => update({ mtu }), MTU_RANGE, {
-                  placeholder: defaultMtu ? t("modal.defaultPlaceholder", { value: defaultMtu }) : undefined,
+                  placeholder: defaultMtu ? tc("defaultPlaceholder", { value: defaultMtu }) : undefined,
                 })}
                 <div className="space-y-2">
                   <Label htmlFor="vti-vrf">{tc("vrf")}</Label>

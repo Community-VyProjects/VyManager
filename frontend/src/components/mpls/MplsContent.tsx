@@ -414,7 +414,7 @@ export function MplsContent() {
                 <TableHead>{t("neighbors.peerAddress")}</TableHead>
                 <TableHead>{t("neighbors.sessionHoldtime")}</TableHead>
                 <TableHead>{t("neighbors.ttlSecurity")}</TableHead>
-                <TableHead>{t("neighbors.password")}</TableHead>
+                <TableHead>{tc("password")}</TableHead>
                 {actionsHead}
               </TableRow>
             </TableHeader>

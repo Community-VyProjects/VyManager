@@ -17,9 +17,7 @@
     "interface": "Interface",
     "selectPlaceholder": "Select…",
     "required": "Required",
-    "filterExpression": "Filter Expression",
     "filterHint": "(BPF syntax, optional)",
-    "buildFilter": "Build Filter",
     "emptyState": "Select a command and click Start to begin monitoring"
   },
   "table": {
@@ -27,8 +25,7 @@
     "rawLine": "Raw Line",
     "value": "Value",
     "addToFilter": "Add to filter",
-    "copyValue": "Copy value",
-    "clear": "Clear"
+    "copyValue": "Copy value"
   },
   "traffic": {
     "packets": "{count, number} pkts",
@@ -38,7 +35,6 @@
     "pause": "Pause",
     "exportPcap": "Export PCAP",
     "time": "Time",
-    "protocol": "Protocol",
     "srcIp": "Src IP",
     "srcPort": "Src Port",
     "dstIp": "Dst IP",
@@ -51,10 +47,6 @@
     "packetDetails": "Packet Details",
     "networkProtocol": "Network Protocol",
     "transportProtocol": "Transport Protocol",
-    "sourceIp": "Source IP",
-    "sourcePort": "Source Port",
-    "destinationIp": "Destination IP",
-    "destinationPort": "Destination Port",
     "tcpFlags": "TCP Flags",
     "lengthBytes": "Length (bytes)",
     "info": "Info"

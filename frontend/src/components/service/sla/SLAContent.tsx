@@ -40,7 +40,7 @@ function ServerCard({
   const portLabel = config.enabled
     ? config.port !== null
       ? t("content.portCustom", { port: String(config.port) })
-      : t("content.portDefault", { port: String(defaultPort) })
+      : tc("defaultPlaceholder", { value: String(defaultPort) })
     : "—";
 
   return (

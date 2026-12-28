@@ -119,6 +119,7 @@ const strong = (chunks: ReactNode) => <strong>{chunks}</strong>;
 export default function SitesPage() {
   const router = useRouter();
   const t = useTranslations("sites");
+  const ts = useTranslations("sidebar");
   const tc = useTranslations("common");
 
   // Auth session
@@ -547,7 +548,7 @@ export default function SitesPage() {
               <div className="flex h-10 w-10 items-center justify-center">
                 <Image
                   src="/vy-icon.png"
-                  alt={t("page.logoAlt")}
+                  alt={tc("logoAlt")}
                   width={40}
                   height={40}
                   className="object-contain"
@@ -613,7 +614,7 @@ export default function SitesPage() {
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-xs font-semibold text-foreground truncate">
-                    {session?.user?.name || session?.user?.email || t("page.userFallback")}
+                    {session?.user?.name || session?.user?.email || ts("userFallback")}
                   </p>
                   {canManage && (
                     <p className="text-[10px] text-muted-foreground truncate">
@@ -629,7 +630,7 @@ export default function SitesPage() {
                 size="sm"
               >
                 <LogOut className="h-3 w-3" />
-                {t("page.logout")}
+                {ts("logout")}
               </Button>
             </div>
           </div>

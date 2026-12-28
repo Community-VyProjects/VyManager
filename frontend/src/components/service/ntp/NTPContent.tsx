@@ -393,7 +393,7 @@ export function NTPContent() {
                   <Badge variant="secondary">
                     {config.leap_second
                       ? leapLabel(config.leap_second)
-                      : t("defaultValue", { value: leapLabel(leapDefault) })}
+                      : tc("defaultPlaceholder", { value: leapLabel(leapDefault) })}
                   </Badge>
                 </div>
                 <div className="flex items-center gap-2">

@@ -228,10 +228,7 @@
     "cipher": "Cipher",
     "securityMode": "Security Mode",
     "acService": "AC / Service",
-    "sourceInterface": "Source Interface",
     "mode": "Mode",
-    "server": "Server",
-    "port": "Port",
     "peer": "Peer",
     "namespace": "Namespace",
     "subInterfaces": "Sub-interfaces",
@@ -262,7 +259,6 @@
     "healthyTitle": "Optic healthy",
     "na": "N/A",
     "noneTitle": "No optical transceiver",
-    "error": "Error",
     "errorTitle": "Transceiver read failed",
     "absentTitle": "No transceiver detected"
   },

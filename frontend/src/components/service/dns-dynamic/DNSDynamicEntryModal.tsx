@@ -198,7 +198,7 @@ export function DNSDynamicEntryModal({ open, onOpenChange, entry, existingNames,
                     names={values.ip_versions}
                     onValueChange={(ipVersion) => update({ ipVersion })}
                     labels={ipVersionLabels}
-                    noneLabel={t("defaultValue", { value: ipVersionLabels[IP_VERSION_DEFAULT] })}
+                    noneLabel={tc("defaultPlaceholder", { value: ipVersionLabels[IP_VERSION_DEFAULT] })}
                     disabled={saving}
                   />
                 </div>

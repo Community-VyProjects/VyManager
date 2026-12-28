@@ -306,7 +306,7 @@ export function ConntrackSyncContent() {
                       <span className="font-mono text-xs">
                         {config.event_listen_queue_size != null
                           ? t("content.sizeMb", { value: config.event_listen_queue_size })
-                          : t("content.defaultMb", { value: features.event_listen_queue_size.default })}
+                          : tc("defaultPlaceholder", { value: t("content.sizeMb", { value: features.event_listen_queue_size.default }) })}
                       </span>
                     </div>
                     <div className="flex items-center gap-2">
@@ -314,7 +314,7 @@ export function ConntrackSyncContent() {
                       <span className="font-mono text-xs">
                         {config.sync_queue_size != null
                           ? t("content.sizeMb", { value: config.sync_queue_size })
-                          : t("content.defaultMb", { value: features.sync_queue_size.default })}
+                          : tc("defaultPlaceholder", { value: t("content.sizeMb", { value: features.sync_queue_size.default }) })}
                       </span>
                     </div>
                     {features.purge_timeout.supported && (
@@ -323,7 +323,7 @@ export function ConntrackSyncContent() {
                         <span className="font-mono text-xs">
                           {config.purge_timeout != null
                             ? t("content.seconds", { value: config.purge_timeout })
-                            : t("content.secondsDefault", { value: features.purge_timeout.default })}
+                            : tc("defaultPlaceholder", { value: t("content.seconds", { value: features.purge_timeout.default }) })}
                         </span>
                       </div>
                     )}

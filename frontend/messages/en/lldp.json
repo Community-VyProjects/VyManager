@@ -72,7 +72,6 @@
     "allInterfaces": "Apply to all interfaces",
     "editTitle": "Edit Interface Override",
     "description": "Configure per-interface LLDP behaviour",
-    "defaultValue": "Default ({value})",
     "disableFlag": "Disable LLDP on this interface",
     "coordinateBased": "Coordinate-based",
     "elin": "ELIN (Emergency Location)",

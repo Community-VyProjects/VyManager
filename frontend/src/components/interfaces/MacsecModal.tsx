@@ -259,7 +259,7 @@ export function MacsecModal({
   /** The device default when it is known, else the range. */
   const defaultText = (leaf: "mtu" | "mka_priority", range: NumberRange) => {
     const value = macsecDefault(capabilities, leaf);
-    return value ? t("modal.defaultPlaceholder", { value }) : rangeText(range);
+    return value ? tc("defaultPlaceholder", { value }) : rangeText(range);
   };
 
   const numberField = (
@@ -336,7 +336,7 @@ export function MacsecModal({
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="sourceInterface">{t("modal.basic.sourceInterface")} <span className="text-destructive">*</span></Label>
+                <Label htmlFor="sourceInterface">{tc("sourceInterface")} <span className="text-destructive">*</span></Label>
                 <InterfaceSelect
                   id="sourceInterface"
                   value={draft.source_interface}

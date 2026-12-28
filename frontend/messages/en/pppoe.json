@@ -14,7 +14,6 @@
     "editDescription": "Editing interface <code>{name}</code>",
     "createDescription": "Dial up to an upstream access concentrator over a source interface.",
     "createInterface": "Create Interface",
-    "defaultPlaceholder": "{value} (default)",
     "examplePlaceholder": "e.g. {value}",
     "errors": {
       "namePattern": "Name must be pppoe0, pppoe1, etc.",

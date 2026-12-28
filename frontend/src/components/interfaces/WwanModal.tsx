@@ -132,7 +132,7 @@ export function WwanModal({ open, onOpenChange, onSuccess, capabilities, others,
   const defaultMtu = wwanDefault(capabilities, "mtu");
   const defaultPdLength = wwanDefault(capabilities, "dhcpv6_pd_length");
   /** The device default as the placeholder; the served range until capabilities load. */
-  const defaultText = (value: string) => (value ? tp("modal.defaultPlaceholder", { value }) : undefined);
+  const defaultText = (value: string) => (value ? tc("defaultPlaceholder", { value }) : undefined);
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>

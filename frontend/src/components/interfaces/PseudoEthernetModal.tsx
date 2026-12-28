@@ -281,7 +281,7 @@ export function PseudoEthernetModal({
                       id="peth-mode"
                       value={form.mode}
                       names={capabilities?.values.mode || []}
-                      noneLabel={defaultMode ? t("form.modeDefault", { value: defaultMode }) : tc("default")}
+                      noneLabel={defaultMode ? tc("defaultPlaceholder", { value: defaultMode }) : tc("default")}
                       onValueChange={(mode) => update({ mode })}
                       disabled={loading}
                     />

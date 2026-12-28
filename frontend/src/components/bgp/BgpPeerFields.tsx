@@ -322,7 +322,7 @@ export function BgpPeerFields({
             />
             <NumberField
               id={id("port")}
-              label={t("neighborModal.port")}
+              label={tc("port")}
               value={draft.port}
               onChange={(value) => update({ port: value })}
               range={bgpRange(ranges, "port")}
@@ -332,7 +332,7 @@ export function BgpPeerFields({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor={id("password")}>{t("form.password")}</Label>
+            <Label htmlFor={id("password")}>{tc("password")}</Label>
             <SecretInput
               id={id("password")}
               value={draft.password}

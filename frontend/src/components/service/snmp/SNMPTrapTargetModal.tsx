@@ -116,7 +116,7 @@ export function SNMPTrapTargetModal({ open, onOpenChange, entry, existingAddress
             className="space-y-1.5"
             label={tc("port")}
             range={port_range}
-            placeholder={t("general.defaultValue", { value: default_port })}
+            placeholder={tc("defaultPlaceholder", { value: default_port })}
             value={draft.port}
             onChange={(port) => update({ port })}
           />

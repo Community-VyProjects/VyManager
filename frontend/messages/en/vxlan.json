@@ -5,7 +5,6 @@
     "createDescription": "Create a new VXLAN tunnel interface for overlay networking.",
     "editDescription": "Editing interface <code>{name}</code>",
     "createInterface": "Create Interface",
-    "defaultPlaceholder": "{value} (default)",
     "tabs": {
       "basic": "Basic",
       "advanced": "Advanced",
@@ -65,8 +64,6 @@
     "basic": {
       "interfaceName": "Interface Name",
       "descriptionPlaceholder": "VXLAN tunnel description",
-      "sourceAddress": "Source Address",
-      "sourceInterface": "Source Interface",
       "remoteAddresses": "Remote Addresses",
       "multicastGroup": "Multicast Group",
       "udpPort": "UDP Port",

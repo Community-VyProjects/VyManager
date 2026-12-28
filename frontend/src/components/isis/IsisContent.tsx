@@ -315,7 +315,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
         name: iface.name,
         mono: (chunks) => <strong className="font-mono">{chunks}</strong>,
       }),
-      confirmLabel: t("delete.remove"),
+      confirmLabel: tc("remove"),
       failedMessage: t("confirm.failed"),
       destructive: true,
       run: async () => {
@@ -334,7 +334,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
         proto: (chunks) => <strong>{chunks}</strong>,
         b: (chunks) => <strong>{chunks}</strong>,
       }),
-      confirmLabel: t("delete.remove"),
+      confirmLabel: tc("remove"),
       failedMessage: t("confirm.failed"),
       destructive: true,
       run: async () => {
@@ -347,7 +347,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
     openConfirm({
       title: t("delete.defaultInfoTitle"),
       description: t("delete.defaultInfoDescription", { family, level: entry.level }),
-      confirmLabel: t("delete.remove"),
+      confirmLabel: tc("remove"),
       failedMessage: t("confirm.failed"),
       destructive: true,
       run: async () => {
@@ -444,7 +444,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
         />
       </div>
       <div className="space-y-2">
-        <Label htmlFor={`${id}-value`} className="text-sm">{t("password.value")}</Label>
+        <Label htmlFor={`${id}-value`} className="text-sm">{tc("password")}</Label>
         <SecretInput
           id={`${id}-value`}
           value={draft.password}

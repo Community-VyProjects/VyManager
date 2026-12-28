@@ -110,6 +110,7 @@
   "timezone": "Timezone",
   "addUser": "Add User",
   "notConfigured": "Not configured",
+  "logoAlt": "VyOS Logo",
   "instanceCount": "{count, plural, one {# instance} other {# instances}}",
   "role": "Role",
   "optionalField": "{label} <muted>(optional)</muted>",

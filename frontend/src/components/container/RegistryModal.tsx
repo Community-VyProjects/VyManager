@@ -74,7 +74,7 @@ export function RegistryModal({ open, onOpenChange, registry, capabilities, exis
     const issue = registryProblem(registry, draft, { features, values, existingNames });
     if (issue) {
       setError(isSecretMaskProblem(issue.key)
-        ? tc(issue.key, { field: t("registryModal.password") })
+        ? tc(issue.key, { field: tc("password") })
         : t(`registryProblems.${issue.key}`, issue.values));
       return;
     }
@@ -139,7 +139,7 @@ export function RegistryModal({ open, onOpenChange, registry, capabilities, exis
             <div className="space-y-3 pt-1">
               <p className="text-sm font-semibold">{t("registryModal.authentication")}</p>
               <div className="space-y-2">
-                <Label htmlFor="reg-user">{t("registryModal.username")}</Label>
+                <Label htmlFor="reg-user">{tc("username")}</Label>
                 <Input
                   id="reg-user"
                   value={username}
@@ -150,7 +150,7 @@ export function RegistryModal({ open, onOpenChange, registry, capabilities, exis
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="reg-pass">{t("registryModal.password")}</Label>
+                <Label htmlFor="reg-pass">{tc("password")}</Label>
                 <SecretInput
                   id="reg-pass"
                   value={password}
@@ -181,7 +181,7 @@ export function RegistryModal({ open, onOpenChange, registry, capabilities, exis
                     </div>
                     <NumberField
                       id="mir-port"
-                      label={t("registryModal.port")}
+                      label={tc("port")}
                       value={mirror.port ?? ""}
                       onChange={(value) => setMirrorField({ port: value })}
                       range={PORT_RANGE}

@@ -135,7 +135,7 @@ export function TFTPServerGeneralModal({
             className="space-y-1.5"
             label={tc("port")}
             range={portRange}
-            placeholder={t("content.defaultPort", { value: defaultPort })}
+            placeholder={tc("defaultPlaceholder", { value: defaultPort })}
             value={draft.port}
             onChange={(value) => update({ port: value })}
           />

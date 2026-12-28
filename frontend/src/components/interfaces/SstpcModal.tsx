@@ -164,7 +164,7 @@ export function SstpcModal({
     const outside = sstpcRangeProblem(typedNumbers);
     if (outside) return t(RANGE_MESSAGES[outside.field], outside.range);
     const mask = secretMaskProblem(null, password);
-    return mask && tc(mask, { field: t("auth.password") });
+    return mask && tc(mask, { field: tc("password") });
   };
 
   const validateCreate = (): string | null => {
@@ -307,7 +307,7 @@ export function SstpcModal({
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="sstpc-server">{t("basic.server")} <span className="text-destructive">*</span></Label>
+                <Label htmlFor="sstpc-server">{tc("server")} <span className="text-destructive">*</span></Label>
                 <Input
                   id="sstpc-server"
                   value={server}
@@ -319,7 +319,7 @@ export function SstpcModal({
 
               <NumberField
                 id="sstpc-port"
-                label={t("basic.port")}
+                label={tc("port")}
                 value={port}
                 onChange={setPort}
                 range={SSTPC_RANGES.port}
@@ -351,7 +351,7 @@ export function SstpcModal({
             {/* ── Tab 2: Authentication & SSL ── */}
             <TabsContent value="auth" className="space-y-4 pt-2">
               <div className="space-y-2">
-                <Label htmlFor="sstpc-username">{t("auth.username")}</Label>
+                <Label htmlFor="sstpc-username">{tc("username")}</Label>
                 <Input
                   id="sstpc-username"
                   value={username}
@@ -362,7 +362,7 @@ export function SstpcModal({
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="sstpc-password">{t("auth.password")}</Label>
+                <Label htmlFor="sstpc-password">{tc("password")}</Label>
                 <div className="relative">
                   <SecretInput
                     id="sstpc-password"

@@ -138,7 +138,7 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
     );
     if (bad) {
       const labels = {
-        port: t("common.port"),
+        port: tc("port"),
         timeout: t("blackbox.timeoutSeconds"),
         bufferFlushInterval: t("zabbix.flushInterval"),
         bufferSize: t("zabbix.bufferSize"),
@@ -224,7 +224,7 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
               </div>
               <NumberField
                 id="z-port"
-                label={t("common.port")}
+                label={tc("port")}
                 value={port}
                 onChange={setPort}
                 range={PORT_RANGE}

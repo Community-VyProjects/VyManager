@@ -201,7 +201,7 @@ export function BondingModal({
   /** The device default as the unset item and the placeholder; until capabilities load, the common texts. */
   const defaultText = (leaf: "mtu" | "mode" | "hash_policy" | "lacp_rate") => {
     const value = bondingDefault(capabilities, leaf);
-    return value ? t("form.defaultValue", { value }) : undefined;
+    return value ? tc("defaultPlaceholder", { value }) : undefined;
   };
   const ranges = capabilities?.ranges;
   const values = capabilities?.values;

@@ -94,7 +94,7 @@ export function HAProxyServiceModal({ open, onOpenChange, service, backends, cap
     if (!form.port.trim()) { setError(t("portRequired")); return; }
     const badPort = servicePortProblem(form.port);
     if (badPort) {
-      setError(tc("rangeError", { field: t("port"), ...badPort.range }));
+      setError(tc("rangeError", { field: tc("port"), ...badPort.range }));
       return;
     }
 
@@ -175,7 +175,7 @@ export function HAProxyServiceModal({ open, onOpenChange, service, backends, cap
               id="haproxy-service-port"
               className="space-y-1.5"
               disabled={loading}
-              label={t("port")}
+              label={tc("port")}
               required
               value={form.port}
               onChange={(value) => set("port", value)}

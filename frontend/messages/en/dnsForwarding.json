@@ -2,7 +2,6 @@
   "labels": {
     "listenAddresses": "Listen Addresses",
     "allowFrom": "Allow From",
-    "port": "Port",
     "cacheSize": "Cache Size",
     "dnssec": "DNSSEC",
     "system": "Use System Name Servers",
@@ -36,7 +35,6 @@
     "value": "Value",
     "ttl": "TTL",
     "servers": "Mail Servers",
-    "server": "Server",
     "priority": "Priority",
     "rules": "Rules",
     "rule": "Rule",
@@ -149,7 +147,6 @@
     "description": "Manage a local DNS zone with resource records.",
     "disableZone": "Disable Zone",
     "addRecord": "Add {type} Record",
-    "addServer": "Add Server",
     "addRule": "Add Rule",
     "addEntry": "Add Entry",
     "noRecords": "No {type} records",

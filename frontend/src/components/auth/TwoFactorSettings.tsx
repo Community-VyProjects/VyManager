@@ -21,6 +21,7 @@ import { answeredMessage } from "@/lib/api-error";
 
 export function TwoFactorSettings() {
   const t = useTranslations("twoFactor");
+  const tc = useTranslations("common");
   const { data: session, refetch } = useSession();
   const enabled = Boolean(
     (session?.user as { twoFactorEnabled?: boolean } | undefined)?.twoFactorEnabled,
@@ -199,7 +200,7 @@ export function TwoFactorSettings() {
 
         {!enabled && !totpURI && (
           <form onSubmit={enable} className="space-y-2 max-w-sm">
-            <Label htmlFor="enable-2fa-password">{t("enroll.password")}</Label>
+            <Label htmlFor="enable-2fa-password">{tc("password")}</Label>
             <Input
               id="enable-2fa-password"
               type="password"
@@ -217,7 +218,7 @@ export function TwoFactorSettings() {
         {enabled && (
           <div className="space-y-4 max-w-sm">
             <form onSubmit={regenerate} className="space-y-2">
-              <Label htmlFor="regen-2fa-password">{t("enroll.password")}</Label>
+              <Label htmlFor="regen-2fa-password">{tc("password")}</Label>
               <Input
                 id="regen-2fa-password"
                 type="password"

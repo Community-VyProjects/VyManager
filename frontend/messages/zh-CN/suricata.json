@@ -36,7 +36,6 @@
   "nameGroupToPreview": "为组命名后即可看到变量。",
   "done": "完成",
   "notPrefix": "排除 ",
-  "remove": "移除",
   "removeInline": "移除",
   "groupStillUsed": "{name} 仍被 {groups} 使用。请先编辑这些组。",
   "prefixMustBeNetwork": "请使用地址或网络前缀。前缀必须是网络地址。",

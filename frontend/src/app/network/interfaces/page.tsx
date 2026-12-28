@@ -2546,7 +2546,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                               <TableCell>
                                 {!opticLabel ? <span className="text-muted-foreground">-</span> : null}
                                 {optic === "none" ? <span className="text-muted-foreground" title={t("optic.noneTitle")}>{t("optic.na")}</span> : null}
-                                {optic === "error" ? <Badge variant="outline" className="cursor-pointer" onClick={openOptic} title={t("optic.errorTitle")}>{t("optic.error")}</Badge> : null}
+                                {optic === "error" ? <Badge variant="outline" className="cursor-pointer" onClick={openOptic} title={t("optic.errorTitle")}>{tc("error")}</Badge> : null}
                                 {optic === "absent" ? <Badge variant="outline" className="cursor-pointer border-yellow-500/30 bg-yellow-500/10 text-yellow-700 dark:text-yellow-400" onClick={openOptic} title={t("optic.absentTitle")}>{t("optic.warning")}</Badge> : null}
                                 {optic === "alarm" ? <Badge variant="destructive" className="cursor-pointer" onClick={openOptic} title={t("optic.alarmTitle")}>{t("optic.alarm")}</Badge> : null}
                                 {optic === "warning" ? <Badge variant="outline" className="cursor-pointer border-yellow-500/30 bg-yellow-500/10 text-yellow-700 dark:text-yellow-400" onClick={openOptic} title={t("optic.warningTitle")}>{t("optic.warning")}</Badge> : null}
@@ -3333,7 +3333,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                       <TableHeader>
                         <TableRow>
                           <TableHead>{tc("name")}</TableHead>
-                          <TableHead>{t("table.sourceInterface")}</TableHead>
+                          <TableHead>{tc("sourceInterface")}</TableHead>
                           <TableHead>{t("table.mode")}</TableHead>
                           <TableHead>{t("table.addresses")}</TableHead>
                           <TableHead>{tc("description")}</TableHead>
@@ -3436,8 +3436,8 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                       <TableHeader>
                         <TableRow>
                           <TableHead>{tc("name")}</TableHead>
-                          <TableHead>{t("table.server")}</TableHead>
-                          <TableHead>{t("table.port")}</TableHead>
+                          <TableHead>{tc("server")}</TableHead>
+                          <TableHead>{tc("port")}</TableHead>
                           <TableHead>{tc("description")}</TableHead>
                           <TableHead>{tc("status")}</TableHead>
                           <TableHead className="w-[80px]"></TableHead>
@@ -4346,7 +4346,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                         <TableHead>{tc("name")}</TableHead>
                         <TableHead>{tc("description")}</TableHead>
                         <TableHead>{t("table.addresses")}</TableHead>
-                        <TableHead>{t("table.port")}</TableHead>
+                        <TableHead>{tc("port")}</TableHead>
                         <TableHead>{t("table.peers")}</TableHead>
                         <TableHead>{tc("status")}</TableHead>
                       </TableRow>

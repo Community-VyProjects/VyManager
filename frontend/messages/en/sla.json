@@ -4,7 +4,6 @@
     "configured": "Configured",
     "unconfigured": "Unconfigured",
     "portCustom": "{port} (custom)",
-    "portDefault": "{port} (default)",
     "loadFailed": "Failed to load SLA configuration",
     "subtitle": "Service Level Agreement — OWAMP and TWAMP measurement servers",
     "editSettings": "Edit Settings",
@@ -25,7 +24,6 @@
     "title": "SLA Settings",
     "description": "Configure OWAMP and TWAMP measurement server settings",
     "enableOwamp": "Enable OWAMP Server",
-    "portPlaceholder": "{port} (default)",
     "enableTwamp": "Enable TWAMP Server"
   }
 }

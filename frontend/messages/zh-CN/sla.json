@@ -4,7 +4,6 @@
     "configured": "已配置",
     "unconfigured": "未配置",
     "portCustom": "{port}（自定义）",
-    "portDefault": "{port}（默认）",
     "loadFailed": "加载 SLA 配置失败",
     "subtitle": "SLA 监测 — OWAMP 和 TWAMP 测量服务器",
     "editSettings": "编辑设置",
@@ -25,7 +24,6 @@
     "title": "SLA 设置",
     "description": "配置 OWAMP 和 TWAMP 测量服务器设置",
     "enableOwamp": "启用 OWAMP 服务器",
-    "portPlaceholder": "{port}（默认）",
     "enableTwamp": "启用 TWAMP 服务器"
   }
 }

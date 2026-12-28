@@ -236,7 +236,7 @@ export function SuricataContent() {
         action={{
           title: t("removeSuricataTitle"),
           description: t("removeSuricataDescription"),
-          confirmLabel: t("remove"),
+          confirmLabel: tc("remove"),
           failedMessage: t("removeFailed"),
           destructive: true,
           run: answeredRun(() => suricataService.remove(), t("removeFailed")),

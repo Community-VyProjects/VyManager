@@ -26,13 +26,14 @@ messages/
    const t = await getTranslations("sites");  // server components
    t("deleteTitle", { name: site.name })      // placeholders use {name}
    ```
-   Use `useTranslations("common")` for shared button text (Save Changes, Creating...,
-   Select interface, and the other sentences named in `messages-parity.test.ts`).
-   Do not copy that sentence into a feature file. A word like Port stays in the
-   feature file, because another language may need a different word there.
+   Use `useTranslations("common")` for every string `common.json` already has
+   (Save Changes, Port, Password, `defaultPlaceholder` for a default value).
+   Do not copy it into a feature file. Keep a feature key only when another
+   language needs a different word there, or when the screen reads it by a
+   computed name (`labels.${id}`, listed in `messages-parity.test.ts`).
 3. Add `messages/<locale>/<feature>.json` with the same keys. `npm test`
-   runs the parity test and fails if a locale is missing a key, if shared
-   button text was copied into a feature file, or if a counted noun is not a
+   runs the parity test and fails if a locale is missing a key, if a
+   string from `common.json` was copied into a feature file, or if a counted noun is not a
    real plural. A missing key still falls back to English at runtime, so a bad
    deploy does not blank the page, but it is not a finished translation.
 

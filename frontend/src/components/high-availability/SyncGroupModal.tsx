@@ -25,7 +25,7 @@ import {
   type VrrpSyncGroupDraft,
   type VrrpSyncGroupProblemKey,
 } from "@/lib/api/high-availability-save-ops";
-import { HA_FIELD_LABELS } from "./ha-field-labels";
+import { haFieldLabel } from "./ha-field-labels";
 import { HealthCheckFields, TransitionScriptFields } from "./HaSectionFields";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
@@ -73,7 +73,7 @@ export function SyncGroupModal({
   const problemText = (problem: HAProblem<VrrpSyncGroupProblemKey>): string => {
     if (problem.key === "outOfRange") {
       return t("outOfRange", {
-        field: t(HA_FIELD_LABELS[problem.field!]),
+        field: haFieldLabel(t, tc, problem.field!),
         min: problem.min!,
         max: problem.max!,
       });

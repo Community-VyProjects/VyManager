@@ -8,18 +8,25 @@ import { locales } from "./config";
 
 const messagesRoot = join(dirname(fileURLToPath(import.meta.url)), "../../messages");
 
-// The same sentence everywhere. A new language translates these once.
-const SHARED_CHROME = [
-  "Save Changes",
-  "Creating...",
-  "Saving...",
-  "Optional description",
-  "Select interface",
-  "Interface name is required",
-  "Read Only",
-  "Delete Interface",
-  "Add Interface",
-] as const;
+// A lookup table keeps its own words: the screen reads the key by a computed
+// name (`labels.${id}`), so the table must hold one entry per id. A string that
+// is read by a written-out key does not belong here, it moves to common.json.
+const LOOKUP_TABLES = [
+  "appsCatalog.apps.", // apps-catalog-i18n.ts, by app and field id
+  "authentication.features.", // by feature group
+  "console.status.", // by socket status
+  "firewallGlobalOptions.timeouts.", // by conntrack timeout leaf ("Close" is the TCP state)
+  "firewallGroups.typesShort.", // by group type
+  "monitoring.log.severities.", // by syslog severity
+  "search.columns.", // by result column
+  "searchIndex.labels.", // lib/search/i18n.ts, by config path word
+  "sharedUi.unifiedView.", // unified view registry, by text key
+  "vrfProtocols.schema.", // useSchemaText.ts, by schema path
+];
+
+// "Default: {value}" is the one wording for a default, in a placeholder, an
+// unset select item and a shown value alike.
+const DEFAULT_VALUE = /^(?:\{\w+\}[^{}()]*\(default\)|\(?default:? \(?\{\w+\}\w*\)?)$/i;
 
 function flatten(value: unknown, prefix = ""): Record<string, string> {
   const out: Record<string, string> = {};
@@ -55,8 +62,9 @@ function versionLabels(value: string): string[] {
   return VERSION_LABELS.flatMap((pattern) => value.match(pattern)?.[0] ?? []);
 }
 
-function canonicalize(value: string): string {
-  return value.replaceAll("…", "...").toLowerCase();
+/** One text however it is typed: ellipsis glyph, spaces around a placeholder. */
+function sameText(value: string): string {
+  return value.replaceAll("…", "...").replace(/\s*(\{\w+\})\s*/g, "$1");
 }
 
 // One plural shape: `{name, plural, one {# noun} other {# nouns}}`.
@@ -344,23 +352,56 @@ describe("message catalogs", () => {
     }
   });
 
-  it("keeps shared button text in common only", () => {
-    const english = catalogs.get("en");
-    assert.ok(english);
-    const wanted = new Set(SHARED_CHROME.map((sentence) => canonicalize(sentence)));
-    const found = new Set<string>();
-    const duplicates: string[] = [];
-    for (const [file, keys] of english) {
+  it("keeps a string common.json holds out of the feature catalogs", () => {
+    const topLevel = (locale: string) =>
+      Object.entries(catalogs.get(locale)?.get("common.json") ?? {}).filter(([key]) => !key.includes("."));
+    const shared = new Map(topLevel("en").map(([key, value]) => [sameText(value), key]));
+    const copies: string[] = [];
+    const tablesHit = new Set<string>();
+    for (const [file, keys] of catalogs.get("en") ?? []) {
+      if (file === "common.json") continue;
       for (const [path, value] of Object.entries(keys)) {
-        const sentence = canonicalize(value);
-        if (!wanted.has(sentence)) continue;
-        if (file !== "common.json") duplicates.push(`${file}:${path} = ${value}`);
-        else found.add(value);
+        const key = shared.get(sameText(value));
+        // A locale that needs another word here keeps its own key.
+        if (!key || !locales.every((locale) => {
+          const catalog = catalogs.get(locale);
+          return sameText(catalog?.get(file)?.[path] ?? "") === sameText(catalog?.get("common.json")?.[key] ?? "");
+        })) continue;
+        const name = `${file.replace(/json$/, "")}${path}`;
+        const table = LOOKUP_TABLES.find((prefix) => name.startsWith(prefix));
+        if (table) tablesHit.add(table);
+        else copies.push(`${name} copies common.${key}`);
       }
     }
-    assert.deepEqual(duplicates, []);
-    for (const sentence of SHARED_CHROME) {
-      assert.equal(found.has(sentence), true, sentence);
+    assert.deepEqual(copies, []);
+    assert.deepEqual([...tablesHit].sort(), [...LOOKUP_TABLES].sort());
+  });
+
+  it("gives the loading spinner the shared text when a caller names none", () => {
+    const source = readFileSync(join(messagesRoot, "../src/components/ui/loading-spinner.tsx"), "utf8");
+    assert.match(source, /\{message \?\? tc\("loading"\)\}/);
+    assert.doesNotMatch(source, /message = /);
+  });
+
+  it("compares strings without the ellipsis glyph and the spaces around a placeholder", () => {
+    assert.equal(sameText("Loading…"), sameText("Loading..."));
+    assert.equal(sameText("{field} 必须是 {min}"), sameText("{field}必须是 {min}"));
+    assert.notEqual(sameText("default"), sameText("Default"));
+  });
+
+  it("words a default value one way", () => {
+    const worded: string[] = [];
+    for (const [file, keys] of catalogs.get("en") ?? []) {
+      for (const [path, value] of Object.entries(keys)) {
+        if (DEFAULT_VALUE.test(value)) worded.push(`${file}:${path} = ${value}`);
+      }
+    }
+    assert.deepEqual(worded, ["common.json:defaultPlaceholder = Default: {value}"]);
+    for (const copy of ["{value} (default)", "{value} MB (default)", "Default ({value})", "Default: {action}", "(default: {value}s)"]) {
+      assert.match(copy, DEFAULT_VALUE);
+    }
+    for (const fine of ["{min}–{max} (default {value})", "Default route", "Set the default action of the {chain} chain to {action}?"]) {
+      assert.doesNotMatch(fine, DEFAULT_VALUE);
     }
   });
 
@@ -467,7 +508,6 @@ describe("message catalogs", () => {
     assert.equal(pluralProblems("{ips} ips").length, 0);
     assert.ok(pluralProblems("{hours}s").includes("bolt:hours"));
     assert.equal(pluralProblems("{seconds}s").length, 0);
-    assert.equal(canonicalize("Add interface"), canonicalize("Add Interface"));
     assert.deepEqual(proseParenPlurals("<span>Route(s)</span>"), ["Route(s)"]);
     assert.deepEqual(proseParenPlurals("<span>\nRoute(s)\n</span>"), ["Route(s)"]);
     assert.deepEqual(proseParenPlurals("<p>\nDelete the selected\nroute(s) now\n</p>"), ["route(s)"]);

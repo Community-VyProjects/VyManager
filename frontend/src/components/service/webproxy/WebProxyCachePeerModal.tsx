@@ -124,7 +124,7 @@ export function WebProxyCachePeerModal({ open, onOpenChange, peer, existingNames
                 value={draft.type}
                 names={caps.options.cache_peer_type}
                 onValueChange={(type) => update({ type })}
-                noneLabel={t("content.withDefault", { value: tc("shown.parent") })}
+                noneLabel={tc("defaultPlaceholder", { value: tc("shown.parent") })}
                 disabled={loading}
               />
             </div>

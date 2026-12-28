@@ -119,7 +119,6 @@
     "peerAddress": "Peer Address",
     "sessionHoldtime": "Session Holdtime",
     "ttlSecurity": "TTL Security",
-    "password": "Password",
     "passwordSet": "Set"
   },
   "filters": {

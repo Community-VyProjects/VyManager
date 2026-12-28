@@ -20,6 +20,7 @@ export function TwoFactorEnrollForm({
   onDone: () => void | Promise<void>;
 }) {
   const t = useTranslations("twoFactor");
+  const tc = useTranslations("common");
   const [password, setPassword] = useState(initialPassword ?? "");
   const [code, setCode] = useState("");
   const [totpURI, setTotpURI] = useState("");
@@ -76,7 +77,7 @@ export function TwoFactorEnrollForm({
         <form onSubmit={start} className="space-y-2">
           {!initialPassword && (
             <>
-              <Label htmlFor="enroll-password">{t("enroll.password")}</Label>
+              <Label htmlFor="enroll-password">{tc("password")}</Label>
               <Input
                 id="enroll-password"
                 type="password"

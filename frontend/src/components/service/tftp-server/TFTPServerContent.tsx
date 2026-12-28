@@ -254,7 +254,7 @@ export function TFTPServerContent() {
                     <div className="flex flex-col">
                       <dt className="text-xs text-muted-foreground">{tc("port")}</dt>
                       <dd className="text-sm">
-                        {config.port ?? t("content.defaultPort", { value: String(capabilities.features.port.default) })}
+                        {config.port ?? tc("defaultPlaceholder", { value: String(capabilities.features.port.default) })}
                       </dd>
                     </div>
                     <div className="flex flex-col">

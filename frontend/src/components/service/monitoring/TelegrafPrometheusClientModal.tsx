@@ -74,12 +74,12 @@ export function TelegrafPrometheusClientModal({
     const secret = secretText(password);
     const bad = firstRangeProblem({ port }, { port: PORT_RANGE });
     if (bad) {
-      setError(t("common.fieldRange", { field: t("common.port"), min: bad.range.min, max: bad.range.max }));
+      setError(t("common.fieldRange", { field: tc("port"), min: bad.range.min, max: bad.range.max }));
       return;
     }
     const mask = secretMaskProblem(original?.authentication?.password, secret);
     if (mask) {
-      setError(tc(mask, { field: t("telegraf.password") }));
+      setError(tc(mask, { field: tc("password") }));
       return;
     }
     setSubmitting(true);
@@ -113,7 +113,7 @@ export function TelegrafPrometheusClientModal({
         <fieldset disabled={submitting} className="space-y-4 py-1 min-w-0">
           <NumberField
             id="prom-port"
-            label={t("common.port")}
+            label={tc("port")}
             value={port}
             onChange={setPort}
             range={PORT_RANGE}
@@ -150,7 +150,7 @@ export function TelegrafPrometheusClientModal({
             onDraftChange={setPendingAllowFrom}
           />
           <div className="space-y-2">
-            <Label htmlFor="prom-username">{t("telegraf.username")}</Label>
+            <Label htmlFor="prom-username">{tc("username")}</Label>
             <Input
               id="prom-username"
               value={username}
@@ -158,7 +158,7 @@ export function TelegrafPrometheusClientModal({
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="prom-password">{t("telegraf.password")}</Label>
+            <Label htmlFor="prom-password">{tc("password")}</Label>
             <SecretInput
               id="prom-password"
               value={password}

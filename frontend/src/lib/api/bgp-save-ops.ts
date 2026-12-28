@@ -902,11 +902,11 @@ type OverviewLabelKey = (typeof OVERVIEW_RANGE_LABEL_KEYS)[OverviewRangeField] |
 export function bgpOverviewProblem(
   form: BgpOverviewForm,
   ranges: BgpRanges | null | undefined,
-): BgpSaveProblem<"content.systemAsRequired" | "form.rangeInvalid" | "form.ipv4Invalid", OverviewLabelKey> | null {
+): BgpSaveProblem<"content.systemAsRequired" | "rangeError" | "form.ipv4Invalid", OverviewLabelKey> | null {
   const now = { systemAs: wholeText(form.systemAs), keepalive: wholeText(form.keepalive), holdtime: wholeText(form.holdtime) };
   if (!now.systemAs) return { key: "content.systemAsRequired" };
   const range = firstRangeProblem(now, bgpFieldRanges(ranges, OVERVIEW_RANGE_KEYS));
-  if (range) return { key: "form.rangeInvalid", values: { ...range.range }, fieldKey: OVERVIEW_RANGE_LABEL_KEYS[range.field] };
+  if (range) return { key: "rangeError", values: { ...range.range }, fieldKey: OVERVIEW_RANGE_LABEL_KEYS[range.field] };
   const routerId = text(form.routerId);
   if (routerId && !isIPv4Address(routerId)) return { key: "form.ipv4Invalid", fieldKey: "content.overview.routerId" };
   return null;
@@ -954,7 +954,7 @@ function listenRows(form: BgpListenForm): BgpListenRangeRow[] {
 }
 
 export type BgpListenProblemKey =
-  | "form.rangeInvalid"
+  | "rangeError"
   | "content.listen.prefixRequired"
   | "content.listen.prefixInvalid"
   | "content.listen.prefixDuplicate"
@@ -967,7 +967,7 @@ export function bgpListenProblem(
 ): BgpSaveProblem<BgpListenProblemKey, "content.overview.connectionLimit"> | null {
   const limitRange = bgpRange(ranges, "listen_limit");
   if (!inRange(wholeText(form.limit), limitRange)) {
-    return { key: "form.rangeInvalid", values: { ...limitRange }, fieldKey: "content.overview.connectionLimit" };
+    return { key: "rangeError", values: { ...limitRange }, fieldKey: "content.overview.connectionLimit" };
   }
   const seen = new Set<string>();
   for (const row of listenRows(form)) {
@@ -1240,7 +1240,7 @@ export const PARAMETERS_RANGE_LABEL_KEYS = {
 } as const satisfies Record<ParametersRangeField, string>;
 
 export type BgpParametersProblemKey =
-  | "form.rangeInvalid"
+  | "rangeError"
   | "form.ipv4Invalid"
   | "content.params.deterministicMedInUse"
   | "content.params.distanceIncomplete"
@@ -1290,7 +1290,7 @@ export function bgpParametersProblem(
     },
     bgpFieldRanges(ranges, PARAMETERS_RANGE_KEYS),
   );
-  if (range) return { key: "form.rangeInvalid", values: { ...range.range }, fieldKey: PARAMETERS_RANGE_LABEL_KEYS[range.field] };
+  if (range) return { key: "rangeError", values: { ...range.range }, fieldKey: PARAMETERS_RANGE_LABEL_KEYS[range.field] };
   if (now.cluster_id && !isIPv4Address(now.cluster_id)) return { key: "form.ipv4Invalid", fieldKey: "content.params.clusterId" };
   const med = deterministicMedOffProblem(config, config.parameters.deterministic_med, now.flags.deterministic_med);
   if (med) return med;
@@ -1413,7 +1413,7 @@ export const BLANK_NETWORK: Readonly<BgpNetworkForm> = Object.freeze({
 export type BgpNetworkProblemKey =
   | "content.prefixInvalid"
   | "content.networkExists"
-  | "form.rangeInvalid"
+  | "rangeError"
   | "content.af.vpn.rdInvalid";
 
 /** A leaf the address family does not have is not read: its control is hidden. */
@@ -1444,7 +1444,7 @@ export function bgpNetworkProblem(
   const pathLimit = bgpPathLimitProblem(now.path_limit, ranges);
   if (pathLimit) return pathLimit;
   const labelRange = bgpRange(ranges, "label");
-  if (!inRange(now.label, labelRange)) return { key: "form.rangeInvalid", values: { ...labelRange }, fieldKey: "content.af.label" };
+  if (!inRange(now.label, labelRange)) return { key: "rangeError", values: { ...labelRange }, fieldKey: "content.af.label" };
   if (now.rd && !isRdOrRouteTarget(now.rd)) return { key: "content.af.vpn.rdInvalid" };
   return null;
 }
@@ -1465,9 +1465,9 @@ export function bgpNetworkAddOps(afi: string, leaves: readonly string[], form: B
 export function bgpPathLimitProblem(
   value: string,
   ranges: BgpRanges | null | undefined,
-): BgpSaveProblem<"form.rangeInvalid", "content.af.pathLimit"> | null {
+): BgpSaveProblem<"rangeError", "content.af.pathLimit"> | null {
   const range = bgpRange(ranges, "network_path_limit");
-  return inRange(wholeText(value), range) ? null : { key: "form.rangeInvalid", values: { ...range }, fieldKey: "content.af.pathLimit" };
+  return inRange(wholeText(value), range) ? null : { key: "rangeError", values: { ...range }, fieldKey: "content.af.pathLimit" };
 }
 
 /** The path-limit of a configured network: a set replaces, a cleared value deletes the leaf (the network stays). */
@@ -1536,9 +1536,9 @@ export function bgpRedistributeDeleteOps(
 export function bgpRedistributeMetricProblem(
   metric: string,
   ranges: BgpRanges | null | undefined,
-): BgpSaveProblem<"form.rangeInvalid", "content.af.metric"> | null {
+): BgpSaveProblem<"rangeError", "content.af.metric"> | null {
   const range = bgpRange(ranges, "redistribute_metric");
-  return inRange(wholeText(metric), range) ? null : { key: "form.rangeInvalid", values: { ...range }, fieldKey: "content.af.metric" };
+  return inRange(wholeText(metric), range) ? null : { key: "rangeError", values: { ...range }, fieldKey: "content.af.metric" };
 }
 
 /** Ops that redistribute one protocol, or one routing table (`table` set), into the address family. */
@@ -1807,7 +1807,7 @@ function normalEvpn(form: BgpEvpnForm): BgpEvpnForm {
 
 export type BgpEvpnProblemKey =
   | "content.af.evpn.advertisePipInvalid"
-  | "form.rangeInvalid"
+  | "rangeError"
   | "content.af.evpn.sooInvalid"
   | "content.af.evpn.vniRequired"
   | "content.af.evpn.vniRange"
@@ -1833,7 +1833,7 @@ export function bgpEvpnProblem(
   if (now.advertise_pip && !isIPv4Address(now.advertise_pip)) return { key: "content.af.evpn.advertisePipInvalid" };
   const eviRange = bgpRange(ranges, "evi_limit");
   if (!inRange(now.ead_es_frag_evi_limit, eviRange)) {
-    return { key: "form.rangeInvalid", values: { ...eviRange }, fieldKey: "content.af.evpn.eviLimit" };
+    return { key: "rangeError", values: { ...eviRange }, fieldKey: "content.af.evpn.eviLimit" };
   }
   if (now.rd && !isRdOrRouteTarget(now.rd)) return { key: "content.af.vpn.rdInvalid" };
   if (now.mac_vrf_soo && !isRdOrRouteTarget(now.mac_vrf_soo)) return { key: "content.af.evpn.sooInvalid" };
@@ -1979,7 +1979,7 @@ export function bgpBmpTargetForm(target: BgpBmpTarget | null): BgpBmpTargetForm 
 
 /** Label of each range-checked BMP target field. */
 export const BMP_RANGE_LABEL_KEYS = {
-  port: "neighborModal.port",
+  port: "port",
   minRetry: "content.bmp.minRetry",
   maxRetry: "content.bmp.maxRetry",
 } as const satisfies Record<BmpTargetRangeField, string>;
@@ -1989,7 +1989,7 @@ export function bgpBmpTargetProblem(
   original: BgpBmpTarget | null,
   form: BgpBmpTargetForm,
   context: { ranges: BgpRanges | null | undefined; configuredNames: readonly string[] },
-): BgpSaveProblem<"content.bmpTargetExists" | "form.ipAddressInvalid" | "form.rangeInvalid", (typeof BMP_RANGE_LABEL_KEYS)[BmpTargetRangeField] | "content.address"> | null {
+): BgpSaveProblem<"content.bmpTargetExists" | "form.ipAddressInvalid" | "rangeError", (typeof BMP_RANGE_LABEL_KEYS)[BmpTargetRangeField] | "content.address"> | null {
   const name = text(form.name);
   if (!original && context.configuredNames.includes(name)) return { key: "content.bmpTargetExists", values: { name } };
   if (!isIPAddress(text(form.address))) return { key: "form.ipAddressInvalid", fieldKey: "content.address" };
@@ -1997,7 +1997,7 @@ export function bgpBmpTargetProblem(
     { port: wholeText(form.port), minRetry: wholeText(form.min_retry), maxRetry: wholeText(form.max_retry) },
     bgpFieldRanges(context.ranges, BMP_TARGET_RANGE_KEYS),
   );
-  return range ? { key: "form.rangeInvalid", values: { ...range.range }, fieldKey: BMP_RANGE_LABEL_KEYS[range.field] } : null;
+  return range ? { key: "rangeError", values: { ...range.range }, fieldKey: BMP_RANGE_LABEL_KEYS[range.field] } : null;
 }
 
 export function bgpBmpTargetOps(original: BgpBmpTarget | null, form: BgpBmpTargetForm): Ops {
@@ -2013,9 +2013,9 @@ export function bgpBmpTargetOps(original: BgpBmpTarget | null, form: BgpBmpTarge
 export function bgpBmpMirrorBufferProblem(
   value: string,
   ranges: BgpRanges | null | undefined,
-): BgpSaveProblem<"form.rangeInvalid", "content.bmp.mirrorBufferLimit"> | null {
+): BgpSaveProblem<"rangeError", "content.bmp.mirrorBufferLimit"> | null {
   const range = bgpRange(ranges, "bmp_mirror_buffer_limit");
-  return inRange(wholeText(value), range) ? null : { key: "form.rangeInvalid", values: { ...range }, fieldKey: "content.bmp.mirrorBufferLimit" };
+  return inRange(wholeText(value), range) ? null : { key: "rangeError", values: { ...range }, fieldKey: "content.bmp.mirrorBufferLimit" };
 }
 
 /**
@@ -2415,7 +2415,7 @@ export function bgpPeerGroupOps(stored: BgpPeerGroup | null, draft: BgpPeerGroup
 export const PEER_RANGE_LABEL_KEYS = {
   ebgpMultihop: "form.ebgpMultihop",
   ttlSecurityHops: "form.ttlSecurityHops",
-  port: "neighborModal.port",
+  port: "port",
   advertisementInterval: "neighborModal.advertisementInterval",
   connect: "neighborModal.connectTimer",
   keepalive: "neighborModal.keepalive",
@@ -2434,7 +2434,7 @@ export type BgpPeerProblemKey =
   | SecretMaskProblem
   | "form.updateSourceInterfaceRequired"
   | "form.ipAddressInvalid"
-  | "form.rangeInvalid"
+  | "rangeError"
   | `form.${NonNullable<ReturnType<typeof peerProblem>>}`
   | "form.unicastWithLabeled"
   | BgpPeerAfProblemKey;
@@ -2472,7 +2472,7 @@ function peerLeafProblem(
   }
   const range = firstRangeProblem(rangeValues as Record<string, string>, bgpFieldRanges(context.ranges, rangeKeys));
   if (range) {
-    return { key: "form.rangeInvalid", values: { ...range.range }, fieldKey: PEER_RANGE_LABEL_KEYS[range.field as NeighborRangeField] };
+    return { key: "rangeError", values: { ...range.range }, fieldKey: PEER_RANGE_LABEL_KEYS[range.field as NeighborRangeField] };
   }
   return null;
 }

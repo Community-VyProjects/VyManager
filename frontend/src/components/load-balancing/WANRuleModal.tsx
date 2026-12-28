@@ -454,7 +454,7 @@ export function WANRuleModal({ open, onOpenChange, rule, existingIds, interfaceH
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <Label className="text-sm">{t("ruleModal.port")}</Label>
+                    <Label className="text-sm">{tc("port")}</Label>
                     <Input
                       value={form.source_port}
                       onChange={(e) => set("source_port", e.target.value)}
@@ -510,7 +510,7 @@ export function WANRuleModal({ open, onOpenChange, rule, existingIds, interfaceH
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <Label className="text-sm">{t("ruleModal.port")}</Label>
+                    <Label className="text-sm">{tc("port")}</Label>
                     <Input
                       value={form.destination_port}
                       onChange={(e) => set("destination_port", e.target.value)}

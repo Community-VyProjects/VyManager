@@ -273,7 +273,7 @@ export function InterfaceFormModal({
           {/* Source Interface (for PPPoE) */}
           {formData.type === "pppoe" && (
             <div className="space-y-2">
-              <Label htmlFor="source-interface">{t("interfaceForm.sourceInterface")}</Label>
+              <Label htmlFor="source-interface">{tc("sourceInterface")}</Label>
               <Input
                 id="source-interface"
                 value={formData["source-interface"]}

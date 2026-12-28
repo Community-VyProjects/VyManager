@@ -8,7 +8,6 @@
     "notConfigured": "HTTPS is not configured",
     "notConfiguredHelp": "Configure the HTTPS management interface to enable secure access.",
     "network": "Network",
-    "withDefault": "{value} (default)",
     "listenAddresses": "Listen Addresses",
     "allDefault": "All (default)",
     "allowedClients": "Allowed Clients",

@@ -10,7 +10,6 @@
     "netAddress": "NET 地址",
     "fabricTier": "Fabric 层级",
     "flags": "标志",
-    "password": "密码",
     "addressFamily": "地址族",
     "ipv4": "IPv4",
     "ipv6": "IPv6",

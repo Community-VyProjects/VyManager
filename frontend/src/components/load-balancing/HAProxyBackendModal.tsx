@@ -31,7 +31,6 @@ import {
 } from "./haproxy-form";
 
 const RANGE_LABELS = {
-  port: "port",
   check_port: "checkPort",
   expect_status: "backendModal.expectStatus",
 } as const;
@@ -87,7 +86,7 @@ export function HAProxyBackendModal({ open, onOpenChange, backend, capabilities,
     const data = formToBackend(form, backend?.rules ?? [], isV15);
     const problem = backendRangeProblem(data);
     if (problem) {
-      const label = t(RANGE_LABELS[problem.field]);
+      const label = problem.field === "port" ? tc("port") : t(RANGE_LABELS[problem.field]);
       setError(tc("rangeError", { field: problem.server ? `${problem.server}: ${label}` : label, ...problem.range }));
       return;
     }
@@ -189,7 +188,7 @@ export function HAProxyBackendModal({ open, onOpenChange, backend, capabilities,
               <div className="flex items-center justify-between">
                 <Label className="text-sm font-semibold">{t("servers")}</Label>
                 <Button type="button" variant="outline" size="sm" onClick={addServer}>
-                  <Plus className="h-3.5 w-3.5 mr-1" /> {t("addServer")}
+                  <Plus className="h-3.5 w-3.5 mr-1" /> {tc("addServer")}
                 </Button>
               </div>
 
@@ -224,7 +223,7 @@ export function HAProxyBackendModal({ open, onOpenChange, backend, capabilities,
                       className="space-y-1"
                       labelClassName="text-xs"
                       inputClassName="h-8 text-sm"
-                      label={t("port")}
+                      label={tc("port")}
                       value={srv.port}
                       onChange={(value) => setServer(idx, "port", value)}
                       range={PORT_RANGE}

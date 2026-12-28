@@ -362,7 +362,7 @@ export function BugReportModal({ open, onOpenChange }: BugReportModalProps) {
                     }}
                     className="text-xs text-muted-foreground hover:text-foreground"
                   >
-                    {t("bugReport.clear")}
+                    {tc("clear")}
                   </button>
                 )}
               </div>
