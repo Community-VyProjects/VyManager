@@ -6,6 +6,7 @@ import { AppLayout } from "@/components/layout/AppLayout";
 import { PageLoading } from "@/components/layout/PageStates";
 import { ReadGate, type Granted } from "@/components/layout/ReadGate";
 import { PAGE_FEATURES } from "@/lib/page-features";
+import { apiClient } from "@/lib/api/client";
 import { useNavTitle } from "@/i18n/nav-title";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
@@ -747,7 +748,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
       reading = true;
       const entries = await Promise.all(interfaces.map(async (iface) => {
         try {
-          return [iface.name, await ethernetService.getTransceiver(iface.name)] as const;
+          return [iface.name, await apiClient.whenFree(() => ethernetService.getTransceiver(iface.name))] as const;
         } catch {
           return [iface.name, null] as const;
         }

@@ -165,7 +165,9 @@ describe("the interfaces page after a load that failed", () => {
   });
 
   it("asks the router for no transceiver of an earlier load's interfaces", () => {
-    assert.match(inner, /if \(error \|\| !interfaces\.length\) return;[\s\S]{0,700}\}, \[interfaces, error\]\);/);
+    assert.match(inner, /if \(error \|\| !interfaces\.length\) return;[\s\S]{0,900}\}, \[interfaces, error\]\);/);
+    // Nor again while it has not answered, nor before what the page itself waits for.
+    assert.match(inner, /if \(reading\) return;\s*reading = true;[\s\S]{0,400}whenFree\(\(\) => ethernetService\.getTransceiver\([\s\S]{0,200}reading = false;/);
   });
 });
 

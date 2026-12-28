@@ -143,7 +143,7 @@ export class ApiClient {
     return this.readAs("frame", read);
   }
 
-  /** `background` for what nobody waits for (the search index): the read is sent once no other waits. */
+  /** `background` for what nobody waits for (the search index, a poll): the read is sent once no other waits. */
   whenFree<T>(read: () => T): T {
     return this.readAs("whenFree", read);
   }
@@ -203,7 +203,8 @@ export class ApiClient {
       }
       if (response.ok && changesRouter(endpoint)) {
         this.routerTurns += 1;
-        this.reads?.leaveRouter();
+        // An appliance connects to its one router again: what waits is still asked of the same one.
+        if (endpoint !== "/session/connect-local") this.reads?.leaveRouter();
       }
       if (response.ok && (changesRouter(endpoint) || rewritesConfig(endpoint))) {
         this.revisions?.clear();

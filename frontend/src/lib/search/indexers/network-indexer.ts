@@ -321,8 +321,10 @@ export const networkIndexer: SearchIndexer = {
   index: async (i18n) => {
     const [interfaces, dhcp, nat, vrf] = await Promise.all([
       safeIndex("interfaces", async () => {
-        const ethConfig = await apiClient.whenFree(() => ethernetService.getConfig());
-        const allIfaces = await apiClient.whenFree(() => showService.getAllInterfaces());
+        const [ethConfig, allIfaces] = await Promise.all([
+          apiClient.whenFree(() => ethernetService.getConfig()),
+          apiClient.whenFree(() => showService.getAllInterfaces()),
+        ]);
         return buildLocalized(i18n, (l) => indexInterfaces(ethConfig, allIfaces, l));
       }),
 

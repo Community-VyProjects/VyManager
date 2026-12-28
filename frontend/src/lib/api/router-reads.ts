@@ -15,7 +15,7 @@ const MOST_WHEN_FREE = 2;
 export type Reader = "frame" | "page" | "whenFree";
 
 /** What a read still waiting fails with once the session is on another router: it would be answered from that one. */
-export const ROUTER_LEFT = { message: "The session turned to another router" };
+const ROUTER_LEFT = { message: "The session turned to another router" };
 
 interface Waiting {
   reader: Reader;
@@ -24,10 +24,24 @@ interface Waiting {
   leave: () => void;
 }
 
-/** Whether a request asks something about the router: those take a turn. */
+/**
+ * What the backend answers without asking the session's router: from its database, its own state or
+ * GitHub, or (the updates of a site) from every router of the site, whichever the session is on.
+ */
+const NOT_THE_ROUTER = [
+  "/vyos/permissions", "/vyos/config/pending", "/vyos/config/pending/history", "/vyos/config/commit-confirm/status",
+  "/vyos/console/status", "/vyos/monitoring/status", "/vyos/monitoring/commands", "/vyos/pppoe-server/labels",
+  "/vyos/bug-report/status", "/vyos/version/check",
+];
+
+/** Whether a request asks the session's router: those take a turn. */
 export function readsRouter(endpoint: string, method: string): boolean {
-  return method === "GET" && endpoint.startsWith("/vyos/");
+  const path = endpoint.split("?", 1)[0];
+  return method === "GET" && path.startsWith("/vyos/") && !path.startsWith("/vyos/sites/") && !NOT_THE_ROUTER.includes(path);
 }
+
+/** Whether a read failed only because the session turned to another router before its turn. */
+export const routerLeft = (error: unknown): boolean => error === ROUTER_LEFT;
 
 export class RouterReads {
   private open = 0;

@@ -131,6 +131,7 @@ describe("the search while its index is read", { timeout: 20_000 }, () => {
   it("finds the pages, and says the index is not ready", async () => {
     await connect("A");
     assert.equal(search.indexReady, false);
+    assert.match(document.body.textContent!, /Start typing/);
     await type("zzqqxx");
     assert.match(document.body.textContent!, /Building search index/);
     await type("firewall");

@@ -1,7 +1,7 @@
 import type { SearchResult, SearchEntityKind } from "./types";
 import type { ComponentType } from "react";
 import type { SearchI18n } from "./i18n";
-import { ROUTER_LEFT } from "@/lib/api/router-reads";
+import { routerLeft } from "@/lib/api/router-reads";
 import { humanizeKind } from "./labels";
 
 export const buildHref = (href: string, params?: Record<string, string>): string => {
@@ -96,7 +96,7 @@ export const safeIndex = async (
   try {
     return await fn();
   } catch (error) {
-    if (error !== ROUTER_LEFT) console.warn(`Search indexer [${label}] failed:`, error);
+    if (!routerLeft(error)) console.warn(`Search indexer [${label}] failed:`, error);
     return [];
   }
 };

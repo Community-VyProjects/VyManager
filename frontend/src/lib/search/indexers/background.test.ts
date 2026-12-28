@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 
 // The search index is rebuilt on every page (SearchContext, in the root layout). It reads many
 // features' config, and none of that makes the open page one that shows those features: each
-// read is made through ApiClient.background.
+// read is made through ApiClient.whenFree.
 
 type Globals = { window?: unknown; fetch?: unknown };
 const globals = globalThis as Globals;
@@ -30,7 +30,7 @@ describe("the search index", { timeout: 20_000 }, () => {
     const config = asked.filter((url) => url.includes("/vyos/"));
     assert.ok(config.length >= 15, `the index read ${config.length} endpoints`);
     assert.equal(apiClient.pageShows(), false);
-    // Every source waits until the page needs nothing (router-reads.ts).
+    // The page always finds a turn beside the index (router-reads.ts).
     assert.equal(most, 2);
 
     // The same client does take a page's own read for the page's.

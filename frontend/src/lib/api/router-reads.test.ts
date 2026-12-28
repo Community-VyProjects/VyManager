@@ -70,11 +70,18 @@ describe("the reads of the router", { timeout: 20_000 }, () => {
     assert.equal(sent.length, 3);
   });
 
-  it("hold up neither the session and permission reads nor a save", () => {
+  it("hold up neither a save nor what is answered without the router", () => {
     ask("/vyos/a/config", "/vyos/b/config", "/vyos/c/config", "/vyos/d/config");
-    ask("/user-management/my-permissions", "/session/current");
     void client.post("/vyos/ntp/batch", {});
-    assert.deepEqual(sent.slice(3), ["/user-management/my-permissions", "/session/current", "/vyos/ntp/batch"]);
+    const others = [
+      "/user-management/my-permissions", "/session/current", "/vyos/permissions", "/vyos/version/check",
+      "/vyos/sites/one/updates?refresh=false", "/vyos/config/pending", "/vyos/config/pending/history?limit=5",
+      "/vyos/config/commit-confirm/status", "/vyos/bug-report/status",
+    ];
+    ask(...others);
+    // These two do ask it.
+    ask("/vyos/config/pending/diff", "/vyos/config/diff");
+    assert.deepEqual(sent.slice(3), ["/vyos/ntp/batch", ...others]);
   });
 
   it("go to the frame first, then to the open page, then to the page that was left, then to the index", async () => {
@@ -94,6 +101,15 @@ describe("the reads of the router", { timeout: 20_000 }, () => {
     assert.deepEqual(sent.slice(6), ["/vyos/index/3"]);
   });
 
+  it("leave a turn free of the index once the page's read has ended", async () => {
+    void client.whenFree(() => ask("/vyos/index/1", "/vyos/index/2", "/vyos/index/3"));
+    ask("/vyos/ntp/config");
+    await answer("/vyos/ntp/config");
+    assert.deepEqual(sent, ["/vyos/index/1", "/vyos/index/2", "/vyos/ntp/config"]);
+    ask("/vyos/ntp/capabilities");
+    assert.equal(sent.at(-1), "/vyos/ntp/capabilities");
+  });
+
   it("are not sent to another router than the one they were asked of", async () => {
     const reads = ask("/vyos/a/config", "/vyos/b/config", "/vyos/c/config", "/vyos/d/config");
     // A connect that failed leaves the session, and what is asked of its router, where they were.
@@ -111,6 +127,18 @@ describe("the reads of the router", { timeout: 20_000 }, () => {
     await answer("/vyos/b/config");
     assert.equal(sent.at(-1), "/vyos/next/config");
     assert.equal(sent.includes("/vyos/e/config"), false);
+
+    const [left] = ask("/vyos/f/config");
+    void client.post("/session/disconnect");
+    await answer("/session/disconnect");
+    assert.equal(await left, "The session turned to another router");
+
+    // An appliance connects to the one router it has.
+    ask("/vyos/g/config");
+    void client.post("/session/connect-local");
+    await answer("/session/connect-local");
+    await answer("/vyos/c/config");
+    assert.equal(sent.at(-1), "/vyos/g/config");
   });
 
   it("belong to who asked, however long they waited", async () => {
@@ -122,6 +150,13 @@ describe("the reads of the router", { timeout: 20_000 }, () => {
     await Promise.all([...early, index, page]);
     assert.equal(client.pageShows("dhcp-server"), false);
     assert.equal(client.pageShows("ntp"), true);
+
+    // Asked by a page that was left before its turn came: not the new page's config.
+    const last = ["/vyos/a/x", "/vyos/b/x", "/vyos/c/x", "/vyos/snmp/config"].map((path) => client.get(path));
+    goTo("/service/lldp");
+    await client.get("/session/current");
+    await Promise.all(last);
+    assert.equal(client.pageShows("snmp"), false);
   });
 
   it("take no turns on the server, where one client serves every user", async () => {
@@ -132,15 +167,20 @@ describe("the reads of the router", { timeout: 20_000 }, () => {
     assert.equal(sent.length, 4);
   });
 
-  it("all go through the one client", () => {
+  it("all go through the one client, beside two event streams", () => {
     const files = readdirSync("src", { recursive: true, encoding: "utf8" }).filter(
       (file) => /\.tsx?$/.test(file) && !file.endsWith(".test.ts") && !file.startsWith(join("app", "api")),
     );
     assert.ok(files.length > 500);
-    const own = files.filter((file) => {
-      const source = readFileSync(join("src", file), "utf8");
-      return /fetch\(\s*["'`]\/api\/vyos/.test(source) || /new ApiClient\(/.test(source);
-    });
-    assert.deepEqual(own, [join("lib", "api", "client.ts")]);
+    const having = (text: RegExp) =>
+      files.filter((file) => text.test(readFileSync(join("src", file), "utf8"))).map((file) => file.replaceAll("\\", "/")).sort();
+    // The others ask for logins, a backup, or the server's own upstream: never the router.
+    assert.deepEqual(having(/(?<![.\w])fetch\(|XMLHttpRequest/), [
+      "app/login/page.tsx", "components/auth/TwoFactorSettings.tsx", "lib/api/client.ts", "lib/api/session.ts",
+      "lib/auth.ts", "lib/backend-proxy.ts",
+    ]);
+    assert.deepEqual(having(/new ApiClient\(|extends ApiClient/), ["lib/api/client.ts"]);
+    // Each keeps a connection for as long as it is open: a third leaves none beside three reads.
+    assert.deepEqual(having(/new EventSource\(/), ["hooks/useBannerEvents.ts", "hooks/useDashboardSSE.ts"]);
   });
 });
