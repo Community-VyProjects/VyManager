@@ -11,6 +11,7 @@ from pathlib import Path
 import asyncpg
 import pytest
 
+import revocation_bus
 import user_emails
 
 requires_db = pytest.mark.skipif(
@@ -244,10 +245,47 @@ def test_moving_one_of_two_users_off_an_email_lets_the_other_sign_in(client):
 
 
 @requires_db
-def test_an_email_taken_while_the_rest_are_lower_cased_does_not_undo_the_write(client, monkeypatch):
-    # What the statement meets when another save takes an address after it looked.
+@pytest.mark.parametrize("code", ["23505", "40P01"], ids=["address taken", "deadlock"])
+def test_a_save_elsewhere_that_stops_the_lower_casing_does_not_undo_the_write(client, monkeypatch, caplog, code):
+    # What the statement meets when another save takes an address after it looked (unique
+    # violation), or is deleting the other user of the pair at the same moment (deadlock).
+    _sql("UPDATE users SET email = 'Jane.Doe@Example.com' WHERE id = 'uc_none'")
     monkeypatch.setattr(
-        user_emails, "LOWER_CASE_EMAILS", "UPDATE users SET email = 'uc_site@t.test' WHERE id = 'uc_none'")
-    assert client.delete("/user-management/users/uc_overlap").status_code == 200
+        user_emails, "LOWER_CASE_EMAILS", f"DO $$ BEGIN RAISE EXCEPTION 'stopped' USING ERRCODE = '{code}'; END $$")
+    with caplog.at_level("WARNING", logger="user_emails"):
+        assert client.delete("/user-management/users/uc_overlap").status_code == 200
+    assert [record.getMessage() for record in caplog.records if record.name == "user_emails"] == [
+        "Stored emails were left in their letter case: "
+        + {"23505": "UniqueViolationError", "40P01": "DeadlockDetectedError"}[code]]
     listed = {user["id"]: user["email"] for user in client.get("/user-management/users").json()}
-    assert "uc_overlap" not in listed and listed["uc_none"] == "uc_none@t.test"
+    assert "uc_overlap" not in listed and listed["uc_none"] == "Jane.Doe@Example.com"
+
+
+@requires_db
+def test_an_edit_of_a_user_deleted_meanwhile_is_answered_as_not_found(client):
+    real = asyncpg.Connection.execute
+
+    async def deleted_first(self, query, *args, **kwargs):
+        if query.startswith("UPDATE users SET"):
+            await real(self, "DELETE FROM users WHERE id = 'uc_none'")
+        return await real(self, query, *args, **kwargs)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(asyncpg.Connection, "execute", deleted_first)
+        gone = client.put("/user-management/users/uc_none", json={"name": "Jane"})
+    assert (gone.status_code, gone.json()["detail"]) == (404, "User not found")
+
+
+@requires_db
+def test_open_streams_of_a_user_are_told_when_the_user_is_deleted_or_changes_role(client, monkeypatch):
+    told = []
+
+    async def emit(conn, kind, ident):
+        told.append((kind, ident))
+
+    monkeypatch.setattr(revocation_bus, "emit", emit)
+    assert client.put("/user-management/users/uc_none", json={"name": "Jane"}).status_code == 200
+    assert told == []
+    assert client.put("/user-management/users/uc_none", json={"site_role": "ADMIN"}).status_code == 200
+    assert client.delete("/user-management/users/uc_site").status_code == 200
+    assert told == [("user", "uc_none"), ("user", "uc_site")]

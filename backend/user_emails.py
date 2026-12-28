@@ -4,7 +4,11 @@ Better Auth saves emails in lower case and looks them up that way, so a user
 whose email is stored with capitals cannot sign in.
 """
 
+import logging
+
 import asyncpg
+
+logger = logging.getLogger(__name__)
 
 # The statement of migration 20261227120000. Emails that differ only in letter
 # case are left alone: which of those users should have the address is not known.
@@ -28,6 +32,8 @@ async def lower_case_emails(conn: asyncpg.Connection) -> None:
     try:
         async with conn.transaction():
             await conn.execute(LOWER_CASE_EMAILS)
-    except asyncpg.UniqueViolationError:
-        # Another save took one of the addresses in lower case after the statement looked.
-        pass
+    except (asyncpg.UniqueViolationError, asyncpg.DeadlockDetectedError) as taken:
+        # Another save took one of the addresses after the statement looked, or is
+        # changing the other user of a pair right now. The write this follows stands;
+        # the statement is given up as a whole and runs again after the next one.
+        logger.warning("Stored emails were left in their letter case: %s", type(taken).__name__)

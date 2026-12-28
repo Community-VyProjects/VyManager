@@ -468,6 +468,9 @@ async def update_user(request: Request, user_id: str, body: UpdateUserRequest, c
         except asyncpg.UniqueViolationError:
             # Another save took the email after the check above.
             raise HTTPException(status_code=400, detail="Email already exists")
+        if body.site_role is not None:
+            # Streams the user has open check their access again now, not at their next tick.
+            await revocation_bus.emit(conn, "user", user_id)
         if body.email is not None:
             # The address this user left may have been another user's in other capitals.
             await lower_case_emails(conn)
@@ -482,6 +485,9 @@ async def update_user(request: Request, user_id: str, body: UpdateUserRequest, c
         """,
         user_id
     )
+    if not user:
+        # Deleted by another request after the check at the top.
+        raise HTTPException(status_code=404, detail="User not found")
 
     return UserDetail(**dict(user))
 
@@ -504,6 +510,8 @@ async def delete_user(request: Request, user_id: str, conn: asyncpg.Connection =
 
     # Delete user (cascades to sessions, accounts, user_instance_roles, etc.)
     await conn.execute("DELETE FROM users WHERE id = $1", user_id)
+    # Streams the user has open end now, not at their next tick.
+    await revocation_bus.emit(conn, "user", user_id)
     # The deleted user may have been the only other one with an address in other capitals.
     await lower_case_emails(conn)
 
