@@ -39,6 +39,9 @@ function scoreResult(result: SearchResult, query: string): number {
   if (result.category.toLowerCase().includes(q)) score += 10;
   if (result.kind.includes(q)) score += 6;
 
+  // What follows orders the matches; it makes none.
+  if (score === 0) return 0;
+
   if (result.starred) score += 15;
 
   if (title === q) {

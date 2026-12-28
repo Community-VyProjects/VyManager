@@ -54,7 +54,7 @@ export const pkiIndexer: SearchIndexer = {
   id: "pki",
   index: async (i18n) =>
     safeIndex("pki", async () => {
-      const config = await apiClient.background(() => pkiService.getConfig());
+      const config = await apiClient.whenFree(() => pkiService.getConfig());
       return buildLocalized(i18n, (l) => indexPki(config, l));
     }),
 };

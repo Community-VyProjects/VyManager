@@ -6,6 +6,7 @@ import { AppLayout } from "@/components/layout/AppLayout";
 import { PageLoading } from "@/components/layout/PageStates";
 import { ReadGate, type Granted } from "@/components/layout/ReadGate";
 import { PAGE_FEATURES } from "@/lib/page-features";
+import { apiClient } from "@/lib/api/client";
 import { useNavTitle } from "@/i18n/nav-title";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
@@ -740,14 +741,19 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
   useEffect(() => {
     if (error || !interfaces.length) return;
     let cancelled = false;
+    let reading = false;
     const refreshTransceivers = async () => {
+      // A router that is slow to answer is not asked again before it has.
+      if (reading) return;
+      reading = true;
       const entries = await Promise.all(interfaces.map(async (iface) => {
         try {
-          return [iface.name, await ethernetService.getTransceiver(iface.name)] as const;
+          return [iface.name, await apiClient.whenFree(() => ethernetService.getTransceiver(iface.name))] as const;
         } catch {
           return [iface.name, null] as const;
         }
       }));
+      reading = false;
       if (!cancelled) setTransceiverStatuses(Object.fromEntries(entries));
     };
     void refreshTransceivers();
