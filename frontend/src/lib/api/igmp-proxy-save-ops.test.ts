@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  IGMP_THRESHOLD,
   igmpDeleteAllGroups,
   igmpDeleteInterfaceGroups,
   igmpInterfaceGroups,
@@ -12,6 +11,9 @@ import {
 } from "./igmp-proxy-save-ops";
 import { igmpProxyService, type IgmpProxyBatchGroup, type IgmpProxyInterface } from "./igmp-proxy";
 import { apiClient } from "./client";
+
+/** As the capabilities serve it. */
+const THRESHOLD = { min: 1, max: 255 };
 
 const STORED: IgmpProxyInterface = {
   name: "eth1",
@@ -140,12 +142,12 @@ describe("global and delete groups", () => {
 
 describe("igmpThreshold", () => {
   it("accepts the lab range only", () => {
-    assert.equal(igmpThreshold(String(IGMP_THRESHOLD.min)), 1);
-    assert.equal(igmpThreshold(" 255 "), 255);
-    assert.equal(igmpThreshold("0"), null);
-    assert.equal(igmpThreshold("256"), null);
-    assert.equal(igmpThreshold("1.5"), null);
-    assert.equal(igmpThreshold(""), null);
+    assert.equal(igmpThreshold(String(THRESHOLD.min), THRESHOLD), 1);
+    assert.equal(igmpThreshold(" 255 ", THRESHOLD), 255);
+    assert.equal(igmpThreshold("0", THRESHOLD), null);
+    assert.equal(igmpThreshold("256", THRESHOLD), null);
+    assert.equal(igmpThreshold("1.5", THRESHOLD), null);
+    assert.equal(igmpThreshold("", THRESHOLD), null);
   });
 });
 
@@ -192,26 +194,25 @@ describe("igmpProxyService", () => {
 
 describe("igmpThreshold range edges", () => {
   it("returns the number for both edges and ignores surrounding spaces", () => {
-    assert.deepEqual(IGMP_THRESHOLD, { min: 1, max: 255 });
-    assert.equal(igmpThreshold("1"), 1);
-    assert.equal(igmpThreshold("255"), 255);
-    assert.equal(igmpThreshold(" 7 "), 7);
-    assert.equal(igmpThreshold("007"), 7);
+    assert.equal(igmpThreshold("1", THRESHOLD), 1);
+    assert.equal(igmpThreshold("255", THRESHOLD), 255);
+    assert.equal(igmpThreshold(" 7 ", THRESHOLD), 7);
+    assert.equal(igmpThreshold("007", THRESHOLD), 7);
   });
 
   it("returns null for a blank: the callers treat a blank as unset before the call", () => {
-    for (const blank of ["", " ", "\t"]) assert.equal(igmpThreshold(blank), null);
+    for (const blank of ["", " ", "\t"]) assert.equal(igmpThreshold(blank, THRESHOLD), null);
   });
 
   it("returns null outside the range or for text that is not a plain whole number", () => {
-    for (const bad of ["0", "256", "+5", "-5", "1e3", "1e2", "1.5", "5 5", "abc", "12345678901", "00000000005"]) {
-      assert.equal(igmpThreshold(bad), null, bad);
+    for (const bad of ["0", "256", "64e", "2.5", "-1", "50abc", "+5", "-5", "1e3", "1e2", "1.5", "5 5", "abc", "12345678901", "00000000005"]) {
+      assert.equal(igmpThreshold(bad, THRESHOLD), null, bad);
     }
   });
 
   it("reads a leading-zero value of up to 10 digits by its number (the shared digit cap)", () => {
-    assert.equal(igmpThreshold("0255"), 255);
-    assert.equal(igmpThreshold("0000000001"), 1);
-    assert.equal(igmpThreshold("0256"), null);
+    assert.equal(igmpThreshold("0255", THRESHOLD), 255);
+    assert.equal(igmpThreshold("0000000001", THRESHOLD), 1);
+    assert.equal(igmpThreshold("0256", THRESHOLD), null);
   });
 });

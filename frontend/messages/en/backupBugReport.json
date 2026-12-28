@@ -72,7 +72,6 @@
     },
     "descriptionPlaceholder": "What happened? What did you expect? Steps to reproduce.",
     "errorLabel": "Error / stack trace (optional)",
-    "clear": "Clear",
     "autoAttached": "Recent errors were detected and attached automatically. Review and edit or clear them below.",
     "errorPlaceholder": "Paste any error message or stack trace here",
     "includeDiagnostics": "Include basic diagnostics (browser and current page). No router configuration is attached.",

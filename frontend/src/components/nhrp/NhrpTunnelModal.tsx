@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Label } from "@/components/ui/label";
@@ -22,13 +23,12 @@ import { canonicalPrefix } from "@/lib/validators/ip-address";
 import { NumberField } from "@/components/ui/number-field";
 import { caughtMessage } from "@/lib/api-error";
 import { nhrpService, type NhrpCapabilities, type NhrpConfig, type NhrpTunnel } from "@/lib/api/nhrp";
-import { showService, type InterfaceName } from "@/lib/api/show";
 import {
-  MASKED_SECRET,
   nhrpTunnelDraft,
   nhrpTunnelProblem,
   type NhrpTunnelDraft,
 } from "@/lib/api/nhrp-save-ops";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 import { nhrpProblemArgs } from "./nhrp-form";
 
 type FlagKey = "redirect" | "shortcut" | "nonCaching" | "shortcutDestination" | "registrationNoUnique";
@@ -63,26 +63,6 @@ export function NhrpTunnelModal({
   // An Add offers only tunnel interfaces NHRP does not use yet.
   const configuredTunnels = config.tunnels.map((tunnel) => tunnel.name);
 
-  // The Add picker's list is loaded here, so a failed load shows as one and not as an empty list.
-  const [interfaces, setInterfaces] = useState<InterfaceName[] | null>(null);
-  const [interfacesError, setInterfacesError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (isEdit) return;
-    let active = true;
-    showService
-      .getAllInterfaces()
-      .then((res) => {
-        if (active) setInterfaces(res.interfaces);
-      })
-      .catch((err) => {
-        if (active) setInterfacesError(caughtMessage(err, t("tunnelModal.interfacesFailed")));
-      });
-    return () => {
-      active = false;
-    };
-  }, [isEdit, t]);
-
   const update = <K extends keyof NhrpTunnelDraft>(key: K, value: NhrpTunnelDraft[K]) => {
     setDraft((prev) => ({ ...prev, [key]: value }));
     setError(null);
@@ -97,7 +77,9 @@ export function NhrpTunnelModal({
     event.preventDefault();
     const problem = nhrpTunnelProblem(existing, draft, capabilities);
     if (problem) {
-      setError(t(`validation.${problem.key}`, nhrpProblemArgs(problem, t("listSeparator"))));
+      setError(isSecretMaskProblem(problem.key)
+        ? tc(problem.key, { field: t("shared.passPhrase") })
+        : t(`validation.${problem.key}`, nhrpProblemArgs(problem, t("listSeparator"))));
       return;
     }
     setSubmitting(true);
@@ -144,8 +126,6 @@ export function NhrpTunnelModal({
         </DialogHeader>
 
         <form noValidate onSubmit={handleSubmit} className="space-y-4">
-          <FormErrorLine message={error ?? interfacesError} />
-
           <div className="space-y-2">
             <Label htmlFor="tunnel-name">{t("shared.tunnel")}</Label>
             {/* The tunnel is the tag id, so an edit cannot rename it. */}
@@ -154,9 +134,6 @@ export function NhrpTunnelModal({
                 id="tunnel-name"
                 value={draft.name}
                 onValueChange={(v) => update("name", v)}
-                interfaces={interfaces ?? []}
-                disabled={interfaces === null}
-                placeholder={interfaces === null && !interfacesError ? tc("loading") : undefined}
                 filter={(iface) => /^tun\d+$/.test(iface.name) && !configuredTunnels.includes(iface.name)}
               />
             ) : (
@@ -166,15 +143,9 @@ export function NhrpTunnelModal({
 
           <div className="space-y-2">
             <Label htmlFor="tunnel-pass-phrase">{t("shared.passPhrase")}</Label>
-            <Input
+            <SecretInput
               id="tunnel-pass-phrase"
-              type="password"
-              autoComplete="new-password"
               value={draft.authentication}
-              onFocus={(e) => {
-                // Typing or pasting over the mask replaces it.
-                if (e.target.value === MASKED_SECRET) e.target.select();
-              }}
               onChange={(e) => update("authentication", e.target.value)}
             />
           </div>
@@ -251,6 +222,7 @@ export function NhrpTunnelModal({
               ))}
           </div>
 
+          <FormErrorLine message={error} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={submitting}>
               {tc("cancel")}

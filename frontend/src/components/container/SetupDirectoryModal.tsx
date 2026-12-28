@@ -31,12 +31,8 @@ export function SetupDirectoryModal({ open, onCreated }: Props) {
     setLoading(true);
     setError(null);
     try {
-      const result = await containerService.createBaseDir();
-      if (result.success) {
-        onCreated();
-      } else {
-        setError(result.error || t("setupDir.failed"));
-      }
+      await containerService.createBaseDir();
+      onCreated();
     } catch (err: unknown) {
       setError(caughtMessage(err, t("setupDir.failed")));
     } finally {

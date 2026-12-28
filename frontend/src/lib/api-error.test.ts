@@ -8,41 +8,11 @@ import {
   isDisconnectError,
   rejectedCommit,
   stackRestartOrder,
-  thrownMessage,
   throwIfFailed,
   uiIsReachable,
   waitForBackend,
   waitForUi,
 } from "./api-error";
-
-describe("thrownMessage", () => {
-  it("reads ApiError objects", () => {
-    assert.equal(
-      thrownMessage({ message: "Failed to proxy request to backend" }),
-      "Failed to proxy request to backend",
-    );
-  });
-
-  it("uses the caller fallback when the throw has no message", () => {
-    assert.equal(thrownMessage(null, "translated"), "translated");
-    assert.equal(thrownMessage({ message: "" }, "translated"), "translated");
-    assert.equal(thrownMessage({}, "translated"), "translated");
-    assert.equal(thrownMessage(new Error(""), "translated"), "translated");
-    assert.equal(thrownMessage("text", "translated"), "translated");
-    assert.equal(thrownMessage(undefined), "Command failed");
-  });
-
-  it("uses the fallback for a message that is no text", () => {
-    assert.equal(thrownMessage({ message: { a: 1 } }, "translated"), "translated");
-    assert.equal(thrownMessage({ message: ["x"] }, "translated"), "translated");
-    assert.equal(thrownMessage({ message: 42 }, "translated"), "translated");
-    assert.equal(thrownMessage({ message: null }, "translated"), "translated");
-  });
-
-  it("reads an Error's message", () => {
-    assert.equal(thrownMessage(new Error("boom"), "translated"), "boom");
-  });
-});
 
 describe("answeredMessage", () => {
   it("gives the text the backend put under detail", () => {
@@ -50,6 +20,12 @@ describe("answeredMessage", () => {
       answeredMessage({ message: "x", status: 400, details: { detail: "Interface eth9 does not exist" } }, "translated"),
       "Interface eth9 does not exist",
     );
+  });
+
+  it("gives the message of a detail that is an object", () => {
+    const detail = { error: "No active instance", message: "Connect to an instance first", redirect: "/sites" };
+    assert.equal(answeredMessage({ message: "x", status: 400, details: { detail } }, "translated"), "Connect to an instance first");
+    assert.equal(answeredMessage({ message: "x", status: 400, details: { detail: { message: 1 } } }, "translated"), "translated");
   });
 
   it("gives the fallback for the client's own texts and the proxy's answers", () => {
@@ -164,6 +140,12 @@ describe("isDisconnectError", () => {
 
   it("treats Internal Server Error as a drop", () => {
     assert.equal(isDisconnectError({ message: "Internal Server Error" }), true);
+  });
+
+  it("treats a failed fetch as a drop, and a refusal or a failure without a text as none", () => {
+    assert.equal(isDisconnectError(new Error("Failed to fetch")), true);
+    assert.equal(isDisconnectError({ message: "Commit failed" }), false);
+    for (const err of [null, undefined, "network error", {}, { message: 42 }]) assert.equal(isDisconnectError(err), false);
   });
 });
 

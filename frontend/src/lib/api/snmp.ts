@@ -133,22 +133,27 @@ interface Feature {
   description: string;
 }
 
+export type SNMPRangeKey = "listen_port" | "trap_port" | "v3_trap_port" | "mib_interface_max";
+
+export type SNMPRanges = Record<SNMPRangeKey, NumberRange>;
+
 export interface SNMPCapabilities {
   version: string;
+  ranges: SNMPRanges;
   features: {
     snmp: Feature & { text_max_length: number };
     protocol: Feature & { values: string[]; default: string };
     oid_enable: Feature & { multi_value: boolean; values: string[] };
     smux_peer: Feature & { multi_value: boolean };
-    listen_address: Feature & { default_port: string; port_range: NumberRange };
+    listen_address: Feature & { default_port: string };
     community: Feature & {
       authorization_values: string[];
       default_authorization: string;
       name_max_length: number;
     };
-    mib: Feature & { interface_prefixes: string[]; interface_max_range: NumberRange };
+    mib: Feature & { interface_prefixes: string[] };
     script_extensions: Feature;
-    trap_target: Feature & { default_port: string; port_range: NumberRange };
+    trap_target: Feature & { default_port: string };
     v3: Feature & {
       auth_types: string[];
       default_auth_type: string;
@@ -163,7 +168,6 @@ export interface SNMPCapabilities {
       trap_protocol_values: string[];
       default_trap_protocol: string;
       default_trap_port: string;
-      port_range: NumberRange;
       password_min_length: number;
     };
   };

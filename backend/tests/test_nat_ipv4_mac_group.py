@@ -58,7 +58,7 @@ def test_ipv4_nat_modal_offers_mac_group(modal):
     shared = (modal.parent / "NATRuleDialog.tsx").read_text()
     ops = (REPO / "frontend/src/lib/api/nat-save-ops.ts").read_text()
     assert "export function matchGroupTypes(" in ops
-    assert "const groupTypes = matchGroupTypes(values?.group_types);" in shared
+    assert "const groupTypes = matchGroupTypes(values.group_types);" in shared
     # The group-type label and group-list lookups live in one shared module.
     groups = (modal.parent / "nat-groups.ts").read_text()
     assert '"mac-group": (config) => config.mac_groups' in groups

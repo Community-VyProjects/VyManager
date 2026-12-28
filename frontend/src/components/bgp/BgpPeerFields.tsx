@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -321,7 +322,7 @@ export function BgpPeerFields({
             />
             <NumberField
               id={id("port")}
-              label={t("neighborModal.port")}
+              label={tc("port")}
               value={draft.port}
               onChange={(value) => update({ port: value })}
               range={bgpRange(ranges, "port")}
@@ -331,11 +332,9 @@ export function BgpPeerFields({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor={id("password")}>{t("form.password")}</Label>
-            <Input
+            <Label htmlFor={id("password")}>{tc("password")}</Label>
+            <SecretInput
               id={id("password")}
-              type="password"
-              autoComplete="new-password"
               value={draft.password}
               disabled={disabled}
               onChange={(e) => update({ password: e.target.value })}

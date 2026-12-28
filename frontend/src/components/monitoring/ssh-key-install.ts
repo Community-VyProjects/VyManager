@@ -1,3 +1,4 @@
+import { answeredRun } from "@/lib/api-error";
 import { beginSave } from "@/lib/pending-signal";
 
 /** The name the generated key has on the device (`authentication public-keys <name>`). */
@@ -13,17 +14,16 @@ export const KEY_NAME = "vymanager";
  * Whether it was staged is asked the way every save asks it (beginSave): anything this
  * browser tab staged while the save ran counts, so a save that committed at once beside
  * another request that staged is taken for pending, and the user marks the key by hand.
+ *
+ * A save that fails throws the backend's own text, else `failed`.
  */
 export async function installKey(
-  save: () => Promise<{ success: boolean; error?: string | null }>,
+  save: () => Promise<unknown>,
   markConfigured: () => Promise<unknown>,
   failed: string,
 ): Promise<"configured" | "pending"> {
   const staged = beginSave();
-  const result = await save();
-  if (!result.success) {
-    throw new Error(result.error || failed);
-  }
+  await answeredRun(save, failed)();
   if (staged()) {
     return "pending";
   }
@@ -43,7 +43,7 @@ export interface Generated {
  */
 export async function installGenerated<Parts>(
   parts: Parts | null,
-  save: (parts: Parts) => Promise<{ success: boolean; error?: string | null }>,
+  save: (parts: Parts) => Promise<unknown>,
   markConfigured: () => Promise<unknown>,
   failed: string,
 ): Promise<Generated> {

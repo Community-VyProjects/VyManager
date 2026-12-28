@@ -61,8 +61,9 @@ REGEX_EXEMPTIONS: List[Tuple[str, str, str]] = [
         "vyos_mappers/vrf_names.py",
         "[A-Za-z0-9_-]+",
         "VRF_NAME_CHARACTERS_V1_5 is the character class of the 1.5 lab vrf-name validator (1.4 has none): a "
-        "per-version rule the local-route and route-map mappers hand to the shared vrf_name check, not a name "
-        "check of its own; its characters are those of the prefix-list name regex",
+        "per-version rule the VRF, local-route and route-map mappers hand to the shared vrf_name check (and the "
+        "VRF capabilities to the screen), not a name check of its own; its characters are those of the "
+        "prefix-list name regex",
     ),
 ]
 
@@ -706,7 +707,8 @@ class Builder:
 SYSTEM_IN_RANGE = """
 class Builder:
     def _in_range(self, value, key, label):
-        low, high = self.mapper.value_ranges()[key]
+        bounds = self.mapper.ranges()[key]
+        low, high = bounds["min"], bounds["max"]
         if not (value.isascii() and value.isdigit()) or not low <= int(value) <= high:
             raise ValueError(f"Invalid {label}: {value} (expected {low}-{high})")
         return value

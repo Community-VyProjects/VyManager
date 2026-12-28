@@ -38,6 +38,9 @@ KIND_SPEC = {
 # Lab ``allowed:`` of a rule's ``action`` (every family, both versions).
 RULE_ACTIONS: Tuple[str, ...] = ("permit", "deny")
 
+# Lab syntax bounds (the same for every family, on 1.4 and 1.5).
+RANGES: Dict[str, Dict[str, int]] = {"rule": {"min": 1, "max": 65535}}
+
 
 class PolicyListMapper(BaseFeatureMapper):
     """Mapper for the policy list families (the command tree is the same on 1.4 and 1.5).
@@ -65,6 +68,9 @@ class PolicyListMapper(BaseFeatureMapper):
         from .config_parse import parse_config as parse_policy_list_config
 
         return parse_policy_list_config(self, full_config)
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def rule_trees(self, full_config: Dict[str, Any], name: str) -> Optional[Dict[int, Any]]:
         """Raw rule subtrees of one list (reorder), or None when the list is absent."""

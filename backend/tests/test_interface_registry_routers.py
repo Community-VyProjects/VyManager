@@ -475,6 +475,7 @@ def test_geneve_capabilities_serve_the_lab_value_lists(monkeypatch, commit, vers
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["values"] == {
+        "adjust_mss_keywords": ["clamp-mss-to-pmtu"],
         "source_validation": ["strict", "loose", "disable"],
         "parameters_ip_df": ["set", "unset", "inherit"],
         "ipv6_accept_dad": ["0", "1", "2"],
@@ -657,6 +658,7 @@ def test_l2tpv3_capabilities_serve_the_lab_value_lists(monkeypatch, commit, vers
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["values"] == {
+        "adjust_mss_keywords": ["clamp-mss-to-pmtu"],
         "encapsulation": ["udp", "ip"],
         "source_validation": ["strict", "loose", "disable"],
         "ipv6_accept_dad": ["0", "1", "2"],
@@ -872,6 +874,7 @@ def test_pppoe_capabilities_serve_the_lab_value_lists(monkeypatch, commit, versi
     body = resp.json()
     assert "version_info" not in body
     assert body["values"] == {
+        "adjust_mss_keywords": ["clamp-mss-to-pmtu"],
         # `address` (its one value is dhcpv6) exists on 1.5 only.
         "address": ["dhcpv6"] if rolling else [],
         "source_validation": ["strict", "loose", "disable"],
@@ -1130,6 +1133,7 @@ def test_vti_capabilities_serve_the_lab_value_lists(monkeypatch, commit, version
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["values"] == {
+        "adjust_mss_keywords": ["clamp-mss-to-pmtu"],
         "source_validation": ["strict", "loose", "disable"],
         "ipv6_accept_dad": ["0", "1", "2"],
     }
@@ -1367,6 +1371,7 @@ def test_tunnel_capabilities_serve_the_lab_value_lists(monkeypatch, commit, vers
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["values"] == {
+        "adjust_mss_keywords": ["clamp-mss-to-pmtu"],
         "encapsulation": [
             "erspan", "gre", "gretap", "ip6erspan", "ip6gre", "ip6gretap", "ip6ip6", "ipip", "ipip6", "sit",
         ],
@@ -1828,14 +1833,13 @@ def test_sstpc_parse_config_without_interfaces(full_config):
     ("sstpc", SstpcInterfaceMapper),
 ])
 def test_macsec_and_sstpc_mappers_keep_only_the_delegating_parse(module, mapper_cls):
-    """The walk lives in `<type>_config_parse`; the mask comes from the shared ethernet walk."""
+    """The walk lives in `<type>_config_parse`, on the shared ethernet helpers."""
     for gone in ("parse_single_interface", "parse_interfaces_of_type", "_values", "_secret"):
         assert not hasattr(mapper_cls, gone), gone
     source = (BACKEND / "vyos_mappers" / "interfaces" / f"{module}.py").read_text()
     assert "MASKED_SECRET" not in source
     parse_source = (BACKEND / "vyos_mappers" / "interfaces" / f"{module}_config_parse.py").read_text()
     assert "from .ethernet_config_parse import" in parse_source
-    assert 'MASKED_SECRET = "***"' not in parse_source
 
 
 # Kept outside the interface packages on purpose: WireGuard, whose page is under VPN.

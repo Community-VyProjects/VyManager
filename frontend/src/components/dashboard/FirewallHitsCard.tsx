@@ -1,14 +1,19 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useTranslations } from "next-intl";
-import { X, Flame, RefreshCw } from "lucide-react";
+import { X, Flame } from "lucide-react";
 import { CardSizeMenu } from "@/components/dashboard/CardSizeMenu";
+import { CardLiveButton } from "@/components/dashboard/CardLiveButton";
+import { CardStreamError } from "@/components/dashboard/CardStreamError";
+import { CardWaiting } from "@/components/dashboard/CardWaiting";
 import { useDashboardData } from "@/contexts/DashboardDataContext";
-import type { FirewallHitsData, FirewallHit } from "@/hooks/useDashboardSSE";
+import { useChannelError } from "@/hooks/useChannelError";
+import { useStreamSnapshot } from "@/hooks/useStreamSnapshot";
+import type { FirewallHit } from "@/hooks/useDashboardSSE";
 import { formatBytes, formatNumber, cn } from "@/lib/utils";
 
 interface FirewallHitsCardProps {
@@ -37,6 +42,7 @@ function actionClass(action: string): string {
 function HitRow({ hit, rank }: { hit: FirewallHit; rank: number }) {
   const t = useTranslations("dashboard");
   const tc = useTranslations("common");
+  const tz = useTranslations("firewallZones");
   return (
     <div className="flex items-center gap-2 px-3 py-2 text-sm border-b last:border-0">
       <span className="w-4 text-[11px] tabular-nums text-muted-foreground shrink-0">{rank}</span>
@@ -53,7 +59,7 @@ function HitRow({ hit, rank }: { hit: FirewallHit; rank: number }) {
         {hit.action}
       </Badge>
       <div className="flex-1" />
-      <span className="text-[11px] tabular-nums text-muted-foreground shrink-0" title={`${formatNumber(hit.bytes)} bytes`}>
+      <span className="text-[11px] tabular-nums text-muted-foreground shrink-0" title={tz("table.bytes", { count: hit.bytes })}>
         {formatBytes(hit.bytes)}
       </span>
       <span className="text-xs tabular-nums font-medium shrink-0 w-[5.5rem] text-right" title={t("firewallHits.packetsTitle")}>
@@ -72,12 +78,9 @@ export function FirewallHitsCard({
 }: FirewallHitsCardProps) {
   const t = useTranslations("dashboard");
   const [autoRefresh, setAutoRefresh] = useState(true);
-  const { status: sseStatus, data: sseData } = useDashboardData();
-  const [snapshot, setSnapshot] = useState<FirewallHitsData | null>(null);
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- freeze the last SSE snapshot for the paused view
-    if (autoRefresh && sseData.firewallHits) setSnapshot(sseData.firewallHits);
-  }, [autoRefresh, sseData.firewallHits]);
+  const { data: sseData } = useDashboardData();
+  const streamError = useChannelError("firewall-statistics");
+  const snapshot = useStreamSnapshot(sseData.firewallHits, autoRefresh);
 
   const status = snapshot;
   const hits = status?.hits ?? [];
@@ -98,15 +101,7 @@ export function FirewallHitsCard({
           )}
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
-          <Button
-            variant={autoRefresh ? "default" : "outline"}
-            size="sm"
-            onClick={() => setAutoRefresh((v) => !v)}
-            title={autoRefresh ? t("stream.liveVia", { status: sseStatus }) : t("stream.paused")}
-          >
-            <RefreshCw className={`h-4 w-4 mr-1 ${autoRefresh && sseStatus === "connected" ? "animate-spin" : ""}`} />
-            {autoRefresh ? t("stream.live") : t("stream.paused")}
-          </Button>
+          <CardLiveButton live={autoRefresh} onLiveChange={setAutoRefresh} />
           {onSpanChange && (
             <CardSizeMenu
               span={span}
@@ -116,15 +111,17 @@ export function FirewallHitsCard({
             />
           )}
           {onRemove && (
-            <Button variant="ghost" size="sm" onClick={onRemove}>
+            <Button variant="ghost" size="sm" onClick={onRemove} title={t("removeCard")}>
               <X className="h-4 w-4" />
             </Button>
           )}
         </div>
       </CardHeader>
+
+      <CardStreamError message={streamError} />
       <CardContent className="flex flex-col flex-1 min-h-0 p-0">
         {loading ? (
-          <div className="px-4 py-6 text-center text-muted-foreground text-sm">{t("stream.loading")}</div>
+          <CardWaiting live={autoRefresh} error={streamError} />
         ) : hits.length === 0 ? (
           <div className="flex flex-1 items-center justify-center px-6 text-center text-sm text-muted-foreground">
             {t("firewallHits.none")}

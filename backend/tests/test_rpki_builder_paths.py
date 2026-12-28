@@ -10,9 +10,9 @@ from pathlib import Path
 import pytest
 
 from tests.value_check_rows import check_padded_number_reaches_the_path
-from vyos_builders.rpki.rpki_batch_builder import DEFAULTS, RANGES, RpkiBatchBuilder
+from vyos_builders.rpki.rpki_batch_builder import DEFAULTS, RpkiBatchBuilder
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.rpki.rpki import RpkiMapper
+from vyos_mappers.rpki.rpki import RANGES, RpkiMapper
 from vyos_mappers.rpki.rpki_versions import RpkiMapperV1_5, get_rpki_mapper
 
 BASE = ["protocols", "rpki"]

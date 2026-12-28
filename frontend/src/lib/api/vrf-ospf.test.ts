@@ -147,6 +147,25 @@ describe("vrfService.ospf", () => {
     ]);
   });
 
+  it("sends typed numbers without their padding and names a stored area and table as stored", async () => {
+    const { ospf, sent } = stub();
+    const stored = { area_id: "01", area_type_no_summary: false, networks: [], ranges: [], virtual_links: [] };
+    await ospf.updateArea(stored, { ...stored, ranges: [{ prefix: "10.0.0.0/16", cost: "05", not_advertise: false }] }, false);
+    await ospf.createArea({ ...stored, area_id: "02" }, false);
+    await ospf.addRedistribute({ protocol: "table", table: "0100", metric: "010" });
+    assert.deepEqual(sent, [
+      [
+        { op: "set_vrf_ospf_area_range", value: "RED,01,10.0.0.0/16" },
+        { op: "set_vrf_ospf_area_range_cost", value: "RED,01,10.0.0.0/16,5" },
+      ],
+      [{ op: "set_vrf_ospf_area", value: "RED,2" }],
+      [
+        { op: "set_vrf_ospf_redistribute_table", value: "RED,100" },
+        { op: "set_vrf_ospf_redistribute_table_metric", value: "RED,100,10" },
+      ],
+    ]);
+  });
+
   it("sends nothing for an unchanged form", async () => {
     const { ospf, sent } = stub();
     const loaded = iface({ authentication: { md5_key_ids: { "1": "***" }, plaintext_password: null, null: false } });
@@ -179,18 +198,19 @@ describe("OSPF screen as the VRF tab", () => {
     for (const src of [content, ifaceModal]) assert.doesNotMatch(src, /supported \?\? true/);
   });
 
+  it("does not let a hidden section block the advanced save", () => {
+    assert.match(content, /ospfAdvancedProblem\(draft, capabilities, \{\n\s*segmentRouting: segmentRoutingSupported,\n\s*ldpSync: ldpSyncSupported,\n\s*\}\)/);
+  });
+
   it("shows a failed pick-list load and keeps a 403 silent", () => {
-    for (const src of [content, ifaceModal]) {
-      assert.match(src, /if \(!isRefused\(err\)\) /);
-    }
-    assert.doesNotMatch(content, /\.catch\(\(\) => \[\]\)/);
-    assert.doesNotMatch(ifaceModal, /\.catch\(\(\) => setAvailableInterfaces\(\[\]\)\)/);
+    assert.match(content, /const PICKS = \["routeMaps", "accessLists", "bfdProfiles", "routingTables"\] as const;/);
+    assert.match(content, /readPickLists\(PICKS, pickListText\)/);
   });
 
   it("offers only the VRF's member interfaces on Add", () => {
     // The daemon refuses an interface that is not a member of the VRF.
     assert.match(content, /memberInterfaces=\{scope\?\.interfaces\}/);
-    assert.match(ifaceModal, /memberInterfaces === undefined \|\| memberInterfaces\.includes\(i\.name\)/);
+    assert.match(ifaceModal, /memberInterfaces === undefined \|\| memberInterfaces\.includes\(iface\.name\)/);
     const tab = readFileSync(join(OSPF_DIR, "..", "vrf", "VrfOspfTab.tsx"), "utf8");
     assert.match(tab, /interfaces: vrf\.interfaces,/);
   });
@@ -200,13 +220,9 @@ describe("OSPF dialogs", () => {
   const files = readdirSync(OSPF_DIR).filter((f) => f.endsWith(".tsx"));
 
   it("seed their fields from props and are remounted with a new key on every open", () => {
-    for (const file of ["OspfAreaModal.tsx", "OspfRedistributeModal.tsx"]) {
+    for (const file of ["OspfAreaModal.tsx", "OspfInterfaceModal.tsx", "OspfRedistributeModal.tsx"]) {
       assert.doesNotMatch(readFileSync(join(OSPF_DIR, file), "utf8"), /useEffect/, file);
     }
-    // The interface modal's effect only loads the interface list.
-    const ifaceSrc = readFileSync(join(OSPF_DIR, "OspfInterfaceModal.tsx"), "utf8");
-    assert.match(ifaceSrc, /\}, \[open, t\]\);/);
-    assert.doesNotMatch(ifaceSrc, /\}, \[open, existingInterface/);
     const page = readFileSync(join(OSPF_DIR, "OspfContent.tsx"), "utf8");
     for (const [modal, key] of [["OspfAreaModal", "area"], ["OspfInterfaceModal", "iface"], ["OspfRedistributeModal", "redist"]]) {
       assert.match(page, new RegExp(`<${modal}\\n\\s*key=\\{\`${key}-\\$\\{modalKey\\}\`\\}`), modal);

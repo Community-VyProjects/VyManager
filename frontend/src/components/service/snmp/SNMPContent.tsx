@@ -44,7 +44,7 @@ import {
   SNMPv3TrapTarget,
   SNMPv3Credential,
 } from "@/lib/api/snmp";
-import { MASKED_SECRET, storedSecretMode } from "@/lib/api/snmp-save-ops";
+import { storedSecretMode } from "@/lib/api/snmp-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
@@ -498,7 +498,7 @@ export function SNMPContent() {
                       <TableRow key={tt.address}>
                         <TableCell className="font-mono font-medium">{tt.address}</TableCell>
                         <TableCell>
-                          {tt.community === MASKED_SECRET ? (
+                          {tt.community ? (
                             <Badge variant="secondary">{t("content.secretStored")}</Badge>
                           ) : (
                             <Dash />

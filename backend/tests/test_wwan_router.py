@@ -34,7 +34,7 @@ from routers.interfaces.wwan import (
 )
 from vyos_builders.interfaces.wwan import WwanInterfaceBatchBuilder
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.interfaces import ethernet_config_parse, pppoe_config_parse, wwan_config_parse
+from vyos_mappers.interfaces import ethernet_config_parse, wwan_config_parse
 from vyos_mappers.interfaces import wwan as mapper_module
 from vyos_mappers.interfaces.ethernet import EthernetInterfaceMapper
 from vyos_mappers.interfaces.wwan import WwanInterfaceMapper
@@ -317,13 +317,6 @@ def test_stored_password_never_leaves_the_backend(monkeypatch, commit):
     # A username without a password: no mask.
     assert wwan3["authentication"] == {"username": "user1", "password": None}
     assert SECRET not in repr(_mapper(ROLLING).parse_config(_tree()))
-
-
-def test_mask_is_the_one_shared_constant():
-    assert wwan_config_parse.MASKED_SECRET is ethernet_config_parse.MASKED_SECRET
-    assert wwan_config_parse.MASKED_SECRET == pppoe_config_parse.MASKED_SECRET == "***"
-    assert "MASKED_SECRET =" not in PARSE.read_text()
-    assert '"***"' not in PARSE.read_text()
 
 
 def test_bare_containers_are_read_by_key_membership(monkeypatch, commit):

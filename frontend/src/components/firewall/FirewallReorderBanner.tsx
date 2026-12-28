@@ -70,7 +70,7 @@ export function FirewallReorderBanner({
             ) : (
               <>
                 <Check className="h-4 w-4" />
-                {t("reorderBanner.saveOrder")}
+                {tc("ruleReorder.save")}
               </>
             )}
           </Button>

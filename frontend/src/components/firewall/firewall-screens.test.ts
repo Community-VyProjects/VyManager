@@ -26,7 +26,7 @@ describe("the bridge, flowtables and global options screens", () => {
       const source = read(path);
       assert.match(source, /caughtMessage\(err, /, path);
       assert.match(source, /<FormErrorLine message=\{error\} \/>/, path);
-      assert.doesNotMatch(source, /\bthrownMessage\(|as ApiError|\binstanceof\s+Error\b|bg-destructive\/10/, path);
+      assert.doesNotMatch(source, /as ApiError|\binstanceof\s+Error\b|bg-destructive\/10/, path);
     }
   });
 

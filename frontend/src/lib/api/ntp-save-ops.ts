@@ -8,63 +8,10 @@ import {
   isIPAddressOrLinkLocal,
 } from "@/lib/validators/ip-address";
 import { withPendingValue } from "@/lib/multi-value-pending";
+import { flag, leaf, multi, text, texts } from "@/lib/save-ops";
 
 type Caps = Pick<NTPCapabilities, "features" | "ranges">;
 type Features = NTPCapabilities["features"];
-
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
-/** A single-value leaf: set when changed to a value (a set replaces), delete when cleared. */
-function leaf(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  before: string | null | undefined,
-  after: string,
-): void {
-  if (after === text(before)) return;
-  ops.push(after ? { op: setOp, value: after } : { op: deleteOp });
-}
-
-/** A valueless leaf: set when turned on, delete when turned off. */
-function flag(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  before: boolean,
-  after: boolean,
-  value?: string,
-): void {
-  if (before === after) return;
-  const op = after ? setOp : deleteOp;
-  ops.push(value === undefined ? { op } : { op, value });
-}
-
-/**
- * A `multi:` leaf diffed by address key: removed values are deleted one by one
- * and new ones appended; emptying the list deletes the whole leaf. Ops carry the
- * loaded or typed text, so a delete names the stored node.
- */
-function multi(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  deleteAllOp: string,
-  stored: string[],
-  wanted: string[],
-): void {
-  const before = new Map(stored.map((value) => [canonicalPrefix(value), value]));
-  const after = new Map<string, string>();
-  for (const value of wanted) if (!after.has(canonicalPrefix(value))) after.set(canonicalPrefix(value), value);
-  if (after.size === 0) {
-    if (before.size > 0) ops.push({ op: deleteAllOp });
-    return;
-  }
-  for (const [key, value] of before) if (!after.has(key)) ops.push({ op: deleteOp, value });
-  for (const [key, value] of after) if (!before.has(key)) ops.push({ op: setOp, value });
-}
 
 /** A served range for a version-only numeric leaf, or null when this device lacks the leaf. */
 export function ntpRange(caps: Caps, field: "local_stratum" | "ptp_port"): NumberRange | null {
@@ -140,15 +87,15 @@ export function ntpSettingsWithDrafts(draft: NTPSettingsDraft, drafts: NTPSettin
 /** The one normalizer the save check and the emit both read. */
 export function normalizeSettings(draft: NTPSettingsDraft): NTPSettingsDraft {
   return {
-    listenAddresses: draft.listenAddresses.map(text).filter(Boolean),
-    allowClients: draft.allowClients.map(text).filter(Boolean),
+    listenAddresses: texts(draft.listenAddresses),
+    allowClients: texts(draft.allowClients),
     interface: text(draft.interface),
     leapSecond: text(draft.leapSecond),
     vrf: text(draft.vrf),
     localStratum: text(draft.localStratum),
     ptp: draft.ptp,
     ptpPort: text(draft.ptpPort),
-    sourceAddresses: draft.sourceAddresses.map(text).filter(Boolean),
+    sourceAddresses: texts(draft.sourceAddresses),
     sourceInterface: text(draft.sourceInterface),
     timestampInterfaces: draft.timestampInterfaces
       .map((row) => ({ interface: text(row.interface), receiveFilter: text(row.receiveFilter) }))
@@ -240,22 +187,10 @@ export function ntpSettingsOps(original: NTPConfig, draft: NTPSettingsDraft, cap
   const f: Features = caps.features;
   const ops: BatchOperation[] = [];
 
-  multi(
-    ops,
-    "set_listen_address",
-    "delete_listen_address",
-    "delete_all_listen_addresses",
-    original.listen_addresses,
-    d.listenAddresses,
-  );
-  multi(
-    ops,
-    "set_allow_client",
-    "delete_allow_client",
-    "delete_all_allow_clients",
-    original.allow_clients,
-    d.allowClients,
-  );
+  multi(ops, "set_listen_address", "delete_listen_address",
+    original.listen_addresses, d.listenAddresses, { clearOp: "delete_all_listen_addresses", key: canonicalPrefix });
+  multi(ops, "set_allow_client", "delete_allow_client",
+    original.allow_clients, d.allowClients, { clearOp: "delete_all_allow_clients", key: canonicalPrefix });
   leaf(ops, "set_interface", "delete_interface", original.interface, d.interface);
   leaf(ops, "set_leap_second", "delete_leap_second", original.leap_second, d.leapSecond);
   leaf(ops, "set_vrf", "delete_vrf", original.vrf, d.vrf);
@@ -276,14 +211,8 @@ export function ntpSettingsOps(original: NTPConfig, draft: NTPSettingsDraft, cap
   }
 
   if (f.source_address.supported) {
-    multi(
-      ops,
-      "set_source_address",
-      "delete_source_address",
-      "delete_all_source_addresses",
-      original.source_addresses,
-      d.sourceAddresses,
-    );
+    multi(ops, "set_source_address", "delete_source_address",
+      original.source_addresses, d.sourceAddresses, { clearOp: "delete_all_source_addresses", key: canonicalPrefix });
   }
   if (f.source_interface.supported) {
     leaf(ops, "set_source_interface", "delete_source_interface", original.source_interface, d.sourceInterface);
@@ -303,12 +232,8 @@ export function ntpSettingsOps(original: NTPConfig, draft: NTPSettingsDraft, cap
         if (before === undefined) {
           ops.push({ op: "set_timestamp_interface", value: iface });
           if (filter) ops.push({ op: "set_timestamp_interface_receive_filter", value: `${iface},${filter}` });
-        } else if (filter !== before) {
-          ops.push(
-            filter
-              ? { op: "set_timestamp_interface_receive_filter", value: `${iface},${filter}` }
-              : { op: "delete_timestamp_interface_receive_filter", value: iface },
-          );
+        } else {
+          leaf(ops, "set_timestamp_interface_receive_filter", "delete_timestamp_interface_receive_filter", before, filter, iface);
         }
       }
     }

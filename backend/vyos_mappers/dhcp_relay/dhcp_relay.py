@@ -10,6 +10,12 @@ BASE = ["service", "dhcp-relay"]
 # relay-options relay-agents-packets `allowed:` on both labs.
 RELAY_AGENTS_PACKETS_VALUES = ["append", "replace", "forward", "discard"]
 
+# Numeric bounds from the lab val_help, the same on 1.4 and 1.5.
+RANGES: Dict[str, Dict[str, int]] = {
+    "hop_count": {"min": 1, "max": 255},
+    "max_size": {"min": 64, "max": 1400},
+}
+
 
 class DHCPRelayMapper(BaseFeatureMapper):
     """Mapper for service dhcp-relay. Identical on VyOS 1.4 and 1.5."""
@@ -18,6 +24,9 @@ class DHCPRelayMapper(BaseFeatureMapper):
         from .config_parse import parse_config as parse_dhcp_relay_config
 
         return parse_dhcp_relay_config(self, full_config)
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     # ========================================================================
     # Global service paths

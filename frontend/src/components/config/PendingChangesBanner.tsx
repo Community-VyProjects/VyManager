@@ -11,6 +11,7 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -28,7 +29,7 @@ import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/useToast";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import {
   authorLabel,
   commitArmsTimer,
@@ -211,7 +212,7 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
       taken.forEach((id) => removedHere.current.add(id));
       pageIsStale.current = true;
     } catch (err) {
-      failure = thrownMessage(err, t("removeFailed"));
+      failure = caughtMessage(err, t("removeFailed"));
     } finally {
       await load();
       setError(failure);
@@ -255,7 +256,8 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
     } catch (err) {
       await fetchList(false);
       setFailed(null);
-      setError(thrownMessage(err, t("commitFailed")));
+      // Without an answer nobody knows how the commit ended.
+      setError(caughtMessage(err, t("commitUnanswered")));
       openReview("result");
     } finally {
       setBusy(null);
@@ -335,7 +337,7 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
           {(error || failed) && (
             <div className="shrink-0 max-h-[35vh] overflow-y-auto space-y-4">
               {error && (
-                <p role="alert" className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
+                <FormErrorLine message={error} />
               )}
               {failed && conflicts.length === 0 && (
                 <div role="alert" className="rounded border border-destructive/40 bg-destructive/10 p-3 space-y-2">

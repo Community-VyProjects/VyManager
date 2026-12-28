@@ -16,12 +16,10 @@ import { NumberField } from "@/components/ui/number-field";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import { nat64Service, type NAT64SourceRule } from "@/lib/api/nat64";
+import { nat64Service, type NAT64Ranges, type NAT64SourceRule } from "@/lib/api/nat64";
 import {
-  MATCH_MARK_RANGE,
   NAT64_DESCRIPTION_MAX,
   NAT64_FIRST_RULE,
-  NAT64_NUMBER_RANGE,
   nat64RuleProblem,
   type NAT64RuleFields,
 } from "@/lib/api/nat64-save-ops";
@@ -33,6 +31,8 @@ interface NAT64RuleDialogProps {
   rule: NAT64SourceRule | null;
   /** First free rule number; null when every number is in use. */
   nextRuleNumber: number | null;
+  /** Numeric bounds, from capabilities. */
+  ranges: NAT64Ranges;
   onSuccess: () => void;
 }
 
@@ -42,6 +42,7 @@ export function NAT64RuleDialog({
   onOpenChange,
   rule,
   nextRuleNumber,
+  ranges,
   onSuccess,
 }: NAT64RuleDialogProps) {
   const t = useTranslations("nat64");
@@ -68,15 +69,15 @@ export function NAT64RuleDialog({
     event.preventDefault();
     const target = rule ? rule.rule_number : nextRuleNumber;
     if (target === null) {
-      setError(t("page.ruleNumbersExhausted", { min: NAT64_FIRST_RULE, max: NAT64_NUMBER_RANGE.max }));
+      setError(t("page.ruleNumbersExhausted", { min: NAT64_FIRST_RULE, max: ranges.rule_number.max }));
       return;
     }
-    const problem = nat64RuleProblem(fields, rule);
+    const problem = nat64RuleProblem(fields, ranges, rule);
     if (problem) {
       setError(
         problem === "descriptionTooLong"
           ? t("descriptionTooLong", { max: NAT64_DESCRIPTION_MAX })
-          : t(`ruleDialog.${problem}`, MATCH_MARK_RANGE),
+          : t(`ruleDialog.${problem}`, { min: ranges.match_mark.min, max: ranges.match_mark.max }),
       );
       return;
     }
@@ -110,8 +111,6 @@ export function NAT64RuleDialog({
         <form noValidate onSubmit={handleSave} className="flex flex-col flex-1 min-h-0 gap-4">
           <div className="flex-1 min-h-0 overflow-y-auto pr-4">
             <fieldset disabled={saving} className="space-y-4">
-              <FormErrorLine message={error} />
-
               <div className="space-y-2">
                 <p className="text-sm font-medium">{t("ruleDialog.ruleNumber")}</p>
                 <div className="flex items-center h-10 px-3 rounded-md border bg-muted/50 font-mono text-sm">
@@ -146,7 +145,7 @@ export function NAT64RuleDialog({
                 label={t("page.matchMark")}
                 value={fields.matchMark}
                 onChange={(matchMark) => update({ matchMark })}
-                range={MATCH_MARK_RANGE}
+                range={ranges.match_mark}
                 mono
               />
 
@@ -163,6 +162,7 @@ export function NAT64RuleDialog({
             </fieldset>
           </div>
 
+          <FormErrorLine message={error} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
               {tc("cancel")}

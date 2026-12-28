@@ -520,7 +520,7 @@ describe("screens", () => {
     // The re-read runs after the dialog closed, so it cannot hold it open.
     assert.match(action, /onSuccess: \(\) => void reload\(\),/);
     assert.doesNotMatch(page, /AlertCircle|setDeleteOpen\(false\)/);
-    assert.equal(page.match(/<FormErrorLine/g)?.length, 4);
+    assert.equal(page.match(/<FormErrorLine/g)?.length, 5);
   });
 
   it("every write control waits while a commit runs", () => {
@@ -536,9 +536,9 @@ describe("screens", () => {
 
   it("uses the shared pickers and reports a failed picker load unless it is a 403", () => {
     const page = read("Pim6Content.tsx");
-    assert.match(page, /\(err as ApiError\)\.status !== 403/);
-    assert.match(page, /t\("errors\.loadPrefixListsFailed"\)/);
-    assert.match(page, /ipv6_lists/);
+    assert.match(page, /const PICKS = \["prefixLists"\] as const;/);
+    assert.match(page, /readPickLists\(PICKS, pickListText\)/);
+    assert.match(page, /prefixListNames=\{lists\.prefixLists\.ipv6\}/);
     const rp = read("Pim6RpAddressModal.tsx");
     assert.match(rp, /<NamedListSelect\n\s*id="pim6-rp-prefix-list6"/);
     // Groups and the prefix-list6 are both always shown: no mode switch.
@@ -626,7 +626,7 @@ describe("screens", () => {
     assert.doesNotMatch(read("Pim6Content.tsx"), /<TableHead>[A-Za-z]/);
     const ops = readFileSync(join(FRONTEND, "src/lib/api/pim6-save-ops.ts"), "utf8");
     assert.doesNotMatch(ops, /function (pim6Value|first|rangeProblem|pim6Range|pim6ProblemArgs)\b/);
-    assert.match(ops, /import \{ first, flag, pimText, pimValue, rangeProblem, wholeLeaf \} from "\.\/pim-save-ops";/);
+    assert.match(ops, /import \{ first, rangeProblem \} from "\.\/pim-save-ops";/);
     assert.match(ops, /for \(const key of READ_ONLY_MLD_LEAVES\)/);
   });
 

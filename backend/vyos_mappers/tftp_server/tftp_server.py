@@ -15,6 +15,11 @@ from ..base import BaseFeatureMapper
 
 BASE = ["service", "tftp-server"]
 
+# Numeric bounds from the lab val_help, the same on 1.4 and 1.5.
+RANGES: Dict[str, Dict[str, int]] = {
+    "port": {"min": 1, "max": 65535},
+}
+
 
 class TFTPServerMapper(BaseFeatureMapper):
     """Mapper for service tftp-server. Identical on VyOS 1.4 and 1.5."""
@@ -23,6 +28,9 @@ class TFTPServerMapper(BaseFeatureMapper):
         from .config_parse import parse_config as parse_tftp_server_config
 
         return parse_tftp_server_config(self, full_config)
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def get_tftp_server_delete(self) -> List[str]:
         return BASE

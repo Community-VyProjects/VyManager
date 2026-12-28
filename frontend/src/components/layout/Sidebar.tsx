@@ -41,6 +41,7 @@ const strong = (chunks: ReactNode) => <strong>{chunks}</strong>;
 
 export function Sidebar() {
   const t = useTranslations("sidebar");
+  const tc = useTranslations("common");
   // The disconnect confirm asks the sites page's question, from its catalog.
   const ts = useTranslations("sites");
   const navTitle = useNavTitle();
@@ -66,7 +67,6 @@ export function Sidebar() {
 
   const handleLogout = async () => {
     await signOutFully(activeSession ? () => disconnectFromInstance() : undefined);
-    router.push("/login");
   };
 
   const toggleItem = (title: string) => {
@@ -143,7 +143,7 @@ export function Sidebar() {
           <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10">
             <Image
               src="/vy-icon.png"
-              alt={t("logoAlt")}
+              alt={tc("logoAlt")}
               width={40}
               height={40}
               className="object-contain"

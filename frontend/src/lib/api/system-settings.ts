@@ -1,3 +1,4 @@
+import { throwIfFailed } from "../api-error";
 import { apiClient } from "./client";
 import type { ConfigDiff } from "./config";
 import type { NumberRange } from "../validators/number-range";
@@ -10,7 +11,6 @@ import {
   conntrackTcpOps,
   conntrackTimeoutsOps,
   configManagementOps,
-  deletesFirst,
   faSflowServerRemovesSflow,
   flowAccountingOps,
   flowAccountingSetupOps,
@@ -89,6 +89,7 @@ import {
   type UpdateCheckValues,
   type WatchdogValues,
 } from "./system-save-ops";
+import { deletesFirst } from "../save-ops";
 
 // ============================================================================
 // Response types
@@ -706,12 +707,16 @@ class SystemSettingsService {
     });
   }
 
-  /** One POST /batch: `itemName` binds the first parameter of every op (global ops ignore it). */
+  /**
+   * One POST /batch: `itemName` binds the first parameter of every op (global ops ignore it).
+   * A rejected commit throws its error as an ApiError.
+   */
   private async batch(itemName: string, ops: BatchOp[]): Promise<VyOSResponse> {
-    return apiClient.post<VyOSResponse>("/vyos/system/batch", {
+    const result = await apiClient.post<VyOSResponse>("/vyos/system/batch", {
       item_name: itemName,
       operations: ops,
     });
+    return throwIfFailed(result);
   }
 
   /**
@@ -840,10 +845,11 @@ class SystemSettingsService {
   }
 
   async restoreFromArchive(archiveLocation: string, filename: string): Promise<VyOSResponse> {
-    return apiClient.post<VyOSResponse>("/vyos/system/config/restore", {
+    const result = await apiClient.post<VyOSResponse>("/vyos/system/config/restore", {
       archive_location: archiveLocation,
       filename,
     });
+    return throwIfFailed(result);
   }
 
   // --------------------------------------------------------------------------
@@ -1091,7 +1097,7 @@ class SystemSettingsService {
    * included.
    */
   async reorderConntrackRules(table: ConntrackRuleKind, family: string, order: number[]): Promise<VyOSResponse> {
-    return apiClient.post<VyOSResponse>("/vyos/system/conntrack/reorder", { table, family, order });
+    return throwIfFailed(await apiClient.post<VyOSResponse>("/vyos/system/conntrack/reorder", { table, family, order }));
   }
 
   // --------------------------------------------------------------------------

@@ -108,13 +108,10 @@ describe("local route rule ops", () => {
     ]);
   });
 
-  it("does not add another spelling of an address that stays, and replaces one that goes", () => {
+  it("reads another spelling of a stored address as no change", () => {
     const stored = rule({ source_addresses: ["2001:db8::1"] });
     assert.deepEqual(edit(stored, { source_addresses: ["2001:db8::1", "2001:DB8:0::1"] }, "ipv6"), []);
-    assert.deepEqual(edit(stored, { source_addresses: ["2001:DB8::1"] }, "ipv6"), [
-      { op: "delete_local_route6_rule_source_address", value: "2001:db8::1" },
-      { op: "set_local_route6_rule_source", value: "2001:DB8::1" },
-    ]);
+    assert.deepEqual(edit(stored, { source_addresses: ["2001:DB8::1"] }, "ipv6"), []);
     assert.deepEqual(edit(rule(), { source_addresses: ["2001:db8::1", "2001:DB8::1"] }, "ipv6"), [
       { op: "set_local_route6_rule_source", value: "2001:db8::1" },
     ]);

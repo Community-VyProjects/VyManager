@@ -43,11 +43,66 @@ const FIELD_CALLERS = [
   "src/components/rpki/RpkiContent.tsx",
   "src/components/service/conntrack-sync/ConntrackSyncModal.tsx",
   "src/components/rpki/RpkiCacheServerModal.tsx",
+  "src/components/vrf/CreateVrfModal.tsx",
+  "src/components/vrf/VrfSettingsTab.tsx",
+  "src/components/vrf/schema/SchemaEditor.tsx",
   "src/components/traffic-engineering/AdminGroupModal.tsx",
   "src/components/traffic-engineering/TeInterfaceModal.tsx",
   "src/components/qos/QoSClassEditor.tsx",
   "src/components/qos/QoSFieldForm.tsx",
   "src/components/qos/QoSPolicyModal.tsx",
+  "src/app/monitoring/page.tsx",
+  "src/components/container/ContainerModal.tsx",
+  "src/components/container/NetworkModal.tsx",
+  "src/components/container/RegistryModal.tsx",
+  "src/components/high-availability/HighAvailabilityContent.tsx",
+  "src/components/high-availability/VirtualServerModal.tsx",
+  "src/components/high-availability/VrrpGroupModal.tsx",
+  "src/components/igmp-proxy/IgmpProxyInterfaceModal.tsx",
+  "src/components/igmp-proxy/IgmpProxySetupModal.tsx",
+  "src/components/interfaces/SstpcModal.tsx",
+  "src/components/isis/IsisAdvancedCards.tsx",
+  "src/components/isis/IsisDefaultInfoModal.tsx",
+  "src/components/isis/IsisFrrCard.tsx",
+  "src/components/isis/IsisInterfaceModal.tsx",
+  "src/components/isis/IsisRedistributeModal.tsx",
+  "src/components/isis/IsisTimersCards.tsx",
+  "src/components/load-balancing/HAProxyBackendModal.tsx",
+  "src/components/load-balancing/HAProxyQuickSetupModal.tsx",
+  "src/components/load-balancing/HAProxyServiceModal.tsx",
+  "src/components/load-balancing/WANInterfaceModal.tsx",
+  "src/components/load-balancing/WANRuleModal.tsx",
+  "src/components/ospf/OspfAdvancedLists.tsx",
+  "src/components/ospf/OspfAreaModal.tsx",
+  "src/components/ospf/OspfContent.tsx",
+  "src/components/ospf/OspfInterfaceModal.tsx",
+  "src/components/ospf/OspfRedistributeModal.tsx",
+  "src/components/ospfv3/Ospfv3Content.tsx",
+  "src/components/ospfv3/Ospfv3InterfaceModal.tsx",
+  "src/components/ospfv3/Ospfv3RedistributeModal.tsx",
+  "src/components/rip/RipContent.tsx",
+  "src/components/rip/RipNetworkDistanceModal.tsx",
+  "src/components/rip/RipRedistributeModal.tsx",
+  "src/components/ripng/RipngContent.tsx",
+  "src/components/ripng/RipngRedistributeModal.tsx",
+  "src/components/routing/CreateMrouteModal.tsx",
+  "src/components/routing/RoutingTableModal.tsx",
+  "src/components/routing/StaticRouteModal.tsx",
+  "src/components/service/config-sync/ConfigSyncModal.tsx",
+  "src/components/service/dhcp-relay/DHCPRelayModal.tsx",
+  "src/components/service/dhcp-server/DHCPDdnsModal.tsx",
+  "src/components/service/dhcp-server/DHCPServerModal.tsx",
+  "src/components/service/dhcpv6-relay/DHCPv6RelayModal.tsx",
+  "src/components/service/monitoring/BlackboxModuleModal.tsx",
+  "src/components/service/monitoring/NetworkEventModal.tsx",
+  "src/components/service/monitoring/PrometheusExporterModal.tsx",
+  "src/components/service/monitoring/TelegrafInfluxDBModal.tsx",
+  "src/components/service/monitoring/TelegrafLokiModal.tsx",
+  "src/components/service/monitoring/TelegrafPrometheusClientModal.tsx",
+  "src/components/service/monitoring/ZabbixModal.tsx",
+  "src/components/system/PoweroffModal.tsx",
+  "src/components/system/RebootModal.tsx",
+  "src/components/system/settings/EditableCard.tsx",
 ];
 
 const FORMER_COPIES = [
@@ -90,65 +145,60 @@ describe("shared NumberField", () => {
     assert.doesNotMatch(read("src/components/rpki/RpkiCacheServerModal.tsx"), /rangeText/);
   });
 
+  it("holds the Zabbix timeout", () => {
+    assert.match(read("src/components/service/monitoring/ZabbixModal.tsx"), /<NumberField\s+id="z-timeout"/);
+  });
+
   it("keeps the decimal keypad for the HA GARP interval", () => {
-    assert.match(read("src/components/ui/number-field.tsx"), /inputMode=\{decimal \? "decimal" : "numeric"\}/);
-    assert.match(read("src/components/high-availability/HaSectionFields.tsx"), /range=\{HA_RANGES\.garp_interval\}\s+decimal/);
+    assert.match(read("src/components/ui/number-field.tsx"), /inputMode=\{signed \? "text" : decimal \? "decimal" : "numeric"\}/);
+    assert.match(read("src/components/high-availability/HaSectionFields.tsx"), /range=\{ranges\.garp_interval\}\s+decimal/);
+  });
+});
+
+describe("number inputs", () => {
+  /** An element that renders `type="number"`, written out or picked by an expression. */
+  const NUMBER_TYPE = /\btype=(?:["']number["']|\{[^{}]*["']number["'][^{}]*\})/g;
+  /** An input that takes its type from a field definition, which may say "number". A comparison with it picks a literal. */
+  const DEFINED_TYPE = /<[Ii]nput\b(?:(?!\/>)[\s\S])*?\btype=\{[^{}]*\w\??\.type\b(?!\s*[!=]==)[^{}]*\}/g;
+  /** Not an input: the scale of a chart axis. */
+  const EXEMPT: Record<string, number> = { "src/components/dashboard/NetworkSpeedCard.tsx": 1 };
+
+  const screens = (dir: string): string[] =>
+    readdirSync(join(FRONTEND, dir), { withFileTypes: true }).flatMap((entry) => {
+      const path = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) return screens(path);
+      return entry.name.endsWith(".tsx") ? [path] : [];
+    });
+
+  it("are gone from every screen: one reports \"\" for text it cannot parse, and the save clears the leaf", () => {
+    const files = screens("src");
+    assert.ok(files.length > 400, `read ${files.length} files`);
+    const found = files.flatMap((file) => {
+      const count = read(file).match(NUMBER_TYPE)?.length ?? 0;
+      return count === (EXEMPT[file] ?? 0) ? [] : [`${file}: ${count}`];
+    });
+    assert.deepEqual(found, []);
+    assert.deepEqual(files.filter((file) => read(file).match(DEFINED_TYPE)), []);
+    assert.match(read("src/components/dashboard/NetworkSpeedCard.tsx"), /<XAxis\b(?:(?!\/>)[\s\S])*?type="number"/);
   });
 
-  it("reads its range and default placeholders from the common catalog only", () => {
-    for (const locale of ["en", "zh-CN"]) {
-      const common = JSON.parse(read(`messages/${locale}/common.json`)) as Record<string, unknown>;
-      assert.equal(typeof common.rangePlaceholder, "string");
-      assert.equal(typeof common.defaultPlaceholder, "string");
-      for (const [namespace, path] of [
-        ["openfabric", "rangePlaceholder"],
-        ["nhrp", "rangePlaceholder"],
-        ["dnsForwarding", "range"],
-        ["dhcpv6Server", "range"],
-        ["broadcastRelay", "modal.rangePlaceholder"],
-        ["failover", "modal.rangePlaceholder"],
-        ["routeMapRuleModal", "rangePlaceholder"],
-        ["routeRuleModal", "rangePlaceholder"],
-        ["routerAdvert", "modal.rangePlaceholder"],
-        ["qos", "placeholders.range"],
-        ["bfd", "form.defaultPlaceholder"],
-        ["rpki", "settings.defaultPlaceholder"],
-        ["conntrackSync", "modal.defaultValue"],
-      ]) {
-        const keys = path.split(".");
-        const leaf = keys.pop() as string;
-        let node = JSON.parse(read(`messages/${locale}/${namespace}.json`)) as Record<string, unknown>;
-        for (const key of keys) node = node[key] as Record<string, unknown>;
-        assert.equal(leaf in node, false, `${locale}/${namespace}.json ${path}`);
-      }
+  it("are caught in each spelling", () => {
+    for (const copy of ['<Input type="number" />', "<input type='number' />", '<Input type={"number"} />', '<Input type={port ? "number" : "text"} />']) {
+      assert.equal(copy.match(NUMBER_TYPE)?.length, 1, copy);
     }
-  });
-
-  it("leaves no copy of a common string in the catalogs these screens read", () => {
-    const flat = (node: Record<string, unknown>, prefix = ""): [string, unknown][] =>
-      Object.entries(node).flatMap(([key, value]) =>
-        value && typeof value === "object" ? flat(value as Record<string, unknown>, `${prefix}${key}.`) : [[`${prefix}${key}`, value]],
-      );
-    const catalog = (locale: string, namespace: string) =>
-      new Map(flat(JSON.parse(read(`messages/${locale}/${namespace}.json`)) as Record<string, unknown>));
-    const commonEn = catalog("en", "common");
-    const topLevel = [...commonEn.keys()].filter((key) => !key.includes("."));
-    for (const namespace of [
-      "bfd",
-      "rpki",
-      "trafficEngineering",
-      "conntrackSync",
-      "broadcastRelay",
-      "failover",
-      "routeMapRuleModal",
-      "routeRuleModal",
-      "routerAdvert",
-      "qos",
+    for (const fine of ['<Input inputMode="numeric" />', '<Input type="text" />', '<Row type={kind} label="number" />', 'if (typeof type === "number") return;']) {
+      assert.equal(fine.match(NUMBER_TYPE), null, fine);
+    }
+    for (const copy of [
+      "<Input type={f.type} />", "<input type={field.type} />", '<Input\n  onChange={(e) => set(e.target.value)}\n  type={field?.type ?? "text"}\n/>',
     ]) {
-      for (const [key, text] of catalog("en", namespace)) {
-        const copy = topLevel.find((c) => commonEn.get(c) === text);
-        assert.equal(copy, undefined, `${namespace}.${key} copies common.${copy}`);
-      }
+      assert.equal(copy.match(DEFINED_TYPE)?.length, 1, copy);
+    }
+    for (const fine of [
+      "<input type={type} />", '<Input type={show ? "text" : "password"} />', '<Input type={f.type === "password" ? "password" : "text"} />',
+      '<Input type="text" /><TypePill type={iface.type} />',
+    ]) {
+      assert.equal(fine.match(DEFINED_TYPE), null, fine);
     }
   });
 });
@@ -160,7 +210,7 @@ describe("shared range check", () => {
   it("is the only range check in these save-ops files", () => {
     for (const file of SAVE_OPS) {
       const source = read(file);
-      assert.match(source, /import \{ inRange,(?: \w+,)* type NumberRange \} from "\.\.\/validators\/number-range";/, file);
+      assert.match(source, /import \{(?: \w+,)* inRange,(?: \w+,)* type NumberRange \} from "\.\.\/validators\/number-range";/, file);
       assert.doesNotMatch(source, /function inRange\b|outOfRange|ndp-proxy-save-ops/, file);
     }
     assert.doesNotMatch(read("src/components/mpls/MplsContent.tsx"), /outOfRange|ndp-proxy-save-ops/);
@@ -168,13 +218,13 @@ describe("shared range check", () => {
 
   it("is the only range check in the RIP and RIPng save-ops", () => {
     const rip = read("src/lib/api/rip-save-ops.ts");
-    assert.match(rip, /import \{ inRange, type NumberRange \} from "\.\.\/validators\/number-range";/);
-    assert.match(rip, /if \(!inRange\(row\.key_id, MD5_KEY_ID_RANGE\) \|\| row\.key_id\.startsWith\("0"\)\) return "md5KeyIdRange";/);
+    assert.match(rip, /import \{ firstFreeId, wholeText, type NumberRange \} from "\.\.\/validators\/number-range";/);
+    assert.match(rip, /rangeIssue\("md5KeyIdRange", wholeText\(row\.key_id\), ranges\.md5_key_id, \{ id: row\.key_id \}\)/);
     const ripng = read("src/lib/api/ripng-save-ops.ts");
-    assert.match(ripng, /import \{ inRange, type NumberRange \} from "\.\.\/validators\/number-range";/);
-    assert.match(ripng, /if \(text === null \|\| !range \|\| inRange\(text, range\)\) return null;/);
+    assert.match(ripng, /import \{ inRange, wholeOrNull, type NumberRange \} from "\.\.\/validators\/number-range";/);
+    assert.match(ripng, /if \(trimmed === null \|\| !range \|\| inRange\(trimmed, range\)\) return null;/);
     for (const [file, source] of [["rip-save-ops.ts", rip], ["ripng-save-ops.ts", ripng]]) {
-      assert.doesNotMatch(source, /\\d\{|n < range\.min|id < MD5_KEY_ID_RANGE|\{ min: number; max: number \}/, file);
+      assert.doesNotMatch(source, /\\d\{|n < range\.min|\{ min: number; max: number \}/, file);
     }
     assert.doesNotMatch(read("src/lib/api/ripng.ts"), /\{ min: number; max: number \}/);
   });
@@ -182,26 +232,24 @@ describe("shared range check", () => {
   it("is the only range check in the save-ops moved onto it since", () => {
     const features = [
       "ndp-proxy", "dhcp-relay", "dhcpv6-relay", "router-advert", "sla", "ssh", "tftp-server", "mdns",
-      "pim", "pim6", "openfabric", "nhrp", "igmp-proxy", "vrf-rpki",
+      "pim", "pim6", "openfabric", "nhrp", "igmp-proxy",
       "high-availability", "nat64", "qos", "ospf", "ospfv3", "isis",
     ];
     for (const name of features) {
       const source = read(`src/lib/api/${name}-save-ops.ts`);
       assert.doesNotMatch(source, /from "\.\/ndp-proxy-save-ops"/, name);
       assert.doesNotMatch(source, /function (inRange|outOfRange|wholeIn|parsePort|integer|ospfv3Int)\b/, name);
-      // No file compares a value with a bound itself. qosNextId walks a range to find a free id, so its
-      // body is left out. These patterns catch a bound read through a path (`range.min`, `range?.max`,
+      // No file compares a value with a bound itself. These patterns catch a bound read through a path (`range.min`, `range?.max`,
       // `caps.ranges.mtu.max`) on either side of the operator, and a destructured `min` on either side;
       // a bare `> max` is left alone, because QoS and router-advert compare a leaf with a local `max`.
-      const checked = name === "qos" ? source.replace(/export function qosNextId\([\s\S]*?\n}\n/, "") : source;
-      assert.doesNotMatch(checked, /(?<![=<>])[<>]=?\s*(\w+\??\.)+(min|max)\b(?!\s*\()/, name);
-      assert.doesNotMatch(checked, /(\w+\??\.)+(min|max)\s*[<>]=?/, name);
-      assert.doesNotMatch(checked, /<=?\s*min\b(?!\s*\()/, name);
-      assert.doesNotMatch(checked, /\bmin\s*<=?\s/, name);
+      assert.doesNotMatch(source, /(?<![=<>])[<>]=?\s*(\w+\??\.)+(min|max)\b(?!\s*\()/, name);
+      assert.doesNotMatch(source, /(\w+\??\.)+(min|max)\s*[<>]=?/, name);
+      assert.doesNotMatch(source, /<=?\s*min\b(?!\s*\()/, name);
+      assert.doesNotMatch(source, /\bmin\s*<=?\s/, name);
       // Nor checks digits itself before a compare: the whole-number test is the shared helper's.
       if (name === "nhrp") assert.doesNotMatch(source, /\\d\+\$\/\.test\(/, name);
       assert.doesNotMatch(source, privateRange, name);
-      if (name !== "vrf-rpki") assert.doesNotMatch(read(`src/lib/api/${name}.ts`), privateRange, name);
+      assert.doesNotMatch(read(`src/lib/api/${name}.ts`), privateRange, name);
     }
     assert.doesNotMatch(read("src/lib/api/ndp-proxy-save-ops.ts"), /export \{ parseWhole \}|outOfRange\(/);
   });
@@ -211,7 +259,7 @@ describe("shared range check", () => {
     assert.doesNotMatch(read("src/lib/api/dns-forwarding.ts"), /DNSForwardingRange\b/);
     for (const file of [
       "src/lib/api/mpls.ts", "src/lib/api/snmp.ts", "src/lib/api/snmp-save-ops.ts", "src/lib/api/dns-dynamic.ts",
-      "src/lib/api/dns-dynamic-save-ops.ts", "src/lib/isis-feature-flags.ts", "src/components/ospf/OspfInterfaceModal.tsx",
+      "src/lib/api/dns-dynamic-save-ops.ts", "src/lib/api/isis.ts",
     ]) {
       const source = read(file);
       assert.doesNotMatch(source, /NumericRange\b/, file);
@@ -238,11 +286,11 @@ describe("shared range check", () => {
 
 describe("shared whole-number normalizer", () => {
   // The save-ops (and the BGP ranges module) that read a typed whole number through the shared
-  // `wholeText`, its blank-is-null form `wholeOrNull`, or pim-save-ops' `wholeLeaf` over it. The two
+  // `wholeText`, its blank-is-null form `wholeOrNull`, or pim-save-ops' `wholeLeaf` over it. The
   // dialogs that pass it as a chip compare key are locked in multi-value-input.test.ts.
   const CALLERS = [
     "router-advert", "openfabric", "high-availability", "tftp-server", "ssh",
-    "pim", "pim6", "nhrp", "vrf-rpki", "nat64", "ospf", "ospfv3", "isis", "qos",
+    "pim", "pim6", "nhrp", "vrf", "rpki", "failover", "nat64", "ospf", "ospfv3", "isis", "qos",
     "access-list", "babel", "conntrack-sync", "local-route", "console-server", "dhcpv6-server", "dns-forwarding", "mpls",
     "prefix-list", "snmp", "traffic-engineering", "vpp", "bgp", "mdns",
   ].map((name) => `src/lib/api/${name}-save-ops.ts`).concat("src/lib/api/bgp-ranges.ts");
@@ -262,11 +310,8 @@ describe("shared whole-number normalizer", () => {
     // the helpers declared again, as a function or an arrow.
     /(function|const) (wholeText|wholeOrNull|wholeLeaf)\b/,
   ];
-  // The zero-stripping regex shape. power-schedule.ts reads the minutes of a clock time (`05` of
-  // `12:05`) with one: a parse of a fixed two-digit field, not a typed whole number.
-  const ZERO_STRIP = COPIES[2];
   // The one home of each helper.
-  const HOMES = ["src/lib/validators/number-range.ts", "src/lib/api/pim-save-ops.ts"];
+  const HOMES = ["src/lib/validators/number-range.ts", "src/lib/save-ops.ts"];
 
   /** Every source file under `dir`, tests left out. */
   function sources(dir: string): string[] {
@@ -288,16 +333,15 @@ describe("shared whole-number normalizer", () => {
       if (HOMES.includes(file)) continue;
       const source = read(file);
       for (const copy of COPIES) {
-        if (copy === ZERO_STRIP && file === "src/lib/api/power-schedule.ts") continue;
         assert.doesNotMatch(source, copy, file);
       }
     }
     // The homes hold exactly their own declarations.
     const shared = read("src/lib/validators/number-range.ts");
     assert.equal(shared.match(/(function|const) (wholeText|wholeOrNull|wholeLeaf)\b/g)?.join(), "function wholeText,function wholeOrNull");
-    const pim = read("src/lib/api/pim-save-ops.ts");
-    assert.equal(pim.match(/(function|const) (wholeText|wholeOrNull|wholeLeaf)\b/g)?.join(), "function wholeLeaf");
-    for (const copy of COPIES.slice(0, -1)) assert.doesNotMatch(pim, copy);
+    const saveOps = read("src/lib/save-ops.ts");
+    assert.equal(saveOps.match(/(function|const) (wholeText|wholeOrNull|wholeLeaf)\b/g)?.join(), "function wholeLeaf");
+    for (const copy of COPIES.slice(0, -1)) assert.doesNotMatch(saveOps, copy);
   });
 
   it("the copy shapes catch the copies this replaced", () => {

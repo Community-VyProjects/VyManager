@@ -30,9 +30,9 @@ export function EditAccessListModal({ open, onOpenChange, onSuccess, accessList,
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    const problem = accessListProblem(accessList.list_type, form, null, capabilities);
-    if (problem) {
-      setError(t(`errors.${problem.key}`, { ...problem }));
+    const issue = accessListProblem(accessList.list_type, form, null, capabilities);
+    if (issue) {
+      setError(t(`errors.${issue.problem}`, issue.params));
       return;
     }
     setSaving(true);

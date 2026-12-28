@@ -53,12 +53,28 @@ from vyos_builders.value_checks import interface_name
 from ..base import BaseFeatureMapper
 from .config_parse import parse_config as parse_pim_config
 
+# Lab syntax bounds (protocols pim, identical on 1.4 and 1.5).
+RANGES: Dict[str, Dict[str, int]] = {
+    # join-prune-interval, keep-alive-timer, register-suppress-time, rp keep-alive-timer
+    "timer": {"min": 1, "max": 65535},
+    "packets": {"min": 1, "max": 255},
+    "watermark_warning": {"min": 1, "max": 65535},
+    "dr_priority": {"min": 1, "max": 4294967295},
+    "hello": {"min": 1, "max": 180},
+    "query_interval": {"min": 1, "max": 1800},
+    "query_max_response_time": {"min": 10, "max": 250},
+    "igmp_version": {"min": 2, "max": 3},
+}
+
 
 class PimMapper(BaseFeatureMapper):
     """All PIM commands (identical on VyOS 1.4 and 1.5)."""
 
     def parse_config(self, full_config: Any) -> Dict[str, Any]:
         return parse_pim_config(self, full_config)
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def _base(self) -> List[str]:
         return ["protocols", "pim"]

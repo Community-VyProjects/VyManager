@@ -17,7 +17,8 @@ commit-archive location with a password comes back masked
 
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Tuple
 
-from .archive_location import MASKED_SECRET, archive_locations, mask_archive_location
+from ..masked_secret import mask_secret
+from .archive_location import archive_locations, mask_archive_location
 from .system import (
     CONNTRACK_GLOBAL_TIMEOUT_NODES,
     CONNTRACK_RULE_FAMILIES,
@@ -577,7 +578,7 @@ def parse_proxy(system_config: dict) -> Optional[Dict[str, Any]]:
         "url": proxy_raw.get("url"),
         "port": _int(proxy_raw.get("port")),
         "username": proxy_raw.get("username"),
-        "password": MASKED_SECRET if proxy_raw.get("password") else None,
+        "password": mask_secret(proxy_raw.get("password")),
     }
 
 

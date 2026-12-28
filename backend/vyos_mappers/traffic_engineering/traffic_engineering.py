@@ -64,7 +64,7 @@ class TrafficEngineeringMapper(BaseFeatureMapper):
     # Value ranges
     # ------------------------------------------------------------------
 
-    def value_ranges(self) -> Dict[str, Dict[str, int]]:
+    def ranges(self) -> Dict[str, Dict[str, int]]:
         """Numeric leaf bounds. The leaves do not exist on 1.4."""
         return {}
 

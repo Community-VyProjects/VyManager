@@ -65,6 +65,7 @@ export function InstanceTableView({
   onDelete,
 }: InstanceTableViewProps) {
   const t = useTranslations("sites");
+  const ts = useTranslations("sidebar");
   const tc = useTranslations("common");
   return (
     <div className="rounded-lg border border-border">
@@ -108,7 +109,7 @@ export function InstanceTableView({
                         <>
                           <div className="h-2 w-2 rounded-full bg-green-500 animate-pulse" />
                           <span className="text-xs font-medium text-green-600 dark:text-green-400">
-                            {t("connected")}
+                            {ts("connected")}
                           </span>
                         </>
                       ) : (

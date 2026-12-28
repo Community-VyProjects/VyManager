@@ -1,11 +1,12 @@
 import type {
   BatchOperation,
-  BroadcastRelayCapabilities,
   BroadcastRelayConfig,
   BroadcastRelayInstance,
+  BroadcastRelayRanges,
 } from "./broadcast-relay";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { inRange, parseWhole, wholeText, type NumberRange } from "../validators/number-range";
+import { flag, leaf, multi, text, textList, textOrNull } from "../save-ops";
 
 /** Lab `description` syntax is `.{0,255}` on both versions. */
 export const BROADCAST_RELAY_DESCRIPTION_MAX = 255;
@@ -15,26 +16,6 @@ export const BROADCAST_RELAY_DESCRIPTION_MAX = 255;
  * interfaces, and `disable` does not exempt it.
  */
 export const BROADCAST_RELAY_MIN_INTERFACES = 2;
-
-export interface BroadcastRelayRanges {
-  id: NumberRange;
-  port: NumberRange;
-}
-
-function range(node: unknown): NumberRange | null {
-  if (!node || typeof node !== "object") return null;
-  const { min, max } = node as { min?: unknown; max?: unknown };
-  return typeof min === "number" && typeof max === "number" ? { min, max } : null;
-}
-
-/** The id and port bounds from capabilities, or null when they are missing. */
-export function broadcastRelayRanges(
-  capabilities: Pick<BroadcastRelayCapabilities, "features"> | null | undefined,
-): BroadcastRelayRanges | null {
-  const id = range(capabilities?.features?.instance_id_range);
-  const port = range(capabilities?.features?.port);
-  return id && port ? { id, port } : null;
-}
 
 /** The modal's raw field values. */
 export interface BroadcastRelayDraft {
@@ -49,20 +30,12 @@ export interface BroadcastRelayDraft {
 export function draftFromInstance(instance: BroadcastRelayInstance | null): BroadcastRelayDraft {
   return {
     id: instance?.id ?? "",
-    port: instance?.port != null ? String(instance.port) : "",
+    port: text(instance?.port),
     interfaces: [...(instance?.interfaces ?? [])],
     address: instance?.address ?? "",
     description: instance?.description ?? "",
     disabled: instance?.disabled ?? false,
   };
-}
-
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
-function cleanList(values: readonly string[]): string[] {
-  return [...new Set(values.map(text).filter(Boolean))];
 }
 
 /**
@@ -75,9 +48,9 @@ export function normalizeBroadcastRelayDraft(draft: BroadcastRelayDraft): Broadc
     id: wholeText(draft.id),
     // Text that is not a whole number is no port: the save check refuses it as it does a blank.
     port: Number.isNaN(port) ? null : port,
-    interfaces: cleanList(draft.interfaces),
-    address: text(draft.address) || null,
-    description: text(draft.description) || null,
+    interfaces: textList(draft.interfaces),
+    address: textOrNull(draft.address),
+    description: textOrNull(draft.description),
     disabled: draft.disabled,
   };
 }
@@ -101,8 +74,8 @@ export function broadcastRelayProblem(
 ): BroadcastRelayProblem | null {
   const instance = normalizeBroadcastRelayDraft(draft);
   // The id and the port are required: a blank is refused before the shared check, which passes it.
-  if (!instance.id || !inRange(instance.id, ranges.id)) {
-    return { key: "idRange", values: ranges.id };
+  if (!instance.id || !inRange(instance.id, ranges.instance_id)) {
+    return { key: "idRange", values: ranges.instance_id };
   }
   if (existingIds.includes(instance.id)) {
     return { key: "idExists", values: { id: instance.id } };
@@ -138,23 +111,6 @@ export function broadcastRelayCreateOps(instance: BroadcastRelayInstance): Batch
   return ops;
 }
 
-/**
- * One single-value leaf: a set replaces the stored value, so the delete is
- * emitted only when the field is cleared.
- */
-function leaf(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  id: string,
-  before: string | null,
-  after: string | null,
-): void {
-  if (before === after) return;
-  if (after) ops.push({ op: setOp, value: `${id},${after}` });
-  else ops.push({ op: deleteOp, value: id });
-}
-
 /** The ops that turn `original` into `updated`; empty when nothing changed. */
 export function broadcastRelayUpdateOps(
   original: BroadcastRelayInstance,
@@ -162,31 +118,15 @@ export function broadcastRelayUpdateOps(
 ): BatchOperation[] {
   const id = original.id;
   const ops: BatchOperation[] = [];
-  const port = (value: number | null | undefined) => (value != null ? String(value) : null);
-  leaf(ops, "set_instance_port", "delete_instance_port", id, port(original.port), port(updated.port));
+  leaf(ops, "set_instance_port", "delete_instance_port", original.port, updated.port, id);
 
-  const before = cleanList(original.interfaces);
-  const after = cleanList(updated.interfaces);
-  for (const iface of before.filter((name) => !after.includes(name))) {
-    ops.push({ op: "delete_instance_interface", value: `${id},${iface}` });
-  }
-  for (const iface of after.filter((name) => !before.includes(name))) {
-    ops.push({ op: "set_instance_interface", value: `${id},${iface}` });
-  }
+  multi(ops, "set_instance_interface", "delete_instance_interface", original.interfaces, updated.interfaces, { target: id });
 
-  leaf(ops, "set_instance_address", "delete_instance_address", id, text(original.address) || null, updated.address ?? null);
-  leaf(
-    ops,
-    "set_instance_description",
-    "delete_instance_description",
-    id,
-    text(original.description) || null,
-    updated.description ?? null,
-  );
+  leaf(ops, "set_instance_address", "delete_instance_address", original.address, updated.address, id);
+  leaf(ops, "set_instance_description", "delete_instance_description",
+    original.description, updated.description, id);
 
-  if (updated.disabled !== original.disabled) {
-    ops.push({ op: updated.disabled ? "set_instance_disable" : "delete_instance_disable", value: id });
-  }
+  flag(ops, "set_instance_disable", "delete_instance_disable", original.disabled, updated.disabled, id);
   return ops;
 }
 

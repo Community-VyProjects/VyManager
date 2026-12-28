@@ -1114,6 +1114,7 @@ class NATBatchBuilder(BatchBuilder):
                 "port_mappings": mapper.port_mappings(),
                 "group_types": mapper.group_types(),
             },
+            "ranges": mapper.ranges(),
             "operations": {
                 "source_nat": [
                     "set_source_rule",

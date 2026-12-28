@@ -83,7 +83,8 @@ def test_capabilities_follow_the_device():
         "md5", "sha1", "sha224", "sha256", "sha384", "sha512",
     ]
     assert v15["features"]["hash"]["values"] == []
-    assert v14["features"]["interval"]["range"] == {"min": 1, "max": 1440}
+    assert v14["ranges"] == {"interval": {"min": 1, "max": 1440}}
+    assert v15["ranges"] == {}
 
 
 @pytest.mark.parametrize(

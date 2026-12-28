@@ -1,7 +1,7 @@
 import type { BatchOperation, MdnsCapabilities, MdnsConfig } from "./mdns";
-import { flag, wholeLeaf, leaf } from "./pim-save-ops";
 import { isFqdn } from "../validators/ip-address";
 import { inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { flag, leaf, multi, text, texts, wholeLeaf } from "../save-ops";
 
 /** A repeater that is not disabled fails the commit with fewer interfaces. */
 export const MDNS_MIN_INTERFACES = 2;
@@ -37,14 +37,6 @@ export function draftFromConfig(config: MdnsConfig): MdnsDraft {
     cacheEntries: config.cache_entries ?? "",
     ipVersion: config.ip_version ?? "",
   };
-}
-
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
-function texts(values: string[]): string[] {
-  return values.map(text).filter(Boolean);
 }
 
 /** The one normalizer the save check and the emit both read. */
@@ -105,32 +97,6 @@ export function mdnsProblem(draft: MdnsDraft, range: NumberRange): MdnsProblem |
 }
 
 /**
- * A multi leaf: emptying a stored list deletes the list; otherwise removed values are
- * deleted one by one, by their stored text, and new ones are set.
- */
-function list(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  deleteAllOp: string,
-  before: string[],
-  after: string[],
-): void {
-  const stored = texts(before);
-  const wanted = [...new Set(after)];
-  if (wanted.length === 0) {
-    if (stored.length > 0) ops.push({ op: deleteAllOp });
-    return;
-  }
-  for (const value of stored) {
-    if (!wanted.includes(value)) ops.push({ op: deleteOp, value });
-  }
-  for (const value of wanted) {
-    if (!stored.includes(value)) ops.push({ op: setOp, value });
-  }
-}
-
-/**
  * The ops that turn `original` into `draft`, in one batch. A set replaces a single value,
  * so a leaf is only deleted when it is cleared, and an unset leaf the user left alone is
  * never written (the device default applies).
@@ -138,27 +104,15 @@ function list(
 export function mdnsOps(original: MdnsConfig, draft: MdnsDraft): BatchOperation[] {
   const updated = normalizeDraft(draft);
   const ops: BatchOperation[] = [];
-  flag(ops, "set_disable", "delete_disable", undefined, original.disable, updated.disable);
-  flag(ops, "set_vrrp_disable", "delete_vrrp_disable", undefined, original.vrrp_disable, updated.vrrpDisable);
-  list(ops, "set_interface", "delete_interface", "delete_interfaces", original.interfaces, updated.interfaces);
-  list(
-    ops,
-    "set_allow_service",
-    "delete_allow_service",
-    "delete_allow_services",
-    original.allow_services,
-    updated.allowServices,
-  );
-  list(
-    ops,
-    "set_browse_domain",
-    "delete_browse_domain",
-    "delete_browse_domains",
-    original.browse_domains,
-    updated.browseDomains,
-  );
-  wholeLeaf(ops, "set_cache_entries", "delete_cache_entries", undefined, original.cache_entries, updated.cacheEntries);
-  leaf(ops, "set_ip_version", "delete_ip_version", undefined, original.ip_version, updated.ipVersion);
+  flag(ops, "set_disable", "delete_disable", original.disable, updated.disable);
+  flag(ops, "set_vrrp_disable", "delete_vrrp_disable", original.vrrp_disable, updated.vrrpDisable);
+  multi(ops, "set_interface", "delete_interface", original.interfaces, updated.interfaces, { clearOp: "delete_interfaces" });
+  multi(ops, "set_allow_service", "delete_allow_service",
+    original.allow_services, updated.allowServices, { clearOp: "delete_allow_services" });
+  multi(ops, "set_browse_domain", "delete_browse_domain",
+    original.browse_domains, updated.browseDomains, { clearOp: "delete_browse_domains" });
+  wholeLeaf(ops, "set_cache_entries", "delete_cache_entries", original.cache_entries, updated.cacheEntries);
+  leaf(ops, "set_ip_version", "delete_ip_version", original.ip_version, updated.ipVersion);
   return ops;
 }
 

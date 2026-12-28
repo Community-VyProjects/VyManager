@@ -36,13 +36,6 @@ from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.dns_dynamic import DNSDynamicMapper
 from vyos_builders.base import BatchBuilder
 
-# val_help on both labs
-INTERVAL_RANGE = {"min": 60, "max": 3600}
-TTL_RANGE = {"min": 0, "max": 2147483647}
-EXPIRY_TIME_RANGE = {"min": 300, "max": 2160000}
-WAIT_TIME_RANGE = {"min": 60, "max": 86400}
-INTERVAL_DEFAULT = 300
-
 
 class DNSDynamicBatchBuilder(BatchBuilder):
     def __init__(self, version: str):
@@ -56,12 +49,8 @@ class DNSDynamicBatchBuilder(BatchBuilder):
     def get_capabilities(self) -> Dict[str, Any]:
         return {
             "version": self.version,
-            "ranges": {
-                "interval": {**INTERVAL_RANGE, "default": INTERVAL_DEFAULT},
-                "ttl": dict(TTL_RANGE),
-                "expiry_time": dict(EXPIRY_TIME_RANGE),
-                "wait_time": dict(WAIT_TIME_RANGE),
-            },
+            "ranges": self.m.ranges(),
+            "defaults": self.m.defaults(),
             "values": {
                 "protocols": self.m.protocol_values(),
                 "ip_versions": self.m.ip_version_values(),

@@ -221,6 +221,24 @@ def test_capabilities_follow_the_mapper(version, supported):
         assert all(v == [] for v in values.values())
 
 
+def test_ranges_match_the_lab_validators_and_are_empty_on_1_4():
+    assert VppInterfaceMapper("1.4.3").ranges() == {}
+    assert VppMapper_v1_5(ROLLING).ranges() == {
+        "mtu": {"min": 68, "max": 16000},
+        # verify_mtu_ipv6 of bond, GRE, IPIP and VXLAN.
+        "ipv6_mtu": {"min": 1280, "max": 16000},
+        "vlan_id": {"min": 0, "max": 4094},
+        "gre_key": {"min": 0, "max": 4294967295},
+        "vni": {"min": 0, "max": 16777214},
+    }
+
+
+@pytest.mark.parametrize("version,mapper", [("1.4.3", VppInterfaceMapper), (ROLLING, VppMapper_v1_5)])
+def test_capabilities_serve_the_mapper_ranges(monkeypatch, version, mapper):
+    monkeypatch.setattr(mapper, "ranges", lambda self: {"mtu": {"min": 7, "max": 9}})
+    assert VppInterfaceBuilderMixin(version).get_capabilities()["ranges"] == {"mtu": {"min": 7, "max": 9}}
+
+
 def test_capabilities_read_the_allowlist_not_the_version(monkeypatch):
     """A 1.4 string with the subclass's allowlist reports VPP; no version check decides."""
     monkeypatch.setattr(VppInterfaceMapper, "versioned_nodes", lambda self: frozenset({VPP_NODE}))

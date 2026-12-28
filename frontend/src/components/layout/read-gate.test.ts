@@ -34,12 +34,12 @@ const GATED: Gated[] = [
   { dir: "network/nat", gate: "NATPageInner", screen: "NATScreen", feature: "NAT", title: "NAT", groups: true, mount: ["void fetchConfig(false);"], deps: "[fetchConfig]", firstLoad: ["loading && !config", LOADING] },
   { dir: "network/nat64", gate: "NAT64Page", screen: "NAT64Screen", feature: "NAT64", title: "NAT64", mount: ["void fetchConfig(false);"], deps: "[fetchConfig]", firstLoad: ["loading && !config", LOADING] },
   { dir: "network/nat66", gate: "NAT66Page", screen: "NAT66Screen", feature: "NAT66", title: "NAT66", groups: true, mount: ["void fetchConfig(false);"], deps: "[fetchConfig]", firstLoad: ["loading && !config", LOADING] },
-  { dir: "network/vrf", gate: "VRFPage", screen: "VRFScreen", feature: "VRF", title: "VRF", mount: ["loadData();"], deps: "[]", firstLoad: ["loading && !config", LOADING] },
+  { dir: "network/vrf", gate: "VRFPage", screen: "VRFScreen", feature: "VRF", title: "VRF", mount: ["loadData();"], deps: "[loadData]", firstLoad: ["loading && !config", LOADING] },
   { dir: "pki", gate: "PKIPageInner", screen: "PKIScreen", feature: "PKI", title: "PKI", mount: ["void loadData(false);"], deps: "[loadData]", firstLoad: ["loading", LOADING] },
-  { dir: "service/ipoe-server", gate: "IPoEPageInner", screen: "IPoEServerScreen", feature: "IPOE_SERVER", title: "IPoE Server", mount: ["void loadData(false);"], deps: "[loadData]", firstLoad: ["!config", LOADING_OR_FAILED] },
-  { dir: "service/pppoe-server", gate: "PPPoEPageInner", screen: "PPPoEServerScreen", feature: "PPPOE", title: "PPPoE Server", mount: ["void loadData(false);", "void loadSessionLabels();"], deps: "[loadData, loadSessionLabels]", firstLoad: ["!config", LOADING_OR_FAILED] },
-  { dir: "vpn/ipsec", gate: "IPSecPageInner", screen: "IPSecScreen", feature: "IPSEC", title: "IPsec", mount: ["void loadData(false);", "void loadStatus();"], deps: "[loadData, loadStatus]", firstLoad: ["!config", LOADING_OR_FAILED] },
-  { dir: "vpn/l2tp", gate: "L2TPPageInner", screen: "L2TPScreen", feature: "L2TP", title: "L2TP", mount: ["void loadData(false);"], deps: "[loadData]", firstLoad: ["!config", LOADING_OR_FAILED] },
+  { dir: "service/ipoe-server", gate: "IPoEPageInner", screen: "IPoEServerScreen", feature: "IPOE_SERVER", title: "IPoE Server", mount: ["void loadData(false);"], deps: "[loadData]", firstLoad: ["!config || !capabilities", LOADING_OR_FAILED] },
+  { dir: "service/pppoe-server", gate: "PPPoEPageInner", screen: "PPPoEServerScreen", feature: "PPPOE", title: "PPPoE Server", mount: ["void loadData(false);", "void loadSessionLabels();"], deps: "[loadData, loadSessionLabels]", firstLoad: ["!config || !capabilities", LOADING_OR_FAILED] },
+  { dir: "vpn/ipsec", gate: "IPSecPageInner", screen: "IPSecScreen", feature: "IPSEC", title: "IPsec", mount: ["void loadData(false);", "void loadStatus();"], deps: "[loadData, loadStatus]", firstLoad: ["!config || !capabilities", LOADING_OR_FAILED] },
+  { dir: "vpn/l2tp", gate: "L2TPPageInner", screen: "L2TPScreen", feature: "L2TP", title: "L2TP", mount: ["void loadData(false);"], deps: "[loadData]", firstLoad: ["!config || !capabilities", LOADING_OR_FAILED] },
   { dir: "vpn/openvpn", gate: "OpenvpnPage", screen: "OpenvpnScreen", feature: "OPENVPN", title: "OpenVPN", mount: ["void loadData(false);"], deps: "[]", firstLoad: ["loading && !config", LOADING] },
   { dir: "vpn/wireguard", gate: "WireGuardPage", screen: "WireGuardScreen", feature: "WIREGUARD", title: "WireGuard", mount: ["fetchConfig();"], deps: "[fetchConfig]", firstLoad: ["loading && !config", LOADING] },
 ];
@@ -113,11 +113,11 @@ const FIRST_LOAD_WHILE: Record<string, string> = {
   "src/app/policies/route/page.tsx": "loading",
   "src/app/routing/infrastructure/page.tsx": "waiting",
   "src/app/routing/static-failover/static-routes/page.tsx": "loading",
-  "src/app/service/ipoe-server/page.tsx": "!config",
-  "src/app/service/pppoe-server/page.tsx": "!config",
+  "src/app/service/ipoe-server/page.tsx": "!config || !capabilities",
+  "src/app/service/pppoe-server/page.tsx": "!config || !capabilities",
   "src/app/system/settings/page.tsx": "loading",
-  "src/app/vpn/ipsec/page.tsx": "!config",
-  "src/app/vpn/l2tp/page.tsx": "!config",
+  "src/app/vpn/ipsec/page.tsx": "!config || !capabilities",
+  "src/app/vpn/l2tp/page.tsx": "!config || !capabilities",
   "src/app/vpn/openvpn/page.tsx": "loading && !config",
   "src/app/vpn/wireguard/page.tsx": "loading && !config",
   "src/components/container/ContainerContent.tsx": "loading",
@@ -674,9 +674,17 @@ function gateProblems(text: string, page: Gated): string[] {
     !!ts.forEachChild(node, (child) => assigned(child) || undefined);
   if (assigned(screen.body)) problems.push("screen props");
 
-  // A screen of another feature that reads firewall groups does so only with the grant for them.
+  // A screen of another feature that reads firewall groups does so only with the grant for them. The kinds of a
+  // pick-list read that are not written in the call are taken for the groups.
+  const readsGroups = (call: ts.CallExpression) => {
+    const callee = call.expression.getText();
+    if (callee === "firewallGroupsService.getConfig") return true;
+    if (callee !== "readPickLists" && callee !== "usePickLists") return false;
+    const [kinds] = call.arguments;
+    return !kinds || !ts.isArrayLiteralExpression(kinds) || /"firewallGroups"/.test(kinds.getText());
+  };
   const unguarded = (node: ts.Node): boolean => {
-    if (ts.isCallExpression(node) && node.expression.getText() === "firewallGroupsService.getConfig") {
+    if (ts.isCallExpression(node) && readsGroups(node)) {
       for (let child: ts.Node = node, parent = node.parent; parent && parent !== screen; child = parent, parent = parent.parent) {
         if (ts.isConditionalExpression(parent) && textOf(parent.condition) === "canReadGroups" && parent.whenTrue === child) return false;
         if (ts.isBlock(parent)) {
@@ -689,7 +697,7 @@ function gateProblems(text: string, page: Gated): string[] {
     return !!ts.forEachChild(node, (child) => unguarded(child) || undefined);
   };
   if (page.feature !== "FIREWALL_GROUPS" && unguarded(screen.body)) problems.push("groups read");
-  if (page.groups && !callsOf(screen.body).includes("firewallGroupsService.getConfig")) problems.push("groups read");
+  if (page.groups && !/readPickLists\(\["firewallGroups"\], /.test(screen.body.getText())) problems.push("groups read");
   return problems;
 }
 

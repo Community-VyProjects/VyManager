@@ -5,15 +5,23 @@
 already called ``require_node``.
 """
 
-from typing import List
+from typing import Dict, List
 
 from ..load_balancing import LoadBalancingMapper
+
+# Lab validator of the 1.5-only leaf.
+RANGES_V1_5: Dict[str, Dict[str, int]] = {
+    "rp_server_check_port": {"min": 1, "max": 65535},
+}
 
 
 class LoadBalancingMapperV1_5(LoadBalancingMapper):
     """VyOS 1.5 load-balancing mapper."""
 
     _rp_key = "haproxy"
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {**super().ranges(), **{key: dict(bounds) for key, bounds in RANGES_V1_5.items()}}
 
     def get_rp_timeout_base(self) -> List[str]:
         return self.get_rp_base() + ["timeout"]

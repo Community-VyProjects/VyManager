@@ -1,6 +1,5 @@
 {
   "listSeparator": ", ",
-  "defaultValue": "Default ({value})",
   "content": {
     "title": "NTP",
     "loadFailed": "Failed to load NTP configuration",

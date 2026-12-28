@@ -30,11 +30,8 @@ import {
 } from "@/lib/api/openfabric-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { pimProblemArgs } from "@/lib/api/pim-save-ops";
-import {
-  OpenfabricInterfacePick,
-  OpenfabricPasswordFields,
-  useFreeInterfaces,
-} from "./OpenfabricFormFields";
+import { isSecretMaskProblem } from "@/lib/save-ops";
+import { OpenfabricInterfacePick, OpenfabricPasswordFields } from "./OpenfabricFormFields";
 import { interfaceProblemTab, type InterfaceTab } from "./openfabric-form";
 
 interface OpenfabricInterfaceModalProps {
@@ -68,9 +65,7 @@ export function OpenfabricInterfaceModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // An interface can be in one domain only, so an Add offers none that any domain uses.
   const usedInterfaces = config.domains.flatMap((d) => d.interfaces.map((i) => i.name));
-  const { interfaces, loadError } = useFreeInterfaces(open && !isEdit, usedInterfaces);
 
   const update = (patch: Partial<OpenfabricInterfaceDraft>) => {
     setDraft((prev) => ({ ...prev, ...patch }));
@@ -87,7 +82,9 @@ export function OpenfabricInterfaceModal({
     const problem = openfabricInterfaceProblem(existing, draft, capabilities);
     if (problem) {
       setTab(interfaceProblemTab(problem.key));
-      setError(t(`validation.${problem.key}`, pimProblemArgs(problem)));
+      setError(isSecretMaskProblem(problem.key)
+        ? tc(problem.key, { field: tc("password") })
+        : t(`validation.${problem.key}`, pimProblemArgs(problem)));
       return;
     }
     setSubmitting(true);
@@ -112,8 +109,6 @@ export function OpenfabricInterfaceModal({
         </DialogHeader>
 
         <form noValidate onSubmit={handleSubmit} className="space-y-4">
-          <FormErrorLine message={error ?? loadError} />
-
           <Tabs value={tab} onValueChange={(value) => setTab(value as InterfaceTab)}>
             <TabsList className="w-full">
               <TabsTrigger value="general" className="flex-1">{t("modal.general")}</TabsTrigger>
@@ -126,7 +121,7 @@ export function OpenfabricInterfaceModal({
                 idPrefix="of-iface"
                 isEdit={isEdit}
                 draft={draft}
-                interfaces={interfaces}
+                usedInterfaces={usedInterfaces}
                 onChange={update}
               />
 
@@ -191,6 +186,7 @@ export function OpenfabricInterfaceModal({
             </TabsContent>
           </Tabs>
 
+          <FormErrorLine message={error} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={submitting}>
               {tc("cancel")}

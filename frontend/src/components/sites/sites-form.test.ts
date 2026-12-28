@@ -490,7 +490,7 @@ describe("commit-confirm on 1.4", () => {
     const page = readFileSync("src/app/onboarding/page.tsx", "utf8");
     assert.match(
       page,
-      /<NumberField\n\s*id="port"\n\s*label=\{t\("instance\.port"\)\}\n\s*value=\{instanceData\.port\}\n\s*onChange=\{\(port\) => setInstanceData\(\{ \.\.\.instanceData, port \}\)\}\n\s*range=\{INSTANCE_RANGES\.port\}\n\s*\/>/,
+      /<NumberField\n\s*id="port"\n\s*label=\{tc\("port"\)\}\n\s*value=\{instanceData\.port\}\n\s*onChange=\{\(port\) => setInstanceData\(\{ \.\.\.instanceData, port \}\)\}\n\s*range=\{INSTANCE_RANGES\.port\}\n\s*\/>/,
     );
     assert.match(page, /<FormErrorLine message=\{error\} \/>/);
     assert.doesNotMatch(page, /AlertCircle|bg-destructive/);

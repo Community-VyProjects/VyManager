@@ -74,7 +74,6 @@
     },
     "eapolCertificate": "Certificate",
     "eapolCaCertificates": "CA certificates",
-    "noCas": "No PKI CA is configured.",
     "passphrase": "Passphrase"
   },
   "fields": {
@@ -138,7 +137,6 @@
     "redirect": "Redirect to"
   },
   "errors": {
-    "capabilitiesMissing": "The interface settings could not be loaded; reload the page.",
     "descriptionTooLong": "The description must be at most {max} bytes.",
     "addressInvalid": "{value} is not an interface address.",
     "macInvalid": "The MAC address must look like 00:11:22:33:44:55.",
@@ -170,7 +168,6 @@
     "eui64Invalid": "{value} is not an IPv6 /64 prefix.",
     "interfaceIdentifierInvalid": "The interface identifier must start with :: and hold up to four hextets, such as ::1:2.",
     "eapolCertificateRequired": "EAPoL needs a certificate.",
-    "passphraseMask": "The passphrase cannot contain ***. Clear the field and type the passphrase, or clear it, save, and set it again.",
     "parentRequired": "Pick a parent interface.",
     "sVlanRequired": "Pick the parent S-VLAN.",
     "vlanIdExists": "{vlan} is already configured.",
@@ -194,7 +191,6 @@
     "alarm": "Alarm",
     "notDetected": "No transceiver detected",
     "noOptical": "No optical transceiver",
-    "error": "Error",
     "unableToRead": "Unable to read transceiver",
     "type": "Type",
     "vendor": "Vendor",

@@ -20,8 +20,10 @@ import { OAuthProviderConfig } from "@/lib/api/oauth";
 import { ProviderIcon } from "@/components/authentication/ProviderIcon";
 import { WELL_KNOWN_PROVIDERS } from "@/lib/api/oauth";
 import { interpretSignInResult, leftoverPasswordSessions, mustEnrollTwoFactor, parseTwoFactorQuery } from "@/lib/two-factor";
+import { saysSignedOut } from "@/lib/session-ready";
 import { VortexCanvas, type VortexHandle } from "@/components/login/VortexCanvas";
 import styles from "@/components/login/login.module.css";
+import { answeredMessage } from "@/lib/api-error";
 
 // Served from the repo, so the page has no call out to a font CDN. Routers are
 // often managed from networks that cannot reach one.
@@ -42,6 +44,7 @@ const SHAKE: Keyframe[] = [
 
 export default function LoginPage() {
   const t = useTranslations("login");
+  const tc = useTranslations("common");
   const tm = useTranslations("miscLib");
   const router = useRouter();
   const [appliance, setAppliance] = useState<boolean | null>(null);
@@ -101,6 +104,8 @@ export default function LoginPage() {
   // Read search params on the client only so we don't call
   // `useSearchParams` during prerendering (avoids Next build error).
   const [twoFactorMethods, setTwoFactorMethods] = useState<string[] | null>(null);
+  // Sent here because the login ended (SessionWatch): the page says so.
+  const [signedOut, setSignedOut] = useState(false);
 
   useEffect(() => {
     try {
@@ -110,6 +115,7 @@ export default function LoginPage() {
         setError(t("errors.ssoDenied"));
         setErrorSeq((n) => n + 1);
       }
+      setSignedOut(saysSignedOut(window.location.search));
       const twoFactor = parseTwoFactorQuery(window.location.search);
       if (twoFactor.challenge) {
         setTwoFactorMethods(twoFactor.methods);
@@ -191,7 +197,7 @@ export default function LoginPage() {
 
       await finishLogin();
     } catch (err) {
-      showError(err instanceof Error ? err.message : t("errors.generic"), { retryPassword: true });
+      showError(answeredMessage(err, t("errors.generic")), { retryPassword: true });
       setIsLoading(false);
     }
   };
@@ -245,26 +251,21 @@ export default function LoginPage() {
   };
 
   const handleContinueAndRevokeOtherSessions = async () => {
-    try {
-      // Revoke all other sessions
-      for (const session of otherSessions) {
-        await sessionService.revokeSession(session.token);
-      }
-
-      // Proceed to redirect, with the prompt out of the way of the exit.
-      setShowSessionWarning(false);
-      await enterApp();
-    } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : t("errors.revokeFailed");
-      throw new Error(errorMessage);
+    // Revoke all other sessions. A failure is the warning dialog's to show.
+    for (const session of otherSessions) {
+      await sessionService.revokeSession(session.token);
     }
+
+    // Proceed to redirect, with the prompt out of the way of the exit.
+    setShowSessionWarning(false);
+    await enterApp();
   };
 
   const handleOAuthSignIn = async (providerId: string) => {
     setError("");
     setOauthLoading(providerId);
     try {
-      await authClient.signIn.social({
+      const { error: refused } = await authClient.signIn.social({
         provider: providerId,
         callbackURL: afterLoginPath(appliance),
         // On a failed callback (e.g. role mapping denies access because the
@@ -272,8 +273,13 @@ export default function LoginPage() {
         // friendly message instead of a raw 500.
         errorCallbackURL: "/login?error=oauth",
       });
+      // A refused start is an answer, not a throw; a started one leaves the page.
+      if (refused) {
+        showError(t("errors.oauthFailed"));
+        setOauthLoading(null);
+      }
     } catch (err) {
-      showError(err instanceof Error ? err.message : t("errors.oauthFailed"));
+      showError(answeredMessage(err, t("errors.oauthFailed")));
       setOauthLoading(null);
     }
   };
@@ -317,6 +323,10 @@ export default function LoginPage() {
                 <p className={styles.host}>
                   {host && t.rich("connectingTo", { host, strong: (chunks) => <strong>{chunks}</strong> })}
                 </p>
+
+                {signedOut && !error && !forceEnroll && !twoFactorMethods && (
+                  <p className={styles.prompt} role="status">{t("signedOut")}</p>
+                )}
 
                 {error && (
                   <div className={styles.error} role="alert">
@@ -370,7 +380,7 @@ export default function LoginPage() {
                     </div>
 
                     <div className={styles.field}>
-                      <Label htmlFor="password">{t("password")}</Label>
+                      <Label htmlFor="password">{tc("password")}</Label>
                       <Input
                         ref={passwordRef}
                         id="password"

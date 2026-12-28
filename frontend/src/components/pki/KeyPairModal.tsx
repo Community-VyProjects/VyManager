@@ -9,6 +9,7 @@ import {
   NEW_KEY,
   generateKeyProblem,
   generateKeyRequest,
+  keyPairProblem,
   nameProblem,
   type KeyPairForm,
 } from "@/lib/api/pki-save-ops";
@@ -44,7 +45,11 @@ export function KeyPairModal({ open, onOpenChange, onSuccess, existing, existing
 
   const handleSubmit = () => {
     if (existing) {
-      return save(null, () => pkiService.updateKeyPair(existing.name, existing, form), tc("saveFailed"));
+      return save(
+        keyPairProblem(form),
+        () => pkiService.updateKeyPair(existing.name, existing, form),
+        tc("saveFailed"),
+      );
     }
     const badName = nameProblem(name, existingNames);
     if (mode === "generate") {
@@ -54,7 +59,11 @@ export function KeyPairModal({ open, onOpenChange, onSuccess, existing, existing
         t("shared.generationFailed"),
       );
     }
-    return save(badName, () => pkiService.createKeyPair(name.trim(), form), tc("saveFailed"));
+    return save(
+      badName ?? keyPairProblem(form),
+      () => pkiService.createKeyPair(name.trim(), form),
+      tc("saveFailed"),
+    );
   };
 
   const importFields = (

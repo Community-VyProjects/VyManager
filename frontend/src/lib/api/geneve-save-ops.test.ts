@@ -2,14 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
-  ARP_CACHE_TIMEOUT_RANGE,
-  BASE_REACHABLE_TIME_RANGE,
   DESCRIPTION_MAX,
-  MTU_RANGE,
   NO_DRAFTS,
-  TOS_RANGE,
-  TTL_RANGE,
-  VNI_RANGE,
   geneveCreateOps,
   geneveDeleteOps,
   geneveForm,
@@ -24,18 +18,33 @@ import {
 } from "./geneve-save-ops";
 import { CUSTOM_UNTYPED } from "../keyword-value-mode";
 import { IPV6_MIN_MTU } from "../validators/ipv6-min-mtu";
-import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
-import { ADJUST_MSS_RANGE, CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
+import { CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
 import { firstFreeName } from "../free-name";
-import { PORT_RANGE } from "../validators/port-multi";
 import {
   geneveService,
   type GeneveBatchOperation,
   type GeneveCapabilities,
+  type GeneveRanges,
   type GeneveInterface,
 } from "./geneve";
 import { apiClient } from "./client";
 import { caughtMessage } from "../api-error";
+
+/** The messages of the `ethernet` catalog every interface type with served bounds shares. */
+const SHARED_KEYS: readonly string[] = ["ipAdjustMssInvalid", "ipv6AdjustMssInvalid"];
+
+/** As the backend serves them. */
+const RANGES: GeneveRanges = {
+  mtu: { min: 1200, max: 16000 },
+  vni: { min: 0, max: 16777214 },
+  port: { min: 1, max: 65535 },
+  parameters_ip_tos: { min: 0, max: 99 },
+  parameters_ip_ttl: { min: 0, max: 255 },
+  adjust_mss: { min: 536, max: 65534 },
+  arp_cache_timeout: { min: 1, max: 86400 },
+  base_reachable_time: { min: 1, max: 86400 },
+  dup_addr_detect_transmits: { min: 0, max: 2147483647 },
+};
 
 function caps(v15: boolean): GeneveCapabilities {
   const f = (supported: boolean) => ({ supported, description: "" });
@@ -51,8 +60,10 @@ function caps(v15: boolean): GeneveCapabilities {
       source_validation: ["strict", "loose", "disable"],
       parameters_ip_df: ["set", "unset", "inherit"],
       ipv6_accept_dad: ["0", "1", "2"],
+      adjust_mss_keywords: [CLAMP_MSS_TO_PMTU],
     },
     defaults: { port: "6081" },
+    ranges: RANGES,
   };
 }
 const CAPS14 = caps(false);
@@ -411,14 +422,14 @@ describe("geneveProblem", () => {
 
   it("checks every range with {min}/{max} and digits only", () => {
     const cases: [keyof GeneveForm, GeneveProblemKey, { min: number; max: number }, string[], string[]][] = [
-      ["vni", "vniRange", VNI_RANGE, ["16777215", "-1", "1e3"], ["0", "16777214"]],
-      ["port", "portRange", PORT_RANGE, ["0", "65536", "6081.0"], ["1", "65535"]],
-      ["mtu", "mtuRange", MTU_RANGE, ["1199", "16001", "abc"], ["16000"]],
-      ["parameters_ip_tos", "tosRange", TOS_RANGE, ["100", "x"], ["0", "99"]],
-      ["parameters_ip_ttl", "ttlRange", TTL_RANGE, ["256"], ["0", "255"]],
-      ["ip_arp_cache_timeout", "arpCacheTimeoutRange", ARP_CACHE_TIMEOUT_RANGE, ["0", "86401"], ["1", "86400"]],
-      ["ipv6_base_reachable_time", "baseReachableTimeRange", BASE_REACHABLE_TIME_RANGE, ["0", "86401"], ["1", "86400"]],
-      ["ipv6_dup_addr_detect_transmits", "dadTransmitsRange", DAD_TRANSMITS_RANGE, ["-1", "2147483648"], ["0", "2147483647"]],
+      ["vni", "vniRange", RANGES.vni, ["16777215", "-1", "1e3"], ["0", "16777214"]],
+      ["port", "portRange", RANGES.port, ["0", "65536", "6081.0"], ["1", "65535"]],
+      ["mtu", "mtuRange", RANGES.mtu, ["1199", "16001", "abc"], ["16000"]],
+      ["parameters_ip_tos", "tosRange", RANGES.parameters_ip_tos, ["100", "x"], ["0", "99"]],
+      ["parameters_ip_ttl", "ttlRange", RANGES.parameters_ip_ttl, ["256"], ["0", "255"]],
+      ["ip_arp_cache_timeout", "arpCacheTimeoutRange", RANGES.arp_cache_timeout, ["0", "86401"], ["1", "86400"]],
+      ["ipv6_base_reachable_time", "baseReachableTimeRange", RANGES.base_reachable_time, ["0", "86401"], ["1", "86400"]],
+      ["ipv6_dup_addr_detect_transmits", "dadTransmitsRange", RANGES.dup_addr_detect_transmits, ["-1", "2147483648"], ["0", "2147483647"]],
     ];
     for (const [field, k, range, bad, good] of cases) {
       for (const value of bad) {
@@ -435,11 +446,11 @@ describe("geneveProblem", () => {
   });
 
   it("takes adjust-mss as a number up to 65534 or the clamp keyword, and names both in the problem", () => {
-    for (const [field, k] of [["ip_adjust_mss", "ipAdjustMssRange"], ["ipv6_adjust_mss", "ipv6AdjustMssRange"]] as const) {
+    for (const [field, k] of [["ip_adjust_mss", "ipAdjustMssInvalid"], ["ipv6_adjust_mss", "ipv6AdjustMssInvalid"]] as const) {
       for (const value of ["535", "65535", "clamp", "1e3", CUSTOM_UNTYPED]) {
         assert.deepEqual(
           geneveProblem(null, newForm((f) => (f[field] = value)), CAPS15),
-          { key: k, values: { min: ADJUST_MSS_RANGE.min, max: ADJUST_MSS_RANGE.max, keyword: CLAMP_MSS_TO_PMTU } },
+          { key: k, values: { ...RANGES.adjust_mss }, lists: { keywords: [CLAMP_MSS_TO_PMTU] } },
           `${field}=${value}`,
         );
       }
@@ -476,14 +487,12 @@ describe("geneveProblem", () => {
   });
 
   it("refuses the IPv6 network addresses each version refuses", () => {
-    const at = (value: string, c: GeneveCapabilities | null) => key(null, newForm((f) => (f.addresses = [value])), {}, c);
+    const at = (value: string, c: GeneveCapabilities) => key(null, newForm((f) => (f.addresses = [value])), {}, c);
     // 1.4 (`ip-host`): an all-zero host below /127; /127 and /128 commit.
-    for (const c of [CAPS14, null]) {
-      assert.equal(at("2001:db8:5::/64", c), "addressInvalid");
-      assert.equal(at("2001:db8:5::/127", c), null);
-      assert.equal(at("2001:db8:5::/128", c), null);
-      assert.equal(at("2001:db8::5/64", c), null);
-    }
+    assert.equal(at("2001:db8:5::/64", CAPS14), "addressInvalid");
+    assert.equal(at("2001:db8:5::/127", CAPS14), null);
+    assert.equal(at("2001:db8:5::/128", CAPS14), null);
+    assert.equal(at("2001:db8::5/64", CAPS14), null);
     // 1.5 takes the /64 network but fails at apply on a /127 network.
     assert.equal(at("2001:db8:5::/64", CAPS15), null);
     assert.equal(at("2001:db8:5::/127", CAPS15), "addressInvalid");
@@ -623,9 +632,9 @@ describe("geneveProblem", () => {
       ["eui64Invalid", null, (f) => (f.ipv6_address_eui64 = ["2001:db8::1/64"])],
       ["interfaceIdentifierInvalid", null, (f) => (f.ipv6_address_interface_identifier = "x")],
       ["mtuNeedsIpv6Off", null, (f) => (f.mtu = "1200")],
-      ["ipAdjustMssRange", null, (f) => (f.ip_adjust_mss = "1")],
+      ["ipAdjustMssInvalid", null, (f) => (f.ip_adjust_mss = "1")],
       ["arpCacheTimeoutRange", null, (f) => (f.ip_arp_cache_timeout = "0")],
-      ["ipv6AdjustMssRange", null, (f) => (f.ipv6_adjust_mss = "1")],
+      ["ipv6AdjustMssInvalid", null, (f) => (f.ipv6_adjust_mss = "1")],
       ["baseReachableTimeRange", null, (f) => (f.ipv6_base_reachable_time = "0")],
       ["dadTransmitsRange", null, (f) => (f.ipv6_dup_addr_detect_transmits = "x")],
       ["tosRange", null, (f) => (f.parameters_ip_tos = "100")],
@@ -656,10 +665,33 @@ describe("geneveProblem", () => {
       for (const k of seen) {
         // An empty name renders the shared common message.
         if (k === "nameRequired") assert.equal(typeof read("common.json").interfaceNameRequired, "string");
+        else if (k === "capabilitiesMissing") assert.equal(typeof read("common.json")[k], "string", `${locale} ${k}`);
+        else if (SHARED_KEYS.includes(k)) assert.equal(typeof read("ethernet.json").errors[k], "string", `${locale} ${k}`);
         else assert.equal(typeof catalog.modal.errors[k], "string", `${locale} ${k}`);
       }
     }
     assert.equal(seen.size, cases.length);
+  });
+
+  it("refuses every save while the capabilities are missing", () => {
+    assert.deepEqual(geneveProblem(null, newForm(), null), { key: "capabilitiesMissing" });
+    assert.equal(key(bare(), geneveForm(bare()), {}, null), "capabilitiesMissing");
+  });
+
+  it("follows the served bounds", () => {
+    const served = { ...CAPS15, ranges: { ...RANGES, mtu: { min: 1400, max: 1401 }, adjust_mss: { min: 600, max: 700 } }, values: { ...CAPS15.values, adjust_mss_keywords: ["other"] } };
+    const at = (value: string) => geneveProblem(null, newForm((f) => (f.mtu = value)), served);
+    for (const value of ["1400", "1401"]) assert.equal(at(value), null, value);
+    for (const value of ["1399", "1402"]) assert.deepEqual(at(value), { key: "mtuRange", values: { min: 1400, max: 1401 } }, value);
+    const mss = (value: string) => geneveProblem(null, newForm((f) => (f.ip_adjust_mss = value)), served);
+    for (const value of ["600", "700", "other"]) assert.equal(mss(value), null, value);
+    for (const value of ["599", "701", CLAMP_MSS_TO_PMTU]) {
+      assert.deepEqual(
+        mss(value),
+        { key: "ipAdjustMssInvalid", values: { min: 600, max: 700 }, lists: { keywords: ["other"] } },
+        value,
+      );
+    }
   });
 });
 
@@ -832,6 +864,8 @@ describe("screen", () => {
 
   it("renders both adjust-mss fields with the shared control and no local mode helper", () => {
     assert.equal(modal.split("<AdjustMssField").length, 3);
+    assert.equal(modal.split("range={ranges?.adjust_mss}").length, 3);
+    assert.equal(modal.split("keywords={capabilities?.values.adjust_mss_keywords}").length, 3);
     assert.equal(modal.includes('from "@/components/interfaces/AdjustMssField"'), true);
     assert.equal(/\bmssMode\b|MssCustom|mssLabels|CLAMP_MSS_TO_PMTU|<SelectItem/.test(modal), false);
   });

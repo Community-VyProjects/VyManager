@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
@@ -22,6 +23,7 @@ import { ipsecService, AuthPPK, AuthPSK, IPSecCapabilities } from "@/lib/api/ips
 import { ppkProblem, pskProblem, type AuthKeyDraft } from "@/lib/api/ipsec-save-ops";
 import { withPendingValue } from "@/lib/multi-value-pending";
 import { caughtMessage } from "@/lib/api-error";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 
 type AuthPSKModalProps = {
   open: boolean;
@@ -87,7 +89,8 @@ export function AuthPSKModal(props: AuthPSKModalProps) {
       const { problem, params } = issue;
       setError(problem === "nameRequired" ? (isPpk ? t("shared.nameRequired") : t("psk.nameRequired"))
         : problem === "nameExists" ? tc("alreadyConfigured", { name: params.name })
-        : problem === "secretIsMask" ? tm("modal.secretIsMask") : t(`psk.${problem}`, params));
+        : isSecretMaskProblem(problem) ? tc(problem, { field: t("psk.secret") })
+        : t(`psk.${problem}`, params));
       return;
     }
     setLoading(true);
@@ -145,10 +148,9 @@ export function AuthPSKModal(props: AuthPSKModalProps) {
                 </Button>
               </div>
               <div className="relative">
-                <Input
+                <SecretInput
                   id="auth-key-secret"
                   type={showSecret ? "text" : "password"}
-                  autoComplete="new-password"
                   value={draft.secret}
                   onChange={(e) => update({ secret: e.target.value })}
                   placeholder={existing?.secret ? tm("modal.leaveBlankToKeep") : undefined}

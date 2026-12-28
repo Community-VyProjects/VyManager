@@ -329,49 +329,6 @@ async def get_user_feature_permissions(request: Request) -> dict:
     }
 
 
-# ============================================================================
-# Feature Group Mapping
-# ============================================================================
-
-# Maps VyOS router prefixes to feature groups
-ROUTER_FEATURE_MAP = {
-    "/vyos/firewall": FeatureGroup.FIREWALL,
-    "/vyos/nat": FeatureGroup.NAT,
-    "/vyos/nat64": FeatureGroup.NAT64,
-    "/vyos/nat66": FeatureGroup.NAT66,
-    "/vyos/dhcp-server": FeatureGroup.DHCP,
-    "/vyos/interfaces": FeatureGroup.INTERFACES,
-    "/vyos/static-routes": FeatureGroup.STATIC_ROUTES,
-    "/vyos/route": FeatureGroup.ROUTING_POLICIES,
-    "/vyos/route-map": FeatureGroup.ROUTING_POLICIES,
-    "/vyos/access-list": FeatureGroup.ROUTING_POLICIES,
-    "/vyos/as-path-list": FeatureGroup.ROUTING_POLICIES,
-    "/vyos/community-list": FeatureGroup.ROUTING_POLICIES,
-    "/vyos/extcommunity-list": FeatureGroup.ROUTING_POLICIES,
-    "/vyos/large-community-list": FeatureGroup.ROUTING_POLICIES,
-    "/vyos/prefix-list": FeatureGroup.ROUTING_POLICIES,
-    "/vyos/local-route": FeatureGroup.ROUTING_POLICIES,
-    "/vyos/ospf": FeatureGroup.OSPF,
-    "/vyos/system": FeatureGroup.SYSTEM,
-    "/vyos/config": FeatureGroup.CONFIGURATION,
-    "/vyos/power": FeatureGroup.SYSTEM,
-    "/dashboard": FeatureGroup.DASHBOARD,
-}
-
-
-def get_feature_for_router(router_prefix: str) -> Optional[FeatureGroup]:
-    """
-    Get the feature group for a router prefix.
-
-    Args:
-        router_prefix: Router prefix (e.g., "/vyos/firewall")
-
-    Returns:
-        Feature group or None if not mapped
-    """
-    return ROUTER_FEATURE_MAP.get(router_prefix)
-
-
 async def caller_is_administrator(request: Request) -> bool:
     """Whether the request's user is an administrator (``is_admin``); False for a request with no user."""
     user = getattr(request.state, "user", None)

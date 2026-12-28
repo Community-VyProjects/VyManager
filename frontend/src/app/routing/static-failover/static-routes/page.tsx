@@ -1115,19 +1115,22 @@ function StaticRoutesScreen({ hasWrite }: { hasWrite: boolean }) {
                 )}
               </div>
 
-              <RoutingTablesAccordion
-                tables={config?.routing_tables || []}
-                features={routeFeatures}
-                canWrite={hasWrite}
-                onRefresh={reload}
-                onConfirm={openConfirm}
-              />
+              {capabilities && (
+                <RoutingTablesAccordion
+                  tables={config?.routing_tables || []}
+                  features={routeFeatures}
+                  ranges={capabilities.ranges}
+                  canWrite={hasWrite}
+                  onRefresh={reload}
+                  onConfirm={openConfirm}
+                />
+              )}
             </TabsContent>
           </Tabs>
         </div>
       </div>
 
-      {hasWrite && (
+      {hasWrite && capabilities && (
         <>
           <StaticRouteModal
             key={`route-${modalKey}`}
@@ -1138,6 +1141,7 @@ function StaticRoutesScreen({ hasWrite }: { hasWrite: boolean }) {
             family={selectedType}
             existing={editingRoute}
             features={routeFeatures}
+            ranges={capabilities.ranges}
             configured={currentRoutes.map((route) => route.destination)}
           />
 
@@ -1157,6 +1161,7 @@ function StaticRoutesScreen({ hasWrite }: { hasWrite: boolean }) {
             onSuccess={reload}
             existing={editingMroute}
             features={multicastFeatures}
+            ranges={capabilities.ranges}
             configured={(config?.multicast_routes ?? []).map((route) => route.prefix)}
           />
 
@@ -1175,6 +1180,7 @@ function StaticRoutesScreen({ hasWrite }: { hasWrite: boolean }) {
             onOpenChange={setTableModalOpen}
             onSuccess={reload}
             configured={(config?.routing_tables ?? []).map((table) => table.table_id)}
+            ranges={capabilities.ranges}
           />
 
           <StaticRouteMapModal

@@ -8,17 +8,10 @@ import type {
 import { isIPv4Address } from "../validators/ipv4-address";
 import { inRange, parseWhole, type NumberRange } from "../validators/number-range";
 import { withPendingValue } from "../multi-value-pending";
+import { leaf, multi, text, textOrNull, texts } from "../save-ops";
 
 /** The lab rejects `interface lo` ("does not support the loopback interface"). */
 export const DHCP_RELAY_LOOPBACK = "lo";
-
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
-function cleanList(values: readonly string[]): string[] {
-  return values.map(text).filter(Boolean);
-}
 
 // ---------------------------------------------------------------------------
 // Draft (the modal's raw field values) and the one normalizer
@@ -44,8 +37,8 @@ export function dhcpRelayDraft(config: DHCPRelayConfig): DHCPRelayDraft {
     interfaces: [...config.interfaces],
     listenInterfaces: [...config.listen_interfaces],
     upstreamInterfaces: [...config.upstream_interfaces],
-    hopCount: options.hop_count !== null ? String(options.hop_count) : "",
-    maxSize: options.max_size !== null ? String(options.max_size) : "",
+    hopCount: text(options.hop_count),
+    maxSize: text(options.max_size),
     relayAgentsPackets: options.relay_agents_packets ?? "",
   };
 }
@@ -58,14 +51,14 @@ export function dhcpRelayDraft(config: DHCPRelayConfig): DHCPRelayDraft {
 export function normalizeDhcpRelayDraft(draft: DHCPRelayDraft): DHCPRelaySettings {
   return {
     disabled: draft.disabled,
-    servers: cleanList(draft.servers),
-    interfaces: cleanList(draft.interfaces),
-    listen_interfaces: cleanList(draft.listenInterfaces),
-    upstream_interfaces: cleanList(draft.upstreamInterfaces),
+    servers: texts(draft.servers),
+    interfaces: texts(draft.interfaces),
+    listen_interfaces: texts(draft.listenInterfaces),
+    upstream_interfaces: texts(draft.upstreamInterfaces),
     relay_options: {
       hop_count: parseWhole(draft.hopCount),
       max_size: parseWhole(draft.maxSize),
-      relay_agents_packets: text(draft.relayAgentsPackets) || null,
+      relay_agents_packets: textOrNull(draft.relayAgentsPackets),
     },
   };
 }
@@ -93,7 +86,7 @@ export type DHCPRelayProblem =
 export function dhcpRelayProblem(
   original: DHCPRelayConfig,
   draft: DHCPRelayDraft,
-  capabilities: Pick<DHCPRelayCapabilities, "features">,
+  capabilities: Pick<DHCPRelayCapabilities, "ranges">,
   unchecked = "",
 ): DHCPRelayProblem | null {
   const updated = normalizeDhcpRelayDraft(draft);
@@ -106,12 +99,12 @@ export function dhcpRelayProblem(
     if (seen.has(addr)) return { key: "serverDuplicate", values: { addr } };
     seen.add(addr);
   }
-  const { hop_count, max_size } = capabilities.features;
-  if (!inRange(draft.hopCount, hop_count.range)) {
-    return { key: "hopCountRange", values: hop_count.range };
+  const { hop_count, max_size } = capabilities.ranges;
+  if (!inRange(draft.hopCount, hop_count)) {
+    return { key: "hopCountRange", values: hop_count };
   }
-  if (!inRange(draft.maxSize, max_size.range)) {
-    return { key: "maxSizeRange", values: max_size.range };
+  if (!inRange(draft.maxSize, max_size)) {
+    return { key: "maxSizeRange", values: max_size };
   }
 
   if (updated.disabled) return null;
@@ -139,7 +132,7 @@ export function dhcpRelayTypedCheck(
   original: DHCPRelayConfig,
   draft: DHCPRelayDraft,
   typed: string,
-  capabilities: Pick<DHCPRelayCapabilities, "features">,
+  capabilities: Pick<DHCPRelayCapabilities, "ranges">,
 ): DHCPRelayTypedCheck {
   const submitted: DHCPRelayDraft = { ...draft, servers: withPendingValue(draft.servers, typed) };
   // Text equal to a server already in the list adds nothing, so that server is checked as usual.
@@ -155,32 +148,6 @@ export function dhcpRelayTypedCheck(
 // Emits
 // ---------------------------------------------------------------------------
 
-/**
- * A `multi:` leaf: removed values are deleted one by one, or with the bulk
- * delete when the list is emptied; added values are set.
- */
-function listOps(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  deleteAllOp: string,
-  before: readonly string[],
-  after: readonly string[],
-): void {
-  const kept = new Set(after);
-  const had = new Set(before);
-  if (before.length > 0 && after.length === 0) {
-    ops.push({ op: deleteAllOp });
-  } else {
-    for (const value of before) if (!kept.has(value)) ops.push({ op: deleteOp, value });
-  }
-  for (const value of new Set(after)) if (!had.has(value)) ops.push({ op: setOp, value });
-}
-
-function numberText(value: number | null): string | null {
-  return value === null ? null : String(value);
-}
-
 type OptionOps = { set: string; del: string };
 
 const OPTION_OPS: Record<keyof DHCPRelayOptionValues, OptionOps> = {
@@ -191,8 +158,8 @@ const OPTION_OPS: Record<keyof DHCPRelayOptionValues, OptionOps> = {
 
 function optionValues(options: DHCPRelayOptionValues): Record<keyof DHCPRelayOptionValues, string | null> {
   return {
-    hop_count: numberText(options.hop_count),
-    max_size: numberText(options.max_size),
+    hop_count: textOrNull(options.hop_count),
+    max_size: textOrNull(options.max_size),
     relay_agents_packets: options.relay_agents_packets,
   };
 }
@@ -206,18 +173,13 @@ function relayOptionOps(ops: BatchOperation[], original: DHCPRelayConfig, update
   const before = optionValues(original.relay_options);
   const after = optionValues(updated.relay_options);
   const keys = Object.keys(OPTION_OPS) as (keyof DHCPRelayOptionValues)[];
-  const changed = keys.filter((key) => before[key] !== after[key]);
-  if (changed.length === 0) return;
+  if (keys.every((key) => before[key] === after[key])) return;
   const allCleared = keys.every((key) => after[key] === null);
   if (allCleared && original.relay_options.configured) {
     ops.push({ op: "delete_relay_options" });
     return;
   }
-  for (const key of changed) {
-    const value = after[key];
-    if (value !== null) ops.push({ op: OPTION_OPS[key].set, value });
-    else ops.push({ op: OPTION_OPS[key].del });
-  }
+  for (const key of keys) leaf(ops, OPTION_OPS[key].set, OPTION_OPS[key].del, before[key], after[key]);
 }
 
 /**
@@ -227,24 +189,12 @@ function relayOptionOps(ops: BatchOperation[], original: DHCPRelayConfig, update
  */
 export function dhcpRelaySaveOps(original: DHCPRelayConfig, updated: DHCPRelaySettings): BatchOperation[] {
   const ops: BatchOperation[] = [];
-  listOps(ops, "set_interface", "delete_interface", "delete_interfaces", original.interfaces, updated.interfaces);
-  listOps(
-    ops,
-    "set_listen_interface",
-    "delete_listen_interface",
-    "delete_listen_interfaces",
-    original.listen_interfaces,
-    updated.listen_interfaces,
-  );
-  listOps(
-    ops,
-    "set_upstream_interface",
-    "delete_upstream_interface",
-    "delete_upstream_interfaces",
-    original.upstream_interfaces,
-    updated.upstream_interfaces,
-  );
-  listOps(ops, "set_server", "delete_server", "delete_servers", original.servers, updated.servers);
+  multi(ops, "set_interface", "delete_interface", original.interfaces, updated.interfaces, { clearOp: "delete_interfaces" });
+  multi(ops, "set_listen_interface", "delete_listen_interface",
+    original.listen_interfaces, updated.listen_interfaces, { clearOp: "delete_listen_interfaces" });
+  multi(ops, "set_upstream_interface", "delete_upstream_interface",
+    original.upstream_interfaces, updated.upstream_interfaces, { clearOp: "delete_upstream_interfaces" });
+  multi(ops, "set_server", "delete_server", original.servers, updated.servers, { clearOp: "delete_servers" });
   relayOptionOps(ops, original, updated);
   if (updated.disabled !== original.disabled) ops.push(...dhcpRelayDisableOps(updated.disabled));
   return ops;

@@ -2,8 +2,6 @@
   "interface": "接口",
   "errors": {
     "loadConfig": "加载 MPLS 配置失败",
-    "loadInterfaces": "加载接口列表失败",
-    "loadAccessLists": "加载访问列表失败",
     "addInterface": "添加接口失败",
     "removeInterface": "移除接口失败",
     "saveParameters": "保存参数失败",
@@ -49,7 +47,6 @@
     "neighborAddressInvalid": "{address} 不是有效的 IPv4 地址",
     "neighborExists": "邻居 {address} 已配置",
     "neighborPasswordWhitespace": "{address} 的密码不能包含空格",
-    "neighborPasswordMasked": "{address} 的密码不能为 ***",
     "neighborHoldtimeRange": "{address} 的会话保持时间必须在 {min} 到 {max} 之间",
     "neighborTtlSecurityRange": "{address} 的 TTL 安全跳数必须在 {min} 到 {max} 之间",
     "ldpInterfaceLast": "{name} 是最后一个 LDP 接口。LDP 至少需要一个接口；请改用“移除 LDP”。",
@@ -120,7 +117,6 @@
     "peerAddress": "对等体地址",
     "sessionHoldtime": "会话保持时间",
     "ttlSecurity": "TTL 安全",
-    "password": "密码",
     "passwordSet": "已设置"
   },
   "filters": {

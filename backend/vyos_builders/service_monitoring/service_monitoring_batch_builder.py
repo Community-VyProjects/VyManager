@@ -72,11 +72,7 @@ class ServiceMonitoringBatchBuilder(BatchBuilder):
                     "auth_modes": self.m.zabbix_auth_modes(),
                     "vrf": {"supported": ZABBIX_VRF in nodes},
                     "log_debug_levels": self.m.debug_level_values(),
-                    "limits": {
-                        "buffer_flush_interval": {"min": 1, "max": 3600, "default": 5},
-                        "buffer_size": {"min": 2, "max": 65535, "default": 100},
-                    },
-                    "timeout": {"min": 1, "max": 30, "default": 3},
+                    "defaults": {"timeout": 3, "buffer_flush_interval": 5, "buffer_size": 100},
                 },
                 "prometheus": {
                     "supported": PROMETHEUS in nodes,
@@ -99,9 +95,9 @@ class ServiceMonitoringBatchBuilder(BatchBuilder):
                     "supported": NETWORK_EVENT in nodes,
                     "log_level_values": self.m.network_event_log_levels(),
                     "event_types": self.m.network_event_types(),
-                    "queue_size": {"min": 100, "max": 2147483647},
                 },
             },
+            "ranges": self.m.ranges(),
         }
 
     # =========================================================================

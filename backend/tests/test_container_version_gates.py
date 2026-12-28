@@ -123,3 +123,30 @@ def test_shared_value_lists(version):
     assert values["port_protocols"] == ["tcp", "udp"]
     assert values["volume_modes"] == ["ro", "rw"]
     assert values["volume_propagations"] == ["shared", "slave", "private", "rshared", "rslave", "rprivate"]
+
+
+def test_ranges_match_the_lab_validators():
+    old = get_container_mapper("1.4").ranges()
+    assert old == {
+        "memory": {"min": 0, "max": 16384},
+        "shared_memory": {"min": 0, "max": 8192},
+        "uid": {"min": 0, "max": 65535},
+        "gid": {"min": 0, "max": 65535},
+    }
+    # The 1.5-only leaves.
+    assert get_container_mapper("1.5").ranges() == {
+        **old,
+        "stop_timeout": {"min": 1, "max": 60},
+        "health_check_interval": {"min": 1, "max": 16384},
+        "health_check_timeout": {"min": 1, "max": 16384},
+        "health_check_retry": {"min": 0, "max": 255},
+        "tmpfs_size": {"min": 1, "max": 65535},
+        "network_mtu": {"min": 68, "max": 16000},
+        "registry_mirror_port": {"min": 1, "max": 65535},
+    }
+
+
+def test_capabilities_serve_the_mapper_ranges(monkeypatch):
+    for version in ("1.4", "1.5"):
+        monkeypatch.setattr(type(get_container_mapper(version)), "ranges", lambda self: {"memory": {"min": 7, "max": 9}})
+        assert ContainerBatchBuilder(version=version).get_capabilities()["ranges"] == {"memory": {"min": 7, "max": 9}}

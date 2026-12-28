@@ -15,7 +15,6 @@
       "urlFiltering": "URL 过滤"
     },
     "proxySettings": "代理设置",
-    "withDefault": "{value}（默认）",
     "diskCacheSize": "磁盘缓存大小",
     "memCacheSize": "内存缓存大小",
     "maxObjectSize": "最大对象大小",

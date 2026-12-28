@@ -64,18 +64,20 @@ export interface FirewallCapabilitiesResponse {
   states: string[];
   tcp_flags: string[];
   weekdays: string[];
-  /** Bounds of `<n>` in `limit rate <n>/<unit>`. */
-  limit_rate_count: NumberRange;
   limit_rate_units: string[];
   /** Bounds of `<n>` in an add-to-group timeout, by unit (`30m`). */
   timeout_ranges: Record<string, NumberRange>;
   /** Value list of each leaf with a fixed set, and bounds of each numeric one, by node. */
   values: Record<string, string[]>;
-  ranges: Record<string, NumberRange>;
+  ranges: {
+    rule_number: NumberRange;
+    /** `<n>` in `limit rate <n>/<unit>`. */
+    limit_rate_count: NumberRange;
+    [node: string]: NumberRange;
+  };
   /** Numeric leaves that also take `a-b`. */
   span_nodes: string[];
   chain_name_pattern: string;
-  rule_number: NumberRange;
   instance_name?: string;
   instance_id?: string;
 }

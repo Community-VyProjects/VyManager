@@ -13,7 +13,7 @@ from ..ntp import BASE, NTPMapper
 RECEIVE_FILTER_VALUES = ["all", "ntp", "ptp", "none"]
 
 # Lab `val_help` bounds on 1.5.
-VALUE_RANGES = {
+RANGES_V1_5: Dict[str, Dict[str, int]] = {
     "local_stratum": {"min": 1, "max": 15},
     "ptp_port": {"min": 1, "max": 65535},
 }
@@ -25,8 +25,8 @@ class NTPMapperV1_5(NTPMapper):
     def receive_filter_values(self) -> List[str]:
         return list(RECEIVE_FILTER_VALUES)
 
-    def value_ranges(self) -> Dict[str, Dict[str, int]]:
-        return {key: dict(bounds) for key, bounds in VALUE_RANGES.items()}
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {**super().ranges(), **{key: dict(bounds) for key, bounds in RANGES_V1_5.items()}}
 
     # Local stratum (single value 1-15)
     def get_local_stratum(self, value: str) -> List[str]:

@@ -20,7 +20,7 @@ import {
 } from "./pseudo-ethernet";
 import { NO_DRAFTS, vlanDeleteOps, vlanForm, vlanProblem, vlanSaveOps, withDrafts, type VlanForm } from "./ethernet-save-ops";
 import { apiClient } from "./client";
-import { caughtMessage, thrownMessage } from "../api-error";
+import { caughtMessage } from "../api-error";
 import type { EthernetOp, SubInterfaceConfig, VIFCConfig, VIFConfig, VIFSConfig } from "./types/ethernet";
 
 // ============================================================================
@@ -700,14 +700,13 @@ describe("pseudoEthernetService", () => {
   it("throws a rejected commit's device error where both the interface and the VLAN dialogs read it", async () => {
     await withPost({ success: false, error: "Physical source-interface required" }, async () => {
       await assert.rejects(pseudoEthernetService.batchConfigure("peth0", [op("delete_interface")]), (err: unknown) => {
-        assert.equal(thrownMessage(err, "fallback"), "Physical source-interface required");
         assert.equal(caughtMessage(err, "fallback"), "Physical source-interface required");
         return true;
       });
     });
     await withPost({ success: false, error: null }, async () => {
       await assert.rejects(pseudoEthernetService.deleteInterface("peth0"), (err: unknown) => {
-        assert.equal(thrownMessage(err, "fallback"), "fallback");
+        assert.equal(caughtMessage(err, "fallback"), "fallback");
         return true;
       });
     });

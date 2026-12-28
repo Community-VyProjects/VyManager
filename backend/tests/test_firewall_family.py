@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from batch_dispatch import internal_builder_methods
 from routers.firewall.family import build_router
 from vyos_builders.firewall.family_batch_builder import FirewallFamilyBatchBuilder
+from vyos_mappers.firewall.family import FirewallFamilyMapper
 from vyos_mappers.firewall.family_versions import get_firewall_family_mapper
 
 RULES = {
@@ -96,8 +97,45 @@ def test_capabilities_serve_the_mapper_tables(firewall, version, family):
     assert caps["protocols"] == list(mapper.protocol_values())
     # A bound or value list for a node no chain has is one no control reads.
     nodes = {node for chain in chains for node in caps["rule_nodes"][chain]}
-    assert set(caps["values"]) | set(caps["ranges"]) <= nodes
+    assert set(caps["values"]) | set(caps["ranges"]) - {"rule_number", "limit_rate_count"} <= nodes
+    assert caps["ranges"] == mapper.ranges()
+    assert caps["ranges"]["rule_number"] == {"min": 1, "max": 999999}
+    assert caps["ranges"]["limit_rate_count"] == {"min": 1, "max": 4294967295}
+    assert caps["timeout_ranges"] == mapper.timeout_ranges() == {
+        "s": {"min": 1, "max": 99999999},
+        "m": {"min": 1, "max": 99999999},
+        "h": {"min": 1, "max": 5124095},
+        "d": {"min": 1, "max": 213503},
+    }
+    assert not {"rule_number", "limit_rate_count"} & set(caps)
     assert set(caps["span_nodes"]) <= set(caps["ranges"])
+
+
+def test_the_builder_checks_against_the_bounds_of_the_mapper(monkeypatch):
+    mapper = FirewallFamilyMapper
+    served = {"rule_number": {"min": 5, "max": 6}, "limit_rate_count": {"min": 7, "max": 8}}
+    monkeypatch.setattr(mapper, "ranges", lambda self: served)
+    monkeypatch.setattr(mapper, "timeout_ranges", lambda self: {"s": {"min": 2, "max": 3}})
+    builder = FirewallFamilyBatchBuilder("1.4", "ipv4")
+    assert builder.get_capabilities()["ranges"] == served
+    assert builder.get_capabilities()["timeout_ranges"] == {"s": {"min": 2, "max": 3}}
+    leaf = "set_rule_add_address_to_group_src_timeout"
+    builder.set_rule_disable("forward", 5).set_rule_limit_rate("forward", 5, "8/second")
+    getattr(builder, leaf)("forward", 5, "3s")
+    for bad in (
+        lambda: builder.set_rule_disable("forward", 7),
+        lambda: builder.set_rule_limit_rate("forward", 5, "9/second"),
+        lambda: getattr(builder, leaf)("forward", 5, "4s"),
+        lambda: getattr(builder, leaf)("forward", 5, "2m"),
+    ):
+        with pytest.raises(ValueError):
+            bad()
+
+
+def test_a_caller_cannot_change_the_timeout_bounds():
+    mapper = get_firewall_family_mapper("1.4", "ipv4")
+    mapper.timeout_ranges()["s"]["min"] = -1
+    assert mapper.timeout_ranges()["s"]["min"] == 1
 
 
 def test_get_config_returns_the_mapper_parse(firewall):

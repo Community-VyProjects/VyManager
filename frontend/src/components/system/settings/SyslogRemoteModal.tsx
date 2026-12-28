@@ -31,7 +31,8 @@ import {
 import { syslogTargetValues, type SyslogTargetKind, type SyslogTargetValues } from "@/lib/api/system-save-ops";
 import type { SettingsRun } from "./EditableCard";
 import { validName } from "./log-flow-form";
-import { firstRangeProblem, type NumberRange } from "@/lib/validators/number-range";
+import { rangeIssue } from "@/lib/save-issue";
+import type { NumberRange } from "@/lib/validators/number-range";
 
 interface Props {
   open: boolean;
@@ -123,9 +124,9 @@ export function SyslogRemoteModal({
       setError(t("targetModal.facilityRequired"));
       return;
     }
-    const bad = remote ? firstRangeProblem({ port: draft.port }, { port: portRange }) : null;
+    const bad = remote ? rangeIssue("rangeError", draft.port, portRange) : null;
     if (bad) {
-      setError(tc("rangeError", { field: tc("port"), ...bad.range }));
+      setError(tc("rangeError", { field: tc("port"), ...bad.params }));
       return;
     }
     setError(null);
@@ -156,8 +157,6 @@ export function SyslogRemoteModal({
         </DialogHeader>
 
         <form onSubmit={submit} className="space-y-4 py-2">
-          <FormErrorLine message={error} />
-
           <div className="grid grid-cols-3 gap-3">
             <div className={remote ? "col-span-2 space-y-2" : "col-span-3 space-y-2"}>
               <Label htmlFor="syslog-target-name">{nameLabel}</Label>
@@ -273,6 +272,7 @@ export function SyslogRemoteModal({
             </div>
           )}
 
+          <FormErrorLine message={error} />
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
               {tc("cancel")}

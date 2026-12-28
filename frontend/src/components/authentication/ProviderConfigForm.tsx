@@ -77,8 +77,6 @@ export function ProviderConfigForm({ provider, existing, onSaved, onCancel, onBu
         {/* The callback URL has to be registered at the provider first. */}
         <CallbackUrlBox providerId={provider.providerId} />
 
-        <FormErrorLine message={error} />
-
         <div className="space-y-1.5">
           <Label htmlFor="provider-display-name">{t("form.displayName")}</Label>
           <Input
@@ -209,6 +207,8 @@ export function ProviderConfigForm({ provider, existing, onSaved, onCancel, onBu
           </div>
         )}
       </fieldset>
+
+      <FormErrorLine message={error} />
 
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onCancel} disabled={saving}>

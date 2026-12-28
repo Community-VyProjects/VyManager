@@ -213,6 +213,7 @@ const capabilities = await service.getCapabilities();
 **Pattern for Modals:**
 - Pass `capabilities` prop to modals
 - Offer only the options the capabilities list as supported, and show a control only where its `capabilities.features` flag is on
+- Read the bounds of a number from `capabilities.ranges`, for the field and for the save check
 - Show/hide UI elements dynamically
 
 ## 🔄 State Management Pattern

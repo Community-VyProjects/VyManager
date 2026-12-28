@@ -20,6 +20,7 @@ COMMON_CASES = [
     ('delete_interface_description', ('ifb0',), 'delete', ['interfaces', 'input', 'ifb0', 'description']),
     ('delete_interface_disable', ('ifb0',), 'delete', ['interfaces', 'input', 'ifb0', 'disable']),
     ('delete_redirect', ('ifb0',), 'delete', ['interfaces', 'input', 'ifb0', 'redirect']),
+    ('set_interface', ('ifb0',), 'set', ['interfaces', 'input', 'ifb0']),
     ('set_interface_description', ('ifb0', 'lab'), 'set', ['interfaces', 'input', 'ifb0', 'description', 'lab']),
     ('set_interface_disable', ('ifb0',), 'set', ['interfaces', 'input', 'ifb0', 'disable']),
     ('set_redirect', ('ifb0', '5'), 'set', ['interfaces', 'input', 'ifb0', 'redirect', '5']),

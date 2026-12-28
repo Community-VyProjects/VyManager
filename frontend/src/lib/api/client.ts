@@ -24,6 +24,7 @@ import {
   BASE_HEADER, ConfigRevisions, REVISION_HEADER, STAGED_HEADER, changesRouter, rewritesConfig,
 } from "./config-revisions";
 import { mayStage, noteStaged, notifyPendingChanged } from "../pending-signal";
+import { notifyLoginQuestioned, questionsLogin } from "../login-signal";
 
 const ERROR_FIELDS = ["detail", "message", "error"] as const;
 const NESTED_ERROR_FIELDS = ["message", "detail", "error"] as const;
@@ -39,6 +40,11 @@ function isHtmlPage(text: string): boolean {
 
 function nonBlank(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value : null;
+}
+
+/** A refusal its screen explains, no error to report: a `reason` code, or the conflicts of a pending commit. */
+function expectedRefusal(answer: { reason?: unknown; conflicts?: unknown }): boolean {
+  return nonBlank(answer.reason) !== null || (Array.isArray(answer.conflicts) && answer.conflicts.length > 0);
 }
 
 /** One item of a FastAPI 422 `detail` list as text: "address: Field required". */
@@ -168,6 +174,10 @@ export class ApiClient {
         },
       });
 
+      if (questionsLogin(response)) {
+        // SessionWatch asks about the login now. The request still fails below, as it did.
+        notifyLoginQuestioned();
+      }
       if (response.ok && method === "GET") {
         this.revisions?.record(endpoint, response.headers.get(REVISION_HEADER), begun, byPage);
       }
@@ -239,7 +249,8 @@ export class ApiClient {
         if (
           parsed &&
           typeof parsed === "object" &&
-          (parsed as { success?: unknown }).success === false
+          (parsed as { success?: unknown }).success === false &&
+          !expectedRefusal(parsed)
         ) {
           const payload = typeof options?.body === "string" ? options.body : undefined;
           recordApiError(

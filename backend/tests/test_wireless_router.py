@@ -385,13 +385,6 @@ def test_a_radius_server_without_a_key_has_no_mask():
     ]
 
 
-def test_mask_is_the_one_shared_constant():
-    assert wireless_config_parse.MASKED_SECRET is ethernet_config_parse.MASKED_SECRET
-    assert wireless_config_parse.MASKED_SECRET == "***"
-    assert "MASKED_SECRET =" not in PARSE.read_text()
-    assert '"***"' not in PARSE.read_text()
-
-
 def test_bare_containers_are_read_by_key_membership(monkeypatch, commit):
     client, _, _ = _client(monkeypatch, commit, "1.4.3", _tree())
     wlan2 = client.get(f"{URL}/config").json()["interfaces"][1]

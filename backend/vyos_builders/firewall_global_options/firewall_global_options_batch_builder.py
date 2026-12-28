@@ -12,10 +12,6 @@ from vyos_builders.base import BatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.firewall_global_options.firewall_global_options import FirewallGlobalOptionsMapper
 
-# Lab syntax bounds, the same on 1.4 and 1.5 (timeout is 1.5 only).
-RESOLVER_INTERVAL_RANGE = {"min": 10, "max": 3600}
-TIMEOUT_RANGE = {"min": 1, "max": 21474836}
-
 
 class FirewallGlobalOptionsBatchBuilder(BatchBuilder):
     """Complete batch builder for firewall global-options operations."""
@@ -415,6 +411,7 @@ class FirewallGlobalOptionsBatchBuilder(BatchBuilder):
 
         return {
             "version": self.version,
+            "ranges": mapper.ranges(),
             "features": {
                 "all_ping": toggle,
                 "broadcast_ping": toggle,
@@ -430,7 +427,7 @@ class FirewallGlobalOptionsBatchBuilder(BatchBuilder):
                 "syn_cookies": toggle,
                 "twa_hazards_protection": toggle,
                 "resolver_cache": {"supported": True},
-                "resolver_interval": {"supported": True, **RESOLVER_INTERVAL_RANGE},
+                "resolver_interval": {"supported": True},
                 "state_policy": {
                     "supported": True,
                     "actions": list(mapper.state_action_values()),
@@ -445,6 +442,6 @@ class FirewallGlobalOptionsBatchBuilder(BatchBuilder):
                     "supported": "geoip" in nodes,
                     "providers": list(mapper.geoip_provider_values()),
                 },
-                "timeouts": {"supported": "timeout" in nodes, **TIMEOUT_RANGE},
+                "timeouts": {"supported": "timeout" in nodes},
             },
         }

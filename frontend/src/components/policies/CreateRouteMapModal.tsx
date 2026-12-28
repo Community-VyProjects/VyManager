@@ -24,9 +24,8 @@ import { isDescriptionProblem } from "@/lib/validators/description";
 import { caughtMessage } from "@/lib/api-error";
 import { RouteMapRuleFields } from "./RouteMapRuleFields";
 import {
-  PICKED_NAME_LABEL,
   problemTab,
-  ruleProblemArgs,
+  ruleIssueParams,
   startingRuleForm,
   type RouteMapPickers,
   type RouteMapRuleTab,
@@ -79,19 +78,20 @@ export function CreateRouteMapModal({
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    const mapProblem = routeMapProblem(mapForm, created ? null : existingNames, capabilities);
-    if (mapProblem) {
-      setError(t(`mapErrors.${mapProblem.key}`, { ...mapProblem }));
+    const mapIssue = routeMapProblem(mapForm, created ? null : existingNames, capabilities);
+    if (mapIssue) {
+      setError(t(`mapErrors.${mapIssue.problem}`, mapIssue.params));
       setStep("map");
       return;
     }
     const saved = withDrafts(ruleForm, drafts);
-    const ruleProblem = routeMapRuleProblem(null, saved, capabilities, []);
-    if (ruleProblem) {
-      const args = ruleProblemArgs(ruleProblem, ruleProblem.field ? tr(PICKED_NAME_LABEL[ruleProblem.field]) : "");
-      setError(isDescriptionProblem(ruleProblem.key) ? t(`mapErrors.${ruleProblem.key}`, args) : tr(`errors.${ruleProblem.key}`, args));
+    const ruleIssue = routeMapRuleProblem(null, saved, capabilities, []);
+    if (ruleIssue) {
+      const { problem: key } = ruleIssue;
+      const params = ruleIssueParams(ruleIssue, (label) => tr(label));
+      setError(isDescriptionProblem(key) ? t(`mapErrors.${key}`, params) : tr(`errors.${key}`, params));
       setStep("rule");
-      setRuleTab(problemTab(ruleProblem));
+      setRuleTab(problemTab(ruleIssue));
       return;
     }
     setSaving(true);

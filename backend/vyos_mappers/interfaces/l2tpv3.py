@@ -7,9 +7,25 @@ Command paths live here; the config walk is ``l2tpv3_config_parse``.
 
 from typing import FrozenSet, List, Dict, Any, Tuple
 from ..base import BaseFeatureMapper
+from .ip_ranges import ADJUST_MSS_RANGE, DAD_TRANSMITS_RANGE
 
 # The lab tag regex for `interfaces l2tpv3 <name>` (same on 1.4 and 1.5).
 L2TPV3_NAME_PATTERN = r"l2tpeth[0-9]+"
+
+# Numeric bounds from the lab validators (same on 1.4 and 1.5).
+RANGES: Dict[str, Dict[str, int]] = {
+    "mtu": {"min": 68, "max": 16000},
+    "tunnel_id": {"min": 1, "max": 429496729},
+    "peer_tunnel_id": {"min": 1, "max": 429496729},
+    "session_id": {"min": 1, "max": 429496729},
+    "peer_session_id": {"min": 1, "max": 429496729},
+    "destination_port": {"min": 1, "max": 65535},
+    "source_port": {"min": 1, "max": 65535},
+    "adjust_mss": ADJUST_MSS_RANGE,
+    "arp_cache_timeout": {"min": 1, "max": 86400},
+    "base_reachable_time": {"min": 1, "max": 86400},
+    "dup_addr_detect_transmits": DAD_TRANSMITS_RANGE,
+}
 
 
 class L2TPv3InterfaceMapper(BaseFeatureMapper):
@@ -72,6 +88,12 @@ class L2TPv3InterfaceMapper(BaseFeatureMapper):
             "destination_port": "5000",
             "source_port": "5000",
         }
+
+    def adjust_mss_keywords(self) -> List[str]:
+        return ["clamp-mss-to-pmtu"]
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def address_allows_ipv6_network(self) -> bool:
         """1.4 validates ``address`` as ``ip-host``: an IPv6 address whose host

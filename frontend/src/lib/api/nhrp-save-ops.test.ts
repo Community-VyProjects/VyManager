@@ -20,7 +20,6 @@ import {
   type NhrpTunnel,
 } from "./nhrp";
 import {
-  MASKED_SECRET,
   nhrpDeleteDynamicMapOps,
   nhrpDeleteMapOps,
   nhrpDeleteNhsOps,
@@ -48,6 +47,7 @@ import {
   type NhrpShortcutTargetDraft,
   type NhrpTunnelDraft,
 } from "./nhrp-save-ops";
+import { MASKED_SECRET } from "../save-ops";
 
 const ALWAYS: NhrpFeatureKey[] = ["nhrp", "authentication", "holding_time", "map", "multicast", "redirect", "shortcut"];
 const ONLY_14: NhrpFeatureKey[] = [
@@ -325,16 +325,16 @@ describe("pass phrase", () => {
   it("rejects the mask as a new pass phrase and never sends it", () => {
     assert.equal(nhrpTunnelProblem(TUN_15, tunnel({ authentication: MASKED_SECRET }), CAPS_15), null);
     assert.deepEqual(nhrpTunnelProblem(BLANK, tunnel({ authentication: MASKED_SECRET }, BLANK), CAPS_15), {
-      key: "passPhraseMask",
+      key: "secretIsMask",
     });
     assert.deepEqual(nhrpTunnelProblem(null, tunnel({ name: "tun3", authentication: MASKED_SECRET }, null), CAPS_14), {
-      key: "passPhraseMask",
+      key: "secretIsMask",
     });
     assert.deepEqual(nhrpTunnelOps(BLANK, tunnel({ authentication: MASKED_SECRET }, BLANK), CAPS_15), []);
   });
 
   it("refuses text around the mask of a stored pass phrase, before the length", () => {
-    const retype = { key: "passPhraseRetype" };
+    const retype = { key: "secretContainsMask" };
     // Typed behind, before or on both sides of the loaded mask, a pasted phrase that holds it, too long with it.
     for (const typed of ["***abcde", "ab***", "a***b", "***pass", "****", "***abcdefgh", "abcdefgh***", "*** x"]) {
       for (const [from, caps] of [[TUN_14, CAPS_14], [TUN_15, CAPS_15]] as const) {
@@ -366,7 +366,7 @@ describe("pass phrase", () => {
     }
     assert.equal(nhrpTunnelProblem(null, tunnel({ name: "tun3", authentication: "***pass" }, null), CAPS_14), null);
     assert.deepEqual(nhrpTunnelProblem(BLANK, tunnel({ authentication: MASKED_SECRET }, BLANK), CAPS_15), {
-      key: "passPhraseMask",
+      key: "secretIsMask",
     });
     assert.deepEqual(nhrpTunnelProblem(BLANK, tunnel({ authentication: "***abcdef" }, BLANK), CAPS_15), {
       key: "passPhraseInvalid",

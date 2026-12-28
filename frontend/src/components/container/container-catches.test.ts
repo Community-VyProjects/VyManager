@@ -22,12 +22,18 @@ const lines = (pattern: RegExp) => {
 };
 
 describe("the container screens' catches", () => {
-  it("do not read the thrown message themselves", () => {
-    assert.deepEqual(lines(/\binstanceof\s+Error\b|\bthrownMessage\(|as ApiError\)\.message/g), []);
-  });
-
   it("render errors through the shared error line", () => {
     assert.deepEqual(lines(/bg-destructive\/10/g), []);
+  });
+});
+
+describe("the container dialogs' numbers", () => {
+  it("are checked by the interval mode shown, and reviewed as they are deployed", () => {
+    assert.match(readFileSync(`${DIR}/ContainerModal.tsx`, "utf8"), /intervalInSeconds: intervalSeconds,/);
+    const wizard = readFileSync(`${DIR}/GenericAppWizard.tsx`, "utf8");
+    const review = wizard.slice(wizard.indexOf('t("wizard.review")'));
+    assert.match(review, /\{resolvedValues\[f\.name\] \|\| "—"\}/);
+    assert.doesNotMatch(review, /fieldValues/);
   });
 });
 

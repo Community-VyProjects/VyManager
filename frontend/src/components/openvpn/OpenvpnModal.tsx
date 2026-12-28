@@ -26,13 +26,16 @@ import {
   type OpenvpnTab,
 } from "@/lib/api/openvpn-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { usePickLists } from "@/hooks/usePickLists";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
 import { OpenvpnBasicFields } from "./OpenvpnBasicFields";
-import { useOpenvpnPki, useOpenvpnProblemText } from "./OpenvpnFieldControls";
+import { useOpenvpnProblemText } from "./OpenvpnFieldControls";
 import { OpenvpnIpFields, OpenvpnMirrorFields } from "./OpenvpnIpFields";
 import { OpenvpnAuthFields, OpenvpnNetworkFields } from "./OpenvpnNetworkFields";
 import { OpenvpnEncryptionFields, OpenvpnTlsFields } from "./OpenvpnSecurityFields";
 import { OpenvpnServerFields } from "./OpenvpnServerFields";
+
+const PICKS = ["pki"] as const;
 
 const TABS: OpenvpnTab[] = ["basic", "network", "encryption", "tls", "server", "auth", "ip", "mirror"];
 
@@ -67,7 +70,7 @@ export function OpenvpnModal({
   const [tab, setTab] = useState<OpenvpnTab>("basic");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { pki, pkiError } = useOpenvpnPki(open);
+  const { lists: { pki }, error: pkiError } = usePickLists(PICKS, open);
 
   const lockedName = lockedIdentity(existing, (i) => i.name, form.name);
   const shows = openvpnShows(form, capabilities);
@@ -138,7 +141,6 @@ export function OpenvpnModal({
           </DialogHeader>
 
           <div className="mt-4 space-y-2">
-            <FormErrorLine message={error} />
             <FormErrorLine message={pkiError} />
           </div>
 
@@ -177,6 +179,9 @@ export function OpenvpnModal({
             </TabsContent>
           </Tabs>
 
+          <div className="mt-4 empty:hidden">
+            <FormErrorLine message={error} />
+          </div>
           <DialogFooter className="mt-4">
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
               {tc("cancel")}

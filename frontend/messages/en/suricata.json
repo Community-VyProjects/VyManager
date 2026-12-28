@@ -36,7 +36,6 @@
   "nameGroupToPreview": "Name the group to see the variable.",
   "done": "Done",
   "notPrefix": "not ",
-  "remove": "Remove",
   "removeInline": "remove",
   "groupStillUsed": "{name} is still used by {groups}. Edit those groups first.",
   "prefixMustBeNetwork": "Use an address or a network prefix. A prefix must be the network address.",
@@ -136,7 +135,6 @@
   "viewOnly": "You can view this page, but not change it.",
   "loadFailed": "Could not load Suricata.",
   "removeFailed": "Could not remove Suricata.",
-  "interfacesLoadFailed": "Could not load the router interfaces.",
   "issues": {
     "noInterface": "Choose at least one interface. The device will not save Suricata without one.",
     "badInterface": "{name} is not an interface Suricata can watch.",

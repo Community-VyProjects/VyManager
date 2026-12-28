@@ -7,11 +7,11 @@ import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Plus, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
-  IPSEC_RANGES,
   nextFreeNumber,
   type IPSecProposalRow,
   type ProposalProblem,
 } from "@/lib/api/ipsec-save-ops";
+import type { NumberRange } from "@/lib/validators/number-range";
 
 type ProposalField = "encryption" | "hash" | "dh_group" | "prf" | "esn";
 
@@ -22,13 +22,15 @@ interface ProposalRowsProps {
   onChange: (rows: IPSecProposalRow[]) => void;
   /** The stored proposal numbers: a new row never reuses one. */
   storedNumbers: string[];
+  /** The served bounds of a proposal number. */
+  range: NumberRange;
   /** The served values of each shown field; a field with no values is not shown. */
   values: Partial<Record<ProposalField, string[]>>;
   disabled: boolean;
 }
 
 /** Proposal rows of an IKE or ESP group, keyed by their number (assigned, not editable); each field picks from the served values. */
-export function ProposalRows({ idPrefix, rows, onChange, storedNumbers, values, disabled }: ProposalRowsProps) {
+export function ProposalRows({ idPrefix, rows, onChange, storedNumbers, range, values, disabled }: ProposalRowsProps) {
   const t = useTranslations("ipsecSettings");
   const tc = useTranslations("common");
   const labels: Record<ProposalField, string> = {
@@ -41,7 +43,7 @@ export function ProposalRows({ idPrefix, rows, onChange, storedNumbers, values, 
   const fields = (Object.keys(labels) as ProposalField[]).filter((field) => (values[field] ?? []).length > 0);
 
   const add = () => {
-    const number = nextFreeNumber(rows.map((row) => row.number), storedNumbers, IPSEC_RANGES.proposal.min);
+    const number = nextFreeNumber(rows.map((row) => row.number), storedNumbers, range);
     onChange([...rows, { number, encryption: "", hash: "", dh_group: "", prf: "", esn: "" }]);
   };
   const update = (number: string, field: ProposalField, value: string) =>

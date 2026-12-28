@@ -321,3 +321,52 @@ def test_get_config_puts_catalog_and_classes_on_the_response(monkeypatch):
     subnet = response.shared_networks[0].subnets[0]
     assert subnet.catalog["ignore-client-id"] is True
     assert subnet.ranges[0].catalog["bootfile-size"] == "4"
+
+
+CATALOG_RANGES = {
+    "bootfile-size": {"min": 1, "max": 16},
+    "ipv6-only-preferred": {"min": 0, "max": 4294967295},
+    "interface-mtu": {"min": 576, "max": 16000},
+    "client-prefix-length": {"min": 0, "max": 32},
+    "ttl-percent": {"min": 1, "max": 100},
+}
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_every_numeric_catalog_leaf_carries_its_lab_range(version):
+    catalog = DHCPServerBatchBuilder(version).get_capabilities()["catalog"]
+    seen = set()
+    for scope, leaves in catalog.items():
+        for leaf in leaves:
+            assert leaf["range"] == CATALOG_RANGES.get(leaf["token"]), (scope, leaf["token"])
+            if leaf["range"]:
+                assert leaf["kind"] == "text" and leaf["choices"] == []
+                seen.add((scope, leaf["token"]))
+    options = {"bootfile-size", "ipv6-only-preferred", "interface-mtu", "client-prefix-length"}
+    assert seen == ({("subnet", "bootfile-size"), ("subnet", "ipv6-only-preferred")} if version == "1.4" else {
+        *((scope, token) for scope in ("shared_network", "range", "static_mapping") for token in options),
+        *(("subnet", token) for token in options - {"client-prefix-length"}),
+        ("shared_network", "ttl-percent"), ("subnet", "ttl-percent"),
+    })
+
+
+def test_ranges_match_the_lab_validators():
+    old = DHCPServerBatchBuilder("1.4").get_capabilities()["ranges"]
+    assert old == {
+        "lease": {"min": 0, "max": 4294967295},
+        "client_prefix_length": {"min": 0, "max": 32},
+    }
+    # The 1.5-only leaves.
+    assert DHCPServerBatchBuilder("1.5").get_capabilities()["ranges"] == {
+        **old,
+        "subnet_id": {"min": 1, "max": 4294967294},
+        "ddns_ttl_percent": {"min": 1, "max": 100},
+        "ddns_dns_server_id": {"min": 1, "max": 999999},
+        "ddns_dns_server_port": {"min": 1, "max": 65535},
+    }
+
+
+def test_capabilities_serve_the_mapper_ranges(monkeypatch):
+    for version in ("1.4", "1.5"):
+        monkeypatch.setattr(type(get_dhcp_server_mapper(version)), "ranges", lambda self: {"lease": {"min": 7, "max": 9}})
+        assert DHCPServerBatchBuilder(version).get_capabilities()["ranges"] == {"lease": {"min": 7, "max": 9}}

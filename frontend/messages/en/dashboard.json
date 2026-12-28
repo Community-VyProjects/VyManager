@@ -1,6 +1,7 @@
 {
   "routerUnreachable": "This router is unreachable. Check the API and try again.",
   "upCount": "{up}/{total} up",
+  "removeCard": "Remove card",
   "page": {
     "title": "Dashboard",
     "subtitle": "Welcome to VyManager - Professional VyOS Management Interface",
@@ -15,6 +16,7 @@
     "joinOur": "Join our",
     "emptyEditable": "Your dashboard is empty. Click \"Edit Dashboard\" to add cards.",
     "empty": "Your dashboard is empty.",
+    "loadFailed": "Failed to load the dashboard layout",
     "column": "Column {number}",
     "dropHere": "Drop here"
   },
@@ -94,17 +96,20 @@
     "live": "Live",
     "paused": "Paused",
     "liveVia": "Live via dashboard stream ({status})",
-    "streaming": "Streaming ({status})",
-    "loading": "Loading…",
-    "connecting": "Connecting...",
-    "noData": "No data"
+    "noData": "No data",
+    "readFailed": "The last read of this data failed.",
+    "status": {
+      "connected": "Connected",
+      "connecting": "Connecting",
+      "error": "Connection lost",
+      "disconnected": "Disconnected"
+    }
   },
   "severity": {
     "critical": "Critical",
     "warning": "Warning",
     "absent": "Absent",
     "na": "N/A",
-    "error": "Error",
     "ok": "OK"
   },
   "traffic": {
@@ -125,13 +130,13 @@
     "title": "Hardware Sensors",
     "high": "High {value}",
     "criticalThreshold": "Critical {value}",
-    "reading": "Reading sensors...",
     "noSensors": "No hardware sensors available (may be running in a virtualized environment).",
-    "sensorsLoaded": "Sensors loaded",
+    "noIssues": "No issues",
+    "inCritical": "{count} critical",
+    "inWarning": "{count} in warning",
     "perCoreTemps": "Per-core temps",
     "coreTemps": "CPU Core Temperatures",
-    "avgCpuTemp": "AVG CPU Temp",
-    "clickLive": "Click \"Live\" to load sensor data"
+    "avgCpuTemp": "AVG CPU Temp"
   },
   "interfaceStatistics": {
     "title": "Interface Statistics",
@@ -197,12 +202,10 @@
     "title": "PPPoE Statistics",
     "activeSessions": "{count, plural, one {# active session} other {# active sessions}}",
     "resume": "Resume",
-    "pause": "Pause",
-    "removeCard": "Remove card"
+    "pause": "Pause"
   },
   "qos": {
     "title": "QoS Statistics",
-    "streamDisconnected": "Dashboard stream disconnected",
     "notApplied": "QoS is not applied to any interface. Attach a policy to an interface to see live traffic here.",
     "stale": "“{name}” no longer has QoS applied — showing all interfaces.",
     "drops": "{count, plural, one {# drop} other {# drops}}",
@@ -224,7 +227,6 @@
   },
   "transceiver": {
     "title": "Digital Diagnostic Monitoring",
-    "reading": "Reading transceiver health...",
     "noDiagnostics": "No ethernet transceiver diagnostics found.",
     "scanned": "{count, plural, one {# interface scanned} other {# interfaces scanned}}",
     "okCount": "{count} OK",
@@ -261,7 +263,6 @@
     "key": "Key: {value}",
     "disabled": "disabled",
     "noPeers": "No peers configured",
-    "noDataPaused": "No data — paused or stream not yet received.",
     "noInterfaces": "No WireGuard interfaces configured."
   },
   "connectFirstInstance": {

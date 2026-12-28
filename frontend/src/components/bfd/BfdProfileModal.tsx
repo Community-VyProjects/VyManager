@@ -29,7 +29,7 @@ interface BfdProfileModalProps {
   existingProfile: BfdProfile | null;
   /** Every configured profile name (duplicate check). */
   profileNames: string[];
-  capabilities: BfdCapabilities | null;
+  capabilities: BfdCapabilities;
 }
 
 export function BfdProfileModal({
@@ -43,7 +43,7 @@ export function BfdProfileModal({
   const t = useTranslations("bfd");
   const tc = useTranslations("common");
   const isEditMode = existingProfile !== null;
-  const echoSupported = capabilities?.features.echo_mode.supported ?? false;
+  const echoSupported = capabilities.features.echo_mode.supported;
 
   // The page remounts this dialog on every open, so the draft starts from the loaded profile.
   const [fields, setFields] = useState<BfdProfileFields>(() => bfdProfileFields(existingProfile));
@@ -60,7 +60,7 @@ export function BfdProfileModal({
   };
 
   const handleSubmit = async () => {
-    const problem = bfdProfileProblem(existingProfile, fields, profileNames);
+    const problem = bfdProfileProblem(existingProfile, fields, capabilities.ranges, profileNames);
     if (problem) {
       setError(problemText(problem));
       return;
@@ -134,13 +134,14 @@ export function BfdProfileModal({
             </div>
           </div>
 
-          <BfdTimerInputs idPrefix="bfd-profile" fields={fields} onChange={patch} disabled={loading} />
+          <BfdTimerInputs idPrefix="bfd-profile" fields={fields} ranges={capabilities.ranges} onChange={patch} disabled={loading} />
 
           <div className="space-y-3">
             <h4 className="text-sm font-medium">{t("form.advanced")}</h4>
             <BfdNumberField
               idPrefix="bfd-profile"
               field="minimumTtl"
+              ranges={capabilities.ranges}
               value={fields.minimumTtl}
               onChange={(minimumTtl) => patch({ minimumTtl })}
               disabled={loading}

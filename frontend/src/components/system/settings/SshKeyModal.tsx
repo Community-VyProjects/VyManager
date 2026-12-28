@@ -83,8 +83,6 @@ export function SshKeyModal({ open, onOpenChange, username, sshKey, existingName
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4 py-2">
-          <FormErrorLine message={error} />
-
           <div className="space-y-2">
             <Label htmlFor="ssh-keyname">{t("sshModal.keyName")}</Label>
             <Input
@@ -125,6 +123,7 @@ export function SshKeyModal({ open, onOpenChange, username, sshKey, existingName
             <p className="text-xs text-muted-foreground">{t("sshModal.keyDataHint")}</p>
           </div>
 
+          <FormErrorLine message={error} />
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
               {tc("cancel")}

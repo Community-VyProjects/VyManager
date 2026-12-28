@@ -14,7 +14,6 @@
     "daysAgo": "{count} 天前",
     "ip": "IP：{ip}",
     "signedIn": "登录时间：{when}",
-    "error": "错误",
     "revokeFailed": "退出其他会话失败",
     "signingOut": "正在退出其他会话...",
     "continue": "继续并退出其他会话"
@@ -37,7 +36,6 @@
   "enroll": {
     "startFailed": "无法开始注册",
     "invalidCode": "验证器验证码无效",
-    "password": "密码",
     "setUp": "设置验证器",
     "scanWithBackup": "使用验证器应用扫描此二维码，保存恢复码，然后输入验证码。",
     "secret": "密钥：{secret}",

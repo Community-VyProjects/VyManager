@@ -80,8 +80,6 @@ export function NhrpNhsModal({ open, onOpenChange, tunnel, existing, capabilitie
         </DialogHeader>
 
         <form noValidate onSubmit={handleSubmit} className="space-y-4">
-          <FormErrorLine message={error} />
-
           <NhrpTextField
             id="nhs-tunnel-ip"
             label={t("shared.tunnelIp")}
@@ -106,6 +104,7 @@ export function NhrpNhsModal({ open, onOpenChange, tunnel, existing, capabilitie
             disabled={submitting}
           />
 
+          <FormErrorLine message={error} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={submitting}>
               {tc("cancel")}

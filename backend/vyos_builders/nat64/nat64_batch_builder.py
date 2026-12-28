@@ -1,6 +1,7 @@
 """NAT64 batch builder for generating VyOS nat64 commands."""
-from typing import Dict, Any
+from typing import Any, Dict, cast
 from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.nat64 import NAT64Mapper
 from vyos_builders.base import BatchBuilder
 
 
@@ -149,6 +150,7 @@ class NAT64BatchBuilder(BatchBuilder):
                     "description": "Multiple translation pools per rule with protocol filtering",
                 },
             },
+            "ranges": cast(NAT64Mapper, self.mappers[self.mapper_key]).ranges(),
             "operations": {
                 "rule": [
                     "set_source_rule",

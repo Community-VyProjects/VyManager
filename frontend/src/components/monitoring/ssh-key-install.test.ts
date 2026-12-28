@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import ts from "typescript";
 
+import { rejectedCommit } from "@/lib/api-error";
 import { noteStaged } from "@/lib/pending-signal";
 import { installGenerated, installKey } from "./ssh-key-install";
 
@@ -10,6 +11,9 @@ const marks = () => {
   const made: string[] = [];
   return { made, mark: async () => { made.push("marked"); } };
 };
+
+/** A save the device refused, as the API clients throw it. */
+const refuse = (error?: string) => async () => { throw rejectedCommit({ error }); };
 
 describe("installing a generated key", () => {
   it("does not mark a key that was only staged: it is not on the device until it is committed", async () => {
@@ -38,9 +42,9 @@ describe("installing a generated key", () => {
   it("fails with the device's error, or the given words, and marks nothing", async () => {
     const { made, mark } = marks();
 
-    await assert.rejects(installKey(async () => ({ success: false, error: "no such user" }), mark, "failed"), /no such user/);
-    await assert.rejects(installKey(async () => ({ success: false }), mark, "failed"), /^Error: failed$/);
-    await assert.rejects(installKey(async () => { noteStaged(); return { success: false }; }, mark, "failed"), /failed/);
+    await assert.rejects(installKey(refuse("no such user"), mark, "failed"), /no such user/);
+    await assert.rejects(installKey(refuse(), mark, "failed"), /^Error: failed$/);
+    await assert.rejects(installKey(async () => { noteStaged(); throw rejectedCommit({}); }, mark, "failed"), /^Error: failed$/);
     assert.deepEqual(made, []);
   });
 });
@@ -82,7 +86,7 @@ describe("what generating a key comes to", () => {
 
   it("fails as the save fails", async () => {
     const { mark } = marks();
-    await assert.rejects(installGenerated("key", async () => ({ success: false }), mark, "failed"), /failed/);
+    await assert.rejects(installGenerated("key", refuse(), mark, "failed"), /failed/);
   });
 });
 

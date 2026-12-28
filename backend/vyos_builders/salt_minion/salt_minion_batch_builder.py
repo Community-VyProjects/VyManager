@@ -20,12 +20,7 @@ from typing import Any, Dict, List, cast
 
 from vyos_builders.base import BatchBuilder
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.salt_minion.salt_minion import (
-    INTERVAL_MAX,
-    INTERVAL_MIN,
-    SALT_MINION_NODE,
-    SaltMinionMapper,
-)
+from vyos_mappers.salt_minion.salt_minion import SALT_MINION_NODE, SaltMinionMapper
 
 
 class SaltMinionBatchBuilder(BatchBuilder):
@@ -47,6 +42,7 @@ class SaltMinionBatchBuilder(BatchBuilder):
         supported = SALT_MINION_NODE in self.m.versioned_nodes()
         return {
             "version": self.version,
+            "ranges": self.m.ranges(),
             "features": {
                 "salt_minion": {
                     "supported": supported,
@@ -65,7 +61,6 @@ class SaltMinionBatchBuilder(BatchBuilder):
                 "interval": {
                     "supported": supported,
                     "description": "Interval in minutes between state updates",
-                    "range": {"min": INTERVAL_MIN, "max": INTERVAL_MAX},
                     "default": 60,
                 },
                 "master_key": {

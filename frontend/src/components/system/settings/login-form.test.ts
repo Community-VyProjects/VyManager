@@ -30,6 +30,11 @@ describe("userProblem", () => {
     assert.equal(userProblem(user({ password: "a", confirmPassword: "b" }), null), "passwordMismatch");
     assert.equal(userProblem(user({ password: "a", confirmPassword: "a" }), null), null);
     assert.equal(userProblem(user({ password: "$6$x$y", encrypted: true }), null), null);
+    for (const encrypted of [false, true]) {
+      assert.equal(userProblem(user({ password: "***", confirmPassword: "***", encrypted }), null), "secretIsMask");
+    }
+    // Only spaces count as no password, as in the save.
+    assert.equal(userProblem(user({ password: "  ", confirmPassword: "" }), null), null);
   });
 });
 
@@ -66,6 +71,16 @@ describe("authServerProblem", () => {
     assert.equal(authServerProblem({ server: " 10.0.0.1 ", key: "k", disable: false }, servers, null), "exists");
     assert.equal(authServerProblem({ server: "10.0.0.3", key: "", disable: false }, servers, null), "keyRequired");
     assert.equal(authServerProblem({ server: "10.0.0.3", key: "k", disable: false }, servers, null), null);
+  });
+
+  it("reads a key of only spaces as none", () => {
+    assert.equal(authServerProblem({ server: "10.0.0.3", key: "  ", disable: false }, servers, null), "keyRequired");
+    assert.equal(authServerProblem({ server: "", key: "  ", disable: false }, servers, "10.0.0.1"), null);
+  });
+
+  it("refuses the mask typed as a key, on add and on edit", () => {
+    assert.equal(authServerProblem({ server: "10.0.0.3", key: "***", disable: false }, servers, null), "secretIsMask");
+    assert.equal(authServerProblem({ server: "", key: " *** ", disable: false }, servers, "10.0.0.1"), "secretIsMask");
   });
 
   it("keeps the key on edit when left blank", () => {

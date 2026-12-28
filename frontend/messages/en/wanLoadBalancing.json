@@ -1,5 +1,4 @@
 {
-  "deleteFailed": "Delete failed",
   "failedToLoad": "Failed to load configuration",
   "title": "WAN Load Balancing",
   "subtitle": "Multi-WAN traffic distribution and failover across uplinks",
@@ -11,7 +10,6 @@
   "addRule": "Add Rule",
   "outboundInterfaces": "Outbound Interfaces",
   "globals": {
-    "saveFailed": "Save failed",
     "title": "WAN Global Settings",
     "description": "Configure global options that apply to all WAN load balancing rules.",
     "disableSourceNatHelp": "Disable MASQUERADE on outbound interfaces (use when upstream already handles NAT).",
@@ -53,7 +51,6 @@
     "rule": "Rule",
     "inbound": "Inbound",
     "flags": "Flags",
-    "any": "any",
     "flagFailover": "failover",
     "flagPerPacket": "per-pkt",
     "flagExclude": "exclude",
@@ -78,7 +75,6 @@
   "ruleModal": {
     "groupName": "Group name",
     "addressNetwork": "Address / Network",
-    "port": "Port",
     "addressGroup": "Address Group",
     "networkGroup": "Network Group",
     "domainGroup": "Domain Group",

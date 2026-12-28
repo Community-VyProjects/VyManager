@@ -4,16 +4,16 @@ import { useState, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
-import { RefreshCw, Pencil, RefreshCwOff, Key, CheckCircle2, Trash2, AlertTriangle } from "lucide-react";
+import { RefreshCw, Pencil, RefreshCwOff, Key, CheckCircle2, Trash2 } from "lucide-react";
 import { PageConfirmDialog } from "@/components/ui/page-confirm-dialog";
 import {
   configSyncService,
   type ConfigSyncCapabilities,
   type ConfigSyncConfig,
 } from "@/lib/api/config-sync";
-import { configSyncRanges, type ConfigSyncRanges } from "@/lib/api/config-sync-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { ConfigSyncModal } from "./ConfigSyncModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
@@ -27,7 +27,6 @@ export function ConfigSyncContent() {
 
   const [config, setConfig] = useState<ConfigSyncConfig | null>(null);
   const [capabilities, setCapabilities] = useState<ConfigSyncCapabilities | null>(null);
-  const [ranges, setRanges] = useState<ConfigSyncRanges | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,17 +41,11 @@ export function ConfigSyncContent() {
           configSyncService.getConfig(refresh),
           configSyncService.getCapabilities(),
         ]);
-        const bounds = configSyncRanges(caps);
-        if (!bounds) {
-          setError(t("content.loadFailed"));
-          return;
-        }
         setConfig(data);
         setCapabilities(caps);
-        setRanges(bounds);
         setError(null);
       } catch (err) {
-        setError((err as ApiError).message || t("content.loadFailed"));
+        setError(caughtMessage(err, t("content.loadFailed")));
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -83,10 +76,10 @@ export function ConfigSyncContent() {
     return <PageLoading />;
   }
 
-  if (!config || !capabilities || !ranges) {
+  if (!config || !capabilities) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive whitespace-pre-wrap">{error ?? t("content.loadFailed")}</p>
+        <FormErrorLine message={error ?? t("content.loadFailed")} />
         <Button variant="outline" onClick={retry}>
           {tc("retry")}
         </Button>
@@ -143,9 +136,8 @@ export function ConfigSyncContent() {
           </div>
 
           {error && (
-            <div className="mt-4 flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-              <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-              <span className="whitespace-pre-wrap">{error}</span>
+            <div className="mt-4">
+              <FormErrorLine message={error} />
             </div>
           )}
         </div>
@@ -213,7 +205,7 @@ export function ConfigSyncContent() {
                       ) : (
                         <span className="flex items-center gap-1 text-muted-foreground">
                           <Key className="h-3.5 w-3.5" />
-                          {t("content.notSetKey")}
+                          {tc("notSet")}
                         </span>
                       )}
                     </div>
@@ -271,7 +263,6 @@ export function ConfigSyncContent() {
           onOpenChange={setModalOpen}
           config={config}
           capabilities={capabilities}
-          ranges={ranges}
           onSuccess={() => void refresh()}
         />
       )}

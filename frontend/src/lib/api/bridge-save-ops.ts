@@ -21,7 +21,6 @@ import {
   NO_VERIFY_SUB_RULES,
   mtuBelowVlanProblem,
   mtuNeedsIpv6OffProblem,
-  normalizeList,
   normalizeSub,
   problem as sharedProblem,
   subForm,
@@ -38,6 +37,7 @@ import { inRange, type NumberRange } from "../validators/number-range";
 import { withPendingValue } from "../multi-value-pending";
 import type { EthernetOp, VlanParent } from "./types/ethernet";
 import type { BridgeCapabilities, BridgeFeature, BridgeInterface, BridgeMember } from "./bridge";
+import { textList } from "../save-ops";
 
 /** The lab tag regex of `interfaces bridge`. */
 const NAME_RE = /^br[0-9]+$/;
@@ -210,7 +210,7 @@ function normalizeMemberRows(rows: BridgeMemberForm[], vlanAware: boolean, caps:
         cost: m.cost.trim(),
         priority: m.priority.trim(),
         native_vlan: vlanAware ? m.native_vlan.trim() : "",
-        allowed_vlan: vlanAware ? normalizeList(m.allowed_vlan) : [],
+        allowed_vlan: vlanAware ? textList(m.allowed_vlan) : [],
         isolated: m.isolated,
         bpdu_guard: has("member_bpdu_guard") && m.bpdu_guard,
         root_guard: has("member_root_guard") && m.root_guard,

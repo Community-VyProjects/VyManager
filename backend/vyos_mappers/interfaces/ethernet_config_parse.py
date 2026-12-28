@@ -8,10 +8,11 @@ edit against the same shape whether or not the device holds the node.
 
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
+from ..masked_secret import mask_secret
+
 if TYPE_CHECKING:
     from .ethernet import EthernetInterfaceMapper
 
-MASKED_SECRET = "***"
 
 COALESCE_FLAGS = ("adaptive-rx", "adaptive-tx", "cqe-mode-rx", "cqe-mode-tx")
 COALESCE_VALUES = (
@@ -143,7 +144,7 @@ def parse_eapol(config: Dict[str, Any]) -> Dict[str, Any]:
         "configured": "eapol" in config,
         "ca_certificate": config_list(eapol.get("ca-certificate")),
         "certificate": config_value(eapol, "certificate"),
-        "passphrase": MASKED_SECRET if eapol.get("passphrase") else None,
+        "passphrase": mask_secret(eapol.get("passphrase")),
     }
 
 

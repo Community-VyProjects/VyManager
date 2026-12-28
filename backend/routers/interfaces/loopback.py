@@ -94,6 +94,7 @@ async def batch_configure(http_request: Request, request: BatchRequest) -> VyOSR
     **Supported operations:**
     | Operation | Value | Description |
     |-----------|-------|-------------|
+    | `set_interface` | No | Create the interface |
     | `set_interface_description` | Yes | Set description |
     | `delete_interface_description` | No | Remove description |
     | `set_interface_address` | Yes | Add IP address (CIDR) |

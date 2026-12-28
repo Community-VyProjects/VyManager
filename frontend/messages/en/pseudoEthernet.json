@@ -1,7 +1,6 @@
 {
   "form": {
     "mode": "Mode",
-    "modeDefault": "Default ({value})",
     "anycastGateway": "EVPN anycast gateway"
   },
   "validation": {

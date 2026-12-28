@@ -179,7 +179,7 @@ export function ImagesTab({ config, hasWritePermission, refreshing, onReload }: 
         <CardContent className="p-0">
           {imagesLoading ? (
             <div className="flex items-center gap-2 text-sm text-muted-foreground px-6 py-8">
-              <Loader2 className="h-4 w-4 animate-spin" />{t("images.loading")}
+              <Loader2 className="h-4 w-4 animate-spin" />{tc("loading")}
             </div>
           ) : imagesError ? (
             <div className="mx-6 mb-6">

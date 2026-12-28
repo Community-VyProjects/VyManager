@@ -9,6 +9,17 @@ from vyos_builders.value_checks import interface_name
 
 from ..base import BaseFeatureMapper
 
+# Numeric bounds from the lab validators.
+RANGES: Dict[str, Dict[str, int]] = {
+    # default-distance and network-distance <net> distance
+    "distance": {"min": 1, "max": 255},
+    # default-metric and redistribute <proto> metric
+    "metric": {"min": 1, "max": 16},
+    # timers update, timeout and garbage-collection (seconds)
+    "timer": {"min": 5, "max": 2147483647},
+    "md5_key_id": {"min": 1, "max": 255},
+}
+
 
 class RipMapper(BaseFeatureMapper):
     """Shared RIP paths for VyOS 1.4 and 1.5."""
@@ -26,6 +37,9 @@ class RipMapper(BaseFeatureMapper):
     def redistribute_protocol_list(self) -> List[str]:
         """Sorted ``redistribute`` sources this device has."""
         return sorted(self._REDISTRIBUTE)
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def _redistribute(self, protocol: str) -> List[str]:
         if protocol not in self.redistribute_protocol_list():

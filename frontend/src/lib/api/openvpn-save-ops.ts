@@ -20,21 +20,19 @@
  */
 import type { OpenvpnBatchOperation, OpenvpnCapabilities, OpenvpnInterface } from "./openvpn";
 import {
-  MASKED_SECRET,
   authenticationOps,
   authenticationProblem,
   type AuthenticationProblemKey,
 } from "./authentication-save-ops";
 import { withPendingValue } from "../multi-value-pending";
 import { firstFreeName } from "../free-name";
-import { servedAdjustMssProblem } from "../validators/adjust-mss";
+import { adjustMssProblem } from "../validators/adjust-mss";
 import { isEui64Prefix } from "../validators/eui64-prefix";
 import { isInterfaceIdentifier } from "../validators/interface-identifier";
 import { ipv4ToNumber, isIPv4Address } from "../validators/ipv4-address";
 import { inRange, type NumberRange } from "../validators/number-range";
 import { canonicalPrefix } from "../validators/ip-address";
-
-export { MASKED_SECRET } from "./authentication-save-ops";
+import { flag, leaf, MASKED_SECRET, multi, op, rawText, requiredLeaf, secretMaskProblem, secretText, text, textList } from "../save-ops";
 
 // ============================================================================
 // CLI words the rules below read
@@ -314,8 +312,6 @@ export function openvpnDraftPatch(list: keyof OpenvpnDrafts, typed: string): Ope
   return (form) => ({ drafts: { ...form.drafts, [list]: typed } });
 }
 
-const s = (value: string | null | undefined): string => value ?? "";
-
 /** The dialog's starting form: the loaded interface, or a new one. */
 export function openvpnForm(existing: OpenvpnInterface | null, existingNames: string[] = []): OpenvpnForm {
   const tls = existing?.tls;
@@ -325,67 +321,67 @@ export function openvpnForm(existing: OpenvpnInterface | null, existingNames: st
   const ipv6 = existing?.ipv6;
   return {
     name: existing ? existing.name : firstFreeName("vtun", existingNames),
-    description: s(existing?.description),
+    description: rawText(existing?.description),
     disabled: existing?.disabled ?? false,
-    mode: s(existing?.mode),
-    device_type: s(existing?.device_type),
-    protocol: s(existing?.protocol),
-    vrf: s(existing?.vrf),
-    ip_version: s(existing?.ip_version),
+    mode: rawText(existing?.mode),
+    device_type: rawText(existing?.device_type),
+    protocol: rawText(existing?.protocol),
+    vrf: rawText(existing?.vrf),
+    ip_version: rawText(existing?.ip_version),
     persistent_tunnel: existing?.persistent_tunnel ?? false,
     use_lzo_compression: existing?.use_lzo_compression ?? false,
-    redirect: s(existing?.redirect),
+    redirect: rawText(existing?.redirect),
     // The node is on when it exists, even bare.
     replace_default_route: existing?.replace_default_route != null,
-    replace_default_route_local: s(existing?.replace_default_route?.local),
+    replace_default_route_local: rawText(existing?.replace_default_route?.local),
     offload_dco: existing?.offload_dco ?? false,
     openvpn_options: [...(existing?.openvpn_options ?? [])],
     local_addresses: (existing?.local_addresses ?? []).map((a) => ({
       address: a.address,
-      subnet_mask: s(a.subnet_mask),
+      subnet_mask: rawText(a.subnet_mask),
     })),
-    local_host: s(existing?.local_host),
-    local_port: s(existing?.local_port),
+    local_host: rawText(existing?.local_host),
+    local_port: rawText(existing?.local_port),
     remote_address: [...(existing?.remote_address ?? [])],
     remote_host: [...(existing?.remote_host ?? [])],
-    remote_port: s(existing?.remote_port),
-    keep_alive_interval: s(existing?.keep_alive?.interval),
-    keep_alive_failure_count: s(existing?.keep_alive?.failure_count),
-    cipher: s(enc?.cipher),
+    remote_port: rawText(existing?.remote_port),
+    keep_alive_interval: rawText(existing?.keep_alive?.interval),
+    keep_alive_failure_count: rawText(existing?.keep_alive?.failure_count),
+    cipher: rawText(enc?.cipher),
     ncp_ciphers: [...(enc?.ncp_ciphers ?? [])],
     data_ciphers: [...(enc?.data_ciphers ?? [])],
-    data_ciphers_fallback: s(enc?.data_ciphers_fallback),
-    hash: s(existing?.hash),
+    data_ciphers_fallback: rawText(enc?.data_ciphers_fallback),
+    hash: rawText(existing?.hash),
     security: existing?.shared_secret_key ? "psk" : "tls",
-    shared_secret_key: s(existing?.shared_secret_key),
+    shared_secret_key: rawText(existing?.shared_secret_key),
     tls_key_mode: tls?.auth_key ? "auth" : tls?.crypt_key ? "crypt" : "",
-    tls_key: s(tls?.auth_key) || s(tls?.crypt_key),
+    tls_key: rawText(tls?.auth_key) || rawText(tls?.crypt_key),
     tls_ca_certificates: [...(tls?.ca_certificates ?? [])],
-    tls_certificate: s(tls?.certificate),
-    tls_dh_params: s(tls?.dh_params),
+    tls_certificate: rawText(tls?.certificate),
+    tls_dh_params: rawText(tls?.dh_params),
     tls_peer_fingerprints: [...(tls?.peer_fingerprints ?? [])],
-    tls_role: s(tls?.role),
-    tls_version_min: s(tls?.tls_version_min),
-    username: s(existing?.authentication?.username),
+    tls_role: rawText(tls?.role),
+    tls_version_min: rawText(tls?.tls_version_min),
+    username: rawText(existing?.authentication?.username),
     password: "",
-    password_stored: existing?.authentication?.password === MASKED_SECRET,
+    password_stored: !!existing?.authentication?.password,
     server_subnets: [...(server?.subnet ?? [])],
-    server_topology: s(server?.topology),
-    server_domain_name: s(server?.domain_name),
-    server_max_connections: s(server?.max_connections),
+    server_topology: rawText(server?.topology),
+    server_domain_name: rawText(server?.domain_name),
+    server_max_connections: rawText(server?.max_connections),
     server_name_servers: [...(server?.name_server ?? [])],
     server_reject_unconfigured_clients: server?.reject_unconfigured_clients ?? false,
-    server_push_routes: (server?.push_route ?? []).map((r) => ({ route: r.route, metric: s(r.metric) })),
-    bridge_gateway: s(server?.bridge?.gateway),
-    bridge_start: s(server?.bridge?.start),
-    bridge_stop: s(server?.bridge?.stop),
-    bridge_subnet_mask: s(server?.bridge?.subnet_mask),
+    server_push_routes: (server?.push_route ?? []).map((r) => ({ route: r.route, metric: rawText(r.metric) })),
+    bridge_gateway: rawText(server?.bridge?.gateway),
+    bridge_start: rawText(server?.bridge?.start),
+    bridge_stop: rawText(server?.bridge?.stop),
+    bridge_subnet_mask: rawText(server?.bridge?.subnet_mask),
     bridge_disable: server?.bridge?.disable ?? false,
-    pool_start: s(server?.client_ip_pool?.start),
-    pool_stop: s(server?.client_ip_pool?.stop),
-    pool_subnet_mask: s(server?.client_ip_pool?.subnet_mask),
+    pool_start: rawText(server?.client_ip_pool?.start),
+    pool_stop: rawText(server?.client_ip_pool?.stop),
+    pool_subnet_mask: rawText(server?.client_ip_pool?.subnet_mask),
     pool_disable: server?.client_ip_pool?.disable ?? false,
-    pool6_base: s(server?.client_ipv6_pool?.base),
+    pool6_base: rawText(server?.client_ipv6_pool?.base),
     pool6_disable: server?.client_ipv6_pool?.disable ?? false,
     server_clients: (server?.clients ?? []).map((c) => ({
       name: c.name,
@@ -398,13 +394,13 @@ export function openvpnForm(existing: OpenvpnInterface | null, existingNames: st
     })),
     // The node is on when it exists, even bare.
     mfa_totp: server?.mfa_totp != null,
-    mfa_challenge: s(server?.mfa_totp?.challenge),
-    mfa_digits: s(server?.mfa_totp?.digits),
-    mfa_drift: s(server?.mfa_totp?.drift),
-    mfa_slop: s(server?.mfa_totp?.slop),
-    mfa_step: s(server?.mfa_totp?.step),
-    ip_adjust_mss: s(ip?.adjust_mss),
-    ip_arp_cache_timeout: s(ip?.arp_cache_timeout),
+    mfa_challenge: rawText(server?.mfa_totp?.challenge),
+    mfa_digits: rawText(server?.mfa_totp?.digits),
+    mfa_drift: rawText(server?.mfa_totp?.drift),
+    mfa_slop: rawText(server?.mfa_totp?.slop),
+    mfa_step: rawText(server?.mfa_totp?.step),
+    ip_adjust_mss: rawText(ip?.adjust_mss),
+    ip_arp_cache_timeout: rawText(ip?.arp_cache_timeout),
     ip_disable_arp_filter: ip?.disable_arp_filter ?? false,
     ip_disable_forwarding: ip?.disable_forwarding ?? false,
     ip_enable_arp_accept: ip?.enable_arp_accept ?? false,
@@ -413,19 +409,19 @@ export function openvpnForm(existing: OpenvpnInterface | null, existingNames: st
     ip_enable_directed_broadcast: ip?.enable_directed_broadcast ?? false,
     ip_enable_proxy_arp: ip?.enable_proxy_arp ?? false,
     ip_proxy_arp_pvlan: ip?.proxy_arp_pvlan ?? false,
-    ip_source_validation: s(ip?.source_validation),
-    ipv6_accept_dad: s(ipv6?.accept_dad),
+    ip_source_validation: rawText(ip?.source_validation),
+    ipv6_accept_dad: rawText(ipv6?.accept_dad),
     ipv6_address_autoconf: ipv6?.address_autoconf ?? false,
     ipv6_address_eui64: [...(ipv6?.address_eui64 ?? [])],
     ipv6_address_no_default_link_local: ipv6?.address_no_default_link_local ?? false,
-    ipv6_address_interface_identifier: s(ipv6?.address_interface_identifier),
-    ipv6_adjust_mss: s(ipv6?.adjust_mss),
-    ipv6_base_reachable_time: s(ipv6?.base_reachable_time),
+    ipv6_address_interface_identifier: rawText(ipv6?.address_interface_identifier),
+    ipv6_adjust_mss: rawText(ipv6?.adjust_mss),
+    ipv6_base_reachable_time: rawText(ipv6?.base_reachable_time),
     ipv6_disable_forwarding: ipv6?.disable_forwarding ?? false,
-    ipv6_dup_addr_detect_transmits: s(ipv6?.dup_addr_detect_transmits),
-    ipv6_source_validation: s(ipv6?.source_validation),
-    mirror_ingress: s(existing?.mirror_ingress),
-    mirror_egress: s(existing?.mirror_egress),
+    ipv6_dup_addr_detect_transmits: rawText(ipv6?.dup_addr_detect_transmits),
+    ipv6_source_validation: rawText(ipv6?.source_validation),
+    mirror_ingress: rawText(existing?.mirror_ingress),
+    mirror_egress: rawText(existing?.mirror_egress),
     drafts: { ...NO_OPENVPN_DRAFTS },
   };
 }
@@ -510,10 +506,6 @@ export function openvpnShows(form: ShowsInput, caps: Caps): OpenvpnShows {
 // Normalizer (read by both the save check and the emit)
 // ============================================================================
 
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
 const same = (value: string): string => value;
 
 /** The chip lists that hold addresses or prefixes. */
@@ -532,15 +524,7 @@ export function openvpnListKey(name: keyof OpenvpnDrafts): (value: string) => st
 
 /** Trimmed, non-empty list in input order with the add-box text merged; one entry per `key`. */
 function list(values: string[], typed = "", key: (value: string) => string = same): string[] {
-  const out: string[] = [];
-  const seen = new Set<string>();
-  for (const value of withPendingValue(values, typed, key)) {
-    const v = text(value);
-    if (!v || seen.has(key(v))) continue;
-    seen.add(key(v));
-    out.push(v);
-  }
-  return out;
+  return textList(withPendingValue(values, typed, key), key);
 }
 
 const localAddressBlank = (row: OpenvpnLocalAddressForm) => !row.address && !row.subnet_mask;
@@ -593,7 +577,7 @@ function normalize(f: OpenvpnForm, caps: Caps, stored: OpenvpnForm): OpenvpnForm
     gate(key, chips(name), list(stored[name], "", openvpnListKey(name)), []);
 
   const username = gateText("authentication", "username");
-  const typed = gate("authentication", f.password, "", "");
+  const typed = gate("authentication", secretText(f.password), "", "");
   const mfa = gateFlag("server", "mfa_totp");
   const mfaText = (field: StringField): string => (mfa ? gateText("server", field) : "");
   const replace = f.replace_default_route;
@@ -723,54 +707,6 @@ function sides(original: OpenvpnInterface | null, form: OpenvpnForm, caps: Caps)
 
 type Ops = OpenvpnBatchOperation[];
 
-/** One op; `value` carries the extra arguments (none for a name-only op). */
-function op(name: string, value?: string): OpenvpnBatchOperation {
-  return value === undefined ? { op: name } : { op: name, value };
-}
-
-/** Single-value leaf: set when changed, delete when cleared. */
-function leaf(ops: Ops, setOp: string, deleteOp: string, before: string, after: string): void {
-  if (before === after) return;
-  ops.push(after ? op(setOp, after) : op(deleteOp));
-}
-
-/** Valueless leaf: set when turned on, delete when turned off. */
-function flag(ops: Ops, setOp: string, deleteOp: string, before: boolean, after: boolean, scope?: string): void {
-  if (before !== after) ops.push(op(after ? setOp : deleteOp, scope));
-}
-
-/** A leaf the device requires: deleting it fails the commit, so it is only ever set. */
-function required(ops: Ops, setOp: string, before: string, after: string): void {
-  if (after && before !== after) ops.push(op(setOp, after));
-}
-
-/**
- * A `multi:` leaf, value by value: a removed value is deleted by its own path,
- * an added one is set, and the node goes only when the stored list ends empty
- * (`deleteAllOp` null: the list is required and never ends empty). `scope` is
- * the tag the leaf sits under (`<client>`).
- */
-function multi(
-  ops: Ops,
-  setOp: string,
-  deleteOp: string,
-  deleteAllOp: string | null,
-  before: string[],
-  after: string[],
-  key: (value: string) => string = same,
-  scope?: string,
-): void {
-  if (deleteAllOp && before.length > 0 && after.length === 0) {
-    ops.push(op(deleteAllOp, scope));
-    return;
-  }
-  const pack = (value: string) => (scope === undefined ? value : `${scope}:${value}`);
-  const kept = new Set(after.map(key));
-  const had = new Set(before.map(key));
-  for (const value of before) if (!kept.has(key(value))) ops.push(op(deleteOp, pack(value)));
-  for (const value of after) if (!had.has(key(value))) ops.push(op(setOp, pack(value)));
-}
-
 function replaceDefaultRouteOps(ops: Ops, b: OpenvpnForm, a: OpenvpnForm): void {
   if (!a.replace_default_route) {
     if (b.replace_default_route) ops.push(op("delete_replace_default_route"));
@@ -823,10 +759,10 @@ function encryptionOps(ops: Ops, b: OpenvpnForm, a: OpenvpnForm): void {
     return;
   }
   leaf(ops, "set_encryption_cipher", "delete_encryption_cipher", b.cipher, a.cipher);
-  multi(ops, "set_encryption_ncp_cipher", "delete_encryption_ncp_cipher", "delete_encryption_ncp_ciphers",
-    b.ncp_ciphers, a.ncp_ciphers);
-  multi(ops, "set_encryption_data_cipher", "delete_encryption_data_cipher", "delete_encryption_data_ciphers",
-    b.data_ciphers, a.data_ciphers);
+  multi(ops, "set_encryption_ncp_cipher", "delete_encryption_ncp_cipher",
+    b.ncp_ciphers, a.ncp_ciphers, { clearOp: "delete_encryption_ncp_ciphers" });
+  multi(ops, "set_encryption_data_cipher", "delete_encryption_data_cipher",
+    b.data_ciphers, a.data_ciphers, { clearOp: "delete_encryption_data_ciphers" });
   leaf(ops, "set_encryption_data_ciphers_fallback", "delete_encryption_data_ciphers_fallback",
     b.data_ciphers_fallback, a.data_ciphers_fallback);
 }
@@ -850,12 +786,12 @@ function tlsOps(ops: Ops, b: OpenvpnForm, a: OpenvpnForm): void {
   // The two keys exclude each other: the one left goes in the same batch as the one set.
   leaf(ops, "set_tls_auth_key", "delete_tls_auth_key", tlsKey(b, "auth"), tlsKey(a, "auth"));
   leaf(ops, "set_tls_crypt_key", "delete_tls_crypt_key", tlsKey(b, "crypt"), tlsKey(a, "crypt"));
-  multi(ops, "set_tls_ca_certificate", "delete_tls_ca_certificate", "delete_tls_ca_certificates",
-    b.tls_ca_certificates, a.tls_ca_certificates);
+  multi(ops, "set_tls_ca_certificate", "delete_tls_ca_certificate",
+    b.tls_ca_certificates, a.tls_ca_certificates, { clearOp: "delete_tls_ca_certificates" });
   leaf(ops, "set_tls_certificate", "delete_tls_certificate", b.tls_certificate, a.tls_certificate);
   leaf(ops, "set_tls_dh_params", "delete_tls_dh_params", b.tls_dh_params, a.tls_dh_params);
-  multi(ops, "set_tls_peer_fingerprint", "delete_tls_peer_fingerprint", "delete_tls_peer_fingerprints",
-    b.tls_peer_fingerprints, a.tls_peer_fingerprints);
+  multi(ops, "set_tls_peer_fingerprint", "delete_tls_peer_fingerprint",
+    b.tls_peer_fingerprints, a.tls_peer_fingerprints, { clearOp: "delete_tls_peer_fingerprints" });
   leaf(ops, "set_tls_role", "delete_tls_role", b.tls_role, a.tls_role);
   leaf(ops, "set_tls_version_min", "delete_tls_version_min", b.tls_version_min, a.tls_version_min);
 }
@@ -889,8 +825,8 @@ function bridgeOps(ops: Ops, b: OpenvpnForm, a: OpenvpnForm): void {
   }
   leaf(ops, "set_server_bridge_gateway", "delete_server_bridge_gateway", b.bridge_gateway, a.bridge_gateway);
   // A bridge needs both ends of its range, so neither is ever deleted alone.
-  required(ops, "set_server_bridge_start", b.bridge_start, a.bridge_start);
-  required(ops, "set_server_bridge_stop", b.bridge_stop, a.bridge_stop);
+  requiredLeaf(ops, "set_server_bridge_start", b.bridge_start, a.bridge_start);
+  requiredLeaf(ops, "set_server_bridge_stop", b.bridge_stop, a.bridge_stop);
   leaf(ops, "set_server_bridge_subnet_mask", "delete_server_bridge_subnet_mask",
     b.bridge_subnet_mask, a.bridge_subnet_mask);
   flag(ops, "set_server_bridge_disable", "delete_server_bridge_disable", b.bridge_disable, a.bridge_disable);
@@ -904,8 +840,8 @@ function poolOps(ops: Ops, b: OpenvpnForm, a: OpenvpnForm): void {
     return;
   }
   // A pool needs both ends of its range, so neither is ever deleted alone.
-  required(ops, "set_server_client_ip_pool_start", b.pool_start, a.pool_start);
-  required(ops, "set_server_client_ip_pool_stop", b.pool_stop, a.pool_stop);
+  requiredLeaf(ops, "set_server_client_ip_pool_start", b.pool_start, a.pool_start);
+  requiredLeaf(ops, "set_server_client_ip_pool_stop", b.pool_stop, a.pool_stop);
   leaf(ops, "set_server_client_ip_pool_subnet_mask", "delete_server_client_ip_pool_subnet_mask",
     b.pool_subnet_mask, a.pool_subnet_mask);
   flag(ops, "set_server_client_ip_pool_disable", "delete_server_client_ip_pool_disable", b.pool_disable, a.pool_disable);
@@ -933,12 +869,30 @@ function clientOps(ops: Ops, before: OpenvpnClientForm | undefined, after: Openv
     return;
   }
   flag(ops, "set_server_client_disable", "delete_server_client_disable", before?.disable ?? false, after.disable, name);
-  multi(ops, "set_server_client_ip", "delete_server_client_ip", "delete_server_client_ips",
-    one(before?.ip ?? ""), one(after.ip), canonicalPrefix, name);
-  multi(ops, "set_server_client_subnet", "delete_server_client_subnet", "delete_server_client_subnets",
-    before?.subnet ?? [], after.subnet, canonicalPrefix, name);
-  multi(ops, "set_server_client_push_route", "delete_server_client_push_route", "delete_server_client_push_routes",
-    before?.push_route ?? [], after.push_route, canonicalPrefix, name);
+  multi(
+    ops,
+    "set_server_client_ip",
+    "delete_server_client_ip",
+    one(before?.ip ?? ""),
+    one(after.ip),
+    { clearOp: "delete_server_client_ips", key: canonicalPrefix, target: name, separator: ":" },
+  );
+  multi(
+    ops,
+    "set_server_client_subnet",
+    "delete_server_client_subnet",
+    before?.subnet ?? [],
+    after.subnet,
+    { clearOp: "delete_server_client_subnets", key: canonicalPrefix, target: name, separator: ":" },
+  );
+  multi(
+    ops,
+    "set_server_client_push_route",
+    "delete_server_client_push_route",
+    before?.push_route ?? [],
+    after.push_route,
+    { clearOp: "delete_server_client_push_routes", key: canonicalPrefix, target: name, separator: ":" },
+  );
 }
 
 function clientsOps(ops: Ops, before: OpenvpnClientForm[], after: OpenvpnClientForm[]): void {
@@ -987,13 +941,13 @@ function serverOps(ops: Ops, b: OpenvpnForm, a: OpenvpnForm): void {
     return;
   }
   // A server needs a subnet, so the node is never deleted on its own.
-  multi(ops, "set_server_subnet", "delete_server_subnet", null, b.server_subnets, a.server_subnets, canonicalPrefix);
+  multi(ops, "set_server_subnet", "delete_server_subnet", b.server_subnets, a.server_subnets, { key: canonicalPrefix });
   leaf(ops, "set_server_topology", "delete_server_topology", b.server_topology, a.server_topology);
   leaf(ops, "set_server_domain_name", "delete_server_domain_name", b.server_domain_name, a.server_domain_name);
   leaf(ops, "set_server_max_connections", "delete_server_max_connections",
     b.server_max_connections, a.server_max_connections);
-  multi(ops, "set_server_name_server", "delete_server_name_server", "delete_server_name_servers",
-    b.server_name_servers, a.server_name_servers, canonicalPrefix);
+  multi(ops, "set_server_name_server", "delete_server_name_server",
+    b.server_name_servers, a.server_name_servers, { clearOp: "delete_server_name_servers", key: canonicalPrefix });
   flag(ops, "set_server_reject_unconfigured_clients", "delete_server_reject_unconfigured_clients",
     b.server_reject_unconfigured_clients, a.server_reject_unconfigured_clients);
   pushRouteOps(ops, b.server_push_routes, a.server_push_routes);
@@ -1066,8 +1020,8 @@ function ipv6Ops(ops: Ops, b: OpenvpnForm, a: OpenvpnForm): void {
     return;
   }
   flag(ops, "set_ipv6_address_autoconf", "delete_ipv6_address_autoconf", b.ipv6_address_autoconf, a.ipv6_address_autoconf);
-  multi(ops, "set_ipv6_address_eui64", "delete_ipv6_address_eui64", "delete_ipv6_address_eui64s",
-    b.ipv6_address_eui64, a.ipv6_address_eui64, canonicalPrefix);
+  multi(ops, "set_ipv6_address_eui64", "delete_ipv6_address_eui64",
+    b.ipv6_address_eui64, a.ipv6_address_eui64, { clearOp: "delete_ipv6_address_eui64s", key: canonicalPrefix });
   flag(ops, "set_ipv6_address_no_default_link_local", "delete_ipv6_address_no_default_link_local",
     b.ipv6_address_no_default_link_local, a.ipv6_address_no_default_link_local);
   leaf(ops, "set_ipv6_address_interface_identifier", "delete_ipv6_address_interface_identifier",
@@ -1092,7 +1046,7 @@ function diffOps(b: OpenvpnForm, a: OpenvpnForm, mirrorNode: boolean): Ops {
   const ops: Ops = [];
   // `mode` is required and can change on a stored interface, together with
   // the deletes of the leaves the new mode forbids, in this one batch.
-  required(ops, "set_mode", b.mode, a.mode);
+  requiredLeaf(ops, "set_mode", b.mode, a.mode);
   leaf(ops, "set_interface_description", "delete_interface_description", b.description, a.description);
   flag(ops, "set_interface_disable", "delete_interface_disable", b.disabled, a.disabled);
   leaf(ops, "set_device_type", "delete_device_type", b.device_type, a.device_type);
@@ -1104,14 +1058,15 @@ function diffOps(b: OpenvpnForm, a: OpenvpnForm, mirrorNode: boolean): Ops {
   replaceDefaultRouteOps(ops, b, a);
   // Deleting `dco` alone leaves a bare `offload`, so the parent goes.
   flag(ops, "set_offload_dco", "delete_offload", b.offload_dco, a.offload_dco);
-  multi(ops, "set_openvpn_option", "delete_openvpn_option", "delete_openvpn_options",
-    b.openvpn_options, a.openvpn_options);
+  multi(ops, "set_openvpn_option", "delete_openvpn_option",
+    b.openvpn_options, a.openvpn_options, { clearOp: "delete_openvpn_options" });
   localAddressOps(ops, b.local_addresses, a.local_addresses);
   leaf(ops, "set_local_host", "delete_local_host", b.local_host, a.local_host);
   leaf(ops, "set_local_port", "delete_local_port", b.local_port, a.local_port);
-  multi(ops, "set_remote_address", "delete_remote_address", "delete_remote_addresses",
-    b.remote_address, a.remote_address, canonicalPrefix);
-  multi(ops, "set_remote_host", "delete_remote_host", "delete_remote_hosts", b.remote_host, a.remote_host, canonicalPrefix);
+  multi(ops, "set_remote_address", "delete_remote_address",
+    b.remote_address, a.remote_address, { clearOp: "delete_remote_addresses", key: canonicalPrefix });
+  multi(ops, "set_remote_host", "delete_remote_host",
+    b.remote_host, a.remote_host, { clearOp: "delete_remote_hosts", key: canonicalPrefix });
   leaf(ops, "set_remote_port", "delete_remote_port", b.remote_port, a.remote_port);
   keepAliveOps(ops, b, a);
   encryptionOps(ops, b, a);
@@ -1186,8 +1141,8 @@ export const OPENVPN_PROBLEM_TAB = {
   authenticationIncomplete: "auth",
   usernameNotAscii: "auth",
   usernameTooLong: "auth",
-  passwordMask: "auth",
-  passwordContainsMask: "auth",
+  secretIsMask: "auth",
+  secretContainsMask: "auth",
   passwordNotAscii: "auth",
   passwordTooLong: "auth",
   serverSubnetRequired: "server",
@@ -1437,10 +1392,11 @@ function* problems(
 
   // Authentication
   if (shows.authentication) {
-    // Blank keeps the stored password, so the mask itself is never a way to keep it.
-    if (form.password === MASKED_SECRET) yield problem("passwordMask", { mask: MASKED_SECRET });
+    // The field loads blank and blank keeps the stored password, so only the mask alone is refused.
+    const mask = secretMaskProblem(null, form.password);
+    if (mask) yield problem(mask);
     if (changed("username", "password")) {
-      const auth = authenticationProblem(n, stored, {
+      const auth = authenticationProblem(n, { ...stored, password: secretText(form.password) ? "" : stored.password }, {
         username: openvpnLimit(caps, "authentication_username"),
         password: openvpnLimit(caps, "authentication_password"),
       });
@@ -1487,9 +1443,9 @@ function* problems(
   const mssRange = range("adjust_mss");
   const mssKeywords = openvpnValues(caps, "adjust_mss_keywords");
   const ip = first(
-    mssRange && servedAdjustMssProblem(n.ip_adjust_mss, "ipAdjustMssInvalid", mssRange, mssKeywords),
+    mssRange && adjustMssProblem(n.ip_adjust_mss, "ipAdjustMssInvalid", mssRange, mssKeywords),
     rangeProblem(n.ip_arp_cache_timeout, range("arp_cache_timeout"), "arpCacheTimeoutRange"),
-    mssRange && servedAdjustMssProblem(n.ipv6_adjust_mss, "ipv6AdjustMssInvalid", mssRange, mssKeywords),
+    mssRange && adjustMssProblem(n.ipv6_adjust_mss, "ipv6AdjustMssInvalid", mssRange, mssKeywords),
     rangeProblem(n.ipv6_base_reachable_time, range("base_reachable_time"), "baseReachableTimeRange"),
     rangeProblem(n.ipv6_dup_addr_detect_transmits, range("dup_addr_detect_transmits"), "dupAddrDetectTransmitsRange"),
   );

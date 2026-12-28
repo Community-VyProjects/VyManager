@@ -7,7 +7,7 @@ passwords are secrets and load masked.
 
 from typing import Any, Dict, List, Optional
 
-MASKED_SECRET = "***"
+from ..masked_secret import MASKED_SECRET, mask_secret
 
 
 def _deep_get(d: Any, *keys):
@@ -53,9 +53,7 @@ def parse_authentication(raw: Any) -> Dict[str, Any]:
             md5_key_ids[str(key_id)] = MASKED_SECRET if has_key else ""
     return {
         "md5_key_ids": md5_key_ids,
-        "plaintext_password": (
-            MASKED_SECRET if auth_raw.get("plaintext-password") else None
-        ),
+        "plaintext_password": mask_secret(auth_raw.get("plaintext-password")),
         "null": "null" in auth_raw,
     }
 

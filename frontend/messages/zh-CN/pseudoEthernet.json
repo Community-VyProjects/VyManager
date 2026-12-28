@@ -1,7 +1,6 @@
 {
   "form": {
     "mode": "模式",
-    "modeDefault": "默认 ({value})",
     "anycastGateway": "EVPN 任播网关"
   },
   "validation": {

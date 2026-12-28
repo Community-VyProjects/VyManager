@@ -117,7 +117,6 @@ export function FirewallChainModal({
         </DialogHeader>
         <form noValidate onSubmit={handleSubmit}>
           <fieldset disabled={saving} className="min-w-0 space-y-4">
-            <FormErrorLine message={error} />
             {!existing && (
               <div className="space-y-2">
                 <Label htmlFor="chain-name">{t("chainModal.name")}</Label>
@@ -157,6 +156,7 @@ export function FirewallChainModal({
             </div>
             {offered.includes("default-log") && flag("default_log", t("chainModal.defaultLog"))}
             {offered.includes("disable-conntrack") && flag("disable_conntrack", t("chainModal.disableConntrack"))}
+            <FormErrorLine message={error} />
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>
                 {tc("cancel")}

@@ -17,10 +17,8 @@ import {
   ipv6PoolOps,
   ipv6PoolProblem,
   isSessionLimit,
-  L2TP_RANGES,
   localUserOps,
   localUserProblem,
-  MASKED_SECRET,
   pppOptionsOps,
   pppOptionsProblem,
   radiusServerOps,
@@ -44,8 +42,35 @@ import {
   type L2TPPPPOptions,
   type L2TPRadiusServer,
   type L2TPRadiusSettings,
+  type L2TPRanges,
 } from "./l2tp";
 import { apiClient } from "./client";
+import { MASKED_SECRET } from "../save-ops";
+
+/** As the backend serves them on 1.5. */
+const RANGES: L2TPRanges = {
+  mtu: { min: 128, max: 16384 },
+  max_concurrent_sessions: { min: 0, max: 65535 },
+  thread_count: { min: 1, max: 512 },
+  interface_cache: { min: 1, max: 256000 },
+  ppp_min_mtu: { min: 68, max: 65535 },
+  ppp_mru: { min: 68, max: 65535 },
+  shaper_fwmark: { min: 1, max: 2147483647 },
+  ipsec_lifetime: { min: 30, max: 86400 },
+  ipv6_prefix_mask: { min: 48, max: 128 },
+  ipv6_delegation_prefix: { min: 32, max: 64 },
+  radius_timeout: { min: 1, max: 60 },
+  radius_max_try: { min: 1, max: 20 },
+  radius_acct_interim_interval: { min: 1, max: 3600 },
+  radius_acct_interim_jitter: { min: 1, max: 60 },
+  radius_acct_timeout: { min: 0, max: 60 },
+  radius_rate_limit_multiplier: { min: 0.001, max: 1000 },
+  port: { min: 1, max: 65535 },
+  radius_fail_time: { min: 0, max: 600 },
+  radius_priority: { min: 1, max: 255 },
+  rate_limit: { min: 1, max: 10000000 },
+  lcp_echo: { min: 1, max: 9999999999 },
+};
 
 const ops = (...names: string[]) => names;
 const names = (list: BatchOperation[]) => list.map((op) => op.op);
@@ -234,70 +259,70 @@ describe("general settings", () => {
 
   it("checks thread-count keywords from capabilities and the number range", () => {
     const current = emptyConfig();
-    assert.equal(generalProblem(current, generalDraft({ thread_count: "all" }), ["all", "half"]), null);
-    assert.equal(generalProblem(current, generalDraft({ thread_count: "512" }), ["all", "half"]), null);
+    assert.equal(generalProblem(current, generalDraft({ thread_count: "all" }), RANGES, ["all", "half"]), null);
+    assert.equal(generalProblem(current, generalDraft({ thread_count: "512" }), RANGES, ["all", "half"]), null);
     for (const bad of ["0", "513", "most"]) {
-      assert.equal(generalProblem(current, generalDraft({ thread_count: bad }), ["all", "half"])?.problem, "threadCountInvalid", bad);
+      assert.equal(generalProblem(current, generalDraft({ thread_count: bad }), RANGES, ["all", "half"])?.problem, "threadCountInvalid", bad);
     }
     // Without the capability the keyword is not taken.
-    assert.equal(generalProblem(current, generalDraft({ thread_count: "all" }), [])?.problem, "threadCountInvalid");
+    assert.equal(generalProblem(current, generalDraft({ thread_count: "all" }), RANGES, [])?.problem, "threadCountInvalid");
     // The message lists the served keywords.
-    assert.deepEqual(generalProblem(current, generalDraft({ thread_count: "most" }), ["all", "half"]), {
+    assert.deepEqual(generalProblem(current, generalDraft({ thread_count: "most" }), RANGES, ["all", "half"]), {
       problem: "threadCountInvalid", params: { keywords: "all, half", min: 1, max: 512 },
     });
   });
 
   it("does not recheck a stored thread count or MTU on an unrelated edit", () => {
     const current = { ...emptyConfig(), thread_count: "0", mtu: "100" };
-    assert.equal(generalProblem(current, generalDraft({ thread_count: "0", mtu: "100", description: "x" }), ["all"]), null);
-    assert.equal(generalProblem(current, generalDraft({ thread_count: "600", mtu: "100" }), ["all"])?.problem, "threadCountInvalid");
-    assert.equal(generalProblem(current, generalDraft({ thread_count: "0", mtu: "99" }), ["all"])?.problem, "mtuRange");
+    assert.equal(generalProblem(current, generalDraft({ thread_count: "0", mtu: "100", description: "x" }), RANGES, ["all"]), null);
+    assert.equal(generalProblem(current, generalDraft({ thread_count: "600", mtu: "100" }), RANGES, ["all"])?.problem, "threadCountInvalid");
+    assert.equal(generalProblem(current, generalDraft({ thread_count: "0", mtu: "99" }), RANGES, ["all"])?.problem, "mtuRange");
   });
 
   it("takes a max-sessions range and checks only a changed value", () => {
-    assert.ok(isSessionLimit("100-200"));
-    assert.ok(!isSessionLimit("100-"));
-    assert.ok(!isSessionLimit("70000"));
+    assert.ok(isSessionLimit("100-200", RANGES.max_concurrent_sessions));
+    assert.ok(!isSessionLimit("100-", RANGES.max_concurrent_sessions));
+    assert.ok(!isSessionLimit("70000", RANGES.max_concurrent_sessions));
     const current = { ...emptyConfig(), max_concurrent_sessions: "99999" };
-    assert.equal(generalProblem(current, generalDraft({ max_concurrent_sessions: "99999", mtu: "1400" }), []), null);
-    assert.equal(generalProblem(current, generalDraft({ max_concurrent_sessions: "5-10" }), []), null);
-    assert.equal(generalProblem(current, generalDraft({ max_concurrent_sessions: "70000" }), [])?.problem, "maxSessionsRange");
+    assert.equal(generalProblem(current, generalDraft({ max_concurrent_sessions: "99999", mtu: "1400" }), RANGES, []), null);
+    assert.equal(generalProblem(current, generalDraft({ max_concurrent_sessions: "5-10" }), RANGES, []), null);
+    assert.equal(generalProblem(current, generalDraft({ max_concurrent_sessions: "70000" }), RANGES, [])?.problem, "maxSessionsRange");
   });
 
   it("refuses bad addresses only when added, and too many IPv4 name or WINS servers", () => {
     const current = { ...emptyConfig(), name_servers: ["bogus"] };
-    assert.equal(generalProblem(current, generalDraft({ name_servers: ["bogus"] }), []), null);
-    assert.deepEqual(generalProblem(current, generalDraft({ name_servers: ["bogus", "nope"] }), []), {
+    assert.equal(generalProblem(current, generalDraft({ name_servers: ["bogus"] }), RANGES, []), null);
+    assert.deepEqual(generalProblem(current, generalDraft({ name_servers: ["bogus", "nope"] }), RANGES, []), {
       problem: "nameServerInvalid", params: { value: "nope" },
     });
-    assert.equal(generalProblem(emptyConfig(), generalDraft({ outside_address: "1.2.3" }), [])?.problem, "outsideAddressInvalid");
-    assert.equal(generalProblem(emptyConfig(), generalDraft({ wins_servers: ["2001:db8::1"] }), [])?.problem, "winsServerInvalid");
+    assert.equal(generalProblem(emptyConfig(), generalDraft({ outside_address: "1.2.3" }), RANGES, [])?.problem, "outsideAddressInvalid");
+    assert.equal(generalProblem(emptyConfig(), generalDraft({ wins_servers: ["2001:db8::1"] }), RANGES, [])?.problem, "winsServerInvalid");
     assert.equal(
-      generalProblem(emptyConfig(), generalDraft({ name_servers: ["1.1.1.1", "2.2.2.2", "3.3.3.3"] }), [])?.problem,
+      generalProblem(emptyConfig(), generalDraft({ name_servers: ["1.1.1.1", "2.2.2.2", "3.3.3.3"] }), RANGES, [])?.problem,
       "tooManyIpv4NameServers",
     );
     assert.equal(
-      generalProblem(emptyConfig(), generalDraft({ name_servers: ["1.1.1.1", "2.2.2.2", "2001:db8::1"] }), []),
+      generalProblem(emptyConfig(), generalDraft({ name_servers: ["1.1.1.1", "2.2.2.2", "2001:db8::1"] }), RANGES, []),
       null,
     );
     assert.equal(
-      generalProblem(emptyConfig(), generalDraft({ wins_servers: ["1.1.1.1", "2.2.2.2", "3.3.3.3"] }), [])?.problem,
+      generalProblem(emptyConfig(), generalDraft({ wins_servers: ["1.1.1.1", "2.2.2.2", "3.3.3.3"] }), RANGES, [])?.problem,
       "tooManyWinsServers",
     );
     // Lab: three IPv6 name servers commit, a fourth fails.
     const v6 = ["2001:db8::1", "2001:db8::2", "2001:db8::3"];
-    assert.equal(generalProblem(emptyConfig(), generalDraft({ name_servers: [...v6, "1.1.1.1", "2.2.2.2"] }), []), null);
-    assert.deepEqual(generalProblem(emptyConfig(), generalDraft({ name_servers: [...v6, "2001:db8::4"] }), []), {
+    assert.equal(generalProblem(emptyConfig(), generalDraft({ name_servers: [...v6, "1.1.1.1", "2.2.2.2"] }), RANGES, []), null);
+    assert.deepEqual(generalProblem(emptyConfig(), generalDraft({ name_servers: [...v6, "2001:db8::4"] }), RANGES, []), {
       problem: "tooManyIpv6NameServers", params: { max: 3 },
     });
-    assert.equal(generalProblem(emptyConfig(), generalDraft({ mtu: "127" }), [])?.problem, "mtuRange");
-    assert.equal(generalProblem(emptyConfig(), generalDraft({ description: "é".repeat(128) }), [])?.problem, "descriptionTooLong");
+    assert.equal(generalProblem(emptyConfig(), generalDraft({ mtu: "127" }), RANGES, [])?.problem, "mtuRange");
+    assert.equal(generalProblem(emptyConfig(), generalDraft({ description: "é".repeat(128) }), RANGES, [])?.problem, "descriptionTooLong");
   });
 
   it("keeps the outside address while IPsec settings exist", () => {
     const current = { ...emptyConfig(), outside_address: "203.0.113.1", ipsec_settings: { ...emptyIpsec(), configured: true } };
-    assert.equal(generalProblem(current, generalDraft(), [])?.problem, "outsideAddressRequired");
-    assert.equal(generalProblem(current, generalDraft({ outside_address: "203.0.113.1" }), []), null);
+    assert.equal(generalProblem(current, generalDraft(), RANGES, [])?.problem, "outsideAddressRequired");
+    assert.equal(generalProblem(current, generalDraft({ outside_address: "203.0.113.1" }), RANGES, []), null);
   });
 });
 
@@ -429,13 +454,13 @@ describe("local users", () => {
   });
 
   it("refuses an existing name, a missing or masked password and a one-way rate limit", () => {
-    assert.equal(localUserProblem(null, userDraft({ password: "x" }), ["alice"])?.problem, "userExists");
-    assert.equal(localUserProblem(null, userDraft(), [])?.problem, "passwordRequired");
-    assert.equal(localUserProblem(null, userDraft({ password: MASKED_SECRET }), [])?.problem, "passwordIsMask");
-    assert.equal(localUserProblem(stored, userDraft({ rate_download: "1000", rate_upload: "" }), [])?.problem, "rateLimitBothDirections");
-    assert.equal(localUserProblem(stored, userDraft({ rate_download: "0", rate_upload: "1" }), [])?.problem, "rateDownloadRange");
-    assert.equal(localUserProblem(stored, userDraft({ static_ip: "x" }), [])?.problem, "staticIpInvalid");
-    assert.equal(localUserProblem(stored, userDraft({ static_ip: "10.255.0.10", rate_download: "1000", rate_upload: "500" }), []), null);
+    assert.equal(localUserProblem(null, userDraft({ password: "x" }), RANGES, ["alice"])?.problem, "userExists");
+    assert.equal(localUserProblem(null, userDraft(), RANGES, [])?.problem, "passwordRequired");
+    assert.equal(localUserProblem(null, userDraft({ password: MASKED_SECRET }), RANGES, [])?.problem, "secretIsMask");
+    assert.equal(localUserProblem(stored, userDraft({ rate_download: "1000", rate_upload: "" }), RANGES, [])?.problem, "rateLimitBothDirections");
+    assert.equal(localUserProblem(stored, userDraft({ rate_download: "0", rate_upload: "1" }), RANGES, [])?.problem, "rateDownloadRange");
+    assert.equal(localUserProblem(stored, userDraft({ static_ip: "x" }), RANGES, [])?.problem, "staticIpInvalid");
+    assert.equal(localUserProblem(stored, userDraft({ static_ip: "10.255.0.10", rate_download: "1000", rate_upload: "500" }), RANGES, []), null);
   });
 });
 
@@ -471,15 +496,15 @@ describe("RADIUS servers", () => {
   });
 
   it("refuses a duplicate, a bad address, a missing or masked key and out-of-range numbers", () => {
-    assert.equal(radiusServerProblem(null, serverDraft({ key: "k" }), ["10.0.0.1"])?.problem, "addressExists");
-    assert.equal(radiusServerProblem(null, serverDraft({ address: "10.0.0.1|x", key: "k" }), [])?.problem, "addressInvalid");
-    assert.equal(radiusServerProblem(null, serverDraft(), [])?.problem, "keyRequired");
-    assert.equal(radiusServerProblem(null, serverDraft({ key: MASKED_SECRET }), [])?.problem, "keyIsMask");
-    assert.equal(radiusServerProblem(null, serverDraft({ key: "ключ" }), [])?.problem, "keyInvalid");
-    assert.equal(radiusServerProblem(stored, serverDraft({ port: "0" }), [])?.problem, "portRange");
-    assert.equal(radiusServerProblem(stored, serverDraft({ priority: "256" }), [])?.problem, "priorityRange");
-    assert.equal(radiusServerProblem(stored, serverDraft({ fail_time: "601" }), [])?.problem, "failTimeRange");
-    assert.equal(radiusServerProblem(stored, serverDraft(), []), null);
+    assert.equal(radiusServerProblem(null, serverDraft({ key: "k" }), RANGES, ["10.0.0.1"])?.problem, "addressExists");
+    assert.equal(radiusServerProblem(null, serverDraft({ address: "10.0.0.1|x", key: "k" }), RANGES, [])?.problem, "addressInvalid");
+    assert.equal(radiusServerProblem(null, serverDraft(), RANGES, [])?.problem, "keyRequired");
+    assert.equal(radiusServerProblem(null, serverDraft({ key: MASKED_SECRET }), RANGES, [])?.problem, "secretIsMask");
+    assert.equal(radiusServerProblem(null, serverDraft({ key: "ключ" }), RANGES, [])?.problem, "keyInvalid");
+    assert.equal(radiusServerProblem(stored, serverDraft({ port: "0" }), RANGES, [])?.problem, "portRange");
+    assert.equal(radiusServerProblem(stored, serverDraft({ priority: "256" }), RANGES, [])?.problem, "priorityRange");
+    assert.equal(radiusServerProblem(stored, serverDraft({ fail_time: "601" }), RANGES, [])?.problem, "failTimeRange");
+    assert.equal(radiusServerProblem(stored, serverDraft(), RANGES, []), null);
   });
 });
 
@@ -530,11 +555,12 @@ describe("RADIUS settings", () => {
   });
 
   it("refuses a DAE server without a key and a masked key with nothing stored", () => {
-    assert.equal(radiusSettingsProblem(withDae, radiusDraft({ dae_server: "10.0.0.4", dae_key: "" }))?.problem, "daeKeyRequired");
-    assert.equal(radiusSettingsProblem(emptyRadius(), radiusDraft({ dae_server: "10.0.0.4", dae_key: MASKED_SECRET }))?.problem, "keyIsMask");
-    assert.equal(radiusSettingsProblem(emptyRadius(), radiusDraft({ dae_port: "3799" }))?.problem, "daeNeedsServer");
+    assert.equal(radiusSettingsProblem(withDae, radiusDraft({ dae_server: "10.0.0.4", dae_key: "" }), RANGES)?.problem, "daeKeyRequired");
+    assert.equal(radiusSettingsProblem(emptyRadius(), radiusDraft({ dae_server: "10.0.0.4", dae_key: MASKED_SECRET }), RANGES)?.problem, "secretIsMask");
+    assert.equal(radiusSettingsProblem(withDae, radiusDraft({ dae_server: "10.0.0.4", dae_key: `${MASKED_SECRET}x` }), RANGES)?.problem, "secretContainsMask");
+    assert.equal(radiusSettingsProblem(emptyRadius(), radiusDraft({ dae_port: "3799" }), RANGES)?.problem, "daeNeedsServer");
     // Clearing the stored server drops what is beside it, so the leftovers are not checked.
-    assert.equal(radiusSettingsProblem(withDae, radiusDraft({ dae_port: "3799", dae_key: MASKED_SECRET })), null);
+    assert.equal(radiusSettingsProblem(withDae, radiusDraft({ dae_port: "3799", dae_key: MASKED_SECRET }), RANGES), null);
   });
 
   it("keeps a port or key stored without a server editable and clears it", () => {
@@ -562,13 +588,13 @@ describe("RADIUS settings", () => {
   });
 
   it("checks the ranges and the decimal multiplier", () => {
-    assert.equal(radiusSettingsProblem(emptyRadius(), radiusDraft({ timeout: "61" }))?.problem, "timeoutRange");
-    assert.equal(radiusSettingsProblem(emptyRadius(), radiusDraft({ acct_timeout: "0" })), null);
-    assert.equal(radiusSettingsProblem(emptyRadius(), radiusDraft({ rate_limit_multiplier: "0.0001" }))?.problem, "multiplierRange");
-    assert.equal(radiusSettingsProblem(emptyRadius(), radiusDraft({ rate_limit_multiplier: "0.001" })), null);
-    assert.equal(radiusSettingsProblem(emptyRadius(), radiusDraft({ source_address: "x" }))?.problem, "sourceAddressInvalid");
+    assert.equal(radiusSettingsProblem(emptyRadius(), radiusDraft({ timeout: "61" }), RANGES)?.problem, "timeoutRange");
+    assert.equal(radiusSettingsProblem(emptyRadius(), radiusDraft({ acct_timeout: "0" }), RANGES), null);
+    assert.equal(radiusSettingsProblem(emptyRadius(), radiusDraft({ rate_limit_multiplier: "0.0001" }), RANGES)?.problem, "multiplierRange");
+    assert.equal(radiusSettingsProblem(emptyRadius(), radiusDraft({ rate_limit_multiplier: "0.001" }), RANGES), null);
+    assert.equal(radiusSettingsProblem(emptyRadius(), radiusDraft({ source_address: "x" }), RANGES)?.problem, "sourceAddressInvalid");
     assert.equal(
-      radiusSettingsProblem({ ...emptyRadius(), source_address: "x" }, radiusDraft({ source_address: "x" })),
+      radiusSettingsProblem({ ...emptyRadius(), source_address: "x" }, radiusDraft({ source_address: "x" }), RANGES),
       null,
     );
   });
@@ -593,20 +619,24 @@ describe("IPsec settings", () => {
   };
 
   it("needs a mode, the outside address, and the secret of the mode", () => {
-    assert.equal(ipsecProblem(emptyIpsec(), ipsecDraft({ lifetime: "3600" }), "203.0.113.1")?.problem, "modeRequired");
-    assert.equal(ipsecProblem(emptyIpsec(), ipsecDraft({ mode: "pre-shared-secret", psk: "s" }), "")?.problem, "outsideAddressRequired");
-    assert.equal(ipsecProblem(emptyIpsec(), ipsecDraft({ mode: "pre-shared-secret" }), "1.2.3.4")?.problem, "pskRequired");
-    assert.equal(ipsecProblem(emptyIpsec(), ipsecDraft({ mode: "pre-shared-secret", psk: MASKED_SECRET }), "1.2.3.4")?.problem, "secretIsMask");
-    assert.equal(ipsecProblem(psk, ipsecDraft({ mode: "pre-shared-secret" }), "1.2.3.4"), null);
-    assert.equal(ipsecProblem(emptyIpsec(), ipsecDraft({ mode: "x509", certificate: "srv" }), "1.2.3.4")?.problem, "caRequired");
-    assert.equal(ipsecProblem(emptyIpsec(), ipsecDraft({ mode: "x509", ca_certificates: ["ca"] }), "1.2.3.4")?.problem, "certificateRequired");
+    assert.equal(ipsecProblem(emptyIpsec(), ipsecDraft({ lifetime: "3600" }), RANGES, "203.0.113.1")?.problem, "modeRequired");
+    assert.equal(ipsecProblem(emptyIpsec(), ipsecDraft({ mode: "pre-shared-secret", psk: "s" }), RANGES, "")?.problem, "outsideAddressRequired");
+    assert.equal(ipsecProblem(emptyIpsec(), ipsecDraft({ mode: "pre-shared-secret" }), RANGES, "1.2.3.4")?.problem, "pskRequired");
+    assert.equal(ipsecProblem(emptyIpsec(), ipsecDraft({ mode: "pre-shared-secret", psk: MASKED_SECRET }), RANGES, "1.2.3.4")?.problem, "secretIsMask");
+    assert.equal(ipsecProblem(psk, ipsecDraft({ mode: "pre-shared-secret" }), RANGES, "1.2.3.4"), null);
+    assert.equal(ipsecProblem(emptyIpsec(), ipsecDraft({ mode: "x509", certificate: "srv" }), RANGES, "1.2.3.4")?.problem, "caRequired");
+    assert.equal(ipsecProblem(emptyIpsec(), ipsecDraft({ mode: "x509", ca_certificates: ["ca"] }), RANGES, "1.2.3.4")?.problem, "certificateRequired");
     assert.equal(
-      ipsecProblem(emptyIpsec(), ipsecDraft({ mode: "x509", ca_certificates: ["ca"], certificate: "c", passphrase: MASKED_SECRET }), "1.2.3.4")?.problem,
-      "passphraseIsMask",
+      ipsecProblem(emptyIpsec(), ipsecDraft({ mode: "x509", ca_certificates: ["ca"], certificate: "c", passphrase: MASKED_SECRET }), RANGES, "1.2.3.4")?.problem,
+      "secretIsMask",
     );
-    assert.equal(ipsecProblem(psk, ipsecDraft({ mode: "pre-shared-secret", ike_lifetime: "29" }), "1.2.3.4")?.problem, "ikeLifetimeRange");
+    assert.equal(
+      ipsecProblem(x509, ipsecDraft({ mode: "x509", ca_certificates: ["ca1", "ca2"], certificate: "srv", passphrase: `${MASKED_SECRET}x` }), RANGES, "1.2.3.4")?.problem,
+      "secretContainsMask",
+    );
+    assert.equal(ipsecProblem(psk, ipsecDraft({ mode: "pre-shared-secret", ike_lifetime: "29" }), RANGES, "1.2.3.4")?.problem, "ikeLifetimeRange");
     // Everything cleared removes the section: nothing to check.
-    assert.equal(ipsecProblem(psk, ipsecDraft(), ""), null);
+    assert.equal(ipsecProblem(psk, ipsecDraft(), RANGES, ""), null);
   });
 
   it("switches x509 to PSK and back in one batch", () => {
@@ -776,18 +806,18 @@ describe("client IPv6 pools", () => {
   it("checks rows, ranges, duplicates and a delegate without a prefix", () => {
     const draft = (prefixes: { prefix: string; mask: string }[], delegates: { prefix: string; delegation_prefix: string }[] = []) =>
       ({ name: "n", prefixes, delegates });
-    assert.equal(ipv6PoolProblem(null, draft([{ prefix: "", mask: "64" }]), [])?.problem, "prefixRequired");
-    assert.equal(ipv6PoolProblem(null, draft([{ prefix: "2001:db8::/48|1", mask: "" }]), [])?.problem, "prefixInvalid");
-    assert.equal(ipv6PoolProblem(null, draft([{ prefix: "2001:db8::/48", mask: "" }, { prefix: "2001:db8::/48", mask: "" }]), [])?.problem, "duplicatePrefix");
-    assert.deepEqual(ipv6PoolProblem(null, draft([{ prefix: "2001:db8::/48", mask: "47" }]), []), {
-      problem: "maskRange", params: { min: L2TP_RANGES.ipv6PrefixMask.min, max: L2TP_RANGES.ipv6PrefixMask.max, prefix: "2001:db8::/48" },
+    assert.equal(ipv6PoolProblem(null, draft([{ prefix: "", mask: "64" }]), RANGES, [])?.problem, "prefixRequired");
+    assert.equal(ipv6PoolProblem(null, draft([{ prefix: "2001:db8::/48|1", mask: "" }]), RANGES, [])?.problem, "prefixInvalid");
+    assert.equal(ipv6PoolProblem(null, draft([{ prefix: "2001:db8::/48", mask: "" }, { prefix: "2001:db8::/48", mask: "" }]), RANGES, [])?.problem, "duplicatePrefix");
+    assert.deepEqual(ipv6PoolProblem(null, draft([{ prefix: "2001:db8::/48", mask: "47" }]), RANGES, []), {
+      problem: "maskRange", params: { min: RANGES.ipv6_prefix_mask.min, max: RANGES.ipv6_prefix_mask.max, prefix: "2001:db8::/48" },
     });
-    assert.equal(ipv6PoolProblem(null, draft([], [{ prefix: "2001:db8:f::/48", delegation_prefix: "56" }]), [])?.problem, "delegateWithoutPrefix");
+    assert.equal(ipv6PoolProblem(null, draft([], [{ prefix: "2001:db8:f::/48", delegation_prefix: "56" }]), RANGES, [])?.problem, "delegateWithoutPrefix");
     assert.equal(
-      ipv6PoolProblem(null, draft([{ prefix: "2001:db8::/48", mask: "" }], [{ prefix: "2001:db8:f::/48", delegation_prefix: "65" }]), [])?.problem,
+      ipv6PoolProblem(null, draft([{ prefix: "2001:db8::/48", mask: "" }], [{ prefix: "2001:db8:f::/48", delegation_prefix: "65" }]), RANGES, [])?.problem,
       "delegationPrefixRange",
     );
-    assert.equal(ipv6PoolProblem(null, draft([{ prefix: "", mask: "" }]), []), null);
+    assert.equal(ipv6PoolProblem(null, draft([{ prefix: "", mask: "" }]), RANGES, []), null);
   });
 });
 
@@ -842,22 +872,25 @@ describe("PPP options", () => {
       { op: "set_ppp_ipv6_peer_interface_id", value: "random" },
       { op: "delete_ppp_ipv6_peer_interface_id_secret" },
     ]);
-    assert.equal(pppOptionsProblem(stored, { ...keep, ipv6_peer_interface_id_secret: "" }, true, KEYWORDS)?.problem, "peerSecretRequired");
-    assert.equal(pppOptionsProblem(emptyPpp(), { ...keep }, true, KEYWORDS)?.problem, "secretIsMask");
-    assert.equal(pppOptionsProblem(stored, { ...keep, ipv6_peer_interface_id_secret: "short" }, true, KEYWORDS)?.problem, "peerSecretInvalid");
+    assert.equal(pppOptionsProblem(stored, { ...keep, ipv6_peer_interface_id_secret: "" }, RANGES, true, KEYWORDS)?.problem, "peerSecretRequired");
+    assert.equal(pppOptionsProblem(emptyPpp(), { ...keep }, RANGES, true, KEYWORDS)?.problem, "secretIsMask");
+    assert.equal(
+      pppOptionsProblem(stored, { ...keep, ipv6_peer_interface_id_secret: `${MASKED_SECRET}0123456789abcdef` }, RANGES, true, KEYWORDS)?.problem,
+      "secretContainsMask",
+    );
+    assert.equal(pppOptionsProblem(stored, { ...keep, ipv6_peer_interface_id_secret: "short" }, RANGES, true, KEYWORDS)?.problem, "peerSecretInvalid");
     // 1.4 has no secret leaf: nothing is checked or sent for it.
-    assert.equal(pppOptionsProblem(emptyPpp(), pppDraft({ ipv6_peer_interface_id: CALLING_SID }), false, KEYWORDS), null);
+    assert.equal(pppOptionsProblem(emptyPpp(), pppDraft({ ipv6_peer_interface_id: CALLING_SID }), RANGES, false, KEYWORDS), null);
     assert.deepEqual(pppOptionsOps(emptyPpp(), pppDraft({ ipv6_peer_interface_id: CALLING_SID, ipv6_peer_interface_id_secret: "x" }), false), [
       { op: "set_ppp_ipv6_peer_interface_id", value: CALLING_SID },
     ]);
   });
 
   it("checks the ranges, the LCP minimums and the interface ids from the capability keywords", () => {
-    assert.equal(pppOptionsProblem(emptyPpp(), pppDraft({ min_mtu: "67" }), true, KEYWORDS)?.problem, "minMtuRange");
-    // The LCP echo leaves are positive with no upper bound: the messages name `{min}` alone.
-    const atLeast = { min: 1, max: Number.POSITIVE_INFINITY };
-    assert.deepEqual(L2TP_RANGES.lcpEcho, atLeast);
-    const lcp = (patch: Parameters<typeof pppDraft>[0]) => pppOptionsProblem(emptyPpp(), pppDraft(patch), true, KEYWORDS);
+    assert.equal(pppOptionsProblem(emptyPpp(), pppDraft({ min_mtu: "67" }), RANGES, true, KEYWORDS)?.problem, "minMtuRange");
+    // The LCP echo leaves are positive with no lab upper bound: the messages name `{min}` alone.
+    const atLeast = { min: 1, max: 9999999999 };
+    const lcp = (patch: Parameters<typeof pppDraft>[0]) => pppOptionsProblem(emptyPpp(), pppDraft(patch), RANGES, true, KEYWORDS);
     assert.deepEqual(lcp({ lcp_echo_interval: "0" }), { problem: "lcpEchoIntervalMin", params: atLeast });
     assert.deepEqual(lcp({ lcp_echo_failure: "0" }), { problem: "lcpEchoFailureMin", params: atLeast });
     assert.deepEqual(lcp({ lcp_echo_timeout: "-1" }), { problem: "lcpEchoTimeoutMin", params: atLeast });
@@ -867,23 +900,22 @@ describe("PPP options", () => {
     assert.equal(lcp({ lcp_echo_failure: "1", lcp_echo_interval: "30", lcp_echo_timeout: "999999999" }), null);
     // A blank is unset; surrounding spaces are not part of the number.
     assert.equal(lcp({ lcp_echo_failure: "", lcp_echo_interval: "   ", lcp_echo_timeout: " 3 " }), null);
-    // No upper bound: a number of any length passes, as it did before the shared check.
+    // The served top is the ten digits the shared check reads.
     assert.equal(lcp({ lcp_echo_timeout: "9999999999" }), null);
-    assert.equal(lcp({ lcp_echo_timeout: "10000000000" }), null);
-    assert.equal(lcp({ lcp_echo_timeout: "99999999999999999999" }), null);
-    assert.equal(pppOptionsProblem(emptyPpp(), pppDraft({ ipv6_interface_id: "1:2:3:4" }), true, KEYWORDS), null);
-    assert.equal(pppOptionsProblem(emptyPpp(), pppDraft({ ipv6_interface_id: "a:b:c:d" }), true, KEYWORDS)?.problem, "interfaceIdInvalid");
-    assert.equal(pppOptionsProblem(emptyPpp(), pppDraft({ ipv6_peer_interface_id: "ipv4-addr" }), true, KEYWORDS), null);
-    assert.equal(pppOptionsProblem(emptyPpp(), pppDraft({ ipv6_interface_id: "ipv4-addr" }), true, KEYWORDS)?.problem, "interfaceIdInvalid");
+    assert.deepEqual(lcp({ lcp_echo_timeout: "10000000000" }), { problem: "lcpEchoTimeoutMin", params: atLeast });
+    assert.equal(pppOptionsProblem(emptyPpp(), pppDraft({ ipv6_interface_id: "1:2:3:4" }), RANGES, true, KEYWORDS), null);
+    assert.equal(pppOptionsProblem(emptyPpp(), pppDraft({ ipv6_interface_id: "a:b:c:d" }), RANGES, true, KEYWORDS)?.problem, "interfaceIdInvalid");
+    assert.equal(pppOptionsProblem(emptyPpp(), pppDraft({ ipv6_peer_interface_id: "ipv4-addr" }), RANGES, true, KEYWORDS), null);
+    assert.equal(pppOptionsProblem(emptyPpp(), pppDraft({ ipv6_interface_id: "ipv4-addr" }), RANGES, true, KEYWORDS)?.problem, "interfaceIdInvalid");
     // The messages list the served keywords.
-    assert.deepEqual(pppOptionsProblem(emptyPpp(), pppDraft({ ipv6_interface_id: "x" }), true, KEYWORDS)?.params, {
+    assert.deepEqual(pppOptionsProblem(emptyPpp(), pppDraft({ ipv6_interface_id: "x" }), RANGES, true, KEYWORDS)?.params, {
       value: "x", keywords: "random",
     });
-    assert.deepEqual(pppOptionsProblem(emptyPpp(), pppDraft({ ipv6_peer_interface_id: "x" }), true, KEYWORDS)?.params, {
+    assert.deepEqual(pppOptionsProblem(emptyPpp(), pppDraft({ ipv6_peer_interface_id: "x" }), RANGES, true, KEYWORDS)?.params, {
       value: "x", keywords: "random, calling-sid, ipv4-addr",
     });
     // A stored id is not rechecked.
-    assert.equal(pppOptionsProblem({ ...emptyPpp(), ipv6_interface_id: "odd" }, pppDraft({ ipv6_interface_id: "odd" }), true, KEYWORDS), null);
+    assert.equal(pppOptionsProblem({ ...emptyPpp(), ipv6_interface_id: "odd" }, pppDraft({ ipv6_interface_id: "odd" }), RANGES, true, KEYWORDS), null);
   });
 });
 
@@ -955,12 +987,14 @@ describe("advanced settings", () => {
   });
 
   it("checks the host name, a masked secret, the connection limit and the fwmark", () => {
-    assert.equal(advancedProblem(emptyConfig(), advancedDraft({ lns_host_name: "-x" }))?.problem, "hostNameInvalid");
-    assert.equal(advancedProblem(emptyConfig(), advancedDraft({ lns_shared_secret: MASKED_SECRET }))?.problem, "secretIsMask");
-    assert.equal(advancedProblem(emptyConfig(), advancedDraft({ limits_enabled: true, limits_connection_limit: "10" }))?.problem, "connectionLimitFormat");
-    assert.equal(advancedProblem(emptyConfig(), advancedDraft({ limits_enabled: true, limits_connection_limit: "10/min" })), null);
-    assert.equal(advancedProblem(emptyConfig(), advancedDraft({ shaper_enabled: true, shaper_fwmark: "0" }))?.problem, "fwmarkRange");
-    assert.equal(advancedProblem(emptyConfig(), advancedDraft({ shaper_enabled: false, shaper_fwmark: "0" })), null);
+    assert.equal(advancedProblem(emptyConfig(), advancedDraft({ lns_host_name: "-x" }), RANGES)?.problem, "hostNameInvalid");
+    assert.equal(advancedProblem(emptyConfig(), advancedDraft({ lns_shared_secret: MASKED_SECRET }), RANGES)?.problem, "secretIsMask");
+    const lns = { ...emptyConfig(), lns: { ...emptyConfig().lns, shared_secret: MASKED_SECRET } };
+    assert.equal(advancedProblem(lns, advancedDraft({ lns_shared_secret: `${MASKED_SECRET}x` }), RANGES)?.problem, "secretContainsMask");
+    assert.equal(advancedProblem(emptyConfig(), advancedDraft({ limits_enabled: true, limits_connection_limit: "10" }), RANGES)?.problem, "connectionLimitFormat");
+    assert.equal(advancedProblem(emptyConfig(), advancedDraft({ limits_enabled: true, limits_connection_limit: "10/min" }), RANGES), null);
+    assert.equal(advancedProblem(emptyConfig(), advancedDraft({ shaper_enabled: true, shaper_fwmark: "0" }), RANGES)?.problem, "fwmarkRange");
+    assert.equal(advancedProblem(emptyConfig(), advancedDraft({ shaper_enabled: false, shaper_fwmark: "0" }), RANGES), null);
   });
 });
 
@@ -998,5 +1032,21 @@ describe("L2TP service", () => {
     } finally {
       apiClient.post = original;
     }
+  });
+});
+
+describe("the served bounds", () => {
+  it("decide every numeric check", () => {
+    const only = { min: 7, max: 8 };
+    assert.equal(generalProblem(emptyConfig(), generalDraft({ mtu: "1400" }), RANGES, []), null);
+    assert.deepEqual(generalProblem(emptyConfig(), generalDraft({ mtu: "1400" }), { ...RANGES, mtu: only }, []),
+      { problem: "mtuRange", params: only });
+    assert.deepEqual(generalProblem(emptyConfig(), generalDraft({ max_concurrent_sessions: "7-9" }),
+      { ...RANGES, max_concurrent_sessions: only }, []), { problem: "maxSessionsRange", params: only });
+    const half = { min: 0.5, max: 1.5 };
+    const multiplier = (value: string) =>
+      radiusSettingsProblem(emptyRadius(), radiusDraft({ rate_limit_multiplier: value }), { ...RANGES, radius_rate_limit_multiplier: half });
+    assert.equal(multiplier("1.5"), null);
+    assert.deepEqual(multiplier("1.6"), { problem: "multiplierRange", params: half });
   });
 });

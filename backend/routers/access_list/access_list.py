@@ -17,7 +17,7 @@ from fastapi_permissions import require_read_permission, require_write_permissio
 from rbac_permissions import FeatureGroup
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.access_list import AccessListBatchBuilder
-from vyos_mappers.access_list.access_list import AccessListMapper
+from vyos_mappers.access_list.access_list import RANGES, AccessListMapper
 from vyos_mappers.base import CommandMapperRegistry
 
 logger = logging.getLogger(__name__)
@@ -70,7 +70,7 @@ class AccessListBatchRequest(BaseModel):
     """One commit on one list. Rule ops need rule_number; list ops take none."""
     list_type: ListType
     name: str = Field(..., min_length=1, description="IPv4 list number or IPv6 list name")
-    rule_number: Optional[int] = Field(None, ge=1, le=65535)
+    rule_number: Optional[int] = Field(None, ge=RANGES["rule"]["min"], le=RANGES["rule"]["max"])
     operations: List[AccessListBatchOperation]
 
     @field_validator("name")

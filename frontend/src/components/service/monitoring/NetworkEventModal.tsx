@@ -11,8 +11,8 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Loader2 } from "lucide-react";
@@ -22,7 +22,8 @@ import {
   serviceMonitoringService,
 } from "@/lib/api/service-monitoring";
 import { caughtMessage } from "@/lib/api-error";
-import { firstRangeProblem } from "@/lib/validators/number-range";
+import { rangeIssue } from "@/lib/save-issue";
+import { parseWhole } from "@/lib/validators/number-range";
 
 interface NetworkEventModalProps {
   open: boolean;
@@ -51,7 +52,7 @@ export function NetworkEventModal({ open, onOpenChange, original, caps, onSucces
 
   const logLevelValues = caps.features.network_event.log_level_values;
   const eventTypes = caps.features.network_event.event_types;
-  const queueSizeRange = caps.features.network_event.queue_size;
+  const queueSizeRange = caps.ranges.network_event_queue_size;
 
   const toggleEvent = (event: string) => {
     setEvents((prev) =>
@@ -60,9 +61,9 @@ export function NetworkEventModal({ open, onOpenChange, original, caps, onSucces
   };
 
   const handleSubmit = async () => {
-    const bad = firstRangeProblem({ queueSize }, { queueSize: queueSizeRange });
+    const bad = rangeIssue("rangeError", queueSize, queueSizeRange);
     if (bad) {
-      setError(t("common.fieldRange", { field: t("networkEvent.queueSize"), min: bad.range.min, max: bad.range.max }));
+      setError(tc("rangeError", { field: t("networkEvent.queueSize"), ...bad.params }));
       return;
     }
     setSubmitting(true);
@@ -70,7 +71,7 @@ export function NetworkEventModal({ open, onOpenChange, original, caps, onSucces
     try {
       await serviceMonitoringService.saveNetworkEvent(original, {
         log_level: logLevel || null,
-        queue_size: queueSize ? parseInt(queueSize, 10) : null,
+        queue_size: parseWhole(queueSize),
         events,
       });
       onSuccess();
@@ -104,17 +105,16 @@ export function NetworkEventModal({ open, onOpenChange, original, caps, onSucces
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="ne-queue">{t("networkEvent.queueSize")}</Label>
-            <Input
+            <NumberField
               id="ne-queue"
-              type="number"
-              placeholder={String(queueSizeRange.min)}
-              min={queueSizeRange.min}
-              max={queueSizeRange.max}
+              label={t("networkEvent.queueSize")}
               value={queueSize}
-              onChange={(e) => setQueueSize(e.target.value)}
+              onChange={setQueueSize}
+              range={queueSizeRange}
             />
-            <p className="text-xs text-muted-foreground">{t("networkEvent.minimum", { min: String(queueSizeRange.min) })}</p>
+            {queueSizeRange && (
+              <p className="text-xs text-muted-foreground">{t("networkEvent.minimum", { min: String(queueSizeRange.min) })}</p>
+            )}
           </div>
 
           <div className="space-y-3">

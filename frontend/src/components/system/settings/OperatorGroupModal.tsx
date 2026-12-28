@@ -72,8 +72,6 @@ export function OperatorGroupModal({ open, onOpenChange, group, existingNames, o
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4 py-2">
-          <FormErrorLine message={error} />
-
           <div className="space-y-2">
             <Label htmlFor="operator-group-name">{tc("name")}</Label>
             <Input
@@ -99,6 +97,7 @@ export function OperatorGroupModal({ open, onOpenChange, group, existingNames, o
             disabled={loading}
           />
 
+          <FormErrorLine message={error} />
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
               {tc("cancel")}

@@ -79,11 +79,6 @@ export function commitConfirmAsks(
   return pending !== null && typeof cc?.can_confirm !== "boolean" && known?.of !== pending;
 }
 
-/** A confirm the backend refused (403): for not being theirs to confirm, or for having no right to change the configuration. */
-export function confirmRefused(err: unknown): boolean {
-  return !!err && typeof err === "object" && (err as { status?: unknown }).status === 403;
-}
-
 /**
  * The timer a refused confirm was refused for as "not yours": told by the status asked right
  * after the refusal, which says so itself. Null when it does not (the 403 was about something
