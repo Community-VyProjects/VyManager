@@ -33,7 +33,7 @@ GEOIP_COUNTRY_CODES = (
     "tr", "tt", "tv", "tw", "tz", "ua", "ug", "um", "us", "uy", "uz", "va", "vc", "ve", "vg", "vi",
     "vn", "vu", "wf", "ws", "ye", "yt", "za", "zm", "zw",
 )
-# Lab syntax bounds of the leaves only 1.5 has.
+# Bounds of the leaves only 1.5 has, and the one 1.5 narrows.
 RANGES_V1_5: Dict[str, Dict[str, int]] = {
     "tcp_mss": {"min": 1, "max": 16384},
     "geoip_asn": {"min": 1, "max": 4294967294},

@@ -89,8 +89,8 @@ export interface OpenfabricCapabilities {
   features: {
     openfabric: Feature;
   };
-  /** Lab `numeric --range` bounds. Empty where the device has no OpenFabric (`supported` false): no dialog renders there. */
-  ranges: Record<OpenfabricRangeKey, NumberRange>;
+  /** Lab `numeric --range` bounds. Empty where the device has no OpenFabric. */
+  ranges: Partial<Record<OpenfabricRangeKey, NumberRange>>;
   /** Lab `validate-value --regex` patterns (whole-value match). */
   patterns: { net: string };
 }

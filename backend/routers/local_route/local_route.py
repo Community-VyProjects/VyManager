@@ -35,7 +35,7 @@ RuleType = Literal["ipv4", "ipv6"]
 class LocalRouteRule(BaseModel):
     """A local route rule (IPv4 or IPv6)."""
 
-    rule_number: int = Field(..., description="Rule number (1-32765)")
+    rule_number: int = Field(..., description="Rule number")
     source_addresses: List[str] = Field([], description="Source addresses and prefixes")
     destination_addresses: List[str] = Field([], description="Destination addresses and prefixes")
     inbound_interface: Optional[str] = Field(None, description="Inbound interface name")
@@ -43,7 +43,7 @@ class LocalRouteRule(BaseModel):
     protocol: Optional[str] = Field(None, description="IP protocol name or number")
     source_port: Optional[str] = Field(None, description="Source port")
     destination_port: Optional[str] = Field(None, description="Destination port")
-    table: Optional[str] = Field(None, description="Routing table (1-200 or 'main')")
+    table: Optional[str] = Field(None, description="Routing table (a number or 'main')")
     vrf: Optional[str] = Field(None, description="VRF instance name (VyOS 1.5+ only)")
 
 

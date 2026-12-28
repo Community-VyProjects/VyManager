@@ -19,7 +19,7 @@ from rbac_permissions import FeatureGroup
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.nat import NATBatchBuilder
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.nat import NATMapper
+from vyos_mappers.nat.nat import RANGES, NATMapper
 from vyos_mappers.nat.nat import NAT_GROUP_TYPES
 
 logger = logging.getLogger(__name__)
@@ -37,10 +37,6 @@ _OP_SCOPES: Dict[str, str] = {
     "cgnat": "cgnat",
 }
 
-# Rule tags under ``nat source|destination|static|cgnat rule``.
-RULE_MIN = 1
-RULE_MAX = 999999
-
 
 # ==================== Batch Request/Response Models ====================
 
@@ -54,7 +50,7 @@ class NATBatchOperation(BaseModel):
 class NATBatchRequest(BaseModel):
     """Model for batch NAT configuration."""
     rule_number: Optional[int] = Field(
-        None, ge=RULE_MIN, le=RULE_MAX, description="NAT rule number (source/destination/static/cgnat rule ops)"
+        None, ge=RANGES["rule_number"]["min"], le=RANGES["rule_number"]["max"], description="NAT rule number (source/destination/static/cgnat rule ops)"
     )
     item_name: Optional[str] = Field(None, description="CGNAT pool name (cgnat pool ops)")
     nat_type: NATType = Field(..., description="NAT type: source, destination, static, or cgnat")
@@ -284,8 +280,8 @@ _RULE_DATA_MODELS: Dict[str, Type[BaseModel]] = {
 class ReorderRuleItem(BaseModel):
     """Single rule item for reordering."""
     model_config = ConfigDict(extra="forbid")
-    old_number: int = Field(..., ge=RULE_MIN, le=RULE_MAX)
-    new_number: Optional[int] = Field(None, ge=RULE_MIN, le=RULE_MAX)  # None = delete-only
+    old_number: int = Field(..., ge=RANGES["rule_number"]["min"], le=RANGES["rule_number"]["max"])
+    new_number: Optional[int] = Field(None, ge=RANGES["rule_number"]["min"], le=RANGES["rule_number"]["max"])  # None = delete-only
     rule_data: Optional[NATRuleData] = None
 
     @model_validator(mode="after")

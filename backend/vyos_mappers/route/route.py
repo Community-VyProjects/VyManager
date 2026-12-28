@@ -56,7 +56,7 @@ ICMPV6_TYPES = (
 )
 IPSEC_LEAVES = ("match-ipsec", "match-none")
 
-# Lab syntax bounds (the same on 1.4 and 1.5).
+# Lab syntax bounds. 1.5 narrows ``limit_rate``.
 RANGES: Dict[str, Dict[str, int]] = {
     "rule": {"min": 1, "max": 999999},
     "protocol": {"min": 0, "max": 255},
