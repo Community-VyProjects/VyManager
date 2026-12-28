@@ -41,7 +41,7 @@ export function ProposalRows({ idPrefix, rows, onChange, storedNumbers, values, 
   const fields = (Object.keys(labels) as ProposalField[]).filter((field) => (values[field] ?? []).length > 0);
 
   const add = () => {
-    const number = nextFreeNumber(rows.map((row) => row.number), storedNumbers, IPSEC_RANGES.proposal.min);
+    const number = nextFreeNumber(rows.map((row) => row.number), storedNumbers, IPSEC_RANGES.proposal);
     onChange([...rows, { number, encryption: "", hash: "", dh_group: "", prf: "", esn: "" }]);
   };
   const update = (number: string, field: ProposalField, value: string) =>

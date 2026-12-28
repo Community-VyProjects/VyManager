@@ -50,7 +50,7 @@ import {
   textList,
 } from "../save-ops";
 import { isPppInterfaceId } from "../validators/interface-identifier";
-import { RADIUS_KEY_MAX, isAsciiText } from "../validators/config-value";
+import { RADIUS_KEY_MAX, isAsciiText, isPrintableWord } from "../validators/config-value";
 
 /** Request item for global ops (and RADIUS server ops); the builder ignores it. */
 export const GLOBAL_ITEM = "l2tp";
@@ -942,12 +942,6 @@ export type L2TPPppOptionsProblem =
   | SecretMaskProblem
   | "peerSecretInvalid";
 
-/** 16-128 printable ASCII characters without whitespace (lab `[!-~]{16,128}`). */
-function validPeerSecret(value: string): boolean {
-  const { min, max } = L2TP_RANGES.peerInterfaceIdSecret;
-  return value.length >= min && value.length <= max && /^[\x21-\x7e]+$/.test(value);
-}
-
 /** The keywords the two interface-id leaves take besides the digit groups (served capabilities). */
 export interface L2TPInterfaceIdKeywords {
   interfaceId: string[];
@@ -986,7 +980,7 @@ export function pppOptionsProblem(
   if (isSecretMask(value)) return null;
   // Lab verify (1.5): calling-sid needs the secret.
   if (!value) return saveIssue("peerSecretRequired");
-  if (!validPeerSecret(value)) return saveIssue("peerSecretInvalid", { ...L2TP_RANGES.peerInterfaceIdSecret });
+  if (!isPrintableWord(value, L2TP_RANGES.peerInterfaceIdSecret)) return saveIssue("peerSecretInvalid", { ...L2TP_RANGES.peerInterfaceIdSecret });
   return null;
 }
 

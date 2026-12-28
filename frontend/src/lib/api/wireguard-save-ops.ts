@@ -37,7 +37,7 @@ import type {
   WireGuardPeer,
 } from "./wireguard";
 import { firstFreeName } from "../free-name";
-import { inRange, type NumberRange } from "../validators/number-range";
+import { firstFreeNumber, inRange, type NumberRange } from "../validators/number-range";
 import { isEui64Prefix } from "../validators/eui64-prefix";
 import { adjustMssProblem } from "../validators/adjust-mss";
 import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "../validators/interface-address";
@@ -649,9 +649,7 @@ export function importPeerNames(parsed: ParsedConfig): string[] {
   const names: string[] = [];
   parsed.peers.forEach((peer, idx) => {
     const base = suggestedPeerName(peer, idx);
-    let name = base;
-    for (let n = 2; names.includes(name); n += 1) name = `${base}-${n}`;
-    names.push(name);
+    names.push(names.includes(base) ? firstFreeName(`${base}-`, names, 2) : base);
   });
   return names;
 }
@@ -1166,10 +1164,8 @@ export function nextClientAddress(iface: WireGuardInterface | null): string {
       if (len === "32" && isIPv4Address(ip)) used.add(ipv4ToNumber(ip));
     }
   }
-  for (let host = network + 1; host < network + size - 1; host += 1) {
-    if (!used.has(host)) return `${numberToIpv4(host)}/32`;
-  }
-  return "";
+  const host = firstFreeNumber(used, network + 1, { min: network + 1, max: network + size - 2 });
+  return host === null ? "" : `${numberToIpv4(host)}/32`;
 }
 
 /** The wizard's server step. */

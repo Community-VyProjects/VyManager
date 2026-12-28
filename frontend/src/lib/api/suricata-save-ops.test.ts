@@ -22,7 +22,6 @@ import {
 } from "./suricata-save-ops.ts";
 import { suricataService } from "./suricata.ts";
 import { apiClient } from "./client.ts";
-import { isIPAddressOrPrefix } from "../validators/ip-address.ts";
 
 const EVE: EveValues = {
   filetypes: ["regular", "syslog"],
@@ -99,17 +98,19 @@ describe("suricata review", () => {
     );
   });
 
-  it("rejects a prefix with host bits and an inverted port range", () => {
-    assert.equal(isIPAddressOrPrefix("192.168.1.1/24"), false);
-    assert.equal(isIPAddressOrPrefix("10.0.0.0/8"), true);
-    assert.equal(isIPAddressOrPrefix("192.0.2.1"), true);
-    assert.equal(isIPAddressOrPrefix("010.0.0.0/8"), false);
-    assert.equal(isIPAddressOrPrefix("10.0.0.0/08"), false);
-    assert.equal(isIPAddressOrPrefix("192.0.2.01"), false);
-    assert.equal(isIPAddressOrPrefix("2001:db8::1"), true);
-    assert.equal(isIPAddressOrPrefix("2001:db8::/32"), true);
-    assert.equal(isIPAddressOrPrefix("2001:db8::1/32"), false);
-    assert.equal(isIPAddressOrPrefix("fe80::1%eth0"), false);
+  it("refuses a member that is no address or prefix, and one that is no port", () => {
+    const refused = (kind: "address_groups" | "port_groups", value: string) => {
+      const config = setup();
+      const [first, ...rest] = config[kind];
+      const group = { ...first, members: [{ value, exclude: false }] };
+      return blockers({ ...config, [kind]: [group, ...rest] }, EVE).map((issue) => [issue.key, issue.values?.value]);
+    };
+    for (const ok of ["10.0.0.0/8", "192.0.2.1", "2001:db8::1", "2001:db8::/32"]) assert.deepEqual(refused("address_groups", ok), [], ok);
+    for (const bad of ["192.168.1.1/24", "010.0.0.0/8", "10.0.0.0/08", "192.0.2.01", "2001:db8::1/32", "fe80::1%eth0", "10.0.0.1,10.0.0.2", ""]) {
+      assert.deepEqual(refused("address_groups", bad), [["badAddress", bad]], bad);
+    }
+    assert.deepEqual(refused("port_groups", "80-90"), []);
+    for (const bad of ["90-80", "10.0.0.1", "65536"]) assert.deepEqual(refused("port_groups", bad), [["badPort", bad]], bad);
   });
 
   it("accepts any existing interface name the device takes", () => {

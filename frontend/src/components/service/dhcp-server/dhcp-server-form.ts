@@ -183,7 +183,7 @@ function isValidIPRange(start: string, stop: string, subnet: string): boolean {
 }
 
 /** A numeric field outside its range; the modal names it by its label. */
-export type ServerRangeError = { key: "rangeError"; field: "lease" | "clientPrefixLength"; values: Record<string, string | number> };
+type ServerRangeError = { key: "rangeError"; field: "lease" | "clientPrefixLength"; values: Record<string, string | number> };
 
 /** Message key (in the dhcpServer namespace) for a server-modal validation error, or a range error. */
 export type ServerFormError =

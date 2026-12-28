@@ -16,7 +16,7 @@ import {
   type SuricataIssue,
 } from "@/lib/api/suricata-save-ops";
 import { InterfacePicker, IssueList, useIssueText } from "./SuricataFields";
-import { isIPAddressOrPrefix } from "@/lib/validators/ip-address";
+import { isIPPrefix } from "@/lib/validators/ip-address";
 
 const PRIVATE_RANGES = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"];
 
@@ -46,7 +46,7 @@ export function SuricataSetup({
 
   function addPrefix() {
     const value = prefix.trim();
-    if (!isIPAddressOrPrefix(value) || !value.includes("/")) {
+    if (!isIPPrefix(value)) {
       setPrefixError(t("prefixError"));
       return;
     }

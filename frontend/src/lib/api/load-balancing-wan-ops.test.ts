@@ -235,8 +235,8 @@ describe("load-balancing numbers", () => {
 
   it("refuses a server port that is not a whole number in range", () => {
     for (const bad of [...NOT_WHOLE, "0", "65536"]) {
-      assert.deepEqual(rpServerPortProblem([server(), server({ name: "web2", port: bad })]), { server: "web2", field: "port" }, bad);
-      assert.deepEqual(rpServerPortProblem([server({ check_port: bad })]), { server: "web1", field: "check_port" }, bad);
+      assert.deepEqual(rpServerPortProblem([server(), server({ name: "web2", port: bad })]), { problem: "rangeError", params: { min: 1, max: 65535 }, field: "port", server: "web2" }, bad);
+      assert.deepEqual(rpServerPortProblem([server({ check_port: bad })]), { problem: "rangeError", params: { min: 1, max: 65535 }, field: "check_port", server: "web1" }, bad);
     }
     assert.equal(rpServerPortProblem([server({ port: "065535", check_port: "" })]), null);
   });

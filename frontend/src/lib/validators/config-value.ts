@@ -1,3 +1,5 @@
+import type { NumberRange } from "./number-range";
+
 /** A quote character; VyOS refuses either one in any config value at set. */
 export type QuoteCharacter = "'" | '"';
 
@@ -19,3 +21,8 @@ export function isAsciiText(value: string, max = Number.POSITIVE_INFINITY): bool
 
 /** A RADIUS server key is `[[:ascii:]]{1,128}` in every tree that has one. */
 export const RADIUS_KEY_MAX = 128;
+
+/** Text the lab `[!-~]{min,max}` leaves take: printable ASCII characters with no space among them. */
+export function isPrintableWord(value: string, { min, max }: NumberRange): boolean {
+  return /^[\x21-\x7e]+$/.test(value) && value.length >= min && value.length <= max;
+}

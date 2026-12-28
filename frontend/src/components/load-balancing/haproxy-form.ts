@@ -1,5 +1,5 @@
 import { RP_EXPECT_STATUS_RANGE, rpServerPortProblem, type LBBackend, type LBServer, type LBService } from "@/lib/api/load-balancing";
-import { firstRangeIssue, saveIssue, type FieldRangeIssue } from "@/lib/save-issue";
+import { firstRangeIssue, type FieldRangeIssue } from "@/lib/save-issue";
 import { textOrNull } from "@/lib/save-ops";
 import { wholeOrNull, wholeText } from "@/lib/validators/number-range";
 import { PORT_RANGE } from "@/lib/validators/port-multi";
@@ -122,9 +122,7 @@ export function unnamedServerRow(servers: readonly Partial<BackendServerForm>[])
 
 /** The first number of a backend outside its lab range. */
 export function backendRangeProblem(backend: LBBackend): HaproxyRangeIssue | null {
-  const port = rpServerPortProblem(backend.servers);
-  if (port) return { ...saveIssue("rangeError", PORT_RANGE), ...port };
-  return firstRangeIssue({ expect_status: wholeText(backend.http_check?.expect.status) }, { expect_status: RP_EXPECT_STATUS_RANGE });
+  return rpServerPortProblem(backend.servers) ?? firstRangeIssue({ expect_status: wholeText(backend.http_check?.expect.status) }, { expect_status: RP_EXPECT_STATUS_RANGE });
 }
 
 // ============================================================================

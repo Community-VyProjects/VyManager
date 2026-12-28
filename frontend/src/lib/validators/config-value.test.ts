@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { RADIUS_KEY_MAX, hasWhitespaceOrControl, isAsciiText, quoteIn } from "./config-value";
+import { RADIUS_KEY_MAX, hasWhitespaceOrControl, isAsciiText, isPrintableWord, quoteIn } from "./config-value";
 
 describe("quoteIn", () => {
   it("returns the first quote character of a value", () => {
@@ -40,4 +40,10 @@ it("isAsciiText takes ASCII text up to its limit", () => {
   assert.equal(isAsciiText("clé", 64), false);
   assert.equal(isAsciiText("k".repeat(5000)), true);
   assert.equal(isAsciiText("key\n\u0080"), false);
+});
+
+it("isPrintableWord takes printable ASCII with no space, inside its length", () => {
+  const length = { min: 2, max: 4 };
+  for (const ok of ["ab", "!~|'", "a,b"]) assert.equal(isPrintableWord(ok, length), true, ok);
+  for (const bad of ["", "a", "abcde", "a b", "ab\n", "a\u007f", "aé"]) assert.equal(isPrintableWord(bad, length), false, bad);
 });

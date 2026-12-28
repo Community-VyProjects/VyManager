@@ -131,13 +131,7 @@ const EXEMPT: Row[] = [
     reason: "a CPU list: the two ends of a `1-3` part, each against one bound",
   },
   {
-    file: "src/lib/api/l2tp-save-ops.ts",
-    shape: "bounds",
-    text: ">= min && value.length <= max",
-    reason: "the length of a secret, not a typed number",
-  },
-  {
-    file: "src/lib/api/pppoe-server-save-ops.ts",
+    file: "src/lib/validators/config-value.ts",
     shape: "bounds",
     text: ">= min && value.length <= max",
     reason: "the length of a secret, not a typed number",

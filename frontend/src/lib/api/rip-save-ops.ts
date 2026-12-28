@@ -10,7 +10,7 @@ import type {
 } from "./rip";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { isIPv4Prefix } from "../validators/ipv4-prefix";
-import { wholeText, type NumberRange } from "../validators/number-range";
+import { firstFreeId, wholeText, type NumberRange } from "../validators/number-range";
 import { DISTANCE_RANGE, METRIC_RANGE } from "./rip-ranges";
 import {
   flag,
@@ -125,11 +125,7 @@ function ripEditedKeys<K extends RipMd5Key>(original: RipInterface | null, keys:
 
 /** Next key id used by neither a draft row nor a stored key. */
 export function ripNextKeyId(rows: RipMd5Key[], stored: RipMd5Key[] | null | undefined): string {
-  const used = new Set([...rows, ...(stored || [])].map((key) => wholeText(key.key_id)));
-  for (let id = MD5_KEY_ID_RANGE.min; id <= MD5_KEY_ID_RANGE.max; id++) {
-    if (!used.has(String(id))) return String(id);
-  }
-  return "";
+  return firstFreeId([...rows, ...(stored || [])].map((key) => key.key_id), MD5_KEY_ID_RANGE.min, MD5_KEY_ID_RANGE);
 }
 
 export type RipInterfaceProblem =

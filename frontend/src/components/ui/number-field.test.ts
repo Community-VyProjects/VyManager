@@ -218,7 +218,7 @@ describe("shared range check", () => {
 
   it("is the only range check in the RIP and RIPng save-ops", () => {
     const rip = read("src/lib/api/rip-save-ops.ts");
-    assert.match(rip, /import \{ wholeText, type NumberRange \} from "\.\.\/validators\/number-range";/);
+    assert.match(rip, /import \{ firstFreeId, wholeText, type NumberRange \} from "\.\.\/validators\/number-range";/);
     assert.match(rip, /rangeIssue\("md5KeyIdRange", wholeText\(row\.key_id\), MD5_KEY_ID_RANGE, \{ id: row\.key_id \}\)/);
     const ripng = read("src/lib/api/ripng-save-ops.ts");
     assert.match(ripng, /import \{ inRange, wholeOrNull, type NumberRange \} from "\.\.\/validators\/number-range";/);
@@ -239,15 +239,13 @@ describe("shared range check", () => {
       const source = read(`src/lib/api/${name}-save-ops.ts`);
       assert.doesNotMatch(source, /from "\.\/ndp-proxy-save-ops"/, name);
       assert.doesNotMatch(source, /function (inRange|outOfRange|wholeIn|parsePort|integer|ospfv3Int)\b/, name);
-      // No file compares a value with a bound itself. qosNextId walks a range to find a free id, so its
-      // body is left out. These patterns catch a bound read through a path (`range.min`, `range?.max`,
+      // No file compares a value with a bound itself. These patterns catch a bound read through a path (`range.min`, `range?.max`,
       // `caps.ranges.mtu.max`) on either side of the operator, and a destructured `min` on either side;
       // a bare `> max` is left alone, because QoS and router-advert compare a leaf with a local `max`.
-      const checked = name === "qos" ? source.replace(/export function qosNextId\([\s\S]*?\n}\n/, "") : source;
-      assert.doesNotMatch(checked, /(?<![=<>])[<>]=?\s*(\w+\??\.)+(min|max)\b(?!\s*\()/, name);
-      assert.doesNotMatch(checked, /(\w+\??\.)+(min|max)\s*[<>]=?/, name);
-      assert.doesNotMatch(checked, /<=?\s*min\b(?!\s*\()/, name);
-      assert.doesNotMatch(checked, /\bmin\s*<=?\s/, name);
+      assert.doesNotMatch(source, /(?<![=<>])[<>]=?\s*(\w+\??\.)+(min|max)\b(?!\s*\()/, name);
+      assert.doesNotMatch(source, /(\w+\??\.)+(min|max)\s*[<>]=?/, name);
+      assert.doesNotMatch(source, /<=?\s*min\b(?!\s*\()/, name);
+      assert.doesNotMatch(source, /\bmin\s*<=?\s/, name);
       // Nor checks digits itself before a compare: the whole-number test is the shared helper's.
       if (name === "nhrp") assert.doesNotMatch(source, /\\d\+\$\/\.test\(/, name);
       assert.doesNotMatch(source, privateRange, name);

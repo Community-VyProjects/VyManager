@@ -28,7 +28,7 @@ import type {
   RARadiusServer,
   SiteToSitePeer,
 } from "./ipsec";
-import { decimalInRange, type NumberRange } from "../validators/number-range";
+import { decimalInRange, firstFreeNumber, type NumberRange } from "../validators/number-range";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { isIPAddress, isIPAddressOrFqdn, isIPPrefix } from "../validators/ip-address";
 import { ipv4ToNumber, isIPv4Address } from "../validators/ipv4-address";
@@ -142,12 +142,11 @@ const ANY = "any";
 // Normalizers and emit helpers
 // ============================================================================
 
-/** The next row number not used by a row on screen nor by a stored row (`min` when there is none). */
-export function nextFreeNumber(onScreen: string[], stored: string[], min: number): string {
-  const used = new Set([...onScreen, ...stored].map((n) => Number(text(n))).filter((n) => Number.isFinite(n)));
-  let next = min;
-  for (const n of used) if (n >= next) next = n + 1;
-  return String(next);
+/** The number of a new row: past the highest on screen or stored, else the first free one of the range. */
+export function nextFreeNumber(onScreen: string[], stored: string[], range: NumberRange): string {
+  const used = [...onScreen, ...stored].map((n) => Number(text(n))).filter((n) => Number.isFinite(n));
+  const next = Math.max(range.min - 1, ...used) + 1;
+  return String(firstFreeNumber(used, next, range) ?? firstFreeNumber(used, range.min, range) ?? "");
 }
 
 /**

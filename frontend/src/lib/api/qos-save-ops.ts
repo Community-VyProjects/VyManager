@@ -10,7 +10,7 @@ import type {
   QoSPrecedence,
   QoSTrafficMatchGroup,
 } from "./qos";
-import { inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { inRange, wholeText } from "../validators/number-range";
 import { deletesFirst, flag, leaf, multi, op, text, textList } from "../save-ops";
 
 // ============================================================================
@@ -315,15 +315,6 @@ export function qosTmgDraft(group: QoSTrafficMatchGroup | null): QoSTmgDraft {
 
 export function qosBindingDraft(binding: QoSInterface | null): QoSBindingDraft {
   return { name: binding?.name ?? "", ingress: binding?.ingress ?? "", egress: binding?.egress ?? "" };
-}
-
-/** The next id in `range` used by neither a draft row nor a stored entry; a padded `02` takes 2. */
-export function qosNextId(range: NumberRange, used: readonly string[]): string {
-  const taken = used.map(wholeText);
-  for (let id = range.min; id <= range.max; id += 1) {
-    if (!taken.includes(String(id))) return String(id);
-  }
-  return "";
 }
 
 // ============================================================================

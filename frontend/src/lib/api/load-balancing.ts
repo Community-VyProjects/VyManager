@@ -4,7 +4,7 @@
  */
 
 import { throwIfFailed } from "@/lib/api-error";
-import { inRange, wholeOrNull, wholeText, type NumberRange } from "@/lib/validators/number-range";
+import { wholeOrNull, wholeText, type NumberRange } from "@/lib/validators/number-range";
 import { PORT_RANGE } from "@/lib/validators/port-multi";
 import { apiClient } from "./client";
 import {
@@ -14,6 +14,7 @@ import {
   buildWanRuleUpdateOps,
   type WANGlobalsSettings,
 } from "./load-balancing-wan-ops";
+import { rangeIssue, type FieldRangeIssue } from "@/lib/save-issue";
 
 // ============================================================================
 // Shared
@@ -238,10 +239,11 @@ export interface LBConfig {
 export const RP_EXPECT_STATUS_RANGE: NumberRange = { min: 200, max: 399 };
 
 /** The first server port outside the lab range; a blank port is unset and passes. */
-export function rpServerPortProblem(servers: LBServer[]): { server: string; field: "port" | "check_port" } | null {
+export function rpServerPortProblem(servers: LBServer[]): (FieldRangeIssue<"port" | "check_port"> & { server: string }) | null {
   for (const server of servers) {
     for (const field of ["port", "check_port"] as const) {
-      if (!inRange(wholeText(server[field]), PORT_RANGE)) return { server: server.name, field };
+      const issue = rangeIssue("rangeError", wholeText(server[field]), PORT_RANGE);
+      if (issue) return { ...issue, field, server: server.name };
     }
   }
   return null;

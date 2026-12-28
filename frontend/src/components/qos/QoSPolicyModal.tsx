@@ -29,7 +29,6 @@ import {
   QOS_CAKE,
   QOS_RANDOM_DETECT,
   qosClassDraft,
-  qosNextId,
   qosPolicyDraft,
   qosPolicyHasChanges,
   qosPolicyProblem,
@@ -41,6 +40,7 @@ import { qosOrderedLeaves } from "./qos-form";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { QoSFieldForm, useQoSText, withLeaf } from "./QoSFieldForm";
 import { QoSClassEditor } from "./QoSClassEditor";
+import { firstFreeId } from "@/lib/validators/number-range";
 
 interface QoSPolicyModalProps {
   open: boolean;
@@ -126,10 +126,10 @@ export function QoSPolicyModal({
       precedences: [
         ...d.precedences,
         {
-          id: qosNextId(precedenceRange, [
+          id: firstFreeId([
             ...d.precedences.map((p) => p.id.trim()),
             ...(stored?.precedences.map((p) => p.id) ?? []),
-          ]),
+          ], precedenceRange.min, precedenceRange),
           values: {},
         },
       ],
@@ -147,7 +147,7 @@ export function QoSPolicyModal({
         qosClassDraft(
           null,
           classRange
-            ? qosNextId(classRange, [...d.classes.map((c) => c.id.trim()), ...(stored?.classes.map((c) => c.id) ?? [])])
+            ? firstFreeId([...d.classes.map((c) => c.id.trim()), ...(stored?.classes.map((c) => c.id) ?? [])], classRange.min, classRange)
             : "",
         ),
       ],
