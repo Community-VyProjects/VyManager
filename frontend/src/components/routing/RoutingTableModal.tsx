@@ -119,8 +119,6 @@ export function RoutingTableModal({
         </DialogHeader>
 
         <div className="space-y-4 py-4">
-          <FormErrorLine message={error} />
-
           <div className="space-y-2">
             <Label htmlFor="table-id">{t("routingTableModal.tableId", { min: TABLE_RANGE.min, max: TABLE_RANGE.max })}</Label>
             <Input
@@ -160,6 +158,7 @@ export function RoutingTableModal({
           )}
         </div>
 
+        <FormErrorLine message={error} />
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
             {tc("cancel")}

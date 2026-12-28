@@ -11,19 +11,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { VrfSelect } from "@/components/ui/vrf-select";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { AlertCircle, Eye, EyeOff, Loader2 } from "lucide-react";
+import { Eye, EyeOff, Loader2 } from "lucide-react";
 import {
   sstpcService,
   type SstpcCapabilities,
@@ -31,7 +25,10 @@ import {
   type SstpcInterface,
 } from "@/lib/api/sstpc";
 import { pkiService, type PKIConfigResponse } from "@/lib/api/pki";
-import { ApiError } from "@/lib/types/api";
+import { answeredMessage, caughtMessage } from "@/lib/api-error";
+import { DESCRIPTION_MAX } from "@/lib/api/vti-save-ops";
+import { utf8Length } from "@/lib/validators/utf8-length";
+import { NamedListSelect } from "@/components/ui/named-list-select";
 import {
   sstpcLockedName,
   sstpcModalIsEdit,
@@ -58,6 +55,8 @@ export function SstpcModal({
 }: SstpcModalProps) {
   const t = useTranslations("sstpc");
   const tc = useTranslations("common");
+  const tp = useTranslations("pki");
+  const te = useTranslations("ethernet");
   const isEdit = sstpcModalIsEdit(existing);
   // Basic
   const [name, setName] = useState("sstpc0");
@@ -72,6 +71,7 @@ export function SstpcModal({
   const [showPassword, setShowPassword] = useState(false);
   const [sslCaCertificate, setSslCaCertificate] = useState("");
   const [pki, setPki] = useState<PKIConfigResponse | null>(null);
+  const [pkiError, setPkiError] = useState<string | null>(null);
 
   // Routing & Network
   const [defaultRouteDistance, setDefaultRouteDistance] = useState("");
@@ -127,10 +127,25 @@ export function SstpcModal({
     } else {
       resetForm();
     }
-    pkiService.getConfig().then(setPki).catch(() => {});
+    let active = true;
+    pkiService.getConfig().then(
+      (config) => {
+        if (!active) return;
+        setPki(config);
+        setPkiError(null);
+      },
+      (err) => {
+        if (active) setPkiError(answeredMessage(err, tp("page.failedToLoad")));
+      },
+    );
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the message is resolved once, when the load fails
   }, [open, existing]);
 
   const validateShared = (): string | null => {
+    if (utf8Length(description.trim()) > DESCRIPTION_MAX) return te("errors.descriptionTooLong", { max: DESCRIPTION_MAX });
     if (!server.trim()) return t("validation.serverRequired");
     if (port) {
       const p = Number(port);
@@ -202,15 +217,11 @@ export function SstpcModal({
         const vrfVal = trimOrNull(vrf);
         if (vrfVal !== (existing.vrf ?? "")) updated.vrf = vrfVal;
 
-        const result = await sstpcService.updateInterface(write.name, existing, updated);
-        if (result.success) {
-          onOpenChange(false);
-          onSuccess();
-        } else {
-          setError(result.error || tc("operationFailed"));
-        }
+        await sstpcService.updateInterface(write.name, existing, updated);
+        onOpenChange(false);
+        onSuccess();
       } catch (err) {
-        setError((err as ApiError).message || t("modal.updateFailed"));
+        setError(caughtMessage(err, t("modal.updateFailed")));
       } finally {
         setLoading(false);
       }
@@ -240,25 +251,26 @@ export function SstpcModal({
         vrf: vrf.trim() || undefined,
       };
 
-      const result = await sstpcService.createInterface(config);
-      if (result.success) {
-        onOpenChange(false);
-        onSuccess();
-      } else {
-        setError(result.error || tc("operationFailed"));
-      }
+      await sstpcService.createInterface(config);
+      onOpenChange(false);
+      onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("modal.createFailed"));
+      setError(caughtMessage(err, t("modal.createFailed")));
     } finally {
       setLoading(false);
     }
   };
 
+  const handleOpenChange = (next: boolean) => {
+    if (!next && loading) return;
+    onOpenChange(next);
+  };
+
   const lockedName = sstpcLockedName(existing, name);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {isEdit ? t("modal.editTitle", { name: existing.name }) : t("modal.createTitle")}
@@ -270,211 +282,200 @@ export function SstpcModal({
           </DialogDescription>
         </DialogHeader>
 
-        <Tabs defaultValue="basic" className="w-full">
-          <TabsList className="grid w-full grid-cols-3">
-            <TabsTrigger value="basic">{t("tabs.basic")}</TabsTrigger>
-            <TabsTrigger value="auth">{t("tabs.auth")}</TabsTrigger>
-            <TabsTrigger value="routing">{t("tabs.routing")}</TabsTrigger>
-          </TabsList>
+        <FormErrorLine message={pkiError} />
 
-          {/* ── Tab 1: Basic ── */}
-          <TabsContent value="basic" className="space-y-4 pt-2">
-            <div className="space-y-2">
-              <Label htmlFor="sstpc-name">{t("basic.interfaceName")}</Label>
-              <Input
-                id="sstpc-name"
-                value={lockedName.value}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="sstpc0"
-                disabled={lockedName.disabled}
-              />
-              {isEdit ? (
-                <p className="text-xs text-muted-foreground">
-                  {t("basic.nameLocked")}
-                </p>
-              ) : null}
-            </div>
+        <fieldset disabled={loading} className="min-w-0">
+          <Tabs defaultValue="basic" className="w-full">
+            <TabsList className="grid w-full grid-cols-3">
+              <TabsTrigger value="basic">{t("tabs.basic")}</TabsTrigger>
+              <TabsTrigger value="auth">{t("tabs.auth")}</TabsTrigger>
+              <TabsTrigger value="routing">{t("tabs.routing")}</TabsTrigger>
+            </TabsList>
 
-            <div className="space-y-2">
-              <Label htmlFor="sstpc-server">{t("basic.server")} <span className="text-destructive">*</span></Label>
-              <Input
-                id="sstpc-server"
-                value={server}
-                onChange={(e) => setServer(e.target.value)}
-                placeholder={t("basic.serverPlaceholder")}
-              />
-              <p className="text-xs text-muted-foreground">{t("basic.serverHint")}</p>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="sstpc-port">{t("basic.port")}</Label>
-              <Input
-                id="sstpc-port"
-                value={port}
-                onChange={(e) => setPort(e.target.value)}
-                placeholder="443"
-                type="number"
-                min={1}
-                max={65535}
-              />
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="sstpc-description">{tc("description")}</Label>
-              <Input
-                id="sstpc-description"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder={tc("optionalDescription")}
-              />
-            </div>
-
-            <div className="flex items-center gap-2">
-              <Checkbox
-                id="sstpc-disabled"
-                checked={disabled}
-                onCheckedChange={(v) => setDisabled(!!v)}
-              />
-              <Label htmlFor="sstpc-disabled" className="cursor-pointer">
-                {t("basic.disableInterface")}
-              </Label>
-            </div>
-          </TabsContent>
-
-          {/* ── Tab 2: Authentication & SSL ── */}
-          <TabsContent value="auth" className="space-y-4 pt-2">
-            <div className="space-y-2">
-              <Label htmlFor="sstpc-username">{t("auth.username")}</Label>
-              <Input
-                id="sstpc-username"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder={t("auth.usernamePlaceholder")}
-                autoComplete="off"
-              />
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="sstpc-password">{t("auth.password")}</Label>
-              <div className="relative">
+            {/* ── Tab 1: Basic ── */}
+            <TabsContent value="basic" className="space-y-4 pt-2">
+              <div className="space-y-2">
+                <Label htmlFor="sstpc-name">{t("basic.interfaceName")}</Label>
                 <Input
-                  id="sstpc-password"
-                  type={showPassword ? "text" : "password"}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder={isEdit ? t("auth.passwordKeepPlaceholder") : t("auth.passwordPlaceholder")}
-                  autoComplete="new-password"
-                  className="pr-9"
+                  id="sstpc-name"
+                  value={lockedName.value}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="sstpc0"
+                  disabled={lockedName.disabled}
                 />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((v) => !v)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
-                  tabIndex={-1}
-                >
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
+                {isEdit ? (
+                  <p className="text-xs text-muted-foreground">
+                    {t("basic.nameLocked")}
+                  </p>
+                ) : null}
               </div>
-            </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="sstpc-sslCa">{t("auth.caCertificate")}</Label>
-              <Select value={sslCaCertificate} onValueChange={setSslCaCertificate}>
-                <SelectTrigger id="sstpc-sslCa">
-                  <SelectValue placeholder={pki?.ca && pki.ca.length > 0 ? t("auth.selectCa") : t("auth.noCaInPki")} />
-                </SelectTrigger>
-                <SelectContent>
-                  {pki?.ca && pki.ca.length > 0 ? (
-                    pki.ca.map((c) => (
-                      <SelectItem key={c.name} value={c.name}>
-                        {c.name}
-                      </SelectItem>
-                    ))
-                  ) : (
-                    <SelectItem value="_none" disabled>
-                      {t("auth.noCaAvailable")}
-                    </SelectItem>
-                  )}
-                </SelectContent>
-              </Select>
-              <p className="text-xs text-muted-foreground">
-                {t("auth.caHint")}
-              </p>
-            </div>
-          </TabsContent>
+              <div className="space-y-2">
+                <Label htmlFor="sstpc-server">{t("basic.server")} <span className="text-destructive">*</span></Label>
+                <Input
+                  id="sstpc-server"
+                  value={server}
+                  onChange={(e) => setServer(e.target.value)}
+                  placeholder={t("basic.serverPlaceholder")}
+                />
+                <p className="text-xs text-muted-foreground">{t("basic.serverHint")}</p>
+              </div>
 
-          {/* ── Tab 3: Routing & Network ── */}
-          <TabsContent value="routing" className="space-y-4 pt-2">
-            <div className="space-y-2">
-              <Label htmlFor="sstpc-defaultRouteDistance">{t("routing.defaultRouteDistance")}</Label>
-              <Input
-                id="sstpc-defaultRouteDistance"
-                value={defaultRouteDistance}
-                onChange={(e) => setDefaultRouteDistance(e.target.value)}
-                placeholder="210"
-                type="number"
-                min={1}
-                max={255}
-              />
-              <p className="text-xs text-muted-foreground">{t("routing.defaultRouteDistanceHint")}</p>
-            </div>
+              <div className="space-y-2">
+                <Label htmlFor="sstpc-port">{t("basic.port")}</Label>
+                <Input
+                  id="sstpc-port"
+                  value={port}
+                  onChange={(e) => setPort(e.target.value)}
+                  placeholder="443"
+                  type="number"
+                  min={1}
+                  max={65535}
+                />
+              </div>
 
-            <div className="flex items-center gap-2">
-              <Checkbox
-                id="sstpc-noDefaultRoute"
-                checked={noDefaultRoute}
-                onCheckedChange={(v) => setNoDefaultRoute(!!v)}
-              />
-              <Label htmlFor="sstpc-noDefaultRoute" className="cursor-pointer">
-                {t("routing.noDefaultRoute")}
-              </Label>
-            </div>
+              <div className="space-y-2">
+                <Label htmlFor="sstpc-description">{tc("description")}</Label>
+                <Input
+                  id="sstpc-description"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder={tc("optionalDescription")}
+                />
+              </div>
 
-            <div className="flex items-center gap-2">
-              <Checkbox
-                id="sstpc-noPeerDns"
-                checked={noPeerDns}
-                onCheckedChange={(v) => setNoPeerDns(!!v)}
-              />
-              <Label htmlFor="sstpc-noPeerDns" className="cursor-pointer">
-                {t("routing.noPeerDns")}
-              </Label>
-            </div>
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="sstpc-disabled"
+                  checked={disabled}
+                  onCheckedChange={(v) => setDisabled(!!v)}
+                />
+                <Label htmlFor="sstpc-disabled" className="cursor-pointer">
+                  {t("basic.disableInterface")}
+                </Label>
+              </div>
+            </TabsContent>
 
-            <div className="space-y-2">
-              <Label htmlFor="sstpc-mtu">MTU</Label>
-              <Input
-                id="sstpc-mtu"
-                value={mtu}
-                onChange={(e) => setMtu(e.target.value)}
-                placeholder="1452"
-                type="number"
-                min={68}
-                max={1500}
-              />
-              <p className="text-xs text-muted-foreground">{t("routing.mtuHint")}</p>
-            </div>
+            {/* ── Tab 2: Authentication & SSL ── */}
+            <TabsContent value="auth" className="space-y-4 pt-2">
+              <div className="space-y-2">
+                <Label htmlFor="sstpc-username">{t("auth.username")}</Label>
+                <Input
+                  id="sstpc-username"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder={t("auth.usernamePlaceholder")}
+                  autoComplete="off"
+                />
+              </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="sstpc-vrf">VRF</Label>
-              <VrfSelect
-                id="sstpc-vrf"
-                value={vrf}
-                onValueChange={setVrf}
-              />
-            </div>
-          </TabsContent>
-        </Tabs>
+              <div className="space-y-2">
+                <Label htmlFor="sstpc-password">{t("auth.password")}</Label>
+                <div className="relative">
+                  <Input
+                    id="sstpc-password"
+                    type={showPassword ? "text" : "password"}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder={isEdit ? t("auth.passwordKeepPlaceholder") : t("auth.passwordPlaceholder")}
+                    autoComplete="new-password"
+                    className="pr-9"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+                    tabIndex={-1}
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
 
-        {error && (
-          <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-3 flex items-start gap-2">
-            <AlertCircle className="h-4 w-4 text-destructive mt-0.5 flex-shrink-0" />
-            <pre className="text-sm text-destructive whitespace-pre-wrap flex-1">{error}</pre>
-          </div>
-        )}
+              <div className="space-y-2">
+                <Label htmlFor="sstpc-sslCa">{t("auth.caCertificate")}</Label>
+                <NamedListSelect
+                  id="sstpc-sslCa"
+                  value={sslCaCertificate}
+                  names={pki?.ca.map((c) => c.name) ?? []}
+                  onValueChange={setSslCaCertificate}
+                  disabled={loading}
+                />
+                <p className="text-xs text-muted-foreground">
+                  {t("auth.caHint")}
+                </p>
+              </div>
+            </TabsContent>
+
+            {/* ── Tab 3: Routing & Network ── */}
+            <TabsContent value="routing" className="space-y-4 pt-2">
+              <div className="space-y-2">
+                <Label htmlFor="sstpc-defaultRouteDistance">{t("routing.defaultRouteDistance")}</Label>
+                <Input
+                  id="sstpc-defaultRouteDistance"
+                  value={defaultRouteDistance}
+                  onChange={(e) => setDefaultRouteDistance(e.target.value)}
+                  placeholder="210"
+                  type="number"
+                  min={1}
+                  max={255}
+                />
+                <p className="text-xs text-muted-foreground">{t("routing.defaultRouteDistanceHint")}</p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="sstpc-noDefaultRoute"
+                  checked={noDefaultRoute}
+                  onCheckedChange={(v) => setNoDefaultRoute(!!v)}
+                />
+                <Label htmlFor="sstpc-noDefaultRoute" className="cursor-pointer">
+                  {t("routing.noDefaultRoute")}
+                </Label>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="sstpc-noPeerDns"
+                  checked={noPeerDns}
+                  onCheckedChange={(v) => setNoPeerDns(!!v)}
+                />
+                <Label htmlFor="sstpc-noPeerDns" className="cursor-pointer">
+                  {t("routing.noPeerDns")}
+                </Label>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="sstpc-mtu">MTU</Label>
+                <Input
+                  id="sstpc-mtu"
+                  value={mtu}
+                  onChange={(e) => setMtu(e.target.value)}
+                  placeholder="1452"
+                  type="number"
+                  min={68}
+                  max={1500}
+                />
+                <p className="text-xs text-muted-foreground">{t("routing.mtuHint")}</p>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="sstpc-vrf">VRF</Label>
+                <VrfSelect
+                  disabled={loading}
+                  id="sstpc-vrf"
+                  value={vrf}
+                  onValueChange={setVrf}
+                />
+              </div>
+            </TabsContent>
+          </Tabs>
+        </fieldset>
+
+        <FormErrorLine message={error} />
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
             {tc("cancel")}
           </Button>
           <Button onClick={handleSubmit} disabled={loading}>

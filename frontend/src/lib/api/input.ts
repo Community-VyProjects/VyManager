@@ -1,3 +1,4 @@
+import { throwIfFailed } from "@/lib/api-error";
 import { apiClient } from "./client";
 
 // ============================================================================
@@ -51,10 +52,7 @@ class InputService {
     });
   }
 
-  async refreshConfig(): Promise<VyOSResponse> {
-    return apiClient.post("/vyos/config/refresh");
-  }
-
+  /** Sends the ops in one commit. A refused commit throws its device error. */
   async batchConfigure(
     interfaceName: string,
     operations: InputBatchOperation[]
@@ -63,8 +61,7 @@ class InputService {
       interface: interfaceName,
       operations,
     });
-    await this.refreshConfig();
-    return result;
+    return throwIfFailed(result);
   }
 
   async createInterface(config: {
@@ -73,7 +70,7 @@ class InputService {
     redirect?: string;
     disabled?: boolean;
   }): Promise<VyOSResponse> {
-    const operations: InputBatchOperation[] = [];
+    const operations: InputBatchOperation[] = [{ op: "set_interface" }];
 
     if (config.description) operations.push({ op: "set_interface_description", value: config.description });
     if (config.redirect) operations.push({ op: "set_redirect", value: config.redirect });
@@ -102,6 +99,7 @@ class InputService {
     for (const field of stringFields) {
       if (field.key in updated) {
         const newVal = updated[field.key] as string | null | undefined;
+        if ((newVal || null) === (field.currentVal || null)) continue;
         if (newVal) {
           operations.push({ op: field.setOp, value: newVal });
         } else if (field.currentVal) {
@@ -119,6 +117,7 @@ class InputService {
       }
     }
 
+    if (operations.length === 0) return { success: true };
     return this.batchConfigure(name, operations);
   }
 

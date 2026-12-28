@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
@@ -224,10 +225,11 @@ export function ArchiveRestoreModal({
               )}
 
               {!filesLoading && filesError && files.length === 0 && (
-                <p className="text-xs text-muted-foreground px-1">
-                  {t(filesError)}
-                  {filesErrorDetail && <span className="block">{filesErrorDetail}</span>}
-                </p>
+                filesError === "archive.noFiles" ? (
+                  <p className="text-xs text-muted-foreground px-1">{t(filesError)}</p>
+                ) : (
+                  <FormErrorLine message={[t(filesError), filesErrorDetail].filter(Boolean).join("\n")} />
+                )
               )}
 
               {!filesLoading && files.length > 0 && (
@@ -310,7 +312,7 @@ export function ArchiveRestoreModal({
 
               {activeFilename && !diffLoading && diffError && (
                 <div className="flex flex-col items-center justify-center h-full text-center gap-2">
-                  <p className="text-sm text-destructive">{diffError === DIFF_LOAD_FAILED ? t("archive.diffFailed") : diffError}</p>
+                  <FormErrorLine message={diffError === DIFF_LOAD_FAILED ? t("archive.diffFailed") : diffError} />
                   <p className="text-xs text-muted-foreground">
                     {t("archive.diffUnavailableHint")}
                   </p>

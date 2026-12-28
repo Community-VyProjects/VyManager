@@ -51,6 +51,11 @@ class InputInterfaceBuilderMixin(BatchBuilder):
     # Interface Operations
     # ========================================================================
 
+    def set_interface(self, interface: str) -> "InputInterfaceBuilderMixin":
+        """Create the bare tag node (an interface with no other leaves commits)."""
+        path = self.mappers[self.interface_mapper_key].get_interface(interface)
+        return self.add_set(path)
+
     def set_interface_description(self, interface: str, description: str) -> "InputInterfaceBuilderMixin":
         path = self.mappers[self.interface_mapper_key].get_description(interface, description)
         return self.add_set(path)

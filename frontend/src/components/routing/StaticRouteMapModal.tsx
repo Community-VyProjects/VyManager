@@ -96,13 +96,13 @@ export function StaticRouteMapModal({ open, onOpenChange, onSuccess, current }: 
 
         <div className="space-y-4 py-4">
           <FormErrorLine message={namesError} />
-          <FormErrorLine message={error} />
           <div className="space-y-2">
             <Label htmlFor="static-route-map">{t("routeMap.label")}</Label>
             <NamedListSelect id="static-route-map" value={value} names={names} onValueChange={setValue} />
           </div>
         </div>
 
+        <FormErrorLine message={error} />
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
             {tc("cancel")}

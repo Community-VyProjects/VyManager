@@ -144,8 +144,7 @@ export function NhrpTunnelModal({
         </DialogHeader>
 
         <form noValidate onSubmit={handleSubmit} className="space-y-4">
-          <FormErrorLine message={error ?? interfacesError} />
-
+          <FormErrorLine message={interfacesError} />
           <div className="space-y-2">
             <Label htmlFor="tunnel-name">{t("shared.tunnel")}</Label>
             {/* The tunnel is the tag id, so an edit cannot rename it. */}
@@ -251,6 +250,7 @@ export function NhrpTunnelModal({
               ))}
           </div>
 
+          <FormErrorLine message={error} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={submitting}>
               {tc("cancel")}

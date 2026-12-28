@@ -1,3 +1,4 @@
+import { throwIfFailed } from "@/lib/api-error";
 import { apiClient } from "./client";
 
 // ============================================================================
@@ -53,10 +54,7 @@ class LoopbackService {
     });
   }
 
-  async refreshConfig(): Promise<VyOSResponse> {
-    return apiClient.post("/vyos/config/refresh");
-  }
-
+  /** Sends the ops in one commit. A refused commit throws its device error. */
   async batchConfigure(
     interfaceName: string,
     operations: LoopbackBatchOperation[]
@@ -65,8 +63,7 @@ class LoopbackService {
       interface: interfaceName,
       operations,
     });
-    await this.refreshConfig();
-    return result;
+    return throwIfFailed(result);
   }
 
   async createInterface(config: {
@@ -78,7 +75,7 @@ class LoopbackService {
     mirror_egress?: string;
     redirect?: string;
   }): Promise<VyOSResponse> {
-    const operations: LoopbackBatchOperation[] = [];
+    const operations: LoopbackBatchOperation[] = [{ op: "set_interface" }];
 
     if (config.description) operations.push({ op: "set_interface_description", value: config.description });
     if (config.addresses) {
@@ -120,6 +117,7 @@ class LoopbackService {
     for (const field of stringFields) {
       if (field.key in updated) {
         const newVal = updated[field.key] as string | null | undefined;
+        if ((newVal || null) === (field.currentVal || null)) continue;
         if (newVal) {
           operations.push({ op: field.setOp, value: newVal });
         } else if (field.currentVal) {
@@ -130,14 +128,16 @@ class LoopbackService {
 
     // Array: addresses
     if (updated.addresses !== undefined) {
-      for (const addr of current.addresses) {
+      const { addresses } = updated;
+      for (const addr of current.addresses.filter((a) => !addresses.includes(a))) {
         operations.push({ op: "delete_interface_address", value: addr });
       }
-      for (const addr of updated.addresses) {
+      for (const addr of addresses.filter((a) => !current.addresses.includes(a))) {
         operations.push({ op: "set_interface_address", value: addr });
       }
     }
 
+    if (operations.length === 0) return { success: true };
     return this.batchConfigure(name, operations);
   }
 

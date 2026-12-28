@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SectionCard, type ScreenBusy } from "@/components/ui/section-editor";
 import {
   Select,
   SelectContent,
@@ -43,7 +44,6 @@ import {
   type IsisTeForm,
 } from "@/lib/api/isis-save-ops";
 import { isisSrv6Supported, isisTeExportSupported } from "@/lib/isis-feature-flags";
-import { IsisSectionCard } from "./IsisSectionCard";
 import { useIsisSection } from "./useIsisSection";
 
 const SID_KINDS: IsisSidKind[] = ["index", "absolute"];
@@ -56,6 +56,8 @@ interface CardProps {
   canEdit: boolean;
   /** Blocks the save (IS-IS not configured yet); the page also passes canEdit false then. */
   setupProblem: IsisProblem | null;
+  /** The page's one busy state. */
+  screen: ScreenBusy;
   onSaved: () => Promise<void>;
 }
 
@@ -66,6 +68,7 @@ export function IsisSegmentRoutingCard({
   service,
   canEdit,
   setupProblem,
+  screen,
   onSaved,
 }: CardProps & { config: IsisConfig; capabilities: IsisCapabilities | null; interfaces: InterfaceName[] }) {
   const t = useTranslations("isis");
@@ -73,9 +76,9 @@ export function IsisSegmentRoutingCard({
   const sr = config.segment_routing;
   const srv6 = isisSrv6Supported(capabilities?.features);
   const opts = { srv6, msdTypes: srv6 ? capabilities?.srv6_node_msd_types ?? [] : [] };
-  const section = useIsisSection<IsisSegmentRoutingForm>(t("segmentRouting.saveFailed"));
+  const section = useIsisSection<IsisSegmentRoutingForm>(t("segmentRouting.saveFailed"), screen);
   const shown = section.form ?? isisSegmentRoutingForm(sr);
-  const off = !section.editing;
+  const off = !section.editing || section.saving;
 
   const setRow = (idx: number, patch: Partial<IsisSrPrefixForm>) =>
     section.update({ prefixes: shown.prefixes.map((row, i) => (i === idx ? { ...row, ...patch } : row)) });
@@ -98,12 +101,13 @@ export function IsisSegmentRoutingCard({
   );
 
   return (
-    <IsisSectionCard
+    <SectionCard
       title={t("advanced.segmentRouting")}
       className="col-span-2"
       canEdit={canEdit}
       editing={section.editing}
       saving={section.saving}
+      busy={section.busy}
       error={section.error}
       onEdit={() => section.start(isisSegmentRoutingForm(sr))}
       onCancel={section.cancel}
@@ -142,7 +146,7 @@ export function IsisSegmentRoutingCard({
           <div className="flex items-center justify-between">
             <p className="text-sm font-medium">{t("advanced.prefixSids")}</p>
             {section.editing && (
-              <Button size="sm" variant="outline" onClick={() => section.update({ prefixes: [...shown.prefixes, emptyIsisSrPrefix()] })}>
+              <Button size="sm" variant="outline" disabled={off} onClick={() => section.update({ prefixes: [...shown.prefixes, emptyIsisSrPrefix()] })}>
                 <Plus className="h-3.5 w-3.5 mr-1" />
                 {t("segmentRouting.addPrefix")}
               </Button>
@@ -223,6 +227,7 @@ export function IsisSegmentRoutingCard({
                             size="icon"
                             className="h-8 w-8 text-destructive hover:text-destructive"
                             aria-label={tc("delete")}
+                            disabled={off}
                             onClick={() => section.update({ prefixes: shown.prefixes.filter((_, i) => i !== idx) })}
                           >
                             <Trash2 className="h-4 w-4" />
@@ -289,7 +294,7 @@ export function IsisSegmentRoutingCard({
           </div>
         )}
       </div>
-    </IsisSectionCard>
+    </SectionCard>
   );
 }
 
@@ -299,21 +304,23 @@ export function IsisTrafficEngineeringCard({
   service,
   canEdit,
   setupProblem,
+  screen,
   onSaved,
 }: CardProps & { te: IsisTrafficEngineering; capabilities: IsisCapabilities | null }) {
   const t = useTranslations("isis");
   const tc = useTranslations("common");
   const teExport = isisTeExportSupported(capabilities?.features);
-  const section = useIsisSection<IsisTeForm>(t("trafficEngineering.saveFailed"));
+  const section = useIsisSection<IsisTeForm>(t("trafficEngineering.saveFailed"), screen);
   const shown = section.form ?? isisTeForm(te);
-  const off = !section.editing;
+  const off = !section.editing || section.saving;
 
   return (
-    <IsisSectionCard
+    <SectionCard
       title={t("advanced.trafficEngineering")}
       canEdit={canEdit}
       editing={section.editing}
       saving={section.saving}
+      busy={section.busy}
       error={section.error}
       onEdit={() => section.start(isisTeForm(te))}
       onCancel={section.cancel}
@@ -359,6 +366,6 @@ export function IsisTrafficEngineeringCard({
           </div>
         )}
       </div>
-    </IsisSectionCard>
+    </SectionCard>
   );
 }

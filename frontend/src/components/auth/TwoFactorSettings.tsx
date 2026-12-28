@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { QRCodeSVG } from "qrcode.react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -152,7 +153,7 @@ export function TwoFactorSettings() {
           {t("settings.status", { status: enabled ? t("settings.on") : t("settings.off") })}
         </p>
 
-        {error && <p className="text-sm text-destructive">{error}</p>}
+        <FormErrorLine message={error} />
 
         {totpURI && (
           <div className="space-y-3 rounded-lg border border-border/50 p-4">

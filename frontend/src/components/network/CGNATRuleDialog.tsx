@@ -86,8 +86,6 @@ export function CGNATRuleDialog({ open, onOpenChange, rule, config, onSuccess }:
         <form onSubmit={handleSave} noValidate className="flex flex-col flex-1 min-h-0 gap-4">
           <div className="flex-1 min-h-0 overflow-y-auto pr-4">
             <div className="space-y-4">
-              <FormErrorLine message={error} />
-
               <div className="space-y-2">
                 <Label>{t("fields.ruleNumber")}</Label>
                 <div className="flex items-center h-10 px-3 rounded-md border bg-muted/50 font-mono text-sm">
@@ -122,6 +120,7 @@ export function CGNATRuleDialog({ open, onOpenChange, rule, config, onSuccess }:
             </div>
           </div>
 
+          <FormErrorLine message={error} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
               {tc("cancel")}

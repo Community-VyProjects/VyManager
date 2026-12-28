@@ -45,9 +45,6 @@
     "passwordKeepPlaceholder": "Leave blank to keep existing password",
     "passwordPlaceholder": "VPN password",
     "caCertificate": "CA Certificate",
-    "selectCa": "Select CA certificate",
-    "noCaInPki": "No CA certificates in PKI",
-    "noCaAvailable": "No CA certificates available",
     "caHint": "CA certificate from PKI used to verify the server's SSL certificate"
   },
   "routing": {

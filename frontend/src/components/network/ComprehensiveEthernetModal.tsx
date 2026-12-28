@@ -180,8 +180,6 @@ export function ComprehensiveEthernetModal({
         </DialogHeader>
 
         <FormErrorLine message={loadError} />
-        <FormErrorLine message={error} />
-
         <Tabs value={tab} onValueChange={(v) => setTab(v as ProblemArea)}>
           <TabsList className="grid w-full grid-cols-5">
             <TabsTrigger value="basic">{t("modal.tabs.basic")}</TabsTrigger>
@@ -448,6 +446,7 @@ export function ComprehensiveEthernetModal({
           </TabsContent>
         </Tabs>
 
+        <FormErrorLine message={error} />
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
             {tc("cancel")}

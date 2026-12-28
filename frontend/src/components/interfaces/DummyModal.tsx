@@ -167,8 +167,6 @@ export function DummyModal({
           </DialogDescription>
         </DialogHeader>
 
-        <FormErrorLine message={error} />
-
         <Tabs value={tab} onValueChange={(v) => setTab(v as DummyTab)} className="mt-2">
           <TabsList className="grid w-full grid-cols-3">
             <TabsTrigger value="basic">{t("modal.tabs.basic")}</TabsTrigger>
@@ -351,6 +349,7 @@ export function DummyModal({
           </TabsContent>
         </Tabs>
 
+        <FormErrorLine message={error} />
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
             {tc("cancel")}

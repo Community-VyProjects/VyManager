@@ -328,7 +328,6 @@ function ConntrackRuleModal({
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
         <div className="space-y-4 py-2">
-          <FormErrorLine message={error} />
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
               <Label htmlFor="ct-rule-number" className="text-xs">{t("ruleId")}</Label>
@@ -423,6 +422,7 @@ function ConntrackRuleModal({
             </div>
           )}
         </div>
+        <FormErrorLine message={error} />
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>{tc("cancel")}</Button>
           <Button onClick={submit} disabled={saving}>{saving ? tc("saving") : tc("save")}</Button>

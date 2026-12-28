@@ -244,11 +244,7 @@ export function PppoeModal({
             </DialogDescription>
           </DialogHeader>
 
-          <div className="mt-4">
-            <FormErrorLine message={error} />
-          </div>
-
-          <Tabs value={tab} onValueChange={(v) => setTab(v as PppoeTab)} className="mt-2">
+          <Tabs value={tab} onValueChange={(v) => setTab(v as PppoeTab)} className="mt-4">
             <TabsList className="grid w-full grid-cols-7">
               <TabsTrigger value="basic">{t("tabs.basic")}</TabsTrigger>
               <TabsTrigger value="ppp">PPP</TabsTrigger>
@@ -630,6 +626,9 @@ export function PppoeModal({
             </TabsContent>
           </Tabs>
 
+          <div className="mt-4 empty:hidden">
+            <FormErrorLine message={error} />
+          </div>
           <DialogFooter className="mt-4">
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
               {tc("cancel")}

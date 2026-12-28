@@ -90,8 +90,6 @@ export function NhrpShortcutTargetModal({
         </DialogHeader>
 
         <form noValidate onSubmit={handleSubmit} className="space-y-4">
-          <FormErrorLine message={error} />
-
           <NhrpTextField
             id="sctarget-target"
             label={t("shared.target")}
@@ -109,6 +107,7 @@ export function NhrpShortcutTargetModal({
             onChange={(holdingTime) => update({ holdingTime })}
           />
 
+          <FormErrorLine message={error} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={submitting}>
               {tc("cancel")}

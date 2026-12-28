@@ -253,8 +253,6 @@ export function NAT66RuleDialog({
         <form noValidate onSubmit={handleSave} className="flex flex-col flex-1 min-h-0 gap-4">
           <div className="flex-1 min-h-0 overflow-y-auto pr-4">
             <fieldset disabled={saving} className="space-y-4">
-              <FormErrorLine message={error} />
-
               {/* Rule Number (Auto-calculated) */}
               <div className="space-y-2 bg-muted/30 border border-muted rounded-lg p-4">
                 <p className="text-sm font-medium">{t("ruleDialog.ruleNumberAuto")}</p>
@@ -404,6 +402,7 @@ export function NAT66RuleDialog({
             </fieldset>
           </div>
 
+          <FormErrorLine message={error} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
               {tc("cancel")}

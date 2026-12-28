@@ -473,8 +473,6 @@ export function DNSForwardingAuthDomainModal({
             </div>
           </div>
 
-          <FormErrorLine message={error} />
-
           <Tabs value={tab} onValueChange={setTab}>
             <TabsList className="w-full">
               {RECORD_TYPES.map((type) => (
@@ -505,6 +503,7 @@ export function DNSForwardingAuthDomainModal({
             ))}
           </Tabs>
 
+          <FormErrorLine message={error} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
               {tc("cancel")}

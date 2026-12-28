@@ -236,11 +236,7 @@ export function VirtualEthernetModal({
               <DialogDescription>{isEdit ? t("edit.description") : t("create.description")}</DialogDescription>
             </DialogHeader>
 
-            <div className="mt-4">
-              <FormErrorLine message={error} />
-            </div>
-
-            <Tabs value={tab} onValueChange={(v) => setTab(v as VirtualEthernetTab)} className="mt-2">
+            <Tabs value={tab} onValueChange={(v) => setTab(v as VirtualEthernetTab)} className="mt-4">
               <TabsList className={`grid w-full ${isEdit ? "grid-cols-3" : "grid-cols-2"}`}>
                 <TabsTrigger value="basic">{te("modal.tabs.basic")}</TabsTrigger>
                 <TabsTrigger value="dhcp">{te("modal.tabs.dhcp")}</TabsTrigger>
@@ -427,6 +423,9 @@ export function VirtualEthernetModal({
               )}
             </Tabs>
 
+            <div className="mt-4 empty:hidden">
+              <FormErrorLine message={error} />
+            </div>
             <DialogFooter className="mt-4">
               <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
                 {tc("cancel")}

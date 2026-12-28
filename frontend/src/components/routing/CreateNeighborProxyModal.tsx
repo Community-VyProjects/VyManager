@@ -118,8 +118,6 @@ export function CreateNeighborProxyModal({
         </DialogHeader>
 
         <div className="space-y-4 py-4">
-          <FormErrorLine message={error} />
-
           {!isEdit && (
             <Tabs
               value={draft.kind}
@@ -156,6 +154,7 @@ export function CreateNeighborProxyModal({
           </div>
         </div>
 
+        <FormErrorLine message={error} />
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
             {tc("cancel")}

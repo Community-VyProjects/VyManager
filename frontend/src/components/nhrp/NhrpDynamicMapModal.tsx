@@ -89,8 +89,6 @@ export function NhrpDynamicMapModal({
         </DialogHeader>
 
         <form noValidate onSubmit={handleSubmit} className="space-y-4">
-          <FormErrorLine message={error} />
-
           <NhrpTextField
             id="dynmap-network"
             label={t("shared.network")}
@@ -108,6 +106,7 @@ export function NhrpDynamicMapModal({
             onChange={(nbmaDomainName) => update({ nbmaDomainName })}
           />
 
+          <FormErrorLine message={error} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={submitting}>
               {tc("cancel")}

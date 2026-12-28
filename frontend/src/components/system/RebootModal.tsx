@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -10,7 +11,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { AlertCircle, Power } from "lucide-react";
 import { powerService } from "@/lib/api/power";
 import { scheduleRequest } from "@/lib/api/power-schedule";
-import { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 
 interface RebootModalProps {
   open: boolean;
@@ -45,7 +46,7 @@ export function RebootModal({ open, onOpenChange, onSuccess }: RebootModalProps)
       handleClose();
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("reboot.failed"));
+      setError(caughtMessage(err, t("reboot.failed")));
     } finally {
       setLoading(false);
     }
@@ -60,7 +61,7 @@ export function RebootModal({ open, onOpenChange, onSuccess }: RebootModalProps)
   };
 
   return (
-    <Dialog open={open} onOpenChange={handleClose}>
+    <Dialog open={open} onOpenChange={(next) => { if (!next && !loading) handleClose(); }}>
       <DialogContent className="sm:max-w-[500px]">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -73,20 +74,10 @@ export function RebootModal({ open, onOpenChange, onSuccess }: RebootModalProps)
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-6">
-          {/* Error Display */}
-          {error && (
-            <div className="rounded-lg border border-destructive/20 bg-destructive/10 p-3">
-              <div className="flex items-start gap-2">
-                <AlertCircle className="h-5 w-5 text-destructive flex-shrink-0 mt-0.5" />
-                <p className="text-sm text-destructive">{error}</p>
-              </div>
-            </div>
-          )}
-
           {/* Reboot Options */}
           <div className="space-y-4">
             <Label>{t("reboot.options")}</Label>
-            <RadioGroup value={action} onValueChange={(value) => setAction(value as "now" | "at" | "in")}>
+            <RadioGroup value={action} disabled={loading} onValueChange={(value) => setAction(value as "now" | "at" | "in")}>
               <div className="flex items-center space-x-2">
                 <RadioGroupItem value="now" id="now" />
                 <Label htmlFor="now" className="font-normal cursor-pointer">
@@ -108,6 +99,7 @@ export function RebootModal({ open, onOpenChange, onSuccess }: RebootModalProps)
                   </Label>
                   <Input
                     id="time"
+                    disabled={loading}
                     value={timeValue}
                     onChange={(e) => setTimeValue(e.target.value)}
                     placeholder="19:30"
@@ -133,6 +125,7 @@ export function RebootModal({ open, onOpenChange, onSuccess }: RebootModalProps)
                   </Label>
                   <Input
                     id="minutes"
+                    disabled={loading}
                     type="number"
                     min="1"
                     value={minutesValue}
@@ -159,6 +152,8 @@ export function RebootModal({ open, onOpenChange, onSuccess }: RebootModalProps)
               </div>
             </div>
           </div>
+
+          <FormErrorLine message={error} />
 
           {/* Actions */}
           <div className="flex gap-3 justify-end">

@@ -121,8 +121,6 @@ export function ArpEntryModal({
         </DialogHeader>
 
         <div className="space-y-4 py-4">
-          <FormErrorLine message={error} />
-
           <div className="space-y-2">
             <Label htmlFor="interface">{t("shared.interface")}</Label>
             {lockedInterface.disabled ? (
@@ -170,6 +168,7 @@ export function ArpEntryModal({
           </div>
         </div>
 
+        <FormErrorLine message={error} />
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
             {tc("cancel")}

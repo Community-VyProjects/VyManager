@@ -83,8 +83,6 @@ export function UserModal({ open, onOpenChange, user, existingNames, onSuccess }
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4 py-2">
-          <FormErrorLine message={error} />
-
           <div className="space-y-2">
             <Label htmlFor="user-username">{tc("username")}</Label>
             <Input
@@ -147,6 +145,7 @@ export function UserModal({ open, onOpenChange, user, existingNames, onSuccess }
             </div>
           )}
 
+          <FormErrorLine message={error} />
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
               {tc("cancel")}

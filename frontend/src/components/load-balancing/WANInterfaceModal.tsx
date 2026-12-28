@@ -6,6 +6,8 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter,
   DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { caughtMessage } from "@/lib/api-error";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { InterfaceSelect } from "@/components/ui/interface-select";
@@ -14,7 +16,7 @@ import { Separator } from "@/components/ui/separator";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import { AlertCircle, Loader2, Plus, Trash2 } from "lucide-react";
+import { Loader2, Plus, Trash2 } from "lucide-react";
 import { lbService, WANInterfaceHealth, WANHealthTest } from "@/lib/api/load-balancing";
 
 // ============================================================================
@@ -138,14 +140,14 @@ export function WANInterfaceModal({ open, onOpenChange, iface, onSuccess }: Prop
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(next) => { if (next || !loading) onOpenChange(next); }}>
       <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{isEdit ? t("interfaceModal.editTitle") : t("interfaceModal.addTitle")}</DialogTitle>
@@ -154,111 +156,109 @@ export function WANInterfaceModal({ open, onOpenChange, iface, onSuccess }: Prop
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 py-2">
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <Label>{t("interface")} <span className="text-destructive">*</span></Label>
-              <InterfaceSelect
-                value={form.interface}
-                onValueChange={(v) => set("interface", v)}
-                disabled={isEdit}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label>{t("nexthopGateway")} <span className="text-destructive">*</span></Label>
-              <Input
-                value={form.nexthop}
-                onChange={(e) => set("nexthop", e.target.value)}
-                placeholder="203.0.113.1"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <Label>{t("interfaceModal.failureCount")}</Label>
-              <Input
-                value={form.failure_count}
-                onChange={(e) => set("failure_count", e.target.value)}
-                placeholder="5"
-                type="number"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label>{t("interfaceModal.successCount")}</Label>
-              <Input
-                value={form.success_count}
-                onChange={(e) => set("success_count", e.target.value)}
-                placeholder="5"
-                type="number"
-              />
-            </div>
-          </div>
-
-          <Separator />
-
-          {/* Tests */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <Label className="text-sm font-semibold">{t("healthTests")}</Label>
-              <Button type="button" variant="outline" size="sm" onClick={addTest}>
-                <Plus className="h-3.5 w-3.5 mr-1" /> {t("interfaceModal.addTest")}
-              </Button>
-            </div>
-
-            {form.tests.map((test, idx) => (
-              <div key={idx} className="rounded-lg border border-border bg-muted/30 p-3 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-medium text-muted-foreground">{t("interfaceModal.testN", { id: test.test_id })}</span>
-                  {form.tests.length > 1 && (
-                    <Button
-                      type="button" variant="ghost" size="sm"
-                      className="h-6 w-6 p-0 text-destructive hover:text-destructive"
-                      onClick={() => removeTest(idx)}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="space-y-1">
-                    <Label className="text-xs">{t("interfaceModal.type")}</Label>
-                    <Select
-                      value={test.type}
-                      onValueChange={(v) => setTest(idx, "type", v)}
-                    >
-                      <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="ping">{t("interfaceModal.testPing")}</SelectItem>
-                        <SelectItem value="ttl">TTL</SelectItem>
-                        <SelectItem value="user-defined">{t("interfaceModal.userDefined")}</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs">
-                      {test.type === "user-defined" ? t("interfaceModal.script") : t("interfaceModal.target")}
-                    </Label>
-                    <Input
-                      className="h-8 text-sm"
-                      value={test.target}
-                      onChange={(e) => setTest(idx, "target", e.target.value)}
-                      placeholder={test.type === "user-defined" ? "/etc/check.sh" : "8.8.8.8"}
-                    />
-                  </div>
-                </div>
+        <fieldset disabled={loading} className="min-w-0">
+          <div className="space-y-4 py-2">
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <Label>{t("interface")} <span className="text-destructive">*</span></Label>
+                <InterfaceSelect
+                  value={form.interface}
+                  onValueChange={(v) => set("interface", v)}
+                  disabled={isEdit || loading}
+                />
               </div>
-            ))}
-          </div>
-        </div>
+              <div className="space-y-1.5">
+                <Label>{t("nexthopGateway")} <span className="text-destructive">*</span></Label>
+                <Input
+                  value={form.nexthop}
+                  onChange={(e) => set("nexthop", e.target.value)}
+                  placeholder="203.0.113.1"
+                />
+              </div>
+            </div>
 
-        {error && (
-          <div className="flex gap-2 rounded-md bg-destructive/10 border border-destructive/20 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-            <pre className="whitespace-pre-wrap font-sans">{error}</pre>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <Label>{t("interfaceModal.failureCount")}</Label>
+                <Input
+                  value={form.failure_count}
+                  onChange={(e) => set("failure_count", e.target.value)}
+                  placeholder="5"
+                  type="number"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>{t("interfaceModal.successCount")}</Label>
+                <Input
+                  value={form.success_count}
+                  onChange={(e) => set("success_count", e.target.value)}
+                  placeholder="5"
+                  type="number"
+                />
+              </div>
+            </div>
+
+            <Separator />
+
+            {/* Tests */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <Label className="text-sm font-semibold">{t("healthTests")}</Label>
+                <Button type="button" variant="outline" size="sm" onClick={addTest}>
+                  <Plus className="h-3.5 w-3.5 mr-1" /> {t("interfaceModal.addTest")}
+                </Button>
+              </div>
+
+              {form.tests.map((test, idx) => (
+                <div key={idx} className="rounded-lg border border-border bg-muted/30 p-3 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-muted-foreground">{t("interfaceModal.testN", { id: test.test_id })}</span>
+                    {form.tests.length > 1 && (
+                      <Button
+                        type="button" variant="ghost" size="sm"
+                        className="h-6 w-6 p-0 text-destructive hover:text-destructive"
+                        onClick={() => removeTest(idx)}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <Label className="text-xs">{t("interfaceModal.type")}</Label>
+                      <Select
+                        disabled={loading}
+                        value={test.type}
+                        onValueChange={(v) => setTest(idx, "type", v)}
+                      >
+                        <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="ping">{t("interfaceModal.testPing")}</SelectItem>
+                          <SelectItem value="ttl">TTL</SelectItem>
+                          <SelectItem value="user-defined">{t("interfaceModal.userDefined")}</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-xs">
+                        {test.type === "user-defined" ? t("interfaceModal.script") : t("interfaceModal.target")}
+                      </Label>
+                      <Input
+                        className="h-8 text-sm"
+                        value={test.target}
+                        onChange={(e) => setTest(idx, "target", e.target.value)}
+                        placeholder={test.type === "user-defined" ? "/etc/check.sh" : "8.8.8.8"}
+                      />
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
-        )}
+        </fieldset>
+
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>

@@ -89,8 +89,6 @@ export function DHCPv6ServerGlobalModal({ open, onOpenChange, config, capabiliti
         </DialogHeader>
 
         <form noValidate onSubmit={handleSubmit} className="space-y-4">
-          <FormErrorLine message={error} />
-
           <NumberField
             mono
             id="dhcpv6-global-preference"
@@ -146,6 +144,7 @@ export function DHCPv6ServerGlobalModal({ open, onOpenChange, config, capabiliti
             </div>
           )}
 
+          <FormErrorLine message={error} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
               {tc("cancel")}

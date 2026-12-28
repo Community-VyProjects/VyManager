@@ -143,6 +143,8 @@ export function ProtocolRouteMapModal({
           </DialogTitle>
         </DialogHeader>
 
+        <FormErrorLine message={listError} />
+
         <div className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="rm-family">{t("settings.family")}</Label>
@@ -180,7 +182,6 @@ export function ProtocolRouteMapModal({
               onValueChange={setRouteMap}
               disabled={saving}
             />
-            {listError && <p className="text-xs text-destructive">{listError}</p>}
           </div>
         </div>
 

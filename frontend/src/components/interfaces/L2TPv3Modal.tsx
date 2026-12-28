@@ -229,11 +229,7 @@ export function L2TPv3Modal({
             </DialogDescription>
           </DialogHeader>
 
-          <div className="mt-4">
-            <FormErrorLine message={error} />
-          </div>
-
-          <Tabs value={tab} onValueChange={(v) => setTab(v as L2TPv3Tab)} className="mt-2">
+          <Tabs value={tab} onValueChange={(v) => setTab(v as L2TPv3Tab)} className="mt-4">
             <TabsList className="grid w-full grid-cols-5">
               <TabsTrigger value="general">{t("modal.tabs.general")}</TabsTrigger>
               <TabsTrigger value="addresses">{t("modal.tabs.addresses")}</TabsTrigger>
@@ -521,6 +517,9 @@ export function L2TPv3Modal({
             </TabsContent>
           </Tabs>
 
+          <div className="mt-4 empty:hidden">
+            <FormErrorLine message={error} />
+          </div>
           <DialogFooter className="mt-4">
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
               {tc("cancel")}

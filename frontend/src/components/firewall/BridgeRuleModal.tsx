@@ -530,8 +530,6 @@ export function BridgeRuleModal({
         <form noValidate onSubmit={handleSubmit}>
           <fieldset disabled={saving} className="min-w-0 space-y-4">
             <FormErrorLine message={listsError} />
-            <FormErrorLine message={error} />
-
             <Tabs value={tab} onValueChange={(value) => setTab(value as Tab)} className="w-full">
               <TabsList className="w-full">
                 <TabsTrigger value="basic" className="flex-1">{t("ruleModal.tabs.basic")}</TabsTrigger>
@@ -807,6 +805,7 @@ export function BridgeRuleModal({
               )}
             </Tabs>
 
+            <FormErrorLine message={error} />
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>
                 {tc("cancel")}

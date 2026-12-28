@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -129,7 +130,7 @@ export function SuricataSetup({
             {t("addPrefix")}
           </Button>
         </div>
-        {prefixError ? <p className="text-sm text-destructive">{prefixError}</p> : null}
+        <FormErrorLine message={prefixError} />
       </section>
 
       <section className="space-y-3" id="variables">

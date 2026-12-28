@@ -76,6 +76,10 @@ class LoopbackInterfaceBuilderMixin(BatchBuilder):
         path = self._mapper().get_address(interface, address)
         return self.add_delete(path)
 
+    def set_interface(self, interface: str) -> "LoopbackInterfaceBuilderMixin":
+        """Create the bare tag node (an interface with no other leaves commits)."""
+        return self.add_set(self._mapper().get_interface(interface))
+
     def delete_interface(self, interface: str) -> "LoopbackInterfaceBuilderMixin":
         path = self._mapper().get_interface(interface)
         return self.add_delete(path)

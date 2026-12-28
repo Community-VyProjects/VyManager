@@ -16,7 +16,7 @@ import { InterfaceSelect } from "@/components/ui/interface-select";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { AlertCircle, Check, CheckCircle2, Loader2, XCircle } from "lucide-react";
+import { Check, CheckCircle2, Loader2, XCircle } from "lucide-react";
 import {
   containerService,
   type ContainerInstance,
@@ -684,9 +684,9 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
         )}
 
         {!isLastStep && err && (
-          <p className="mt-3 text-xs text-destructive flex items-center gap-1">
-            <AlertCircle className="h-3 w-3 shrink-0" />{err}
-          </p>
+          <div className="mt-3">
+            <FormErrorLine message={err} />
+          </div>
         )}
 
         </div>{/* end scrollable area */}

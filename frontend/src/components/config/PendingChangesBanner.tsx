@@ -11,6 +11,7 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -335,7 +336,7 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
           {(error || failed) && (
             <div className="shrink-0 max-h-[35vh] overflow-y-auto space-y-4">
               {error && (
-                <p role="alert" className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
+                <FormErrorLine message={error} />
               )}
               {failed && conflicts.length === 0 && (
                 <div role="alert" className="rounded border border-destructive/40 bg-destructive/10 p-3 space-y-2">

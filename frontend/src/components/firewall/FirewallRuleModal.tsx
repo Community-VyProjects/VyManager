@@ -80,8 +80,8 @@ export function FirewallRuleModal({
         <form noValidate onSubmit={handleSubmit}>
           <fieldset disabled={saving} className="min-w-0 space-y-4">
             <FormErrorLine message={editor.listsError} />
-            <FormErrorLine message={editor.error} />
             <FirewallRuleForm {...editor.form} disabled={saving || readOnly} />
+            <FormErrorLine message={editor.error} />
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>
                 {readOnly ? tc("close") : tc("cancel")}

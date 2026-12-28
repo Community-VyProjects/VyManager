@@ -4,12 +4,13 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { RefreshCw, ShieldAlert } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { PageConfirmDialog } from "@/components/ui/page-confirm-dialog";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { thrownMessage } from "@/lib/api-error";
+import { answeredMessage, answeredRun, caughtMessage } from "@/lib/api-error";
 import { suricataService, type SuricataCapabilities } from "@/lib/api/suricata";
 import { showService, type InterfaceName } from "@/lib/api/show";
 import {
@@ -51,7 +52,7 @@ export function SuricataContent() {
       suricataService.getConfig(refresh),
       showService.getAllInterfaces().then(
         (result) => ({ interfaces: result.interfaces, error: null }),
-        (err: unknown) => ({ interfaces: [] as InterfaceName[], error: thrownMessage(err, t("interfacesLoadFailed")) }),
+        (err: unknown) => ({ interfaces: [] as InterfaceName[], error: answeredMessage(err, t("interfacesLoadFailed")) }),
       ),
     ]);
     setCapabilities(caps);
@@ -68,7 +69,7 @@ export function SuricataContent() {
     try {
       await fetchAll(refresh);
     } catch (err) {
-      setError(thrownMessage(err, t("loadFailed")));
+      setError(answeredMessage(err, t("loadFailed")));
     } finally {
       setLoading(false);
     }
@@ -104,7 +105,7 @@ export function SuricataContent() {
       await suricataService.save(base, next);
       await load(true);
     } catch (err) {
-      setError(thrownMessage(err, tc("saveFailed")));
+      setError(caughtMessage(err, tc("saveFailed")));
     } finally {
       setSaving(false);
     }
@@ -117,7 +118,7 @@ export function SuricataContent() {
   if (error && !original) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-4">
-        <p className="text-destructive">{error}</p>
+        <FormErrorLine message={error} />
         <Button variant="outline" onClick={() => void load(true)}>{tc("retry")}</Button>
       </div>
     );
@@ -183,11 +184,10 @@ export function SuricataContent() {
             </Button>
           </div>
         </div>
-        {dirty && saveBlocked.length > 0 ? (
-          <p className="mt-3 text-sm text-destructive">{issueText(saveBlocked[0])}</p>
-        ) : null}
-        {error ? <p className="mt-3 text-sm text-destructive whitespace-pre-wrap">{error}</p> : null}
-        {interfacesError ? <p className="mt-3 text-sm text-destructive whitespace-pre-wrap">{interfacesError}</p> : null}
+        <div className="mt-3 space-y-2 empty:hidden">
+          <FormErrorLine message={error} />
+          <FormErrorLine message={interfacesError} />
+        </div>
       </div>
 
       <div className="flex-1 space-y-6 overflow-auto p-6">
@@ -239,7 +239,7 @@ export function SuricataContent() {
           confirmLabel: t("remove"),
           failedMessage: t("removeFailed"),
           destructive: true,
-          run: () => suricataService.remove(),
+          run: answeredRun(() => suricataService.remove(), t("removeFailed")),
           onSuccess: () => void load(true),
         }}
       />
@@ -251,7 +251,7 @@ export function SuricataContent() {
           description: t("discardUnsavedDescription"),
           confirmLabel: tc("refresh"),
           failedMessage: t("loadFailed"),
-          run: () => fetchAll(true),
+          run: answeredRun(() => fetchAll(true), t("loadFailed")),
         }}
       />
     </div>

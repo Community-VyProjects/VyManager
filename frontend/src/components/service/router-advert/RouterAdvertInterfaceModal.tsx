@@ -436,8 +436,6 @@ export function RouterAdvertInterfaceModal({
         </DialogHeader>
 
         <form onSubmit={handleSubmit} noValidate className="space-y-4">
-          <FormErrorLine message={error} />
-
           <fieldset disabled={loading} className="min-w-0">
             <Tabs value={tab} onValueChange={(v) => setTab(v as RouterAdvertTab)}>
               <TabsList className="w-full">
@@ -760,6 +758,7 @@ export function RouterAdvertInterfaceModal({
             </Tabs>
           </fieldset>
 
+          <FormErrorLine message={error} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
               {tc("cancel")}

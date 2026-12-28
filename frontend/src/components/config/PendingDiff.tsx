@@ -1,5 +1,6 @@
 "use client";
 
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Fragment } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Loader2 } from "lucide-react";
@@ -77,7 +78,7 @@ function Line({ line, diff }: { line: PendingDiffLine; diff: PendingDiff }) {
 export function PendingDiffView({ diff, loading, error }: { diff: PendingDiff | null; loading: boolean; error: string | null }) {
   const t = useTranslations("configChanges.pending");
   if (error) {
-    return <p role="alert" className="text-sm text-destructive whitespace-pre-wrap">{error}</p>;
+    return <FormErrorLine message={error} />;
   }
   if (!diff) {
     return loading ? (

@@ -117,8 +117,6 @@ export function DNSForwardingSettingsModal({ open, onOpenChange, config, capabil
         </DialogHeader>
 
         <form noValidate onSubmit={handleSubmit} className="space-y-4">
-          <FormErrorLine message={error} />
-
           <Tabs value={tab} onValueChange={setTab}>
             <TabsList className="w-full">
               <TabsTrigger value="listener" className="flex-1">{t("settings.tabListener")}</TabsTrigger>
@@ -262,6 +260,7 @@ export function DNSForwardingSettingsModal({ open, onOpenChange, config, capabil
             </TabsContent>
           </Tabs>
 
+          <FormErrorLine message={error} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
               {tc("cancel")}
