@@ -19,7 +19,6 @@
     "emerg": "Emergency",
     "alert": "Alert",
     "crit": "Critical",
-    "err": "Error",
     "warn": "Warning",
     "notice": "Notice",
     "info": "Info",

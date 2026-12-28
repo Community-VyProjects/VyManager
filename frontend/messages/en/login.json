@@ -1,7 +1,6 @@
 {
   "subtitle": "Professional VyOS Management",
   "email": "Email",
-  "password": "Password",
   "signIn": "Sign in",
   "signingIn": "Signing in...",
   "connectingTo": "Connecting to <strong>{host}</strong>",

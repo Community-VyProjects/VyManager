@@ -383,7 +383,7 @@ function MonitoringScreen({ hasWrite }: { hasWrite: boolean }) {
                     {/* Filter bar */}
                     <div className="flex-1 min-w-[200px] space-y-1.5">
                       <Label className="text-xs text-muted-foreground">
-                        {t("page.filterExpression")}
+                        {t("filter.filterExpression")}
                         <span className="ml-1 text-muted-foreground/60 font-normal">
                           {t("page.filterHint")}
                         </span>
@@ -415,7 +415,7 @@ function MonitoringScreen({ hasWrite }: { hasWrite: boolean }) {
                             onClick={() => setFilterBuilderOpen(true)}
                           >
                             <SlidersHorizontal className="h-3.5 w-3.5" />
-                            {t("page.buildFilter")}
+                            {t("filter.title")}
                           </Button>
                         )}
                       </div>

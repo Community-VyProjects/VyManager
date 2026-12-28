@@ -15,7 +15,6 @@
       "urlFiltering": "URL Filtering"
     },
     "proxySettings": "Proxy Settings",
-    "withDefault": "{value} (default)",
     "diskCacheSize": "Disk Cache Size",
     "memCacheSize": "Memory Cache Size",
     "maxObjectSize": "Max Object Size",

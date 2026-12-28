@@ -305,7 +305,7 @@ export function VxlanModal({
 
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="vxlan-sourceAddress">{t("modal.basic.sourceAddress")}</Label>
+                <Label htmlFor="vxlan-sourceAddress">{tc("sourceAddress")}</Label>
                 <Input
                   id="vxlan-sourceAddress"
                   value={form.source_address}
@@ -314,7 +314,7 @@ export function VxlanModal({
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="vxlan-sourceInterface">{t("modal.basic.sourceInterface")}</Label>
+                <Label htmlFor="vxlan-sourceInterface">{tc("sourceInterface")}</Label>
                 <InterfaceSelect
                   id="vxlan-sourceInterface"
                   value={form.source_interface}
@@ -352,7 +352,7 @@ export function VxlanModal({
                 form.port,
                 (port) => update({ port }),
                 PORT_RANGE,
-                defaultPort ? t("modal.defaultPlaceholder", { value: defaultPort }) : undefined,
+                defaultPort ? tc("defaultPlaceholder", { value: defaultPort }) : undefined,
               )}
             </div>
 

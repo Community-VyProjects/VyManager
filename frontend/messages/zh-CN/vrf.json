@@ -94,7 +94,6 @@
     "nextHopCount": "{count, plural, one {# 个下一跳} other {# 个下一跳}}",
     "interfaceCount": "{count, plural, one {# 个接口} other {# 个接口}}",
     "typeBlackhole": "黑洞",
-    "typeReject": "拒绝",
     "typeEmpty": "空",
     "searchPlaceholder": "搜索路由...",
     "noMatch": "没有匹配搜索的路由",

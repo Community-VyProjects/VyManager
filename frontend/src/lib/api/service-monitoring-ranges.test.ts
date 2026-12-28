@@ -44,7 +44,7 @@ describe("service monitoring ranges", () => {
       const src = modal(name);
       assert.ok(src.includes('from "@/lib/validators/number-range"'), name);
       assert.ok(src.includes("firstRangeProblem("), name);
-      assert.ok(src.includes('"common.fieldRange"'), name);
+      assert.ok(src.includes('"rangeError"'), name);
       for (const needle of needles) assert.ok(src.includes(needle), `${name} ${needle}`);
       // The fields hold text, and the save sends the number of the text the check read.
       assert.doesNotMatch(src, /type="number"|parseInt|Number\(|\bmin=|\bmax=/, name);

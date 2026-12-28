@@ -36,7 +36,6 @@
   "nameGroupToPreview": "Name the group to see the variable.",
   "done": "Done",
   "notPrefix": "not ",
-  "remove": "Remove",
   "removeInline": "remove",
   "groupStillUsed": "{name} is still used by {groups}. Edit those groups first.",
   "prefixMustBeNetwork": "Use an address or a network prefix. A prefix must be the network address.",

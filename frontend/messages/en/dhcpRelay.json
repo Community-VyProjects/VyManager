@@ -3,7 +3,6 @@
     "loadFailed": "Failed to load DHCP relay configuration",
     "statusFailed": "Failed to update service status",
     "deleteFailed": "Failed to delete the DHCP relay service",
-    "unconfigured": "Unconfigured",
     "active": "Active",
     "title": "DHCP Relay",
     "subtitle": "Forward DHCP requests from clients to a centralized DHCP server",
@@ -53,7 +52,6 @@
     "createDescription": "Set up the DHCP relay agent to forward client requests to a centralized server.",
     "disableService": "Disable DHCP Relay service",
     "examplePlaceholder": "e.g. {example}",
-    "defaultValue": "{value} (default)",
     "saveConfiguration": "Save Configuration",
     "selectInterface": "Select interface to add"
   }

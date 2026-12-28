@@ -42,6 +42,7 @@ function transceiverSeverity(port: TransceiverPortData): "ok" | "warning" | "cri
 
 function SeverityBadge({ port }: { port: TransceiverPortData }) {
   const t = useTranslations("dashboard");
+  const tc = useTranslations("common");
   const severity = transceiverSeverity(port);
 
   if (severity === "critical") {
@@ -65,7 +66,7 @@ function SeverityBadge({ port }: { port: TransceiverPortData }) {
   if (severity === "error") {
     return (
       <Badge variant="outline" className="shrink-0">
-        {t("severity.error")}
+        {tc("error")}
       </Badge>
     );
   }

@@ -70,7 +70,7 @@ import { BgpInterfacesCard, BgpListenCard, BgpSrv6Card } from "./BgpOverviewCard
 import { BgpDistancePrefixRows, TextLeaf } from "./BgpLeaves";
 import { BgpRowLeaf } from "./BgpRowLeaf";
 import { useBgpSection } from "./useBgpSection";
-import { bgpProblemText, type BgpProblem } from "./bgp-problem-text";
+import { bgpLabel, bgpProblemText, type BgpProblem } from "./bgp-problem-text";
 import {
   BGP_BESTPATH_FLAGS,
   BGP_PARAMETER_FLAGS,
@@ -135,7 +135,7 @@ const DISTANCE_FIELDS = [
 
 const BMP_FIELDS = [
   ["address", "content.address", null],
-  ["port", "neighborModal.port", "port"],
+  ["port", "port", "port"],
   ["min_retry", "content.bmp.minRetry", "bmp_min_retry"],
   ["max_retry", "content.bmp.maxRetry", "bmp_max_retry"],
 ] as const satisfies readonly (readonly [keyof BgpBmpTargetForm, string, BgpRangeKey | null])[];
@@ -363,7 +363,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
     done?: () => void,
   ) => {
     if (problem) {
-      section.setError(bgpProblemText(t, problem));
+      section.setError(bgpProblemText(t, tc, problem));
       return;
     }
     section.setSaving?.(true);
@@ -639,7 +639,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
       disabled={paramsSaving}
       range={bgpRange(ranges, rangeKey)}
       placeholder={fallback}
-      unset={fallback ? t("content.defaultValue", { value: fallback }) : undefined}
+      unset={fallback ? tc("defaultPlaceholder", { value: fallback }) : undefined}
       onChange={onChange}
     />
   );
@@ -784,7 +784,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                 <Badge variant="secondary">{tc("readOnly")}</Badge>
               )}
               {hasWritePermission && config?.configured && deleteProblem && (
-                <p className="text-xs text-muted-foreground">{bgpProblemText(t, deleteProblem)}</p>
+                <p className="text-xs text-muted-foreground">{bgpProblemText(t, tc, deleteProblem)}</p>
               )}
               {hasWritePermission && config?.configured && (
                 <Button
@@ -909,7 +909,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                 <Card>
                   <CardContent className="p-6">
                     <div className="grid grid-cols-2 gap-6">
-                      {overviewNumber("bgp-overview-system-as", t("content.overview.systemAs"), "systemAs", "asn", t("content.overview.notConfigured"))}
+                      {overviewNumber("bgp-overview-system-as", t("content.overview.systemAs"), "systemAs", "asn", tc("notConfigured"))}
                       <TextLeaf
                         id="bgp-overview-router-id"
                         label={t("content.overview.routerId")}
@@ -922,11 +922,11 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                       />
                       {overviewNumber(
                         "bgp-overview-keepalive", t("content.overview.keepalive"), "keepalive", "timers_keepalive",
-                        t("content.defaultValue", { value: "60" }), "60",
+                        tc("defaultPlaceholder", { value: "60" }), "60",
                       )}
                       {overviewNumber(
                         "bgp-overview-holdtime", t("content.overview.holdTime"), "holdtime", "timers_holdtime",
-                        t("content.defaultValue", { value: "180" }), "180",
+                        tc("defaultPlaceholder", { value: "180" }), "180",
                       )}
                     </div>
                   </CardContent>
@@ -1178,7 +1178,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                                           failedMessage: t("content.saveFailed"),
                                           destructive: true,
                                           // A listen range names it: the router refuses the delete.
-                                          blocked: listenProblem ? bgpProblemText(t, listenProblem) : null,
+                                          blocked: listenProblem ? bgpProblemText(t, tc, listenProblem) : null,
                                           commit: () => service.deletePeerGroup(pg.name),
                                         })
                                       }
@@ -2148,7 +2148,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                         <NumberField
                           key={key}
                           id={`bgp-bmp-new-${key}`}
-                          label={t(label)}
+                          label={bgpLabel(t, tc, label)}
                           value={bmpNew[key]}
                           onChange={(value) => setBmpNew({ ...bmpNew, [key]: value })}
                           range={bgpRange(ranges, rangeKey)}
@@ -2211,7 +2211,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                             <NumberField
                               key={key}
                               id={`bgp-bmp-${target.name}-${key}`}
-                              label={t(label)}
+                              label={bgpLabel(t, tc, label)}
                               value={form[key]}
                               onChange={(value) => editBmpTarget(target.name, key, value)}
                               range={bgpRange(ranges, rangeKey)}

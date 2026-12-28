@@ -235,7 +235,7 @@ export function PseudoEthernetModal({
                 <TabsTrigger value="ip">{te("modal.tabs.ip")}</TabsTrigger>
                 <TabsTrigger value="dhcp">{te("modal.tabs.dhcp")}</TabsTrigger>
                 <TabsTrigger value="advanced">{te("modal.tabs.advanced")}</TabsTrigger>
-                {isEdit && <TabsTrigger value="vlans">{ti("table.vlans")}</TabsTrigger>}
+                {isEdit && <TabsTrigger value="vlans">{tc("shown.vlans")}</TabsTrigger>}
               </TabsList>
 
               <TabsContent value="basic" className="mt-4 space-y-4">
@@ -281,7 +281,7 @@ export function PseudoEthernetModal({
                       id="peth-mode"
                       value={form.mode}
                       names={capabilities?.values.mode || []}
-                      noneLabel={defaultMode ? t("form.modeDefault", { value: defaultMode }) : tc("default")}
+                      noneLabel={defaultMode ? tc("defaultPlaceholder", { value: defaultMode }) : tc("default")}
                       onValueChange={(mode) => update({ mode })}
                       disabled={loading}
                     />

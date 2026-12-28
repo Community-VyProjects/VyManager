@@ -172,7 +172,7 @@ export function L2TPv3Modal({
   /** The device default when it is known, else the range. */
   const defaultText = (leaf: "mtu" | "destination_port" | "source_port", range: NumberRange) => {
     const value = l2tpv3Default(capabilities, leaf);
-    return value ? t("modal.defaultPlaceholder", { value }) : rangeText(range);
+    return value ? tc("defaultPlaceholder", { value }) : rangeText(range);
   };
 
   const numberField = (
@@ -274,7 +274,7 @@ export function L2TPv3Modal({
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="l2tpv3-sourceAddress">{t("modal.general.sourceAddress")} <span className="text-destructive">*</span></Label>
+                  <Label htmlFor="l2tpv3-sourceAddress">{tc("sourceAddress")} <span className="text-destructive">*</span></Label>
                   <Input
                     id="l2tpv3-sourceAddress"
                     value={form.source_address}
@@ -309,7 +309,7 @@ export function L2TPv3Modal({
                     names={l2tpv3Values(capabilities, "encapsulation")}
                     noneLabel={
                       defaultEncapsulation
-                        ? t("modal.general.encapsulationDefault", { value: defaultEncapsulation })
+                        ? tc("defaultPlaceholder", { value: defaultEncapsulation })
                         : tc("default")
                     }
                     onValueChange={(encapsulation) => update({ encapsulation })}

@@ -36,7 +36,6 @@
   "enroll": {
     "startFailed": "Could not start enrollment",
     "invalidCode": "Invalid authenticator code",
-    "password": "Password",
     "setUp": "Set up authenticator",
     "scanWithBackup": "Scan this with your authenticator app, save the backup codes, then enter a code.",
     "secret": "Secret: {secret}",

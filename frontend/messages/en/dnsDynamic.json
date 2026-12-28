@@ -1,5 +1,4 @@
 {
-  "defaultValue": "{value} (default)",
   "example": "e.g. {value}",
   "addEntry": "Add Entry",
   "protocol": "Protocol",

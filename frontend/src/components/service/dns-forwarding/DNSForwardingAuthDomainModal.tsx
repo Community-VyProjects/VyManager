@@ -287,7 +287,7 @@ export function DNSForwardingAuthDomainModal({
             <div className="flex-1">
               <TextField
                 id={`dnsf-mx-${s.id}-server`}
-                label={t("labels.server")}
+                label={tc("server")}
                 value={s.server}
                 onChange={(server) => setServers(row.servers.map((x, k) => (k === j ? { ...x, server } : x)))}
               />
@@ -302,7 +302,7 @@ export function DNSForwardingAuthDomainModal({
               range={ranges.mx_priority}
             />
             <RemoveRowButton
-              label={tc("removeValue", { value: s.server || t("labels.server") })}
+              label={tc("removeValue", { value: s.server || tc("server") })}
               onClick={() => setServers(row.servers.filter((_, k) => k !== j))}
             />
           </div>
@@ -314,7 +314,7 @@ export function DNSForwardingAuthDomainModal({
           onClick={() => setServers([...row.servers, emptyMxServer()])}
         >
           <Plus className="h-4 w-4 mr-2" />
-          {t("authDomain.addServer")}
+          {tc("addServer")}
         </Button>
       </div>
     );
@@ -396,7 +396,7 @@ export function DNSForwardingAuthDomainModal({
                 <TextField id={`${id}-hostname`} label={t("labels.hostname")} value={e.hostname}
                   onChange={(v) => patchEntry(j, { hostname: v })} />
               </div>
-              <NumberField mono id={`${id}-port`} className="w-24 space-y-1" label={t("labels.port")}
+              <NumberField mono id={`${id}-port`} className="w-24 space-y-1" label={tc("port")}
                 value={e.port} onChange={(v) => patchEntry(j, { port: v })} range={ranges.srv_port} />
               <NumberField mono id={`${id}-priority`} className="w-24 space-y-1" label={t("labels.priority")}
                 value={e.priority} onChange={(v) => patchEntry(j, { priority: v })} range={ranges.srv_priority} />

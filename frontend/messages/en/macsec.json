@@ -5,7 +5,6 @@
     "createDescription": "Create a new IEEE 802.1AE MACsec encrypted interface",
     "editDescription": "Editing interface <code>{name}</code>",
     "createInterface": "Create Interface",
-    "defaultPlaceholder": "{value} (default)",
     "tabs": {
       "basic": "Basic",
       "security": "Security",
@@ -68,7 +67,6 @@
     },
     "basic": {
       "interfaceName": "Interface Name",
-      "sourceInterface": "Source Interface",
       "sourceInterfacePlaceholder": "Select source interface",
       "descriptionPlaceholder": "MACsec encrypted link",
       "disableInterface": "Administratively disable interface"

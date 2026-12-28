@@ -45,7 +45,6 @@ function DeleteDialog({
   description: string;
   onConfirm: () => Promise<void>;
 }) {
-  const t = useTranslations("wanLoadBalancing");
   const tc = useTranslations("common");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -59,7 +58,7 @@ function DeleteDialog({
       await onConfirm();
       onOpenChange(false);
     } catch (err) {
-      setError(caughtMessage(err, t("deleteFailed")));
+      setError(caughtMessage(err, tc("deleteFailed")));
     } finally {
       setLoading(false);
     }
@@ -133,7 +132,7 @@ function GlobalSettingsDialog({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(caughtMessage(err, t("globals.saveFailed")));
+      setError(caughtMessage(err, tc("saveFailed")));
     } finally {
       setLoading(false);
     }
@@ -609,7 +608,7 @@ export function WANContent() {
                         </span>
                       </TableCell>
                       <TableCell>
-                        <span className="text-sm font-mono">{rule.inbound_interface ?? t("rules.any")}</span>
+                        <span className="text-sm font-mono">{rule.inbound_interface ?? tc("shown.any")}</span>
                       </TableCell>
                       <TableCell>
                         <div className="flex flex-wrap gap-1">

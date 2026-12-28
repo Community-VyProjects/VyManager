@@ -29,8 +29,7 @@
       "net": "网络",
       "addr": "地址",
       "mac": "MAC",
-      "domain": "域名",
-      "port": "端口"
+      "domain": "域名"
     },
     "editRule": "编辑规则 {number}",
     "deleteRule": "删除规则 {number}",

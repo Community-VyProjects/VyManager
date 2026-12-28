@@ -736,7 +736,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                         value={overviewEditing ? refBandwidth : String(config?.auto_cost_reference_bandwidth ?? "")}
                         onChange={setRefBandwidth}
                         range={ospfv3Range(capabilities, "reference_bandwidth")}
-                        placeholder={t("overview.referenceBandwidthPlaceholder")}
+                        placeholder={tc("defaultPlaceholder", { value: "100 Mbps" })}
                         disabled={!overviewEditing}
                         className=""
                         labelClassName="text-sm"
@@ -1080,16 +1080,16 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                               )}
                             </TableCell>
                             <TableCell>
-                              {iface.cost != null ? iface.cost : <span className="text-muted-foreground">{t("values.auto")}</span>}
+                              {iface.cost != null ? iface.cost : <span className="text-muted-foreground">{tc("shown.auto")}</span>}
                             </TableCell>
                             <TableCell>
-                              {iface.priority != null ? iface.priority : <span className="text-muted-foreground">{t("values.default")}</span>}
+                              {iface.priority != null ? iface.priority : <span className="text-muted-foreground">{tc("shown.default")}</span>}
                             </TableCell>
                             <TableCell>
                               {iface.network ? (
                                 <Badge variant="outline">{iface.network}</Badge>
                               ) : (
-                                <span className="text-muted-foreground">{t("values.default")}</span>
+                                <span className="text-muted-foreground">{tc("shown.default")}</span>
                               )}
                             </TableCell>
                             <TableCell>
@@ -1195,13 +1195,13 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                           <TableRow key={entry.protocol}>
                             <TableCell className="font-medium">{entry.protocol}</TableCell>
                             <TableCell>
-                              {entry.metric ?? <span className="text-muted-foreground">{t("values.default")}</span>}
+                              {entry.metric ?? <span className="text-muted-foreground">{tc("shown.default")}</span>}
                             </TableCell>
                             <TableCell>
                               {entry.metric_type ? (
                                 <Badge variant="outline">{t("values.type", { type: String(entry.metric_type) })}</Badge>
                               ) : (
-                                <span className="text-muted-foreground">{t("values.default")}</span>
+                                <span className="text-muted-foreground">{tc("shown.default")}</span>
                               )}
                             </TableCell>
                             <TableCell>
@@ -1353,7 +1353,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                         value={advancedEditing ? grPeriod : String(config?.graceful_restart.grace_period ?? "")}
                         onChange={setGrPeriod}
                         range={ospfv3Range(capabilities, "grace_period")}
-                        placeholder={t("advanced.gracePeriodPlaceholder")}
+                        placeholder={tc("defaultPlaceholder", { value: "120" })}
                         disabled={!advancedEditing || !grEnabled}
                         className=""
                         labelClassName="text-sm"

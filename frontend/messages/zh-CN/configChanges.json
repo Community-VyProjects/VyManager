@@ -137,7 +137,6 @@
   "history": {
     "title": "提交历史",
     "description": "VyManager 发送到此路由器的提交，最新的在前。显示最近 {shown} 条。",
-    "refresh": "刷新",
     "loadFailed": "无法加载历史记录。",
     "none": "此路由器尚无提交记录。",
     "scopeAll": "{name} 提交了所有人的待提交更改",

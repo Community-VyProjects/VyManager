@@ -67,8 +67,6 @@
     "replaceDefaultRoute": "Replace default route",
     "replaceDefaultRouteLocal": "Replace default route: local",
     "openvpnOptions": "OpenVPN Options",
-    "defaultPlaceholder": "{value} (default)",
-    "defaultItem": "Default ({value})",
     "examplePlaceholder": "e.g. {value}",
     "localHost": "Local Host",
     "localPort": "Local Port",

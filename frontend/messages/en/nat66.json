@@ -29,8 +29,7 @@
       "net": "net",
       "addr": "addr",
       "mac": "mac",
-      "domain": "domain",
-      "port": "port"
+      "domain": "domain"
     },
     "editRule": "Edit rule {number}",
     "deleteRule": "Delete rule {number}",

@@ -196,7 +196,7 @@ export function PppoeModal({
   /** The device default as the placeholder, or the range until capabilities load. */
   const defaultText = (leaf: keyof PppoeCapabilities["defaults"], range: NumberRange) => {
     const value = pppoeDefault(capabilities, leaf);
-    return value ? t("modal.defaultPlaceholder", { value }) : rangeText(range);
+    return value ? tc("defaultPlaceholder", { value }) : rangeText(range);
   };
 
   const numberField = (

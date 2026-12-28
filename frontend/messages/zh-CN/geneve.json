@@ -57,7 +57,6 @@
     "interfaceName": "接口名称",
     "remoteAddress": "远端地址",
     "remoteAddressPlaceholder": "10.0.0.1 或 2001:db8::1",
-    "portPlaceholder": "{port}（默认）",
     "macAddress": "MAC 地址",
     "disableInterface": "禁用接口"
   },

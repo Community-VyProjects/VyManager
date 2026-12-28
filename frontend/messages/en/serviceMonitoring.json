@@ -13,16 +13,12 @@
   },
   "common": {
     "active": "Active",
-    "notConfigured": "Not configured",
     "configure": "Configure",
-    "port": "Port",
-    "remove": "Remove",
     "listenAddresses": "Listen Addresses",
     "editTitle": "Edit {name}",
     "configureTitle": "Configure {name}",
     "secondsValue": "{value}s",
     "fieldRequired": "{field} is required",
-    "fieldRange": "{field} must be a whole number between {min} and {max}",
     "secretKeep": "Leave blank to keep the current secret",
     "url": "URL"
   },
@@ -134,8 +130,6 @@
     "removeTelegrafDescription": "This will delete the whole Telegraf configuration, including every output plugin. This action cannot be undone.",
     "configureOutput": "Configure {name} Output",
     "token": "Token",
-    "username": "Username",
-    "password": "Password",
     "azure": {
       "endpointUrl": "Endpoint URL",
       "endpointPlaceholder": "e.g. https://cluster.region.kusto.windows.net",

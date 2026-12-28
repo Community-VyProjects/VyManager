@@ -149,7 +149,7 @@ export function SNMPGeneralSettingsModal({ open, onOpenChange, config, capabilit
               names={features.protocol.values || []}
               labels={protocolLabels}
               onValueChange={(protocol) => update({ protocol })}
-              noneLabel={t("general.defaultValue", { value: features.protocol.default.toUpperCase() })}
+              noneLabel={tc("defaultPlaceholder", { value: features.protocol.default.toUpperCase() })}
               disabled={saving}
             />
           </div>

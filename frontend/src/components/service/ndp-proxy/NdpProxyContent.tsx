@@ -151,7 +151,7 @@ export function NdpProxyContent() {
   const msValue = (value: number | null, fallback: number) =>
     value !== null
       ? t("content.msValue", { value })
-      : t("content.defaultValue", { value: t("content.msValue", { value: fallback }) });
+      : tc("defaultPlaceholder", { value: t("content.msValue", { value: fallback }) });
 
   // A refresh that no longer shows the subject the confirm was opened for closes it.
   const subjectPresent =
@@ -182,7 +182,7 @@ export function NdpProxyContent() {
                     variant={config.configured ? "default" : "secondary"}
                     className={config.configured ? "bg-green-500/10 text-green-600 border-green-500/20" : ""}
                   >
-                    {config.configured ? t("content.configured") : t("content.unconfigured")}
+                    {config.configured ? t("content.configured") : tc("notConfigured")}
                   </Badge>
                   {!hasWrite && (
                     <Badge variant="secondary">{tc("readOnly")}</Badge>

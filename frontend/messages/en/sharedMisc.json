@@ -26,7 +26,6 @@
     "addresses": "IP Addresses",
     "example": "e.g., {value}",
     "hwId": "Hardware ID (MAC Address)",
-    "sourceInterface": "Source Interface",
     "create": "Create Interface",
     "update": "Update Interface"
   },

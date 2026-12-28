@@ -25,9 +25,6 @@
     "bfd": "BFD"
   },
   "values": {
-    "auto": "auto",
-    "default": "default",
-    "none": "none",
     "yes": "Yes",
     "no": "No",
     "type": "Type {type}"
@@ -65,7 +62,6 @@
     "abrType": "ABR Type",
     "maximumPaths": "Maximum Paths",
     "referenceBandwidth": "Reference Bandwidth",
-    "referenceBandwidthPlaceholder": "Default (100 Mbps)",
     "passiveInterfaceDefault": "Passive Interface Default",
     "logAdjacencyChanges": "Log Adjacency Changes",
     "logAdjacencyChangesDetail": "Log Adjacency Changes (Detail)",
@@ -116,7 +112,6 @@
     "gracefulRestart": "Graceful Restart",
     "enableGracefulRestart": "Enable Graceful Restart",
     "gracePeriod": "Grace Period (seconds)",
-    "gracePeriodPlaceholder": "Default (120)",
     "enableHelper": "Enable Helper",
     "helperRouterIds": "Helper Router IDs",
     "miscellaneous": "Miscellaneous",

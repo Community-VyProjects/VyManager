@@ -178,7 +178,7 @@ export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, other
   const acceptDadLabels = { "0": t("ipv6.acceptDad0"), "1": t("ipv6.acceptDad1"), "2": t("ipv6.acceptDad2") };
   const directionLabels = { ingress: t("parameters.ingress"), egress: t("parameters.egress") };
   const rangeText = (range: NumberRange) => tc("rangePlaceholder", { min: range.min, max: range.max });
-  const defaultText = (value: string) => (value ? t("modal.defaultPlaceholder", { value }) : undefined);
+  const defaultText = (value: string) => (value ? tc("defaultPlaceholder", { value }) : undefined);
   const endpointExample = ipv6Endpoints ? "2001:db8::1" : "192.0.2.1";
 
   const numberField = (

@@ -198,7 +198,7 @@ export function RpkiContent({ scope }: { scope?: RpkiScope }) {
     const value = config?.[key];
     if (value != null) return `${value}s`;
     const fallback = capabilities?.defaults?.[key];
-    return fallback != null ? t("settings.defaultValue", { value: String(fallback) }) : "—";
+    return fallback != null ? tc("defaultPlaceholder", { value: `${fallback}s` }) : "—";
   };
 
   // ============================================================================

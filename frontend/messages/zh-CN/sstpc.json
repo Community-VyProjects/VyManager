@@ -20,7 +20,6 @@
     "portRange": "端口必须是 {min} 到 {max} 之间的整数。",
     "defaultRouteDistanceRange": "默认路由距离必须在 {min} 到 {max} 之间。",
     "mtuRange": "MTU 必须在 {min} 到 {max} 之间。",
-    "nameRequired": "接口名称为必填项。",
     "nameFormat": "接口名称格式必须为 'sstpcN'（例如 sstpc0）。",
     "nameExists": "接口 ''{name}'' 已存在。"
   },
@@ -32,16 +31,12 @@
   "basic": {
     "interfaceName": "接口名称",
     "nameLocked": "接口名称不可更改。",
-    "server": "服务器",
     "serverPlaceholder": "vpn.example.com 或 192.0.2.1",
     "serverHint": "远端 SSTP 服务器的主机名或 IPv4 地址",
-    "port": "端口",
     "disableInterface": "管理性禁用此接口"
   },
   "auth": {
-    "username": "用户名",
     "usernamePlaceholder": "VPN 用户名",
-    "password": "密码",
     "passwordKeepPlaceholder": "留空以保留现有密码",
     "passwordPlaceholder": "VPN 密码",
     "caCertificate": "CA 证书",

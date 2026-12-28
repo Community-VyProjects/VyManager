@@ -186,14 +186,14 @@ export function IgmpProxyInterfaceModal({
 
           {/* Role */}
           <div className="space-y-2">
-            <Label htmlFor="igmp-iface-role">{t("interfaceModal.role")}</Label>
+            <Label htmlFor="igmp-iface-role">{tc("role")}</Label>
             <Select value={role} onValueChange={setRole} disabled={loading}>
               <SelectTrigger id="igmp-iface-role">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value={NONE_SENTINEL}>
-                  {t("interfaceModal.roleDefault", { role: t(IGMP_DEFAULT_ROLE) })}
+                  {tc("defaultPlaceholder", { value: t(IGMP_DEFAULT_ROLE) })}
                 </SelectItem>
                 {!upstreamTaken && <SelectItem value="upstream">{t("upstream")}</SelectItem>}
                 <SelectItem value="downstream">{t("downstream")}</SelectItem>
@@ -209,7 +209,7 @@ export function IgmpProxyInterfaceModal({
             value={threshold}
             onChange={setThreshold}
             range={IGMP_THRESHOLD}
-            placeholder={t("thresholdPlaceholder")}
+            placeholder={tc("defaultPlaceholder", { value: "1" })}
             disabled={loading}
           />
 

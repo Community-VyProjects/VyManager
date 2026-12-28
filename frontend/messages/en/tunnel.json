@@ -11,7 +11,6 @@
     "createDescription": "Configure a new tunnel interface with encapsulation settings.",
     "editDescription": "Editing interface <code>{name}</code>",
     "createInterface": "Create Interface",
-    "defaultPlaceholder": "{value} (default)",
     "errors": {
       "namePattern": "Name must be tun0, tun1, etc.",
       "nameExists": "Interface {name} already exists",

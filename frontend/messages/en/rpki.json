@@ -55,8 +55,7 @@
     "globalTimers": "Global Timers",
     "expireInterval": "Expire Interval",
     "pollingPeriod": "Polling Period",
-    "retryInterval": "Retry Interval",
-    "defaultValue": "(default: {value}s)"
+    "retryInterval": "Retry Interval"
   },
   "modal": {
     "editTitle": "Edit Cache Server",

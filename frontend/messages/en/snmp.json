@@ -88,7 +88,6 @@
     "locationPlaceholder": "e.g. Data Center 1, Rack 4",
     "descriptionPlaceholder": "Free-text description of this agent",
     "transportProtocol": "Transport Protocol",
-    "defaultValue": "Default ({value})",
     "trapSourceAddress": "Trap Source Address",
     "trapSourcePlaceholder": "e.g. 192.0.2.1",
     "vrfInstance": "VRF Instance",

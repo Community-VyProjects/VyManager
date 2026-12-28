@@ -164,7 +164,7 @@ export function SSHContent() {
   const seconds = (value: string | null, fallback: string | undefined) =>
     value
       ? t("content.seconds", { value })
-      : t("content.defaultValue", { value: t("content.seconds", { value: fallback ?? "" }) });
+      : tc("defaultPlaceholder", { value: t("content.seconds", { value: fallback ?? "" }) });
 
   return (
     <>
@@ -241,13 +241,13 @@ export function SSHContent() {
               <BadgeField
                 label={t("content.ports")}
                 values={config.ports}
-                empty={t("content.defaultValue", { value: defaults.port ?? "" })}
+                empty={tc("defaultPlaceholder", { value: defaults.port ?? "" })}
               />
               <BadgeField label={t("content.listenAddresses")} values={config.listen_addresses} empty={t("content.allAddresses")} />
               <BadgeField label={t("content.vrfs")} values={config.vrfs} empty={t("content.defaultVrf")} />
               <Field
                 label={t("content.logLevel")}
-                value={config.loglevel ?? t("content.defaultValue", { value: defaults.loglevel ?? "" })}
+                value={config.loglevel ?? tc("defaultPlaceholder", { value: defaults.loglevel ?? "" })}
               />
               <Field
                 label={t("content.clientKeepalive")}
@@ -334,7 +334,7 @@ export function SSHContent() {
                 <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-3 text-sm pl-1">
                   <Field
                     label={t("content.threshold")}
-                    value={dp.threshold ?? t("content.defaultValue", { value: defaults.dynamic_protection_threshold ?? "" })}
+                    value={dp.threshold ?? tc("defaultPlaceholder", { value: defaults.dynamic_protection_threshold ?? "" })}
                   />
                   <Field label={t("content.blockTime")} value={seconds(dp.block_time, defaults.dynamic_protection_block_time)} />
                   <Field label={t("content.detectTime")} value={seconds(dp.detect_time, defaults.dynamic_protection_detect_time)} />

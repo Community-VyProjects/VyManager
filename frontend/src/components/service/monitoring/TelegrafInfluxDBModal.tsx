@@ -78,7 +78,7 @@ export function TelegrafInfluxDBModal({
     }
     const bad = firstRangeProblem({ port }, { port: PORT_RANGE });
     if (bad) {
-      setError(t("common.fieldRange", { field: t("common.port"), min: bad.range.min, max: bad.range.max }));
+      setError(tc("rangeError", { field: tc("port"), min: bad.range.min, max: bad.range.max }));
       return;
     }
     setSubmitting(true);
@@ -120,7 +120,7 @@ export function TelegrafInfluxDBModal({
           </div>
           <NumberField
             id="influxdb-port"
-            label={t("common.port")}
+            label={tc("port")}
             value={port}
             onChange={setPort}
             range={PORT_RANGE}

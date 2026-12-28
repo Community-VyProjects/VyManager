@@ -5,7 +5,6 @@
     "createDescription": "Create a new L2TPv3 tunnel interface for Layer 2 tunneling.",
     "editDescription": "Editing interface <code>{name}</code>",
     "createInterface": "Create Interface",
-    "defaultPlaceholder": "{value} (default)",
     "tabs": {
       "general": "General",
       "addresses": "Addresses",
@@ -54,14 +53,12 @@
       "interfaceName": "Interface Name",
       "remoteAddress": "Remote Address",
       "remotePlaceholder": "10.0.0.1 or 2001:db8::1",
-      "sourceAddress": "Source Address",
       "sourcePlaceholder": "10.0.0.2 or 2001:db8::2",
       "tunnelId": "Tunnel ID",
       "peerTunnelId": "Peer Tunnel ID",
       "sessionId": "Session ID",
       "peerSessionId": "Peer Session ID",
       "encapsulation": "Encapsulation",
-      "encapsulationDefault": "Default ({value})",
       "destinationPort": "Destination Port",
       "sourcePort": "Source Port",
       "disableInterface": "Disable Interface"

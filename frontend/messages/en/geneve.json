@@ -57,7 +57,6 @@
     "interfaceName": "Interface Name",
     "remoteAddress": "Remote Address",
     "remoteAddressPlaceholder": "10.0.0.1 or 2001:db8::1",
-    "portPlaceholder": "{port} (default)",
     "macAddress": "MAC Address",
     "disableInterface": "Disable Interface"
   },

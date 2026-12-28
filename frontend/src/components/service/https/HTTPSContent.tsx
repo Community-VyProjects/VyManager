@@ -164,7 +164,7 @@ export function HTTPSContent() {
                     <div className="flex items-center gap-2">
                       <span className="text-muted-foreground w-32 shrink-0">{tc("port")}</span>
                       <span className="font-mono text-xs">
-                        {config!.port ?? (portDefault != null ? t("content.withDefault", { value: String(portDefault) }) : "—")}
+                        {config!.port ?? (portDefault != null ? tc("defaultPlaceholder", { value: String(portDefault) }) : "—")}
                       </span>
                     </div>
                     <div>
@@ -175,7 +175,7 @@ export function HTTPSContent() {
                             <Badge key={a} variant="secondary" className="font-mono text-xs">{a}</Badge>
                           ))
                         ) : (
-                          <span className="text-xs text-muted-foreground">{t("content.allDefault")}</span>
+                          <span className="text-xs text-muted-foreground">{tc("defaultPlaceholder", { value: tc("shown.all") })}</span>
                         )}
                       </div>
                     </div>
@@ -187,7 +187,7 @@ export function HTTPSContent() {
                             <Badge key={a} variant="outline" className="font-mono text-xs">{a}</Badge>
                           ))
                         ) : (
-                          <span className="text-xs text-muted-foreground">{t("content.allDefault")}</span>
+                          <span className="text-xs text-muted-foreground">{tc("defaultPlaceholder", { value: tc("shown.all") })}</span>
                         )}
                       </div>
                     </div>
@@ -214,7 +214,7 @@ export function HTTPSContent() {
                           ))
                         ) : (
                           <span className="text-xs text-muted-foreground">
-                            {tlsDefaults.length > 0 ? t("content.withDefault", { value: tlsDefaults.join(", ") }) : "—"}
+                            {tlsDefaults.length > 0 ? tc("defaultPlaceholder", { value: tlsDefaults.join(", ") }) : "—"}
                           </span>
                         )}
                       </div>

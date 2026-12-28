@@ -96,7 +96,6 @@
     "live": "Live",
     "paused": "Paused",
     "liveVia": "Live via dashboard stream ({status})",
-    "loading": "Loading…",
     "noData": "No data",
     "readFailed": "The last read of this data failed.",
     "status": {
@@ -111,7 +110,6 @@
     "warning": "Warning",
     "absent": "Absent",
     "na": "N/A",
-    "error": "Error",
     "ok": "OK"
   },
   "traffic": {

@@ -2220,7 +2220,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
             <div className="flex items-start justify-between mb-4">
               <div className="flex-1">
                 <h1 className="text-2xl font-bold text-foreground">
-                  {selectedType === "ethernet" ? t("titles.ethernet") : selectedType === "vlan" ? t("titles.vlan") : selectedType === "vxlan" ? t("titles.vxlan") : selectedType === "tunnel" ? t("titles.tunnel") : selectedType === "l2tpv3" ? t("titles.l2tpv3") : selectedType === "dummy" ? t("titles.dummy") : selectedType === "geneve" ? t("titles.geneve") : selectedType === "input" ? t("titles.input") : selectedType === "loopback" ? t("titles.loopback") : selectedType === "macsec" ? t("titles.macsec") : selectedType === "bonding" ? t("titles.bonding") : selectedType === "bridge" ? t("titles.bridge") : selectedType === "pppoe" ? t("titles.pppoe") : selectedType === "pseudo-ethernet" ? t("titles.pseudoEthernet") : selectedType === "sstpc" ? t("titles.sstpc") : selectedType === "virtual-ethernet" ? t("titles.virtualEthernet") : selectedType === "vpp" ? t("titles.vpp") : selectedType === "vti" ? t("titles.vti") : selectedType === "wireless" ? t("titles.wireless") : selectedType === "wwan" ? t("titles.wwan") : t("titles.wireguard")}
+                  {selectedType === "ethernet" ? t("titles.ethernet") : selectedType === "vlan" ? tc("shown.vlans") : selectedType === "vxlan" ? t("titles.vxlan") : selectedType === "tunnel" ? t("titles.tunnel") : selectedType === "l2tpv3" ? t("titles.l2tpv3") : selectedType === "dummy" ? t("titles.dummy") : selectedType === "geneve" ? t("titles.geneve") : selectedType === "input" ? t("titles.input") : selectedType === "loopback" ? t("titles.loopback") : selectedType === "macsec" ? t("titles.macsec") : selectedType === "bonding" ? t("titles.bonding") : selectedType === "bridge" ? t("titles.bridge") : selectedType === "pppoe" ? t("titles.pppoe") : selectedType === "pseudo-ethernet" ? t("titles.pseudoEthernet") : selectedType === "sstpc" ? t("titles.sstpc") : selectedType === "virtual-ethernet" ? t("titles.virtualEthernet") : selectedType === "vpp" ? t("titles.vpp") : selectedType === "vti" ? t("titles.vti") : selectedType === "wireless" ? t("titles.wireless") : selectedType === "wwan" ? t("titles.wwan") : t("titles.wireguard")}
                 </h1>
                 <p className="text-sm text-muted-foreground mt-2">
                   {selectedType === "ethernet"
@@ -2474,7 +2474,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                           <TableHead>{t("table.addresses")}</TableHead>
                           <TableHead>VRF</TableHead>
                           <TableHead>{t("table.macHwId")}</TableHead>
-                          <TableHead>{t("table.vlans")}</TableHead>
+                          <TableHead>{tc("shown.vlans")}</TableHead>
                           <TableHead>{t("table.optic")}</TableHead>
                           <TableHead className="w-[80px]"></TableHead>
                         </TableRow>
@@ -2546,7 +2546,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                               <TableCell>
                                 {!opticLabel ? <span className="text-muted-foreground">-</span> : null}
                                 {optic === "none" ? <span className="text-muted-foreground" title={t("optic.noneTitle")}>{t("optic.na")}</span> : null}
-                                {optic === "error" ? <Badge variant="outline" className="cursor-pointer" onClick={openOptic} title={t("optic.errorTitle")}>{t("optic.error")}</Badge> : null}
+                                {optic === "error" ? <Badge variant="outline" className="cursor-pointer" onClick={openOptic} title={t("optic.errorTitle")}>{tc("error")}</Badge> : null}
                                 {optic === "absent" ? <Badge variant="outline" className="cursor-pointer border-yellow-500/30 bg-yellow-500/10 text-yellow-700 dark:text-yellow-400" onClick={openOptic} title={t("optic.absentTitle")}>{t("optic.warning")}</Badge> : null}
                                 {optic === "alarm" ? <Badge variant="destructive" className="cursor-pointer" onClick={openOptic} title={t("optic.alarmTitle")}>{t("optic.alarm")}</Badge> : null}
                                 {optic === "warning" ? <Badge variant="outline" className="cursor-pointer border-yellow-500/30 bg-yellow-500/10 text-yellow-700 dark:text-yellow-400" onClick={openOptic} title={t("optic.warningTitle")}>{t("optic.warning")}</Badge> : null}
@@ -3333,7 +3333,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                       <TableHeader>
                         <TableRow>
                           <TableHead>{tc("name")}</TableHead>
-                          <TableHead>{t("table.sourceInterface")}</TableHead>
+                          <TableHead>{tc("sourceInterface")}</TableHead>
                           <TableHead>{t("table.mode")}</TableHead>
                           <TableHead>{t("table.addresses")}</TableHead>
                           <TableHead>{tc("description")}</TableHead>
@@ -3436,8 +3436,8 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                       <TableHeader>
                         <TableRow>
                           <TableHead>{tc("name")}</TableHead>
-                          <TableHead>{t("table.server")}</TableHead>
-                          <TableHead>{t("table.port")}</TableHead>
+                          <TableHead>{tc("server")}</TableHead>
+                          <TableHead>{tc("port")}</TableHead>
                           <TableHead>{tc("description")}</TableHead>
                           <TableHead>{tc("status")}</TableHead>
                           <TableHead className="w-[80px]"></TableHead>
@@ -4346,7 +4346,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                         <TableHead>{tc("name")}</TableHead>
                         <TableHead>{tc("description")}</TableHead>
                         <TableHead>{t("table.addresses")}</TableHead>
-                        <TableHead>{t("table.port")}</TableHead>
+                        <TableHead>{tc("port")}</TableHead>
                         <TableHead>{t("table.peers")}</TableHead>
                         <TableHead>{tc("status")}</TableHead>
                       </TableRow>

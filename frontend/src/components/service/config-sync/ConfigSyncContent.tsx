@@ -213,7 +213,7 @@ export function ConfigSyncContent() {
                       ) : (
                         <span className="flex items-center gap-1 text-muted-foreground">
                           <Key className="h-3.5 w-3.5" />
-                          {t("content.notSetKey")}
+                          {tc("notSet")}
                         </span>
                       )}
                     </div>

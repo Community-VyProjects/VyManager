@@ -248,7 +248,7 @@ export function NdpProxyInterfaceModal({
             className="space-y-1.5"
             label={t("modal.timeout")}
             range={timeoutFlag.range}
-            placeholder={t("content.defaultValue", { value: String(timeoutFlag.default) })}
+            placeholder={tc("defaultPlaceholder", { value: String(timeoutFlag.default) })}
             value={draft.timeout}
             onChange={(value) => update({ timeout: value })}
           />
@@ -259,7 +259,7 @@ export function NdpProxyInterfaceModal({
             className="space-y-1.5"
             label={t("modal.ttl")}
             range={ttlFlag.range}
-            placeholder={t("content.defaultValue", { value: String(ttlFlag.default) })}
+            placeholder={tc("defaultPlaceholder", { value: String(ttlFlag.default) })}
             value={draft.ttl}
             onChange={(value) => update({ ttl: value })}
           />

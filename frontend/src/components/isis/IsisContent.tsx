@@ -315,7 +315,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
         name: iface.name,
         mono: (chunks) => <strong className="font-mono">{chunks}</strong>,
       }),
-      confirmLabel: t("delete.remove"),
+      confirmLabel: tc("remove"),
       failedMessage: t("confirm.failed"),
       destructive: true,
       run: async () => {
@@ -334,7 +334,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
         proto: (chunks) => <strong>{chunks}</strong>,
         b: (chunks) => <strong>{chunks}</strong>,
       }),
-      confirmLabel: t("delete.remove"),
+      confirmLabel: tc("remove"),
       failedMessage: t("confirm.failed"),
       destructive: true,
       run: async () => {
@@ -347,7 +347,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
     openConfirm({
       title: t("delete.defaultInfoTitle"),
       description: t("delete.defaultInfoDescription", { family, level: entry.level }),
-      confirmLabel: t("delete.remove"),
+      confirmLabel: tc("remove"),
       failedMessage: t("confirm.failed"),
       destructive: true,
       run: async () => {
@@ -444,7 +444,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
         />
       </div>
       <div className="space-y-2">
-        <Label htmlFor={`${id}-value`} className="text-sm">{t("password.value")}</Label>
+        <Label htmlFor={`${id}-value`} className="text-sm">{tc("password")}</Label>
         <SecretInput
           id={`${id}-value`}
           value={draft.password}
@@ -515,7 +515,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
                   </div>
                   <div>
                     <p className="text-sm font-medium">{t("fields.level")}</p>
-                    <div className="mt-0.5">{levelBadge(g?.level ?? null, t("values.auto"))}</div>
+                    <div className="mt-0.5">{levelBadge(g?.level ?? null, tc("shown.auto"))}</div>
                   </div>
                 </div>
               </CardContent>
@@ -645,7 +645,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
                             names={capabilities?.metric_style_values || []}
                             onValueChange={(v) => general.update({ metric_style: v })}
                             disabled={generalOff}
-                            noneLabel={t("overview.metricStylePlaceholder")}
+                            noneLabel={tc("defaultPlaceholder", { value: "wide" })}
                           />
                         </div>
                         <div className="space-y-2">
@@ -822,7 +822,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
                                 {iface.metric != null ? (
                                   <span className="font-mono text-sm">{iface.metric}</span>
                                 ) : (
-                                  <span className="text-muted-foreground text-sm">{t("values.default")}</span>
+                                  <span className="text-muted-foreground text-sm">{tc("shown.default")}</span>
                                 )}
                               </TableCell>
                               <TableCell>
@@ -946,7 +946,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
                               {entry.metric != null ? (
                                 <span className="font-mono text-sm">{entry.metric}</span>
                               ) : (
-                                <span className="text-muted-foreground text-sm">{t("values.default")}</span>
+                                <span className="text-muted-foreground text-sm">{tc("shown.default")}</span>
                               )}
                             </TableCell>
                             <TableCell>

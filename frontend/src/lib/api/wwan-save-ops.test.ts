@@ -820,7 +820,7 @@ describe("the WWAN screen's sources", () => {
       ["common", "alreadyConfigured", "{name"],
       ["common", "interfaceNameRequired", ""],
       ["pppoe", "routing.connectOnDemand", ""],
-      ["pppoe", "modal.defaultPlaceholder", "{value"],
+      ["common", "defaultPlaceholder", "{value"],
       ["pppoe", "modal.errors.authenticationIncomplete", ""],
       ["pppoe", "modal.errors.usernameNotAscii", ""],
       ["pppoe", "modal.errors.usernameTooLong", "{max"],

@@ -5,6 +5,5 @@
   "disconnectFrom": "Disconnect from {name}",
   "connectToInstance": "Connect to Instance",
   "userFallback": "User",
-  "logout": "Logout",
-  "logoAlt": "VyOS Logo"
+  "logout": "Logout"
 }

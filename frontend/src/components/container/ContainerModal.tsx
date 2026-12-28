@@ -612,7 +612,7 @@ export function ContainerModal({
                   onChange={(ports) => set({ ports })}
                   newRow={() => ({ name: "", source: "", destination: "", protocol: "", listen_addresses: [] })}
                   addLabel={t("modal.addPort")}
-                  removeLabel={t("modal.removeRow")}
+                  removeLabel={tc("remove")}
                   disabled={saving}
                 >
                   {(row, index) => (
@@ -665,7 +665,7 @@ export function ContainerModal({
                   onChange={(volumes) => set({ volumes })}
                   newRow={() => ({ name: "", source: "", destination: "", mode: "", propagation: "" })}
                   addLabel={t("modal.addVolume")}
-                  removeLabel={t("modal.removeRow")}
+                  removeLabel={tc("remove")}
                   disabled={saving}
                 >
                   {(row, index, update, added) => (
@@ -717,7 +717,7 @@ export function ContainerModal({
                     onChange={(tmpfs_mounts) => set({ tmpfs_mounts })}
                     newRow={() => ({ name: "", destination: "", size: "" })}
                     addLabel={t("modal.addTmpfs")}
-                    removeLabel={t("modal.removeRow")}
+                    removeLabel={tc("remove")}
                     disabled={saving}
                   >
                     {(row, _index, update) => (
@@ -736,7 +736,7 @@ export function ContainerModal({
                   onChange={(devices) => set({ devices })}
                   newRow={() => ({ name: "", source: "", destination: "" })}
                   addLabel={t("modal.addDevice")}
-                  removeLabel={t("modal.removeRow")}
+                  removeLabel={tc("remove")}
                   disabled={saving}
                 >
                   {(row, _index, update) => (
@@ -759,7 +759,7 @@ export function ContainerModal({
                   onChange={(environments) => set({ environments })}
                   newRow={() => ({ name: "", value: "" })}
                   addLabel={t("modal.addVariable")}
-                  removeLabel={t("modal.removeRow")}
+                  removeLabel={tc("remove")}
                   disabled={saving}
                 >
                   {(row, _index, update) => (
@@ -776,7 +776,7 @@ export function ContainerModal({
                   onChange={(labels) => set({ labels })}
                   newRow={() => ({ name: "", value: "" })}
                   addLabel={t("modal.addLabel")}
-                  removeLabel={t("modal.removeRow")}
+                  removeLabel={tc("remove")}
                   disabled={saving}
                 >
                   {(row, _index, update) => (
@@ -836,7 +836,7 @@ export function ContainerModal({
                   onChange={(sysctl_params) => set({ sysctl_params })}
                   newRow={() => ({ name: "", value: "" })}
                   addLabel={t("modal.addParameter")}
-                  removeLabel={t("modal.removeRow")}
+                  removeLabel={tc("remove")}
                   disabled={saving}
                 >
                   {(row, _index, update) => (

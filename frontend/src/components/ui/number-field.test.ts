@@ -153,63 +153,6 @@ describe("shared NumberField", () => {
     assert.match(read("src/components/ui/number-field.tsx"), /inputMode=\{signed \? "text" : decimal \? "decimal" : "numeric"\}/);
     assert.match(read("src/components/high-availability/HaSectionFields.tsx"), /range=\{HA_RANGES\.garp_interval\}\s+decimal/);
   });
-
-  it("reads its range and default placeholders from the common catalog only", () => {
-    for (const locale of ["en", "zh-CN"]) {
-      const common = JSON.parse(read(`messages/${locale}/common.json`)) as Record<string, unknown>;
-      assert.equal(typeof common.rangePlaceholder, "string");
-      assert.equal(typeof common.defaultPlaceholder, "string");
-      for (const [namespace, path] of [
-        ["openfabric", "rangePlaceholder"],
-        ["nhrp", "rangePlaceholder"],
-        ["dnsForwarding", "range"],
-        ["dhcpv6Server", "range"],
-        ["broadcastRelay", "modal.rangePlaceholder"],
-        ["failover", "modal.rangePlaceholder"],
-        ["routeMapRuleModal", "rangePlaceholder"],
-        ["routeRuleModal", "rangePlaceholder"],
-        ["routerAdvert", "modal.rangePlaceholder"],
-        ["qos", "placeholders.range"],
-        ["bfd", "form.defaultPlaceholder"],
-        ["rpki", "settings.defaultPlaceholder"],
-        ["conntrackSync", "modal.defaultValue"],
-      ]) {
-        const keys = path.split(".");
-        const leaf = keys.pop() as string;
-        let node = JSON.parse(read(`messages/${locale}/${namespace}.json`)) as Record<string, unknown>;
-        for (const key of keys) node = node[key] as Record<string, unknown>;
-        assert.equal(leaf in node, false, `${locale}/${namespace}.json ${path}`);
-      }
-    }
-  });
-
-  it("leaves no copy of a common string in the catalogs these screens read", () => {
-    const flat = (node: Record<string, unknown>, prefix = ""): [string, unknown][] =>
-      Object.entries(node).flatMap(([key, value]) =>
-        value && typeof value === "object" ? flat(value as Record<string, unknown>, `${prefix}${key}.`) : [[`${prefix}${key}`, value]],
-      );
-    const catalog = (locale: string, namespace: string) =>
-      new Map(flat(JSON.parse(read(`messages/${locale}/${namespace}.json`)) as Record<string, unknown>));
-    const commonEn = catalog("en", "common");
-    const topLevel = [...commonEn.keys()].filter((key) => !key.includes("."));
-    for (const namespace of [
-      "bfd",
-      "rpki",
-      "trafficEngineering",
-      "conntrackSync",
-      "broadcastRelay",
-      "failover",
-      "routeMapRuleModal",
-      "routeRuleModal",
-      "routerAdvert",
-      "qos",
-    ]) {
-      for (const [key, text] of catalog("en", namespace)) {
-        const copy = topLevel.find((c) => commonEn.get(c) === text);
-        assert.equal(copy, undefined, `${namespace}.${key} copies common.${copy}`);
-      }
-    }
-  });
 });
 
 describe("number inputs", () => {

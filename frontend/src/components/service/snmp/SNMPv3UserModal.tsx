@@ -141,7 +141,7 @@ export function SNMPv3UserModal({
                 names={v3.mode_values || []}
                 labels={accessLabels}
                 onValueChange={(mode) => update({ mode })}
-                noneLabel={t("general.defaultValue", { value: accessLabels[v3.default_mode] ?? v3.default_mode })}
+                noneLabel={tc("defaultPlaceholder", { value: accessLabels[v3.default_mode] ?? v3.default_mode })}
                 disabled={saving}
               />
             </div>

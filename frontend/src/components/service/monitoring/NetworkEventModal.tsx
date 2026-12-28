@@ -62,7 +62,7 @@ export function NetworkEventModal({ open, onOpenChange, original, caps, onSucces
   const handleSubmit = async () => {
     const bad = firstRangeProblem({ queueSize }, { queueSize: queueSizeRange });
     if (bad) {
-      setError(t("common.fieldRange", { field: t("networkEvent.queueSize"), min: bad.range.min, max: bad.range.max }));
+      setError(tc("rangeError", { field: t("networkEvent.queueSize"), min: bad.range.min, max: bad.range.max }));
       return;
     }
     setSubmitting(true);

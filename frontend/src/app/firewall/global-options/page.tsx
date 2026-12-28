@@ -242,7 +242,7 @@ function FirewallGlobalOptionsScreen({ hasWrite }: { hasWrite: boolean }) {
     emerg: t("options.emerg"),
     alert: t("options.alert"),
     crit: t("options.crit"),
-    err: t("options.err"),
+    err: tc("error"),
     warn: t("options.warn"),
     notice: t("options.notice"),
     info: t("options.info"),

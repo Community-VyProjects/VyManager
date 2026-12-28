@@ -89,8 +89,8 @@ export function BgpPeerGroupModal({
     });
     if (problem) {
       setError(isSecretMaskProblem(problem.key)
-        ? tc(problem.key, { field: t("form.password") })
-        : bgpProblemText(t, { ...problem, key: problem.key }));
+        ? tc(problem.key, { field: tc("password") })
+        : bgpProblemText(t, tc, { ...problem, key: problem.key }));
       return;
     }
     setLoading(true);

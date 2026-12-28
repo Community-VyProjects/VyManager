@@ -131,7 +131,7 @@ export function DNSForwardingSettingsModal({ open, onOpenChange, config, capabil
               <NumberField
                 mono
                 id="dnsf-port"
-                label={t("labels.port")}
+                label={tc("port")}
                 value={draft.port}
                 onChange={(port) => update({ port })}
                 range={ranges.port}

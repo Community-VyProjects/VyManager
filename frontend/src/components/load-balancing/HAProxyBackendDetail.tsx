@@ -90,7 +90,7 @@ function DeleteRuleDialog({
             setLoading(true);
             setError(null);
             try { await onConfirm(); onOpenChange(false); }
-            catch (err) { setError(caughtMessage(err, t("deleteFailed"))); }
+            catch (err) { setError(caughtMessage(err, tc("deleteFailed"))); }
             finally { setLoading(false); }
           }}>
             {loading && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
@@ -268,7 +268,7 @@ export function HAProxyBackendDetail({ backendName }: Props) {
                       <TableRow>
                         <TableHead className="h-8 text-xs">{tc("name")}</TableHead>
                         <TableHead className="h-8 text-xs">{t("address")}</TableHead>
-                        <TableHead className="h-8 text-xs">{t("port")}</TableHead>
+                        <TableHead className="h-8 text-xs">{tc("port")}</TableHead>
                         <TableHead className="h-8 text-xs">{t("backendDetail.flags")}</TableHead>
                       </TableRow>
                     </TableHeader>

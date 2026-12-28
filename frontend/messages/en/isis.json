@@ -14,12 +14,9 @@
     "selectLevel": "Select level",
     "selectProtocol": "Select protocol",
     "ldpSyncHolddown": "LDP Sync Holddown (s)",
-    "defaultValue": "Default ({value})",
     "addRedistribute": "Add Redistribute"
   },
   "values": {
-    "auto": "auto",
-    "default": "default",
     "inherit": "inherit",
     "yes": "Yes",
     "no": "No",
@@ -58,7 +55,6 @@
     "netPlaceholder": "e.g. 49.0001.1921.6800.1001.00",
     "levelPlaceholder": "Auto (L1-2)",
     "metricStyle": "Metric Style",
-    "metricStylePlaceholder": "Default (wide)",
     "topology": "Topology",
     "options": "Options",
     "dynamicHostname": "Dynamic Hostname",
@@ -72,7 +68,6 @@
     "noneConfigured": "None configured"
   },
   "password": {
-    "value": "Password",
     "area": "Area password",
     "domain": "Domain password",
     "md5": "MD5 password",
@@ -150,7 +145,6 @@
   },
   "confirm": {
     "title": "Apply IS-IS change",
-    "apply": "Apply",
     "failed": "Failed to apply the change",
     "loadSharingDisable": "Disable LFA load-sharing at {level}?",
     "loadSharingEnable": "Enable LFA load-sharing at {level} again?",
@@ -202,7 +196,6 @@
     "prefixListRequired": "Select a prefix list."
   },
   "delete": {
-    "remove": "Remove",
     "interfaceTitle": "Remove IS-IS Interface",
     "interfaceDescription": "Remove IS-IS from interface <mono>{name}</mono>? This will delete all IS-IS configuration for this interface.",
     "redistributeTitle": "Remove Redistribution",

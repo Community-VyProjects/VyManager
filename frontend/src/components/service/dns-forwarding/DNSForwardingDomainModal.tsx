@@ -128,9 +128,9 @@ export function DNSForwardingDomainModal({
                   className="flex-1 font-mono"
                 />
                 <Input
-                  aria-label={t("labels.port")}
+                  aria-label={tc("port")}
                   inputMode="numeric"
-                  placeholder={portRange ? tc("rangePlaceholder", { min: portRange.min, max: portRange.max }) : t("labels.port")}
+                  placeholder={portRange ? tc("rangePlaceholder", { min: portRange.min, max: portRange.max }) : tc("port")}
                   value={ns.port}
                   onChange={(e) => updateServer(index, { port: e.target.value })}
                   className="w-32 font-mono"

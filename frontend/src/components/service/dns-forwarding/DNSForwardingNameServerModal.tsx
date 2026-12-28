@@ -106,7 +106,7 @@ export function DNSForwardingNameServerModal({
           <NumberField
             mono
             id="dnsf-ns-port"
-            label={t("labels.port")}
+            label={tc("port")}
             value={draft.port}
             onChange={(port) => update({ port })}
             range={capabilities.ranges.name_server_port}

@@ -90,7 +90,6 @@
     "description": "Peer settings for this DHCP server",
     "mode": "Mode",
     "remote": "Remote",
-    "sourceAddress": "Source address",
     "certificate": "Certificate",
     "caCertificate": "CA certificate"
   },

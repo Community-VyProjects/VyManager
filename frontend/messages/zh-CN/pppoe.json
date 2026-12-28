@@ -14,7 +14,6 @@
     "editDescription": "正在编辑接口 <code>{name}</code>",
     "createDescription": "通过源接口拨号连接到上游接入集中器。",
     "createInterface": "创建接口",
-    "defaultPlaceholder": "{value}（默认）",
     "examplePlaceholder": "例如 {value}",
     "errors": {
       "namePattern": "名称必须为 pppoe0、pppoe1 等",

@@ -90,7 +90,6 @@
     "description": "此 DHCP 服务器的对等体设置",
     "mode": "模式",
     "remote": "远端地址",
-    "sourceAddress": "源地址",
     "certificate": "证书",
     "caCertificate": "CA 证书"
   },

@@ -2,7 +2,6 @@
   "images": {
     "pulledImages": "已拉取的镜像",
     "addImage": "添加镜像",
-    "loading": "正在加载…",
     "loadFailed": "加载镜像失败",
     "noImages": "此设备上未找到镜像",
     "usedBy": "使用者",
@@ -81,12 +80,9 @@
     "allowInsecure": "允许不安全连接 (HTTP)",
     "insecureWarning": "不安全模式允许未加密的 HTTP 连接。仅在受信任的网络中使用。",
     "authentication": "认证",
-    "username": "用户名",
-    "password": "密码",
     "address": "地址",
     "addressPlaceholder": "例如 192.168.1.100",
     "path": "路径",
-    "port": "端口",
     "portPlaceholder": "例如 5000"
   },
   "registryProblems": {
@@ -121,7 +117,6 @@
       "basic": "基本"
     },
     "fieldRequired": "{label}为必填项。",
-    "fieldNumber": "{label}必须是整数。",
     "selectNetwork": "请选择网络。",
     "subnetRequired": "子网前缀为必填项。",
     "taskCreateNetwork": "创建网络“{name}”",

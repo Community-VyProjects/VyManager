@@ -98,7 +98,6 @@
     "nextHopN": "Next-Hop #{n}",
     "address": "Address",
     "distanceMetric": "Distance (Metric)",
-    "defaultOne": "Default: 1",
     "enableBfd": "Enable BFD Monitoring",
     "bfdProfile": "BFD Profile",
     "disableNextHop": "Disable this next-hop",

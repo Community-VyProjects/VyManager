@@ -47,7 +47,6 @@ function DeleteDialog({
   description: string;
   onConfirm: () => Promise<void>;
 }) {
-  const t = useTranslations("haproxy");
   const tc = useTranslations("common");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -61,7 +60,7 @@ function DeleteDialog({
       await onConfirm();
       onOpenChange(false);
     } catch (err) {
-      setError(caughtMessage(err, t("deleteFailed")));
+      setError(caughtMessage(err, tc("deleteFailed")));
     } finally {
       setLoading(false);
     }
@@ -468,7 +467,7 @@ export function HAProxyContent() {
                     <TableRow>
                       <TableHead>{tc("name")}</TableHead>
                       <TableHead>{t("mode")}</TableHead>
-                      <TableHead>{t("port")}</TableHead>
+                      <TableHead>{tc("port")}</TableHead>
                       <TableHead>{t("backends")}</TableHead>
                       <TableHead>SSL</TableHead>
                       <TableHead>{t("rules")}</TableHead>

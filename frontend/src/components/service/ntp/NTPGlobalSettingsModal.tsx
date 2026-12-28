@@ -168,7 +168,7 @@ export function NTPGlobalSettingsModal({
               value={draft.leapSecond}
               names={features.leap_second.values}
               onValueChange={(leapSecond) => update({ leapSecond })}
-              noneLabel={t("defaultValue", {
+              noneLabel={tc("defaultPlaceholder", {
                 value: leapSecondLabels[features.leap_second.default] ?? features.leap_second.default,
               })}
               labels={leapSecondLabels}

@@ -43,6 +43,7 @@ const SHAKE: Keyframe[] = [
 
 export default function LoginPage() {
   const t = useTranslations("login");
+  const tc = useTranslations("common");
   const tm = useTranslations("miscLib");
   const router = useRouter();
   const [appliance, setAppliance] = useState<boolean | null>(null);
@@ -371,7 +372,7 @@ export default function LoginPage() {
                     </div>
 
                     <div className={styles.field}>
-                      <Label htmlFor="password">{t("password")}</Label>
+                      <Label htmlFor="password">{tc("password")}</Label>
                       <Input
                         ref={passwordRef}
                         id="password"

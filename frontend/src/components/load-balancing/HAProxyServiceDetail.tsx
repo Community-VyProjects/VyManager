@@ -90,7 +90,7 @@ function DeleteRuleDialog({
             setLoading(true);
             setError(null);
             try { await onConfirm(); onOpenChange(false); }
-            catch (err) { setError(caughtMessage(err, t("deleteFailed"))); }
+            catch (err) { setError(caughtMessage(err, tc("deleteFailed"))); }
             finally { setLoading(false); }
           }}>
             {loading && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
@@ -231,7 +231,7 @@ export function HAProxyServiceDetail({ serviceName }: Props) {
             </Card>
             <Card>
               <CardContent className="pt-4 pb-3">
-                <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">{t("port")}</p>
+                <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">{tc("port")}</p>
                 <p className="font-semibold font-mono">{service.port ?? "—"}</p>
               </CardContent>
             </Card>

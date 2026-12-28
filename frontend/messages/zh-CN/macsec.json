@@ -5,7 +5,6 @@
     "createDescription": "创建新的 IEEE 802.1AE MACsec 加密接口",
     "editDescription": "正在编辑接口 <code>{name}</code>",
     "createInterface": "创建接口",
-    "defaultPlaceholder": "{value}（默认）",
     "tabs": {
       "basic": "基本",
       "security": "安全",
@@ -68,7 +67,6 @@
     },
     "basic": {
       "interfaceName": "接口名称",
-      "sourceInterface": "源接口",
       "sourceInterfacePlaceholder": "选择源接口",
       "descriptionPlaceholder": "MACsec 加密链路",
       "disableInterface": "管理性禁用接口"

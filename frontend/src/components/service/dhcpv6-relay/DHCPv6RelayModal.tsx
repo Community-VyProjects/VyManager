@@ -229,7 +229,7 @@ export function DHCPv6RelayModal({ open, onOpenChange, config, capabilities, onS
               value={draft.maxHopCount}
               onChange={(maxHopCount) => update({ maxHopCount })}
               range={maxHopCount.range}
-              placeholder={t("defaultValue", { value: String(maxHopCount.default) })}
+              placeholder={tc("defaultPlaceholder", { value: String(maxHopCount.default) })}
               mono
             />
 

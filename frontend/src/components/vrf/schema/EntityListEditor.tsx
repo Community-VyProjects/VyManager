@@ -110,7 +110,7 @@ export function EntityListEditor({
         { op: `delete_${group.createOp}`, value: [...prefix, id].join(",") },
       ]);
     } catch (e) {
-      throw new Error(caughtMessage(e, t("entityList.deleteFailed")));
+      throw new Error(caughtMessage(e, tc("deleteFailed")));
     } finally {
       markBusy(false);
     }
@@ -121,7 +121,7 @@ export function EntityListEditor({
       title: t("entityList.deleteTitle", { label: groupLabel, id }),
       description: t("entityList.deleteDescription", { label: groupLabel, id, vrf: vrfName }),
       confirmLabel: tc("delete"),
-      failedMessage: t("entityList.deleteFailed"),
+      failedMessage: tc("deleteFailed"),
       destructive: true,
       run: () => deleteEntity(id),
       onSuccess: onRefresh,

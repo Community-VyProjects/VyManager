@@ -1,7 +1,6 @@
 {
   "subtitle": "专业的 VyOS 管理平台",
   "email": "邮箱",
-  "password": "密码",
   "signIn": "登录",
   "signingIn": "正在登录...",
   "connectingTo": "正在连接到 <strong>{host}</strong>",

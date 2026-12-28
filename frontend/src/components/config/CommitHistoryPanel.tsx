@@ -36,6 +36,7 @@ const BORDER: Record<Tone, string> = {
  */
 export function CommitHistoryPanel() {
   const t = useTranslations("configChanges.history");
+  const tc = useTranslations("common");
   const tp = useTranslations("configChanges.pending");
   const [entries, setEntries] = useState<HistoryEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -113,7 +114,7 @@ export function CommitHistoryPanel() {
         </div>
         <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
           {loading ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <RefreshCw className="h-4 w-4 mr-2" />}
-          {t("refresh")}
+          {tc("refresh")}
         </Button>
       </CardHeader>
       <CardContent>

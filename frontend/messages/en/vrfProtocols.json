@@ -1,6 +1,5 @@
 {
   "tabs": {
-    "notConfigured": "Not configured",
     "editSettings": "Edit Settings",
     "viewRawConfig": "View Raw Config",
     "active": "Active",
@@ -58,7 +57,6 @@
     "addListItem": "Add {label}…"
   },
   "entityList": {
-    "deleteFailed": "Delete failed",
     "deleteTitle": "Delete {label} {id}?",
     "deleteDescription": "Delete {label} {id} from VRF {vrf}?",
     "editTitle": "{label} {id} — {vrf}",

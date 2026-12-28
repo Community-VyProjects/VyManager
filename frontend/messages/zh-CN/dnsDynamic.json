@@ -1,5 +1,4 @@
 {
-  "defaultValue": "{value}（默认）",
   "example": "例如 {value}",
   "addEntry": "添加条目",
   "protocol": "服务提供商",

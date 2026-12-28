@@ -206,7 +206,7 @@ export function IsisInterfaceModal({
                   value={form.priority}
                   onChange={(v) => set("priority", v)}
                   range={ISIS_PRIORITY}
-                  placeholder={t("fields.defaultValue", { value: "64" })}
+                  placeholder={tc("defaultPlaceholder", { value: "64" })}
                 />
               </div>
 
@@ -240,7 +240,7 @@ export function IsisInterfaceModal({
                   value={form.hello_interval}
                   onChange={(v) => set("hello_interval", v)}
                   range={ISIS_HELLO_INTERVAL}
-                  placeholder={t("fields.defaultValue", { value: "3" })}
+                  placeholder={tc("defaultPlaceholder", { value: "3" })}
                 />
                 <NumberField
                   id="isis-iface-multiplier"
@@ -248,7 +248,7 @@ export function IsisInterfaceModal({
                   value={form.hello_multiplier}
                   onChange={(v) => set("hello_multiplier", v)}
                   range={ISIS_HELLO_MULTIPLIER}
-                  placeholder={t("fields.defaultValue", { value: "10" })}
+                  placeholder={tc("defaultPlaceholder", { value: "10" })}
                 />
                 <NumberField
                   id="isis-iface-psnp"
@@ -256,7 +256,7 @@ export function IsisInterfaceModal({
                   value={form.psnp_interval}
                   onChange={(v) => set("psnp_interval", v)}
                   range={ISIS_PSNP_INTERVAL}
-                  placeholder={t("fields.defaultValue", { value: "2" })}
+                  placeholder={tc("defaultPlaceholder", { value: "2" })}
                 />
                 <NumberField
                   id="isis-iface-ldp-holddown"

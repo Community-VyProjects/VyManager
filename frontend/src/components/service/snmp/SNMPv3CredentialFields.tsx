@@ -112,7 +112,7 @@ export function SNMPv3CredentialFields({
           names={types}
           labels={labels}
           onValueChange={(type) => onChange({ ...value, type })}
-          noneLabel={t("general.defaultValue", { value: defaultType.toUpperCase() })}
+          noneLabel={tc("defaultPlaceholder", { value: defaultType.toUpperCase() })}
           disabled={disabled}
         />
       </div>

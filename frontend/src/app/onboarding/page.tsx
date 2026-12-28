@@ -57,6 +57,7 @@ import {
 
 export default function OnboardingPage() {
   const t = useTranslations("onboarding");
+  const tc = useTranslations("common");
   const ts = useTranslations("sites");
   const router = useRouter();
   const [step, setStep] = useState(1);
@@ -284,7 +285,7 @@ export default function OnboardingPage() {
             <div className="flex h-16 w-16 items-center justify-center">
               <Image
                 src="/vy-icon.png"
-                alt={t("logoAlt")}
+                alt={tc("logoAlt")}
                 width={64}
                 height={64}
                 className="object-contain"
@@ -359,7 +360,7 @@ export default function OnboardingPage() {
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="password">{t("admin.password")}</Label>
+                <Label htmlFor="password">{tc("password")}</Label>
                 <Input
                   id="password"
                   type="password"
@@ -562,7 +563,7 @@ export default function OnboardingPage() {
 
                     <NumberField
                       id="port"
-                      label={t("instance.port")}
+                      label={tc("port")}
                       value={instanceData.port}
                       onChange={(port) => setInstanceData({ ...instanceData, port })}
                       range={INSTANCE_RANGES.port}

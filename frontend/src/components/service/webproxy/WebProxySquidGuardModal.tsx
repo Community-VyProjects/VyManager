@@ -149,7 +149,7 @@ export function WebProxySquidGuardModal({ open, onOpenChange, squidguard, caps, 
                 value={draft.default_action ?? ""}
                 names={caps.options.default_action}
                 onValueChange={(action) => update({ default_action: action || null })}
-                noneLabel={t("content.withDefault", { value: tc("shown.allow") })}
+                noneLabel={tc("defaultPlaceholder", { value: tc("shown.allow") })}
                 disabled={loading}
               />
             </div>

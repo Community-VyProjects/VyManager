@@ -29,8 +29,7 @@ const STATUS_LABEL_KEYS = {
   disconnected: "status.disconnected",
   connecting: "status.connecting",
   connected: "status.connected",
-  error: "status.error",
-} as const satisfies Record<WsStatus, string>;
+} as const satisfies Record<Exclude<WsStatus, "error">, string>;
 
 function ConsoleScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("console");
@@ -107,7 +106,7 @@ function ConsoleScreen({ hasWrite }: { hasWrite: boolean }) {
                 <span
                   className={cn("h-2 w-2 rounded-full", STATUS_COLORS[wsStatus])}
                 />
-                <span>{t(STATUS_LABEL_KEYS[wsStatus])}</span>
+                <span>{wsStatus === "error" ? tc("error") : t(STATUS_LABEL_KEYS[wsStatus])}</span>
               </div>
             )}
 

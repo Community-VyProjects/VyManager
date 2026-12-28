@@ -214,8 +214,8 @@ export function SaltMinionContent() {
                   value={
                     config.interval !== null
                       ? t("content.intervalValue", { value: String(config.interval) })
-                      : t("content.intervalDefault", {
-                          value: String(capabilities.features.interval.default),
+                      : tc("defaultPlaceholder", {
+                          value: t("content.intervalValue", { value: String(capabilities.features.interval.default) }),
                         })
                   }
                 />
@@ -225,7 +225,7 @@ export function SaltMinionContent() {
                   label={t("content.hash")}
                   value={
                     config.hash ??
-                    t("content.hashDefault", { value: capabilities.features.hash.default })
+                    tc("defaultPlaceholder", { value: capabilities.features.hash.default })
                   }
                   mono
                 />

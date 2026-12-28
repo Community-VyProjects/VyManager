@@ -94,7 +94,6 @@
     "nextHopCount": "{count, plural, one {# next-hop} other {# next-hops}}",
     "interfaceCount": "{count, plural, one {# interface} other {# interfaces}}",
     "typeBlackhole": "blackhole",
-    "typeReject": "reject",
     "typeEmpty": "empty",
     "searchPlaceholder": "Search routes...",
     "noMatch": "No routes match your search",

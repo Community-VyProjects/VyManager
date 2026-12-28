@@ -107,7 +107,7 @@ export function SLASettingsModal({
                 labelClassName={!draft.owampEnabled ? "text-muted-foreground" : undefined}
                 label={tc("port")}
                 range={owamp.range}
-                placeholder={t("settings.portPlaceholder", { port: String(owamp.default) })}
+                placeholder={tc("defaultPlaceholder", { value: String(owamp.default) })}
                 value={draft.owampPort}
                 onChange={(value) => update({ owampPort: value })}
                 disabled={!draft.owampEnabled}
@@ -140,7 +140,7 @@ export function SLASettingsModal({
                 labelClassName={!draft.twampEnabled ? "text-muted-foreground" : undefined}
                 label={tc("port")}
                 range={twamp.range}
-                placeholder={t("settings.portPlaceholder", { port: String(twamp.default) })}
+                placeholder={tc("defaultPlaceholder", { value: String(twamp.default) })}
                 value={draft.twampPort}
                 onChange={(value) => update({ twampPort: value })}
                 disabled={!draft.twampEnabled}

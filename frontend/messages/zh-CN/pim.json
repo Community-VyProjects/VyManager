@@ -81,7 +81,6 @@
     "bfdProfile": "BFD 配置文件",
     "drPriority": "DR 优先级",
     "helloInterval": "Hello 间隔（秒）",
-    "sourceAddress": "源地址",
     "sourceAddressPlaceholder": "IPv4 源地址（可选）",
     "flags": "标志",
     "passive": "被动（不发送 PIM Hello 报文）",

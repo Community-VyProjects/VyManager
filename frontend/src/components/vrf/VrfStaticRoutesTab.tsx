@@ -117,7 +117,7 @@ export function VrfStaticRoutesTab({
     if (route.next_hops.length > 0) types.push(t("staticRoutes.nextHopCount", { count: route.next_hops.length }));
     if (route.interfaces.length > 0) types.push(t("staticRoutes.interfaceCount", { count: route.interfaces.length }));
     if (route.blackhole) types.push(t("staticRoutes.typeBlackhole"));
-    if (route.reject) types.push(t("staticRoutes.typeReject"));
+    if (route.reject) types.push(tc("shown.reject"));
     if (route.dhcp_interfaces.length > 0) {
       types.push(t("staticRoutes.dhcpInterfaceCount", { count: route.dhcp_interfaces.length }));
     }
@@ -137,7 +137,7 @@ export function VrfStaticRoutesTab({
     }
     targets.push(...route.dhcp_interfaces);
     if (route.blackhole) targets.push(t("staticRoutes.typeBlackhole"));
-    if (route.reject) targets.push(t("staticRoutes.typeReject"));
+    if (route.reject) targets.push(tc("shown.reject"));
     return targets.length > 0 ? new Intl.ListFormat(locale, { style: "narrow", type: "conjunction" }).format(targets) : "—";
   };
 

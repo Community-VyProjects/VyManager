@@ -264,7 +264,7 @@ export function GeneveModal({
               <div className="grid grid-cols-2 gap-4">
                 {numberField("geneve-vni", "VNI", form.vni, (vni) => update({ vni }), VNI_RANGE, { required: true })}
                 {numberField("geneve-port", tc("port"), form.port, (port) => update({ port }), PORT_RANGE, {
-                  placeholder: defaultPort ? t("general.portPlaceholder", { port: defaultPort }) : rangeText(PORT_RANGE),
+                  placeholder: defaultPort ? tc("defaultPlaceholder", { value: defaultPort }) : rangeText(PORT_RANGE),
                 })}
               </div>
 

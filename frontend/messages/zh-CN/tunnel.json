@@ -11,7 +11,6 @@
     "createDescription": "配置带封装设置的新隧道接口。",
     "editDescription": "正在编辑接口 <code>{name}</code>",
     "createInterface": "创建接口",
-    "defaultPlaceholder": "{value}（默认）",
     "errors": {
       "namePattern": "名称必须为 tun0、tun1 等",
       "nameExists": "接口 {name} 已存在",

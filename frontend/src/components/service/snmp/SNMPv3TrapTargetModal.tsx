@@ -142,7 +142,7 @@ export function SNMPv3TrapTargetModal({
                 names={v3.trap_type_values || []}
                 labels={typeLabels}
                 onValueChange={(type) => update({ type })}
-                noneLabel={t("general.defaultValue", {
+                noneLabel={tc("defaultPlaceholder", {
                   value: typeLabels[v3.default_trap_type] ?? v3.default_trap_type,
                 })}
                 disabled={saving}
@@ -156,7 +156,7 @@ export function SNMPv3TrapTargetModal({
                 names={v3.trap_protocol_values || []}
                 labels={protocolLabels}
                 onValueChange={(protocol) => update({ protocol })}
-                noneLabel={t("general.defaultValue", { value: v3.default_trap_protocol.toUpperCase() })}
+                noneLabel={tc("defaultPlaceholder", { value: v3.default_trap_protocol.toUpperCase() })}
                 disabled={saving}
               />
             </div>
@@ -165,7 +165,7 @@ export function SNMPv3TrapTargetModal({
               className="space-y-1.5"
               label={tc("port")}
               range={v3.port_range}
-              placeholder={t("general.defaultValue", { value: v3.default_trap_port })}
+              placeholder={tc("defaultPlaceholder", { value: v3.default_trap_port })}
               value={draft.port}
               onChange={(port) => update({ port })}
             />

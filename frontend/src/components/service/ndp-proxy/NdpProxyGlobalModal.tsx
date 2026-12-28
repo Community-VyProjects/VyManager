@@ -82,7 +82,7 @@ export function NdpProxyGlobalModal({
             className="space-y-1.5"
             label={t("global.routeRefresh")}
             range={routeRefreshFlag.range}
-            placeholder={t("content.defaultValue", { value: String(routeRefreshFlag.default) })}
+            placeholder={tc("defaultPlaceholder", { value: String(routeRefreshFlag.default) })}
             value={routeRefresh}
             onChange={(value) => {
               setRouteRefresh(value);

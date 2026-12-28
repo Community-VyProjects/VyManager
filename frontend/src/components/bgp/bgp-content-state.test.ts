@@ -73,7 +73,7 @@ describe("the BGP screen's shared controls", () => {
 
   it("edits every section through the one shared section editor, with one busy state for the screen", () => {
     assert.ok(!bgpFiles.includes("BgpSection.tsx"));
-    assert.match(read("useBgpSection.ts"), /useSectionEditor<F, BgpProblem>\(failedText, \(problem\) => bgpProblemText\(t, problem\), screen\)/);
+    assert.match(read("useBgpSection.ts"), /useSectionEditor<F, BgpProblem>\(failedText, \(problem\) => bgpProblemText\(t, tc, problem\), screen\)/);
     // The overview and the parameters tab hold no form, saving or error state of their own.
     assert.doesNotMatch(source, /useState<Bgp(Overview|Parameters)Form/);
     assert.doesNotMatch(source, /set(Overview|Params)(Saving|Error|Form)\(/);

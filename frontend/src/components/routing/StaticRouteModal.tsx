@@ -302,7 +302,7 @@ export function StaticRouteModal({
                         value={nh.distance}
                         onChange={(v) => updateNextHop(index, { distance: v })}
                         range={DISTANCE_RANGE}
-                        placeholder={t("modal.defaultOne")}
+                        placeholder={tc("defaultPlaceholder", { value: "1" })}
                       />
                       <div className="space-y-2">
                         <Label htmlFor={`nh-${index}-interface`}>{t("modal.nextHopInterface")}</Label>
@@ -498,7 +498,7 @@ export function StaticRouteModal({
                         value={row.distance}
                         onChange={(v) => updateInterface(index, { distance: v })}
                         range={DISTANCE_RANGE}
-                        placeholder={t("modal.defaultOne")}
+                        placeholder={tc("defaultPlaceholder", { value: "1" })}
                       />
                       <div className="space-y-2">
                         <Label htmlFor={`iface-${index}-vrf`}>{tc("vrf")}</Label>
@@ -556,7 +556,7 @@ export function StaticRouteModal({
                   value={draft.blackholeDistance}
                   onChange={(v) => patch({ blackholeDistance: v })}
                   range={DISTANCE_RANGE}
-                  placeholder={t("modal.defaultOne")}
+                  placeholder={tc("defaultPlaceholder", { value: "1" })}
                   disabled={!draft.blackhole}
                 />
                 <NumberField
@@ -591,7 +591,7 @@ export function StaticRouteModal({
                   value={draft.rejectDistance}
                   onChange={(v) => patch({ rejectDistance: v })}
                   range={DISTANCE_RANGE}
-                  placeholder={t("modal.defaultOne")}
+                  placeholder={tc("defaultPlaceholder", { value: "1" })}
                   disabled={!draft.reject}
                 />
                 <NumberField

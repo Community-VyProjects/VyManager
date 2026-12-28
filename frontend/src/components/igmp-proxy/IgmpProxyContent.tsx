@@ -189,7 +189,7 @@ export function IgmpProxyContent() {
         ...base,
         title: t("confirm.title"),
         description: t("confirm.removeProxy"),
-        confirmLabel: t("confirm.apply"),
+        confirmLabel: tc("apply"),
         failedMessage: t("content.removeFailed"),
         destructive: true,
       };
@@ -199,7 +199,7 @@ export function IgmpProxyContent() {
         ...base,
         title: t("confirm.title"),
         description: pending.value ? t("confirm.disableProxy") : t("confirm.enableProxy"),
-        confirmLabel: t("confirm.apply"),
+        confirmLabel: tc("apply"),
         failedMessage: t("content.updateStatusFailed"),
       };
     }
@@ -207,7 +207,7 @@ export function IgmpProxyContent() {
       ...base,
       title: t("confirm.title"),
       description: pending.value ? t("confirm.disableQuickleave") : t("confirm.enableQuickleave"),
-      confirmLabel: t("confirm.apply"),
+      confirmLabel: tc("apply"),
       failedMessage: t("content.updateQuickleaveFailed"),
     };
   };
@@ -507,7 +507,7 @@ export function IgmpProxyContent() {
                   <TableHeader>
                     <TableRow>
                       <TableHead>{t("content.colInterface")}</TableHead>
-                      <TableHead>{t("content.colRole")}</TableHead>
+                      <TableHead>{tc("role")}</TableHead>
                       <TableHead>{t("content.colThreshold")}</TableHead>
                       <TableHead>{t("content.colAltSubnets")}</TableHead>
                       <TableHead>{t("content.colWhitelist")}</TableHead>
