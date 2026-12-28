@@ -19,9 +19,9 @@ API = REPO / "frontend/src/lib/api/ospf-save-ops.ts"
 V15_CASES = [
     (
         "set_interface_retransmit_window",
-        ("eth0", "5"),
+        ("eth0", "50"),
         "set",
-        ["protocols", "ospf", "interface", "eth0", "retransmit-window", "5"],
+        ["protocols", "ospf", "interface", "eth0", "retransmit-window", "50"],
     ),
     (
         "delete_interface_retransmit_window",
@@ -31,7 +31,7 @@ V15_CASES = [
     ),
     (
         "set_area_virtual_link_retransmit_window",
-        ("0", "192.0.2.1", "5"),
+        ("0", "192.0.2.1", "50"),
         "set",
         [
             "protocols",
@@ -41,7 +41,7 @@ V15_CASES = [
             "virtual-link",
             "192.0.2.1",
             "retransmit-window",
-            "5",
+            "50",
         ],
     ),
     (
@@ -75,9 +75,9 @@ def test_ospf_14_set_retransmit_window_raises():
     assert not hasattr(mapper, "get_area_virtual_link_retransmit_window")
     builder = OspfBatchBuilder(version="1.4")
     with pytest.raises(ValueError, match="not supported"):
-        builder.set_interface_retransmit_window("eth0", "5")
+        builder.set_interface_retransmit_window("eth0", "50")
     with pytest.raises(ValueError, match="not supported"):
-        builder.set_area_virtual_link_retransmit_window("0", "192.0.2.1", "5")
+        builder.set_area_virtual_link_retransmit_window("0", "192.0.2.1", "50")
 
 
 def test_ospf_14_delete_retransmit_window_raises():
@@ -119,10 +119,10 @@ def test_parse_retransmit_window():
     parsed = get_ospf_mapper("1.5").parse_config({
         "protocols": {
             "ospf": {
-                "interface": {"eth0": {"retransmit-window": "5"}},
+                "interface": {"eth0": {"retransmit-window": "50"}},
                 "area": {"0": {"virtual-link": {"192.0.2.1": {"retransmit-window": "8"}}}},
             }
         }
     })
-    assert parsed["interfaces"][0]["retransmit_window"] == 5
+    assert parsed["interfaces"][0]["retransmit_window"] == 50
     assert parsed["areas"][0]["virtual_links"][0]["retransmit_window"] == 8
