@@ -52,8 +52,7 @@
   "tunnelModal": {
     "editTitle": "Edit NHRP Tunnel",
     "addTitle": "Add NHRP Tunnel",
-    "saveFailed": "Failed to save tunnel",
-    "interfacesFailed": "Failed to load the tunnel interfaces"
+    "saveFailed": "Failed to save tunnel"
   },
   "mapModal": {
     "editTitle": "Edit Static Map",

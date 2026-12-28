@@ -1,11 +1,13 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Loader2, Plus, Save, Edit3, X } from "lucide-react";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { answeredMessage } from "@/lib/api-error";
 import { Github, Globe, MessageCircle, Sparkles, ArrowUpCircle, Tag } from "lucide-react";
 import { authClient, useSession } from "@/lib/auth-client";
 import { confirmLoggedIn } from "@/lib/session-ready";
@@ -145,6 +147,9 @@ export default function Home() {
   const [addCardModalOpen, setAddCardModalOpen] = useState(false);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [saving, setSaving] = useState(false);
+  // An unread layout is not an empty one: nothing may be edited, or saved over it.
+  const [layoutLoaded, setLayoutLoaded] = useState(false);
+  const [layoutError, setLayoutError] = useState<string | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [canEditDashboard, setCanEditDashboard] = useState(false);
   const [versionInfo, setVersionInfo] = useState<VersionCheckResponse | null>(null);
@@ -157,8 +162,8 @@ export default function Home() {
     })
   );
 
-  // Load dashboard layout
-  const loadDashboard = async () => {
+  // Load dashboard layout; whether it was read
+  const loadDashboard = useCallback(async (): Promise<boolean> => {
     try {
       const response = await dashboardService.getLayout();
       if (response.exists && response.layout) {
@@ -175,10 +180,14 @@ export default function Home() {
       } else {
         setCards([]);
       }
+      setLayoutLoaded(true);
+      setLayoutError(null);
+      return true;
     } catch (err) {
-      console.error("Failed to load dashboard layout:", err);
+      setLayoutError(answeredMessage(err, t("page.loadFailed")));
+      return false;
     }
-  };
+  }, [t]);
 
   useEffect(() => {
     const checkAndRedirect = async () => {
@@ -264,7 +273,7 @@ export default function Home() {
     };
 
     checkAndRedirect();
-  }, [router, session, isPending, loadSession]);
+  }, [router, session, isPending, loadSession, loadDashboard]);
 
   if (isPending || isChecking) {
     return (
@@ -433,12 +442,13 @@ export default function Home() {
 
   const handleSave = async () => {
     setSaving(true);
+    setLayoutError(null);
     try {
       const layout: DashboardLayout = { cards };
       await dashboardService.saveLayout(layout);
       setHasUnsavedChanges(false);
     } catch (err) {
-      console.error("Failed to save dashboard layout:", err);
+      setLayoutError(answeredMessage(err, tc("saveFailed")));
     } finally {
       setSaving(false);
     }
@@ -446,8 +456,7 @@ export default function Home() {
 
   const handleCancel = async () => {
     // Reload the dashboard from the saved state, discarding changes
-    await loadDashboard();
-    setHasUnsavedChanges(false);
+    if (await loadDashboard()) setHasUnsavedChanges(false);
   };
 
   const handleCardConfigChange = (cardId: string, config: Record<string, unknown>) => {
@@ -557,6 +566,7 @@ export default function Home() {
                   <Button
                     variant={editMode ? "default" : "outline"}
                     onClick={() => setEditMode(!editMode)}
+                    disabled={!layoutLoaded}
                   >
                     {editMode ? (
                       <>
@@ -653,14 +663,18 @@ export default function Home() {
           </div>
         </div>
 
+        {layoutError && (
+          <div className="mb-6">
+            <FormErrorLine message={layoutError} />
+          </div>
+        )}
+
         {/* Dashboard Grid */}
         <DashboardDataProvider interests={streamInterests}>
         {cards.length === 0 && !editMode ? (
           <div className="text-center py-12">
             <p className="text-muted-foreground mb-4">
-              {canEditDashboard
-                ? t("page.emptyEditable")
-                : t("page.empty")}
+              {layoutLoaded && (canEditDashboard ? t("page.emptyEditable") : t("page.empty"))}
             </p>
           </div>
         ) : (

@@ -140,8 +140,7 @@
     "mtuIgnore": "MTU Ignore",
     "bfdTitle": "BFD (Bidirectional Forwarding Detection)",
     "enableBfd": "Enable BFD",
-    "bfdProfile": "BFD Profile",
-    "loadInterfacesFailed": "Failed to load interfaces"
+    "bfdProfile": "BFD Profile"
   },
   "redistributeModal": {
     "title": "Add Route Redistribution",

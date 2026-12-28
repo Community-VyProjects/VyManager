@@ -24,6 +24,7 @@ import { Plus, Trash2, X } from "lucide-react";
 import type { NumberRange } from "@/lib/validators/number-range";
 import { pkiService, type PKIConfigResponse } from "@/lib/api/pki";
 import { answeredMessage } from "@/lib/api-error";
+import { isRefused } from "@/lib/refused-reads";
 import {
   MASKED_SECRET,
   newPdRow,
@@ -787,7 +788,7 @@ export function useEapolPki(enabled: boolean): EapolPki {
         if (!cancelled) setPki(config);
       })
       .catch((err) => {
-        if (cancelled || (err as { status?: number })?.status === 403) return;
+        if (cancelled || isRefused(err)) return;
         setError(answeredMessage(err, tPki("page.failedToLoad")));
       });
     return () => {

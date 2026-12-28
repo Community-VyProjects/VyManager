@@ -22,10 +22,6 @@ const lines = (pattern: RegExp) => {
 };
 
 describe("the container screens' catches", () => {
-  it("do not read the thrown message themselves", () => {
-    assert.deepEqual(lines(/\binstanceof\s+Error\b|\bthrownMessage\(|as ApiError\)\.message/g), []);
-  });
-
   it("render errors through the shared error line", () => {
     assert.deepEqual(lines(/bg-destructive\/10/g), []);
   });

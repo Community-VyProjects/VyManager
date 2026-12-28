@@ -25,8 +25,8 @@ export function answeredMessage(err: unknown, fallback: string): string {
 
 /**
  * For a catch whose `try` throws its own `Error`s as well as API failures: a form check's translated
- * text, or a service's `Error` carrying the `error` of a `success: false` answer. Their message is
- * shown; any other failure gives `answeredMessage`.
+ * text, or what `answeredRun` rethrew. Their message is shown; any other failure, a refusal thrown
+ * by `throwIfFailed` included, gives `answeredMessage`.
  */
 export function caughtMessage(err: unknown, fallback: string): string {
   if (err instanceof Error && err.message) {

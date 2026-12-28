@@ -41,6 +41,11 @@ function nonBlank(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value : null;
 }
 
+/** A refusal its screen explains, no error to report: a `reason` code, or the conflicts of a pending commit. */
+function expectedRefusal(answer: { reason?: unknown; conflicts?: unknown }): boolean {
+  return nonBlank(answer.reason) !== null || (Array.isArray(answer.conflicts) && answer.conflicts.length > 0);
+}
+
 /** One item of a FastAPI 422 `detail` list as text: "address: Field required". */
 function validationItemText(item: unknown): string | null {
   if (!item || typeof item !== "object") {
@@ -235,13 +240,12 @@ export class ApiClient {
       try {
         const parsed = JSON.parse(responseText);
         // VyOS commit failures come back as HTTP 200 with { success: false }, so
-        // capture those here (with the payload) — they never hit the !ok branch. A refusal
-        // that carries a `reason` code is an answer its screen explains, not an error.
+        // capture those here (with the payload) — they never hit the !ok branch.
         if (
           parsed &&
           typeof parsed === "object" &&
           (parsed as { success?: unknown }).success === false &&
-          !nonBlank((parsed as { reason?: unknown }).reason)
+          !expectedRefusal(parsed)
         ) {
           const payload = typeof options?.body === "string" ? options.body : undefined;
           recordApiError(

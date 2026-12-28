@@ -40,6 +40,8 @@ export function ContainerFilesModal({ open, onOpenChange, containerName, app }: 
   const [content, setContent] = useState("");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  /** The file was read: an unread one is not empty, and is not edited or saved over. */
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saveSuccess, setSaveSuccess] = useState(false);
 
@@ -54,10 +56,12 @@ export function ContainerFilesModal({ open, onOpenChange, containerName, app }: 
     setContent("");
     setError(null);
     setSaveSuccess(false);
+    setLoaded(false);
     setLoading(true);
     try {
       const result = await containerService.readContainerFile(path);
       setContent(result.content ?? "");
+      setLoaded(true);
     } catch (err: unknown) {
       setError(caughtMessage(err, t("filesModal.readFailed")));
     } finally {
@@ -155,7 +159,7 @@ export function ContainerFilesModal({ open, onOpenChange, containerName, app }: 
                 <div className="flex items-center justify-center py-12">
                   <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
                 </div>
-              ) : (
+              ) : loaded && (
                 <textarea
                   value={content}
                   disabled={saving}
@@ -182,7 +186,7 @@ export function ContainerFilesModal({ open, onOpenChange, containerName, app }: 
         {view === "editor" && !loading && (
           <div className="flex justify-end gap-2 pt-2 border-t">
             <Button variant="outline" onClick={backToList} disabled={saving}>{tr("wizard.back")}</Button>
-            <Button onClick={save} disabled={saving}>
+            <Button onClick={save} disabled={saving || !loaded}>
               {saving ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />{tc("saving")}</> : tc("save")}
             </Button>
           </div>

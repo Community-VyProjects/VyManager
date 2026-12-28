@@ -63,7 +63,7 @@ export function TwoFactorEnrollForm({
       }
       await onDone();
     } catch (err) {
-      setError(answeredMessage(err, t("enroll.invalidCode")));
+      setError(answeredMessage(err, t("challenge.verificationFailed")));
     } finally {
       setBusy(false);
     }

@@ -180,17 +180,14 @@ describe("OSPF screen as the VRF tab", () => {
   });
 
   it("shows a failed pick-list load and keeps a 403 silent", () => {
-    for (const src of [content, ifaceModal]) {
-      assert.match(src, /if \(!isRefused\(err\)\) /);
-    }
+    assert.match(content, /if \(!isRefused\(err\)\) /);
     assert.doesNotMatch(content, /\.catch\(\(\) => \[\]\)/);
-    assert.doesNotMatch(ifaceModal, /\.catch\(\(\) => setAvailableInterfaces\(\[\]\)\)/);
   });
 
   it("offers only the VRF's member interfaces on Add", () => {
     // The daemon refuses an interface that is not a member of the VRF.
     assert.match(content, /memberInterfaces=\{scope\?\.interfaces\}/);
-    assert.match(ifaceModal, /memberInterfaces === undefined \|\| memberInterfaces\.includes\(i\.name\)/);
+    assert.match(ifaceModal, /memberInterfaces === undefined \|\| memberInterfaces\.includes\(iface\.name\)/);
     const tab = readFileSync(join(OSPF_DIR, "..", "vrf", "VrfOspfTab.tsx"), "utf8");
     assert.match(tab, /interfaces: vrf\.interfaces,/);
   });
@@ -200,13 +197,9 @@ describe("OSPF dialogs", () => {
   const files = readdirSync(OSPF_DIR).filter((f) => f.endsWith(".tsx"));
 
   it("seed their fields from props and are remounted with a new key on every open", () => {
-    for (const file of ["OspfAreaModal.tsx", "OspfRedistributeModal.tsx"]) {
+    for (const file of ["OspfAreaModal.tsx", "OspfInterfaceModal.tsx", "OspfRedistributeModal.tsx"]) {
       assert.doesNotMatch(readFileSync(join(OSPF_DIR, file), "utf8"), /useEffect/, file);
     }
-    // The interface modal's effect only loads the interface list.
-    const ifaceSrc = readFileSync(join(OSPF_DIR, "OspfInterfaceModal.tsx"), "utf8");
-    assert.match(ifaceSrc, /\}, \[open, t\]\);/);
-    assert.doesNotMatch(ifaceSrc, /\}, \[open, existingInterface/);
     const page = readFileSync(join(OSPF_DIR, "OspfContent.tsx"), "utf8");
     for (const [modal, key] of [["OspfAreaModal", "area"], ["OspfInterfaceModal", "iface"], ["OspfRedistributeModal", "redist"]]) {
       assert.match(page, new RegExp(`<${modal}\\n\\s*key=\\{\`${key}-\\$\\{modalKey\\}\`\\}`), modal);

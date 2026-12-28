@@ -17,7 +17,6 @@ import {
   commitConfirmIdentity,
   commitConfirmMay,
   commitConfirmOffer,
-  confirmRefused,
   refusedAsNotYours,
   commitConfirmRebootWarns,
   commitConfirmStarter,
@@ -28,6 +27,7 @@ import { useToast } from "@/hooks/useToast";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { caughtMessage } from "@/lib/api-error";
+import { isRefused } from "@/lib/refused-reads";
 
 interface UnsavedChangesBannerProps {
   configDiff: ConfigDiff | null;
@@ -121,8 +121,8 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
       // effort, so its failure never reads as a failed confirm or save.
       apiClient.background(() => configService.getDiff()).then(setDiff).catch(() => undefined);
     } catch (err) {
-      if (confirmRefused(err)) {
-        // Refused: the status says whether that was for not being theirs to confirm. Then say so in
+      if (isRefused(err)) {
+        // Refused, for not being theirs to confirm or for having no right to change the configuration: the status says whether that was for not being theirs to confirm. Then say so in
         // their language and stop offering it for that timer; any other refusal keeps the backend's words.
         const notYours = refusedAsNotYours(
           await apiClient.background(() => configService.getCommitConfirmStatus()).catch(() => null));

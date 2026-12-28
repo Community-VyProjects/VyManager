@@ -16,6 +16,7 @@ import {
   toSelectValue,
 } from "@/lib/interface-select-options";
 import { answeredMessage } from "@/lib/api-error";
+import { isRefused } from "@/lib/refused-reads";
 
 export interface InterfaceSelectProps {
   /** Currently selected interface name (or sentinel `noneOption.value`). */
@@ -86,10 +87,11 @@ export function InterfaceSelect({
         setLoadError(null);
       })
       .catch((err) => {
-        // A failed load is an error, not an empty interface list ("" when it gave no message).
+        // A failed load is an error, not an empty interface list ("" when it gave no message). A 403
+        // leaves the picker empty: the user may not read the interfaces.
         if (!active) return;
         setFetched([]);
-        setLoadError(answeredMessage(err, ""));
+        setLoadError(isRefused(err) ? null : answeredMessage(err, ""));
       })
       .finally(() => {
         if (active) setLoading(false);

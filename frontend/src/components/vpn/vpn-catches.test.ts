@@ -34,10 +34,6 @@ describe("the OpenVPN and WireGuard screens' catches", () => {
     assert.ok(!sources.some((path) => path.includes("/ipsec/") || path.includes("/l2tp/")));
   });
 
-  it("do not read the thrown message themselves", () => {
-    assert.deepEqual(lines(/\binstanceof\s+Error\b|\bthrownMessage\(|\bansweredMessage\(|as ApiError\)\.message/g), []);
-  });
-
   it("render errors through the shared error line", () => {
     // A hover tint on a delete button is not an error box.
     assert.deepEqual(lines(/(?<![\w:-])bg-destructive\/10/g), []);

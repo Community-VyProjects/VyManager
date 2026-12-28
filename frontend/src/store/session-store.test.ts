@@ -11,6 +11,8 @@ const original = {
   connect: sessionService.connect,
   connectLocal: sessionService.connectLocal,
   disconnect: sessionService.disconnect,
+  getOnboardingStatus: sessionService.getOnboardingStatus,
+  getCurrentSession: sessionService.getCurrentSession,
 };
 
 afterEach(() => {
@@ -48,6 +50,27 @@ describe("a failed session call", () => {
       }
     });
   }
+
+  it("loadSession words a router the appliance cannot reach, and leaves a host without one alone", async () => {
+    sessionService.getOnboardingStatus = async () => { throw { message: "Network error occurred" }; };
+    sessionService.getCurrentSession = async () => null;
+    for (const [failure, expected] of [
+      [{ message: "HTTP error! status: 502", status: 502 }, { error: null, errorKey: "session.connectRouterFailed", appliance: true }],
+      [{ message: "x", status: 503, details: { detail: "No route to host" } }, { error: "No route to host", errorKey: null, appliance: true }],
+      [{ message: "x", status: 404, details: { detail: "Not an appliance" } }, { error: null, errorKey: null, appliance: false }],
+    ] as const) {
+      sessionService.connectLocal = async () => { throw failure; };
+      await useSessionStore.getState().loadSession();
+      const { error, errorKey, appliance, isLoading } = useSessionStore.getState();
+      assert.deepEqual({ error, errorKey, appliance }, expected);
+      assert.equal(isLoading, false);
+    }
+  });
+
+  it("is shown by the appliance page: the key's text first, then the backend's", () => {
+    const page = readFileSync("src/app/page.tsx", "utf8");
+    assert.match(page, /\{\(sessionErrorKey \? tm\(sessionErrorKey\) : sessionError\) \|\| t\("routerUnreachable"\)\}/);
+  });
 
   it("has a text for every key in both languages", () => {
     for (const locale of ["en", "zh-CN"]) {

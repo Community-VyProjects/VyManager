@@ -83,6 +83,7 @@
     "committedTitle": "Changes committed",
     "committedMessage": "{count, plural, one {# pending change is} other {# pending changes are}} now on the router. Save the configuration to keep them after a restart.",
     "commitFailed": "The commit did not go through. Every change is still pending.",
+    "commitUnanswered": "The answer to the commit was lost, so it may still have gone through. The list shows what is still pending.",
     "leftOnRouter": "Still on the router from this attempt:",
     "conflictsTitle": "The router's configuration changed under these changes since they were saved",
     "conflictChanged": "changed on the router",

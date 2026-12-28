@@ -270,13 +270,13 @@ describe("OSPFv3 screen as the VRF tab", () => {
 
   it("offers only the VRF's member interfaces on Add", () => {
     assert.match(content, /memberInterfaces=\{scope\?\.interfaces\}/);
-    assert.match(ifaceModal, /memberInterfaces === undefined \|\| memberInterfaces\.includes\(i\.name\)/);
+    assert.match(ifaceModal, /memberInterfaces === undefined \|\| memberInterfaces\.includes\(iface\.name\)/);
     assert.match(tab, /interfaces: vrf\.interfaces,/);
     assert.match(tab, /capabilities: capabilities\.ospfv3,/);
   });
 
   it("shows a failed pick-list load and keeps a 403 silent", () => {
-    for (const src of [content, ifaceModal]) assert.match(src, /if \(!isRefused\(err\)\) /);
+    assert.match(content, /if \(!isRefused\(err\)\) /);
   });
 
   it("names the area and interface search inputs", () => {
@@ -289,13 +289,9 @@ describe("OSPFv3 dialogs", () => {
   const files = readdirSync(OSPFV3_DIR).filter((f) => f.endsWith(".tsx"));
 
   it("seed their fields from props and are remounted with a new key on every open", () => {
-    for (const file of ["Ospfv3AreaModal.tsx", "Ospfv3RedistributeModal.tsx"]) {
+    for (const file of ["Ospfv3AreaModal.tsx", "Ospfv3InterfaceModal.tsx", "Ospfv3RedistributeModal.tsx"]) {
       assert.doesNotMatch(readFileSync(join(OSPFV3_DIR, file), "utf8"), /useEffect/, file);
     }
-    // The interface modal's effect only loads the interface list.
-    const ifaceSrc = readFileSync(join(OSPFV3_DIR, "Ospfv3InterfaceModal.tsx"), "utf8");
-    assert.match(ifaceSrc, /\}, \[open, t\]\);/);
-    assert.doesNotMatch(ifaceSrc, /\}, \[open, existingInterface/);
     const page = readFileSync(join(OSPFV3_DIR, "Ospfv3Content.tsx"), "utf8");
     for (const [modal, key] of [["Ospfv3AreaModal", "area"], ["Ospfv3InterfaceModal", "iface"], ["Ospfv3RedistributeModal", "redist"]]) {
       assert.match(page, new RegExp(`<${modal}\\n\\s*key=\\{\`${key}-\\$\\{modalKey\\}\`\\}`), modal);

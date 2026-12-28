@@ -246,25 +246,21 @@ export default function LoginPage() {
   };
 
   const handleContinueAndRevokeOtherSessions = async () => {
-    try {
-      // Revoke all other sessions
-      for (const session of otherSessions) {
-        await sessionService.revokeSession(session.token);
-      }
-
-      // Proceed to redirect, with the prompt out of the way of the exit.
-      setShowSessionWarning(false);
-      await enterApp();
-    } catch (err) {
-      throw new Error(answeredMessage(err, t("errors.revokeFailed")));
+    // Revoke all other sessions. A failure is the warning dialog's to show.
+    for (const session of otherSessions) {
+      await sessionService.revokeSession(session.token);
     }
+
+    // Proceed to redirect, with the prompt out of the way of the exit.
+    setShowSessionWarning(false);
+    await enterApp();
   };
 
   const handleOAuthSignIn = async (providerId: string) => {
     setError("");
     setOauthLoading(providerId);
     try {
-      await authClient.signIn.social({
+      const { error: refused } = await authClient.signIn.social({
         provider: providerId,
         callbackURL: afterLoginPath(appliance),
         // On a failed callback (e.g. role mapping denies access because the
@@ -272,6 +268,11 @@ export default function LoginPage() {
         // friendly message instead of a raw 500.
         errorCallbackURL: "/login?error=oauth",
       });
+      // A refused start is an answer, not a throw; a started one leaves the page.
+      if (refused) {
+        showError(t("errors.oauthFailed"));
+        setOauthLoading(null);
+      }
     } catch (err) {
       showError(answeredMessage(err, t("errors.oauthFailed")));
       setOauthLoading(null);

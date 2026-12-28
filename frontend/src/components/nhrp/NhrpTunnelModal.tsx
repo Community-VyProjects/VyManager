@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -22,7 +22,6 @@ import { canonicalPrefix } from "@/lib/validators/ip-address";
 import { NumberField } from "@/components/ui/number-field";
 import { caughtMessage } from "@/lib/api-error";
 import { nhrpService, type NhrpCapabilities, type NhrpConfig, type NhrpTunnel } from "@/lib/api/nhrp";
-import { showService, type InterfaceName } from "@/lib/api/show";
 import {
   MASKED_SECRET,
   nhrpTunnelDraft,
@@ -62,26 +61,6 @@ export function NhrpTunnelModal({
 
   // An Add offers only tunnel interfaces NHRP does not use yet.
   const configuredTunnels = config.tunnels.map((tunnel) => tunnel.name);
-
-  // The Add picker's list is loaded here, so a failed load shows as one and not as an empty list.
-  const [interfaces, setInterfaces] = useState<InterfaceName[] | null>(null);
-  const [interfacesError, setInterfacesError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (isEdit) return;
-    let active = true;
-    showService
-      .getAllInterfaces()
-      .then((res) => {
-        if (active) setInterfaces(res.interfaces);
-      })
-      .catch((err) => {
-        if (active) setInterfacesError(caughtMessage(err, t("tunnelModal.interfacesFailed")));
-      });
-    return () => {
-      active = false;
-    };
-  }, [isEdit, t]);
 
   const update = <K extends keyof NhrpTunnelDraft>(key: K, value: NhrpTunnelDraft[K]) => {
     setDraft((prev) => ({ ...prev, [key]: value }));
@@ -144,7 +123,6 @@ export function NhrpTunnelModal({
         </DialogHeader>
 
         <form noValidate onSubmit={handleSubmit} className="space-y-4">
-          <FormErrorLine message={interfacesError} />
           <div className="space-y-2">
             <Label htmlFor="tunnel-name">{t("shared.tunnel")}</Label>
             {/* The tunnel is the tag id, so an edit cannot rename it. */}
@@ -153,9 +131,6 @@ export function NhrpTunnelModal({
                 id="tunnel-name"
                 value={draft.name}
                 onValueChange={(v) => update("name", v)}
-                interfaces={interfaces ?? []}
-                disabled={interfaces === null}
-                placeholder={interfaces === null && !interfacesError ? tc("loading") : undefined}
                 filter={(iface) => /^tun\d+$/.test(iface.name) && !configuredTunnels.includes(iface.name)}
               />
             ) : (

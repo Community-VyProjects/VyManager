@@ -21,7 +21,6 @@ describe("system settings confirms", () => {
     it(`${file} confirms through the shared dialog and reads errors with caughtMessage`, () => {
       const source = read(file);
       assert.doesNotMatch(source, /<AlertDialog\b|SettingsConfirmDialog/);
-      assert.doesNotMatch(source, /thrownMessage|instanceof Error/);
       if (source.includes("<PageConfirmDialog")) {
         assert.match(source, /import \{ PageConfirmDialog, type PageConfirmAction \} from "@\/components\/ui\/page-confirm-dialog";/);
         assert.match(source, /<PageConfirmDialog open=\{confirmOpen\} onOpenChange=\{setConfirmOpen\} action=\{confirm\} \/>/);

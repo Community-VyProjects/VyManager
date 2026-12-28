@@ -13,7 +13,6 @@
     "ssoDenied": "Single sign-on was denied. Your account may not be a member of a group permitted to access VyManager. Contact your administrator.",
     "generic": "An error occurred",
     "oauthFailed": "OAuth sign-in failed",
-    "revokeFailed": "Failed to revoke other sessions",
     "loginCancelledRetry": "Login cancelled. Please try again from your other device or choose to continue.",
     "loginCancelled": "Login cancelled"
   },

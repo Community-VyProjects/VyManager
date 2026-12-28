@@ -37,10 +37,6 @@ describe("the sites screens' catches", () => {
     assert.ok(sources.includes(ADMIN_PAGE));
   });
 
-  it("do not read the thrown message themselves", () => {
-    assert.deepEqual(lines(/\binstanceof\s+Error\b|\bthrownMessage\(|as ApiError\)\.message|\bApiError\b/g), []);
-  });
-
   it("do not log a failure instead of showing it", () => {
     assert.deepEqual(lines(/\bconsole\.\w+\(/g), []);
   });

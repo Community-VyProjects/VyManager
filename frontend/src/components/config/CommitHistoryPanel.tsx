@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { ChevronDown, ChevronRight, History, Loader2, RefreshCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { answeredMessage } from "@/lib/api-error";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -37,7 +38,7 @@ export function CommitHistoryPanel() {
   const t = useTranslations("configChanges.history");
   const tp = useTranslations("configChanges.pending");
   const [entries, setEntries] = useState<HistoryEntry[] | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState<Set<string>>(new Set());
 
@@ -50,18 +51,18 @@ export function CommitHistoryPanel() {
       const fetched = await pendingService.history(MOST_SHOWN);
       if (latest()) {
         setEntries(fetched);
-        setFailed(false);
+        setError(null);
       }
-    } catch {
+    } catch (err) {
       if (latest()) {
-        setFailed(true);
+        setError(answeredMessage(err, t("loadFailed")));
       }
     } finally {
       if (latest()) {
         setLoading(false);
       }
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     void load();
@@ -116,9 +117,9 @@ export function CommitHistoryPanel() {
         </Button>
       </CardHeader>
       <CardContent>
-        {failed && (
+        {error && (
           <div className="mb-3">
-            <FormErrorLine message={t("loadFailed")} />
+            <FormErrorLine message={error} />
           </div>
         )}
         {entries !== null && entries.length === 0 && <p className="text-sm text-muted-foreground">{t("none")}</p>}

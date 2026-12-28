@@ -70,7 +70,10 @@ describe("a refused answer", () => {
   it("is returned by the container commands whose output is shown", async () => {
     const answer = { success: false, output: "Trying to pull...", error: "manifest unknown" };
     answers(answer);
-    assert.equal(await containerService.pullImage("nginx"), answer);
-    assert.equal(await containerService.restartContainer("web"), answer);
+    for (const command of [
+      "pullImage", "updateImage", "updateImageRef", "deleteImage", "deleteImageRef", "restartContainer", "getContainerLog",
+    ] as const) {
+      assert.equal(await containerService[command]("web"), answer, command);
+    }
   });
 });

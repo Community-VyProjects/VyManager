@@ -1,7 +1,7 @@
 "use client";
 
 import { NONE_SENTINEL } from "@/lib/named-list-select-options";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -27,9 +27,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import type { Ospfv3Interface, Ospfv3Capabilities, Ospfv3RangeKey } from "@/lib/api/ospfv3";
 import { ospfv3InterfaceProblem, ospfv3ProblemArgs, ospfv3Range } from "@/lib/api/ospfv3-save-ops";
 import { parseWhole } from "@/lib/validators/number-range";
-import { isRefused } from "@/lib/refused-reads";
 import { caughtMessage } from "@/lib/api-error";
-import { showService, InterfaceName } from "@/lib/api/show";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { useTranslations } from "next-intl";
 import { text, textOrNull } from "@/lib/save-ops";
@@ -84,19 +82,6 @@ export function Ospfv3InterfaceModal({
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [availableInterfaces, setAvailableInterfaces] = useState<InterfaceName[]>([]);
-
-  // The interface list loads once per open; the form fields are seeded from props above.
-  useEffect(() => {
-    if (!open) return;
-    showService.getAllInterfaces()
-      .then((response) => setAvailableInterfaces(response.interfaces))
-      .catch((err: unknown) => {
-        setAvailableInterfaces([]);
-        // A 403 leaves the picker empty: the user may not read the interface list.
-        if (!isRefused(err)) setError(t("interfaceModal.loadInterfacesFailed"));
-      });
-  }, [open, t]);
 
   const handleClose = () => onOpenChange(false);
 
@@ -192,14 +177,9 @@ export function Ospfv3InterfaceModal({
                   disabled={isEditMode}
                   id="ospfv3-iface-name"
                   className={isEditMode ? "bg-muted" : ""}
-                  interfaces={
-                    isEditMode
-                      ? availableInterfaces
-                      : availableInterfaces.filter(
-                          (i) =>
-                            !configuredInterfaces.includes(i.name) &&
-                            (memberInterfaces === undefined || memberInterfaces.includes(i.name)),
-                        )
+                  filter={(iface) =>
+                    !configuredInterfaces.includes(iface.name) &&
+                    (memberInterfaces === undefined || memberInterfaces.includes(iface.name))
                   }
                 />
               </div>

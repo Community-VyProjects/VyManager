@@ -256,7 +256,8 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
     } catch (err) {
       await fetchList(false);
       setFailed(null);
-      setError(caughtMessage(err, t("commitFailed")));
+      // Without an answer nobody knows how the commit ended; the list was read again above.
+      setError(caughtMessage(err, t("commitUnanswered")));
       openReview("result");
     } finally {
       setBusy(null);

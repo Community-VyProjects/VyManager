@@ -656,7 +656,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
       (family) => orderOf(reordered, family).join() !== orderOf(loadedRules(table), family).join(),
     );
     let renumbered = false;
-    const send = async (): Promise<VyOSResponse> => {
+    const send = async () => {
       for (const family of families) {
         try {
           await systemSettingsService.reorderConntrackRules(table, family, orderOf(reordered, family));
@@ -668,7 +668,6 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
         }
         renumbered = true;
       }
-      return { success: true };
     };
     const fail = (message: string) => {
       if (!renumbered) {

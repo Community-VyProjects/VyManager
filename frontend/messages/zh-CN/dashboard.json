@@ -16,6 +16,7 @@
     "joinOur": "加入我们的",
     "emptyEditable": "你的仪表盘为空。点击“编辑仪表盘”添加卡片。",
     "empty": "你的仪表盘为空。",
+    "loadFailed": "加载仪表板布局失败",
     "column": "第 {number} 列",
     "dropHere": "拖放到此处"
   },

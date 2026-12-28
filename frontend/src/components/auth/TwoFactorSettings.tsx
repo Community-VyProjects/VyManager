@@ -90,7 +90,7 @@ export function TwoFactorSettings() {
       setTotpURI("");
       await refetch();
     } catch (err) {
-      setError(answeredMessage(err, t("enroll.invalidCode")));
+      setError(answeredMessage(err, t("challenge.verificationFailed")));
     } finally {
       setBusy(false);
     }

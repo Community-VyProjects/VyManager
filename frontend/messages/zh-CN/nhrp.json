@@ -52,8 +52,7 @@
   "tunnelModal": {
     "editTitle": "编辑 NHRP 隧道",
     "addTitle": "添加 NHRP 隧道",
-    "saveFailed": "保存隧道失败",
-    "interfacesFailed": "加载隧道接口失败"
+    "saveFailed": "保存隧道失败"
   },
   "mapModal": {
     "editTitle": "编辑静态映射",
