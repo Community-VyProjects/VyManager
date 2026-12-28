@@ -5,9 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { authClient, useSession } from "@/lib/auth-client";
 import { onLoginQuestioned, pageHeld } from "@/lib/login-signal";
 import { isPublicRoute } from "@/lib/public-routes";
-import {
-  askLogin, hookLogin, type LoginSeen, SESSION_CHECK_MS, SIGNED_OUT_LOGIN, watchSession,
-} from "@/lib/session-ready";
+import { askLogin, SESSION_CHECK_MS, SIGNED_OUT_LOGIN } from "@/lib/session-ready";
 
 // A check must not move the session's own expiry (expiresAt), or an open page would keep renewing it.
 const CHECK = { query: { disableRefresh: true } };
@@ -20,48 +18,38 @@ const CHECK = { query: { disableRefresh: true } };
 export function SessionWatch() {
   const router = useRouter();
   const pathname = usePathname();
-  const { data, error, isPending } = useSession();
-  const login = hookLogin({ data, error, isPending });
-  const seen = useRef<LoginSeen>("never");
+  const { data, isPending } = useSession();
   const asking = useRef(false);
   const needsLogin = !isPublicRoute(pathname);
-
-  const leave = useCallback(() => {
-    // The page may have moved on since the question was asked.
-    if (isPublicRoute(window.location.pathname) || pageHeld()) return;
-    seen.current = "left";
-    router.replace(SIGNED_OUT_LOGIN);
-  }, [router]);
+  // The hook hears of a sign-out in this tab or another, and reads again on return to the tab.
+  const hookEmpty = !isPending && !data?.user;
 
   // Asks the server itself, not through the hook: the hook's answer is a new object each
-  // time, and every page that reads it would load again.
+  // time, and every page that reads it would load again. Only the server's "no" leaves: the
+  // hook can be empty for a tick after sign-in, and a request that failed is not a sign-out.
   const ask = useCallback(() => {
     if (asking.current) return;
     asking.current = true;
     void askLogin(() => authClient.getSession(CHECK)).then((answer) => {
       asking.current = false;
-      if (answer === "out") leave();
+      // The page may have moved on since the question was asked, or must still be read (holdPage).
+      if (answer !== "out" || isPublicRoute(window.location.pathname) || pageHeld()) return;
+      router.replace(SIGNED_OUT_LOGIN);
     });
-  }, [leave]);
+  }, [router]);
 
-  // The hook hears of a sign-out in this tab or another, and reads again on return to the tab.
-  useEffect(() => {
-    const step = watchSession(seen.current, login, pathname);
-    seen.current = step.seen;
-    if (step.then === "leave") leave();
-    if (step.then === "ask") ask();
-  }, [login, pathname, leave, ask]);
-
-  // Every page that needs a login asks, whatever the hook holds. Asking is not activity, so the inactivity timeout runs on.
+  // Every page that needs a login asks: each minute, when a request questions the login, and
+  // when the hook has no session. Asking is not activity, so the inactivity timeout runs on.
   useEffect(() => {
     if (!needsLogin) return;
+    if (hookEmpty) ask();
     const timer = setInterval(ask, SESSION_CHECK_MS);
     const stop = onLoginQuestioned(ask);
     return () => {
       clearInterval(timer);
       stop();
     };
-  }, [needsLogin, ask]);
+  }, [needsLogin, hookEmpty, ask]);
 
   return null;
 }

@@ -2,9 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import {
-  askLogin, hookLogin, type Login, type LoginSeen, saysSignedOut, SESSION_CHECK_MS, SIGNED_OUT_LOGIN, watchSession,
-} from "./session-ready";
+import { askLogin, saysSignedOut, SESSION_CHECK_MS, SIGNED_OUT_LOGIN } from "./session-ready";
 
 const user = { user: { id: "1" } };
 
@@ -32,64 +30,6 @@ describe("askLogin", () => {
     // A proxy's maintenance page comes back with status 200 and no error.
     assert.equal(await askLogin(async () => ({ data: "<!DOCTYPE html><html></html>", error: null })), "unknown");
     assert.equal(await askLogin(async () => ({ data: {}, error: null })), "unknown");
-  });
-});
-
-describe("hookLogin", () => {
-  it("reads the hook as askLogin reads an answer", () => {
-    assert.equal(hookLogin({ data: user, error: null, isPending: false }), "in");
-    assert.equal(hookLogin({ data: null, error: null, isPending: false }), "out");
-    assert.equal(hookLogin({ data: null, error: { status: 401 }, isPending: false }), "out");
-    assert.equal(hookLogin({ data: null, error: { status: 500 }, isPending: false }), "unknown");
-    assert.equal(hookLogin({ data: "<html></html>", error: null, isPending: false }), "unknown");
-  });
-
-  it("says nothing while the hook has no session and is still asking", () => {
-    assert.equal(hookLogin({ data: null, error: null, isPending: true }), "unknown");
-    assert.equal(hookLogin({ data: undefined, error: null, isPending: true }), "unknown");
-    // A session it already holds stays one while it reads again.
-    assert.equal(hookLogin({ data: user, error: null, isPending: true }), "in");
-  });
-});
-
-describe("watchSession", () => {
-  // What the page does for each reading of the hook, in order.
-  const run = (path: string, ...readings: Login[]) => {
-    let seen: LoginSeen = "never";
-    return readings.map((login) => {
-      const step = watchSession(seen, login, path);
-      seen = step.seen;
-      return step.then;
-    });
-  };
-
-  it("leaves once when a login that was there is gone", () => {
-    assert.deepEqual(run("/network/nat", "unknown", "in", "in", "out", "out"), ["stay", "stay", "stay", "leave", "stay"]);
-  });
-
-  it("leaves every page that needs a login, the ones with a live connection too", () => {
-    for (const path of ["/", "/sites", "/console", "/monitoring", "/settings"]) {
-      assert.deepEqual(run(path, "in", "out"), ["stay", "leave"], path);
-    }
-  });
-
-  it("asks the server on a page that never saw a login, as for a tick after sign-in", () => {
-    assert.deepEqual(run("/", "unknown", "out", "out", "in"), ["stay", "ask", "ask", "stay"]);
-  });
-
-  it("stays while the hook says nothing", () => {
-    assert.deepEqual(run("/", "unknown", "unknown"), ["stay", "stay"]);
-    assert.deepEqual(run("/", "in", "unknown", "out"), ["stay", "stay", "leave"]);
-  });
-
-  it("stays on the pages that need no login, and starts over there", () => {
-    assert.deepEqual(run("/login", "in", "out"), ["stay", "stay"]);
-    assert.deepEqual(run("/onboarding", "in", "out"), ["stay", "stay"]);
-    let step = watchSession("left", "out", "/login");
-    assert.deepEqual(step, { seen: "never", then: "stay" });
-    // Signed in again after the redirect: the next loss leaves again.
-    step = watchSession(step.seen, "in", "/");
-    assert.equal(watchSession(step.seen, "out", "/").then, "leave");
   });
 });
 

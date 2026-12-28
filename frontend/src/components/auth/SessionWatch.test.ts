@@ -179,16 +179,29 @@ describe("SessionWatch", () => {
     assert.deepEqual(went, [SIGNED_OUT_LOGIN]);
   });
 
-  it("asks the server before leaving a page that never saw a login", async () => {
+  it("asks the server when the hook has no session, and stays when the server knows the login", async () => {
     // The tick after sign-in: the hook says none, the server says the user is in.
     byHook = signedOut;
     await open("/sites", signedIn);
-    byHook = null;
-    assert.equal(asked.filter((url) => url.endsWith("disableRefresh=true")).length > 0, true);
+    assert.equal(asked.filter((url) => url.endsWith("disableRefresh=true")).length, 1);
     assert.deepEqual(went, []);
+    byHook = null;
 
     await open("/sites", signedOut);
     assert.deepEqual(went, [SIGNED_OUT_LOGIN]);
+  });
+
+  it("does not leave on the hook's word alone", async () => {
+    const { authClient } = await import("@/lib/auth-client");
+    await open("/network/nat", signedIn);
+    // The hook loses its session, as after a sign-out elsewhere, but the server still knows the login.
+    byHook = signedOut;
+    asked.length = 0;
+    await React.act(async () => authClient.$store.notify("$sessionSignal"));
+    await settle();
+    byHook = null;
+    assert.equal(asked.filter((url) => url.endsWith("disableRefresh=true")).length, 1);
+    assert.deepEqual(went, []);
   });
 
   it("leaves when the hook itself learns the login is gone", async () => {
