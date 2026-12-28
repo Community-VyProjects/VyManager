@@ -138,7 +138,7 @@ function RouteMapScreen({ hasWrite }: { hasWrite: boolean }) {
       ipv6AccessLists: names.accessLists.ipv6,
       ipv4PrefixLists: names.prefixLists.ipv4,
       ipv6PrefixLists: names.prefixLists.ipv6,
-      bgpPeers: [...new Set([...("bgpPeers" in names ? [...names.bgpPeers, ...names.vrfBgpPeers] : [])])].sort(),
+      bgpPeers: [...new Set("bgpPeers" in names ? [...names.bgpPeers, ...names.vrfBgpPeers] : [])].sort(),
     });
     setPickerErrors(errors);
   }, [pickListText]);

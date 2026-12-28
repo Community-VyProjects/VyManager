@@ -54,7 +54,6 @@ export function LoopbackModal({
   const [mirrorEgress, setMirrorEgress] = useState("");
   const [redirect, setRedirect] = useState("");
 
-
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
