@@ -2,7 +2,7 @@
 
 **Thanks for contributing! This document explains how we work so we can move fast without breaking things.**
 
-**[Development setup instructions](README.md#-development--manual-setup)**
+**[Development setup instructions](README.md#%E2%80%8D-development--manual-setup)**
 
 ---
 

@@ -138,9 +138,11 @@ def _fits(path: str, template: str, prefix: bool = False) -> bool:
     """Whether a documented path is a call of this route, or with ``prefix`` leads to it.
 
     A placeholder, ``{name}`` or ``<name>``, stands for a placeholder; a word stands for itself or fills one.
-    The spec does not say which parameters take a slash, so each is one word here.
     """
     words, parts = path.strip("/").split("/"), template.strip("/").split("/")
+    if template == "/vyos/operations/{feature}":
+        # The one parameter that takes a slash (``firewall/groups``); the spec does not say so.
+        words = words[:3]
     if len(words) > len(parts) or (len(words) < len(parts) and not prefix):
         return False
     return all(part.startswith("{") or word == part for word, part in zip(words, parts))
@@ -150,22 +152,31 @@ PATH = r"/[\w\-/{}<>.]*[\w}>]"
 
 
 def _calls(text: str) -> Iterator[Tuple[Optional[str], str]]:
-    """Method and path of each documented call: ``GET /path``, or a URL of the backend's port in a curl command."""
+    """Method and path of each documented call: ``GET /path``, or a URL of the backend's port.
+
+    The method of a URL is the one of its curl command, None outside of one.
+    """
     for method, path in re.findall(rf"\b(GET|POST|PUT|PATCH|DELETE) ({PATH})", text):
         yield method, path
-    for before, path in re.findall(rf"^(.*):8000({PATH})", text, re.M):
-        method = re.search(r"\bcurl\b.* -X (\w+)", before)
-        yield (method.group(1) if method else "GET" if "curl " in before else None), path
+    for command in text.replace("\\\n", " ").splitlines():
+        for path in re.findall(rf":8000({PATH})", command):
+            if "curl " not in command:
+                yield None, path
+                continue
+            method = re.search(r" (?:-\w*X ?|--request[ =])([A-Z]+)", command)
+            body = re.search(r" (?:-d|--data[\w-]*|--json)\b", command)
+            yield (method.group(1) if method else "POST" if body else "GET"), path
 
 
 def _mentions(text: str) -> Iterator[str]:
-    """Every backend path a page names, called or not."""
-    yield from re.findall(rf"(?<![\w.])(/(?:vyos|session|user-management){PATH})", text)
+    """Every path a page names under one of the backend's own first words, called or not."""
+    first = "vyos|session|user-management|oauth-config|internal|organizations|tokens"
+    yield from re.findall(rf"(?<![\w.])(/(?:{first}){PATH})", text)
 
 
 def _generic(path: str) -> bool:
     """The endpoints every feature has, written without naming one."""
-    return "<feature>" in path or path in ("/capabilities", "/config", "/batch")
+    return re.fullmatch(r"(/vyos/(<feature>|\{feature\}))?(/(capabilities|config|batch|reorder))?", path) is not None
 
 
 def _unknown_calls(text: str, served: Dict[str, Set[str]]) -> List[Tuple[Optional[str], str]]:
@@ -197,9 +208,14 @@ def test_the_docs_name_endpoints_that_exist():
     "`GET /vyos/config/diff`",
     "`GET /vyos/operations/{feature}`",
     "`GET /vyos/operations/ntp`",
+    "`GET /vyos/operations/firewall/groups`",
+    "`GET /vyos/{feature}/config`",
     "`GET /openapi.json`.",
     "http://localhost:8000/docs",
     'curl -X POST "http://localhost:8000/vyos/ntp/batch"',
+    'curl "http://localhost:8000/vyos/ntp/batch" -sX POST',
+    'curl "http://localhost:8000/vyos/ntp/batch" \\\n  -H "Accept: */*" \\\n  --request POST',
+    "curl http://localhost:8000/vyos/ntp/batch -d '{}'",
     'curl "http://localhost:8000/vyos/ntp/config?refresh=true"',
     "the page behind `/vyos/config-sync`",
     "forward `/vyos/console/ws/*`",
@@ -217,6 +233,8 @@ def test_a_right_endpoint_is_accepted(text: str):
     'curl "http://localhost:8000/vyos/ntp/batch"',
     "https://vymanager.example.com:8000/vyos/interfaces/ethernet/config",
     "see `/vyos/interfaces/ethernet/config`",
+    "`POST /vyos/<feature>/bach`",
+    "see `/internal/sso-reconcil`",
 ])
 def test_a_wrong_endpoint_is_found(text: str):
     assert [*_unknown_calls(text, _served()), *_unknown_mentions(text, _served())] != []
@@ -238,14 +256,17 @@ def _unknown_scripts(text: str, package: str, scripts: Dict[str, Set[str]]) -> L
     """Each ``npm run`` of a script that is not where the page runs it.
 
     After a ``cd`` in the same code block that is the directory it names;
-    without one it is the page's package or the root.
+    without one it is the page's package or the root. ``..`` and the clone's
+    own name are the root.
     """
+    root = {"..", ".", "VyManager"}
     unknown = []
     for block in re.split(r"^[ >]*```.*$", text, flags=re.M):
         known = scripts[package] | scripts[""]
-        for directory, script in re.findall(r"\bcd (\S+)|\bnpm run ([\w:-]+)", block):
+        for directory, script in re.findall(r"\bcd ([\w./-]+)|\bnpm run ([\w:-]+)", block):
             if directory:
-                known = scripts.get(directory.removeprefix("../").rstrip("/"), set())
+                words = [word for word in directory.split("/") if word and word not in root]
+                known = scripts.get("/".join(words), set())
             elif script not in known:
                 unknown.append(script)
     return unknown
@@ -272,5 +293,8 @@ def test_an_npm_script_is_looked_up_where_the_page_runs_it():
     assert unknown("```bash\ncd frontend\nnpm run lint\n```") == []
     assert unknown("```bash\ncd backend\nnpm run lint\n```") == ["lint"]
     assert unknown("```bash\ncd frontend && npm run start\n```") == ["start"]
+    assert unknown("```bash\ncd VyManager\nnpm run dev:backend\n```") == []
+    assert unknown("```bash\ncd frontend; npm run lint\ncd ..\nnpm run dev:backend\n```") == []
+    assert unknown("```bash\ncd ../VyManager/frontend\nnpm run lint\n```") == []
     # A cd holds for its own code block, one inside a list too.
     assert unknown("1. a\n   ```bash\n   cd docs-site\n   npm run start\n   ```\n   ```bash\n   npm run lint\n   ```") == []

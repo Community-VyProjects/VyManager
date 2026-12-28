@@ -19,20 +19,20 @@ Give us a ⭐ star to support us❤️
 
 - [About VyManager](#-about-vymanager)
 - [Features](#-features)
-- [Screenshots](#-screenshots)
+- [Screenshots](#%EF%B8%8F-screenshots)
 - [Quick Start](#-quick-start)
 - [Prerequisites](#-prerequisites)
 - [Installation](#-installation)
   - [Automated Script (Linux)](#automated-script-linux)
   - [On-box (VyOS appliance)](#on-box-vyos-appliance)
   - [Docker Setup](#docker-setup)
-- [Configuration](#-configuration)
+- [Configuration](#%EF%B8%8F-configuration)
 - [Post‑Installation Setup Wizard](#-postinstallation-setup-wizard)
-- [Managing Your Deployment](#-managing-your-deployment)
-- [Managing Multiple VyOS Instances](#-managing-multiple-vyos-instances)
+- [Managing Your Deployment](#%EF%B8%8F-managing-your-deployment)
+- [Managing Multiple VyOS Instances](#%EF%B8%8F-managing-multiple-vyos-instances)
 - [Version‑Aware Architecture](#-versionaware-architecture)
 - [Tech Stack](#-tech-stack)
-- [Development / Manual Setup](#-development--manual-setup)
+- [Development / Manual Setup](#%E2%80%8D-development--manual-setup)
 - [Security Considerations](#-security-considerations)
 - [AI Integration with VyMCP](#-ai-integration-with-vymcp)
 - [Troubleshooting](#-troubleshooting)
@@ -272,7 +272,7 @@ Create a `.env` file in the same directory. **You must change the following valu
 | Variable | Description | Generate with |
 |----------|-------------|---------------|
 | `DATABASE_URL` | Holds the database password: use the same one in place of `CHANGE_ME_POSTGRES_PASSWORD` in `docker-compose.yml` | `openssl rand -hex 32` |
-| `BETTER_AUTH_SECRET` | Session token secret (must be the **same** in both places in the file) | `openssl rand -base64 32` |
+| `BETTER_AUTH_SECRET` | Session token secret (the backend and the frontend read the same value) | `openssl rand -base64 32` |
 | `SSH_ENCRYPTION_KEY` | Encryption key for SSH private keys at rest | `openssl rand -hex 32` |
 | `BETTER_AUTH_URL` / `NEXT_PUBLIC_APP_URL` | The URL users will use to access VyManager | e.g., `http://192.168.1.50:3000` |
 | `TRUSTED_ORIGINS` | Comma‑separated list of all allowed origins | e.g., `http://192.168.1.50:3000,http://localhost:3000` |

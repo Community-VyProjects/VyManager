@@ -202,7 +202,7 @@ backend/
 
 The code below is taken from the dummy interface, which is small and has nearly every part (step 3 names a builder that checks values, which this one does not). `tests/test_contributor_docs.py` compares it with the files, so it stays what the code does. `# ...` marks lines left out.
 
-Interface types are files inside the shared `interfaces/` packages (WireGuard, which has its own, aside), and the firewall pages are files inside `firewall/`. Every other feature has a package of its own; NTP is a small example with the same parts:
+Interface types are files inside the shared `interfaces/` packages and firewall features are files inside `firewall/`; WireGuard and the firewall's global options are the exceptions. They and every other feature have a package of their own; NTP is a small example with the same parts:
 
 | Part | Interface type | Any other feature |
 |---|---|---|
@@ -478,7 +478,7 @@ An operation no screen sends is not finished. The frontend part is:
 - the client in `frontend/src/lib/api/`, the page and its dialogs: see the [frontend README](../frontend/README.md)
 - the menu entry in `frontend/src/lib/navigation.ts`
 - the strings in English and Chinese: see [Messages](../frontend/messages/README.md)
-- for a permission of its own, the `FeatureGroup` value in `frontend/src/lib/api/user-management.ts` and its entry in `frontend/src/lib/feature-permissions.ts`
+- for a permission of its own, the `FeatureGroup` value in `frontend/src/lib/api/user-management.ts`, its category and its name in `frontend/src/lib/feature-permissions.ts`, and its icon in `frontend/src/components/user-management/ViewInstanceAccessModal.tsx`
 
 ### Step 7: Test It
 
