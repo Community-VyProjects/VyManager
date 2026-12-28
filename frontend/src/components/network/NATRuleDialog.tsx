@@ -558,7 +558,7 @@ export function NATRuleDialog({
                       id="protocol"
                       value={fields.protocol}
                       names={values?.protocols ?? []}
-                      noneLabel={tc("defaultPlaceholder", { value: "all" })}
+                      noneLabel={tc("defaultPlaceholder", { value: tc("shown.all") })}
                       onValueChange={(protocol) => update({ protocol })}
                     />
                   </div>

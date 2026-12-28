@@ -346,7 +346,7 @@ export function NAT66RuleDialog({
                       id="nat66-protocol"
                       value={protocol}
                       names={protocols}
-                      noneLabel={tc("defaultPlaceholder", { value: "all" })}
+                      noneLabel={tc("defaultPlaceholder", { value: tc("shown.all") })}
                       onValueChange={setProtocol}
                     />
                   </div>
