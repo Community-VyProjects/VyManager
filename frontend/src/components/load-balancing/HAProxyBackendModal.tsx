@@ -27,6 +27,7 @@ import { PORT_RANGE } from "@/lib/validators/port-multi";
 import {
   backendRangeProblem, backendToForm, emptyBackendForm, emptyBackendServer, formToBackend,
   type BackendForm, type BackendServerForm,
+  unnamedServerRow,
 } from "./haproxy-form";
 
 const RANGE_LABELS = {
@@ -78,6 +79,11 @@ export function HAProxyBackendModal({ open, onOpenChange, backend, capabilities,
 
   const handleSubmit = async () => {
     if (!form.name.trim()) { setError(t("backendModal.nameRequired")); return; }
+    const unnamed = unnamedServerRow(form.servers);
+    if (unnamed) {
+      setError(tc("rowError", { name: t("serverN", { n: unnamed }), error: t("serverNameRequired") }));
+      return;
+    }
     const data = formToBackend(form, backend?.rules ?? [], isV15);
     const problem = backendRangeProblem(data);
     if (problem) {

@@ -33,6 +33,7 @@ import { PORT_RANGE } from "@/lib/validators/port-multi";
 import {
   backendRangeProblem, emptyQuickSetupForm, emptyQuickSetupServer, quickSetupObjects, servicePortProblem,
   type QuickSetupForm, type QuickSetupServerForm,
+  unnamedServerRow,
 } from "./haproxy-form";
 
 // ============================================================================
@@ -81,6 +82,11 @@ export function HAProxyQuickSetupModal({ open, onOpenChange, onSuccess }: Props)
     if (!form.backendName.trim()) { setError(t("backendModal.nameRequired")); return; }
     if (!form.serviceName.trim()) { setError(t("serviceModal.nameRequired")); return; }
     if (!form.servicePort.trim()) { setError(t("quickSetupModal.servicePortRequired")); return; }
+    const unnamed = unnamedServerRow(form.servers);
+    if (unnamed) {
+      setError(tc("rowError", { name: t("serverN", { n: unnamed }), error: t("serverNameRequired") }));
+      return;
+    }
     const { backend, service } = quickSetupObjects(form);
     const problem = servicePortProblem(form.servicePort) ?? backendRangeProblem(backend);
     if (problem) {

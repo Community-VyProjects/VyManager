@@ -113,6 +113,13 @@ export function formToBackend(f: BackendForm, rules: LBBackend["rules"], checkPo
   };
 }
 
+/** The position (from 1) of the first server row that holds data but no name; the save skips only a blank row. */
+export function unnamedServerRow(servers: readonly Partial<BackendServerForm>[]): number | null {
+  const index = servers.findIndex(({ name, ...data }) =>
+    !name?.trim() && Object.values(data).some((value) => (typeof value === "string" ? value.trim() !== "" : value)));
+  return index < 0 ? null : index + 1;
+}
+
 /** The first number of a backend outside its lab range. */
 export function backendRangeProblem(backend: LBBackend): HaproxyRangeProblem | null {
   const port = rpServerPortProblem(backend.servers);

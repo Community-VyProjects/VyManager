@@ -25,7 +25,7 @@ import { ChevronDown, Loader2, Plus, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { wholeText } from "@/lib/validators/number-range";
 import { lbService, WANRule, WANRuleInterface, WANInterfaceHealth, LBCapabilities } from "@/lib/api/load-balancing";
-import { WAN_RANGES, wanRuleIdTaken, wanRuleRangeProblem } from "@/lib/api/load-balancing-wan-ops";
+import { WAN_RANGES, wanRuleIdTaken, wanRuleRangeProblem, weightWithoutInterface } from "@/lib/api/load-balancing-wan-ops";
 
 // ============================================================================
 // Form types
@@ -223,6 +223,11 @@ export function WANRuleModal({ open, onOpenChange, rule, existingIds, interfaceH
     if (!form.rule_id.trim()) { setError(t("ruleModal.ruleIdRequired")); return; }
     if (form.interfaces.filter((i) => i.interface.trim()).length === 0 && !form.exclude) {
       setError(t("ruleModal.interfaceRequired")); return;
+    }
+    const loose = weightWithoutInterface(form.interfaces);
+    if (loose) {
+      setError(tc("rowError", { name: `${t("ruleModal.weight")} ${loose}`, error: tc("interfaceNameRequired") }));
+      return;
     }
     const data = formToRule(form);
     const problem = wanRuleRangeProblem(rule ?? null, data);

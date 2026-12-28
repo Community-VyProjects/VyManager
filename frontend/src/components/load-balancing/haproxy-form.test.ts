@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, it, mock } from "node:test";
 import { apiClient } from "@/lib/api/client";
 import { lbService, RP_EXPECT_STATUS_RANGE, type BatchOperation, type LBBackend } from "@/lib/api/load-balancing";
@@ -15,6 +16,7 @@ import {
   quickSetupObjects,
   servicePortProblem,
   serviceToForm,
+  unnamedServerRow,
   type BackendForm,
   type BackendServerForm,
 } from "./haproxy-form";
@@ -135,6 +137,24 @@ describe("HAProxy quick setup dialog", () => {
     for (const port of BAD_PORTS) {
       const { backend: built } = quickSetupObjects({ ...emptyQuickSetupForm(), servers: [{ name: "web1", address: "", port, check: false }] });
       assert.deepEqual(backendRangeProblem(built), { server: "web1", field: "port", range: PORT_RANGE }, port);
+    }
+  });
+});
+
+describe("HAProxy server rows with no name", () => {
+  it("are refused by position when they hold data, and skipped when blank", () => {
+    for (const data of [{ address: "192.0.2.1" }, { port: "64e" }, { check_port: "81" }, { check: true }, { backup: true }, { send_proxy: true }]) {
+      assert.equal(unnamedServerRow([server(), server({ name: " ", ...data })]), 2, JSON.stringify(data));
+    }
+    assert.equal(unnamedServerRow([server({ port: "80" }), emptyBackendServer(), server({ name: "", address: " " })]), null);
+    assert.equal(unnamedServerRow(emptyQuickSetupForm().servers), null);
+  });
+
+  it("stop both dialogs before the backend is built", () => {
+    for (const [name, build] of [["HAProxyBackendModal", "formToBackend(form,"], ["HAProxyQuickSetupModal", "quickSetupObjects(form)"]]) {
+      const modal = readFileSync(new URL(`./${name}.tsx`, import.meta.url), "utf8");
+      const check = modal.search(/unnamedServerRow\(form\.servers\);\n\s*if \(unnamed\) \{\n\s*setError\([^;]*;\n\s*return;/);
+      assert.ok(check > 0 && check < modal.indexOf(build), name);
     }
   });
 });

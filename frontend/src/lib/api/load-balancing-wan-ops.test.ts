@@ -11,6 +11,7 @@ import {
   wanInterfaceRangeProblem,
   wanRuleIdTaken,
   wanRuleRangeProblem,
+  weightWithoutInterface,
 } from "./load-balancing-wan-ops";
 import {
   lbService,
@@ -223,6 +224,13 @@ describe("load-balancing numbers", () => {
     const modal = readFileSync(new URL("../../components/load-balancing/WANRuleModal.tsx", import.meta.url), "utf8");
     const check = modal.search(/if \(!rule && wanRuleIdTaken\(data\.rule_id, existingIds\)\) \{\n\s*setError\([^;]*;\n\s*return;/);
     assert.ok(check > 0 && check < modal.indexOf("lbService.createWANRule(data)"));
+  });
+
+  it("refuses a weight on an outbound row that has no interface", () => {
+    assert.equal(weightWithoutInterface([{ interface: "eth0", weight: "5" }, { interface: " ", weight: " 64e " }]), "64e");
+    assert.equal(weightWithoutInterface([{ interface: "eth0", weight: "" }, { interface: "", weight: " " }]), null);
+    const modal = readFileSync(new URL("../../components/load-balancing/WANRuleModal.tsx", import.meta.url), "utf8");
+    assert.match(modal, /weightWithoutInterface\(form\.interfaces\);\n\s*if \(loose\) \{\n\s*setError\([^;]*;\n\s*return;/);
   });
 
   it("refuses a server port that is not a whole number in range", () => {

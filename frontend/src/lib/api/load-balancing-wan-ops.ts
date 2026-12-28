@@ -40,6 +40,11 @@ export function wanRuleRangeProblem(
   ]);
 }
 
+/** The first weight typed on an outbound row with no interface; the save skips only a blank row. */
+export function weightWithoutInterface(rows: readonly { interface: string; weight: string }[]): string | null {
+  return rows.find((row) => !row.interface.trim() && row.weight.trim())?.weight.trim() ?? null;
+}
+
 /** Whether a new rule's number is a configured one, in any padding: its save would merge into that rule. */
 export function wanRuleIdTaken(ruleId: string, existingIds: readonly string[]): boolean {
   return existingIds.some((id) => wholeText(id) === wholeText(ruleId));
