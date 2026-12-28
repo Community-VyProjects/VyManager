@@ -17,6 +17,7 @@ import {
 import { Loader2, Shield } from "lucide-react";
 import { authClient, useSession } from "@/lib/auth-client";
 import { totpSecretFromUri } from "@/lib/two-factor";
+import { answeredMessage } from "@/lib/api-error";
 
 export function TwoFactorSettings() {
   const t = useTranslations("twoFactor");
@@ -45,7 +46,7 @@ export function TwoFactorSettings() {
       }
       setTrustCleared(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("settings.clearTrustFailed"));
+      setError(answeredMessage(err, t("settings.clearTrustFailed")));
     } finally {
       setBusy(false);
     }
@@ -68,7 +69,7 @@ export function TwoFactorSettings() {
       setBackupCodes(result.data.backupCodes);
       setCode("");
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("enroll.startFailed"));
+      setError(answeredMessage(err, t("enroll.startFailed")));
     } finally {
       setBusy(false);
     }
@@ -89,7 +90,7 @@ export function TwoFactorSettings() {
       setTotpURI("");
       await refetch();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("enroll.invalidCode"));
+      setError(answeredMessage(err, t("enroll.invalidCode")));
     } finally {
       setBusy(false);
     }
@@ -110,7 +111,7 @@ export function TwoFactorSettings() {
       setTotpURI("");
       await refetch();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("settings.disableFailed"));
+      setError(answeredMessage(err, t("settings.disableFailed")));
     } finally {
       setBusy(false);
     }
@@ -129,7 +130,7 @@ export function TwoFactorSettings() {
       setBackupCodes(result.data?.backupCodes ?? []);
       setPassword("");
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("settings.backupFailed"));
+      setError(answeredMessage(err, t("settings.backupFailed")));
     } finally {
       setBusy(false);
     }

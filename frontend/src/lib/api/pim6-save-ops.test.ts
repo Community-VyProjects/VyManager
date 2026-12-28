@@ -536,7 +536,7 @@ describe("screens", () => {
 
   it("uses the shared pickers and reports a failed picker load unless it is a 403", () => {
     const page = read("Pim6Content.tsx");
-    assert.match(page, /\(err as ApiError\)\.status !== 403/);
+    assert.match(page, /if \(!isRefused\(err\)\) failed\.push\(/);
     assert.match(page, /t\("errors\.loadPrefixListsFailed"\)/);
     assert.match(page, /ipv6_lists/);
     const rp = read("Pim6RpAddressModal.tsx");

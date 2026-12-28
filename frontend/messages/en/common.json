@@ -86,7 +86,6 @@
     "warning": "warning"
   },
   "clear": "Clear",
-  "unexpectedError": "An unexpected error occurred",
   "saveFailed": "Save failed",
   "deleteFailed": "Delete failed",
   "port": "Port",

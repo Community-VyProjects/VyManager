@@ -31,7 +31,7 @@ import {
   type NTPSettingsDraft,
   type NTPSettingsProblem,
 } from "@/lib/api/ntp-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { ALL_INTERFACES, useLeapSecondLabels, useTimestampLabels } from "./ntp-form";
 import { listEditor } from "@/lib/multi-value-pending";
 
@@ -112,7 +112,7 @@ export function NTPGlobalSettingsModal({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(thrownMessage(err, tc("saveFailed")));
+      setError(caughtMessage(err, tc("saveFailed")));
     } finally {
       setSubmitting(false);
     }

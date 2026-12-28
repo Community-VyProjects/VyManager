@@ -54,7 +54,6 @@ import {
   useSortable,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { ApiError } from "@/lib/types/api";
 import { DashboardDataProvider } from "@/contexts/DashboardDataContext";
 
 // Sortable card wrapper component
@@ -177,9 +176,7 @@ export default function Home() {
         setCards([]);
       }
     } catch (err) {
-      // Extract error message for logging
-      const errorMessage = (err as ApiError).message || (err as ApiError).message || (err as ApiError).message || "Unknown error";
-      console.error("Failed to load dashboard layout:", errorMessage);
+      console.error("Failed to load dashboard layout:", err);
     }
   };
 

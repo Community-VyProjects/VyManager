@@ -561,7 +561,7 @@ describe("screens", () => {
     assert.match(action, /failedMessage: t\(`deleteModal\.\$\{target\.kind\}\.failed`\),/);
     assert.match(action, /destructive: true,/);
     // The last-interface block throws before the commit, so it shows in the open dialog.
-    assert.match(action, /if \(problem\) throw \{ message: problemText\(problem\) \} satisfies ApiError;\n\s*await DELETE_ACTIONS\[target\.kind\]\(target\.name, config\);/);
+    assert.match(action, /if \(problem\) throw new Error\(problemText\(problem\)\);\n\s*await DELETE_ACTIONS\[target\.kind\]\(target\.name, config\);/);
     // The re-read runs after the dialog closed, so it cannot hold it open.
     assert.match(action, /onSuccess: \(\) => void reload\(\),/);
     assert.doesNotMatch(page, /AlertCircle|setDeleteOpen\(false\)/);
@@ -581,7 +581,7 @@ describe("screens", () => {
 
   it("uses the shared pickers and reports a failed picker load unless it is a 403", () => {
     const page = read("PimContent.tsx");
-    assert.match(page, /\(err as ApiError\)\.status !== 403/);
+    assert.match(page, /if \(!isRefused\(err\)\) failed\.push\(/);
     for (const key of ["loadPrefixListsFailed", "loadBfdProfilesFailed"]) {
       assert.match(page, new RegExp(`t\\("errors\\.${key}"\\)`), key);
     }

@@ -5,7 +5,6 @@ import { describe, it } from "node:test";
 // The API client throws plain objects, so a catch that reads `err.message` itself shows the
 // client's English on a transport failure. The NHRP, OpenFabric, MPLS, RIP, RIPng, Babel, BFD, RPKI,
 // Traffic Engineering, OSPF, OSPFv3, static route and failover screens use caughtMessage instead.
-// OpenfabricFormFields.tsx is left to #1948.
 const DIRS = [
   "nhrp",
   "openfabric",
@@ -21,7 +20,6 @@ const DIRS = [
   "routing",
   "failover",
 ];
-const LEFT = new Set(["src/components/openfabric/OpenfabricFormFields.tsx"]);
 // The static routes page hosts the routing/ dialogs and confirms its deletes itself.
 const PAGES = ["src/app/routing/static-failover/static-routes/page.tsx"];
 const sources = [
@@ -31,7 +29,7 @@ const sources = [
       .map((name) => `src/components/${dir}/${name}`),
   ),
   ...PAGES,
-].filter((path) => !LEFT.has(path));
+];
 
 describe("the NHRP, OpenFabric, MPLS, RIP, RIPng, Babel, BFD, RPKI, Traffic Engineering, OSPF, OSPFv3, static route and failover screens' catches", () => {
   it("do not read the thrown message themselves", () => {

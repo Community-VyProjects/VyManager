@@ -210,6 +210,13 @@ export interface VyOSResponse {
   error?: string | null;
 }
 
+export interface ContainerFileResponse {
+  success: boolean;
+  content?: string | null;
+  error?: string | null;
+}
+
+/** The image, restart and log commands answer a failure with its output, for the output dialog; the file and directory calls throw it. */
 export interface ContainerSSHResponse {
   success: boolean;
   output?: string | null;
@@ -330,27 +337,27 @@ class ContainerService {
   }
 
   async createBaseDir(): Promise<ContainerSSHResponse> {
-    return apiClient.post<ContainerSSHResponse>("/vyos/container/base-dir", {});
+    return throwIfFailed(await apiClient.post<ContainerSSHResponse>("/vyos/container/base-dir", {}));
   }
 
   async createContainerDirs(paths: string[]): Promise<ContainerSSHResponse> {
-    return apiClient.post<ContainerSSHResponse>("/vyos/container/mkdir", { paths });
+    return throwIfFailed(await apiClient.post<ContainerSSHResponse>("/vyos/container/mkdir", { paths }));
   }
 
   async touchContainerFiles(paths: string[]): Promise<ContainerSSHResponse> {
-    return apiClient.post<ContainerSSHResponse>("/vyos/container/touch", { paths });
+    return throwIfFailed(await apiClient.post<ContainerSSHResponse>("/vyos/container/touch", { paths }));
   }
 
-  async readContainerFile(path: string): Promise<{ success: boolean; content?: string; error?: string }> {
-    return apiClient.get("/vyos/container/file", { path });
+  async readContainerFile(path: string): Promise<ContainerFileResponse> {
+    return throwIfFailed(await apiClient.get<ContainerFileResponse>("/vyos/container/file", { path }));
   }
 
   async writeContainerFile(path: string, content: string): Promise<ContainerSSHResponse> {
-    return apiClient.post<ContainerSSHResponse>("/vyos/container/file", { path, content });
+    return throwIfFailed(await apiClient.post<ContainerSSHResponse>("/vyos/container/file", { path, content }));
   }
 
   async removeContainerDir(path: string): Promise<ContainerSSHResponse> {
-    return apiClient.post<ContainerSSHResponse>("/vyos/container/rmdir", { path });
+    return throwIfFailed(await apiClient.post<ContainerSSHResponse>("/vyos/container/rmdir", { path }));
   }
 
   async updateImageRef(imageRef: string): Promise<ContainerSSHResponse> {

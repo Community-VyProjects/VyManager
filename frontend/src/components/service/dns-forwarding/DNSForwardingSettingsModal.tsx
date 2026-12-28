@@ -32,7 +32,7 @@ import {
   type SettingsListKey,
   addressKey,
 } from "@/lib/api/dns-forwarding-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { NumberField } from "@/components/ui/number-field";
 import { useProblemText } from "./DNSForwardingFields";
 
@@ -82,7 +82,7 @@ export function DNSForwardingSettingsModal({ open, onOpenChange, config, capabil
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("settings.saveFailed"));
+      setError(caughtMessage(err, t("settings.saveFailed")));
     } finally {
       setSaving(false);
     }

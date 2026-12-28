@@ -37,7 +37,7 @@ import {
   type VlanForm,
 } from "./ethernet-save-ops";
 import { apiClient } from "./client";
-import { caughtMessage, thrownMessage } from "../api-error";
+import { caughtMessage } from "../api-error";
 import type { EthernetOp, SubInterfaceConfig, VIFCConfig, VIFConfig, VIFSConfig } from "./types/ethernet";
 
 // ============================================================================
@@ -859,14 +859,13 @@ describe("virtualEthernetService", () => {
   it("throws a rejected commit's device error where both the interface and the VLAN dialogs read it", async () => {
     await withPost({ success: false, error: "Used peer-name veth1 is not configured" }, async () => {
       await assert.rejects(virtualEthernetService.batchConfigure("veth0", [op("delete_interface")]), (err: unknown) => {
-        assert.equal(thrownMessage(err, "fallback"), "Used peer-name veth1 is not configured");
         assert.equal(caughtMessage(err, "fallback"), "Used peer-name veth1 is not configured");
         return true;
       });
     });
     await withPost({ success: false, error: null }, async () => {
       await assert.rejects(virtualEthernetService.deleteInterface(veth(), PEER), (err: unknown) => {
-        assert.equal(thrownMessage(err, "fallback"), "fallback");
+        assert.equal(caughtMessage(err, "fallback"), "fallback");
         return true;
       });
     });

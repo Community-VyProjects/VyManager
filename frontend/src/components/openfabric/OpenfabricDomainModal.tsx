@@ -33,11 +33,7 @@ import {
 } from "@/lib/api/openfabric-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { pimProblemArgs } from "@/lib/api/pim-save-ops";
-import {
-  OpenfabricInterfacePick,
-  OpenfabricPasswordFields,
-  useFreeInterfaces,
-} from "./OpenfabricFormFields";
+import { OpenfabricInterfacePick, OpenfabricPasswordFields } from "./OpenfabricFormFields";
 import { domainProblemTab, type DomainTab } from "./openfabric-form";
 
 interface OpenfabricDomainModalProps {
@@ -70,7 +66,6 @@ export function OpenfabricDomainModal({
   const [error, setError] = useState<string | null>(null);
 
   const usedInterfaces = config.domains.flatMap((d) => d.interfaces.map((i) => i.name));
-  const { interfaces, loadError } = useFreeInterfaces(open && !isEdit, usedInterfaces);
 
   const update = (patch: Partial<OpenfabricDomainDraft>) => {
     setDraft((prev) => ({ ...prev, ...patch }));
@@ -116,7 +111,6 @@ export function OpenfabricDomainModal({
         </DialogHeader>
 
         <form noValidate onSubmit={handleSubmit} className="space-y-4">
-          <FormErrorLine message={loadError} />
           <Tabs value={tab} onValueChange={(value) => setTab(value as DomainTab)}>
             <TabsList className="w-full">
               <TabsTrigger value="general" className="flex-1">{t("modal.general")}</TabsTrigger>
@@ -166,7 +160,7 @@ export function OpenfabricDomainModal({
                     idPrefix="of-domain-iface"
                     isEdit={false}
                     draft={draft.firstInterface}
-                    interfaces={interfaces}
+                    usedInterfaces={usedInterfaces}
                     onChange={updateInterface}
                   />
                 </>

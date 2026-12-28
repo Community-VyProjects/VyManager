@@ -22,6 +22,7 @@ import { WELL_KNOWN_PROVIDERS } from "@/lib/api/oauth";
 import { interpretSignInResult, leftoverPasswordSessions, mustEnrollTwoFactor, parseTwoFactorQuery } from "@/lib/two-factor";
 import { VortexCanvas, type VortexHandle } from "@/components/login/VortexCanvas";
 import styles from "@/components/login/login.module.css";
+import { answeredMessage } from "@/lib/api-error";
 
 // Served from the repo, so the page has no call out to a font CDN. Routers are
 // often managed from networks that cannot reach one.
@@ -191,7 +192,7 @@ export default function LoginPage() {
 
       await finishLogin();
     } catch (err) {
-      showError(err instanceof Error ? err.message : t("errors.generic"), { retryPassword: true });
+      showError(answeredMessage(err, t("errors.generic")), { retryPassword: true });
       setIsLoading(false);
     }
   };
@@ -255,8 +256,7 @@ export default function LoginPage() {
       setShowSessionWarning(false);
       await enterApp();
     } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : t("errors.revokeFailed");
-      throw new Error(errorMessage);
+      throw new Error(answeredMessage(err, t("errors.revokeFailed")));
     }
   };
 
@@ -273,7 +273,7 @@ export default function LoginPage() {
         errorCallbackURL: "/login?error=oauth",
       });
     } catch (err) {
-      showError(err instanceof Error ? err.message : t("errors.oauthFailed"));
+      showError(answeredMessage(err, t("errors.oauthFailed")));
       setOauthLoading(null);
     }
   };

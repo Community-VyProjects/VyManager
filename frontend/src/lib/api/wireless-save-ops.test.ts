@@ -26,7 +26,7 @@ import {
 } from "./wireless";
 import { MASKED_SECRET } from "./authentication-save-ops";
 import { apiClient } from "./client";
-import { caughtMessage, thrownMessage } from "../api-error";
+import { caughtMessage } from "../api-error";
 
 // ============================================================================
 // Fixtures
@@ -1353,7 +1353,6 @@ describe("wirelessService", () => {
   it("throws a rejected commit's device error and never refreshes the config itself", async () => {
     await withPost({ success: false, error: "Missing WPA key or RADIUS server" }, async (posts) => {
       await assert.rejects(wirelessService.batchConfigure("wlan0", [{ op: "delete_interface", args: [] }]), (err: unknown) => {
-        assert.equal(thrownMessage(err, "fallback"), "Missing WPA key or RADIUS server");
         assert.equal(caughtMessage(err, "fallback"), "Missing WPA key or RADIUS server");
         return true;
       });
@@ -1361,7 +1360,7 @@ describe("wirelessService", () => {
     });
     await withPost({ success: false, error: null }, async () => {
       await assert.rejects(wirelessService.deleteInterface("wlan0"), (err: unknown) => {
-        assert.equal(thrownMessage(err, "fallback"), "fallback");
+        assert.equal(caughtMessage(err, "fallback"), "fallback");
         return true;
       });
     });

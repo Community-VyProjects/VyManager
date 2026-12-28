@@ -1,23 +1,10 @@
 import type { ApiError } from "./types/api";
 
-/** Thrown API failures are plain objects, not Error. Pass a translated fallback when the caller shows it. */
-export function thrownMessage(err: unknown, fallback = "Command failed"): string {
-  if (err instanceof Error && err.message) {
-    return err.message;
-  }
-  if (err && typeof err === "object" && "message" in err) {
-    const message = (err as { message: unknown }).message;
-    if (typeof message === "string" && message) {
-      return message;
-    }
-  }
-  return fallback;
-}
-
 /**
  * The message the backend itself gave for a failed request, else the fallback (pass a translated one).
  *
- * That is the text under `detail` in the answer's JSON body, where the backend puts its messages.
+ * That is the text under `detail` in the answer's JSON body, where the backend puts its messages,
+ * or the `message` of a `detail` that is an object (a request without an active instance).
  * Everything else is English made up on the way and not shown: the client's own texts ("HTTP error!
  * status: 500", "Network error occurred", the start of an HTML page, its shortened "Failed to
  * connect"), and the frontend proxy's answers when the backend is down or unreadable, which come
@@ -31,7 +18,8 @@ export function answeredMessage(err: unknown, fallback: string): string {
   if (typeof status !== "number" || !details || typeof details !== "object") {
     return fallback;
   }
-  const said = (details as { detail?: unknown }).detail;
+  const { detail } = details as { detail?: unknown };
+  const said = detail && typeof detail === "object" ? (detail as { message?: unknown }).message : detail;
   return typeof said === "string" && said.trim() ? said : fallback;
 }
 
@@ -71,14 +59,16 @@ export function rejectedCommit(result: { error?: string | null }): ApiError {
   return { message: text, status: 200, details: { detail: text } };
 }
 
-/** The answer of a batch the device committed; a rejected commit throws `rejectedCommit`. */
+/** The answer of a change that went through; a refused one (`success: false`) throws `rejectedCommit`. */
 export function throwIfFailed<T extends { success: boolean; error?: string | null }>(result: T): T {
   if (!result.success) throw rejectedCommit(result);
   return result;
 }
 
+/** Whether the connection dropped, read from the API client's own English text. */
 export function isDisconnectError(err: unknown): boolean {
-  const message = thrownMessage(err).toLowerCase();
+  const said = err && typeof err === "object" ? (err as { message?: unknown }).message : null;
+  const message = typeof said === "string" ? said.toLowerCase() : "";
   return (
     message.includes("failed to fetch") ||
     message.includes("network error") ||

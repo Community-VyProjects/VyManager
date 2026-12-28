@@ -45,7 +45,6 @@ import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Edit2, GripVertical, Plus, Trash2 } from "lucide-react";
 import { useToast } from "@/hooks/useToast";
 import { caughtMessage } from "@/lib/api-error";
-import { failedSaveMessage } from "@/lib/failed-save-message";
 import {
   systemSettingsService,
   type ConntrackIgnoreRule,
@@ -659,19 +658,13 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
     let renumbered = false;
     const send = async (): Promise<VyOSResponse> => {
       for (const family of families) {
-        let result: VyOSResponse;
         try {
-          result = await systemSettingsService.reorderConntrackRules(table, family, orderOf(reordered, family));
+          await systemSettingsService.reorderConntrackRules(table, family, orderOf(reordered, family));
         } catch (err) {
-          // A thrown failure names its family too.
-          result = { success: false, error: caughtMessage(err, tc("unexpectedError")) };
-        }
-        const refused = failedSaveMessage(result, tc("saveFailed"));
-        if (refused) {
           // An earlier family is already renumbered on the device: reload before reporting, so the
           // rules stay busy until the device order is on screen.
           if (renumbered) await onRefresh();
-          return { ...result, error: tc("rowError", { name: family, error: refused }) };
+          throw new Error(tc("rowError", { name: family, error: caughtMessage(err, tc("saveFailed")) }));
         }
         renumbered = true;
       }

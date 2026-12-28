@@ -27,7 +27,7 @@ import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/useToast";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 
 interface UnsavedChangesBannerProps {
   configDiff: ConfigDiff | null;
@@ -113,13 +113,7 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
     setConfirming(true);
     setError(null);
     try {
-      const result = await configService.confirmCommit();
-      if (!result.success) {
-        const msg = result.error || t("banner.confirmFailed");
-        setError(msg);
-        toast.error(t("banner.confirmFailedTitle"), msg);
-        return;
-      }
+      await configService.confirmCommit();
       toast.success(t("banner.confirmedTitle"), t("banner.confirmedMessage"));
       // Keep this row's settings: the unsaved-changes banner warns before the next arm.
       setCc((prev) => ({ active: false, enabled: prev?.enabled, action: prev?.action }));
@@ -138,7 +132,7 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
           return;
         }
       }
-      const msg = thrownMessage(err, t("banner.confirmFailed"));
+      const msg = caughtMessage(err, t("banner.confirmFailed"));
       setError(msg);
       toast.error(t("banner.confirmFailedTitle"), msg);
     } finally {
@@ -150,19 +144,13 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
     setSaving(true);
     setError(null);
     try {
-      const result = await configService.saveConfig();
-      if (!result.success) {
-        const msg = result.error || t("banner.saveFailed");
-        setError(msg);
-        toast.error(t("banner.saveFailedTitle"), msg);
-        return;
-      }
+      await configService.saveConfig();
       toast.success(t("banner.savedTitle"), t("banner.savedMessage"));
       // SSE will push the updated diff shortly; the eager fetch is best
       // effort, so its failure never reads as a failed confirm or save.
       apiClient.background(() => configService.getDiff()).then(setDiff).catch(() => undefined);
     } catch (err) {
-      const msg = thrownMessage(err, t("banner.saveFailed"));
+      const msg = caughtMessage(err, t("banner.saveFailed"));
       setError(msg);
       toast.error(t("banner.saveFailedTitle"), msg);
     } finally {
@@ -174,17 +162,11 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
     setDiscarding(true);
     setError(null);
     try {
-      const result = await configService.discardConfig();
-      if (!result.success) {
-        const msg = result.error || t("banner.discardFailed");
-        setError(msg);
-        toast.error(t("banner.discardFailedTitle"), msg);
-        return;
-      }
+      await configService.discardConfig();
       toast.success(t("banner.discardedTitle"), t("banner.discardedMessage"));
       window.location.reload();
     } catch (err) {
-      const msg = thrownMessage(err, t("banner.discardFailed"));
+      const msg = caughtMessage(err, t("banner.discardFailed"));
       setError(msg);
       toast.error(t("banner.discardFailedTitle"), msg);
     } finally {

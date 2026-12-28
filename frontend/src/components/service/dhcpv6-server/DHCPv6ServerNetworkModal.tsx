@@ -32,7 +32,7 @@ import {
   type SubnetDraft,
   type OptionsEdit,
 } from "@/lib/api/dhcpv6-server-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { SubnetBasicFields, TextField, useProblemText } from "./DHCPv6ServerFields";
 import { DHCPv6ServerOptionsEditor } from "./DHCPv6ServerOptionsEditor";
 
@@ -102,7 +102,7 @@ export function DHCPv6ServerNetworkModal({ open, onOpenChange, network, config, 
       onOpenChange(false);
       onSuccess(network?.name ?? draft.name.trim());
     } catch (err) {
-      setError((err as ApiError).message || t(isEdit ? "network.saveFailed" : "network.createFailed"));
+      setError(caughtMessage(err, t(isEdit ? "network.saveFailed" : "network.createFailed")));
     } finally {
       setSaving(false);
     }

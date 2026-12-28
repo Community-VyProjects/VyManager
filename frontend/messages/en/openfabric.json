@@ -66,8 +66,7 @@
     "general": "General",
     "timers": "Timers",
     "authentication": "Authentication",
-    "passwordType": "Password Type",
-    "interfacesLoadFailed": "Failed to load interfaces"
+    "passwordType": "Password Type"
   },
   "domainModal": {
     "editTitle": "Edit OpenFabric Domain",

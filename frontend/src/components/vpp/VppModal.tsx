@@ -54,7 +54,7 @@ import {
   type VppSaveContext,
   type VppVifForm,
 } from "@/lib/api/vpp-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import { VPP_PROBLEM_TAB, nextVppName, vppTabs, type VppTab } from "./vpp-form";
 import type { NumberRange } from "@/lib/validators/number-range";
@@ -186,7 +186,7 @@ export function VppModal({
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError(thrownMessage(err, isEdit ? t("modal.updateFailed") : t("modal.createFailed")));
+      setError(caughtMessage(err, isEdit ? t("modal.updateFailed") : t("modal.createFailed")));
     } finally {
       setLoading(false);
     }

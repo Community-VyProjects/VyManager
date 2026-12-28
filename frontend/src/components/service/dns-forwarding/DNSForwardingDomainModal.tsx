@@ -28,7 +28,7 @@ import {
   type DomainDraft,
   type NameServerRowDraft,
 } from "@/lib/api/dns-forwarding-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { useProblemText } from "./DNSForwardingFields";
 
 interface Props {
@@ -88,7 +88,7 @@ export function DNSForwardingDomainModal({
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("domain.saveFailed"));
+      setError(caughtMessage(err, t("domain.saveFailed")));
     } finally {
       setSaving(false);
     }

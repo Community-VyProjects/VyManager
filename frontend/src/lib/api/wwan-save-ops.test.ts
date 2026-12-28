@@ -18,7 +18,7 @@ import { MASKED_SECRET } from "./authentication-save-ops";
 import { NO_DRAFTS, withDrafts } from "./ethernet-save-ops";
 import { IPV6_MIN_MTU } from "../validators/ipv6-min-mtu";
 import { apiClient } from "./client";
-import { caughtMessage, thrownMessage } from "../api-error";
+import { caughtMessage } from "../api-error";
 import type { EthernetOp } from "./types/ethernet";
 
 // ============================================================================
@@ -731,7 +731,6 @@ describe("wwanService", () => {
   it("throws a rejected commit's device error and never refreshes the config itself", async () => {
     await withPost({ success: false, error: "No APN configured for wwan0" }, async (posts) => {
       await assert.rejects(wwanService.batchConfigure("wwan0", [op("delete_interface")]), (err: unknown) => {
-        assert.equal(thrownMessage(err, "fallback"), "No APN configured for wwan0");
         assert.equal(caughtMessage(err, "fallback"), "No APN configured for wwan0");
         return true;
       });
@@ -739,7 +738,7 @@ describe("wwanService", () => {
     });
     await withPost({ success: false, error: null }, async () => {
       await assert.rejects(wwanService.deleteInterface("wwan0"), (err: unknown) => {
-        assert.equal(thrownMessage(err, "fallback"), "fallback");
+        assert.equal(caughtMessage(err, "fallback"), "fallback");
         return true;
       });
     });

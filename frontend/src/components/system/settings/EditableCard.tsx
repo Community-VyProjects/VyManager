@@ -20,14 +20,13 @@ import { useToast } from "@/hooks/useToast";
 import { beginSave } from "@/lib/pending-signal";
 import { caughtMessage } from "@/lib/api-error";
 import type { VyOSResponse } from "@/lib/api/system-settings";
-import { failedSaveMessage } from "@/lib/failed-save-message";
 import type { NumberRange } from "@/lib/validators/number-range";
 
 /** The save runner of `useSettingsSave`, handed to dialogs and rows that share one busy state. */
 export type SettingsRun = ReturnType<typeof useSettingsSave>["run"];
 
 /**
- * The one save of every system settings control: sends, shows a refused commit or a thrown error
+ * The one save of every system settings control: sends, shows a refused or failed save
  * through `fail`, says "pending" only when something was staged, reloads the page config, and
  * answers whether it went through. The page's reload returns a promise; a save stays busy until it
  * landed, so nothing is edited, removed or reordered against the config from before the save.
@@ -41,16 +40,12 @@ export function useSettingsSave(onRefresh: () => Promise<void>) {
     const staged = beginSave();
     setBusy(true);
     try {
-      const refused = failedSaveMessage(await send(), fallback ?? tc("saveFailed"));
-      if (refused) {
-        fail(refused);
-        return false;
-      }
+      await send();
       if (staged()) toast.staged(done);
       await onRefresh();
       return true;
     } catch (err) {
-      fail(caughtMessage(err, tc("unexpectedError")));
+      fail(caughtMessage(err, fallback ?? tc("saveFailed")));
       return false;
     } finally {
       setBusy(false);

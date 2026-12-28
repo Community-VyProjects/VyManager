@@ -31,7 +31,7 @@ import {
   type ClassicRangeKind,
   type OptionsEdit,
 } from "@/lib/api/dhcpv6-server-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { SubnetPicker, TextField, useProblemText } from "./DHCPv6ServerFields";
 import { DHCPv6ServerOptionsEditor } from "./DHCPv6ServerOptionsEditor";
 
@@ -102,7 +102,7 @@ export function DHCPv6ServerAddressRangeModal({
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("addressRange.saveFailed"));
+      setError(caughtMessage(err, t("addressRange.saveFailed")));
     } finally {
       setSaving(false);
     }

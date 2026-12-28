@@ -14,7 +14,7 @@ import {
   type ConfigSyncConfig,
 } from "@/lib/api/config-sync";
 import { configSyncRanges, type ConfigSyncRanges } from "@/lib/api/config-sync-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { ConfigSyncModal } from "./ConfigSyncModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
@@ -53,7 +53,7 @@ export function ConfigSyncContent() {
         setRanges(bounds);
         setError(null);
       } catch (err) {
-        setError((err as ApiError).message || t("content.loadFailed"));
+        setError(caughtMessage(err, t("content.loadFailed")));
       } finally {
         setLoading(false);
         setRefreshing(false);

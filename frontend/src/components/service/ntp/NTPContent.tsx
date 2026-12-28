@@ -17,7 +17,7 @@ import { Clock, RefreshCw, Pencil, Trash2, Plus, Globe, ShieldCheck, Server } fr
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog } from "@/components/ui/page-confirm-dialog";
 import { ntpService, type NTPCapabilities, type NTPConfig, type NTPServer } from "@/lib/api/ntp";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { NTPGlobalSettingsModal } from "./NTPGlobalSettingsModal";
 import { NTPServerModal } from "./NTPServerModal";
 import { useLeapSecondLabels, useTimestampLabels } from "./ntp-form";
@@ -104,7 +104,7 @@ export function NTPContent() {
         setCapabilities(caps);
         setError(null);
       } catch (err) {
-        setError(thrownMessage(err, t("content.loadFailed")));
+        setError(caughtMessage(err, t("content.loadFailed")));
       } finally {
         setLoading(false);
         setRefreshing(false);

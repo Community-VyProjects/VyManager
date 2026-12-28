@@ -24,7 +24,6 @@ import { caughtMessage } from "@/lib/api-error";
 import { useToast } from "@/hooks/useToast";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { failedSaveMessage } from "@/lib/failed-save-message";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
 /** Sentinel for the diff-load fallback error, translated at render time. */
@@ -131,13 +130,7 @@ export function ArchiveRestoreModal({
 
   /** Restores the file; a refused or failed restore throws, so the confirm stays open with the reason. */
   const restore = async (archive: string, filename: string) => {
-    const r = await systemSettingsService.restoreFromArchive(archive, filename).catch((err: unknown) => {
-      // Keep the backend's reason, e.g. the 409 naming who started a
-      // pending commit-confirm on this router.
-      throw new Error(caughtMessage(err, t("archive.restoreUnexpected")));
-    });
-    const refused = failedSaveMessage(r, t("archive.restoreFailedDetail"));
-    if (refused) throw new Error(refused);
+    await systemSettingsService.restoreFromArchive(archive, filename);
     toast.success(t("archive.restored"));
   };
 

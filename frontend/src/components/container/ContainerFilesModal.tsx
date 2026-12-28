@@ -57,11 +57,7 @@ export function ContainerFilesModal({ open, onOpenChange, containerName, app }: 
     setLoading(true);
     try {
       const result = await containerService.readContainerFile(path);
-      if (!result.success) {
-        setError(result.error || t("filesModal.readFailed"));
-      } else {
-        setContent(result.content ?? "");
-      }
+      setContent(result.content ?? "");
     } catch (err: unknown) {
       setError(caughtMessage(err, t("filesModal.readFailed")));
     } finally {
@@ -75,12 +71,8 @@ export function ContainerFilesModal({ open, onOpenChange, containerName, app }: 
     setSaveSuccess(false);
     setError(null);
     try {
-      const result = await containerService.writeContainerFile(resolvedPath, content);
-      if (!result.success) {
-        setError(result.error || t("filesModal.saveFailed"));
-      } else {
-        setSaveSuccess(true);
-      }
+      await containerService.writeContainerFile(resolvedPath, content);
+      setSaveSuccess(true);
     } catch (err: unknown) {
       setError(caughtMessage(err, t("filesModal.saveFailed")));
     } finally {

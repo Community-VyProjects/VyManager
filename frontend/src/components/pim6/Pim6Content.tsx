@@ -38,12 +38,13 @@ import {
   type Pim6Problem,
 } from "@/lib/api/pim6-save-ops";
 import { prefixListService } from "@/lib/api/prefix-list";
-import type { ApiError } from "@/lib/types/api";
 import { Pim6InterfaceModal } from "./Pim6InterfaceModal";
 import { Pim6RpAddressModal } from "./Pim6RpAddressModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { text } from "@/lib/save-ops";
+import { caughtMessage } from "@/lib/api-error";
+import { isRefused } from "@/lib/refused-reads";
 
 type Pim6DeleteKind = "interface" | "rpAddress" | "pim6";
 
@@ -122,7 +123,7 @@ export function Pim6Content() {
     const prefixLists = await prefixListService.getConfig()
       .then((c) => c.ipv6_lists.map((pl) => pl.name))
       .catch((err: unknown) => {
-        if ((err as ApiError).status !== 403) failed.push(t("errors.loadPrefixListsFailed"));
+        if (!isRefused(err)) failed.push(t("errors.loadPrefixListsFailed"));
         return [] as string[];
       });
     setConfig(configData);
@@ -134,14 +135,14 @@ export function Pim6Content() {
 
   useEffect(() => {
     fetchData(false)
-      .catch((err) => setError((err as ApiError).message || t("content.loadFailed")))
+      .catch((err) => setError(caughtMessage(err, t("content.loadFailed"))))
       .finally(() => setLoading(false));
   }, [fetchData, t]);
 
   const retry = () => {
     setLoading(true);
     fetchData(true)
-      .catch((err) => setError((err as ApiError).message || t("content.loadFailed")))
+      .catch((err) => setError(caughtMessage(err, t("content.loadFailed"))))
       .finally(() => setLoading(false));
   };
 
@@ -150,7 +151,7 @@ export function Pim6Content() {
     try {
       await fetchData(true);
     } catch (err) {
-      setError((err as ApiError).message || t("content.loadFailed"));
+      setError(caughtMessage(err, t("content.loadFailed")));
     } finally {
       setRefreshing(false);
     }
@@ -190,7 +191,7 @@ export function Pim6Content() {
       await reload();
       setGeneralEditing(false);
     } catch (err) {
-      setGeneralError((err as ApiError).message || t("content.saveFailed"));
+      setGeneralError(caughtMessage(err, t("content.saveFailed")));
     } finally {
       setGeneralSaving(false);
     }
@@ -221,7 +222,7 @@ export function Pim6Content() {
       await reload();
       setRpTimerEditing(false);
     } catch (err) {
-      setRpTimerError((err as ApiError).message || t("content.saveRpTimerFailed"));
+      setRpTimerError(caughtMessage(err, t("content.saveRpTimerFailed")));
     } finally {
       setRpTimerSaving(false);
     }

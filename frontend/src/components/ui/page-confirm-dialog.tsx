@@ -16,7 +16,7 @@ import {
 import { Checkbox } from "@/components/ui/checkbox";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Label } from "@/components/ui/label";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 
 /** The change a page control asks to apply. */
 export interface PageConfirmAction {
@@ -71,7 +71,7 @@ export function PageConfirmDialog({ open, onOpenChange, action }: PageConfirmDia
     try {
       await action.run();
     } catch (err) {
-      setError(thrownMessage(err, action.failedMessage));
+      setError(caughtMessage(err, action.failedMessage));
       return;
     } finally {
       setRunning(false);

@@ -19,7 +19,7 @@ import { MultiValueInput } from "@/components/ui/multi-value-input";
 import type { PimRpAddress } from "@/lib/api/pim";
 import { pimProblemArgs, pimRpGroupsWithDraft, pimRpProblem, type PimProblem } from "@/lib/api/pim-save-ops";
 import { listEditor } from "@/lib/multi-value-pending";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 
 interface PimRpAddressModalProps {
   open: boolean;
@@ -80,7 +80,7 @@ export function PimRpAddressModal({
       await onSubmit(rp);
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setLoading(false);
     }

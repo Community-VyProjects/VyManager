@@ -28,7 +28,7 @@ import {
   type GlobalDraft,
   valueKey,
 } from "@/lib/api/dhcpv6-server-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { NumberField } from "@/components/ui/number-field";
 import { useProblemText } from "./DHCPv6ServerFields";
 
@@ -73,7 +73,7 @@ export function DHCPv6ServerGlobalModal({ open, onOpenChange, config, capabiliti
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("global.saveFailed"));
+      setError(caughtMessage(err, t("global.saveFailed")));
     } finally {
       setSaving(false);
     }

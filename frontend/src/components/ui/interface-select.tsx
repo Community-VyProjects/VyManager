@@ -15,7 +15,7 @@ import {
   interfaceSelectOptions,
   toSelectValue,
 } from "@/lib/interface-select-options";
-import { thrownMessage } from "@/lib/api-error";
+import { answeredMessage } from "@/lib/api-error";
 
 export interface InterfaceSelectProps {
   /** Currently selected interface name (or sentinel `noneOption.value`). */
@@ -89,7 +89,7 @@ export function InterfaceSelect({
         // A failed load is an error, not an empty interface list ("" when it gave no message).
         if (!active) return;
         setFetched([]);
-        setLoadError(thrownMessage(err, ""));
+        setLoadError(answeredMessage(err, ""));
       })
       .finally(() => {
         if (active) setLoading(false);

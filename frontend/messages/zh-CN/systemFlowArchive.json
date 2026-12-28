@@ -70,7 +70,6 @@
     "diffFailed": "加载此备份的差异失败。",
     "restoreFailedDetail": "无法恢复配置",
     "restored": "配置已成功恢复",
-    "restoreUnexpected": "恢复过程中发生意外错误",
     "title": "从归档恢复",
     "filterPlaceholder": "筛选备份...",
     "noMatching": "没有匹配的文件",
