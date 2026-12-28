@@ -219,7 +219,6 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
   // Only the user's pick is state; the shown AFI falls back to the first one.
   const [pickedAfi, setPickedAfi] = useState<string>("");
   const [afNetwork, setAfNetwork] = useState<BgpNetworkForm>(BLANK_NETWORK);
-  // The user's path-limit edit of one configured network (null: the loaded values show).
   // The one value leaf of a configured table row that is being edited in its cell.
   const [rowEdit, setRowEdit] = useState<{ afi: string; row: string; leaf: RowLeaf; value: string } | null>(null);
   const [afRedistProto, setAfRedistProto] = useState("");
@@ -1173,7 +1172,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                   <p className="text-sm text-muted-foreground">
                     {scope ? scope.text.afDescription : t("content.af.description")}
                   </p>
-                  <Select value={selectedAfi} onValueChange={handlePickAfi}>
+                  <Select value={selectedAfi} onValueChange={handlePickAfi} disabled={writeBusy}>
                     <SelectTrigger className="w-[220px]" aria-label={t("content.af.selectPlaceholder")}>
                       <SelectValue placeholder={t("content.af.selectPlaceholder")} />
                     </SelectTrigger>

@@ -38,7 +38,7 @@ describe("BgpContent's loaded values", () => {
   });
 
   it("reset the per-AFI picks where the AFI is picked", () => {
-    assert.match(source, /<Select value=\{selectedAfi\} onValueChange=\{handlePickAfi\}>/);
+    assert.match(source, /<Select value=\{selectedAfi\} onValueChange=\{handlePickAfi\} disabled=\{writeBusy\}>/);
     assert.match(
       source,
       /const handlePickAfi = \(afi: string\) => \{\n\s*setPickedAfi\(afi\);\n\s*setAfRedistProto\(""\);\n\s*setAfRedistTable\(""\);/,
