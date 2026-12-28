@@ -15,7 +15,7 @@ from datetime import datetime
 import asyncpg
 import httpx
 
-from user_emails import lower_case_emails
+from user_emails import lower_case_emails_once_committed
 from rbac_permissions import (
     GRANT_ROLE_RANK,
     grant_row_flags,
@@ -470,7 +470,7 @@ async def update_user(request: Request, user_id: str, body: UpdateUserRequest, c
             raise HTTPException(status_code=400, detail="Email already exists")
         if body.email is not None:
             # The address this user left may have been another user's in other capitals.
-            await lower_case_emails(conn)
+            lower_case_emails_once_committed(request)
 
     # Fetch updated user
     user = await conn.fetchrow(
@@ -508,7 +508,7 @@ async def delete_user(request: Request, user_id: str, conn: asyncpg.Connection =
     # Delete user (cascades to sessions, accounts, user_instance_roles, etc.)
     await conn.execute("DELETE FROM users WHERE id = $1", user_id)
     # The deleted user may have been the only other one with an address in other capitals.
-    await lower_case_emails(conn)
+    lower_case_emails_once_committed(request)
 
     return SuccessResponse(success=True, message="User deleted successfully")
 

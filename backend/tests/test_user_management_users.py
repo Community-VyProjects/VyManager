@@ -1,4 +1,4 @@
-"""The users of user management: the instances their grants reach, and the email an edit saves."""
+"""The users of user management: the instances their grants reach, and the letter case their emails are stored in."""
 
 import asyncio
 import base64
@@ -304,24 +304,46 @@ def test_a_restore_stands_when_another_save_stops_the_lower_casing(client, monke
 
 
 @requires_db
-def test_the_wait_limit_of_the_lower_casing_ends_with_it():
-    waits = []
-
-    async def lower_case(conn):
-        async with conn.transaction():
-            await user_emails.lower_case_emails(conn)
-            waits.append(await conn.fetchval("SHOW lock_timeout"))
-
-    _run(lower_case)
-    assert waits == ["0"]
-
-
-@requires_db
-def test_a_refused_edit_lower_cases_nothing(client):
+def test_a_save_that_waits_for_the_deleted_user_is_not_ended_by_the_lower_casing(client):
+    """The other save holds the row the lower-casing wants and has waited for the deleted user's
+    row for a second when the delete is through: the moment Postgres looks for a deadlock."""
     _twins()
-    refused = client.put("/user-management/users/uc_overlap", json={"email": "other@example.com", "password": "correct-horse-battery-1"})
-    assert refused.status_code == 400
-    assert _emails("uc_instance", "uc_overlap") == ["Kim@example.com", "kIM@example.com"]
+    _sql('INSERT INTO sessions (id,token,"userId","expiresAt","createdAt","updatedAt")'
+         " VALUES ('uc_slow','uc_slow','uc_overlap',NOW()+interval '1 h',NOW(),NOW())")
+    slowed, held, deleting = threading.Event(), threading.Event(), threading.Event()
+    failed = []
+
+    async def slow_the_delete(conn):
+        # The delete of the user waits here for its cascade, holding the user's row.
+        async with conn.transaction():
+            await conn.execute("SELECT 1 FROM sessions WHERE id = 'uc_slow' FOR UPDATE")
+            slowed.set()
+            await asyncio.to_thread(deleting.wait, 10)
+            await asyncio.sleep(1.0)
+
+    async def other_save(conn):
+        try:
+            async with conn.transaction():
+                await conn.execute("UPDATE users SET name = 'Kim' WHERE id = 'uc_instance'")
+                held.set()
+                await asyncio.to_thread(deleting.wait, 10)
+                await asyncio.sleep(0.3)
+                await conn.execute("UPDATE users SET name = 'kim' WHERE id = 'uc_overlap'")
+        except asyncpg.PostgresError as ended:
+            failed.append(type(ended).__name__)
+
+    threads = [threading.Thread(target=_run, args=(step,)) for step in (slow_the_delete, other_save)]
+    for thread in threads:
+        thread.start()
+    try:
+        assert slowed.wait(10) and held.wait(10)
+        deleting.set()
+        deleted = client.delete("/user-management/users/uc_overlap")
+    finally:
+        deleting.set()
+        for thread in threads:
+            thread.join()
+    assert (deleted.status_code, failed) == (200, [])
 
 
 @requires_db

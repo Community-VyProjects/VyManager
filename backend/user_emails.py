@@ -7,6 +7,9 @@ whose email is stored with capitals cannot sign in.
 import logging
 
 import asyncpg
+from fastapi import Request
+
+from org_scope import after_commit, org_unit_of_work
 
 logger = logging.getLogger(__name__)
 
@@ -22,26 +25,29 @@ LOWER_CASE_EMAILS = """
       )
 """
 
-# How long the statement waits for a row or an address another save holds. Below
-# Postgres's deadlock_timeout (1 s unless configured), so it gives up before
-# Postgres would look for a deadlock and end one of the two saves.
+# How long the statement waits for a row or an address another save holds.
 LOCK_WAIT_MS = 500
 
 
-async def lower_case_emails(conn: asyncpg.Connection) -> None:
-    """Lower-case every stored email no other user has, in the caller's transaction.
+def lower_case_emails_once_committed(request: Request) -> None:
+    """Lower-case every stored email no other user has, once the handler's writes are committed.
 
     For what the migration could not see: rows a restore wrote from an older
     backup, and a user left alone with an address by a delete or an edit.
 
-    Given up when another save is in its way, without undoing what the caller
-    wrote: the next restore, delete or email edit runs it again.
+    In a unit of work of its own, so it starts with no lock held: no other save
+    can have been waiting for it longer than the statement has run, and the
+    wait limit, half of Postgres's shortest deadlock check (deadlock_timeout,
+    1 s unless configured), ends its own wait before such a check can end the
+    other save. The handler's writes are committed by then and stay. A statement
+    given up runs again after the next restore, delete or email edit.
     """
-    try:
-        async with conn.transaction():
-            await conn.execute(f"SET LOCAL lock_timeout = {LOCK_WAIT_MS}")
-            await conn.execute(LOWER_CASE_EMAILS)
-            # A released savepoint keeps the setting: the caller's later statements wait as before.
-            await conn.execute("SET LOCAL lock_timeout TO DEFAULT")
-    except asyncpg.PostgresError as stopped:
-        logger.warning("Stored emails were left in their letter case: %s", type(stopped).__name__)
+    async def lower_case() -> None:
+        try:
+            async with org_unit_of_work(request) as conn:
+                await conn.execute(f"SET LOCAL lock_timeout = {LOCK_WAIT_MS}")
+                await conn.execute(LOWER_CASE_EMAILS)
+        except asyncpg.PostgresError as stopped:
+            logger.warning("Stored emails were left in their letter case: %s", type(stopped).__name__)
+
+    after_commit(request, lower_case)
