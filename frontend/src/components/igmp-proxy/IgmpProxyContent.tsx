@@ -41,7 +41,7 @@ import { igmpEffectiveRole } from "./igmp-proxy-form";
 import type { IgmpToggle } from "@/lib/api/igmp-proxy-save-ops";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 
 /**
  * A page action waiting for Cancel / Apply. For a toggle, `value` is the state it turns the
@@ -83,7 +83,7 @@ export function IgmpProxyContent() {
       setConfig(configData);
       setError(null);
     } catch (err) {
-      setError((err as ApiError).message || t("content.loadFailed"));
+      setError(caughtMessage(err, t("content.loadFailed")));
     } finally {
       setLoading(false);
     }

@@ -24,7 +24,7 @@ import {
   prefixDelegationProblem,
   type PrefixDelegationDraft,
 } from "@/lib/api/dhcpv6-server-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { NumberField } from "@/components/ui/number-field";
 import { SubnetPicker, TextField, useProblemText } from "./DHCPv6ServerFields";
 
@@ -87,7 +87,7 @@ export function DHCPv6ServerPrefixDelegationModal({
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("pd.saveFailed"));
+      setError(caughtMessage(err, t("pd.saveFailed")));
     } finally {
       setSaving(false);
     }

@@ -34,7 +34,7 @@ import {
   type RouterSetupResult,
   type WanMode,
 } from "@/lib/api/router-setup";
-import { answeredMessage, throwIfFailed } from "@/lib/api-error";
+import { answeredMessage } from "@/lib/api-error";
 import { useSession } from "@/lib/auth-client";
 import { isSystemAdministrator } from "@/components/sites/sites-form";
 import { useSessionStore } from "@/store/session-store";
@@ -164,7 +164,7 @@ export function RouterSetupWizard({ instanceId, open, onOpenChange, offer }: Rou
 
   const keep = () =>
     run(ts("routerAccess.reasons.confirmFailed"), async () => {
-      throwIfFailed(await configService.confirmCommit());
+      await configService.confirmCommit();
       setKept(true);
     });
 

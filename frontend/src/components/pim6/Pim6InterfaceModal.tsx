@@ -31,7 +31,7 @@ import {
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { listEditor } from "@/lib/multi-value-pending";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { text } from "@/lib/save-ops";
 
 interface Pim6InterfaceModalProps {
@@ -181,7 +181,7 @@ export function Pim6InterfaceModal({
       await onSubmit(iface);
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setLoading(false);
     }

@@ -31,7 +31,7 @@ import {
   type ReportRequest,
   type ReportPreview,
 } from "@/lib/api/bug-report";
-import { caughtMessage } from "@/lib/api-error";
+import { answeredMessage, caughtMessage } from "@/lib/api-error";
 import {
   getRecentErrors,
   formatErrorsForReport,
@@ -137,9 +137,9 @@ export function BugReportModal({ open, onOpenChange }: BugReportModalProps) {
           return;
         }
         setStep(status.connected ? "form" : "connect");
-      } catch {
+      } catch (err) {
         if (!cancelled) {
-          setError(t("bugReport.loadFailed"));
+          setError(answeredMessage(err, t("bugReport.loadFailed")));
           setStep("connect");
         }
       }

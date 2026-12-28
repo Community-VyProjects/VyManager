@@ -1464,7 +1464,7 @@ describe("dialogs", () => {
       "ImportConfigModal.tsx",
     ]) {
       const src = read(file);
-      assert.doesNotMatch(src, /ScrollArea|thrownMessage|answeredMessage/, file);
+      assert.doesNotMatch(src, /ScrollArea|answeredMessage/, file);
       assert.match(src, /<DialogContent className="[^"]*\bmax-h-\[90vh\] flex flex-col\b[^"]*">/, file);
       assert.match(src, /<div className="flex-1 min-h-0 overflow-y-auto pr-4">/, file);
       assert.match(src, /caughtMessage\(err, /, file);

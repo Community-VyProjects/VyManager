@@ -2,7 +2,8 @@
   "vrfSelect": {
     "placeholder": "Select VRF",
     "loading": "Loading VRFs...",
-    "empty": "No VRFs available"
+    "empty": "No VRFs available",
+    "loadFailed": "Failed to load VRFs"
   },
   "interfaceSelect": {
     "placeholder": "Select an interface",

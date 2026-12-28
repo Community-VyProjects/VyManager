@@ -33,7 +33,7 @@ import {
   type ConfigSyncDraft,
   type ConfigSyncRanges,
 } from "@/lib/api/config-sync-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 
 interface Props {
   open: boolean;
@@ -93,7 +93,7 @@ export function ConfigSyncModal({ open, onOpenChange, config, capabilities, rang
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setSaving(false);
     }

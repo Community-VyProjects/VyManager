@@ -44,6 +44,7 @@ import {
 } from "@/lib/api/bridge-save-ops";
 import type { SubDrafts, SubForm } from "@/lib/api/ethernet-save-ops";
 import { answeredMessage, caughtMessage } from "@/lib/api-error";
+import { isRefused } from "@/lib/refused-reads";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
 import {
   AddressField,
@@ -113,7 +114,7 @@ export function BridgeModal({
         if (!cancelled) setShown(res.interfaces);
       })
       .catch((err) => {
-        if (cancelled || (err as { status?: number })?.status === 403) return;
+        if (cancelled || isRefused(err)) return;
         setShownError(answeredMessage(err, ti("page.failedToLoadInterfaces")));
       });
     return () => {

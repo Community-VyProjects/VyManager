@@ -22,7 +22,7 @@ import { Loader2, Trash2 } from "lucide-react";
 import { firewallZonesService } from "@/lib/api/firewall-zones";
 import { zoneDraft, zoneProblem, type ZoneDraft } from "@/lib/api/firewall-zones-save-ops";
 import type { FirewallZone, ZonesCapabilities } from "@/lib/api/types/firewall-zones";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 
 interface EditZoneModalProps {
   onOpenChange: (open: boolean) => void;
@@ -89,7 +89,7 @@ export function EditZoneModal({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || t("editZone.updateFailed"));
+      setError(caughtMessage(err, t("editZone.updateFailed")));
     } finally {
       setLoading(false);
     }
@@ -107,7 +107,7 @@ export function EditZoneModal({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || t("editZone.deleteFailed"));
+      setError(caughtMessage(err, t("editZone.deleteFailed")));
     } finally {
       setDeleteLoading(false);
     }

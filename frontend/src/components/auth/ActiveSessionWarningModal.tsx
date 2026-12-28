@@ -13,6 +13,7 @@ import {
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { AlertCircle, Monitor, Loader2 } from "lucide-react";
+import { answeredMessage } from "@/lib/api-error";
 
 interface AuthSessionInfo {
   token: string;
@@ -50,7 +51,7 @@ export function ActiveSessionWarningModal({
       await onContinue();
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("activeSession.revokeFailed"));
+      setError(answeredMessage(err, t("activeSession.revokeFailed")));
     } finally {
       setLoading(false);
     }

@@ -202,7 +202,7 @@ describe("page confirm dialog", () => {
     const src = read(SHARED);
     assert.match(src, /event\.preventDefault\(\);/);
     assert.match(src, /if \(!next && running\) return;/);
-    assert.match(src, /setError\(thrownMessage\(err, action\.failedMessage\)\);\n\s*return;/);
+    assert.match(src, /setError\(caughtMessage\(err, action\.failedMessage\)\);\n\s*return;/);
     assert.match(src, /onOpenChange\(false\);\n\s*action\.onSuccess\?\.\(\);/);
     assert.match(src, /<FormErrorLine message=\{error\} \/>/);
     assert.match(src, /if \(open\) setError\(null\);/);
@@ -618,7 +618,7 @@ describe("page confirm dialog", () => {
     const helper = page.slice(page.indexOf("const confirmChange = "), page.indexOf("setPageConfirmOpen(true);", page.indexOf("const confirmChange = ")));
     // The service throws on a refused commit; the dialog shows the device's text and stays open.
     assert.match(helper, /try \{\n\s*await commit\(\);\n\s*\} catch \(err\) \{\n\s*throw new Error\(caughtMessage\(err, action\.failedMessage\)\);\n\s*\}\n\s*await reload\(\);/);
-    assert.doesNotMatch(page, /failedSaveMessage|thrownMessage/);
+    assert.doesNotMatch(page, /throwIfFailed/);
     assert.match(page, /<PageConfirmDialog open=\{pageConfirmOpen\} onOpenChange=\{setPageConfirmOpen\} action=\{pageConfirm\} \/>/);
     assert.equal(page.match(/setPageConfirm\(/g)?.length, 1);
   });

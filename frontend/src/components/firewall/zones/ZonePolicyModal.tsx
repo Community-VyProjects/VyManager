@@ -26,7 +26,7 @@ import {
 } from "@/lib/api/firewall-zones-save-ops";
 import { NONE_SENTINEL, listedNames } from "@/lib/named-list-select-options";
 import type { FirewallZone, ZonesCapabilities } from "@/lib/api/types/firewall-zones";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 
 /** Intra-zone mode item for the ruleset pickers (never a CLI action value). */
 const RULESETS_MODE = "__rulesets__";
@@ -114,7 +114,7 @@ export function ZonePolicyModal({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || fallback);
+      setError(caughtMessage(err, fallback));
     } finally {
       setLoading(false);
     }

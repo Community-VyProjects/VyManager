@@ -10,6 +10,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { vrfService, VrfInstance } from "@/lib/api/vrf";
+import { answeredMessage } from "@/lib/api-error";
+import { isRefused } from "@/lib/refused-reads";
 
 /**
  * Radix Select cannot use an empty-string value, so the built-in "None" option
@@ -73,6 +75,7 @@ export function VrfSelect({
   const provided = vrfs !== undefined;
   const [fetched, setFetched] = useState<VrfInstance[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     if (provided) return;
@@ -82,10 +85,16 @@ export function VrfSelect({
     vrfService
       .getConfig()
       .then((res) => {
-        if (active) setFetched(res.instances);
+        if (!active) return;
+        setFetched(res.instances);
+        setLoadError(null);
       })
-      .catch(() => {
-        if (active) setFetched([]);
+      .catch((err) => {
+        // A failed load is an error, not an empty VRF list ("" when it gave no message). A 403
+        // leaves the picker empty: the user may not read the VRFs.
+        if (!active) return;
+        setFetched([]);
+        setLoadError(isRefused(err) ? null : answeredMessage(err, ""));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -96,6 +105,7 @@ export function VrfSelect({
   }, [provided]);
 
   let list = provided ? vrfs! : fetched;
+  const loadFailed = !provided && loadError !== null;
   if (filter) list = list.filter(filter);
 
   // Radix shows the placeholder only for an empty-string value, and forbids
@@ -119,9 +129,20 @@ export function VrfSelect({
       disabled={disabled}
     >
       <SelectTrigger id={id} className={className}>
-        <SelectValue placeholder={loading ? t("vrfSelect.loading") : (placeholder ?? t("vrfSelect.placeholder"))} />
+        <SelectValue
+          placeholder={
+            loading
+              ? t("vrfSelect.loading")
+              : loadFailed
+                ? t("vrfSelect.loadFailed")
+                : (placeholder ?? t("vrfSelect.placeholder"))
+          }
+        />
       </SelectTrigger>
       <SelectContent>
+        {loadFailed && (
+          <div className="px-2 py-1.5 text-sm text-destructive whitespace-pre-wrap">{loadError || t("vrfSelect.loadFailed")}</div>
+        )}
         {includeNone && <SelectItem value={NONE_SENTINEL}>{noneLabel ?? tc("none")}</SelectItem>}
         {extraOptions?.map((o) => (
           <SelectItem key={o.value} value={o.value}>
@@ -133,7 +154,7 @@ export function VrfSelect({
             <span className="font-mono">{orphanValue}</span>
           </SelectItem>
         )}
-        {list.length === 0 && !includeNone && !extraOptions?.length ? (
+        {list.length === 0 && !includeNone && !extraOptions?.length && !loadFailed ? (
           <div className="px-2 py-1.5 text-sm text-muted-foreground">{emptyText ?? t("vrfSelect.empty")}</div>
         ) : (
           list.map((vrf) => (

@@ -1461,7 +1461,7 @@ describe("the router setup panel's source", () => {
     assert.match(panel, /onBusyChange\?\.\(false\);\n(?:\s*\/\/[^\n]*\n)+\s*readPlan\(\);\n\s*onChanged\?\.\(\);\n\s*\}\n\s*\};/);
     assert.match(panel, /setApplyError\(answeredMessage\(err, t\("routerAccess\.applyFailed"\)\)\);/);
     assert.match(panel, /error: answeredMessage\(err, t\("routerAccess\.loadFailed"\)\)/);
-    assert.doesNotMatch(panel, /\.message\b|thrownMessage|caughtMessage/);
+    assert.doesNotMatch(panel, /\.message\b|caughtMessage/);
   });
 
   it("names the managed user through a placeholder, from the plan", () => {

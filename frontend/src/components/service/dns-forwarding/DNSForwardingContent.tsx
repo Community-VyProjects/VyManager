@@ -25,7 +25,7 @@ import {
   type NameServerEntry,
   type ZoneCache,
 } from "@/lib/api/dns-forwarding";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { DNSForwardingSettingsModal } from "./DNSForwardingSettingsModal";
 import { DNSForwardingNameServerModal } from "./DNSForwardingNameServerModal";
 import { DNSForwardingDomainModal } from "./DNSForwardingDomainModal";
@@ -142,7 +142,7 @@ export function DNSForwardingContent() {
         setCaps(capsData);
         setError(null);
       } catch (err) {
-        setError((err as ApiError).message || t("content.loadFailed"));
+        setError(caughtMessage(err, t("content.loadFailed")));
       } finally {
         setLoading(false);
         setRefreshing(false);

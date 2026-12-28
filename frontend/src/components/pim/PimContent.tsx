@@ -44,12 +44,13 @@ import {
 } from "@/lib/api/pim-save-ops";
 import { prefixListService } from "@/lib/api/prefix-list";
 import { bfdService } from "@/lib/api/bfd";
-import type { ApiError } from "@/lib/types/api";
 import { PimInterfaceModal } from "./PimInterfaceModal";
 import { PimRpAddressModal } from "./PimRpAddressModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { text } from "@/lib/save-ops";
+import { caughtMessage } from "@/lib/api-error";
+import { isRefused } from "@/lib/refused-reads";
 
 type PimDeleteKind = "interface" | "rpAddress" | "pim";
 
@@ -128,7 +129,7 @@ export function PimContent() {
     const failed: string[] = [];
     const names = (load: Promise<string[]>, message: string) =>
       load.catch((err: unknown) => {
-        if ((err as ApiError).status !== 403) failed.push(message);
+        if (!isRefused(err)) failed.push(message);
         return [] as string[];
       });
     const [prefixLists, bfdProfiles] = await Promise.all([
@@ -145,14 +146,14 @@ export function PimContent() {
 
   useEffect(() => {
     fetchData(false)
-      .catch((err) => setError((err as ApiError).message || t("content.loadFailed")))
+      .catch((err) => setError(caughtMessage(err, t("content.loadFailed"))))
       .finally(() => setLoading(false));
   }, [fetchData, t]);
 
   const retry = () => {
     setLoading(true);
     fetchData(true)
-      .catch((err) => setError((err as ApiError).message || t("content.loadFailed")))
+      .catch((err) => setError(caughtMessage(err, t("content.loadFailed"))))
       .finally(() => setLoading(false));
   };
 
@@ -161,7 +162,7 @@ export function PimContent() {
     try {
       await fetchData(true);
     } catch (err) {
-      setError((err as ApiError).message || t("content.loadFailed"));
+      setError(caughtMessage(err, t("content.loadFailed")));
     } finally {
       setRefreshing(false);
     }
@@ -201,7 +202,7 @@ export function PimContent() {
       await reload();
       setGeneralEditing(false);
     } catch (err) {
-      setGeneralError((err as ApiError).message || t("content.saveFailed"));
+      setGeneralError(caughtMessage(err, t("content.saveFailed")));
     } finally {
       setGeneralSaving(false);
     }
@@ -232,7 +233,7 @@ export function PimContent() {
       await reload();
       setRpTimerEditing(false);
     } catch (err) {
-      setRpTimerError((err as ApiError).message || t("content.saveRpTimerFailed"));
+      setRpTimerError(caughtMessage(err, t("content.saveRpTimerFailed")));
     } finally {
       setRpTimerSaving(false);
     }
@@ -293,7 +294,7 @@ export function PimContent() {
       if (!config) return;
       // The last interface cannot go while other PIM config remains; the dialog shows why.
       const problem = target.kind === "interface" ? pimInterfaceDeleteProblem(config, target.name) : null;
-      if (problem) throw { message: problemText(problem) } satisfies ApiError;
+      if (problem) throw new Error(problemText(problem));
       await DELETE_ACTIONS[target.kind](target.name, config);
     },
     onSuccess: () => void reload(),

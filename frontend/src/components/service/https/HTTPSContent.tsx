@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { httpsService, HTTPSCapabilities, HTTPSConfig } from "@/lib/api/https";
 import { httpsConfigured, httpsDefault, httpsRestContainer, httpsTlsDefaults } from "@/lib/api/https-save-ops";
-import { caughtMessage } from "@/lib/api-error";
+import { answeredMessage, caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { HTTPSModal } from "./HTTPSModal";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -46,15 +46,16 @@ export function HTTPSContent() {
     try {
       setLoading(true);
       setError(null);
-      const [data, caps] = await Promise.all([
+      const [data, read] = await Promise.all([
         httpsService.getConfig(refresh),
-        httpsService.getCapabilities().catch(() => null),
+        httpsService.getCapabilities().then(
+          (caps) => ({ caps, failure: null }),
+          (err: unknown) => ({ caps: null, failure: answeredMessage(err, t("content.loadFailed")) }),
+        ),
       ]);
       setConfig(data);
-      setCapabilities(caps);
-      if (!caps) {
-        setError(t("content.loadFailed"));
-      }
+      setCapabilities(read.caps);
+      setError(read.failure);
     } catch (err) {
       setError(caughtMessage(err, t("content.loadFailed")));
     } finally {

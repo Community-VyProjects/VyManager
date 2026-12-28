@@ -6,7 +6,6 @@ import {
   commitConfirmIdentity,
   commitConfirmMay,
   commitConfirmOffer,
-  confirmRefused,
   refusedAsNotYours,
   commitConfirmRebootWarns,
   commitConfirmStarter,
@@ -87,15 +86,6 @@ describe("what is known about who may confirm", () => {
     assert.equal(refusedAsNotYours(timer), null);
     assert.equal(refusedAsNotYours({ active: false, can_confirm: false }), null);
     assert.equal(refusedAsNotYours(null), null); // the status could not be asked
-  });
-
-  it("takes only a 403 for a refusal", () => {
-    assert.equal(confirmRefused({ status: 403, message: "Only Alice..." }), true);
-    assert.equal(confirmRefused({ status: 409, message: "No commit-confirm is pending" }), false);
-    assert.equal(confirmRefused({ status: 503 }), false);
-    assert.equal(confirmRefused(new Error("network")), false);
-    assert.equal(confirmRefused(null), false);
-    assert.equal(confirmRefused("403"), false);
   });
 });
 

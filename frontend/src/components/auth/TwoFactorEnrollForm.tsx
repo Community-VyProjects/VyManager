@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Loader2 } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
 import { totpSecretFromUri } from "@/lib/two-factor";
+import { answeredMessage } from "@/lib/api-error";
 
 export function TwoFactorEnrollForm({
   password: initialPassword,
@@ -44,7 +45,7 @@ export function TwoFactorEnrollForm({
       setBackupCodes(result.data.backupCodes);
       setCode("");
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("enroll.startFailed"));
+      setError(answeredMessage(err, t("enroll.startFailed")));
     } finally {
       setBusy(false);
     }
@@ -62,7 +63,7 @@ export function TwoFactorEnrollForm({
       }
       await onDone();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("enroll.invalidCode"));
+      setError(answeredMessage(err, t("challenge.verificationFailed")));
     } finally {
       setBusy(false);
     }

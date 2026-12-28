@@ -17,9 +17,8 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ArrowDownToLine, Loader2 } from "lucide-react";
 import { inputService, type InputInterface, type InputCapabilities } from "@/lib/api/input";
-import { showService, type InterfaceName } from "@/lib/api/show";
 import { InterfaceSelect } from "@/components/ui/interface-select";
-import { answeredMessage, caughtMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { DESCRIPTION_MAX } from "@/lib/api/vti-save-ops";
 import { utf8Length } from "@/lib/validators/utf8-length";
 import { firstFreeName } from "@/lib/free-name";
@@ -42,17 +41,12 @@ export function InputModal({
 }: InputModalProps) {
   const t = useTranslations("input");
   const tc = useTranslations("common");
-  const ti = useTranslations("interfaces");
   const te = useTranslations("ethernet");
   const isEdit = !!existing;
   const [name, setName] = useState("ifb0");
   const [description, setDescription] = useState("");
   const [redirect, setRedirect] = useState("");
   const [disabled, setDisabled] = useState(false);
-
-  const [availableInterfaces, setAvailableInterfaces] = useState<InterfaceName[]>([]);
-  /** The interface list did not load: the pickers offer nothing, and the dialog says why. */
-  const [listError, setListError] = useState<string | null>(null);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -75,25 +69,11 @@ export function InputModal({
 
   useEffect(() => {
     if (!open) return;
-    let active = true;
-    showService.getAllInterfaces().then(
-      (res) => {
-        if (!active) return;
-        setAvailableInterfaces(res.interfaces);
-        setListError(null);
-      },
-      (err) => {
-        if (active) setListError(answeredMessage(err, ti("page.failedToLoadInterfaces")));
-      },
-    );
     if (existing) {
       populateForm(existing);
     } else {
       resetForm();
     }
-    return () => {
-      active = false;
-    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, existing]);
 
@@ -200,8 +180,6 @@ export function InputModal({
           </DialogDescription>
         </DialogHeader>
 
-        <FormErrorLine message={listError} />
-
         <fieldset disabled={loading} className="min-w-0 space-y-4 mt-2">
           <div className="space-y-2">
             <Label htmlFor="name">{t("modal.interfaceName")} {isEdit ? null : <span className="text-destructive">*</span>}</Label>
@@ -231,7 +209,6 @@ export function InputModal({
               id="input-redirect"
               value={redirect || "none"}
               onValueChange={(v) => setRedirect(v === "none" ? "" : v)}
-              interfaces={availableInterfaces}
               noneOption={{ label: tc("none"), value: "none" }}
               placeholder={tc("none")}
             />

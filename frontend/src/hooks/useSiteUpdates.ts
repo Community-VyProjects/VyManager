@@ -7,6 +7,7 @@ import {
   SiteUpdatesSummary,
   systemUpdatesService,
 } from "@/lib/api/system-updates";
+import { answeredMessage } from "@/lib/api-error";
 
 /**
  * Single source of truth for a site's update/reachability fan-out.
@@ -31,7 +32,7 @@ export function useSiteUpdates(siteId: string | null) {
       try {
         setSummary(await systemUpdatesService.getSiteUpdates(siteId, refresh));
       } catch (e) {
-        setError(e instanceof Error ? e.message : { key: "checkFailed" });
+        setError(answeredMessage(e, "") || { key: "checkFailed" });
       } finally {
         setLoading(false);
       }

@@ -66,8 +66,7 @@
     "general": "常规",
     "timers": "计时器",
     "authentication": "认证",
-    "passwordType": "密码类型",
-    "interfacesLoadFailed": "加载接口失败"
+    "passwordType": "密码类型"
   },
   "domainModal": {
     "editTitle": "编辑 OpenFabric 域",

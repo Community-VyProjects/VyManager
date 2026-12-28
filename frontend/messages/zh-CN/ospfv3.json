@@ -140,8 +140,7 @@
     "mtuIgnore": "忽略 MTU",
     "bfdTitle": "BFD（双向转发检测）",
     "enableBfd": "启用 BFD",
-    "bfdProfile": "BFD 配置文件",
-    "loadInterfacesFailed": "加载接口失败"
+    "bfdProfile": "BFD 配置文件"
   },
   "redistributeModal": {
     "title": "添加路由重分发",

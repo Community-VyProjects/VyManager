@@ -10,6 +10,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Loader2 } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
 import { challengeMethods, type TwoFactorMethod } from "@/lib/two-factor";
+import { answeredMessage } from "@/lib/api-error";
 
 const METHOD_LABEL: Record<
   TwoFactorMethod,
@@ -55,7 +56,7 @@ export function TwoFactorChallenge({
       }
       await onVerified();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("challenge.verificationFailed"));
+      setError(answeredMessage(err, t("challenge.verificationFailed")));
     } finally {
       setIsLoading(false);
     }
@@ -72,7 +73,7 @@ export function TwoFactorChallenge({
       }
       setOtpSent(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("challenge.sendFailed"));
+      setError(answeredMessage(err, t("challenge.sendFailed")));
     } finally {
       setSending(false);
     }

@@ -29,7 +29,7 @@ import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/useToast";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import {
   authorLabel,
   commitArmsTimer,
@@ -212,7 +212,7 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
       taken.forEach((id) => removedHere.current.add(id));
       pageIsStale.current = true;
     } catch (err) {
-      failure = thrownMessage(err, t("removeFailed"));
+      failure = caughtMessage(err, t("removeFailed"));
     } finally {
       await load();
       setError(failure);
@@ -256,7 +256,8 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
     } catch (err) {
       await fetchList(false);
       setFailed(null);
-      setError(thrownMessage(err, t("commitFailed")));
+      // Without an answer nobody knows how the commit ended.
+      setError(caughtMessage(err, t("commitUnanswered")));
       openReview("result");
     } finally {
       setBusy(null);

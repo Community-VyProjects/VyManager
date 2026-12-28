@@ -28,6 +28,9 @@ const EXEMPT: Record<string, { start: string; reason: string }[]> = {
   "components/ui/interface-select.tsx": [
     { start: '<div className="px-2 py-1.5 text-sm text-destructive', reason: "the empty text inside the picker's list" },
   ],
+  "components/ui/vrf-select.tsx": [
+    { start: '<div className="px-2 py-1.5 text-sm text-destructive', reason: "the empty text inside the picker's list" },
+  ],
 };
 
 type Tag = ts.JsxOpeningElement | ts.JsxSelfClosingElement;

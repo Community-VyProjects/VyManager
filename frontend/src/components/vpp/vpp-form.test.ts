@@ -53,12 +53,12 @@ describe("VPP problem keys", () => {
 describe("VPP dialogs", () => {
   const source = (file: string) => readFileSync(new URL(file, import.meta.url), "utf8");
 
-  it("guard close while saving, show errors with FormErrorLine and thrownMessage, cap the height", () => {
+  it("guard close while saving, show errors with FormErrorLine and caughtMessage, cap the height", () => {
     const s = source("./VppModal.tsx");
     assert.ok(s.includes("if (!next && loading) return;"));
     assert.ok(s.includes("onOpenChange={handleOpenChange}"));
     assert.ok(s.includes("<FormErrorLine message={error} />"));
-    assert.ok(s.includes("thrownMessage(err,"));
+    assert.ok(s.includes("caughtMessage(err,"));
     assert.ok(s.includes("max-h-[85vh] overflow-y-auto"));
     assert.ok(!s.includes("instanceof Error"));
     assert.ok(!s.includes("useEffect"));

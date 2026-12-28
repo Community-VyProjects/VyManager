@@ -61,7 +61,7 @@ import {
 import { AttachmentMacSelect } from "./AttachmentMacSelect";
 import { RowList } from "./RowList";
 import { SECTION_LABEL_KEYS } from "./container-form";
-import { caughtMessage } from "@/lib/api-error";
+import { answeredRun, caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 
 interface Props {
@@ -182,11 +182,7 @@ export function ContainerModal({
         const source = (vol.source ?? "").trim();
         if (source.startsWith(VOLUME_BASE) && !usedVolumeSources.has(source)) dirs.add(source);
       }
-      const mkdirResult = await containerService.createContainerDirs([...dirs]);
-      if (!mkdirResult.success) {
-        setError(mkdirResult.error || t("modal.createDirsFailed"));
-        return;
-      }
+      await answeredRun(() => containerService.createContainerDirs([...dirs]), t("modal.createDirsFailed"))();
 
       await onSubmit(saved);
 

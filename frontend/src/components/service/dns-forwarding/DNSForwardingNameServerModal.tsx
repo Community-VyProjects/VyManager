@@ -25,7 +25,7 @@ import {
   nameServerProblem,
   type NameServerDraft,
 } from "@/lib/api/dns-forwarding-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { NumberField } from "@/components/ui/number-field";
 import { useProblemText } from "./DNSForwardingFields";
 
@@ -79,7 +79,7 @@ export function DNSForwardingNameServerModal({
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("nameServer.saveFailed"));
+      setError(caughtMessage(err, t("nameServer.saveFailed")));
     } finally {
       setSaving(false);
     }

@@ -16,6 +16,7 @@
     "joinOur": "Join our",
     "emptyEditable": "Your dashboard is empty. Click \"Edit Dashboard\" to add cards.",
     "empty": "Your dashboard is empty.",
+    "loadFailed": "Failed to load the dashboard layout",
     "column": "Column {number}",
     "dropHere": "Drop here"
   },

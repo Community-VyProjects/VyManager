@@ -22,6 +22,7 @@ import { WELL_KNOWN_PROVIDERS } from "@/lib/api/oauth";
 import { interpretSignInResult, leftoverPasswordSessions, mustEnrollTwoFactor, parseTwoFactorQuery } from "@/lib/two-factor";
 import { VortexCanvas, type VortexHandle } from "@/components/login/VortexCanvas";
 import styles from "@/components/login/login.module.css";
+import { answeredMessage } from "@/lib/api-error";
 
 // Served from the repo, so the page has no call out to a font CDN. Routers are
 // often managed from networks that cannot reach one.
@@ -191,7 +192,7 @@ export default function LoginPage() {
 
       await finishLogin();
     } catch (err) {
-      showError(err instanceof Error ? err.message : t("errors.generic"), { retryPassword: true });
+      showError(answeredMessage(err, t("errors.generic")), { retryPassword: true });
       setIsLoading(false);
     }
   };
@@ -245,26 +246,21 @@ export default function LoginPage() {
   };
 
   const handleContinueAndRevokeOtherSessions = async () => {
-    try {
-      // Revoke all other sessions
-      for (const session of otherSessions) {
-        await sessionService.revokeSession(session.token);
-      }
-
-      // Proceed to redirect, with the prompt out of the way of the exit.
-      setShowSessionWarning(false);
-      await enterApp();
-    } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : t("errors.revokeFailed");
-      throw new Error(errorMessage);
+    // Revoke all other sessions. A failure is the warning dialog's to show.
+    for (const session of otherSessions) {
+      await sessionService.revokeSession(session.token);
     }
+
+    // Proceed to redirect, with the prompt out of the way of the exit.
+    setShowSessionWarning(false);
+    await enterApp();
   };
 
   const handleOAuthSignIn = async (providerId: string) => {
     setError("");
     setOauthLoading(providerId);
     try {
-      await authClient.signIn.social({
+      const { error: refused } = await authClient.signIn.social({
         provider: providerId,
         callbackURL: afterLoginPath(appliance),
         // On a failed callback (e.g. role mapping denies access because the
@@ -272,8 +268,13 @@ export default function LoginPage() {
         // friendly message instead of a raw 500.
         errorCallbackURL: "/login?error=oauth",
       });
+      // A refused start is an answer, not a throw; a started one leaves the page.
+      if (refused) {
+        showError(t("errors.oauthFailed"));
+        setOauthLoading(null);
+      }
     } catch (err) {
-      showError(err instanceof Error ? err.message : t("errors.oauthFailed"));
+      showError(answeredMessage(err, t("errors.oauthFailed")));
       setOauthLoading(null);
     }
   };

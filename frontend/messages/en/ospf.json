@@ -225,8 +225,7 @@
     "helloMultiplierDeadInterval": "Hello multiplier and dead interval cannot both be set",
     "md5Keys": "MD5 Keys",
     "md5Key": "MD5 Key",
-    "retransmitWindowRange": "Retransmit window must be between {min} and {max}",
-    "loadInterfacesFailed": "Failed to load interfaces"
+    "retransmitWindowRange": "Retransmit window must be between {min} and {max}"
   },
   "redistributeModal": {
     "title": "Add Route Redistribution",

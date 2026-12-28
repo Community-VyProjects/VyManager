@@ -34,7 +34,7 @@ import { useAppsCatalogText, useLocalizedInstallConfig } from "@/lib/apps-catalo
 import { cn } from "@/lib/utils";
 import { AttachmentMacSelect } from "./AttachmentMacSelect";
 import { SECTION_LABEL_KEYS } from "./container-form";
-import { caughtMessage } from "@/lib/api-error";
+import { caughtMessage, throwIfFailed } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 
 type NetworkMode = "host" | "existing" | "new";
@@ -347,6 +347,17 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
     const running = (i: number) => { cur = cur.map((t, j) => j === i ? { ...t, status: "running" as TaskStatus } : t); setTasks([...cur]); };
     const done    = (i: number) => { cur = cur.map((t, j) => j === i ? { ...t, status: "done"    as TaskStatus } : t); setTasks([...cur]); };
     const fail    = (i: number, err: string) => { cur = cur.map((t, j) => j === i ? { ...t, status: "error"   as TaskStatus, error: err } : t); setTasks([...cur]); };
+    /** One step's call: a failure marks its task with the reason and the deploy with `summary`. */
+    const attempt = async (call: () => Promise<unknown>, failed: string, summary: string) => {
+      try {
+        await call();
+        return true;
+      } catch (err: unknown) {
+        fail(idx, caughtMessage(err, failed));
+        setDeployError(summary);
+        return false;
+      }
+    };
 
     try {
       if (creatingNetwork) {
@@ -364,29 +375,17 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
         ...(ic.volumes ?? []).map(v => `${basePath}/${v.name}`),
         ...initFileDirs,
       ])];
-      const mkResult = await containerService.createContainerDirs(allDirs);
-      if (!mkResult.success) {
-        fail(idx, mkResult.error || t("wizard.createDirsFailed"));
-        setDeployError(t("wizard.dirCreationFailed"));
-        return;
-      }
+      const dirs = () => containerService.createContainerDirs(allDirs);
+      if (!(await attempt(dirs, t("wizard.createDirsFailed"), t("wizard.dirCreationFailed")))) return;
       if (resolvedInitFiles.length > 0) {
-        const touchResult = await containerService.touchContainerFiles(resolvedInitFiles);
-        if (!touchResult.success) {
-          fail(idx, touchResult.error || t("wizard.initFilesFailed"));
-          setDeployError(t("wizard.fileInitFailed"));
-          return;
-        }
+        const touch = () => containerService.touchContainerFiles(resolvedInitFiles);
+        if (!(await attempt(touch, t("wizard.initFilesFailed"), t("wizard.fileInitFailed")))) return;
       }
       done(idx++);
 
       running(idx);
-      const pullResult = await containerService.pullImage(app.dockerImage);
-      if (!pullResult.success) {
-        fail(idx, pullResult.error || t("wizard.pullFailed"));
-        setDeployError(t("wizard.pullFailedSeeAbove"));
-        return;
-      }
+      const pull = async () => throwIfFailed(await containerService.pullImage(app.dockerImage));
+      if (!(await attempt(pull, t("wizard.pullFailed"), t("wizard.pullFailedSeeAbove")))) return;
       done(idx++);
 
       running(idx);
