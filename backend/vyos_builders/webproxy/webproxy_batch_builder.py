@@ -651,4 +651,5 @@ class WebProxyBatchBuilder(BatchBuilder):
                 "time_period_days": self.m.time_period_days(),
                 "reply_block_mime": self.m.reply_block_mimes(),
             },
+            "ranges": self.m.ranges(),
         }

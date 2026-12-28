@@ -21,7 +21,6 @@ import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { ValueChecks } from "@/components/network/ValueFieldControls";
 import type { WebProxyConfig, WebProxyCapabilities } from "@/lib/api/webproxy";
 import {
-  WEBPROXY_RANGES,
   webProxySettingsDraft,
   webProxySettingsFromDraft,
   webProxySettingsProblem,
@@ -86,7 +85,7 @@ export function WebProxySettingsModal({ open, onOpenChange, config, caps, onSubm
       domainBlock: withPendingValue(draft.domainBlock, pending.domainBlock),
       domainNoncache: withPendingValue(draft.domainNoncache, pending.domainNoncache),
     };
-    const problem = webProxySettingsProblem(submitted, config.outgoing_address ?? "");
+    const problem = webProxySettingsProblem(submitted, caps.ranges, config.outgoing_address ?? "");
     if (problem) {
       setError(
         problem.key === "range"
@@ -120,7 +119,7 @@ export function WebProxySettingsModal({ open, onOpenChange, config, caps, onSubm
             <NumberField
               id="wp-default-port"
               label={t("content.defaultPort")}
-              range={WEBPROXY_RANGES.defaultPort}
+              range={caps.ranges.default_port}
               value={draft.defaultPort}
               onChange={(defaultPort) => update({ defaultPort })}
               mono
@@ -138,7 +137,7 @@ export function WebProxySettingsModal({ open, onOpenChange, config, caps, onSubm
             <NumberField
               id="wp-cache-size"
               label={t("settings.diskCacheSizeMb")}
-              range={WEBPROXY_RANGES.cacheSize}
+              range={caps.ranges.cache_size}
               value={draft.cacheSize}
               onChange={(cacheSize) => update({ cacheSize })}
               mono
@@ -146,7 +145,7 @@ export function WebProxySettingsModal({ open, onOpenChange, config, caps, onSubm
             <NumberField
               id="wp-mem-cache"
               label={t("settings.memCacheSizeMb")}
-              range={WEBPROXY_RANGES.memCacheSize}
+              range={caps.ranges.mem_cache_size}
               value={draft.memCacheSize}
               onChange={(memCacheSize) => update({ memCacheSize })}
               mono
@@ -154,7 +153,7 @@ export function WebProxySettingsModal({ open, onOpenChange, config, caps, onSubm
             <NumberField
               id="wp-max-obj"
               label={t("settings.maxObjectSizeKb")}
-              range={WEBPROXY_RANGES.maxObjectSize}
+              range={caps.ranges.maximum_object_size}
               value={draft.maxObjectSize}
               onChange={(maxObjectSize) => update({ maxObjectSize })}
               mono
@@ -162,7 +161,7 @@ export function WebProxySettingsModal({ open, onOpenChange, config, caps, onSubm
             <NumberField
               id="wp-min-obj"
               label={t("settings.minObjectSizeKb")}
-              range={WEBPROXY_RANGES.minObjectSize}
+              range={caps.ranges.minimum_object_size}
               value={draft.minObjectSize}
               onChange={(minObjectSize) => update({ minObjectSize })}
               mono
@@ -170,7 +169,7 @@ export function WebProxySettingsModal({ open, onOpenChange, config, caps, onSubm
             <NumberField
               id="wp-reply-max"
               label={t("settings.replyBodyMaxSizeKb")}
-              range={WEBPROXY_RANGES.replyBodyMaxSize}
+              range={caps.ranges.reply_body_max_size}
               value={draft.replyBodyMaxSize}
               onChange={(replyBodyMaxSize) => update({ replyBodyMaxSize })}
               mono

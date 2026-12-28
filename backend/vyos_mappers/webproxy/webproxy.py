@@ -55,6 +55,30 @@ REPLY_BLOCK_MIME = [
     "application/xhtml", "text/xml", "chemical/x-xyz",
 ]
 
+# Numeric bounds from the lab validators.
+RANGES: Dict[str, Dict[str, int]] = {
+    "auth_children": {"min": 1, "max": 500},
+    # Minutes.
+    "auth_credentials_ttl": {"min": 1, "max": 600},
+    "ldap_port": {"min": 1, "max": 65535},
+    "cache_peer_http_port": {"min": 1025, "max": 65535},
+    "cache_peer_icp_port": {"min": 1, "max": 65535},
+    "default_port": {"min": 1025, "max": 65535},
+    "listen_port": {"min": 1025, "max": 65535},
+    # MB, a u32 with no validator; 0 turns the disk cache off.
+    "cache_size": {"min": 0, "max": 4294967295},
+    # MB.
+    "mem_cache_size": {"min": 1, "max": 100000},
+    # KB, as the next two.
+    "maximum_object_size": {"min": 1, "max": 1000000},
+    "minimum_object_size": {"min": 1, "max": 100000},
+    "reply_body_max_size": {"min": 1, "max": 100000},
+    "safe_port": {"min": 1, "max": 1024},
+    "ssl_safe_port": {"min": 1, "max": 65535},
+    "auto_update_hour": {"min": 0, "max": 23},
+    "rule_number": {"min": 1, "max": 1024},
+}
+
 
 class WebProxyMapper(BaseFeatureMapper):
     """Mapper for service webproxy. Identical on VyOS 1.4 and 1.5."""
@@ -85,6 +109,9 @@ class WebProxyMapper(BaseFeatureMapper):
 
     def reply_block_mimes(self) -> List[str]:
         return list(REPLY_BLOCK_MIME)
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     # ========================================================================
     # Top-level service

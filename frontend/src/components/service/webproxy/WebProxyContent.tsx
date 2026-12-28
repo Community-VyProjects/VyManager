@@ -792,6 +792,7 @@ export function WebProxyContent() {
         onOpenChange={setListenOpen}
         listenAddress={editingListen}
         existingAddresses={config.listen_addresses.map((a) => a.address)}
+        caps={caps}
         onSubmit={async (addr) => {
           await webProxyService.saveListenAddress(addr, editingListen);
           await reload();

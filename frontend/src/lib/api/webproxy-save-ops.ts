@@ -3,7 +3,6 @@ import { inRange, parseWhole, type NumberRange } from "../validators/number-rang
 import { isFqdn, isIPAddressOrFqdn, isIPv4AddressPrefixOrRange } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { utf8Length } from "../validators/utf8-length";
-import { PORT_RANGE } from "../validators/port-multi";
 import type {
   BatchOperation,
   CachePeer,
@@ -15,6 +14,7 @@ import type {
   TimePeriodDay,
   WebProxyAuthentication,
   WebProxyConfig,
+  WebProxyRanges,
 } from "./webproxy";
 import { flag, leaf, multi, op, secretLeaf, secretMaskProblem, type SecretMaskProblem, secretText, text, textList, textOrNull } from "../save-ops";
 
@@ -249,45 +249,6 @@ function problem<F extends string, K extends ProblemKey>(
   return { key, field, values };
 }
 
-/**
- * The lab `val_help`/validator bounds of the web-proxy numeric leaves (identical on VyOS 1.4 and
- * 1.5). The backend capabilities serve none of them, so the save checks and the inputs read them here.
- */
-export const WEBPROXY_RANGES = {
-  /** `authentication children`. */
-  authChildren: { min: 1, max: 500 },
-  /** `authentication credentials-ttl` (minutes). */
-  authCredentialsTtl: { min: 1, max: 600 },
-  /** `authentication ldap port`. */
-  ldapPort: PORT_RANGE,
-  /** `cache-peer <name> http-port`. */
-  cachePeerHttpPort: { min: 1025, max: 65535 },
-  /** `cache-peer <name> icp-port`. */
-  cachePeerIcpPort: PORT_RANGE,
-  /** `default-port`. */
-  defaultPort: { min: 1025, max: 65535 },
-  /** `listen-address <address> port`. */
-  listenPort: { min: 1025, max: 65535 },
-  /** `cache-size` (MB): a u32 with no validator, 0 disables the disk cache. */
-  cacheSize: { min: 0, max: 4_294_967_295 },
-  /** `mem-cache-size` (MB). */
-  memCacheSize: { min: 1, max: 100_000 },
-  /** `maximum-object-size` (KB). */
-  maxObjectSize: { min: 1, max: 1_000_000 },
-  /** `minimum-object-size` (KB). */
-  minObjectSize: { min: 1, max: 100_000 },
-  /** `reply-body-max-size` (KB). */
-  replyBodyMaxSize: { min: 1, max: 100_000 },
-  /** `safe-ports`: the validator also refuses the ports in `SAFE_PORT_DEFAULTS`. */
-  safePort: { min: 1, max: 1024 },
-  /** `ssl-safe-ports`: the validator also refuses the ports in `SSL_SAFE_PORT_DEFAULTS`. */
-  sslSafePort: PORT_RANGE,
-  /** `url-filtering squidguard auto-update update-hour`. */
-  autoUpdateHour: { min: 0, max: 23 },
-  /** `url-filtering squidguard rule <number>`. */
-  ruleNumber: { min: 1, max: 1024 },
-} as const satisfies Record<string, NumberRange>;
-
 /** Ports squid allows by default; the `safe-ports` validator refuses them. */
 export const SAFE_PORT_DEFAULTS: readonly number[] = [21, 70, 80, 210, 280, 443, 488, 591, 777, 873];
 
@@ -426,20 +387,21 @@ export function webProxySettingsDraft(config: WebProxyConfig): WebProxySettingsD
  */
 export function webProxySettingsProblem(
   draft: WebProxySettingsDraft,
+  ranges: WebProxyRanges,
   storedOutgoing = "",
 ): WebProxyProblem<WebProxySettingsField> | null {
   const outgoing = draft.outgoingAddress.trim();
   return (
     rangeProblem<WebProxySettingsNumberField>(draft, {
-      defaultPort: WEBPROXY_RANGES.defaultPort,
-      cacheSize: WEBPROXY_RANGES.cacheSize,
-      memCacheSize: WEBPROXY_RANGES.memCacheSize,
-      maxObjectSize: WEBPROXY_RANGES.maxObjectSize,
-      minObjectSize: WEBPROXY_RANGES.minObjectSize,
-      replyBodyMaxSize: WEBPROXY_RANGES.replyBodyMaxSize,
+      defaultPort: ranges.default_port,
+      cacheSize: ranges.cache_size,
+      memCacheSize: ranges.mem_cache_size,
+      maxObjectSize: ranges.maximum_object_size,
+      minObjectSize: ranges.minimum_object_size,
+      replyBodyMaxSize: ranges.reply_body_max_size,
     }) ??
-    portListProblem<WebProxySettingsField>("safePorts", draft.safePorts, WEBPROXY_RANGES.safePort, SAFE_PORT_DEFAULTS) ??
-    portListProblem<WebProxySettingsField>("sslSafePorts", draft.sslSafePorts, WEBPROXY_RANGES.sslSafePort, SSL_SAFE_PORT_DEFAULTS) ??
+    portListProblem<WebProxySettingsField>("safePorts", draft.safePorts, ranges.safe_port, SAFE_PORT_DEFAULTS) ??
+    portListProblem<WebProxySettingsField>("sslSafePorts", draft.sslSafePorts, ranges.ssl_safe_port, SSL_SAFE_PORT_DEFAULTS) ??
     appendDomainProblem(draft.appendDomain.trim()) ??
     (outgoing === storedOutgoing.trim() ? null : ipv4Problem("outgoingAddress", outgoing))
   );
@@ -520,11 +482,14 @@ export function webProxyAuthSecretProblem(auth: WebProxyAuthentication, draft: W
   return secretMaskProblem(auth.ldap.password, draft.password);
 }
 
-export function webProxyAuthProblem(draft: WebProxyAuthDraft): WebProxyProblem<WebProxyAuthNumberField, "range"> | null {
+export function webProxyAuthProblem(
+  draft: WebProxyAuthDraft,
+  ranges: WebProxyRanges,
+): WebProxyProblem<WebProxyAuthNumberField, "range"> | null {
   return rangeProblem<WebProxyAuthNumberField>(draft, {
-    children: WEBPROXY_RANGES.authChildren,
-    credentialsTtl: WEBPROXY_RANGES.authCredentialsTtl,
-    port: WEBPROXY_RANGES.ldapPort,
+    children: ranges.auth_children,
+    credentialsTtl: ranges.auth_credentials_ttl,
+    port: ranges.ldap_port,
   });
 }
 
@@ -576,6 +541,7 @@ export function cachePeerDraft(peer: CachePeer | null): CachePeerDraft {
 /** `existing` are the configured peer names (Add refuses a taken one). */
 export function cachePeerProblem(
   draft: CachePeerDraft,
+  ranges: WebProxyRanges,
   existing: readonly string[],
   isEdit: boolean,
 ): WebProxyProblem<CachePeerField> | null {
@@ -585,8 +551,8 @@ export function cachePeerProblem(
   if (!address) return problem("required", "address");
   if (!isIPAddressOrFqdn(address)) return problem("ipOrFqdn", "address", { value: address });
   return rangeProblem<"httpPort" | "icpPort">(draft, {
-    httpPort: WEBPROXY_RANGES.cachePeerHttpPort,
-    icpPort: WEBPROXY_RANGES.cachePeerIcpPort,
+    httpPort: ranges.cache_peer_http_port,
+    icpPort: ranges.cache_peer_icp_port,
   });
 }
 
@@ -622,6 +588,7 @@ export function listenAddressDraft(addr: ListenAddress | null): ListenAddressDra
 /** `existing` are the configured listen addresses (Add refuses a taken one). */
 export function listenAddressProblem(
   draft: ListenAddressDraft,
+  ranges: WebProxyRanges,
   existing: readonly string[],
   isEdit: boolean,
 ): WebProxyProblem<ListenAddressField> | null {
@@ -630,7 +597,7 @@ export function listenAddressProblem(
   // The tag has no lab validator: only an address this save adds must be IPv4; a stored one stays editable.
   const ipv4 = isEdit ? null : ipv4Problem<ListenAddressField>("address", draft.address.trim());
   if (ipv4) return ipv4;
-  return rangeProblem<"port">(draft, { port: WEBPROXY_RANGES.listenPort });
+  return rangeProblem<"port">(draft, { port: ranges.listen_port });
 }
 
 export function listenAddressFromDraft(draft: ListenAddressDraft): ListenAddress {
@@ -676,8 +643,9 @@ function localSitesProblem(lists: Pick<SquidGuard, LocalSiteField>): WebProxyPro
 /** `draft` is the one the save sends (add-box text merged). */
 export function squidGuardProblem(
   draft: SquidGuardDraft,
+  ranges: WebProxyRanges,
 ): WebProxyProblem<"autoUpdateHour", "range"> | WebProxyProblem<LocalSiteField, "listIpv4OrFqdn"> | null {
-  return rangeProblem<"autoUpdateHour">(draft, { autoUpdateHour: WEBPROXY_RANGES.autoUpdateHour }) ?? localSitesProblem(draft);
+  return rangeProblem<"autoUpdateHour">(draft, { autoUpdateHour: ranges.auto_update_hour }) ?? localSitesProblem(draft);
 }
 
 export function squidGuardFromDraft(draft: SquidGuardDraft): SquidGuard {
@@ -695,12 +663,13 @@ export function squidGuardFromDraft(draft: SquidGuardDraft): SquidGuard {
 /** `existing` are the configured rule numbers (Add refuses a taken one); `rule` has the add-box text merged. */
 export function ruleProblem(
   rule: SquidGuardRule,
+  ranges: WebProxyRanges,
   existing: readonly string[],
   isEdit: boolean,
 ): WebProxyProblem<"number" | LocalSiteField> | null {
   const number = rule.number.trim();
   if (!number) return problem("required", "number");
-  if (!inRange(number, WEBPROXY_RANGES.ruleNumber)) return problem("range", "number", { ...WEBPROXY_RANGES.ruleNumber });
+  if (!inRange(number, ranges.rule_number)) return problem("range", "number", { ...ranges.rule_number });
   if (!isEdit && existing.some((other) => text(other) === number)) {
     return problem("exists", "number", { value: number });
   }

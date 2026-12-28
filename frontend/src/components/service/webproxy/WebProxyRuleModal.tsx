@@ -20,7 +20,7 @@ import { NamedListSelect } from "@/components/ui/named-list-select";
 import { NumberField } from "@/components/ui/number-field";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import type { SquidGuardRule, WebProxyCapabilities } from "@/lib/api/webproxy";
-import { WEBPROXY_RANGES, ruleProblem } from "@/lib/api/webproxy-save-ops";
+import { ruleProblem } from "@/lib/api/webproxy-save-ops";
 import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
 import { caughtMessage } from "@/lib/api-error";
 
@@ -118,7 +118,7 @@ export function WebProxyRuleModal({
       local_ok: withPendingValue(form.local_ok, pending.local_ok),
       local_ok_url: withPendingValue(form.local_ok_url, pending.local_ok_url),
     };
-    const problem = ruleProblem(submitted, existingNumbers, isEdit);
+    const problem = ruleProblem(submitted, caps.ranges, existingNumbers, isEdit);
     if (problem) {
       const fieldLabels = {
         number: t("rule.number"),
@@ -169,7 +169,7 @@ export function WebProxyRuleModal({
             <NumberField
               id="rule-number"
               label={t("rule.number")}
-              range={WEBPROXY_RANGES.ruleNumber}
+              range={caps.ranges.rule_number}
               value={form.number}
               onChange={(number) => update({ number })}
               disabled={isEdit}
