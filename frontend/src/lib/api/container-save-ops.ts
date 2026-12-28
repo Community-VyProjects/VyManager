@@ -69,7 +69,7 @@ export const NETWORK_MTU_RANGE: NumberRange = { min: 68, max: 16000 };
 export const TMPFS_SIZE_RANGE: NumberRange = { min: 1, max: 65535 };
 
 // ============================================================================
-// Normalizers and emit helpers
+// Emit helpers
 // ============================================================================
 
 /** Name-keyed tag entries: removed ones are deleted, new ones created, kept ones diffed. */

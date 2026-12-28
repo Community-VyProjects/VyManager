@@ -184,7 +184,6 @@ export function SstpcModal({
       try {
         const updated: Partial<SstpcCreateConfig> = {};
 
-
         const descVal = text(description);
         if (descVal !== (existing.description ?? "")) updated.description = descVal;
 

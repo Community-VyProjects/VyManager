@@ -452,12 +452,6 @@ function needsCapabilitiesNode(f: WirelessForm, caps: Caps): boolean {
   return effectiveType(f, caps) === ACCESS_POINT && f.security_kind === "wpa" && f.wpa.mode === WPA3;
 }
 
-/** `multi:` leaf diffed by value; a stored list that ends empty goes as one node. */
-function listOps(e: Emitter, leaf: string, all: string, before: string[], after: string[]): void {
-  if (before.length > 0 && after.length === 0) e.del(all);
-  else e.multi(leaf, before, after);
-}
-
 /** `stbc rx` and `stbc tx`: clearing both removes the `stbc` node, so no bare one stays. */
 function stbcOps(e: Emitter, prefix: string, b: StbcForm, a: StbcForm): void {
   if ((b.stbc_rx || b.stbc_tx) && !a.stbc_rx && !a.stbc_tx) {
@@ -520,20 +514,20 @@ function capabilityOps(e: Emitter, configured: boolean, b: WirelessForm, a: Wire
   capabilitySectionOps(e, "cap_ht", cb.ht, ca.ht, () => {
     for (const k of HT_VALUES) e.leaf(`cap_ht_${k}`, cb.ht[k], ca.ht[k]);
     for (const k of HT_FLAGS) e.flag(`cap_ht_${opLeaf(k)}`, cb.ht[k], ca.ht[k]);
-    for (const k of HT_LISTS) listOps(e, `cap_ht_${k}`, `cap_ht_${k}_all`, cb.ht[k], ca.ht[k]);
+    for (const k of HT_LISTS) e.multi(`cap_ht_${k}`, cb.ht[k], ca.ht[k], `cap_ht_${k}_all`);
     stbcOps(e, "cap_ht", cb.ht, ca.ht);
   });
   capabilitySectionOps(e, "cap_vht", cb.vht, ca.vht, () => {
     for (const k of VHT_VALUES) e.leaf(`cap_vht_${k}`, cb.vht[k], ca.vht[k]);
     for (const k of VHT_FLAGS) e.flag(`cap_vht_${k}`, cb.vht[k], ca.vht[k]);
-    for (const k of VHT_LISTS) listOps(e, `cap_vht_${k}`, `cap_vht_${k}_all`, cb.vht[k], ca.vht[k]);
+    for (const k of VHT_LISTS) e.multi(`cap_vht_${k}`, cb.vht[k], ca.vht[k], `cap_vht_${k}_all`);
     stbcOps(e, "cap_vht", cb.vht, ca.vht);
     centerFreqOps(e, "cap_vht", cb.vht, ca.vht);
   });
   capabilitySectionOps(e, "cap_he", cb.he, ca.he, () => {
     for (const k of HE_VALUES) e.leaf(`cap_he_${k}`, cb.he[k], ca.he[k]);
     for (const k of HE_FLAGS) e.flag(`cap_he_${k}`, cb.he[k], ca.he[k]);
-    for (const k of HE_LISTS) listOps(e, `cap_he_${k}`, `cap_he_${k}_all`, cb.he[k], ca.he[k]);
+    for (const k of HE_LISTS) e.multi(`cap_he_${k}`, cb.he[k], ca.he[k], `cap_he_${k}_all`);
     centerFreqOps(e, "cap_he", cb.he, ca.he);
   });
 }
@@ -567,7 +561,7 @@ function wpaOps(e: Emitter, b: WpaForm, a: WpaForm): void {
     else if (b.passphrase) e.del("security_wpa_passphrase");
   }
   e.leaf("security_wpa_username", b.username, a.username);
-  listOps(e, "security_wpa_cipher", "security_wpa_cipher_all", b.cipher, a.cipher);
+  e.multi("security_wpa_cipher", b.cipher, a.cipher, "security_wpa_cipher_all");
   e.leaf("security_wpa_group_cipher", b.group_cipher, a.group_cipher);
   e.leaf("security_wpa_group_mgmt_cipher", b.group_mgmt_cipher, a.group_mgmt_cipher);
   radiusOps(e, b, a);
@@ -593,7 +587,7 @@ function securityOps(e: Emitter, b: WirelessForm, a: WirelessForm): void {
   }
   e.leaf("security_station_address_mode", b.station.mode, a.station.mode);
   for (const k of ["accept", "deny"] as const) {
-    listOps(e, `security_station_${k}_mac`, `security_station_${k}`, b.station[`${k}_mac`], a.station[`${k}_mac`]);
+    e.multi(`security_station_${k}_mac`, b.station[`${k}_mac`], a.station[`${k}_mac`], `security_station_${k}`);
   }
 }
 

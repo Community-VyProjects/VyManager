@@ -30,6 +30,11 @@ export function rawText(value: string | null | undefined): string {
   return value ?? "";
 }
 
+/** A stored list as a form loads it: a copy, and empty when unset. */
+export function rawList(values: readonly string[] | null | undefined): string[] {
+  return [...(values ?? [])];
+}
+
 /** The text of a leaf that takes a leading `!` (inversion): a bare `!` is nothing. */
 export function invertibleText(value: Scalar): string {
   const trimmed = text(value);

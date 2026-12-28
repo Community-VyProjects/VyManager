@@ -1,7 +1,7 @@
 import type { BatchOperation, SSHCapabilities, SSHConfig } from "./ssh";
 import { canonicalAddress, canonicalPrefix, isIPAddress, isIPAddressOrLinkLocal, isIPPrefix } from "../validators/ip-address";
 import { inRange, wholeOrNull, wholeText, type NumberRange } from "../validators/number-range";
-import { firstDuplicate, flag, leaf, multi, text, textList, texts } from "../save-ops";
+import { firstDuplicate, flag, leaf, multi, textList, textOrNull, texts } from "../save-ops";
 
 export type SSHRangeField =
   | "port"
@@ -44,14 +44,14 @@ export function normalizeConfig(config: SSHConfig): SSHConfig {
     ports: texts(config.ports).map(wholeText),
     listen_addresses: texts(config.listen_addresses),
     vrfs: texts(config.vrfs),
-    loglevel: text(config.loglevel) || null,
+    loglevel: textOrNull(config.loglevel),
     client_keepalive_interval: wholeOrNull(config.client_keepalive_interval),
     ciphers: texts(config.ciphers),
     macs: texts(config.macs),
     key_exchanges: texts(config.key_exchanges),
     hostkey_algorithms: texts(config.hostkey_algorithms),
     pubkey_accepted_algorithms: texts(config.pubkey_accepted_algorithms),
-    trusted_user_ca: text(config.trusted_user_ca) || null,
+    trusted_user_ca: textOrNull(config.trusted_user_ca),
     access_control: {
       allow_users: texts(config.access_control.allow_users),
       allow_groups: texts(config.access_control.allow_groups),

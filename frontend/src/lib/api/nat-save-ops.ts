@@ -15,7 +15,7 @@ import { isFqdn } from "../validators/ip-address";
 import { isPortMulti, isPortOrRange } from "../validators/port-multi";
 import { isPortProtocol } from "../validators/port-protocol";
 import { utf8Length } from "../validators/utf8-length";
-import { changedValue, flag, invertibleText, leaf, multi, requiredLeaf } from "../save-ops";
+import { changedValue, flag, invertibleText, leaf, multi, requiredLeaf, textList } from "../save-ops";
 
 /** Lab `val_help` bounds read by the save checks and the inputs. */
 export const NAT_RANGES = {
@@ -314,7 +314,7 @@ export function backendRows(rows: readonly NATBackendRow[]): NATBackendRow[] {
 
 /** Hash values as the check and the emit read them: trimmed, once each. */
 function hashValues(values: readonly string[] | null | undefined): string[] {
-  return [...new Set((values ?? []).map(invertibleText).filter(Boolean))];
+  return textList((values ?? []).map(invertibleText));
 }
 
 /**
@@ -395,7 +395,7 @@ function sideOps(
   options: NATRuleOptions,
 ): void {
   leaf(ops, `set_${prefix}_address`, `delete_${prefix}_address`, invertibleText(before?.address), invertibleText(after.address));
-  leaf(ops, `set_${prefix}_port`, `delete_${prefix}_port`, invertibleText(before?.port), invertibleText(effectivePort(fields, after.port)));
+  leaf(ops, `set_${prefix}_port`, `delete_${prefix}_port`, invertibleText(before?.port), effectivePort(fields, after.port));
   if (options.fqdnSupported) leaf(ops, `set_${prefix}_fqdn`, `delete_${prefix}_fqdn`, invertibleText(before?.fqdn), invertibleText(after.fqdn));
   const types = new Set([...Object.keys(before?.group ?? {}), ...Object.keys(after.groups)]);
   for (const type of types) {
@@ -497,7 +497,7 @@ export function natRuleOps(
   leaf(ops, `set_${r}_translation_address`, `delete_${r}_translation_address`,
     invertibleText(translation?.address), invertibleText(fields.translationAddress));
   leaf(ops, `set_${r}_translation_port`, `delete_${r}_translation_port`,
-    invertibleText(translation?.port), invertibleText(effectivePort(fields, fields.translationPort)));
+    invertibleText(translation?.port), effectivePort(fields, fields.translationPort));
   if (kind === "destination") redirectOps(ops, r, translation?.redirect, fields);
   leaf(ops, `set_${r}_translation_options_address_mapping`, `delete_${r}_translation_options_address_mapping`,
     invertibleText(translation?.options?.address_mapping), invertibleText(fields.addressMapping));

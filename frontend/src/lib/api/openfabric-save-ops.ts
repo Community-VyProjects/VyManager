@@ -20,7 +20,7 @@ import type {
 } from "./openfabric";
 import { first, rangeProblem } from "./pim-save-ops";
 import { wholeText } from "../validators/number-range";
-import { flag, leaf, text } from "../save-ops";
+import { flag, leaf, requiredLeaf, text } from "../save-ops";
 
 /** What GET /config returns in place of a stored password. */
 export const MASKED_SECRET = "***";
@@ -406,8 +406,9 @@ export function openfabricDomainOps(
 
 /** `net` is a single-value leaf: the set replaces it. An unchanged NET posts nothing. */
 export function openfabricNetOps(original: Pick<OpenfabricConfig, "net">, net: string): BatchOperation[] {
-  const value = text(net);
-  return value === text(original.net) ? [] : [{ op: "set_net", value }];
+  const ops: BatchOperation[] = [];
+  requiredLeaf(ops, "set_net", original.net, net);
+  return ops;
 }
 
 export function openfabricDeleteDomainOps(name: string): BatchOperation[] {

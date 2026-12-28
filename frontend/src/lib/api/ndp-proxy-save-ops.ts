@@ -8,7 +8,7 @@ import { isIPv6Address } from "../validators/ipv6-address";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { canonicalPrefix } from "../validators/ip-address";
 import { inRange, parseWhole, type NumberRange } from "../validators/number-range";
-import { flag, leaf, text } from "../save-ops";
+import { flag, leaf, text, textOrNull } from "../save-ops";
 
 /** `prefix <p> mode` allowed: on both labs; static is the lab default. */
 export const PREFIX_MODES = ["static", "auto", "interface"] as const;
@@ -65,7 +65,7 @@ export function normalizePrefixDraft(draft: PrefixDraft): NdpProxyPrefix {
     prefix: text(draft.prefix),
     disabled: draft.disabled,
     mode: draft.mode === "static" ? null : draft.mode,
-    interface: text(draft.interface) || null,
+    interface: textOrNull(draft.interface),
   };
 }
 

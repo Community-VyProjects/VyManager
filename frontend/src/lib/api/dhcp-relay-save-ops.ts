@@ -58,7 +58,7 @@ export function normalizeDhcpRelayDraft(draft: DHCPRelayDraft): DHCPRelaySetting
     relay_options: {
       hop_count: parseWhole(draft.hopCount),
       max_size: parseWhole(draft.maxSize),
-      relay_agents_packets: text(draft.relayAgentsPackets) || null,
+      relay_agents_packets: textOrNull(draft.relayAgentsPackets),
     },
   };
 }

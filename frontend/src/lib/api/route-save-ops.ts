@@ -12,7 +12,7 @@ import { descriptionIssue, type DescriptionProblemKey } from "../validators/desc
 import { inRange, type NumberRange } from "../validators/number-range";
 import { isPortProtocol } from "../validators/port-protocol";
 import { isRulesetName } from "../validators/tag-name";
-import { flag, leaf, multi, rawText, text, textList, texts } from "../save-ops";
+import { flag, leaf, multi, rawList, rawText, text, textList, texts } from "../save-ops";
 
 type Caps = RouteCapabilitiesResponse;
 
@@ -115,7 +115,6 @@ export function emptyRuleForm(ruleNumber: string = ""): RouteRuleForm {
   return form;
 }
 
-const list = (value: string[] | null | undefined): string[] => [...(value ?? [])];
 
 /** The editable form of a loaded rule. */
 export function ruleFormFrom(rule: PolicyRouteRule): RouteRuleForm {
@@ -136,11 +135,11 @@ export function ruleFormFrom(rule: PolicyRouteRule): RouteRuleForm {
   form.set_table = rawText(s.table);
   form.set_tcp_mss = rawText(s.tcp_mss);
   form.set_vrf = rawText(s.vrf);
-  form.source_geoip_country_code = list(m.source_geoip?.country_code);
-  form.source_geoip_asn = list(m.source_geoip?.asn);
+  form.source_geoip_country_code = rawList(m.source_geoip?.country_code);
+  form.source_geoip_asn = rawList(m.source_geoip?.asn);
   form.source_geoip_inverse = m.source_geoip?.inverse_match === true;
-  form.destination_geoip_country_code = list(m.destination_geoip?.country_code);
-  form.destination_geoip_asn = list(m.destination_geoip?.asn);
+  form.destination_geoip_country_code = rawList(m.destination_geoip?.country_code);
+  form.destination_geoip_asn = rawList(m.destination_geoip?.asn);
   form.destination_geoip_inverse = m.destination_geoip?.inverse_match === true;
   for (const key of [
     "tcp_flags",
@@ -154,7 +153,7 @@ export function ruleFormFrom(rule: PolicyRouteRule): RouteRuleForm {
     "state",
     "connection_mark",
   ] as const) {
-    form[key] = list(m[key]);
+    form[key] = rawList(m[key]);
   }
   form.time_weekdays = texts(rawText(m.time_weekdays).split(","));
   form.time_utc = m.time_utc === true;
@@ -166,7 +165,7 @@ export function policyFormFrom(policy: PolicyRoute): PolicyForm {
     name: policy.name,
     description: rawText(policy.description),
     default_log: policy.default_log === true,
-    interfaces: list(policy.interfaces),
+    interfaces: rawList(policy.interfaces),
   };
 }
 

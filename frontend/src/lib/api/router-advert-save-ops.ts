@@ -179,7 +179,7 @@ const keyOf = (field: ListField) => (value: string) => listKey(field, value);
 export function normalizePrefixDraft(draft: PrefixDraft): RAPrefix {
   return {
     prefix: text(draft.prefix),
-    base_interface: text(draft.baseInterface) || null,
+    base_interface: textOrNull(draft.baseInterface),
     decrement_lifetime: draft.decrementLifetime,
     deprecate_prefix: draft.deprecatePrefix,
     no_autonomous_flag: draft.noAutonomousFlag,
@@ -192,7 +192,7 @@ export function normalizePrefixDraft(draft: PrefixDraft): RAPrefix {
 export function normalizeRouteDraft(draft: RouteDraft): RARoute {
   return {
     route: text(draft.route),
-    route_preference: text(draft.preference) || null,
+    route_preference: textOrNull(draft.preference),
     valid_lifetime: wholeOrNull(draft.validLifetime),
     no_remove_route: draft.noRemoveRoute,
   };
@@ -207,9 +207,9 @@ export function normalizeInterfaceDraft(draft: InterfaceDraft): RouterAdvertInte
   return {
     name: text(draft.name),
     auto_ignore: textList(draft.autoIgnore, keyOf("autoIgnore")),
-    captive_portal: text(draft.captivePortal) || null,
+    captive_portal: textOrNull(draft.captivePortal),
     default_lifetime: wholeOrNull(draft.defaultLifetime),
-    default_preference: text(draft.defaultPreference) || null,
+    default_preference: textOrNull(draft.defaultPreference),
     dnssl: textList(draft.dnssl, keyOf("dnssl")),
     hop_limit: parseWhole(draft.hopLimit),
     interval_max: parseWhole(draft.intervalMax),

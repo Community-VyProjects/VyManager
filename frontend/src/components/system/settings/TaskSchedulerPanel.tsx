@@ -34,7 +34,7 @@ import {
   type SystemConfig,
   type TaskSchedulerTask,
 } from "@/lib/api/system-settings";
-import { type TaskValues } from "@/lib/api/system-save-ops";
+import type { TaskValues } from "@/lib/api/system-save-ops";
 import { useSettingsSave } from "./EditableCard";
 import { taskProblem } from "./login-form";
 import { text } from "@/lib/save-ops";

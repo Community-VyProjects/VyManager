@@ -16,7 +16,7 @@ import type {
   WebProxyAuthentication,
   WebProxyConfig,
 } from "./webproxy";
-import { flag, leaf, multi, op, rawLeaf, text, textList } from "../save-ops";
+import { flag, leaf, multi, op, rawLeaf, text, textList, textOrNull } from "../save-ops";
 
 /** GET /config returns a configured LDAP bind password as this mask. */
 export const MASKED_SECRET = "***";
@@ -474,14 +474,14 @@ function appendDomainProblem(value: string): WebProxyProblem<"appendDomain"> | n
 export function webProxySettingsFromDraft(config: WebProxyConfig, draft: WebProxySettingsDraft): WebProxyConfig {
   return {
     ...config,
-    append_domain: draft.appendDomain.trim() || null,
+    append_domain: textOrNull(draft.appendDomain),
     default_port: parseWhole(draft.defaultPort),
     cache_size: parseWhole(draft.cacheSize),
     mem_cache_size: parseWhole(draft.memCacheSize),
     maximum_object_size: parseWhole(draft.maxObjectSize),
     minimum_object_size: parseWhole(draft.minObjectSize),
     reply_body_max_size: parseWhole(draft.replyBodyMaxSize),
-    outgoing_address: draft.outgoingAddress.trim() || null,
+    outgoing_address: textOrNull(draft.outgoingAddress),
     disable_access_log: draft.disableAccessLog,
     domain_block: draft.domainBlock,
     domain_noncache: draft.domainNoncache,
@@ -542,18 +542,18 @@ export function webProxyAuthProblem(draft: WebProxyAuthDraft): WebProxyProblem<W
 export function webProxyAuthFromDraft(draft: WebProxyAuthDraft): WebProxyAuthentication {
   return {
     method: draft.method || null,
-    realm: draft.realm.trim() || null,
+    realm: textOrNull(draft.realm),
     children: parseWhole(draft.children),
     credentials_ttl: parseWhole(draft.credentialsTtl),
     ldap: {
-      server: draft.server.trim() || null,
+      server: textOrNull(draft.server),
       port: parseWhole(draft.port),
       version: draft.version || null,
-      base_dn: draft.baseDn.trim() || null,
-      bind_dn: draft.bindDn.trim() || null,
+      base_dn: textOrNull(draft.baseDn),
+      bind_dn: textOrNull(draft.bindDn),
       password: draft.password || null,
-      filter_expression: draft.filterExpression.trim() || null,
-      username_attribute: draft.usernameAttribute.trim() || null,
+      filter_expression: textOrNull(draft.filterExpression),
+      username_attribute: textOrNull(draft.usernameAttribute),
       persistent_connection: draft.persistentConnection,
       use_ssl: draft.useSsl,
     },
@@ -608,7 +608,7 @@ export function cachePeerFromDraft(draft: CachePeerDraft): CachePeer {
     type: draft.type || null,
     http_port: parseWhole(draft.httpPort),
     icp_port: parseWhole(draft.icpPort),
-    options: draft.options.trim() || null,
+    options: textOrNull(draft.options),
   };
 }
 
@@ -696,7 +696,7 @@ export function squidGuardFromDraft(draft: SquidGuardDraft): SquidGuard {
   return {
     ...rest,
     default_action: draft.default_action || null,
-    redirect_url: draft.redirect_url?.trim() || null,
+    redirect_url: textOrNull(draft.redirect_url),
     auto_update_hour: parseWhole(autoUpdateHour),
   };
 }
@@ -764,5 +764,5 @@ export function timePeriodProblem(
  * is read with `Object.hasOwn`, so a day token such as `__proto__` reads nothing.
  */
 export function withTypedTimes(days: readonly TimePeriodDay[], typed: Readonly<Record<string, string>>): TimePeriodDay[] {
-  return days.map((d) => (Object.hasOwn(typed, d.day) ? { day: d.day, time: typed[d.day].trim() || null } : { ...d }));
+  return days.map((d) => (Object.hasOwn(typed, d.day) ? { day: d.day, time: textOrNull(typed[d.day]) } : { ...d }));
 }

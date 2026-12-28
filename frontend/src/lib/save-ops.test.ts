@@ -4,7 +4,7 @@ import { join, sep } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
-  addedValues, byKey, changedValue, deletesFirst, firstDuplicate, flag, rawText, invertibleText, leaf, multi, op, rawLeaf, requiredLeaf, text, textList, textOrNull, texts, wholeLeaf,
+  addedValues, byKey, changedValue, deletesFirst, firstDuplicate, flag, rawList, rawText, invertibleText, leaf, multi, op, rawLeaf, requiredLeaf, text, textList, textOrNull, texts, wholeLeaf,
   type SaveOp,
 } from "./save-ops";
 import { canonicalPrefix } from "./validators/ip-address";
@@ -24,6 +24,7 @@ describe("save-ops values", () => {
 
   it("loads a stored value with its outer spaces", () => {
     assert.deepEqual([rawText(" a "), rawText(null), rawText(undefined)], [" a ", "", ""]);
+    assert.deepEqual([rawList([" a ", ""]), rawList(null)], [[" a ", ""], []]);
   });
 
   it("keeps repeats for the duplicate checks and drops them for the emits", () => {
@@ -150,7 +151,7 @@ const ENTRY = `(?:\\[\\w+, \\w+\\]|\\w+)`;
 const HAS = `[\\w.?]+\\.(?:includes|has)\\((?:\\w+\\()?(?:\\w+, )?\\w+\\)?\\)`;
 
 const NAMES =
-  "rawText|leaf|rawLeaf|wholeLeaf|requiredLeaf|flag|multi|op|text|texts|textList|textOrNull|invertibleText|addedValues|changedValue|firstDuplicate|byKey|withTarget|deletesFirst";
+  "rawText|rawList|leaf|rawLeaf|wholeLeaf|requiredLeaf|flag|multi|op|text|texts|textList|textOrNull|invertibleText|addedValues|changedValue|firstDuplicate|byKey|withTarget|deletesFirst";
 
 const SHAPES: Record<string, Shape> = {
   "a helper under its own name": {
@@ -192,8 +193,8 @@ const SHAPES: Record<string, Shape> = {
   "a value read as text in place": {
     // The save-ops and clients only: a screen may print a stored number its own way.
     only: "lib/",
-    pattern: /[\w.?]+\.\w+ !==? (?:null|undefined) \? String\([\w.]+\) : (?:""|null)|\([\w.?]+ \?\? ""\)\.trim\(\)/,
-    copies: ["port: config.port !== null ? String(config.port) : \"\",", "const prev = (row.stored ?? \"\").trim();"],
+    pattern: /[\w.?]+\.\w+ !==? (?:null|undefined) \? String\([\w.]+\) : (?:""|null)|\([\w.?]+ \?\? ""\)\.trim\(\)|(?:\btext\([^\n]*\)|\.trim\(\)) \|\| null/,
+    copies: ["port: config.port !== null ? String(config.port) : \"\",", "const prev = (row.stored ?? \"\").trim();", "vrf: text(draft.vrf) || null,", "vrf: draft.vrf.trim() || null,"],
     others: ["const label = row.port != null ? String(row.port) : tc(\"none\");"],
     exempt: {
       "lib/optic-status.ts": "a value the device reports, not a form value",
@@ -286,12 +287,13 @@ const SHAPES: Record<string, Shape> = {
   },
   "a required leaf set by hand": {
     pattern:
-      /if \((?:(\w[\w.]*)(?: !== null)? && \1 !== (?!MASKED_SECRET)[^\n]*|(?:!\w+ \|\| )?[\w.()?]+ !== (?!MASKED_SECRET|undefined\)|null\))[^\n&|]*)\) (?:\{\s*)?(?:\w+\.push\((?:\{\s*op: |op\()|return \[\{ op: )(?:setOp|"set_|`set_)[^\n]*\n(?!\s*(?:\} )?else)/,
+      /if \((?:(\w[\w.]*)(?: !== null)? && \1 !== (?!MASKED_SECRET)[^\n]*|(?:!\w+ \|\| )?[\w.()?]+ !== (?!MASKED_SECRET|undefined\)|null\))[^\n&|]*)\) (?:\{\s*)?(?:\w+\.push\((?:\{\s*op: |op\()|return \[\{ op: )(?:setOp|"set_|`set_)[^\n]*\n(?!\s*(?:\} )?else)|return [^\n?]+ [!=]== [^\n?]+ \? (?:\[\] : )?\[\{ op: "set_/,
     copies: [
       "if (after && after !== before) ops.push({ op: setOp, value: after });\n",
       "if (d.name && d.name !== before.name) {\n    ops.push({ op: \"set_name\", value: `${target},${d.name}` });\n",
       "if (id !== null && id !== original.id) {\n    ops.push({ op: \"set_id\", value: id });\n",
       "if (a.mode && a.mode !== b.mode) ops.push(op(\"set_mode\", a.mode));\n",
+      "return value === text(original.net) ? [] : [{ op: \"set_net\", value }];",
       "if (was?.distance !== row.distance) ops.push({ op: setOp, value: at(row.distance) });\n",
       "if (!was || was.group !== row.group) {\n      added.push({ op: \"set_group\", value: row.group });\n    }",
       "if (mac !== text(original?.mac)) ops.push({ op: \"set_mac\", value: mac });\n",
@@ -326,9 +328,10 @@ const SHAPES: Record<string, Shape> = {
   },
   "a list of trimmed values": {
     pattern:
-      /\.map\((?:text|\((\w+)\) => (?:\1\.trim\(\)|text\(\1(?:\.\w+)?\)))\)\s*\.filter\((?:Boolean|\((\w+)\) => (?:!!\2|\2 !== ""|\2))\)|if \((\w+) && !(\w+)\.(?:includes|has)\((?:\w+\()?\3\)?\)\) \4\.(?:push\(\3\)|add\(\3\)|set\((?:\w+\()?\3\)?, \3\))/,
+      /\.map\((?:text|wholeText|invertibleText|\((\w+)\) => (?:\1\.trim\(\)|text\(\1(?:\.\w+)?\)))\)\s*\.filter\((?:Boolean|\((\w+)\) => (?:!!\2|\2 !== ""|\2))\)|if \((\w+) && !(\w+)\.(?:includes|has)\((?:\w+\()?\3\)?\)\) \4\.(?:push\(\3\)|add\(\3\)|set\((?:\w+\()?\3\)?, \3\))/,
     copies: [
       "return values.map(text).filter(Boolean);",
+      "return [...new Set((values ?? []).map(wholeText).filter(Boolean))];",
       "return values.map((v) => v.trim()).filter(Boolean);",
       "return values.map(text).filter((v) => v !== \"\");",
       "const all = rows.map((row) => text(row.address)).filter(Boolean);",

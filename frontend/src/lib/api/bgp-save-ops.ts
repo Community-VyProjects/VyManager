@@ -56,7 +56,7 @@ import { firstRangeProblem, inRange, wholeOrNull, wholeText, type NumberRange } 
 import { isIPv4Address } from "../validators/ipv4-address";
 import { canonicalPrefix, isFamilyPrefix, isIPAddress, isIPPrefix } from "../validators/ip-address";
 import { withPendingValue } from "../multi-value-pending";
-import { deletesFirst, flag as flagOp, leaf as leafOp, multi, op as bgpOp, requiredLeaf, text, textList, wholeLeaf } from "../save-ops";
+import { deletesFirst, flag as flagOp, leaf as leafOp, multi, op as bgpOp, requiredLeaf, text, textList, textOrNull, wholeLeaf } from "../save-ops";
 
 /**
  * A save check result: a `bgp` message key and its values. `fieldKey` is the
@@ -88,7 +88,7 @@ export function bgpPasswordProblem(
 
 /** A list of numbers in one spelling each. */
 const wholeList = (values: readonly (string | number)[] | null | undefined): string[] =>
-  [...new Set((values ?? []).map(wholeText).filter(Boolean))];
+  textList((values ?? []).map(wholeText));
 
 /**
  * One node of the config tree across an edit: whether it existed, whether it
@@ -543,7 +543,7 @@ export function bgpNeighborInterfaceFromForm(form: BgpNeighborInterfaceForm): Bg
   if (form.mode === "none") return null;
   // A number in one spelling (`065000` is `65000`); a word (`internal`, `external`, `auto`) as typed.
   const remoteAs = wholeOrNull(form.remoteAs);
-  const peerGroup = text(form.peerGroup) || null;
+  const peerGroup = textOrNull(form.peerGroup);
   return form.mode === "v6only"
     ? { ...NO_INTERFACE, v6only: true, v6only_remote_as: remoteAs, v6only_peer_group: peerGroup }
     : { ...NO_INTERFACE, remote_as: remoteAs, peer_group: peerGroup };

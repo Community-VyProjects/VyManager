@@ -6,7 +6,7 @@ import type {
 } from "./tftp-server";
 import { canonicalAddress, isIPAddress } from "../validators/ip-address";
 import { inRange, wholeOrNull, type NumberRange } from "../validators/number-range";
-import { flag, leaf, requiredLeaf, text, wholeLeaf } from "../save-ops";
+import { flag, leaf, requiredLeaf, text, textOrNull, wholeLeaf } from "../save-ops";
 
 /** The port bounds from capabilities, or null when they are missing. */
 export function tftpPortRange(
@@ -50,7 +50,7 @@ export function listenDraftFrom(listen: TFTPServerListenAddress | null): TFTPSer
 /** The one normalizer the save check and the emit both read for the settings; the port is read as `wholeText`. */
 export function normalizeGeneralDraft(draft: TFTPServerGeneralDraft): TFTPServerGeneral {
   return {
-    directory: text(draft.directory) || null,
+    directory: textOrNull(draft.directory),
     port: wholeOrNull(draft.port),
     allowUpload: draft.allowUpload,
   };
@@ -58,7 +58,7 @@ export function normalizeGeneralDraft(draft: TFTPServerGeneralDraft): TFTPServer
 
 /** The one normalizer the save check and the emit both read for a listen address. */
 export function normalizeListenDraft(draft: TFTPServerListenDraft): TFTPServerListenAddress {
-  return { address: text(draft.address), vrf: text(draft.vrf) || null };
+  return { address: text(draft.address), vrf: textOrNull(draft.vrf) };
 }
 
 export type TFTPServerGeneralProblem =

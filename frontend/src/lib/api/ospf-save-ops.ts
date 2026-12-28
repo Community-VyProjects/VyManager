@@ -29,7 +29,7 @@ export const MASKED_SECRET = "***";
 type Op = OspfBatchOperation;
 
 // ============================================================================
-// Normalizers. The save checks and the emit read values through these.
+// Save checks shared by the lists.
 // ============================================================================
 
 /** Problem key for a keyed list: a blank name or a name used twice. */

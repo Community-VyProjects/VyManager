@@ -282,7 +282,7 @@ function vifLeafOps(t: VppSubType, before: VppVifForm, after: VppVifForm, v: str
   flag(ops, `set_${t}_vif_disable`, `delete_${t}_vif_disable`, before.disable, after.disable, v);
   leaf(ops, `set_${t}_vif_mtu`, `delete_${t}_vif_mtu`, before.mtu, after.mtu, v, ":");
   multi(ops, `set_${t}_vif_address`, `delete_${t}_vif_address`,
-      before.addresses, after.addresses, { clearOp: `delete_${t}_vif_addresses`, key: canonicalPrefix, target: v, separator: ":" });
+    before.addresses, after.addresses, { clearOp: `delete_${t}_vif_addresses`, key: canonicalPrefix, target: v, separator: ":" });
   return ops;
 }
 

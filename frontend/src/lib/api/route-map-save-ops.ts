@@ -15,7 +15,7 @@ import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv6Address } from "../validators/ipv6-address";
 import { inRange, type NumberRange } from "../validators/number-range";
 import { isTagName } from "../validators/tag-name";
-import { flag, leaf, multi, requiredLeaf, text, textList } from "../save-ops";
+import { flag, leaf, multi, rawList, requiredLeaf, text, textList } from "../save-ops";
 
 type Caps = RouteMapCapabilities;
 type Op = RouteMapBatchOperation;
@@ -145,7 +145,6 @@ export function emptyRuleForm(ruleNumber: string = "", action: string = ""): Rou
   return form;
 }
 
-const list = (value: string[] | null | undefined): string[] => [...(value ?? [])];
 
 /** Match leaves the form reads under the same name (`match_<field>`). */
 const MATCH_FIELDS = SINGLE_KEYS.filter((key) => key.startsWith("match_")).map((key) =>
@@ -179,12 +178,12 @@ export function ruleFormFrom(rule: RouteMapRule): RouteMapRuleForm {
   form.set_ip_nexthop = ipNexthopValue(s);
   form.match_community_exact_match = m.community_exact_match === true;
   form.match_evpn_default_route = m.evpn_default_route === true;
-  form.set_community_add = list(s.community_add_values);
-  form.set_community_replace = list(s.community_replace_values);
-  form.set_large_community_add = list(s.large_community_add_values);
-  form.set_large_community_replace = list(s.large_community_replace_values);
-  form.set_extcommunity_rt = list(s.extcommunity_rt);
-  form.set_extcommunity_soo = list(s.extcommunity_soo);
+  form.set_community_add = rawList(s.community_add_values);
+  form.set_community_replace = rawList(s.community_replace_values);
+  form.set_large_community_add = rawList(s.large_community_add_values);
+  form.set_large_community_replace = rawList(s.large_community_replace_values);
+  form.set_extcommunity_rt = rawList(s.extcommunity_rt);
+  form.set_extcommunity_soo = rawList(s.extcommunity_soo);
   form.set_community_none = s.community_remove_all === true;
   form.set_large_community_none = s.large_community_remove_all === true;
   form.set_extcommunity_none = s.extcommunity_none === true;

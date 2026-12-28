@@ -1,5 +1,5 @@
 import type { BatchOperation, EventEnvironmentVar, EventHandlerEntry } from "./event-handler";
-import { leaf, requiredLeaf, text } from "../save-ops";
+import { leaf, requiredLeaf, text, textOrNull } from "../save-ops";
 
 /** The event modal's raw field values. */
 export interface EventDraft {
@@ -39,12 +39,12 @@ export function normalizeEventDraft(draft: EventDraft): EventHandlerEntry {
   return {
     name: text(draft.name),
     filter: {
-      pattern: text(draft.pattern) || null,
-      syslog_identifier: text(draft.syslogIdentifier) || null,
+      pattern: textOrNull(draft.pattern),
+      syslog_identifier: textOrNull(draft.syslogIdentifier),
     },
     script: {
-      path: text(draft.path) || null,
-      arguments: text(draft.arguments) || null,
+      path: textOrNull(draft.path),
+      arguments: textOrNull(draft.arguments),
       environment: draft.environment.map((env) => ({ name: text(env.name), value: env.value ?? null })),
     },
   };

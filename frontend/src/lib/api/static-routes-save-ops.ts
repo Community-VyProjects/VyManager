@@ -55,7 +55,7 @@ export type StaticRouteScope =
   | { kind: "vrf"; vrf: string };
 
 // ============================================================================
-// Normalising and validating values
+// Range checks
 // ============================================================================
 
 type RangeField = "distance" | "tag";

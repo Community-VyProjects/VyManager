@@ -6,7 +6,7 @@ import { leaf, requiredLeaf, text, wholeLeaf } from "../save-ops";
 
 // ============================================================================
 // Form fields. Every value the save check and the emit read goes through
-// rpkiText (a number through wholeText, which drops leading zeros), so a padded
+// `text` (a number through wholeText, which drops leading zeros), so a padded
 // value is checked and sent the same way.
 // ============================================================================
 

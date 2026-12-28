@@ -592,12 +592,13 @@ export class Emitter {
     else this.del(leaf, ...tags);
   }
 
-  /** `multi:` leaf diffed by value. */
-  multi(leaf: string, before: string[], after: string[]): void {
+  /** `multi:` leaf diffed by value; `all` names the node that goes when a stored list ends empty. */
+  multi(leaf: string, before: string[], after: string[], all?: string): void {
     const changes: SaveOp[] = [];
-    multi(changes, "set", "delete", before, after);
+    multi(changes, "set", "delete", before, after, { clearOp: all && "clear" });
     for (const { op, value } of changes) {
-      if (op === "set") this.set(leaf, value ?? "");
+      if (op === "clear") this.del(all ?? leaf);
+      else if (op === "set") this.set(leaf, value ?? "");
       else this.del(leaf, value ?? "");
     }
   }

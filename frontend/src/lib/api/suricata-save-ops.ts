@@ -10,7 +10,7 @@
 
 import { isIPAddress, isIPPrefix } from "../validators/ip-address";
 import { isPortRangeValue } from "../validators/port-multi";
-import { leaf, multi } from "../save-ops";
+import { leaf, multi, textOrNull } from "../save-ops";
 
 export interface SuricataMember {
   value: string;
@@ -335,7 +335,7 @@ export function blockers(config: SuricataConfig, eve: EveValues): SuricataIssue[
 
 /** The file name the check and the emit read: trimmed; blank is the device default (eve.json). */
 function logFilename(log: SuricataLog): string | null {
-  return log.filename?.trim() || null;
+  return textOrNull(log.filename);
 }
 
 /** The destination the check and the emit read; blank is the device default (regular). */

@@ -10,7 +10,7 @@ import { inRange, parseWhole, type NumberRange } from "../validators/number-rang
 import { canonicalPrefix } from "../validators/ip-address";
 import { isIPv6Address } from "../validators/ipv6-address";
 import { withPendingValue } from "../multi-value-pending";
-import { flag, leaf, multi, text, texts } from "../save-ops";
+import { flag, leaf, multi, text, textOrNull, texts } from "../save-ops";
 
 // ---------------------------------------------------------------------------
 // Draft (the modal's raw field values) and the one normalizer
@@ -57,7 +57,7 @@ export function normalizeDhcpv6RelayDraft(draft: DHCPv6RelayDraft): DHCPv6RelayS
     max_hop_count: parseWhole(draft.maxHopCount),
     use_interface_id_option: draft.useInterfaceIdOption,
     listen_interfaces: draft.listen
-      .map((row) => ({ interface: text(row.interface), address: text(row.address) || null }))
+      .map((row) => ({ interface: text(row.interface), address: textOrNull(row.address) }))
       .filter((row) => row.interface),
     upstream_interfaces: draft.upstream
       .map((row) => ({ interface: text(row.interface), addresses: texts(row.addresses) }))

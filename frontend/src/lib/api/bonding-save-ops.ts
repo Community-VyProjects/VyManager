@@ -243,8 +243,7 @@ export function bondingSaveOps(original: BondingInterface | null, form: BondingF
   e.leaf("min_links", b.min_links, a.min_links);
   e.leaf("mii_mon_interval", b.mii_mon_interval, a.mii_mon_interval);
   e.leaf("system_mac", b.system_mac, a.system_mac);
-  if (b.members.length > 0 && a.members.length === 0) e.del("member");
-  else e.multi("member_interface", b.members, a.members);
+  e.multi("member_interface", b.members, a.members, "member");
   e.leaf("primary", b.primary, a.primary);
 
   subOps(e, b, a, original?.mirror.configured ?? false, ETHERNET_SUB_RULES);

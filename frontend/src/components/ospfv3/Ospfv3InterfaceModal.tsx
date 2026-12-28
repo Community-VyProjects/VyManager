@@ -32,7 +32,7 @@ import { caughtMessage } from "@/lib/api-error";
 import { showService, InterfaceName } from "@/lib/api/show";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { useTranslations } from "next-intl";
-import { text } from "@/lib/save-ops";
+import { text, textOrNull } from "@/lib/save-ops";
 
 interface Ospfv3InterfaceModalProps {
   open: boolean;
@@ -48,7 +48,6 @@ interface Ospfv3InterfaceModalProps {
   /** When set (a VRF), Add offers only these interfaces: the VRF's members. */
   memberInterfaces?: string[];
 }
-
 
 /** Seeded from props on mount; the page remounts it with a new key on every open. */
 export function Ospfv3InterfaceModal({
@@ -108,7 +107,7 @@ export function Ospfv3InterfaceModal({
 
   const buildConfig = (): Ospfv3Interface => ({
     name: name.trim(),
-    area: area.trim() || null,
+    area: textOrNull(area),
     cost: parseWhole(cost),
     priority: parseWhole(priority),
     hello_interval: parseWhole(helloInterval),

@@ -6,7 +6,7 @@ import type {
 } from "./broadcast-relay";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { inRange, parseWhole, wholeText, type NumberRange } from "../validators/number-range";
-import { flag, leaf, multi, text, textList } from "../save-ops";
+import { flag, leaf, multi, text, textList, textOrNull } from "../save-ops";
 
 /** Lab `description` syntax is `.{0,255}` on both versions. */
 export const BROADCAST_RELAY_DESCRIPTION_MAX = 255;
@@ -69,8 +69,8 @@ export function normalizeBroadcastRelayDraft(draft: BroadcastRelayDraft): Broadc
     // Text that is not a whole number is no port: the save check refuses it as it does a blank.
     port: Number.isNaN(port) ? null : port,
     interfaces: textList(draft.interfaces),
-    address: text(draft.address) || null,
-    description: text(draft.description) || null,
+    address: textOrNull(draft.address),
+    description: textOrNull(draft.description),
     disabled: draft.disabled,
   };
 }

@@ -3,7 +3,7 @@ import { withPendingValue } from "../multi-value-pending";
 import { saveIssue, type SaveIssue } from "../save-issue";
 import { canonicalPrefix, isIPAddressOrCidr, isIPAddressOrLinkLocal } from "../validators/ip-address";
 import { firstRangeProblem, parseWhole, type NumberRange, type RangeProblem } from "../validators/number-range";
-import { firstDuplicate, flag, leaf, multi, text, textList } from "../save-ops";
+import { firstDuplicate, flag, leaf, multi, text, textList, textOrNull } from "../save-ops";
 
 /** API keys load from GET /config as this mask; the save never sends it. */
 export const MASKED_SECRET = "***";
@@ -284,12 +284,12 @@ function normalizeHttpsConfig(config: HTTPSConfig): HTTPSConfig {
     port: config.port ?? null,
     request_body_size_limit: config.request_body_size_limit ?? null,
     tls_versions: textList(config.tls_versions),
-    vrf: text(config.vrf) || null,
+    vrf: textOrNull(config.vrf),
     enable_http_redirect: config.enable_http_redirect,
     certificates: {
-      certificate: text(config.certificates.certificate) || null,
-      ca_certificate: text(config.certificates.ca_certificate) || null,
-      dh_params: text(config.certificates.dh_params) || null,
+      certificate: textOrNull(config.certificates.certificate),
+      ca_certificate: textOrNull(config.certificates.ca_certificate),
+      dh_params: textOrNull(config.certificates.dh_params),
     },
     api: {
       keys: config.api.keys.map((key) => ({ id: key.id.trim(), key: key.key.trim() })),
@@ -298,7 +298,7 @@ function normalizeHttpsConfig(config: HTTPSConfig): HTTPSConfig {
         enabled: graphql.enabled,
         introspection: graphql.introspection,
         authentication: {
-          auth_type: text(graphql.authentication.auth_type) || null,
+          auth_type: textOrNull(graphql.authentication.auth_type),
           expiration: graphql.authentication.expiration ?? null,
           secret_length: graphql.authentication.secret_length ?? null,
         },
