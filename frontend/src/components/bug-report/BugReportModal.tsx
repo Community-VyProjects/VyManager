@@ -87,13 +87,18 @@ export function BugReportModal({ open, onOpenChange }: BugReportModalProps) {
     setPolling(false);
   }, []);
 
+  /** A device code works once: without it the connect step offers a new one. */
+  const dropCode = useCallback(() => {
+    setUserCode("");
+    setVerificationUri("");
+  }, []);
+
   const resetAll = useCallback(() => {
     stopPolling();
+    dropCode();
     setStep("loading");
     setError(null);
     setBusy(false);
-    setUserCode("");
-    setVerificationUri("");
     setTitle("");
     setCategory("bug");
     setDescription("");
@@ -102,7 +107,7 @@ export function BugReportModal({ open, onOpenChange }: BugReportModalProps) {
     setAutoAttached(false);
     setPreview(null);
     setIssueUrl("");
-  }, [stopPolling]);
+  }, [stopPolling, dropCode]);
 
   // Load connection status when opening.
   useEffect(() => {
@@ -171,6 +176,7 @@ export function BugReportModal({ open, onOpenChange }: BugReportModalProps) {
         }
         if (res.status === "expired" || res.status === "denied") {
           stopPolling();
+          dropCode();
           setError(
             res.status === "expired"
               ? t("bugReport.authExpired")
@@ -183,7 +189,7 @@ export function BugReportModal({ open, onOpenChange }: BugReportModalProps) {
         pollTimer.current = setTimeout(() => poll(intervalMs), intervalMs);
       }
     },
-    [stopPolling, t]
+    [stopPolling, dropCode, t]
   );
 
   const handleConnect = async () => {
@@ -239,7 +245,10 @@ export function BugReportModal({ open, onOpenChange }: BugReportModalProps) {
       const msg = caughtMessage(err, t("bugReport.submitFailed"));
       setError(msg);
       // A revoked/expired token sends us back to connect.
-      if (/connect|authoriz/i.test(msg)) setStep("connect");
+      if (/connect|authoriz/i.test(msg)) {
+        dropCode();
+        setStep("connect");
+      }
     } finally {
       setBusy(false);
     }

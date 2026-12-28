@@ -67,7 +67,7 @@ function DeleteDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (next || !loading) onOpenChange(next); }}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
@@ -141,7 +141,7 @@ function GlobalSettingsDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (next || !loading) onOpenChange(next); }}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("globals.title")}</DialogTitle>
           <DialogDescription>

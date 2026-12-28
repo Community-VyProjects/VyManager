@@ -91,7 +91,7 @@ export function ActiveSessionWarningModal({
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (next || !loading) onOpenChange(next); }}>
-      <DialogContent className="sm:max-w-[500px]">
+      <DialogContent className="sm:max-w-[500px] max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("activeSession.title")}</DialogTitle>
           <DialogDescription>

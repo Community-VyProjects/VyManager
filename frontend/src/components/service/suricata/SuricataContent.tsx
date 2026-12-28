@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { PageConfirmDialog } from "@/components/ui/page-confirm-dialog";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { answeredMessage, caughtMessage } from "@/lib/api-error";
+import { answeredMessage, answeredRun, caughtMessage } from "@/lib/api-error";
 import { suricataService, type SuricataCapabilities } from "@/lib/api/suricata";
 import { showService, type InterfaceName } from "@/lib/api/show";
 import {
@@ -239,7 +239,7 @@ export function SuricataContent() {
           confirmLabel: t("remove"),
           failedMessage: t("removeFailed"),
           destructive: true,
-          run: () => suricataService.remove(),
+          run: answeredRun(() => suricataService.remove(), t("removeFailed")),
           onSuccess: () => void load(true),
         }}
       />
@@ -251,7 +251,7 @@ export function SuricataContent() {
           description: t("discardUnsavedDescription"),
           confirmLabel: tc("refresh"),
           failedMessage: t("loadFailed"),
-          run: () => fetchAll(true),
+          run: answeredRun(() => fetchAll(true), t("loadFailed")),
         }}
       />
     </div>
