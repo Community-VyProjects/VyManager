@@ -82,7 +82,6 @@ export function DummyModal({
 }: DummyModalProps) {
   const t = useTranslations("dummy");
   const tc = useTranslations("common");
-  const te = useTranslations("ethernet");
   const isEdit = !!existing;
   const original = existing ?? null;
 

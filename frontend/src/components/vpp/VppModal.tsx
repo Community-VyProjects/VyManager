@@ -98,7 +98,6 @@ export function VppModal({
 }: VppModalProps) {
   const t = useTranslations("vpp");
   const tc = useTranslations("common");
-  const te = useTranslations("ethernet");
   const isEdit = modalIsEdit(existing);
   const original = existing ?? null;
   const subTypeLabel = (st: VppSubType) => t(`subTypes.${st}.label`);

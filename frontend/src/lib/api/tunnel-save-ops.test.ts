@@ -1019,7 +1019,7 @@ describe("tunnelProblem", () => {
       for (const k of keyed) {
         // An empty name renders the shared common message.
         if (k === "nameRequired") assert.equal(typeof read(locale, "common.json").interfaceNameRequired, "string");
-        else if (k === "capabilitiesMissing") assert.equal(typeof read("common.json")[k], "string", `${locale} ${k}`);
+        else if (k === "capabilitiesMissing") assert.equal(typeof read(locale, "common.json")[k], "string", `${locale} ${k}`);
         else if (SHARED_KEYS.includes(k)) assert.equal(typeof read(locale, "ethernet.json").errors[k], "string", `${locale} ${k}`);
         else assert.equal(typeof catalog.modal.errors[k], "string", `${locale} ${k}`);
       }
