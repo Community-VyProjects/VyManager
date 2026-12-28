@@ -179,7 +179,7 @@ export interface RadiusServerForm {
   accounting: boolean;
   disable: boolean;
   /** The address of the stored server the row was filled from; null for a new row. */
-  loadedServer?: string | null;
+  loadedServer: string | null;
 }
 
 export interface WpaForm {

@@ -378,7 +378,7 @@ describe("create", () => {
       static_key: K128,
       peers: [
         { name: "p1", key: K128B, mac: "00:11:22:33:44:55", disable: false },
-        { name: "p2", key: "", mac: "", disable: true },
+        { name: "p2", key: "", mac: "", disable: true, loadedName: null },
       ],
     };
     assert.equal(macsecSaveProblem(null, d, CAPS15), null);
@@ -538,7 +538,7 @@ describe("edit", () => {
         encrypt: false,
         replay_window: null,
         mka: { cak: MASKED_SECRET, ckn: "abcd", priority: null },
-        static: { key: MASKED_SECRET, peers: [{ name: "p1", key: MASKED_SECRET, mac: "00:11:22:33:44:55", disable: false }] },
+        static: { key: MASKED_SECRET, peers: [{ name: "p1", key: MASKED_SECRET, mac: "00:11:22:33:44:55", disable: false, loadedName: "p1" }] },
       },
     });
     // the draft opens in static mode: an untouched save still drops mka
@@ -623,6 +623,10 @@ describe("edit", () => {
     assert.equal(macsecSaveProblem(iface(), edit(iface(), (d) => { recipher(d); d.mka_cak = around; }), CAPS15)?.key, "secretContainsMask");
     assert.equal(macsecSaveProblem(encrypted, edit(encrypted, (d) => { recipher(d); d.static_key = around; }), CAPS15)?.key, "secretContainsMask");
     assert.equal(macsecSaveProblem(st, edit(st, (d) => { d.peers[0].name = "p9"; d.peers[0].key = around; }), CAPS15)?.key, "secretContainsMask");
+    // A peer stored without a key loads blank, so it never showed the mask.
+    const keyless = staticIface();
+    keyless.security.static!.peers[0].key = null as never;
+    assert.equal(macsecSaveProblem(keyless, edit(keyless, (d) => { d.peers[0].key = "a***b"; }), CAPS15)?.key, "peerKeyInvalid");
     // p1 renamed to the removed p2 would keep the key of p2.
     const swapped = edit(st, (d) => { d.peers = [{ ...d.peers[0], name: "p2" }]; });
     assert.deepEqual(macsecSaveProblem(st, swapped, CAPS15), { key: "secretIsMask", field: "peerKey", values: { name: "p2" } });
@@ -684,9 +688,9 @@ describe("edit", () => {
     const st = staticIface();
     const d = edit(st, (x) => {
       x.peers = [
-        { name: "", key: "", mac: "", disable: false },
-        { name: "p1", key: MASKED_SECRET, mac: "00:11:22:33:44:55", disable: false },
-        { name: "", key: K128, mac: "", disable: false },
+        { name: "", key: "", mac: "", disable: false, loadedName: null },
+        { name: "p1", key: MASKED_SECRET, mac: "00:11:22:33:44:55", disable: false, loadedName: "p1" },
+        { name: "", key: K128, mac: "", disable: false, loadedName: null },
       ];
     });
     assert.deepEqual(macsecSaveProblem(st, d, CAPS15), { key: "peerNameRequired", values: { n: 3 } });
@@ -751,9 +755,9 @@ describe("edit", () => {
     const st = staticIface();
     const d = edit(st, (x) => {
       x.peers = [
-        { name: "p3", key: K128, mac: "00:11:22:33:44:77", disable: false },
-        { name: "p2", key: MASKED_SECRET, mac: "00:11:22:33:44:88", disable: false },
-        { name: "p4", key: "", mac: "", disable: true },
+        { name: "p3", key: K128, mac: "00:11:22:33:44:77", disable: false, loadedName: null },
+        { name: "p2", key: MASKED_SECRET, mac: "00:11:22:33:44:88", disable: false, loadedName: "p2" },
+        { name: "p4", key: "", mac: "", disable: true, loadedName: null },
       ];
     });
     assert.equal(macsecSaveProblem(st, d, CAPS15), null);
@@ -803,7 +807,7 @@ describe("edit", () => {
     const blank = edit(f, (x) => {
       x.dhcpv6_options.pd.push({ id: "", length: "", interfaces: [] });
       x.dhcpv6_options.pd[0].interfaces.push({ name: "", address: "", sla_id: "" });
-      x.peers.push({ name: "", key: "", mac: "", disable: false });
+      x.peers.push({ name: "", key: "", mac: "", disable: false, loadedName: null });
     });
     assert.equal(macsecSaveProblem(f, blank, CAPS15), null);
     assert.deepEqual(macsecSaveOps(f, blank, CAPS15), []);
@@ -811,7 +815,7 @@ describe("edit", () => {
 
   it("picks ids no row and no stored entry use", () => {
     const st = staticIface();
-    assert.equal(nextPeerName([{ name: "peer0", key: "", mac: "", disable: false }], st), "peer1");
+    assert.equal(nextPeerName([{ name: "peer0", key: "", mac: "", disable: false, loadedName: null }], st), "peer1");
     const withStored = staticIface({
       security: { ...st.security!, static: { key: MASKED_SECRET, peers: [{ name: "peer0", key: null, mac: null, disable: true }] } },
     });
@@ -1234,7 +1238,7 @@ describe("service", () => {
         d.peers[0].name = " p1 ";
         d.peers[1].key = "";
         d.peers.push({ name: " p3 ", key: ` ${K128} `, mac: "00:11:22:33:44:99", disable: false });
-        d.peers.push({ name: "", key: "", mac: "", disable: false });
+        d.peers.push({ name: "", key: "", mac: "", disable: false, loadedName: null });
         d.static_key = MASKED_SECRET;
       }),
       CAPS15,

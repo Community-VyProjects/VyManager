@@ -69,7 +69,18 @@ describe("SecretInput", () => {
   });
 
   it("sits in keyed rows that remember the key they were loaded under, and an added row has none", () => {
-    // Without it a row renamed onto another stored entry keeps the secret of that entry.
+    // Without it a row renamed onto another stored entry keeps the secret of that entry. The row types require the field,
+    // so the compiler finds a row without it; this finds a new list whose rows have no such field at all.
+    const NOT_KEYED: Record<string, string> = {
+      "components/service/snmp/SNMPGeneralSettingsModal.tsx": "the rekey rows are the stored users; their names cannot be edited",
+      "components/service/https/HTTPSModal.tsx": "stored keys are listed read-only; the box adds a new one",
+      "components/vpn/l2tp/IPSecSettingsModal.tsx": "single leaves beside a list",
+      "app/firewall/global-options/page.tsx": "a single leaf beside a list",
+    };
+    const inRows = files.filter((file) =>
+      /\.map\(\((?:\w+|\{[^}]*\}), (?:i|idx|index)\) =>(?:(?!\n {0,6}\S)[\s\S])*?<(?:SecretInput|SNMPv3CredentialFields)\b/.test(source(file)));
+    assert.ok(inRows.length >= 5, inRows.join());
+    assert.deepEqual(inRows.filter((file) => !/loaded(?:Id|Name|Server|_name)\b/.test(source(file)) && !(file in NOT_KEYED)), []);
     const ADDED: Record<string, RegExp> = {
       "components/interfaces/MacsecModal.tsx": /key: "", mac: "", disable: false, loadedName: null \}/,
       "components/ospf/OspfAuthFields.tsx": /\{ id: "", value: "", loadedId: null \}/,
@@ -84,6 +95,10 @@ describe("SecretInput", () => {
       /link\.loadedAddress === link\.address\.trim\(\)\n\s*\? existingArea\?\.virtual_links\.find\(\(v\) => v\.address === link\.loadedAddress\)\n\s*: undefined;/);
     assert.match(source("components/ospf/OspfAreaModal.tsx"), /address: v\.address,\n\s*loadedAddress: v\.address,/);
     assert.match(source("components/service/dhcp-server/DHCPDdnsModal.tsx"), /secret: "", loaded_name: k\.name/);
+    assert.match(source("components/vpn/ipsec/RemoteAccessModal.tsx"),
+      /const stored = !!user\.loadedName && user\.loadedName === user\.username\.trim\(\);/);
+    assert.match(source("components/rip/RipInterfaceModal.tsx"),
+      /md5Keys\.map\(\(\{ key_id, password, loadedId \}\) => \(\{ key_id, password, loadedId \}\)\)/);
     assert.match(source("components/rip/RipInterfaceModal.tsx"), /loadedId: key\.password === "" \? null : key\.key_id/);
   });
 

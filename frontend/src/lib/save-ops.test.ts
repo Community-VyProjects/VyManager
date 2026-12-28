@@ -122,8 +122,7 @@ describe("save-ops ops", () => {
   });
 
   it("a row's mask stands only for the secret of the key it was loaded under", () => {
-    assert.deepEqual([hasLoadedKey("1", "1"), hasLoadedKey("1", undefined), hasLoadedKey("2", "1"), hasLoadedKey("1", null)],
-      [true, true, false, false]);
+    assert.deepEqual([hasLoadedKey("1", "1"), hasLoadedKey("2", "1"), hasLoadedKey("1", null)], [true, false, false]);
     assert.equal(rowMaskProblem(MASKED_SECRET, MASKED_SECRET, "1", "1"), null);
     // Renamed onto another stored entry, the row would keep that entry's secret.
     assert.equal(rowMaskProblem(MASKED_SECRET, MASKED_SECRET, "2", "1"), "secretIsMask");

@@ -173,18 +173,17 @@ export function secretMaskProblem(
 /**
  * True while a row of a keyed list still has the key it was loaded under. Only then is its unshown secret the one
  * stored under that key: a row renamed onto another stored entry would keep the secret of that entry. `loadedKey` is
- * null for a new row; left out, the row counts as loaded under the key it has.
+ * null for a new row.
  */
-export function hasLoadedKey(key: string, loadedKey: string | null | undefined): boolean {
-  return loadedKey === undefined || loadedKey === key;
+export function hasLoadedKey(key: string, loadedKey: string | null): boolean {
+  return loadedKey === key;
 }
 
 /** `secretMaskProblem` of a row that loads the mask: `stored` is the secret under the `key` the row has now. */
 export function rowMaskProblem(
-  stored: string | null | undefined, typed: string | null | undefined, key: string, loadedKey: string | null | undefined,
+  stored: string | null | undefined, typed: string | null | undefined, key: string, loadedKey: string | null,
 ): SecretMaskProblem | null {
-  const loaded = loadedKey === undefined ? !!stored : loadedKey !== null;
-  return secretMaskProblem(hasLoadedKey(key, loadedKey) ? stored : null, typed, loaded);
+  return secretMaskProblem(hasLoadedKey(key, loadedKey) ? stored : null, typed, loadedKey !== null);
 }
 
 /**

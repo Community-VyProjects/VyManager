@@ -69,7 +69,7 @@ export interface OspfMd5Row {
   id: string;
   value: string;
   /** The id of the stored key the row was filled from; null for a new row or a key stored without a value. */
-  loadedId?: string | null;
+  loadedId: string | null;
 }
 
 export interface OspfAuthDraft {
@@ -77,7 +77,7 @@ export interface OspfAuthDraft {
   keys: OspfMd5Row[];
   password: string;
   /** The password field was filled with the mask of a stored password. */
-  passwordLoaded?: boolean;
+  passwordLoaded: boolean;
 }
 
 /** Lab bounds of an authentication md5 key-id. */
@@ -170,7 +170,7 @@ export function ospfAuthProblem(
     const password = secretText(draft.password);
     if (!password) return saveIssue("plaintextPasswordRequired");
     const stored = before === "plaintext-password" ? original?.plaintext_password : null;
-    const mask = secretMaskProblem(stored, password, draft.passwordLoaded ?? !!stored);
+    const mask = secretMaskProblem(stored, password, draft.passwordLoaded);
     if (mask) return saveIssue(mask);
     if (!isSecretMask(password) && (/\s/.test(password) || password.length > 8)) {
       return saveIssue("plaintextPasswordInvalid");

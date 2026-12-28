@@ -562,7 +562,7 @@ describe("site-to-site peers", () => {
 describe("remote-access connections", () => {
   it("creates a connection with its users and server mode", () => {
     const draft = { ...raConnectionDraft(null), name: "ra2", ike_group: "IKE", esp_group: "ESP", local_address: "any",
-      psk: "secret", users: [{ username: "bob", password: "pw", disabled: true }] };
+      psk: "secret", users: [{ username: "bob", password: "pw", disabled: true, loadedName: null }] };
     assert.equal(raConnectionProblem(null, draft, raContext()), null);
     assert.deepEqual(raConnectionOps(null, draft), [
       { op: "create_ra_connection" },
@@ -685,16 +685,16 @@ describe("remote-access connections", () => {
 
   it("needs a password for a new or renamed user; blank keeps a stored one", () => {
     const stored = storedConnection();
-    const users = (rows: { username: string; password: string; disabled: boolean }[]) =>
+    const users = (rows: ReturnType<typeof raConnectionDraft>["users"]) =>
       ({ ...raConnectionDraft(stored), users: rows });
-    assert.equal(raConnectionProblem(stored, users([{ username: "alice", password: "", disabled: false }]), raContext()),
+    assert.equal(raConnectionProblem(stored, users([{ username: "alice", password: "", disabled: false, loadedName: "alice" }]), raContext()),
       null);
-    assert.deepEqual(raConnectionProblem(stored, users([{ username: "bob", password: "", disabled: false }]),
+    assert.deepEqual(raConnectionProblem(stored, users([{ username: "bob", password: "", disabled: false, loadedName: null }]),
       raContext()), { problem: "userPasswordRequired", params: { name: "bob" } });
     // A rename deletes alice and creates alice2: it needs a password too.
-    assert.equal(raConnectionProblem(stored, users([{ username: "alice2", password: " ", disabled: true }]),
+    assert.equal(raConnectionProblem(stored, users([{ username: "alice2", password: " ", disabled: true, loadedName: "alice" }]),
       raContext())?.problem, "userPasswordRequired");
-    assert.equal(raConnectionProblem(stored, users([{ username: "alice2", password: "pw", disabled: false }]),
+    assert.equal(raConnectionProblem(stored, users([{ username: "alice2", password: "pw", disabled: false, loadedName: "alice" }]),
       raContext()), null);
   });
 
@@ -717,7 +717,7 @@ describe("remote-access connections", () => {
     assert.deepEqual(raConnectionProblem({ ...stored, auth_x509_passphrase: MASKED_SECRET },
       draft({ ...x509, x509_passphrase: `${MASKED_SECRET}x` }), raContext()),
     { problem: "secretContainsMask", params: { secret: "passphrase" } });
-    assert.deepEqual(raConnectionProblem(stored, draft({ users: [{ username: "alice", password: MASKED_SECRET, disabled: false }] }),
+    assert.deepEqual(raConnectionProblem(stored, draft({ users: [{ username: "alice", password: MASKED_SECRET, disabled: false, loadedName: "alice" }] }),
       raContext()), { problem: "secretIsMask", params: { user: "alice" } });
     assert.equal(raConnectionProblem(stored, draft({ server_mode: "" }), raContext())?.problem, "caRequired");
     assert.equal(raConnectionProblem(stored, draft({ pools: ["dhcp", "radius"] }), raContext())?.problem,
@@ -729,14 +729,14 @@ describe("remote-access connections", () => {
       "radiusPoolNeedsEapRadius");
     assert.equal(raConnectionProblem(stored, draft({ client_mode: "eap-radius" }), raContext())?.problem,
       "eapRadiusNeedsServer");
-    assert.equal(raConnectionProblem(stored, draft({ users: [{ username: "", password: "x", disabled: false }] }),
+    assert.equal(raConnectionProblem(stored, draft({ users: [{ username: "", password: "x", disabled: false, loadedName: null }] }),
       raContext())?.problem, "userNameRequired");
-    assert.equal(raConnectionProblem(stored, draft({ users: [{ username: "", password: "", disabled: false }] }),
+    assert.equal(raConnectionProblem(stored, draft({ users: [{ username: "", password: "", disabled: false, loadedName: null }] }),
       raContext()), null);
-    assert.equal(raConnectionProblem(stored, draft({ users: [{ username: "a|b", password: "", disabled: false }] }),
+    assert.equal(raConnectionProblem(stored, draft({ users: [{ username: "a|b", password: "", disabled: false, loadedName: null }] }),
       raContext())?.problem, "userNameInvalid");
     assert.equal(raConnectionProblem(stored, draft({ users: [
-      { username: "x", password: "", disabled: false }, { username: " x", password: "", disabled: false }] }),
+      { username: "x", password: "", disabled: false, loadedName: null }, { username: " x", password: "", disabled: false, loadedName: null }] }),
     raContext())?.problem, "userDuplicate");
     assert.equal(raConnectionProblem(stored, draft({ timeout: "86401" }), raContext())?.problem, "timeoutRange");
     assert.equal(raConnectionProblem(stored, draft({ local_prefixes: ["bad"] }), raContext())?.problem,

@@ -133,8 +133,6 @@ export interface DHCPDdnsTsigKey {
   name: string;
   algorithm?: string;
   secret?: string;
-  /** Form only: the name of the stored key the row was filled from; null for a new row. */
-  loaded_name?: string | null;
 }
 
 export interface DHCPDdnsConfig {
@@ -219,10 +217,18 @@ export function rangeAddressOps(
   return ops;
 }
 
+/** A TSIG key as the form holds it. */
+export interface DdnsTsigKeyForm extends DHCPDdnsTsigKey {
+  /** The name of the stored key the row was filled from; null for a new row. */
+  loaded_name: string | null;
+}
+
+export type DdnsForm = Omit<DHCPDdnsConfig, "tsig_keys"> & { tsig_keys: DdnsTsigKeyForm[] };
+
 export type DdnsProblem = "tsigKeyIncomplete" | "dnsServerAddress" | "unknownKey" | "duplicateName" | "missingName" | SecretMaskProblem;
 
 /** Why the lab commit would reject a Kea dynamic-dns-update edit, or null. A mask problem names its TSIG key. */
-export function ddnsProblem(original: DHCPDdnsConfig, updated: DHCPDdnsConfig): SaveIssue<DdnsProblem> | null {
+export function ddnsProblem(original: DHCPDdnsConfig, updated: DdnsForm): SaveIssue<DdnsProblem> | null {
   if (!updated.present) return null;
   const configured = new Set(original.tsig_keys.map((k) => k.name));
   const names = new Set<string>();
@@ -1110,7 +1116,7 @@ export class DHCPServerService {
 
   async saveDdns(
     original: DHCPDdnsConfig,
-    updated: DHCPDdnsConfig,
+    updated: DdnsForm,
     hasUpdateLeaf: boolean,
     kea: boolean,
     /** The translated text for a save check problem, thrown so the modal shows it. */

@@ -28,7 +28,8 @@ import {
   type DHCPCapabilitiesResponse,
   type DHCPDdnsConfig,
   type DHCPDdnsDomain,
-  type DHCPDdnsTsigKey,
+  type DdnsForm,
+  type DdnsTsigKeyForm,
   type DdnsProblem,
 } from "@/lib/api/dhcp-server";
 import type { SaveIssue } from "@/lib/save-issue";
@@ -45,7 +46,7 @@ interface DHCPDdnsModalProps {
 }
 
 /** The form for the stored config; secrets load blank, which keeps the configured one. */
-const ddnsForm = (ddns: DHCPDdnsConfig): DHCPDdnsConfig => ({
+const ddnsForm = (ddns: DHCPDdnsConfig): DdnsForm => ({
   present: ddns.present,
   send_updates: ddns.send_updates ?? "",
   conflict_resolution: ddns.conflict_resolution ?? "",
@@ -81,7 +82,7 @@ export function DHCPDdnsModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The page remounts this dialog on every open, so the form starts from the stored config.
-  const [form, setForm] = useState<DHCPDdnsConfig>(() => ddnsForm(ddns));
+  const [form, setForm] = useState<DdnsForm>(() => ddnsForm(ddns));
   const leaf = capabilities?.fields.dynamic_dns_update_leaf?.supported ?? false;
   const keaCaps = capabilities?.fields.dynamic_dns_update_kea;
   const kea = keaCaps?.supported ?? false;
@@ -102,7 +103,7 @@ export function DHCPDdnsModal({
     }));
   };
 
-  const updateKey = (index: number, patch: Partial<DHCPDdnsTsigKey>) => {
+  const updateKey = (index: number, patch: Partial<DdnsTsigKeyForm>) => {
     setForm((prev) => ({
       ...prev,
       tsig_keys: prev.tsig_keys.map((k, i) => (i === index ? { ...k, ...patch } : k)),

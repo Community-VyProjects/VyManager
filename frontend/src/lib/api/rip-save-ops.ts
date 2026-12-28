@@ -93,14 +93,14 @@ export type RipAuthMode = "" | "md5" | "plaintext";
 /** A key row as the editor holds it. */
 export interface RipMd5Row extends RipMd5Key {
   /** The id of the stored key the row was filled from; null for a new row or a key stored without a password. */
-  loadedId?: string | null;
+  loadedId: string | null;
 }
 
 /** An interface as the editor holds it. */
 export type RipInterfaceDraft = Omit<RipInterface, "md5_keys"> & { md5_keys: RipMd5Row[] };
 
 /** Rows with the id trimmed and the password as typed. A row the user never filled is dropped. */
-export function ripMd5Rows(keys: RipMd5Row[] | null | undefined): RipMd5Row[] {
+export function ripMd5Rows<K extends RipMd5Key>(keys: K[] | null | undefined): K[] {
   return (keys || [])
     .map((key) => ({ ...key, key_id: text(key.key_id), password: secretText(key.password) }))
     .filter((key) => key.key_id !== "" || key.password !== "");

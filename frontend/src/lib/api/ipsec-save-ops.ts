@@ -830,7 +830,7 @@ export interface RALocalUserRow {
   password: string;
   disabled: boolean;
   /** The stored user the row was filled from; null for a new row. */
-  loadedName?: string | null;
+  loadedName: string | null;
 }
 
 export interface RAConnectionDraft {

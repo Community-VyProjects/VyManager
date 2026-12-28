@@ -224,7 +224,9 @@ describe("interface versions and split horizon", () => {
 });
 
 describe("interface save check", () => {
-  const md5 = (keys: { key_id: string; password: string }[]) => iface({ authentication_type: "md5", md5_keys: keys });
+  /** Rows the user added. */
+  const md5 = (keys: { key_id: string; password: string }[]) =>
+    ({ ...iface({ authentication_type: "md5" }), md5_keys: keys.map((key) => ({ ...key, loadedId: null })) });
 
   it("requires an interface", () => {
     assert.equal(interfaceProblem(null, iface({ name: " " })), "selectInterface");
@@ -250,7 +252,8 @@ describe("interface save check", () => {
   });
 
   it("accepts the mask only on a key that stores a password", () => {
-    assert.equal(interfaceProblem(MD5_STORED, { ...MD5_STORED }), null);
+    const untouched = MD5_STORED.md5_keys!.map((key) => ({ ...key, loadedId: key.key_id }));
+    assert.equal(interfaceProblem(MD5_STORED, { ...MD5_STORED, md5_keys: untouched }), null);
     assert.equal(interfaceProblem(MD5_STORED, md5([{ key_id: "3", password: MASKED_SECRET }])), "secretIsMask");
     assert.equal(interfaceProblem(null, md5([{ key_id: "1", password: MASKED_SECRET }])), "secretIsMask");
     const noPassword = md5([{ key_id: "1", password: "" }]);
@@ -287,7 +290,7 @@ describe("interface save check", () => {
     assert.equal(interfaceProblem(MD5_STORED, plain(MASKED_SECRET)), "secretIsMask");
     assert.equal(interfaceProblem(PLAIN_STORED, plain(MASKED_SECRET)), null);
     assert.equal(interfaceProblem(PLAIN_STORED, plain(`${MASKED_SECRET}x`)), "secretContainsMask");
-    assert.equal(interfaceProblem(MD5_STORED, md5([{ key_id: "1", password: `x${MASKED_SECRET}` }])), "secretContainsMask");
+    assert.equal(interfaceProblem(MD5_STORED, { ...md5([]), md5_keys: [{ key_id: "1", password: `x${MASKED_SECRET}`, loadedId: "1" }] }), "secretContainsMask");
     for (const password of ["a b", " a", "a "]) assert.equal(interfaceProblem(null, plain(password)), "plaintextInvalid", password);
     assert.equal(interfaceProblem(null, plain("x".repeat(17))), "plaintextInvalid");
     assert.equal(interfaceProblem(null, plain("P1")), null);

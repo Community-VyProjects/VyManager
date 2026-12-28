@@ -94,7 +94,7 @@ export interface MacsecPeerDraft {
   mac: string;
   disable: boolean;
   /** The name of the stored peer whose key the row was filled with; null for a new row or a peer stored without one. */
-  loadedName?: string | null;
+  loadedName: string | null;
 }
 
 export interface MacsecPdInterfaceDraft {
@@ -422,7 +422,7 @@ interface PeerRow {
   key: string;
   mac: string;
   disable: boolean;
-  loadedName?: string | null;
+  loadedName: string | null;
 }
 
 interface PdInterfaceRow {
@@ -477,7 +477,7 @@ interface Norm {
   ckn: string;
   priority: string;
   staticKey: string;
-  peers: Map<string, Omit<PeerRow, "name" | "index">>;
+  peers: Map<string, Omit<PeerRow, "name" | "index" | "loadedName">>;
   ip: MacsecIpDraft;
   ipv6: MacsecIpv6Draft;
   dhcpOptions: MacsecDhcpDraft;
@@ -492,7 +492,7 @@ function normalize(d: MacsecDraft, caps: Caps): Norm {
   const addresses = textList(d.addresses).filter((a) => a !== "dhcp" && a !== "dhcpv6");
   if (d.dhcp) addresses.push("dhcp");
   if (d.dhcpv6) addresses.push("dhcpv6");
-  const peers = new Map<string, Omit<PeerRow, "name" | "index">>();
+  const peers = new Map<string, Omit<PeerRow, "name" | "index" | "loadedName">>();
   for (const row of peerRows(d.peers)) {
     if (row.name) peers.set(row.name, { key: row.key, mac: row.mac, disable: row.disable });
   }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { ddnsProblem, dhcpServerService, type DHCPBatchRequest, type DHCPDdnsConfig } from "@/lib/api/dhcp-server";
+import { ddnsProblem, dhcpServerService, type DHCPBatchRequest, type DHCPDdnsConfig, type DdnsForm } from "@/lib/api/dhcp-server";
 import { caughtMessage } from "@/lib/api-error";
 
 const base = (): DHCPDdnsConfig => ({
@@ -11,22 +11,22 @@ const base = (): DHCPDdnsConfig => ({
 });
 
 /** What the modal submits untouched: secrets load blank. */
-const form = (): DHCPDdnsConfig => ({ ...base(), tsig_keys: base().tsig_keys.map((key) => ({ ...key, secret: "" })) });
+const form = (): DdnsForm => ({ ...base(), tsig_keys: base().tsig_keys.map((key) => ({ ...key, secret: "", loaded_name: key.name })) });
 
 const problemKey = (...args: Parameters<typeof ddnsProblem>) => ddnsProblem(...args)?.problem ?? null;
 
 describe("ddnsProblem", () => {
   it("keeps a configured key with a blank secret", () => {
-    const next = { ...form(), tsig_keys: [{ name: "K1", algorithm: "sha256", secret: "" }] };
+    const next = { ...form(), tsig_keys: [{ name: "K1", algorithm: "sha256", secret: "", loaded_name: "K1" }] };
     assert.equal(problemKey(base(), next), null);
   });
 
   it("needs a secret and an algorithm on a new key", () => {
-    const noSecret = { ...form(), tsig_keys: [...form().tsig_keys, { name: "K2", algorithm: "sha1", secret: "" }] };
-    const noAlgo = { ...form(), tsig_keys: [...form().tsig_keys, { name: "K2", algorithm: "", secret: "c2Vj" }] };
+    const noSecret = { ...form(), tsig_keys: [...form().tsig_keys, { name: "K2", algorithm: "sha1", secret: "", loaded_name: null }] };
+    const noAlgo = { ...form(), tsig_keys: [...form().tsig_keys, { name: "K2", algorithm: "", secret: "c2Vj", loaded_name: null }] };
     assert.equal(problemKey(base(), noSecret), "tsigKeyIncomplete");
     assert.equal(problemKey(base(), noAlgo), "tsigKeyIncomplete");
-    const blank = { ...form(), tsig_keys: [...form().tsig_keys, { name: "K2", algorithm: "sha1", secret: "  " }] };
+    const blank = { ...form(), tsig_keys: [...form().tsig_keys, { name: "K2", algorithm: "sha1", secret: "  ", loaded_name: null }] };
     assert.equal(problemKey(base(), blank), "tsigKeyIncomplete");
   });
 
@@ -42,11 +42,11 @@ describe("ddnsProblem", () => {
 
   it("refuses the mask typed as a secret, naming its key", () => {
     for (const secret of ["***", " *** "]) {
-      const fresh = { ...form(), tsig_keys: [...form().tsig_keys, { name: "K2", algorithm: "sha1", secret }] };
+      const fresh = { ...form(), tsig_keys: [...form().tsig_keys, { name: "K2", algorithm: "sha1", secret, loaded_name: null }] };
       assert.deepEqual(ddnsProblem(base(), fresh), { problem: "secretIsMask", params: { name: "K2" } });
-      const stored = { ...form(), tsig_keys: [{ name: "K1", algorithm: "sha256", secret }] };
+      const stored = { ...form(), tsig_keys: [{ name: "K1", algorithm: "sha256", secret, loaded_name: "K1" }] };
       assert.deepEqual(ddnsProblem(base(), stored), { problem: "secretIsMask", params: { name: "K1" } });
-      const nameless = { ...form(), tsig_keys: [{ name: "", algorithm: "", secret }] };
+      const nameless = { ...form(), tsig_keys: [{ name: "", algorithm: "", secret, loaded_name: null }] };
       assert.equal(problemKey(base(), nameless), "missingName");
     }
   });
@@ -61,7 +61,7 @@ describe("ddnsProblem", () => {
   });
 
   it("rejects duplicate key names, domain names and DNS server ids", () => {
-    const keys = { ...form(), tsig_keys: [...form().tsig_keys, { name: "K1 ", algorithm: "sha1", secret: "c2Vj" }] };
+    const keys = { ...form(), tsig_keys: [...form().tsig_keys, { name: "K1 ", algorithm: "sha1", secret: "c2Vj", loaded_name: "K1" }] };
     const domains = {
       ...form(),
       forward_domains: [
@@ -87,7 +87,7 @@ describe("ddnsProblem", () => {
   });
 
   it("rejects a cleared name instead of dropping the entry", () => {
-    const key = { ...form(), tsig_keys: [{ name: " ", algorithm: "sha256", secret: "" }] };
+    const key = { ...form(), tsig_keys: [{ name: " ", algorithm: "sha256", secret: "", loaded_name: null }] };
     const domain = { ...form(), forward_domains: [{ name: "", key_name: "K1", dns_servers: [] }] };
     const server = {
       ...form(),
@@ -115,11 +115,11 @@ describe("saveDdns", () => {
       sent = request;
       return { success: true };
     };
-    const next: DHCPDdnsConfig = {
+    const next: DdnsForm = {
       ...form(),
       tsig_keys: [
-        { name: "K1 ", algorithm: "sha256", secret: "   " },
-        { name: "K2", algorithm: "sha1", secret: " c2Vj " },
+        { name: "K1 ", algorithm: "sha256", secret: "   ", loaded_name: "K1" },
+        { name: "K2", algorithm: "sha1", secret: " c2Vj ", loaded_name: null },
       ],
       forward_domains: [
         { name: " example.com", key_name: "K1", dns_servers: [{ id: "1 ", address: " 192.0.2.1", port: "" }] },
@@ -156,7 +156,7 @@ describe("saveDdns", () => {
         },
       ],
     };
-    const next: DHCPDdnsConfig = {
+    const next: DdnsForm = {
       ...original,
       tsig_keys: form().tsig_keys,
       forward_domains: [
@@ -176,7 +176,7 @@ describe("saveDdns", () => {
       sent = true;
       return { success: true };
     };
-    const next: DHCPDdnsConfig = { ...form(), tsig_keys: [{ name: "K2", algorithm: "", secret: "c2Vj" }] };
+    const next: DdnsForm = { ...form(), tsig_keys: [{ name: "K2", algorithm: "", secret: "c2Vj", loaded_name: null }] };
     await assert.rejects(
       service.saveDdns(base(), next, false, true, ({ problem }) => `shown ${problem}`),
       (err: unknown) => caughtMessage(err, "fallback") === "shown tsigKeyIncomplete",

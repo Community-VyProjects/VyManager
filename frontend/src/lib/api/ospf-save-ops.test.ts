@@ -107,7 +107,7 @@ describe("authentication", () => {
 
   it("keeps a masked key, deletes a removed key, sets a new key, with padded ids trimmed", () => {
     const draft = ospfAuthDraft(md5);
-    draft.keys = [{ id: " 1 ", value: MASKED_SECRET }, { id: "3 ", value: "k3" }];
+    draft.keys = [{ id: " 1 ", value: MASKED_SECRET, loadedId: "1" }, { id: "3 ", value: "k3", loadedId: null }];
     assert.equal(authProblem(md5, draft), null);
     assert.deepEqual(ospfAuthOps("interface", "eth0", md5, ospfAuthFromDraft(draft)), [
       { op: "delete_interface_authentication_md5_key_id", value: "eth0,2" },
@@ -118,22 +118,22 @@ describe("authentication", () => {
 
   it("rejects a mask typed on a new key id, and a blank or duplicate key", () => {
     const draft = ospfAuthDraft(md5);
-    draft.keys = [{ id: "9", value: MASKED_SECRET }];
+    draft.keys = [{ id: "9", value: MASKED_SECRET, loadedId: null }];
     assert.equal(authProblem(md5, draft), "secretIsMask");
-    draft.keys = [{ id: "1", value: "" }];
+    draft.keys = [{ id: "1", value: "", loadedId: null }];
     assert.equal(authProblem(md5, draft), "md5KeyValueRequired");
     // An outer space is refused like an inner one, not dropped.
     for (const value of [" k", "k ", "k k"]) {
-      draft.keys = [{ id: "1", value }];
+      draft.keys = [{ id: "1", value, loadedId: null }];
       assert.equal(authProblem(md5, draft), "md5KeyInvalid", value);
     }
-    draft.keys = [{ id: "1", value: "a" }, { id: " 1", value: "b" }];
+    draft.keys = [{ id: "1", value: "a", loadedId: null }, { id: " 1", value: "b" }];
     assert.equal(authProblem(md5, draft), "md5KeyIdDuplicate");
-    draft.keys = [{ id: "", value: "a" }];
+    draft.keys = [{ id: "", value: "a", loadedId: null }];
     assert.equal(authProblem(md5, draft), "md5KeyIdRequired");
-    draft.keys = [{ id: "256", value: "a" }];
+    draft.keys = [{ id: "256", value: "a", loadedId: null }];
     assert.equal(authProblem(md5, draft), "md5KeyIdRange");
-    draft.keys = [{ id: "", value: "" }];
+    draft.keys = [{ id: "", value: "", loadedId: null }];
     assert.equal(authProblem(md5, draft), "md5KeyRequired");
   });
 
@@ -613,16 +613,16 @@ describe("shared range check", () => {
   it("keeps the blank key id check of its own before the range", () => {
     const draft = ospfAuthDraft(null);
     draft.mode = "md5";
-    draft.keys = [{ id: "  ", value: "secret" }];
+    draft.keys = [{ id: "  ", value: "secret", loadedId: null }];
     assert.equal(authProblem(null, draft), "md5KeyIdRequired");
   });
 
   it("reads a padded key id as the same key as its unpadded form", () => {
     const draft = ospfAuthDraft(null);
     draft.mode = "md5";
-    draft.keys = [{ id: "1", value: "a" }, { id: "01", value: "b" }];
+    draft.keys = [{ id: "1", value: "a", loadedId: null }, { id: "01", value: "b" }];
     assert.equal(authProblem(null, draft), "md5KeyIdDuplicate");
-    draft.keys = [{ id: "007", value: "a" }];
+    draft.keys = [{ id: "007", value: "a", loadedId: null }];
     assert.equal(authProblem(null, draft), null);
     assert.deepEqual(ospfAuthFromDraft(draft).md5_key_ids, { "7": "a" });
   });
@@ -657,7 +657,9 @@ describe("zero-padded whole numbers", () => {
   const md5Draft = (auth: ReturnType<typeof stored> | null, keys: { id: string; value: string }[]) => {
     const draft = ospfAuthDraft(auth);
     draft.mode = "md5";
-    draft.keys = keys;
+    // A row over a stored key, in any padding, is that key's row.
+    const loaded = new Map(draft.keys.map((key) => [Number(key.id), key.loadedId]));
+    draft.keys = keys.map((key) => ({ ...key, loadedId: loaded.get(Number(key.id)) ?? null }));
     return draft;
   };
 
@@ -726,7 +728,7 @@ describe("zero-padded whole numbers", () => {
   it("names a stored md5 key by its stored id in the delete and the set", () => {
     const original = { ...EMPTY_AUTH, md5_key_ids: { "007": MASKED_SECRET, "010": MASKED_SECRET } };
     const draft = ospfAuthDraft(original);
-    draft.keys = [{ id: "7", value: "new-key" }];
+    draft.keys = [{ id: "7", value: "new-key", loadedId: null }];
     assert.equal(authProblem(original, draft), null);
     assert.deepEqual(ospfAuthOps("interface", "eth0", original, ospfAuthFromDraft(draft)), [
       { op: "delete_interface_authentication_md5_key_id", value: "eth0,010" },
