@@ -8,7 +8,7 @@ import { describe, it } from "node:test";
 type Globals = { window?: unknown; fetch?: unknown };
 const globals = globalThis as Globals;
 
-describe("the search index", () => {
+describe("the search index", { timeout: 20_000 }, () => {
   it("reads the router's config without making it the open page's", async () => {
     const asked: string[] = [];
     let open = 0;
@@ -30,7 +30,7 @@ describe("the search index", () => {
     const config = asked.filter((url) => url.includes("/vyos/"));
     assert.ok(config.length >= 15, `the index read ${config.length} endpoints`);
     assert.equal(apiClient.pageShows(), false);
-    // Every source takes its turn: the page keeps the browser's other connections.
+    // Every source waits until the page needs nothing (router-reads.ts).
     assert.equal(most, 2);
 
     // The same client does take a page's own read for the page's.

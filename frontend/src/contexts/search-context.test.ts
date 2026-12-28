@@ -32,7 +32,7 @@ const answerOf = (url: string, from: string | null) => {
     : {};
 };
 
-describe("the search while its index is read", () => {
+describe("the search while its index is read", { timeout: 20_000 }, () => {
   let react: typeof import("react");
   let mount: () => Promise<void>;
   let close: () => Promise<void>;
@@ -48,6 +48,7 @@ describe("the search while its index is read", () => {
     const { UnifiedViewProvider } = await import("./UnifiedViewContext");
     const { SearchOverlay } = await import("@/components/search/SearchOverlay");
     const { useSessionStore } = await import("@/store/session-store");
+    const { apiClient } = await import("@/lib/api/client");
     const h = react.createElement;
     function Probe() {
       const now = useSearch();
@@ -61,6 +62,7 @@ describe("the search while its index is read", () => {
     connect = (to) =>
       react.act(async () => {
         router = to;
+        await apiClient.post(to ? "/session/connect" : "/session/disconnect");
         useSessionStore.setState({ activeSession: to ? ({ instance_id: to } as never) : null });
       });
     mount = async () => {
@@ -87,6 +89,7 @@ describe("the search while its index is read", () => {
     localStorage.clear();
     globalThis.fetch = ((url: string) =>
       new Promise((resolve) => {
+        if (String(url).startsWith("/api/session/")) return resolve(Response.json({}));
         const from = router;
         reads.push({ url: String(url), answer: () => resolve(Response.json(answerOf(String(url), from))) });
       })) as typeof fetch;

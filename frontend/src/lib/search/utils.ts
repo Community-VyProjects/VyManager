@@ -1,6 +1,7 @@
 import type { SearchResult, SearchEntityKind } from "./types";
 import type { ComponentType } from "react";
 import type { SearchI18n } from "./i18n";
+import { ROUTER_LEFT } from "@/lib/api/router-reads";
 import { humanizeKind } from "./labels";
 
 export const buildHref = (href: string, params?: Record<string, string>): string => {
@@ -88,32 +89,14 @@ export function buildLocalized(
   });
 }
 
-// A browser holds six connections to a site over HTTP/1.1, and a read of a router that does not
-// answer keeps one until it times out: the index leaves the others to the open page.
-const MAX_READS = 2;
-let reading = 0;
-const waiting: ((go: boolean) => void)[] = [];
-
-/** Gives up the sources still waiting: a later index has overtaken theirs, and they would read the new router. */
-export function dropWaitingReads(): void {
-  for (const turn of waiting.splice(0)) turn(false);
-}
-
-/** One source of the index, in its turn. A source that fails, or is given up, adds nothing. */
 export const safeIndex = async (
   label: string,
   fn: () => Promise<SearchResult[]>
 ): Promise<SearchResult[]> => {
-  if (reading < MAX_READS) reading += 1;
-  else if (!(await new Promise<boolean>((turn) => waiting.push(turn)))) return [];
   try {
     return await fn();
   } catch (error) {
-    console.warn(`Search indexer [${label}] failed:`, error);
+    if (error !== ROUTER_LEFT) console.warn(`Search indexer [${label}] failed:`, error);
     return [];
-  } finally {
-    const next = waiting.shift();
-    if (next) next(true);
-    else reading -= 1;
   }
 };

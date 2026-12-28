@@ -14,7 +14,6 @@ import { buildNavigationIndex } from "@/lib/search/navigation-index";
 import { buildDynamicSearchIndex } from "@/lib/search/indexers";
 import { searchIndex, getIndexFacets } from "@/lib/search/engine";
 import { dedupeSearchResults } from "@/lib/search/dedupe";
-import { dropWaitingReads } from "@/lib/search/utils";
 import { Loads } from "@/lib/refused-reads";
 import { createSearchI18n, type SearchI18n } from "@/lib/search/i18n";
 import type { SearchResult, SearchFilters, ScoredSearchResult } from "@/lib/search/types";
@@ -81,9 +80,8 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
   const facets = useMemo(() => getIndexFacets(indexedData), [indexedData]);
 
   const rebuildIndex = useCallback(async () => {
-    // The build under way, if any, was for another router or language: it reads and shows nothing more.
+    // The build under way, if any, was for another router or language: it shows nothing more.
     const overtaken = builds.begin();
-    dropWaitingReads();
     setFavorites(loadFavorites());
     // The pages can be searched while the router answers.
     setEntries(dedupeSearchResults(navigationSearchIndex));

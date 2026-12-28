@@ -123,17 +123,17 @@ export const routingIndexer: SearchIndexer = {
   index: async (i18n) => {
     const [bgp, ospf, wireguard] = await Promise.all([
       safeIndex("bgp", async () => {
-        const config = await apiClient.background(() => bgpService.getConfig());
+        const config = await apiClient.whenFree(() => bgpService.getConfig());
         return buildLocalized(i18n, (l) => indexBgp(config, l));
       }),
 
       safeIndex("ospf", async () => {
-        const config = await apiClient.background(() => ospfService.getConfig());
+        const config = await apiClient.whenFree(() => ospfService.getConfig());
         return buildLocalized(i18n, (l) => indexOspf(config, l));
       }),
 
       safeIndex("wireguard", async () => {
-        const config = await apiClient.background(() => wireguardService.getConfig());
+        const config = await apiClient.whenFree(() => wireguardService.getConfig());
         return buildLocalized(i18n, (l) => indexWireguard(config, l));
       }),
     ]);

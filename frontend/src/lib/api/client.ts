@@ -23,6 +23,7 @@ import { websocketBaseUrl } from "../ws-base";
 import {
   BASE_HEADER, ConfigRevisions, REVISION_HEADER, STAGED_HEADER, changesRouter, rewritesConfig,
 } from "./config-revisions";
+import { RouterReads, readsRouter, type Reader } from "./router-reads";
 import { mayStage, noteStaged, notifyPendingChanged } from "../pending-signal";
 import { notifyLoginQuestioned, questionsLogin } from "../login-signal";
 
@@ -105,11 +106,16 @@ function extractErrorMessage(errorData: unknown, fallback: string): string {
   return fallback;
 }
 
+/** The page the browser shows. */
+const pathname = (): string => window.location?.pathname ?? "";
+
 export class ApiClient {
   private readonly _baseUrl?: string;
   // Which config each page's data was read from (see config-revisions.ts).
   // Only in the browser: on the server one client serves every user.
   private readonly revisions = typeof window !== "undefined" ? new ConfigRevisions() : null;
+  // The turns its reads of the router take (see router-reads.ts). Only in the browser, whose connections run out.
+  private readonly reads = typeof window !== "undefined" ? new RouterReads(pathname) : null;
 
   constructor(baseUrl?: string) {
     this._baseUrl = baseUrl;
@@ -125,20 +131,30 @@ export class ApiClient {
   /** Another number once the session turned to another router (or to none): what was asked of the last one is not about this one. */
   router = (): number => this.routerTurns;
 
-  private inBackground = 0;
+  private reader: Reader = "page";
 
   /**
-   * For what stays on screen across pages (the search index, the banners): a read started inside
+   * For what stays on screen across pages (the banners): a read started inside
    * `read` is not the open page's, so it does not make the page one that shows that config
    * (pageShows). Only a request started before `read` returns counts: call the service method
    * itself in it, `await apiClient.background(() => service.getConfig())`, one call each.
    */
   background<T>(read: () => T): T {
-    this.inBackground += 1;
+    return this.readAs("frame", read);
+  }
+
+  /** `background` for what nobody waits for (the search index): the read is sent once no other waits. */
+  whenFree<T>(read: () => T): T {
+    return this.readAs("whenFree", read);
+  }
+
+  private readAs<T>(reader: Reader, read: () => T): T {
+    const before = this.reader;
+    this.reader = reader;
     try {
       return read();
     } finally {
-      this.inBackground -= 1;
+      this.reader = before;
     }
   }
 
@@ -159,9 +175,13 @@ export class ApiClient {
     const url = `${this.baseUrl}${endpoint}`;
     const method = (options?.method ?? "GET").toUpperCase();
     // What this request's answer is recorded with: the page it was sent from.
-    const begun = this.revisions?.begin(window.location?.pathname ?? "") ?? 0;
-    const byPage = this.inBackground === 0;
+    const begun = this.revisions?.begin(pathname()) ?? 0;
+    const reader = this.reader;
+    const byPage = reader === "page";
     const base = method === "GET" ? undefined : this.revisions?.baseFor(endpoint);
+    const reads = readsRouter(endpoint, method) ? this.reads : null;
+    const turn = reads?.begin(reader);
+    if (turn) await turn;
 
     try {
       const response = await fetch(url, {
@@ -183,6 +203,7 @@ export class ApiClient {
       }
       if (response.ok && changesRouter(endpoint)) {
         this.routerTurns += 1;
+        this.reads?.leaveRouter();
       }
       if (response.ok && (changesRouter(endpoint) || rewritesConfig(endpoint))) {
         this.revisions?.clear();
@@ -286,6 +307,8 @@ export class ApiClient {
         message,
         details: error,
       } as ApiError;
+    } finally {
+      reads?.end(reader);
     }
   }
 

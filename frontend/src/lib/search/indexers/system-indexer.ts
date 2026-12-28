@@ -148,12 +148,12 @@ export const systemIndexer: SearchIndexer = {
   index: async (i18n) => {
     const [system, containers] = await Promise.all([
       safeIndex("system-settings", async () => {
-        const config = await apiClient.background(() => systemSettingsService.getConfig());
+        const config = await apiClient.whenFree(() => systemSettingsService.getConfig());
         return buildLocalized(i18n, (l) => indexSystemSettings(config, l));
       }),
 
       safeIndex("containers", async () => {
-        const config = await apiClient.background(() => containerService.getConfig());
+        const config = await apiClient.whenFree(() => containerService.getConfig());
         return buildLocalized(i18n, (l) => indexContainers(config, l));
       }),
     ]);

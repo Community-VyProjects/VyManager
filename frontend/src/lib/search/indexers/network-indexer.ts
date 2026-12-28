@@ -321,23 +321,23 @@ export const networkIndexer: SearchIndexer = {
   index: async (i18n) => {
     const [interfaces, dhcp, nat, vrf] = await Promise.all([
       safeIndex("interfaces", async () => {
-        const ethConfig = await apiClient.background(() => ethernetService.getConfig());
-        const allIfaces = await apiClient.background(() => showService.getAllInterfaces());
+        const ethConfig = await apiClient.whenFree(() => ethernetService.getConfig());
+        const allIfaces = await apiClient.whenFree(() => showService.getAllInterfaces());
         return buildLocalized(i18n, (l) => indexInterfaces(ethConfig, allIfaces, l));
       }),
 
       safeIndex("dhcp", async () => {
-        const config = await apiClient.background(() => dhcpServerService.getConfig());
+        const config = await apiClient.whenFree(() => dhcpServerService.getConfig());
         return buildLocalized(i18n, (l) => indexDhcp(config, l));
       }),
 
       safeIndex("nat", async () => {
-        const config = await apiClient.background(() => natService.getConfig());
+        const config = await apiClient.whenFree(() => natService.getConfig());
         return buildLocalized(i18n, (l) => indexNat(config, l));
       }),
 
       safeIndex("vrf", async () => {
-        const config = await apiClient.background(() => vrfService.getConfig());
+        const config = await apiClient.whenFree(() => vrfService.getConfig());
         return buildLocalized(i18n, (l) => indexVrf(config, l));
       }),
     ]);
