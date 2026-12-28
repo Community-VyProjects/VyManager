@@ -276,8 +276,8 @@ def test_the_lower_casing_gives_up_while_another_save_holds_a_user(client, caplo
 
 
 @requires_db
-def test_an_address_taken_while_the_rest_are_lower_cased_leaves_the_write_done(client, monkeypatch, caplog):
-    # What the statement meets when another save takes an address after it looked.
+def test_a_delete_stands_when_the_lower_casing_fails(client, monkeypatch, caplog):
+    # Whatever Postgres refuses the statement for: here an address another user has.
     monkeypatch.setattr(
         user_emails, "LOWER_CASE_EMAILS", "UPDATE users SET email = 'uc_site@t.test' WHERE id = 'uc_none'")
     with caplog.at_level("WARNING", logger="user_emails"):
@@ -288,7 +288,7 @@ def test_an_address_taken_while_the_rest_are_lower_cased_leaves_the_write_done(c
 
 
 @requires_db
-def test_a_restore_stands_when_another_save_stops_the_lower_casing(client, monkeypatch, caplog):
+def test_a_restore_stands_when_the_lower_casing_fails(client, monkeypatch, caplog):
     backup = client.post("/session/backup", json={"passphrase": "pw"})
     _sql("UPDATE users SET name = 'changed' WHERE id = 'uc_site'")
     monkeypatch.setattr(
@@ -348,12 +348,22 @@ def test_a_save_that_waits_for_the_deleted_user_is_not_ended_by_the_lower_casing
 
 
 def _beside(save, request):
-    """Run `save(conn, started)` on a connection of its own beside `request()`; what ended it, if anything."""
-    ready, started, ended = threading.Event(), threading.Event(), []
+    """Run `save(conn, ready, begun)` on a connection of its own beside `request()`.
+
+    `save` sets `ready` once it holds what it is to hold; `begun` is set when the
+    lower-casing of the request begins. Returns the answer and what ended the save, if anything.
+    """
+    ready, begun, ended = threading.Event(), threading.Event(), []
+    real = asyncpg.Connection.execute
+
+    async def noticed(self, query, *args, **kwargs):
+        if query.startswith("SET LOCAL lock_timeout"):
+            begun.set()
+        return await real(self, query, *args, **kwargs)
 
     async def other(conn):
         try:
-            await save(conn, ready, started)
+            await save(conn, ready, begun)
         except asyncpg.PostgresError as stopped:
             ended.append(type(stopped).__name__)
         finally:
@@ -363,10 +373,11 @@ def _beside(save, request):
     thread.start()
     try:
         assert ready.wait(10)
-        started.set()
-        answer = request()
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(asyncpg.Connection, "execute", noticed)
+            answer = request()
     finally:
-        started.set()
+        begun.set()
         thread.join()
     return answer, ended
 
@@ -378,12 +389,12 @@ def test_a_user_added_while_the_lower_casing_waits_keeps_both_emails_as_stored(c
     it was when it began to wait."""
     _twins()
 
-    async def restore(conn, ready, started):
+    async def restore(conn, ready, begun):
         async with conn.transaction():
             await conn.execute("UPDATE users SET name = 'Kim' WHERE id = 'uc_instance'")
             ready.set()
-            await asyncio.to_thread(started.wait, 10)
-            await asyncio.sleep(0.25)
+            await asyncio.to_thread(begun.wait, 10)
+            await asyncio.sleep(0.1)
             await conn.execute(
                 'INSERT INTO users (id,email,name,role,"emailVerified","createdAt","updatedAt")'
                 " VALUES ('uc_again','kIM@example.com','uc_again','VIEWER',true,NOW(),NOW())")
@@ -395,28 +406,55 @@ def test_a_user_added_while_the_lower_casing_waits_keeps_both_emails_as_stored(c
 
 @requires_db
 def test_the_lower_casing_waits_once_for_all_other_saves_not_once_for_each(client, caplog):
-    """Two saves hold one user each, for 0.3 s and for 0.7 s. One wait for both ends at the
-    limit; a wait for each row in turn would last longer than the limit while holding the first."""
+    """Two saves hold one user each, for 0.35 s and for 0.8 s after the lower-casing begins. One
+    wait for both ends at the limit; a wait for each row in turn would get both, having waited
+    longer than the limit in all while it held the first."""
     _sql("UPDATE users SET email = 'Jane.Doe@Example.com' WHERE id = 'uc_none'")
     _sql("UPDATE users SET email = 'Sam@Example.com' WHERE id = 'uc_site'")
 
     def hold(user, seconds):
-        async def save(conn, ready, started):
+        async def save(conn, ready, begun):
             async with conn.transaction():
                 await conn.execute("UPDATE users SET name = name WHERE id = $1", user)
                 ready.set()
-                await asyncio.to_thread(started.wait, 10)
+                await asyncio.to_thread(begun.wait, 10)
                 await asyncio.sleep(seconds)
         return save
 
     def delete_beside_the_longer_save():
-        return _beside(hold("uc_site", 0.7), lambda: client.delete("/user-management/users/uc_overlap"))
+        return _beside(hold("uc_site", 0.8), lambda: client.delete("/user-management/users/uc_overlap"))
 
     with caplog.at_level("WARNING", logger="user_emails"):
-        (deleted, longer), shorter = _beside(hold("uc_none", 0.3), delete_beside_the_longer_save)
+        (deleted, longer), shorter = _beside(hold("uc_none", 0.35), delete_beside_the_longer_save)
     assert (deleted.status_code, longer, shorter) == (200, [], [])
     assert _warnings(caplog) == ["Stored emails were left in their letter case: LockNotAvailableError"]
     assert _emails("uc_none", "uc_site") == ["Jane.Doe@Example.com", "Sam@Example.com"]
+
+
+@requires_db
+def test_a_restore_that_takes_the_caller_out_of_the_administrators_still_lower_cases(client):
+    """The caller is in two organizations and the backup holds them as a viewer: no one
+    organization could be told for them once the restore is through, and none is needed."""
+    from backup_crypto import decrypt_backup, encrypt_backup
+
+    _sql("""INSERT INTO organizations (id,name,"createdAt","updatedAt") VALUES ('uc_org','uc_org',NOW(),NOW())""")
+    try:
+        _sql('INSERT INTO org_memberships (id,"userId","orgId","updatedAt")'
+             " SELECT 'uc_m_' || o.id, 'uc_admin', o.id, NOW() FROM organizations o"
+             ' ON CONFLICT ("userId","orgId") DO NOTHING')
+        payload = decrypt_backup(client.post("/session/backup", json={"passphrase": "pw"}).content, "pw")
+        for user in payload["tables"]["users"]:
+            if user["id"] == "uc_admin":
+                user["role"] = "VIEWER"
+            if user["id"] == "uc_none":
+                user["email"] = "Jane.Doe@Example.com"
+        restored = client.post(
+            "/session/restore", files={"file": ("b.vymgr", encrypt_backup(payload, "pw"))},
+            data={"passphrase": "pw", "mode": "merge", "confirm": "merge"})
+        assert restored.status_code == 200, restored.text
+        assert _emails("uc_none") == ["jane.doe@example.com"]
+    finally:
+        _sql("DELETE FROM organizations WHERE id = 'uc_org'")
 
 
 @requires_db
