@@ -89,10 +89,9 @@ function sameText(value: string): string {
   return text.slice(0, 1) + text.slice(1).toLowerCase();
 }
 
-/** The common.json key a feature string copies. `{a}: {b}` holds no words, so it is a format, not a copy. */
+/** The common.json key a feature string copies. `{a}: {b}` (`rowError`) is a format many rows share, not a copy. */
 function commonCopy(common: Record<string, string>, value: string): string | undefined {
-  if (!/[a-z]/i.test(value.replace(/\{\w+\}/g, ""))) return undefined;
-  return Object.keys(common).find((key) =>
+  return Object.keys(common).filter((key) => key !== "rowError").find((key) =>
     // A grouped word (`shown.up` is "UP") is spelled for its place.
     key.includes(".") ? common[key] === value : sameText(common[key]) === sameText(value),
   );
@@ -404,9 +403,9 @@ describe("message catalogs", () => {
   });
 
   it("finds a copy however it is typed", () => {
-    const common = { port: "Port", loading: "Loading...", addInterface: "Add Interface", removeValue: "Remove {value}", rowError: "{name}: {error}", "shown.up": "UP" };
+    const common = { port: "Port", loading: "Loading...", addInterface: "Add Interface", removeValue: "Remove {value}", rangePlaceholder: "{min}–{max}", rowError: "{name}: {error}", "shown.up": "UP" };
     for (const [copy, key] of [
-      ["Port", "port"], ["Loading…", "loading"], ["Add interface.", "addInterface"], ["Remove {country}", "removeValue"], ["UP", "shown.up"],
+      ["Port", "port"], ["Loading…", "loading"], ["Add interface.", "addInterface"], ["Remove {country}", "removeValue"], ["{from}–{to}", "rangePlaceholder"], ["UP", "shown.up"],
     ]) {
       assert.equal(commonCopy(common, copy), key, copy);
     }
