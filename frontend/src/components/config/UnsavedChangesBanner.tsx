@@ -122,7 +122,7 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
       apiClient.background(() => configService.getDiff()).then(setDiff).catch(() => undefined);
     } catch (err) {
       if (isRefused(err)) {
-        // Refused, for not being theirs to confirm or for having no right to change the configuration: the status says whether that was for not being theirs to confirm. Then say so in
+        // Refused: the status says whether that was for not being theirs to confirm. Then say so in
         // their language and stop offering it for that timer; any other refusal keeps the backend's words.
         const notYours = refusedAsNotYours(
           await apiClient.background(() => configService.getCommitConfirmStatus()).catch(() => null));

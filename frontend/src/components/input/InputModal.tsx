@@ -180,7 +180,6 @@ export function InputModal({
           </DialogDescription>
         </DialogHeader>
 
-
         <fieldset disabled={loading} className="min-w-0 space-y-4 mt-2">
           <div className="space-y-2">
             <Label htmlFor="name">{t("modal.interfaceName")} {isEdit ? null : <span className="text-destructive">*</span>}</Label>
