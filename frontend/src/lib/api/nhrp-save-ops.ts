@@ -40,7 +40,7 @@ import { isIPv4Address } from "../validators/ipv4-address";
 import { parseWhole, wholeText } from "../validators/number-range";
 import { isIPv4WithLength } from "../validators/ipv4-prefix";
 import { withPendingValue } from "../multi-value-pending";
-import { flag, leaf, multi, text, textList } from "../save-ops";
+import { flag, leaf, multi, requiredLeaf, text, textList } from "../save-ops";
 
 type Op = NhrpBatchOperation;
 type Caps = NhrpCapabilities;
@@ -477,10 +477,8 @@ export function nhrpMapOps(tunnel: string, original: NhrpMapEntry | null, draft:
   const ops: Op[] = [];
 
   if (!original) ops.push({ op: "set_map", value: target });
-  if (d.nbma !== before.nbma) {
-    if (d.nbma) ops.push({ op: "set_map_nbma", value: `${target},${d.nbma}` });
-    else if (!caps.map_nbma_required) ops.push({ op: "delete_map_nbma", value: target });
-  }
+  if (caps.map_nbma_required) requiredLeaf(ops, "set_map_nbma", before.nbma, d.nbma, target);
+  else leaf(ops, "set_map_nbma", "delete_map_nbma", before.nbma, d.nbma, target);
   if (caps.features.map_cisco.supported) {
     flag(ops, "set_map_cisco", "delete_map_cisco", before.cisco, d.cisco, target);
   }

@@ -17,32 +17,21 @@ import type {
 import { isIPv4Address } from "../validators/ipv4-address";
 import { canonicalPrefix, isIPPrefix } from "../validators/ip-address";
 import { inRange, wholeOrNull, wholeText, type NumberRange } from "../validators/number-range";
-import { byKey, flag, leaf, multi, op, text, wholeLeaf } from "../save-ops";
+import { byKey, flag, leaf, multi, op, text, textOrNull, texts, wholeLeaf, type Scalar } from "../save-ops";
 
 /** Passwords load from GET /config as this mask. The emit never sends it back. */
 export const MASKED_SECRET = "***";
 
 type Op = BatchOperation;
-type Scalar = string | number | null | undefined;
 
 // ============================================================================
 // Normalizers. The save checks and the emit read text and blank tests through these;
 // whole numbers go through the shared wholeText / wholeOrNull / wholeLeaf.
 // ============================================================================
 
-function isisNum(value: Scalar): string | null {
-  const trimmed = text(value);
-  return trimmed === "" ? null : trimmed;
-}
-
-/** Trimmed values with blanks dropped, in order. */
-function cleanList(values: Scalar[]): string[] {
-  return values.map(text).filter((v) => v !== "");
-}
-
 function firstDuplicate(values: Scalar[]): string | null {
   const seen = new Set<string>();
-  for (const v of cleanList(values)) {
+  for (const v of texts(values)) {
     if (seen.has(v)) return v;
     seen.add(v);
   }
@@ -492,8 +481,8 @@ export function isisInterfaceOps(
       before?.bfd ? before.bfd_profile : null, form.bfd_profile, name);
   }
 
-  const ldpBefore = !!before && (isisNum(before.ldp_sync_holddown) !== null || before.ldp_sync_disable);
-  const ldpAfter = isisNum(form.ldp_sync_holddown) !== null || form.ldp_sync_disable;
+  const ldpBefore = !!before && (textOrNull(before.ldp_sync_holddown) !== null || before.ldp_sync_disable);
+  const ldpAfter = textOrNull(form.ldp_sync_holddown) !== null || form.ldp_sync_disable;
   if (!ldpAfter) {
     if (ldpBefore) ops.push(op("delete_interface_ldp_sync", name));
   } else {
@@ -733,7 +722,7 @@ export function isisTimersProblem(
   if (problem || !caps?.lsp_timer_checks) return problem;
   const defaults = caps.lsp_timer_defaults;
   const value = (text: string, fallback: number) => {
-    const n = isisNum(text);
+    const n = textOrNull(text);
     return n === null ? fallback : Number(n);
   };
   const gen = value(form.lsp_gen_interval, defaults.lsp_gen_interval);
@@ -778,7 +767,7 @@ export function isisSpfDelayForm(d: IsisSpfDelayIetf): IsisSpfDelayForm {
 }
 
 function spfCount(d: Record<(typeof ISIS_SPF_DELAY_FIELDS)[number][0], Scalar>): number {
-  return ISIS_SPF_DELAY_FIELDS.filter(([field]) => isisNum(d[field]) !== null).length;
+  return ISIS_SPF_DELAY_FIELDS.filter(([field]) => textOrNull(d[field]) !== null).length;
 }
 
 export function isisSpfDelayOps(original: IsisSpfDelayIetf, form: IsisSpfDelayForm): Op[] {
@@ -889,8 +878,8 @@ function prefixRows(form: IsisSegmentRoutingForm): IsisSrPrefixForm[] {
 }
 
 function srv6Set(form: IsisSegmentRoutingForm, msdTypes: readonly string[]): boolean {
-  return isisNum(form.srv6_locator) !== null || isisNum(form.srv6_interface) !== null ||
-    msdTypes.some((type) => isisNum(form.srv6_node_msd[type]) !== null);
+  return textOrNull(form.srv6_locator) !== null || textOrNull(form.srv6_interface) !== null ||
+    msdTypes.some((type) => textOrNull(form.srv6_node_msd[type]) !== null);
 }
 
 export function isisSegmentRoutingOps(
@@ -904,8 +893,8 @@ export function isisSegmentRoutingOps(
   for (const block of ["global", "local"] as const) {
     const low = `${block}_block_low` as const;
     const high = `${block}_block_high` as const;
-    if (isisNum(form[low]) === null && isisNum(form[high]) === null) {
-      if (isisNum(before[low]) !== null || isisNum(before[high]) !== null) ops.push(op(`delete_sr_${block}_block`));
+    if (textOrNull(form[low]) === null && textOrNull(form[high]) === null) {
+      if (textOrNull(before[low]) !== null || textOrNull(before[high]) !== null) ops.push(op(`delete_sr_${block}_block`));
       continue;
     }
     wholeLeaf(ops, `set_sr_${block}_block_low`, `delete_sr_${block}_block`, before[low], form[low]);
@@ -952,8 +941,8 @@ export function isisSegmentRoutingProblem(
   const set = { global: false, local: false };
   for (const block of ["global", "local"] as const) {
     const label = block === "global" ? "globalBlock" : "localBlock";
-    const low = isisNum(form[`${block}_block_low`]);
-    const high = isisNum(form[`${block}_block_high`]);
+    const low = textOrNull(form[`${block}_block_low`]);
+    const high = textOrNull(form[`${block}_block_high`]);
     if ((low === null) !== (high === null)) return { key: "srBlockPair", label };
     if (low === null || high === null) continue;
     const range = rangeProblem(low, label, ISIS_SR_LABEL) ?? rangeProblem(high, label, ISIS_SR_LABEL);
@@ -978,7 +967,7 @@ export function isisSegmentRoutingProblem(
     if (!isIPPrefix(prefix)) return { key: "srPrefixInvalid", name: prefix };
     if (seen.has(canonicalPrefix(prefix))) return { key: "srPrefixDuplicate", name: prefix };
     seen.add(canonicalPrefix(prefix));
-    const value = isisNum(p.value);
+    const value = textOrNull(p.value);
     if (value === null) return { key: "srPrefixValueRequired", name: prefix };
     const range = p.kind === "index"
       ? rangeProblem(value, "prefixIndex", ISIS_SR_PREFIX_INDEX, prefix)
@@ -997,7 +986,7 @@ export function isisSegmentRoutingProblem(
       if (range) return range;
     }
     // 1.5 verify: "Missing interface used for installing SRv6 SIDs" whenever srv6 exists.
-    if (srv6Set(form, opts.msdTypes) && isisNum(form.srv6_interface) === null) {
+    if (srv6Set(form, opts.msdTypes) && textOrNull(form.srv6_interface) === null) {
       return { key: "srv6InterfaceRequired" };
     }
   }
@@ -1019,7 +1008,7 @@ export function isisTeForm(te: IsisTrafficEngineering): IsisTeForm {
 }
 
 function teSet(te: IsisTeForm, teExport: boolean): boolean {
-  return te.enabled || isisNum(te.address) !== null || (teExport && te.export);
+  return te.enabled || textOrNull(te.address) !== null || (teExport && te.export);
 }
 
 export function isisTeOps(original: IsisTrafficEngineering, form: IsisTeForm, opts: { teExport: boolean }): Op[] {
@@ -1036,7 +1025,7 @@ export function isisTeOps(original: IsisTrafficEngineering, form: IsisTeForm, op
 }
 
 export function isisTeProblem(form: IsisTeForm): IsisProblem | null {
-  const address = isisNum(form.address);
+  const address = textOrNull(form.address);
   if (address !== null && !isIPv4Address(address)) return { key: "teAddressInvalid" };
   return null;
 }

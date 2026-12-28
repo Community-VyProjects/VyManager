@@ -12,7 +12,7 @@ import { descriptionIssue, type DescriptionProblemKey } from "../validators/desc
 import { inRange, type NumberRange } from "../validators/number-range";
 import { isPortProtocol } from "../validators/port-protocol";
 import { isRulesetName } from "../validators/tag-name";
-import { flag, leaf, multi, textList } from "../save-ops";
+import { flag, leaf, multi, textList, texts } from "../save-ops";
 
 type Caps = RouteCapabilitiesResponse;
 
@@ -157,10 +157,7 @@ export function ruleFormFrom(rule: PolicyRouteRule): RouteRuleForm {
   ] as const) {
     form[key] = list(m[key]);
   }
-  form.time_weekdays = str(m.time_weekdays)
-    .split(",")
-    .map((day) => day.trim())
-    .filter(Boolean);
+  form.time_weekdays = texts(str(m.time_weekdays).split(","));
   form.time_utc = m.time_utc === true;
   return form;
 }

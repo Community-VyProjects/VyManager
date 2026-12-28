@@ -7,7 +7,7 @@ import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { quoteIn } from "../validators/config-value";
 import { isIPAddress } from "../validators/ip-address";
 import type { NumberRange } from "../validators/number-range";
-import { flag, leaf, text } from "../save-ops";
+import { flag, leaf, multi, text, textList } from "../save-ops";
 
 /** A stored MaxMind license key loads as this mask; the save never sends it. */
 export const MASKED_SECRET = "***";
@@ -135,7 +135,7 @@ function normalize(draft: GlobalOptionsDraft): GlobalOptionsDraft {
     offload_target: text(draft.offload_target),
     bridged_ipv4: draft.bridged_ipv4,
     bridged_ipv6: draft.bridged_ipv6,
-    bridged_ethernet_types: [...new Set(draft.bridged_ethernet_types.map(text).filter(Boolean))],
+    bridged_ethernet_types: textList(draft.bridged_ethernet_types),
     geoip: {
       provider: text(draft.geoip.provider),
       maxmind_account_id: text(draft.geoip.maxmind_account_id),
@@ -277,12 +277,8 @@ function emitBridged(ops: Ops, before: GlobalOptionsDraft, after: GlobalOptionsD
     const b = before.bridged_ethernet_types;
     const a = after.bridged_ethernet_types;
     section(ops, b.length === 0, a.length === 0, "delete_apply_to_bridged_traffic_accept_invalid", () => {
-      for (const type of b) {
-        if (!a.includes(type)) ops.push({ op: "delete_apply_to_bridged_traffic_accept_invalid_ethernet_type", value: type });
-      }
-      for (const type of a) {
-        if (!b.includes(type)) ops.push({ op: "set_apply_to_bridged_traffic_accept_invalid_ethernet_type", value: type });
-      }
+      multi(ops, "set_apply_to_bridged_traffic_accept_invalid_ethernet_type",
+        "delete_apply_to_bridged_traffic_accept_invalid_ethernet_type", b, a);
     });
   });
 }

@@ -113,7 +113,6 @@ describe("VRF schema op order and list compare", () => {
     args: ["name-server"],
     label: "name-server",
     type: "list",
-    listClearAll: true,
     path: ["option", "name-server"],
   };
 
@@ -125,12 +124,22 @@ describe("VRF schema op order and list compare", () => {
     assert.deepEqual(buildSchemaOps([NAME_SERVER], ["BLUE"], initial([NAME_SERVER], {}), { [schemaFieldKey(NAME_SERVER)]: [] }), []);
   });
 
-  it("clears and re-adds a changed clear-all list, delete first", () => {
+  it("clears and re-adds a changed list, delete first", () => {
     const raw = { option: { "name-server": ["192.0.2.53"] } };
     assert.deepEqual(save([NAME_SERVER], raw, { [schemaFieldKey(NAME_SERVER)]: ["192.0.2.53", "192.0.2.54"] }, ["B", "N", "S"]), [
       { op: "delete_vrf_dhcp_subnet_option", value: "B,N,S,name-server" },
       { op: "set_vrf_dhcp_subnet_option", value: "B,N,S,name-server,192.0.2.53" },
       { op: "set_vrf_dhcp_subnet_option", value: "B,N,S,name-server,192.0.2.54" },
+    ]);
+  });
+
+  it("deletes a list only where the device holds one", () => {
+    const key = schemaFieldKey(NAME_SERVER);
+    assert.deepEqual(save([NAME_SERVER], {}, { [key]: ["192.0.2.53"] }, ["B", "N", "S"]), [
+      { op: "set_vrf_dhcp_subnet_option", value: "B,N,S,name-server,192.0.2.53" },
+    ]);
+    assert.deepEqual(save([NAME_SERVER], { option: { "name-server": ["192.0.2.53"] } }, { [key]: [] }, ["B", "N", "S"]), [
+      { op: "delete_vrf_dhcp_subnet_option", value: "B,N,S,name-server" },
     ]);
   });
 });
@@ -175,7 +184,9 @@ describe("VRF schema fields", () => {
 });
 
 describe("VRF schema list add boxes", () => {
-  const SERVERS: FieldSpec = { op: "vrf_dhcp_subnet_name_server", label: "Name servers", type: "list", path: ["option", "name-server"] };
+  const SERVERS: FieldSpec = {
+    op: "vrf_dhcp_subnet_option", args: ["name-server"], label: "name-server", type: "list", path: ["option", "name-server"],
+  };
   const fields = [CLIENT_CLASS, SERVERS];
   const key = schemaFieldKey(SERVERS);
   const values = { [CLIENT_CLASS.op]: "A", [key]: ["192.0.2.1"] };
@@ -194,7 +205,9 @@ describe("VRF schema list add boxes", () => {
   it("emits the typed value with the list", () => {
     const before = { [CLIENT_CLASS.op]: "A", [key]: ["192.0.2.1"] };
     assert.deepEqual(buildSchemaOps(fields, SUBNET_ID, before, schemaValuesWithDrafts(fields, before, { [key]: "192.0.2.2" })), [
-      { op: "set_vrf_dhcp_subnet_name_server", value: "BLUE,LAN,10.0.0.0/24,192.0.2.2" },
+      { op: "delete_vrf_dhcp_subnet_option", value: "BLUE,LAN,10.0.0.0/24,name-server" },
+      { op: "set_vrf_dhcp_subnet_option", value: "BLUE,LAN,10.0.0.0/24,name-server,192.0.2.1" },
+      { op: "set_vrf_dhcp_subnet_option", value: "BLUE,LAN,10.0.0.0/24,name-server,192.0.2.2" },
     ]);
   });
 });

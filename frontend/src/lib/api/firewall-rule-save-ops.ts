@@ -26,6 +26,7 @@ import { isIPv6Address } from "../validators/ipv6-address";
 import { isMacAddress } from "../validators/mac-address";
 import { firstFreeNumber, type NumberRange } from "../validators/number-range";
 import { isPortMulti } from "../validators/port-multi";
+import { textList } from "../save-ops";
 
 type Caps = FirewallCapabilitiesResponse;
 type Op = FirewallBatchOperation;
@@ -160,7 +161,7 @@ export function normalizeRule(draft: RuleNodes, offered: readonly string[]): Rul
   const rule: RuleNodes = {};
   for (const [node, raw] of Object.entries(draft)) {
     if (!allowed.has(node)) continue;
-    const values = [...new Set(raw.map((value) => value.trim()).filter(Boolean))];
+    const values = textList(raw);
     if (raw.length > 0 && values.length === 0) continue;
     rule[node] = values;
   }

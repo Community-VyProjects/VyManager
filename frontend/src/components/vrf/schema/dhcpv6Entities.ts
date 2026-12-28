@@ -17,7 +17,6 @@ function optionFields(genericOp: string): FieldSpec[] {
     args: [opt],
     label: opt,
     type: MULTI_OPTS.has(opt) ? ("list" as const) : NUM_OPTS.has(opt) ? ("number" as const) : ("text" as const),
-    listClearAll: MULTI_OPTS.has(opt) ? true : undefined,
     path: ["option", opt],
   }));
 }

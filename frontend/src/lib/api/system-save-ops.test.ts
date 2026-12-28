@@ -15,7 +15,6 @@ import {
   conntrackTcpValues,
   conntrackTimeoutsOps,
   conntrackTimeoutsValues,
-  deletesFirst,
   faSflowServerRemovesSflow,
   flowAccountingOps,
   flowAccountingSetupOps,
@@ -85,6 +84,7 @@ import {
   type TacacsServer,
   type TaskSchedulerTask,
 } from "./system-settings";
+import { deletesFirst } from "../save-ops";
 
 // Every op of the contract sections this screen owns (Options / kernel, Console, Sysctl, Watchdog,
 // Wireless, FRR, IP / IPv6, LCD, Logs, Proxy, Update check, Acceleration, Config management).

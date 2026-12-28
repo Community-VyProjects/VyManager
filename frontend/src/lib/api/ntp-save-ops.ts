@@ -8,7 +8,7 @@ import {
   isIPAddressOrLinkLocal,
 } from "@/lib/validators/ip-address";
 import { withPendingValue } from "@/lib/multi-value-pending";
-import { flag, leaf, multi, text } from "@/lib/save-ops";
+import { flag, leaf, multi, text, texts } from "@/lib/save-ops";
 
 type Caps = Pick<NTPCapabilities, "features" | "ranges">;
 type Features = NTPCapabilities["features"];
@@ -87,15 +87,15 @@ export function ntpSettingsWithDrafts(draft: NTPSettingsDraft, drafts: NTPSettin
 /** The one normalizer the save check and the emit both read. */
 export function normalizeSettings(draft: NTPSettingsDraft): NTPSettingsDraft {
   return {
-    listenAddresses: draft.listenAddresses.map(text).filter(Boolean),
-    allowClients: draft.allowClients.map(text).filter(Boolean),
+    listenAddresses: texts(draft.listenAddresses),
+    allowClients: texts(draft.allowClients),
     interface: text(draft.interface),
     leapSecond: text(draft.leapSecond),
     vrf: text(draft.vrf),
     localStratum: text(draft.localStratum),
     ptp: draft.ptp,
     ptpPort: text(draft.ptpPort),
-    sourceAddresses: draft.sourceAddresses.map(text).filter(Boolean),
+    sourceAddresses: texts(draft.sourceAddresses),
     sourceInterface: text(draft.sourceInterface),
     timestampInterfaces: draft.timestampInterfaces
       .map((row) => ({ interface: text(row.interface), receiveFilter: text(row.receiveFilter) }))
@@ -232,12 +232,8 @@ export function ntpSettingsOps(original: NTPConfig, draft: NTPSettingsDraft, cap
         if (before === undefined) {
           ops.push({ op: "set_timestamp_interface", value: iface });
           if (filter) ops.push({ op: "set_timestamp_interface_receive_filter", value: `${iface},${filter}` });
-        } else if (filter !== before) {
-          ops.push(
-            filter
-              ? { op: "set_timestamp_interface_receive_filter", value: `${iface},${filter}` }
-              : { op: "delete_timestamp_interface_receive_filter", value: iface },
-          );
+        } else {
+          leaf(ops, "set_timestamp_interface_receive_filter", "delete_timestamp_interface_receive_filter", before, filter, iface);
         }
       }
     }

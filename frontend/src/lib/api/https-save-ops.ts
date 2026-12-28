@@ -1,7 +1,7 @@
 import type { BatchOperation, HTTPSApiKey, HTTPSCapabilities, HTTPSConfig } from "./https";
 import { withPendingValue } from "../multi-value-pending";
 import { saveIssue, type SaveIssue } from "../save-issue";
-import { canonicalPrefix, isIPAddressOrCidr, isIPAddressOrLinkLocal, keyed } from "../validators/ip-address";
+import { canonicalPrefix, isIPAddressOrCidr, isIPAddressOrLinkLocal } from "../validators/ip-address";
 import { firstRangeProblem, parseWhole, type NumberRange, type RangeProblem } from "../validators/number-range";
 import { flag, leaf, multi, text, textList } from "../save-ops";
 

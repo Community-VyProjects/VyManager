@@ -45,7 +45,7 @@ import { isFqdn, isIPAddressOrLinkLocal, isIPPrefix } from "../validators/ip-add
 import { isIPv4Address, ipv4ToNumber } from "../validators/ipv4-address";
 import { isIPv4WithLength } from "../validators/ipv4-prefix";
 import { withPendingValue } from "../multi-value-pending";
-import { flag, leaf, multi, op, text, textList } from "../save-ops";
+import { flag, leaf, multi, op, text, textList, texts } from "../save-ops";
 
 /** Placeholder the API returns instead of a stored secret. */
 export const MASKED_SECRET = "***";
@@ -616,7 +616,7 @@ export function parseWireGuardConfig(source: string): ParsedConfig {
     if (eq < 0) continue;
     const key = line.slice(0, eq).trim().toLowerCase();
     const value = line.slice(eq + 1).trim();
-    const values = () => value.split(",").map((v) => v.trim()).filter(Boolean);
+    const values = () => texts(value.split(","));
 
     if (section === "Interface") {
       if (key === "privatekey") result.interface.private_key = value;

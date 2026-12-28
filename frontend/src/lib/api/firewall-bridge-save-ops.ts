@@ -24,7 +24,7 @@ import type { NumberRange } from "../validators/number-range";
 import { isPortMulti } from "../validators/port-multi";
 import { PORT_PROTOCOLS, isPortProtocol } from "../validators/port-protocol";
 import { isRulesetName } from "../validators/tag-name";
-import { flag, leaf, multi, text } from "../save-ops";
+import { flag, invertibleText, leaf, multi, text, textList } from "../save-ops";
 
 // ============================================================================
 // Rule fields
@@ -382,21 +382,6 @@ export function fieldExcluded(excluded: readonly string[], field: BridgeRuleFiel
 // Draft <-> loaded rule
 // ============================================================================
 
-function cleanList(values: readonly string[] | null | undefined): string[] {
-  const out: string[] = [];
-  for (const raw of values ?? []) {
-    const item = leafValue(raw);
-    if (item && !out.includes(item)) out.push(item);
-  }
-  return out;
-}
-
-/** A trimmed leaf value; a bare `!` (negation of nothing) is empty. */
-function leafValue(value: string | null | undefined): string {
-  const out = text(value);
-  return out === "!" ? "" : out;
-}
-
 /** Draft of a loaded rule (every leaf, including ones the screen hides), or a blank one. */
 export function ruleDraftFrom(rule: BridgeRule | null | undefined): BridgeRuleDraft {
   const draft = {} as BridgeRuleDraft;
@@ -411,9 +396,9 @@ export function normalizeRuleDraft(draft: BridgeRuleDraft): BridgeRuleDraft {
   const out = {} as BridgeRuleDraft;
   for (const field of VALUE_FIELDS) {
     // A description is free text, so a bare `!` is a real value there.
-    out[field] = field === "description" ? text(draft[field]) : leafValue(draft[field]);
+    out[field] = field === "description" ? text(draft[field]) : invertibleText(draft[field]);
   }
-  for (const field of LIST_FIELDS) out[field] = cleanList(draft[field]);
+  for (const field of LIST_FIELDS) out[field] = textList(draft[field]?.map(invertibleText));
   for (const field of FLAG_FIELDS) out[field] = draft[field] === true;
   return out;
 }
@@ -743,13 +728,13 @@ export function bridgeRuleProblem(
     const values = isList ? rule[field as BridgeListField] : [rule[field as BridgeValueField]].filter(Boolean);
     // A value the device already holds never blocks another change.
     const stored = isList
-      ? cleanList(ctx.original?.[field as BridgeListField])
-      : [leafValue(ctx.original?.[field as BridgeValueField])];
+      ? textList(ctx.original?.[field as BridgeListField]?.map(invertibleText))
+      : [invertibleText(ctx.original?.[field as BridgeValueField])];
     for (const item of values) {
       if (!stored.includes(item) && !rangedValueValid(field, item)) return rangeProblem(field, item);
     }
   }
-  const changed = (field: BridgeValueField) => rule[field] !== "" && rule[field] !== leafValue(ctx.original?.[field]);
+  const changed = (field: BridgeValueField) => rule[field] !== "" && rule[field] !== invertibleText(ctx.original?.[field]);
   if (changed("limit_rate") && !isLimitRate(rule.limit_rate, LIMIT_RATE_COUNT, LIMIT_RATE_UNITS)) {
     return { key: "limitRateFormat", field: "limit_rate", values: { value: rule.limit_rate, ...LIMIT_RATE_COUNT } };
   }
@@ -763,7 +748,7 @@ export function bridgeRuleProblem(
     for (const { leaf, key, valid } of TEXT_FORMATS) {
       const field = `${side}_${leaf}` as const;
       const value = rule[field];
-      if (value && value !== leafValue(ctx.original?.[field]) && !valid(value)) return { key, field, values: { value } };
+      if (value && value !== invertibleText(ctx.original?.[field]) && !valid(value)) return { key, field, values: { value } };
     }
   }
 

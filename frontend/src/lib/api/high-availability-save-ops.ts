@@ -12,11 +12,6 @@ import { decimalInRange, inRange, wholeText, type NumberRange } from "../validat
 import { flag, leaf, multi, text, textList } from "../save-ops";
 
 type Op = BatchOperation;
-type Scalar = string | null | undefined;
-
-// ============================================================================
-// Normalizers. The save checks and the emits read values through these.
-// ============================================================================
 
 // ============================================================================
 // Numeric bounds from the lab validators (same on 1.4 and 1.5 unless noted)
@@ -395,9 +390,7 @@ function addressOps(
       if (iface) ops.push({ op: `set_vrrp_group_${kind}_interface`, value: `${address}|${iface}` });
       continue;
     }
-    if (was === iface) continue;
-    if (iface) ops.push({ op: `set_vrrp_group_${kind}_interface`, value: `${address}|${iface}` });
-    else ops.push({ op: `delete_vrrp_group_${kind}_interface`, value: address });
+    leaf(ops, `set_vrrp_group_${kind}_interface`, `delete_vrrp_group_${kind}_interface`, was, iface, address, "|");
   }
 }
 

@@ -4,10 +4,9 @@ import type {
   ConntrackSyncFeatures,
 } from "./conntrack-sync";
 import { inRange, wholeText, type NumberRange } from "../validators/number-range";
-import { flag, leaf, multi, text, textList, wholeLeaf } from "../save-ops";
+import { flag, leaf, multi, text, textList, wholeLeaf, type Scalar } from "../save-ops";
 
 type Op = BatchOperation;
-type Scalar = string | number | null | undefined;
 
 // ============================================================================
 // Draft (what the modal edits) and its loader

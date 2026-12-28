@@ -16,10 +16,9 @@ import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { canonicalPrefix } from "../validators/ip-address";
 import { ANY_WHOLE, inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { pimRange, rangeProblem } from "./pim-save-ops";
-import { byKey, flag, leaf, text, wholeLeaf } from "../save-ops";
+import { byKey, flag, leaf, multi, text, wholeLeaf, type Scalar } from "../save-ops";
 
 type Op = Ospfv3BatchOperation;
-type Scalar = string | number | null | undefined;
 
 // ============================================================================
 // Normalizers. The save checks and the emit read values through these.
@@ -237,14 +236,8 @@ export function ospfv3GracefulRestartOps(original: Ospfv3GracefulRestart, update
     if (hb?.enable) ops.push({ op: "delete_graceful_restart_helper_enable" });
   } else {
     if (!hb?.enable) ops.push({ op: "set_graceful_restart_helper_enable" });
-    const ridsBefore = new Set(hb?.enable ? (hb.router_ids || []).map(text) : []);
-    const ridsAfter = new Set((h.router_ids || []).map(text));
-    for (const rid of ridsBefore) {
-      if (!ridsAfter.has(rid)) ops.push({ op: "delete_graceful_restart_helper_enable_router_id", value: rid });
-    }
-    for (const rid of ridsAfter) {
-      if (!ridsBefore.has(rid)) ops.push({ op: "set_graceful_restart_helper_enable_router_id", value: rid });
-    }
+    multi(ops, "set_graceful_restart_helper_enable_router_id", "delete_graceful_restart_helper_enable_router_id",
+      hb?.enable ? hb.router_ids : [], h.router_ids);
   }
   flag(ops, "set_graceful_restart_helper_lsa_check_disable", "delete_graceful_restart_helper_lsa_check_disable",
     hb?.lsa_check_disable, h.lsa_check_disable);

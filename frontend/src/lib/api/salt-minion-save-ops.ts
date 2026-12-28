@@ -5,7 +5,7 @@ import type {
 } from "./salt-minion";
 import { canonicalAddress, isIPAddressOrFqdn } from "../validators/ip-address";
 import { inRange, type NumberRange } from "../validators/number-range";
-import { leaf, text } from "../save-ops";
+import { leaf, multi, text, texts } from "../save-ops";
 
 /** The interval bounds from capabilities, or null when they are missing. */
 export function saltMinionIntervalRange(
@@ -41,7 +41,7 @@ export function draftFromConfig(config: SaltMinionConfig): SaltMinionDraft {
 /** The one normalizer the save check and the emit both read. */
 export function normalizeDraft(draft: SaltMinionDraft): SaltMinionDraft {
   return {
-    masters: draft.masters.map(text).filter(Boolean),
+    masters: texts(draft.masters),
     id: text(draft.id),
     interval: text(draft.interval),
     hash: text(draft.hash),
@@ -88,18 +88,8 @@ export function saltMinionOps(original: SaltMinionConfig, draft: SaltMinionDraft
   const updated = normalizeDraft(draft);
   const ops: BatchOperation[] = [];
 
-  const stored = original.masters.map(text);
-  const wanted = [...new Set(updated.masters)];
-  if (wanted.length === 0 && stored.length > 0) {
-    ops.push({ op: "delete_all_masters" });
-  } else {
-    for (const master of stored) {
-      if (!wanted.includes(master)) ops.push({ op: "delete_master", value: master });
-    }
-    for (const master of wanted) {
-      if (!stored.includes(master)) ops.push({ op: "set_master", value: master });
-    }
-  }
+  multi(ops, "set_master", "delete_master",
+    original.masters, updated.masters, { clearOp: "delete_all_masters" });
 
   leaf(ops, "set_id", "delete_id", original.id, updated.id);
   leaf(

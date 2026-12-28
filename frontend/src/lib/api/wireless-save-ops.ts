@@ -43,7 +43,7 @@ import type {
   WirelessValueKey,
 } from "./wireless";
 import { isMacAddress } from "../validators/mac-address";
-import { textList } from "../save-ops";
+import { textList, texts } from "../save-ops";
 
 /** The lab tag regex of `interfaces wireless`. */
 const NAME_RE = /^wlan[0-9]+$/;
@@ -398,7 +398,7 @@ function normalize(form: WirelessForm, caps: Caps): WirelessForm {
       : EMPTY_WPA;
   const wep: WepForm =
     form.security_kind === "wep"
-      ? { keep_stored: form.wep.keep_stored, keys: form.wep.keys.map((k) => k.trim()).filter(Boolean) }
+      ? { keep_stored: form.wep.keep_stored, keys: texts(form.wep.keys) }
       : EMPTY_WEP;
   return {
     ...n,

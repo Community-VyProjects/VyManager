@@ -146,12 +146,7 @@ function sideOps(
     if (raw === undefined) continue; // never loaded or picked in the dialog: leave it as it is
     const was = text(before?.group?.[key]);
     const now = effectiveGroup(fields, key, raw);
-    if (now === was) continue;
-    ops.push(
-      now
-        ? { op: `set_${prefix}_group`, value: `${type}:${now}` }
-        : { op: `delete_${prefix}_group`, value: type },
-    );
+    leaf(ops, `set_${prefix}_group`, `delete_${prefix}_group`, was, now, type, ":");
   }
 }
 

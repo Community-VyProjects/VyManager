@@ -6,7 +6,7 @@ import type {
 } from "./broadcast-relay";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { inRange, parseWhole, wholeText, type NumberRange } from "../validators/number-range";
-import { leaf, text, textList } from "../save-ops";
+import { flag, leaf, text, textList } from "../save-ops";
 
 /** Lab `description` syntax is `.{0,255}` on both versions. */
 export const BROADCAST_RELAY_DESCRIPTION_MAX = 255;
@@ -150,13 +150,11 @@ export function broadcastRelayUpdateOps(
     ops.push({ op: "set_instance_interface", value: `${id},${iface}` });
   }
 
-  leaf(ops, "set_instance_address", "delete_instance_address", text(original.address) || null, updated.address ?? null, id);
+  leaf(ops, "set_instance_address", "delete_instance_address", original.address, updated.address, id);
   leaf(ops, "set_instance_description", "delete_instance_description",
-    text(original.description) || null, updated.description ?? null, id);
+    original.description, updated.description, id);
 
-  if (updated.disabled !== original.disabled) {
-    ops.push({ op: updated.disabled ? "set_instance_disable" : "delete_instance_disable", value: id });
-  }
+  flag(ops, "set_instance_disable", "delete_instance_disable", original.disabled, updated.disabled, id);
   return ops;
 }
 

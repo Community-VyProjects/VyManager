@@ -9,7 +9,7 @@ import { familyLabel } from "../rule-list";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { canonicalPrefix, isFamilyAddress, isFamilyPrefix, keyed } from "../validators/ip-address";
 import { wholeText } from "../validators/number-range";
-import { leaf } from "../save-ops";
+import { leaf, texts } from "../save-ops";
 
 type Caps = LocalRouteCapabilitiesResponse;
 type Op = LocalRouteBatchOperation;
@@ -94,12 +94,11 @@ export function withDrafts(form: LocalRouteRuleForm, drafts: LocalRouteRuleDraft
 // ============================================================================
 
 export function normalizeRuleForm(form: LocalRouteRuleForm): LocalRouteRuleForm {
-  const addresses = (values: string[]) => values.map((value) => value.trim()).filter(Boolean);
   return {
     rule_number: wholeText(form.rule_number),
-    source_addresses: addresses(form.source_addresses),
+    source_addresses: texts(form.source_addresses),
     source_port: wholeText(form.source_port),
-    destination_addresses: addresses(form.destination_addresses),
+    destination_addresses: texts(form.destination_addresses),
     destination_port: wholeText(form.destination_port),
     inbound_interface: form.inbound_interface.trim(),
     protocol: wholeText(form.protocol),

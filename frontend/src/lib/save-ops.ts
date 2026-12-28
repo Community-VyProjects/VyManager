@@ -25,6 +25,12 @@ export function text(value: Scalar): string {
   return value == null ? "" : String(value).trim();
 }
 
+/** The text of a leaf that takes a leading `!` (inversion): a bare `!` is nothing. */
+export function invertibleText(value: Scalar): string {
+  const trimmed = text(value);
+  return trimmed === "!" ? "" : trimmed;
+}
+
 /** `text` with a blank as null: an unset leaf. */
 export function textOrNull(value: Scalar): string | null {
   return text(value) || null;
@@ -116,29 +122,37 @@ export interface MultiOptions {
   clearOp?: string | null;
   /** The compare key of a value with more than one spelling. A delete names the value as stored. */
   key?: (value: string) => string;
-  /** Also delete a second stored spelling of a kept value (`022` beside `22`). */
-  onePerKey?: boolean;
   target?: Target;
   separator?: string;
 }
 
-/** A `multi:` leaf: each removed value is deleted, then each added one is set. */
+/**
+ * A `multi:` leaf: each removed value is deleted, then each added one is set. A value typed again in
+ * another spelling is no change; of two stored spellings of one value, the one taken off is deleted.
+ */
 export function multi(
   ops: SaveOp[], setOp: string, deleteOp: string, before: Iterable<Scalar> | null | undefined,
-  after: Iterable<Scalar> | null | undefined, { clearOp, key = sameText, onePerKey, target, separator }: MultiOptions = {},
+  after: Iterable<Scalar> | null | undefined, { clearOp, key = sameText, target, separator }: MultiOptions = {},
 ): void {
   const stored = textList(before);
-  const wanted = textList(after, key);
+  const wanted = textList(after);
   if (clearOp && stored.length > 0 && wanted.length === 0) {
     ops.push(op(clearOp, target, separator));
     return;
   }
   const wantedKeys = new Set(wanted.map(key));
-  const kept = new Set<string>();
+  const staying = new Set(stored.filter((value) => wanted.includes(value)).map(key));
   for (const value of stored) {
-    const k = key(value);
-    if (!wantedKeys.has(k) || (onePerKey && kept.has(k))) ops.push(op(deleteOp, under(target, value), separator));
-    else kept.add(k);
+    if (wanted.includes(value) || (wantedKeys.has(key(value)) && !staying.has(key(value)))) staying.add(key(value));
+    else ops.push(op(deleteOp, under(target, value), separator));
   }
-  for (const value of wanted) if (!kept.has(key(value))) ops.push(op(setOp, under(target, value), separator));
+  for (const value of textList(wanted, key)) {
+    if (!staying.has(key(value))) ops.push(op(setOp, under(target, value), separator));
+  }
+}
+
+/** The deletes, then the sets, each in their own order: a set after its parent's delete is not undone. */
+export function deletesFirst<T extends { op: string }>(ops: readonly T[]): T[] {
+  const isDelete = (operation: T) => operation.op.startsWith("delete_");
+  return [...ops.filter(isDelete), ...ops.filter((operation) => !isDelete(operation))];
 }

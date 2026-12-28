@@ -25,7 +25,7 @@ import { isIPv6Address } from "@/lib/validators/ipv6-address";
 import { canonicalAddress, canonicalPrefix, isFamilyAddress, isFamilyPrefix, isIPAddress } from "@/lib/validators/ip-address";
 import { isMacAddress } from "@/lib/validators/mac-address";
 import { utf8Length } from "@/lib/validators/utf8-length";
-import { flag, leaf, multi, op, text, type SaveOp } from "@/lib/save-ops";
+import { flag, leaf, multi, op, text, texts, type SaveOp } from "@/lib/save-ops";
 
 /** Lab `val_help` ranges under `protocols static` (1.4 and 1.5). */
 export const DISTANCE_RANGE = { min: 1, max: 255 } as const;
@@ -177,7 +177,7 @@ export function staticRouteFields(route: StaticRoute | null | undefined): Static
     reject: route?.reject ?? false,
     rejectDistance: text(route?.reject_distance),
     rejectTag: text(route?.reject_tag),
-    dhcpInterfaces: (route?.dhcp_interfaces ?? []).map(text).filter(Boolean),
+    dhcpInterfaces: texts(route?.dhcp_interfaces),
   };
 }
 
@@ -240,7 +240,7 @@ function normalizeRoute(route: StaticRouteFields): StaticRouteFields {
     reject: route.reject,
     rejectDistance: text(route.rejectDistance),
     rejectTag: text(route.rejectTag),
-    dhcpInterfaces: route.dhcpInterfaces.map(text).filter(Boolean),
+    dhcpInterfaces: texts(route.dhcpInterfaces),
   };
 }
 
@@ -759,17 +759,10 @@ function mrouteTargetOps(
   for (const [name, row] of newRows) {
     const was = oldRows.get(name);
     if (!was) ops.push({ op: `set_mroute_${kind}`, value: `${prefix},${name}` });
-    const distanceBefore = was?.distance ?? "";
-    if (distanceBefore !== row.distance) {
-      ops.push(row.distance
-        ? { op: `set_mroute_${kind}_distance`, value: `${prefix},${name},${row.distance}` }
-        : { op: `delete_mroute_${kind}_distance`, value: `${prefix},${name}` });
-    }
+    leaf(ops, `set_mroute_${kind}_distance`, `delete_mroute_${kind}_distance`, was?.distance, row.distance, [prefix, name]);
     const disableBefore = features.mroute ? (was?.disable ?? false) : false;
     const disableAfter = features.mroute ? row.disable : false;
-    if (disableBefore !== disableAfter) {
-      ops.push({ op: `${disableAfter ? "set" : "delete"}_mroute_${kind}_disable`, value: `${prefix},${name}` });
-    }
+    flag(ops, `set_mroute_${kind}_disable`, `delete_mroute_${kind}_disable`, disableBefore, disableAfter, [prefix, name]);
   }
 }
 
@@ -840,7 +833,7 @@ export function neighborProxyProblem(
     if (taken) return { key: "neighborProxyExists", name: address };
   }
   // VyOS verify refuses an entry without an interface.
-  if (updated.interfaces.map(text).filter(Boolean).length === 0) return { key: "interfaceRequired" };
+  if (texts(updated.interfaces).length === 0) return { key: "interfaceRequired" };
   return null;
 }
 

@@ -1,6 +1,7 @@
 import type { VrfBatchOperation } from "./vrf";
 import { withPendingValue } from "../multi-value-pending";
 import { ANY_WHOLE, inRange, wholeText } from "../validators/number-range";
+import { deletesFirst, flag, leaf, multi, op, text, texts } from "../save-ops";
 
 /** The parts of a schema field (components/vrf/schema FieldSpec) the save reads. */
 export interface SchemaField {
@@ -8,7 +9,6 @@ export interface SchemaField {
   type: "text" | "number" | "select" | "toggle" | "list";
   path: string[];
   args?: string[];
-  listClearAll?: boolean;
   signed?: boolean;
 }
 
@@ -66,34 +66,24 @@ export function schemaValuesWithDrafts(
 
 /** The one normaliser the change check and the emit read a value field through. */
 function schemaText(f: SchemaField, value: SchemaValue | undefined): string {
-  const text = String(value ?? "").trim();
-  if (f.type !== "number") return text;
-  if (!f.signed || !/^-\d+$/.test(text)) return wholeText(text);
-  const digits = wholeText(text.slice(1));
+  const typed = text(String(value ?? ""));
+  if (f.type !== "number") return typed;
+  if (!f.signed || !/^-\d+$/.test(typed)) return wholeText(typed);
+  const digits = wholeText(typed.slice(1));
   return digits === "0" ? digits : `-${digits}`;
 }
 
 /** First number field whose text is not a whole number, or null. */
 export function schemaNumberProblem<F extends SchemaField>(fields: F[], values: Record<string, SchemaValue>): F | null {
   const refused = (f: F) => {
-    const text = schemaText(f, values[schemaFieldKey(f)]);
-    return !inRange(f.signed ? text.replace(/^-(?=\d)/, "") : text, ANY_WHOLE);
+    const typed = schemaText(f, values[schemaFieldKey(f)]);
+    return !inRange(f.signed ? typed.replace(/^-(?=\d)/, "") : typed, ANY_WHOLE);
   };
   return fields.find((f) => f.type === "number" && refused(f)) ?? null;
 }
 
 function schemaList(value: SchemaValue | undefined): string[] {
-  return Array.isArray(value) ? value.map((v) => v.trim()).filter(Boolean) : [];
-}
-
-function unchanged(f: SchemaField, cur: SchemaValue | undefined, orig: SchemaValue | undefined): boolean {
-  if (f.type === "toggle") return Boolean(cur) === Boolean(orig);
-  if (f.type === "list") {
-    const a = schemaList(cur);
-    const b = schemaList(orig);
-    return a.length === b.length && a.every((v, i) => v === b[i]);
-  }
-  return schemaText(f, cur) === schemaText(f, orig);
+  return Array.isArray(value) ? texts(value) : [];
 }
 
 /**
@@ -105,9 +95,8 @@ export function schemaCreateOps(createOp: string | undefined, target: string[]):
 }
 
 /**
- * Batch ops for every field whose value differs from the loaded one. Deletes
- * come first: a clear-all list delete removes the whole leaf, and running it
- * after the re-adds would remove the values just set.
+ * Batch ops for every field whose value differs from the loaded one. Deletes come first: a list has
+ * one delete for the whole leaf, so a changed list is cleared and its values set again.
  */
 export function buildSchemaOps(
   fields: SchemaField[],
@@ -115,38 +104,23 @@ export function buildSchemaOps(
   initial: Record<string, SchemaValue>,
   values: Record<string, SchemaValue>,
 ): VrfBatchOperation[] {
-  const deletes: VrfBatchOperation[] = [];
-  const sets: VrfBatchOperation[] = [];
+  const ops: VrfBatchOperation[] = [];
   for (const f of fields) {
     const key = schemaFieldKey(f);
     const cur = values[key];
     const orig = initial[key];
-    if (unchanged(f, cur, orig)) continue;
-    const argv = [...prefix, ...(f.args ?? [])];
+    const target = [...prefix, ...(f.args ?? [])];
     if (f.type === "toggle") {
-      if (cur) sets.push({ op: `set_${f.op}`, value: argv.join(",") });
-      else deletes.push({ op: `delete_${f.op}`, value: argv.join(",") });
+      flag(ops, `set_${f.op}`, `delete_${f.op}`, Boolean(orig), Boolean(cur), target);
     } else if (f.type === "list") {
-      const list = schemaList(cur);
-      const origList = schemaList(orig);
-      if (f.listClearAll) {
-        // Delete clears the whole leaf → clear then re-add.
-        deletes.push({ op: `delete_${f.op}`, value: argv.join(",") });
-        for (const v of list) sets.push({ op: `set_${f.op}`, value: [...argv, v].join(",") });
-      } else {
-        // Per-value add/remove.
-        for (const v of origList) {
-          if (!list.includes(v)) deletes.push({ op: `delete_${f.op}`, value: [...argv, v].join(",") });
-        }
-        for (const v of list) {
-          if (!origList.includes(v)) sets.push({ op: `set_${f.op}`, value: [...argv, v].join(",") });
-        }
-      }
+      const stored = schemaList(orig);
+      const wanted = schemaList(cur);
+      if (stored.length === wanted.length && wanted.every((v, i) => v === stored[i])) continue;
+      if (stored.length > 0) ops.push(op(`delete_${f.op}`, target));
+      multi(ops, `set_${f.op}`, `delete_${f.op}`, [], wanted, { target });
     } else {
-      const str = schemaText(f, cur);
-      if (str) sets.push({ op: `set_${f.op}`, value: [...argv, str].join(",") });
-      else deletes.push({ op: `delete_${f.op}`, value: argv.join(",") });
+      leaf(ops, `set_${f.op}`, `delete_${f.op}`, schemaText(f, orig), schemaText(f, cur), target);
     }
   }
-  return [...deletes, ...sets];
+  return deletesFirst(ops);
 }

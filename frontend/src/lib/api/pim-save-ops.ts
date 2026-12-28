@@ -11,17 +11,13 @@ import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv4Multicast } from "../validators/multicast-address";
 import { ANY_WHOLE, inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { withPendingValue } from "../multi-value-pending";
-import { flag, leaf, text, textOrNull, wholeLeaf } from "../save-ops";
+import { flag, leaf, multi, text, textOrNull, texts, wholeLeaf, type Scalar } from "../save-ops";
 
 type Op = PimBatchOperation;
-type Scalar = string | number | null | undefined;
 
 // ============================================================================
 // Normalizers. The save checks and the emit read values through these.
 // ============================================================================
-
-/** What `leaf`, `wholeLeaf` and `flag` push; every feature's batch operation list takes it. */
-type LeafOp = { op: string; value?: string | null };
 
 // ============================================================================
 // Save checks. Bounds come from the builder RANGES served in capabilities.
@@ -333,7 +329,7 @@ function joinMap(joins: PimIgmpJoin[] | undefined): Map<string, Set<string>> {
   const map = new Map<string, Set<string>>();
   for (const join of joins ?? []) {
     const group = text(join.group);
-    if (group) map.set(group, new Set(join.source_addresses.map(text).filter(Boolean)));
+    if (group) map.set(group, new Set(texts(join.source_addresses)));
   }
   return map;
 }
@@ -361,12 +357,7 @@ function igmpOps(ops: Op[], name: string, before: PimIgmpDraft | null, after: Pi
   for (const [group, sources] of next) {
     const kept = old.get(group);
     if (!kept) ops.push({ op: "set_interface_igmp_join", value: `${name},${group}` });
-    for (const source of kept ?? []) {
-      if (!sources.has(source)) ops.push({ op: "delete_interface_igmp_join_source", value: `${name},${group},${source}` });
-    }
-    for (const source of sources) {
-      if (!kept?.has(source)) ops.push({ op: "set_interface_igmp_join_source", value: `${name},${group},${source}` });
-    }
+    multi(ops, "set_interface_igmp_join_source", "delete_interface_igmp_join_source", kept, sources, { target: [name, group] });
   }
 }
 
@@ -415,7 +406,7 @@ export function pimRpProblem(
   const address = text(updated.address);
   if (!isIPv4Address(address)) return { key: "rpAddressInvalid" };
   if (original === null && others.some((rp) => text(rp.address) === address)) return { key: "rpAddressExists" };
-  const groups = updated.groups.map(text).filter(Boolean);
+  const groups = texts(updated.groups);
   // An RP needs a group. An edit may not remove the last one: the user deletes the RP instead.
   if (groups.length === 0) return original === null ? { key: "groupRequired" } : { key: "groupLast" };
   const used = new Set(others.filter((rp) => text(rp.address) !== address).flatMap((rp) => rp.groups.map(text)));
@@ -448,16 +439,9 @@ export function pimRpDeleteOps(config: PimConfig | null | undefined, address: st
 export function pimRpOps(original: PimRpAddress | null, updated: PimRpAddress): Op[] {
   const ops: Op[] = [];
   const address = text(original?.address ?? updated.address);
-  if (original !== null && updated.groups.map(text).filter(Boolean).length === 0) return ops;
+  if (original !== null && texts(updated.groups).length === 0) return ops;
   if (original === null) ops.push({ op: "set_rp_address", value: address });
-  const before = new Set((original?.groups ?? []).map(text).filter(Boolean));
-  const after = new Set(updated.groups.map(text).filter(Boolean));
-  for (const group of before) {
-    if (!after.has(group)) ops.push({ op: "delete_rp_address_group", value: `${address},${group}` });
-  }
-  for (const group of after) {
-    if (!before.has(group)) ops.push({ op: "set_rp_address_group", value: `${address},${group}` });
-  }
+  multi(ops, "set_rp_address_group", "delete_rp_address_group", original?.groups, updated.groups, { target: address });
   return ops;
 }
 

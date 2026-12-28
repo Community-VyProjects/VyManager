@@ -234,13 +234,13 @@ function normalize(form: FailoverForm, caps: Caps): Norm {
   };
 }
 
-function byKey<T extends { key: string }>(rows: T[]): Map<string, T> {
+function firstByKey<T extends { key: string }>(rows: T[]): Map<string, T> {
   const map = new Map<string, T>();
   for (const row of rows) if (row.key && !map.has(row.key)) map.set(row.key, row);
   return map;
 }
 
-function byAddress(rows: NormTarget[]): Map<string, NormTarget> {
+function firstByAddress(rows: NormTarget[]): Map<string, NormTarget> {
   const map = new Map<string, NormTarget>();
   for (const row of rows) if (row.address && !map.has(row.address)) map.set(row.address, row);
   return map;
@@ -402,8 +402,8 @@ function gatewayOps(kind: Kind, before: NormGateway | null, after: NormGateway):
     leaf(ops, `set_${kind}_check_${name}`, `delete_${kind}_check_${name}`, b.check[name], after.check[name], owner);
   }
 
-  const oldTargets = byAddress(b.check.targets);
-  const newTargets = byAddress(after.check.targets);
+  const oldTargets = firstByAddress(b.check.targets);
+  const newTargets = firstByAddress(after.check.targets);
   for (const address of oldTargets.keys()) {
     if (!newTargets.has(address)) ops.push(op(`delete_${kind}_check_target`, [key, address]));
   }
@@ -423,8 +423,8 @@ function gatewayOps(kind: Kind, before: NormGateway | null, after: NormGateway):
 
 function gatewaysOps(kind: Kind, before: NormGateway[], after: NormGateway[]): FailoverBatchOperation[] {
   const ops: FailoverBatchOperation[] = [];
-  const oldMap = byKey(before);
-  const newMap = byKey(after);
+  const oldMap = firstByKey(before);
+  const newMap = firstByKey(after);
   for (const key of oldMap.keys()) {
     if (!newMap.has(key)) ops.push(op(`delete_${kind}`, key));
   }

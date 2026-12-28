@@ -11,7 +11,7 @@ import type {
   QoSTrafficMatchGroup,
 } from "./qos";
 import { inRange, wholeText, type NumberRange } from "../validators/number-range";
-import { op, text } from "../save-ops";
+import { deletesFirst, flag, leaf, multi, op, text, textList } from "../save-ops";
 
 // ============================================================================
 // Lab facts the capabilities do not carry
@@ -105,17 +105,8 @@ function normalizeValues(values: QoSLeafValues, table?: QoSLeafTable): QoSLeafVa
   return out;
 }
 
-function unique(values: readonly string[]): string[] {
-  const out: string[] = [];
-  for (const raw of values) {
-    const value = text(raw);
-    if (value && !out.includes(value)) out.push(value);
-  }
-  return out;
-}
-
 function normalizeMatchDraft(draft: QoSMatchDraft, table?: QoSLeafTable): QoSMatchDraft {
-  return { name: text(draft.name), values: normalizeValues(draft.values, table), flags: unique(draft.flags) };
+  return { name: text(draft.name), values: normalizeValues(draft.values, table), flags: textList(draft.flags) };
 }
 
 function blankMatch(match: QoSMatchDraft): boolean {
@@ -132,7 +123,7 @@ function normalizeClassDraft(draft: QoSClassDraft, table?: QoSLeafTable, matchTa
   return {
     id: wholeText(draft.id),
     values: normalizeValues(draft.values, table),
-    matchGroups: unique(draft.matchGroups),
+    matchGroups: textList(draft.matchGroups),
     matches: normalizeMatches(draft.matches, matchTable),
   };
 }
@@ -151,8 +142,8 @@ export function normalizePolicyDraft(draft: QoSPolicyDraft, caps?: QoSCapabiliti
     type: text(draft.type),
     name: text(draft.name),
     values: normalizeValues(draft.values, leaves?.policy[type]),
-    flags: unique(draft.flags),
-    flowIsolationModes: unique(draft.flowIsolationModes),
+    flags: textList(draft.flags),
+    flowIsolationModes: textList(draft.flowIsolationModes),
     flowIsolationNat: draft.flowIsolationNat,
     classes: draft.classes
       .map((cls) => normalizeClassDraft(cls, leaves?.class[type], leaves?.match))
@@ -171,7 +162,7 @@ function normalizeTmgDraft(draft: QoSTmgDraft, table?: QoSLeafTable): QoSTmgDraf
   return {
     name: text(draft.name),
     description: text(draft.description),
-    matchGroups: unique(draft.matchGroups),
+    matchGroups: textList(draft.matchGroups),
     matches: normalizeMatches(draft.matches, table),
   };
 }
@@ -341,11 +332,6 @@ export function qosNextId(range: NumberRange, used: readonly string[]): string {
 
 type Op = BatchOperation;
 
-/** Deletes run before sets in the one batch. */
-function deletesFirst(ops: Op[]): Op[] {
-  return [...ops.filter((op) => op.op.startsWith("delete_")), ...ops.filter((op) => !op.op.startsWith("delete_"))];
-}
-
 /** Every plain container above a leaf (`ip/tcp/ack` -> `ip`, `ip/tcp`), shallowest first. */
 function containersOf(names: readonly string[]): string[] {
   const found = new Set<string>();
@@ -437,11 +423,6 @@ function diffFlagTree(
   for (const flag of added) if (!added.some((other) => other.startsWith(`${flag}/`))) set(flag);
 }
 
-function diffNames(before: readonly string[], after: readonly string[], set: (n: string) => void, del: (n: string) => void) {
-  for (const name of before) if (!after.includes(name)) del(name);
-  for (const name of after) if (!before.includes(name)) set(name);
-}
-
 interface MatchEmit {
   add: (rule: string) => void;
   remove: (rule: string) => void;
@@ -490,12 +471,7 @@ function flowIsolationOps(
   const aNat = after.flowIsolationNat;
   if (single) {
     // 1.5: one value (a set replaces it); NAT is the sibling flag.
-    const b = bModes[0] ?? "";
-    const a = aModes[0] ?? "";
-    if (a !== b) {
-      if (a) ops.push(op("set_cake_flow_isolation", [name, a]));
-      else ops.push(op("delete_cake_flow_isolation", name));
-    }
+    leaf(ops, "set_cake_flow_isolation", "delete_cake_flow_isolation", bModes[0], aModes[0], name);
   } else {
     // 1.4: each mode and nat are valueless children of flow-isolation.
     const had = bModes.length > 0 || bNat;
@@ -503,11 +479,9 @@ function flowIsolationOps(
       ops.push(op("delete_cake_flow_isolation", name));
       return;
     }
-    for (const mode of bModes) if (!aModes.includes(mode)) ops.push(op("delete_cake_flow_isolation_mode", [name, mode]));
-    for (const mode of aModes) if (!bModes.includes(mode)) ops.push(op("set_cake_flow_isolation", [name, mode]));
+    multi(ops, "set_cake_flow_isolation", "delete_cake_flow_isolation_mode", bModes, aModes, { target: name });
   }
-  if (aNat && !bNat) ops.push(op("set_cake_flow_isolation_nat", name));
-  if (bNat && !aNat) ops.push(op("delete_cake_flow_isolation_nat", name));
+  flag(ops, "set_cake_flow_isolation_nat", "delete_cake_flow_isolation_nat", bNat, aNat, name);
 }
 
 function classOps(
@@ -532,12 +506,8 @@ function classOps(
   });
   if (cls === "default") return;
   if (caps.features.class_match_group) {
-    diffNames(
-      before?.matchGroups ?? [],
-      after.matchGroups,
-      (group) => ops.push(op("set_class_match_group", [type, name, cls, group])),
-      (group) => ops.push(op("delete_class_match_group", [type, name, cls, group])),
-    );
+    multi(ops, "set_class_match_group", "delete_class_match_group",
+      before?.matchGroups, after.matchGroups, { target: [type, name, cls] });
   }
   diffMatches(before?.matches ?? [], after.matches, caps.leaves.match, caps.leaves.match_flags, {
     add: (rule) => ops.push(op("set_class_match", [type, name, cls, rule])),
@@ -679,11 +649,7 @@ export function qosBindingSaveOps(original: QoSInterface | null, updated: QoSBin
     return ops;
   }
   for (const direction of QOS_DIRECTIONS) {
-    const b = before[direction];
-    const a = after[direction];
-    if (a === b) continue;
-    if (a) ops.push(op(`set_interface_${direction}`, [ifname, a]));
-    else ops.push(op(`delete_interface_${direction}`, ifname));
+    leaf(ops, `set_interface_${direction}`, `delete_interface_${direction}`, before[direction], after[direction], ifname);
   }
   return deletesFirst(ops);
 }
@@ -702,17 +668,8 @@ export function qosTmgSaveOps(original: QoSTrafficMatchGroup | null, updated: Qo
   const group = original?.name ?? after.name;
   const ops: Op[] = [];
   if (!before) ops.push(op("set_tmg", group));
-  const bDesc = before?.description ?? "";
-  if (after.description !== bDesc) {
-    if (after.description) ops.push(op("set_tmg_description", [group, after.description]));
-    else ops.push(op("delete_tmg_description", group));
-  }
-  diffNames(
-    before?.matchGroups ?? [],
-    after.matchGroups,
-    (ref) => ops.push(op("set_tmg_match_group", [group, ref])),
-    (ref) => ops.push(op("delete_tmg_match_group", [group, ref])),
-  );
+  leaf(ops, "set_tmg_description", "delete_tmg_description", before?.description, after.description, group);
+  multi(ops, "set_tmg_match_group", "delete_tmg_match_group", before?.matchGroups, after.matchGroups, { target: group });
   diffMatches(before?.matches ?? [], after.matches, caps.leaves.tmg_match, caps.leaves.tmg_match_flags, {
     add: (rule) => ops.push(op("set_tmg_match", [group, rule])),
     remove: (rule) => ops.push(op("delete_tmg_match", [group, rule])),

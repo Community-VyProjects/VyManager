@@ -1,5 +1,6 @@
 import { throwIfFailed } from "@/lib/api-error";
 import { apiClient } from "./client";
+import { flag } from "@/lib/save-ops";
 
 // ============================================================================
 // TypeScript Interfaces
@@ -110,11 +111,7 @@ class InputService {
 
     // Boolean: disable
     if (updated.disabled !== undefined) {
-      const wasDisabled = current.disable ?? false;
-      const willDisable = updated.disabled ?? false;
-      if (willDisable !== wasDisabled) {
-        operations.push({ op: willDisable ? "set_interface_disable" : "delete_interface_disable" });
-      }
+      flag(operations, "set_interface_disable", "delete_interface_disable", current.disable, updated.disabled);
     }
 
     if (operations.length === 0) return { success: true };

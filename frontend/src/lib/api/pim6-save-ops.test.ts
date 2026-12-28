@@ -626,7 +626,7 @@ describe("screens", () => {
     assert.doesNotMatch(read("Pim6Content.tsx"), /<TableHead>[A-Za-z]/);
     const ops = readFileSync(join(FRONTEND, "src/lib/api/pim6-save-ops.ts"), "utf8");
     assert.doesNotMatch(ops, /function (pim6Value|first|rangeProblem|pim6Range|pim6ProblemArgs)\b/);
-    assert.match(ops, /import \{ first, flag, pimText, pimValue, rangeProblem, wholeLeaf \} from "\.\/pim-save-ops";/);
+    assert.match(ops, /import \{ first, rangeProblem \} from "\.\/pim-save-ops";/);
     assert.match(ops, /for \(const key of READ_ONLY_MLD_LEAVES\)/);
   });
 

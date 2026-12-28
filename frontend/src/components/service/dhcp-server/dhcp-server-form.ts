@@ -22,6 +22,7 @@ import type { VyOSResponse } from "@/lib/types/api";
 import { ipv4ToNumber, isIPv4Address } from "@/lib/validators/ipv4-address";
 import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
 import { isFqdn } from "@/lib/validators/ip-address";
+import { texts } from "@/lib/save-ops";
 
 export interface ServerDraft {
   mode: "new" | "existing";
@@ -206,7 +207,7 @@ function serverError(
 }
 
 function filled(values: string[]): string[] {
-  return values.map((value) => value.trim()).filter(Boolean);
+  return texts(values);
 }
 
 export function validateServerShared(draft: ServerDraft, subnetCidr: string): ServerFormError | null {

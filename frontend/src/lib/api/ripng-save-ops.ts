@@ -9,16 +9,11 @@ import type {
   RipNgRedistribute,
 } from "./ripng";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
-import { canonicalPrefix, keyed } from "../validators/ip-address";
+import { canonicalPrefix } from "../validators/ip-address";
 import { inRange, type NumberRange } from "../validators/number-range";
-import { flag, leaf, text, textOrNull } from "../save-ops";
+import { flag, leaf, multi, text, textOrNull, type Scalar } from "../save-ops";
 
 type Op = RipNgBatchOperation;
-type Scalar = string | number | null | undefined;
-
-// ============================================================================
-// Normalizers. The save checks and the emit read values through these.
-// ============================================================================
 
 // ============================================================================
 // Save checks. Bounds come from the builder RANGES served in capabilities.
@@ -165,18 +160,8 @@ export function ripngListWithDraft(
  */
 export function ripngListOps(kind: RipNgListKind, original: string[], updated: string[]): Op[] {
   const ops: Op[] = [];
-  const index = (values: string[]) =>
-    kind === "passiveInterface"
-      ? new Map(values.map(text).filter(Boolean).map((value) => [value, value] as const))
-      : keyed(values.map(text));
-  const before = index(original);
-  const after = index(updated);
-  for (const [k, value] of before) {
-    if (!after.has(k)) ops.push({ op: `delete_${LIST_OP[kind]}`, value });
-  }
-  for (const [k, value] of after) {
-    if (!before.has(k)) ops.push({ op: `set_${LIST_OP[kind]}`, value });
-  }
+  multi(ops, `set_${LIST_OP[kind]}`, `delete_${LIST_OP[kind]}`, original, updated,
+    { key: kind === "passiveInterface" ? undefined : canonicalPrefix });
   return ops;
 }
 

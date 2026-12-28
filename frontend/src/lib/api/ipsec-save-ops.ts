@@ -35,7 +35,7 @@ import { ipv4ToNumber, isIPv4Address } from "../validators/ipv4-address";
 import { ipv6Groups } from "../validators/ipv6-address";
 import { utf8Length } from "../validators/utf8-length";
 import { PORT_RANGE } from "../validators/port-multi";
-import { flag, leaf, multi, requiredLeaf, text, textList } from "../save-ops";
+import { flag, leaf, multi, requiredLeaf, text, textList, type SaveOp } from "../save-ops";
 
 /** Request item of the global settings batch; each op names its leaf value in `item_name`. */
 export const SETTINGS_ITEM = "_settings";
@@ -755,35 +755,6 @@ export function s2sPeerProblem(
   return null;
 }
 
-/** A tunnel `multi:` list: values `<tunnel>|<prefix>`. */
-function tunnelMulti(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  number: string,
-  before: string[] | null | undefined,
-  after: string[],
-): void {
-  const inner: BatchOperation[] = [];
-  multi(inner, setOp, deleteOp, before, after);
-  for (const { op, value } of inner) ops.push({ op, value: `${number}|${value}` });
-}
-
-/** A tunnel single-value leaf: `<tunnel>|<value>` sets, `<tunnel>` deletes. */
-function tunnelLeaf(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  number: string,
-  before: string | null | undefined,
-  after: string,
-): void {
-  const b = text(before);
-  const a = text(after);
-  if (a === b) return;
-  ops.push(a ? { op: setOp, value: `${number}|${a}` } : { op: deleteOp, value: number });
-}
-
 /**
  * Ops for one peer; `current` null creates it. The item is the peer name. A mode switch drops the
  * other modes' stored leaves in the same batch; clearing the VTI bind drops the VTI leaves.
@@ -866,23 +837,21 @@ export function s2sPeerOps(current: SiteToSitePeer | null, draft: S2SPeerDraft):
     const number = text(row.number);
     const old = stored.get(number);
     const inner: BatchOperation[] = [];
-    tunnelLeaf(inner, "set_s2s_peer_tunnel_esp_group", "delete_s2s_peer_tunnel_esp_group", number, old?.esp_group,
-      row.esp_group);
-    tunnelMulti(inner, "set_s2s_peer_tunnel_local_prefix", "delete_s2s_peer_tunnel_local_prefix", number,
-      old?.local_prefix, row.local_prefixes);
-    tunnelMulti(inner, "set_s2s_peer_tunnel_remote_prefix", "delete_s2s_peer_tunnel_remote_prefix", number,
-      old?.remote_prefix, row.remote_prefixes);
-    tunnelLeaf(inner, "set_s2s_peer_tunnel_protocol", "delete_s2s_peer_tunnel_protocol", number, old?.protocol,
-      row.protocol);
-    if (row.disabled !== !!old?.disabled) {
-      inner.push({ op: row.disabled ? "set_s2s_peer_tunnel_disable" : "delete_s2s_peer_tunnel_disable", value: number });
-    }
-    tunnelLeaf(inner, "set_s2s_peer_tunnel_local_port", "delete_s2s_peer_tunnel_local_port", number, old?.local_port,
-      row.local_port);
-    tunnelLeaf(inner, "set_s2s_peer_tunnel_remote_port", "delete_s2s_peer_tunnel_remote_port", number,
-      old?.remote_port, row.remote_port);
-    tunnelLeaf(inner, "set_s2s_peer_tunnel_priority", "delete_s2s_peer_tunnel_priority", number, old?.priority,
-      row.priority);
+    leaf(inner, "set_s2s_peer_tunnel_esp_group", "delete_s2s_peer_tunnel_esp_group",
+      old?.esp_group, row.esp_group, number, "|");
+    multi(inner, "set_s2s_peer_tunnel_local_prefix", "delete_s2s_peer_tunnel_local_prefix",
+      old?.local_prefix, row.local_prefixes, { target: number, separator: "|" });
+    multi(inner, "set_s2s_peer_tunnel_remote_prefix", "delete_s2s_peer_tunnel_remote_prefix",
+      old?.remote_prefix, row.remote_prefixes, { target: number, separator: "|" });
+    leaf(inner, "set_s2s_peer_tunnel_protocol", "delete_s2s_peer_tunnel_protocol",
+      old?.protocol, row.protocol, number, "|");
+    flag(inner, "set_s2s_peer_tunnel_disable", "delete_s2s_peer_tunnel_disable", old?.disabled, row.disabled, number);
+    leaf(inner, "set_s2s_peer_tunnel_local_port", "delete_s2s_peer_tunnel_local_port",
+      old?.local_port, row.local_port, number, "|");
+    leaf(inner, "set_s2s_peer_tunnel_remote_port", "delete_s2s_peer_tunnel_remote_port",
+      old?.remote_port, row.remote_port, number, "|");
+    leaf(inner, "set_s2s_peer_tunnel_priority", "delete_s2s_peer_tunnel_priority",
+      old?.priority, row.priority, number, "|");
     ops.push(...objectOps({ op: "create_s2s_peer_tunnel", value: number }, old, inner));
   }
   return objectOps({ op: "create_s2s_peer" }, current, ops);
@@ -1184,12 +1153,8 @@ export function raConnectionOps(current: RAConnection | null, draft: RAConnectio
     if (!old) ops.push({ op: "create_ra_connection_auth_local_user", value: username });
     const password = secret(row.password);
     if (password) ops.push({ op: "set_ra_connection_auth_local_user_password", value: `${username}|${password}` });
-    if (row.disabled !== !!old?.disabled) {
-      ops.push({
-        op: row.disabled ? "set_ra_connection_auth_local_user_disable" : "delete_ra_connection_auth_local_user_disable",
-        value: username,
-      });
-    }
+    flag(ops, "set_ra_connection_auth_local_user_disable", "delete_ra_connection_auth_local_user_disable",
+      old?.disabled, row.disabled, username);
   }
   return ops;
 }
@@ -1590,64 +1555,38 @@ export function settingsProblem(
   return rangeIssue("retransmissionTimeoutRange", draft.retransmission_timeout, IPSEC_RANGES.retransmissionTimeout);
 }
 
-/** A global single-value leaf: the value rides in the op's `item_name` (the builder method's only parameter). */
-function itemLeaf(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  before: string | null | undefined,
-  after: string,
-): void {
-  const b = text(before);
-  const a = text(after);
-  if (a === b) return;
-  ops.push(a ? { op: setOp, item_name: a } : { op: deleteOp });
-}
-
-/** A global `multi:` leaf: each value rides in the op's `item_name`. */
-function itemMulti(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  before: string[] | null | undefined,
-  after: string[],
-): void {
-  const inner: BatchOperation[] = [];
-  multi(inner, setOp, deleteOp, before, after);
-  for (const { op, value } of inner) ops.push({ op, item_name: value ?? "" });
-}
-
 /** The settings batch; the request item is `SETTINGS_ITEM`. Retransmission is sent only where supported. */
 export function settingsOps(
   current: SettingsCurrent,
   draft: SettingsDraft,
   retransmissionSupported: boolean,
 ): BatchOperation[] {
-  const ops: BatchOperation[] = [];
+  const ops: SaveOp[] = [];
   const { options, log, dhcp, radius } = current;
   flag(ops, "set_options_disable_route_autoinstall", "delete_options_disable_route_autoinstall",
     !!options.disable_route_autoinstall, draft.disable_route_autoinstall);
   flag(ops, "set_options_flexvpn", "delete_options_flexvpn", !!options.flexvpn, draft.flexvpn);
   flag(ops, "set_options_virtual_ip", "delete_options_virtual_ip", !!options.virtual_ip, draft.virtual_ip);
   flag(ops, "set_disable_uniqreqids", "delete_disable_uniqreqids", current.disable_uniqreqids, draft.disable_uniqreqids);
-  itemMulti(ops, "set_interface", "delete_interface", current.interfaces, draft.interfaces);
-  itemLeaf(ops, "set_log_level", "delete_log_level", log.level, draft.log_level);
-  itemMulti(ops, "set_log_subsystem", "delete_log_subsystem", log.subsystems, draft.log_subsystems);
-  itemLeaf(ops, "set_options_interface", "delete_options_interface", options.interface, draft.options_interface);
-  itemLeaf(ops, "set_ra_dhcp_interface", "delete_ra_dhcp_interface", dhcp.interface, draft.dhcp_interface);
-  itemLeaf(ops, "set_ra_dhcp_server", "delete_ra_dhcp_server", dhcp.server, draft.dhcp_server);
-  itemLeaf(ops, "set_ra_radius_nas_identifier", "delete_ra_radius_nas_identifier", radius.nas_identifier,
+  multi(ops, "set_interface", "delete_interface", current.interfaces, draft.interfaces);
+  leaf(ops, "set_log_level", "delete_log_level", log.level, draft.log_level);
+  multi(ops, "set_log_subsystem", "delete_log_subsystem", log.subsystems, draft.log_subsystems);
+  leaf(ops, "set_options_interface", "delete_options_interface", options.interface, draft.options_interface);
+  leaf(ops, "set_ra_dhcp_interface", "delete_ra_dhcp_interface", dhcp.interface, draft.dhcp_interface);
+  leaf(ops, "set_ra_dhcp_server", "delete_ra_dhcp_server", dhcp.server, draft.dhcp_server);
+  leaf(ops, "set_ra_radius_nas_identifier", "delete_ra_radius_nas_identifier", radius.nas_identifier,
     draft.nas_identifier);
-  itemLeaf(ops, "set_ra_radius_timeout", "delete_ra_radius_timeout", radius.timeout, draft.radius_timeout);
+  leaf(ops, "set_ra_radius_timeout", "delete_ra_radius_timeout", radius.timeout, draft.radius_timeout);
   if (retransmissionSupported) {
-    itemLeaf(ops, "set_options_retransmission_attempts", "delete_options_retransmission_attempts",
+    leaf(ops, "set_options_retransmission_attempts", "delete_options_retransmission_attempts",
       options.retransmission_attempts, draft.retransmission_attempts);
-    itemLeaf(ops, "set_options_retransmission_base", "delete_options_retransmission_base",
+    leaf(ops, "set_options_retransmission_base", "delete_options_retransmission_base",
       options.retransmission_base, draft.retransmission_base);
-    itemLeaf(ops, "set_options_retransmission_timeout", "delete_options_retransmission_timeout",
+    leaf(ops, "set_options_retransmission_timeout", "delete_options_retransmission_timeout",
       options.retransmission_timeout, draft.retransmission_timeout);
   }
-  return ops;
+  // These builder methods take nothing but the value, and the router reads that from `item_name`.
+  return ops.map(({ op, value }) => (value == null ? { op } : { op, item_name: value }));
 }
 
 // ============================================================================

@@ -12,10 +12,9 @@ import { canonicalPrefix, keyed } from "../validators/ip-address";
 import { isIPv6Multicast } from "../validators/multicast-address";
 import { isPlainName } from "../validators/tag-name";
 import { withPendingValue } from "../multi-value-pending";
-import { flag, text, textOrNull, wholeLeaf } from "../save-ops";
+import { flag, leaf, multi, text, textOrNull, texts, wholeLeaf, type Scalar } from "../save-ops";
 
 type Op = Pim6BatchOperation;
-type Scalar = string | number | null | undefined;
 
 // ============================================================================
 // Save checks. Bounds come from the builder RANGES served in capabilities;
@@ -271,16 +270,8 @@ function mldOps(ops: Op[], name: string, before: Pim6MldDraft | null, after: Pim
     const kept = old.get(key);
     const group = kept?.group ?? join.group;
     if (!kept) ops.push({ op: "set_interface_mld_join", value: `${name},${group}` });
-    for (const [sourceKey, source] of kept?.sources ?? []) {
-      if (!join.sources.has(sourceKey)) {
-        ops.push({ op: "delete_interface_mld_join_source", value: `${name},${group},${source}` });
-      }
-    }
-    for (const [sourceKey, source] of join.sources) {
-      if (!kept?.sources.has(sourceKey)) {
-        ops.push({ op: "set_interface_mld_join_source", value: `${name},${group},${source}` });
-      }
-    }
+    multi(ops, "set_interface_mld_join_source", "delete_interface_mld_join_source",
+      kept?.sources.values(), join.sources.values(), { key: canonicalPrefix, target: [name, group] });
   }
 }
 
@@ -320,7 +311,7 @@ export function pim6RpProblem(
   if (original === null && others.some((rp) => canonicalPrefix(rp.address) === canonicalPrefix(address))) {
     return { key: "rpAddressExists" };
   }
-  const groups = updated.groups.map(text).filter(Boolean);
+  const groups = texts(updated.groups);
   const prefixList = textOrNull(updated.prefix_list6);
   // An edit may not remove the last group: the user deletes the RP instead.
   if (groups.length === 0) return original === null ? { key: "groupRequired" } : { key: "groupLast" };
@@ -356,23 +347,12 @@ export function pim6RpDeleteOps(config: Pim6Config | null | undefined, address: 
 export function pim6RpOps(original: Pim6RpAddress | null, updated: Pim6RpAddress): Op[] {
   const ops: Op[] = [];
   const address = text(original?.address ?? updated.address);
-  const after = keyed(updated.groups);
-  const prefixList = textOrNull(updated.prefix_list6);
-  if (original !== null && after.size === 0) return ops;
+  if (original !== null && texts(updated.groups).length === 0) return ops;
   if (original === null) ops.push({ op: "set_rp_address", value: address });
-  const before = keyed(original?.groups ?? []);
-  for (const [key, group] of before) {
-    if (!after.has(key)) ops.push({ op: "delete_rp_address_group", value: `${address},${group}` });
-  }
-  if (textOrNull(original?.prefix_list6) !== null && prefixList === null) {
-    ops.push({ op: "delete_rp_address_prefix_list6", value: address });
-  }
-  for (const [key, group] of after) {
-    if (!before.has(key)) ops.push({ op: "set_rp_address_group", value: `${address},${group}` });
-  }
-  if (prefixList !== null && prefixList !== textOrNull(original?.prefix_list6)) {
-    ops.push({ op: "set_rp_address_prefix_list6", value: `${address},${prefixList}` });
-  }
+  multi(ops, "set_rp_address_group", "delete_rp_address_group",
+    original?.groups, updated.groups, { key: canonicalPrefix, target: address });
+  leaf(ops, "set_rp_address_prefix_list6", "delete_rp_address_prefix_list6",
+    original?.prefix_list6, updated.prefix_list6, address);
   return ops;
 }
 

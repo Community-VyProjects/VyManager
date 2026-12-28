@@ -56,7 +56,7 @@ import { firstRangeProblem, inRange, wholeOrNull, wholeText, type NumberRange } 
 import { isIPv4Address } from "../validators/ipv4-address";
 import { canonicalPrefix, isFamilyPrefix, isIPAddress, isIPPrefix } from "../validators/ip-address";
 import { withPendingValue } from "../multi-value-pending";
-import { flag as flagOp, leaf as leafOp, multi, text, textList, wholeLeaf } from "../save-ops";
+import { deletesFirst, flag as flagOp, leaf as leafOp, multi, text, textList, wholeLeaf } from "../save-ops";
 
 /**
  * A save check result: a `bgp` message key and its values. `fieldKey` is the
@@ -167,7 +167,6 @@ function regroupPart<K extends string>(
 }
 
 /** Deletes before sets: a replaced tag (one local-as, one role) goes before its new value comes. */
-const deletesFirst = (ops: Ops): Ops => [...ops.filter((op) => op.op.startsWith("delete_")), ...ops.filter((op) => !op.op.startsWith("delete_"))];
 
 /** A keyword-or-number leaf (`auto` or an index) outside its keywords and range. */
 function keywordNumberOk(value: string, keywords: readonly string[], range: NumberRange): boolean {
@@ -633,25 +632,21 @@ export function bgpNeighborInterfaceOps(
 ): BgpBatchOperation[] {
   if (!updated) return original ? [{ op: "delete_neighbor_interface", value: address }] : [];
   const was: BgpNeighborInterface = original ?? NO_INTERFACE;
-  const deletes: BgpBatchOperation[] = [];
-  const sets: BgpBatchOperation[] = [];
-  const leaf = (before: string | null | undefined, after: string | null | undefined, name: string) => {
-    if ((before ?? "") === (after ?? "")) return;
-    if (after) sets.push({ op: `set_neighbor_interface_${name}`, value: `${address},${after}` });
-    else deletes.push({ op: `delete_neighbor_interface_${name}`, value: address });
-  };
+  const ops: BgpBatchOperation[] = [];
+  const leaf = (before: string | null | undefined, after: string | null | undefined, name: string) =>
+    leafOp(ops, `set_neighbor_interface_${name}`, `delete_neighbor_interface_${name}`, before, after, address);
   // The remote-as compares as `wholeText` on both sides: a stored `065000` against `65000` is no change.
   leaf(wholeText(was.remote_as), wholeText(updated.remote_as), "remote_as");
   leaf(was.peer_group, updated.peer_group, "peer_group");
   if (was.v6only && !updated.v6only) {
-    deletes.push({ op: "delete_neighbor_interface_v6only", value: address });
+    ops.push({ op: "delete_neighbor_interface_v6only", value: address });
   } else {
     leaf(wholeText(was.v6only_remote_as), wholeText(updated.v6only_remote_as), "v6only_remote_as");
     leaf(was.v6only_peer_group, updated.v6only_peer_group, "v6only_peer_group");
   }
   // Only an address neighbor takes it; clearing it removes the node (the null `updated` above).
   leaf(was.source_interface, updated.source_interface, "source_interface");
-  return [...deletes, ...sets];
+  return deletesFirst(ops);
 }
 
 // ============================================================================
@@ -736,7 +731,7 @@ export function bgpPeerAfOps(
   const v = `${owner},${afi}`;
   const op = (verb: "set" | "delete", leaf: string) => `${verb}_${kind}_af_${leaf}`;
   const flag = (before: boolean, after: boolean, leaf: string) => {
-    if (Boolean(before) !== Boolean(after)) ops.push({ op: op(after ? "set" : "delete", leaf), value: v });
+    flagOp(ops, op("set", leaf), op("delete", leaf), before, after, v);
   };
   const value = (
     before: string | number | null,
@@ -745,10 +740,7 @@ export function bgpPeerAfOps(
     deleteLeaf = setLeaf,
     spell: (raw: string | number | null) => string = text,
   ) => {
-    const was = spell(before);
-    const now = spell(after);
-    if (was === now) return;
-    ops.push(now ? { op: op("set", setLeaf), value: `${v},${now}` } : { op: op("delete", deleteLeaf), value: v });
+    leafOp(ops, op("set", setLeaf), op("delete", deleteLeaf), spell(before), spell(after), v);
   };
   // A group of leaves under one node: the last one out deletes the node (`parent`), or the
   // node above it (`top`) where the group is all that node holds.

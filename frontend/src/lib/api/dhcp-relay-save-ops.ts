@@ -8,14 +8,10 @@ import type {
 import { isIPv4Address } from "../validators/ipv4-address";
 import { inRange, parseWhole, type NumberRange } from "../validators/number-range";
 import { withPendingValue } from "../multi-value-pending";
-import { leaf, multi, text } from "../save-ops";
+import { leaf, multi, text, texts } from "../save-ops";
 
 /** The lab rejects `interface lo` ("does not support the loopback interface"). */
 export const DHCP_RELAY_LOOPBACK = "lo";
-
-function cleanList(values: readonly string[]): string[] {
-  return values.map(text).filter(Boolean);
-}
 
 // ---------------------------------------------------------------------------
 // Draft (the modal's raw field values) and the one normalizer
@@ -55,10 +51,10 @@ export function dhcpRelayDraft(config: DHCPRelayConfig): DHCPRelayDraft {
 export function normalizeDhcpRelayDraft(draft: DHCPRelayDraft): DHCPRelaySettings {
   return {
     disabled: draft.disabled,
-    servers: cleanList(draft.servers),
-    interfaces: cleanList(draft.interfaces),
-    listen_interfaces: cleanList(draft.listenInterfaces),
-    upstream_interfaces: cleanList(draft.upstreamInterfaces),
+    servers: texts(draft.servers),
+    interfaces: texts(draft.interfaces),
+    listen_interfaces: texts(draft.listenInterfaces),
+    upstream_interfaces: texts(draft.upstreamInterfaces),
     relay_options: {
       hop_count: parseWhole(draft.hopCount),
       max_size: parseWhole(draft.maxSize),

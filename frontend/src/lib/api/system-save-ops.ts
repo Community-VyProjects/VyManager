@@ -103,11 +103,6 @@ function pushUserPassword(ops: BatchOp[], values: LoginUserValues): void {
   });
 }
 
-/** Deletes before sets, so a switch between exclusive leaves (interval / crontab-spec, tcp / udp) commits. */
-export function deletesFirst(ops: BatchOp[]): BatchOp[] {
-  return [...ops.filter((o) => o.op.startsWith("delete_")), ...ops.filter((o) => !o.op.startsWith("delete_"))];
-}
-
 /**
  * Ops of a general card edit. Performance: one profile where `performanceMulti` is false (a set replaces
  * it, clearing deletes the leaf); several where it is true (a set adds one, a removed profile is deleted

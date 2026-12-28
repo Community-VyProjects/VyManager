@@ -14,7 +14,7 @@ import { canonicalPrefix, isFamilyAddress } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv6Address } from "../validators/ipv6-address";
 import { withPendingValue } from "../multi-value-pending";
-import { flag, leaf, text, textList, textOrNull } from "../save-ops";
+import { flag, leaf, multi, text, textList, textOrNull } from "../save-ops";
 
 /** What GET /config returns for a stored neighbor password. Never sent back. */
 export const MASKED_SECRET = "***";
@@ -698,14 +698,7 @@ export function mplsLdpTargetedSaveOps(original: MplsLdpConfig, updated: MplsLdp
         const prefix = `ldp_targeted_neighbor_${family}`;
         section(ops, `delete_${prefix}`, targetedFilled(b), targetedFilled(a), () => {
           flag(ops, `set_${prefix}_enable`, `delete_${prefix}_enable`, b.enable, a.enable);
-          const kept = new Set(a.addresses.map(canonicalPrefix));
-          const had = new Set(b.addresses.map(canonicalPrefix));
-          for (const address of b.addresses) {
-            if (!kept.has(canonicalPrefix(address))) ops.push({ op: `delete_${prefix}_address`, value: address });
-          }
-          for (const address of a.addresses) {
-            if (!had.has(canonicalPrefix(address))) ops.push({ op: `set_${prefix}_address`, value: address });
-          }
+          multi(ops, `set_${prefix}_address`, `delete_${prefix}_address`, b.addresses, a.addresses, { key: canonicalPrefix });
           leaf(ops, `set_${prefix}_hello_holdtime`, `delete_${prefix}_hello_holdtime`, b.hello_holdtime, a.hello_holdtime);
           leaf(ops, `set_${prefix}_hello_interval`, `delete_${prefix}_hello_interval`, b.hello_interval, a.hello_interval);
         });

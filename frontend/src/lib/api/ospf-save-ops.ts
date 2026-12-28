@@ -21,13 +21,12 @@ import type {
   OspfTimersThrottleSpf,
   OspfVirtualLink,
 } from "./ospf";
-import { byKey, flag, leaf, multi, text, wholeLeaf } from "../save-ops";
+import { byKey, flag, leaf, multi, text, wholeLeaf, type Scalar } from "../save-ops";
 
 /** Secrets load from GET /config as this mask. ospfAuthOps never sends it back. */
 export const MASKED_SECRET = "***";
 
 type Op = OspfBatchOperation;
-type Scalar = string | number | null | undefined;
 
 // ============================================================================
 // Normalizers. The save checks and the emit read values through these.
@@ -431,10 +430,7 @@ export function ospfAreaOps(original: OspfArea | null, updated: OspfArea, opts: 
       kept?.area_type_translate, updated.area_type_translate, id);
   }
 
-  const netsBefore = new Set((original?.networks || []).map(text));
-  const netsAfter = new Set(updated.networks.map(text));
-  for (const net of netsBefore) if (!netsAfter.has(net)) ops.push({ op: "delete_area_network", value: `${id},${net}` });
-  for (const net of netsAfter) if (!netsBefore.has(net)) ops.push({ op: "set_area_network", value: `${id},${net}` });
+  multi(ops, "set_area_network", "delete_area_network", original?.networks, updated.networks, { target: id });
 
   const rangesBefore = byKey(original?.ranges || [], (r) => r.prefix);
   const rangesAfter = byKey(updated.ranges, (r) => r.prefix);
@@ -621,14 +617,8 @@ export function ospfGracefulRestartOps(original: OspfGracefulRestart, updated: O
     if (hb?.enable) ops.push({ op: "delete_graceful_restart_helper_enable" });
   } else {
     if (!hb?.enable) ops.push({ op: "set_graceful_restart_helper_enable" });
-    const ridsBefore = new Set(hb?.enable ? (hb.router_ids || []).map(text) : []);
-    const ridsAfter = new Set((h.router_ids || []).map(text));
-    for (const rid of ridsBefore) {
-      if (!ridsAfter.has(rid)) ops.push({ op: "delete_graceful_restart_helper_enable_router_id", value: rid });
-    }
-    for (const rid of ridsAfter) {
-      if (!ridsBefore.has(rid)) ops.push({ op: "set_graceful_restart_helper_enable_router_id", value: rid });
-    }
+    multi(ops, "set_graceful_restart_helper_enable_router_id", "delete_graceful_restart_helper_enable_router_id",
+      hb?.enable ? hb.router_ids : [], h.router_ids);
   }
   flag(ops, "set_graceful_restart_helper_no_strict_lsa_checking", "delete_graceful_restart_helper_no_strict_lsa_checking",
     hb?.no_strict_lsa_checking, h.no_strict_lsa_checking);

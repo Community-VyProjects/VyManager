@@ -4,7 +4,6 @@ import { descriptionIssue, type DescriptionProblemKey } from "../validators/desc
 import { isRulesetName } from "../validators/tag-name";
 import { leaf, multi } from "../save-ops";
 
-
 /** Lab `description` syntax `.{0,255}`, in UTF-8 bytes. */
 const DESCRIPTION_MAX = 255;
 

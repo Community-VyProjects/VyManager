@@ -9,7 +9,7 @@ import type {
   RipRedistribute,
 } from "./rip";
 import { inRange, type NumberRange } from "../validators/number-range";
-import { flag, leaf, text, textOrNull } from "../save-ops";
+import { flag, leaf, text, textOrNull, type Scalar } from "../save-ops";
 
 /** Secrets load from GET /config as this mask. ripInterfaceOps never sends it back. */
 export const MASKED_SECRET = "***";
@@ -19,11 +19,6 @@ export const MD5_KEY_ID_RANGE: NumberRange = { min: 1, max: 255 };
 export const PASSWORD_MAX_LENGTH = 16;
 
 type Op = RipBatchOperation;
-type Scalar = string | number | null | undefined;
-
-// ============================================================================
-// Normalizers. The save checks and the emit read values through these.
-// ============================================================================
 
 // ============================================================================
 // Global settings and timers (one commit)

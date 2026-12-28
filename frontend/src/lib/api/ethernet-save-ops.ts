@@ -52,6 +52,7 @@ import { isMacAddress } from "../validators/mac-address";
 import { isDhcpOptionText, isDuid } from "../validators/dhcp-option";
 import { isHostName } from "../validators/host-name";
 import { utf8Length } from "../validators/utf8-length";
+import { text, textList } from "../save-ops";
 
 // ============================================================================
 // Leaf lists
@@ -499,18 +500,6 @@ export function newPdRow(rows: PdForm[], stored: PdForm[]): PdForm {
 // Normalizer (read by both the save check and the emit)
 // ============================================================================
 
-const text = (value: string | null | undefined): string => (value ?? "").trim();
-
-/** Trimmed, non-empty, de-duplicated list in input order. */
-export function normalizeList(values: string[]): string[] {
-  const out: string[] = [];
-  for (const value of values) {
-    const v = text(value);
-    if (v && !out.includes(v)) out.push(v);
-  }
-  return out;
-}
-
 function trimValues<T extends object>(obj: T): T {
   const out: Record<string, unknown> = { ...(obj as Record<string, unknown>) };
   for (const [k, v] of Object.entries(obj)) if (typeof v === "string") out[k] = v.trim();
@@ -533,11 +522,11 @@ export function normalizeSub<F extends SubForm>(f: F): F {
   const trimmed: F = trimValues(f);
   return {
     ...trimmed,
-    addresses: normalizeList(f.addresses),
-    dhcp_options: { ...trimValues(f.dhcp_options), reject: normalizeList(f.dhcp_options.reject) },
+    addresses: textList(f.addresses),
+    dhcp_options: { ...trimValues(f.dhcp_options), reject: textList(f.dhcp_options.reject) },
     dhcpv6_options: { ...trimValues(f.dhcpv6_options), pd: normalizePd(f.dhcpv6_options.pd) },
     ip: trimValues(f.ip),
-    ipv6: { ...trimValues(f.ipv6), address_eui64: normalizeList(f.ipv6.address_eui64) },
+    ipv6: { ...trimValues(f.ipv6), address_eui64: textList(f.ipv6.address_eui64) },
   };
 }
 
@@ -554,7 +543,7 @@ function normalizeEthernet(f: EthernetForm): EthernetForm {
 /** The `eapol` leaves as the check and the emit read them. */
 export function normalizeEapol(f: EapolForm): EapolForm {
   // The passphrase is sent as typed; only the mask check reads it as a whole.
-  return { ...f, certificate: text(f.certificate), ca_certificate: normalizeList(f.ca_certificate) };
+  return { ...f, certificate: text(f.certificate), ca_certificate: textList(f.ca_certificate) };
 }
 
 function normalizeVlan(f: VlanForm): VlanForm {

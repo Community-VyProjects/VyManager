@@ -210,7 +210,7 @@ export function sshOps(original: SSHConfig, updated: SSHConfig, features: SSHFea
   const ops: BatchOperation[] = [];
 
   // A stored port is compared as a number and deleted as stored (`022` is port 22, deleted as `022`).
-  multi(ops, "set_port", "delete_port", original.ports, after.ports, { clearOp: "delete_all_ports", key: wholeText, onePerKey: true });
+  multi(ops, "set_port", "delete_port", original.ports, after.ports, { clearOp: "delete_all_ports", key: wholeText });
   multi(ops, "set_listen_address", "delete_listen_address",
     before.listen_addresses, after.listen_addresses, { clearOp: "delete_all_listen_addresses" });
   multi(ops, "set_vrf", "delete_vrf", before.vrfs, after.vrfs, { clearOp: "delete_all_vrfs" });

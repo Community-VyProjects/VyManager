@@ -12,10 +12,9 @@ import type {
 import { inRange, wholeOrNull, type NumberRange } from "../validators/number-range";
 import { hasWhitespaceOrControl } from "../validators/config-value";
 import { isPlainName } from "../validators/tag-name";
-import { flag, leaf, text, textOrNull } from "../save-ops";
+import { flag, leaf, multi, text, textOrNull, texts, type Scalar } from "../save-ops";
 
 type Op = BabelBatchOperation;
-type Scalar = string | number | null | undefined;
 
 export type BabelAddressFamily = "ipv4" | "ipv6";
 
@@ -226,7 +225,7 @@ export function babelParametersOps(original: BabelParameters, updated: BabelPara
 const FAMILIES: readonly BabelAddressFamily[] = ["ipv4", "ipv6"];
 
 function protocolSet(values: string[]): Set<string> {
-  return new Set(values.map(text).filter(Boolean));
+  return new Set(texts(values));
 }
 
 export function babelRedistributeProblem(original: BabelRedistribute, updated: BabelRedistribute, caps: Caps): BabelProblem | null {
@@ -245,14 +244,7 @@ export function babelRedistributeProblem(original: BabelRedistribute, updated: B
 export function babelRedistributeOps(original: BabelRedistribute, updated: BabelRedistribute): Op[] {
   const ops: Op[] = [];
   for (const af of FAMILIES) {
-    const before = protocolSet(original[af]);
-    const after = protocolSet(updated[af]);
-    for (const proto of before) {
-      if (!after.has(proto)) ops.push({ op: `delete_redistribute_${af}`, value: proto });
-    }
-    for (const proto of after) {
-      if (!before.has(proto)) ops.push({ op: `set_redistribute_${af}`, value: proto });
-    }
+    multi(ops, `set_redistribute_${af}`, `delete_redistribute_${af}`, protocolSet(original[af]), protocolSet(updated[af]));
   }
   return ops;
 }

@@ -38,7 +38,7 @@ import type {
   PKIOpenVPNSharedSecret,
   PKIX509Defaults,
 } from "./pki";
-import { flag, multi, textList } from "../save-ops";
+import { flag, leaf, multi, textList } from "../save-ops";
 
 export const MASKED_SECRET = "***";
 
@@ -99,19 +99,6 @@ export function typed(text: string): StoredValue {
   return { text, remove: false };
 }
 
-function textLeaf(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  before: string | null | undefined,
-  after: string,
-): void {
-  const value = after.trim();
-  const stored = before ?? "";
-  if (value && value !== stored) ops.push({ op: setOp, value });
-  else if (!value && stored) ops.push({ op: deleteOp });
-}
-
 function storedLeaf(
   ops: BatchOperation[],
   setOp: string,
@@ -152,7 +139,7 @@ const EMPTY_CA: PKICA = {
 export function caUpdateOps(current: PKICA, form: CAForm): BatchOperation[] {
   const ops: BatchOperation[] = [];
   storedLeaf(ops, "set_ca_certificate", "delete_ca_certificate", current.certificate, form.certificate);
-  textLeaf(ops, "set_ca_description", "delete_ca_description", current.description, form.description);
+  leaf(ops, "set_ca_description", "delete_ca_description", current.description, form.description);
   storedLeaf(ops, "set_ca_private_key", "delete_ca_private_key", current.private_key, form.privateKey);
   flag(ops, "set_ca_private_password_protected", "delete_ca_private_password_protected",
     current.password_protected, form.passwordProtected);
@@ -201,7 +188,7 @@ const EMPTY_ACME: PKICertificateACME = { domain_names: [] };
 export function certificateUpdateOps(current: PKICertificate, form: CertificateForm): BatchOperation[] {
   const ops: BatchOperation[] = [];
   storedLeaf(ops, "set_certificate_cert", "delete_certificate_cert", current.certificate, form.certificate);
-  textLeaf(ops, "set_certificate_description", "delete_certificate_description", current.description, form.description);
+  leaf(ops, "set_certificate_description", "delete_certificate_description", current.description, form.description);
   storedLeaf(
     ops, "set_certificate_private_key", "delete_certificate_private_key", current.private_key, form.privateKey,
   );
@@ -218,16 +205,16 @@ export function certificateUpdateOps(current: PKICertificate, form: CertificateF
   const before = acme ?? EMPTY_ACME;
   multi(ops, "set_certificate_acme_domain_name", "delete_certificate_acme_domain_name",
     before.domain_names ?? [], form.domainNames, { clearOp: "delete_certificate_acme_domain_name_all" });
-  textLeaf(ops, "set_certificate_acme_email", "delete_certificate_acme_email", before.email, form.email);
-  textLeaf(
+  leaf(ops, "set_certificate_acme_email", "delete_certificate_acme_email", before.email, form.email);
+  leaf(
     ops, "set_certificate_acme_listen_address", "delete_certificate_acme_listen_address",
     before.listen_address, form.listenAddress,
   );
-  textLeaf(
+  leaf(
     ops, "set_certificate_acme_rsa_key_size", "delete_certificate_acme_rsa_key_size",
     before.rsa_key_size, form.rsaKeySize,
   );
-  textLeaf(ops, "set_certificate_acme_url", "delete_certificate_acme_url", before.url, form.url);
+  leaf(ops, "set_certificate_acme_url", "delete_certificate_acme_url", before.url, form.url);
   return ops;
 }
 
@@ -490,7 +477,7 @@ export function openSSHUpdateOps(current: PKIOpenSSH, form: OpenSSHForm): BatchO
   const ops: BatchOperation[] = [];
   storedLeaf(ops, "set_openssh_private_key", "delete_openssh_private_key", current.private_key, form.privateKey);
   storedLeaf(ops, "set_openssh_public_key", "delete_openssh_public_key", current.public_key, form.publicKey);
-  textLeaf(ops, "set_openssh_public_type", "delete_openssh_public_type", current.public_type, form.publicType);
+  leaf(ops, "set_openssh_public_type", "delete_openssh_public_type", current.public_type, form.publicType);
   flag(ops, "set_openssh_private_password_protected", "delete_openssh_private_password_protected",
     current.password_protected, form.passwordProtected);
   return ops;
@@ -534,7 +521,7 @@ export interface OpenVPNSecretForm {
 export function openVPNSecretUpdateOps(current: PKIOpenVPNSharedSecret, form: OpenVPNSecretForm): BatchOperation[] {
   const ops: BatchOperation[] = [];
   storedLeaf(ops, "set_openvpn_shared_secret_key", "delete_openvpn_shared_secret_key", current.key, form.key);
-  textLeaf(
+  leaf(
     ops, "set_openvpn_shared_secret_version", "delete_openvpn_shared_secret_version", current.version, form.version,
   );
   return ops;
@@ -585,12 +572,12 @@ export function x509DefaultsUpdateOps(current: PKIX509Defaults, form: X509Defaul
   const cleared = !form.country.trim() && !form.locality.trim() && !form.organization.trim() && !form.state.trim();
   if (cleared) return x509DefaultsPresent(current) ? x509DefaultsClearOps() : [];
   const ops: BatchOperation[] = [];
-  textLeaf(ops, "set_x509_default_country", "delete_x509_default_country", current.country, form.country);
-  textLeaf(ops, "set_x509_default_locality", "delete_x509_default_locality", current.locality, form.locality);
-  textLeaf(
+  leaf(ops, "set_x509_default_country", "delete_x509_default_country", current.country, form.country);
+  leaf(ops, "set_x509_default_locality", "delete_x509_default_locality", current.locality, form.locality);
+  leaf(
     ops, "set_x509_default_organization", "delete_x509_default_organization", current.organization, form.organization,
   );
-  textLeaf(ops, "set_x509_default_state", "delete_x509_default_state", current.state, form.state);
+  leaf(ops, "set_x509_default_state", "delete_x509_default_state", current.state, form.state);
   return ops;
 }
 

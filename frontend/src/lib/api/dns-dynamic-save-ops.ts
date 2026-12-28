@@ -12,7 +12,7 @@ import { isWebUrl } from "../validators/web-url";
 import { isHostName } from "../validators/host-name";
 import { isPlainName } from "../validators/tag-name";
 import { withPendingValue } from "../multi-value-pending";
-import { leaf, multi, text } from "../save-ops";
+import { leaf, multi, text, textList } from "../save-ops";
 
 /** What GET /config returns for a stored password. Never sent back. */
 export const MASKED_SECRET = "***";
@@ -138,7 +138,7 @@ export function normalizeEntryDraft(draft: DNSDynamicEntryDraft): DynamicNameEnt
     server: orNull(text(draft.server)),
     username: orNull(text(draft.username)),
     password,
-    hostnames: [...new Set(draft.hostnames.map(text).filter(Boolean))],
+    hostnames: textList(draft.hostnames),
     ip_version: orNull(text(draft.ipVersion)),
     address: {
       interface: web ? null : orNull(text(draft.addressInterface)),

@@ -3,7 +3,7 @@ import { inRange, type NumberRange } from "../validators/number-range";
 import { canonicalAddress, isIPAddress } from "../validators/ip-address";
 import { isIPv6Address } from "../validators/ipv6-address";
 import { isIPv6LinkLocal } from "../validators/ipv6-link-local";
-import { flag, leaf } from "../save-ops";
+import { flag, leaf, text } from "../save-ops";
 
 // ============================================================================
 // Lab bounds (protocols bfd is the same on VyOS 1.4 and 1.5)
@@ -71,37 +71,32 @@ export type BfdProblem =
   | { key: "multihopEchoMode" }
   | { key: "multihopSourceInterface" };
 
-/** A value as the check and the emit read it: trimmed, "" when unset. */
-export function bfdText(value: string | number | null | undefined): string {
-  return value === null || value === undefined ? "" : String(value).trim();
-}
-
 function timerFields(row: BfdPeer | BfdProfile | null | undefined): BfdTimerFields {
   return {
     echoMode: row?.echo_mode ?? false,
     passive: row?.passive ?? false,
     shutdown: row?.shutdown ?? false,
-    transmit: bfdText(row?.interval.transmit),
-    receive: bfdText(row?.interval.receive),
-    echoInterval: bfdText(row?.interval.echo_interval),
-    multiplier: bfdText(row?.interval.multiplier),
-    minimumTtl: bfdText(row?.minimum_ttl),
+    transmit: text(row?.interval.transmit),
+    receive: text(row?.interval.receive),
+    echoInterval: text(row?.interval.echo_interval),
+    multiplier: text(row?.interval.multiplier),
+    minimumTtl: text(row?.minimum_ttl),
   };
 }
 
 export function bfdProfileFields(profile: BfdProfile | null | undefined): BfdProfileFields {
-  return { ...timerFields(profile), name: bfdText(profile?.name) };
+  return { ...timerFields(profile), name: text(profile?.name) };
 }
 
 export function bfdPeerFields(peer: BfdPeer | null | undefined): BfdPeerFields {
   return {
     ...timerFields(peer),
-    address: bfdText(peer?.address),
+    address: text(peer?.address),
     multihop: peer?.multihop ?? false,
-    profile: bfdText(peer?.profile),
-    sourceAddress: bfdText(peer?.source.address),
-    sourceInterface: bfdText(peer?.source.interface),
-    vrf: bfdText(peer?.vrf),
+    profile: text(peer?.profile),
+    sourceAddress: text(peer?.source.address),
+    sourceInterface: text(peer?.source.interface),
+    vrf: text(peer?.vrf),
   };
 }
 
@@ -110,16 +105,16 @@ function normalizeTimers(fields: BfdTimerFields): BfdTimerFields {
     echoMode: fields.echoMode,
     passive: fields.passive,
     shutdown: fields.shutdown,
-    transmit: bfdText(fields.transmit),
-    receive: bfdText(fields.receive),
-    echoInterval: bfdText(fields.echoInterval),
-    multiplier: bfdText(fields.multiplier),
-    minimumTtl: bfdText(fields.minimumTtl),
+    transmit: text(fields.transmit),
+    receive: text(fields.receive),
+    echoInterval: text(fields.echoInterval),
+    multiplier: text(fields.multiplier),
+    minimumTtl: text(fields.minimumTtl),
   };
 }
 
 function normalizeProfile(fields: BfdProfileFields): BfdProfileFields {
-  return { ...normalizeTimers(fields), name: bfdText(fields.name) };
+  return { ...normalizeTimers(fields), name: text(fields.name) };
 }
 
 /**
@@ -127,19 +122,19 @@ function normalizeProfile(fields: BfdProfileFields): BfdProfileFields {
  * otherwise), so the peer form keeps it only while multihop is on.
  */
 export function bfdPeerMinimumTtl(fields: Pick<BfdPeerFields, "multihop" | "minimumTtl">): string {
-  return fields.multihop ? bfdText(fields.minimumTtl) : "";
+  return fields.multihop ? text(fields.minimumTtl) : "";
 }
 
 function normalizePeer(fields: BfdPeerFields): BfdPeerFields {
   return {
     ...normalizeTimers(fields),
     minimumTtl: bfdPeerMinimumTtl(fields),
-    address: bfdText(fields.address),
+    address: text(fields.address),
     multihop: fields.multihop,
-    profile: bfdText(fields.profile),
-    sourceAddress: bfdText(fields.sourceAddress),
-    sourceInterface: bfdText(fields.sourceInterface),
-    vrf: bfdText(fields.vrf),
+    profile: text(fields.profile),
+    sourceAddress: text(fields.sourceAddress),
+    sourceInterface: text(fields.sourceInterface),
+    vrf: text(fields.vrf),
   };
 }
 

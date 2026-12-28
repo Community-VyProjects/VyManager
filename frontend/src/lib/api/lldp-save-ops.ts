@@ -1,6 +1,6 @@
 import type { BatchOperation, LLDPCapabilities, LLDPConfig, LLDPInterface } from "./lldp";
 import { canonicalAddress, isIPAddress } from "../validators/ip-address";
-import { flag, leaf, text } from "../save-ops";
+import { flag, leaf, multi, text, texts } from "../save-ops";
 
 // ============================================================================
 // Global settings
@@ -25,7 +25,7 @@ export function settingsDraftFromConfig(config: LLDPConfig): LLDPSettingsDraft {
 /** The one normalizer the save check and the emit both read. */
 export function normalizeSettings(draft: LLDPSettingsDraft): LLDPSettingsDraft {
   return {
-    managementAddresses: draft.managementAddresses.map(text).filter(Boolean),
+    managementAddresses: texts(draft.managementAddresses),
     snmpEnabled: draft.snmpEnabled,
     legacyProtocols: { ...draft.legacyProtocols },
   };
@@ -62,18 +62,8 @@ export function lldpSettingsOps(original: LLDPConfig, draft: LLDPSettingsDraft):
   const updated = normalizeSettings(draft);
   const ops: BatchOperation[] = [];
 
-  const stored = original.management_addresses.map(text);
-  const wanted = [...new Set(updated.managementAddresses)];
-  if (wanted.length === 0 && stored.length > 0) {
-    ops.push({ op: "delete_all_management_addresses" });
-  } else {
-    for (const address of stored) {
-      if (!wanted.includes(address)) ops.push({ op: "delete_management_address", value: address });
-    }
-    for (const address of wanted) {
-      if (!stored.includes(address)) ops.push({ op: "set_management_address", value: address });
-    }
-  }
+  multi(ops, "set_management_address", "delete_management_address",
+    original.management_addresses, updated.managementAddresses, { clearOp: "delete_all_management_addresses" });
 
   flag(ops, "set_snmp", "delete_snmp", original.snmp_enabled, updated.snmpEnabled);
 

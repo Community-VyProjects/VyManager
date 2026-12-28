@@ -6,7 +6,7 @@ import type {
   ZonesCapabilities,
 } from "./types/firewall-zones";
 import { isRulesetName } from "../validators/tag-name";
-import { flag, leaf, multi, text } from "../save-ops";
+import { flag, leaf, multi, text, textList } from "../save-ops";
 
 /** The local zone /provision creates with the first zone when the device has none. */
 export const NEW_LOCAL_ZONE = "LOCAL";
@@ -92,15 +92,6 @@ export function intraZoneDraft(intra: ZoneIntraFiltering | null | undefined): In
 // Normalizer (one for the checks and the emits)
 // ============================================================================
 
-function names(values: string[]): string[] {
-  const out: string[] = [];
-  for (const raw of values) {
-    const value = raw.trim();
-    if (value && !out.includes(value)) out.push(value);
-  }
-  return out;
-}
-
 interface NormalizedZone {
   name: string;
   description: string;
@@ -118,8 +109,8 @@ function normalizeZoneDraft(draft: ZoneDraft): NormalizedZone {
     description: text(draft.description),
     defaultAction: text(draft.defaultAction),
     defaultLog: draft.defaultLog,
-    interfaces: names(draft.interfaces),
-    vrfs: names(draft.vrfs),
+    interfaces: textList(draft.interfaces),
+    vrfs: textList(draft.vrfs),
     defaultFirewallName: text(draft.defaultFirewallName),
     defaultFirewallIpv6Name: text(draft.defaultFirewallIpv6Name),
   };

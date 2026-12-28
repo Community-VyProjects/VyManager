@@ -21,7 +21,6 @@ import {
   mtuBelowVlanProblem,
   mtuNeedsIpv6OffProblem,
   normalizeEapol,
-  normalizeList,
   normalizeSub,
   problem as sharedProblem,
   subForm,
@@ -41,6 +40,7 @@ import { withPendingValue } from "../multi-value-pending";
 import type { EthernetOp } from "./types/ethernet";
 import type { BondingCapabilities, BondingFeature, BondingInterface } from "./bonding";
 import { isMacAddress, isMulticastMac } from "../validators/mac-address";
+import { text, textList } from "../save-ops";
 
 /** The lab tag regex of `interfaces bonding`. */
 const NAME_RE = /^bond[0-9]+$/;
@@ -161,11 +161,10 @@ export function withBondingDrafts(form: BondingForm, drafts: BondingDrafts): Bon
 function normalize(form: BondingForm, caps: Caps): BondingForm {
   const n = normalizeSub(form);
   const has = (feature: BondingFeature) => bondingSupports(caps, feature);
-  const text = (value: string) => value.trim();
   return {
     ...n,
-    members: normalizeList(form.members),
-    arp_monitor: { interval: text(form.arp_monitor.interval), targets: normalizeList(form.arp_monitor.targets) },
+    members: textList(form.members),
+    arp_monitor: { interval: text(form.arp_monitor.interval), targets: textList(form.arp_monitor.targets) },
     evpn: {
       es_df_pref: text(form.evpn.es_df_pref),
       es_id: text(form.evpn.es_id),
