@@ -18,8 +18,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { NumberField } from "@/components/ui/number-field";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Loader2, User } from "lucide-react";
-import { pppoeServerService, PPPoELocalUser } from "@/lib/api/pppoe-server";
-import { localUserProblem, PPPOE_RANGES, type PPPoELocalUserDraft } from "@/lib/api/pppoe-server-save-ops";
+import { pppoeServerService, PPPoECapabilities, PPPoELocalUser } from "@/lib/api/pppoe-server";
+import { localUserProblem, type PPPoELocalUserDraft } from "@/lib/api/pppoe-server-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { isSecretMaskProblem } from "@/lib/save-ops";
 
@@ -27,13 +27,14 @@ interface LocalUserModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
+  capabilities: PPPoECapabilities;
   existingUser: PPPoELocalUser | null;
   /** Configured usernames; Add rejects them. */
   configuredUsers: string[];
 }
 
 /** Mounted with a fresh key on every open, so the fields start from the user on screen. */
-export function LocalUserModal({ open, onOpenChange, onSuccess, existingUser, configuredUsers }: LocalUserModalProps) {
+export function LocalUserModal({ open, onOpenChange, onSuccess, capabilities, existingUser, configuredUsers }: LocalUserModalProps) {
   const t = useTranslations("pppoeServerSettings");
   const tc = useTranslations("common");
   const isEdit = !!existingUser;
@@ -56,7 +57,7 @@ export function LocalUserModal({ open, onOpenChange, onSuccess, existingUser, co
   };
 
   const handleSubmit = async () => {
-    const issue = localUserProblem(existingUser, draft, configuredUsers);
+    const issue = localUserProblem(existingUser, draft, capabilities.ranges, configuredUsers);
     if (issue) {
       setError(isSecretMaskProblem(issue.problem)
         ? tc(issue.problem, { field: tc("password") })
@@ -122,14 +123,14 @@ export function LocalUserModal({ open, onOpenChange, onSuccess, existingUser, co
               label={t("localUser.rateDownload")}
               value={draft.rate_download}
               onChange={(rate_download) => update({ rate_download })}
-              range={PPPOE_RANGES.rateLimit}
+              range={capabilities.ranges.rate_limit}
             />
             <NumberField
               id="pppoe-user-up"
               label={t("localUser.rateUpload")}
               value={draft.rate_upload}
               onChange={(rate_upload) => update({ rate_upload })}
-              range={PPPOE_RANGES.rateLimit}
+              range={capabilities.ranges.rate_limit}
             />
           </div>
           <div className="flex items-center gap-2">

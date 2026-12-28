@@ -18,8 +18,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { NumberField } from "@/components/ui/number-field";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Loader2, Server } from "lucide-react";
-import { l2tpService, L2TPRadiusServer } from "@/lib/api/l2tp";
-import { L2TP_RANGES, radiusServerProblem, type L2TPRadiusServerDraft } from "@/lib/api/l2tp-save-ops";
+import { l2tpService, L2TPCapabilities, L2TPRadiusServer } from "@/lib/api/l2tp";
+import { radiusServerProblem, type L2TPRadiusServerDraft } from "@/lib/api/l2tp-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { isSecretMaskProblem } from "@/lib/save-ops";
 
@@ -27,13 +27,14 @@ interface RadiusServerModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
+  capabilities: L2TPCapabilities;
   existingServer: L2TPRadiusServer | null;
   /** Configured server addresses; Add rejects them. */
   configuredServers: string[];
 }
 
 /** Mounted with a fresh key on every open, so the fields start from the server on screen. */
-export function RadiusServerModal({ open, onOpenChange, onSuccess, existingServer, configuredServers }: RadiusServerModalProps) {
+export function RadiusServerModal({ open, onOpenChange, onSuccess, capabilities, existingServer, configuredServers }: RadiusServerModalProps) {
   const t = useTranslations("l2tp");
   const tc = useTranslations("common");
   const isEdit = !!existingServer;
@@ -59,7 +60,7 @@ export function RadiusServerModal({ open, onOpenChange, onSuccess, existingServe
   };
 
   const handleSubmit = async () => {
-    const issue = radiusServerProblem(existingServer, draft, configuredServers);
+    const issue = radiusServerProblem(existingServer, draft, capabilities.ranges, configuredServers);
     if (issue) {
       const { problem, params } = issue;
       setError(isSecretMaskProblem(problem) ? tc(problem, { field: t("radiusServer.sharedKey") }) : t(`radiusServer.${problem}`, params));
@@ -115,7 +116,7 @@ export function RadiusServerModal({ open, onOpenChange, onSuccess, existingServe
               label={t("radiusServer.authPort")}
               value={draft.port}
               onChange={(port) => update({ port })}
-              range={L2TP_RANGES.port}
+              range={capabilities.ranges.port}
               placeholder={tc("defaultPlaceholder", { value: "1812" })}
             />
             <NumberField
@@ -123,7 +124,7 @@ export function RadiusServerModal({ open, onOpenChange, onSuccess, existingServe
               label={t("radiusServer.acctPort")}
               value={draft.acct_port}
               onChange={(acct_port) => update({ acct_port })}
-              range={L2TP_RANGES.port}
+              range={capabilities.ranges.port}
               placeholder={tc("defaultPlaceholder", { value: "1813" })}
             />
           </div>
@@ -133,14 +134,14 @@ export function RadiusServerModal({ open, onOpenChange, onSuccess, existingServe
               label={t("priority")}
               value={draft.priority}
               onChange={(priority) => update({ priority })}
-              range={L2TP_RANGES.radiusPriority}
+              range={capabilities.ranges.radius_priority}
             />
             <NumberField
               id="l2tp-srv-fail-time"
               label={t("radiusServer.failTime")}
               value={draft.fail_time}
               onChange={(fail_time) => update({ fail_time })}
-              range={L2TP_RANGES.radiusFailTime}
+              range={capabilities.ranges.radius_fail_time}
             />
           </div>
           <div className="space-y-2">

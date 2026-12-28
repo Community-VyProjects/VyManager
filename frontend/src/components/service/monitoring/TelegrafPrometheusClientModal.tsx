@@ -27,7 +27,6 @@ import { caughtMessage } from "@/lib/api-error";
 import { rangeIssue } from "@/lib/save-issue";
 import { parseWhole } from "@/lib/validators/number-range";
 import { withPendingValue } from "@/lib/multi-value-pending";
-import { PORT_RANGE } from "@/lib/validators/port-multi";
 import { secretMaskProblem, secretText } from "@/lib/save-ops";
 
 interface TelegrafPrometheusClientModalProps {
@@ -73,7 +72,7 @@ export function TelegrafPrometheusClientModal({
 
   const handleSubmit = async () => {
     const secret = secretText(password);
-    const bad = rangeIssue("rangeError", port, PORT_RANGE);
+    const bad = rangeIssue("rangeError", port, caps.ranges.telegraf_prometheus_client_port);
     if (bad) {
       setError(tc("rangeError", { field: tc("port"), ...bad.params }));
       return;
@@ -117,7 +116,7 @@ export function TelegrafPrometheusClientModal({
             label={tc("port")}
             value={port}
             onChange={setPort}
-            range={PORT_RANGE}
+            range={caps.ranges.telegraf_prometheus_client_port}
             placeholder={String(caps.features.telegraf.outputs.prometheus_client.default_port)}
           />
           <div className="space-y-2">

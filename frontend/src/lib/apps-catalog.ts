@@ -1,4 +1,6 @@
-import type { ContainerConfig, ContainerCapabilities } from "./api/container";
+import type { ContainerConfig, ContainerCapabilities, ContainerRangeKey } from "./api/container";
+import type { NumberRange } from "./validators/number-range";
+import { PORT_RANGE } from "./validators/port-multi";
 
 // ─── Contributor guide ────────────────────────────────────────────────────────
 //
@@ -21,7 +23,10 @@ import type { ContainerConfig, ContainerCapabilities } from "./api/container";
 //       default: "UTC", placeholder: "America/New_York",
 //       description: "e.g. America/New_York, Europe/London, UTC" },
 //     { name: "password", label: "Admin Password", type: "text", required: true },
-//     { name: "port",     label: "Web Port",        type: "number", default: 8080 },
+//     { name: "port",     label: "Web Port",        type: "number", default: 8080,
+//       range: PORT_RANGE }, // every number field needs its bounds...
+//     { name: "memory",   label: "Memory (MB)",     type: "number", default: 512,
+//       rangeKey: "memory" }, // ...or the served container leaf it fills
 //     { name: "mode",     label: "Mode",            type: "select",
 //       default: "bridge", options: ["bridge", "host", "none"] },
 //     { name: "debug",    label: "Enable Debug",    type: "checkbox", default: false },
@@ -135,16 +140,23 @@ import type { ContainerConfig, ContainerCapabilities } from "./api/container";
 // }
 // ─────────────────────────────────────────────────────────────────────────────
 
-export interface AppField {
+interface AppFieldBase {
   name: string;
   label: string;
-  type: "text" | "number" | "select" | "checkbox" | "interface";
   default?: string | number | boolean;
   placeholder?: string;
   description?: string;
   options?: string[];
   required?: boolean;
 }
+
+/** A number field has the values the app takes, or names the container leaf it fills: the device serves those bounds. */
+export type AppNumberField = AppFieldBase & { type: "number" } & (
+  | { range: NumberRange; rangeKey?: undefined }
+  | { rangeKey: ContainerRangeKey; range?: undefined }
+);
+
+export type AppField = AppNumberField | (AppFieldBase & { type: "text" | "select" | "checkbox" | "interface" });
 
 export interface AppInstallConfig {
   fields?: AppField[];
@@ -244,6 +256,9 @@ export interface WizardProps {
   app: AppDef;
 }
 
+/** Netfilter queue numbers are 16 bits. */
+const NFQUEUE_RANGE: NumberRange = { min: 0, max: 65535 };
+
 export const APP_CATALOG: AppDef[] = [
   {
     id: "adguard-home",
@@ -262,6 +277,7 @@ export const APP_CATALOG: AppDef[] = [
           name: "memory",
           label: "Memory (MB)",
           type: "number",
+          rangeKey: "memory",
           default: 2048,
           placeholder: "2048",
         },
@@ -304,6 +320,7 @@ export const APP_CATALOG: AppDef[] = [
           name: "memory",
           label: "Memory (MB)",
           type: "number",
+          rangeKey: "memory",
           default: 128,
           placeholder: "128",
           description:
@@ -323,6 +340,7 @@ export const APP_CATALOG: AppDef[] = [
           name: "listenPort",
           label: "Local Listen Port",
           type: "number",
+          range: PORT_RANGE,
           default: 5300,
           placeholder: "5300",
           description:
@@ -416,6 +434,7 @@ export const APP_CATALOG: AppDef[] = [
           name: "memory",
           label: "Memory (MB)",
           type: "number",
+          rangeKey: "memory",
           default: 512,
           placeholder: "512",
           description: "Memory limit. Increase for high-traffic environments.",
@@ -424,6 +443,7 @@ export const APP_CATALOG: AppDef[] = [
           name: "nfqueue",
           label: "NF_QUEUE",
           type: "number",
+          range: NFQUEUE_RANGE,
           default: 25,
           placeholder: "2055",
           description: "Set the NF queue to use in your firewall rules",
@@ -474,6 +494,7 @@ export const APP_CATALOG: AppDef[] = [
           name: "memory",
           label: "Memory (MB)",
           type: "number",
+          rangeKey: "memory",
           default: 1024,
           placeholder: "1024",
           description:
@@ -491,6 +512,7 @@ export const APP_CATALOG: AppDef[] = [
           name: "webPort",
           label: "Web Interface Port",
           type: "number",
+          range: PORT_RANGE,
           default: 3000,
           placeholder: "3000",
           description: "Port for the ntopng web UI.",
@@ -561,6 +583,7 @@ export const APP_CATALOG: AppDef[] = [
           name: "memory",
           label: "Memory (MB)",
           type: "number",
+          rangeKey: "memory",
           default: 512,
           placeholder: "512",
         },
@@ -568,6 +591,7 @@ export const APP_CATALOG: AppDef[] = [
           name: "webPort",
           label: "Web Interface Port",
           type: "number",
+          range: PORT_RANGE,
           default: 80,
           placeholder: "80",
           description: "Port for the Pi‑hole web UI.",
@@ -965,6 +989,7 @@ export const APP_CATALOG: AppDef[] = [
           name: "webPort",
           label: "Web Interface Port",
           type: "number",
+          range: PORT_RANGE,
           default: 3000,
           placeholder: "3000",
           description: "Port for the OpenSpeedTest web interface.",

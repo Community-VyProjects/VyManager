@@ -563,6 +563,7 @@ export function HAProxyContent() {
       <HAProxyQuickSetupModal
         open={quickSetupOpen}
         onOpenChange={setQuickSetupOpen}
+        capabilities={capabilities}
         onSuccess={() => loadData(true)}
       />
 

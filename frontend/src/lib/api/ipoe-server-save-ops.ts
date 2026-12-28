@@ -13,10 +13,10 @@ import type {
   IPoERadiusSettings,
   IPoEClientIPPool,
   IPoEClientIPv6Pool,
+  IPoERanges,
 } from "./ipoe-server";
 import { decimalInRange, inRange, type NumberRange } from "../validators/number-range";
 import { isMacAddress } from "../validators/mac-address";
-import { PORT_RANGE } from "../validators/port-multi";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { CONNECTION_LIMIT_PATTERN } from "./pppoe-server-save-ops";
 import {
@@ -36,34 +36,6 @@ import {
 
 /** Request item for global ops; the builder ignores it. */
 export const GLOBAL_ITEM = "ipoe";
-
-/** Lab val_help ranges of the numeric leaves capabilities do not carry (the same on 1.4 and 1.5). */
-export const IPOE_RANGES = {
-  maxConcurrentSessions: { min: 0, max: 65535 },
-  threadCount: { min: 1, max: 512 },
-  /** idle-timeout (1.5 only). */
-  idleTimeout: { min: 0, max: 86400 },
-  /** interface <x> vlan (an id or a start-end range of ids) and authentication interface <i> mac <m> vlan. */
-  vlan: { min: 1, max: 4094 },
-  /** authentication interface <i> mac <m> rate-limit download / upload (u32). */
-  rateLimit: { min: 1, max: 4294967295 },
-  /** authentication radius server <a> port / acct-port, and radius dynamic-author port. */
-  port: PORT_RANGE,
-  radiusPriority: { min: 1, max: 255 },
-  radiusFailTime: { min: 0, max: 600 },
-  radiusTimeout: { min: 1, max: 60 },
-  radiusMaxTry: { min: 1, max: 20 },
-  radiusAcctInterimInterval: { min: 1, max: 3600 },
-  radiusAcctInterimJitter: { min: 1, max: 60 },
-  radiusAcctTimeout: { min: 0, max: 60 },
-  /** authentication radius rate-limit multiplier (`--float`). */
-  radiusRateLimitMultiplier: { min: 0.001, max: 1000 },
-  shaperFwmark: { min: 1, max: 2147483647 },
-  /** client-ipv6-pool <p> prefix <x> mask. */
-  ipv6PrefixMask: { min: 48, max: 128 },
-  /** client-ipv6-pool <p> delegate <x> delegation-prefix. */
-  ipv6DelegationPrefix: { min: 32, max: 64 },
-} as const satisfies Record<string, NumberRange>;
 
 /**
  * A plain section whose bare node turns a module on (shaper, limits, snmp, extended-scripts).
@@ -156,24 +128,25 @@ export type IPoEGeneralProblem = "maxSessionsRange" | "threadCountInvalid" | "id
 const KEYWORD_SEPARATOR = ", ";
 
 /**
- * Values the lab commit rejects: numbers outside their val_help range, a thread count that is
- * neither a keyword nor 1-512, and (verify) lua-file cleared while an interface uses lua-username.
+ * Values the lab commit rejects: numbers outside their served range, a thread count that is
+ * neither a keyword nor in its range, and (verify) lua-file cleared while an interface uses lua-username.
  */
 export function generalProblem(
   current: IPoEConfigResponse,
   draft: IPoEGeneralCheckDraft,
+  ranges: IPoERanges,
   threadCountKeywords: string[],
 ): SaveIssue<IPoEGeneralProblem> | null {
-  const sessions = rangeIssue("maxSessionsRange", draft.max_concurrent_sessions, IPOE_RANGES.maxConcurrentSessions);
+  const sessions = rangeIssue("maxSessionsRange", draft.max_concurrent_sessions, ranges.max_concurrent_sessions);
   if (sessions) return sessions;
   const threads = text(draft.thread_count);
-  if (threads && !threadCountKeywords.includes(threads) && !inRange(threads, IPOE_RANGES.threadCount)) {
+  if (threads && !threadCountKeywords.includes(threads) && !inRange(threads, ranges.thread_count)) {
     return saveIssue("threadCountInvalid", {
       keywords: threadCountKeywords.join(KEYWORD_SEPARATOR),
-      ...IPOE_RANGES.threadCount,
+      ...ranges.thread_count,
     });
   }
-  const idle = rangeIssue("idleTimeoutRange", draft.idle_timeout, IPOE_RANGES.idleTimeout);
+  const idle = rangeIssue("idleTimeoutRange", draft.idle_timeout, ranges.idle_timeout);
   if (idle) return idle;
   return !text(draft.lua_file) && luaUsernameInUse(current.interfaces) ? saveIssue("luaFileInUse") : null;
 }
@@ -211,11 +184,11 @@ export type IPoEInterfaceProblem =
   | "luaUsernameWithoutRadius";
 
 /** The first VLAN entry that is not an id or a start-end range inside the lab range, or null. */
-export function invalidVlan(vlans: string[]): string | null {
+export function invalidVlan(vlans: string[], range: NumberRange): string | null {
   for (const vlan of textList(vlans)) {
     const parts = vlan.split("-");
     // Digits only: the lab validator rejects spaces around the dash, which inRange would trim away.
-    const ok = parts.length <= 2 && parts.every((part) => /^\d+$/.test(part) && inRange(part, IPOE_RANGES.vlan));
+    const ok = parts.length <= 2 && parts.every((part) => /^\d+$/.test(part) && inRange(part, range));
     if (!ok) return vlan;
   }
   return null;
@@ -232,6 +205,7 @@ export interface IPoEInterfaceContext {
 export function interfaceProblem(
   current: IPoEInterface | null,
   draft: IPoEInterfaceDraft,
+  ranges: IPoERanges,
   configured: string[],
   context: IPoEInterfaceContext,
 ): SaveIssue<IPoEInterfaceProblem> | null {
@@ -239,8 +213,8 @@ export function interfaceProblem(
   if (!name) return saveIssue("interfaceRequired");
   if (!current && configured.includes(name)) return saveIssue("interfaceExists");
   const vlans = textList(draft.vlans);
-  const badVlan = invalidVlan(vlans);
-  if (badVlan !== null) return saveIssue("vlanInvalid", { vlan: badVlan, ...IPOE_RANGES.vlan });
+  const badVlan = invalidVlan(vlans, ranges.vlan);
+  if (badVlan !== null) return saveIssue("vlanInvalid", { vlan: badVlan, ...ranges.vlan });
   if (text(draft.client_subnet) && vlans.length > 0) return saveIssue("subnetWithVlan");
   if (draft.vlan_mon && vlans.length === 0) return saveIssue("vlanMonWithoutVlan");
   if (text(draft.dhcp_relay) && !text(draft.giaddr)) return saveIssue("relayWithoutGiaddr");
@@ -305,6 +279,7 @@ export type IPoEAuthMacProblem =
 export function authMacProblem(
   current: IPoEAuthMac | null,
   draft: IPoEAuthMacDraft,
+  ranges: IPoERanges,
   configured: string[],
 ): SaveIssue<IPoEAuthMacProblem> | null {
   if (!text(draft.interface)) return saveIssue("interfaceRequired");
@@ -313,9 +288,9 @@ export function authMacProblem(
   // Lab validator `mac-address`; it also keeps a `|` out of the `mac|value` batch values.
   if (!isMacAddress(mac)) return saveIssue("macInvalid", { mac });
   if (!current && configured.some((m) => m.toLowerCase() === mac.toLowerCase())) return saveIssue("macExists");
-  return rangeIssue("vlanRange", draft.vlan, IPOE_RANGES.vlan)
-    ?? rangeIssue("rateDownloadRange", draft.rate_download, IPOE_RANGES.rateLimit)
-    ?? rangeIssue("rateUploadRange", draft.rate_upload, IPOE_RANGES.rateLimit);
+  return rangeIssue("vlanRange", draft.vlan, ranges.vlan)
+    ?? rangeIssue("rateDownloadRange", draft.rate_download, ranges.rate_limit)
+    ?? rangeIssue("rateUploadRange", draft.rate_upload, ranges.rate_limit);
 }
 
 /** Ops for one MAC entry; `current` null creates it. The item is the interface. */
@@ -368,6 +343,7 @@ export type IPoERadiusServerProblem =
 export function radiusServerProblem(
   current: IPoERadiusServer | null,
   draft: IPoERadiusServerDraft,
+  ranges: IPoERanges,
   configured: string[],
 ): SaveIssue<IPoERadiusServerProblem> | null {
   const address = text(draft.address);
@@ -376,10 +352,10 @@ export function radiusServerProblem(
   const mask = secretMaskProblem(null, draft.key);
   if (mask) return saveIssue(mask);
   if (!current?.key && !secretText(draft.key)) return saveIssue("keyRequired");
-  return rangeIssue("portRange", draft.port, IPOE_RANGES.port)
-    ?? rangeIssue("acctPortRange", draft.acct_port, IPOE_RANGES.port)
-    ?? rangeIssue("priorityRange", draft.priority, IPOE_RANGES.radiusPriority)
-    ?? rangeIssue("failTimeRange", draft.fail_time, IPOE_RANGES.radiusFailTime);
+  return rangeIssue("portRange", draft.port, ranges.port)
+    ?? rangeIssue("acctPortRange", draft.acct_port, ranges.port)
+    ?? rangeIssue("priorityRange", draft.priority, ranges.radius_priority)
+    ?? rangeIssue("failTimeRange", draft.fail_time, ranges.radius_fail_time);
 }
 
 /** Ops for one server; `current` null creates it. The item is the address. */
@@ -437,20 +413,21 @@ export type IPoERadiusSettingsProblem =
 export function radiusSettingsProblem(
   current: IPoERadiusSettings,
   draft: IPoERadiusSettingsDraft,
+  ranges: IPoERanges,
 ): SaveIssue<IPoERadiusSettingsProblem> | null {
-  const ranged = rangeIssue("timeoutRange", draft.timeout, IPOE_RANGES.radiusTimeout)
-    ?? rangeIssue("maxTryRange", draft.max_try, IPOE_RANGES.radiusMaxTry)
-    ?? rangeIssue("interimIntervalRange", draft.accounting_interim_interval, IPOE_RANGES.radiusAcctInterimInterval)
-    ?? rangeIssue("interimJitterRange", draft.acct_interim_jitter, IPOE_RANGES.radiusAcctInterimJitter)
-    ?? rangeIssue("acctTimeoutRange", draft.acct_timeout, IPOE_RANGES.radiusAcctTimeout)
-    ?? rangeIssue("daePortRange", draft.dae_port, IPOE_RANGES.port);
+  const ranged = rangeIssue("timeoutRange", draft.timeout, ranges.radius_timeout)
+    ?? rangeIssue("maxTryRange", draft.max_try, ranges.radius_max_try)
+    ?? rangeIssue("interimIntervalRange", draft.accounting_interim_interval, ranges.radius_acct_interim_interval)
+    ?? rangeIssue("interimJitterRange", draft.acct_interim_jitter, ranges.radius_acct_interim_jitter)
+    ?? rangeIssue("acctTimeoutRange", draft.acct_timeout, ranges.radius_acct_timeout)
+    ?? rangeIssue("daePortRange", draft.dae_port, ranges.port);
   if (ranged) return ranged;
   const mask = secretMaskProblem(null, draft.dae_key);
   if (mask) return saveIssue(mask);
   if (text(draft.dae_server) && !current.dynamic_author?.key && !secretText(draft.dae_key)) return saveIssue("daeKeyRequired");
   // The key only serves the DAE server; a save without a server drops it.
   if (!text(draft.dae_server) && secretText(draft.dae_key)) return saveIssue("daeServerRequired");
-  const multiplier = IPOE_RANGES.radiusRateLimitMultiplier;
+  const multiplier = ranges.radius_rate_limit_multiplier;
   if (!decimalInRange(draft.rate_limit_multiplier, multiplier)) {
     return saveIssue("multiplierRange", { min: multiplier.min, max: multiplier.max });
   }
@@ -581,6 +558,7 @@ function filled(a: string, b: string): boolean {
 export function ipv6PoolProblem(
   current: IPoEClientIPv6Pool | null,
   draft: IPoEIPv6PoolDraft,
+  ranges: IPoERanges,
   configured: string[],
 ): SaveIssue<IPoEIPv6PoolProblem> | null {
   const name = text(draft.name);
@@ -592,7 +570,7 @@ export function ipv6PoolProblem(
   const pipedPrefix = prefixes.find((row) => text(row.prefix).includes("|"));
   if (pipedPrefix) return saveIssue("prefixPipe", { prefix: text(pipedPrefix.prefix) });
   for (const row of prefixes) {
-    const mask = rangeIssue("maskRange", row.mask, IPOE_RANGES.ipv6PrefixMask, { prefix: text(row.prefix) });
+    const mask = rangeIssue("maskRange", row.mask, ranges.ipv6_prefix_mask, { prefix: text(row.prefix) });
     if (mask) return mask;
   }
   const duplicatePrefix = firstDuplicate(prefixes.map((row) => text(row.prefix)));
@@ -608,7 +586,7 @@ export function ipv6PoolProblem(
   if (noLength) return saveIssue("delegationPrefixRequired", { prefix: text(noLength.prefix) });
   for (const row of delegates) {
     const length = rangeIssue(
-      "delegationPrefixRange", row.delegation_prefix, IPOE_RANGES.ipv6DelegationPrefix, { prefix: text(row.prefix) },
+      "delegationPrefixRange", row.delegation_prefix, ranges.ipv6_delegation_prefix, { prefix: text(row.prefix) },
     );
     if (length) return length;
   }
@@ -688,12 +666,12 @@ export type IPoEAdvancedCheckDraft = Pick<
  * Values the lab commit rejects. Limits burst and timeout have no lab validator; the connection
  * limit is a rate. A section turned off deletes its children, so only an enabled one is checked.
  */
-export function advancedProblem(draft: IPoEAdvancedCheckDraft): SaveIssue<IPoEAdvancedProblem> | null {
+export function advancedProblem(draft: IPoEAdvancedCheckDraft, ranges: IPoERanges): SaveIssue<IPoEAdvancedProblem> | null {
   const connectionLimit = text(draft.limits_connection_limit);
   if (draft.limits_enabled && connectionLimit && !CONNECTION_LIMIT_PATTERN.test(connectionLimit)) {
     return saveIssue("connectionLimitFormat", { value: connectionLimit });
   }
-  if (draft.shaper_enabled) return rangeIssue("fwmarkRange", draft.shaper_fwmark, IPOE_RANGES.shaperFwmark);
+  if (draft.shaper_enabled) return rangeIssue("fwmarkRange", draft.shaper_fwmark, ranges.shaper_fwmark);
   return null;
 }
 

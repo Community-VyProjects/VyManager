@@ -8,9 +8,19 @@ Command paths live here; the config walk is ``vti_config_parse``.
 
 from typing import Any, Dict, List
 from ..base import BaseFeatureMapper
+from .ip_ranges import ADJUST_MSS_RANGE, DAD_TRANSMITS_RANGE
 
 # The lab tag regex for `interfaces vti <name>` (same on 1.4 and 1.5).
 VTI_NAME_PATTERN = r"vti[0-9]+"
+
+# Numeric bounds from the lab validators (same on 1.4 and 1.5).
+RANGES: Dict[str, Dict[str, int]] = {
+    "mtu": {"min": 68, "max": 16000},
+    "adjust_mss": ADJUST_MSS_RANGE,
+    "arp_cache_timeout": {"min": 1, "max": 86400},
+    "base_reachable_time": {"min": 1, "max": 86400},
+    "dup_addr_detect_transmits": DAD_TRANSMITS_RANGE,
+}
 
 
 class VtiInterfaceMapper(BaseFeatureMapper):
@@ -40,6 +50,12 @@ class VtiInterfaceMapper(BaseFeatureMapper):
     def default_values(self) -> Dict[str, str]:
         """Lab ``node.def`` defaults both versions share."""
         return {"mtu": "1500"}
+
+    def adjust_mss_keywords(self) -> List[str]:
+        return ["clamp-mss-to-pmtu"]
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def address_allows_ipv6_network(self) -> bool:
         """1.4 validates ``address`` as ``ip-host``: an IPv6 address whose host

@@ -14,9 +14,6 @@ from typing import Any, Dict, FrozenSet, List, Tuple
 from ..base import BaseFeatureMapper
 
 SALT_MINION_NODE = "service salt-minion"
-# Lab `numeric --range` on interval.
-INTERVAL_MIN = 1
-INTERVAL_MAX = 1440
 
 
 class SaltMinionMapper(BaseFeatureMapper):
@@ -68,6 +65,10 @@ class SaltMinionMapper(BaseFeatureMapper):
     def hash_values(self) -> List[str]:
         """``hash`` values. The leaf does not exist on 1.5."""
         return []
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        """Numeric leaf bounds. The leaves do not exist on 1.5."""
+        return {}
 
     # ------------------------------------------------------------------
     # Config read

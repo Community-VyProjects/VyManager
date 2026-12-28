@@ -1,6 +1,7 @@
 import type {
   DestinationNATRule,
   NATBatchOperation,
+  NATRanges,
   NATRuleDestination,
   NATRuleSource,
   NATRuleTranslationRedirect,
@@ -15,14 +16,6 @@ import { isPortMulti, isPortOrRange } from "../validators/port-multi";
 import { isPortProtocol } from "../validators/port-protocol";
 import { utf8Length } from "../validators/utf8-length";
 import { changedValue, flag, invertibleText, leaf, multi, requiredLeaf, textList } from "../save-ops";
-
-/** Lab `val_help` bounds read by the save checks and the inputs. */
-export const NAT_RANGES = {
-  /** `nat source|destination|static rule <n>`: u32 1-999999. */
-  rule: { min: 1, max: 999999 },
-  /** `load-balance backend <ip> weight`: 1-100. */
-  weight: { min: 1, max: 100 },
-} as const satisfies Record<string, NumberRange>;
 
 /** First number a new rule gets, as the NAT rule lists start. */
 export const NAT_FIRST_RULE = 100;
@@ -233,9 +226,9 @@ export function withPendingBackend(rows: NATBackendRow[], name: string, weight: 
   return [...rows, { name: typed, weight }];
 }
 
-/** First free rule number from 100 upward, or null when none is free up to the lab maximum. */
-export function nextNATRuleNumber(rules: readonly { rule_number: number }[]): number | null {
-  return firstFreeNumber(rules.map((rule) => rule.rule_number), NAT_FIRST_RULE, NAT_RANGES.rule);
+/** First free rule number from 100 upward, or null when none is free up to the served maximum. */
+export function nextNATRuleNumber(rules: readonly { rule_number: number }[], range: NumberRange): number | null {
+  return firstFreeNumber(rules.map((rule) => rule.rule_number), NAT_FIRST_RULE, range);
 }
 
 // ==================== Value checks ====================
@@ -320,6 +313,7 @@ export function natRuleProblem(
   original: SourceNATRule | DestinationNATRule | null,
   fields: NATRuleFields,
   options: NATRuleOptions,
+  ranges: NATRanges,
 ): NATIssue | null {
   const description = descriptionIssue(original?.description, fields.description);
   if (description) return description;
@@ -344,9 +338,9 @@ export function natRuleProblem(
     seen.add(row.name);
     if (!stored.has(row.name) && !isIPv4Address(row.name)) return saveIssue("backendInvalid", { value: row.name });
     // Every backend needs a weight: the commit fails on a backend without one.
-    if (!row.weight) return saveIssue("weightRequired", { name: row.name, ...NAT_RANGES.weight });
-    if (row.weight !== stored.get(row.name) && !inRange(row.weight, NAT_RANGES.weight)) {
-      return saveIssue("weightRange", { name: row.name, ...NAT_RANGES.weight });
+    if (!row.weight) return saveIssue("weightRequired", { name: row.name, ...ranges.backend_weight });
+    if (row.weight !== stored.get(row.name) && !inRange(row.weight, ranges.backend_weight)) {
+      return saveIssue("weightRange", { name: row.name, ...ranges.backend_weight });
     }
   }
   const protocol = invertibleText(fields.protocol);

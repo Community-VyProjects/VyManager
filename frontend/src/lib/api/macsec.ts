@@ -1,6 +1,7 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
 import { macsecDeleteOps, macsecSaveOps, type MacsecDraft } from "./macsec-save-ops";
+import type { NumberRange } from "@/lib/validators/number-range";
 
 // ============================================================================
 // TypeScript Interfaces
@@ -124,6 +125,23 @@ export interface MacsecConfigResponse {
   total: number;
 }
 
+/** Numeric leaves whose bounds the backend serves. */
+export type MacsecRangeKey =
+  | "mtu"
+  | "replay_window"
+  | "mka_priority"
+  | "adjust_mss"
+  | "arp_cache_timeout"
+  | "base_reachable_time"
+  | "dup_addr_detect_transmits"
+  | "dhcp_default_route_distance"
+  | "pd_id"
+  | "pd_length"
+  | "pd_interface_address"
+  | "pd_sla_id";
+
+export type MacsecRanges = Record<MacsecRangeKey, NumberRange>;
+
 export interface MacsecCapabilities {
   version: string;
   features: Record<string, { supported: boolean; description: string }>;
@@ -131,7 +149,10 @@ export interface MacsecCapabilities {
     cipher: string[];
     source_validation: string[];
     ipv6_accept_dad: string[];
+    /** `ip adjust-mss` / `ipv6 adjust-mss` keywords beside a number. */
+    adjust_mss_keywords: string[];
   };
+  ranges: MacsecRanges;
   /** Lab `node.def` defaults: the value the device uses while the leaf is unset. */
   defaults: {
     mtu: string;

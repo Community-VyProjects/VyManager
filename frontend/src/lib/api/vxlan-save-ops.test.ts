@@ -15,16 +15,34 @@ import {
   type VxlanSaveContext,
 } from "./vxlan-save-ops";
 import { CUSTOM_UNTYPED } from "../keyword-value-mode";
-import { ADJUST_MSS_RANGE, CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
+import { CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
 import { firstFreeName } from "../free-name";
 import {
   vxlanService,
   type VxlanBatchOperation,
   type VxlanCapabilities,
+  type VxlanRanges,
   type VxlanInterface,
 } from "./vxlan";
 import { apiClient } from "./client";
 import { caughtMessage } from "../api-error";
+
+/** The messages of the `ethernet` catalog every interface type with served bounds shares. */
+const SHARED_KEYS: readonly string[] = ["ipAdjustMssInvalid", "ipv6AdjustMssInvalid"];
+
+/** As the backend serves them. */
+const RANGES: VxlanRanges = {
+  mtu: { min: 1200, max: 16000 },
+  vni: { min: 0, max: 16777214 },
+  vlan_id: { min: 0, max: 4094 },
+  port: { min: 1, max: 65535 },
+  parameters_ip_tos: { min: 0, max: 99 },
+  parameters_ip_ttl: { min: 0, max: 255 },
+  adjust_mss: { min: 536, max: 65534 },
+  arp_cache_timeout: { min: 1, max: 86400 },
+  base_reachable_time: { min: 1, max: 86400 },
+  dup_addr_detect_transmits: { min: 0, max: 2147483647 },
+};
 
 function caps(v15: boolean): VxlanCapabilities {
   const f = (supported: boolean) => ({ supported, description: "" });
@@ -42,8 +60,10 @@ function caps(v15: boolean): VxlanCapabilities {
       source_validation: ["strict", "loose", "disable"],
       ipv6_accept_dad: ["0", "1", "2"],
       parameters_ip_df: ["set", "unset", "inherit"],
+      adjust_mss_keywords: [CLAMP_MSS_TO_PMTU],
     },
     defaults: { port: "4789" },
+    ranges: RANGES,
   };
 }
 const CAPS14 = caps(false);
@@ -648,7 +668,7 @@ describe("vlan-to-vni diff", () => {
 });
 
 describe("save checks", () => {
-  const key = (original: VxlanInterface | null, f: VxlanForm, c: VxlanCapabilities = CAPS15, ctx: VxlanSaveContext = CTX) =>
+  const key = (original: VxlanInterface | null, f: VxlanForm, c: VxlanCapabilities | null = CAPS15, ctx: VxlanSaveContext = CTX) =>
     vxlanProblem(original, f, c, ctx)?.key ?? null;
 
   it("passes a valid create and an untouched edit", () => {
@@ -680,9 +700,9 @@ describe("save checks", () => {
     ["tosRange", (f) => { f.parameters.ip_tos = "100"; }],
     ["ttlRange", (f) => { f.parameters.ip_ttl = "256"; }],
     ["flowlabelInvalid", (f) => { f.parameters.ipv6_flowlabel = "0x100000"; }],
-    ["ipAdjustMssRange", (f) => { f.ip.adjust_mss = "535"; }],
+    ["ipAdjustMssInvalid", (f) => { f.ip.adjust_mss = "535"; }],
     ["arpCacheTimeoutRange", (f) => { f.ip.arp_cache_timeout = "0"; }],
-    ["ipv6AdjustMssRange", (f) => { f.ipv6.adjust_mss = "1e3"; }],
+    ["ipv6AdjustMssInvalid", (f) => { f.ipv6.adjust_mss = "1e3"; }],
     ["baseReachableTimeRange", (f) => { f.ipv6.base_reachable_time = "86401"; }],
     ["dadTransmitsRange", (f) => { f.ipv6.dup_addr_detect_transmits = "-1"; }],
     ["eui64Invalid", (f) => { f.ipv6.address_eui64 = ["2001:db8::/48"]; }],
@@ -726,6 +746,8 @@ describe("save checks", () => {
       for (const k of seen) {
         // An empty name renders the shared common message.
         if (k === "nameRequired") assert.equal(typeof read("common.json").interfaceNameRequired, "string");
+        else if (k === "capabilitiesMissing") assert.equal(typeof read("common.json")[k], "string", `${locale} ${k}`);
+        else if (SHARED_KEYS.includes(k)) assert.equal(typeof read("ethernet.json").errors[k], "string", `${locale} ${k}`);
         else assert.equal(typeof catalog.modal.errors[k], "string", `${locale} ${k}`);
       }
     }
@@ -758,8 +780,8 @@ describe("save checks", () => {
 
   it("takes adjust-mss as a number up to 65534 or the clamp keyword, and names both in the problem", () => {
     const families = [
-      ["ipAdjustMssRange", (f: VxlanForm, v: string) => { f.ip.adjust_mss = v; }],
-      ["ipv6AdjustMssRange", (f: VxlanForm, v: string) => { f.ipv6.adjust_mss = v; }],
+      ["ipAdjustMssInvalid", (f: VxlanForm, v: string) => { f.ip.adjust_mss = v; }],
+      ["ipv6AdjustMssInvalid", (f: VxlanForm, v: string) => { f.ipv6.adjust_mss = v; }],
     ] as const;
     for (const [problemKey, set] of families) {
       for (const bad of ["535", "65535", "clamp", "1e3", CUSTOM_UNTYPED]) {
@@ -767,7 +789,7 @@ describe("save checks", () => {
         set(f, bad);
         assert.deepEqual(
           vxlanProblem(null, f, CAPS15, CTX),
-          { key: problemKey, values: { min: ADJUST_MSS_RANGE.min, max: ADJUST_MSS_RANGE.max, keyword: CLAMP_MSS_TO_PMTU } },
+          { key: problemKey, values: { ...RANGES.adjust_mss }, lists: { keywords: [CLAMP_MSS_TO_PMTU] } },
           `${problemKey} ${bad}`,
         );
       }
@@ -853,7 +875,6 @@ describe("save checks", () => {
     const plain = { ...CTX, bridgeMember: false };
     const withAddress = (value: string) => ({ ...validCreate(), addresses: [value] });
     assert.equal(key(null, withAddress("2001:db8:5::/64"), CAPS14, plain), "addressInvalid");
-    assert.equal(key(null, withAddress("2001:db8:5::/64"), null as unknown as VxlanCapabilities, plain), "addressInvalid");
     assert.equal(key(null, withAddress("2001:db8:5::/64"), CAPS15, plain), null);
     for (const value of ["2001:db8:5::/127", "2001:db8:5::1/64"]) {
       assert.equal(key(null, withAddress(value), CAPS14, plain), null, value);
@@ -1013,6 +1034,7 @@ describe("save checks", () => {
       bare({ name: "vxlan7", port, parameters: { ...bare().parameters, external: true, vni_filter: true } });
     const plain = structuredClone(validCreate());
     const ctx = (port: string | null) => ({ bridgeMember: true, others: [other(port)] });
+    const noDefault = { ...CAPS15, defaults: { port: "" } };
     const caps4790 = { ...CAPS15, defaults: { port: "4790" } };
     assert.deepEqual(vxlanProblem(null, plain, caps4790, ctx(null)), {
       key: "externalPortInUse",
@@ -1020,12 +1042,12 @@ describe("save checks", () => {
     });
     assert.equal(key(null, plain, caps4790, ctx("4790")), "externalPortInUse");
     assert.equal(key(null, plain, caps4790, ctx("4789")), null);
-    // No capabilities: an unset port is unknown, so only two set ports are compared.
-    assert.equal(key(null, plain, null as unknown as VxlanCapabilities, ctx(null)), null);
-    assert.equal(key(null, plain, null as unknown as VxlanCapabilities, ctx("4789")), null);
+    // No served default: an unset port is unknown, so only two set ports are compared.
+    assert.equal(key(null, plain, noDefault, ctx(null)), null);
+    assert.equal(key(null, plain, noDefault, ctx("4789")), null);
     plain.port = "4789";
-    assert.equal(key(null, plain, null as unknown as VxlanCapabilities, ctx("4789")), "externalPortInUse");
-    assert.equal(key(null, plain, null as unknown as VxlanCapabilities, ctx(null)), null);
+    assert.equal(key(null, plain, noDefault, ctx("4789")), "externalPortInUse");
+    assert.equal(key(null, plain, noDefault, ctx(null)), null);
   });
 
   it("checks bridge membership rules", () => {
@@ -1084,6 +1106,27 @@ describe("save checks", () => {
     const loaded = bare();
     assert.equal(vxlanProblem(loaded, vxlanForm(loaded), CAPS15, CTX), null);
   });
+
+  it("refuses every save while the capabilities are missing", () => {
+    assert.deepEqual(vxlanProblem(null, validCreate(), null, CTX), { key: "capabilitiesMissing" });
+    assert.equal(key(bare(), vxlanForm(bare()), null), "capabilitiesMissing");
+  });
+
+  it("follows the served bounds", () => {
+    const served = { ...CAPS15, ranges: { ...RANGES, mtu: { min: 1400, max: 1401 }, adjust_mss: { min: 600, max: 700 } }, values: { ...CAPS15.values, adjust_mss_keywords: ["other"] } };
+    const at = (value: string) => vxlanProblem(null, { ...validCreate(), mtu: value }, served, CTX);
+    for (const value of ["1400", "1401"]) assert.equal(at(value), null, value);
+    for (const value of ["1399", "1402"]) assert.deepEqual(at(value), { key: "mtuRange", values: { min: 1400, max: 1401 } }, value);
+    const mss = (value: string) => vxlanProblem(null, { ...validCreate(), ip: { ...validCreate().ip, adjust_mss: value } }, served, CTX);
+    for (const value of ["600", "700", "other"]) assert.equal(mss(value), null, value);
+    for (const value of ["599", "701", CLAMP_MSS_TO_PMTU]) {
+      assert.deepEqual(
+        mss(value),
+        { key: "ipAdjustMssInvalid", values: { min: 600, max: 700 }, lists: { keywords: ["other"] } },
+        value,
+      );
+    }
+  });
 });
 
 describe("screen", () => {
@@ -1091,6 +1134,8 @@ describe("screen", () => {
 
   it("renders both adjust-mss fields and the flow label with the shared keyword field", () => {
     assert.equal(modal.split("<AdjustMssField").length, 3);
+    assert.equal(modal.split("range={ranges?.adjust_mss}").length, 3);
+    assert.equal(modal.split("keywords={capabilities?.values.adjust_mss_keywords}").length, 3);
     assert.equal(modal.split("<KeywordValueField").length, 2);
     assert.equal(/keywordMode|flowlabelModeOf|flowlabelCustom|MssCustom|mssLabels|CLAMP_MSS_TO_PMTU|<SelectItem/.test(modal), false);
   });

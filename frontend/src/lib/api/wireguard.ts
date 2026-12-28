@@ -106,14 +106,18 @@ export interface WireGuardCapabilities {
     source_validation: string[];
     /** `ipv6 accept-dad` values. */
     accept_dad: string[];
+    /** `ip`/`ipv6 adjust-mss` keywords beside a number. */
+    adjust_mss_keywords: string[];
   };
   ranges: {
     port: NumberRange;
     mtu: NumberRange;
     fwmark: NumberRange;
+    /** `ip`/`ipv6 adjust-mss`. */
+    adjust_mss: NumberRange;
     arp_cache_timeout: NumberRange;
     base_reachable_time: NumberRange;
-    dad_transmits: NumberRange;
+    dup_addr_detect_transmits: NumberRange;
     peer_port: NumberRange;
     persistent_keepalive: NumberRange;
     /** 1.5 only. */
@@ -122,8 +126,6 @@ export interface WireGuardCapabilities {
   limits: {
     description_max: number;
     peer_name_max: number;
-    /** An MTU under this fails while IPv6 link-local is on. */
-    ipv6_min_mtu: number;
     key_bytes: number;
   };
 }

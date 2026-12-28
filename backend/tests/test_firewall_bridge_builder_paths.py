@@ -450,7 +450,7 @@ CAPABILITY_KEYS = {
     "chain_excluded_rule_nodes", "base_default_actions", "custom_default_actions",
     "tcp_flag_names", "packet_type_values", "ethernet_type_values", "icmp_type_names",
     "icmpv6_type_names", "log_level_values", "queue_option_values", "state_values",
-    "connection_status_nat_values", "group_types", "protocol_values",
+    "connection_status_nat_values", "group_types", "protocol_values", "ranges",
 }
 
 

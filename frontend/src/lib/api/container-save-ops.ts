@@ -17,6 +17,7 @@ import type {
   ContainerInstance,
   ContainerNetworkConfig,
   ContainerPort,
+  ContainerRanges,
   ContainerRegistry,
   ContainerValues,
   ContainerVerifyRules,
@@ -25,7 +26,7 @@ import { isIPv4Address } from "../validators/ipv4-address";
 import { ipv6Groups } from "../validators/ipv6-address";
 import { isFqdn, isIPAddressOrLinkLocal, isIPPrefix } from "../validators/ip-address";
 import { isMacAddress } from "../validators/mac-address";
-import { inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { inRange, wholeText } from "../validators/number-range";
 import { isPortRangeValue, PORT_RANGE } from "../validators/port-multi";
 import { isHostName } from "../validators/host-name";
 import { isPlainName } from "../validators/tag-name";
@@ -70,15 +71,6 @@ export const DESCRIPTION_MAX = 255;
 export const IMAGE_MAX = 255;
 export const LABEL_VALUE_MAX = 255;
 export const REGISTRY_USERNAME_MAX = 128;
-export const MEMORY_RANGE: NumberRange = { min: 0, max: 16384 };
-export const SHARED_MEMORY_RANGE: NumberRange = { min: 0, max: 8192 };
-export const ID_RANGE: NumberRange = { min: 0, max: 65535 };
-export const STOP_TIMEOUT_RANGE: NumberRange = { min: 1, max: 60 };
-export const HEALTH_INTERVAL_RANGE: NumberRange = { min: 1, max: 16384 };
-export const HEALTH_RETRY_RANGE: NumberRange = { min: 0, max: 255 };
-export const HEALTH_TIMEOUT_RANGE: NumberRange = { min: 1, max: 16384 };
-export const NETWORK_MTU_RANGE: NumberRange = { min: 68, max: 16000 };
-export const TMPFS_SIZE_RANGE: NumberRange = { min: 1, max: 65535 };
 
 // ============================================================================
 // Emit helpers
@@ -677,6 +669,7 @@ export type ContainerProblem = SaveProblem<ContainerProblemKey>;
 
 export interface ContainerProblemContext {
   features: ContainerFeatures;
+  ranges: ContainerRanges;
   /** Every configured container name (a create may not reuse one). */
   existingNames: string[];
   /** Configured networks (name-server needs the attached network's no-name-server). */
@@ -726,7 +719,7 @@ export function containerProblem(
   draft: ContainerInstance,
   context: ContainerProblemContext,
 ): ContainerProblem | null {
-  const { features } = context;
+  const { features, ranges } = context;
   const macKeywords = context.values.network_mac_keywords || [];
   const intervalKeywords = context.values.health_check_interval_keywords || [];
   if (!original) {
@@ -742,17 +735,16 @@ export function containerProblem(
   if (c.entrypoint && !COMMAND_RE.test(c.entrypoint)) return problem("entrypointInvalid");
   if (c.arguments && !COMMAND_RE.test(c.arguments)) return problem("argumentsInvalid");
   if (c.cpuQuota && !CPU_QUOTA_RE.test(c.cpuQuota)) return problem("cpuQuotaInvalid");
-  if (c.memory && !inRange(c.memory, MEMORY_RANGE)) return problem("memoryRange", { ...MEMORY_RANGE });
-  if (c.sharedMemory && !inRange(c.sharedMemory, SHARED_MEMORY_RANGE)) {
-    return problem("sharedMemoryRange", { ...SHARED_MEMORY_RANGE });
+  if (c.memory && !inRange(c.memory, ranges.memory)) return problem("memoryRange", { ...ranges.memory });
+  if (c.sharedMemory && !inRange(c.sharedMemory, ranges.shared_memory)) {
+    return problem("sharedMemoryRange", { ...ranges.shared_memory });
   }
-  if (c.uid && !inRange(c.uid, ID_RANGE)) return problem("uidRange", { ...ID_RANGE });
-  if (c.gid && !inRange(c.gid, ID_RANGE)) return problem("gidRange", { ...ID_RANGE });
+  if (c.uid && !inRange(c.uid, ranges.uid)) return problem("uidRange", { ...ranges.uid });
+  if (c.gid && !inRange(c.gid, ranges.gid)) return problem("gidRange", { ...ranges.gid });
   if (c.gid && !c.uid) return problem("gidNeedsUid");
   if (c.hostName && !isHostName(c.hostName)) return problem("hostNameInvalid");
-  if (features.stop_timeout && c.stopTimeout && !inRange(c.stopTimeout, STOP_TIMEOUT_RANGE)) {
-    return problem("stopTimeoutRange", { ...STOP_TIMEOUT_RANGE });
-  }
+  const stopRange = ranges.stop_timeout;
+  if (features.stop_timeout && stopRange && !inRange(c.stopTimeout, stopRange)) return problem("stopTimeoutRange", { ...stopRange });
 
   if (!c.network && !c.allowHostNetworks) return problem("networkRequired");
   if (c.network && c.allowHostNetworks) return problem("networkAndHost");
@@ -792,19 +784,16 @@ export function containerProblem(
     if (net && !net.no_name_server) return problem("nameServerNeedsNoNameServer", { network: attached });
   }
 
-  if (features.health_check && context.intervalInSeconds && !c.health?.interval) {
-    return problem("healthIntervalRange", { ...HEALTH_INTERVAL_RANGE });
+  const { health_check_interval: interval, health_check_retry: retry, health_check_timeout: timeout } = ranges;
+  if (features.health_check && interval && context.intervalInSeconds && !c.health?.interval) {
+    return problem("healthIntervalRange", { ...interval });
   }
   if (features.health_check && c.health) {
     const h = c.health;
     const keyword = !context.intervalInSeconds && intervalKeywords.includes(h.interval);
-    if (!keyword && !inRange(h.interval, HEALTH_INTERVAL_RANGE)) {
-      return problem("healthIntervalRange", { ...HEALTH_INTERVAL_RANGE });
-    }
-    if (h.retry && !inRange(h.retry, HEALTH_RETRY_RANGE)) return problem("healthRetryRange", { ...HEALTH_RETRY_RANGE });
-    if (h.timeout && !inRange(h.timeout, HEALTH_TIMEOUT_RANGE)) {
-      return problem("healthTimeoutRange", { ...HEALTH_TIMEOUT_RANGE });
-    }
+    if (interval && !keyword && !inRange(h.interval, interval)) return problem("healthIntervalRange", { ...interval });
+    if (retry && !inRange(h.retry, retry)) return problem("healthRetryRange", { ...retry });
+    if (timeout && !inRange(h.timeout, timeout)) return problem("healthTimeoutRange", { ...timeout });
   }
 
   return (
@@ -819,11 +808,11 @@ export function containerProblem(
       : null) ??
     rowProblem("volumes", draft.volumes, (v) =>
       !!(text(v.source) || text(v.destination) || text(v.mode) || text(v.propagation))) ??
-    entryProblem(c, features)
+    entryProblem(c, features, ranges)
   );
 }
 
-function entryProblem(c: NormalizedContainer, features: ContainerFeatures): ContainerProblem | null {
+function entryProblem(c: NormalizedContainer, features: ContainerFeatures, ranges: ContainerRanges): ContainerProblem | null {
   for (const [name, d] of c.devices) {
     if (!d.source) return problem("deviceSourceRequired", { name });
     if (!d.destination) return problem("deviceDestinationRequired", { name });
@@ -855,7 +844,8 @@ function entryProblem(c: NormalizedContainer, features: ContainerFeatures): Cont
   if (features.tmpfs) {
     for (const [name, t] of c.tmpfs) {
       if (!t.destination) return problem("tmpfsDestinationRequired", { name });
-      if (!t.size || !inRange(t.size, TMPFS_SIZE_RANGE)) return problem("tmpfsSizeRange", { name, ...TMPFS_SIZE_RANGE });
+      const size = ranges.tmpfs_size;
+      if (size && (!t.size || !inRange(t.size, size))) return problem("tmpfsSizeRange", { name, ...size });
     }
   }
   for (const [name, v] of c.volumes) {
@@ -978,6 +968,7 @@ export type NetworkProblem = SaveProblem<NetworkProblemKey>;
 
 export interface NetworkProblemContext {
   features: ContainerFeatures;
+  ranges: ContainerRanges;
   existingNames: string[];
   /** Verify rules that differ by version (capabilities). */
   rules: Pick<ContainerVerifyRules, "name_server_needs_no_name_server">;
@@ -1025,9 +1016,8 @@ export function networkProblem(
       if (!prefix || !prefixContains(prefix, ip)) return problem("gatewayNotInPrefix", { gateway });
     }
   }
-  if (features.network_mtu && net.mtu && !inRange(net.mtu, NETWORK_MTU_RANGE)) {
-    return problem("mtuRange", { ...NETWORK_MTU_RANGE });
-  }
+  const mtu = context.ranges.network_mtu;
+  if (features.network_mtu && mtu && !inRange(net.mtu, mtu)) return problem("mtuRange", { ...mtu });
   if (features.network_type && net.type === "macvlan") {
     if (!net.macvlanMode) return problem("macvlanModeRequired");
     if (!net.macvlanParent) return problem("macvlanParentRequired");
@@ -1155,6 +1145,7 @@ export type RegistryProblem = SaveProblem<RegistryProblemKey>;
 
 export interface RegistryProblemContext {
   features: ContainerFeatures;
+  ranges: ContainerRanges;
   values: ContainerValues;
   existingNames: string[];
 }
@@ -1190,7 +1181,8 @@ export function registryProblem(
     if (m.address && !isIPAddressOrLinkLocal(m.address)) return problem("mirrorAddressInvalid");
     if (m.hostName && !isFqdn(m.hostName)) return problem("mirrorHostNameInvalid");
     if (m.path && !m.path.startsWith("/")) return problem("mirrorPathInvalid");
-    if (m.port && !inRange(m.port, PORT_RANGE)) return problem("mirrorPortRange", { ...PORT_RANGE });
+    const port = context.ranges.registry_mirror_port;
+    if (port && !inRange(m.port, port)) return problem("mirrorPortRange", { ...port });
   }
   return null;
 }

@@ -173,3 +173,29 @@ def test_modal_gates_interface_identifier_on_capability():
     for source in (text, save_ops):
         assert "version_info" not in source
         assert "is_1_5" not in source
+
+
+@pytest.mark.parametrize("version", ["1.4.3", "2026.09.23-0027-rolling"])
+def test_ranges_match_the_lab_validators(version):
+    assert get_l2tpv3_mapper(version).ranges() == {
+        "mtu": {"min": 68, "max": 16000},
+        "tunnel_id": {"min": 1, "max": 429496729},
+        "peer_tunnel_id": {"min": 1, "max": 429496729},
+        "session_id": {"min": 1, "max": 429496729},
+        "peer_session_id": {"min": 1, "max": 429496729},
+        "destination_port": {"min": 1, "max": 65535},
+        "source_port": {"min": 1, "max": 65535},
+        "adjust_mss": {"min": 536, "max": 65534},
+        "arp_cache_timeout": {"min": 1, "max": 86400},
+        "base_reachable_time": {"min": 1, "max": 86400},
+        "dup_addr_detect_transmits": {"min": 0, "max": 2147483647},
+    }
+
+
+@pytest.mark.parametrize("version", ["1.4.3", "2026.09.23-0027-rolling"])
+def test_capabilities_serve_the_mapper_ranges(monkeypatch, version):
+    monkeypatch.setattr(L2TPv3InterfaceMapper, "ranges", lambda self: {"mtu": {"min": 7, "max": 9}})
+    monkeypatch.setattr(L2TPv3InterfaceMapper, "adjust_mss_keywords", lambda self: ["kw"])
+    caps = L2TPv3InterfaceBuilderMixin(version=version).get_capabilities()
+    assert caps["ranges"] == {"mtu": {"min": 7, "max": 9}}
+    assert caps["values"]["adjust_mss_keywords"] == ["kw"]

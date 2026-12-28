@@ -85,8 +85,15 @@ def test_removing_a_path_turns_off_the_flag_and_the_op(monkeypatch, node, flag, 
 
 
 def test_capabilities_carry_the_lab_value_lists_and_ranges():
-    caps14 = FirewallGlobalOptionsBatchBuilder(version="1.4").get_capabilities()["features"]
-    caps15 = FirewallGlobalOptionsBatchBuilder(version=ROLLING).get_capabilities()["features"]
+    served14 = FirewallGlobalOptionsBatchBuilder(version="1.4").get_capabilities()
+    served15 = FirewallGlobalOptionsBatchBuilder(version=ROLLING).get_capabilities()
+    # The timeout leaves are 1.5 only, and so is their bound.
+    assert served14["ranges"] == {"resolver_interval": {"min": 10, "max": 3600}}
+    assert served15["ranges"] == {
+        "resolver_interval": {"min": 10, "max": 3600},
+        "timeout": {"min": 1, "max": 21474836},
+    }
+    caps14, caps15 = served14["features"], served15["features"]
     for features in (caps14, caps15):
         assert features["all_ping"]["values"] == ["enable", "disable"]
         assert features["source_validation"]["values"] == ["strict", "loose", "disable"]
@@ -95,8 +102,6 @@ def test_capabilities_carry_the_lab_value_lists_and_ranges():
         assert features["state_policy"]["log_levels"] == [
             "emerg", "alert", "crit", "err", "warn", "notice", "info", "debug",
         ]
-        assert (features["resolver_interval"]["min"], features["resolver_interval"]["max"]) == (10, 3600)
-        assert (features["timeouts"]["min"], features["timeouts"]["max"]) == (1, 21474836)
     assert caps14["geoip"]["providers"] == []
     assert caps14["bridged_traffic"]["ethernet_types"] == []
     assert caps15["geoip"]["providers"] == ["db-ip", "maxmind"]

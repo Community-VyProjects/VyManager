@@ -16,10 +16,9 @@ import { NumberField } from "@/components/ui/number-field";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { useTranslations } from "next-intl";
 import { Loader2 } from "lucide-react";
-import type { RipNetworkDistance } from "@/lib/api/rip";
+import type { RipNetworkDistance, RipRanges } from "@/lib/api/rip";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import { DISTANCE_RANGE } from "@/lib/api/rip-ranges";
 import { ripNetworkDistanceProblem } from "@/lib/api/rip-save-ops";
 
 interface RipNetworkDistanceModalProps {
@@ -27,6 +26,8 @@ interface RipNetworkDistanceModalProps {
   onOpenChange: (open: boolean) => void;
   onSubmit: (entry: RipNetworkDistance) => Promise<void>;
   existingEntry?: RipNetworkDistance | null;
+  /** Numeric bounds, from capabilities. */
+  ranges: RipRanges;
   existingPrefixes: string[];
   accessListNames: string[];
 }
@@ -37,6 +38,7 @@ export function RipNetworkDistanceModal({
   onOpenChange,
   onSubmit,
   existingEntry,
+  ranges,
   existingPrefixes,
   accessListNames,
 }: RipNetworkDistanceModalProps) {
@@ -62,9 +64,9 @@ export function RipNetworkDistanceModal({
       distance,
       access_list: accessList || null,
     };
-    const issue = ripNetworkDistanceProblem(existingEntry ?? null, entry, existingPrefixes);
+    const issue = ripNetworkDistanceProblem(existingEntry ?? null, entry, ranges, existingPrefixes);
     if (issue) {
-      setError(t(`validation.${issue.problem}`, { min: DISTANCE_RANGE.min, max: DISTANCE_RANGE.max }));
+      setError(t(`validation.${issue.problem}`, { min: ranges.distance.min, max: ranges.distance.max }));
       return;
     }
 
@@ -112,7 +114,7 @@ export function RipNetworkDistanceModal({
             label={t("filters.distance")}
             value={distance}
             onChange={setDistance}
-            range={DISTANCE_RANGE}
+            range={ranges.distance}
             disabled={loading}
           />
 

@@ -19,8 +19,8 @@ import { Separator } from "@/components/ui/separator";
 import { NumberField } from "@/components/ui/number-field";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Loader2, Settings } from "lucide-react";
-import { ipoeServerService, IPoERadiusSettings } from "@/lib/api/ipoe-server";
-import { IPOE_RANGES, radiusSettingsProblem, type IPoERadiusSettingsDraft } from "@/lib/api/ipoe-server-save-ops";
+import { ipoeServerService, IPoECapabilities, IPoERadiusSettings } from "@/lib/api/ipoe-server";
+import { radiusSettingsProblem, type IPoERadiusSettingsDraft } from "@/lib/api/ipoe-server-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { isSecretMaskProblem } from "@/lib/save-ops";
 
@@ -28,11 +28,12 @@ interface RadiusSettingsModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
+  capabilities: IPoECapabilities;
   currentSettings: IPoERadiusSettings;
 }
 
 /** Mounted with a fresh key on every open, so the fields start from the settings on screen. */
-export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSettings }: RadiusSettingsModalProps) {
+export function RadiusSettingsModal({ open, onOpenChange, onSuccess, capabilities, currentSettings }: RadiusSettingsModalProps) {
   const t = useTranslations("ipoeServer");
   const tc = useTranslations("common");
 
@@ -80,7 +81,7 @@ export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSett
       rate_limit_vendor: rateLimitVendor,
       rate_limit_multiplier: rateLimitMultiplier,
     };
-    const issue = radiusSettingsProblem(currentSettings, draft);
+    const issue = radiusSettingsProblem(currentSettings, draft, capabilities.ranges);
     if (issue) {
       setError(isSecretMaskProblem(issue.problem)
         ? tc(issue.problem, { field: t("radiusSettingsModal.daeKey") })
@@ -128,7 +129,7 @@ export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSett
               label={t("radiusSettingsModal.timeout")}
               value={radiusTimeout}
               onChange={setRadiusTimeout}
-              range={IPOE_RANGES.radiusTimeout}
+              range={capabilities.ranges.radius_timeout}
             />
           </div>
           <div className="grid grid-cols-2 gap-4">
@@ -137,7 +138,7 @@ export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSett
               label={t("radiusSettingsModal.maxTry")}
               value={maxTry}
               onChange={setMaxTry}
-              range={IPOE_RANGES.radiusMaxTry}
+              range={capabilities.ranges.radius_max_try}
             />
             <div className="space-y-2">
               <Label htmlFor="ipoe-radius-nas-identifier">{t("radiusSettingsModal.nasIdentifier")}</Label>
@@ -171,21 +172,21 @@ export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSett
               label={t("radiusSettingsModal.interimInterval")}
               value={acctInterval}
               onChange={setAcctInterval}
-              range={IPOE_RANGES.radiusAcctInterimInterval}
+              range={capabilities.ranges.radius_acct_interim_interval}
             />
             <NumberField
               id="ipoe-radius-interim-jitter"
               label={t("radiusSettingsModal.interimJitter")}
               value={acctJitter}
               onChange={setAcctJitter}
-              range={IPOE_RANGES.radiusAcctInterimJitter}
+              range={capabilities.ranges.radius_acct_interim_jitter}
             />
             <NumberField
               id="ipoe-radius-acct-timeout"
               label={t("radiusSettingsModal.acctTimeout")}
               value={acctTimeout}
               onChange={setAcctTimeout}
-              range={IPOE_RANGES.radiusAcctTimeout}
+              range={capabilities.ranges.radius_acct_timeout}
             />
           </div>
 
@@ -206,7 +207,7 @@ export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSett
               label={t("radiusSettingsModal.daePort")}
               value={daePort}
               onChange={setDaePort}
-              range={IPOE_RANGES.port}
+              range={capabilities.ranges.port}
             />
           </div>
           <div className="space-y-2">
@@ -248,7 +249,7 @@ export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSett
               label={t("radiusSettingsModal.multiplier")}
               value={rateLimitMultiplier}
               onChange={setRateLimitMultiplier}
-              range={IPOE_RANGES.radiusRateLimitMultiplier}
+              range={capabilities.ranges.radius_rate_limit_multiplier}
               decimal
             />
           </div>

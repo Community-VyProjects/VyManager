@@ -26,7 +26,6 @@ import type { IsisCapabilities, IsisRedistributeEntry } from "@/lib/api/isis";
 import { caughtMessage } from "@/lib/api-error";
 import {
   ISIS_FAMILIES,
-  ISIS_ROUTE_METRIC,
   isisRedistributeAllowedLevels,
   isisRedistributeForm,
   isisRedistributeFreeLevels,
@@ -47,7 +46,7 @@ interface IsisRedistributeModalProps {
   existing: { family: IsisFamily; entry: IsisRedistributeEntry } | null;
   entries: Record<IsisFamily, IsisRedistributeEntry[]>;
   routeMapNames: string[];
-  capabilities: IsisCapabilities | null;
+  capabilities: IsisCapabilities;
   /** Global ``level``; verify rejects redistribute at the other single level. */
   globalLevel: string | null;
   /** Blocks the save while IS-IS is not configured (the Add button is hidden then too). */
@@ -75,7 +74,7 @@ export function IsisRedistributeModal({
   const [family, setFamily] = useState<IsisFamily>(existing?.family ?? "ipv4");
   const [form, setForm] = useState<IsisRedistributeForm>(() => isisRedistributeForm(existing?.entry ?? null));
 
-  const protocols = capabilities?.features.redistribute.protocols[family] ?? [];
+  const protocols = capabilities.features.redistribute.protocols[family];
   // Add offers only combinations that are not configured yet and that the global level allows.
   const protocolOptions = isEdit
     ? [form.protocol]
@@ -88,7 +87,7 @@ export function IsisRedistributeModal({
 
   const handleSubmit = async () => {
     const original = existing?.entry ?? null;
-    const problem = setupProblem ?? isisRedistributeProblem(original, form, entries[family], globalLevel);
+    const problem = setupProblem ?? isisRedistributeProblem(original, form, capabilities.ranges, entries[family], globalLevel);
     if (problem) {
       setError(problemText(problem));
       return;
@@ -166,7 +165,7 @@ export function IsisRedistributeModal({
               label={t("fields.metricOptional")}
               value={form.metric}
               onChange={(v) => setForm({ ...form, metric: v })}
-              range={ISIS_ROUTE_METRIC}
+              range={capabilities.ranges.route_metric}
               placeholder={tc("default")}
             />
 

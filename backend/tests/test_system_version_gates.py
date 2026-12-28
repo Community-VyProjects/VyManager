@@ -302,7 +302,7 @@ def test_version_value_lists_follow_the_mapper(monkeypatch, version):
     monkeypatch.setattr(builder.mapper, "conntrack_timeout_udp_states", lambda: ("u1",))
     monkeypatch.setattr(builder.mapper, "performance_profiles", lambda: ("p1",))
     monkeypatch.setattr(builder.mapper, "performance_is_multi", lambda: True)
-    monkeypatch.setattr(builder.mapper, "value_ranges", lambda: {"r1": (2, 3)})
+    monkeypatch.setattr(builder.mapper, "ranges", lambda: {"r1": {"min": 2, "max": 3}})
     caps = builder.get_capabilities()
     values = caps["values"]
     assert values["lcd_models"] == ["l1"] and values["hugepage_sizes"] == ["h1"]

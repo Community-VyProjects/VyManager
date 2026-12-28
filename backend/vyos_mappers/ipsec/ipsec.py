@@ -9,6 +9,30 @@ from typing import List, Dict, Any, FrozenSet, Optional, Tuple
 from ..base import BaseFeatureMapper
 from ..ip_protocols import IP_PROTOCOLS
 
+# Numeric bounds from the lab validators.
+RANGES: Dict[str, Dict[str, int]] = {
+    "ike_lifetime": {"min": 0, "max": 86400},
+    "esp_lifetime": {"min": 30, "max": 86400},
+    "dpd_interval": {"min": 2, "max": 86400},
+    "dpd_timeout": {"min": 2, "max": 86400},
+    # Wider than u32.
+    "life_bytes": {"min": 1024, "max": 26843545600000},
+    "life_packets": {"min": 1000, "max": 26843545600000},
+    # ike-group and esp-group proposal tags: the ``val_help``, no validator.
+    "proposal": {"min": 1, "max": 65535},
+    # site-to-site peer tunnel tags: a u32 in the ``val_help``, no validator.
+    "tunnel": {"min": 0, "max": 4294967295},
+    # Peer and remote-access connection; 0 turns replay protection off.
+    "replay_window": {"min": 0, "max": 2040},
+    # Remote-access connection timeout; 0 turns the inactivity check off.
+    "ra_timeout": {"min": 0, "max": 86400},
+    # Tunnel local and remote port, connection local port, RADIUS server port.
+    "port": {"min": 1, "max": 65535},
+    "tunnel_priority": {"min": 1, "max": 100},
+    "radius_timeout": {"min": 1, "max": 240},
+}
+
+
 class IPSecMapper(BaseFeatureMapper):
     """Base mapper with common IPSec operations."""
 
@@ -70,6 +94,9 @@ class IPSecMapper(BaseFeatureMapper):
     def require_node(self, node: str) -> None:
         if node not in self.versioned_nodes():
             raise ValueError(f"ipsec {node} is not supported on this device")
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def connection_types(self) -> List[str]:
         return ["initiate", "respond", "none"]

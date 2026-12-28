@@ -1,6 +1,9 @@
 import type {
   BatchOperation,
   HAConfig,
+  HARangeKey,
+  HARanges,
+  HAV15RangeKey,
   VirtualServer,
   VrrpGarp,
   VrrpGroup,
@@ -25,32 +28,8 @@ import {
 
 type Op = BatchOperation;
 
-// ============================================================================
-// Numeric bounds from the lab validators (same on 1.4 and 1.5 unless noted)
-// ============================================================================
-
-export const HA_RANGES = {
-  vrid: { min: 1, max: 255 },
-  priority: { min: 1, max: 255 },
-  advertise_interval: { min: 1, max: 255 },
-  preempt_delay: { min: 0, max: 1000 },
-  startup_delay: { min: 1, max: 600 },
-  garp_interval: { min: 0, max: 1000 },
-  garp_master_delay: { min: 1, max: 1000 },
-  garp_master_refresh: { min: 1, max: 255 },
-  garp_master_refresh_repeat: { min: 1, max: 255 },
-  garp_master_repeat: { min: 1, max: 255 },
-  health_check_failure_count: { min: 1, max: 4294967295 },
-  health_check_interval: { min: 1, max: 4294967295 },
-  health_check_timeout: { min: 1, max: 4294967295 },
-  port: { min: 0, max: 65535 },
-  delay_loop: { min: 1, max: 3600 },
-  fwmark: { min: 1, max: 2147483647 },
-  connection_timeout: { min: 1, max: 86400 },
-} as const satisfies Record<string, NumberRange>;
-
 /** The fields an out-of-range problem names; ha-field-labels.ts maps each to its label key. */
-export type HAField = keyof typeof HA_RANGES | "persistence_timeout";
+export type HAField = HARangeKey | HAV15RangeKey;
 
 /** The VRRP password validator accepts at most this many characters. */
 export const HA_PASSWORD_MAX = 8;
@@ -77,7 +56,9 @@ function rangeProblem(field: HAField, value: string, range: NumberRange): HAProb
   return ok ? null : { key: "outOfRange", field, min: range.min, max: range.max };
 }
 
-function firstRange(checks: Array<[HAField, string, NumberRange]>): HAProblem<never> | null {
+type RangeCheck = [field: HAField, value: string, range: NumberRange];
+
+function firstRange(checks: RangeCheck[]): HAProblem<never> | null {
   for (const [field, value, range] of checks) {
     const problem = rangeProblem(field, value, range);
     if (problem) return problem;
@@ -85,21 +66,22 @@ function firstRange(checks: Array<[HAField, string, NumberRange]>): HAProblem<ne
   return null;
 }
 
-function healthCheckRanges(value: HAHealthCheckDraft): Array<[HAField, string, NumberRange]> {
+/** Where the script timeout has no bounds the save keeps the stored one (`keepHiddenTimeout`), so there is nothing to check. */
+function healthCheckRanges(value: HAHealthCheckDraft, ranges: HARanges): RangeCheck[] {
   return [
-    ["health_check_failure_count", value.failure_count, HA_RANGES.health_check_failure_count],
-    ["health_check_interval", value.interval, HA_RANGES.health_check_interval],
-    ["health_check_timeout", value.timeout, HA_RANGES.health_check_timeout],
+    ["health_check_failure_count", value.failure_count, ranges.health_check_failure_count],
+    ["health_check_interval", value.interval, ranges.health_check_interval],
+    ...(ranges.health_check_timeout ? [["health_check_timeout", value.timeout, ranges.health_check_timeout] satisfies RangeCheck] : []),
   ];
 }
 
-function garpRanges(value: HAGarpDraft): Array<[HAField, string, NumberRange]> {
+function garpRanges(value: HAGarpDraft, ranges: HARanges): RangeCheck[] {
   return [
-    ["garp_interval", value.interval, HA_RANGES.garp_interval],
-    ["garp_master_delay", value.master_delay, HA_RANGES.garp_master_delay],
-    ["garp_master_refresh", value.master_refresh, HA_RANGES.garp_master_refresh],
-    ["garp_master_refresh_repeat", value.master_refresh_repeat, HA_RANGES.garp_master_refresh_repeat],
-    ["garp_master_repeat", value.master_repeat, HA_RANGES.garp_master_repeat],
+    ["garp_interval", value.interval, ranges.garp_interval],
+    ["garp_master_delay", value.master_delay, ranges.garp_master_delay],
+    ["garp_master_refresh", value.master_refresh, ranges.garp_master_refresh],
+    ["garp_master_refresh_repeat", value.master_refresh_repeat, ranges.garp_master_refresh_repeat],
+    ["garp_master_repeat", value.master_repeat, ranges.garp_master_repeat],
   ];
 }
 
@@ -357,6 +339,7 @@ export function vrrpGroupProblem(
   draft: VrrpGroupDraft,
   existingNames: string[],
   syncGroups: VrrpSyncGroup[],
+  ranges: HARanges,
 ): HAProblem<VrrpGroupProblemKey> | null {
   const next = normalizeVrrpGroup(draft);
   if (!next.name) return { key: "nameRequired" };
@@ -382,12 +365,12 @@ export function vrrpGroupProblem(
     return { key: "syncMemberHealthCheck", name: syncGroup.name };
   }
   return firstRange([
-    ["vrid", next.vrid, HA_RANGES.vrid],
-    ["priority", next.priority, HA_RANGES.priority],
-    ["advertise_interval", next.advertise_interval, HA_RANGES.advertise_interval],
-    ["preempt_delay", next.preempt_delay, HA_RANGES.preempt_delay],
-    ...healthCheckRanges(next.health_check),
-    ...garpRanges(next.garp),
+    ["vrid", next.vrid, ranges.vrid],
+    ["priority", next.priority, ranges.priority],
+    ["advertise_interval", next.advertise_interval, ranges.advertise_interval],
+    ["preempt_delay", next.preempt_delay, ranges.preempt_delay],
+    ...healthCheckRanges(next.health_check, ranges),
+    ...garpRanges(next.garp, ranges),
   ]);
 }
 
@@ -523,6 +506,7 @@ export function vrrpSyncGroupProblem(
   draft: VrrpSyncGroupDraft,
   existingNames: string[],
   groupsWithHealthCheck: string[],
+  ranges: HARanges,
 ): HAProblem<VrrpSyncGroupProblemKey> | null {
   const next = normalizeSyncGroup(draft);
   if (!next.name) return { key: "nameRequired" };
@@ -531,7 +515,7 @@ export function vrrpSyncGroupProblem(
   if (next.health_check.ping && next.health_check.script) return { key: "healthCheckPingAndScript" };
   const blocked = next.members.find((member) => groupsWithHealthCheck.includes(member));
   if (blocked) return { key: "memberHasHealthCheck", name: blocked };
-  return firstRange(healthCheckRanges(next.health_check));
+  return firstRange(healthCheckRanges(next.health_check, ranges));
 }
 
 export interface VrrpSyncGroupSaveOptions {
@@ -639,12 +623,11 @@ export type VirtualServerProblemKey =
   | "realServerPortRequired"
   | "duplicateRealServer";
 
-/** persistence: the persistence-timeout range from capabilities (1.5 also accepts 0). */
 export function virtualServerProblem(
   original: VirtualServer | null,
   draft: VirtualServerDraft,
   existingNames: string[],
-  persistence: NumberRange,
+  ranges: HARanges,
 ): HAProblem<VirtualServerProblemKey> | null {
   const next = normalizeVirtualServer(draft);
   if (!next.name) return { key: "nameRequired" };
@@ -661,16 +644,16 @@ export function virtualServerProblem(
     seen.add(item.address);
   }
   const serverRange = firstRange([
-    ["port", next.port, HA_RANGES.port],
-    ["fwmark", next.fwmark, HA_RANGES.fwmark],
-    ["delay_loop", next.delay_loop, HA_RANGES.delay_loop],
-    ["persistence_timeout", next.persistence_timeout, persistence],
+    ["port", next.port, ranges.port],
+    ["fwmark", next.fwmark, ranges.fwmark],
+    ["delay_loop", next.delay_loop, ranges.delay_loop],
+    ["persistence_timeout", next.persistence_timeout, ranges.persistence_timeout],
   ]);
   if (serverRange) return serverRange;
   for (const item of next.real_servers) {
     const problem = firstRange([
-      ["port", item.port, HA_RANGES.port],
-      ["connection_timeout", item.connection_timeout, HA_RANGES.connection_timeout],
+      ["port", item.port, ranges.port],
+      ["connection_timeout", item.connection_timeout, ranges.connection_timeout],
     ]);
     if (problem) return { ...problem, address: item.address };
   }
@@ -746,10 +729,10 @@ export interface HAGlobalsSaveOptions {
   snmpTrap: boolean;
 }
 
-export function haGlobalsProblem(draft: HAGlobalsDraft): HAProblem<never> | null {
+export function haGlobalsProblem(draft: HAGlobalsDraft, ranges: HARanges): HAProblem<never> | null {
   return firstRange([
-    ["startup_delay", wholeText(draft.startup_delay), HA_RANGES.startup_delay],
-    ...garpRanges(normalizeGarp(draft.garp)),
+    ["startup_delay", wholeText(draft.startup_delay), ranges.startup_delay],
+    ...garpRanges(normalizeGarp(draft.garp), ranges),
   ]);
 }
 

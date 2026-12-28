@@ -61,6 +61,7 @@ class WireGuardBatchBuilder(BatchBuilder):
             "values": {
                 "source_validation": m.source_validation_values(),
                 "accept_dad": m.accept_dad_values(),
+                "adjust_mss_keywords": m.adjust_mss_keywords(),
             },
             "ranges": m.ranges(),
             "limits": m.limits(),

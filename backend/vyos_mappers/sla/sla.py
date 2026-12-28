@@ -7,6 +7,12 @@ from ..base import BaseFeatureMapper
 
 BASE = ["service", "sla"]
 
+# Numeric bounds from the lab val_help, the same on 1.4 and 1.5.
+RANGES: Dict[str, Dict[str, int]] = {
+    "owamp_port": {"min": 1, "max": 65535},
+    "twamp_port": {"min": 1, "max": 65535},
+}
+
 
 class SLAMapper(BaseFeatureMapper):
     """Mapper for service sla. Identical on VyOS 1.4 and 1.5."""
@@ -15,6 +21,9 @@ class SLAMapper(BaseFeatureMapper):
         from .config_parse import parse_config as parse_sla_config
 
         return parse_sla_config(self, full_config)
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     # ========================================================================
     # Global

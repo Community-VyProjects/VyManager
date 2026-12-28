@@ -17,9 +17,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Loader2, Plus, Trash2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { useTranslations } from "next-intl";
-import { staticRoutesService, type MulticastRoute } from "@/lib/api/static-routes";
+import { staticRoutesService, type MulticastRoute, type StaticRouteRanges } from "@/lib/api/static-routes";
 import {
-  DISTANCE_RANGE,
   emptyMrouteTarget,
   mrouteFields,
   mrouteProblem,
@@ -38,6 +37,8 @@ interface CreateMrouteModalProps {
   onSuccess: () => void;
   existing?: MulticastRoute | null;
   features: MrouteFeatures;
+  /** Numeric bounds, from capabilities. */
+  ranges: StaticRouteRanges;
   /** Prefixes the device already has. */
   configured: string[];
 }
@@ -50,6 +51,7 @@ export function CreateMrouteModal({
   onSuccess,
   existing,
   features,
+  ranges,
   configured,
 }: CreateMrouteModalProps) {
   const t = useTranslations("routingExtras");
@@ -109,7 +111,7 @@ export function CreateMrouteModal({
   };
 
   const handleSubmit = async () => {
-    const problem = mrouteProblem(isEdit ? initial : null, draft, configured, features);
+    const problem = mrouteProblem(isEdit ? initial : null, draft, configured, features, ranges);
     if (problem) {
       setError(problemMessage(problem));
       return;
@@ -146,7 +148,7 @@ export function CreateMrouteModal({
       label={t("shared.distance")}
       value={row.distance}
       onChange={(v) => updateTarget(list, index, { distance: v })}
-      range={DISTANCE_RANGE}
+      range={ranges.distance}
       className="flex items-center gap-1"
       labelClassName="text-xs text-muted-foreground"
       inputClassName="w-20"

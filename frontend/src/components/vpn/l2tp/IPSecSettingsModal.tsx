@@ -23,7 +23,6 @@ import {
   IPSEC_PSK,
   IPSEC_X509,
   ipsecProblem,
-  L2TP_RANGES,
   type L2TPIPSecDraft,
 } from "@/lib/api/l2tp-save-ops";
 import { caughtMessage } from "@/lib/api-error";
@@ -38,7 +37,7 @@ interface IPSecSettingsModalProps {
   currentSettings: L2TPIPSecSettings;
   /** The stored outside address: IPsec settings need one. */
   outsideAddress: string | null | undefined;
-  capabilities: L2TPCapabilities | null;
+  capabilities: L2TPCapabilities;
 }
 
 /** Labels for the `ipsec-settings authentication mode` values; the page's IPsec card reads the same map. */
@@ -90,7 +89,7 @@ export function IPSecSettingsModal({
   };
 
   const handleSubmit = async () => {
-    const issue = ipsecProblem(currentSettings, draft, outsideAddress);
+    const issue = ipsecProblem(currentSettings, draft, capabilities.ranges, outsideAddress);
     if (issue) {
       const { problem, params } = issue;
       setError(isSecretMaskProblem(problem) ? tc(problem, { field: t(mode === IPSEC_PSK ? "ipsec.preSharedSecret" : "ipsec.passphrase") }) : t(`ipsec.${problem}`, params));
@@ -128,7 +127,7 @@ export function IPSecSettingsModal({
             <NamedListSelect
               id="l2tp-ipsec-mode"
               value={draft.mode}
-              names={capabilities?.values.ipsec_auth_modes || []}
+              names={capabilities.values.ipsec_auth_modes}
               labels={modeLabels}
               onValueChange={(next) => update({ mode: next })}
               disabled={loading}
@@ -207,14 +206,14 @@ export function IPSecSettingsModal({
               label={t("ipsec.ikeLifetime")}
               value={draft.ike_lifetime}
               onChange={(ike_lifetime) => update({ ike_lifetime })}
-              range={L2TP_RANGES.ipsecLifetime}
+              range={capabilities.ranges.ipsec_lifetime}
             />
             <NumberField
               id="l2tp-ipsec-lifetime"
               label={t("ipsec.lifetime")}
               value={draft.lifetime}
               onChange={(lifetime) => update({ lifetime })}
-              range={L2TP_RANGES.ipsecLifetime}
+              range={capabilities.ranges.ipsec_lifetime}
             />
           </div>
         </fieldset>

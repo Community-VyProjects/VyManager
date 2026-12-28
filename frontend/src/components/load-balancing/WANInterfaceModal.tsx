@@ -18,8 +18,8 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { Loader2, Plus, Trash2 } from "lucide-react";
-import { lbService, WANInterfaceHealth, WANHealthTest } from "@/lib/api/load-balancing";
-import { nextWanTestId, WAN_RANGES, wanInterfaceRangeProblem } from "@/lib/api/load-balancing-wan-ops";
+import { lbService, LBCapabilities, WANInterfaceHealth, WANHealthTest } from "@/lib/api/load-balancing";
+import { nextWanTestId, wanInterfaceRangeProblem } from "@/lib/api/load-balancing-wan-ops";
 
 // ============================================================================
 // Form types
@@ -90,6 +90,7 @@ interface Props {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   iface?: WANInterfaceHealth | null;
+  capabilities: LBCapabilities | null;
   onSuccess: () => void;
 }
 
@@ -97,7 +98,7 @@ interface Props {
 // Component
 // ============================================================================
 
-export function WANInterfaceModal({ open, onOpenChange, iface, onSuccess }: Props) {
+export function WANInterfaceModal({ open, onOpenChange, iface, capabilities, onSuccess }: Props) {
   const t = useTranslations("wanLoadBalancing");
   const tc = useTranslations("common");
   const isEdit = !!iface;
@@ -124,7 +125,11 @@ export function WANInterfaceModal({ open, onOpenChange, iface, onSuccess }: Prop
     });
 
   const addTest = () => {
-    const nextId = nextWanTestId(form.tests.map((test) => test.test_id));
+    if (!capabilities) {
+      setError(tc("capabilitiesMissing"));
+      return;
+    }
+    const nextId = nextWanTestId(form.tests.map((test) => test.test_id), capabilities.ranges.wan_test_id);
     if (nextId === null) return;
     setForm((f) => ({ ...f, tests: [...f.tests, emptyTest(nextId)] }));
   };
@@ -136,7 +141,11 @@ export function WANInterfaceModal({ open, onOpenChange, iface, onSuccess }: Prop
     if (!form.interface.trim()) { setError(tc("interfaceNameRequired")); return; }
     if (!form.nexthop.trim()) { setError(t("interfaceModal.nexthopRequired")); return; }
     const data = formToIface(form);
-    const problem = wanInterfaceRangeProblem(data);
+    const problem = wanInterfaceRangeProblem(data, capabilities?.ranges);
+    if (problem?.problem === "capabilitiesMissing") {
+      setError(tc("capabilitiesMissing"));
+      return;
+    }
     if (problem) {
       setError(tc("rangeError", { field: t(COUNT_LABELS[problem.field]), ...problem.params }));
       return;
@@ -197,7 +206,7 @@ export function WANInterfaceModal({ open, onOpenChange, iface, onSuccess }: Prop
                 label={t(COUNT_LABELS.failure_count)}
                 value={form.failure_count}
                 onChange={(value) => set("failure_count", value)}
-                range={WAN_RANGES.failure_count}
+                range={capabilities?.ranges.wan_failure_count}
                 placeholder="5"
               />
               <NumberField
@@ -206,7 +215,7 @@ export function WANInterfaceModal({ open, onOpenChange, iface, onSuccess }: Prop
                 label={t(COUNT_LABELS.success_count)}
                 value={form.success_count}
                 onChange={(value) => set("success_count", value)}
-                range={WAN_RANGES.success_count}
+                range={capabilities?.ranges.wan_success_count}
                 placeholder="5"
               />
             </div>

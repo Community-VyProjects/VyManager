@@ -163,3 +163,27 @@ def test_modal_gates_interface_identifier_on_capability():
     for source in (text, save_ops):
         assert "version_info" not in source
         assert "is_1_5" not in source
+
+
+@pytest.mark.parametrize("version", ["1.4.3", "2026.09.23-0027-rolling"])
+def test_ranges_match_the_lab_validators(version):
+    assert get_geneve_mapper(version).ranges() == {
+        "mtu": {"min": 1200, "max": 16000},
+        "vni": {"min": 0, "max": 16777214},
+        "port": {"min": 1, "max": 65535},
+        "parameters_ip_tos": {"min": 0, "max": 99},
+        "parameters_ip_ttl": {"min": 0, "max": 255},
+        "adjust_mss": {"min": 536, "max": 65534},
+        "arp_cache_timeout": {"min": 1, "max": 86400},
+        "base_reachable_time": {"min": 1, "max": 86400},
+        "dup_addr_detect_transmits": {"min": 0, "max": 2147483647},
+    }
+
+
+@pytest.mark.parametrize("version", ["1.4.3", "2026.09.23-0027-rolling"])
+def test_capabilities_serve_the_mapper_ranges(monkeypatch, version):
+    monkeypatch.setattr(GeneveInterfaceMapper, "ranges", lambda self: {"mtu": {"min": 7, "max": 9}})
+    monkeypatch.setattr(GeneveInterfaceMapper, "adjust_mss_keywords", lambda self: ["kw"])
+    caps = GeneveInterfaceBuilderMixin(version=version).get_capabilities()
+    assert caps["ranges"] == {"mtu": {"min": 7, "max": 9}}
+    assert caps["values"]["adjust_mss_keywords"] == ["kw"]

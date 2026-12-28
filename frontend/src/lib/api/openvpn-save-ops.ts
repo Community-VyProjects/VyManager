@@ -26,7 +26,7 @@ import {
 } from "./authentication-save-ops";
 import { withPendingValue } from "../multi-value-pending";
 import { firstFreeName } from "../free-name";
-import { servedAdjustMssProblem } from "../validators/adjust-mss";
+import { adjustMssProblem } from "../validators/adjust-mss";
 import { isEui64Prefix } from "../validators/eui64-prefix";
 import { isInterfaceIdentifier } from "../validators/interface-identifier";
 import { ipv4ToNumber, isIPv4Address } from "../validators/ipv4-address";
@@ -1443,9 +1443,9 @@ function* problems(
   const mssRange = range("adjust_mss");
   const mssKeywords = openvpnValues(caps, "adjust_mss_keywords");
   const ip = first(
-    mssRange && servedAdjustMssProblem(n.ip_adjust_mss, "ipAdjustMssInvalid", mssRange, mssKeywords),
+    mssRange && adjustMssProblem(n.ip_adjust_mss, "ipAdjustMssInvalid", mssRange, mssKeywords),
     rangeProblem(n.ip_arp_cache_timeout, range("arp_cache_timeout"), "arpCacheTimeoutRange"),
-    mssRange && servedAdjustMssProblem(n.ipv6_adjust_mss, "ipv6AdjustMssInvalid", mssRange, mssKeywords),
+    mssRange && adjustMssProblem(n.ipv6_adjust_mss, "ipv6AdjustMssInvalid", mssRange, mssKeywords),
     rangeProblem(n.ipv6_base_reachable_time, range("base_reachable_time"), "baseReachableTimeRange"),
     rangeProblem(n.ipv6_dup_addr_detect_transmits, range("dup_addr_detect_transmits"), "dupAddrDetectTransmitsRange"),
   );

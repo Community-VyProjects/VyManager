@@ -4,6 +4,7 @@
   "actions": "操作",
   "add": "添加",
   "cancel": "取消",
+  "capabilitiesMissing": "无法加载设备能力；请先重新加载页面再保存。",
   "close": "关闭",
   "columnToggle": {
     "columns": "列",

@@ -28,17 +28,21 @@ interface FeatureFlag {
   description: string;
 }
 
+export type BroadcastRelayRangeKey = "instance_id" | "port";
+
+export type BroadcastRelayRanges = Record<BroadcastRelayRangeKey, NumberRange>;
+
 export interface BroadcastRelayCapabilities {
   version: string;
+  ranges: BroadcastRelayRanges;
   features: {
     broadcast_relay: FeatureFlag;
     global_disable: FeatureFlag;
-    instance_id_range: FeatureFlag & NumberRange;
     address: FeatureFlag;
     description: FeatureFlag;
     instance_disable: FeatureFlag;
     interface: FeatureFlag;
-    port: FeatureFlag & NumberRange;
+    port: FeatureFlag;
   };
 }
 

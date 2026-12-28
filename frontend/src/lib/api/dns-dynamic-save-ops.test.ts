@@ -30,7 +30,7 @@ import { MASKED_SECRET } from "../save-ops";
 
 const CAPS: Pick<DNSDynamicCapabilities, "ranges" | "values"> = {
   ranges: {
-    interval: { min: 60, max: 3600, default: 300 },
+    interval: { min: 60, max: 3600 },
     ttl: { min: 0, max: 2147483647 },
     expiry_time: { min: 300, max: 2160000 },
     wait_time: { min: 60, max: 86400 },

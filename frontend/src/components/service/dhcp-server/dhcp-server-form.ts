@@ -14,6 +14,7 @@ import {
   type DHCPCapabilitiesResponse,
   type DHCPConfigResponse,
   type DHCPRange,
+  type DHCPServerRanges,
   type DHCPSubnet,
   type CreateSubnetConfig,
   type UpdateSubnetConfig,
@@ -25,13 +26,6 @@ import { isFqdn } from "@/lib/validators/ip-address";
 import { text, texts } from "@/lib/save-ops";
 import { firstRangeIssue } from "@/lib/save-issue";
 import { firstFreeNumber, wholeText, type NumberRange } from "@/lib/validators/number-range";
-
-/** Lab `subnet lease` (seconds): u32:0-4294967295 on both versions. */
-export const DHCP_LEASE_RANGE: NumberRange = { min: 0, max: 4294967295 };
-/** Lab `subnet client-prefix-length` (1.5: under `option`): u32:0-32 on both versions. */
-export const DHCP_CLIENT_PREFIX_LENGTH_RANGE: NumberRange = { min: 0, max: 32 };
-/** Lab `subnet subnet-id` (1.5 only): u32:1-4294967294. */
-const SUBNET_ID_RANGE: NumberRange = { min: 1, max: 4294967294 };
 
 export interface ServerDraft {
   mode: "new" | "existing";
@@ -215,7 +209,11 @@ function serverError(
   return { key };
 }
 
-export function validateServerShared(draft: ServerDraft, subnetCidr: string): ServerFormError | null {
+export function validateServerShared(
+  draft: ServerDraft,
+  subnetCidr: string,
+  ranges: DHCPServerRanges,
+): ServerFormError | null {
   if (!draft.defaultRouter.trim()) {
     return serverError("subnetForm.errors.defaultRouterRequired");
   }
@@ -254,15 +252,15 @@ export function validateServerShared(draft: ServerDraft, subnetCidr: string): Se
   }
   const badNumber = firstRangeIssue(
     { lease: wholeText(draft.lease), clientPrefixLength: wholeText(draft.clientPrefixLength) },
-    { lease: DHCP_LEASE_RANGE, clientPrefixLength: DHCP_CLIENT_PREFIX_LENGTH_RANGE },
+    { lease: ranges.lease, clientPrefixLength: ranges.client_prefix_length },
   );
   if (badNumber) return { key: badNumber.problem, field: badNumber.field, values: badNumber.params };
 
-  const ranges = draft.ranges.filter((range) => text(range.start) && text(range.stop));
-  if (ranges.length === 0) {
+  const pools = draft.ranges.filter((range) => text(range.start) && text(range.stop));
+  if (pools.length === 0) {
     return serverError("subnetForm.errors.rangeRequired");
   }
-  for (const range of ranges) {
+  for (const range of pools) {
     const start = text(range.start);
     const stop = text(range.stop);
     if (!isValidIPRange(start, stop, subnetCidr)) {
@@ -298,7 +296,7 @@ export function validateServerShared(draft: ServerDraft, subnetCidr: string): Se
   return null;
 }
 
-export function validateServerCreate(draft: ServerDraft): ServerFormError | null {
+export function validateServerCreate(draft: ServerDraft, ranges: DHCPServerRanges): ServerFormError | null {
   if (draft.mode === "new") {
     if (!draft.networkName.trim()) {
       return serverError("subnetForm.errors.networkNameRequired");
@@ -313,7 +311,7 @@ export function validateServerCreate(draft: ServerDraft): ServerFormError | null
   if (!isIPv4Prefix(draft.subnet.trim())) {
     return serverError("subnetForm.errors.subnetInvalid");
   }
-  return validateServerShared(draft, draft.subnet.trim());
+  return validateServerShared(draft, draft.subnet.trim(), ranges);
 }
 
 function filledRanges(ranges: DHCPRange[]): DHCPRange[] {
@@ -534,7 +532,7 @@ export async function submitServerUpdate(
 }
 
 /** Lowest subnet-id not used by any subnet in the config. */
-export function nextSubnetId(config: DHCPConfigResponse): number | undefined {
+export function nextSubnetId(config: DHCPConfigResponse, range: NumberRange): number | undefined {
   const used = config.shared_networks.flatMap((network) => network.subnets.map((subnet) => subnet.subnet_id ?? 0));
-  return firstFreeNumber(used, SUBNET_ID_RANGE.min, SUBNET_ID_RANGE) ?? undefined;
+  return firstFreeNumber(used, range.min, range) ?? undefined;
 }

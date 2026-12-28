@@ -29,8 +29,6 @@ import {
 } from "@/lib/api/service-monitoring";
 import { caughtMessage } from "@/lib/api-error";
 import { withPendingValue } from "@/lib/multi-value-pending";
-import { OSPF_INSTANCE_RANGE } from "@/lib/api/service-monitoring-ranges";
-import { PORT_RANGE } from "@/lib/validators/port-multi";
 import { rangeIssue } from "@/lib/save-issue";
 import { inRange, parseWhole, wholeText } from "@/lib/validators/number-range";
 
@@ -84,6 +82,8 @@ export function PrometheusExporterModal({
   const [error, setError] = useState<string | null>(null);
 
   const frrCaps = caps.features.prometheus.exporters.frr_exporter;
+  const portRange = caps.ranges[`${type}_exporter_port`];
+  const ospfRange = caps.ranges.frr_exporter_ospf_instance;
 
   const toggle = (setter: (fn: (prev: string[]) => string[]) => void, value: string) => {
     setter((prev) => (prev.includes(value) ? prev.filter((v) => v !== value) : [...prev, value]));
@@ -95,16 +95,16 @@ export function PrometheusExporterModal({
       setError(t("telegraf.frrMetricsVrfMismatch"));
       return;
     }
-    const badField = rangeIssue("rangeError", port, PORT_RANGE);
+    const badField = rangeIssue("rangeError", port, portRange);
     if (badField) {
       setError(tc("rangeError", { field: tc("port"), ...badField.params }));
       return;
     }
-    // A pending id is normalized like an added chip; each id must be a whole number in the lab range.
+    // A pending id is normalized like an added chip; each id must be a whole number in range.
     const ospfIds = withPendingValue(ospfInstances, wholeText(pendingOspf), wholeText);
-    const badOspf = ospfIds.find((id) => !inRange(id, OSPF_INSTANCE_RANGE));
+    const badOspf = ospfRange && ospfIds.find((id) => !inRange(id, ospfRange));
     if (type === "frr" && badOspf !== undefined) {
-      setError(t("exporter.ospfInstanceRange", { id: badOspf, ...OSPF_INSTANCE_RANGE }));
+      setError(t("exporter.ospfInstanceRange", { id: badOspf, ...ospfRange }));
       return;
     }
     setSubmitting(true);
@@ -162,7 +162,7 @@ export function PrometheusExporterModal({
             label={tc("port")}
             value={port}
             onChange={setPort}
-            range={PORT_RANGE}
+            range={portRange}
             placeholder={String(defaultPort)}
           />
 
@@ -251,7 +251,7 @@ export function PrometheusExporterModal({
                 label={t("exporter.ospfInstances")}
                 values={ospfInstances}
                 numeric
-                placeholder={tc("rangePlaceholder", OSPF_INSTANCE_RANGE)}
+                placeholder={ospfRange && tc("rangePlaceholder", ospfRange)}
                 normalize={wholeText}
                 compareKey={wholeText}
                 onChange={setOspfInstances}

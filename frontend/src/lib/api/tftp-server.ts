@@ -33,13 +33,18 @@ interface FeatureFlag {
   description: string;
 }
 
+export type TFTPServerRangeKey = "port";
+
+export type TFTPServerRanges = Record<TFTPServerRangeKey, NumberRange>;
+
 export interface TFTPServerCapabilities {
   version: string;
+  ranges: TFTPServerRanges;
   features: {
     tftp_server: FeatureFlag;
     directory: FeatureFlag;
     allow_upload: FeatureFlag;
-    port: FeatureFlag & NumberRange & { default: string };
+    port: FeatureFlag & { default: string };
     listen_address: FeatureFlag;
   };
 }

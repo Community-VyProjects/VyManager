@@ -22,7 +22,6 @@ import type { ContainerCapabilities, ContainerRegistry, ContainerRegistryMirror 
 import { REGISTRY_USERNAME_MAX, registryProblem } from "@/lib/api/container-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import { PORT_RANGE } from "@/lib/validators/port-multi";
 import { isSecretMaskProblem } from "@/lib/save-ops";
 
 interface Props {
@@ -43,7 +42,7 @@ export function RegistryModal({ open, onOpenChange, registry, capabilities, exis
   const tm = useTranslations("containers");
   const tc = useTranslations("common");
   const isEditMode = !!registry;
-  const { features, values } = capabilities;
+  const { features, values, ranges } = capabilities;
 
   const [name, setName] = useState(registry?.name ?? "");
   const [disabled, setDisabled] = useState(registry?.disabled ?? false);
@@ -71,7 +70,7 @@ export function RegistryModal({ open, onOpenChange, registry, capabilities, exis
       authentication: { username, password },
       mirror: features.registry_mirror && mirrorOn ? mirror : null,
     };
-    const issue = registryProblem(registry, draft, { features, values, existingNames });
+    const issue = registryProblem(registry, draft, { features, ranges, values, existingNames });
     if (issue) {
       setError(isSecretMaskProblem(issue.key)
         ? tc(issue.key, { field: tc("password") })
@@ -184,7 +183,7 @@ export function RegistryModal({ open, onOpenChange, registry, capabilities, exis
                       label={tc("port")}
                       value={mirror.port ?? ""}
                       onChange={(value) => setMirrorField({ port: value })}
-                      range={PORT_RANGE}
+                      range={ranges.registry_mirror_port}
                       placeholder={t("registryModal.portPlaceholder")}
                       mono
                     />

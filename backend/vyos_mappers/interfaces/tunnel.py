@@ -9,9 +9,27 @@ walk is ``tunnel_config_parse``. Both labs have the same leaves; only the
 
 from typing import Any, Dict, List
 from ..base import BaseFeatureMapper
+from .ip_ranges import ADJUST_MSS_RANGE, DAD_TRANSMITS_RANGE
 
 # The lab tag regex for `interfaces tunnel <name>` (same on 1.4 and 1.5).
 TUNNEL_NAME_PATTERN = r"tun[0-9]+"
+
+# Numeric bounds from the lab validators (same on 1.4 and 1.5).
+RANGES: Dict[str, Dict[str, int]] = {
+    "mtu": {"min": 68, "max": 16000},
+    "parameters_ip_tos": {"min": 0, "max": 99},
+    "parameters_ip_ttl": {"min": 0, "max": 255},
+    "parameters_ip_key": {"min": 0, "max": 4294967295},
+    "parameters_ipv6_encaplimit": {"min": 0, "max": 255},
+    "parameters_ipv6_hoplimit": {"min": 0, "max": 255},
+    "parameters_erspan_index": {"min": 0, "max": 63},
+    # ``val_help`` says 0-1048575, but 64 and above fail at apply on both labs (``erspan_hwid``).
+    "parameters_erspan_hw_id": {"min": 0, "max": 63},
+    "adjust_mss": ADJUST_MSS_RANGE,
+    "arp_cache_timeout": {"min": 1, "max": 86400},
+    "base_reachable_time": {"min": 1, "max": 86400},
+    "dup_addr_detect_transmits": DAD_TRANSMITS_RANGE,
+}
 
 
 class TunnelInterfaceMapper(BaseFeatureMapper):
@@ -52,6 +70,12 @@ class TunnelInterfaceMapper(BaseFeatureMapper):
             "parameters_ipv6_encaplimit": "4",
             "parameters_ipv6_hoplimit": "64",
         }
+
+    def adjust_mss_keywords(self) -> List[str]:
+        return ["clamp-mss-to-pmtu"]
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def address_allows_ipv6_network(self) -> bool:
         """1.4 validates ``address`` as ``ip-host``: an IPv6 address whose host

@@ -6,12 +6,12 @@ import type {
   RipInterface,
   RipMd5Key,
   RipNetworkDistance,
+  RipRanges,
   RipRedistribute,
 } from "./rip";
-import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
+import { firstRangeIssue, rangeIssue, saveIssue, type FieldRangeIssue, type SaveIssue } from "../save-issue";
 import { isIPv4Prefix } from "../validators/ipv4-prefix";
 import { firstFreeId, wholeText, type NumberRange } from "../validators/number-range";
-import { DISTANCE_RANGE, METRIC_RANGE } from "./rip-ranges";
 import {
   flag,
   isSecretMask,
@@ -28,8 +28,7 @@ import {
   wholeLeaf,
 } from "../save-ops";
 
-/** Lab bounds for the interface authentication leaves (same on 1.4 and 1.5). */
-export const MD5_KEY_ID_RANGE: NumberRange = { min: 1, max: 255 };
+/** Longest interface authentication password (same on 1.4 and 1.5). */
 export const PASSWORD_MAX_LENGTH = 16;
 
 type Op = RipBatchOperation;
@@ -52,6 +51,29 @@ export interface RipSettingsDraft {
   route_map: Scalar;
   default_information_originate: boolean;
   timers: RipTimersDraft;
+}
+
+export type RipOverviewField = "default_distance" | "default_metric" | "update" | "timeout" | "garbage_collection";
+
+/** The first overview number outside its served range, with the field it is in. */
+export function ripOverviewProblem(
+  values: Record<RipOverviewField, string>,
+  ranges: RipRanges,
+): FieldRangeIssue<RipOverviewField> | null {
+  const whole = {
+    default_distance: wholeText(values.default_distance),
+    default_metric: wholeText(values.default_metric),
+    update: wholeText(values.update),
+    timeout: wholeText(values.timeout),
+    garbage_collection: wholeText(values.garbage_collection),
+  };
+  return firstRangeIssue(whole, {
+    default_distance: ranges.distance,
+    default_metric: ranges.metric,
+    update: ranges.timer,
+    timeout: ranges.timer,
+    garbage_collection: ranges.timer,
+  });
 }
 
 export function ripTimersOps(original: RipTimersDraft, updated: RipTimersDraft): Op[] {
@@ -124,8 +146,8 @@ function ripEditedKeys<K extends RipMd5Key>(original: RipInterface | null, keys:
 }
 
 /** Next key id used by neither a draft row nor a stored key. */
-export function ripNextKeyId(rows: RipMd5Key[], stored: RipMd5Key[] | null | undefined): string {
-  return firstFreeId([...rows, ...(stored || [])].map((key) => key.key_id), MD5_KEY_ID_RANGE.min, MD5_KEY_ID_RANGE);
+export function ripNextKeyId(rows: RipMd5Key[], stored: RipMd5Key[] | null | undefined, range: NumberRange): string {
+  return firstFreeId([...rows, ...(stored || [])].map((key) => key.key_id), range.min, range);
 }
 
 export type RipInterfaceProblem =
@@ -148,6 +170,7 @@ function passwordInvalid(value: string): boolean {
 export function ripInterfaceProblem(
   original: RipInterface | null,
   updated: RipInterfaceDraft,
+  ranges: RipRanges,
 ): SaveIssue<RipInterfaceProblem> | null {
   if (!text(updated.name)) return saveIssue("selectInterface");
   const mode = (updated.authentication_type || "") as RipAuthMode;
@@ -158,7 +181,7 @@ export function ripInterfaceProblem(
     const seen = new Set<string>();
     for (const row of rows) {
       if (!row.key_id) return saveIssue("md5KeyIdRequired");
-      const range = rangeIssue("md5KeyIdRange", wholeText(row.key_id), MD5_KEY_ID_RANGE, { id: row.key_id });
+      const range = rangeIssue("md5KeyIdRange", wholeText(row.key_id), ranges.md5_key_id, { id: row.key_id });
       if (range) return range;
       if (seen.has(row.key_id)) return saveIssue("md5KeyIdDuplicate");
       seen.add(row.key_id);
@@ -249,9 +272,9 @@ export function ripInterfaceOps(original: RipInterface | null, updated: RipInter
 export type RipRedistributeProblem = "selectProtocol" | "metricRange";
 
 /** Why a redistribute entry cannot be saved (a `validation.*` key), or null. */
-export function ripRedistributeProblem(updated: RipRedistribute): SaveIssue<RipRedistributeProblem> | null {
+export function ripRedistributeProblem(updated: RipRedistribute, ranges: RipRanges): SaveIssue<RipRedistributeProblem> | null {
   if (!text(updated.protocol)) return saveIssue("selectProtocol");
-  return rangeIssue("metricRange", wholeText(updated.metric), METRIC_RANGE);
+  return rangeIssue("metricRange", wholeText(updated.metric), ranges.metric);
 }
 
 export function ripRedistributeOps(original: RipRedistribute | null, updated: RipRedistribute): Op[] {
@@ -278,6 +301,7 @@ export type RipNetworkDistanceProblem =
 export function ripNetworkDistanceProblem(
   original: RipNetworkDistance | null,
   updated: RipNetworkDistance,
+  ranges: RipRanges,
   configured: string[],
 ): SaveIssue<RipNetworkDistanceProblem> | null {
   const prefix = text(updated.prefix);
@@ -288,7 +312,7 @@ export function ripNetworkDistanceProblem(
   }
   const distance = wholeText(updated.distance);
   if (!distance) return saveIssue("distanceRequired");
-  return rangeIssue("distanceRange", distance, DISTANCE_RANGE);
+  return rangeIssue("distanceRange", distance, ranges.distance);
 }
 
 export function ripNetworkDistanceOps(original: RipNetworkDistance | null, updated: RipNetworkDistance): Op[] {

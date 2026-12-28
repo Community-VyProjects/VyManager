@@ -8,6 +8,16 @@ from ..base import BaseFeatureMapper
 
 BASE = ["service", "https"]
 
+# Numeric bounds from the lab val_help, the same on 1.4 and 1.5.
+RANGES: Dict[str, Dict[str, int]] = {
+    "port": {"min": 1, "max": 65535},
+    # Megabytes.
+    "request_body_size_limit": {"min": 1, "max": 256},
+    # Seconds.
+    "token_expiration": {"min": 60, "max": 31536000},
+    "secret_length": {"min": 16, "max": 65535},
+}
+
 
 class HTTPSMapper(BaseFeatureMapper):
     """Shared HTTPS commands. 1.5-only path methods live on the subclass."""
@@ -46,12 +56,19 @@ class HTTPSMapper(BaseFeatureMapper):
 
         return parse_https_config(self, full_config)
 
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
+
     def tls_versions(self) -> List[str]:
         return list(self._TLS_VERSIONS)
 
     def tls_version_defaults(self) -> List[str]:
         """TLS versions the lab uses when tls-version is unset (both labs)."""
         return list(self._TLS_VERSION_DEFAULTS)
+
+    def defaults(self) -> Dict[str, int]:
+        """The value the device uses while the leaf is unset (both labs)."""
+        return {"port": 443, "request_body_size_limit": 1, "token_expiration": 3600, "secret_length": 32}
 
     def graphql_auth_types(self) -> List[str]:
         return list(self._GRAPHQL_AUTH_TYPES)

@@ -14,11 +14,13 @@
 
 import { isIPv4Address } from "@/lib/validators/ipv4-address";
 import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
-import { inRange, wholeText, type NumberRange } from "@/lib/validators/number-range";
+import { inRange, wholeText } from "@/lib/validators/number-range";
 import type {
   ArpEntry,
   MulticastRoute,
   StaticRoute,
+  StaticRouteLeafRanges,
+  StaticRouteRanges,
   StaticRoutesBatchOperation,
 } from "./static-routes";
 import { isIPv6Address } from "@/lib/validators/ipv6-address";
@@ -27,10 +29,6 @@ import { isMacAddress } from "@/lib/validators/mac-address";
 import { utf8Length } from "@/lib/validators/utf8-length";
 import { byKey, flag, leaf, multi, op, requiredLeaf, text, texts, wholeLeaf, type SaveOp } from "@/lib/save-ops";
 
-/** Lab `val_help` ranges under `protocols static` (1.4 and 1.5). */
-export const DISTANCE_RANGE = { min: 1, max: 255 } as const;
-export const TAG_RANGE = { min: 1, max: 4294967295 } as const;
-export const TABLE_RANGE = { min: 1, max: 200 } as const;
 const DESCRIPTION_MAX = 255;
 
 export type RouteFamily = "ipv4" | "ipv6";
@@ -60,14 +58,9 @@ export type StaticRouteScope =
 
 type RangeField = "distance" | "tag";
 
-const RANGES: Record<RangeField, NumberRange> = {
-  distance: DISTANCE_RANGE,
-  tag: TAG_RANGE,
-};
-
-function rangeProblem(value: string, field: RangeField, name?: string) {
-  if (inRange(value, RANGES[field])) return null;
-  return { key: "range" as const, field, ...RANGES[field], name };
+function rangeProblem(ranges: StaticRouteLeafRanges, value: string, field: RangeField, name?: string) {
+  if (inRange(value, ranges[field])) return null;
+  return { key: "range" as const, field, ...ranges[field], name };
 }
 
 // ============================================================================
@@ -263,6 +256,7 @@ export function staticRouteProblem(
   family: RouteFamily,
   configured: string[],
   features: StaticRouteFeatures,
+  ranges: StaticRouteLeafRanges,
 ): StaticRouteProblem | null {
   const r = normalizeRoute(route);
   if (!original) {
@@ -279,7 +273,7 @@ export function staticRouteProblem(
     if (!isFamilyAddress(nh.address, family)) return { key: "nextHopAddressInvalid", name: nh.address };
     if (hops.has(canonicalAddress(nh.address))) return { key: "nextHopDuplicate", name: nh.address };
     hops.add(canonicalAddress(nh.address));
-    const range = rangeProblem(nh.distance, "distance", nh.address);
+    const range = rangeProblem(ranges, nh.distance, "distance", nh.address);
     if (range) return range;
     if (nh.bfd && nh.multiHop) {
       const sources = new Set<string>();
@@ -301,17 +295,17 @@ export function staticRouteProblem(
     if (!iface.interface) return { key: "interfaceRequired" };
     if (ifaces.has(iface.interface)) return { key: "interfaceDuplicate", name: iface.interface };
     ifaces.add(iface.interface);
-    const range = rangeProblem(iface.distance, "distance", iface.interface);
+    const range = rangeProblem(ranges, iface.distance, "distance", iface.interface);
     if (range) return range;
   }
 
   if (r.blackhole && r.reject) return { key: "blackholeAndReject" };
   if (r.blackhole) {
-    const range = rangeProblem(r.blackholeDistance, "distance") ?? rangeProblem(r.blackholeTag, "tag");
+    const range = rangeProblem(ranges, r.blackholeDistance, "distance") ?? rangeProblem(ranges, r.blackholeTag, "tag");
     if (range) return range;
   }
   if (r.reject) {
-    const range = rangeProblem(r.rejectDistance, "distance") ?? rangeProblem(r.rejectTag, "tag");
+    const range = rangeProblem(ranges, r.rejectDistance, "distance") ?? rangeProblem(ranges, r.rejectTag, "tag");
     if (range) return range;
   }
   return null;
@@ -524,11 +518,12 @@ export function routingTableProblem(
   original: RoutingTableFields | null,
   updated: RoutingTableFields,
   configured: number[],
+  ranges: StaticRouteRanges,
 ): RoutingTableProblem | null {
   const id = wholeText(updated.tableId);
   if (!original) {
     if (!id) return { key: "tableIdRequired" };
-    if (!inRange(id, TABLE_RANGE)) return { key: "tableIdRange", ...TABLE_RANGE };
+    if (!inRange(id, ranges.table)) return { key: "tableIdRange", ...ranges.table };
     if (configured.includes(Number(id))) return { key: "tableExists", name: id };
   }
   if (utf8Length(text(updated.description)) > DESCRIPTION_MAX) {
@@ -693,6 +688,7 @@ export function mrouteProblem(
   updated: MrouteFields,
   configured: string[],
   features: MrouteFeatures,
+  ranges: StaticRouteRanges,
 ): MrouteProblem | null {
   const prefix = text(updated.prefix);
   const hops = normalizeTargets(updated.nextHops);
@@ -711,8 +707,8 @@ export function mrouteProblem(
     if (!isIPv4Address(nh.name)) return { key: "nextHopAddressInvalid", name: nh.name };
     if (seenHops.has(nh.name)) return { key: "nextHopDuplicate", name: nh.name };
     seenHops.add(nh.name);
-    if (!inRange(nh.distance, DISTANCE_RANGE)) {
-      return { key: "range", field: "distance", ...DISTANCE_RANGE, name: nh.name };
+    if (!inRange(nh.distance, ranges.distance)) {
+      return { key: "range", field: "distance", ...ranges.distance, name: nh.name };
     }
   }
   const seenIfaces = new Set<string>();
@@ -720,8 +716,8 @@ export function mrouteProblem(
     if (!iface.name) return { key: "interfaceRequired" };
     if (seenIfaces.has(iface.name)) return { key: "interfaceDuplicate", name: iface.name };
     seenIfaces.add(iface.name);
-    if (!inRange(iface.distance, DISTANCE_RANGE)) {
-      return { key: "range", field: "distance", ...DISTANCE_RANGE, name: iface.name };
+    if (!inRange(iface.distance, ranges.distance)) {
+      return { key: "range", field: "distance", ...ranges.distance, name: iface.name };
     }
   }
   return null;

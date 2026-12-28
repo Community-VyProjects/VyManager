@@ -142,9 +142,9 @@ describe("DHCP server dialogs", () => {
     const server = read("DHCPServerModal.tsx");
     assert.doesNotMatch(server, /parseInt|Number\(/);
     assert.match(server, /tc\("rangeError", \{ field: labels\[validationError\.field\], \.\.\.validationError\.values \}\)/);
-    assert.match(server, /range=\{DHCP_LEASE_RANGE\}/);
-    assert.match(server, /range=\{DHCP_CLIENT_PREFIX_LENGTH_RANGE\}/);
-    assert.match(read("DHCPDdnsModal.tsx"), /range=\{DDNS_TTL_PERCENT_RANGE\}/);
+    assert.match(server, /range=\{capabilities\.ranges\.lease\}/);
+    assert.match(server, /range=\{capabilities\.ranges\.client_prefix_length\}/);
+    assert.match(read("DHCPDdnsModal.tsx"), /range=\{capabilities\.ranges\.ddns_ttl_percent\}/);
   });
 
   it("existing-network pick uses the shared select", () => {

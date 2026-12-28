@@ -4,17 +4,13 @@ import { isPortOrRange } from "../validators/port-multi";
 import { utf8Length } from "../validators/utf8-length";
 import type {
   NAT64BatchOperation,
+  NAT64Ranges,
   NAT64SourceRule,
   NAT64TranslationPool,
   NAT64TranslationPoolProtocol,
 } from "./nat64";
 import { changedValue, flag, leaf, requiredLeaf, text } from "../save-ops";
 
-/** Lab `val_help` of `nat64 source rule <n> match mark` (1.4 and 1.5). */
-export const MATCH_MARK_RANGE: NumberRange = { min: 1, max: 2147483647 };
-
-/** `nat64 source rule <n>` and `translation pool <n>` tags: u32 1-999999 on both labs. */
-export const NAT64_NUMBER_RANGE: NumberRange = { min: 1, max: 999999 };
 /** First number a new rule gets (rules compact to 100, 101, ... on delete). */
 export const NAT64_FIRST_RULE = 100;
 /** First number a new pool gets. */
@@ -57,11 +53,12 @@ function descriptionTooLong(before: string | null | undefined, after: string): b
 
 /**
  * A rule the lab commit would reject: both labs refuse a rule with no `source prefix`, which is an
- * IPv6 prefix, `match mark` takes 1-2147483647 and `description` 255 bytes. Only values the save
+ * IPv6 prefix, `match mark` takes the served range and `description` 255 bytes. Only values the save
  * adds or changes are checked, so a stored value never blocks an unrelated edit.
  */
 export function nat64RuleProblem(
   fields: NAT64RuleFields,
+  ranges: NAT64Ranges,
   current: NAT64SourceRule | null = null,
 ): NAT64RuleProblem | null {
   if (!text(fields.sourcePrefix)) return "sourcePrefixRequired";
@@ -69,7 +66,7 @@ export function nat64RuleProblem(
   if (prefix !== null && !isIPv6Prefix(prefix)) return "sourcePrefixInvalid";
   const mark = sameMark(current?.match_mark, fields.matchMark) ? null : changedValue(current?.match_mark, fields.matchMark);
   // A changed mark is sent as typed (not normalized), so the leading-zero refusal stays beside the range check.
-  if (mark !== null && (!inRange(mark, MATCH_MARK_RANGE) || mark.startsWith("0"))) return "matchMarkRange";
+  if (mark !== null && (!inRange(mark, ranges.match_mark) || mark.startsWith("0"))) return "matchMarkRange";
   if (descriptionTooLong(current?.description, fields.description)) return "descriptionTooLong";
   return null;
 }
@@ -90,14 +87,14 @@ export function nat64PoolProblem(
   return null;
 }
 
-/** First free rule number from 100 upward; null when every number up to the lab maximum is used. */
-export function nextNAT64RuleNumber(rules: readonly NAT64SourceRule[]): number | null {
-  return firstFreeNumber(rules.map((rule) => rule.rule_number), NAT64_FIRST_RULE, NAT64_NUMBER_RANGE);
+/** First free rule number from 100 upward; null when every number up to the served maximum is used. */
+export function nextNAT64RuleNumber(rules: readonly NAT64SourceRule[], range: NumberRange): number | null {
+  return firstFreeNumber(rules.map((rule) => rule.rule_number), NAT64_FIRST_RULE, range);
 }
 
 /** First free pool number of a rule from 1 upward; null when every number is used. */
-export function nextNAT64PoolNumber(rule: NAT64SourceRule): number | null {
-  return firstFreeNumber(rule.translation_pools.map((pool) => pool.pool_number), NAT64_FIRST_POOL, NAT64_NUMBER_RANGE);
+export function nextNAT64PoolNumber(rule: NAT64SourceRule, range: NumberRange): number | null {
+  return firstFreeNumber(rule.translation_pools.map((pool) => pool.pool_number), NAT64_FIRST_POOL, range);
 }
 
 export function buildRuleCreateOps(fields: NAT64RuleFields): NAT64BatchOperation[] {

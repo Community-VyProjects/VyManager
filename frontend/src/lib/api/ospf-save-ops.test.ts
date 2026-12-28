@@ -86,6 +86,7 @@ const CAPS: Pick<OspfCapabilities, "ranges"> = {
     sr_label: { min: 16, max: 1048575 },
     sr_label_depth: { min: 1, max: 16 },
     sr_prefix_index: { min: 0, max: 65535 },
+    access_list: { min: 0, max: 4294967295 },
   },
 };
 
@@ -925,7 +926,8 @@ describe("numeric fields read as text", () => {
         assert.notDeepEqual(check(ok), expected, `${key} ${rangeKey} ${ok}`);
       }
     }
-    const covered = new Set<string>(FIELDS.map(([, rangeKey]) => rangeKey).concat("md5_key_id", "area_id"));
+    // An access list is picked from the configured ones, not typed.
+    const covered = new Set<string>(FIELDS.map(([, rangeKey]) => rangeKey).concat("md5_key_id", "area_id", "access_list"));
     assert.deepEqual(Object.keys(CAPS.ranges).filter((rangeKey) => !covered.has(rangeKey)), []);
   });
 

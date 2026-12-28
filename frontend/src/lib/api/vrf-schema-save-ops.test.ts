@@ -15,33 +15,126 @@ import {
   type SchemaRaw,
   type SchemaValue,
 } from "./vrf-schema-save-ops";
+import type { NumberRange } from "@/lib/validators/number-range";
+import type { VrfDhcpRanges, VrfDhcpv6Ranges } from "./vrf";
 
-function initial(fields: FieldSpec[], raw: SchemaRaw): Record<string, SchemaValue> {
+function initial(fields: FieldSpec<string>[], raw: SchemaRaw): Record<string, SchemaValue> {
   return Object.fromEntries(fields.map((f) => [schemaFieldKey(f), initialSchemaValue(f, raw)]));
 }
 
-function save(fields: FieldSpec[], raw: SchemaRaw, edits: Record<string, SchemaValue>, prefix: string[]) {
+function save(fields: FieldSpec<string>[], raw: SchemaRaw, edits: Record<string, SchemaValue>, prefix: string[]) {
   const before = initial(fields, raw);
   return buildSchemaOps(fields, prefix, before, { ...before, ...edits });
 }
 
-const CLIENT_CLASS: FieldSpec = { op: "vrf_dhcp_subnet_client_class", label: "Client class", type: "text", path: ["client-class"] };
-const PING_CHECK: FieldSpec = { op: "vrf_dhcp_subnet_ping_check", label: "Ping check", type: "toggle", path: ["ping-check"] };
+const CLIENT_CLASS: FieldSpec<string> = { op: "vrf_dhcp_subnet_client_class", label: "Client class", type: "text", path: ["client-class"] };
+const PING_CHECK: FieldSpec<string> = { op: "vrf_dhcp_subnet_ping_check", label: "Ping check", type: "toggle", path: ["ping-check"] };
 const SUBNET = [CLIENT_CLASS, PING_CHECK];
 const SUBNET_ID = ["BLUE", "LAN", "10.0.0.0/24"];
 
+// Served by `GET /vyos/vrf/capabilities` on 1.5.
+const U32 = 4294967295;
+const DHCP_RANGES: VrfDhcpRanges = {
+  lease: { min: 0, max: U32 },
+  subnet_id: { min: 1, max: U32 - 1 },
+  client_prefix_length: { min: 0, max: 32 },
+  bootfile_size: { min: 1, max: 16 },
+  interface_mtu: { min: 576, max: 16000 },
+  ipv6_only_preferred: { min: 0, max: U32 },
+  ddns_ttl_percent: { min: 1, max: 100 },
+  ddns_dns_server_id: { min: 1, max: 999999 },
+  ddns_dns_server_port: { min: 1, max: 65535 },
+};
+const DHCPV6_RANGES: VrfDhcpv6Ranges = {
+  preference: { min: 0, max: 255 },
+  lease_time: { min: 1, max: U32 },
+  info_refresh_time: { min: 1, max: U32 },
+  subnet_id: { min: 1, max: U32 - 1 },
+  pd_delegated_length: { min: 32, max: 96 },
+  pd_prefix_length: { min: 32, max: 64 },
+  pd_excluded_prefix_length: { min: 33, max: 128 },
+};
+
 describe("VRF schema number fields", () => {
-  const ID: FieldSpec = { op: "vrf_dhcp_subnet_id", label: "Subnet ID", type: "number", path: ["subnet-id"] };
+  const ID: FieldSpec<"subnet_id"> = {
+    op: "vrf_dhcp_subnet_id", label: "Subnet ID", type: "number", rangeKey: "subnet_id", path: ["subnet-id"],
+  };
   const options = sectionFields(dhcpEntities.DHCP_SHARED_NETWORK_GROUP.schema);
   const offset = options.find((f) => f.args?.[0] === "time-offset")!;
+  const idProblem = (text: string, ranges = DHCP_RANGES) => schemaNumberProblem([ID], { [ID.op]: text }, ranges);
 
-  it("takes whole numbers, and a minus sign on the time offset only", () => {
-    for (const text of ["", "7", " 007 "]) assert.equal(schemaNumberProblem([ID], { [ID.op]: text }), null, text);
-    for (const text of ["-7", "1e3", "1.5", "x"]) assert.equal(schemaNumberProblem([ID], { [ID.op]: text }), ID, text);
+  const SERVICES: [string, FieldSpec<string>[], Record<string, NumberRange>][] = [
+    [
+      "dhcp",
+      [
+        ...sectionFields(schemas.DHCP_SCHEMA),
+        ...groupFields(dhcpEntities.DHCP_SHARED_NETWORK_GROUP),
+        ...groupFields(dhcpEntities.DHCP_CLIENT_CLASS_GROUP),
+      ],
+      DHCP_RANGES,
+    ],
+    [
+      "dhcpv6",
+      [...sectionFields(schemas.DHCPV6_SCHEMA), ...groupFields(dhcpv6Entities.DHCPV6_SHARED_NETWORK_GROUP)],
+      DHCPV6_RANGES,
+    ],
+  ];
+  // The `numeric --range` leaves of the 1.5 lab tree the schemas edit.
+  const LAB_NUMBERS: Record<string, string[]> = {
+    dhcp: ["bootfile-size", "client-prefix-length", "interface-mtu", "ipv6-only-preferred", "lease", "subnet-id", "ttl-percent"],
+    dhcpv6: [
+      "default", "delegated-length", "excluded-prefix-length", "info-refresh-time", "maximum", "minimum",
+      "preference", "prefix-length", "subnet-id",
+    ],
+  };
+
+  for (const [service, fields, ranges] of SERVICES) {
+    it(`bounds every ${service} number leaf of the lab by a served key`, () => {
+      assert.equal(fields.length, allFields().filter((f) => f.op.startsWith(`vrf_${service}_`)).length);
+      const numbers = fields.filter((f) => f.type === "number");
+      assert.deepEqual([...new Set(numbers.map((f) => f.path[f.path.length - 1]))].sort(), LAB_NUMBERS[service]);
+      for (const field of fields) {
+        if (field.type !== "number") continue;
+        const range = ranges[field.rangeKey];
+        assert.ok(range, `${field.op} ${field.rangeKey}`);
+        const key = schemaFieldKey(field);
+        const problem = (value: number) => schemaNumberProblem([field], { [key]: String(value) }, ranges);
+        assert.equal(problem(range.min), null, key);
+        assert.equal(problem(range.max), null, key);
+        assert.deepEqual(problem(range.min - 1), { problem: "rangeError", params: range, field }, key);
+        assert.deepEqual(problem(range.max + 1), { problem: "rangeError", params: range, field }, key);
+      }
+    });
+  }
+
+  it("offers the served values of the dynamic DNS leaves with a fixed set", () => {
+    const picks = sectionFields(schemas.DHCP_SCHEMA).filter((f) => f.valuesKey).map((f) => `${f.args?.[0]} ${f.type} ${f.valuesKey}`);
+    assert.deepEqual(picks, [
+      "send-updates select ddns_toggle",
+      "conflict-resolution select ddns_toggle",
+      "update-on-renew select ddns_toggle",
+      "replace-client-name select ddns_replace_client_name",
+      "override-client-update select ddns_toggle",
+      "override-no-update select ddns_toggle",
+    ]);
+  });
+
+  it("takes whole numbers inside the served bounds", () => {
+    for (const text of ["", "7", " 007 "]) assert.equal(idProblem(text), null, text);
+    for (const text of ["-7", "1e3", "1.5", "x", "0"]) {
+      assert.deepEqual(idProblem(text), { problem: "rangeError", params: DHCP_RANGES.subnet_id, field: ID }, text);
+    }
+    const narrow = { min: 1, max: 5 };
+    assert.deepEqual(idProblem("7", { ...DHCP_RANGES, subnet_id: narrow }), { problem: "rangeError", params: narrow, field: ID });
+  });
+
+  it("takes a minus sign and any whole number on the time offset only", () => {
     const key = schemaFieldKey(offset);
-    for (const text of ["-18000", "3600"]) assert.equal(schemaNumberProblem([offset], { [key]: text }), null, text);
-    for (const text of ["-", "--1", "-1e3"]) assert.equal(schemaNumberProblem([offset], { [key]: text }), offset, text);
-    assert.deepEqual(options.filter((f) => f.signed), [offset]);
+    const problem = (text: string) => schemaNumberProblem([offset], { [key]: text }, DHCP_RANGES);
+    for (const text of ["", "-18000", "3600"]) assert.equal(problem(text), null, text);
+    for (const text of ["-", "--1", "-1e3"]) assert.deepEqual(problem(text), { problem: "wholeNumber", params: {}, field: offset }, text);
+    const signed = allFields().filter((f) => f.type === "signed");
+    assert.deepEqual([...new Set(signed.map((f) => f.path.join(" ")))], ["option time-offset"]);
   });
 
   it("compares and sends a padded number without its zeros", () => {
@@ -55,6 +148,30 @@ describe("VRF schema number fields", () => {
     const stored = (value: string) => ({ option: { "time-offset": value } });
     assert.deepEqual(save([offset], stored("-18000"), { [schemaFieldKey(offset)]: "-018000" }, ["BLUE", "LAN"]), []);
     assert.deepEqual(save([offset], stored("0"), { [schemaFieldKey(offset)]: "-00" }, ["BLUE", "LAN"]), []);
+  });
+});
+
+describe("VRF schema editors", () => {
+  const read = (file: string) => readFileSync(new URL(`../../components/vrf/${file}`, import.meta.url), "utf8");
+
+  it("check every save and bound every number field with the ranges they are given", () => {
+    const editor = read("schema/SchemaEditor.tsx");
+    assert.match(editor, /schemaNumberProblem\(allFields, values, ranges\)/);
+    assert.match(editor, /tc\(badNumber\.problem, \{ field: st\.field\(scope, badNumber\.field\), \.\.\.badNumber\.params \}\)/);
+    assert.match(editor, /range=\{field\.type === "number" \? ranges\[field\.rangeKey\] : null\}/);
+    // The entity editor and the nested child list.
+    assert.equal(read("schema/EntityListEditor.tsx").match(/ranges=\{ranges\}/g)?.length, 2);
+  });
+
+  it("render only with the bounds the capabilities serve", () => {
+    const content = read("VrfContent.tsx");
+    for (const service of ["dhcp", "dhcpv6"]) {
+      assert.ok(content.includes(`{optionalTabs.${service} && capabilities.${service} && (`), service);
+      assert.ok(content.includes(`ranges={capabilities.${service}.ranges}`), service);
+    }
+    for (const tab of ["VrfDhcpTab.tsx", "VrfDhcpv6Tab.tsx"]) {
+      assert.equal(read(tab).match(/ranges=\{ranges\}/g)?.length, 2, tab);
+    }
   });
 });
 
@@ -108,7 +225,7 @@ describe("VRF schema value fields", () => {
 });
 
 describe("VRF schema op order and list compare", () => {
-  const NAME_SERVER: FieldSpec = {
+  const NAME_SERVER: FieldSpec<string> = {
     op: "vrf_dhcp_subnet_option",
     args: ["name-server"],
     label: "name-server",
@@ -144,20 +261,20 @@ describe("VRF schema op order and list compare", () => {
   });
 });
 
-function sectionFields(sections: SectionSpec[]): FieldSpec[] {
+function sectionFields<K extends string>(sections: SectionSpec<K>[]): FieldSpec<K>[] {
   return sections.flatMap((s) => s.fields);
 }
 
-function groupFields(group: EntityGroupSpec): FieldSpec[] {
+function groupFields<K extends string>(group: EntityGroupSpec<K>): FieldSpec<K>[] {
   return [...sectionFields(group.schema), ...(group.children ?? []).flatMap(groupFields)];
 }
 
-function allFields(): FieldSpec[] {
-  const out: FieldSpec[] = [];
+function allFields(): FieldSpec<string>[] {
+  const out: FieldSpec<string>[] = [];
   for (const mod of [dhcpEntities, dhcpv6Entities, schemas]) {
     for (const value of Object.values(mod) as unknown[]) {
-      if (Array.isArray(value)) out.push(...sectionFields(value as SectionSpec[]));
-      else if (value && typeof value === "object" && "schema" in value) out.push(...groupFields(value as EntityGroupSpec));
+      if (Array.isArray(value)) out.push(...sectionFields(value as SectionSpec<string>[]));
+      else if (value && typeof value === "object" && "schema" in value) out.push(...groupFields(value as EntityGroupSpec<string>));
     }
   }
   return out;
@@ -184,7 +301,7 @@ describe("VRF schema fields", () => {
 });
 
 describe("VRF schema list add boxes", () => {
-  const SERVERS: FieldSpec = {
+  const SERVERS: FieldSpec<string> = {
     op: "vrf_dhcp_subnet_option", args: ["name-server"], label: "name-server", type: "list", path: ["option", "name-server"],
   };
   const fields = [CLIENT_CLASS, SERVERS];

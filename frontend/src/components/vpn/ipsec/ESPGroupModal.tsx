@@ -21,7 +21,6 @@ import { Loader2, Shield } from "lucide-react";
 import { ipsecService, ESPGroup, IPSecCapabilities, SiteToSitePeer } from "@/lib/api/ipsec";
 import {
   espGroupProblem,
-  IPSEC_RANGES,
   proposalRow,
   type ESPGroupDraft,
 } from "@/lib/api/ipsec-save-ops";
@@ -32,7 +31,7 @@ interface ESPGroupModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
-  capabilities: IPSecCapabilities | null;
+  capabilities: IPSecCapabilities;
   existingGroup: ESPGroup | null;
   /** Configured ESP group names; Add rejects them. */
   groupNames: string[];
@@ -63,7 +62,7 @@ export function ESPGroupModal({
   const tc = useTranslations("common");
   const proposalMessage = useProposalMessage();
   const isEdit = !!existingGroup;
-  const esp = capabilities?.features.esp_groups;
+  const esp = capabilities.features.esp_groups;
   const [draft, setDraft] = useState<ESPGroupDraft>(() => ({
     name: existingGroup?.name || "",
     lifetime: existingGroup ? existingGroup.lifetime || "" : ADD_DEFAULTS.lifetime,
@@ -85,7 +84,7 @@ export function ESPGroupModal({
   };
 
   const handleSubmit = async () => {
-    const issue = espGroupProblem(existingGroup, draft, groupNames, peers);
+    const issue = espGroupProblem(existingGroup, draft, capabilities.ranges, groupNames, peers);
     if (issue) {
       const { problem, params } = issue;
       switch (problem) {
@@ -142,14 +141,14 @@ export function ESPGroupModal({
                 label={t("shared.lifetimeSeconds")}
                 value={draft.lifetime}
                 onChange={(lifetime) => update({ lifetime })}
-                range={IPSEC_RANGES.espLifetime}
+                range={capabilities.ranges.esp_lifetime}
               />
               <div className="space-y-2">
                 <Label htmlFor="esp-mode">{t("shared.mode")}</Label>
                 <NamedListSelect
                   id="esp-mode"
                   value={draft.mode}
-                  names={esp?.mode || []}
+                  names={esp.mode}
                   onValueChange={(mode) => update({ mode })}
                   noneLabel={tc("default")}
                   disabled={loading}
@@ -160,7 +159,7 @@ export function ESPGroupModal({
                 <NamedListSelect
                   id="esp-pfs"
                   value={draft.pfs}
-                  names={esp?.pfs || []}
+                  names={esp.pfs}
                   onValueChange={(pfs) => update({ pfs })}
                   noneLabel={tc("default")}
                   disabled={loading}
@@ -174,14 +173,14 @@ export function ESPGroupModal({
                 label={t("esp.lifeBytes")}
                 value={draft.life_bytes}
                 onChange={(life_bytes) => update({ life_bytes })}
-                range={IPSEC_RANGES.lifeBytes}
+                range={capabilities.ranges.life_bytes}
               />
               <NumberField
                 id="esp-life-packets"
                 label={t("esp.lifePackets")}
                 value={draft.life_packets}
                 onChange={(life_packets) => update({ life_packets })}
-                range={IPSEC_RANGES.lifePackets}
+                range={capabilities.ranges.life_packets}
               />
             </div>
 
@@ -209,7 +208,8 @@ export function ESPGroupModal({
               rows={draft.proposals}
               onChange={(proposals) => update({ proposals })}
               storedNumbers={(existingGroup?.proposals ?? []).map((p) => p.number)}
-              values={{ encryption: esp?.encryption, hash: esp?.hash, esn: esp?.esn }}
+              range={capabilities.ranges.proposal}
+              values={{ encryption: esp.encryption, hash: esp.hash, esn: esp.esn }}
               disabled={loading}
             />
           </fieldset>

@@ -294,15 +294,15 @@ def test_v14_capabilities(version):
     assert caps["features"]["peer_required_on_create"]["supported"] is True
     assert "max_dns_retry" not in caps["ranges"]
     assert caps["features"]["address_ipv6_network"]["supported"] is False
-    assert "adjust_mss" not in caps["values"]
+    assert caps["values"]["adjust_mss_keywords"] == ["clamp-mss-to-pmtu"]
     assert caps["ranges"]["adjust_mss"] == {"min": 536, "max": 65534}
     assert caps["values"]["source_validation"] == ["strict", "loose", "disable"]
     assert caps["values"]["accept_dad"] == ["0", "1", "2"]
     assert caps["ranges"]["mtu"] == {"min": 68, "max": 16000}
     assert caps["ranges"]["arp_cache_timeout"] == {"min": 1, "max": 86400}
     assert caps["ranges"]["base_reachable_time"] == {"min": 1, "max": 86400}
-    assert caps["ranges"]["dad_transmits"] == {"min": 0, "max": 2147483647}
-    assert caps["limits"] == {"description_max": 255, "peer_name_max": 100, "ipv6_min_mtu": 1280, "key_bytes": 32}
+    assert caps["ranges"]["dup_addr_detect_transmits"] == {"min": 0, "max": 2147483647}
+    assert caps["limits"] == {"description_max": 255, "peer_name_max": 100, "key_bytes": 32}
 
 
 @pytest.mark.parametrize("version", V15)
@@ -319,12 +319,16 @@ def test_capabilities_read_the_mapper(monkeypatch):
     """A handwritten version check in get_capabilities() would ignore these."""
     monkeypatch.setattr(WireGuardMapper, "versioned_nodes", lambda self: frozenset())
     monkeypatch.setattr(WireGuardMapperV1_5, "requires_peer", lambda self: True)
+    monkeypatch.setattr(WireGuardMapper, "adjust_mss_keywords", lambda self: ["x"])
+    monkeypatch.setattr(WireGuardMapperV1_5, "ranges", lambda self: {"mtu": {"min": 7, "max": 9}})
     monkeypatch.setattr(WireGuardMapperV1_5, "address_allows_ipv6_network", lambda self: False)
     caps = WireGuardBatchBuilder(version="1.5").get_capabilities()
     assert caps["features"]["address_ipv6_network"]["supported"] is False
     assert caps["features"]["peer_host_name"]["supported"] is False
     assert caps["features"]["max_dns_retry"]["supported"] is False
     assert caps["features"]["peer_required_on_create"]["supported"] is True
+    assert caps["values"]["adjust_mss_keywords"] == ["x"]
+    assert caps["ranges"] == {"mtu": {"min": 7, "max": 9}}
     builder = WireGuardBatchBuilder(version="1.5")
     with pytest.raises(ValueError, match="not supported on this device"):
         builder.set_peer_host_name("wg0", "phone", "vpn.example.com")

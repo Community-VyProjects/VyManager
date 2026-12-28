@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
+import type { NumberRange } from "@/lib/validators/number-range";
 import {
   ripDistributeListGlobalOps,
   ripDistributeListInterfaceOps,
@@ -88,6 +89,11 @@ export interface RipConfig {
   timers: RipTimers;
 }
 
+/** The numeric leaves whose bounds the capabilities serve. */
+export type RipRangeKey = "distance" | "metric" | "timer" | "md5_key_id";
+
+export type RipRanges = Record<RipRangeKey, NumberRange>;
+
 export interface RipCapabilities {
   version: string;
   features: {
@@ -102,6 +108,7 @@ export interface RipCapabilities {
     redistribute: { supported: boolean; description: string; protocols: string[] };
     timers: { supported: boolean; description: string };
   };
+  ranges: RipRanges;
   instance_name?: string;
   instance_id?: string;
 }

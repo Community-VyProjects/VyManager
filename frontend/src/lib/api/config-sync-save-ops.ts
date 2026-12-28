@@ -1,26 +1,6 @@
-import type { BatchOperation, ConfigSyncCapabilities, ConfigSyncConfig } from "./config-sync";
+import type { BatchOperation, ConfigSyncConfig, ConfigSyncRanges } from "./config-sync";
 import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { leaf, requiredSecretLeaf, secretMaskProblem, type SecretMaskProblem, secretText, text, wholeLeaf } from "../save-ops";
-
-export interface ConfigSyncRanges {
-  port: NumberRange;
-  timeout: NumberRange;
-}
-
-function range(value: { min?: unknown; max?: unknown } | undefined): NumberRange | null {
-  return typeof value?.min === "number" && typeof value?.max === "number"
-    ? { min: value.min, max: value.max }
-    : null;
-}
-
-/** The secondary port and timeout bounds from capabilities, or null when they are missing. */
-export function configSyncRanges(
-  capabilities: Pick<ConfigSyncCapabilities, "features"> | null | undefined,
-): ConfigSyncRanges | null {
-  const port = range(capabilities?.features?.secondary?.port?.range);
-  const timeout = range(capabilities?.features?.secondary?.timeout?.range);
-  return port && timeout ? { port, timeout } : null;
-}
 
 /**
  * The modal's raw field values. `key` "" keeps the stored key; the response

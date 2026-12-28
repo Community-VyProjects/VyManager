@@ -36,11 +36,6 @@ from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.conntrack_sync.conntrack_sync import ConntrackSyncMapper
 from vyos_builders.base import BatchBuilder
 
-# Lab val_help bounds, the same on 1.4 and 1.5.
-U32_RANGE = {"min": 0, "max": 4294967295}
-PORT_RANGE = {"min": 1, "max": 65535}
-PURGE_TIMEOUT_RANGE = {"min": 1, "max": 2147483647}
-
 
 class ConntrackSyncBatchBuilder(BatchBuilder):
     def __init__(self, version: str):
@@ -64,6 +59,8 @@ class ConntrackSyncBatchBuilder(BatchBuilder):
 
         return {
             "version": self.version,
+            "ranges": self.m.ranges(),
+            "defaults": self.m.defaults(),
             "features": {
                 "accept_protocol": {
                     "supported": True,
@@ -71,7 +68,7 @@ class ConntrackSyncBatchBuilder(BatchBuilder):
                 },
                 "disable_external_cache": {"supported": True},
                 "disable_syslog": {"supported": True},
-                "event_listen_queue_size": {"supported": True, "default": 8, **U32_RANGE},
+                "event_listen_queue_size": {"supported": True},
                 "expect_sync": {
                     "supported": True,
                     "options": self.m.expect_sync_values(),
@@ -80,20 +77,12 @@ class ConntrackSyncBatchBuilder(BatchBuilder):
                 "ignore_address": {"supported": True},
                 "interface": {"supported": True},
                 "interface_peer": {"supported": True, "families": families},
-                "interface_port": {"supported": True, **PORT_RANGE},
+                "interface_port": {"supported": True},
                 "listen_address": {"supported": True, "families": families},
-                "mcast_group": {
-                    "supported": True,
-                    "default": "225.0.0.50",
-                    "families": families,
-                },
-                "purge_timeout": {
-                    "supported": "purge-timeout" in nodes,
-                    "default": 60,
-                    **PURGE_TIMEOUT_RANGE,
-                },
+                "mcast_group": {"supported": True, "families": families},
+                "purge_timeout": {"supported": "purge-timeout" in nodes},
                 "startup_resync": {"supported": True},
-                "sync_queue_size": {"supported": True, "default": 1, **U32_RANGE},
+                "sync_queue_size": {"supported": True},
             },
         }
 

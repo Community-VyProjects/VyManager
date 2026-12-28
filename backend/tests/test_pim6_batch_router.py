@@ -222,7 +222,7 @@ def test_failed_commit_returns_success_false(monkeypatch):
 
 
 def test_capabilities_route_serves_builder_ranges(client):
-    from vyos_builders.pim6.pim6_batch_builder import RANGES
+    from vyos_mappers.pim6.pim6 import RANGES
 
     test_client, _service = client
     resp = test_client.get("/vyos/pim6/capabilities")

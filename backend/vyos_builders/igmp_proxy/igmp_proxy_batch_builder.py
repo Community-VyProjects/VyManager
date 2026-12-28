@@ -95,8 +95,9 @@ class IgmpProxyBatchBuilder(BatchBuilder):
                 "disable_quickleave": {"supported": True, "description": "Disable quickleave optimization"},
                 "interface": {"supported": True, "description": "Interface configuration"},
                 "role": {"supported": True, "description": "Interface role (upstream/downstream/disabled)"},
-                "threshold": {"supported": True, "description": "TTL threshold (1-255)"},
+                "threshold": {"supported": True, "description": "TTL threshold"},
                 "alt_subnet": {"supported": True, "description": "Alternate source subnets"},
                 "whitelist": {"supported": True, "description": "Multicast group whitelist"},
             },
+            "ranges": self.m.ranges(),
         }

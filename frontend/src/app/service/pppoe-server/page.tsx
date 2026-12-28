@@ -575,7 +575,7 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
     value ? labels[value] ?? value : value;
   const vlanMonSupported = capabilities?.features.vlan_mon ?? false;
 
-  if (!config) {
+  if (!config || !capabilities) {
     return (
       <AppLayout>
         {loading ? <PageLoading /> : <PageLoadFailed message={error} onRetry={retry} />}
@@ -1153,7 +1153,7 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
                             ))}
                           </div>
                         )}
-                        {capabilities?.features.auth_any_login && config.authentication.any_login && (
+                        {capabilities.features.auth_any_login && config.authentication.any_login && (
                           <Badge variant="secondary">{ts("auth.anyLogin")}</Badge>
                         )}
                       </div>
@@ -1672,6 +1672,7 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
         open={showLocalUserModal}
         onOpenChange={setShowLocalUserModal}
         onSuccess={onSuccess}
+        capabilities={capabilities}
         existingUser={editingLocalUser}
         configuredUsers={config.authentication.local_users.map((user) => user.username)}
       />
@@ -1680,6 +1681,7 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
         open={showRadiusServerModal}
         onOpenChange={setShowRadiusServerModal}
         onSuccess={onSuccess}
+        capabilities={capabilities}
         existingServer={editingRadiusServer}
         configuredServers={config.authentication.radius.servers.map((srv) => srv.address)}
       />
@@ -1696,6 +1698,7 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
         open={showIPv6PoolModal}
         onOpenChange={setShowIPv6PoolModal}
         onSuccess={onSuccess}
+        capabilities={capabilities}
         existingPool={editingIPv6Pool}
         poolNames={config.client_ipv6_pools.map((pool) => pool.name)}
       />

@@ -33,7 +33,6 @@ import {
   withSectionChild,
   withWholeSection,
   type ConfigSyncDraft,
-  type ConfigSyncRanges,
 } from "@/lib/api/config-sync-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { isSecretMaskProblem } from "@/lib/save-ops";
@@ -43,11 +42,10 @@ interface Props {
   onOpenChange: (open: boolean) => void;
   config: ConfigSyncConfig;
   capabilities: ConfigSyncCapabilities;
-  ranges: ConfigSyncRanges;
   onSuccess: () => void;
 }
 
-export function ConfigSyncModal({ open, onOpenChange, config, capabilities, ranges, onSuccess }: Props) {
+export function ConfigSyncModal({ open, onOpenChange, config, capabilities, onSuccess }: Props) {
   const t = useTranslations("configSync");
   const tc = useTranslations("common");
   const [activeTab, setActiveTab] = useState<"connection" | "sections">("connection");
@@ -84,7 +82,7 @@ export function ConfigSyncModal({ open, onOpenChange, config, capabilities, rang
   };
 
   const handleSubmit = async () => {
-    const problem = configSyncProblem(config, draft, ranges);
+    const problem = configSyncProblem(config, draft, capabilities.ranges);
     if (problem) {
       setError(isSecretMaskProblem(problem.key) ? tc(problem.key, { field: t("content.apiKey") })
         : "values" in problem ? t(`problem.${problem.key}`, problem.values) : t(`problem.${problem.key}`));
@@ -182,7 +180,7 @@ export function ConfigSyncModal({ open, onOpenChange, config, capabilities, rang
                   label={tc("port")}
                   value={draft.port}
                   onChange={(port) => update({ port })}
-                  range={ranges.port}
+                  range={capabilities.ranges.port}
                   placeholder={tc("defaultPlaceholder", {
                     value: String(capabilities.features.secondary.port.default),
                   })}
@@ -195,7 +193,7 @@ export function ConfigSyncModal({ open, onOpenChange, config, capabilities, rang
                   label={t("modal.timeout")}
                   value={draft.timeout}
                   onChange={(timeout) => update({ timeout })}
-                  range={ranges.timeout}
+                  range={capabilities.ranges.timeout}
                   placeholder={tc("defaultPlaceholder", {
                     value: String(capabilities.features.secondary.timeout.default),
                   })}

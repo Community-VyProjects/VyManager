@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import { SSTPC_RANGES, sstpcNumbers, sstpcRangeProblem, sstpcService, type SstpcInterface } from "@/lib/api/sstpc";
+import { sstpcNumbers, sstpcRangeProblem, sstpcService, type SstpcInterface, type SstpcRanges } from "@/lib/api/sstpc";
 import {
   sstpcLockedName,
   sstpcModalIsEdit,
@@ -72,21 +72,33 @@ describe("SSTPC password", () => {
 describe("SSTPC numbers", () => {
   const typed = (over: Partial<Parameters<typeof sstpcNumbers>[0]>) => ({ port: "", default_route_distance: "", mtu: "", ...over });
 
-  it("keeps the lab bounds", () => {
-    assert.deepEqual(SSTPC_RANGES, {
-      port: { min: 1, max: 65535 },
-      default_route_distance: { min: 1, max: 255 },
-      mtu: { min: 68, max: 1500 },
-    });
+  /** As the backend serves them. */
+  const RANGES: SstpcRanges = {
+    port: { min: 1, max: 65535 },
+    default_route_distance: { min: 1, max: 255 },
+    mtu: { min: 68, max: 1500 },
+  };
+
+  it("follows the served range", () => {
+    const served = { ...RANGES, mtu: { min: 1000, max: 1100 } };
+    assert.deepEqual(sstpcRangeProblem(typed({ mtu: "1452" }), served), { problem: "rangeError", params: served.mtu, field: "mtu" });
+    assert.equal(sstpcRangeProblem(typed({ mtu: "1452" }), RANGES), null);
+  });
+
+  it("refuses a save while the capabilities are not loaded, and reads every bound from them", () => {
+    const modal = readFileSync(new URL("./SstpcModal.tsx", import.meta.url), "utf8");
+    assert.match(modal, /const validateShared = \(\): string \| null => \{\n\s*if \(!ranges\) return tc\("capabilitiesMissing"\);/);
+    assert.match(modal, /const ranges = capabilities\?\.ranges;/);
+    for (const leaf of ["port", "default_route_distance", "mtu"]) assert.ok(modal.includes(`range={ranges?.${leaf}}`), leaf);
   });
 
   it("refuses text that is not a whole number in range", () => {
     for (const field of ["port", "default_route_distance", "mtu"] as const) {
-      const range = SSTPC_RANGES[field];
+      const range = RANGES[field];
       for (const bad of ["64e", "1e3", "2.5", "-1", "0x50", `${range.min - 1}`, `${range.max + 1}`]) {
-        assert.deepEqual(sstpcRangeProblem(typed({ [field]: bad })), { problem: "rangeError", params: range, field }, `${field} ${bad}`);
+        assert.deepEqual(sstpcRangeProblem(typed({ [field]: bad }), RANGES), { problem: "rangeError", params: range, field }, `${field} ${bad}`);
       }
-      for (const ok of ["", " ", `${range.min}`, ` 0${range.max} `]) assert.equal(sstpcRangeProblem(typed({ [field]: ok })), null, ok);
+      for (const ok of ["", " ", `${range.min}`, ` 0${range.max} `]) assert.equal(sstpcRangeProblem(typed({ [field]: ok }), RANGES), null, ok);
     }
   });
 
@@ -108,7 +120,7 @@ describe("SSTPC numbers", () => {
     ]]);
     const modal = readFileSync(new URL("./SstpcModal.tsx", import.meta.url), "utf8");
     assert.match(modal, /const numbers = sstpcNumbers\(typedNumbers\);/);
-    assert.match(modal, /const outside = sstpcRangeProblem\(typedNumbers\);/);
+    assert.match(modal, /const outside = sstpcRangeProblem\(typedNumbers, ranges\);/);
     assert.doesNotMatch(modal, /type="number"|Number\(/);
   });
 });

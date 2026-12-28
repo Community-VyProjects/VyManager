@@ -707,7 +707,8 @@ class Builder:
 SYSTEM_IN_RANGE = """
 class Builder:
     def _in_range(self, value, key, label):
-        low, high = self.mapper.value_ranges()[key]
+        bounds = self.mapper.ranges()[key]
+        low, high = bounds["min"], bounds["max"]
         if not (value.isascii() and value.isdigit()) or not low <= int(value) <= high:
             raise ValueError(f"Invalid {label}: {value} (expected {low}-{high})")
         return value

@@ -55,10 +55,13 @@ export interface FailoverValuesFeature extends FailoverFeatureFlag {
   values: string[];
 }
 
-export type FailoverRangeFeature = FailoverFeatureFlag & NumberRange;
+export type FailoverRangeKey = "check_port" | "check_timeout" | "metric";
+
+export type FailoverRanges = Record<FailoverRangeKey, NumberRange>;
 
 export interface FailoverCapabilities {
   version: string;
+  ranges: FailoverRanges;
   features: {
     routes: FailoverFeatureFlag;
     next_hop: FailoverFeatureFlag;
@@ -70,9 +73,9 @@ export interface FailoverCapabilities {
     check_target_vrf: FailoverFeatureFlag;
     check_policy: FailoverValuesFeature;
     check_type: FailoverValuesFeature;
-    check_port: FailoverRangeFeature;
-    check_timeout: FailoverRangeFeature;
-    metric: FailoverRangeFeature;
+    check_port: FailoverFeatureFlag;
+    check_timeout: FailoverFeatureFlag;
+    metric: FailoverFeatureFlag;
   };
   instance_name?: string;
   instance_id?: string;

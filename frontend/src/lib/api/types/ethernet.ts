@@ -231,15 +231,16 @@ export type EthernetRangeKey =
   | "pd_id"
   | "pd_length"
   | "pd_interface_address"
-  | "pd_sla_id"
-  | "coalesce_usecs"
-  | "coalesce_count";
+  | "pd_sla_id";
+
+/** The ones of leaves 1.4 lacks; a device without the leaf serves no bounds for it. */
+export type EthernetV15RangeKey = "coalesce_usecs" | "coalesce_count";
 
 /** The value lists the shared sub-interface fields read; every parent type serves them. */
 export type SubInterfaceValueLists = Omit<EthernetValueLists, "duplex" | "speed">;
 
 /** The bounds the shared sub-interface fields and checks read. */
-export type SubInterfaceRangeKey = Exclude<EthernetRangeKey, "ring_buffer" | "coalesce_usecs" | "coalesce_count">;
+export type SubInterfaceRangeKey = Exclude<EthernetRangeKey, "ring_buffer">;
 
 /** The value lists of the shared leaves alone, as a type without VLAN levels (WWAN) serves them. */
 export type SubLeafValueLists = Omit<SubInterfaceValueLists, "vif_s_protocol">;
@@ -251,7 +252,7 @@ export interface EthernetCapabilities {
   version: string;
   features: Record<EthernetFeature, { supported: boolean; description: string }>;
   values: EthernetValueLists;
-  ranges: Record<EthernetRangeKey, NumberRange>;
+  ranges: Record<EthernetRangeKey, NumberRange> & Partial<Record<EthernetV15RangeKey, NumberRange>>;
 }
 
 // ============================================================================

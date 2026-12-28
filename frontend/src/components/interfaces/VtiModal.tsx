@@ -21,13 +21,11 @@ import { InterfaceSelect } from "@/components/ui/interface-select";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { AdjustMssField } from "@/components/interfaces/AdjustMssField";
+import { useProblemLists } from "@/components/network/EthernetSubInterfaceFields";
 import { Lock, Loader2 } from "lucide-react";
 import { vtiService, type VtiInterface, type VtiCapabilities } from "@/lib/api/vti";
 import {
-  ARP_CACHE_TIMEOUT_RANGE,
-  BASE_REACHABLE_TIME_RANGE,
   DESCRIPTION_MAX,
-  MTU_RANGE,
   NO_DRAFTS,
   vtiDefault,
   vtiForm,
@@ -40,7 +38,6 @@ import {
   type VtiProblemKey,
   valueKey,
 } from "@/lib/api/vti-save-ops";
-import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import type { NumberRange } from "@/lib/validators/number-range";
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
@@ -49,6 +46,7 @@ type VtiTab = "general" | "addresses" | "ip" | "ipv6" | "advanced";
 
 /** The tab holding the field a save problem names. */
 const PROBLEM_TAB: Record<VtiProblemKey, VtiTab> = {
+  capabilitiesMissing: "general",
   nameRequired: "general",
   namePattern: "general",
   nameExists: "general",
@@ -57,9 +55,9 @@ const PROBLEM_TAB: Record<VtiProblemKey, VtiTab> = {
   addressInvalid: "addresses",
   eui64Invalid: "addresses",
   mtuNeedsIpv6Off: "general",
-  ipAdjustMssRange: "ip",
+  ipAdjustMssInvalid: "ip",
   arpCacheTimeoutRange: "ip",
-  ipv6AdjustMssRange: "ipv6",
+  ipv6AdjustMssInvalid: "ipv6",
   baseReachableTimeRange: "ipv6",
   dadTransmitsRange: "ipv6",
   mirrorSelf: "advanced",
@@ -80,6 +78,8 @@ interface VtiModalProps {
 export function VtiModal({ open, onOpenChange, onSuccess, capabilities, others, existing }: VtiModalProps) {
   const t = useTranslations("vti");
   const tc = useTranslations("common");
+  const te = useTranslations("ethernet");
+  const list = useProblemLists();
   const isEdit = !!existing;
   const original = existing ?? null;
 
@@ -102,8 +102,14 @@ export function VtiModal({ open, onOpenChange, onSuccess, capabilities, others, 
   };
 
   // An empty name reuses the shared common message.
-  const problemText = (p: VtiProblem) =>
-    p.key === "nameRequired" ? tc("interfaceNameRequired") : t(`modal.errors.${p.key}`, p.values);
+  const problemText = (p: VtiProblem) => {
+    if (p.key === "nameRequired") return tc("interfaceNameRequired");
+    if (p.key === "capabilitiesMissing") return tc("capabilitiesMissing");
+    if (p.key === "ipAdjustMssInvalid" || p.key === "ipv6AdjustMssInvalid") {
+      return te(`errors.${p.key}`, { ...p.values, ...list(p.lists) });
+    }
+    return t(`modal.errors.${p.key}`, p.values);
+  };
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -132,7 +138,9 @@ export function VtiModal({ open, onOpenChange, onSuccess, capabilities, others, 
   const none = { label: tc("none"), value: "" };
   const sourceValidationLabels = { strict: t("ip.strict"), loose: t("ip.loose"), disable: t("ip.disable") };
   const acceptDadLabels = { "0": t("ipv6.acceptDad0"), "1": t("ipv6.acceptDad1"), "2": t("ipv6.acceptDad2") };
-  const rangeText = (range: NumberRange) => tc("rangePlaceholder", { min: range.min, max: range.max });
+  const ranges = capabilities?.ranges;
+  /** The served bounds; nothing until capabilities load. */
+  const rangeText = (range: NumberRange | undefined) => range && tc("rangePlaceholder", { min: range.min, max: range.max });
   const defaultMtu = vtiDefault(capabilities, "mtu");
 
   const numberField = (
@@ -140,7 +148,7 @@ export function VtiModal({ open, onOpenChange, onSuccess, capabilities, others, 
     label: string,
     value: string,
     onChange: (value: string) => void,
-    range: NumberRange,
+    range: NumberRange | undefined,
     opts: { placeholder?: string } = {},
   ) => (
     <div className="space-y-2">
@@ -222,7 +230,7 @@ export function VtiModal({ open, onOpenChange, onSuccess, capabilities, others, 
               </div>
 
               <div className="grid grid-cols-2 gap-4">
-                {numberField("vti-mtu", "MTU", form.mtu, (mtu) => update({ mtu }), MTU_RANGE, {
+                {numberField("vti-mtu", "MTU", form.mtu, (mtu) => update({ mtu }), ranges?.mtu, {
                   placeholder: defaultMtu ? tc("defaultPlaceholder", { value: defaultMtu }) : undefined,
                 })}
                 <div className="space-y-2">
@@ -281,6 +289,8 @@ export function VtiModal({ open, onOpenChange, onSuccess, capabilities, others, 
               <div className="grid grid-cols-2 gap-4">
                 <AdjustMssField
                   id="vti-ipAdjustMss"
+                  range={ranges?.adjust_mss}
+                  keywords={capabilities?.values.adjust_mss_keywords}
                   value={form.ip_adjust_mss}
                   onChange={(ip_adjust_mss) => update({ ip_adjust_mss })}
                 />
@@ -289,7 +299,7 @@ export function VtiModal({ open, onOpenChange, onSuccess, capabilities, others, 
                   t("ip.arpCacheTimeout"),
                   form.ip_arp_cache_timeout,
                   (ip_arp_cache_timeout) => update({ ip_arp_cache_timeout }),
-                  ARP_CACHE_TIMEOUT_RANGE,
+                  ranges?.arp_cache_timeout,
                 )}
               </div>
 
@@ -342,6 +352,8 @@ export function VtiModal({ open, onOpenChange, onSuccess, capabilities, others, 
               <div className="grid grid-cols-2 gap-4">
                 <AdjustMssField
                   id="vti-ipv6AdjustMss"
+                  range={ranges?.adjust_mss}
+                  keywords={capabilities?.values.adjust_mss_keywords}
                   value={form.ipv6_adjust_mss}
                   onChange={(ipv6_adjust_mss) => update({ ipv6_adjust_mss })}
                 />
@@ -350,7 +362,7 @@ export function VtiModal({ open, onOpenChange, onSuccess, capabilities, others, 
                   t("ipv6.baseReachableTime"),
                   form.ipv6_base_reachable_time,
                   (ipv6_base_reachable_time) => update({ ipv6_base_reachable_time }),
-                  BASE_REACHABLE_TIME_RANGE,
+                  ranges?.base_reachable_time,
                 )}
               </div>
 
@@ -359,7 +371,7 @@ export function VtiModal({ open, onOpenChange, onSuccess, capabilities, others, 
                 t("ipv6.dadTransmitCount"),
                 form.ipv6_dup_addr_detect_transmits,
                 (ipv6_dup_addr_detect_transmits) => update({ ipv6_dup_addr_detect_transmits }),
-                DAD_TRANSMITS_RANGE,
+                ranges?.dup_addr_detect_transmits,
               )}
 
               <div className="space-y-2">

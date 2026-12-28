@@ -24,7 +24,9 @@ import {
   type Ospfv3WriteService,
 } from "./ospfv3";
 import { RpkiService, type RpkiCapabilities, type RpkiConfig, type RpkiWriteService } from "./rpki";
-import type { StaticRoute } from "./static-routes";
+import type { DHCPServerRanges } from "./dhcp-server";
+import type { DHCPv6RangeKey } from "./dhcpv6-server";
+import type { StaticRoute, StaticRouteLeafRanges } from "./static-routes";
 import {
   deleteStaticRouteOps,
   staticRouteSaveOps,
@@ -206,6 +208,17 @@ export interface VrfFeatureFlag {
   description: string;
 }
 
+/** The global DHCP bounds, and those of the option leaves the global screen reads from its catalog. */
+export type VrfDhcpRangeKey = keyof DHCPServerRanges | "bootfile_size" | "interface_mtu" | "ipv6_only_preferred";
+
+/** The global DHCPv6 bounds without the 1.4 one: a VRF has the service on 1.5 only. */
+export type VrfDhcpv6RangeKey = Exclude<DHCPv6RangeKey, "pd_start_prefix_length">;
+
+export type VrfDhcpRanges = Record<VrfDhcpRangeKey, NumberRange>;
+/** The CLI values of the dynamic DNS leaves that take a fixed set. */
+export type VrfDhcpValues = Record<"ddns_toggle" | "ddns_replace_client_name", string[]>;
+export type VrfDhcpv6Ranges = Record<VrfDhcpv6RangeKey, NumberRange>;
+
 export interface VrfCapabilities {
   version: string;
   features: {
@@ -244,6 +257,12 @@ export interface VrfCapabilities {
     description_max_length: number;
   };
   ranges: { table: NumberRange; vni: NumberRange };
+  /** VRF static routes run the global route ops: these are the global bounds. */
+  static: { ranges: StaticRouteLeafRanges };
+  /** Null where a VRF has no DHCP server. */
+  dhcp: { ranges: VrfDhcpRanges; values: VrfDhcpValues } | null;
+  /** Null where a VRF has no DHCPv6 server. */
+  dhcpv6: { ranges: VrfDhcpv6Ranges } | null;
   /** VRF OSPF runs the global OSPF builder: its capabilities as they hold below a VRF. */
   ospf: OspfCapabilities;
   /** VRF OSPFv3 runs the global OSPFv3 builder: these are its capabilities. */

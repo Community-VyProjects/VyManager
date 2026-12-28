@@ -43,22 +43,38 @@ export interface ConntrackSyncFeatures {
   accept_protocol: Supported & { options: string[] };
   disable_external_cache: Supported;
   disable_syslog: Supported;
-  event_listen_queue_size: Supported & NumberRange & { default: number };
+  event_listen_queue_size: Supported;
   expect_sync: Supported & { options: string[] };
   failover_vrrp: Supported;
   ignore_address: Supported;
   interface: Supported;
   interface_peer: Supported & { families: string[] };
-  interface_port: Supported & NumberRange;
+  interface_port: Supported;
   listen_address: Supported & { families: string[] };
-  mcast_group: Supported & { default: string; families: string[] };
-  purge_timeout: Supported & NumberRange & { default: number };
+  mcast_group: Supported & { families: string[] };
+  purge_timeout: Supported;
   startup_resync: Supported;
-  sync_queue_size: Supported & NumberRange & { default: number };
+  sync_queue_size: Supported;
 }
+
+export type ConntrackSyncRangeKey = "event_listen_queue_size" | "interface_port" | "sync_queue_size";
+
+/** The leaves only 1.5 has. */
+export type ConntrackSyncV15RangeKey = "purge_timeout";
+
+export type ConntrackSyncRanges = Record<ConntrackSyncRangeKey, NumberRange> & Partial<Record<ConntrackSyncV15RangeKey, NumberRange>>;
 
 export interface ConntrackSyncCapabilities {
   version: string;
+  ranges: ConntrackSyncRanges;
+  /** The value the device uses while the leaf is unset. */
+  defaults: {
+    event_listen_queue_size: number;
+    mcast_group: string;
+    sync_queue_size: number;
+    /** 1.5 only. */
+    purge_timeout?: number;
+  };
   features: ConntrackSyncFeatures;
 }
 

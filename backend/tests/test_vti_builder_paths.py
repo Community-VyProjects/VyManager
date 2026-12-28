@@ -9,6 +9,8 @@ import inspect
 import pytest
 
 from vyos_builders.interfaces.vti import VtiInterfaceBuilderMixin
+from vyos_mappers.interfaces.vti import VtiInterfaceMapper
+from vyos_mappers.interfaces.vti_versions import get_vti_mapper
 
 
 def _run(version, method, args, op, expected_path):
@@ -95,3 +97,22 @@ def test_every_builder_op_has_a_golden_row():
     }
     assert ops == {row[0] for row in COMMON_CASES}
 
+
+@pytest.mark.parametrize("version", ["1.4.3", "2026.09.23-0027-rolling"])
+def test_ranges_match_the_lab_validators(version):
+    assert get_vti_mapper(version).ranges() == {
+        "mtu": {"min": 68, "max": 16000},
+        "adjust_mss": {"min": 536, "max": 65534},
+        "arp_cache_timeout": {"min": 1, "max": 86400},
+        "base_reachable_time": {"min": 1, "max": 86400},
+        "dup_addr_detect_transmits": {"min": 0, "max": 2147483647},
+    }
+
+
+@pytest.mark.parametrize("version", ["1.4.3", "2026.09.23-0027-rolling"])
+def test_capabilities_serve_the_mapper_ranges(monkeypatch, version):
+    monkeypatch.setattr(VtiInterfaceMapper, "ranges", lambda self: {"mtu": {"min": 7, "max": 9}})
+    monkeypatch.setattr(VtiInterfaceMapper, "adjust_mss_keywords", lambda self: ["kw"])
+    caps = VtiInterfaceBuilderMixin(version=version).get_capabilities()
+    assert caps["ranges"] == {"mtu": {"min": 7, "max": 9}}
+    assert caps["values"]["adjust_mss_keywords"] == ["kw"]

@@ -28,14 +28,13 @@ import {
   catalogCreateOps,
   catalogDraftFrom,
   catalogOps,
+  catalogRangeProblem,
   emptyCatalogDraft,
   type CatalogDraft,
 } from "./dhcp-catalog";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import {
-  DHCP_CLIENT_PREFIX_LENGTH_RANGE,
-  DHCP_LEASE_RANGE,
   emptyServerDraft,
   nextSubnetId,
   serverDraftFrom,
@@ -54,7 +53,7 @@ interface DHCPServerModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
-  capabilities: DHCPCapabilitiesResponse | null;
+  capabilities: DHCPCapabilitiesResponse;
   existingNetwork?: string;
   existing?: { network: string; subnet: DHCPSubnet } | null;
 }
@@ -73,7 +72,7 @@ export function DHCPServerModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const subnetLeaves = capabilities?.catalog?.subnet ?? NO_LEAVES;
+  const subnetLeaves = capabilities.catalog?.subnet ?? NO_LEAVES;
   const support = serverFieldSupport(capabilities);
 
   // The page remounts this dialog on every open, so the form starts from the stored subnet (edit),
@@ -174,8 +173,8 @@ export function DHCPServerModal({
   const handleSubmit = async () => {
     const draft = readDraft();
     const validationError = isEdit && existing
-      ? validateServerShared(draft, existing.subnet.subnet)
-      : validateServerCreate(draft);
+      ? validateServerShared(draft, existing.subnet.subnet, capabilities.ranges)
+      : validateServerCreate(draft, capabilities.ranges);
     if (validationError) {
       if (validationError.key === "rangeError") {
         const labels = { lease: t("subnetForm.leaseTime"), clientPrefixLength: t("subnetForm.clientPrefixLength") };
@@ -183,6 +182,11 @@ export function DHCPServerModal({
         return;
       }
       setError("values" in validationError ? t(validationError.key, validationError.values) : t(validationError.key));
+      return;
+    }
+    const badOption = catalogRangeProblem(subnetLeaves, catalogDraft);
+    if (badOption) {
+      setError(tc("rangeError", badOption));
       return;
     }
 
@@ -206,8 +210,9 @@ export function DHCPServerModal({
           dhcpServerService,
         );
       } else {
-        const subnetId = support.hasSubnetId
-          ? nextSubnetId(await dhcpServerService.getConfig())
+        const idRange = capabilities.ranges.subnet_id;
+        const subnetId = support.hasSubnetId && idRange
+          ? nextSubnetId(await dhcpServerService.getConfig(), idRange)
           : undefined;
         await submitServerCreate(
           draft,
@@ -470,7 +475,7 @@ export function DHCPServerModal({
                     label={t("subnetForm.leaseTime")}
                     value={lease}
                     onChange={setLease}
-                    range={DHCP_LEASE_RANGE}
+                    range={capabilities.ranges.lease}
                     placeholder={t("examplePlaceholder", { example: "86400" })}
                   />
                   <p className="text-xs text-muted-foreground mt-1">
@@ -638,7 +643,7 @@ export function DHCPServerModal({
             {/* Advanced Tab */}
             <TabsContent value="advanced" className="space-y-4 mt-4 pb-24">
               <div className="grid gap-4">
-                {capabilities?.fields.bootfile_name.supported && (
+                {capabilities.fields.bootfile_name.supported && (
                   <div>
                     <Label htmlFor="bootfileName">{t("subnetForm.bootfileName")}</Label>
                     <Input
@@ -650,7 +655,7 @@ export function DHCPServerModal({
                   </div>
                 )}
 
-                {capabilities?.fields.bootfile_server.supported && (
+                {capabilities.fields.bootfile_server.supported && (
                   <div>
                     <Label htmlFor="bootfileServer">{t("subnetForm.bootfileServer")}</Label>
                     <Input
@@ -662,7 +667,7 @@ export function DHCPServerModal({
                   </div>
                 )}
 
-                {capabilities?.fields.tftp_server_name.supported && (
+                {capabilities.fields.tftp_server_name.supported && (
                   <div>
                     <Label htmlFor="tftpServerName">{t("subnetForm.tftpServerName")}</Label>
                     <Input
@@ -674,7 +679,7 @@ export function DHCPServerModal({
                   </div>
                 )}
 
-                {capabilities?.fields.time_servers.supported && (
+                {capabilities.fields.time_servers.supported && (
                   <div>
                     <Label id="dhcp-timeServers-label">{t("subnetForm.timeServers")}</Label>
                   <div role="group" aria-labelledby="dhcp-timeServers-label" className="space-y-2 mt-2">
@@ -711,7 +716,7 @@ export function DHCPServerModal({
                   </div>
                 )}
 
-                {capabilities?.fields.ntp_servers.supported && (
+                {capabilities.fields.ntp_servers.supported && (
                   <div>
                     <Label id="dhcp-ntpServers-label">{t("subnetForm.ntpServers")}</Label>
                     <div role="group" aria-labelledby="dhcp-ntpServers-label" className="space-y-2 mt-2">
@@ -748,7 +753,7 @@ export function DHCPServerModal({
                   </div>
                 )}
 
-                {capabilities?.fields.wins_servers.supported && (
+                {capabilities.fields.wins_servers.supported && (
                   <div>
                     <Label id="dhcp-winsServers-label">{t("subnetForm.winsServers")}</Label>
                     <div role="group" aria-labelledby="dhcp-winsServers-label" className="space-y-2 mt-2">
@@ -785,7 +790,7 @@ export function DHCPServerModal({
                   </div>
                 )}
 
-                {capabilities?.fields.time_offset.supported && (
+                {capabilities.fields.time_offset.supported && (
                   <div>
                     <Label htmlFor="timeOffset">{t("subnetForm.timeOffset")}</Label>
                     <Input
@@ -797,19 +802,19 @@ export function DHCPServerModal({
                   </div>
                 )}
 
-                {capabilities?.fields.client_prefix_length.supported && (
+                {capabilities.fields.client_prefix_length.supported && (
                   <NumberField
                     className=""
                     id="clientPrefixLength"
                     label={t("subnetForm.clientPrefixLength")}
                     value={clientPrefixLength}
                     onChange={setClientPrefixLength}
-                    range={DHCP_CLIENT_PREFIX_LENGTH_RANGE}
+                    range={capabilities.ranges.client_prefix_length}
                     placeholder={t("examplePlaceholder", { example: "24" })}
                   />
                 )}
 
-                {capabilities?.fields.wpad_url.supported && (
+                {capabilities.fields.wpad_url.supported && (
                   <div>
                     <Label htmlFor="wpadUrl">{t("subnetForm.wpadUrl")}</Label>
                     <Input
@@ -826,7 +831,7 @@ export function DHCPServerModal({
             {/* Options Tab */}
             <TabsContent value="options" className="space-y-4 mt-4">
               <div className="space-y-4">
-                {capabilities?.fields.ping_check.supported && (
+                {capabilities.fields.ping_check.supported && (
                   <div className="flex items-start space-x-3">
                     <Checkbox
                       id="pingCheck"
@@ -844,7 +849,7 @@ export function DHCPServerModal({
                   </div>
                 )}
 
-                {capabilities?.fields.enable_failover.supported && (
+                {capabilities.fields.enable_failover.supported && (
                   <div className="flex items-start space-x-3">
                     <Checkbox
                       id="enableFailover"

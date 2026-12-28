@@ -53,14 +53,10 @@ RANGES: Dict[str, Dict[str, int]] = {
     "adjust_mss": dict(ADJUST_MSS_RANGE),
     "arp_cache_timeout": {"min": 1, "max": 86400},
     "base_reachable_time": {"min": 1, "max": 86400},
-    "dad_transmits": dict(DAD_TRANSMITS_RANGE),
+    "dup_addr_detect_transmits": dict(DAD_TRANSMITS_RANGE),
     "peer_port": {"min": 1, "max": 65535},
     "persistent_keepalive": {"min": 1, "max": 65535},
 }
-
-# verify_mtu_ipv6 (both labs): an MTU under this needs
-# ``ipv6 address no-default-link-local`` and no IPv6 address.
-IPV6_MIN_MTU = 1280
 
 # Lab regex of a peer name: ``[^ ]{1,100}``.
 PEER_NAME_MAX = 100
@@ -76,7 +72,7 @@ _LABELS: Dict[str, str] = {
     "adjust_mss": "Adjust MSS",
     "arp_cache_timeout": "ARP cache timeout",
     "base_reachable_time": "Base reachable time",
-    "dad_transmits": "DAD transmits",
+    "dup_addr_detect_transmits": "DAD transmits",
     "peer_port": "Peer port",
     "persistent_keepalive": "Persistent keepalive",
 }
@@ -157,6 +153,9 @@ class WireGuardMapper(BaseFeatureMapper):
     def source_validation_values(self) -> List[str]:
         return list(SOURCE_VALIDATION_VALUES)
 
+    def adjust_mss_keywords(self) -> List[str]:
+        return list(ADJUST_MSS_VALUES)
+
     def accept_dad_values(self) -> List[str]:
         return list(ACCEPT_DAD_VALUES)
 
@@ -164,11 +163,10 @@ class WireGuardMapper(BaseFeatureMapper):
         return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def limits(self) -> Dict[str, int]:
-        """Lengths, key size and the IPv6 MTU floor both labs enforce."""
+        """Lengths and key size both labs enforce."""
         return {
             "description_max": DESCRIPTION_MAX_LENGTH,
             "peer_name_max": PEER_NAME_MAX,
-            "ipv6_min_mtu": IPV6_MIN_MTU,
             "key_bytes": KEY_BYTES,
         }
 
@@ -336,7 +334,7 @@ class WireGuardMapper(BaseFeatureMapper):
         return BASE + [interface, "ipv6", "disable-forwarding"]
 
     def get_interface_ipv6_dup_addr_detect_transmits(self, interface: str, count: str) -> List[str]:
-        return BASE + [interface, "ipv6", "dup-addr-detect-transmits", _n(count, "dad_transmits")]
+        return BASE + [interface, "ipv6", "dup-addr-detect-transmits", _n(count, "dup_addr_detect_transmits")]
 
     def get_interface_ipv6_dup_addr_detect_transmits_delete(self, interface: str) -> List[str]:
         return BASE + [interface, "ipv6", "dup-addr-detect-transmits"]

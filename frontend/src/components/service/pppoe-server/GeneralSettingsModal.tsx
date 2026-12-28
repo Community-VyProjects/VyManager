@@ -20,7 +20,7 @@ import { NumberField } from "@/components/ui/number-field";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Loader2, Settings } from "lucide-react";
 import { pppoeServerService, PPPoECapabilities, PPPoEConfigResponse } from "@/lib/api/pppoe-server";
-import { generalProblem, PPPOE_RANGES, type PPPoEGeneralDraft } from "@/lib/api/pppoe-server-save-ops";
+import { generalProblem, type PPPoEGeneralDraft } from "@/lib/api/pppoe-server-save-ops";
 import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
 import { caughtMessage } from "@/lib/api-error";
 
@@ -29,7 +29,7 @@ interface GeneralSettingsModalProps {
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   config: PPPoEConfigResponse;
-  capabilities: PPPoECapabilities | null;
+  capabilities: PPPoECapabilities;
 }
 
 /** Labels for the `session-control` values; the page's overview reads the same map. */
@@ -70,8 +70,8 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const values = capabilities?.values;
-  const threadKeywords = values?.thread_count_keywords || [];
+  const values = capabilities.values;
+  const threadKeywords = values.thread_count_keywords;
   const sessionLabels = sessionControlLabels(t);
   const update = (patch: Partial<PPPoEGeneralDraft>) => setDraft((current) => ({ ...current, ...patch }));
   /** A list edit drops the last save check, which may have been about that list. */
@@ -88,7 +88,7 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
       name_servers: withPendingValue(draft.name_servers, pendingNameServer),
       wins_servers: withPendingValue(draft.wins_servers, pendingWinsServer),
     };
-    const issue = generalProblem(config, saved, threadKeywords);
+    const issue = generalProblem(config, saved, capabilities.ranges, threadKeywords);
     if (issue) {
       setError(t(`general.${issue.problem}`, issue.params));
       return;
@@ -207,7 +207,7 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
             <NamedListSelect
               id="pppoe-session-control"
               value={draft.session_control}
-              names={values?.session_control_modes || []}
+              names={values.session_control_modes}
               labels={sessionLabels}
               onValueChange={(session_control) => update({ session_control })}
               noneLabel={tc("default")}
@@ -220,14 +220,14 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
               label={t("general.mtu")}
               value={draft.mtu}
               onChange={(mtu) => update({ mtu })}
-              range={PPPOE_RANGES.mtu}
+              range={capabilities.ranges.mtu}
             />
             <NumberField
               id="pppoe-max-sessions"
               label={t("general.maxSessions")}
               value={draft.max_concurrent_sessions}
               onChange={(max_concurrent_sessions) => update({ max_concurrent_sessions })}
-              range={PPPOE_RANGES.maxConcurrentSessions}
+              range={capabilities.ranges.max_concurrent_sessions}
             />
             <div className="space-y-2">
               <Label htmlFor="pppoe-thread-count">{t("general.threadCount")}</Label>
@@ -236,7 +236,7 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
                 list="pppoe-thread-count-keywords"
                 value={draft.thread_count}
                 onChange={(e) => update({ thread_count: e.target.value })}
-                placeholder={tc("rangePlaceholder", { ...PPPOE_RANGES.threadCount })}
+                placeholder={tc("rangePlaceholder", { ...capabilities.ranges.thread_count })}
               />
               <datalist id="pppoe-thread-count-keywords">
                 {threadKeywords.map((keyword) => <option key={keyword} value={keyword} />)}

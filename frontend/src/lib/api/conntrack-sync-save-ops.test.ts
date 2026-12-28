@@ -11,7 +11,7 @@ import {
   conntrackSyncService,
   type BatchOperation,
   type ConntrackSyncConfig,
-  type ConntrackSyncFeatures,
+  type ConntrackSyncCapabilities,
 } from "./conntrack-sync";
 
 const CONFIG: ConntrackSyncConfig = {
@@ -50,26 +50,33 @@ const EMPTY: ConntrackSyncConfig = {
   vrrp_sync_groups: ["SG1"],
 };
 
-function features(v15: boolean): ConntrackSyncFeatures {
+function capabilities(v15: boolean): Pick<ConntrackSyncCapabilities, "features" | "ranges"> {
   const families = v15 ? ["ipv4", "ipv6"] : ["ipv4"];
   const u32 = { min: 0, max: 4294967295 };
-  return {
+  const features = {
     accept_protocol: { supported: true, options: ["tcp", "udp", "icmp", "icmp6", "sctp", "dccp"] },
     disable_external_cache: { supported: true },
     disable_syslog: { supported: true },
-    event_listen_queue_size: { supported: true, default: 8, ...u32 },
+    event_listen_queue_size: { supported: true },
     expect_sync: { supported: true, options: ["all", "ftp", "sip", "h323", "nfs", "sqlnet"] },
     failover_vrrp: { supported: true },
     ignore_address: { supported: true },
     interface: { supported: true },
     interface_peer: { supported: true, families },
-    interface_port: { supported: true, min: 1, max: 65535 },
+    interface_port: { supported: true },
     listen_address: { supported: true, families },
-    mcast_group: { supported: true, default: "225.0.0.50", families },
-    purge_timeout: { supported: v15, default: 60, min: 1, max: 2147483647 },
+    mcast_group: { supported: true, families },
+    purge_timeout: { supported: v15 },
     startup_resync: { supported: true },
-    sync_queue_size: { supported: true, default: 1, ...u32 },
+    sync_queue_size: { supported: true },
   };
+  const ranges = {
+    event_listen_queue_size: u32,
+    interface_port: { min: 1, max: 65535 },
+    sync_queue_size: u32,
+    ...(v15 && { purge_timeout: { min: 1, max: 2147483647 } }),
+  };
+  return { features, ranges };
 }
 
 function draft(patch: Partial<ConntrackSyncDraft> = {}): ConntrackSyncDraft {
@@ -198,7 +205,7 @@ describe("conntrackSyncSaveOps", () => {
 });
 
 describe("conntrackSyncProblem", () => {
-  const ok = (d: ConntrackSyncDraft, v15 = false) => conntrackSyncProblem(d, features(v15));
+  const ok = (d: ConntrackSyncDraft, v15 = false) => conntrackSyncProblem(d, capabilities(v15));
 
   it("accepts the loaded config", () => {
     assert.equal(ok(draft()), null);

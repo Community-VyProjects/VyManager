@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import type { DhcpCatalogLeaf } from "@/lib/api/dhcp-server";
-import { catalogCreateOps, catalogDraftFrom, catalogOps, editMultiRow, keptListValues } from "./dhcp-catalog";
+import { catalogCreateOps, catalogDraftFrom, catalogOps, catalogRangeProblem, editMultiRow, keptListValues } from "./dhcp-catalog";
 
 const leaves: DhcpCatalogLeaf[] = [
   {
@@ -11,6 +12,7 @@ const leaves: DhcpCatalogLeaf[] = [
     help: "Ignore the client identifier",
     choices: [],
     group: "Subnet",
+    range: null,
   },
   {
     token: "bootfile-size",
@@ -19,6 +21,7 @@ const leaves: DhcpCatalogLeaf[] = [
     help: "Size",
     choices: [],
     group: "Options",
+    range: { min: 1, max: 16 },
   },
   {
     token: "pop-server",
@@ -27,6 +30,7 @@ const leaves: DhcpCatalogLeaf[] = [
     help: "POP",
     choices: [],
     group: "Options",
+    range: null,
   },
   {
     token: "static-route",
@@ -35,6 +39,7 @@ const leaves: DhcpCatalogLeaf[] = [
     help: "Route",
     choices: [],
     group: "Options",
+    range: null,
   },
 ];
 
@@ -81,5 +86,43 @@ describe("catalogOps", () => {
     const edited = editMultiRow(["192.0.2.1", "192.0.2.2"], 1, "");
     assert.deepEqual(keptListValues(edited), ["192.0.2.1", ""]);
     assert.deepEqual(keptListValues(["192.0.2.1", ""]), ["192.0.2.1", ""]);
+  });
+});
+
+describe("catalogRangeProblem", () => {
+  const size = (value: string) => ({ ...catalogDraftFrom(leaves, {}), "bootfile-size": value });
+
+  it("names a numeric leaf outside the range it carries", () => {
+    for (const bad of ["0", "17", "64e", "1.5", "-1", "abc"]) {
+      assert.deepEqual(catalogRangeProblem(leaves, size(bad)), { field: "Bootfile size", min: 1, max: 16 }, bad);
+    }
+    for (const ok of ["", " ", "1", "16", " 04 "]) assert.equal(catalogRangeProblem(leaves, size(ok)), null, ok);
+  });
+
+  it("follows the served range and skips a leaf with none", () => {
+    const wider = leaves.map((leaf) => (leaf.range ? { ...leaf, range: { min: 1, max: 32 } } : leaf));
+    assert.equal(catalogRangeProblem(wider, size("17")), null);
+    assert.equal(catalogRangeProblem(leaves.map((leaf) => ({ ...leaf, range: null })), size("abc")), null);
+  });
+
+  it("sends a padded number plain and reads it equal to the stored one", () => {
+    const original = catalogDraftFrom(leaves, { "bootfile-size": "4" });
+    const ops = (value: string) => catalogOps("set_range_catalog", "delete_range_catalog", leaves, original, { ...original, "bootfile-size": value }, "0");
+    assert.deepEqual(ops("004"), []);
+    assert.deepEqual(ops("008"), [{ op: "set_range_catalog", value: "0|bootfile-size|8" }]);
+  });
+
+  it("runs in every dialog that saves catalog options, before the save", () => {
+    for (const [file, name] of [
+      ["DHCPServerModal", "subnetLeaves"], ["RangeModal", "rangeLeaves"], ["StaticMappingModal", "mappingLeaves"],
+      ["DHCPNetworkOptionsModal", "leaves"], ["DHCPServerSettingsModal", "globalLeaves"],
+    ]) {
+      const source = readFileSync(`src/components/service/dhcp-server/${file}.tsx`, "utf8");
+      const check = source.indexOf(`catalogRangeProblem(${name}, catalogDraft)`);
+      assert.ok(check > 0 && check < source.search(/catalog(?:Create)?Ops\(/), file);
+      assert.ok(source.includes('setError(tc("rangeError", badOption));\n      return;'), file);
+    }
+    const fields = readFileSync("src/components/service/dhcp-server/DhcpCatalogFields.tsx", "utf8");
+    assert.match(fields, /leaf\.range \? \(\s*<div>\s*<NumberField/);
   });
 });

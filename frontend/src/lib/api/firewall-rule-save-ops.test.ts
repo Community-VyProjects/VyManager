@@ -51,14 +51,12 @@ const caps = (family: "ipv4" | "ipv6" = "ipv4") =>
     tcp_protocols: ["tcp", "6"],
     icmp_protocols: family === "ipv4" ? ["icmp", "1"] : ["icmpv6", "ipv6-icmp", "58"],
     gre_protocols: ["gre", "47"],
-    limit_rate_count: { min: 1, max: 4294967295 },
     limit_rate_units: ["second", "minute"],
     timeout_ranges: { s: { min: 1, max: 99999999 }, d: { min: 1, max: 213503 }, h: { min: 1, max: 5124095 } },
     values: {},
-    ranges: { dscp: { min: 0, max: 63 }, mark: NUMBER, queue: NUMBER, "tcp mss": { min: 1, max: 16384 }, "recent count": { min: 1, max: 255 } },
+    ranges: { rule_number: { min: 1, max: 999999 }, limit_rate_count: { min: 1, max: 4294967295 }, dscp: { min: 0, max: 63 }, mark: NUMBER, queue: NUMBER, "tcp mss": { min: 1, max: 16384 }, "recent count": { min: 1, max: 255 } },
     span_nodes: ["dscp", "mark", "queue", "tcp mss"],
     chain_name_pattern: "[a-zA-Z0-9][\\w\\-.]*",
-    rule_number: { min: 1, max: 999999 },
   }) as unknown as FirewallCapabilitiesResponse;
 
 const ops = (before: RuleNodes | null, after: RuleNodes) =>

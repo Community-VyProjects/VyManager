@@ -14,12 +14,11 @@ import pytest
 from tests.value_check_rows import check_padded_number_reaches_the_path
 from vyos_builders.route_map.route_map_batch_builder import (
     DESCRIPTION_MAX_LENGTH,
-    RANGES,
     RouteMapBatchBuilder,
 )
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.route_map import RouteMapMapper, get_route_map_mapper
-from vyos_mappers.route_map.route_map import COMMUNITY_WELL_KNOWN
+from vyos_mappers.route_map.route_map import COMMUNITY_WELL_KNOWN, RANGES
 from vyos_mappers.route_map.route_map_versions import RouteMapMapperV1_5
 
 V14 = "1.4.3"
@@ -687,7 +686,7 @@ def test_capabilities_per_version():
         assert caps["ranges"]["evpn_vni"] == {"min": 1, "max": 16777214}
         assert caps["ranges"]["evpn_rd_asn4"] == {"min": 65536, "max": 4294967295}
         assert caps["ranges"]["evpn_rd_asn4_value"] == {"min": 0, "max": 65535}
-        assert {k: v for k, v in caps["ranges"].items() if k not in ("table", "evpn_vni")} == RANGES
+        assert {k: v for k, v in caps["ranges"].items() if k != "table"} == {k: v for k, v in RANGES.items() if k != "table"}
         assert "ip_access_list_ranges" not in caps
         assert caps["ranges"]["ip_access_list"] == {"min": 0, "max": 4294967295}
         assert caps["description_max_length"] == 255
@@ -700,7 +699,7 @@ def test_capabilities_read_the_mapper(monkeypatch):
     """A handwritten version check in get_capabilities() would ignore these."""
     monkeypatch.setattr(RouteMapMapper, "versioned_nodes", lambda self: frozenset({"match source-peer"}))
     monkeypatch.setattr(RouteMapMapper, "evpn_route_types", lambda self: ("prefix",))
-    monkeypatch.setattr(RouteMapMapper, "table_range", lambda self: (1, 7))
+    monkeypatch.setattr(RouteMapMapper, "ranges", lambda self: {"table": {"min": 1, "max": 7}})
     monkeypatch.setattr(RouteMapMapper, "as_path_prepend_exclusive", lambda self: True)
     caps = RouteMapBatchBuilder(V14).get_capabilities()
     assert caps["features"]["match_source_peer"]["supported"] is True
@@ -712,7 +711,7 @@ def test_capabilities_read_the_mapper(monkeypatch):
 
 def test_builder_checks_read_the_mapper(monkeypatch):
     monkeypatch.setattr(RouteMapMapper, "evpn_route_types", lambda self: ("es",))
-    monkeypatch.setattr(RouteMapMapper, "table_range", lambda self: (1, 300))
+    monkeypatch.setattr(RouteMapMapper, "ranges", lambda self: {"table": {"min": 1, "max": 300}})
     builder = RouteMapBatchBuilder(V14)
     builder.set_match_evpn_route_type(N, "1", "es").set_table(N, "1", "300")
     with pytest.raises(ValueError):

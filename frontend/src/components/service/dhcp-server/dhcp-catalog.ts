@@ -4,7 +4,8 @@ import type {
   DhcpCatalogValue,
   DhcpRoute,
 } from "@/lib/api/dhcp-server";
-import { flag, leaf, multi, requiredLeaf, texts } from "@/lib/save-ops";
+import { flag, leaf, multi, requiredLeaf, texts, wholeLeaf } from "@/lib/save-ops";
+import { rangeIssue } from "@/lib/save-issue";
 
 export type CatalogDraft = Record<string, DhcpCatalogValue>;
 
@@ -66,6 +67,17 @@ export function editMultiRow(values: string[], index: number, nextValue: string)
   return next;
 }
 
+/** The first number outside the range its leaf carries, as the values of `common.rangeError`. */
+export function catalogRangeProblem(
+  leaves: DhcpCatalogLeaf[],
+  draft: CatalogDraft,
+): { field: string; min: number; max: number } | null {
+  for (const { token, label, range } of leaves) {
+    if (range && rangeIssue("rangeError", asText(draft[token]), range)) return { field: label, ...range };
+  }
+  return null;
+}
+
 export function catalogOps(
   setOp: string,
   deleteOp: string,
@@ -104,7 +116,8 @@ export function catalogOps(
       }
       continue;
     }
-    leaf(operations, setOp, deleteOp, asText(before), asText(after), target, "|");
+    const scalar = field.range ? wholeLeaf : leaf;
+    scalar(operations, setOp, deleteOp, asText(before), asText(after), target, "|");
   }
   return operations;
 }

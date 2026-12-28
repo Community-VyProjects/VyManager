@@ -177,12 +177,12 @@ describe("the dynamic DNS, mDNS, Salt minion, SNMP and web proxy dialogs", () =>
     assert.doesNotMatch(period, /newTime/);
   });
 
-  it("read the web proxy number bounds from the one lab table", () => {
+  it("read the web proxy number bounds from the capabilities", () => {
     const dir = "src/components/service/webproxy";
     for (const file of readdirSync(dir).filter((name) => name.endsWith("Modal.tsx"))) {
       const source = readFileSync(`${dir}/${file}`, "utf8");
       for (const [field] of source.matchAll(/<NumberField\b(?:(?!\/>)[\s\S])*\/>/g)) {
-        assert.match(field, /range=\{WEBPROXY_RANGES\.\w+\}/, `${file}: ${field.split("\n")[1]}`);
+        assert.match(field, /range=\{caps\.ranges\.\w+\}/, `${file}: ${field.split("\n")[1]}`);
         assert.doesNotMatch(field, /placeholder="/, file);
       }
       // A range problem reads the shared message; the feature catalog has no copy of it.

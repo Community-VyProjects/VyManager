@@ -15,30 +15,6 @@ from vyos_builders.base import BatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.route.route import RouteMapper
 
-# Lab syntax bounds (the same on 1.4 and 1.5 unless the leaf is 1.5 only).
-RANGES: Dict[str, Dict[str, int]] = {
-    "rule": {"min": 1, "max": 999999},
-    "protocol": {"min": 0, "max": 255},
-    "ttl": {"min": 0, "max": 255},
-    "icmp_code": {"min": 0, "max": 255},
-    "icmp_type": {"min": 0, "max": 255},
-    "icmpv6_type": {"min": 0, "max": 255},
-    "packet_length": {"min": 1, "max": 65535},
-    "dscp": {"min": 0, "max": 63},
-    "mark": {"min": 0, "max": 2147483647},
-    "connection_mark": {"min": 0, "max": 2147483647},
-    "limit_burst": {"min": 0, "max": 4294967295},
-    "limit_rate": {"min": 0, "max": 4294967295},
-    "recent_count": {"min": 1, "max": 255},
-    "recent_time": {"min": 0, "max": 4294967295},
-    "tcp_mss": {"min": 1, "max": 16384},
-    "geoip_asn": {"min": 1, "max": 4294967294},
-    "set_connection_mark": {"min": 0, "max": 2147483647},
-    "set_dscp": {"min": 0, "max": 63},
-    "set_mark": {"min": 1, "max": 2147483647},
-    "set_table": {"min": 1, "max": 200},
-    "set_tcp_mss": {"min": 500, "max": 1460},
-}
 DESCRIPTION_MAX_LENGTH = 255
 
 
@@ -605,6 +581,6 @@ class RouteBatchBuilder(BatchBuilder):
                 "icmp_type_names": list(mapper.icmp_type_name_values()),
                 "icmpv6_types": list(mapper.icmpv6_type_values()),
             },
-            "ranges": RANGES,
+            "ranges": mapper.ranges(),
             "description_max_length": DESCRIPTION_MAX_LENGTH,
         }

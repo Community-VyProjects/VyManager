@@ -22,14 +22,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Loader2 } from "lucide-react";
-import type { IgmpProxyInterface } from "@/lib/api/igmp-proxy";
+import type { IgmpProxyInterface, IgmpProxyRanges } from "@/lib/api/igmp-proxy";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { caughtMessage } from "@/lib/api-error";
 import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
 import { IGMP_DEFAULT_ROLE } from "./igmp-proxy-form";
-import { IGMP_THRESHOLD, igmpThreshold } from "@/lib/api/igmp-proxy-save-ops";
+import { igmpThreshold } from "@/lib/api/igmp-proxy-save-ops";
 import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
 import { NONE_SENTINEL } from "@/lib/named-list-select-options";
 
@@ -37,6 +37,8 @@ interface IgmpProxyInterfaceModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSubmit: (iface: IgmpProxyInterface) => Promise<void>;
+  /** Numeric bounds, from capabilities. */
+  ranges: IgmpProxyRanges;
   existingInterface?: IgmpProxyInterface | null;
   /** Interfaces already under the IGMP proxy: the add picker leaves them out, and only one may be upstream. */
   configuredInterfaces: IgmpProxyInterface[];
@@ -47,6 +49,7 @@ export function IgmpProxyInterfaceModal({
   open,
   onOpenChange,
   onSubmit,
+  ranges,
   existingInterface,
   configuredInterfaces,
 }: IgmpProxyInterfaceModalProps) {
@@ -97,8 +100,8 @@ export function IgmpProxyInterfaceModal({
       return t("interfaceModal.interfaceRequired");
     }
 
-    if (threshold.trim() && igmpThreshold(threshold) === null) {
-      return t("interfaceModal.thresholdRange", IGMP_THRESHOLD);
+    if (threshold.trim() && igmpThreshold(threshold, ranges.threshold) === null) {
+      return t("interfaceModal.thresholdRange", { min: ranges.threshold.min, max: ranges.threshold.max });
     }
 
     for (const subnet of alt) {
@@ -133,7 +136,7 @@ export function IgmpProxyInterfaceModal({
       const iface: IgmpProxyInterface = {
         name,
         role: role === NONE_SENTINEL ? null : role,
-        threshold: threshold.trim() ? igmpThreshold(threshold) : null,
+        threshold: threshold.trim() ? igmpThreshold(threshold, ranges.threshold) : null,
         alt_subnets: alt,
         whitelists: wl,
       };
@@ -208,7 +211,7 @@ export function IgmpProxyInterfaceModal({
             label={t("ttlThreshold")}
             value={threshold}
             onChange={setThreshold}
-            range={IGMP_THRESHOLD}
+            range={ranges.threshold}
             placeholder={tc("defaultPlaceholder", { value: "1" })}
             disabled={loading}
           />

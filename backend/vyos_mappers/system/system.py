@@ -158,49 +158,49 @@ PERFORMANCE_PROFILES: Tuple[str, ...] = ("throughput", "latency")
 # The rule tables a conntrack reorder walks (``conntrack ignore`` and ``conntrack timeout custom``).
 CONNTRACK_RULE_TABLES: Tuple[str, ...] = ("ignore", "timeout")
 
-# (min, max) of every numeric leaf a set op writes, from the lab ``syntax:expression``
+# Bounds of every numeric leaf a set op writes, from the lab ``syntax:expression``
 # ranges (``numeric --range``), or val_help where it is tighter. Every leaf both labs
 # have with the same bounds is here; a subclass adds its version-only leaves and
 # overrides the bounds that differ.
-VALUE_RANGES: Dict[str, Tuple[int, int]] = {
-    "commit_revisions": (1, 65535),
-    "conntrack_expect_table_size": (1, 50000000),
-    "conntrack_hash_size": (1024, 50000000),
+RANGES: Dict[str, Dict[str, int]] = {
+    "commit_revisions": {"min": 1, "max": 65535},
+    "conntrack_expect_table_size": {"min": 1, "max": 50000000},
+    "conntrack_hash_size": {"min": 1024, "max": 50000000},
     # ``conntrack ignore`` and ``conntrack timeout custom`` rule numbers.
-    "conntrack_rule": (1, 999999),
-    "conntrack_table_size": (1, 50000000),
-    "conntrack_tcp_half_open": (1, 2147483647),
-    "conntrack_tcp_max_retrans": (1, 255),
+    "conntrack_rule": {"min": 1, "max": 999999},
+    "conntrack_table_size": {"min": 1, "max": 50000000},
+    "conntrack_tcp_half_open": {"min": 1, "max": 2147483647},
+    "conntrack_tcp_max_retrans": {"min": 1, "max": 255},
     # Every ``conntrack timeout`` state value: custom rule tcp/udp states (both labs) and the
     # 1.4 global icmp/other/tcp/udp leaves.
-    "conntrack_timeout": (1, 21474836),
-    "frr_descriptors": (1024, 8192),
-    "ip_import_table": (1, 252),
-    "ip_tcp_mss_base": (48, 1460),
-    "ip_tcp_mss_floor": (48, 1460),
-    "login_timeout": (5, 604800),
-    "logrotate_atop_max_size": (1, 1024),
-    "logrotate_atop_rotate": (1, 100),
-    "logrotate_messages_max_size": (1, 1024),
-    "logrotate_messages_rotate": (1, 100),
-    "max_login_session": (1, 65536),
+    "conntrack_timeout": {"min": 1, "max": 21474836},
+    "frr_descriptors": {"min": 1024, "max": 8192},
+    "ip_import_table": {"min": 1, "max": 252},
+    "ip_tcp_mss_base": {"min": 48, "max": 1460},
+    "ip_tcp_mss_floor": {"min": 48, "max": 1460},
+    "login_timeout": {"min": 5, "max": 604800},
+    "logrotate_atop_max_size": {"min": 1, "max": 1024},
+    "logrotate_atop_rotate": {"min": 1, "max": 100},
+    "logrotate_messages_max_size": {"min": 1, "max": 1024},
+    "logrotate_messages_rotate": {"min": 1, "max": 100},
+    "max_login_session": {"min": 1, "max": 65536},
     # ``netflow engine-id``: a u32, or ``<0-255>:<0-255>`` (each part ``netflow_engine_id_part``).
-    "netflow_engine_id": (0, 4294967295),
-    "netflow_engine_id_part": (0, 255),
-    "netflow_max_flows": (0, 4294967295),
-    "netflow_sampling_rate": (0, 4294967295),
-    "netflow_server_port": (1025, 65535),
-    "proxy_port": (1, 65535),
-    "radius_server_port": (1, 65535),
-    "radius_server_priority": (1, 255),
-    "radius_server_timeout": (1, 240),
-    "sflow_sampling_rate": (1, 65535),
-    "sflow_polling": (1, 600),
-    "sflow_drop_monitor_limit": (1, 65535),
-    "sflow_server_port": (1, 65535),
-    "syslog_remote_port": (1, 65535),
-    "tacacs_server_port": (1, 65535),
-    "tacacs_timeout": (1, 240),
+    "netflow_engine_id": {"min": 0, "max": 4294967295},
+    "netflow_engine_id_part": {"min": 0, "max": 255},
+    "netflow_max_flows": {"min": 0, "max": 4294967295},
+    "netflow_sampling_rate": {"min": 0, "max": 4294967295},
+    "netflow_server_port": {"min": 1025, "max": 65535},
+    "proxy_port": {"min": 1, "max": 65535},
+    "radius_server_port": {"min": 1, "max": 65535},
+    "radius_server_priority": {"min": 1, "max": 255},
+    "radius_server_timeout": {"min": 1, "max": 240},
+    "sflow_sampling_rate": {"min": 1, "max": 65535},
+    "sflow_polling": {"min": 1, "max": 600},
+    "sflow_drop_monitor_limit": {"min": 1, "max": 65535},
+    "sflow_server_port": {"min": 1, "max": 65535},
+    "syslog_remote_port": {"min": 1, "max": 65535},
+    "tacacs_server_port": {"min": 1, "max": 65535},
+    "tacacs_timeout": {"min": 1, "max": 240},
 }
 
 
@@ -390,9 +390,9 @@ class SystemMapper(BaseFeatureMapper):
         """
         return False
 
-    def value_ranges(self) -> Dict[str, Tuple[int, int]]:
-        """(min, max) of the numeric leaves the screen and the builder check."""
-        return dict(VALUE_RANGES)
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        """Bounds of the numeric leaves the screen and the builder check."""
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     # =========================================================================
     # Raw-tree readers (server side; never sent to a client as is)

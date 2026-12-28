@@ -1,5 +1,6 @@
 import type {
   BatchOperation,
+  IsisCapabilities,
   IsisDefaultInfoEntry,
   IsisFrrGlobal,
   IsisFrrPriorityLimit,
@@ -7,7 +8,7 @@ import type {
   IsisFrrTiebreaker,
   IsisGlobalConfig,
   IsisInterface,
-  IsisLspTimerDefaults,
+  IsisRanges,
   IsisRedistributeEntry,
   IsisSegmentRouting,
   IsisSpfDelayIetf,
@@ -49,31 +50,7 @@ export const ISIS_SPLIT_LEVELS = ["level-1", "level-2"] as const;
 export type IsisFamily = "ipv4" | "ipv6";
 export const ISIS_FAMILIES: readonly IsisFamily[] = ["ipv4", "ipv6"];
 
-// ============================================================================
-// Ranges (lab val_help). The checks and the inputs read these.
-// ============================================================================
-
-export const ISIS_HELLO_INTERVAL: NumberRange = { min: 1, max: 600 };
-export const ISIS_HELLO_MULTIPLIER: NumberRange = { min: 2, max: 100 };
-export const ISIS_INTERFACE_METRIC: NumberRange = { min: 0, max: 16777215 };
-export const ISIS_PRIORITY: NumberRange = { min: 0, max: 127 };
-export const ISIS_PSNP_INTERVAL: NumberRange = { min: 0, max: 127 };
-export const ISIS_LDP_SYNC_HOLDDOWN: NumberRange = { min: 0, max: 10000 };
-export const ISIS_LSP_GEN_INTERVAL: NumberRange = { min: 1, max: 120 };
-export const ISIS_LSP_MTU: NumberRange = { min: 128, max: 4352 };
-export const ISIS_MAX_LSP_LIFETIME: NumberRange = { min: 350, max: 65535 };
-export const ISIS_SPF_INTERVAL: NumberRange = { min: 1, max: 120 };
-export const ISIS_SPF_DELAY: NumberRange = { min: 0, max: 60000 };
-export const ISIS_SR_LABEL: NumberRange = { min: 16, max: 1048575 };
-export const ISIS_SR_MAX_LABEL_DEPTH: NumberRange = { min: 1, max: 16 };
-export const ISIS_SR_PREFIX_INDEX: NumberRange = { min: 0, max: 65535 };
-export const ISIS_SR_PREFIX_ABSOLUTE: NumberRange = { min: 16, max: 1048575 };
-/** redistribute and default-information metric. */
-export const ISIS_ROUTE_METRIC: NumberRange = { min: 0, max: 16777215 };
-export const ISIS_REMOTE_LFA_MAX_METRIC: NumberRange = { min: 1, max: 16777215 };
-export const ISIS_TIEBREAKER_INDEX: NumberRange = { min: 1, max: 255 };
-export const ISIS_SRV6_NODE_MSD: NumberRange = { min: 0, max: 255 };
-/** 1.5 verify: ``max-lsp-lifetime >= lsp-refresh-interval + 300``. */
+/** Both labs refuse a commit with ``max-lsp-lifetime < lsp-refresh-interval + 300``. */
 export const ISIS_LSP_LIFETIME_MARGIN = 300;
 
 /** Field a range or block error names; the screen maps it to its label. */
@@ -114,6 +91,7 @@ export type IsisLabel =
 export type IsisProblemKey =
   | "range"
   | "rowRange"
+  | "capabilitiesMissing"
   | "passwordRequired"
   | SecretMaskProblem
   | "interfaceRequired"
@@ -162,8 +140,12 @@ export interface IsisProblem {
   max?: number;
 }
 
-/** A blank value passes; a required leaf is checked for blank before this. Every caller passes a whole-number leaf. */
-function rangeProblem(value: Scalar, label: IsisLabel, range: NumberRange, name?: string): IsisProblem | null {
+/**
+ * A blank value passes; a required leaf is checked for blank before this. Every caller passes a
+ * whole-number leaf. A typed value whose range the device did not serve is refused, not sent unchecked.
+ */
+function rangeProblem(value: Scalar, label: IsisLabel, range: NumberRange | undefined, name?: string): IsisProblem | null {
+  if (!range) return textOrNull(value) === null ? null : { key: "capabilitiesMissing" };
   if (inRange(wholeText(value), range)) return null;
   return name === undefined
     ? { key: "range", label, min: range.min, max: range.max }
@@ -491,16 +473,17 @@ export function isisCreateInterfaceOps(form: IsisInterfaceForm, opts: { fastRero
 export function isisInterfaceProblem(
   original: IsisInterface | null,
   form: IsisInterfaceForm,
+  ranges: IsisRanges,
   opts: { fastReroute: boolean },
 ): IsisProblem | null {
   if (!text(form.name)) return { key: "interfaceRequired" };
   const problem = firstProblem(
-    () => rangeProblem(form.metric, "metric", ISIS_INTERFACE_METRIC),
-    () => rangeProblem(form.hello_interval, "helloInterval", ISIS_HELLO_INTERVAL),
-    () => rangeProblem(form.hello_multiplier, "helloMultiplier", ISIS_HELLO_MULTIPLIER),
-    () => rangeProblem(form.priority, "priority", ISIS_PRIORITY),
-    () => rangeProblem(form.psnp_interval, "psnpInterval", ISIS_PSNP_INTERVAL),
-    () => rangeProblem(form.ldp_sync_holddown, "ldpSyncHolddown", ISIS_LDP_SYNC_HOLDDOWN),
+    () => rangeProblem(form.metric, "metric", ranges.interface_metric),
+    () => rangeProblem(form.hello_interval, "helloInterval", ranges.hello_interval),
+    () => rangeProblem(form.hello_multiplier, "helloMultiplier", ranges.hello_multiplier),
+    () => rangeProblem(form.priority, "priority", ranges.priority),
+    () => rangeProblem(form.psnp_interval, "psnpInterval", ranges.psnp_interval),
+    () => rangeProblem(form.ldp_sync_holddown, "ldpSyncHolddown", ranges.ldp_sync_holddown),
     () => maskProblem("interfaceMd5Password", original?.password_md5 ?? null, form.password_md5),
     () => maskProblem("interfacePlaintextPassword", original?.password_plaintext ?? null, form.password_plaintext),
   );
@@ -512,7 +495,7 @@ export function isisInterfaceProblem(
     if (lvl.lfa && tiLevel(form, lvl).on) return { key: "lfaTiLfaConflict", level };
     if (lvl.remoteLfa && !lvl.lfa) return { key: "remoteLfaNeedsLfa", level };
     if (lvl.remoteLfa) {
-      const range = rangeProblem(lvl.remoteMaxMetric, "remoteLfaMaxMetric", ISIS_REMOTE_LFA_MAX_METRIC, level);
+      const range = rangeProblem(lvl.remoteMaxMetric, "remoteLfaMaxMetric", ranges.remote_lfa_max_metric, level);
       if (range) return range;
     }
   }
@@ -684,25 +667,21 @@ export function isisTimersOps(original: IsisGlobalConfig, form: IsisTimersForm):
   return ops;
 }
 
-/**
- * ``lspRefresh`` is the capability range (1.4: 1-65235, 1.5: 2-65235).
- * ``caps.lsp_timer_checks`` (1.5 only) turns on verify's cross-checks, which
- * fill an unset timer with ``caps.lsp_timer_defaults``. No caps: no checks.
- */
+/** The cross-checks fill an unset timer with ``caps.lsp_timer_defaults``, as the commit does. */
 export function isisTimersProblem(
   form: IsisTimersForm,
-  lspRefresh: NumberRange,
-  caps: { lsp_timer_checks: boolean; lsp_timer_defaults: IsisLspTimerDefaults } | null,
+  caps: Pick<IsisCapabilities, "ranges" | "lsp_timer_defaults">,
 ): IsisProblem | null {
+  const { ranges } = caps;
   const problem = firstProblem(
-    () => rangeProblem(form.lsp_mtu, "lspMtu", ISIS_LSP_MTU),
-    () => rangeProblem(form.lsp_gen_interval, "lspGenInterval", ISIS_LSP_GEN_INTERVAL),
-    () => rangeProblem(form.lsp_refresh_interval, "lspRefreshInterval", lspRefresh),
-    () => rangeProblem(form.max_lsp_lifetime, "maxLspLifetime", ISIS_MAX_LSP_LIFETIME),
-    () => rangeProblem(form.spf_interval, "spfInterval", ISIS_SPF_INTERVAL),
-    () => (form.ldp_sync ? rangeProblem(form.ldp_sync_holddown, "ldpSyncHolddown", ISIS_LDP_SYNC_HOLDDOWN) : null),
+    () => rangeProblem(form.lsp_mtu, "lspMtu", ranges.lsp_mtu),
+    () => rangeProblem(form.lsp_gen_interval, "lspGenInterval", ranges.lsp_gen_interval),
+    () => rangeProblem(form.lsp_refresh_interval, "lspRefreshInterval", ranges.lsp_refresh_interval),
+    () => rangeProblem(form.max_lsp_lifetime, "maxLspLifetime", ranges.max_lsp_lifetime),
+    () => rangeProblem(form.spf_interval, "spfInterval", ranges.spf_interval),
+    () => (form.ldp_sync ? rangeProblem(form.ldp_sync_holddown, "ldpSyncHolddown", ranges.ldp_sync_holddown) : null),
   );
-  if (problem || !caps?.lsp_timer_checks) return problem;
+  if (problem) return problem;
   const defaults = caps.lsp_timer_defaults;
   const value = (text: string, fallback: number) => {
     const n = textOrNull(text);
@@ -765,11 +744,11 @@ export function isisSpfDelayOps(original: IsisSpfDelayIetf, form: IsisSpfDelayFo
   return ops;
 }
 
-export function isisSpfDelayProblem(form: IsisSpfDelayForm): IsisProblem | null {
+export function isisSpfDelayProblem(form: IsisSpfDelayForm, ranges: IsisRanges): IsisProblem | null {
   const count = spfCount(form);
   if (count > 0 && count < ISIS_SPF_DELAY_FIELDS.length) return { key: "spfDelayAllOrNone" };
   for (const [field, label] of ISIS_SPF_DELAY_FIELDS) {
-    const problem = rangeProblem(form[field], label, ISIS_SPF_DELAY);
+    const problem = rangeProblem(form[field], label, ranges.spf_delay);
     if (problem) return problem;
   }
   return null;
@@ -917,6 +896,7 @@ export function isisSegmentRoutingOps(
 
 export function isisSegmentRoutingProblem(
   form: IsisSegmentRoutingForm,
+  ranges: IsisRanges,
   opts: { srv6: boolean; msdTypes: readonly string[] },
 ): IsisProblem | null {
   const blocks = { global: [0, 0], local: [0, 0] } as Record<"global" | "local", number[]>;
@@ -927,7 +907,7 @@ export function isisSegmentRoutingProblem(
     const high = textOrNull(form[`${block}_block_high`]);
     if ((low === null) !== (high === null)) return { key: "srBlockPair", label };
     if (low === null || high === null) continue;
-    const range = rangeProblem(low, `${label}Low`, ISIS_SR_LABEL) ?? rangeProblem(high, `${label}High`, ISIS_SR_LABEL);
+    const range = rangeProblem(low, `${label}Low`, ranges.sr_label) ?? rangeProblem(high, `${label}High`, ranges.sr_label);
     if (range) return range;
     if (Number(low) >= Number(high)) return { key: "srBlockOrder", label };
     blocks[block] = [Number(low), Number(high)];
@@ -939,7 +919,7 @@ export function isisSegmentRoutingProblem(
     const [ll, lh] = blocks.local;
     if (!(lh < gl || ll > gh)) return { key: "srBlockOverlap" };
   }
-  const depth = rangeProblem(form.maximum_label_depth, "maximumLabelDepth", ISIS_SR_MAX_LABEL_DEPTH);
+  const depth = rangeProblem(form.maximum_label_depth, "maximumLabelDepth", ranges.sr_max_label_depth);
   if (depth) return depth;
 
   const seen = new Set<string>();
@@ -952,8 +932,8 @@ export function isisSegmentRoutingProblem(
     const value = textOrNull(p.value);
     if (value === null) return { key: "srPrefixValueRequired", name: prefix };
     const range = p.kind === "index"
-      ? rangeProblem(value, "prefixIndex", ISIS_SR_PREFIX_INDEX, prefix)
-      : rangeProblem(value, "prefixAbsolute", ISIS_SR_PREFIX_ABSOLUTE, prefix);
+      ? rangeProblem(value, "prefixIndex", ranges.sr_prefix_index, prefix)
+      : rangeProblem(value, "prefixAbsolute", ranges.sr_prefix_absolute, prefix);
     if (range) return range;
     if (p.kind === "index" && set.global) {
       const max = blocks.global[1] - blocks.global[0];
@@ -964,7 +944,7 @@ export function isisSegmentRoutingProblem(
 
   if (opts.srv6) {
     for (const type of opts.msdTypes) {
-      const range = rangeProblem(form.srv6_node_msd[type], "nodeMsd", ISIS_SRV6_NODE_MSD, type);
+      const range = rangeProblem(form.srv6_node_msd[type], "nodeMsd", ranges.srv6_node_msd, type);
       if (range) return range;
     }
     // 1.5 verify: "Missing interface used for installing SRv6 SIDs" whenever srv6 exists.
@@ -1097,6 +1077,7 @@ export function isisDeleteRedistributeOps(
 export function isisRedistributeProblem(
   original: IsisRedistributeEntry | null,
   form: IsisRedistributeForm,
+  ranges: IsisRanges,
   existing: IsisRedistributeEntry[],
   globalLevel: string | null,
 ): IsisProblem | null {
@@ -1111,7 +1092,7 @@ export function isisRedistributeProblem(
   if ((global === "level-1" || global === "level-2") && global !== level) {
     return { key: "redistributeLevelMismatch", name: global, level };
   }
-  return rangeProblem(form.metric, "metric", ISIS_ROUTE_METRIC);
+  return rangeProblem(form.metric, "metric", ranges.route_metric);
 }
 
 export interface IsisDefaultInfoForm {
@@ -1165,6 +1146,7 @@ export function isisDefaultInfoProblem(
   family: IsisFamily,
   original: IsisDefaultInfoEntry | null,
   form: IsisDefaultInfoForm,
+  ranges: IsisRanges,
   existing: IsisDefaultInfoEntry[],
 ): IsisProblem | null {
   const level = text(form.level);
@@ -1172,7 +1154,7 @@ export function isisDefaultInfoProblem(
   if (!original && existing.some((e) => text(e.level) === level)) {
     return { key: "defaultInfoDuplicate", name: family, level };
   }
-  return rangeProblem(form.metric, "metric", ISIS_ROUTE_METRIC);
+  return rangeProblem(form.metric, "metric", ranges.route_metric);
 }
 
 // ============================================================================
@@ -1293,11 +1275,12 @@ export function isisTiebreakerProblem(
   tbType: string,
   index: string,
   level: string,
+  ranges: IsisRanges,
 ): IsisProblem | null {
   const idx = wholeText(index);
-  const { min, max } = ISIS_TIEBREAKER_INDEX;
+  const { min, max } = ranges.tiebreaker_index;
   if (idx === "") return { key: "range", label: "tiebreakerIndex", min, max };
-  const range = rangeProblem(idx, "tiebreakerIndex", ISIS_TIEBREAKER_INDEX);
+  const range = rangeProblem(idx, "tiebreakerIndex", ranges.tiebreaker_index);
   if (range) return range;
   const type = text(tbType);
   const same = existing.filter((e) => wholeText(e.index) === idx);

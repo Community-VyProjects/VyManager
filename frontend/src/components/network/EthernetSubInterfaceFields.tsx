@@ -84,8 +84,9 @@ export function useEthernetProblemText(): (p: EthernetProblem) => string {
       return tc("rangeError", { field: rangeLabel(p.field), min: p.values?.min ?? "", max: p.values?.max ?? "" });
     }
     if (p.key === "nameRequired") return tc("interfaceNameRequired");
+    if (p.key === "capabilitiesMissing") return tc("capabilitiesMissing");
     if (isSecretMaskProblem(p.key)) return tc(p.key, { field: t("modal.passphrase") });
-    return t(`errors.${p.key as Exclude<EthernetProblemKey, "range" | "nameRequired" | SecretMaskProblem>}`, { ...p.values, ...list(p.lists) });
+    return t(`errors.${p.key as Exclude<EthernetProblemKey, "range" | "nameRequired" | "capabilitiesMissing" | SecretMaskProblem>}`, { ...p.values, ...list(p.lists) });
   };
 }
 

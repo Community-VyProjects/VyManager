@@ -146,7 +146,8 @@ class VppInterfaceMapper(BaseFeatureMapper):
             raise ValueError("VPP interfaces are not supported on this device")
 
     # =========================================================================
-    # Value lists (lab ``allowed:``). The leaves do not exist on 1.4.
+    # Value lists (lab ``allowed:``) and numeric bounds. The leaves do not
+    # exist on 1.4.
     # =========================================================================
 
     def bonding_modes(self) -> List[str]:
@@ -160,6 +161,9 @@ class VppInterfaceMapper(BaseFeatureMapper):
 
     def vif_address_keywords(self) -> List[str]:
         return []
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {}
 
     # =========================================================================
     # Config read

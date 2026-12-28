@@ -45,7 +45,8 @@ import {
   type ReorderableNATRule,
   type ReorderNATType,
 } from "@/lib/api/nat-reorder";
-import { NAT_FIRST_RULE, NAT_RANGES, nextNATRuleNumber } from "@/lib/api/nat-save-ops";
+import { cgnatRanges } from "@/lib/api/cgnat-save-ops";
+import { NAT_FIRST_RULE, nextNATRuleNumber } from "@/lib/api/nat-save-ops";
 import type { GroupsConfigResponse } from "@/lib/api/types/firewall-groups";
 import { cn } from "@/lib/utils";
 import { answeredMessage, caughtMessage } from "@/lib/api-error";
@@ -96,6 +97,7 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
   const requestedType = searchParams.get("type");
   const [typePick, setTypePick] = useState<{ type: ReorderNATType; query: string | null } | null>(null);
   const cgnatSupported = capabilities?.nat_types?.cgnat?.supported ?? false;
+  const cgnatBounds = cgnatRanges(capabilities);
   const wantedType: ReorderNATType =
     typePick && typePick.query === requestedType
       ? typePick.type
@@ -196,14 +198,15 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
   const listType: ListNATType | null = selectedType === "cgnat" ? null : selectedType;
   const pendingOrder = reorder ? reorder.rules : null;
   const currentRules = listType === null ? [] : pendingOrder ?? rulesOf(listType);
-  const nextRuleNumber = listType === null ? null : nextNATRuleNumber(rulesOf(listType));
+  const ruleRange = capabilities?.ranges.rule_number;
+  const nextRuleNumber = listType === null || !ruleRange ? null : nextNATRuleNumber(rulesOf(listType), ruleRange);
   // While an order is unsaved, a save elsewhere would reload and drop it.
   const writeBusy = loading || pendingOrder !== null || savingReorder;
   // The pickers of the other lists are off while an order is unsaved (the list is pinned above) or saving.
   const typeLocked = (type: ReorderNATType) => savingReorder || (reorder !== null && type !== reorder.type);
-  // The source/destination dialogs need the capabilities (fqdn, value lists): without them an edit
-  // could set an address beside a stored fqdn. Static rules and deletes do not.
-  const ruleDialogBlocked = listType !== "static" && capabilities === null;
+  // The rule dialogs need the capabilities (fqdn, value lists, number bounds): without them an edit
+  // could set an address beside a stored fqdn. Deletes do not.
+  const ruleDialogBlocked = capabilities === null;
   // Rules whose position the unsaved order changes.
   const movedCount = pendingOrder
     ? pendingOrder.filter((rule, i) => rule.rule_number !== rulesOf(listType ?? "source")[i]?.rule_number).length
@@ -651,12 +654,15 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
                 </div>
               </div>
               <div className="p-6 flex-1 overflow-auto">
-                <CGNATView
-                  config={config?.cgnat}
-                  onRefresh={() => void reload()}
-                  canWrite={hasWrite}
-                  loading={loading}
-                />
+                {cgnatBounds && (
+                  <CGNATView
+                    config={config?.cgnat}
+                    ranges={cgnatBounds}
+                    onRefresh={() => void reload()}
+                    canWrite={hasWrite}
+                    loading={loading}
+                  />
+                )}
               </div>
             </div>
           ) : (
@@ -695,9 +701,9 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
             <div className="space-y-2 mb-4">
               <FormErrorLine message={capabilitiesError} />
               {selectedType !== "static" && <FormErrorLine message={groupsError} />}
-              {hasWrite && config && nextRuleNumber === null && (
+              {hasWrite && config && ruleRange && nextRuleNumber === null && (
                 <FormErrorLine
-                  message={t("problems.ruleNumbersExhausted", { min: NAT_FIRST_RULE, max: NAT_RANGES.rule.max })}
+                  message={t("problems.ruleNumbersExhausted", { min: NAT_FIRST_RULE, max: ruleRange.max })}
                 />
               )}
             </div>
@@ -1021,39 +1027,40 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
       )}
 
       {/* Modals: mounted for writers only, remounted on every open */}
-      {hasWrite && ruleModal?.type === "source" && (
+      {hasWrite && capabilities && ruleModal?.type === "source" && (
         <SourceNATModal
           key={modalKey}
           open={ruleModalOpen}
           onOpenChange={setRuleModalOpen}
           existing={ruleModal.rule}
-          ruleNumber={nextNATRuleNumber(rulesOf("source"))}
+          ruleNumber={nextNATRuleNumber(rulesOf("source"), capabilities.ranges.rule_number)}
           capabilities={capabilities}
           groups={groupsConfig}
           onSuccess={() => void reload()}
           fqdnSupported={fqdnSupported}
         />
       )}
-      {hasWrite && ruleModal?.type === "destination" && (
+      {hasWrite && capabilities && ruleModal?.type === "destination" && (
         <DestinationNATModal
           key={modalKey}
           open={ruleModalOpen}
           onOpenChange={setRuleModalOpen}
           existing={ruleModal.rule}
-          ruleNumber={nextNATRuleNumber(rulesOf("destination"))}
+          ruleNumber={nextNATRuleNumber(rulesOf("destination"), capabilities.ranges.rule_number)}
           capabilities={capabilities}
           groups={groupsConfig}
           onSuccess={() => void reload()}
           fqdnSupported={fqdnSupported}
         />
       )}
-      {hasWrite && ruleModal?.type === "static" && (
+      {hasWrite && capabilities && ruleModal?.type === "static" && (
         <StaticNATModal
           key={modalKey}
           open={ruleModalOpen}
           onOpenChange={setRuleModalOpen}
           existing={ruleModal.rule}
-          ruleNumber={nextNATRuleNumber(rulesOf("static"))}
+          ruleNumber={nextNATRuleNumber(rulesOf("static"), capabilities.ranges.rule_number)}
+          ranges={capabilities.ranges}
           onSuccess={() => void reload()}
         />
       )}

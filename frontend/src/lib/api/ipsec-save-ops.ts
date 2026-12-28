@@ -27,6 +27,7 @@ import type {
   RARadius,
   RARadiusServer,
   SiteToSitePeer,
+  IPSecRanges,
 } from "./ipsec";
 import { decimalInRange, firstFreeNumber, type NumberRange } from "../validators/number-range";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
@@ -34,7 +35,6 @@ import { isIPAddress, isIPAddressOrFqdn, isIPPrefix } from "../validators/ip-add
 import { ipv4ToNumber, isIPv4Address } from "../validators/ipv4-address";
 import { ipv6Groups } from "../validators/ipv6-address";
 import { utf8Length } from "../validators/utf8-length";
-import { PORT_RANGE } from "../validators/port-multi";
 import {
   addedValues,
   byKey,
@@ -85,41 +85,6 @@ const ESP_TRANSPORT = "transport";
 
 /** The peer names and local addresses that are not fixed. */
 const UNFIXED_ADDRESS = ["any", "0.0.0.0"];
-
-// ============================================================================
-// Lab ranges (val_help) the capabilities do not carry
-// ============================================================================
-
-export const IPSEC_RANGES = {
-  /** ike-group lifetime. */
-  ikeLifetime: { min: 0, max: 86400 },
-  /** esp-group lifetime. */
-  espLifetime: { min: 30, max: 86400 },
-  /** ike-group dead-peer-detection interval and timeout. */
-  dpdInterval: { min: 2, max: 86400 },
-  dpdTimeout: { min: 2, max: 86400 },
-  /** esp-group life-bytes and life-packets (wider than u32). */
-  lifeBytes: { min: 1024, max: 26843545600000 },
-  lifePackets: { min: 1000, max: 26843545600000 },
-  /** ike-group and esp-group proposal numbers. */
-  proposal: { min: 1, max: 65535 },
-  /** site-to-site peer tunnel numbers (u32). */
-  tunnel: { min: 0, max: 4294967295 },
-  /** peer and connection replay-window. */
-  replayWindow: { min: 0, max: 2040 },
-  /** remote-access connection timeout. */
-  raTimeout: { min: 0, max: 86400 },
-  /** tunnel local/remote port, connection local port, RADIUS server port. */
-  port: PORT_RANGE,
-  /** tunnel priority. */
-  tunnelPriority: { min: 1, max: 100 },
-  /** remote-access radius timeout. */
-  radiusTimeout: { min: 1, max: 240 },
-  /** options retransmission (attempts, base is a decimal, timeout). */
-  retransmissionAttempts: { min: 1, max: 65535 },
-  retransmissionBase: { min: 1, max: 5 },
-  retransmissionTimeout: { min: 1, max: 1000 },
-} as const satisfies Record<string, NumberRange>;
 
 // ============================================================================
 // Lab formats of the free-text leaves (the same on 1.4 and 1.5)
@@ -250,9 +215,13 @@ function proposalFilled(row: IPSecProposalRow): boolean {
 }
 
 /** Row numbers are assigned, not typed: only one past the lab range is refused. */
-function proposalProblem(rows: IPSecProposalRow[], stored: IPSecProposal[] | null | undefined): SaveIssue<ProposalProblem> | null {
+function proposalProblem(
+  rows: IPSecProposalRow[],
+  stored: IPSecProposal[] | null | undefined,
+  range: NumberRange,
+): SaveIssue<ProposalProblem> | null {
   for (const row of sentRows(rows, (stored ?? []).map((p) => p.number), proposalFilled)) {
-    const bad = rangeIssue("proposalRange", row.number, IPSEC_RANGES.proposal, { number: text(row.number) });
+    const bad = rangeIssue("proposalRange", row.number, range, { number: text(row.number) });
     if (bad) return bad;
   }
   return null;
@@ -324,6 +293,7 @@ function ikev2User(name: string, users: GroupUsers): string | null {
 export function ikeGroupProblem(
   current: IKEGroup | null,
   draft: IKEGroupDraft,
+  ranges: IPSecRanges,
   configured: string[],
   users: GroupUsers,
 ): SaveIssue<IKEGroupProblem> | null {
@@ -334,10 +304,10 @@ export function ikeGroupProblem(
     const user = ikev2User(name, users);
     if (user) return saveIssue("ikev2InUse", { name, user });
   }
-  return rangeIssue("lifetimeRange", draft.lifetime, IPSEC_RANGES.ikeLifetime)
-    ?? rangeIssue("dpdIntervalRange", draft.dpd_interval, IPSEC_RANGES.dpdInterval)
-    ?? rangeIssue("dpdTimeoutRange", draft.dpd_timeout, IPSEC_RANGES.dpdTimeout)
-    ?? proposalProblem(draft.proposals, current?.proposals);
+  return rangeIssue("lifetimeRange", draft.lifetime, ranges.ike_lifetime)
+    ?? rangeIssue("dpdIntervalRange", draft.dpd_interval, ranges.dpd_interval)
+    ?? rangeIssue("dpdTimeoutRange", draft.dpd_timeout, ranges.dpd_timeout)
+    ?? proposalProblem(draft.proposals, current?.proposals, ranges.proposal);
 }
 
 /**
@@ -395,6 +365,7 @@ export type ESPGroupProblem =
 export function espGroupProblem(
   current: ESPGroup | null,
   draft: ESPGroupDraft,
+  ranges: IPSecRanges,
   configured: string[],
   peers: SiteToSitePeer[],
 ): SaveIssue<ESPGroupProblem> | null {
@@ -408,10 +379,10 @@ export function espGroupProblem(
       if (tunnel) return saveIssue("transportInUse", { name, user: peer.name, number: text(tunnel.number) });
     }
   }
-  return rangeIssue("lifetimeRange", draft.lifetime, IPSEC_RANGES.espLifetime)
-    ?? rangeIssue("lifeBytesRange", draft.life_bytes, IPSEC_RANGES.lifeBytes)
-    ?? rangeIssue("lifePacketsRange", draft.life_packets, IPSEC_RANGES.lifePackets)
-    ?? proposalProblem(draft.proposals, current?.proposals);
+  return rangeIssue("lifetimeRange", draft.lifetime, ranges.esp_lifetime)
+    ?? rangeIssue("lifeBytesRange", draft.life_bytes, ranges.life_bytes)
+    ?? rangeIssue("lifePacketsRange", draft.life_packets, ranges.life_packets)
+    ?? proposalProblem(draft.proposals, current?.proposals, ranges.proposal);
 }
 
 /**
@@ -626,6 +597,7 @@ export interface S2SPeerContext {
 export function s2sPeerProblem(
   current: SiteToSitePeer | null,
   draft: S2SPeerDraft,
+  ranges: IPSecRanges,
   context: S2SPeerContext,
 ): SaveIssue<S2SPeerProblem> | null {
   const name = text(draft.name);
@@ -655,7 +627,7 @@ export function s2sPeerProblem(
   }
   const virtual = addedValues(current?.virtual_address, draft.virtual_addresses).find((value) => !isIPAddress(value));
   if (virtual) return saveIssue("virtualAddressInvalid", { value: virtual });
-  const replay = rangeIssue("replayWindowRange", draft.replay_window, IPSEC_RANGES.replayWindow);
+  const replay = rangeIssue("replayWindowRange", draft.replay_window, ranges.replay_window);
   if (replay) return replay;
 
   const mode = text(draft.auth_mode);
@@ -680,7 +652,7 @@ export function s2sPeerProblem(
   if (counted.length === 0 && !text(draft.vti_bind)) return saveIssue("tunnelOrVtiRequired");
   for (const row of counted) {
     const number = text(row.number);
-    const bad = rangeIssue("tunnelRange", number, IPSEC_RANGES.tunnel, { number });
+    const bad = rangeIssue("tunnelRange", number, ranges.tunnel, { number });
     if (bad) return bad;
   }
   const storedTunnels = byKey(current?.tunnels ?? [], (tunnel) => tunnel.number);
@@ -695,9 +667,9 @@ export function s2sPeerProblem(
       if (refused === "prefix") return saveIssue("tunnelTransportPrefix", { number, name: espGroup });
       if (refused === "protocol") return saveIssue("tunnelTransportProtocol", { number, name: espGroup });
     }
-    const ranged = rangeIssue("tunnelLocalPortRange", row.local_port, IPSEC_RANGES.port, { number })
-      ?? rangeIssue("tunnelRemotePortRange", row.remote_port, IPSEC_RANGES.port, { number })
-      ?? rangeIssue("tunnelPriorityRange", row.priority, IPSEC_RANGES.tunnelPriority, { number });
+    const ranged = rangeIssue("tunnelLocalPortRange", row.local_port, ranges.port, { number })
+      ?? rangeIssue("tunnelRemotePortRange", row.remote_port, ranges.port, { number })
+      ?? rangeIssue("tunnelPriorityRange", row.priority, ranges.tunnel_priority, { number });
     if (ranged) return ranged;
     const stored = storedTunnels.get(number);
     const prefix = [
@@ -968,6 +940,7 @@ function userRows(draft: RAConnectionDraft): RALocalUserRow[] {
 export function raConnectionProblem(
   current: RAConnection | null,
   draft: RAConnectionDraft,
+  ranges: IPSecRanges,
   context: RAConnectionContext,
 ): SaveIssue<RAConnectionProblem> | null {
   const name = text(draft.name);
@@ -987,9 +960,9 @@ export function raConnectionProblem(
   if (!text(draft.local_address) && !text(draft.dhcp_interface)) return saveIssue("localAddressRequired");
   const local = changedValue(current?.local_address, draft.local_address);
   if (local && local !== ANY && !isIPAddress(local)) return saveIssue("localAddressInvalid", { value: local });
-  const ranged = rangeIssue("replayWindowRange", draft.replay_window, IPSEC_RANGES.replayWindow)
-    ?? rangeIssue("timeoutRange", draft.timeout, IPSEC_RANGES.raTimeout)
-    ?? rangeIssue("localPortRange", draft.local_port, IPSEC_RANGES.port);
+  const ranged = rangeIssue("replayWindowRange", draft.replay_window, ranges.replay_window)
+    ?? rangeIssue("timeoutRange", draft.timeout, ranges.ra_timeout)
+    ?? rangeIssue("localPortRange", draft.local_port, ranges.port);
   if (ranged) return ranged;
   const prefix = addedValues(current?.local_prefix, draft.local_prefixes).find((value) => !isIPPrefix(value));
   if (prefix) return saveIssue("prefixInvalid", { value: prefix });
@@ -1326,6 +1299,7 @@ export type RadiusServerProblem =
 export function radiusServerProblem(
   current: RARadiusServer | null,
   draft: RadiusServerDraft,
+  ranges: IPSecRanges,
   configured: string[],
 ): SaveIssue<RadiusServerProblem> | null {
   const address = text(draft.address);
@@ -1339,7 +1313,7 @@ export function radiusServerProblem(
   if (!current?.key && !secretText(draft.key)) return saveIssue("keyRequired");
   const key = secretText(draft.key);
   if (key && !isAsciiText(key, RADIUS_KEY_MAX)) return saveIssue("keyInvalid", { max: RADIUS_KEY_MAX });
-  return rangeIssue("portRange", draft.port, IPSEC_RANGES.port);
+  return rangeIssue("portRange", draft.port, ranges.port);
 }
 
 /** Ops for one server; `current` null creates it. The item is the server address. */
@@ -1506,6 +1480,7 @@ export type SettingsProblem =
 export function settingsProblem(
   current: SettingsCurrent,
   draft: SettingsDraft,
+  ranges: IPSecRanges,
   retransmissionSupported: boolean,
   connections: RAConnection[],
 ): SaveIssue<SettingsProblem> | null {
@@ -1516,15 +1491,15 @@ export function settingsProblem(
     const user = connections.find((c) => textList(c.pools).includes(RA_POOL_DHCP))?.name;
     if (user) return saveIssue("dhcpServerInUse", { user });
   }
-  const timeout = rangeIssue("radiusTimeoutRange", draft.radius_timeout, IPSEC_RANGES.radiusTimeout);
+  const timeout = rangeIssue("radiusTimeoutRange", draft.radius_timeout, ranges.radius_timeout);
   if (timeout || !retransmissionSupported) return timeout;
   const attempts = rangeIssue("retransmissionAttemptsRange", draft.retransmission_attempts,
-    IPSEC_RANGES.retransmissionAttempts);
+    ranges.retransmission_attempts);
   if (attempts) return attempts;
-  if (!decimalInRange(draft.retransmission_base, IPSEC_RANGES.retransmissionBase)) {
-    return saveIssue("retransmissionBaseRange", { ...IPSEC_RANGES.retransmissionBase });
+  if (ranges.retransmission_base && !decimalInRange(draft.retransmission_base, ranges.retransmission_base)) {
+    return saveIssue("retransmissionBaseRange", { ...ranges.retransmission_base });
   }
-  return rangeIssue("retransmissionTimeoutRange", draft.retransmission_timeout, IPSEC_RANGES.retransmissionTimeout);
+  return rangeIssue("retransmissionTimeoutRange", draft.retransmission_timeout, ranges.retransmission_timeout);
 }
 
 /** The settings batch; the request item is `SETTINGS_ITEM`. Retransmission is sent only where supported. */

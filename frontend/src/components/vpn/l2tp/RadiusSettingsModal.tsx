@@ -19,8 +19,8 @@ import { Separator } from "@/components/ui/separator";
 import { NumberField } from "@/components/ui/number-field";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Loader2, Settings } from "lucide-react";
-import { l2tpService, L2TPRadiusSettings } from "@/lib/api/l2tp";
-import { L2TP_RANGES, radiusSettingsProblem, type L2TPRadiusSettingsDraft } from "@/lib/api/l2tp-save-ops";
+import { l2tpService, L2TPCapabilities, L2TPRadiusSettings } from "@/lib/api/l2tp";
+import { radiusSettingsProblem, type L2TPRadiusSettingsDraft } from "@/lib/api/l2tp-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { isSecretMaskProblem } from "@/lib/save-ops";
 
@@ -28,11 +28,12 @@ interface RadiusSettingsModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
+  capabilities: L2TPCapabilities;
   currentSettings: L2TPRadiusSettings;
 }
 
 /** Mounted with a fresh key on every open, so the fields start from the settings on screen. */
-export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSettings }: RadiusSettingsModalProps) {
+export function RadiusSettingsModal({ open, onOpenChange, onSuccess, capabilities, currentSettings }: RadiusSettingsModalProps) {
   const t = useTranslations("l2tp");
   const tc = useTranslations("common");
   // The DAE key loads as the mask: the mask keeps it, new text sets it.
@@ -64,7 +65,7 @@ export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSett
   };
 
   const handleSubmit = async () => {
-    const issue = radiusSettingsProblem(currentSettings, draft);
+    const issue = radiusSettingsProblem(currentSettings, draft, capabilities.ranges);
     if (issue) {
       const { problem, params } = issue;
       setError(isSecretMaskProblem(problem) ? tc(problem, { field: t("radiusSettings.daeKey") }) : t(`radiusSettings.${problem}`, params));
@@ -118,7 +119,7 @@ export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSett
               label={t("timeout")}
               value={draft.timeout}
               onChange={(timeout) => update({ timeout })}
-              range={L2TP_RANGES.radiusTimeout}
+              range={capabilities.ranges.radius_timeout}
             />
           </div>
           <div className="grid grid-cols-2 gap-4">
@@ -127,7 +128,7 @@ export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSett
               label={t("radiusSettings.maxTry")}
               value={draft.max_try}
               onChange={(max_try) => update({ max_try })}
-              range={L2TP_RANGES.radiusMaxTry}
+              range={capabilities.ranges.radius_max_try}
             />
             <div className="space-y-2">
               <Label htmlFor="l2tp-radius-nas-id">{t("radiusSettings.nasIdentifier")}</Label>
@@ -165,21 +166,21 @@ export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSett
               label={t("radiusSettings.interimInterval")}
               value={draft.accounting_interim_interval}
               onChange={(accounting_interim_interval) => update({ accounting_interim_interval })}
-              range={L2TP_RANGES.radiusAcctInterimInterval}
+              range={capabilities.ranges.radius_acct_interim_interval}
             />
             <NumberField
               id="l2tp-radius-jitter"
               label={t("radiusSettings.interimJitter")}
               value={draft.acct_interim_jitter}
               onChange={(acct_interim_jitter) => update({ acct_interim_jitter })}
-              range={L2TP_RANGES.radiusAcctInterimJitter}
+              range={capabilities.ranges.radius_acct_interim_jitter}
             />
             <NumberField
               id="l2tp-radius-acct-timeout"
               label={t("radiusSettings.acctTimeout")}
               value={draft.acct_timeout}
               onChange={(acct_timeout) => update({ acct_timeout })}
-              range={L2TP_RANGES.radiusAcctTimeout}
+              range={capabilities.ranges.radius_acct_timeout}
             />
           </div>
 
@@ -200,7 +201,7 @@ export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSett
               label={t("radiusSettings.daePort")}
               value={draft.dae_port}
               onChange={(dae_port) => update({ dae_port })}
-              range={L2TP_RANGES.port}
+              range={capabilities.ranges.port}
               disabled={daePortLocked}
             />
           </div>
@@ -248,7 +249,7 @@ export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSett
               label={t("radiusSettings.multiplier")}
               value={draft.rate_limit_multiplier}
               onChange={(rate_limit_multiplier) => update({ rate_limit_multiplier })}
-              range={L2TP_RANGES.radiusRateLimitMultiplier}
+              range={capabilities.ranges.radius_rate_limit_multiplier}
               decimal
             />
           </div>

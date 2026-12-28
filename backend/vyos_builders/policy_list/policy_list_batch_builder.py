@@ -14,10 +14,7 @@ from vyos_builders.base import BatchBuilder
 from vyos_builders.value_checks import DESCRIPTION_MAX_LENGTH, choice, padded_number, prefix_list_name, unquoted, word
 from vyos_builders.value_checks import description as _description
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.policy_list import KIND_SPEC, POLICY_LIST_KINDS, PolicyListMapper
-
-# Lab syntax bounds (the same for every family, on 1.4 and 1.5).
-RANGES: Dict[str, Dict[str, int]] = {"rule": {"min": 1, "max": 65535}}
+from vyos_mappers.policy_list import KIND_SPEC, POLICY_LIST_KINDS, RANGES, PolicyListMapper
 
 
 class PolicyListBatchBuilder(BatchBuilder):
@@ -120,7 +117,7 @@ class PolicyListBatchBuilder(BatchBuilder):
         return {
             "version": self.version,
             "values": {"rule_actions": list(self.mapper.rule_action_values())},
-            "ranges": RANGES,
+            "ranges": self.mapper.ranges(),
             "description_max_length": DESCRIPTION_MAX_LENGTH,
             "name_pattern": self.mapper.name_pattern,
             "regex_format": self.mapper.regex_format(),

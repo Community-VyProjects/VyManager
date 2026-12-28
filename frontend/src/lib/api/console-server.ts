@@ -31,14 +31,19 @@ export interface ConsoleServerValueFeature {
   default?: string;
 }
 
+export type ConsoleServerRangeKey = "ssh_port";
+
+export type ConsoleServerRanges = Record<ConsoleServerRangeKey, NumberRange>;
+
 export interface ConsoleServerCapabilities {
   version: string;
+  ranges: ConsoleServerRanges;
   features: {
     speed?: ConsoleServerValueFeature;
     data_bits?: ConsoleServerValueFeature;
     parity?: ConsoleServerValueFeature;
     stop_bits?: ConsoleServerValueFeature;
-    ssh_port?: { supported: boolean } & Partial<NumberRange>;
+    ssh_port?: { supported: boolean };
   };
 }
 

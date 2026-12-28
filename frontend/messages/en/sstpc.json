@@ -44,9 +44,9 @@
   },
   "routing": {
     "defaultRouteDistance": "Default Route Distance",
-    "defaultRouteDistanceHint": "Administrative distance for the default route (1–255)",
+    "defaultRouteDistanceHint": "Administrative distance for the default route ({min}–{max})",
     "noDefaultRoute": "Do not install default route to system",
     "noPeerDns": "Do not use DNS servers provided by the peer",
-    "mtuHint": "Maximum Transmission Unit in bytes (68–1500)"
+    "mtuHint": "Maximum Transmission Unit in bytes ({min}–{max})"
   }
 }

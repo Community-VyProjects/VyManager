@@ -221,6 +221,11 @@ One class holds the commands both versions have. A path method returns the words
 **File:** `vyos_mappers/interfaces/dummy.py`
 
 ```python
+RANGES: Dict[str, Dict[str, int]] = {
+    "mtu": {"min": 68, "max": 16000},
+}
+
+
 class DummyInterfaceMapper(BaseFeatureMapper):
     """Dummy interface mapper with all dummy interface operations."""
 
@@ -247,6 +252,10 @@ class DummyInterfaceMapper(BaseFeatureMapper):
             raise ValueError(f"dummy {node} is not supported on this device")
 
     # ...
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
+
+    # ...
     def _base(self, interface: str) -> List[str]:
         return ["interfaces", self.interface_type, interface]
 
@@ -264,7 +273,7 @@ class DummyInterfaceMapper(BaseFeatureMapper):
         return self._base(interface) + ["description"]
 ```
 
-`_VERSIONED_NODES`, `versioned_nodes` and `require_node` are only needed when the versions differ (step 2). A fixed list of values a command takes is a mapper method too (`source_validation_values`).
+`_VERSIONED_NODES`, `versioned_nodes` and `require_node` are only needed when the versions differ (step 2). A fixed list of values a command takes is a mapper method too (`source_validation_values`). The bounds of every number a command takes are in `RANGES`; the screen reads them from the capabilities and keeps no copy.
 
 The walk that turns the VyOS config into the `GET /config` answer has a file of its own and returns plain dicts:
 
@@ -304,6 +313,8 @@ class DummyMapper_v1_5(DummyInterfaceMapper):
     def get_mac_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["mac"]
 ```
+
+The bound of a number only one version has, or that the versions limit differently, goes on the subclass too: a `RANGES_V1_5` table in the version file, and a `ranges()` that returns `{**super().ranges(), ...}` with copies of its rows. `vyos_mappers/ospf/ospf_versions/v1_5.py` is an example. The shared `RANGES` never holds the bound of a command one of the versions does not have.
 
 The factory is the only place that decides by the version string:
 
@@ -353,6 +364,7 @@ class DummyInterfaceBuilderMixin(BatchBuilder):
             "values": {
                 "source_validation": mapper.source_validation_values(),
             },
+            "ranges": mapper.ranges(),
         }
 
     # ...

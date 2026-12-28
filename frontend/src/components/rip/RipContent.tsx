@@ -69,16 +69,11 @@ import { emptyPickLists, readPickLists } from "@/lib/pick-lists";
 import { usePickListText } from "@/hooks/usePickLists";
 import {
   ripDeleteSubjectPresent,
+  ripOverviewProblem,
   type RipDeleteKind,
   type RipDeleteSubject,
-} from "@/lib/api/rip-save-ops";
-import {
-  DISTANCE_RANGE,
-  METRIC_RANGE,
-  TIMER_RANGE,
-  overviewProblem,
   type RipOverviewField,
-} from "@/lib/api/rip-ranges";
+} from "@/lib/api/rip-save-ops";
 
 const VERSIONS = ["1", "2"];
 
@@ -244,9 +239,12 @@ export function RipContent() {
   };
 
   const saveOverview = async () => {
-    if (!config) return;
+    if (!config || !capabilities) return;
     const timers = { update: ovTimerUpdate, timeout: ovTimerTimeout, garbage_collection: ovTimerGc };
-    const problem = overviewProblem({ default_distance: ovDefaultDistance, default_metric: ovDefaultMetric, ...timers });
+    const problem = ripOverviewProblem(
+      { default_distance: ovDefaultDistance, default_metric: ovDefaultMetric, ...timers },
+      capabilities.ranges,
+    );
     if (problem) {
       setOverviewError(tc("rangeError", { field: t(OVERVIEW_LABELS[problem.field]), ...problem.params }));
       return;
@@ -803,7 +801,7 @@ export function RipContent() {
                         label={t("overview.defaultDistance")}
                         value={overviewEditing ? ovDefaultDistance : String(config?.default_distance ?? "")}
                         onChange={setOvDefaultDistance}
-                        range={DISTANCE_RANGE}
+                        range={capabilities?.ranges.distance}
                         placeholder="120"
                         disabled={!overviewEditing || overviewSaving}
                       />
@@ -814,7 +812,7 @@ export function RipContent() {
                         label={t("overview.defaultMetric")}
                         value={overviewEditing ? ovDefaultMetric : String(config?.default_metric ?? "")}
                         onChange={setOvDefaultMetric}
-                        range={METRIC_RANGE}
+                        range={capabilities?.ranges.metric}
                         placeholder="1"
                         disabled={!overviewEditing || overviewSaving}
                       />
@@ -856,7 +854,7 @@ export function RipContent() {
                         label={t("overview.updateInterval")}
                         value={overviewEditing ? ovTimerUpdate : String(config?.timers.update ?? "")}
                         onChange={setOvTimerUpdate}
-                        range={TIMER_RANGE}
+                        range={capabilities?.ranges.timer}
                         placeholder="30"
                         disabled={!overviewEditing || overviewSaving}
                       />
@@ -865,7 +863,7 @@ export function RipContent() {
                         label={t("overview.timeoutInterval")}
                         value={overviewEditing ? ovTimerTimeout : String(config?.timers.timeout ?? "")}
                         onChange={setOvTimerTimeout}
-                        range={TIMER_RANGE}
+                        range={capabilities?.ranges.timer}
                         placeholder="180"
                         disabled={!overviewEditing || overviewSaving}
                       />
@@ -874,7 +872,7 @@ export function RipContent() {
                         label={t("overview.garbageCollection")}
                         value={overviewEditing ? ovTimerGc : String(config?.timers.garbage_collection ?? "")}
                         onChange={setOvTimerGc}
-                        range={TIMER_RANGE}
+                        range={capabilities?.ranges.timer}
                         placeholder="120"
                         disabled={!overviewEditing || overviewSaving}
                       />
@@ -1353,35 +1351,44 @@ export function RipContent() {
       </div>
 
       {/* Modals */}
-      <RipInterfaceModal
-        key={`iface-${modalKey}`}
-        open={ifaceModalOpen}
-        onOpenChange={setIfaceModalOpen}
-        existingInterface={editingIface}
-        configuredInterfaces={config?.interfaces.map((i) => i.name) ?? []}
-        onSubmit={submitIface}
-      />
+      {capabilities && (
+        <RipInterfaceModal
+          key={`iface-${modalKey}`}
+          open={ifaceModalOpen}
+          onOpenChange={setIfaceModalOpen}
+          existingInterface={editingIface}
+          ranges={capabilities.ranges}
+          configuredInterfaces={config?.interfaces.map((i) => i.name) ?? []}
+          onSubmit={submitIface}
+        />
+      )}
 
-      <RipRedistributeModal
-        key={`redist-${modalKey}`}
-        open={redistModalOpen}
-        onOpenChange={setRedistModalOpen}
-        existingEntry={editingRedist}
-        existingProtocols={config?.redistribute.map((r) => r.protocol) ?? []}
-        routeMapNames={lists.routeMaps}
-        protocols={capabilities?.features.redistribute.protocols || []}
-        onSubmit={submitRedist}
-      />
+      {capabilities && (
+        <RipRedistributeModal
+          key={`redist-${modalKey}`}
+          open={redistModalOpen}
+          onOpenChange={setRedistModalOpen}
+          existingEntry={editingRedist}
+          existingProtocols={config?.redistribute.map((r) => r.protocol) ?? []}
+          routeMapNames={lists.routeMaps}
+          protocols={capabilities.features.redistribute.protocols}
+          ranges={capabilities.ranges}
+          onSubmit={submitRedist}
+        />
+      )}
 
-      <RipNetworkDistanceModal
-        key={`nd-${modalKey}`}
-        open={ndModalOpen}
-        onOpenChange={setNdModalOpen}
-        existingEntry={editingNd}
-        existingPrefixes={config?.network_distances.map((nd) => nd.prefix) ?? []}
-        accessListNames={lists.accessLists.ipv4}
-        onSubmit={submitNd}
-      />
+      {capabilities && (
+        <RipNetworkDistanceModal
+          key={`nd-${modalKey}`}
+          open={ndModalOpen}
+          onOpenChange={setNdModalOpen}
+          existingEntry={editingNd}
+          ranges={capabilities.ranges}
+          existingPrefixes={config?.network_distances.map((nd) => nd.prefix) ?? []}
+          accessListNames={lists.accessLists.ipv4}
+          onSubmit={submitNd}
+        />
+      )}
 
       <RipDistributeListInterfaceModal
         key={`dl-${modalKey}`}

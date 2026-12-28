@@ -3,7 +3,6 @@ import { throwIfFailed } from "@/lib/api-error";
 import { VyOSResponse } from "../types/api";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { wholeText, type NumberRange } from "../validators/number-range";
-import { PORT_RANGE } from "../validators/port-multi";
 import {
   firstDuplicate,
   flag,
@@ -17,11 +16,6 @@ import {
   text,
   wholeLeaf,
 } from "../save-ops";
-
-/** Lab `dynamic-dns-update ttl-percent` (1.5 only): u32:1-100. */
-export const DDNS_TTL_PERCENT_RANGE: NumberRange = { min: 1, max: 100 };
-/** Lab `dynamic-dns-update forward-domain|reverse-domain <name> dns-server` tag (1.5 only): u32:1-999999. */
-export const DDNS_DNS_SERVER_ID_RANGE: NumberRange = { min: 1, max: 999999 };
 
 // ============================================================================
 // TypeScript Interfaces
@@ -41,6 +35,8 @@ export interface DhcpCatalogLeaf {
   help: string;
   choices: string[];
   group: string;
+  /** The bounds of a numeric leaf; null on every other leaf. */
+  range: NumberRange | null;
 }
 
 export interface DhcpCatalog {
@@ -242,9 +238,9 @@ export type DdnsRangeProblem = "ttlPercentRange" | "dnsServerIdRange" | "dnsServ
 export type DdnsProblem = DdnsRangeProblem | "tsigKeyIncomplete" | "dnsServerAddress" | "unknownKey" | "duplicateName" | "missingName" | SecretMaskProblem;
 
 /** Why the lab commit would reject a Kea dynamic-dns-update edit, or null. A mask problem names its TSIG key, a range problem its bounds. */
-export function ddnsProblem(original: DHCPDdnsConfig, updated: DdnsForm): SaveIssue<DdnsProblem> | null {
+export function ddnsProblem(original: DHCPDdnsConfig, updated: DdnsForm, ranges: DHCPServerRanges): SaveIssue<DdnsProblem> | null {
   if (!updated.present) return null;
-  const ttl = rangeIssue("ttlPercentRange", updated.ttl_percent, DDNS_TTL_PERCENT_RANGE);
+  const ttl = rangeIssue("ttlPercentRange", updated.ttl_percent, ranges.ddns_ttl_percent);
   if (ttl) return ttl;
   const configured = new Set(original.tsig_keys.map((k) => k.name));
   const names = new Set<string>();
@@ -277,8 +273,8 @@ export function ddnsProblem(original: DHCPDdnsConfig, updated: DdnsForm): SaveIs
     const name = domain.name.trim();
     for (const server of domain.dns_servers) {
       const row: Record<string, string> = domain.dns_servers.length > 1 ? { name, server: server.id.trim() } : { name };
-      const bad = rangeIssue("dnsServerIdRange", server.id, DDNS_DNS_SERVER_ID_RANGE, row)
-        ?? rangeIssue("dnsServerPortRange", server.port, PORT_RANGE, row);
+      const bad = rangeIssue("dnsServerIdRange", server.id, ranges.ddns_dns_server_id, row)
+        ?? rangeIssue("dnsServerPortRange", server.port, ranges.ddns_dns_server_port, row);
       if (bad) return bad;
     }
     if (firstDuplicate(domain.dns_servers.map((s) => wholeText(s.id))) !== null) return saveIssue("duplicateName");
@@ -288,6 +284,14 @@ export function ddnsProblem(original: DHCPDdnsConfig, updated: DdnsForm): SaveIs
   }
   return null;
 }
+
+/** The numeric leaves whose bounds the capabilities serve; a catalog leaf carries its own `range`. */
+export type DHCPServerRangeKey = "lease" | "client_prefix_length";
+
+/** The ones of leaves 1.4 lacks; a device without the leaf serves no bounds for it. */
+export type DHCPServerV15RangeKey = "subnet_id" | "ddns_ttl_percent" | "ddns_dns_server_id" | "ddns_dns_server_port";
+
+export type DHCPServerRanges = Record<DHCPServerRangeKey, NumberRange> & Partial<Record<DHCPServerV15RangeKey, NumberRange>>;
 
 export interface DHCPCapabilitiesResponse {
   fields: {
@@ -339,6 +343,7 @@ export interface DHCPCapabilitiesResponse {
     client_class?: DHCPFieldCapability;
   };
   catalog?: DhcpCatalog;
+  ranges: DHCPServerRanges;
   instance_name?: string;
   instance_id?: string;
 }
@@ -1142,6 +1147,7 @@ export class DHCPServerService {
     updated: DdnsForm,
     hasUpdateLeaf: boolean,
     kea: boolean,
+    ranges: DHCPServerRanges,
     /** The translated text for a save check problem, thrown so the modal shows it. */
     problemText: (issue: SaveIssue<DdnsProblem>) => string,
   ): Promise<VyOSResponse> {
@@ -1151,7 +1157,7 @@ export class DHCPServerService {
       if (!updated.present && original.present) {
         operations.push({ op: "delete_dynamic_dns_update" });
       } else if (updated.present) {
-        const problem = ddnsProblem(original, updated);
+        const problem = ddnsProblem(original, updated, ranges);
         if (problem) throw new Error(problemText(problem));
         leaf(operations, "set_ddns_send_updates", "delete_ddns_send_updates", original.send_updates, updated.send_updates);
         // Container-level behavior leaves. Key is the TS field, value is the

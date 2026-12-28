@@ -20,10 +20,9 @@ import { withPendingValue } from "../multi-value-pending";
 import { flag, leaf, multi, op, rawText, text, textList } from "../save-ops";
 
 // ============================================================================
-// Lab bounds (node.def on 1.4 and 1.5)
+// Lab lengths and syntax (node.def on 1.4 and 1.5)
 // ============================================================================
 
-export const MTU_RANGE = { min: 68, max: 16000 };
 /** UTF-8 bytes. */
 export const DESCRIPTION_MAX = 255;
 
@@ -183,6 +182,7 @@ export function dummyDeleteOps(): DummyBatchOperation[] {
 // ============================================================================
 
 export type DummyProblemKey =
+  | "capabilitiesMissing"
   | "nameRequired"
   | "namePattern"
   | "nameExists"
@@ -227,6 +227,8 @@ export function dummyProblem(
   caps: Caps,
   ctx: DummySaveContext = {},
 ): DummyProblem | null {
+  if (!caps) return problem("capabilitiesMissing");
+  const ranges = caps.ranges;
   const n = normalize(form, caps);
   // A value already stored was committed on this device; only added values
   // get the checks one version's validator is stricter about.
@@ -243,7 +245,7 @@ export function dummyProblem(
       return problem("addressInvalid", { value });
     }
   }
-  if (n.mtu && !inRange(n.mtu, MTU_RANGE)) return problem("mtuRange", { ...MTU_RANGE });
+  if (!inRange(n.mtu, ranges.mtu)) return problem("mtuRange", { ...ranges.mtu });
   for (const value of n.ipv6_address_eui64) {
     if (added(value, stored?.ipv6_address_eui64) && !isEui64Prefix(value)) return problem("eui64Invalid", { value });
   }

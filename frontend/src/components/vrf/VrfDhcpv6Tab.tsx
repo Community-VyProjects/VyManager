@@ -6,7 +6,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Server, Settings2 } from "lucide-react";
-import { VrfInstance } from "@/lib/api/vrf";
+import { VrfInstance, type VrfDhcpv6Ranges } from "@/lib/api/vrf";
 import { VrfDeleteService } from "./VrfDeleteService";
 import { VrfRawConfig } from "./VrfRawConfig";
 import { SchemaEditor } from "./schema/SchemaEditor";
@@ -16,13 +16,14 @@ import { DHCPV6_SHARED_NETWORK_GROUP } from "./schema/dhcpv6Entities";
 
 interface VrfDhcpv6TabProps {
   vrf: VrfInstance;
+  ranges: VrfDhcpv6Ranges;
   canWrite: boolean;
   /** The VRF screen commits or re-reads the device. */
   locked: boolean;
   onRefresh: () => void;
 }
 
-export function VrfDhcpv6Tab({ vrf, canWrite, locked, onRefresh }: VrfDhcpv6TabProps) {
+export function VrfDhcpv6Tab({ vrf, ranges, canWrite, locked, onRefresh }: VrfDhcpv6TabProps) {
   const t = useTranslations("vrfProtocols");
   const tc = useTranslations("common");
   const [editOpen, setEditOpen] = useState(false);
@@ -35,6 +36,7 @@ export function VrfDhcpv6Tab({ vrf, canWrite, locked, onRefresh }: VrfDhcpv6TabP
       title={t("dhcpv6.settingsTitle", { vrf: vrf.name })}
       vrfName={vrf.name}
       sections={DHCPV6_SCHEMA}
+      ranges={ranges}
       scope="dhcpv6"
       rawConfig={dhcpv6?.raw_config}
       createOp={dhcpv6?.configured ? undefined : "vrf_dhcpv6"}
@@ -104,6 +106,7 @@ export function VrfDhcpv6Tab({ vrf, canWrite, locked, onRefresh }: VrfDhcpv6TabP
       <EntityListEditor
         vrfName={vrf.name}
         group={DHCPV6_SHARED_NETWORK_GROUP}
+        ranges={ranges}
         rawParent={dhcpv6.raw_config}
         canWrite={canWrite}
         locked={locked}

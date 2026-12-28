@@ -349,18 +349,15 @@ describe("https capability readers", () => {
         api_cors: { cors_scope: "api" },
         api_rest: { supported: false },
         tls_version: { options: ["1.2", "1.3"], defaults: ["1.2", "1.3"] },
-        port: { min: 1, max: 65535, default: 443 },
-        request_body_size_limit: { min: 1, max: 256, default: 1 },
-        api_graphql_auth: {
-          auth_types: ["key", "token"],
-          token_expiration_default: 3600,
-          token_expiration_min: 60,
-          token_expiration_max: 31536000,
-          secret_length_default: 32,
-          secret_length_min: 16,
-          secret_length_max: 65535,
-        },
+        api_graphql_auth: { auth_types: ["key", "token"] },
       },
+      ranges: {
+        port: { min: 1, max: 65535 },
+        request_body_size_limit: { min: 1, max: 256 },
+        token_expiration: { min: 60, max: 31536000 },
+        secret_length: { min: 16, max: 65535 },
+      },
+      defaults: { port: 443, request_body_size_limit: 1, token_expiration: 3600, secret_length: 32 },
     };
     assert.equal(httpsCorsIndependent(caps), true);
     assert.equal(httpsRestContainer(caps), false);
@@ -373,9 +370,8 @@ describe("https capability readers", () => {
     assert.equal(httpsDefault(caps, "expiration"), 3600);
     assert.equal(httpsDefault(caps, "secretLength"), 32);
     assert.equal(httpsDefault(null, "port"), null);
-    // No save without every bound: a leaf with a bound missing is never left unchecked.
+    // No save before the bounds load.
     assert.equal(httpsRanges(null), null);
-    assert.equal(httpsRanges({ features: { ...caps.features, port: { min: 1 } } }), null);
     assert.equal(httpsCorsIndependent({ features: { api_cors: { cors_scope: "graphql" } } }), false);
     assert.equal(httpsRestContainer({ features: { api_rest: { supported: true } } }), true);
     assert.equal(httpsCorsIndependent(null), false);
