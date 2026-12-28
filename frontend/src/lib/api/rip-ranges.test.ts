@@ -21,6 +21,17 @@ describe("rip ranges", () => {
     assert.equal(inRange("2147483648", TIMER_RANGE), false);
   });
 
+  it("refuses text that is not a whole number in every overview field", () => {
+    for (const bad of ["64e", "1e3", "2.5", "-1", "50abc"]) {
+      assert.equal(overviewProblem(bad, "", []), "distanceRange", bad);
+      assert.equal(overviewProblem("", bad, []), "metricRange", bad);
+      for (const timers of [[bad, "", ""], ["", bad, ""], ["", "", bad]]) {
+        assert.equal(overviewProblem("", "", timers), "timerRange", bad);
+      }
+    }
+    assert.equal(overviewProblem("0120", "016", ["030"]), null);
+  });
+
   it("names the first overview problem", () => {
     assert.equal(overviewProblem("", "", ["", "", ""]), null);
     assert.equal(overviewProblem("0", "17", ["4"]), "distanceRange");

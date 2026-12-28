@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import {
   Select,
   SelectContent,
@@ -22,6 +23,8 @@ import {
 } from "@/components/ui/select";
 import { Activity, Ban, Globe, Plus, Search, SlidersHorizontal, Trash2, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { inRange, wholeText } from "@/lib/validators/number-range";
+import { PORT_RANGE } from "@/lib/validators/port-multi";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -110,7 +113,7 @@ function buildBPF(conditions: Condition[]): string {
 
   return valid
     .map((cond, i) => {
-      const v = cond.value.trim();
+      const v = ATTRIBUTES[cond.attribute].type === "port" ? wholeText(cond.value) : cond.value.trim();
       let expr = "";
 
       switch (cond.attribute) {
@@ -239,9 +242,12 @@ export function FilterBuilderModal({
   const tc = useTranslations("common");
   const [conditions, setConditions] = useState<Condition[]>([makeCondition()]);
 
+  const [error, setError] = useState("");
+
   const bpf = useMemo(() => buildBPF(conditions), [conditions]);
 
   const updateCondition = (id: number, updates: Partial<Condition>) => {
+    setError("");
     setConditions((prev) =>
       prev.map((c) => {
         if (c.id !== id) return c;
@@ -257,6 +263,7 @@ export function FilterBuilderModal({
   };
 
   const removeCondition = (id: number) => {
+    setError("");
     setConditions((prev) => {
       const next = prev.filter((c) => c.id !== id);
       return next.length === 0 ? [makeCondition()] : next;
@@ -268,15 +275,22 @@ export function FilterBuilderModal({
   };
 
   const applyTemplate = (template: (typeof QUICK_TEMPLATES)[0]) => {
+    setError("");
     setConditions(template.conditions.map((c) => ({ ...c, id: _nextId++ })));
   };
 
   const handleApply = () => {
+    const bad = conditions.find((c) => ATTRIBUTES[c.attribute].type === "port" && !inRange(c.value, PORT_RANGE));
+    if (bad) {
+      setError(tc("rangeError", { field: t(`filter.attributes.${bad.attribute}`), ...PORT_RANGE }));
+      return;
+    }
     onApply(bpf);
     onOpenChange(false);
   };
 
   const handleClose = () => {
+    setError("");
     setConditions([makeCondition()]);
     onOpenChange(false);
   };
@@ -451,7 +465,7 @@ export function FilterBuilderModal({
                               ? t("filter.ipPlaceholder", { host: attrDef.examples[0], network: attrDef.examples[1] })
                               : attrDef.placeholder
                           }
-                          type={attrDef.type === "port" ? "number" : "text"}
+                          inputMode={attrDef.type === "port" ? "numeric" : undefined}
                           className="h-8 text-xs font-mono"
                         />
                       )}
@@ -496,6 +510,8 @@ export function FilterBuilderModal({
             </div>
           </div>
         </div>
+
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={handleClose}>

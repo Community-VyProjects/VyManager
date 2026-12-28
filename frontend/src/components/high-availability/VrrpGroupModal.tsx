@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumberField } from "@/components/ui/number-field";
 import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { NamedListSelect } from "@/components/ui/named-list-select";
@@ -209,17 +210,16 @@ export function VrrpGroupModal({
                   className={isEdit ? "opacity-60" : ""}
                 />
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="vrrp-vrid">{t("vrid")} <span className="text-destructive">*</span></Label>
-                <Input
-                  id="vrrp-vrid"
-                  disabled={loading}
-                  type="number"
-                  {...HA_RANGES.vrid}
-                  value={draft.vrid}
-                  onChange={(e) => set("vrid")(e.target.value)}
-                />
-              </div>
+              <NumberField
+                id="vrrp-vrid"
+                className="space-y-1.5"
+                disabled={loading}
+                label={t("vrid")}
+                required
+                value={draft.vrid}
+                onChange={set("vrid")}
+                range={HA_RANGES.vrid}
+              />
             </div>
 
             <div className="grid grid-cols-2 gap-4">
@@ -233,33 +233,29 @@ export function VrrpGroupModal({
                   placeholder={tc("selectInterface")}
                 />
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="vrrp-priority">{t("priority")}</Label>
-                <Input
-                  id="vrrp-priority"
-                  disabled={loading}
-                  type="number"
-                  {...HA_RANGES.priority}
-                  value={draft.priority}
-                  onChange={(e) => set("priority")(e.target.value)}
-                  placeholder={t("vrrpModal.defaultValue", { value: "100" })}
-                />
-              </div>
+              <NumberField
+                id="vrrp-priority"
+                className="space-y-1.5"
+                disabled={loading}
+                label={t("priority")}
+                value={draft.priority}
+                onChange={set("priority")}
+                range={HA_RANGES.priority}
+                placeholder={t("vrrpModal.defaultValue", { value: "100" })}
+              />
             </div>
 
             <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <Label htmlFor="vrrp-advertise-interval">{t("vrrpModal.advertiseInterval")}</Label>
-                <Input
-                  id="vrrp-advertise-interval"
-                  disabled={loading}
-                  type="number"
-                  {...HA_RANGES.advertise_interval}
-                  value={draft.advertise_interval}
-                  onChange={(e) => set("advertise_interval")(e.target.value)}
-                  placeholder={t("vrrpModal.defaultValue", { value: "1" })}
-                />
-              </div>
+              <NumberField
+                id="vrrp-advertise-interval"
+                className="space-y-1.5"
+                disabled={loading}
+                label={t("vrrpModal.advertiseInterval")}
+                value={draft.advertise_interval}
+                onChange={set("advertise_interval")}
+                range={HA_RANGES.advertise_interval}
+                placeholder={t("vrrpModal.defaultValue", { value: "1" })}
+              />
               <div className="space-y-1.5">
                 <Label htmlFor="vrrp-description">{tc("description")}</Label>
                 <Input
@@ -344,17 +340,16 @@ export function VrrpGroupModal({
                         {t("vrrpModal.disablePreemption")}
                       </label>
                     </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="vrrp-preempt-delay" className="text-xs text-muted-foreground">{t("vrrpModal.preemptDelay")}</Label>
-                      <Input
-                        id="vrrp-preempt-delay"
-                        disabled={loading}
-                        type="number"
-                        {...HA_RANGES.preempt_delay}
-                        value={draft.preempt_delay}
-                        onChange={(e) => set("preempt_delay")(e.target.value)}
-                      />
-                    </div>
+                    <NumberField
+                      id="vrrp-preempt-delay"
+                      className="space-y-1.5"
+                      labelClassName="text-xs text-muted-foreground"
+                      disabled={loading}
+                      label={t("vrrpModal.preemptDelay")}
+                      value={draft.preempt_delay}
+                      onChange={set("preempt_delay")}
+                      range={HA_RANGES.preempt_delay}
+                    />
                   </div>
                 </div>
 

@@ -107,6 +107,51 @@ describe("ddnsProblem", () => {
   });
 });
 
+describe("ddns numeric fields", () => {
+  const withServer = (server: { id: string; port?: string }): DdnsForm => ({
+    ...form(),
+    forward_domains: [{ name: "example.com", dns_servers: [{ address: "192.0.2.1", ...server }] }],
+  });
+
+  it("refuses text that is not a whole number in the lab range, and names the bounds", () => {
+    for (const bad of ["12abc", "64e", "1e3", "2.5", "-1", "0"]) {
+      assert.deepEqual(ddnsProblem(base(), { ...form(), ttl_percent: bad }), { problem: "ttlPercentRange", params: { min: 1, max: 100 } }, bad);
+      assert.deepEqual(ddnsProblem(base(), withServer({ id: bad })), {
+        problem: "dnsServerIdRange", params: { min: 1, max: 999999, name: "example.com" },
+      }, bad);
+      assert.deepEqual(ddnsProblem(base(), withServer({ id: "1", port: bad })), {
+        problem: "dnsServerPortRange", params: { min: 1, max: 65535, name: "example.com" },
+      }, bad);
+    }
+    assert.equal(problemKey(base(), { ...form(), ttl_percent: "101" }), "ttlPercentRange");
+    assert.equal(problemKey(base(), withServer({ id: "1000000" })), "dnsServerIdRange");
+    assert.equal(problemKey(base(), withServer({ id: "1", port: "65536" })), "dnsServerPortRange");
+    for (const ttl_percent of ["", "1", "100"]) assert.equal(problemKey(base(), { ...form(), ttl_percent }), null);
+    assert.equal(problemKey(base(), withServer({ id: "999999", port: "65535" })), null);
+  });
+
+  it("sends the number without padding, keeps a stored padded one and deletes only a cleared one", async () => {
+    const sent: DHCPBatchRequest[] = [];
+    const service = Object.create(dhcpServerService) as typeof dhcpServerService;
+    service.batchConfigure = async (request: DHCPBatchRequest) => {
+      sent.push(request);
+      return { success: true };
+    };
+    const save = (original: DHCPDdnsConfig, next: DdnsForm) =>
+      service.saveDdns(original, next, false, true, ({ problem }) => problem);
+    const stored = { ...base(), ttl_percent: "010", forward_domains: withServer({ id: "1", port: "053" }).forward_domains };
+    await save(stored, { ...withServer({ id: "1", port: "53" }), ttl_percent: "10" });
+    assert.deepEqual(sent, []);
+    await save(stored, { ...withServer({ id: "1", port: "054" }), ttl_percent: "" });
+    assert.deepEqual(sent[0].operations, [
+      { op: "delete_ddns_scalar", value: "ttl-percent" },
+      { op: "set_ddns_domain_dns_server_port", value: "forward-domain|example.com|1|54" },
+    ]);
+    await assert.rejects(save(stored, { ...form(), ttl_percent: "64e" }));
+    assert.equal(sent.length, 1);
+  });
+});
+
 describe("saveDdns", () => {
   it("emits the trimmed names it validated", async () => {
     let sent: DHCPBatchRequest | undefined;

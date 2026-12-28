@@ -10,6 +10,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { caughtMessage } from "@/lib/api-error";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumberField } from "@/components/ui/number-field";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
@@ -21,7 +22,11 @@ import {
 } from "@/components/ui/collapsible";
 import { ChevronDown, Loader2, Plus, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { lbService, LBBackend, LBCapabilities } from "@/lib/api/load-balancing";
+import {
+  lbService, LBBackend, LBCapabilities, RP_EXPECT_STATUS_RANGE, rpServerPortProblem,
+} from "@/lib/api/load-balancing";
+import { inRange, wholeText } from "@/lib/validators/number-range";
+import { PORT_RANGE } from "@/lib/validators/port-multi";
 
 interface ServerForm {
   name: string;
@@ -162,11 +167,21 @@ export function HAProxyBackendModal({ open, onOpenChange, backend, capabilities,
 
   const handleSubmit = async () => {
     if (!form.name.trim()) { setError(t("backendModal.nameRequired")); return; }
+    const data = formToBackend(form, backend?.rules ?? []);
+    const badPort = rpServerPortProblem(data.servers);
+    if (badPort) {
+      const label = badPort.field === "port" ? t("port") : t("checkPort");
+      setError(tc("rangeError", { field: `${badPort.server}: ${label}`, ...PORT_RANGE }));
+      return;
+    }
+    if (!inRange(wholeText(form.http_check_expect_status), RP_EXPECT_STATUS_RANGE)) {
+      setError(tc("rangeError", { field: t("backendModal.expectStatus"), ...RP_EXPECT_STATUS_RANGE }));
+      return;
+    }
 
     setLoading(true);
     setError(null);
     try {
-      const data = formToBackend(form, backend?.rules ?? []);
       if (isEdit && backend) {
         await lbService.updateBackend(backend, data);
       } else {
@@ -291,11 +306,17 @@ export function HAProxyBackendModal({ open, onOpenChange, backend, capabilities,
                       <Input className="h-8 text-sm" value={srv.address}
                         onChange={(e) => setServer(idx, "address", e.target.value)} placeholder="10.0.0.10" />
                     </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs">{t("port")}</Label>
-                      <Input className="h-8 text-sm" value={srv.port}
-                        onChange={(e) => setServer(idx, "port", e.target.value)} placeholder="8080" />
-                    </div>
+                    <NumberField
+                      id={`haproxy-server-port-${idx}`}
+                      className="space-y-1"
+                      labelClassName="text-xs"
+                      inputClassName="h-8 text-sm"
+                      label={t("port")}
+                      value={srv.port}
+                      onChange={(value) => setServer(idx, "port", value)}
+                      range={PORT_RANGE}
+                      placeholder="8080"
+                    />
                   </div>
 
                   <div className="flex flex-wrap gap-4">
@@ -304,11 +325,17 @@ export function HAProxyBackendModal({ open, onOpenChange, backend, capabilities,
                       {t("serverHealthCheck")}
                     </label>
                     {isV15 && srv.check && (
-                      <div className="flex items-center gap-2">
-                        <Label className="text-xs whitespace-nowrap">{t("checkPort")}</Label>
-                        <Input className="h-7 w-20 text-xs" value={srv.check_port}
-                          onChange={(e) => setServer(idx, "check_port", e.target.value)} placeholder="80" />
-                      </div>
+                      <NumberField
+                        id={`haproxy-server-check-port-${idx}`}
+                        className="flex items-center gap-2"
+                        labelClassName="text-xs whitespace-nowrap"
+                        inputClassName="h-7 w-20 text-xs"
+                        label={t("checkPort")}
+                        value={srv.check_port}
+                        onChange={(value) => setServer(idx, "check_port", value)}
+                        range={PORT_RANGE}
+                        placeholder="80"
+                      />
                     )}
                     <label className="flex items-center gap-2 text-sm cursor-pointer">
                       <Checkbox checked={srv.backup} onCheckedChange={(c) => setServer(idx, "backup", !!c)} />
@@ -353,11 +380,16 @@ export function HAProxyBackendModal({ open, onOpenChange, backend, capabilities,
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-1.5">
-                    <Label className="text-sm">{t("backendModal.expectStatus")}</Label>
-                    <Input value={form.http_check_expect_status}
-                      onChange={(e) => set("http_check_expect_status", e.target.value)} placeholder="200" />
-                  </div>
+                  <NumberField
+                    id="haproxy-expect-status"
+                    className="space-y-1.5"
+                    labelClassName="text-sm"
+                    label={t("backendModal.expectStatus")}
+                    value={form.http_check_expect_status}
+                    onChange={(value) => set("http_check_expect_status", value)}
+                    range={RP_EXPECT_STATUS_RANGE}
+                    placeholder="200"
+                  />
                   <div className="space-y-1.5">
                     <Label className="text-sm">{t("backendModal.expectString")}</Label>
                     <Input value={form.http_check_expect_string}

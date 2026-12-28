@@ -9,6 +9,7 @@ import {
 import { caughtMessage } from "@/lib/api-error";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumberField } from "@/components/ui/number-field";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
@@ -24,6 +25,8 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { cn } from "@/lib/utils";
 import { lbService, LBService, LBBackend, LBCapabilities } from "@/lib/api/load-balancing";
+import { inRange, wholeText } from "@/lib/validators/number-range";
+import { PORT_RANGE } from "@/lib/validators/port-multi";
 import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
 
 interface FormState {
@@ -146,7 +149,11 @@ export function HAProxyServiceModal({ open, onOpenChange, service, backends, cap
 
   const handleSubmit = async () => {
     if (!form.name.trim()) { setError(t("serviceModal.nameRequired")); return; }
-    if (!form.port) { setError(t("portRequired")); return; }
+    if (!form.port.trim()) { setError(t("portRequired")); return; }
+    if (!inRange(wholeText(form.port), PORT_RANGE)) {
+      setError(tc("rangeError", { field: t("port"), ...PORT_RANGE }));
+      return;
+    }
 
     // A value typed but not added with + is saved too, not dropped.
     const saved: FormState = {
@@ -221,17 +228,17 @@ export function HAProxyServiceModal({ open, onOpenChange, service, backends, cap
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="haproxy-service-port">{t("port")} <span className="text-destructive">*</span></Label>
-              <Input
-                id="haproxy-service-port"
-                disabled={loading}
-                value={form.port}
-                onChange={(e) => set("port", e.target.value)}
-                placeholder="443"
-                type="number"
-              />
-            </div>
+            <NumberField
+              id="haproxy-service-port"
+              className="space-y-1.5"
+              disabled={loading}
+              label={t("port")}
+              required
+              value={form.port}
+              onChange={(value) => set("port", value)}
+              range={PORT_RANGE}
+              placeholder="443"
+            />
           </div>
 
           <MultiValueInput

@@ -1,7 +1,9 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
 import { VyOSResponse } from "../types/api";
-import { saveIssue, type SaveIssue } from "../save-issue";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
+import type { NumberRange } from "../validators/number-range";
+import { PORT_RANGE } from "../validators/port-multi";
 import {
   firstDuplicate,
   flag,
@@ -13,7 +15,13 @@ import {
   secretMaskProblem,
   type SecretMaskProblem,
   text,
+  wholeLeaf,
 } from "../save-ops";
+
+/** Lab `dynamic-dns-update ttl-percent` (1.5 only): u32:1-100. */
+export const DDNS_TTL_PERCENT_RANGE: NumberRange = { min: 1, max: 100 };
+/** Lab `dynamic-dns-update forward-domain|reverse-domain <name> dns-server` tag (1.5 only): u32:1-999999. */
+export const DDNS_DNS_SERVER_ID_RANGE: NumberRange = { min: 1, max: 999999 };
 
 // ============================================================================
 // TypeScript Interfaces
@@ -225,11 +233,16 @@ export interface DdnsTsigKeyForm extends DHCPDdnsTsigKey {
 
 export type DdnsForm = Omit<DHCPDdnsConfig, "tsig_keys"> & { tsig_keys: DdnsTsigKeyForm[] };
 
-export type DdnsProblem = "tsigKeyIncomplete" | "dnsServerAddress" | "unknownKey" | "duplicateName" | "missingName" | SecretMaskProblem;
+/** A numeric field outside its range; the issue holds `min`, `max` and, for a DNS server, its domain's `name`. */
+export type DdnsRangeProblem = "ttlPercentRange" | "dnsServerIdRange" | "dnsServerPortRange";
 
-/** Why the lab commit would reject a Kea dynamic-dns-update edit, or null. A mask problem names its TSIG key. */
+export type DdnsProblem = DdnsRangeProblem | "tsigKeyIncomplete" | "dnsServerAddress" | "unknownKey" | "duplicateName" | "missingName" | SecretMaskProblem;
+
+/** Why the lab commit would reject a Kea dynamic-dns-update edit, or null. A mask problem names its TSIG key, a range problem its bounds. */
 export function ddnsProblem(original: DHCPDdnsConfig, updated: DdnsForm): SaveIssue<DdnsProblem> | null {
   if (!updated.present) return null;
+  const ttl = rangeIssue("ttlPercentRange", updated.ttl_percent, DDNS_TTL_PERCENT_RANGE);
+  if (ttl) return ttl;
   const configured = new Set(original.tsig_keys.map((k) => k.name));
   const names = new Set<string>();
   for (const key of updated.tsig_keys) {
@@ -257,6 +270,12 @@ export function ddnsProblem(original: DHCPDdnsConfig, updated: DdnsForm): SaveIs
     if (domain.key_name && !names.has(domain.key_name)) return saveIssue("unknownKey");
     if (domain.dns_servers.some((s) => !s.id.trim() && (text(s.address) || text(s.port)))) {
       return saveIssue("missingName");
+    }
+    const name = domain.name.trim();
+    for (const server of domain.dns_servers) {
+      const bad = rangeIssue("dnsServerIdRange", server.id, DDNS_DNS_SERVER_ID_RANGE, { name })
+        ?? rangeIssue("dnsServerPortRange", server.port, PORT_RANGE, { name });
+      if (bad) return bad;
     }
     if (firstDuplicate(domain.dns_servers.map((s) => s.id)) !== null) return saveIssue("duplicateName");
     if (domain.dns_servers.some((s) => s.id.trim() && !text(s.address))) {
@@ -1147,7 +1166,8 @@ export class DHCPServerService {
           ["hostname_char_set", "hostname-char-set"],
         ];
         for (const [tsField, node] of scalarFields) {
-          leaf(operations, "set_ddns_scalar", "delete_ddns_scalar",
+          const scalar = tsField === "ttl_percent" ? wholeLeaf : leaf;
+          scalar(operations, "set_ddns_scalar", "delete_ddns_scalar",
             original[tsField] as string | undefined, updated[tsField] as string | undefined, node, "|");
         }
         const origKeys = new Map(original.tsig_keys.map((k) => [k.name, k]));
@@ -1188,7 +1208,7 @@ export class DHCPServerService {
               const prevS = origServers.get(id);
               requiredLeaf(operations, "set_ddns_domain_dns_server_address",
                 prevS?.address, server.address, [kind, name, id], "|");
-              leaf(operations, "set_ddns_domain_dns_server_port", "delete_ddns_domain_dns_server_port",
+              wholeLeaf(operations, "set_ddns_domain_dns_server_port", "delete_ddns_domain_dns_server_port",
                 prevS?.port, server.port, [kind, name, id], "|");
             }
           }

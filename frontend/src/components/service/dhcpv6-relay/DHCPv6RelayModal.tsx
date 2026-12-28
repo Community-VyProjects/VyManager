@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
@@ -222,20 +223,15 @@ export function DHCPv6RelayModal({ open, onOpenChange, config, capabilities, onS
           <div className="space-y-4">
             <h3 className="text-sm font-semibold">{t("content.globalOptions")}</h3>
 
-            <div className="space-y-2">
-              <Label htmlFor="dhcpv6r-hop-count">{t("content.maxHopCount")}</Label>
-              <Input
-                id="dhcpv6r-hop-count"
-                type="number"
-                inputMode="numeric"
-                value={draft.maxHopCount}
-                onChange={(e) => update({ maxHopCount: e.target.value })}
-                min={maxHopCount.range.min}
-                max={maxHopCount.range.max}
-                placeholder={t("defaultValue", { value: String(maxHopCount.default) })}
-                className="font-mono"
-              />
-            </div>
+            <NumberField
+              id="dhcpv6r-hop-count"
+              label={t("content.maxHopCount")}
+              value={draft.maxHopCount}
+              onChange={(maxHopCount) => update({ maxHopCount })}
+              range={maxHopCount.range}
+              placeholder={t("defaultValue", { value: String(maxHopCount.default) })}
+              mono
+            />
 
             <div className="flex items-center gap-2.5">
               <Checkbox

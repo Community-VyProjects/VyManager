@@ -6,11 +6,12 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumberField } from "@/components/ui/number-field";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { AlertCircle, Power } from "lucide-react";
 import { powerService } from "@/lib/api/power";
-import { scheduleRequest } from "@/lib/api/power-schedule";
+import { SCHEDULE_MINUTES_RANGE, scheduleRequest } from "@/lib/api/power-schedule";
 import { caughtMessage } from "@/lib/api-error";
 
 interface RebootModalProps {
@@ -36,7 +37,7 @@ export function RebootModal({ open, onOpenChange, onSuccess }: RebootModalProps)
     try {
       const check = scheduleRequest(action, timeValue, minutesValue);
       if (check.problem) {
-        setError(t(`modal.${check.problem}`));
+        setError(t(`modal.${check.problem}`, SCHEDULE_MINUTES_RANGE));
         setLoading(false);
         return;
       }
@@ -119,21 +120,18 @@ export function RebootModal({ open, onOpenChange, onSuccess }: RebootModalProps)
               </div>
 
               {action === "in" && (
-                <div className="ml-6 mt-2">
-                  <Label htmlFor="minutes" className="text-sm text-muted-foreground">
-                    {t("modal.minutesLabel")}
-                  </Label>
-                  <Input
-                    id="minutes"
-                    disabled={loading}
-                    type="number"
-                    min="1"
-                    value={minutesValue}
-                    onChange={(e) => setMinutesValue(e.target.value)}
-                    placeholder="5"
-                    className="mt-1"
-                  />
-                </div>
+                <NumberField
+                  id="minutes"
+                  className="ml-6 mt-2"
+                  labelClassName="text-sm text-muted-foreground"
+                  inputClassName="mt-1"
+                  disabled={loading}
+                  label={t("modal.minutesLabel")}
+                  value={minutesValue}
+                  onChange={setMinutesValue}
+                  range={SCHEDULE_MINUTES_RANGE}
+                  placeholder="5"
+                />
               )}
             </RadioGroup>
           </div>

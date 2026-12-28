@@ -1,6 +1,6 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
-import type { NumberRange } from "@/lib/validators/number-range";
+import { wholeText, type NumberRange } from "@/lib/validators/number-range";
 import { flag, leaf, multi, requiredLeaf, requiredSecretLeaf, secretLeaf, secretText } from "@/lib/save-ops";
 
 // ============================================================================
@@ -599,7 +599,8 @@ class ServiceMonitoringService {
       original?.bgp_peer_description, data.bgp_peer_description);
 
     multi(ops, "set_prometheus_frr_exporter_ospf_instance", "delete_prometheus_frr_exporter_ospf_instance",
-      original?.ospf_instances, data.ospf_instances, { clearOp: "delete_prometheus_frr_exporter_all_ospf_instances" });
+      original?.ospf_instances, data.ospf_instances,
+      { clearOp: "delete_prometheus_frr_exporter_all_ospf_instances", key: wholeText });
 
     return this.batch(ops);
   }

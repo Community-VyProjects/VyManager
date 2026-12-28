@@ -7,6 +7,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumberField } from "@/components/ui/number-field";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -248,17 +249,15 @@ function GlobalSettingsPanel({
               />
             </div>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="ha-globals-startup-delay">{t("globals.startupDelayLabel")}</Label>
-              <Input
-                id="ha-globals-startup-delay"
-                type="number"
-                disabled={loading}
-                {...HA_RANGES.startup_delay}
-                value={draft.startup_delay}
-                onChange={(e) => setDraft((p) => ({ ...p, startup_delay: e.target.value }))}
-              />
-            </div>
+            <NumberField
+              id="ha-globals-startup-delay"
+              className="space-y-1.5"
+              disabled={loading}
+              label={t("globals.startupDelayLabel")}
+              value={draft.startup_delay}
+              onChange={(value) => setDraft((p) => ({ ...p, startup_delay: value }))}
+              range={HA_RANGES.startup_delay}
+            />
 
             <div className="space-y-3" role="group" aria-labelledby="ha-globals-garp">
               <p id="ha-globals-garp" className="text-sm font-medium leading-none">{t("garp")}</p>

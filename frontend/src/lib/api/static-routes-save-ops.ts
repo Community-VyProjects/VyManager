@@ -25,7 +25,7 @@ import { isIPv6Address } from "@/lib/validators/ipv6-address";
 import { canonicalAddress, canonicalPrefix, isFamilyAddress, isFamilyPrefix, isIPAddress } from "@/lib/validators/ip-address";
 import { isMacAddress } from "@/lib/validators/mac-address";
 import { utf8Length } from "@/lib/validators/utf8-length";
-import { byKey, flag, leaf, multi, op, requiredLeaf, text, texts, type SaveOp } from "@/lib/save-ops";
+import { byKey, flag, leaf, multi, op, requiredLeaf, text, texts, wholeLeaf, type SaveOp } from "@/lib/save-ops";
 
 /** Lab `val_help` ranges under `protocols static` (1.4 and 1.5). */
 export const DISTANCE_RANGE = { min: 1, max: 255 } as const;
@@ -180,7 +180,7 @@ function hasSegments(family: RouteFamily, features: StaticRouteFeatures): boolea
 function normalizeNextHop(nh: NextHopFields): NextHopFields {
   return {
     address: text(nh.address),
-    distance: text(nh.distance),
+    distance: wholeText(nh.distance),
     disable: nh.disable,
     interface: text(nh.interface),
     vrf: text(nh.vrf),
@@ -197,7 +197,7 @@ function normalizeNextHop(nh: NextHopFields): NextHopFields {
 function normalizeInterface(iface: InterfaceFields): InterfaceFields {
   return {
     interface: text(iface.interface),
-    distance: text(iface.distance),
+    distance: wholeText(iface.distance),
     disable: iface.disable,
     vrf: text(iface.vrf),
     segments: text(iface.segments),
@@ -215,7 +215,7 @@ function interfaceHasData(iface: InterfaceFields): boolean {
   return Boolean(iface.distance || iface.disable || iface.vrf || iface.segments);
 }
 
-/** The route as the emit reads it: trimmed, blank new rows dropped. */
+/** The route as the check and the emit read it: trimmed, numbers without padding, blank new rows dropped. */
 function normalizeRoute(route: StaticRouteFields): StaticRouteFields {
   return {
     destination: text(route.destination),
@@ -227,11 +227,11 @@ function normalizeRoute(route: StaticRouteFields): StaticRouteFields {
       .map(normalizeInterface)
       .filter((iface) => iface.interface || interfaceHasData(iface)),
     blackhole: route.blackhole,
-    blackholeDistance: text(route.blackholeDistance),
-    blackholeTag: text(route.blackholeTag),
+    blackholeDistance: wholeText(route.blackholeDistance),
+    blackholeTag: wholeText(route.blackholeTag),
     reject: route.reject,
-    rejectDistance: text(route.rejectDistance),
-    rejectTag: text(route.rejectTag),
+    rejectDistance: wholeText(route.rejectDistance),
+    rejectTag: wholeText(route.rejectTag),
     dhcpInterfaces: texts(route.dhcpInterfaces),
   };
 }
@@ -525,7 +525,7 @@ export function routingTableProblem(
   updated: RoutingTableFields,
   configured: number[],
 ): RoutingTableProblem | null {
-  const id = text(updated.tableId);
+  const id = wholeText(updated.tableId);
   if (!original) {
     if (!id) return { key: "tableIdRequired" };
     if (!inRange(id, TABLE_RANGE)) return { key: "tableIdRange", ...TABLE_RANGE };
@@ -672,7 +672,7 @@ export function mrouteFields(route: MulticastRoute | null | undefined): MrouteFi
 
 function normalizeTargets(rows: MrouteTargetFields[]): MrouteTargetFields[] {
   return rows
-    .map((row) => ({ name: text(row.name), distance: text(row.distance), disable: row.disable }))
+    .map((row) => ({ name: text(row.name), distance: wholeText(row.distance), disable: row.disable }))
     .filter((row) => row.name || row.distance || row.disable);
 }
 
@@ -750,7 +750,7 @@ function mrouteTargetOps(
   for (const [name, row] of newRows) {
     const was = oldRows.get(name);
     if (!was) ops.push({ op: `set_mroute_${kind}`, value: `${prefix},${name}` });
-    leaf(ops, `set_mroute_${kind}_distance`, `delete_mroute_${kind}_distance`, was?.distance, row.distance, [prefix, name]);
+    wholeLeaf(ops, `set_mroute_${kind}_distance`, `delete_mroute_${kind}_distance`, was?.distance, row.distance, [prefix, name]);
     const disableBefore = features.mroute ? (was?.disable ?? false) : false;
     const disableAfter = features.mroute ? row.disable : false;
     flag(ops, `set_mroute_${kind}_disable`, `delete_mroute_${kind}_disable`, disableBefore, disableAfter, [prefix, name]);

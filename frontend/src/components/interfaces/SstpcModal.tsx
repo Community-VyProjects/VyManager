@@ -14,12 +14,16 @@ import { VrfSelect } from "@/components/ui/vrf-select";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumberField } from "@/components/ui/number-field";
 import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
 import {
+  SSTPC_RANGES,
+  sstpcNumbers,
+  sstpcRangeProblem,
   sstpcService,
   type SstpcCapabilities,
   type SstpcCreateConfig,
@@ -47,6 +51,12 @@ interface SstpcModalProps {
 }
 
 const SSTPC_NAME_RE = /^sstpc[0-9]+$/;
+
+const RANGE_MESSAGES = {
+  port: "validation.portRange",
+  default_route_distance: "validation.defaultRouteDistanceRange",
+  mtu: "validation.mtuRange",
+} as const;
 
 export function SstpcModal({
   open,
@@ -146,21 +156,13 @@ export function SstpcModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the message is resolved once, when the load fails
   }, [open, existing]);
 
+  const typedNumbers = { port, default_route_distance: defaultRouteDistance, mtu };
+
   const validateShared = (): string | null => {
     if (utf8Length(description.trim()) > DESCRIPTION_MAX) return te("errors.descriptionTooLong", { max: DESCRIPTION_MAX });
     if (!server.trim()) return t("validation.serverRequired");
-    if (port) {
-      const p = Number(port);
-      if (!Number.isInteger(p) || p < 1 || p > 65535) return t("validation.portRange");
-    }
-    if (defaultRouteDistance) {
-      const d = Number(defaultRouteDistance);
-      if (!Number.isInteger(d) || d < 1 || d > 255) return t("validation.defaultRouteDistanceRange");
-    }
-    if (mtu) {
-      const m = Number(mtu);
-      if (!Number.isInteger(m) || m < 68 || m > 1500) return t("validation.mtuRange");
-    }
+    const outside = sstpcRangeProblem(typedNumbers);
+    if (outside) return t(RANGE_MESSAGES[outside.field], outside.range);
     const mask = secretMaskProblem(null, password);
     return mask && tc(mask, { field: t("auth.password") });
   };
@@ -174,6 +176,7 @@ export function SstpcModal({
   };
 
   const handleSubmit = async () => {
+    const numbers = sstpcNumbers(typedNumbers);
     const write = sstpcWriteKind(existing);
     if (write.kind === "update") {
       if (!existing) return;
@@ -184,7 +187,8 @@ export function SstpcModal({
       setError(null);
 
       try {
-        const updated: Partial<SstpcCreateConfig> = {};
+        // The service compares the numbers with the stored ones.
+        const updated: Partial<SstpcCreateConfig> = { ...numbers };
 
         const descVal = text(description);
         if (descVal !== (existing.description ?? "")) updated.description = descVal;
@@ -193,9 +197,6 @@ export function SstpcModal({
 
         const serverVal = text(server);
         if (serverVal !== (existing.server ?? "")) updated.server = serverVal;
-
-        const portVal = text(port);
-        if (portVal !== (existing.port ?? "")) updated.port = portVal;
 
         const usernameVal = text(username);
         if (usernameVal !== (existing.authentication?.username ?? "")) updated.username = usernameVal;
@@ -206,14 +207,8 @@ export function SstpcModal({
         const caVal = sslCaCertificate;
         if (caVal !== (existing.ssl?.ca_certificate ?? "")) updated.ssl_ca_certificate = caVal;
 
-        const drdVal = text(defaultRouteDistance);
-        if (drdVal !== (existing.default_route_distance ?? "")) updated.default_route_distance = drdVal;
-
         if (noDefaultRoute !== existing.no_default_route) updated.no_default_route = noDefaultRoute;
         if (noPeerDns !== existing.no_peer_dns) updated.no_peer_dns = noPeerDns;
-
-        const mtuVal = text(mtu);
-        if (mtuVal !== (existing.mtu ?? "")) updated.mtu = mtuVal;
 
         const vrfVal = text(vrf);
         if (vrfVal !== (existing.vrf ?? "")) updated.vrf = vrfVal;
@@ -241,14 +236,14 @@ export function SstpcModal({
         description: description.trim() || undefined,
         disabled: disabled || undefined,
         server: server.trim(),
-        port: port.trim() || undefined,
+        port: numbers.port || undefined,
         username: username.trim() || undefined,
         password: password || undefined,
         ssl_ca_certificate: sslCaCertificate || undefined,
-        default_route_distance: defaultRouteDistance.trim() || undefined,
+        default_route_distance: numbers.default_route_distance || undefined,
         no_default_route: noDefaultRoute || undefined,
         no_peer_dns: noPeerDns || undefined,
-        mtu: mtu.trim() || undefined,
+        mtu: numbers.mtu || undefined,
         vrf: vrf.trim() || undefined,
       };
 
@@ -322,18 +317,14 @@ export function SstpcModal({
                 <p className="text-xs text-muted-foreground">{t("basic.serverHint")}</p>
               </div>
 
-              <div className="space-y-2">
-                <Label htmlFor="sstpc-port">{t("basic.port")}</Label>
-                <Input
-                  id="sstpc-port"
-                  value={port}
-                  onChange={(e) => setPort(e.target.value)}
-                  placeholder="443"
-                  type="number"
-                  min={1}
-                  max={65535}
-                />
-              </div>
+              <NumberField
+                id="sstpc-port"
+                label={t("basic.port")}
+                value={port}
+                onChange={setPort}
+                range={SSTPC_RANGES.port}
+                placeholder="443"
+              />
 
               <div className="space-y-2">
                 <Label htmlFor="sstpc-description">{tc("description")}</Label>
@@ -410,15 +401,13 @@ export function SstpcModal({
             {/* ── Tab 3: Routing & Network ── */}
             <TabsContent value="routing" className="space-y-4 pt-2">
               <div className="space-y-2">
-                <Label htmlFor="sstpc-defaultRouteDistance">{t("routing.defaultRouteDistance")}</Label>
-                <Input
+                <NumberField
                   id="sstpc-defaultRouteDistance"
+                  label={t("routing.defaultRouteDistance")}
                   value={defaultRouteDistance}
-                  onChange={(e) => setDefaultRouteDistance(e.target.value)}
+                  onChange={setDefaultRouteDistance}
+                  range={SSTPC_RANGES.default_route_distance}
                   placeholder="210"
-                  type="number"
-                  min={1}
-                  max={255}
                 />
                 <p className="text-xs text-muted-foreground">{t("routing.defaultRouteDistanceHint")}</p>
               </div>
@@ -446,15 +435,13 @@ export function SstpcModal({
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="sstpc-mtu">MTU</Label>
-                <Input
+                <NumberField
                   id="sstpc-mtu"
+                  label="MTU"
                   value={mtu}
-                  onChange={(e) => setMtu(e.target.value)}
+                  onChange={setMtu}
+                  range={SSTPC_RANGES.mtu}
                   placeholder="1452"
-                  type="number"
-                  min={68}
-                  max={1500}
                 />
                 <p className="text-xs text-muted-foreground">{t("routing.mtuHint")}</p>
               </div>

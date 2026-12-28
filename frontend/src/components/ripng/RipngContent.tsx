@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
@@ -705,19 +706,14 @@ export function RipngContent() {
                     <h3 className="font-semibold mb-4">{t("overview.globalSettings")}</h3>
                     <div className="space-y-4">
                       {/* Default Metric */}
-                      <div className="space-y-2">
-                        <Label htmlFor="ripng-default-metric">{t("overview.defaultMetric")}</Label>
-                        <Input
-                          id="ripng-default-metric"
-                          type="number"
-                          min={metricRange?.min}
-                          max={metricRange?.max}
-                          placeholder={metricRange ? tc("rangePlaceholder", metricRange) : ""}
-                          value={overviewEditing ? ovDefaultMetric : (config?.default_metric ?? "")}
-                          disabled={!overviewEditing || overviewSaving}
-                          onChange={(e) => setOvDefaultMetric(e.target.value)}
-                        />
-                      </div>
+                      <NumberField
+                        id="ripng-default-metric"
+                        label={t("overview.defaultMetric")}
+                        value={overviewEditing ? ovDefaultMetric : String(config?.default_metric ?? "")}
+                        onChange={setOvDefaultMetric}
+                        range={metricRange}
+                        disabled={!overviewEditing || overviewSaving}
+                      />
 
                       {/* Route Map */}
                       <div className="space-y-2">
@@ -751,45 +747,33 @@ export function RipngContent() {
                   <CardContent className="p-6">
                     <h3 className="font-semibold mb-4">{t("overview.timers")}</h3>
                     <div className="space-y-4">
-                      <div className="space-y-2">
-                        <Label htmlFor="ripng-update-interval">{t("overview.updateInterval")}</Label>
-                        <Input
-                          id="ripng-update-interval"
-                          type="number"
-                          min={timerRange?.min}
-                          max={timerRange?.max}
-                          placeholder="30"
-                          value={overviewEditing ? ovTimerUpdate : (config?.timers.update ?? "")}
-                          disabled={!overviewEditing || overviewSaving}
-                          onChange={(e) => setOvTimerUpdate(e.target.value)}
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="ripng-timeout-interval">{t("overview.timeoutInterval")}</Label>
-                        <Input
-                          id="ripng-timeout-interval"
-                          type="number"
-                          min={timerRange?.min}
-                          max={timerRange?.max}
-                          placeholder="180"
-                          value={overviewEditing ? ovTimerTimeout : (config?.timers.timeout ?? "")}
-                          disabled={!overviewEditing || overviewSaving}
-                          onChange={(e) => setOvTimerTimeout(e.target.value)}
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="ripng-gc-interval">{t("overview.garbageCollection")}</Label>
-                        <Input
-                          id="ripng-gc-interval"
-                          type="number"
-                          min={timerRange?.min}
-                          max={timerRange?.max}
-                          placeholder="120"
-                          value={overviewEditing ? ovTimerGc : (config?.timers.garbage_collection ?? "")}
-                          disabled={!overviewEditing || overviewSaving}
-                          onChange={(e) => setOvTimerGc(e.target.value)}
-                        />
-                      </div>
+                      <NumberField
+                        id="ripng-update-interval"
+                        label={t("overview.updateInterval")}
+                        value={overviewEditing ? ovTimerUpdate : String(config?.timers.update ?? "")}
+                        onChange={setOvTimerUpdate}
+                        range={timerRange}
+                        placeholder="30"
+                        disabled={!overviewEditing || overviewSaving}
+                      />
+                      <NumberField
+                        id="ripng-timeout-interval"
+                        label={t("overview.timeoutInterval")}
+                        value={overviewEditing ? ovTimerTimeout : String(config?.timers.timeout ?? "")}
+                        onChange={setOvTimerTimeout}
+                        range={timerRange}
+                        placeholder="180"
+                        disabled={!overviewEditing || overviewSaving}
+                      />
+                      <NumberField
+                        id="ripng-gc-interval"
+                        label={t("overview.garbageCollection")}
+                        value={overviewEditing ? ovTimerGc : String(config?.timers.garbage_collection ?? "")}
+                        onChange={setOvTimerGc}
+                        range={timerRange}
+                        placeholder="120"
+                        disabled={!overviewEditing || overviewSaving}
+                      />
                     </div>
                   </CardContent>
                 </Card>

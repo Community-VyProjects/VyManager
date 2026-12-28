@@ -11,8 +11,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Separator } from "@/components/ui/separator";
 import { Loader2, ArrowUpFromLine, ArrowDownToLine } from "lucide-react";
 import type { IgmpProxyInterface } from "@/lib/api/igmp-proxy";
@@ -177,19 +177,15 @@ export function IgmpProxySetupModal({
               />
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="setup-upstream-threshold">{t("ttlThreshold")}</Label>
-              <Input
-                id="setup-upstream-threshold"
-                type="number"
-                value={upstreamThreshold}
-                onChange={(e) => setUpstreamThreshold(e.target.value)}
-                placeholder={t("thresholdPlaceholder")}
-                min={IGMP_THRESHOLD.min}
-                max={IGMP_THRESHOLD.max}
-                disabled={loading}
-              />
-            </div>
+            <NumberField
+              id="setup-upstream-threshold"
+              label={t("ttlThreshold")}
+              value={upstreamThreshold}
+              onChange={setUpstreamThreshold}
+              range={IGMP_THRESHOLD}
+              placeholder={t("thresholdPlaceholder")}
+              disabled={loading}
+            />
 
             <MultiValueInput
               label={t("alternateSubnets")}
@@ -235,19 +231,15 @@ export function IgmpProxySetupModal({
               />
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="setup-downstream-threshold">{t("ttlThreshold")}</Label>
-              <Input
-                id="setup-downstream-threshold"
-                type="number"
-                value={downstreamThreshold}
-                onChange={(e) => setDownstreamThreshold(e.target.value)}
-                placeholder={t("thresholdPlaceholder")}
-                min={IGMP_THRESHOLD.min}
-                max={IGMP_THRESHOLD.max}
-                disabled={loading}
-              />
-            </div>
+            <NumberField
+              id="setup-downstream-threshold"
+              label={t("ttlThreshold")}
+              value={downstreamThreshold}
+              onChange={setDownstreamThreshold}
+              range={IGMP_THRESHOLD}
+              placeholder={t("thresholdPlaceholder")}
+              disabled={loading}
+            />
 
             <MultiValueInput
               label={t("whitelist")}

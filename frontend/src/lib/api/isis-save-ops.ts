@@ -50,7 +50,7 @@ export type IsisFamily = "ipv4" | "ipv6";
 export const ISIS_FAMILIES: readonly IsisFamily[] = ["ipv4", "ipv6"];
 
 // ============================================================================
-// Ranges (lab val_help). The checks and the inputs' min/max read these.
+// Ranges (lab val_help). The checks and the inputs read these.
 // ============================================================================
 
 export const ISIS_HELLO_INTERVAL: NumberRange = { min: 1, max: 600 };

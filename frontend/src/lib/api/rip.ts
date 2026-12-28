@@ -53,13 +53,13 @@ export interface RipInterface {
 
 export interface RipNetworkDistance {
   prefix: string;
-  distance?: number | null;
+  distance?: number | string | null;
   access_list?: string | null;
 }
 
 export interface RipRedistribute {
   protocol: string;
-  metric?: number | null;
+  metric?: number | string | null;
   route_map?: string | null;
 }
 

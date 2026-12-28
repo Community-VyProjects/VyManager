@@ -13,6 +13,7 @@ import {
 import { VrfSelect } from "@/components/ui/vrf-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumberField } from "@/components/ui/number-field";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -183,19 +184,15 @@ export function NetworkModal({ open, onOpenChange, network, capabilities, existi
             )}
 
             {features.network_mtu && (
-              <div className="space-y-2">
-                <Label htmlFor="net-mtu">MTU</Label>
-                <Input
-                  id="net-mtu"
-                  type="number"
-                  min={NETWORK_MTU_RANGE.min}
-                  max={NETWORK_MTU_RANGE.max}
-                  value={draft.mtu ?? ""}
-                  onChange={(e) => set({ mtu: e.target.value })}
-                  placeholder={t("networkModal.mtuPlaceholder")}
-                  className="font-mono"
-                />
-              </div>
+              <NumberField
+                id="net-mtu"
+                label="MTU"
+                value={draft.mtu ?? ""}
+                onChange={(value) => set({ mtu: value })}
+                range={NETWORK_MTU_RANGE}
+                placeholder={t("networkModal.mtuPlaceholder")}
+                mono
+              />
             )}
 
             <div className="space-y-2">

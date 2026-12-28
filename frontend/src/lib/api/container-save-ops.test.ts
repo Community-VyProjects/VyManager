@@ -35,6 +35,8 @@ import {
   type ContainerValues,
 } from "./container";
 import { MASKED_SECRET } from "../save-ops";
+import type { AppField } from "../apps-catalog";
+import { appFieldValues, appNumberProblem } from "../../components/container/container-form";
 
 const ON: ContainerFeatures = {
   allow_host_cgroups: true,
@@ -563,6 +565,72 @@ describe("registryOps / registryProblem", () => {
       assert.equal(m({ address }), "mirrorAddressInvalid", address);
     }
     assert.deepEqual(registryDeleteOps("docker.io"), [{ op: "delete_registry", value: "docker.io" }]);
+  });
+});
+
+describe("container numeric leaves", () => {
+  const NOT_WHOLE = ["64e", "1e3", "2.5", "-1", "50abc", "1 0"];
+  type Row = [key: string, set: string, max: string, over: string, change: (value: string) => Partial<ContainerInstance>];
+  const rows: Row[] = [
+    ["memoryRange", "set_name_memory", "16384", "16385", (memory) => ({ memory })],
+    ["sharedMemoryRange", "set_name_shared_memory", "8192", "8193", (shared_memory) => ({ shared_memory })],
+    ["uidRange", "set_name_uid", "65535", "65536", (uid) => ({ uid })],
+    ["gidRange", "set_name_gid", "65535", "65536", (gid) => ({ uid: "5", gid })],
+    ["stopTimeoutRange", "set_name_stop_timeout", "60", "61", (stop_timeout) => ({ stop_timeout })],
+    ["healthIntervalRange", "set_name_health_check_interval", "16384", "16385", (interval) => ({ health_check: { interval } })],
+    ["healthRetryRange", "set_name_health_check_retry", "255", "256", (retry) => ({ health_check: { retry } })],
+    ["healthTimeoutRange", "set_name_health_check_timeout", "16384", "16385", (timeout) => ({ health_check: { timeout } })],
+  ];
+  const tmpfs = (size: string) => web({ tmpfs_mounts: [{ name: "t", destination: "/t", size }] });
+  const mirror = (port: string): ContainerRegistry => ({
+    name: "r", disabled: false, insecure: false, authentication: null, mirror: { address: null, host_name: null, path: null, port },
+  });
+  const netProblem = (mtu: string) =>
+    networkProblem(NET, { ...NET, mtu }, { features: ON, existingNames: [], rules: RULES_15, containers: [] })?.key;
+  const mirrorProblem = (port: string) =>
+    registryProblem(mirror("5000"), mirror(port), { features: ON, values: VALUES, existingNames: [] })?.key;
+
+  it("refuses text that is not a whole number in range", () => {
+    for (const [key, , max, over, change] of rows) {
+      for (const bad of [...NOT_WHOLE, over]) assert.equal(containerProblem(null, web(change(bad)), ctx())?.key, key, `${key} ${bad}`);
+      assert.equal(containerProblem(null, web(change(`0${max}`)), ctx()), null, key);
+    }
+    for (const bad of [...NOT_WHOLE, "", "0", "65536"]) {
+      assert.equal(containerProblem(null, tmpfs(bad), ctx())?.key, "tmpfsSizeRange", bad);
+      if (bad) assert.equal(mirrorProblem(bad), "mirrorPortRange", bad);
+    }
+    for (const bad of [...NOT_WHOLE, "67", "16001"]) assert.equal(netProblem(bad), "mtuRange", bad);
+  });
+
+  it("sends a padded number without its zeros and reads one equal to the stored number as no change", () => {
+    for (const [key, set, max, , change] of rows) {
+      const ops = containerOps(web(), web(change(`0${max}`)), ON);
+      assert.deepEqual(ops.find((op) => op.op === set), { op: set, value: `web,${max}` }, key);
+      assert.deepEqual(containerOps(web(change(`0${max}`)), web(change(max)), ON), [], key);
+    }
+    assert.deepEqual(containerOps(tmpfs("064"), tmpfs("64"), ON), []);
+    assert.deepEqual(containerOps(tmpfs("64"), tmpfs("065"), ON), [{ op: "set_name_tmpfs_size", value: "web,t,65" }]);
+    assert.deepEqual(networkOps({ ...NET, mtu: "01500" }, { ...NET, mtu: "1500" }, ON), []);
+    assert.deepEqual(networkOps(NET, { ...NET, mtu: "01500" }, ON), [{ op: "set_network_mtu", value: "net1,1500" }]);
+    assert.deepEqual(registryOps(mirror("05000"), mirror("5000"), ON), []);
+    assert.deepEqual(registryOps(mirror("5000"), mirror("05001"), ON), [{ op: "set_registry_mirror_port", value: "r,5001" }]);
+  });
+
+  it("keeps a text leaf as typed", () => {
+    assert.deepEqual(containerOps(web({ description: "7" }), web({ description: "007" }), ON), [
+      { op: "set_name_description", value: "web,007" },
+    ]);
+  });
+
+  it("reads the app wizard's number fields the same way", () => {
+    const fields: AppField[] = [
+      { name: "memory", label: "Memory", type: "number" },
+      { name: "password", label: "Password", type: "text" },
+    ];
+    const values = (memory: string) => ({ memory, password: "007" });
+    for (const bad of NOT_WHOLE) assert.equal(appNumberProblem(fields, values(bad))?.name, "memory", bad);
+    for (const ok of ["", "512", " 0512 "]) assert.equal(appNumberProblem(fields, values(ok)), null, ok);
+    assert.deepEqual(appFieldValues(fields, values(" 0512 ")), { memory: "512", password: "007" });
   });
 });
 

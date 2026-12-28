@@ -14,6 +14,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
 import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Loader2 } from "lucide-react";
@@ -23,7 +24,7 @@ import {
   serviceMonitoringService,
 } from "@/lib/api/service-monitoring";
 import { caughtMessage } from "@/lib/api-error";
-import { firstRangeProblem } from "@/lib/validators/number-range";
+import { firstRangeProblem, parseWhole } from "@/lib/validators/number-range";
 import { withPendingValue } from "@/lib/multi-value-pending";
 import { PORT_RANGE } from "@/lib/validators/port-multi";
 import { secretMaskProblem, secretText } from "@/lib/save-ops";
@@ -85,9 +86,9 @@ export function TelegrafPrometheusClientModal({
     setError(null);
     try {
       await serviceMonitoringService.saveTelegrafPrometheusClient(original, {
-        port: port ? parseInt(port, 10) : null,
+        port: parseWhole(port),
         listen_address: listenAddress || null,
-        metric_version: metricVersion ? parseInt(metricVersion, 10) : null,
+        metric_version: parseWhole(metricVersion),
         allow_from: withPendingValue(allowFrom, pendingAllowFrom),
         authentication: {
           username: username || null,
@@ -110,18 +111,14 @@ export function TelegrafPrometheusClientModal({
         </DialogHeader>
 
         <fieldset disabled={submitting} className="space-y-4 py-1 min-w-0">
-          <div className="space-y-2">
-            <Label htmlFor="prom-port">{t("common.port")}</Label>
-            <Input
-              id="prom-port"
-              type="number"
-              min={PORT_RANGE.min}
-              max={PORT_RANGE.max}
-              placeholder={String(caps.features.telegraf.outputs.prometheus_client.default_port)}
-              value={port}
-              onChange={(e) => setPort(e.target.value)}
-            />
-          </div>
+          <NumberField
+            id="prom-port"
+            label={t("common.port")}
+            value={port}
+            onChange={setPort}
+            range={PORT_RANGE}
+            placeholder={String(caps.features.telegraf.outputs.prometheus_client.default_port)}
+          />
           <div className="space-y-2">
             <Label htmlFor="prom-listen">{t("telegraf.promClient.listenAddress")}</Label>
             <Input

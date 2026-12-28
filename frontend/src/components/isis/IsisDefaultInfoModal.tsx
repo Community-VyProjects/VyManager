@@ -11,8 +11,8 @@ import {
 } from "@/components/ui/dialog";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Select,
@@ -130,18 +130,14 @@ export function IsisDefaultInfoModal({
               <Checkbox id="isis-di-always" checked={form.always} onCheckedChange={(v) => setForm({ ...form, always: v === true })} />
               <Label htmlFor="isis-di-always">{t("fields.always")}</Label>
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="isis-di-metric">{t("fields.metricOptional")}</Label>
-              <Input
-                id="isis-di-metric"
-                type="number"
-                value={form.metric}
-                onChange={(e) => setForm({ ...form, metric: e.target.value })}
-                placeholder={tc("default")}
-                min={ISIS_ROUTE_METRIC.min}
-                max={ISIS_ROUTE_METRIC.max}
-              />
-            </div>
+            <NumberField
+              id="isis-di-metric"
+              label={t("fields.metricOptional")}
+              value={form.metric}
+              onChange={(v) => setForm({ ...form, metric: v })}
+              range={ISIS_ROUTE_METRIC}
+              placeholder={tc("default")}
+            />
             <div className="space-y-2">
               <Label htmlFor="isis-di-route-map">{t("fields.routeMapOptional")}</Label>
               <NamedListSelect

@@ -8,6 +8,8 @@ import {
   OSPF_INSTANCE_RANGE,
   ZABBIX_LOG_SIZE_RANGE,
 } from "./service-monitoring-ranges";
+import { firstRangeProblem, parseWhole } from "../validators/number-range";
+import { PORT_RANGE } from "../validators/port-multi";
 
 const FRONTEND = fileURLToPath(new URL("../../..", import.meta.url));
 const modal = (name: string) =>
@@ -43,9 +45,47 @@ describe("service monitoring ranges", () => {
       assert.ok(src.includes("firstRangeProblem("), name);
       assert.ok(src.includes('"common.fieldRange"'), name);
       for (const needle of needles) assert.ok(src.includes(needle), `${name} ${needle}`);
-      // Inputs carry the same bounds instead of hand-copied numbers.
-      assert.doesNotMatch(src, /min=\{\d|max=\{\d/, name);
+      // The fields hold text, and the save sends the number of the text the check read.
+      assert.doesNotMatch(src, /type="number"|parseInt|Number\(|\bmin=|\bmax=/, name);
+      assert.ok(src.includes("parseWhole("), name);
     }
+  });
+
+  it("refuses text that is not a whole number in range, and reads the rest as one number", () => {
+    for (const range of [PORT_RANGE, ZABBIX_LOG_SIZE_RANGE, BLACKBOX_TIMEOUT_RANGE, OSPF_INSTANCE_RANGE]) {
+      for (const field of ["64e", "1e3", "2.5", "-1", "50abc", String(range.max + 1)]) {
+        assert.deepEqual(firstRangeProblem({ field }, { field: range }), { field: "field", range }, field);
+      }
+      for (const field of ["", " ", String(range.min), String(range.max), " 010 "]) {
+        assert.equal(firstRangeProblem({ field }, { field: range }), null, field);
+      }
+    }
+    assert.equal(parseWhole(" "), null);
+    assert.equal(parseWhole(" 010 "), 10);
+  });
+
+  it("sends every numeric field of the dialogs through parseWhole", () => {
+    const cases: [string, string[]][] = [
+      ["ZabbixModal", [
+        "port: parseWhole(port)", "timeout: parseWhole(timeout)", "buffer_flush_interval: parseWhole(bufferFlushInterval)",
+        "buffer_size: parseWhole(bufferSize)", "size: parseWhole(logSize)",
+      ]],
+      ["PrometheusExporterModal", ["port: parseWhole(port)"]],
+      ["TelegrafPrometheusClientModal", ["port: parseWhole(port)", "metric_version: parseWhole(metricVersion)"]],
+      ["TelegrafInfluxDBModal", ["port: parseWhole(port)"]],
+      ["TelegrafLokiModal", ["port: parseWhole(port)"]],
+      ["BlackboxModuleModal", ["timeout: parseWhole(timeout)"]],
+      ["NetworkEventModal", ["queue_size: parseWhole(queueSize)"]],
+    ];
+    for (const [name, needles] of cases) {
+      for (const needle of needles) assert.ok(modal(name).includes(needle), `${name} ${needle}`);
+    }
+  });
+
+  it("refuses a Zabbix active server port typed without an address", () => {
+    const src = modal("ZabbixModal");
+    assert.ok(src.includes("if (activePortInput.trim() && !activeAddrInput.trim()) {"));
+    assert.ok(src.includes("const badActive = activePortProblem();"));
   });
 
   it("saves a Zabbix active server typed but not added, and labels its row controls", () => {

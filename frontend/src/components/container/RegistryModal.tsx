@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumberField } from "@/components/ui/number-field";
 import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -178,10 +179,15 @@ export function RegistryModal({ open, onOpenChange, registry, capabilities, exis
                       <Label htmlFor="mir-path">{t("registryModal.path")}</Label>
                       <Input id="mir-path" value={mirror.path ?? ""} onChange={(e) => setMirrorField({ path: e.target.value })} placeholder="/v2" className="font-mono" />
                     </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="mir-port">{t("registryModal.port")}</Label>
-                      <Input id="mir-port" type="number" min={PORT_RANGE.min} max={PORT_RANGE.max} value={mirror.port ?? ""} onChange={(e) => setMirrorField({ port: e.target.value })} placeholder={t("registryModal.portPlaceholder")} className="font-mono" />
-                    </div>
+                    <NumberField
+                      id="mir-port"
+                      label={t("registryModal.port")}
+                      value={mirror.port ?? ""}
+                      onChange={(value) => setMirrorField({ port: value })}
+                      range={PORT_RANGE}
+                      placeholder={t("registryModal.portPlaceholder")}
+                      mono
+                    />
                   </div>
                 )}
               </div>

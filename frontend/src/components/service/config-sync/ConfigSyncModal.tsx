@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -176,35 +177,31 @@ export function ConfigSyncModal({ open, onOpenChange, config, capabilities, rang
                   </div>
                 </div>
 
-                <div className="space-y-1.5">
-                  <Label htmlFor="port" className="text-xs text-muted-foreground">{tc("port")}</Label>
-                  <Input
-                    id="port"
-                    type="number"
-                    value={draft.port}
-                    onChange={(e) => update({ port: e.target.value })}
-                    placeholder={t("modal.defaultValue", {
-                      value: String(capabilities.features.secondary.port.default),
-                    })}
-                    min={ranges.port.min}
-                    max={ranges.port.max}
-                  />
-                </div>
+                <NumberField
+                  id="port"
+                  label={tc("port")}
+                  value={draft.port}
+                  onChange={(port) => update({ port })}
+                  range={ranges.port}
+                  placeholder={t("modal.defaultValue", {
+                    value: String(capabilities.features.secondary.port.default),
+                  })}
+                  className="space-y-1.5"
+                  labelClassName="text-xs text-muted-foreground"
+                />
 
-                <div className="space-y-1.5">
-                  <Label htmlFor="timeout" className="text-xs text-muted-foreground">{t("modal.timeout")}</Label>
-                  <Input
-                    id="timeout"
-                    type="number"
-                    value={draft.timeout}
-                    onChange={(e) => update({ timeout: e.target.value })}
-                    placeholder={t("modal.defaultValue", {
-                      value: String(capabilities.features.secondary.timeout.default),
-                    })}
-                    min={ranges.timeout.min}
-                    max={ranges.timeout.max}
-                  />
-                </div>
+                <NumberField
+                  id="timeout"
+                  label={t("modal.timeout")}
+                  value={draft.timeout}
+                  onChange={(timeout) => update({ timeout })}
+                  range={ranges.timeout}
+                  placeholder={t("modal.defaultValue", {
+                    value: String(capabilities.features.secondary.timeout.default),
+                  })}
+                  className="space-y-1.5"
+                  labelClassName="text-xs text-muted-foreground"
+                />
               </div>
             </div>
           </TabsContent>

@@ -270,11 +270,7 @@ const SHAPES: Record<string, Shape> = {
       "const s = (value: string | null | undefined): string => value ?? \"\";",
     ],
     others: ["return value == null ? tc(\"notSet\") : String(value);", "return row === undefined ? null : row.name;"],
-    exempt: {
-      "components/ospf/OspfAdvancedLists.tsx": "the OSPF forms read their numbers another way once #2210 is done",
-      "components/ospf/OspfAreaModal.tsx": "the OSPF forms read their numbers another way once #2210 is done",
-      "components/ospf/OspfInterfaceModal.tsx": "the OSPF forms read their numbers another way once #2210 is done",
-    },
+    exempt: {},
   },
   "a value read as text in place": {
     // The save-ops and clients only: a screen may print a stored number its own way.

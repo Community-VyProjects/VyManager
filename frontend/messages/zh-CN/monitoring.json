@@ -11,6 +11,7 @@
     "noInstanceHelp": "连接到 VyOS 实例以开始监控。",
     "selectCommand": "选择命令…",
     "lines": "行数：",
+    "linesRange": "行数必须是 {min} 到 {max} 之间的整数。",
     "start": "开始",
     "stop": "停止",
     "interface": "接口",

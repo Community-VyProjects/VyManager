@@ -104,7 +104,7 @@ describe("settings", () => {
   it("checks the served ranges with strict digits", () => {
     assert.equal(ripngSettingsProblem(draft(), CAPS), null);
     assert.equal(ripngSettingsProblem(draft({ default_metric: "" }), CAPS), null);
-    for (const bad of ["0", "17", "1e1", "3.0", "-1", "3abc", "0x3", "٣", "３"]) {
+    for (const bad of ["0", "17", "64e", "1e3", "2.5", "1e1", "3.0", "-1", "3abc", "0x3", "٣", "３"]) {
       assert.deepEqual(ripngSettingsProblem(draft({ default_metric: bad }), CAPS), { key: "metricRange", min: 1, max: 16 }, bad);
     }
     assert.deepEqual(
@@ -116,6 +116,25 @@ describe("settings", () => {
       "timerRange",
     );
     assert.deepEqual(ripngProblemArgs({ key: "metricRange", min: 1, max: 16 }), { min: "1", max: "16" });
+  });
+
+  it("refuses bad text in every timer", () => {
+    const blank = { update: "", timeout: "", garbage_collection: "" };
+    for (const field of ["update", "timeout", "garbage_collection"] as const) {
+      for (const bad of ["64e", "1e3", "2.5", "-1", "50abc"]) {
+        assert.equal(ripngSettingsProblem(draft({ timers: { ...blank, [field]: bad } }), CAPS)?.key, "timerRange", `${field} ${bad}`);
+      }
+    }
+  });
+
+  it("a padded number equal to the stored one is no change; a new one loses its padding", () => {
+    const timers = { update: "030", timeout: "0180", garbage_collection: "00000000120" };
+    assert.equal(ripngSettingsProblem(draft({ default_metric: "03", timers }), CAPS), null);
+    assert.deepEqual(ripngSettingsOps(FILLED, draft({ default_metric: "03", timers })), []);
+    assert.deepEqual(ripngSettingsOps(FILLED, draft({ default_metric: "05" })), [{ op: "set_default_metric", value: "5" }]);
+    const stored = { protocol: "static", metric: 2 };
+    assert.deepEqual(ripngRedistributeOps(stored, { protocol: "static", metric: "02" }), []);
+    assert.deepEqual(ripngRedistributeOps(stored, { protocol: "static", metric: "04" }), [{ op: "set_redistribute_metric", value: "static,4" }]);
   });
 
   it("leaves the bounds to the builder when capabilities are missing", () => {
@@ -221,7 +240,9 @@ describe("redistribute", () => {
   it("checks protocol and metric range", () => {
     assert.deepEqual(ripngRedistributeProblem({ protocol: "" }, CAPS), { key: "selectProtocol" });
     assert.deepEqual(ripngRedistributeProblem({ protocol: "bgp", metric: "17" }, CAPS), { key: "metricRange", min: 1, max: 16 });
-    assert.deepEqual(ripngRedistributeProblem({ protocol: "bgp", metric: "1.5" }, CAPS)?.key, "metricRange");
+    for (const metric of ["64e", "1e3", "2.5", "-1", "50abc", "0"]) {
+      assert.equal(ripngRedistributeProblem({ protocol: "bgp", metric }, CAPS)?.key, "metricRange", metric);
+    }
     assert.equal(ripngRedistributeProblem({ protocol: "bgp", metric: "16" }, CAPS), null);
   });
 });
@@ -451,9 +472,9 @@ describe("screens", () => {
     assert.match(page, /openDelete\("ripng", ""\)/);
   });
 
-  it("has no parseInt in the save path", () => {
+  it("has no parseInt in the save path and no number input", () => {
     for (const file of ["RipngContent.tsx", "RipngRedistributeModal.tsx"]) {
-      assert.doesNotMatch(read(file), /parseInt/, file);
+      assert.doesNotMatch(read(file), /parseInt|type="number"/, file);
     }
   });
 });

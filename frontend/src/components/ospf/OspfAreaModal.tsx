@@ -22,22 +22,25 @@ import {
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NamedListSelect } from "@/components/ui/named-list-select";
+import { NumberField } from "@/components/ui/number-field";
 import { Loader2, Plus, Trash2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import type { OspfArea, OspfCapabilities, OspfInterface } from "@/lib/api/ospf";
+import type { OspfArea, OspfCapabilities, OspfInterface, OspfRangeKey } from "@/lib/api/ospf";
 import {
-  OSPF_RETRANSMIT_WINDOW,
   ospfAreaModeProblem,
   ospfAreaProblem,
   ospfAuthDraft,
   ospfAuthFromDraft,
   ospfAuthProblem,
   ospfNetworksWithDraft,
+  ospfRange,
   type OspfAuthDraft,
 } from "@/lib/api/ospf-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { text, textOrNull } from "@/lib/save-ops";
 import { OspfAuthFields } from "./OspfAuthFields";
 import { useOspfAuthProblemText } from "./useOspfAuthProblemText";
+import { useOspfProblemText } from "./useOspfProblemText";
 import { useTranslations } from "next-intl";
 
 interface OspfAreaModalProps {
@@ -73,9 +76,6 @@ interface LinkRow {
   auth: OspfAuthDraft;
 }
 
-const toText = (value: number | string | null | undefined) => (value == null ? "" : String(value));
-const toInt = (value: string) => (value.trim() ? parseInt(value.trim(), 10) : null);
-
 function emptyLink(): LinkRow {
   return {
     address: "", loadedAddress: null, deadInterval: "", helloInterval: "", retransmitInterval: "",
@@ -98,6 +98,7 @@ export function OspfAreaModal({
   const t = useTranslations("ospf");
   const tc = useTranslations("common");
   const authProblemText = useOspfAuthProblemText();
+  const problemText = useOspfProblemText();
   const isEditMode = !!existingArea;
   const areaCaps = capabilities?.features?.areas;
   const linkCaps = capabilities?.features?.virtual_links;
@@ -106,7 +107,7 @@ export function OspfAreaModal({
   const [areaId, setAreaId] = useState(existingArea?.area_id ?? "");
   const [areaType, setAreaType] = useState(existingArea?.area_type ?? "");
   const [noSummary, setNoSummary] = useState(existingArea?.area_type_no_summary ?? false);
-  const [defaultCost, setDefaultCost] = useState(toText(existingArea?.area_type_default_cost));
+  const [defaultCost, setDefaultCost] = useState(text(existingArea?.area_type_default_cost));
   const [translate, setTranslate] = useState(existingArea?.area_type_translate ?? "");
   const [networks, setNetworks] = useState<string[]>([...(existingArea?.networks ?? [])]);
   const [newNetwork, setNewNetwork] = useState("");
@@ -116,18 +117,18 @@ export function OspfAreaModal({
   const [importList, setImportList] = useState(existingArea?.import_list ?? "");
   const [ranges, setRanges] = useState<RangeRow[]>(() =>
     (existingArea?.ranges ?? []).map((r) => ({
-      prefix: r.prefix, cost: toText(r.cost), notAdvertise: r.not_advertise, substitute: r.substitute ?? "",
+      prefix: r.prefix, cost: text(r.cost), notAdvertise: r.not_advertise, substitute: r.substitute ?? "",
     })),
   );
   const [links, setLinks] = useState<LinkRow[]>(() =>
     (existingArea?.virtual_links ?? []).map((v) => ({
       address: v.address,
       loadedAddress: v.address,
-      deadInterval: toText(v.dead_interval),
-      helloInterval: toText(v.hello_interval),
-      retransmitInterval: toText(v.retransmit_interval),
-      retransmitWindow: toText(v.retransmit_window),
-      transmitDelay: toText(v.transmit_delay),
+      deadInterval: text(v.dead_interval),
+      helloInterval: text(v.hello_interval),
+      retransmitInterval: text(v.retransmit_interval),
+      retransmitWindow: text(v.retransmit_window),
+      transmitDelay: text(v.transmit_delay),
       auth: ospfAuthDraft(v.authentication),
     })),
   );
@@ -167,12 +168,12 @@ export function OspfAreaModal({
     area_id: areaId.trim(),
     area_type: areaType || null,
     area_type_no_summary: noSummary,
-    area_type_default_cost: toInt(defaultCost),
+    area_type_default_cost: textOrNull(defaultCost),
     area_type_translate: areaType === "nssa" ? translate || null : null,
     networks: areaNetworks,
     ranges: ranges.filter((r) => !rangeBlank(r)).map((r) => ({
       prefix: r.prefix.trim(),
-      cost: toInt(r.cost),
+      cost: textOrNull(r.cost),
       not_advertise: r.notAdvertise,
       substitute: r.substitute.trim() || null,
     })),
@@ -182,24 +183,16 @@ export function OspfAreaModal({
     import_list: importList || null,
     virtual_links: links.filter((l) => !linkBlank(l)).map((l) => ({
       address: l.address.trim(),
-      dead_interval: toInt(l.deadInterval),
-      hello_interval: toInt(l.helloInterval),
-      retransmit_interval: toInt(l.retransmitInterval),
-      retransmit_window: showLinkRetransmitWindow ? toInt(l.retransmitWindow) : null,
-      transmit_delay: toInt(l.transmitDelay),
+      dead_interval: textOrNull(l.deadInterval),
+      hello_interval: textOrNull(l.helloInterval),
+      retransmit_interval: textOrNull(l.retransmitInterval),
+      retransmit_window: showLinkRetransmitWindow ? textOrNull(l.retransmitWindow) : null,
+      transmit_delay: textOrNull(l.transmitDelay),
       authentication: ospfAuthFromDraft(l.auth),
     })),
   });
 
   const handleSubmit = async () => {
-    if (!areaId.trim()) {
-      setError(t("areaModal.areaIdRequired"));
-      return;
-    }
-    if (!isEditMode && existingAreaIds.includes(areaId.trim())) {
-      setError(t("areaModal.areaIdExists"));
-      return;
-    }
     // A network typed but not added with "+" is saved too, or blocks the save.
     const pending = ospfNetworksWithDraft(networks, newNetwork);
     if (pending.problem) {
@@ -207,13 +200,12 @@ export function OspfAreaModal({
       return;
     }
     const area = buildArea(pending.networks);
-    const areaProblem = ospfAreaProblem(area);
+    const areaProblem = ospfAreaProblem(area, capabilities, {
+      retransmitWindow: showLinkRetransmitWindow,
+      existingIds: isEditMode ? [] : existingAreaIds,
+    });
     if (areaProblem) {
-      setError(
-        areaProblem === "retransmitWindowRange"
-          ? t("interfaceModal.retransmitWindowRange", OSPF_RETRANSMIT_WINDOW)
-          : t(`areaModal.${areaProblem}`),
-      );
+      setError(problemText(areaProblem));
       return;
     }
     for (const link of links.filter((l) => !linkBlank(l))) {
@@ -221,7 +213,7 @@ export function OspfAreaModal({
       const stored = link.loadedAddress === link.address.trim()
         ? existingArea?.virtual_links.find((v) => v.address === link.loadedAddress)
         : undefined;
-      const authProblem = ospfAuthProblem(stored?.authentication, link.auth);
+      const authProblem = ospfAuthProblem(stored?.authentication, link.auth, capabilities);
       if (authProblem) {
         setError(tc("rowError", { name: link.address.trim(), error: authProblemText(authProblem) }));
         return;
@@ -312,17 +304,14 @@ export function OspfAreaModal({
                     {areaType === "stub" ? t("areaModal.noSummaryStub") : t("areaModal.noSummaryNssa")}
                   </Label>
                 </div>
-                <div className="space-y-2">
-                  <Label htmlFor="ospf-area-default-cost">{t("areaModal.defaultCost")}</Label>
-                  <Input
-                    id="ospf-area-default-cost"
-                    type="number"
-                    value={defaultCost}
-                    onChange={(e) => setDefaultCost(e.target.value)}
-                    placeholder={t("areaModal.defaultCostPlaceholder")}
-                    min={0}
-                  />
-                </div>
+                <NumberField
+                  id="ospf-area-default-cost"
+                  label={t("areaModal.defaultCost")}
+                  value={defaultCost}
+                  onChange={setDefaultCost}
+                  range={ospfRange(capabilities, "area_cost")}
+                  placeholder={t("areaModal.defaultCostPlaceholder")}
+                />
                 {areaType === "nssa" && (
                   <div className="space-y-2">
                     <Label htmlFor="ospf-area-translate">{t("areaModal.translate")}</Label>
@@ -390,7 +379,7 @@ export function OspfAreaModal({
                   />
                   <Input
                     aria-label={t("fields.cost")}
-                    type="number"
+                    inputMode="numeric"
                     value={range.cost}
                     onChange={(e) => setRange(idx, { cost: e.target.value })}
                     placeholder={t("fields.cost")}
@@ -478,23 +467,23 @@ export function OspfAreaModal({
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     {([
-                      ["deadInterval", t("interfaceModal.deadInterval")],
-                      ["helloInterval", t("interfaceModal.helloInterval")],
-                      ["retransmitInterval", t("interfaceModal.retransmitInterval")],
-                      ["transmitDelay", t("interfaceModal.transmitDelay")],
-                      ...(showLinkRetransmitWindow ? [["retransmitWindow", t("interfaceModal.retransmitWindow")]] : []),
-                    ] as [keyof LinkRow, string][]).map(([field, label]) => (
-                      <div key={field} className="space-y-1">
-                        <Label htmlFor={`ospf-area-vl-${idx}-${field}`} className="text-xs">{label}</Label>
-                        <Input
-                          id={`ospf-area-vl-${idx}-${field}`}
-                          type="number"
-                          min={field === "retransmitWindow" ? OSPF_RETRANSMIT_WINDOW.min : undefined}
-                          max={field === "retransmitWindow" ? OSPF_RETRANSMIT_WINDOW.max : undefined}
-                          value={link[field] as string}
-                          onChange={(e) => setLink(idx, { [field]: e.target.value })}
-                        />
-                      </div>
+                      ["deadInterval", t("interfaceModal.deadInterval"), "dead_interval"],
+                      ["helloInterval", t("interfaceModal.helloInterval"), "hello_interval"],
+                      ["retransmitInterval", t("interfaceModal.retransmitInterval"), "retransmit_interval"],
+                      ["transmitDelay", t("interfaceModal.transmitDelay"), "transmit_delay"],
+                      ...(showLinkRetransmitWindow
+                        ? [["retransmitWindow", t("interfaceModal.retransmitWindow"), "retransmit_window"]] : []),
+                    ] as [keyof LinkRow, string, OspfRangeKey][]).map(([field, label, rangeKey]) => (
+                      <NumberField
+                        key={field}
+                        id={`ospf-area-vl-${idx}-${field}`}
+                        label={label}
+                        value={link[field] as string}
+                        onChange={(value) => setLink(idx, { [field]: value })}
+                        range={ospfRange(capabilities, rangeKey)}
+                        className="space-y-1"
+                        labelClassName="text-xs"
+                      />
                     ))}
                   </div>
                   <OspfAuthFields

@@ -1,4 +1,67 @@
-import type { BatchOperation, WANRule } from "./load-balancing";
+import type { BatchOperation, WANInterfaceHealth, WANRule } from "./load-balancing";
+import { wholeLeaf } from "../save-ops";
+import { firstFreeNumber, inRange, wholeOrNull, wholeText, type NumberRange } from "../validators/number-range";
+
+/** Lab `numeric` bounds of the WAN leaves, the same on 1.4 and 1.5. */
+export const WAN_RANGES = {
+  failure_count: { min: 1, max: 10 },
+  success_count: { min: 1, max: 10 },
+  test_id: { min: 0, max: 4294967295 },
+  rule_id: { min: 1, max: 9999 },
+  weight: { min: 1, max: 255 },
+  burst: { min: 0, max: 4294967295 },
+  rate: { min: 0, max: 4294967295 },
+} as const satisfies Record<string, NumberRange>;
+
+export interface WanRangeProblem<F extends keyof typeof WAN_RANGES> {
+  field: F;
+  range: NumberRange;
+  /** The outbound interface a weight belongs to. */
+  interface?: string;
+}
+
+/** The first value outside its lab range, read as the emit sends it. A blank value is unset and passes. */
+function firstWanProblem<F extends keyof typeof WAN_RANGES>(
+  checks: [field: F, value: string | null | undefined, iface?: string][],
+): WanRangeProblem<F> | null {
+  const bad = checks.find(([field, value]) => !inRange(wholeText(value), WAN_RANGES[field]));
+  return bad ? { field: bad[0], range: WAN_RANGES[bad[0]], interface: bad[2] } : null;
+}
+
+/** `original` is null for a new rule: only then is the typed number checked, an edit keeps the stored one. */
+export function wanRuleRangeProblem(
+  original: WANRule | null, rule: WANRule,
+): WanRangeProblem<"rule_id" | "weight" | "burst" | "rate"> | null {
+  return firstWanProblem([
+    ["rule_id", original ? null : rule.rule_id],
+    ...rule.interfaces.map((item): ["weight", string | null, string] => ["weight", item.weight, item.interface]),
+    ["burst", rule.limit?.burst],
+    ["rate", rule.limit?.rate],
+  ]);
+}
+
+export function wanInterfaceRangeProblem(iface: WANInterfaceHealth): WanRangeProblem<"failure_count" | "success_count"> | null {
+  return firstWanProblem([
+    ["failure_count", iface.failure_count],
+    ["success_count", iface.success_count],
+  ]);
+}
+
+/** The number of a new health test: one past the highest, else the first free one. */
+export function nextWanTestId(testIds: string[]): number | null {
+  const used = testIds.map((id) => Number(wholeText(id)));
+  const next = Math.max(0, ...used) + 1;
+  return firstFreeNumber(used, next, WAN_RANGES.test_id) ?? firstFreeNumber(used, 1, WAN_RANGES.test_id);
+}
+
+/** The two health counters of a WAN interface; `original` is null for a new one. */
+export function appendWanCountOps(ops: BatchOperation[], original: WANInterfaceHealth | null, updated: WANInterfaceHealth): void {
+  for (const field of ["failure_count", "success_count"] as const) {
+    wholeLeaf(
+      ops, `set_wan_interface_health_${field}`, `delete_wan_interface_health_${field}`, original?.[field], updated[field],
+    );
+  }
+}
 
 export interface WANGlobalsSettings {
   disable_source_nat: boolean;
@@ -9,6 +72,21 @@ export interface WANGlobalsSettings {
 }
 
 type WANGroup = NonNullable<NonNullable<WANRule["source"]>["group"]>;
+
+/** The limit with its two numbers as they are compared and sent. */
+function wholeLimit(limit: WANRule["limit"]): WANRule["limit"] {
+  if (!limit) return null;
+  const whole = { ...limit, burst: wholeOrNull(limit.burst), rate: wholeOrNull(limit.rate) };
+  return Object.values(whole).some(Boolean) ? whole : null;
+}
+
+function appendInterfaceOps(ops: BatchOperation[], interfaces: WANRule["interfaces"]): void {
+  for (const iface of interfaces) {
+    const weight = wholeOrNull(iface.weight);
+    ops.push({ op: "set_wan_rule_interface", value: iface.interface });
+    if (weight) ops.push({ op: "set_wan_rule_interface_weight", value: `${iface.interface}|${weight}` });
+  }
+}
 
 function appendLimitOps(ops: BatchOperation[], limit: WANRule["limit"]): void {
   if (!limit) return;
@@ -54,11 +132,7 @@ export function buildWanRuleCreateOps(rule: WANRule): BatchOperation[] {
   if (rule.exclude)
     ops.push({ op: "set_wan_rule_exclude" });
 
-  for (const iface of rule.interfaces) {
-    ops.push({ op: "set_wan_rule_interface", value: iface.interface });
-    if (iface.weight)
-      ops.push({ op: "set_wan_rule_interface_weight", value: `${iface.interface}|${iface.weight}` });
-  }
+  appendInterfaceOps(ops, rule.interfaces);
 
   if (rule.source?.address)
     ops.push({ op: "set_wan_rule_source_address", value: rule.source.address });
@@ -69,7 +143,7 @@ export function buildWanRuleCreateOps(rule: WANRule): BatchOperation[] {
   if (rule.destination?.port)
     ops.push({ op: "set_wan_rule_destination_port", value: rule.destination.port });
 
-  appendLimitOps(ops, rule.limit);
+  appendLimitOps(ops, wholeLimit(rule.limit));
   appendGroupOps(ops, "source", rule.source?.group);
   appendGroupOps(ops, "destination", rule.destination?.group);
 
@@ -112,11 +186,7 @@ export function buildWanRuleUpdateOps(original: WANRule, updated: WANRule): Batc
 
   for (const iface of original.interfaces)
     ops.push({ op: "delete_wan_rule_interface", value: iface.interface });
-  for (const iface of updated.interfaces) {
-    ops.push({ op: "set_wan_rule_interface", value: iface.interface });
-    if (iface.weight)
-      ops.push({ op: "set_wan_rule_interface_weight", value: `${iface.interface}|${iface.weight}` });
-  }
+  appendInterfaceOps(ops, updated.interfaces);
 
   if (updated.source?.address !== original.source?.address) {
     if (updated.source?.address)
@@ -127,9 +197,10 @@ export function buildWanRuleUpdateOps(original: WANRule, updated: WANRule): Batc
       ops.push({ op: "set_wan_rule_destination_address", value: updated.destination.address });
   }
 
-  if (JSON.stringify(updated.limit ?? null) !== JSON.stringify(original.limit ?? null)) {
+  const limit = wholeLimit(updated.limit);
+  if (JSON.stringify(limit) !== JSON.stringify(wholeLimit(original.limit))) {
     ops.push({ op: "delete_wan_rule_limit" });
-    appendLimitOps(ops, updated.limit);
+    appendLimitOps(ops, limit);
   }
 
   if (groupJson(updated.source?.group) !== groupJson(original.source?.group)) {

@@ -84,9 +84,7 @@ export function OspfAuthFields({ idPrefix, draft, onChange, modes }: OspfAuthFie
             <div key={idx} className="flex items-center gap-2">
               <Input
                 aria-label={t("interfaceModal.keyId")}
-                type="number"
-                min={1}
-                max={255}
+                inputMode="numeric"
                 value={row.id}
                 onChange={(e) => setRow(idx, "id", e.target.value)}
                 placeholder={t("interfaceModal.keyId")}

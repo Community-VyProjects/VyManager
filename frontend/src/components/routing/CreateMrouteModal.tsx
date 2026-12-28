@@ -12,6 +12,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Loader2, Plus, Trash2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
@@ -140,21 +141,16 @@ export function CreateMrouteModal({
     );
 
   const distanceInput = (list: TargetList, index: number, row: MrouteTargetFields) => (
-    <div className="flex items-center gap-1">
-      <Label htmlFor={`${list}-distance-${index}`} className="text-xs text-muted-foreground">
-        {t("shared.distance")}
-      </Label>
-      <Input
-        id={`${list}-distance-${index}`}
-        type="number"
-        min={DISTANCE_RANGE.min}
-        max={DISTANCE_RANGE.max}
-        placeholder={tc("rangePlaceholder", { min: DISTANCE_RANGE.min, max: DISTANCE_RANGE.max })}
-        value={row.distance}
-        onChange={(e) => updateTarget(list, index, { distance: e.target.value })}
-        className="w-20"
-      />
-    </div>
+    <NumberField
+      id={`${list}-distance-${index}`}
+      label={t("shared.distance")}
+      value={row.distance}
+      onChange={(v) => updateTarget(list, index, { distance: v })}
+      range={DISTANCE_RANGE}
+      className="flex items-center gap-1"
+      labelClassName="text-xs text-muted-foreground"
+      inputClassName="w-20"
+    />
   );
 
   return (

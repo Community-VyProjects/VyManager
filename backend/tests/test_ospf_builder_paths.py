@@ -574,7 +574,29 @@ def test_md5_key_ops_check_the_key_id_and_keep_the_stored_spelling(op, lead):
     assert builder.is_empty()
 
 
+def _area_ops():
+    """(op, leading arguments, trailing arguments) of every set op that names an area."""
+    for name, method in inspect.getmembers(OspfBatchBuilder, inspect.isfunction):
+        parameters = list(inspect.signature(method).parameters)[1:]
+        if name.startswith("set_") and "area_id" in parameters:
+            row = next(args for op, args, *_ in BOTH_CASES + V15_ONLY_CASES if op == name)
+            yield name, (), row[1:]
+    yield "set_interface_area", ("eth0",), ()
+
+
+@pytest.mark.parametrize("op, lead, rest", list(_area_ops()), ids=lambda value: value if isinstance(value, str) else "")
+def test_area_id_is_a_number_in_range_or_an_ipv4_address(op, lead, rest):
+    for area in ("0", "01", "4294967295", "0.0.0.1"):
+        assert area in _run("1.5", op, (*lead, area, *rest))[0][1]
+    for bad in ("", "64e", "1e3", "-1", "4294967296", "1.2.3"):
+        builder = OspfBatchBuilder(version="1.5")
+        with pytest.raises(ValueError, match="^area_id must be 0-4294967295 or an IPv4 address$"):
+            getattr(builder, op)(*lead, bad, *rest)
+        assert builder.is_empty()
+
+
 def test_capabilities_serve_every_range_on_both_versions():
-    assert {key for key, *_ in RANGED_OPS} == set(RANGES)
+    assert {key for key, *_ in RANGED_OPS} | {"area_id"} == set(RANGES)
+    assert RANGES["area_id"] == {"min": 0, "max": 4294967295}
     for version in ("1.4", "1.5"):
         assert OspfBatchBuilder(version=version).get_capabilities()["ranges"] is RANGES

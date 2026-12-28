@@ -15,7 +15,7 @@ from typing import Any, Dict, List, cast
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.ospf.ospf import OspfMapper
 from vyos_builders.base import BatchBuilder
-from vyos_builders.value_checks import bfd_profile_name, choice, padded_number, route_map_name
+from vyos_builders.value_checks import bfd_profile_name, choice, ospf_area_id, padded_number, route_map_name
 
 # area export-list / import-list and the access-list tag name an IPv4
 # access-list by number: the lab takes 0-4294967295.
@@ -24,6 +24,7 @@ ACCESS_LIST_NUMBER = {"min": 0, "max": 4294967295}
 
 # Lab syntax bounds (protocols ospf, identical on 1.4 and 1.5; retransmit-window is a 1.5 leaf).
 RANGES: Dict[str, Dict[str, int]] = {
+    "area_id": {"min": 0, "max": 4294967295},
     "reference_bandwidth": {"min": 1, "max": 4294967},
     "metric": {"min": 0, "max": 16777214},
     "maximum_paths": {"min": 1, "max": 64},
@@ -57,6 +58,10 @@ RANGES: Dict[str, Dict[str, int]] = {
 
 def _ranged_number(key: str, value: str) -> str:
     return padded_number(key, str(value).strip(), RANGES[key])
+
+
+def _area_id(value: str) -> str:
+    return ospf_area_id(value, RANGES["area_id"])
 
 
 def _route_map(value: str) -> str:
@@ -126,78 +131,80 @@ class OspfBatchBuilder(BatchBuilder):
     # ========================================================================
 
     def set_area(self, area_id: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_area(area_id))
+        return self.add_set(self.m.get_area(_area_id(area_id)))
 
     def delete_area(self, area_id: str) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_area_delete(area_id))
 
     def set_area_type_stub(self, area_id: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_area_type_stub(area_id))
+        return self.add_set(self.m.get_area_type_stub(_area_id(area_id)))
 
     def set_area_type_stub_no_summary(self, area_id: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_area_type_stub_no_summary(area_id))
+        return self.add_set(self.m.get_area_type_stub_no_summary(_area_id(area_id)))
 
     def delete_area_type_stub_no_summary(self, area_id: str) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_area_type_stub_no_summary(area_id))
 
     def set_area_type_stub_default_cost(self, area_id: str, value: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_area_type_stub_default_cost(area_id, _ranged_number("area_cost", value)))
+        return self.add_set(self.m.get_area_type_stub_default_cost(
+            _area_id(area_id), _ranged_number("area_cost", value)))
 
     def delete_area_type_stub_default_cost(self, area_id: str) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_area_type_stub_default_cost_delete(area_id))
 
     def set_area_type_nssa(self, area_id: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_area_type_nssa(area_id))
+        return self.add_set(self.m.get_area_type_nssa(_area_id(area_id)))
 
     def set_area_type_nssa_no_summary(self, area_id: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_area_type_nssa_no_summary(area_id))
+        return self.add_set(self.m.get_area_type_nssa_no_summary(_area_id(area_id)))
 
     def delete_area_type_nssa_no_summary(self, area_id: str) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_area_type_nssa_no_summary(area_id))
 
     def set_area_type_nssa_default_cost(self, area_id: str, value: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_area_type_nssa_default_cost(area_id, _ranged_number("area_cost", value)))
+        return self.add_set(self.m.get_area_type_nssa_default_cost(
+            _area_id(area_id), _ranged_number("area_cost", value)))
 
     def delete_area_type_nssa_default_cost(self, area_id: str) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_area_type_nssa_default_cost_delete(area_id))
 
     def set_area_type_nssa_translate(self, area_id: str, value: str) -> "OspfBatchBuilder":
         return self.add_set(self.m.get_area_type_nssa_translate(
-            area_id, choice("translate", str(value).strip(), tuple(self.m.nssa_translate_values()))
+            _area_id(area_id), choice("translate", str(value).strip(), tuple(self.m.nssa_translate_values()))
         ))
 
     def delete_area_type_nssa_translate(self, area_id: str) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_area_type_nssa_translate_delete(area_id))
 
     def set_area_type_normal(self, area_id: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_area_type_normal(area_id))
+        return self.add_set(self.m.get_area_type_normal(_area_id(area_id)))
 
     def delete_area_type(self, area_id: str) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_area_type_delete(area_id))
 
     def set_area_network(self, area_id: str, network: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_area_network(area_id, network))
+        return self.add_set(self.m.get_area_network(_area_id(area_id), network))
 
     def delete_area_network(self, area_id: str, network: str) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_area_network_delete(area_id, network))
 
     def set_area_range(self, area_id: str, prefix: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_area_range(area_id, prefix))
+        return self.add_set(self.m.get_area_range(_area_id(area_id), prefix))
 
     def set_area_range_cost(self, area_id: str, prefix: str, value: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_area_range_cost(area_id, prefix, _ranged_number("area_cost", value)))
+        return self.add_set(self.m.get_area_range_cost(_area_id(area_id), prefix, _ranged_number("area_cost", value)))
 
     def delete_area_range_cost(self, area_id: str, prefix: str) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_area_range_cost_delete(area_id, prefix))
 
     def set_area_range_not_advertise(self, area_id: str, prefix: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_area_range_not_advertise(area_id, prefix))
+        return self.add_set(self.m.get_area_range_not_advertise(_area_id(area_id), prefix))
 
     def delete_area_range_not_advertise(self, area_id: str, prefix: str) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_area_range_not_advertise(area_id, prefix))
 
     def set_area_range_substitute(self, area_id: str, prefix: str, value: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_area_range_substitute(area_id, prefix, value))
+        return self.add_set(self.m.get_area_range_substitute(_area_id(area_id), prefix, value))
 
     def delete_area_range_substitute(self, area_id: str, prefix: str) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_area_range_substitute_delete(area_id, prefix))
@@ -207,7 +214,7 @@ class OspfBatchBuilder(BatchBuilder):
 
     def set_area_authentication(self, area_id: str, value: str) -> "OspfBatchBuilder":
         return self.add_set(self.m.get_area_authentication(
-            area_id, choice("authentication", str(value).strip(), tuple(self.m.area_authentication_values()))
+            _area_id(area_id), choice("authentication", str(value).strip(), tuple(self.m.area_authentication_values()))
         ))
 
     def delete_area_authentication(self, area_id: str) -> "OspfBatchBuilder":
@@ -215,62 +222,62 @@ class OspfBatchBuilder(BatchBuilder):
 
     def set_area_shortcut(self, area_id: str, value: str) -> "OspfBatchBuilder":
         return self.add_set(self.m.get_area_shortcut(
-            area_id, choice("shortcut", str(value).strip(), tuple(self.m.area_shortcut_values()))
+            _area_id(area_id), choice("shortcut", str(value).strip(), tuple(self.m.area_shortcut_values()))
         ))
 
     def delete_area_shortcut(self, area_id: str) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_area_shortcut_delete(area_id))
 
     def set_area_export_list(self, area_id: str, value: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_area_export_list(area_id, _access_list(value)))
+        return self.add_set(self.m.get_area_export_list(_area_id(area_id), _access_list(value)))
 
     def delete_area_export_list(self, area_id: str) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_area_export_list_delete(area_id))
 
     def set_area_import_list(self, area_id: str, value: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_area_import_list(area_id, _access_list(value)))
+        return self.add_set(self.m.get_area_import_list(_area_id(area_id), _access_list(value)))
 
     def delete_area_import_list(self, area_id: str) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_area_import_list_delete(area_id))
 
     # Area virtual-link
     def set_area_virtual_link(self, area_id: str, address: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_area_virtual_link(area_id, address))
+        return self.add_set(self.m.get_area_virtual_link(_area_id(area_id), address))
 
     def delete_area_virtual_link(self, area_id: str, address: str) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_area_virtual_link_delete(area_id, address))
 
     def set_area_virtual_link_dead_interval(self, area_id: str, address: str, value: str) -> "OspfBatchBuilder":
         return self.add_set(self.m.get_area_virtual_link_dead_interval(
-            area_id, address, _ranged_number("dead_interval", value)))
+            _area_id(area_id), address, _ranged_number("dead_interval", value)))
 
     def delete_area_virtual_link_dead_interval(self, area_id: str, address: str) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_area_virtual_link_dead_interval_delete(area_id, address))
 
     def set_area_virtual_link_hello_interval(self, area_id: str, address: str, value: str) -> "OspfBatchBuilder":
         return self.add_set(self.m.get_area_virtual_link_hello_interval(
-            area_id, address, _ranged_number("hello_interval", value)))
+            _area_id(area_id), address, _ranged_number("hello_interval", value)))
 
     def delete_area_virtual_link_hello_interval(self, area_id: str, address: str) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_area_virtual_link_hello_interval_delete(area_id, address))
 
     def set_area_virtual_link_retransmit_interval(self, area_id: str, address: str, value: str) -> "OspfBatchBuilder":
         return self.add_set(self.m.get_area_virtual_link_retransmit_interval(
-            area_id, address, _ranged_number("retransmit_interval", value)))
+            _area_id(area_id), address, _ranged_number("retransmit_interval", value)))
 
     def delete_area_virtual_link_retransmit_interval(self, area_id: str, address: str) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_area_virtual_link_retransmit_interval_delete(area_id, address))
 
     def set_area_virtual_link_transmit_delay(self, area_id: str, address: str, value: str) -> "OspfBatchBuilder":
         return self.add_set(self.m.get_area_virtual_link_transmit_delay(
-            area_id, address, _ranged_number("transmit_delay", value)))
+            _area_id(area_id), address, _ranged_number("transmit_delay", value)))
 
     def delete_area_virtual_link_transmit_delay(self, area_id: str, address: str) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_area_virtual_link_transmit_delay_delete(area_id, address))
 
     def set_area_virtual_link_retransmit_window(self, area_id: str, address: str, value: str) -> "OspfBatchBuilder":
         return self.add_set(self._versioned_path(
-            "virtual-link retransmit-window", "get_area_virtual_link_retransmit_window", area_id, address,
+            "virtual-link retransmit-window", "get_area_virtual_link_retransmit_window", _area_id(area_id), address,
             _ranged_number("retransmit_window", value)))
 
     def delete_area_virtual_link_retransmit_window(self, area_id: str, address: str) -> "OspfBatchBuilder":
@@ -285,7 +292,7 @@ class OspfBatchBuilder(BatchBuilder):
         self, area_id: str, address: str, key_id: str, value: str
     ) -> "OspfBatchBuilder":
         return self.add_set(self.m.get_area_virtual_link_authentication_md5_key_id_md5_key(
-            area_id, address, _ranged_number("md5_key_id", key_id), value))
+            _area_id(area_id), address, _ranged_number("md5_key_id", key_id), value))
 
     def delete_area_virtual_link_authentication_md5_key_id(
         self, area_id: str, address: str, key_id: str
@@ -298,14 +305,16 @@ class OspfBatchBuilder(BatchBuilder):
     def set_area_virtual_link_authentication_plaintext_password(
         self, area_id: str, address: str, value: str
     ) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_area_virtual_link_authentication_plaintext_password(area_id, address, value))
+        return self.add_set(self.m.get_area_virtual_link_authentication_plaintext_password(
+            _area_id(area_id), address, value))
 
     def delete_area_virtual_link_authentication_plaintext_password(self, area_id: str, address: str) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_area_virtual_link_authentication_plaintext_password_delete(area_id, address))
 
     def set_area_virtual_link_authentication_null(self, area_id: str, address: str) -> "OspfBatchBuilder":
         return self.add_set(self._versioned_path(
-            "virtual-link authentication null", "get_area_virtual_link_authentication_null", area_id, address))
+            "virtual-link authentication null", "get_area_virtual_link_authentication_null",
+            _area_id(area_id), address))
 
     def delete_area_virtual_link_authentication_null(self, area_id: str, address: str) -> "OspfBatchBuilder":
         return self.add_delete(self._versioned_path(
@@ -322,7 +331,7 @@ class OspfBatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_interface_delete(iface))
 
     def set_interface_area(self, iface: str, value: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_interface_area(iface, value))
+        return self.add_set(self.m.get_interface_area(iface, _area_id(value)))
 
     def delete_interface_area(self, iface: str) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_interface_area_delete(iface))

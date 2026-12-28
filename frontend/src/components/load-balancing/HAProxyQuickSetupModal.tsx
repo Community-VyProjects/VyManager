@@ -19,6 +19,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { caughtMessage } from "@/lib/api-error";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumberField } from "@/components/ui/number-field";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
@@ -27,7 +28,9 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { Database, Globe, Info, Loader2, Plus, Trash2 } from "lucide-react";
-import { lbService, LBBackend, LBService } from "@/lib/api/load-balancing";
+import { lbService, LBBackend, LBService, rpServerPortProblem } from "@/lib/api/load-balancing";
+import { inRange, wholeText } from "@/lib/validators/number-range";
+import { PORT_RANGE } from "@/lib/validators/port-multi";
 
 // ============================================================================
 // Form types
@@ -113,7 +116,11 @@ export function HAProxyQuickSetupModal({ open, onOpenChange, onSuccess }: Props)
   const handleSubmit = async () => {
     if (!form.backendName.trim()) { setError(t("backendModal.nameRequired")); return; }
     if (!form.serviceName.trim()) { setError(t("serviceModal.nameRequired")); return; }
-    if (!form.servicePort) { setError(t("quickSetupModal.servicePortRequired")); return; }
+    if (!form.servicePort.trim()) { setError(t("quickSetupModal.servicePortRequired")); return; }
+    if (!inRange(wholeText(form.servicePort), PORT_RANGE)) {
+      setError(tc("rangeError", { field: t("port"), ...PORT_RANGE }));
+      return;
+    }
 
     const backend: LBBackend = {
       name: form.backendName.trim(),
@@ -138,6 +145,12 @@ export function HAProxyQuickSetupModal({ open, onOpenChange, onSuccess }: Props)
         })),
       rules: [],
     };
+
+    const badPort = rpServerPortProblem(backend.servers);
+    if (badPort) {
+      setError(tc("rangeError", { field: `${badPort.server}: ${t("port")}`, ...PORT_RANGE }));
+      return;
+    }
 
     const hasSsl = !!form.sslCert.trim();
     const service: LBService = {
@@ -268,6 +281,8 @@ export function HAProxyQuickSetupModal({ open, onOpenChange, onSuccess }: Props)
                         {idx === 0 && <Label className="text-xs">{t("port")}</Label>}
                         <Input
                           className="h-8 text-sm"
+                          inputMode="numeric"
+                          aria-label={t("port")}
                           value={srv.port}
                           onChange={(e) => setServer(idx, "port", e.target.value)}
                           placeholder="8080"
@@ -332,15 +347,16 @@ export function HAProxyQuickSetupModal({ open, onOpenChange, onSuccess }: Props)
                       </SelectContent>
                     </Select>
                   </div>
-                  <div className="space-y-1.5">
-                    <Label>{t("port")} <span className="text-destructive">*</span></Label>
-                    <Input
-                      value={form.servicePort}
-                      onChange={(e) => set("servicePort", e.target.value)}
-                      placeholder="80"
-                      type="number"
-                    />
-                  </div>
+                  <NumberField
+                    id="haproxy-setup-service-port"
+                    className="space-y-1.5"
+                    label={t("port")}
+                    required
+                    value={form.servicePort}
+                    onChange={(value) => set("servicePort", value)}
+                    range={PORT_RANGE}
+                    placeholder="80"
+                  />
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">

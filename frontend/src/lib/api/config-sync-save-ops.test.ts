@@ -126,16 +126,18 @@ describe("configSyncProblem", () => {
   });
 
   it("checks port and timeout against the capability ranges", () => {
-    for (const port of ["0", "65536", "4.5", "x"]) {
+    for (const port of ["0", "65536", "4.5", "x", "64e", "1e3", "-1"]) {
       assert.deepEqual(configSyncProblem(STORED, draft({ port }), RANGES), {
         key: "portRange",
         values: RANGES.port,
       });
     }
-    assert.deepEqual(configSyncProblem(STORED, draft({ timeout: "3601" }), RANGES), {
-      key: "timeoutRange",
-      values: RANGES.timeout,
-    });
+    for (const timeout of ["0", "3601", "2.5", "64e", "1e3", "-1"]) {
+      assert.deepEqual(configSyncProblem(STORED, draft({ timeout }), RANGES), {
+        key: "timeoutRange",
+        values: RANGES.timeout,
+      });
+    }
     assert.equal(configSyncProblem(STORED, draft({ port: " 65535 ", timeout: "1" }), RANGES), null);
   });
 
@@ -209,6 +211,11 @@ describe("configSyncOps", () => {
       { op: "set_secondary_key", value: "new" },
       { op: "delete_secondary_port" },
     ]);
+  });
+
+  it("reads a padded number as the same number and sends a new one without padding", () => {
+    assert.deepEqual(configSyncOps(STORED, draft({ port: "08443", timeout: "005" })), []);
+    assert.deepEqual(configSyncOps(STORED, draft({ port: "0443" })), [{ op: "set_secondary_port", value: "443" }]);
   });
 
   it("removes a section with its children and adds a whole one", () => {

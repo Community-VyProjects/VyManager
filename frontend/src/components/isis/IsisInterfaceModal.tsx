@@ -12,6 +12,7 @@ import {
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumberField } from "@/components/ui/number-field";
 import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -39,7 +40,6 @@ import {
   type IsisFrrLevelForm,
   type IsisInterfaceForm,
 } from "@/lib/api/isis-save-ops";
-import type { NumberRange } from "@/lib/validators/number-range";
 import { isisInterfaceFastRerouteSupported } from "@/lib/isis-feature-flags";
 import { useIsisProblemText } from "./useIsisProblemText";
 import { useTranslations } from "next-intl";
@@ -118,27 +118,6 @@ export function IsisInterfaceModal({
     }
   };
 
-  const numberField = (
-    id: string,
-    label: string,
-    key: "metric" | "priority" | "hello_interval" | "hello_multiplier" | "psnp_interval" | "ldp_sync_holddown",
-    range: NumberRange,
-    placeholder?: string,
-  ) => (
-    <div className="space-y-2">
-      <Label htmlFor={id}>{label}</Label>
-      <Input
-        id={id}
-        type="number"
-        value={form[key]}
-        onChange={(e) => set(key, e.target.value)}
-        placeholder={placeholder}
-        min={range.min}
-        max={range.max}
-      />
-    </div>
-  );
-
   const check = (id: string, label: string, checked: boolean, onChange: (v: boolean) => void, disabled = false) => (
     <div className="flex items-center gap-2">
       <Checkbox id={id} checked={checked} disabled={disabled} onCheckedChange={(c) => onChange(c === true)} />
@@ -213,9 +192,22 @@ export function IsisInterfaceModal({
               </div>
 
               <div className="grid grid-cols-2 gap-4">
-                {numberField("isis-iface-metric", t("fields.metric"), "metric", ISIS_INTERFACE_METRIC, tc("default"))}
-                {numberField("isis-iface-priority", t("interfaceModal.priorityDr"), "priority", ISIS_PRIORITY,
-                  t("fields.defaultValue", { value: "64" }))}
+                <NumberField
+                  id="isis-iface-metric"
+                  label={t("fields.metric")}
+                  value={form.metric}
+                  onChange={(v) => set("metric", v)}
+                  range={ISIS_INTERFACE_METRIC}
+                  placeholder={tc("default")}
+                />
+                <NumberField
+                  id="isis-iface-priority"
+                  label={t("interfaceModal.priorityDr")}
+                  value={form.priority}
+                  onChange={(v) => set("priority", v)}
+                  range={ISIS_PRIORITY}
+                  placeholder={t("fields.defaultValue", { value: "64" })}
+                />
               </div>
 
               <Separator />
@@ -242,14 +234,38 @@ export function IsisInterfaceModal({
 
             <TabsContent value="timers" className="space-y-4 mt-4">
               <div className="grid grid-cols-2 gap-4">
-                {numberField("isis-iface-hello", t("interfaceModal.helloInterval"), "hello_interval", ISIS_HELLO_INTERVAL,
-                  t("fields.defaultValue", { value: "3" }))}
-                {numberField("isis-iface-multiplier", t("interfaceModal.helloMultiplier"), "hello_multiplier",
-                  ISIS_HELLO_MULTIPLIER, t("fields.defaultValue", { value: "10" }))}
-                {numberField("isis-iface-psnp", t("interfaceModal.psnpInterval"), "psnp_interval", ISIS_PSNP_INTERVAL,
-                  t("fields.defaultValue", { value: "2" }))}
-                {numberField("isis-iface-ldp-holddown", t("fields.ldpSyncHolddown"), "ldp_sync_holddown",
-                  ISIS_LDP_SYNC_HOLDDOWN, tc("notSet"))}
+                <NumberField
+                  id="isis-iface-hello"
+                  label={t("interfaceModal.helloInterval")}
+                  value={form.hello_interval}
+                  onChange={(v) => set("hello_interval", v)}
+                  range={ISIS_HELLO_INTERVAL}
+                  placeholder={t("fields.defaultValue", { value: "3" })}
+                />
+                <NumberField
+                  id="isis-iface-multiplier"
+                  label={t("interfaceModal.helloMultiplier")}
+                  value={form.hello_multiplier}
+                  onChange={(v) => set("hello_multiplier", v)}
+                  range={ISIS_HELLO_MULTIPLIER}
+                  placeholder={t("fields.defaultValue", { value: "10" })}
+                />
+                <NumberField
+                  id="isis-iface-psnp"
+                  label={t("interfaceModal.psnpInterval")}
+                  value={form.psnp_interval}
+                  onChange={(v) => set("psnp_interval", v)}
+                  range={ISIS_PSNP_INTERVAL}
+                  placeholder={t("fields.defaultValue", { value: "2" })}
+                />
+                <NumberField
+                  id="isis-iface-ldp-holddown"
+                  label={t("fields.ldpSyncHolddown")}
+                  value={form.ldp_sync_holddown}
+                  onChange={(v) => set("ldp_sync_holddown", v)}
+                  range={ISIS_LDP_SYNC_HOLDDOWN}
+                  placeholder={tc("notSet")}
+                />
               </div>
 
               <Separator />
@@ -305,19 +321,17 @@ export function IsisInterfaceModal({
                           t(n === 1 ? "interfaceModal.enableRemoteLfaL1" : "interfaceModal.enableRemoteLfaL2"),
                           lvl.remoteLfa, (v) => setLevel(key, { remoteLfa: v }))}
                         <div className="pl-6 grid grid-cols-2 gap-3">
-                          <div className="space-y-1">
-                            <Label htmlFor={`isis-rlfa-${n}-metric`} className="text-xs">{t("interfaceModal.maxMetric")}</Label>
-                            <Input
-                              id={`isis-rlfa-${n}-metric`}
-                              type="number"
-                              value={lvl.remoteMaxMetric}
-                              disabled={!lvl.remoteLfa}
-                              onChange={(e) => setLevel(key, { remoteMaxMetric: e.target.value })}
-                              placeholder={t("interfaceModal.unlimited")}
-                              min={ISIS_REMOTE_LFA_MAX_METRIC.min}
-                              max={ISIS_REMOTE_LFA_MAX_METRIC.max}
-                            />
-                          </div>
+                          <NumberField
+                            id={`isis-rlfa-${n}-metric`}
+                            label={t("interfaceModal.maxMetric")}
+                            value={lvl.remoteMaxMetric}
+                            onChange={(v) => setLevel(key, { remoteMaxMetric: v })}
+                            range={ISIS_REMOTE_LFA_MAX_METRIC}
+                            placeholder={t("interfaceModal.unlimited")}
+                            disabled={!lvl.remoteLfa}
+                            className="space-y-1"
+                            labelClassName="text-xs"
+                          />
                           <div className="flex items-end pb-1">
                             {check(`isis-rlfa-${n}-ldp`, t("interfaceModal.mplsLdpTunnel"), lvl.remoteTunnelMplsLdp,
                               (v) => setLevel(key, { remoteTunnelMplsLdp: v }), !lvl.remoteLfa)}

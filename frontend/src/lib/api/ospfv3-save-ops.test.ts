@@ -636,6 +636,40 @@ describe("screens", () => {
   });
 });
 
+describe("numeric fields read as text", () => {
+  it("refuses bad text in every field instead of clearing the leaf or sending another number", () => {
+    const off = gr({ enabled: false });
+    for (const bad of ["64e", "1e3", "2.5", "-1", "50abc"]) {
+      const value = parseWhole(bad);
+      for (const field of ["cost", "priority", "hello_interval", "dead_interval", "retransmit_interval", "transmit_delay", "ifmtu", "instance_id"]) {
+        assert.match(ospfv3InterfaceProblem(iface({ [field]: value }), CAPS)?.key ?? "", /Range$/, `${field} ${bad}`);
+      }
+      for (const distance of [
+        { global_value: value, ospfv3: {} }, { ospfv3: { external: value } }, { ospfv3: { inter_area: value } }, { ospfv3: { intra_area: value } },
+      ]) {
+        assert.deepEqual(ospfv3DistanceProblem(distance, CAPS), { key: "distanceRange", min: 1, max: 255 }, bad);
+      }
+      assert.equal(ospfv3GracefulRestartProblem({ ...off, enabled: true, grace_period: value }, CAPS)?.key, "gracePeriodRange", bad);
+      assert.equal(ospfv3GracefulRestartProblem({ ...off, enabled: true, helper: { ...off.helper, supported_grace_time: value } }, CAPS)?.key,
+        "supportedGraceTimeRange", bad);
+      assert.equal(ospfv3DefaultInformationProblem({ enabled: true, always: false, metric: value }, CAPS)?.key, "metricRange", bad);
+      assert.equal(ospfv3ParametersProblem({
+        log_adjacency_changes: false, log_adjacency_changes_detail: false, auto_cost_reference_bandwidth: value,
+      }, CAPS)?.key, "referenceBandwidthRange", bad);
+      assert.equal(ospfv3RedistributeProblem({ protocol: "bgp", metric: bad }, CAPS)?.key, "metricRange", bad);
+    }
+  });
+
+  it("uses the shared NumberField for every numeric field of the screens", () => {
+    const FRONTEND = fileURLToPath(new URL("../../..", import.meta.url));
+    for (const [screen, fields] of [["Ospfv3Content", 8], ["Ospfv3InterfaceModal", 8], ["Ospfv3RedistributeModal", 1]] as const) {
+      const source = readFileSync(join(FRONTEND, `src/components/ospfv3/${screen}.tsx`), "utf8");
+      assert.doesNotMatch(source, /type="number"|parseInt|const numberField\b/, screen);
+      assert.equal(source.match(/<NumberField\b/g)?.length, fields, screen);
+    }
+  });
+});
+
 describe("page deletes", () => {
   const loaded = config({
     areas: [area({ area_id: "0" }), area({ area_id: "2", configured: false })],
@@ -733,7 +767,7 @@ describe("shared range check", () => {
   it("is the shared helper, with no private digit check, range type or whole-number parser", () => {
     const SRC = fileURLToPath(new URL("../..", import.meta.url));
     const ops = readFileSync(join(SRC, "lib/api/ospfv3-save-ops.ts"), "utf8");
-    assert.match(ops, /import \{ ANY_WHOLE, inRange, wholeText, type NumberRange \} from "\.\.\/validators\/number-range";/);
+    assert.match(ops, /import \{ wholeText, type NumberRange \} from "\.\.\/validators\/number-range";/);
     assert.doesNotMatch(ops, /\\d\+\$|\\d\{1,10\}|< range\.min|> range\.max|\{ min: number; max: number \}|ospfv3Int\b/);
     const client = readFileSync(join(SRC, "lib/api/ospfv3.ts"), "utf8");
     assert.doesNotMatch(client, /\{ min: number; max: number \}/);

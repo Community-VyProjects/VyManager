@@ -1,6 +1,8 @@
 import { throwIfFailed } from "@/lib/api-error";
 import { apiClient } from "./client";
-import { flag, leaf, requiredSecretLeaf, secretText } from "@/lib/save-ops";
+import { flag, leaf, requiredSecretLeaf, secretText, wholeLeaf } from "@/lib/save-ops";
+import { firstRangeProblem, wholeText, type NumberRange, type RangeProblem } from "@/lib/validators/number-range";
+import { PORT_RANGE } from "@/lib/validators/port-multi";
 
 // ============================================================================
 // TypeScript Interfaces
@@ -74,6 +76,32 @@ export interface SstpcCreateConfig {
 }
 
 // ============================================================================
+// Numeric leaves
+// ============================================================================
+
+/** Lab `numeric` bounds, the same on 1.4 and 1.5. */
+export const SSTPC_RANGES = {
+  port: PORT_RANGE,
+  default_route_distance: { min: 1, max: 255 },
+  mtu: { min: 68, max: 1500 },
+} as const satisfies Record<string, NumberRange>;
+
+export type SstpcNumbers = Record<keyof typeof SSTPC_RANGES, string>;
+
+/** The typed numbers as the save check reads them and the save sends them. */
+export function sstpcNumbers(typed: SstpcNumbers): SstpcNumbers {
+  return {
+    port: wholeText(typed.port),
+    default_route_distance: wholeText(typed.default_route_distance),
+    mtu: wholeText(typed.mtu),
+  };
+}
+
+export function sstpcRangeProblem(typed: SstpcNumbers): RangeProblem<keyof typeof SSTPC_RANGES> {
+  return firstRangeProblem(sstpcNumbers(typed), SSTPC_RANGES);
+}
+
+// ============================================================================
 // Operation builder helpers
 // ============================================================================
 
@@ -141,6 +169,9 @@ class SstpcService {
     const value = (setOp: string, deleteOp: string, before: string | null | undefined, after: string | undefined) => {
       if (after !== undefined) leaf(ops, setOp, deleteOp, before, after);
     };
+    const number = (setOp: string, deleteOp: string, before: string | null, after: string | undefined) => {
+      if (after !== undefined) wholeLeaf(ops, setOp, deleteOp, before, after);
+    };
     const toggle = (setOp: string, deleteOp: string, before: boolean, after: boolean | undefined) => {
       if (after !== undefined) flag(ops, setOp, deleteOp, before, after);
     };
@@ -148,16 +179,16 @@ class SstpcService {
     value("set_interface_description", "delete_interface_description", current.description, updated.description);
     toggle("set_interface_disable", "delete_interface_disable", current.disabled, updated.disabled);
     value("set_server", "delete_server", current.server, updated.server);
-    value("set_port", "delete_port", current.port, updated.port);
+    number("set_port", "delete_port", current.port, updated.port);
     value("set_authentication_username", "delete_authentication_username", current.authentication?.username, updated.username);
     // The form loads no password: typed text replaces the stored one, sent as typed.
     requiredSecretLeaf(ops, "set_authentication_password", secretText(updated.password));
     value("set_ssl_ca_certificate", "delete_ssl_ca_certificate", current.ssl?.ca_certificate, updated.ssl_ca_certificate);
-    value("set_default_route_distance", "delete_default_route_distance",
+    number("set_default_route_distance", "delete_default_route_distance",
       current.default_route_distance, updated.default_route_distance);
     toggle("set_no_default_route", "delete_no_default_route", current.no_default_route, updated.no_default_route);
     toggle("set_no_peer_dns", "delete_no_peer_dns", current.no_peer_dns, updated.no_peer_dns);
-    value("set_mtu", "delete_mtu", current.mtu, updated.mtu);
+    number("set_mtu", "delete_mtu", current.mtu, updated.mtu);
     value("set_vrf", "delete_vrf", current.vrf, updated.vrf);
 
     if (ops.length === 0) {

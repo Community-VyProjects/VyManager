@@ -32,6 +32,8 @@ import { caughtMessage } from "../api-error";
 const V14: StaticRouteFeatures = { ipv4Segments: false, bfdSourceProfile: true, dhcpInterfaceMulti: false };
 const V15: StaticRouteFeatures = { ipv4Segments: true, bfdSourceProfile: false, dhcpInterfaceMulti: true };
 const GLOBAL = { kind: "global" as const };
+/** Text a number input reported as "" or a parse turned into another number. */
+const BAD_NUMBERS = ["64e", "1e3", "2.5", "-1", "50abc", "0"];
 
 function route(partial: Partial<StaticRoute> = {}): StaticRoute {
   return {
@@ -287,7 +289,63 @@ describe("static route save ops", () => {
   });
 });
 
+describe("numeric route leaves", () => {
+  const form = { ...staticRouteFields(null), destination: "198.51.100.0/24" };
+  const problem = (over: Partial<StaticRouteFields>) => staticRouteProblem(null, { ...form, ...over }, "ipv4", [], V15);
+
+  it("refuses bad text in every distance and tag", () => {
+    for (const bad of [...BAD_NUMBERS, "4294967296"]) {
+      const distance = { key: "range", field: "distance", min: 1, max: 255 };
+      const tag = { key: "range", field: "tag", min: 1, max: 4294967295, name: undefined };
+      assert.deepEqual(problem({ nextHops: [{ ...emptyNextHop(), address: "192.0.2.1", distance: bad }] }), { ...distance, name: "192.0.2.1" }, bad);
+      assert.deepEqual(problem({ interfaces: [{ ...emptyInterface(), interface: "eth1", distance: bad }] }), { ...distance, name: "eth1" }, bad);
+      assert.deepEqual(problem({ blackhole: true, blackholeDistance: bad }), { ...distance, name: undefined }, bad);
+      assert.deepEqual(problem({ blackhole: true, blackholeTag: bad }), tag, bad);
+      assert.deepEqual(problem({ reject: true, rejectDistance: bad }), { ...distance, name: undefined }, bad);
+      assert.deepEqual(problem({ reject: true, rejectTag: bad }), tag, bad);
+    }
+    assert.equal(problem({ blackhole: true, blackholeDistance: "0255", blackholeTag: "04294967295" }), null);
+  });
+
+  it("padding is no change, and a new value is sent without it, in every scope", () => {
+    const loaded = route({
+      next_hops: [nh("192.0.2.1", { distance: 10 })],
+      interfaces: [{ interface: "eth1", distance: 20, disable: false }],
+      blackhole: true, blackhole_distance: 30, blackhole_tag: 40,
+    });
+    const typed = (hop: string, iface: string, distance: string, tag: string) =>
+      edit(loaded, (f) => ({
+        ...f,
+        nextHops: [{ ...f.nextHops[0], distance: hop }],
+        interfaces: [{ ...f.interfaces[0], distance: iface }],
+        blackholeDistance: distance,
+        blackholeTag: tag,
+      }));
+    const values = (scope: Parameters<typeof staticRouteSaveOps>[0], { original, updated }: ReturnType<typeof typed>) =>
+      staticRouteSaveOps(scope, "ipv4", original, updated, V15).map((entry) => entry.value);
+    for (const [scope, prefix] of [
+      [GLOBAL, ""], [{ kind: "table", tableId: 10 }, "10,"], [{ kind: "vrf", vrf: "T-V" }, "T-V,"],
+    ] as const) {
+      const key = `${prefix}198.51.100.0/24`;
+      assert.deepEqual(values(scope, typed("010", "020", "030", "0040")), [], scope.kind);
+      assert.deepEqual(values(scope, typed("011", "021", "031", "0041")),
+        [`${key},192.0.2.1,11`, `${key},eth1,21`, `${key},31`, `${key},41`], scope.kind);
+    }
+  });
+});
+
 describe("routing table, route-map, ARP and neighbor proxy ops", () => {
+  it("a new table id is a whole number in range, compared by its number", () => {
+    for (const tableId of [...BAD_NUMBERS, "201"]) {
+      assert.deepEqual(routingTableProblem(null, { tableId, description: "" }, []), { key: "tableIdRange", min: 1, max: 200 }, tableId);
+    }
+    assert.deepEqual(routingTableProblem(null, { tableId: "010", description: "" }, [10]), { key: "tableExists", name: "10" });
+    // A stored table is named as loaded.
+    assert.deepEqual(routingTableSaveOps({ tableId: "010", description: "" }, { tableId: "010", description: "x" }), [
+      { op: "set_table_description", value: "010,x" },
+    ]);
+  });
+
   it("table create and description clear", () => {
     assert.deepEqual(routingTableSaveOps(null, { tableId: "010", description: "x" }), [
       { op: "set_table", value: "10" },
@@ -378,6 +436,24 @@ describe("multicast route ops", () => {
     updated.interfaces[0].disable = false;
     assert.deepEqual(mrouteSaveOps(loaded, updated, { mroute: true }), [
       { op: "delete_mroute_interface_disable", value: "233.252.0.0/24,eth1" },
+    ]);
+  });
+
+  it("a distance is a whole number in range; padding is no change", () => {
+    const typed = (distance: string) => {
+      const form = mrouteFields(loaded);
+      form.nextHops[0].distance = distance;
+      return form;
+    };
+    for (const bad of [...BAD_NUMBERS, "256"]) {
+      assert.deepEqual(mrouteProblem(mrouteFields(loaded), typed(bad), [], { mroute: true }),
+        { key: "range", field: "distance", min: 1, max: 255, name: "192.0.2.1" }, bad);
+      const iface = { ...mrouteFields(loaded), interfaces: [{ name: "eth1", distance: bad, disable: true }] };
+      assert.equal(mrouteProblem(mrouteFields(loaded), iface, [], { mroute: true })?.key, "range", bad);
+    }
+    assert.deepEqual(mrouteSaveOps(loaded, typed("005"), { mroute: true }), []);
+    assert.deepEqual(mrouteSaveOps(loaded, typed("006"), { mroute: true }), [
+      { op: "set_mroute_next_hop_distance", value: "233.252.0.0/24,192.0.2.1,6" },
     ]);
   });
 

@@ -471,6 +471,27 @@ describe("HA range edges", () => {
     for (const bad of ["1001", ...NOT_WHOLE]) assert.deepEqual(group({ preempt_delay: bad }), out("preempt_delay"), bad);
   });
 
+  it("refuses number text a browser number field reported as blank, instead of a delete", () => {
+    for (const bad of ["64e", "50abc", "1e3", "2.5", "-1"]) {
+      assert.deepEqual(group({ vrid: bad }), out("vrid"), bad);
+      assert.deepEqual(group({ priority: bad }), out("priority"), bad);
+      assert.deepEqual(group({ advertise_interval: bad }), out("advertise_interval"), bad);
+      assert.deepEqual(group({ preempt_delay: bad }), out("preempt_delay"), bad);
+      assert.deepEqual(haGlobalsProblem({ ...haGlobalsDraft(CONFIG), startup_delay: bad }), out("startup_delay"), bad);
+      const loaded = virtualServerDraft(VS);
+      const server = (over: Partial<typeof loaded>) => virtualServerProblem(VS, { ...loaded, ...over }, [], { min: 0, max: 86400 });
+      assert.deepEqual(server({ port: bad }), out("port"), bad);
+      assert.deepEqual(server({ port: "", fwmark: bad }), out("fwmark"), bad);
+      assert.deepEqual(server({ delay_loop: bad }), out("delay_loop"), bad);
+      assert.deepEqual(server({ persistence_timeout: bad }), { key: "outOfRange", field: "persistence_timeout", min: 0, max: 86400 }, bad);
+      const [real] = loaded.real_servers;
+      assert.deepEqual(server({ real_servers: [{ ...real, port: bad }] }), { ...out("port"), address: real.address }, bad);
+      assert.deepEqual(
+        server({ real_servers: [{ ...real, connection_timeout: bad }] }), { ...out("connection_timeout"), address: real.address }, bad,
+      );
+    }
+  });
+
   it("keeps the required check ahead of the range check for a blank vrid", () => {
     assert.deepEqual(group({ vrid: " " }), { key: "vridRequired" });
   });

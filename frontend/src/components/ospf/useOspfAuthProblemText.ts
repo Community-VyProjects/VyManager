@@ -8,7 +8,7 @@ export function useOspfAuthProblemText(): (issue: SaveIssue<OspfAuthProblem>) =>
   const t = useTranslations("ospf");
   const tc = useTranslations("common");
   return ({ problem, params }) => {
-    if (!isSecretMaskProblem(problem)) return t(`auth.${problem}`);
+    if (!isSecretMaskProblem(problem)) return t(`auth.${problem}`, { min: String(params.min ?? ""), max: String(params.max ?? "") });
     if (params.id === undefined) return tc(problem, { field: t("fields.plaintextPassword") });
     return tc("rowError", {
       name: `${t("interfaceModal.keyId")} ${params.id}`,

@@ -190,11 +190,9 @@ export function RipInterfaceModal({
                 {md5Keys.map((key) => (
                   <div key={key.uid} className="flex items-center gap-2">
                     <Input
-                      type="number"
+                      inputMode="numeric"
                       aria-label={t("interfaceModal.keyId")}
                       placeholder={t("interfaceModal.keyId")}
-                      min={MD5_KEY_ID_RANGE.min}
-                      max={MD5_KEY_ID_RANGE.max}
                       value={key.key_id}
                       onChange={(e) => updateMd5Key(key.uid, "key_id", e.target.value)}
                       disabled={loading}

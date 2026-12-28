@@ -23,6 +23,12 @@ import { ipv4ToNumber, isIPv4Address } from "@/lib/validators/ipv4-address";
 import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
 import { isFqdn } from "@/lib/validators/ip-address";
 import { text, texts } from "@/lib/save-ops";
+import { firstRangeProblem, wholeText, type NumberRange } from "@/lib/validators/number-range";
+
+/** Lab `subnet lease` (seconds): u32:0-4294967295 on both versions. */
+export const DHCP_LEASE_RANGE: NumberRange = { min: 0, max: 4294967295 };
+/** Lab `subnet client-prefix-length` (1.5: under `option`): u32:0-32 on both versions. */
+export const DHCP_CLIENT_PREFIX_LENGTH_RANGE: NumberRange = { min: 0, max: 32 };
 
 export interface ServerDraft {
   mode: "new" | "existing";
@@ -30,7 +36,6 @@ export interface ServerDraft {
   selectedNetwork: string;
   description: string;
   subnet: string;
-  subnetId: string;
   defaultRouter: string;
   domainName: string;
   lease: string;
@@ -101,7 +106,6 @@ export function emptyServerDraft(): ServerDraft {
     selectedNetwork: "",
     description: "",
     subnet: "",
-    subnetId: "",
     defaultRouter: "",
     domainName: "",
     lease: "86400",
@@ -131,7 +135,6 @@ export function serverDraftFrom(network: string, subnet: DHCPSubnet): ServerDraf
     selectedNetwork: network,
     description: subnet.description ?? "",
     subnet: subnet.subnet,
-    subnetId: text(subnet.subnet_id),
     defaultRouter: subnet.default_router || "",
     domainName: subnet.domain_name || "",
     lease: subnet.lease || "",
@@ -176,8 +179,12 @@ function isValidIPRange(start: string, stop: string, subnet: string): boolean {
   return ipv4ToNumber(start) <= ipv4ToNumber(stop);
 }
 
-/** Message key (in the dhcpServer namespace) for a server-modal validation error. */
+/** A numeric field outside its range; the modal names it by its label. */
+export type ServerRangeError = { key: "rangeError"; field: "lease" | "clientPrefixLength"; range: NumberRange };
+
+/** Message key (in the dhcpServer namespace) for a server-modal validation error, or a range error. */
 export type ServerFormError =
+  | ServerRangeError
   | { key: "subnetForm.errors.networkNameRequired" }
   | { key: "subnetForm.errors.selectExistingNetwork" }
   | { key: "subnetForm.errors.subnetRequired" }
@@ -191,7 +198,6 @@ export type ServerFormError =
   | { key: "subnetForm.errors.domainNameInvalid" }
   | { key: "subnetForm.errors.domainSearchInvalid"; values: { value: string } }
   | { key: "subnetForm.errors.leaseRequired" }
-  | { key: "subnetForm.errors.leasePositive" }
   | { key: "subnetForm.errors.rangeRequired" }
   | { key: "subnetForm.errors.rangeInvalid"; values: { start: string; stop: string } }
   | { key: "subnetForm.errors.excludeInvalid"; values: { value: string } }
@@ -201,7 +207,7 @@ export type ServerFormError =
   | { key: "subnetForm.errors.winsServerInvalid"; values: { value: string } };
 
 function serverError(
-  key: Exclude<ServerFormError, { values: unknown }>["key"],
+  key: Exclude<ServerFormError, ServerRangeError | { values: unknown }>["key"],
 ): ServerFormError {
   return { key };
 }
@@ -243,10 +249,11 @@ export function validateServerShared(draft: ServerDraft, subnetCidr: string): Se
   if (!draft.lease.trim()) {
     return serverError("subnetForm.errors.leaseRequired");
   }
-  const leaseNum = parseInt(draft.lease, 10);
-  if (isNaN(leaseNum) || leaseNum <= 0) {
-    return serverError("subnetForm.errors.leasePositive");
-  }
+  const badNumber = firstRangeProblem(
+    { lease: wholeText(draft.lease), clientPrefixLength: wholeText(draft.clientPrefixLength) },
+    { lease: DHCP_LEASE_RANGE, clientPrefixLength: DHCP_CLIENT_PREFIX_LENGTH_RANGE },
+  );
+  if (badNumber) return { key: "rangeError", ...badNumber };
 
   const ranges = draft.ranges.filter((range) => text(range.start) && text(range.stop));
   if (ranges.length === 0) {
@@ -391,7 +398,7 @@ export function buildServerCreate(
     default_router: draft.defaultRouter.trim(),
     name_servers: texts(draft.nameServers),
     domain_name: draft.domainName.trim(),
-    lease: draft.lease.trim(),
+    lease: wholeText(draft.lease),
     ranges: filledRanges(draft.ranges),
   };
   if (support.hasSubnetId && subnetId !== undefined) {
@@ -416,7 +423,7 @@ export function buildServerCreate(
   if (winsServers.length > 0) config.wins_servers = winsServers;
   if (support.timeOffset && draft.timeOffset.trim()) config.time_offset = draft.timeOffset.trim();
   if (support.clientPrefixLength && draft.clientPrefixLength.trim()) {
-    config.client_prefix_length = draft.clientPrefixLength.trim();
+    config.client_prefix_length = wholeText(draft.clientPrefixLength);
   }
   if (support.wpadUrl && draft.wpadUrl.trim()) config.wpad_url = draft.wpadUrl.trim();
   if (catalogOperations.length > 0) config.catalog_operations = catalogOperations;
@@ -443,8 +450,8 @@ export function buildServerUpdate(
   if (domain && domain !== (stored.domain_name || "")) {
     payload.domain_name = domain;
   }
-  const lease = draft.lease.trim();
-  if (lease && lease !== (stored.lease || "")) {
+  const lease = wholeText(draft.lease);
+  if (lease && lease !== wholeText(stored.lease)) {
     payload.lease = lease;
   }
   if (!sameList(draft.nameServers, stored.name_servers)) {
@@ -471,8 +478,8 @@ export function buildServerUpdate(
   assignText(
     payload,
     support.clientPrefixLength,
-    draft.clientPrefixLength,
-    stored.client_prefix_length,
+    wholeText(draft.clientPrefixLength),
+    wholeText(stored.client_prefix_length),
     "client_prefix_length",
     "delete_client_prefix_length",
   );

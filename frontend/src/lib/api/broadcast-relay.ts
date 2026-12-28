@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
+import type { NumberRange } from "@/lib/validators/number-range";
 import {
   broadcastRelayCreateOps,
   broadcastRelayDeleteInstanceOps,
@@ -22,17 +23,22 @@ export interface BroadcastRelayConfig {
   instances: BroadcastRelayInstance[];
 }
 
+interface FeatureFlag {
+  supported: boolean;
+  description: string;
+}
+
 export interface BroadcastRelayCapabilities {
   version: string;
   features: {
-    broadcast_relay: { supported: boolean; description: string };
-    global_disable: { supported: boolean; description: string };
-    instance_id_range: { supported: boolean; description: string; min: number; max: number };
-    address: { supported: boolean; description: string };
-    description: { supported: boolean; description: string };
-    instance_disable: { supported: boolean; description: string };
-    interface: { supported: boolean; description: string };
-    port: { supported: boolean; description: string; min: number; max: number };
+    broadcast_relay: FeatureFlag;
+    global_disable: FeatureFlag;
+    instance_id_range: FeatureFlag & NumberRange;
+    address: FeatureFlag;
+    description: FeatureFlag;
+    instance_disable: FeatureFlag;
+    interface: FeatureFlag;
+    port: FeatureFlag & NumberRange;
   };
 }
 

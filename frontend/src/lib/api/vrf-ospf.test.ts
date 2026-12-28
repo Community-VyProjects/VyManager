@@ -147,6 +147,25 @@ describe("vrfService.ospf", () => {
     ]);
   });
 
+  it("sends typed numbers without their padding and names a stored area and table as stored", async () => {
+    const { ospf, sent } = stub();
+    const stored = { area_id: "01", area_type_no_summary: false, networks: [], ranges: [], virtual_links: [] };
+    await ospf.updateArea(stored, { ...stored, ranges: [{ prefix: "10.0.0.0/16", cost: "05", not_advertise: false }] }, false);
+    await ospf.createArea({ ...stored, area_id: "02" }, false);
+    await ospf.addRedistribute({ protocol: "table", table: "0100", metric: "010" });
+    assert.deepEqual(sent, [
+      [
+        { op: "set_vrf_ospf_area_range", value: "RED,01,10.0.0.0/16" },
+        { op: "set_vrf_ospf_area_range_cost", value: "RED,01,10.0.0.0/16,5" },
+      ],
+      [{ op: "set_vrf_ospf_area", value: "RED,2" }],
+      [
+        { op: "set_vrf_ospf_redistribute_table", value: "RED,100" },
+        { op: "set_vrf_ospf_redistribute_table_metric", value: "RED,100,10" },
+      ],
+    ]);
+  });
+
   it("sends nothing for an unchanged form", async () => {
     const { ospf, sent } = stub();
     const loaded = iface({ authentication: { md5_key_ids: { "1": "***" }, plaintext_password: null, null: false } });
@@ -177,6 +196,10 @@ describe("OSPF screen as the VRF tab", () => {
     }
     assert.match(ifaceModal, /capabilities\?\.features\?\.ldp_sync\?\.supported === true/);
     for (const src of [content, ifaceModal]) assert.doesNotMatch(src, /supported \?\? true/);
+  });
+
+  it("does not let a hidden section block the advanced save", () => {
+    assert.match(content, /ospfAdvancedProblem\(draft, capabilities, \{\n\s*segmentRouting: segmentRoutingSupported,\n\s*ldpSync: ldpSyncSupported,\n\s*\}\)/);
   });
 
   it("shows a failed pick-list load and keeps a 403 silent", () => {

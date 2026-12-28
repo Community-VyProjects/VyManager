@@ -154,7 +154,6 @@
       "domainNameInvalid": "Invalid domain name format",
       "domainSearchInvalid": "Invalid domain search format: {value}",
       "leaseRequired": "Lease time is required",
-      "leasePositive": "Lease time must be a positive number",
       "rangeRequired": "At least one DHCP range with start and stop addresses is required",
       "rangeInvalid": "Invalid DHCP range: {start} - {stop}. Both IPs must be valid, within subnet, and start must be <= stop",
       "excludeInvalid": "Invalid exclude IP address: {value}",

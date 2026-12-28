@@ -282,13 +282,13 @@ describe("save check", () => {
     for (const typed of ["", "1", "255", " 9 ", "009"]) {
       assert.equal(problem(STORED, { hopCount: typed }), null, typed);
     }
-    for (const typed of ["0", "256", "-9", "+9", "1e1", "9.0", "00000000009"]) {
+    for (const typed of ["0", "256", "-9", "+9", "1e1", "64e", "9.0", "00000000009"]) {
       assert.deepEqual(problem(STORED, { hopCount: typed }), hop, typed);
     }
     for (const typed of ["", "64", "1400", " 1001 "]) {
       assert.equal(problem(STORED, { maxSize: typed }), null, typed);
     }
-    for (const typed of ["63", "1401", "-1001", "1e3", "1001.5", "00000001001"]) {
+    for (const typed of ["63", "1401", "-1001", "1e3", "64e", "1001.5", "00000001001"]) {
       assert.deepEqual(problem(STORED, { maxSize: typed }), size, typed);
     }
   });

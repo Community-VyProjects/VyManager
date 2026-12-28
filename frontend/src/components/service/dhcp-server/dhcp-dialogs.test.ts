@@ -137,6 +137,16 @@ describe("DHCP server dialogs", () => {
     assert.doesNotMatch(source, /function isIpInSubnet|<< 24/);
   });
 
+  it("holds every number as text and names a range error by its label", () => {
+    for (const file of screens) assert.doesNotMatch(read(file), /type="number"/, file);
+    const server = read("DHCPServerModal.tsx");
+    assert.doesNotMatch(server, /parseInt|Number\(/);
+    assert.match(server, /tc\("rangeError", \{ field: labels\[validationError\.field\], \.\.\.validationError\.range \}\)/);
+    assert.match(server, /range=\{DHCP_LEASE_RANGE\}/);
+    assert.match(server, /range=\{DHCP_CLIENT_PREFIX_LENGTH_RANGE\}/);
+    assert.match(read("DHCPDdnsModal.tsx"), /range=\{DDNS_TTL_PERCENT_RANGE\}/);
+  });
+
   it("existing-network pick uses the shared select", () => {
     const source = read("DHCPServerModal.tsx");
     assert.doesNotMatch(source, /<select|type="radio"/);

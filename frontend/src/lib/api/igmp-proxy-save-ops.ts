@@ -4,7 +4,7 @@ import type {
   IgmpProxyInterface,
 } from "./igmp-proxy";
 import { inRange, type NumberRange } from "../validators/number-range";
-import { leaf, multi } from "../save-ops";
+import { leaf, multi, wholeLeaf } from "../save-ops";
 
 type Op = IgmpProxyBatchOperation;
 
@@ -35,7 +35,7 @@ export function igmpInterfaceOps(original: IgmpProxyInterface | null, updated: I
   if (original === null) ops.push({ op: "set_interface" });
 
   leaf(ops, "set_interface_role", "delete_interface_role", original?.role, updated.role);
-  leaf(ops, "set_interface_threshold", "delete_interface_threshold", original?.threshold, updated.threshold);
+  wholeLeaf(ops, "set_interface_threshold", "delete_interface_threshold", original?.threshold, updated.threshold);
   multi(ops, "set_interface_alt_subnet", "delete_interface_alt_subnet",
     original?.alt_subnets ?? [], updated.alt_subnets, { clearOp: "delete_interface_all_alt_subnets" });
   multi(ops, "set_interface_whitelist", "delete_interface_whitelist",

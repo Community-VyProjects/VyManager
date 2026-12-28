@@ -12,8 +12,8 @@ import {
 import { VrfSelect } from "@/components/ui/vrf-select";
 import { Button } from "@/components/ui/button";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Checkbox } from "@/components/ui/checkbox";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { NamedListSelect } from "@/components/ui/named-list-select";
@@ -31,7 +31,7 @@ import { caughtMessage } from "@/lib/api-error";
 import { withPendingValue } from "@/lib/multi-value-pending";
 import { OSPF_INSTANCE_RANGE } from "@/lib/api/service-monitoring-ranges";
 import { PORT_RANGE } from "@/lib/validators/port-multi";
-import { firstRangeProblem, inRange, wholeText } from "@/lib/validators/number-range";
+import { firstRangeProblem, inRange, parseWhole, wholeText } from "@/lib/validators/number-range";
 
 type ExporterType = "node" | "frr" | "blackbox";
 
@@ -110,7 +110,7 @@ export function PrometheusExporterModal({
     setError(null);
     try {
       const base: PrometheusExporterBase = {
-        port: port ? parseInt(port, 10) : null,
+        port: parseWhole(port),
         listen_addresses: withPendingValue(listenAddresses, pendingListen),
         vrf: vrf || null,
       };
@@ -156,18 +156,14 @@ export function PrometheusExporterModal({
         </DialogHeader>
 
         <fieldset disabled={submitting} className="space-y-4 py-1 min-w-0">
-          <div className="space-y-2">
-            <Label htmlFor="exp-port">{t("common.port")}</Label>
-            <Input
-              id="exp-port"
-              type="number"
-              min={PORT_RANGE.min}
-              max={PORT_RANGE.max}
-              placeholder={String(defaultPort)}
-              value={port}
-              onChange={(e) => setPort(e.target.value)}
-            />
-          </div>
+          <NumberField
+            id="exp-port"
+            label={t("common.port")}
+            value={port}
+            onChange={setPort}
+            range={PORT_RANGE}
+            placeholder={String(defaultPort)}
+          />
 
           <MultiValueInput
             id="exp-listen-addresses"
@@ -253,9 +249,8 @@ export function PrometheusExporterModal({
                 id="exp-ospf-instances"
                 label={t("exporter.ospfInstances")}
                 values={ospfInstances}
-                type="number"
-                min={OSPF_INSTANCE_RANGE.min}
-                max={OSPF_INSTANCE_RANGE.max}
+                numeric
+                placeholder={tc("rangePlaceholder", OSPF_INSTANCE_RANGE)}
                 normalize={wholeText}
                 onChange={setOspfInstances}
                 draft={pendingOspf}

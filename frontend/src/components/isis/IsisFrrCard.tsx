@@ -5,8 +5,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import {
   Select,
   SelectContent,
@@ -265,19 +265,17 @@ export function IsisFrrCard({
                   </SelectContent>
                 </Select>
               </div>
-              <div className="space-y-1">
-                <Label htmlFor="isis-tb-index" className="text-xs">{t("advanced.index")}</Label>
-                <Input
-                  id="isis-tb-index"
-                  type="number"
-                  className="h-8 w-24"
-                  value={tbIndex}
-                  disabled={busy}
-                  min={ISIS_TIEBREAKER_INDEX.min}
-                  max={ISIS_TIEBREAKER_INDEX.max}
-                  onChange={(e) => setTbIndex(e.target.value)}
-                />
-              </div>
+              <NumberField
+                id="isis-tb-index"
+                label={t("advanced.index")}
+                value={tbIndex}
+                onChange={setTbIndex}
+                range={ISIS_TIEBREAKER_INDEX}
+                disabled={busy}
+                className="space-y-1"
+                labelClassName="text-xs"
+                inputClassName="h-8 w-24"
+              />
               <div className="space-y-1">
                 <Label htmlFor="isis-tb-level" className="text-xs">{t("fields.level")}</Label>
                 {levelSelect("isis-tb-level", tbLevel, setTbLevel, ISIS_SPLIT_LEVELS)}
