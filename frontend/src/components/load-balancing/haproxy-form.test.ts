@@ -81,13 +81,13 @@ describe("HAProxy backend dialog", () => {
   it("refuses a port or an expected status that is not a whole number in range", () => {
     for (const bad of BAD_PORTS) {
       assert.deepEqual(backendRangeProblem(backend({ servers: [server(), server({ name: "web2", port: bad })] })),
-        { server: "web2", field: "port", range: PORT_RANGE }, bad);
+        { server: "web2", problem: "rangeError", params: PORT_RANGE, field: "port" }, bad);
       assert.deepEqual(backendRangeProblem(backend({ servers: [server({ check: true, check_port: bad })] })),
-        { server: "web1", field: "check_port", range: PORT_RANGE }, bad);
+        { server: "web1", problem: "rangeError", params: PORT_RANGE, field: "check_port" }, bad);
     }
     for (const bad of [...NOT_WHOLE, "199", "400"]) {
       assert.deepEqual(backendRangeProblem(backend({ http_check_expect_status: bad })),
-        { field: "expect_status", range: RP_EXPECT_STATUS_RANGE }, bad);
+        { problem: "rangeError", params: RP_EXPECT_STATUS_RANGE, field: "expect_status" }, bad);
     }
     assert.equal(backendRangeProblem(backend({ http_check_expect_status: "399", servers: [server({ port: "065535" })] })), null);
   });
@@ -103,7 +103,7 @@ describe("HAProxy backend dialog", () => {
 
 describe("HAProxy service dialog", () => {
   it("refuses a port that is not a whole number in range and sends a padded one plain", () => {
-    for (const bad of BAD_PORTS) assert.deepEqual(servicePortProblem(bad), { field: "port", range: PORT_RANGE }, bad);
+    for (const bad of BAD_PORTS) assert.deepEqual(servicePortProblem(bad), { problem: "rangeError", params: PORT_RANGE, field: "port" }, bad);
     assert.equal(servicePortProblem("0443"), null);
     assert.equal(formToService({ ...emptyServiceForm(), name: "s", port: "0443" }, []).port, "443");
   });
@@ -136,7 +136,7 @@ describe("HAProxy quick setup dialog", () => {
   it("refuses a bad server port", () => {
     for (const port of BAD_PORTS) {
       const { backend: built } = quickSetupObjects({ ...emptyQuickSetupForm(), servers: [{ name: "web1", address: "", port, check: false }] });
-      assert.deepEqual(backendRangeProblem(built), { server: "web1", field: "port", range: PORT_RANGE }, port);
+      assert.deepEqual(backendRangeProblem(built), { server: "web1", problem: "rangeError", params: PORT_RANGE, field: "port" }, port);
     }
   });
 });

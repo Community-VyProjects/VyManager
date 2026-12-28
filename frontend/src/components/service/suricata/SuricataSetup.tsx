@@ -11,12 +11,12 @@ import type { InterfaceName } from "@/lib/api/show";
 import {
   blockers,
   buildSetupConfig,
-  isAddress,
   type EveValues,
   type SuricataConfig,
   type SuricataIssue,
 } from "@/lib/api/suricata-save-ops";
 import { InterfacePicker, IssueList, useIssueText } from "./SuricataFields";
+import { isIPAddressOrPrefix } from "@/lib/validators/ip-address";
 
 const PRIVATE_RANGES = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"];
 
@@ -46,7 +46,7 @@ export function SuricataSetup({
 
   function addPrefix() {
     const value = prefix.trim();
-    if (!isAddress(value) || !value.includes("/")) {
+    if (!isIPAddressOrPrefix(value) || !value.includes("/")) {
       setPrefixError(t("prefixError"));
       return;
     }

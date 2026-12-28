@@ -233,7 +233,7 @@ export function WANRuleModal({ open, onOpenChange, rule, existingIds, interfaceH
     const problem = wanRuleRangeProblem(rule ?? null, data);
     if (problem) {
       const label = t(RANGE_LABELS[problem.field]);
-      setError(tc("rangeError", { field: problem.interface ? `${problem.interface}: ${label}` : label, ...problem.range }));
+      setError(tc("rangeError", { field: problem.interface ? `${problem.interface}: ${label}` : label, ...problem.params }));
       return;
     }
     if (!rule && wanRuleIdTaken(data.rule_id, existingIds)) {

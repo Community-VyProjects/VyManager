@@ -53,7 +53,7 @@ function initialDraft(
 ): NetworkCreateDraft {
   if (network) return { ...networkCreateDraft(capabilities), ...networkDraftFromConfig(network, capabilities) };
   const draft = networkCreateDraft(capabilities);
-  if (capabilities.features.subnet_id?.supported === true) draft.subnet.subnetId = nextSubnetId(config);
+  if (capabilities.features.subnet_id?.supported === true) draft.subnet.subnetId = nextSubnetId(config, capabilities.ranges.subnet_id);
   return draft;
 }
 

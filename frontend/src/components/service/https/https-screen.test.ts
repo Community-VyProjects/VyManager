@@ -31,17 +31,17 @@ describe("HTTPS screens", () => {
       assert.doesNotMatch(src, /outOfRange|rangeValues|parseInt|Number\(|isNaN|type="number"/);
     }
     assert.doesNotMatch(saveOps, /HttpsRange\b|min\?: number|max\?: number|parseInt/);
-    assert.match(saveOps, /import \{ firstRangeProblem, parseWhole, type NumberRange, type RangeProblem \} from "\.\.\/validators\/number-range";/);
+    assert.match(saveOps, /import \{ parseWhole, type NumberRange \} from "\.\.\/validators\/number-range";/);
     assert.match(saveOps, /export type HttpsRanges = Record<HttpsNumberField, NumberRange>;/);
   });
 
   it("checks the form in the save-ops file and only translates the answer", () => {
     assert.match(
       modal,
-      /const issue = httpsProblem\(form, drafts, ranges\);\n\s*if \(issue\) \{\n\s*setError\(\n\s*"field" in issue\n\s*\? tc\("rangeError", \{ field: numberLabels\[issue\.field\], \.\.\.issue\.range \}\)\n\s*: isSecretMaskProblem\(issue\.problem\)\n\s*\? tc\(issue\.problem, \{ field: t\("modal\.secretKey"\) \}\)\n\s*: t\(`modal\.errors\.\$\{issue\.problem\}`, issue\.params\),\n\s*\);\n\s*return;/,
+      /const issue = httpsProblem\(form, drafts, ranges\);\n\s*if \(issue\) \{\n\s*setError\(\n\s*"field" in issue\n\s*\? tc\("rangeError", \{ field: numberLabels\[issue\.field\], \.\.\.issue\.params \}\)\n\s*: isSecretMaskProblem\(issue\.problem\)\n\s*\? tc\(issue\.problem, \{ field: t\("modal\.secretKey"\) \}\)\n\s*: t\(`modal\.errors\.\$\{issue\.problem\}`, issue\.params\),\n\s*\);\n\s*return;/,
     );
-    // The check hands back the shared range problem itself: no message key per field.
-    assert.match(saveOps, /const bad = firstRangeProblem\(httpsNumbers\(form\), ranges\);\n\s*if \(bad\) return bad;/);
+    // The check hands back the shared range issue itself: no message key per field.
+    assert.match(saveOps, /const bad = firstRangeIssue\(httpsNumbers\(form\), ranges\);\n\s*if \(bad\) return bad;/);
     assert.doesNotMatch(saveOps, /Range`/);
     // The config sent is built from the same form and add-box text the check read.
     assert.match(modal, /saveConfig\(original, httpsFormConfig\(withDrafts\(form, drafts\)\), \{\n\s*capsReady: capabilities !== null,/);

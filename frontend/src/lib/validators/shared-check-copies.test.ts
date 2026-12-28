@@ -123,6 +123,57 @@ const SHAPES: Record<string, Shape> = {
     copies: ["while (existingNames.includes(`dum${n}`)) n += 1;", "while (used.has(`${prefix}${n}`)) n += 1;"],
     others: ["while (used.has(String(n))) n += 1;"],
   },
+  "firstFreeNumber / firstFreeId": {
+    home: [],
+    pattern: /while\s*\([\w.]+\.(?:includes|has)\((?:String\(\w+\)|\w+)\)\)/,
+    copies: ["while (used.has(String(n))) n += 1;", "while (used.has(next)) next++;", "while (ids.includes(id)) id += 1;"],
+    others: ["while (used.has(`${prefix}${n}`)) n += 1;", "while (queue.length) queue.pop();"],
+  },
+  isAsciiText: {
+    home: ["lib/validators/config-value.ts"],
+    pattern: /\[\\x00-\\x7f\]/i,
+    copies: [String.raw`const RADIUS_SECRET = /^[\x00-\x7f]{1,128}$/;`, String.raw`const ASCII_PATTERN = /^[\x00-\x7F]*$/;`],
+    others: [String.raw`/^[\x21-\x7e]+$/.test(value)`, String.raw`/^[^\\\x00-\x1f\x7f]+$/.test(value)`],
+  },
+  isPppInterfaceId: {
+    home: ["lib/validators/interface-identifier.ts"],
+    pattern: /(?:\\d|\[0-9\])\+\(\??:?:(?:\\d|\[0-9\])\+\)\{3\}/,
+    copies: [String.raw`const INTERFACE_ID = /^\d+(:\d+){3}$/;`, "const ID = /^[0-9]+(?::[0-9]+){3}$/;"],
+    others: ["const INTERFACE_IDENTIFIER_RE = /^::[0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{1,4}){0,3}$/;"],
+  },
+  "isIPAddressOrPrefix / isFamilyAddressOrPrefix / isIPv4AddressPrefixOrRange": {
+    home: ["lib/validators/ip-address.ts"],
+    // The address and the prefix check of one value, joined in either order or picked by its slash.
+    pattern:
+      /\bis(?:IP|IPv4|IPv6|Family)(Address|Prefix)\(([\w.]+)[^()]*\)\s*(?:\|\||&&|:)\s*!?is(?:IP|IPv4|IPv6|Family)(?!\1)(?:Address|Prefix)\(\2\b/,
+    copies: [
+      "return isIPv4Address(value) || isIPv4Prefix(value);",
+      "if (!isIPv4Address(value) && !isIPv4Prefix(value)) return null;",
+      'return value.includes("/") ? isIPPrefix(value) : isIPAddress(value);',
+      "return isFamilyPrefix(v, family) || isFamilyAddress(v, family);",
+    ],
+    others: [
+      "if (!isIPv4Address(ip) || !isIPv4Prefix(subnet)) return false;",
+      "return isIPv4Address(value) || isIPv6Address(value);",
+      "return isIPv4Address(value) || isFqdn(value);",
+    ],
+  },
+  "rangeIssue / firstRangeIssue": {
+    home: [],
+    // A range check that answers with its field and the range itself, as a type or a returned object.
+    pattern: /[{;,\n]\s*field:\s*[^;,{}()]+[;,]\s*range:\s*(?:NumberRange\s*[;}]|[A-Z][A-Z_]+\b)|return \{ field, range \}/,
+    copies: [
+      "export type RangeProblem<F extends string> = { field: F; range: NumberRange } | null;",
+      'return inRange(port, PORT_RANGE) ? null : { field: "port", range: PORT_RANGE };',
+      "if (!inRange(values[field], range)) return { field, range };",
+      "interface WanRangeProblem<F> {\n  field: F;\n  range: NumberRange;\n}",
+    ],
+    others: [
+      '{ field: "rxcost", range: "rxcost", problem: "rxcostRange" },',
+      "function rangeProblem(field: BridgeRangeField, range: NumberRange): BridgeOwnProblem {",
+      "(\n  label: string,\n  field: TimerField,\n  range: NumberRange | null,\n) => (",
+    ],
+  },
   "wholeText as a compare key": {
     home: [],
     pattern: /String\(Number\(|\bNumber\([\w.]+\) [!=]== Number\(|\$\{Number\(/,

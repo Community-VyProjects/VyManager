@@ -54,7 +54,7 @@ export function bgpRange(ranges: BgpRanges | null | undefined, key: BgpRangeKey)
   return ranges?.[key] ?? ANY_WHOLE;
 }
 
-/** The served bounds of each field of a form, for `firstRangeProblem`. */
+/** The served bounds of each field of a form, for `firstRangeIssue`. */
 export function bgpFieldRanges<F extends string>(
   ranges: BgpRanges | null | undefined,
   keys: Record<F, BgpRangeKey>,

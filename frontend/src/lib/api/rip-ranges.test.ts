@@ -35,7 +35,7 @@ describe("rip ranges", () => {
   it("refuses text that is not a whole number in range in every overview field, naming the field", () => {
     for (const [field, range] of FIELDS) {
       for (const bad of ["64e", "1e3", "2.5", "-1", "50abc", String(range.min - 1), String(range.max + 1)]) {
-        assert.deepEqual(overview({ [field]: bad }), { field, range }, `${field} ${bad}`);
+        assert.deepEqual(overview({ [field]: bad }), { problem: "rangeError", params: range, field }, `${field} ${bad}`);
       }
       for (const ok of [String(range.min), `000000000${range.max}`]) assert.equal(overview({ [field]: ok }), null, `${field} ${ok}`);
     }

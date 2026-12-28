@@ -22,7 +22,8 @@ import {
   serviceMonitoringService,
 } from "@/lib/api/service-monitoring";
 import { caughtMessage } from "@/lib/api-error";
-import { firstRangeProblem, parseWhole } from "@/lib/validators/number-range";
+import { rangeIssue } from "@/lib/save-issue";
+import { parseWhole } from "@/lib/validators/number-range";
 import { PORT_RANGE } from "@/lib/validators/port-multi";
 import { secretMaskProblem, secretText } from "@/lib/save-ops";
 
@@ -68,9 +69,9 @@ export function TelegrafLokiModal({ open, onOpenChange, original, caps, onSucces
       setError(tc(mask, { field: tc("password") }));
       return;
     }
-    const bad = firstRangeProblem({ port }, { port: PORT_RANGE });
+    const bad = rangeIssue("rangeError", port, PORT_RANGE);
     if (bad) {
-      setError(tc("rangeError", { field: tc("port"), min: bad.range.min, max: bad.range.max }));
+      setError(tc("rangeError", { field: tc("port"), ...bad.params }));
       return;
     }
     setSubmitting(true);

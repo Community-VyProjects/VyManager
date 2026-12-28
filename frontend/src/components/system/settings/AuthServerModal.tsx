@@ -18,7 +18,7 @@ import { systemSettingsService, type RadiusServer, type SystemRanges, type Tacac
 import { type AuthServerValues } from "@/lib/api/system-save-ops";
 import { useSettingsSave } from "./EditableCard";
 import { authServerProblem } from "./login-form";
-import { firstRangeProblem } from "@/lib/validators/number-range";
+import { firstRangeIssue } from "@/lib/save-issue";
 import { isSecretMaskProblem, text } from "@/lib/save-ops";
 
 export type AuthProtocol = "radius" | "tacacs";
@@ -76,7 +76,7 @@ export function AuthServerModal({ protocol, open, onOpenChange, server, servers,
       else setError(t(`auth.${problem}`));
       return;
     }
-    const bad = firstRangeProblem(
+    const bad = firstRangeIssue(
       { port: values.port, priority: values.priority, timeout: values.timeout },
       {
         port: portRange,
@@ -86,7 +86,7 @@ export function AuthServerModal({ protocol, open, onOpenChange, server, servers,
     );
     if (bad) {
       const labels = { port: tc("port"), priority: t("auth.priority"), timeout: tc("timeoutSeconds") };
-      setError(tc("rangeError", { field: labels[bad.field], ...bad.range }));
+      setError(tc("rangeError", { field: labels[bad.field], ...bad.params }));
       return;
     }
 

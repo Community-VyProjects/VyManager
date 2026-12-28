@@ -16,7 +16,7 @@ import { authenticationOps, authenticationProblem, type AuthenticationProblemKey
 import { firstFreeName } from "../free-name";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isInterfaceIdentifier } from "../validators/interface-identifier";
-import { inRange, type NumberRange } from "../validators/number-range";
+import { ANY_WHOLE, firstFreeId, inRange, type NumberRange } from "../validators/number-range";
 import { adjustMssProblem } from "../validators/adjust-mss";
 import { utf8Length } from "../validators/utf8-length";
 import { IPV6_MIN_MTU } from "../validators/ipv6-min-mtu";
@@ -208,14 +208,7 @@ export function pppoeForm(existing: PppoeInterface | null, existingNames: string
  * stored instance instead of a delete plus a create.
  */
 export function nextPdInstance(rows: PppoePdInstanceForm[], loaded: PppoePdInstanceForm[] = []): string {
-  const used = new Set<number>();
-  for (const row of [...rows, ...loaded]) {
-    const id = row.instance.trim();
-    if (DIGITS_RE.test(id)) used.add(Number(id));
-  }
-  let n = 0;
-  while (used.has(n)) n += 1;
-  return String(n);
+  return firstFreeId([...rows, ...loaded].map((row) => row.instance), 0, ANY_WHOLE);
 }
 
 // ============================================================================

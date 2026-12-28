@@ -11,3 +11,11 @@ export function quoteIn(value: string): QuoteCharacter | null {
 export function hasWhitespaceOrControl(value: string): boolean {
   return /[\s\p{Cc}]/u.test(value);
 }
+
+/** Text the lab `[[:ascii:]]{1,max}` leaves take: ASCII characters only, at most `max` of them. */
+export function isAsciiText(value: string, max = Number.POSITIVE_INFINITY): boolean {
+  return /^[\x00-\x7f]*$/.test(value) && value.length <= max;
+}
+
+/** A RADIUS server key is `[[:ascii:]]{1,128}` in every tree that has one. */
+export const RADIUS_KEY_MAX = 128;

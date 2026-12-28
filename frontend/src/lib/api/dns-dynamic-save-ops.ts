@@ -25,6 +25,7 @@ import {
   textList,
   textOrNull,
 } from "../save-ops";
+import { isAsciiText } from "../validators/config-value";
 
 /** The protocol that takes a key file instead of a password (lab verify). */
 export const NSUPDATE = "nsupdate";
@@ -34,9 +35,6 @@ export const IP_VERSION_DEFAULT = "ipv4";
 
 /** `username` is `[[:ascii:]]{1,128}` on both labs. */
 export const USERNAME_MAX_LENGTH = 128;
-
-/** `[[:ascii:]]`: the lab regex for `username` and `password`. */
-const ASCII_PATTERN = /^[\x00-\x7F]*$/;
 
 /** A `host-name` as both labs take it here: a host-name, or `@`/`*` and an optional suffix. */
 const isRecordName = (value: string): boolean => isHostName(value) || /^[@*][-.A-Za-z0-9]*$/.test(value);
@@ -235,7 +233,7 @@ export function dnsDynamicEntryProblem(
     return { key: "webUrlInvalid", values: { value: updated.address.web_url } };
   }
   if (updated.username !== null) {
-    if (!ASCII_PATTERN.test(updated.username)) return { key: "usernameNotAscii", values: { value: updated.username } };
+    if (!isAsciiText(updated.username)) return { key: "usernameNotAscii", values: { value: updated.username } };
     if (updated.username.length > USERNAME_MAX_LENGTH) {
       return { key: "usernameTooLong", values: { max: USERNAME_MAX_LENGTH } };
     }
@@ -249,7 +247,7 @@ export function dnsDynamicEntryProblem(
     if (mask) return { key: mask, values: {} };
     const max = capabilities.values.password_max_length;
     if (!isSecretMask(updated.password)) {
-      if (!ASCII_PATTERN.test(updated.password)) return { key: "passwordNotAscii", values: {} };
+      if (!isAsciiText(updated.password)) return { key: "passwordNotAscii", values: {} };
       if (updated.password.length > max) return { key: "passwordTooLong", values: { max } };
     }
   } else {

@@ -5,9 +5,10 @@ import type {
   PrefixListRule,
   PrefixListType,
 } from "./prefix-list";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { canonicalPrefix, isFamilyPrefix } from "../validators/ip-address";
-import { inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { wholeText, type NumberRange } from "../validators/number-range";
 import { isPlainName } from "../validators/tag-name";
 import { leaf, requiredLeaf, text } from "../save-ops";
 
@@ -133,37 +134,11 @@ type PrefixListRuleProblemKey =
   | "geAboveLe"
   | "ruleDuplicate";
 
-interface PrefixListRuleProblem {
-  key: PrefixListRuleProblemKey;
-  min?: number;
-  max?: number;
-  length?: number;
-  /** The rule this one duplicates (ruleDuplicate), or the taken number (ruleNumberTaken). */
-  rule?: number;
-  /** The refused text (ruleNumberRange, geRange, leRange, actionInvalid, prefixInvalid*). */
-  value?: string;
-  /** The quote character a description holds (descriptionQuote). */
-  character?: string;
-}
-
 type PrefixListProblemKey = "nameRequired" | "nameInvalid" | "nameTaken" | DescriptionProblemKey;
-
-interface PrefixListProblem {
-  key: PrefixListProblemKey;
-  max?: number;
-  name?: string;
-  character?: string;
-}
 
 /** The ge / le range of this list type. */
 export function lengthRange(caps: Caps, listType: PrefixListType): NumberRange {
   return caps.ranges[listType === "ipv6" ? "prefix_length_ipv6" : "prefix_length_ipv4"];
-}
-
-/** A description the lab refuses (a quote, a line break, more than the served bytes), or null. */
-function descriptionProblem(description: string, caps: Caps): { key: DescriptionProblemKey; max?: number; character?: string } | null {
-  const issue = descriptionIssue(description, caps.description_max_length);
-  return issue ? { key: issue.problem, ...issue.params } : null;
 }
 
 /** The length of a `<address>/<length>` prefix, or null when it has none. */
@@ -180,41 +155,42 @@ export function prefixListRuleProblem(
   caps: Caps,
   /** The list's rules as loaded; on edit the edited rule is skipped. */
   existingRules: PrefixListRule[],
-): PrefixListRuleProblem | null {
+): SaveIssue<PrefixListRuleProblemKey> | null {
   const f = normalizeRuleForm(updated);
 
   if (!original) {
-    if (!f.rule_number) return { key: "ruleNumberRequired" };
-    if (!inRange(f.rule_number, caps.ranges.rule)) return { key: "ruleNumberRange", value: f.rule_number, ...caps.ranges.rule };
+    if (!f.rule_number) return saveIssue("ruleNumberRequired");
+    const outside = rangeIssue("ruleNumberRange", f.rule_number, caps.ranges.rule, { value: f.rule_number });
+    if (outside) return outside;
     const rule = Number(f.rule_number);
-    if (existingRules.some((r) => r.rule_number === rule)) return { key: "ruleNumberTaken", rule };
+    if (existingRules.some((r) => r.rule_number === rule)) return saveIssue("ruleNumberTaken", { rule });
   }
   // Lab verify: a rule needs an action and a prefix.
-  if (!f.action) return { key: "actionRequired" };
-  if (!caps.values.rule_actions.includes(f.action)) return { key: "actionInvalid", value: f.action };
-  const described = descriptionProblem(f.description, caps);
+  if (!f.action) return saveIssue("actionRequired");
+  if (!caps.values.rule_actions.includes(f.action)) return saveIssue("actionInvalid", { value: f.action });
+  const described = descriptionIssue(f.description, caps.description_max_length);
   if (described) return described;
-  if (!f.prefix) return { key: "prefixRequired" };
+  if (!f.prefix) return saveIssue("prefixRequired");
   if (!isFamilyPrefix(f.prefix, listType)) {
-    return { key: listType === "ipv6" ? "prefixInvalidIpv6" : "prefixInvalidIpv4", value: f.prefix };
+    return saveIssue(listType === "ipv6" ? "prefixInvalidIpv6" : "prefixInvalidIpv4", { value: f.prefix });
   }
 
   const range = lengthRange(caps, listType);
-  if (!inRange(f.ge, range)) return { key: "geRange", value: f.ge, ...range };
-  if (!inRange(f.le, range)) return { key: "leRange", value: f.le, ...range };
+  const outside = rangeIssue("geRange", f.ge, range, { value: f.ge }) ?? rangeIssue("leRange", f.le, range, { value: f.le });
+  if (outside) return outside;
   // 1.5 verify (1.4 has none, and anything that passes commits there too):
   // ge >= prefix length, le >= prefix length, ge <= le; equal is allowed.
   const length = prefixLengthOf(f.prefix) ?? 0;
-  if (f.ge && Number(f.ge) < length) return { key: "geBelowLength", length };
-  if (f.le && Number(f.le) < length) return { key: "leBelowLength", length };
-  if (f.ge && f.le && Number(f.ge) > Number(f.le)) return { key: "geAboveLe" };
+  if (f.ge && Number(f.ge) < length) return saveIssue("geBelowLength", { length });
+  if (f.le && Number(f.le) < length) return saveIssue("leBelowLength", { length });
+  if (f.ge && f.le && Number(f.ge) > Number(f.le)) return saveIssue("geAboveLe");
   // Both 1.4 and 1.5 reject a rule whose whole config equals another rule's
   // in the same list.
   const key = ruleCompareKey(f);
   const twin = existingRules.find(
     (r) => r.rule_number !== original?.rule_number && ruleCompareKey(ruleFormFrom(r)) === key,
   );
-  if (twin) return { key: "ruleDuplicate", rule: twin.rule_number };
+  if (twin) return saveIssue("ruleDuplicate", { rule: twin.rule_number });
   return null;
 }
 
@@ -229,12 +205,12 @@ function ruleCompareKey(form: PrefixListRuleForm): string {
 }
 
 /** A list create or edit the lab would reject, or null. `existingNames` (same family) is null on edit. */
-export function prefixListProblem(form: PrefixListForm, existingNames: string[] | null, caps: Caps): PrefixListProblem | null {
+export function prefixListProblem(form: PrefixListForm, existingNames: string[] | null, caps: Caps): SaveIssue<PrefixListProblemKey> | null {
   const f = normalizeListForm(form);
   if (existingNames) {
-    if (!f.name) return { key: "nameRequired" };
-    if (!isPlainName(f.name)) return { key: "nameInvalid", name: f.name };
-    if (existingNames.includes(f.name)) return { key: "nameTaken", name: f.name };
+    if (!f.name) return saveIssue("nameRequired");
+    if (!isPlainName(f.name)) return saveIssue("nameInvalid", { name: f.name });
+    if (existingNames.includes(f.name)) return saveIssue("nameTaken", { name: f.name });
   }
-  return descriptionProblem(f.description, caps);
+  return descriptionIssue(f.description, caps.description_max_length);
 }

@@ -5,7 +5,7 @@ import type { AccessListCapabilitiesResponse, AccessListRule } from "@/lib/api/a
 import type { PrefixListCapabilitiesResponse, PrefixListRule } from "@/lib/api/prefix-list";
 import { PICKED_NAME_KEYS } from "@/lib/api/route-map-save-ops";
 import { startingRuleForm } from "./prefix-list-rule-form";
-import { PICKED_NAME_LABEL, problemTab, ruleProblemArgs } from "./route-map-rule-form";
+import { PICKED_NAME_LABEL, problemTab, ruleIssueParams } from "./route-map-rule-form";
 import { endpointParts, startingRuleForm as startingAccessRuleForm } from "./access-list-rule-form";
 
 describe("prefix-list form helpers", () => {
@@ -76,19 +76,19 @@ describe("access-list form helpers", () => {
 
 describe("route-map problem tab", () => {
   it("a refused name opens the tab of the field it names", () => {
-    assert.equal(problemTab({ key: "valueQuote", field: "call" }), "advanced");
-    assert.equal(problemTab({ key: "valueQuote", field: "set_community_delete" }), "set");
-    assert.equal(problemTab({ key: "valueQuote", field: "set_large_community_delete" }), "set");
-    assert.equal(problemTab({ key: "valueQuote", field: "match_as_path" }), "match");
-    assert.equal(problemTab({ key: "valueQuote", field: "match_source_vrf" }), "match");
+    assert.equal(problemTab({ problem: "valueQuote", field: "call" }), "advanced");
+    assert.equal(problemTab({ problem: "valueQuote", field: "set_community_delete" }), "set");
+    assert.equal(problemTab({ problem: "valueQuote", field: "set_large_community_delete" }), "set");
+    assert.equal(problemTab({ problem: "valueQuote", field: "match_as_path" }), "match");
+    assert.equal(problemTab({ problem: "valueQuote", field: "match_source_vrf" }), "match");
   });
 
   it("every other problem opens the tab of its key", () => {
-    assert.equal(problemTab({ key: "ruleNumberRange" }), "basic");
-    assert.equal(problemTab({ key: "descriptionQuote" }), "basic");
-    assert.equal(problemTab({ key: "continueRange" }), "advanced");
-    assert.equal(problemTab({ key: "matchTagRange" }), "match");
-    assert.equal(problemTab({ key: "tableRange" }), "set");
+    assert.equal(problemTab({ problem: "ruleNumberRange" }), "basic");
+    assert.equal(problemTab({ problem: "descriptionQuote" }), "basic");
+    assert.equal(problemTab({ problem: "continueRange" }), "advanced");
+    assert.equal(problemTab({ problem: "matchTagRange" }), "match");
+    assert.equal(problemTab({ problem: "tableRange" }), "set");
   });
 
   it("every picked name has a label, and the message arguments carry it", () => {
@@ -96,8 +96,9 @@ describe("route-map problem tab", () => {
     const { field } = JSON.parse(readFileSync("messages/en/routeMapRuleModal.json", "utf8"));
     for (const label of Object.values(PICKED_NAME_LABEL)) assert.ok(label.slice("field.".length) in field, label);
     assert.deepEqual(
-      ruleProblemArgs({ key: "valueQuote", rule: "10", field: "call", value: "R'M", args: { character: "'" } }, "Call Route-Map"),
-      { rule: "10", min: "", max: "", value: "R'M", field: "Call Route-Map", character: "'" },
+      ruleIssueParams({ params: { rule: "10", value: "R'M", character: "'" }, field: "call" }, (label) => `<${label}>`),
+      { rule: "10", value: "R'M", character: "'", field: "<field.callRouteMap>" },
     );
+    assert.deepEqual(ruleIssueParams({ params: { rule: "10" } }, () => "unread"), { rule: "10" });
   });
 });

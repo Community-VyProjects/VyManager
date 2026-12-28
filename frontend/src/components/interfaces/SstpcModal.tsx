@@ -162,7 +162,7 @@ export function SstpcModal({
     if (utf8Length(description.trim()) > DESCRIPTION_MAX) return te("errors.descriptionTooLong", { max: DESCRIPTION_MAX });
     if (!server.trim()) return t("validation.serverRequired");
     const outside = sstpcRangeProblem(typedNumbers);
-    if (outside) return t(RANGE_MESSAGES[outside.field], outside.range);
+    if (outside) return t(RANGE_MESSAGES[outside.field], outside.params);
     const mask = secretMaskProblem(null, password);
     return mask && tc(mask, { field: tc("password") });
   };

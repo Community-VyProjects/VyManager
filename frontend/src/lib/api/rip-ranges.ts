@@ -1,4 +1,5 @@
-import { firstRangeProblem, wholeText, type RangeProblem } from "../validators/number-range";
+import { firstRangeIssue, type FieldRangeIssue } from "../save-issue";
+import { wholeText } from "../validators/number-range";
 
 // Lab val_help bounds for RIP numeric leaves (the same on VyOS 1.4 and 1.5).
 export const DISTANCE_RANGE = { min: 1, max: 255 };
@@ -16,7 +17,7 @@ const OVERVIEW_RANGES = {
 export type RipOverviewField = keyof typeof OVERVIEW_RANGES;
 
 /** The first overview number outside its range, with the field it is in. */
-export function overviewProblem(values: Record<RipOverviewField, string>): RangeProblem<RipOverviewField> {
+export function overviewProblem(values: Record<RipOverviewField, string>): FieldRangeIssue<RipOverviewField> | null {
   const whole = {
     default_distance: wholeText(values.default_distance),
     default_metric: wholeText(values.default_metric),
@@ -24,5 +25,5 @@ export function overviewProblem(values: Record<RipOverviewField, string>): Range
     timeout: wholeText(values.timeout),
     garbage_collection: wholeText(values.garbage_collection),
   };
-  return firstRangeProblem(whole, OVERVIEW_RANGES);
+  return firstRangeIssue(whole, OVERVIEW_RANGES);
 }

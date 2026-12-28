@@ -46,6 +46,7 @@ import {
   validateServerShared,
   type ServerDraft,
 } from "./dhcp-server-form";
+import { ANY_WHOLE, firstFreeId } from "@/lib/validators/number-range";
 
 const NO_LEAVES: never[] = [];
 
@@ -178,7 +179,7 @@ export function DHCPServerModal({
     if (validationError) {
       if (validationError.key === "rangeError") {
         const labels = { lease: t("subnetForm.leaseTime"), clientPrefixLength: t("subnetForm.clientPrefixLength") };
-        setError(tc("rangeError", { field: labels[validationError.field], ...validationError.range }));
+        setError(tc("rangeError", { field: labels[validationError.field], ...validationError.values }));
         return;
       }
       setError("values" in validationError ? t(validationError.key, validationError.values) : t(validationError.key));
@@ -248,10 +249,8 @@ export function DHCPServerModal({
 
   const addRange = () => {
     // A removed stored id stays used, so the save deletes that range instead of reusing it.
-    const used = new Set([...ranges, ...(existing?.subnet.ranges ?? [])].map((r) => r.range_id));
-    let n = 0;
-    while (used.has(String(n))) n += 1;
-    setRanges([...ranges, { range_id: String(n), start: "", stop: "" }]);
+    const used = [...ranges, ...(existing?.subnet.ranges ?? [])].map((r) => r.range_id);
+    setRanges([...ranges, { range_id: firstFreeId(used, 0, ANY_WHOLE), start: "", stop: "" }]);
   };
   const updateRange = (index: number, field: "start" | "stop", value: string) => {
     setRanges(ranges.map((r, i) => (i === index ? { ...r, [field]: value } : r)));

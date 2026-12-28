@@ -8,7 +8,7 @@
  * and $EXTERNAL_NET. This module keeps those facts out of the components.
  */
 
-import { isIPAddress, isIPPrefix } from "../validators/ip-address";
+import { isIPAddressOrPrefix } from "../validators/ip-address";
 import { isPortRangeValue } from "../validators/port-multi";
 import { leaf, multi, textOrNull } from "../save-ops";
 
@@ -189,11 +189,6 @@ export function isGroupName(name: string): boolean {
   return GROUP_NAME.test(name);
 }
 
-export function isAddress(value: string): boolean {
-  if (!value || value.includes(",") || /\s/.test(value)) return false;
-  return value.includes("/") ? isIPPrefix(value) : isIPAddress(value);
-}
-
 export function memberToken(item: SuricataMember): string {
   return item.exclude ? `!${item.value}` : item.value;
 }
@@ -285,7 +280,7 @@ export function reviewConfig(config: SuricataConfig, eve: EveValues): SuricataIs
         block(kind === "address" ? "addressGroupListedTwice" : "portGroupListedTwice", { name: group.name });
       }
       seen.add(group.name);
-      const check = kind === "address" ? isAddress : isPortRangeValue;
+      const check = kind === "address" ? isIPAddressOrPrefix : isPortRangeValue;
       for (const item of group.members) {
         if (!check(item.value)) {
           block(kind === "address" ? "badAddress" : "badPort", { group: group.name, value: item.value });

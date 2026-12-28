@@ -22,7 +22,8 @@ import {
   serviceMonitoringService,
 } from "@/lib/api/service-monitoring";
 import { caughtMessage } from "@/lib/api-error";
-import { firstRangeProblem, parseWhole } from "@/lib/validators/number-range";
+import { rangeIssue } from "@/lib/save-issue";
+import { parseWhole } from "@/lib/validators/number-range";
 
 interface NetworkEventModalProps {
   open: boolean;
@@ -60,9 +61,9 @@ export function NetworkEventModal({ open, onOpenChange, original, caps, onSucces
   };
 
   const handleSubmit = async () => {
-    const bad = firstRangeProblem({ queueSize }, { queueSize: queueSizeRange });
+    const bad = rangeIssue("rangeError", queueSize, queueSizeRange);
     if (bad) {
-      setError(tc("rangeError", { field: t("networkEvent.queueSize"), min: bad.range.min, max: bad.range.max }));
+      setError(tc("rangeError", { field: t("networkEvent.queueSize"), ...bad.params }));
       return;
     }
     setSubmitting(true);

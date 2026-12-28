@@ -138,7 +138,7 @@ export function WANInterfaceModal({ open, onOpenChange, iface, onSuccess }: Prop
     const data = formToIface(form);
     const problem = wanInterfaceRangeProblem(data);
     if (problem) {
-      setError(tc("rangeError", { field: t(COUNT_LABELS[problem.field]), ...problem.range }));
+      setError(tc("rangeError", { field: t(COUNT_LABELS[problem.field]), ...problem.params }));
       return;
     }
 

@@ -40,12 +40,10 @@ import type {
   WireBatchOperation,
 } from "./types/ethernet";
 import { servedAdjustMssProblem } from "../validators/adjust-mss";
-import { inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { ANY_WHOLE, firstFreeId, inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "../validators/interface-address";
 import { isEui64Prefix } from "../validators/eui64-prefix";
 import { isInterfaceIdentifier } from "../validators/interface-identifier";
-import { isIPv4Address } from "../validators/ipv4-address";
-import { isIPv4Prefix } from "../validators/ipv4-prefix";
 import { withPendingValue } from "../multi-value-pending";
 import { IPV6_MIN_MTU, saveNeedsIpv6Off } from "../validators/ipv6-min-mtu";
 import { isMacAddress } from "../validators/mac-address";
@@ -53,6 +51,7 @@ import { isDhcpOptionText, isDuid } from "../validators/dhcp-option";
 import { isHostName } from "../validators/host-name";
 import { utf8Length } from "../validators/utf8-length";
 import { firstDuplicate, isSecretMask, multi, rawText, type SaveOp, secretMaskProblem, type SecretMaskProblem, secretText, text, textList } from "../save-ops";
+import { isFamilyAddressOrPrefix } from "../validators/ip-address";
 
 // ============================================================================
 // Leaf lists
@@ -484,11 +483,9 @@ export function withDrafts<F extends SubForm>(form: F, drafts: SubDrafts): F {
 // ============================================================================
 
 /** A new PD row: the lowest id used by no row on screen and no stored PD. */
-export function newPdRow(rows: PdForm[], stored: PdForm[]): PdForm {
-  const used = new Set([...rows, ...stored].map((p) => p.id.trim()));
-  let id = 0;
-  while (used.has(String(id))) id += 1;
-  return { id: String(id), length: "", interfaces: [{ name: "", address: "", sla_id: "" }] };
+export function newPdRow(rows: PdForm[], stored: PdForm[], range: NumberRange = ANY_WHOLE): PdForm {
+  const id = firstFreeId([...rows, ...stored].map((p) => p.id), range.min, range);
+  return { id, length: "", interfaces: [{ name: "", address: "", sla_id: "" }] };
 }
 
 // ============================================================================
@@ -1059,7 +1056,7 @@ export function subProblem(
     return rangeProblem("defaultRouteDistance", "dhcp", r.dhcp_default_route_distance);
   }
   for (const value of d.reject) {
-    if (!isIPv4Address(value) && !isIPv4Prefix(value)) return problem("rejectInvalid", "dhcp", { value });
+    if (!isFamilyAddressOrPrefix(value, "ipv4")) return problem("rejectInvalid", "dhcp", { value });
   }
   const d6 = n.dhcpv6_options;
   if (d6.duid && !isDuid(d6.duid)) return problem("duidInvalid", "dhcp");

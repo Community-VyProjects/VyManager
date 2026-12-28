@@ -9,9 +9,8 @@ import type {
 } from "./nat";
 import { saveIssue, type SaveIssue } from "../save-issue";
 import { firstFreeNumber, inRange, type NumberRange } from "../validators/number-range";
-import { isIPv4Address, isIPv4Range } from "../validators/ipv4-address";
-import { isIPv4Prefix } from "../validators/ipv4-prefix";
-import { isFqdn } from "../validators/ip-address";
+import { isIPv4Address } from "../validators/ipv4-address";
+import { isFamilyAddressOrPrefix, isFqdn, isIPv4AddressPrefixOrRange } from "../validators/ip-address";
 import { isPortMulti, isPortOrRange } from "../validators/port-multi";
 import { isPortProtocol } from "../validators/port-protocol";
 import { utf8Length } from "../validators/utf8-length";
@@ -244,18 +243,13 @@ export function nextNATRuleNumber(rules: readonly { rule_number: number }[]): nu
 /** A source/destination `address`: an IPv4 address, prefix or range, optionally inverted with `!`. */
 export function isNATMatchAddress(value: string): boolean {
   const bare = value.startsWith("!") ? value.slice(1) : value;
-  return isIPv4Address(bare) || isIPv4Prefix(bare) || isIPv4Range(bare);
+  return isIPv4AddressPrefixOrRange(bare);
 }
 
 /** A `translation address`: an IPv4 address, prefix or range; `masquerade` on source rules. */
 function isTranslationAddress(kind: NATRuleKind, value: string): boolean {
   if (kind === "source" && value === "masquerade") return true;
-  return isIPv4Address(value) || isIPv4Prefix(value) || isIPv4Range(value);
-}
-
-/** A static rule address: an IPv4 address or prefix. */
-function isStaticAddress(value: string): boolean {
-  return isIPv4Address(value) || isIPv4Prefix(value);
+  return isIPv4AddressPrefixOrRange(value);
 }
 
 /** The value the save sends when it differs from the stored one; null when the leaf is unchanged or cleared. */
@@ -379,7 +373,7 @@ export function staticRuleProblem(original: StaticNATRule | null, fields: Static
     [original?.translation?.address, fields.translationAddress],
   ] as const) {
     const value = changed(before, after);
-    if (value !== null && !isStaticAddress(value)) return saveIssue("staticAddressInvalid", { value });
+    if (value !== null && !isFamilyAddressOrPrefix(value, "ipv4")) return saveIssue("staticAddressInvalid", { value });
   }
   return null;
 }

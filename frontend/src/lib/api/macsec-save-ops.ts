@@ -17,12 +17,10 @@ import type {
   MacsecInterface,
 } from "./macsec";
 import { firstFreeName } from "../free-name";
-import { isIPv4Address } from "@/lib/validators/ipv4-address";
-import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
 import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "@/lib/validators/interface-address";
 import { isEui64Prefix } from "@/lib/validators/eui64-prefix";
 import { isInterfaceIdentifier } from "@/lib/validators/interface-identifier";
-import { inRange, type NumberRange } from "@/lib/validators/number-range";
+import { firstFreeId, inRange, type NumberRange } from "@/lib/validators/number-range";
 import { adjustMssProblem } from "@/lib/validators/adjust-mss";
 import { IPV6_MIN_MTU, saveNeedsIpv6Off } from "@/lib/validators/ipv6-min-mtu";
 import { withPendingValue } from "../multi-value-pending";
@@ -47,6 +45,7 @@ import {
   text,
   textList,
 } from "../save-ops";
+import { isFamilyAddressOrPrefix } from "@/lib/validators/ip-address";
 
 // ============================================================================
 // Lab bounds (node.def syntax and val_help on 1.4 and 1.5)
@@ -222,13 +221,8 @@ export function nextPeerName(rows: MacsecPeerDraft[], original: MacsecInterface 
 
 /** Next prefix delegation id used by neither a row nor a stored entry. */
 export function nextPdId(rows: MacsecPdDraft[], original: MacsecInterface | null): string {
-  const used = new Set([
-    ...rows.map((row) => row.id.trim()),
-    ...Object.keys(original?.dhcpv6_options?.pd ?? {}),
-  ]);
-  let n = 0;
-  while (used.has(String(n))) n += 1;
-  return String(n);
+  const used = [...rows.map((row) => row.id), ...Object.keys(original?.dhcpv6_options?.pd ?? {})];
+  return firstFreeId(used, PD_ID_RANGE.min, PD_ID_RANGE);
 }
 
 function emptyIp(): MacsecIpDraft {
@@ -979,7 +973,7 @@ function dhcpProblem(o: MacsecDhcpDraft): MacsecProblem | null {
   if (o.user_class && !isDhcpOptionText(o.user_class)) return problem("dhcpUserClassInvalid");
   if (o.vendor_class_id && !isDhcpOptionText(o.vendor_class_id)) return problem("dhcpVendorClassIdInvalid");
   for (const value of o.reject) {
-    if (!isIPv4Address(value) && !isIPv4Prefix(value)) return problem("dhcpRejectInvalid", { value });
+    if (!isFamilyAddressOrPrefix(value, "ipv4")) return problem("dhcpRejectInvalid", { value });
   }
   return rangeProblem(o.default_route_distance, DEFAULT_ROUTE_DISTANCE_RANGE, "defaultRouteDistanceRange");
 }

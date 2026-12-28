@@ -4,9 +4,7 @@ import type {
   NdpProxyInterface,
   NdpProxyPrefix,
 } from "./ndp-proxy";
-import { isIPv6Address } from "../validators/ipv6-address";
-import { isIPv6Prefix } from "../validators/ipv6-prefix";
-import { canonicalPrefix } from "../validators/ip-address";
+import { canonicalPrefix, isFamilyAddressOrPrefix } from "../validators/ip-address";
 import { inRange, parseWhole, type NumberRange } from "../validators/number-range";
 import { flag, leaf, text, textOrNull } from "../save-ops";
 
@@ -111,7 +109,7 @@ export type PrefixProblem =
 export function prefixProblem(draft: PrefixDraft, otherPrefixes: readonly string[]): PrefixProblem | null {
   const prefix = normalizePrefixDraft(draft);
   if (!prefix.prefix) return { key: "prefixRequired", values: {} };
-  const valid = prefix.prefix.includes("/") ? isIPv6Prefix(prefix.prefix) : isIPv6Address(prefix.prefix);
+  const valid = isFamilyAddressOrPrefix(prefix.prefix, "ipv6");
   if (!valid) return { key: "prefixInvalid", values: {} };
   if (otherPrefixes.some((other) => canonicalPrefix(text(other)) === canonicalPrefix(prefix.prefix))) {
     return { key: "prefixDuplicate", values: { prefix: prefix.prefix } };

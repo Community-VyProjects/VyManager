@@ -87,7 +87,7 @@ export function HAProxyBackendModal({ open, onOpenChange, backend, capabilities,
     const problem = backendRangeProblem(data);
     if (problem) {
       const label = problem.field === "port" ? tc("port") : t(RANGE_LABELS[problem.field]);
-      setError(tc("rangeError", { field: problem.server ? `${problem.server}: ${label}` : label, ...problem.range }));
+      setError(tc("rangeError", { field: problem.server ? `${problem.server}: ${label}` : label, ...problem.params }));
       return;
     }
 

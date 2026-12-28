@@ -22,7 +22,7 @@ import {
 import { EditableCard, FlagField, ListField, TextField, useCardDraft } from "./EditableCard";
 import type { AdvancedCardProps } from "./SystemOptionCards";
 import { lcdProblem, proxyProblem } from "./advanced-form";
-import { firstRangeProblem } from "@/lib/validators/number-range";
+import { firstRangeIssue, rangeIssue } from "@/lib/save-issue";
 import { isSecretMaskProblem } from "@/lib/save-ops";
 
 export function WatchdogCard({ config, capabilities, canEdit, onRefresh }: AdvancedCardProps) {
@@ -34,7 +34,7 @@ export function WatchdogCard({ config, capabilities, canEdit, onRefresh }: Advan
     opsOf: watchdogOps,
     save: (before, after) => systemSettingsService.saveWatchdog(before, after),
     check: (draft) => {
-      const bad = firstRangeProblem(
+      const bad = firstRangeIssue(
         { timeout: draft.timeout, rebootTimeout: draft.rebootTimeout, shutdownTimeout: draft.shutdownTimeout },
         {
           timeout: ranges.watchdog_timeout,
@@ -48,7 +48,7 @@ export function WatchdogCard({ config, capabilities, canEdit, onRefresh }: Advan
         rebootTimeout: t("watchdog.rebootTimeout"),
         shutdownTimeout: t("watchdog.shutdownTimeout"),
       };
-      return tc("rangeError", { field: labels[bad.field], ...bad.range });
+      return tc("rangeError", { field: labels[bad.field], ...bad.params });
     },
     savedToast: t("watchdog.saved"),
     onRefresh,
@@ -126,8 +126,8 @@ export function FrrCard({ config, capabilities, canEdit, onRefresh }: AdvancedCa
     opsOf: frrOps,
     save: (before, after) => systemSettingsService.saveFrr(before, after),
     check: (draft) => {
-      const bad = firstRangeProblem({ descriptors: draft.descriptors }, { descriptors: capabilities.ranges.frr_descriptors });
-      return bad ? tc("rangeError", { field: t("frr.descriptors"), ...bad.range }) : null;
+      const bad = rangeIssue("rangeError", draft.descriptors, capabilities.ranges.frr_descriptors);
+      return bad ? tc("rangeError", { field: t("frr.descriptors"), ...bad.params }) : null;
     },
     savedToast: t("frr.saved"),
     onRefresh,
@@ -232,7 +232,7 @@ export function LogsCard({ config, capabilities, canEdit, onRefresh }: AdvancedC
     opsOf: logsOps,
     save: (before, after) => systemSettingsService.saveLogs(before, after),
     check: (draft) => {
-      const bad = firstRangeProblem(
+      const bad = firstRangeIssue(
         {
           atopMaxSize: draft.atopMaxSize,
           atopRotate: draft.atopRotate,
@@ -253,7 +253,7 @@ export function LogsCard({ config, capabilities, canEdit, onRefresh }: AdvancedC
         messagesMaxSize: t("logs.field", { log: "messages", field: t("logs.maxSize") }),
         messagesRotate: t("logs.field", { log: "messages", field: t("logs.rotateCount") }),
       };
-      return tc("rangeError", { field: labels[bad.field], ...bad.range });
+      return tc("rangeError", { field: labels[bad.field], ...bad.params });
     },
     savedToast: t("logs.saved"),
     onRefresh,
@@ -337,8 +337,8 @@ export function ProxyCard({ config, capabilities, canEdit, onRefresh }: Advanced
     check: (draft) => {
       const problem = proxyProblem(loaded.password, draft);
       if (problem) return isSecretMaskProblem(problem) ? tc(problem, { field: tc("password") }) : t(`proxy.${problem}`);
-      const bad = firstRangeProblem({ port: draft.port }, { port: capabilities.ranges.proxy_port });
-      return bad ? tc("rangeError", { field: tc("port"), ...bad.range }) : null;
+      const bad = rangeIssue("rangeError", draft.port, capabilities.ranges.proxy_port);
+      return bad ? tc("rangeError", { field: tc("port"), ...bad.params }) : null;
     },
     savedToast: t("proxy.saved"),
     onRefresh,

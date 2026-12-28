@@ -202,7 +202,7 @@ describe("load-balancing numbers", () => {
     }
     for (const bad of [...NOT_WHOLE, "0", "256"]) {
       assert.deepEqual(wanRuleRangeProblem(null, baseRule({ interfaces: [{ interface: "eth2", weight: bad }] })), {
-        field: "weight", range: WAN_RANGES.weight, interface: "eth2",
+        problem: "rangeError", params: WAN_RANGES.weight, field: "weight", interface: "eth2",
       }, bad);
     }
     for (const bad of [...NOT_WHOLE, "4294967296"]) {

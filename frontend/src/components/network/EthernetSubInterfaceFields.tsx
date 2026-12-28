@@ -554,7 +554,7 @@ function PrefixDelegationEditor({ idPrefix, rows, stored, onChange, ownName, cap
         type="button"
         variant="outline"
         size="sm"
-        onClick={() => onChange([...rows, newPdRow(rows, stored)])}
+        onClick={() => onChange([...rows, newPdRow(rows, stored, caps?.ranges.pd_id)])}
         disabled={disabled}
       >
         <Plus className="mr-1 h-3.5 w-3.5" />

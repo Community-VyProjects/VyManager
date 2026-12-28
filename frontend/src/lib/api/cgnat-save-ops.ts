@@ -5,7 +5,7 @@ import type {
   CGNATRule,
   NATBatchOperation,
 } from "./nat";
-import { ipv4ToNumber, isIPv4Address } from "../validators/ipv4-address";
+import { isIPv4Range } from "../validators/ipv4-address";
 import { firstFreeNumber, inRange, type NumberRange } from "../validators/number-range";
 import { PORT_RANGE, isPortOrRange } from "../validators/port-multi";
 import { isIPv4WithLength } from "../validators/ipv4-prefix";
@@ -79,15 +79,7 @@ function problem(key: CGNATProblemKey, values?: Record<string, string | number>)
  */
 export function isCGNATRange(value: string): boolean {
   const v = text(value);
-  if (/\s/.test(v)) return false;
-  const slash = v.split("/");
-  if (slash.length === 2) {
-    return isIPv4WithLength(v);
-  }
-  if (slash.length !== 1) return false;
-  const dash = v.split("-");
-  if (dash.length !== 2 || !isIPv4Address(dash[0]) || !isIPv4Address(dash[1])) return false;
-  return ipv4ToNumber(dash[0]) <= ipv4ToNumber(dash[1]);
+  return isIPv4WithLength(v) || isIPv4Range(v);
 }
 
 /** An external pool `port` is always an `N-M` range, never a single port. */

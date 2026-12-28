@@ -29,9 +29,9 @@ export function EditRouteMapModal({ open, onOpenChange, onSuccess, routeMap, cap
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    const problem = routeMapProblem(form, null, capabilities);
-    if (problem) {
-      setError(t(`mapErrors.${problem.key}`, { ...problem }));
+    const issue = routeMapProblem(form, null, capabilities);
+    if (issue) {
+      setError(t(`mapErrors.${issue.problem}`, issue.params));
       return;
     }
     setSaving(true);

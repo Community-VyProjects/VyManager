@@ -210,7 +210,7 @@ describe("shared range check", () => {
   it("is the only range check in these save-ops files", () => {
     for (const file of SAVE_OPS) {
       const source = read(file);
-      assert.match(source, /import \{ inRange,(?: \w+,)* type NumberRange \} from "\.\.\/validators\/number-range";/, file);
+      assert.match(source, /import \{(?: \w+,)* inRange,(?: \w+,)* type NumberRange \} from "\.\.\/validators\/number-range";/, file);
       assert.doesNotMatch(source, /function inRange\b|outOfRange|ndp-proxy-save-ops/, file);
     }
     assert.doesNotMatch(read("src/components/mpls/MplsContent.tsx"), /outOfRange|ndp-proxy-save-ops/);

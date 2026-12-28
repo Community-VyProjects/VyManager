@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  isAllowFrom,
   normalizeConfig,
   sshOps,
   sshProblem,
@@ -11,6 +10,7 @@ import {
 } from "./ssh-save-ops";
 import { sshService, type BatchOperation, type SSHCapabilities, type SSHConfig } from "./ssh";
 import { apiClient } from "./client";
+import { isIPAddressOrPrefix } from "../validators/ip-address";
 
 const V14 = { fido: false, trusted_user_ca: false };
 const V15 = { fido: true, trusted_user_ca: true };
@@ -186,8 +186,8 @@ describe("save check", () => {
   });
 
   it("knows the lab address shapes", () => {
-    assert.ok(isAllowFrom("2001:db8::/32"));
-    assert.ok(!isAllowFrom("2001:db8::1/32"));
+    assert.ok(isIPAddressOrPrefix("2001:db8::/32"));
+    assert.ok(!isIPAddressOrPrefix("2001:db8::1/32"));
   });
 });
 

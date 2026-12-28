@@ -7,7 +7,7 @@ import type {
 import { withPendingValue } from "../multi-value-pending";
 import { familyLabel } from "../rule-list";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
-import { canonicalPrefix, isFamilyAddress, isFamilyPrefix } from "../validators/ip-address";
+import { canonicalPrefix, isFamilyAddressOrPrefix } from "../validators/ip-address";
 import { wholeText } from "../validators/number-range";
 import { addedValues, leaf, multi, texts } from "../save-ops";
 
@@ -193,11 +193,6 @@ export const PROBLEM_FIELD: Record<LocalRouteProblemKey, keyof LocalRouteRuleFor
   vrfRequired: "vrf",
 };
 
-/** An address, or a prefix with no host bits, of the rule's family. */
-function isRuleAddress(value: string, ruleType: LocalRouteType): boolean {
-  return value.includes("/") ? isFamilyPrefix(value, ruleType) : isFamilyAddress(value, ruleType);
-}
-
 /**
  * A rule the device would reject, or commit without routing by it, or null. On edit a value the
  * form left as stored is not rechecked, but the rule still needs a match and a target.
@@ -221,7 +216,7 @@ export function localRouteRuleProblem(
   }
 
   const address = (problem: LocalRouteProblemKey, key: "source_addresses" | "destination_addresses") => {
-    const refused = addedValues(stored[key], f[key], canonicalPrefix).find((value) => !isRuleAddress(value, ruleType));
+    const refused = addedValues(stored[key], f[key], canonicalPrefix).find((value) => !isFamilyAddressOrPrefix(value, ruleType));
     return refused === undefined ? null : saveIssue(problem, { value: refused, type: familyLabel(ruleType) });
   };
   const range = (

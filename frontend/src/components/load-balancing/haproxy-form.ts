@@ -1,12 +1,11 @@
 import { RP_EXPECT_STATUS_RANGE, rpServerPortProblem, type LBBackend, type LBServer, type LBService } from "@/lib/api/load-balancing";
+import { firstRangeIssue, saveIssue, type FieldRangeIssue } from "@/lib/save-issue";
 import { textOrNull } from "@/lib/save-ops";
-import { inRange, wholeOrNull, wholeText, type NumberRange } from "@/lib/validators/number-range";
+import { wholeOrNull, wholeText } from "@/lib/validators/number-range";
 import { PORT_RANGE } from "@/lib/validators/port-multi";
 
 /** A number the save refuses; `server` is the backend server a port belongs to. */
-export interface HaproxyRangeProblem {
-  field: "port" | "check_port" | "expect_status";
-  range: NumberRange;
+interface HaproxyRangeIssue extends FieldRangeIssue<"port" | "check_port" | "expect_status"> {
   server?: string;
 }
 
@@ -122,11 +121,10 @@ export function unnamedServerRow(servers: readonly Partial<BackendServerForm>[])
 }
 
 /** The first number of a backend outside its lab range. */
-export function backendRangeProblem(backend: LBBackend): HaproxyRangeProblem | null {
+export function backendRangeProblem(backend: LBBackend): HaproxyRangeIssue | null {
   const port = rpServerPortProblem(backend.servers);
-  if (port) return { ...port, range: PORT_RANGE };
-  const status = wholeText(backend.http_check?.expect.status);
-  return inRange(status, RP_EXPECT_STATUS_RANGE) ? null : { field: "expect_status", range: RP_EXPECT_STATUS_RANGE };
+  if (port) return { ...saveIssue("rangeError", PORT_RANGE), ...port };
+  return firstRangeIssue({ expect_status: wholeText(backend.http_check?.expect.status) }, { expect_status: RP_EXPECT_STATUS_RANGE });
 }
 
 // ============================================================================
@@ -192,8 +190,8 @@ export function formToService(f: ServiceForm, rules: LBService["rules"]): LBServ
 }
 
 /** The port of a service outside the lab range. A blank one has its own "required" error. */
-export function servicePortProblem(port: string): HaproxyRangeProblem | null {
-  return inRange(wholeText(port), PORT_RANGE) ? null : { field: "port", range: PORT_RANGE };
+export function servicePortProblem(port: string): HaproxyRangeIssue | null {
+  return firstRangeIssue({ port: wholeText(port) }, { port: PORT_RANGE });
 }
 
 // ============================================================================

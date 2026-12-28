@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { rangeIssue, saveIssue } from "./save-issue.ts";
+import { firstRangeIssue, rangeIssue, saveIssue } from "./save-issue.ts";
 
 const PORT = { min: 1, max: 65535 };
 
@@ -38,5 +38,30 @@ describe("rangeIssue", () => {
       problem: "maskRange",
       params: { min: 48, max: 128, prefix: "2001:db8::/48" },
     });
+  });
+
+  it("does not check a leaf the device serves no bounds for", () => {
+    assert.equal(rangeIssue("portRange", "abc", undefined), null);
+  });
+});
+
+describe("firstRangeIssue", () => {
+  const ranges = { port: PORT, size: { min: 0, max: 1024 } };
+
+  it("names the first field outside its range and lets blank fields pass", () => {
+    assert.equal(firstRangeIssue({ port: "", size: "" }, ranges), null);
+    assert.equal(firstRangeIssue({ port: "80", size: "0" }, ranges), null);
+    assert.deepEqual(firstRangeIssue({ port: "0", size: "2048" }, ranges), { problem: "rangeError", params: PORT, field: "port" });
+    assert.deepEqual(firstRangeIssue({ port: "80", size: "2048" }, ranges), {
+      problem: "rangeError",
+      params: { min: 0, max: 1024 },
+      field: "size",
+    });
+  });
+
+  it("does not check a field that has no range", () => {
+    const served: Partial<typeof ranges> = { size: ranges.size };
+    assert.equal(firstRangeIssue({ port: "abc", size: "1" }, served), null);
+    assert.equal(firstRangeIssue({ port: "abc", size: "2048" }, { port: undefined, ...served })?.field, "size");
   });
 });

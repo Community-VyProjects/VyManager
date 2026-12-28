@@ -42,6 +42,8 @@ import {
   text,
   textList,
 } from "../save-ops";
+import { isPppInterfaceId } from "../validators/interface-identifier";
+import { RADIUS_KEY_MAX, isAsciiText } from "../validators/config-value";
 
 /** Request item for global ops; the builder ignores it. */
 export const GLOBAL_ITEM = "pppoe";
@@ -98,11 +100,6 @@ export const DESCRIPTION_MAX = 255;
 /** service-name: `[a-zA-Z0-9-]{1,100}`. */
 export const SERVICE_NAME_MAX = 100;
 const SERVICE_NAME = /^[a-zA-Z0-9-]{1,100}$/;
-/** radius server key: `[[:ascii:]]{1,128}`. */
-export const RADIUS_KEY_MAX = 128;
-const RADIUS_KEY = /^[\x00-\x7f]{1,128}$/;
-/** ppp-options ipv6-interface-id and ipv6-peer-interface-id: four colon-separated digit groups. */
-const INTERFACE_ID = /^\d+(:\d+){3}$/;
 
 /**
  * A client-ip-pool range: `a.b.c.d/len` (length 0-32, host bits allowed, no bare address) or a
@@ -391,7 +388,7 @@ export function radiusServerProblem(
   if (mask) return saveIssue(mask);
   if (!current?.key && !secretText(draft.key)) return saveIssue("keyRequired");
   const key = secretText(draft.key);
-  if (key && !RADIUS_KEY.test(key)) return saveIssue("keyInvalid", { max: RADIUS_KEY_MAX });
+  if (key && !isAsciiText(key, RADIUS_KEY_MAX)) return saveIssue("keyInvalid", { max: RADIUS_KEY_MAX });
   return rangeIssue("portRange", draft.port, PPPOE_RANGES.port)
     ?? rangeIssue("acctPortRange", draft.acct_port, PPPOE_RANGES.port)
     ?? rangeIssue("priorityRange", draft.priority, PPPOE_RANGES.radiusPriority)
@@ -795,11 +792,6 @@ export type PPPoEPppOptionsProblem =
   | SecretMaskProblem
   | "peerSecretInvalid";
 
-/** An interface id: one of the leaf's keywords or four colon-separated digit groups. */
-function isInterfaceId(value: string, keywords: readonly string[]): boolean {
-  return keywords.includes(value) || INTERFACE_ID.test(value);
-}
-
 /** 16-128 printable ASCII characters without whitespace (lab constraint). */
 function validPeerSecret(value: string): boolean {
   const { min, max } = PPPOE_RANGES.peerInterfaceIdSecret;
@@ -826,11 +818,11 @@ export function pppOptionsProblem(
     ?? rangeIssue("lcpEchoTimeoutMin", draft.lcp_echo_timeout, PPPOE_RANGES.lcpEcho);
   if (bounded) return bounded;
   const interfaceId = changedValue(current.ipv6_interface_id, draft.ipv6_interface_id);
-  if (interfaceId && !isInterfaceId(interfaceId, keywords.interfaceId)) {
+  if (interfaceId && !isPppInterfaceId(interfaceId, keywords.interfaceId)) {
     return saveIssue("interfaceIdInvalid", { value: interfaceId });
   }
   const peerId = changedValue(current.ipv6_peer_interface_id, draft.ipv6_peer_interface_id);
-  if (peerId && !isInterfaceId(peerId, keywords.peerInterfaceId)) {
+  if (peerId && !isPppInterfaceId(peerId, keywords.peerInterfaceId)) {
     return saveIssue("peerInterfaceIdInvalid", { value: peerId });
   }
   if (!secretSupported || text(draft.ipv6_peer_interface_id) !== CALLING_SID) return null;

@@ -18,7 +18,8 @@ import {
   sameNeighborAddress,
 } from "./bgp-ranges.ts";
 import { RANGES } from "./bgp-test-fixtures.ts";
-import { ANY_WHOLE, firstRangeProblem } from "../validators/number-range.ts";
+import { firstRangeIssue } from "../save-issue.ts";
+import { ANY_WHOLE } from "../validators/number-range.ts";
 
 const blank = <F extends string>(keys: Record<F, unknown>) =>
   Object.fromEntries(Object.keys(keys).map((key) => [key, ""])) as Record<F, string>;
@@ -36,14 +37,14 @@ describe("BGP ranges", () => {
       port: { min: 1, max: 9 }, minRetry: ANY_WHOLE, maxRetry: ANY_WHOLE,
     });
     // Without a served range a value is still a whole number.
-    assert.equal(firstRangeProblem({ ...EMPTY, port: "1.5" }, bgpFieldRanges(null, NEIGHBOR_RANGE_KEYS))?.field, "port");
-    assert.equal(firstRangeProblem({ ...EMPTY, port: "99999999" }, bgpFieldRanges(null, NEIGHBOR_RANGE_KEYS)), null);
+    assert.equal(firstRangeIssue({ ...EMPTY, port: "1.5" }, bgpFieldRanges(null, NEIGHBOR_RANGE_KEYS))?.field, "port");
+    assert.equal(firstRangeIssue({ ...EMPTY, port: "99999999" }, bgpFieldRanges(null, NEIGHBOR_RANGE_KEYS)), null);
   });
 
   it("accepts empty values and the served bounds", () => {
-    assert.equal(firstRangeProblem(EMPTY, NEIGHBOR), null);
+    assert.equal(firstRangeIssue(EMPTY, NEIGHBOR), null);
     assert.equal(
-      firstRangeProblem(
+      firstRangeIssue(
         {
           ...EMPTY,
           ebgpMultihop: "255",
@@ -65,44 +66,44 @@ describe("BGP ranges", () => {
   });
 
   it("rejects values outside the served range or that are not whole numbers", () => {
-    assert.equal(firstRangeProblem({ ...EMPTY, ebgpMultihop: "256" }, NEIGHBOR)?.field, "ebgpMultihop");
-    assert.equal(firstRangeProblem({ ...EMPTY, ttlSecurityHops: "255" }, NEIGHBOR)?.field, "ttlSecurityHops");
-    assert.equal(firstRangeProblem({ ...EMPTY, port: "0" }, NEIGHBOR)?.field, "port");
-    assert.equal(firstRangeProblem({ ...EMPTY, advertisementInterval: "601" }, NEIGHBOR)?.field, "advertisementInterval");
-    assert.equal(firstRangeProblem({ ...EMPTY, keepalive: "0" }, NEIGHBOR)?.field, "keepalive");
-    assert.equal(firstRangeProblem({ ...EMPTY, holdtime: "1e3" }, NEIGHBOR)?.field, "holdtime");
-    assert.equal(firstRangeProblem({ ...EMPTY, bfdHoldTime: "0" }, NEIGHBOR)?.field, "bfdHoldTime");
-    assert.equal(firstRangeProblem({ ...EMPTY, localAs: "4294967295" }, NEIGHBOR)?.field, "localAs");
-    assert.equal(firstRangeProblem({ ...EMPTY, treatAsWithdraw: "0" }, NEIGHBOR)?.field, "treatAsWithdraw");
-    assert.deepEqual(firstRangeProblem({ ...EMPTY, connect: "-1" }, NEIGHBOR)?.range, { min: 0, max: 65535 });
+    assert.equal(firstRangeIssue({ ...EMPTY, ebgpMultihop: "256" }, NEIGHBOR)?.field, "ebgpMultihop");
+    assert.equal(firstRangeIssue({ ...EMPTY, ttlSecurityHops: "255" }, NEIGHBOR)?.field, "ttlSecurityHops");
+    assert.equal(firstRangeIssue({ ...EMPTY, port: "0" }, NEIGHBOR)?.field, "port");
+    assert.equal(firstRangeIssue({ ...EMPTY, advertisementInterval: "601" }, NEIGHBOR)?.field, "advertisementInterval");
+    assert.equal(firstRangeIssue({ ...EMPTY, keepalive: "0" }, NEIGHBOR)?.field, "keepalive");
+    assert.equal(firstRangeIssue({ ...EMPTY, holdtime: "1e3" }, NEIGHBOR)?.field, "holdtime");
+    assert.equal(firstRangeIssue({ ...EMPTY, bfdHoldTime: "0" }, NEIGHBOR)?.field, "bfdHoldTime");
+    assert.equal(firstRangeIssue({ ...EMPTY, localAs: "4294967295" }, NEIGHBOR)?.field, "localAs");
+    assert.equal(firstRangeIssue({ ...EMPTY, treatAsWithdraw: "0" }, NEIGHBOR)?.field, "treatAsWithdraw");
+    assert.deepEqual(firstRangeIssue({ ...EMPTY, connect: "-1" }, NEIGHBOR)?.params, { min: 0, max: 65535 });
     const group = bgpFieldRanges(RANGES, PEER_GROUP_RANGE_KEYS);
-    assert.equal(firstRangeProblem({ ...blank(PEER_GROUP_RANGE_KEYS), bfdHoldTime: "1.5" }, group)?.field, "bfdHoldTime");
-    assert.equal(firstRangeProblem({ ...blank(PEER_GROUP_RANGE_KEYS), localAs: "0" }, group)?.field, "localAs");
+    assert.equal(firstRangeIssue({ ...blank(PEER_GROUP_RANGE_KEYS), bfdHoldTime: "1.5" }, group)?.field, "bfdHoldTime");
+    assert.equal(firstRangeIssue({ ...blank(PEER_GROUP_RANGE_KEYS), localAs: "0" }, group)?.field, "localAs");
     const overview = bgpFieldRanges(RANGES, OVERVIEW_RANGE_KEYS);
-    assert.equal(firstRangeProblem({ systemAs: "", keepalive: "65536", holdtime: "" }, overview)?.field, "keepalive");
-    assert.equal(firstRangeProblem({ systemAs: "4294967295", keepalive: "", holdtime: "" }, overview)?.field, "systemAs");
+    assert.equal(firstRangeIssue({ systemAs: "", keepalive: "65536", holdtime: "" }, overview)?.field, "keepalive");
+    assert.equal(firstRangeIssue({ systemAs: "4294967295", keepalive: "", holdtime: "" }, overview)?.field, "systemAs");
   });
 
   it("checks the neighbor address-family numbers", () => {
     const ranges = bgpFieldRanges(RANGES, NEIGHBOR_AF_RANGE_KEYS);
-    assert.equal(firstRangeProblem({ maximumPrefixOut: "", maximumPrefix: "1", allowasIn: "10", weight: "65535" }, ranges), null);
-    assert.equal(firstRangeProblem({ maximumPrefixOut: "", maximumPrefix: "", allowasIn: "11", weight: "" }, ranges)?.field, "allowasIn");
-    assert.equal(firstRangeProblem({ maximumPrefixOut: "", maximumPrefix: "", allowasIn: "", weight: "0" }, ranges)?.field, "weight");
-    assert.equal(firstRangeProblem({ maximumPrefixOut: "", maximumPrefix: "NaN", allowasIn: "", weight: "" }, ranges)?.field, "maximumPrefix");
+    assert.equal(firstRangeIssue({ maximumPrefixOut: "", maximumPrefix: "1", allowasIn: "10", weight: "65535" }, ranges), null);
+    assert.equal(firstRangeIssue({ maximumPrefixOut: "", maximumPrefix: "", allowasIn: "11", weight: "" }, ranges)?.field, "allowasIn");
+    assert.equal(firstRangeIssue({ maximumPrefixOut: "", maximumPrefix: "", allowasIn: "", weight: "0" }, ranges)?.field, "weight");
+    assert.equal(firstRangeIssue({ maximumPrefixOut: "", maximumPrefix: "NaN", allowasIn: "", weight: "" }, ranges)?.field, "maximumPrefix");
   });
 
   it("checks the page parameters and BMP numbers", () => {
-    assert.equal(firstRangeProblem(EMPTY_PARAMS, PARAMETERS), null);
-    assert.equal(firstRangeProblem({ ...EMPTY_PARAMS, defaultLocalPref: "0" }, PARAMETERS), null);
-    assert.equal(firstRangeProblem({ ...EMPTY_PARAMS, distanceInternal: "256" }, PARAMETERS)?.field, "distanceInternal");
-    assert.equal(firstRangeProblem({ ...EMPTY_PARAMS, inputQueueLimit: "0" }, PARAMETERS)?.field, "inputQueueLimit");
-    assert.equal(firstRangeProblem({ ...EMPTY_PARAMS, updateDelayEstablishWait: "3601" }, PARAMETERS)?.field, "updateDelayEstablishWait");
-    assert.equal(firstRangeProblem({ ...EMPTY_PARAMS, updateDelayMaxDelay: "0" }, PARAMETERS), null);
-    assert.equal(firstRangeProblem({ ...EMPTY_PARAMS, dampeningHalfLife: "46" }, PARAMETERS)?.field, "dampeningHalfLife");
-    assert.equal(firstRangeProblem({ ...EMPTY_PARAMS, confederationIdentifier: "0" }, PARAMETERS)?.field, "confederationIdentifier");
+    assert.equal(firstRangeIssue(EMPTY_PARAMS, PARAMETERS), null);
+    assert.equal(firstRangeIssue({ ...EMPTY_PARAMS, defaultLocalPref: "0" }, PARAMETERS), null);
+    assert.equal(firstRangeIssue({ ...EMPTY_PARAMS, distanceInternal: "256" }, PARAMETERS)?.field, "distanceInternal");
+    assert.equal(firstRangeIssue({ ...EMPTY_PARAMS, inputQueueLimit: "0" }, PARAMETERS)?.field, "inputQueueLimit");
+    assert.equal(firstRangeIssue({ ...EMPTY_PARAMS, updateDelayEstablishWait: "3601" }, PARAMETERS)?.field, "updateDelayEstablishWait");
+    assert.equal(firstRangeIssue({ ...EMPTY_PARAMS, updateDelayMaxDelay: "0" }, PARAMETERS), null);
+    assert.equal(firstRangeIssue({ ...EMPTY_PARAMS, dampeningHalfLife: "46" }, PARAMETERS)?.field, "dampeningHalfLife");
+    assert.equal(firstRangeIssue({ ...EMPTY_PARAMS, confederationIdentifier: "0" }, PARAMETERS)?.field, "confederationIdentifier");
     const bmp = bgpFieldRanges(RANGES, BMP_TARGET_RANGE_KEYS);
-    assert.equal(firstRangeProblem({ port: "", minRetry: "99", maxRetry: "" }, bmp)?.field, "minRetry");
-    assert.equal(firstRangeProblem({ port: "65535", minRetry: "100", maxRetry: "4294967295" }, bmp), null);
+    assert.equal(firstRangeIssue({ port: "", minRetry: "99", maxRetry: "" }, bmp)?.field, "minRetry");
+    assert.equal(firstRangeIssue({ port: "65535", minRetry: "100", maxRetry: "4294967295" }, bmp), null);
   });
 
   it("applies the lab verify rules across neighbor and peer-group leaves", () => {
@@ -183,9 +184,9 @@ describe("BGP ranges", () => {
     assert.equal(labeledUnicastConflict(new Set(["ipv6-unicast", "ipv6-labeled-unicast"])), "IPv6");
     assert.equal(remoteAsNumber("65001"), "65001");
     assert.equal(remoteAsNumber("internal"), "");
-    assert.equal(firstRangeProblem({ ...EMPTY, remoteAs: remoteAsNumber("4294967295") }, NEIGHBOR)?.field, "remoteAs");
-    assert.equal(firstRangeProblem({ ...blank(PEER_GROUP_RANGE_KEYS), remoteAs: remoteAsNumber("0") }, bgpFieldRanges(RANGES, PEER_GROUP_RANGE_KEYS))?.field, "remoteAs");
-    assert.equal(firstRangeProblem({ ...EMPTY, remoteAs: remoteAsNumber("external") }, NEIGHBOR), null);
+    assert.equal(firstRangeIssue({ ...EMPTY, remoteAs: remoteAsNumber("4294967295") }, NEIGHBOR)?.field, "remoteAs");
+    assert.equal(firstRangeIssue({ ...blank(PEER_GROUP_RANGE_KEYS), remoteAs: remoteAsNumber("0") }, bgpFieldRanges(RANGES, PEER_GROUP_RANGE_KEYS))?.field, "remoteAs");
+    assert.equal(firstRangeIssue({ ...EMPTY, remoteAs: remoteAsNumber("external") }, NEIGHBOR), null);
   });
 
   it("maps an AFI to its address family", () => {

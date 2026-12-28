@@ -38,9 +38,9 @@ export function ManagePolicyInterfacesModal({
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    const problem = policyProblem(saved, null, capabilities, policy.interfaces);
-    if (problem) {
-      setError(t(`policyErrors.${problem.key}`, { ...problem }));
+    const issue = policyProblem(saved, null, capabilities, policy.interfaces);
+    if (issue) {
+      setError(t(`policyErrors.${issue.problem}`, issue.params));
       return;
     }
     setSaving(true);

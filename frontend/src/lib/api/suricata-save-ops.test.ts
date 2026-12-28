@@ -10,7 +10,6 @@ import {
   configsEqual,
   emptyConfig,
   findCycle,
-  isAddress,
   isSuricataInterfaceName,
   mergeMissingStandardGroups,
   reviewConfig,
@@ -23,6 +22,7 @@ import {
 } from "./suricata-save-ops.ts";
 import { suricataService } from "./suricata.ts";
 import { apiClient } from "./client.ts";
+import { isIPAddressOrPrefix } from "../validators/ip-address.ts";
 
 const EVE: EveValues = {
   filetypes: ["regular", "syslog"],
@@ -100,16 +100,16 @@ describe("suricata review", () => {
   });
 
   it("rejects a prefix with host bits and an inverted port range", () => {
-    assert.equal(isAddress("192.168.1.1/24"), false);
-    assert.equal(isAddress("10.0.0.0/8"), true);
-    assert.equal(isAddress("192.0.2.1"), true);
-    assert.equal(isAddress("010.0.0.0/8"), false);
-    assert.equal(isAddress("10.0.0.0/08"), false);
-    assert.equal(isAddress("192.0.2.01"), false);
-    assert.equal(isAddress("2001:db8::1"), true);
-    assert.equal(isAddress("2001:db8::/32"), true);
-    assert.equal(isAddress("2001:db8::1/32"), false);
-    assert.equal(isAddress("fe80::1%eth0"), false);
+    assert.equal(isIPAddressOrPrefix("192.168.1.1/24"), false);
+    assert.equal(isIPAddressOrPrefix("10.0.0.0/8"), true);
+    assert.equal(isIPAddressOrPrefix("192.0.2.1"), true);
+    assert.equal(isIPAddressOrPrefix("010.0.0.0/8"), false);
+    assert.equal(isIPAddressOrPrefix("10.0.0.0/08"), false);
+    assert.equal(isIPAddressOrPrefix("192.0.2.01"), false);
+    assert.equal(isIPAddressOrPrefix("2001:db8::1"), true);
+    assert.equal(isIPAddressOrPrefix("2001:db8::/32"), true);
+    assert.equal(isIPAddressOrPrefix("2001:db8::1/32"), false);
+    assert.equal(isIPAddressOrPrefix("fe80::1%eth0"), false);
   });
 
   it("accepts any existing interface name the device takes", () => {

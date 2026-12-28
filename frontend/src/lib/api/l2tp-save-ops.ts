@@ -49,6 +49,8 @@ import {
   text,
   textList,
 } from "../save-ops";
+import { isPppInterfaceId } from "../validators/interface-identifier";
+import { RADIUS_KEY_MAX, isAsciiText } from "../validators/config-value";
 
 /** Request item for global ops (and RADIUS server ops); the builder ignores it. */
 export const GLOBAL_ITEM = "l2tp";
@@ -102,11 +104,6 @@ export const IPSEC_X509 = "x509";
 
 /** description: `.{0,255}`, counted in UTF-8 bytes. */
 export const DESCRIPTION_MAX = 255;
-/** radius server key: `[[:ascii:]]{1,128}`. */
-export const RADIUS_KEY_MAX = 128;
-const RADIUS_KEY = /^[\x00-\x7f]{1,128}$/;
-/** ppp-options ipv6-interface-id and ipv6-peer-interface-id: four colon-separated digit groups. */
-const INTERFACE_ID = /^\d+(:\d+){3}$/;
 
 // ============================================================================
 // Normalizers and emit helpers
@@ -432,7 +429,7 @@ export function radiusServerProblem(
   if (mask) return saveIssue(mask);
   if (!current?.key && !secretText(draft.key)) return saveIssue("keyRequired");
   const key = secretText(draft.key);
-  if (key && !RADIUS_KEY.test(key)) return saveIssue("keyInvalid", { max: RADIUS_KEY_MAX });
+  if (key && !isAsciiText(key, RADIUS_KEY_MAX)) return saveIssue("keyInvalid", { max: RADIUS_KEY_MAX });
   return rangeIssue("portRange", draft.port, L2TP_RANGES.port)
     ?? rangeIssue("acctPortRange", draft.acct_port, L2TP_RANGES.port)
     ?? rangeIssue("priorityRange", draft.priority, L2TP_RANGES.radiusPriority)
@@ -945,11 +942,6 @@ export type L2TPPppOptionsProblem =
   | SecretMaskProblem
   | "peerSecretInvalid";
 
-/** An interface id: one of the leaf's keywords or four colon-separated digit groups. */
-function isInterfaceId(value: string, keywords: readonly string[]): boolean {
-  return keywords.includes(value) || INTERFACE_ID.test(value);
-}
-
 /** 16-128 printable ASCII characters without whitespace (lab `[!-~]{16,128}`). */
 function validPeerSecret(value: string): boolean {
   const { min, max } = L2TP_RANGES.peerInterfaceIdSecret;
@@ -976,11 +968,11 @@ export function pppOptionsProblem(
     ?? rangeIssue("lcpEchoTimeoutMin", draft.lcp_echo_timeout, L2TP_RANGES.lcpEcho);
   if (bounded) return bounded;
   const interfaceId = changedValue(current.ipv6_interface_id, draft.ipv6_interface_id);
-  if (interfaceId && !isInterfaceId(interfaceId, keywords.interfaceId)) {
+  if (interfaceId && !isPppInterfaceId(interfaceId, keywords.interfaceId)) {
     return saveIssue("interfaceIdInvalid", { value: interfaceId, keywords: keywords.interfaceId.join(KEYWORD_SEPARATOR) });
   }
   const peerId = changedValue(current.ipv6_peer_interface_id, draft.ipv6_peer_interface_id);
-  if (peerId && !isInterfaceId(peerId, keywords.peerInterfaceId)) {
+  if (peerId && !isPppInterfaceId(peerId, keywords.peerInterfaceId)) {
     return saveIssue("peerInterfaceIdInvalid", {
       value: peerId,
       keywords: keywords.peerInterfaceId.join(KEYWORD_SEPARATOR),

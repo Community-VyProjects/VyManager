@@ -90,7 +90,7 @@ export function HAProxyQuickSetupModal({ open, onOpenChange, onSuccess }: Props)
     const { backend, service } = quickSetupObjects(form);
     const problem = servicePortProblem(form.servicePort) ?? backendRangeProblem(backend);
     if (problem) {
-      setError(tc("rangeError", { field: problem.server ? `${problem.server}: ${tc("port")}` : tc("port"), ...problem.range }));
+      setError(tc("rangeError", { field: problem.server ? `${problem.server}: ${tc("port")}` : tc("port"), ...problem.params }));
       return;
     }
 

@@ -261,7 +261,7 @@ export function RipContent() {
     const timers = { update: ovTimerUpdate, timeout: ovTimerTimeout, garbage_collection: ovTimerGc };
     const problem = overviewProblem({ default_distance: ovDefaultDistance, default_metric: ovDefaultMetric, ...timers });
     if (problem) {
-      setOverviewError(tc("rangeError", { field: t(OVERVIEW_LABELS[problem.field]), ...problem.range }));
+      setOverviewError(tc("rangeError", { field: t(OVERVIEW_LABELS[problem.field]), ...problem.params }));
       return;
     }
     try {
