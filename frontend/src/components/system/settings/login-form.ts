@@ -2,6 +2,8 @@
 // dialogs (the Login & Auth and Scheduler tabs), kept free of React so they can be unit-tested
 // (login-form.test.ts).
 
+import { secretMaskProblem, type SecretMaskProblem } from "@/lib/save-ops";
+
 /** Keys under `userModal` in the systemLogin messages; `exists` is the shared "already configured". */
 export type UserProblem = "usernameRequired" | "exists" | "passwordMismatch";
 
@@ -45,7 +47,7 @@ export function sshKeyProblem(
 }
 
 /** Keys under `auth` in the systemLogin messages; `exists` is the shared "already configured". */
-export type AuthServerProblem = "serverRequired" | "exists" | "keyRequired" | "lastEnabledServer";
+export type AuthServerProblem = "serverRequired" | "exists" | "keyRequired" | "lastEnabledServer" | SecretMaskProblem;
 
 /**
  * A new server needs an unused address and a key (the lab refuses a server without one); the last
@@ -62,6 +64,8 @@ export function authServerProblem(
     if (servers.some((s) => s.server === server)) return "exists";
     if (!draft.key) return "keyRequired";
   }
+  const mask = secretMaskProblem(null, draft.key);
+  if (mask) return mask;
   if (draft.disable) {
     const othersEnabled = servers.some((s) => s.server !== editing && !s.disable);
     if (!othersEnabled) return "lastEnabledServer";

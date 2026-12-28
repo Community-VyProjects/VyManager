@@ -9,7 +9,7 @@ from typing import Any, Dict, List
 
 import appliance_mode
 
-from ..masked_secret import MASKED_SECRET
+from ..masked_secret import MASKED_SECRET, mask_secret
 
 
 def _parse_multi(raw) -> List[str]:
@@ -241,7 +241,7 @@ def _parse_container_registries(registries_raw: dict) -> List[Dict[str, Any]]:
             auth_raw = cfg.get("authentication") or {}
             auth = {
                 "username": auth_raw.get("username"),
-                "password": MASKED_SECRET if auth_raw.get("password") else None,
+                "password": mask_secret(auth_raw.get("password")),
             }
 
         mirror = None

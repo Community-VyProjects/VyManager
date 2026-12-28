@@ -22,7 +22,7 @@ import {
 } from "@/components/ui/select";
 import { useTranslations } from "next-intl";
 import { Loader2, Plus, Trash2 } from "lucide-react";
-import type { RipInterface, RipMd5Key } from "@/lib/api/rip";
+import type { RipInterface } from "@/lib/api/rip";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { InterfaceSelect } from "@/components/ui/interface-select";
@@ -33,13 +33,15 @@ import {
   ripInterfaceProblem,
   ripNextKeyId,
   type RipAuthMode,
+  type RipInterfaceDraft,
+  type RipMd5Row,
 } from "@/lib/api/rip-save-ops";
 import { isSecretMaskProblem } from "@/lib/save-ops";
 
 const VERSIONS = ["1", "2"];
 
 /** A key row in the editor; ``uid`` is the React key and never changes while the row lives. */
-interface KeyRow extends RipMd5Key {
+interface KeyRow extends RipMd5Row {
   uid: number;
 }
 
@@ -69,7 +71,7 @@ export function RipInterfaceModal({
     (existingInterface?.authentication_type as RipAuthMode | null | undefined) || "",
   );
   const [md5Keys, setMd5Keys] = useState<KeyRow[]>(
-    (existingInterface?.md5_keys ?? []).map((key, uid) => ({ ...key, uid })),
+    (existingInterface?.md5_keys ?? []).map((key, uid) => ({ ...key, uid, loaded: key.password !== "" })),
   );
   const [nextUid, setNextUid] = useState(md5Keys.length);
   const [plaintextPassword, setPlaintextPassword] = useState(existingInterface?.plaintext_password ?? "");
@@ -87,7 +89,7 @@ export function RipInterfaceModal({
 
   const addMd5Key = () => {
     const keyId = ripNextKeyId(md5Keys, existingInterface?.md5_keys);
-    setMd5Keys([...md5Keys, { uid: nextUid, key_id: keyId, password: "" }]);
+    setMd5Keys([...md5Keys, { uid: nextUid, key_id: keyId, password: "", loaded: false }]);
     setNextUid(nextUid + 1);
   };
 
@@ -100,20 +102,23 @@ export function RipInterfaceModal({
   };
 
   const handleSubmit = async () => {
-    const config: RipInterface = {
+    const config: RipInterfaceDraft = {
       name,
       authentication_type: authType || null,
-      md5_keys: authType === "md5" ? md5Keys.map(({ key_id, password }) => ({ key_id, password })) : [],
+      md5_keys: authType === "md5" ? md5Keys.map(({ key_id, password, loaded }) => ({ key_id, password, loaded })) : [],
       plaintext_password: authType === "plaintext" ? plaintextPassword : null,
       send_version: sendVersion || null,
       receive_version: receiveVersion || null,
       split_horizon: splitHorizon || null,
     };
 
-    const problem = ripInterfaceProblem(existingInterface ?? null, config);
-    if (problem) {
+    const issue = ripInterfaceProblem(existingInterface ?? null, config);
+    if (issue) {
+      const { problem, params } = issue;
       if (isSecretMaskProblem(problem)) {
-        setError(tc(problem, { field: tc("password") }));
+        const text = tc(problem, { field: tc("password") });
+        const name = params.id === undefined ? null : `${t("interfaceModal.keyId")} ${params.id}`;
+        setError(name ? tc("rowError", { name, error: text }) : text);
         return;
       }
       const max = problem === "md5KeyIdRange" ? MD5_KEY_ID_RANGE.max : PASSWORD_MAX_LENGTH;

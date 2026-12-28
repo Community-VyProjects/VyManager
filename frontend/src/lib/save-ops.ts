@@ -161,12 +161,13 @@ export function isSecretMaskProblem(problem: string): problem is SecretMaskProbl
 /**
  * Why a save refuses a typed secret rather than stripping the mask from it: the mask alone with no secret stored
  * for it to stand for, or text typed around the loaded mask. `stored` is null for a field that does not load the mask.
+ * `loaded` is set for a field that still shows a mask it can no longer keep: a renamed key, a switched type.
  */
 export function secretMaskProblem(
-  stored: string | null | undefined, typed: string | null | undefined,
+  stored: string | null | undefined, typed: string | null | undefined, loaded = !!stored,
 ): SecretMaskProblem | null {
-  if (!stored) return isSecretMask(typed) ? "secretIsMask" : null;
-  return typed !== MASKED_SECRET && typed?.includes(MASKED_SECRET) ? "secretContainsMask" : null;
+  if (!stored && isSecretMask(typed)) return "secretIsMask";
+  return loaded && typed !== MASKED_SECRET && typed?.includes(MASKED_SECRET) ? "secretContainsMask" : null;
 }
 
 /**

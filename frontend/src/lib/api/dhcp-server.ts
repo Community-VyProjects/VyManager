@@ -1,7 +1,18 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
 import { VyOSResponse } from "../types/api";
-import { firstDuplicate, flag, isSecretMask, leaf, multi, requiredLeaf, text } from "../save-ops";
+import { saveIssue, type SaveIssue } from "../save-issue";
+import {
+  firstDuplicate,
+  flag,
+  leaf,
+  multi,
+  requiredLeaf,
+  requiredSecretLeaf,
+  secretMaskProblem,
+  type SecretMaskProblem,
+  text,
+} from "../save-ops";
 
 // ============================================================================
 // TypeScript Interfaces
@@ -193,12 +204,6 @@ interface DHCPDdnsKeaCapability extends DHCPFieldCapability {
   tsig_algorithms: string[];
 }
 
-/** The TSIG secret an edit writes: trimmed, and blank when it is empty or the mask. */
-function tsigSecretToWrite(key: DHCPDdnsTsigKey): string {
-  const secret = text(key.secret);
-  return isSecretMask(secret) ? "" : secret;
-}
-
 /** Set the range start and stop that changed. A set replaces the value, so the range and its other children stay. */
 export function rangeAddressOps(
   rangeId: string,
@@ -211,39 +216,42 @@ export function rangeAddressOps(
   return ops;
 }
 
-export type DdnsProblem = "tsigKeyIncomplete" | "dnsServerAddress" | "unknownKey" | "duplicateName" | "missingName";
+export type DdnsProblem = "tsigKeyIncomplete" | "dnsServerAddress" | "unknownKey" | "duplicateName" | "missingName" | SecretMaskProblem;
 
-/** A Kea dynamic-dns-update edit the lab commit would reject, or null. */
-export function ddnsProblem(original: DHCPDdnsConfig, updated: DHCPDdnsConfig): DdnsProblem | null {
+/** Why the lab commit would reject a Kea dynamic-dns-update edit, or null. A mask problem names its TSIG key. */
+export function ddnsProblem(original: DHCPDdnsConfig, updated: DHCPDdnsConfig): SaveIssue<DdnsProblem> | null {
   if (!updated.present) return null;
   const configured = new Set(original.tsig_keys.map((k) => k.name));
   const names = new Set<string>();
   for (const key of updated.tsig_keys) {
     const name = key.name.trim();
     if (!name) {
-      if (key.algorithm || tsigSecretToWrite(key)) return "missingName";
+      if (key.algorithm || text(key.secret)) return saveIssue("missingName");
       continue;
     }
-    if (names.has(name)) return "duplicateName";
+    if (names.has(name)) return saveIssue("duplicateName");
     names.add(name);
-    if (!key.algorithm) return "tsigKeyIncomplete";
-    if (!configured.has(name) && !tsigSecretToWrite(key)) return "tsigKeyIncomplete";
+    // The field loads blank, and a blank secret keeps the stored one.
+    const mask = secretMaskProblem(null, key.secret);
+    if (mask) return saveIssue(mask, { name });
+    if (!key.algorithm) return saveIssue("tsigKeyIncomplete");
+    if (!configured.has(name) && !text(key.secret)) return saveIssue("tsigKeyIncomplete");
   }
   for (const list of [updated.forward_domains, updated.reverse_domains]) {
-    if (firstDuplicate(list.map((d) => d.name)) !== null) return "duplicateName";
+    if (firstDuplicate(list.map((d) => d.name)) !== null) return saveIssue("duplicateName");
   }
   for (const domain of [...updated.forward_domains, ...updated.reverse_domains]) {
     if (!domain.name.trim()) {
-      if (domain.key_name || domain.dns_servers.length) return "missingName";
+      if (domain.key_name || domain.dns_servers.length) return saveIssue("missingName");
       continue;
     }
-    if (domain.key_name && !names.has(domain.key_name)) return "unknownKey";
+    if (domain.key_name && !names.has(domain.key_name)) return saveIssue("unknownKey");
     if (domain.dns_servers.some((s) => !s.id.trim() && (text(s.address) || text(s.port)))) {
-      return "missingName";
+      return saveIssue("missingName");
     }
-    if (firstDuplicate(domain.dns_servers.map((s) => s.id)) !== null) return "duplicateName";
+    if (firstDuplicate(domain.dns_servers.map((s) => s.id)) !== null) return saveIssue("duplicateName");
     if (domain.dns_servers.some((s) => s.id.trim() && !text(s.address))) {
-      return "dnsServerAddress";
+      return saveIssue("dnsServerAddress");
     }
   }
   return null;
@@ -1103,7 +1111,7 @@ export class DHCPServerService {
     hasUpdateLeaf: boolean,
     kea: boolean,
     /** The translated text for a save check problem, thrown so the modal shows it. */
-    problemText: (problem: DdnsProblem) => string,
+    problemText: (issue: SaveIssue<DdnsProblem>) => string,
   ): Promise<VyOSResponse> {
     const operations: DHCPBatchOperation[] = [];
     if (hasUpdateLeaf) flag(operations, "set_dynamic_dns_update", "delete_dynamic_dns_update", original.present, updated.present);
@@ -1144,11 +1152,8 @@ export class DHCPServerService {
           const prev = origKeys.get(name);
           if (!prev) operations.push({ op: "set_ddns_tsig_key", value: name });
           requiredLeaf(operations, "set_ddns_tsig_key_algorithm", prev?.algorithm, key.algorithm, name, "|");
-          // A blank or masked secret keeps the configured one.
-          const secret = tsigSecretToWrite(key);
-          if (secret) {
-            operations.push({ op: "set_ddns_tsig_key_secret", value: `${name}|${secret}` });
-          }
+          // Base64, so a pasted outer space is never part of it.
+          requiredSecretLeaf(operations, "set_ddns_tsig_key_secret", text(key.secret), name, "|");
         }
         const diffDomains = (kind: "forward-domain" | "reverse-domain", origList: DHCPDdnsDomain[], nextList: DHCPDdnsDomain[]) => {
           const origMap = new Map(origList.map((d) => [d.name, d]));

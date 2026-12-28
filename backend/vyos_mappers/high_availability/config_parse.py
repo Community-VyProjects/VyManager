@@ -6,7 +6,7 @@ the tree. The VRRP authentication password is a secret and loads masked.
 
 from typing import Any, Dict, List, Optional
 
-from ..masked_secret import MASKED_SECRET
+from ..masked_secret import mask_secret
 
 
 def _dict(value: Any) -> Dict[str, Any]:
@@ -71,7 +71,7 @@ def _vrrp_group(name: str, cfg: Dict[str, Any]) -> Dict[str, Any]:
         "advertise_interval": cfg.get("advertise-interval"),
         "authentication": {
             "type": auth.get("type"),
-            "password": MASKED_SECRET if auth.get("password") else None,
+            "password": mask_secret(auth.get("password")),
         } if "authentication" in cfg else None,
         "preempt_delay": cfg.get("preempt-delay"),
         "no_preempt": "no-preempt" in cfg,

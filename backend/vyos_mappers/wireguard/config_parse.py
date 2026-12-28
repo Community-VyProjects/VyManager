@@ -6,7 +6,7 @@ the tree.
 
 from typing import Any, Dict, List
 
-from ..masked_secret import MASKED_SECRET
+from ..masked_secret import mask_secret
 
 
 def _as_list(value: Any) -> List[str]:
@@ -22,7 +22,7 @@ def _parse_peer(name: str, raw: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "name": name,
         "public_key": raw.get("public-key"),
-        "preshared_key": MASKED_SECRET if raw.get("preshared-key") else None,
+        "preshared_key": mask_secret(raw.get("preshared-key")),
         "allowed_ips": _as_list(raw.get("allowed-ips")),
         "address": raw.get("address"),
         "port": raw.get("port"),
@@ -74,7 +74,7 @@ def _parse_interface(name: str, raw: Dict[str, Any]) -> Dict[str, Any]:
         "description": raw.get("description"),
         "addresses": _as_list(raw.get("address")),
         "port": raw.get("port"),
-        "private_key": MASKED_SECRET if raw.get("private-key") else None,
+        "private_key": mask_secret(raw.get("private-key")),
         "mtu": raw.get("mtu"),
         "fwmark": raw.get("fwmark"),
         "per_client_thread": "per-client-thread" in raw,

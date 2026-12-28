@@ -26,6 +26,7 @@ import {
   webProxyAuthDraft,
   webProxyAuthFromDraft,
   webProxyAuthProblem,
+  webProxyAuthSecretProblem,
   webProxySettingsDraft,
   webProxySettingsFromDraft,
   webProxySettingsProblem,
@@ -299,6 +300,18 @@ describe("save checks", () => {
     assert.deepEqual(sourceGroupProblem({ name: "lan ", address: [], domain: [], ldap_ip_search: [], ldap_user_search: [] }, ["lan"], false)?.key, "exists");
     assert.deepEqual(timePeriodProblem({ name: " ", days: [] }, [], false)?.key, "required");
     assert.deepEqual(listenAddressProblem({ ...listenAddressDraft(null), address: "192.0.2.1" }, ["192.0.2.1"], false)?.key, "exists");
+  });
+
+  it("refuses an LDAP password that is the mask with none stored, or text typed around the loaded one", () => {
+    const bare = auth();
+    const none = { ...bare, ldap: { ...bare.ldap, password: null } };
+    const stored = { ...bare, ldap: { ...bare.ldap, password: MASKED_SECRET } };
+    const check = (from: typeof none | typeof stored, password: string) =>
+      webProxyAuthSecretProblem(from, { ...webProxyAuthDraft(from), password });
+    assert.equal(check(none, MASKED_SECRET), "secretIsMask");
+    assert.equal(check(none, "a***b"), null);
+    for (const typed of ["***new", ` ${MASKED_SECRET} `]) assert.equal(check(stored, typed), "secretContainsMask", typed);
+    for (const typed of [MASKED_SECRET, "new", ""]) assert.equal(check(stored, typed), null, typed);
   });
 
   it("refuses number text that is not a plain whole number", () => {

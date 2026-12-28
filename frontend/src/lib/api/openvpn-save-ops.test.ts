@@ -2280,8 +2280,8 @@ describe("save checks", () => {
       key: "secretIsMask",
     });
     assert.equal(key(client(), CAPS14, (f) => { f.username = "u"; f.password = MASKED_SECRET; }), "secretIsMask");
-    assert.equal(key(stored, CAPS14, (f) => { f.password = `a${MASKED_SECRET}b`; }), "secretContainsMask");
-    // With nothing stored a new password may hold the mask inside it.
+    // The field loads blank, so text that holds the mask was typed on purpose.
+    assert.equal(key(stored, CAPS14, (f) => { f.password = `a${MASKED_SECRET}b`; }), undefined);
     assert.equal(key(client(), CAPS14, (f) => { f.username = "u"; f.password = `a${MASKED_SECRET}b`; }), undefined);
     assert.equal(key(client(), CAPS14, (f) => { f.username = "ü"; f.password = "p"; }), "usernameNotAscii");
     assert.equal(key(client(), CAPS14, (f) => { f.username = "u"; f.password = "pä"; }), "passwordNotAscii");

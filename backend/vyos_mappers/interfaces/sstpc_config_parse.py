@@ -6,7 +6,7 @@ builds its response models from them.
 
 from typing import TYPE_CHECKING, Any, Dict, List
 
-from ..masked_secret import MASKED_SECRET
+from ..masked_secret import mask_secret
 from .ethernet_config_parse import config_section, config_value
 
 if TYPE_CHECKING:
@@ -33,7 +33,7 @@ def _parse_interface(name: str, config: Dict[str, Any]) -> Dict[str, Any]:
         # value for presence, so the mask is never sent back.
         "authentication": {
             "username": config_value(auth, "username"),
-            "password": MASKED_SECRET if auth.get("password") else None,
+            "password": mask_secret(auth.get("password")),
         } if auth else None,
         "ssl": {
             "ca_certificate": config_value(ssl, "ca-certificate"),

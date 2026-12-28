@@ -172,7 +172,7 @@ describe("shared range check", () => {
   it("is the only range check in the RIP and RIPng save-ops", () => {
     const rip = read("src/lib/api/rip-save-ops.ts");
     assert.match(rip, /import \{ inRange, type NumberRange \} from "\.\.\/validators\/number-range";/);
-    assert.match(rip, /if \(!inRange\(row\.key_id, MD5_KEY_ID_RANGE\) \|\| row\.key_id\.startsWith\("0"\)\) return "md5KeyIdRange";/);
+    assert.match(rip, /if \(!inRange\(row\.key_id, MD5_KEY_ID_RANGE\) \|\| row\.key_id\.startsWith\("0"\)\) return saveIssue\("md5KeyIdRange"\);/);
     const ripng = read("src/lib/api/ripng-save-ops.ts");
     assert.match(ripng, /import \{ inRange, type NumberRange \} from "\.\.\/validators\/number-range";/);
     assert.match(ripng, /if \(trimmed === null \|\| !range \|\| inRange\(trimmed, range\)\) return null;/);

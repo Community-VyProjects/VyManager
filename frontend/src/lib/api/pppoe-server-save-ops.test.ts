@@ -477,6 +477,7 @@ describe("radiusSettingsOps", () => {
 
   it("requires a DAE key for a server and rejects the typed mask", () => {
     assert.equal(radiusSettingsProblem(current, radiusDraft(current, { dae_key: "" }))?.problem, "daeKeyRequired");
+    assert.equal(radiusSettingsProblem(current, radiusDraft(current, { dae_key: `${MASKED_SECRET}x` }))?.problem, "secretContainsMask");
     const empty = radius();
     assert.equal(radiusSettingsProblem(empty, radiusDraft(empty, { dae_server: "192.0.2.2", dae_key: MASKED_SECRET }))?.problem,
       "secretIsMask");
@@ -694,6 +695,8 @@ describe("pppOptionsOps", () => {
     assert.equal(pppProblem(empty, draft, false), null);
     assert.equal(pppProblem(empty, { ...draft, ipv6_peer_interface_id_secret: MASKED_SECRET }, true)?.problem,
       "secretIsMask");
+    assert.equal(pppProblem(current, pppDraft(current, { ipv6_peer_interface_id_secret: `${MASKED_SECRET}0123456789abcdef` }), true)?.problem,
+      "secretContainsMask");
     assert.deepEqual(pppProblem(empty, { ...draft, ipv6_peer_interface_id_secret: "short" }, true),
       { problem: "peerSecretInvalid", params: { min: 16, max: 128 } });
     assert.equal(pppProblem(empty, { ...draft, ipv6_peer_interface_id_secret: "has a space in it!!" }, true)?.problem,

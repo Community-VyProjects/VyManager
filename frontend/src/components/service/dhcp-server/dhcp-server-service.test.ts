@@ -158,7 +158,7 @@ describe("DHCP server service", () => {
     };
     try {
       assert.equal(
-        await shown(dhcpServerService.saveDdns(original, updated, false, true, (problem) => `text:${problem}`)),
+        await shown(dhcpServerService.saveDdns(original, updated, false, true, ({ problem }) => `text:${problem}`)),
         "text:tsigKeyIncomplete",
       );
     } finally {

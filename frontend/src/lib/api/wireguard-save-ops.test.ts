@@ -991,6 +991,7 @@ describe("peerProblem", () => {
   it("lets an edited peer keep its own key and mask", () => {
     const loaded = peer({ preshared_key: MASKED_SECRET });
     assert.equal(peerProblem(loaded, peerForm(loaded), CAPS15, [loaded, peers[1]]), null);
+    assert.equal(key(peerProblem(loaded, { ...peerForm(loaded), presharedKey: `${MASKED_SECRET}x` }, CAPS15, [loaded, peers[1]])), "secretContainsMask");
     const emptied = editPeer(loaded, (f) => (f.allowedIps = []));
     assert.deepEqual(peerProblem(loaded, emptied, CAPS15, [loaded]), { key: "allowedIpsRequired", values: { name: "phone" } });
   });

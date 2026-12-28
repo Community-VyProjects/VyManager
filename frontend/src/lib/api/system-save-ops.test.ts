@@ -848,6 +848,10 @@ describe("named entry ops", () => {
       { op: "delete_radius_server_timeout" },
       { op: "delete_radius_server_disable" },
     ]);
+    // The save check refuses a typed mask (login-form.test.ts); the emit never sends it.
+    for (const ops of [radiusServerOps(radius, { ...values, key: MASKED_SECRET }), tacacsServerOps(null, { ...values, key: MASKED_SECRET })]) {
+      assert.equal(ops.some((op) => op.op.endsWith("_key")), false);
+    }
     assert.deepEqual(tacacsServerOps(null, values), [
       { op: "set_tacacs_server" },
       { op: "set_tacacs_server_key", value: "k3y" },

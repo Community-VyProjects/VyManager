@@ -35,7 +35,7 @@ import {
   sstpcModalIsEdit,
   sstpcWriteKind,
 } from "./sstpc-modal-mode";
-import { text } from "@/lib/save-ops";
+import { secretMaskProblem, text } from "@/lib/save-ops";
 
 interface SstpcModalProps {
   open: boolean;
@@ -161,7 +161,8 @@ export function SstpcModal({
       const m = Number(mtu);
       if (!Number.isInteger(m) || m < 68 || m > 1500) return t("validation.mtuRange");
     }
-    return null;
+    const mask = secretMaskProblem(null, password);
+    return mask && tc(mask, { field: t("auth.password") });
   };
 
   const validateCreate = (): string | null => {

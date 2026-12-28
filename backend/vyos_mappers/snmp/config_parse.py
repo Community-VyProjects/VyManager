@@ -9,11 +9,7 @@ community come back as MASKED_SECRET when stored.
 
 from typing import Any, Dict, List, Optional
 
-from ..masked_secret import MASKED_SECRET
-
-
-def _masked(value: Any) -> Optional[str]:
-    return MASKED_SECRET if value is not None else None
+from ..masked_secret import mask_secret
 
 
 def _parse_multi_value(raw: Any) -> List[str]:
@@ -83,7 +79,7 @@ def _parse_trap_targets(snmp_raw: dict) -> List[Dict[str, Any]]:
         result.append(
             {
                 "address": address,
-                "community": _masked(cfg.get("community")),
+                "community": mask_secret(cfg.get("community") is not None),
                 "port": cfg.get("port"),
             }
         )
@@ -98,8 +94,8 @@ def _parse_credential(cfg: dict, block: str) -> Optional[Dict[str, Any]]:
         return None
     return {
         "type": raw.get("type"),
-        "plaintext_password": _masked(raw.get("plaintext-password")),
-        "encrypted_password": _masked(raw.get("encrypted-password")),
+        "plaintext_password": mask_secret(raw.get("plaintext-password") is not None),
+        "encrypted_password": mask_secret(raw.get("encrypted-password") is not None),
     }
 
 

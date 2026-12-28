@@ -1,6 +1,7 @@
 // Save checks of the Advanced and IP settings cards: value shapes. Numeric bounds come from the
 // capabilities `ranges`.
 
+import { secretMaskProblem, type SecretMaskProblem } from "@/lib/save-ops";
 import type { NumberRange } from "@/lib/validators/number-range";
 
 /** The resource-limit value that lets the kernel decide. */
@@ -55,13 +56,18 @@ export function systemOptionProblem(draft: { httpSourceAddress: string; httpSour
 }
 
 /** Keys under `proxy` in the systemAdvanced messages. */
-export type ProxyProblem = "urlPortRequired" | "credentialsTogether";
+export type ProxyProblem = "urlPortRequired" | "credentialsTogether" | SecretMaskProblem;
 
 /**
  * ``system proxy``: once any leaf is set it needs a url and a port, and username and password go
- * together (lab). The loaded mask counts as a present password.
+ * together (lab). The loaded mask counts as a present password; `stored` is the loaded password.
  */
-export function proxyProblem(draft: { url: string; port: string; username: string; password: string }): ProxyProblem | null {
+export function proxyProblem(
+  stored: string,
+  draft: { url: string; port: string; username: string; password: string },
+): ProxyProblem | null {
+  const mask = secretMaskProblem(stored, draft.password);
+  if (mask) return mask;
   const url = draft.url.trim();
   const port = draft.port.trim();
   const username = draft.username.trim();

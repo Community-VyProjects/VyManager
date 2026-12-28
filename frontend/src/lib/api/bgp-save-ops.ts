@@ -2549,7 +2549,6 @@ export function bgpNeighborProblem(
     ttlSecurityHops: now.ttl_security_hops,
     overrideCapability: now.override_capability,
     strictCapabilityMatch: now.strict_capability_match,
-    password: now.password,
     routeReflectorClient: usesRouteReflector(now),
     neighbor: {
       address,
@@ -2601,7 +2600,6 @@ export function bgpPeerGroupProblem(
     ebgpMultihop: now.ebgp_multihop,
     ttlSecurityHops: now.ttl_security_hops,
     overrideCapability: now.override_capability,
-    password: now.password,
     routeReflectorClient: usesRouteReflector(now),
     members: context.members,
   });

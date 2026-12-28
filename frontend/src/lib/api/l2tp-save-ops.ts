@@ -446,8 +446,7 @@ export function radiusServerProblem(
 export function radiusServerOps(current: L2TPRadiusServer | null, draft: L2TPRadiusServerDraft): BatchOperation[] {
   const address = current ? current.address : text(draft.address);
   const inner: BatchOperation[] = [];
-  const key = secretText(draft.key);
-  if (key) inner.push({ op: "set_radius_server_key", value: key });
+  requiredSecretLeaf(inner, "set_radius_server_key", secretText(draft.key));
   leaf(inner, "set_radius_server_port", "delete_radius_server_port", current?.port, draft.port);
   leaf(inner, "set_radius_server_acct_port", "delete_radius_server_acct_port", current?.acct_port, draft.acct_port);
   leaf(inner, "set_radius_server_priority", "delete_radius_server_priority", current?.priority, draft.priority);

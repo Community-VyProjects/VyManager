@@ -196,7 +196,7 @@ describe("globalOptionsSaveOps", () => {
       [{ op: "delete_geoip_provider" }, { op: "delete_geoip_maxmind_license_key" }],
     );
     assert.deepEqual(edit(fullConfig(), (d) => (d.geoip.maxmind_license_key = " NEWKEY ")).ops, [
-      { op: "set_geoip_maxmind_license_key", value: "NEWKEY" },
+      { op: "set_geoip_maxmind_license_key", value: " NEWKEY " },
     ]);
   });
 

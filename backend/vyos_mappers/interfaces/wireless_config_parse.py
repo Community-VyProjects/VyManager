@@ -16,7 +16,7 @@ RADIUS keys and WEP keys never leave the backend.
 
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
-from ..masked_secret import MASKED_SECRET
+from ..masked_secret import MASKED_SECRET, mask_secret
 from .ethernet_config_parse import (
     config_list,
     config_section,
@@ -44,10 +44,6 @@ def _key(name: str) -> str:
     return name.replace("-", "_")
 
 
-def _masked(value: Any) -> Optional[str]:
-    return MASKED_SECRET if value else None
-
-
 def _stbc(section: Dict[str, Any]) -> Dict[str, Any]:
     stbc = config_section(section, "stbc")
     return {"stbc_rx": config_value(stbc, "rx"), "stbc_tx": "tx" in stbc}
@@ -67,7 +63,7 @@ def _radius_servers(radius: Dict[str, Any]) -> List[Dict[str, Any]]:
         server = raw if isinstance(raw, dict) else {}
         servers.append({
             "server": str(address),
-            "key": _masked(server.get("key")),
+            "key": mask_secret(server.get("key")),
             "port": config_value(server, "port"),
             "accounting": "accounting" in server,
             "disable": "disable" in server,
@@ -85,7 +81,7 @@ def _parse_security(config: Dict[str, Any]) -> Dict[str, Any]:
         "wpa": {
             "configured": "wpa" in security,
             "mode": config_value(wpa, "mode"),
-            "passphrase": _masked(wpa.get("passphrase")),
+            "passphrase": mask_secret(wpa.get("passphrase")),
             "username": config_value(wpa, "username"),
             "cipher": config_list(wpa.get("cipher")),
             "group_cipher": config_value(wpa, "group-cipher"),

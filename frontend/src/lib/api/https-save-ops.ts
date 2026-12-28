@@ -11,6 +11,7 @@ import {
   requiredSecretLeaf,
   secretMaskProblem,
   type SecretMaskProblem,
+  secretText,
   text,
   textList,
   textOrNull,
@@ -184,7 +185,7 @@ export type HttpsKeyProblem = "keyIncomplete" | "keyIdUnique" | "keyIdComma" | S
  */
 export function httpsNewKeyProblem(keys: HTTPSApiKey[], id: string, secret: string): HttpsKeyProblem | null {
   const newId = id.trim();
-  const newSecret = secret.trim();
+  const newSecret = secretText(secret);
   if (!newId && !newSecret) return null;
   if (!newId || !newSecret) return "keyIncomplete";
   if (keys.some((key) => key.id.trim() === newId)) return "keyIdUnique";
@@ -195,7 +196,7 @@ export function httpsNewKeyProblem(keys: HTTPSApiKey[], id: string, secret: stri
 /** The keys with the one in the add boxes; unchanged while the boxes are blank or `httpsNewKeyProblem` refuses it. */
 export function httpsKeysWithTyped(keys: HTTPSApiKey[], id: string, secret: string): HTTPSApiKey[] {
   if (!id.trim() || httpsNewKeyProblem(keys, id, secret)) return keys;
-  return [...keys, { id: id.trim(), key: secret.trim() }];
+  return [...keys, { id: id.trim(), key: secret }];
 }
 
 /** The form with each pending add-box text appended to its list. */
@@ -300,7 +301,7 @@ function normalizeHttpsConfig(config: HTTPSConfig): HTTPSConfig {
       dh_params: textOrNull(config.certificates.dh_params),
     },
     api: {
-      keys: config.api.keys.map((key) => ({ id: key.id.trim(), key: key.key.trim() })),
+      keys: config.api.keys.map((key) => ({ id: key.id.trim(), key: secretText(key.key) })),
       rest: { ...config.api.rest },
       graphql: {
         enabled: graphql.enabled,

@@ -19,7 +19,7 @@ import { type AuthServerValues } from "@/lib/api/system-save-ops";
 import { useSettingsSave } from "./EditableCard";
 import { authServerProblem } from "./login-form";
 import { firstRangeProblem } from "@/lib/validators/number-range";
-import { text } from "@/lib/save-ops";
+import { isSecretMaskProblem, text } from "@/lib/save-ops";
 
 export type AuthProtocol = "radius" | "tacacs";
 
@@ -71,7 +71,9 @@ export function AuthServerModal({ protocol, open, onOpenChange, server, servers,
       server?.server ?? null,
     );
     if (problem) {
-      setError(problem === "exists" ? tc("alreadyConfigured", { name: address.trim() }) : t(`auth.${problem}`));
+      if (problem === "exists") setError(tc("alreadyConfigured", { name: address.trim() }));
+      else if (isSecretMaskProblem(problem)) setError(tc(problem, { field: t("auth.sharedKey") }));
+      else setError(t(`auth.${problem}`));
       return;
     }
     const bad = firstRangeProblem(

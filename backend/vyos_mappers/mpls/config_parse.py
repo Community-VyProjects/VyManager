@@ -8,7 +8,7 @@ back as MASKED_SECRET when stored.
 
 from typing import Any, Dict, List, Optional
 
-from ..masked_secret import MASKED_SECRET
+from ..masked_secret import mask_secret
 
 
 def _safe_int(val) -> Optional[int]:
@@ -71,7 +71,7 @@ def parse_ldp_neighbors(raw: dict) -> List[Dict[str, Any]]:
         neighbors.append(
             {
                 "address": addr,
-                "password": MASKED_SECRET if cfg.get("password") is not None else None,
+                "password": mask_secret(cfg.get("password") is not None),
                 "session_holdtime": _safe_int(cfg.get("session-holdtime")),
                 "ttl_security": str(ttl_security) if ttl_security is not None else None,
             }

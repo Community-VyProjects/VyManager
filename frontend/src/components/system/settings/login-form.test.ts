@@ -68,6 +68,11 @@ describe("authServerProblem", () => {
     assert.equal(authServerProblem({ server: "10.0.0.3", key: "k", disable: false }, servers, null), null);
   });
 
+  it("refuses the mask typed as a key, on add and on edit", () => {
+    assert.equal(authServerProblem({ server: "10.0.0.3", key: "***", disable: false }, servers, null), "secretIsMask");
+    assert.equal(authServerProblem({ server: "", key: " *** ", disable: false }, servers, "10.0.0.1"), "secretIsMask");
+  });
+
   it("keeps the key on edit when left blank", () => {
     assert.equal(authServerProblem({ server: "", key: "", disable: false }, servers, "10.0.0.2"), null);
   });

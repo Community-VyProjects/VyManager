@@ -6,7 +6,7 @@ config response. Secrets come back as ``***`` when set.
 
 from typing import Any, Dict, List, Optional
 
-from ..masked_secret import MASKED_SECRET
+from ..masked_secret import mask_secret
 
 
 def _as_list(value: Any) -> List[str]:
@@ -18,10 +18,6 @@ def _as_list(value: Any) -> List[str]:
     return [str(value)]
 
 
-def _mask(value: Any) -> Optional[str]:
-    return MASKED_SECRET if value else None
-
-
 def _local_users(auth: Dict[str, Any]) -> List[Dict[str, Any]]:
     users = []
     for username, user in (auth.get("local-users", {}).get("username", {}) or {}).items():
@@ -29,7 +25,7 @@ def _local_users(auth: Dict[str, Any]) -> List[Dict[str, Any]]:
         rate_limit = user.get("rate-limit", {}) or {}
         users.append({
             "username": username,
-            "password": _mask(user.get("password")),
+            "password": mask_secret(user.get("password")),
             "disabled": "disable" in user,
             "static_ip": user.get("static-ip"),
             "rate_limit": {
@@ -46,7 +42,7 @@ def _radius(radius: Dict[str, Any]) -> Dict[str, Any]:
         server = server or {}
         servers.append({
             "address": address,
-            "key": _mask(server.get("key")),
+            "key": mask_secret(server.get("key")),
             "port": server.get("port"),
             "acct_port": server.get("acct-port"),
             "priority": server.get("priority"),
@@ -71,7 +67,7 @@ def _radius(radius: Dict[str, Any]) -> Dict[str, Any]:
         "dynamic_author": {
             "server": dae.get("server"),
             "port": dae.get("port"),
-            "key": _mask(dae.get("key")),
+            "key": mask_secret(dae.get("key")),
         },
         "rate_limit": {
             "enable": "enable" in rate_limit,
@@ -92,11 +88,11 @@ def _ipsec_settings(ra: Dict[str, Any]) -> Dict[str, Any]:
         "configured": "ipsec-settings" in ra,
         "authentication": {
             "mode": auth.get("mode"),
-            "pre_shared_secret": _mask(auth.get("pre-shared-secret")),
+            "pre_shared_secret": mask_secret(auth.get("pre-shared-secret")),
             "x509": {
                 "ca_certificates": _as_list(x509.get("ca-certificate")),
                 "certificate": x509.get("certificate"),
-                "passphrase": _mask(x509.get("passphrase")),
+                "passphrase": mask_secret(x509.get("passphrase")),
             },
         },
         "ike_group": ipsec.get("ike-group"),
@@ -143,7 +139,7 @@ def _ppp_options(ppp: Dict[str, Any]) -> Dict[str, Any]:
         "ipv6": ppp.get("ipv6"),
         "ipv6_interface_id": ppp.get("ipv6-interface-id"),
         "ipv6_peer_interface_id": ppp.get("ipv6-peer-interface-id"),
-        "ipv6_peer_interface_id_secret": _mask(ppp.get("ipv6-peer-interface-id-secret")),
+        "ipv6_peer_interface_id_secret": mask_secret(ppp.get("ipv6-peer-interface-id-secret")),
         "ipv6_accept_peer_interface_id": "ipv6-accept-peer-interface-id" in ppp,
         "mppe": ppp.get("mppe"),
         "lcp_echo_failure": ppp.get("lcp-echo-failure"),
@@ -191,7 +187,7 @@ def parse_config(_mapper: Any, full_config: Dict[str, Any]) -> Dict[str, Any]:
         "ppp_options": _ppp_options(ra.get("ppp-options", {}) or {}),
         "lns": {
             "host_name": lns.get("host-name"),
-            "shared_secret": _mask(lns.get("shared-secret")),
+            "shared_secret": mask_secret(lns.get("shared-secret")),
         },
         # A bare shaper, snmp, extended-scripts or limits node commits, so
         # each section reads its presence by key.

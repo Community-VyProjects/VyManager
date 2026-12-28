@@ -36,8 +36,8 @@ import {
   type OspfAuthDraft,
 } from "@/lib/api/ospf-save-ops";
 import { caughtMessage } from "@/lib/api-error";
-import { isSecretMaskProblem } from "@/lib/save-ops";
 import { OspfAuthFields } from "./OspfAuthFields";
+import { useOspfAuthProblemText } from "./useOspfAuthProblemText";
 import { useTranslations } from "next-intl";
 
 interface OspfAreaModalProps {
@@ -95,6 +95,7 @@ export function OspfAreaModal({
 }: OspfAreaModalProps) {
   const t = useTranslations("ospf");
   const tc = useTranslations("common");
+  const authProblemText = useOspfAuthProblemText();
   const isEditMode = !!existingArea;
   const areaCaps = capabilities?.features?.areas;
   const linkCaps = capabilities?.features?.virtual_links;
@@ -216,9 +217,7 @@ export function OspfAreaModal({
       const stored = existingArea?.virtual_links.find((v) => v.address === link.address.trim());
       const authProblem = ospfAuthProblem(stored?.authentication, link.auth);
       if (authProblem) {
-        setError(isSecretMaskProblem(authProblem)
-          ? tc(authProblem, { field: t(link.auth.mode === "md5" ? "interfaceModal.md5Key" : "fields.plaintextPassword") })
-          : t(`auth.${authProblem}`));
+        setError(tc("rowError", { name: link.address.trim(), error: authProblemText(authProblem) }));
         return;
       }
     }

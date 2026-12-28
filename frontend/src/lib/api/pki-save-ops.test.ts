@@ -41,6 +41,8 @@ import {
   x509DefaultsUpdateOps,
   type CAForm,
   type CertificateForm,
+  dhProblem,
+  keyPairProblem,
 } from "./pki-save-ops";
 import { pkiService, type PKICA, type PKICertificate, type PKIConfigResponse, type BatchOperation } from "./pki";
 import { apiClient } from "./client";
@@ -558,6 +560,31 @@ describe("CA CRL text box", () => {
       { op: "delete_ca_crl", value: body },
       { op: "set_ca_crl", value: other },
     ]);
+  });
+});
+
+describe("a mask typed as a PKI value", () => {
+  const mask = typed(MASKED_SECRET);
+  const refused = (field: string) => ({ problem: "secretIsMask", params: { field } });
+
+  it("is refused by the save check of each kind, naming its field", () => {
+    assert.deepEqual(caProblem(caForm({ certificate: mask })), refused("shared.certificatePem"));
+    assert.deepEqual(caProblem(caForm({ privateKey: mask })), refused("shared.privateKeyPem"));
+    assert.deepEqual(certificateProblem(acmeForm({ acme: false, certificate: mask }), true), refused("shared.certificatePem"));
+    assert.deepEqual(certificateProblem(acmeForm({ acme: false, privateKey: mask }), true), refused("shared.privateKeyPem"));
+    assert.deepEqual(dhProblem({ parameters: mask }), refused("dh.parametersPem"));
+    const pair = { privateKey: KEEP, publicKey: KEEP, passwordProtected: false };
+    assert.deepEqual(keyPairProblem({ ...pair, privateKey: mask }), refused("shared.privateKeyPem"));
+    assert.deepEqual(keyPairProblem({ ...pair, publicKey: mask }), refused("shared.publicKeyPem"));
+    const ssh = { ...pair, publicType: "ssh-rsa" };
+    assert.deepEqual(openSSHProblem(null, { ...ssh, privateKey: mask }), refused("shared.privateKeyPem"));
+    assert.deepEqual(openSSHProblem(null, { ...ssh, publicKey: mask }), refused("shared.publicKey"));
+    assert.deepEqual(openVPNSecretProblem({ key: mask, version: "1" }), refused("shared.key"));
+  });
+
+  it("is not read from a value marked for removal, and a kept or typed value passes", () => {
+    assert.equal(dhProblem({ parameters: { text: MASKED_SECRET, remove: true } }), null);
+    for (const parameters of [KEEP, typed("P")]) assert.equal(dhProblem({ parameters }), null);
   });
 });
 

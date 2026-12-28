@@ -7,7 +7,7 @@ keeps its version.
 
 from typing import Any, Dict, List, Optional
 
-from ..masked_secret import MASKED_SECRET
+from ..masked_secret import mask_secret
 
 
 def _int(raw: Any) -> Optional[int]:
@@ -39,7 +39,7 @@ def parse_config(_mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
         "mode": raw.get("mode"),
         "secondary": {
             "address": secondary.get("address"),
-            "key": MASKED_SECRET if "key" in secondary else None,
+            "key": mask_secret("key" in secondary),
             "port": _int(secondary.get("port")),
             "timeout": _int(secondary.get("timeout")),
         },

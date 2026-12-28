@@ -42,6 +42,7 @@ import {
 import { HA_FIELD_LABELS } from "./ha-field-labels";
 import { GarpFields, HealthCheckFields, TransitionScriptFields } from "./HaSectionFields";
 import { caughtMessage } from "@/lib/api-error";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 
 interface VrrpGroupModalProps {
   onOpenChange: (open: boolean) => void;
@@ -110,6 +111,7 @@ export function VrrpGroupModal({
       });
     }
     if (problem.key === "healthCheckPingAndScript") return t("healthCheckPingAndScript");
+    if (isSecretMaskProblem(problem.key)) return tc(problem.key, { field: t("vrrpModal.password") });
     return t(`vrrpModal.${problem.key}`, {
       address: problem.address ?? "",
       name: problem.name ?? "",

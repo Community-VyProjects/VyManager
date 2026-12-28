@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
   serviceMonitoringService,
@@ -392,4 +393,26 @@ describe("secrets of only spaces", () => {
       [{ op: "set_zabbix_auth_psk_secret", value: "  " }],
     ]);
   });
+});
+
+describe("mask refusals of the monitoring dialogs", () => {
+  // The stored secret each dialog loads as the mask, or null for a field that loads blank.
+  const DIALOGS = {
+    TelegrafAzure: "null, clientSecret",
+    TelegrafInfluxDB: "null, token",
+    TelegrafLoki: "null, password",
+    TelegrafPrometheusClient: "original?.authentication?.password, password",
+    TelegrafSplunk: "null, token",
+    Zabbix: "original?.authentication?.psk_secret, pskSecret",
+  };
+
+  for (const [name, args] of Object.entries(DIALOGS)) {
+    it(`${name} checks its secret and stops the save`, () => {
+      const source = readFileSync(new URL(`../../components/service/monitoring/${name}Modal.tsx`, import.meta.url), "utf8");
+      const start = source.indexOf(`const mask = secretMaskProblem(${args});`);
+      assert.notEqual(start, -1);
+      assert.match(source.slice(start), /^[^\n]*\n\s*if \(mask\) \{\n\s*setError\(tc\(mask, \{ field: [^\n]*\n\s*return;/);
+      assert.ok(start < source.indexOf("await ", start));
+    });
+  }
 });

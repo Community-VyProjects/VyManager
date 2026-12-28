@@ -1,3 +1,4 @@
+import { saveIssue, type SaveIssue } from "../save-issue";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 import type {
@@ -33,6 +34,7 @@ import {
   type Scalar,
   secretMaskProblem,
   type SecretMaskProblem,
+  secretText,
   text,
   textOrNull,
   wholeLeaf,
@@ -62,10 +64,19 @@ function listProblem<T, K extends string>(items: T[], key: (item: T) => Scalar, 
 
 export type OspfAuthMode = "" | "plaintext-password" | "md5" | "null";
 
+export interface OspfMd5Row {
+  id: string;
+  value: string;
+  /** The row was filled from a stored key, whatever its id is changed to. */
+  loaded?: boolean;
+}
+
 export interface OspfAuthDraft {
   mode: OspfAuthMode;
-  keys: { id: string; value: string }[];
+  keys: OspfMd5Row[];
   password: string;
+  /** The password field was filled with the mask of a stored password. */
+  passwordLoaded?: boolean;
 }
 
 /** Lab bounds of an authentication md5 key-id. */
@@ -85,15 +96,16 @@ export function ospfAuthMode(auth: OspfAuthentication | null | undefined): OspfA
 export function ospfAuthDraft(auth: OspfAuthentication | null | undefined): OspfAuthDraft {
   return {
     mode: ospfAuthMode(auth),
-    keys: Object.entries(auth?.md5_key_ids || {}).map(([id, value]) => ({ id, value })),
+    keys: Object.entries(auth?.md5_key_ids || {}).map(([id, value]) => ({ id, value, loaded: value !== "" })),
     password: text(auth?.plaintext_password),
+    passwordLoaded: !!text(auth?.plaintext_password),
   };
 }
 
 /** The key id is a whole number (`01` is key `1`); the key itself is text and stays as typed. */
-function draftRows(draft: OspfAuthDraft): { id: string; value: string }[] {
+function draftRows(draft: OspfAuthDraft): OspfMd5Row[] {
   return draft.keys
-    .map((row) => ({ id: wholeText(row.id), value: text(row.value) }))
+    .map((row) => ({ ...row, id: wholeText(row.id), value: secretText(row.value) }))
     .filter((row) => row.id !== "" || row.value !== "");
 }
 
@@ -105,7 +117,7 @@ export function ospfAuthFromDraft(draft: OspfAuthDraft): OspfAuthentication {
     return { md5_key_ids: md5, plaintext_password: null, null: false };
   }
   if (draft.mode === "plaintext-password") {
-    return { md5_key_ids: {}, plaintext_password: text(draft.password), null: false };
+    return { md5_key_ids: {}, plaintext_password: secretText(draft.password), null: false };
   }
   if (draft.mode === "null") return { md5_key_ids: {}, plaintext_password: null, null: true };
   return { ...EMPTY_AUTH };
@@ -129,38 +141,39 @@ export type OspfAuthProblem =
   | "plaintextPasswordInvalid"
   | SecretMaskProblem;
 
-/** Error key under ``auth`` for a draft the lab would reject, or null. */
+/** Why the lab would reject a draft (a key under ``auth``), or null. A mask problem of an md5 key names its `id`. */
 export function ospfAuthProblem(
   original: OspfAuthentication | null | undefined,
   draft: OspfAuthDraft,
-): OspfAuthProblem | null {
+): SaveIssue<OspfAuthProblem> | null {
   const before = ospfAuthMode(original);
   if (draft.mode === "md5") {
     const rows = draftRows(draft);
-    if (rows.length === 0) return "md5KeyRequired";
+    if (rows.length === 0) return saveIssue("md5KeyRequired");
     const storedKeys = md5Keys(before === "md5" ? original : null);
     const seen = new Set<string>();
     for (const row of rows) {
-      if (!row.id) return "md5KeyIdRequired";
-      if (!inRange(row.id, OSPF_MD5_KEY_ID)) return "md5KeyIdRange";
-      if (seen.has(row.id)) return "md5KeyIdDuplicate";
+      if (!row.id) return saveIssue("md5KeyIdRequired");
+      if (!inRange(row.id, OSPF_MD5_KEY_ID)) return saveIssue("md5KeyIdRange");
+      if (seen.has(row.id)) return saveIssue("md5KeyIdDuplicate");
       seen.add(row.id);
-      if (!row.value) return "md5KeyValueRequired";
-      const mask = secretMaskProblem(storedKeys.get(row.id), row.value);
-      if (mask) return mask;
+      if (!row.value) return saveIssue("md5KeyValueRequired");
+      const stored = storedKeys.get(row.id);
+      const mask = secretMaskProblem(stored, row.value, row.loaded ?? !!stored);
+      if (mask) return saveIssue(mask, { id: row.id });
       if (!isSecretMask(row.value) && (/\s/.test(row.value) || row.value.length > 16)) {
-        return "md5KeyInvalid";
+        return saveIssue("md5KeyInvalid");
       }
     }
   }
   if (draft.mode === "plaintext-password") {
-    const password = text(draft.password);
-    if (!password) return "plaintextPasswordRequired";
+    const password = secretText(draft.password);
+    if (!password) return saveIssue("plaintextPasswordRequired");
     const stored = before === "plaintext-password" ? original?.plaintext_password : null;
-    const mask = secretMaskProblem(stored, password);
-    if (mask) return mask;
+    const mask = secretMaskProblem(stored, password, draft.passwordLoaded ?? !!stored);
+    if (mask) return saveIssue(mask);
     if (!isSecretMask(password) && (/\s/.test(password) || password.length > 8)) {
-      return "plaintextPasswordInvalid";
+      return saveIssue("plaintextPasswordInvalid");
     }
   }
   return null;
@@ -214,14 +227,14 @@ export function ospfAuthOps(
       }
     }
     for (const [id, raw] of afterKeys) {
-      const value = text(raw);
+      const value = secretText(raw);
       // A masked key is kept as stored; a mask on a new key is blocked by ospfAuthProblem.
       if (isSecretMask(value) || value === "") continue;
       setKey(id, value);
     }
   }
   if (after === "plaintext-password") {
-    requiredSecretLeaf(ops, `set_${p}_authentication_plaintext_password`, text(updated.plaintext_password), target);
+    requiredSecretLeaf(ops, `set_${p}_authentication_plaintext_password`, secretText(updated.plaintext_password), target);
   }
   if (after === "null" && before !== "null") {
     ops.push({ op: `set_${p}_authentication_null`, value: target });

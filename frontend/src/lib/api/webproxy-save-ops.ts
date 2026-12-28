@@ -16,7 +16,7 @@ import type {
   WebProxyAuthentication,
   WebProxyConfig,
 } from "./webproxy";
-import { flag, leaf, multi, op, secretLeaf, secretText, text, textList, textOrNull } from "../save-ops";
+import { flag, leaf, multi, op, secretLeaf, secretMaskProblem, type SecretMaskProblem, secretText, text, textList, textOrNull } from "../save-ops";
 
 // ----- Global settings ------------------------------------------------------
 
@@ -518,6 +518,11 @@ export function webProxyAuthDraft(auth: WebProxyAuthentication): WebProxyAuthDra
     persistentConnection: auth.ldap.persistent_connection,
     useSsl: auth.ldap.use_ssl,
   };
+}
+
+/** Why the LDAP bind password of `draft` cannot be saved over the one in `auth`. */
+export function webProxyAuthSecretProblem(auth: WebProxyAuthentication, draft: WebProxyAuthDraft): SecretMaskProblem | null {
+  return secretMaskProblem(auth.ldap.password, draft.password);
 }
 
 export function webProxyAuthProblem(draft: WebProxyAuthDraft): WebProxyProblem<WebProxyAuthNumberField, "range"> | null {

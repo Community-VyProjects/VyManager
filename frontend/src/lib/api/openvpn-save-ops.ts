@@ -32,7 +32,7 @@ import { isInterfaceIdentifier } from "../validators/interface-identifier";
 import { ipv4ToNumber, isIPv4Address } from "../validators/ipv4-address";
 import { inRange, type NumberRange } from "../validators/number-range";
 import { canonicalPrefix } from "../validators/ip-address";
-import { flag, isSecretMask, leaf, MASKED_SECRET, multi, op, rawText, requiredLeaf, text, textList } from "../save-ops";
+import { flag, leaf, MASKED_SECRET, multi, op, rawText, requiredLeaf, secretMaskProblem, text, textList } from "../save-ops";
 
 // ============================================================================
 // CLI words the rules below read
@@ -1392,10 +1392,11 @@ function* problems(
 
   // Authentication
   if (shows.authentication) {
-    // Blank keeps the stored password, so the mask itself is never a way to keep it.
-    if (isSecretMask(form.password)) yield problem("secretIsMask");
+    // The field loads blank and blank keeps the stored password, so only the mask alone is refused.
+    const mask = secretMaskProblem(null, form.password);
+    if (mask) yield problem(mask);
     if (changed("username", "password")) {
-      const auth = authenticationProblem(n, stored, {
+      const auth = authenticationProblem(n, { ...stored, password: form.password ? "" : stored.password }, {
         username: openvpnLimit(caps, "authentication_username"),
         password: openvpnLimit(caps, "authentication_password"),
       });

@@ -919,7 +919,6 @@ export type RAConnectionProblem =
   | "pskRequired"
   | "caRequired"
   | "certificateRequired"
-  | SecretMaskProblem
   | "poolDhcpAndRadius"
   | "poolDhcpAlone"
   | "poolRadiusAlone"

@@ -15,7 +15,7 @@ settings).
 
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
-from ..masked_secret import MASKED_SECRET
+from ..masked_secret import mask_secret
 from .ethernet_config_parse import (
     config_list,
     config_section,
@@ -37,7 +37,7 @@ def _parse_authentication(config: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     auth = config_section(config, "authentication")
     return {
         "username": config_value(auth, "username"),
-        "password": MASKED_SECRET if auth.get("password") else None,
+        "password": mask_secret(auth.get("password")),
     }
 
 

@@ -67,6 +67,8 @@ const MD5_STORED = iface({
 
 const PLAIN_STORED = iface({ authentication_type: "plaintext", plaintext_password: MASKED_SECRET });
 
+const interfaceProblem = (...args: Parameters<typeof ripInterfaceProblem>) => ripInterfaceProblem(...args)?.problem ?? null;
+
 describe("global settings and timers", () => {
   it("emits nothing for an untouched form", () => {
     assert.deepEqual(ripSettingsOps(CONFIG, SETTINGS), []);
@@ -112,12 +114,12 @@ describe("global settings and timers", () => {
 });
 
 describe("interface authentication", () => {
-  it("creates an interface with trimmed md5 keys", () => {
+  it("creates an interface with trimmed key ids and each password as typed", () => {
     assert.deepEqual(
       ripInterfaceOps(null, iface({
         name: " eth0 ",
         authentication_type: "md5",
-        md5_keys: [{ key_id: " 1 ", password: " K,1 " }, { key_id: "", password: "" }],
+        md5_keys: [{ key_id: " 1 ", password: "K,1" }, { key_id: "", password: "" }],
         send_version: "2",
         split_horizon: "poison-reverse",
       })),
@@ -198,7 +200,7 @@ describe("interface authentication", () => {
 
   it("a new plaintext password replaces the masked one", () => {
     assert.deepEqual(ripInterfaceOps(PLAIN_STORED, { ...PLAIN_STORED, plaintext_password: " P2 " }), [
-      { op: "set_interface_authentication_plaintext", value: "eth0,P2" },
+      { op: "set_interface_authentication_plaintext", value: "eth0, P2 " },
     ]);
   });
 });
@@ -225,57 +227,67 @@ describe("interface save check", () => {
   const md5 = (keys: { key_id: string; password: string }[]) => iface({ authentication_type: "md5", md5_keys: keys });
 
   it("requires an interface", () => {
-    assert.equal(ripInterfaceProblem(null, iface({ name: " " })), "selectInterface");
+    assert.equal(interfaceProblem(null, iface({ name: " " })), "selectInterface");
   });
 
   it("checks md5 rows through the same normalizer as the emit", () => {
-    assert.equal(ripInterfaceProblem(null, md5([])), "md5KeyRequired");
-    assert.equal(ripInterfaceProblem(null, md5([{ key_id: "", password: "" }])), "md5KeyRequired");
-    assert.equal(ripInterfaceProblem(null, md5([{ key_id: "", password: "K" }])), "md5KeyIdRequired");
+    assert.equal(interfaceProblem(null, md5([])), "md5KeyRequired");
+    assert.equal(interfaceProblem(null, md5([{ key_id: "", password: "" }])), "md5KeyRequired");
+    assert.equal(interfaceProblem(null, md5([{ key_id: "", password: "K" }])), "md5KeyIdRequired");
     for (const id of ["0", "256", "01", "1.5", "1e1", "-1", "0x1", "99999999999"]) {
-      assert.equal(ripInterfaceProblem(null, md5([{ key_id: id, password: "K" }])), "md5KeyIdRange", id);
+      assert.equal(interfaceProblem(null, md5([{ key_id: id, password: "K" }])), "md5KeyIdRange", id);
     }
     assert.equal(
-      ripInterfaceProblem(null, md5([{ key_id: "1", password: "A" }, { key_id: " 1 ", password: "B" }])),
+      interfaceProblem(null, md5([{ key_id: "1", password: "A" }, { key_id: " 1 ", password: "B" }])),
       "md5KeyIdDuplicate",
     );
-    assert.equal(ripInterfaceProblem(null, md5([{ key_id: "1", password: " " }])), "md5PasswordRequired");
-    assert.equal(ripInterfaceProblem(null, md5([{ key_id: "1", password: "a b" }])), "md5PasswordInvalid");
-    assert.equal(ripInterfaceProblem(null, md5([{ key_id: "1", password: "x".repeat(17) }])), "md5PasswordInvalid");
-    assert.equal(ripInterfaceProblem(null, md5([{ key_id: "255", password: " " + "x".repeat(16) + " " }])), null);
+    assert.equal(interfaceProblem(null, md5([{ key_id: "1", password: " " }])), "md5PasswordRequired");
+    assert.equal(interfaceProblem(null, md5([{ key_id: "1", password: "a b" }])), "md5PasswordInvalid");
+    assert.equal(interfaceProblem(null, md5([{ key_id: "1", password: "x".repeat(17) }])), "md5PasswordInvalid");
+    assert.equal(interfaceProblem(null, md5([{ key_id: "255", password: "x".repeat(16) }])), null);
+    // An outer space is refused like an inner one, not dropped.
+    for (const password of [" K", "K "]) assert.equal(interfaceProblem(null, md5([{ key_id: "1", password }])), "md5PasswordInvalid", password);
   });
 
   it("accepts the mask only on a key that stores a password", () => {
-    assert.equal(ripInterfaceProblem(MD5_STORED, { ...MD5_STORED }), null);
-    assert.equal(ripInterfaceProblem(MD5_STORED, md5([{ key_id: "3", password: MASKED_SECRET }])), "secretIsMask");
-    assert.equal(ripInterfaceProblem(null, md5([{ key_id: "1", password: MASKED_SECRET }])), "secretIsMask");
+    assert.equal(interfaceProblem(MD5_STORED, { ...MD5_STORED }), null);
+    assert.equal(interfaceProblem(MD5_STORED, md5([{ key_id: "3", password: MASKED_SECRET }])), "secretIsMask");
+    assert.equal(interfaceProblem(null, md5([{ key_id: "1", password: MASKED_SECRET }])), "secretIsMask");
     const noPassword = md5([{ key_id: "1", password: "" }]);
-    assert.equal(ripInterfaceProblem(noPassword, md5([{ key_id: "1", password: MASKED_SECRET }])), "secretIsMask");
+    assert.equal(interfaceProblem(noPassword, md5([{ key_id: "1", password: MASKED_SECRET }])), "secretIsMask");
+  });
+
+  it("refuses text around the loaded mask after the key id changed, naming the row", () => {
+    const row = (key_id: string, password: string, loaded: boolean) =>
+      ({ ...md5([]), md5_keys: [{ key_id, password, loaded }] });
+    assert.deepEqual(ripInterfaceProblem(MD5_STORED, row("9", "***new", true)), { problem: "secretContainsMask", params: { id: "9" } });
+    assert.deepEqual(ripInterfaceProblem(MD5_STORED, row("9", MASKED_SECRET, true)), { problem: "secretIsMask", params: { id: "9" } });
+    assert.equal(ripInterfaceProblem(MD5_STORED, row("9", "a***b", false)), null);
   });
 
   it("keeps a stored key that has no password and requires one on a new key", () => {
     const stored = md5([{ key_id: "1", password: "" }]);
     const edited = { ...stored, send_version: "2" };
-    assert.equal(ripInterfaceProblem(stored, edited), null);
+    assert.equal(interfaceProblem(stored, edited), null);
     assert.deepEqual(ripInterfaceOps(stored, edited), [{ op: "set_interface_send_version", value: "eth0,2" }]);
     assert.equal(
-      ripInterfaceProblem(stored, md5([{ key_id: "1", password: "" }, { key_id: "2", password: "" }])),
+      interfaceProblem(stored, md5([{ key_id: "1", password: "" }, { key_id: "2", password: "" }])),
       "md5PasswordRequired",
     );
-    assert.equal(ripInterfaceProblem(MD5_STORED, md5([{ key_id: "1", password: "" }])), "md5PasswordRequired");
+    assert.equal(interfaceProblem(MD5_STORED, md5([{ key_id: "1", password: "" }])), "md5PasswordRequired");
   });
 
   it("checks the plaintext password and its mask", () => {
     const plain = (password: string) => iface({ authentication_type: "plaintext", plaintext_password: password });
-    assert.equal(ripInterfaceProblem(null, plain(" ")), "plaintextRequired");
-    assert.equal(ripInterfaceProblem(null, plain(MASKED_SECRET)), "secretIsMask");
-    assert.equal(ripInterfaceProblem(MD5_STORED, plain(MASKED_SECRET)), "secretIsMask");
-    assert.equal(ripInterfaceProblem(PLAIN_STORED, plain(MASKED_SECRET)), null);
-    assert.equal(ripInterfaceProblem(PLAIN_STORED, plain(`${MASKED_SECRET}x`)), "secretContainsMask");
-    assert.equal(ripInterfaceProblem(MD5_STORED, md5([{ key_id: "1", password: `x${MASKED_SECRET}` }])), "secretContainsMask");
-    assert.equal(ripInterfaceProblem(null, plain("a b")), "plaintextInvalid");
-    assert.equal(ripInterfaceProblem(null, plain("x".repeat(17))), "plaintextInvalid");
-    assert.equal(ripInterfaceProblem(null, plain("P1")), null);
+    assert.equal(interfaceProblem(null, plain(" ")), "plaintextRequired");
+    assert.equal(interfaceProblem(null, plain(MASKED_SECRET)), "secretIsMask");
+    assert.equal(interfaceProblem(MD5_STORED, plain(MASKED_SECRET)), "secretIsMask");
+    assert.equal(interfaceProblem(PLAIN_STORED, plain(MASKED_SECRET)), null);
+    assert.equal(interfaceProblem(PLAIN_STORED, plain(`${MASKED_SECRET}x`)), "secretContainsMask");
+    assert.equal(interfaceProblem(MD5_STORED, md5([{ key_id: "1", password: `x${MASKED_SECRET}` }])), "secretContainsMask");
+    for (const password of ["a b", " a", "a "]) assert.equal(interfaceProblem(null, plain(password)), "plaintextInvalid", password);
+    assert.equal(interfaceProblem(null, plain("x".repeat(17))), "plaintextInvalid");
+    assert.equal(interfaceProblem(null, plain("P1")), null);
   });
 });
 
@@ -376,7 +388,7 @@ describe("service", () => {
     }));
     assert.deepEqual(sent, [[
       { op: "delete_interface_authentication_md5", value: "eth0,2" },
-      { op: "set_interface_authentication_md5_key", value: "eth0,5,K5" },
+      { op: "set_interface_authentication_md5_key", value: "eth0,5, K5 " },
     ]]);
     assert.ok(!JSON.stringify(sent).includes(MASKED_SECRET));
   });

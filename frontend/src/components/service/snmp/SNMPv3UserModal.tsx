@@ -18,6 +18,7 @@ import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Loader2 } from "lucide-react";
 import { snmpService, SNMPCapabilities, SNMPv3User } from "@/lib/api/snmp";
 import {
+  isSnmpMaskProblem,
   normalizeV3UserDraft,
   snmpV3UserDraft,
   snmpV3UserProblem,
@@ -26,6 +27,7 @@ import {
   storedSecretMode,
   type SNMPv3UserDraft,
 } from "@/lib/api/snmp-save-ops";
+import { useSnmpMaskText } from "./useSnmpMaskText";
 import { caughtMessage } from "@/lib/api-error";
 import { SNMPv3CredentialFields } from "./SNMPv3CredentialFields";
 
@@ -56,6 +58,7 @@ export function SNMPv3UserModal({
 }: Props) {
   const t = useTranslations("snmp");
   const tc = useTranslations("common");
+  const maskText = useSnmpMaskText();
   const isEdit = entry !== null;
   const v3 = capabilities.features.v3;
   const accessLabels: Record<string, string> = { ro: t("values.ro"), rw: t("values.rw") };
@@ -69,6 +72,9 @@ export function SNMPv3UserModal({
   };
 
   const problem = snmpV3UserProblem(entry, draft, existingNames, engineid, capabilities);
+  const problemText = problem && (isSnmpMaskProblem(problem)
+    ? maskText(problem)
+    : t(`user.errors.${problem.key}`, problem.values));
   const normalized = normalizeV3UserDraft(draft);
   const hasChanges = snmpV3UserSaveOps(entry, normalized).length > 0;
   // A changed auth type re-derives both keys: neither stored one is kept.
@@ -166,7 +172,7 @@ export function SNMPv3UserModal({
           />
         </fieldset>
 
-        <FormErrorLine message={problem ? t(`user.errors.${problem.key}`, problem.values) : error} />
+        <FormErrorLine message={problemText ?? error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>

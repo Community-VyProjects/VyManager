@@ -23,7 +23,7 @@ import { EditableCard, FlagField, ListField, TextField, useCardDraft } from "./E
 import type { AdvancedCardProps } from "./SystemOptionCards";
 import { lcdProblem, proxyProblem } from "./advanced-form";
 import { firstRangeProblem } from "@/lib/validators/number-range";
-import { secretMaskProblem } from "@/lib/save-ops";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 
 export function WatchdogCard({ config, capabilities, canEdit, onRefresh }: AdvancedCardProps) {
   const { ranges } = capabilities;
@@ -335,10 +335,8 @@ export function ProxyCard({ config, capabilities, canEdit, onRefresh }: Advanced
     opsOf: proxyOps,
     save: (before, after) => systemSettingsService.saveProxy(before, after),
     check: (draft) => {
-      const mask = secretMaskProblem(loaded.password, draft.password);
-      if (mask) return tc(mask, { field: tc("password") });
-      const problem = proxyProblem(draft);
-      if (problem) return t(`proxy.${problem}`);
+      const problem = proxyProblem(loaded.password, draft);
+      if (problem) return isSecretMaskProblem(problem) ? tc(problem, { field: tc("password") }) : t(`proxy.${problem}`);
       const bad = firstRangeProblem({ port: draft.port }, { port: capabilities.ranges.proxy_port });
       return bad ? tc("rangeError", { field: tc("port"), ...bad.range }) : null;
     },

@@ -194,7 +194,6 @@ export type PeerProblem =
   | "localAsNeedsEbgp"
   | "multihopWithTtl"
   | "overrideWithStrict"
-  | "passwordWhitespace"
   | "remoteAsRequired"
   | "remoteAsOverridesPeerGroup"
   | "interfaceRemoteAs"
@@ -276,7 +275,6 @@ export function peerProblem(values: {
   ttlSecurityHops: string;
   overrideCapability: boolean;
   strictCapabilityMatch?: boolean;
-  password: string;
   /** Any enabled address family sets route-reflector-client. */
   routeReflectorClient: boolean;
   neighbor?: {
@@ -301,7 +299,6 @@ export function peerProblem(values: {
   if (neighbor && localAs && localAs === (own || inherited)) return "localAsIsRemoteAs";
   if (values.ebgpMultihop.trim() && values.ttlSecurityHops.trim()) return "multihopWithTtl";
   if (values.overrideCapability && values.strictCapabilityMatch) return "overrideWithStrict";
-  if (values.password.trim().includes(" ")) return "passwordWhitespace";
   let effective = own;
   if (neighbor) {
     if (!isIPAddress(neighbor.address)) {

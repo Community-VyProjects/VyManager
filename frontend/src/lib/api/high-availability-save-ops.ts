@@ -9,7 +9,19 @@ import type {
   VrrpSyncGroup,
 } from "./high-availability";
 import { decimalInRange, inRange, wholeText, type NumberRange } from "../validators/number-range";
-import { firstDuplicate, flag, leaf, multi, requiredLeaf, text, textList, texts } from "../save-ops";
+import {
+  firstDuplicate,
+  flag,
+  leaf,
+  multi,
+  requiredLeaf,
+  requiredSecretLeaf,
+  secretMaskProblem,
+  type SecretMaskProblem,
+  text,
+  textList,
+  texts,
+} from "../save-ops";
 
 type Op = BatchOperation;
 
@@ -335,6 +347,7 @@ export type VrrpGroupProblemKey =
   | "duplicateAddress"
   | "passwordRequired"
   | "passwordTooLong"
+  | SecretMaskProblem
   | "healthCheckPingAndScript"
   | "syncMemberHealthCheck";
 
@@ -357,6 +370,8 @@ export function vrrpGroupProblem(
     if (repeated) return { key: "duplicateAddress", address: repeated };
   }
   const storedAuth = !!original?.authentication;
+  const mask = secretMaskProblem(null, next.auth_password);
+  if (mask) return { key: mask };
   if (next.auth_type && !next.auth_password && !storedAuth) return { key: "passwordRequired" };
   if (next.auth_password.length > HA_PASSWORD_MAX) return { key: "passwordTooLong", max: HA_PASSWORD_MAX };
   if (next.health_check.ping && next.health_check.script) return { key: "healthCheckPingAndScript" };
@@ -425,7 +440,7 @@ export function vrrpGroupSaveOps(
     if (original?.authentication) ops.push({ op: "delete_vrrp_group_auth" });
   } else {
     requiredLeaf(ops, "set_vrrp_group_auth_type", before.auth_type, after.auth_type);
-    if (after.auth_password) ops.push({ op: "set_vrrp_group_auth_password", value: after.auth_password });
+    requiredSecretLeaf(ops, "set_vrrp_group_auth_password", after.auth_password);
   }
 
   leaf(ops, "set_vrrp_group_preempt_delay", "delete_vrrp_group_preempt_delay", before.preempt_delay, after.preempt_delay);

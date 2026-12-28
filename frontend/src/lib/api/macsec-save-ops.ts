@@ -905,7 +905,7 @@ function rekeyed(before: Norm, after: Norm): boolean {
 }
 
 function mkaProblem(before: Norm, after: Norm): MacsecProblem | null {
-  const mask = secretMaskProblem(rekeyed(before, after) ? null : before.cak, after.cak);
+  const mask = secretMaskProblem(rekeyed(before, after) ? null : before.cak, after.cak, !!before.cak);
   if (mask) return { key: mask, field: "cak" };
   if (after.encrypt && !after.cak) return problem("cakRequired");
   if (after.encrypt && !after.ckn) return problem("cknRequired");
@@ -919,7 +919,7 @@ function mkaProblem(before: Norm, after: Norm): MacsecProblem | null {
 
 function staticProblem(before: Norm, draft: MacsecDraft, after: Norm): MacsecProblem | null {
   const rekey = rekeyed(before, after);
-  const mask = secretMaskProblem(rekey ? null : before.staticKey, after.staticKey);
+  const mask = secretMaskProblem(rekey ? null : before.staticKey, after.staticKey, !!before.staticKey);
   if (mask) return { key: mask, field: "localKey" };
   if (!after.staticKey) return problem("staticKeyRequired");
   if (!isSecretMask(after.staticKey)) {
@@ -935,7 +935,7 @@ function staticProblem(before: Norm, draft: MacsecDraft, after: Norm): MacsecPro
     if (seen.has(row.name)) return problem("peerNameDuplicate", { name: row.name });
     seen.add(row.name);
     // The mask stands for the stored key of this peer only; a renamed or new peer needs a typed key.
-    const peerMask = secretMaskProblem(rekey ? null : before.peers.get(row.name)?.key, row.key);
+    const peerMask = secretMaskProblem(rekey ? null : before.peers.get(row.name)?.key, row.key, before.peers.size > 0);
     if (peerMask) return { key: peerMask, field: "peerKey", values: { name: row.name } };
     if (!row.key && (after.encrypt || !row.disable)) return problem("peerKeyRequired", { name: row.name });
     if (row.key && !isSecretMask(row.key)) {

@@ -29,8 +29,11 @@ import {
   type DHCPDdnsConfig,
   type DHCPDdnsDomain,
   type DHCPDdnsTsigKey,
+  type DdnsProblem,
 } from "@/lib/api/dhcp-server";
+import type { SaveIssue } from "@/lib/save-issue";
 import { caughtMessage } from "@/lib/api-error";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 
 interface DHCPDdnsModalProps {
@@ -84,6 +87,10 @@ export function DHCPDdnsModal({
   const kea = keaCaps?.supported ?? false;
   const toggleValues = keaCaps?.toggle_values || [];
   const replaceClientNameValues = keaCaps?.replace_client_name_values || [];
+  const problemText = ({ problem, params }: SaveIssue<DdnsProblem>) =>
+    isSecretMaskProblem(problem)
+      ? tc("rowError", { name: params.name, error: tc(problem, { field: t("ddns.tsigSecret") }) })
+      : t(`ddns.errors.${problem}`);
   const algorithms = keaCaps?.tsig_algorithms || [];
   const keyNames = Array.from(new Set(form.tsig_keys.map((k) => k.name.trim()).filter(Boolean)));
 
@@ -142,7 +149,7 @@ export function DHCPDdnsModal({
     setLoading(true);
     setError(null);
     try {
-      await dhcpServerService.saveDdns(ddns, form, leaf, kea, (problem) => t(`ddns.errors.${problem}`));
+      await dhcpServerService.saveDdns(ddns, form, leaf, kea, problemText);
       onOpenChange(false);
       onSuccess();
     } catch (err) {

@@ -38,7 +38,7 @@ import type {
   PKIOpenVPNSharedSecret,
   PKIX509Defaults,
 } from "./pki";
-import { flag, isSecretMask, leaf, multi, requiredSecretLeaf, textList } from "../save-ops";
+import { flag, isSecretMask, leaf, multi, requiredSecretLeaf, secretMaskProblem, type SecretMaskProblem, textList } from "../save-ops";
 
 /** The labs' `.{0,255}` description limit, counted in UTF-8 bytes. */
 const PKI_DESCRIPTION_MAX = 255;
@@ -66,7 +66,17 @@ type PkiProblemKey =
   | "listenAddressInvalid"
   | "listenAddressIpv4Only"
   | "urlInvalid"
-  | "publicTypeRequired";
+  | "publicTypeRequired"
+  | SecretMaskProblem;
+
+/** Labels a refused mask names its field by; keys of the `pki` namespace. */
+export type PkiValueField =
+  | "shared.certificatePem"
+  | "shared.privateKeyPem"
+  | "shared.publicKeyPem"
+  | "shared.publicKey"
+  | "shared.key"
+  | "dh.parametersPem";
 
 export type PkiIssue = SaveIssue<PkiProblemKey>;
 
@@ -95,6 +105,15 @@ export const KEEP: StoredValue = { text: "", remove: false };
 
 export function typed(text: string): StoredValue {
   return { text, remove: false };
+}
+
+/** The first typed value that is only the mask: the save would skip it. The fields load blank, so none shows one. */
+function storedValuesProblem(values: Partial<Record<PkiValueField, StoredValue>>): PkiIssue | null {
+  for (const [field, value] of Object.entries(values)) {
+    const mask = value.remove ? null : secretMaskProblem(null, value.text);
+    if (mask) return saveIssue(mask, { field });
+  }
+  return null;
 }
 
 function storedLeaf(
@@ -148,7 +167,10 @@ export function caUpdateOps(current: PKICA, form: CAForm): BatchOperation[] {
 }
 
 export function caProblem(form: CAForm): PkiIssue | null {
-  return descriptionIssue(form.description.trim(), PKI_DESCRIPTION_MAX);
+  return (
+    storedValuesProblem({ "shared.certificatePem": form.certificate, "shared.privateKeyPem": form.privateKey }) ??
+    descriptionIssue(form.description.trim(), PKI_DESCRIPTION_MAX)
+  );
 }
 
 export function caCreateOps(form: CAForm): BatchOperation[] {
@@ -336,6 +358,10 @@ const EMAIL = /^[^\s@]+@([^\s@.,]+\.)+[^\s@.,]{2,}$/;
 
 /** Save check for the certificate form. Both labs refuse an ACME request without a domain name and an email address. */
 export function certificateProblem(form: CertificateForm, listenAddressIpv6: boolean): PkiIssue | null {
+  const mask = storedValuesProblem({
+    "shared.certificatePem": form.certificate, "shared.privateKeyPem": form.privateKey,
+  });
+  if (mask) return mask;
   const description = descriptionIssue(form.description.trim(), PKI_DESCRIPTION_MAX);
   if (description) return description;
   if (!form.acme) return null;
@@ -440,6 +466,10 @@ export function dhUpdateOps(current: PKIDH, form: DHForm): BatchOperation[] {
   return ops;
 }
 
+export function dhProblem(form: DHForm): PkiIssue | null {
+  return storedValuesProblem({ "dh.parametersPem": form.parameters });
+}
+
 export function dhCreateOps(form: DHForm): BatchOperation[] {
   return [{ op: "create_dh" }, ...dhUpdateOps({ name: "" }, form)];
 }
@@ -457,6 +487,10 @@ export function keyPairUpdateOps(current: PKIKeyPair, form: KeyPairForm): BatchO
   flag(ops, "set_key_pair_private_password_protected", "delete_key_pair_private_password_protected",
     current.password_protected, form.passwordProtected);
   return ops;
+}
+
+export function keyPairProblem(form: KeyPairForm): PkiIssue | null {
+  return storedValuesProblem({ "shared.privateKeyPem": form.privateKey, "shared.publicKeyPem": form.publicKey });
 }
 
 export function keyPairCreateOps(form: KeyPairForm): BatchOperation[] {
@@ -487,8 +521,10 @@ function hasOpenSSHPublicKey(current: PKIOpenSSH | null, form: OpenSSHForm): boo
   return typedKey || keptKey;
 }
 
-/** OpenSSH save check: a public key that will be set or kept needs a type. */
+/** OpenSSH save check: a typed mask is no key, and a public key that will be set or kept needs a type. */
 export function openSSHProblem(current: PKIOpenSSH | null, form: OpenSSHForm): PkiIssue | null {
+  const mask = storedValuesProblem({ "shared.privateKeyPem": form.privateKey, "shared.publicKey": form.publicKey });
+  if (mask) return mask;
   return hasOpenSSHPublicKey(current, form) && !form.publicType.trim() ? saveIssue("publicTypeRequired") : null;
 }
 
@@ -525,7 +561,7 @@ export function openVPNSecretUpdateOps(current: PKIOpenVPNSharedSecret, form: Op
 }
 
 export function openVPNSecretProblem(form: OpenVPNSecretForm): PkiIssue | null {
-  return textProblem("version", form.version);
+  return storedValuesProblem({ "shared.key": form.key }) ?? textProblem("version", form.version);
 }
 
 export function openVPNSecretCreateOps(form: OpenVPNSecretForm): BatchOperation[] {

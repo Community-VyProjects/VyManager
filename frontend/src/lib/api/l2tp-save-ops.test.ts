@@ -605,6 +605,10 @@ describe("IPsec settings", () => {
       ipsecProblem(emptyIpsec(), ipsecDraft({ mode: "x509", ca_certificates: ["ca"], certificate: "c", passphrase: MASKED_SECRET }), "1.2.3.4")?.problem,
       "secretIsMask",
     );
+    assert.equal(
+      ipsecProblem(x509, ipsecDraft({ mode: "x509", ca_certificates: ["ca1", "ca2"], certificate: "srv", passphrase: `${MASKED_SECRET}x` }), "1.2.3.4")?.problem,
+      "secretContainsMask",
+    );
     assert.equal(ipsecProblem(psk, ipsecDraft({ mode: "pre-shared-secret", ike_lifetime: "29" }), "1.2.3.4")?.problem, "ikeLifetimeRange");
     // Everything cleared removes the section: nothing to check.
     assert.equal(ipsecProblem(psk, ipsecDraft(), ""), null);

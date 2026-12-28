@@ -7,7 +7,7 @@ models from these plain dicts. Where a leaf sits (under ``option`` or not,
 
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
-from ..masked_secret import MASKED_SECRET
+from ..masked_secret import mask_secret
 from .dhcp_server_catalog import _as_list, _as_text, parse_client_classes, parse_scope
 
 if TYPE_CHECKING:
@@ -53,7 +53,7 @@ def _parse_ddns(raw: Any) -> Dict[str, Any]:
         {
             "name": str(name),
             "algorithm": _as_text(_dict(data).get("algorithm")),
-            "secret": MASKED_SECRET if _dict(data).get("secret") else None,
+            "secret": mask_secret(_dict(data).get("secret")),
         }
         for name, data in _dict(node.get("tsig-key")).items()
     ]

@@ -87,11 +87,13 @@ export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSett
     }
   };
 
-  // The DAE port and key only serve a DAE server. Without one their fields stay disabled, unless
-  // a value is stored there (left by a server-only delete), which the user may then clear.
+  // The DAE port and key only serve a DAE server: clearing the server removes all three, so
+  // without one their fields stay disabled, unless a value is stored there without a server
+  // (left by a server-only delete), which the user may then clear.
   const daeOff = !draft.dae_server.trim();
-  const daePortLocked = daeOff && !currentSettings.dynamic_author.port;
-  const daeKeyLocked = daeOff && !currentSettings.dynamic_author.key;
+  const dae = currentSettings.dynamic_author;
+  const daePortLocked = daeOff && (!!dae.server || !dae.port);
+  const daeKeyLocked = daeOff && (!!dae.server || !dae.key);
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>

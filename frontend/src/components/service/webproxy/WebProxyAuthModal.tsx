@@ -25,6 +25,7 @@ import {
   webProxyAuthDraft,
   webProxyAuthFromDraft,
   webProxyAuthProblem,
+  webProxyAuthSecretProblem,
   type WebProxyAuthDraft,
   type WebProxyAuthNumberField,
 } from "@/lib/api/webproxy-save-ops";
@@ -66,6 +67,11 @@ export function WebProxyAuthModal({ open, onOpenChange, auth, caps, onSubmit }: 
     const problem = webProxyAuthProblem(draft);
     if (problem) {
       setError(tc("rangeError", { ...problem.values, field: fieldLabels[problem.field] }));
+      return;
+    }
+    const mask = webProxyAuthSecretProblem(auth, draft);
+    if (mask) {
+      setError(tc(mask, { field: t("auth.bindPassword") }));
       return;
     }
     setLoading(true);

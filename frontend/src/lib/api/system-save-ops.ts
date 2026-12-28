@@ -16,7 +16,7 @@ import type {
   TacacsServer,
   TaskSchedulerTask,
 } from "./system-settings";
-import { flag, leaf, MASKED_SECRET, multi, rawLeaf, rawText, requiredLeaf, secretLeaf, secretText, text } from "../save-ops";
+import { flag, leaf, MASKED_SECRET, multi, rawLeaf, rawText, requiredLeaf, requiredSecretLeaf, secretLeaf, secretText, text } from "../save-ops";
 
 export interface BatchOp {
   op: string;
@@ -633,7 +633,7 @@ export function staticHostOps(before: StaticHostValues | null, after: StaticHost
 export function radiusServerOps(before: RadiusServer | null, after: AuthServerValues): BatchOp[] {
   const ops: BatchOp[] = [];
   if (!before) ops.push({ op: "set_radius_server" });
-  if (after.key) ops.push({ op: "set_radius_server_key", value: after.key });
+  requiredSecretLeaf(ops, "set_radius_server_key", after.key);
   leaf(ops, "set_radius_server_port", "delete_radius_server_port", before?.port, after.port);
   leaf(ops, "set_radius_server_priority", "delete_radius_server_priority", before?.priority, after.priority);
   leaf(ops, "set_radius_server_timeout", "delete_radius_server_timeout", before?.timeout, after.timeout);
@@ -645,7 +645,7 @@ export function radiusServerOps(before: RadiusServer | null, after: AuthServerVa
 export function tacacsServerOps(before: TacacsServer | null, after: AuthServerValues): BatchOp[] {
   const ops: BatchOp[] = [];
   if (!before) ops.push({ op: "set_tacacs_server" });
-  if (after.key) ops.push({ op: "set_tacacs_server_key", value: after.key });
+  requiredSecretLeaf(ops, "set_tacacs_server_key", after.key);
   leaf(ops, "set_tacacs_server_port", "delete_tacacs_server_port", before?.port, after.port);
   flag(ops, "set_tacacs_server_disable", "delete_tacacs_server_disable", before?.disable ?? false, after.disable);
   return ops;

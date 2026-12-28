@@ -34,17 +34,24 @@ describe("advanced settings save checks", () => {
 
   it("a proxy needs its url and port once any leaf is set; username and password go together (the mask counts)", () => {
     const empty = { url: "", port: "", username: "", password: "" };
-    assert.equal(proxyProblem(empty), null);
-    assert.equal(proxyProblem({ ...empty, url: "http://proxy" }), "urlPortRequired");
-    assert.equal(proxyProblem({ ...empty, port: "3128" }), "urlPortRequired");
-    assert.equal(proxyProblem({ ...empty, username: "u", password: "p" }), "urlPortRequired");
-    assert.equal(proxyProblem({ ...empty, username: "u", password: MASKED_SECRET }), "urlPortRequired");
+    assert.equal(proxyProblem("", empty), null);
+    assert.equal(proxyProblem("", { ...empty, url: "http://proxy" }), "urlPortRequired");
+    assert.equal(proxyProblem("", { ...empty, port: "3128" }), "urlPortRequired");
+    assert.equal(proxyProblem("", { ...empty, username: "u", password: "p" }), "urlPortRequired");
+    assert.equal(proxyProblem(MASKED_SECRET, { ...empty, username: "u", password: MASKED_SECRET }), "urlPortRequired");
     const reachable = { ...empty, url: "http://proxy", port: "3128" };
-    assert.equal(proxyProblem(reachable), null);
-    assert.equal(proxyProblem({ ...reachable, username: "u" }), "credentialsTogether");
-    assert.equal(proxyProblem({ ...reachable, password: "p" }), "credentialsTogether");
-    assert.equal(proxyProblem({ ...reachable, username: "u", password: MASKED_SECRET }), null);
-    assert.equal(proxyProblem({ ...reachable, username: "", password: MASKED_SECRET }), "credentialsTogether");
+    assert.equal(proxyProblem("", reachable), null);
+    assert.equal(proxyProblem("", { ...reachable, username: "u" }), "credentialsTogether");
+    assert.equal(proxyProblem("", { ...reachable, password: "p" }), "credentialsTogether");
+    assert.equal(proxyProblem(MASKED_SECRET, { ...reachable, username: "u", password: MASKED_SECRET }), null);
+    assert.equal(proxyProblem(MASKED_SECRET, { ...reachable, username: "", password: MASKED_SECRET }), "credentialsTogether");
+  });
+
+  it("refuses a proxy password that is the mask with none stored, or text typed around the loaded one", () => {
+    const draft = { url: "http://proxy", port: "3128", username: "u", password: MASKED_SECRET };
+    assert.equal(proxyProblem("", draft), "secretIsMask");
+    assert.equal(proxyProblem(MASKED_SECRET, { ...draft, password: `${MASKED_SECRET}x` }), "secretContainsMask");
+    assert.equal(proxyProblem("", { ...draft, password: `${MASKED_SECRET}x` }), null);
   });
 
   it("an LCD device needs a model, and every model but sdec needs a device", () => {

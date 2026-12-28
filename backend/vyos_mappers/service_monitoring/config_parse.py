@@ -10,7 +10,7 @@ MASKED_SECRET when set, never in plaintext.
 
 from typing import Any, Dict, List, Optional, Tuple
 
-from ..masked_secret import MASKED_SECRET
+from ..masked_secret import mask_secret
 
 
 def _str_val(raw: Any) -> Optional[str]:
@@ -30,11 +30,6 @@ def _int_val(raw: Any) -> Optional[int]:
         return int(value)
     except (ValueError, TypeError):
         return None
-
-
-def _secret_val(raw: Any) -> Optional[str]:
-    """MASKED_SECRET when the secret leaf is set, else None."""
-    return MASKED_SECRET if _str_val(raw) else None
 
 
 def _multi_list(raw: Any) -> List[str]:
@@ -67,7 +62,7 @@ def _parse_telegraf_influxdb(raw: Any) -> Optional[Dict[str, Any]]:
         "port": _int_val(raw.get("port")),
         "bucket": _str_val(raw.get("bucket")),
         "authentication": {
-            "token": _secret_val(auth_raw.get("token")),
+            "token": mask_secret(_str_val(auth_raw.get("token"))),
             "organization": _str_val(auth_raw.get("organization")),
         },
     }
@@ -83,7 +78,7 @@ def _parse_telegraf_loki(raw: Any) -> Optional[Dict[str, Any]]:
         "metric_name_label": _str_val(raw.get("metric-name-label")),
         "authentication": {
             "username": _str_val(auth_raw.get("username")),
-            "password": _secret_val(auth_raw.get("password")),
+            "password": mask_secret(_str_val(auth_raw.get("password"))),
         },
     }
 
@@ -95,7 +90,7 @@ def _parse_telegraf_splunk(raw: Any) -> Optional[Dict[str, Any]]:
     return {
         "url": _str_val(raw.get("url")),
         "authentication": {
-            "token": _secret_val(auth_raw.get("token")),
+            "token": mask_secret(_str_val(auth_raw.get("token"))),
             "insecure": "insecure" in auth_raw,
         },
     }
@@ -112,7 +107,7 @@ def _parse_telegraf_azure(raw: Any) -> Optional[Dict[str, Any]]:
         "group_metrics": _str_val(raw.get("group-metrics")),
         "authentication": {
             "client_id": _str_val(auth_raw.get("client-id")),
-            "client_secret": _secret_val(auth_raw.get("client-secret")),
+            "client_secret": mask_secret(_str_val(auth_raw.get("client-secret"))),
             "tenant_id": _str_val(auth_raw.get("tenant-id")),
         },
     }
@@ -129,7 +124,7 @@ def _parse_telegraf_prometheus_client(raw: Any) -> Optional[Dict[str, Any]]:
         "allow_from": _multi_list(raw.get("allow-from")),
         "authentication": {
             "username": _str_val(auth_raw.get("username")),
-            "password": _secret_val(auth_raw.get("password")),
+            "password": mask_secret(_str_val(auth_raw.get("password"))),
         },
     }
 
@@ -189,7 +184,7 @@ def _parse_zabbix(raw: Any) -> Optional[Dict[str, Any]]:
         "authentication": {
             "mode": _str_val(auth_raw.get("mode")),
             "psk_id": _str_val(psk_raw.get("id")),
-            "psk_secret": _secret_val(psk_raw.get("secret")),
+            "psk_secret": mask_secret(_str_val(psk_raw.get("secret"))),
         },
         "limits": {
             "buffer_flush_interval": _int_val(limits_raw.get("buffer-flush-interval")),

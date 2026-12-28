@@ -203,16 +203,46 @@ const SHAPES: Record<string, Shape> = {
     exempt: {},
   },
   "the mask of a stored secret": {
-    pattern: /const \w+ = "\*\*\*"|[!=]== "\*\*\*"|(?:includes|startsWith|endsWith)\("\*\*\*"\)|export \{[^}]*\bMASKED_SECRET\b[^}]*\} from|[!=]== MASKED_SECRET/,
+    pattern: /^(?!\s*\*)(?:(?!\/\/|\/\*)[^\n])*?(["'`])\*\*\*\1|\bMASKED_SECRET(?:: string)? = |export \{[^}]*\bMASKED_SECRET\b[^}]*\} from|[!=]== MASKED_SECRET|\bMASKED_SECRET [!=]==|\.(?:includes|startsWith|endsWith|indexOf)\(MASKED_SECRET\)/m,
     copies: [
       "export const MASKED_SECRET = \"***\";",
-      "const SECRET_MASK = \"***\";",
-      "if (draft.key === \"***\") return null;",
-      "if (typed.includes(\"***\")) return \"retype\";",
+      "const MASK: string = \"***\";",
+      "const row = { mask: \"***\" };",
+      "return key ? \"***\" : null;",
+      "if (\"***\" === key) return null;",
+      "if (typed.includes('***')) return \"retype\";",
       "export { MASKED_SECRET } from \"./authentication-save-ops\";",
+      "const MASKED_SECRET = maskText;",
       "if (password !== MASKED_SECRET) ops.push(op(\"set_password\", password));",
+      "if (MASKED_SECRET === password) return;",
+      "return typed.includes(MASKED_SECRET) ? \"retype\" : null;",
     ],
-    others: ["import { MASKED_SECRET } from \"../save-ops\";", "<InfoRow value={secret ? MASKED_SECRET : null} />"],
+    others: ["import { MASKED_SECRET } from \"../save-ops\";", "<InfoRow value={secret ? MASKED_SECRET : null} />", "  /** Loads as \"***\" when stored. */\n  key: string;"],
+    exempt: {
+      "components/system/settings/ConfigManagementCard.tsx": "an archive URL shown with its login masked inside it",
+    },
+  },
+  "the refusal of a typed mask, or the text of a secret": {
+    pattern: /isSecretMask\([^()\n]*\) (?:\?|&&) \(?["'`{]|if \(isSecretMask\([^()\n]*\)\) (?:\{\s*)?(?:return|yield) (?!null|;)[^\n]*["'`]|(\w+)\??\.trim\(\) \? \1 : (?:""|null)/,
+    copies: [
+      "return isSecretMask(typed) ? \"keyIsMask\" : null;",
+      "if (isSecretMask(value)) return \"Masked\";",
+      "if (isSecretMask(form.password)) yield problem(\"secretIsMask\");",
+      "const secret = (v: string) => (v.trim() ? v : \"\");",
+    ],
+    others: ["if (key && !isSecretMask(key)) return checkKey(key);", "if (value === null || isSecretMask(value)) return;"],
+    exempt: {
+      "lib/api/client.ts": "the error text of a response, not a leaf",
+    },
+  },
+  "a required secret set by hand": {
+    pattern: /if \((?:\w+ && )?[\w.?]+\) (?:\{\s*)?\w+\.push\((?:\{ op: |op\()["'`]set_[\w${}]*(?:key|password|secret|psk|passphrase|token|community)["'`]/,
+    copies: [
+      "if (key) inner.push({ op: \"set_radius_server_key\", value: key });",
+      "if (after.key) {\n    ops.push({ op: \"set_tacacs_server_key\", value: after.key });\n  }",
+      "if (updated.password) ops.push(op(\"set_authentication_password\", updated.password));",
+    ],
+    others: ["if (enabled) ops.push({ op: \"set_radius_server_disable\" });"],
     exempt: {},
   },
   "a value read as text, whatever the helper is called": {
@@ -326,7 +356,7 @@ const SHAPES: Record<string, Shape> = {
   },
   "a required leaf set by hand": {
     pattern:
-      /if \((?:(\w[\w.]*)(?: !== null)? && \1 !== (?!MASKED_SECRET)[^\n]*|(?:!\w+ \|\| )?[\w.()?]+ !== (?!MASKED_SECRET|undefined\)|null\))[^\n&|]*)\) (?:\{\s*)?(?:\w+\.push\((?:\{\s*op: |op\()|return \[\{ op: )(?:setOp|"set_|`set_)[^\n]*\n(?!\s*(?:\} )?else)|return [^\n?]+ [!=]== [^\n?]+ \? (?:\[\] : )?\[\{ op: "set_/,
+      /if \((?:(\w[\w.]*)(?: !== null)? && \1 !== [^\n]*|(?:!\w+ \|\| )?[\w.()?]+ !== (?!undefined\)|null\))[^\n&|]*)\) (?:\{\s*)?(?:\w+\.push\((?:\{\s*op: |op\()|return \[\{ op: )(?:setOp|"set_|`set_)[^\n]*\n(?!\s*(?:\} )?else)|return [^\n?]+ [!=]== [^\n?]+ \? (?:\[\] : )?\[\{ op: "set_/,
     copies: [
       "if (after && after !== before) ops.push({ op: setOp, value: after });\n",
       "if (d.name && d.name !== before.name) {\n    ops.push({ op: \"set_name\", value: `${target},${d.name}` });\n",
@@ -338,7 +368,7 @@ const SHAPES: Record<string, Shape> = {
       "if (mac !== text(original?.mac)) ops.push({ op: \"set_mac\", value: mac });\n",
       "if (text(draft.server) !== text(dae.server)) {\n      ops.push({ op: \"set_server\", value: text(draft.server) });\n    }",
     ],
-    others: ["if (key && key !== MASKED_SECRET) ops.push({ op: \"set_key\", value: key });"],
+    others: ["if (key !== undefined) ops.push({ op: \"set_key\", value: key });\n"],
     exempt: {
       "lib/api/service-monitoring.ts": "a global tag whose value may be blank",
     },

@@ -23,7 +23,7 @@ import httpx
 import inspect
 import json
 import logging
-from batch_dispatch import resolve_batch_method
+from batch_dispatch import call_comma_batch_op, call_item_batch_op, resolve_batch_method
 
 logger = logging.getLogger(__name__)
 
@@ -149,35 +149,20 @@ async def ipsec_batch_configure(http_request: Request, request: IPSecBatchReques
         builder = IPSecBatchBuilder(version=version)
 
         for operation in request.operations:
-
-            method = resolve_batch_method(builder, operation.op)
-
-            sig = inspect.signature(method)
-            params = [p for p in sig.parameters.keys() if p != "self"]
-
-            args = []
-            effective_name = operation.item_name or request.item_name
-            if len(params) >= 1:
-                args.append(effective_name)
-            if len(params) >= 2:
-                if not operation.value:
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"Operation {operation.op} requires a value",
-                    )
-                if len(params) >= 3:
-                    parts = operation.value.split("|", len(params) - 2)
-                    if len(parts) != len(params) - 1:
-                        raise HTTPException(
-                            status_code=400,
-                            detail=f"Operation {operation.op} requires a value",
-                        )
-                    args.extend(parts)
-                else:
-                    args.append(operation.value)
-
+            params = inspect.signature(resolve_batch_method(builder, operation.op)).parameters
             try:
-                method(*args)
+                if not params:
+                    # A single-instance op (delete_log_level) names no item and takes no value.
+                    call_comma_batch_op(builder, operation.op, operation.value)
+                else:
+                    # Secrets accept spaces, so a whitespace-only value is sent as typed.
+                    call_item_batch_op(
+                        builder,
+                        operation.op,
+                        operation.item_name or request.item_name,
+                        operation.value,
+                        blank_is_missing=False,
+                    )
             except ValueError:
                 raise HTTPException(
                     status_code=400,

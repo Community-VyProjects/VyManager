@@ -1,6 +1,6 @@
 import type { BatchOperation, ConfigSyncCapabilities, ConfigSyncConfig } from "./config-sync";
 import { inRange, type NumberRange } from "../validators/number-range";
-import { leaf, requiredSecretLeaf, secretMaskProblem, type SecretMaskProblem, text } from "../save-ops";
+import { leaf, requiredSecretLeaf, secretMaskProblem, type SecretMaskProblem, secretText, text } from "../save-ops";
 
 export interface ConfigSyncRanges {
   port: NumberRange;
@@ -88,7 +88,7 @@ export function normalizeDraft(draft: ConfigSyncDraft): ConfigSyncDraft {
   return {
     mode: text(draft.mode),
     address: text(draft.address),
-    key: text(draft.key),
+    key: secretText(draft.key),
     port: text(draft.port),
     timeout: text(draft.timeout),
     sections: Object.fromEntries(

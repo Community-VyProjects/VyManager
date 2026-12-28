@@ -7,7 +7,7 @@ import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { quoteIn } from "../validators/config-value";
 import { isIPAddress } from "../validators/ip-address";
 import type { NumberRange } from "../validators/number-range";
-import { flag, leaf, multi, requiredLeaf, secretLeaf, secretMaskProblem, type SecretMaskProblem, text, textList } from "../save-ops";
+import { flag, leaf, multi, requiredLeaf, secretLeaf, secretMaskProblem, type SecretMaskProblem, secretText, text, textList } from "../save-ops";
 
 /** Single-value leaves whose builder ops are `set_<key>` / `delete_<key>`. */
 export const TOGGLE_KEYS = [
@@ -132,7 +132,7 @@ function normalize(draft: GlobalOptionsDraft): GlobalOptionsDraft {
     geoip: {
       provider: text(draft.geoip.provider),
       maxmind_account_id: text(draft.geoip.maxmind_account_id),
-      maxmind_license_key: text(draft.geoip.maxmind_license_key),
+      maxmind_license_key: secretText(draft.geoip.maxmind_license_key),
       maxmind_lite: draft.geoip.maxmind_lite,
       source_address: text(draft.geoip.source_address),
       vrf: text(draft.geoip.vrf),

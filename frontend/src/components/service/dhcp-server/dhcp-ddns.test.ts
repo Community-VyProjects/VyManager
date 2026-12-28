@@ -10,43 +10,57 @@ const base = (): DHCPDdnsConfig => ({
   reverse_domains: [],
 });
 
+/** What the modal submits untouched: secrets load blank. */
+const form = (): DHCPDdnsConfig => ({ ...base(), tsig_keys: base().tsig_keys.map((key) => ({ ...key, secret: "" })) });
+
+const problemKey = (...args: Parameters<typeof ddnsProblem>) => ddnsProblem(...args)?.problem ?? null;
+
 describe("ddnsProblem", () => {
   it("keeps a configured key with a blank secret", () => {
-    const next = { ...base(), tsig_keys: [{ name: "K1", algorithm: "sha256", secret: "" }] };
-    assert.equal(ddnsProblem(base(), next), null);
+    const next = { ...form(), tsig_keys: [{ name: "K1", algorithm: "sha256", secret: "" }] };
+    assert.equal(problemKey(base(), next), null);
   });
 
   it("needs a secret and an algorithm on a new key", () => {
-    const noSecret = { ...base(), tsig_keys: [...base().tsig_keys, { name: "K2", algorithm: "sha1", secret: "" }] };
-    const noAlgo = { ...base(), tsig_keys: [...base().tsig_keys, { name: "K2", algorithm: "", secret: "c2Vj" }] };
-    assert.equal(ddnsProblem(base(), noSecret), "tsigKeyIncomplete");
-    assert.equal(ddnsProblem(base(), noAlgo), "tsigKeyIncomplete");
-    for (const secret of ["  ", "***", " *** "]) {
-      const masked = { ...base(), tsig_keys: [...base().tsig_keys, { name: "K2", algorithm: "sha1", secret }] };
-      assert.equal(ddnsProblem(base(), masked), "tsigKeyIncomplete");
+    const noSecret = { ...form(), tsig_keys: [...form().tsig_keys, { name: "K2", algorithm: "sha1", secret: "" }] };
+    const noAlgo = { ...form(), tsig_keys: [...form().tsig_keys, { name: "K2", algorithm: "", secret: "c2Vj" }] };
+    assert.equal(problemKey(base(), noSecret), "tsigKeyIncomplete");
+    assert.equal(problemKey(base(), noAlgo), "tsigKeyIncomplete");
+    const blank = { ...form(), tsig_keys: [...form().tsig_keys, { name: "K2", algorithm: "sha1", secret: "  " }] };
+    assert.equal(problemKey(base(), blank), "tsigKeyIncomplete");
+  });
+
+  it("refuses the mask typed as a secret, naming its key", () => {
+    for (const secret of ["***", " *** "]) {
+      const fresh = { ...form(), tsig_keys: [...form().tsig_keys, { name: "K2", algorithm: "sha1", secret }] };
+      assert.deepEqual(ddnsProblem(base(), fresh), { problem: "secretIsMask", params: { name: "K2" } });
+      const stored = { ...form(), tsig_keys: [{ name: "K1", algorithm: "sha256", secret }] };
+      assert.deepEqual(ddnsProblem(base(), stored), { problem: "secretIsMask", params: { name: "K1" } });
+      const nameless = { ...form(), tsig_keys: [{ name: "", algorithm: "", secret }] };
+      assert.equal(problemKey(base(), nameless), "missingName");
     }
   });
 
   it("rejects a domain whose key is removed", () => {
     const next = {
-      ...base(),
+      ...form(),
       tsig_keys: [],
       forward_domains: [{ name: "example.com", key_name: "K1", dns_servers: [] }],
     };
-    assert.equal(ddnsProblem(base(), next), "unknownKey");
+    assert.equal(problemKey(base(), next), "unknownKey");
   });
 
   it("rejects duplicate key names, domain names and DNS server ids", () => {
-    const keys = { ...base(), tsig_keys: [...base().tsig_keys, { name: "K1 ", algorithm: "sha1", secret: "c2Vj" }] };
+    const keys = { ...form(), tsig_keys: [...form().tsig_keys, { name: "K1 ", algorithm: "sha1", secret: "c2Vj" }] };
     const domains = {
-      ...base(),
+      ...form(),
       forward_domains: [
         { name: "example.com", dns_servers: [] },
         { name: "example.com ", dns_servers: [] },
       ],
     };
     const servers = {
-      ...base(),
+      ...form(),
       forward_domains: [
         {
           name: "example.com",
@@ -57,29 +71,29 @@ describe("ddnsProblem", () => {
         },
       ],
     };
-    assert.equal(ddnsProblem(base(), keys), "duplicateName");
-    assert.equal(ddnsProblem(base(), domains), "duplicateName");
-    assert.equal(ddnsProblem(base(), servers), "duplicateName");
+    assert.equal(problemKey(base(), keys), "duplicateName");
+    assert.equal(problemKey(base(), domains), "duplicateName");
+    assert.equal(problemKey(base(), servers), "duplicateName");
   });
 
   it("rejects a cleared name instead of dropping the entry", () => {
-    const key = { ...base(), tsig_keys: [{ name: " ", algorithm: "sha256", secret: "" }] };
-    const domain = { ...base(), forward_domains: [{ name: "", key_name: "K1", dns_servers: [] }] };
+    const key = { ...form(), tsig_keys: [{ name: " ", algorithm: "sha256", secret: "" }] };
+    const domain = { ...form(), forward_domains: [{ name: "", key_name: "K1", dns_servers: [] }] };
     const server = {
-      ...base(),
+      ...form(),
       forward_domains: [{ name: "example.com", dns_servers: [{ id: "", address: "192.0.2.1" }] }],
     };
-    assert.equal(ddnsProblem(base(), key), "missingName");
-    assert.equal(ddnsProblem(base(), domain), "missingName");
-    assert.equal(ddnsProblem(base(), server), "missingName");
+    assert.equal(problemKey(base(), key), "missingName");
+    assert.equal(problemKey(base(), domain), "missingName");
+    assert.equal(problemKey(base(), server), "missingName");
   });
 
   it("needs an address on each DNS server", () => {
     const next = {
-      ...base(),
+      ...form(),
       reverse_domains: [{ name: "2.0.192.in-addr.arpa", dns_servers: [{ id: "1", port: "53" }] }],
     };
-    assert.equal(ddnsProblem(base(), next), "dnsServerAddress");
+    assert.equal(problemKey(base(), next), "dnsServerAddress");
   });
 });
 
@@ -92,7 +106,7 @@ describe("saveDdns", () => {
       return { success: true };
     };
     const next: DHCPDdnsConfig = {
-      ...base(),
+      ...form(),
       tsig_keys: [
         { name: "K1 ", algorithm: "sha256", secret: "   " },
         { name: "K2", algorithm: "sha1", secret: " c2Vj " },
@@ -101,7 +115,7 @@ describe("saveDdns", () => {
         { name: " example.com", key_name: "K1", dns_servers: [{ id: "1 ", address: " 192.0.2.1", port: "" }] },
       ],
     };
-    await service.saveDdns(base(), next, false, true, (problem) => `shown ${problem}`);
+    await service.saveDdns(base(), next, false, true, ({ problem }) => `shown ${problem}`);
     assert.deepEqual(sent?.operations, [
       { op: "set_ddns_tsig_key", value: "K2" },
       { op: "set_ddns_tsig_key_algorithm", value: "K2|sha1" },
@@ -134,11 +148,12 @@ describe("saveDdns", () => {
     };
     const next: DHCPDdnsConfig = {
       ...original,
+      tsig_keys: form().tsig_keys,
       forward_domains: [
         { name: "example.com", key_name: "K1", dns_servers: [{ id: "1", address: "192.0.2.1", port: "" }] },
       ],
     };
-    await service.saveDdns(original, next, false, true, (problem) => `shown ${problem}`);
+    await service.saveDdns(original, next, false, true, ({ problem }) => `shown ${problem}`);
     assert.deepEqual(sent?.operations, [
       { op: "delete_ddns_domain_dns_server", value: "forward-domain|example.com|2" },
     ]);
@@ -151,9 +166,9 @@ describe("saveDdns", () => {
       sent = true;
       return { success: true };
     };
-    const next: DHCPDdnsConfig = { ...base(), tsig_keys: [{ name: "K2", algorithm: "", secret: "c2Vj" }] };
+    const next: DHCPDdnsConfig = { ...form(), tsig_keys: [{ name: "K2", algorithm: "", secret: "c2Vj" }] };
     await assert.rejects(
-      service.saveDdns(base(), next, false, true, (problem) => `shown ${problem}`),
+      service.saveDdns(base(), next, false, true, ({ problem }) => `shown ${problem}`),
       (err: unknown) => caughtMessage(err, "fallback") === "shown tsigKeyIncomplete",
     );
     assert.equal(sent, false);

@@ -114,7 +114,7 @@
   "role": "Role",
   "optionalField": "{label} <muted>(optional)</muted>",
   "secretIsMask": "{field}: *** stands for a stored secret and cannot be saved as one. Enter the value itself.",
-  "secretContainsMask": "{field}: the text still contains the *** of the stored secret. Clear the field and type the whole new value. To use one that contains ***, remove the stored secret and save first.",
+  "secretContainsMask": "{field}: the text still contains the *** of the stored secret. Clear the field and type the whole new value. To use one that contains ***, first save with the field empty, if it can be left empty.",
   "ruleDrag": {
     "instructions": "To move a row, press Space or Enter, use the arrow keys, then press Space or Enter to drop it, or Escape to cancel.",
     "start": "Picked up {item}.",

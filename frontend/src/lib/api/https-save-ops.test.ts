@@ -323,7 +323,7 @@ describe("httpsService.saveConfig", () => {
     });
     const result = await service.saveConfig(LOADED, updated, V15);
     assert.deepEqual(result, { success: true });
-    assert.deepEqual(sent, [[{ op: "set_api_key", value: "new,fresh" }]]);
+    assert.deepEqual(sent, [[{ op: "set_api_key", value: "new, fresh " }]]);
   });
 
   it("throws the device text of a rejected commit", async () => {
@@ -515,11 +515,11 @@ describe("the dialog form", () => {
     assert.deepEqual(saved.allowClientAddresses, ["10.0.0.0/8"]);
     // Already listed: not added twice.
     assert.deepEqual(saved.corsOrigins, ["https://a.example"]);
-    assert.deepEqual(saved.keys.at(-1), { id: "new", key: "fresh" });
+    assert.deepEqual(saved.keys.at(-1), { id: "new", key: " fresh " });
     assert.deepEqual(buildHttpsSaveOps(LOADED, httpsFormConfig(saved), V15), [
       { op: "set_listen_address", value: "192.0.2.2" },
       { op: "set_allow_client_address", value: "10.0.0.0/8" },
-      { op: "set_api_key", value: "new,fresh" },
+      { op: "set_api_key", value: "new, fresh " },
     ]);
     assert.deepEqual(withDrafts(form(), NO_DRAFTS), form());
   });

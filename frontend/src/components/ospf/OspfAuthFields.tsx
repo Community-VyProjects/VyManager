@@ -74,7 +74,7 @@ export function OspfAuthFields({ idPrefix, draft, onChange, modes }: OspfAuthFie
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => onChange({ ...draft, keys: [...draft.keys, { id: "", value: "" }] })}
+              onClick={() => onChange({ ...draft, keys: [...draft.keys, { id: "", value: "", loaded: false }] })}
             >
               <Plus className="h-3 w-3 mr-1" />
               {t("interfaceModal.addKey")}

@@ -7,7 +7,7 @@ number. Secrets come back as ``MASKED_SECRET`` when set, never in plaintext.
 
 from typing import Any, Dict, Optional
 
-from ..masked_secret import MASKED_SECRET
+from ..masked_secret import mask_secret
 
 
 def _list(value: Any) -> list:
@@ -16,10 +16,6 @@ def _list(value: Any) -> list:
     if isinstance(value, list):
         return value
     return [value]
-
-
-def _masked(value: Any) -> Optional[str]:
-    return MASKED_SECRET if value else None
 
 
 def _number(item: Dict[str, Any]) -> int:
@@ -123,12 +119,12 @@ def _parse_s2s_peer(name: str, config: Dict[str, Any]) -> Dict[str, Any]:
             "x509": {
                 "ca_certificate": _list(x509.get("ca-certificate")),
                 "certificate": x509.get("certificate"),
-                "passphrase": _masked(x509.get("passphrase")),
+                "passphrase": mask_secret(x509.get("passphrase")),
             },
             "rsa": {
                 "local_key": rsa.get("local-key"),
                 "remote_key": rsa.get("remote-key"),
-                "passphrase": _masked(rsa.get("passphrase")),
+                "passphrase": mask_secret(rsa.get("passphrase")),
             },
         },
         "tunnels": sorted(tunnels, key=_number),
@@ -152,7 +148,7 @@ def _parse_ra_connection(name: str, config: Dict[str, Any]) -> Dict[str, Any]:
         local_users.append({
             "username": username,
             "disabled": "disable" in user_config,
-            "password": _masked(user_config.get("password")),
+            "password": mask_secret(user_config.get("password")),
         })
     return {
         "name": name,
@@ -164,11 +160,11 @@ def _parse_ra_connection(name: str, config: Dict[str, Any]) -> Dict[str, Any]:
         "auth_server_mode": auth.get("server-mode"),
         "auth_client_mode": auth.get("client-mode"),
         "auth_local_id": auth.get("local-id"),
-        "auth_psk": _masked(auth.get("pre-shared-secret")),
+        "auth_psk": mask_secret(auth.get("pre-shared-secret")),
         "auth_always_send_cert": "always-send-cert" in auth,
         "auth_x509_ca_cert": _list(x509.get("ca-certificate")),
         "auth_x509_cert": x509.get("certificate"),
-        "auth_x509_passphrase": _masked(x509.get("passphrase")),
+        "auth_x509_passphrase": mask_secret(x509.get("passphrase")),
         "auth_eap_id": auth.get("eap-id"),
         "auth_ppk_id": (auth.get("ppk") or {}).get("id") if isinstance(auth.get("ppk"), dict) else None,
         "auth_ppk_required": "required" in (auth.get("ppk") or {}),
@@ -202,7 +198,7 @@ def _parse_auth_key(name: str, config: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "name": name,
         "identities": _list(config.get("id")),
-        "secret": _masked(config.get("secret")),
+        "secret": mask_secret(config.get("secret")),
         "secret_type": config.get("secret-type"),
     }
 
@@ -215,7 +211,7 @@ def _parse_profile(name: str, config: Dict[str, Any]) -> Dict[str, Any]:
         "ike_group": config.get("ike-group"),
         "esp_group": config.get("esp-group"),
         "auth_mode": auth.get("mode"),
-        "auth_psk": _masked(auth.get("pre-shared-secret")),
+        "auth_psk": mask_secret(auth.get("pre-shared-secret")),
         "bind_tunnels": _list((config.get("bind") or {}).get("tunnel")),
     }
 
@@ -223,7 +219,7 @@ def _parse_profile(name: str, config: Dict[str, Any]) -> Dict[str, Any]:
 def _parse_radius_server(address: str, config: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "address": address,
-        "key": _masked(config.get("key")),
+        "key": mask_secret(config.get("key")),
         "port": config.get("port"),
         "disabled": "disable" in config,
         "disable_accounting": "disable-accounting" in config,

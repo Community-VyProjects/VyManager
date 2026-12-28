@@ -13,6 +13,7 @@ const OWN: Record<string, string> = {
   "components/auth/TwoFactorEnrollForm.tsx": "the VyManager login",
   "components/auth/TwoFactorSettings.tsx": "the VyManager login",
   "components/authentication/ProviderConfigForm.tsx": "a VyManager sign-in provider",
+  "components/interfaces/WirelessSecurityFields.tsx": "WEP keys are chips; the box only adds a new one",
   "components/session/BackupRestoreModal.tsx": "a backup passphrase",
   "components/sites/InstanceModal.tsx": "an instance key VyManager stores",
   "components/system/settings/UserModal.tsx": "a router login typed twice, never loaded",
@@ -30,6 +31,12 @@ function screens(dir: string): string[] {
 
 const elements = (source: string, name: string) => source.match(new RegExp(`<${name}\\s(?:(?!/>)[\\s\\S])*/>`, "g")) ?? [];
 
+/** Any element but SecretInput that asks for the password type: Input, a native input, a wrapper's `type`. */
+const typesPassword = (source: string) =>
+  /\btype=(?:"password"|'password'|\{[^}]*["'`]password["'`])/.test(
+    elements(source, "SecretInput").reduce((rest, element) => rest.replace(element, ""), source),
+  );
+
 describe("SecretInput", () => {
   const source = (path: string) => readFileSync(join(SRC, path), "utf8");
   const files = [...screens("app"), ...screens("components")];
@@ -41,9 +48,24 @@ describe("SecretInput", () => {
   });
 
   it("is the input of every router secret", () => {
-    const plain = files.filter((file) => elements(source(file), "Input").some((element) => /type=(?:"password"|\{[^}]*"password")/.test(element)));
+    const plain = files.filter((file) => typesPassword(source(file)));
     assert.deepEqual(plain.sort(), Object.keys(OWN).sort());
     assert.ok(files.filter((file) => source(file).includes("<SecretInput")).length > 40);
+  });
+
+  it("is told from every other way to write a password input", () => {
+    for (const other of [
+      '<Input type="password" value={v} />',
+      '<input type="password" />',
+      '<TextField type="password" value={v} />',
+      '<Input type={shown ? "text" : "password"} onChange={(e) => set(e.target.value)} />',
+    ]) assert.ok(typesPassword(other), other);
+    assert.equal(typesPassword('<SecretInput type={shown ? "text" : "password"} onChange={(e) => set(e.target.value)} />'), false);
+  });
+
+  it("is the one place that selects a loaded mask", () => {
+    const own = files.filter((file) => /\.select\(\)/.test(source(file)) && /MASKED_SECRET|isSecretMask/.test(source(file)));
+    assert.deepEqual(own, ["components/ui/secret-input.tsx"]);
   });
 
   it("never cuts a typed secret short: the save check reports its length", () => {

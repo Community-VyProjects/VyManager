@@ -7,7 +7,7 @@ the tree. Functions return plain dicts, lists, or None.
 from typing import Any, Dict, List, Optional
 
 from ..local_addresses import local_addresses
-from ..masked_secret import MASKED_SECRET
+from ..masked_secret import mask_secret
 from ..segment_routing_names import srv6_locator_names
 
 
@@ -417,7 +417,7 @@ def parse_neighbors(raw: dict) -> List[Dict[str, Any]]:
                 "description": config.get("description"),
                 "peer_group": config.get("peer-group"),
                 "update_source": config.get("update-source"),
-                "password": MASKED_SECRET if config.get("password") else None,
+                "password": mask_secret(config.get("password")),
                 "port": _safe_int(config.get("port")),
                 "shutdown": "shutdown" in config,
                 "passive": "passive" in config,
@@ -494,7 +494,7 @@ def parse_peer_groups(raw: dict) -> List[Dict[str, Any]]:
                 "remote_as": config.get("remote-as"),
                 "description": config.get("description"),
                 "update_source": config.get("update-source"),
-                "password": MASKED_SECRET if config.get("password") else None,
+                "password": mask_secret(config.get("password")),
                 "port": _safe_int(config.get("port")),
                 "shutdown": "shutdown" in config,
                 "passive": "passive" in config,

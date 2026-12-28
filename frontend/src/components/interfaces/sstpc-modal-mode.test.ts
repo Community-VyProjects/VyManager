@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
+import { sstpcService, type SstpcInterface } from "@/lib/api/sstpc";
 import {
   sstpcLockedName,
   sstpcModalIsEdit,
@@ -40,5 +42,28 @@ describe("sstpcWriteKind", () => {
       kind: "update",
       name: "sstpc3",
     });
+  });
+});
+
+describe("SSTPC password", () => {
+  it("refuses a typed mask on create and on edit, through the shared checks", () => {
+    const modal = readFileSync(new URL("./SstpcModal.tsx", import.meta.url), "utf8");
+    assert.match(modal, /const mask = secretMaskProblem\(null, password\);\n\s*return mask && tc\(mask, \{ field: t\("auth\.password"\) \}\);\n\s*\};\n\n\s*const validateCreate/);
+    assert.match(modal, /return validateShared\(\);/);
+    assert.match(modal, /const validationError = validateShared\(\);/);
+  });
+
+  it("is sent as typed, and never as the mask", async () => {
+    const sent: { op: string; value?: string }[][] = [];
+    const service = Object.create(sstpcService) as typeof sstpcService;
+    service.batchConfigure = async (_name, operations) => {
+      sent.push(operations);
+      return { success: true };
+    };
+    const current = { name: "sstpc0", authentication: { username: "u", password: "***" } } as SstpcInterface;
+    await service.updateInterface("sstpc0", current, { password: " new " });
+    await service.updateInterface("sstpc0", current, { password: "***" });
+    await service.createInterface({ name: "sstpc1", password: "***" });
+    assert.deepEqual(sent, [[{ op: "set_authentication_password", value: " new " }], []]);
   });
 });

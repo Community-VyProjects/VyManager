@@ -301,6 +301,8 @@ describe("radiusServerOps", () => {
       { op: "set_radius_server_key", value: "s3cret" },
     ]);
     assert.equal(radiusServerProblem(null, { ...create, key: "" }, [])?.problem, "keyRequired");
+    assert.equal(radiusServerProblem(null, { ...create, key: MASK }, [])?.problem, "secretIsMask");
+    assert.equal(radiusServerProblem(current, draft({ key: MASK }), ["192.0.2.2"])?.problem, "secretIsMask");
     assert.equal(radiusServerProblem(null, create, ["192.0.2.3"])?.problem, "addressExists");
     assert.equal(radiusServerProblem(current, draft(), ["192.0.2.2"]), null);
   });
@@ -370,6 +372,8 @@ describe("radiusSettingsOps", () => {
   it("requires a key for a new DAE server", () => {
     const empty: IPoERadiusSettings = { servers: [] };
     assert.equal(radiusSettingsProblem(empty, draft({ dae_key: "" }))?.problem, "daeKeyRequired");
+    assert.equal(radiusSettingsProblem(empty, draft({ dae_key: MASK }))?.problem, "secretIsMask");
+    assert.equal(radiusSettingsProblem(current, draft({ dae_key: MASK }))?.problem, "secretIsMask");
     assert.equal(radiusSettingsProblem(current, draft()), null);
   });
 

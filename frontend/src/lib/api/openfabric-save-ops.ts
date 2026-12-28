@@ -218,8 +218,8 @@ function passwordProblem(
   const before = beforeType ?? "";
   if (!afterType) return before && !removable ? problem("domainPasswordRemove") : null;
   if (!password) return problem("passwordRequired");
-  // The mask stands for the password of the stored type only.
-  const mask = secretMaskProblem(afterType === before ? MASKED_SECRET : null, password);
+  // The mask stands for the password of the stored type only, but the field still shows it after a type switch.
+  const mask = secretMaskProblem(afterType === before ? MASKED_SECRET : null, password, !!before);
   return mask && { key: mask };
 }
 
