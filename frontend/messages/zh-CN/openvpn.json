@@ -227,8 +227,6 @@
     "authenticationIncomplete": "请同时设置用户名和密码，或将两者都清空",
     "usernameNotAscii": "用户名只能包含 ASCII 字符",
     "usernameTooLong": "用户名最多 {max} 个字符",
-    "passwordMask": "{mask} 代表已保存的密码，不能设置为密码",
-    "passwordContainsMask": "将该字段留空以保留已保存的密码，或输入不含 {mask} 的密码",
     "passwordNotAscii": "密码只能包含 ASCII 字符",
     "passwordTooLong": "密码最多 {max} 个字符",
     "serverSubnetRequired": "服务器模式需要子网",

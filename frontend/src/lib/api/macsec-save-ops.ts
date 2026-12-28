@@ -31,10 +31,21 @@ import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import { isMacAddress } from "@/lib/validators/mac-address";
 import { isDhcpOptionText, isDuid } from "@/lib/validators/dhcp-option";
 import { isHostName } from "@/lib/validators/host-name";
-import { flag, leaf, multi, op, rawText, requiredLeaf, text, textList } from "../save-ops";
-
-/** Keys load from GET /config as this mask; the save never sends it. */
-export const MASKED_SECRET = "***";
+import {
+  flag,
+  isSecretMask,
+  leaf,
+  multi,
+  op,
+  rawText,
+  requiredLeaf,
+  requiredSecretLeaf,
+  secretLeaf,
+  secretMaskProblem,
+  type SecretMaskProblem,
+  text,
+  textList,
+} from "../save-ops";
 
 // ============================================================================
 // Lab bounds (node.def syntax and val_help on 1.4 and 1.5)
@@ -564,13 +575,6 @@ function normalizedOriginal(original: MacsecInterface | null, caps: Caps): Norm 
 // Emit helpers
 // ============================================================================
 
-/** Secret leaf: the mask is the stored key (no op); new text is set; cleared is deleted. */
-function secret(ops: MacsecBatchOperation[], setOp: string, deleteOp: string | null, prefix: string[], before: string, after: string): void {
-  if (after === MASKED_SECRET || before === after) return;
-  if (after) ops.push(op(setOp, [...prefix, after], ":"));
-  else if (deleteOp) ops.push(op(deleteOp, prefix, ":"));
-}
-
 /** A section's leaf ops, or its one delete when the edit leaves it without a leaf. */
 function section(ops: MacsecBatchOperation[], leafOps: MacsecBatchOperation[], deleteOp: string, beforeEmpty: boolean, afterEmpty: boolean): void {
   if (afterEmpty && !beforeEmpty) ops.push(op(deleteOp));
@@ -714,7 +718,7 @@ function peerOps(ops: MacsecBatchOperation[], before: Norm["peers"], after: Norm
   for (const [name, now] of after) {
     const was = before.get(name);
     if (!was) ops.push(op("set_security_static_peer", name));
-    secret(ops, "set_security_static_peer_key", "delete_security_static_peer_key", [name], was?.key ?? "", now.key);
+    secretLeaf(ops, "set_security_static_peer_key", "delete_security_static_peer_key", was?.key, now.key, name, ":");
     leaf(ops, "set_security_static_peer_mac", "delete_security_static_peer_mac", was?.mac, now.mac, name, ":");
     flag(ops, "set_security_static_peer_disable", "delete_security_static_peer_disable",
       was?.disable ?? false, now.disable, name);
@@ -731,12 +735,12 @@ function securityOps(ops: MacsecBatchOperation[], original: MacsecInterface | nu
   if (after.mode === "mka" && original?.security?.static) ops.push(op("delete_security_static"));
   // The new mode diffs against its own loaded node (blank when it is absent).
   if (after.mode === "mka") {
-    secret(ops, "set_security_mka_cak", "delete_security_mka_cak", [], before.cak, after.cak);
+    secretLeaf(ops, "set_security_mka_cak", "delete_security_mka_cak", before.cak, after.cak);
     leaf(ops, "set_security_mka_ckn", "delete_security_mka_ckn", before.ckn, after.ckn);
     leaf(ops, "set_security_mka_priority", "delete_security_mka_priority", before.priority, after.priority);
   } else {
     // The static key is required while `static` exists: never deleted alone.
-    secret(ops, "set_security_static_key", null, [], before.staticKey, after.staticKey);
+    requiredSecretLeaf(ops, "set_security_static_key", after.staticKey);
     peerOps(ops, before.peers, after.peers);
   }
 }
@@ -812,14 +816,13 @@ export type MacsecProblemKey =
   | "cakRequired"
   | "cakInvalid"
   | "cakLength"
-  | "cakMask"
+  | SecretMaskProblem
   | "cknRequired"
   | "cknInvalid"
   | "mkaPriorityRange"
   | "staticKeyRequired"
   | "staticKeyInvalid"
   | "staticKeyLength"
-  | "staticKeyMask"
   | "peerRequired"
   | "peerNameRequired"
   | "peerNameInvalid"
@@ -827,7 +830,6 @@ export type MacsecProblemKey =
   | "peerKeyRequired"
   | "peerKeyInvalid"
   | "peerKeyLength"
-  | "peerKeyMask"
   | "peerMacRequired"
   | "peerMacInvalid"
   | "ipAdjustMssRange"
@@ -857,6 +859,8 @@ export type MacsecProblemKey =
 export interface MacsecProblem {
   key: MacsecProblemKey;
   values?: Record<string, string | number>;
+  /** The key a mask problem names: a label key under `modal.security`. */
+  field?: "cak" | "localKey" | "peerKey";
 }
 
 function problem(key: MacsecProblemKey, values?: Record<string, string | number>): MacsecProblem {
@@ -901,10 +905,11 @@ function rekeyed(before: Norm, after: Norm): boolean {
 }
 
 function mkaProblem(before: Norm, after: Norm): MacsecProblem | null {
-  if (after.cak === MASKED_SECRET && (before.cak !== MASKED_SECRET || rekeyed(before, after))) return problem("cakMask");
+  const mask = secretMaskProblem(rekeyed(before, after) ? null : before.cak, after.cak);
+  if (mask) return { key: mask, field: "cak" };
   if (after.encrypt && !after.cak) return problem("cakRequired");
   if (after.encrypt && !after.ckn) return problem("cknRequired");
-  if (after.cak && after.cak !== MASKED_SECRET) {
+  if (after.cak && !isSecretMask(after.cak)) {
     const issue = keyProblem(after.cak, after.encrypt, after.cipher, "cakInvalid", "cakLength");
     if (issue) return issue;
   }
@@ -914,9 +919,10 @@ function mkaProblem(before: Norm, after: Norm): MacsecProblem | null {
 
 function staticProblem(before: Norm, draft: MacsecDraft, after: Norm): MacsecProblem | null {
   const rekey = rekeyed(before, after);
-  if (after.staticKey === MASKED_SECRET && (before.staticKey !== MASKED_SECRET || rekey)) return problem("staticKeyMask");
+  const mask = secretMaskProblem(rekey ? null : before.staticKey, after.staticKey);
+  if (mask) return { key: mask, field: "localKey" };
   if (!after.staticKey) return problem("staticKeyRequired");
-  if (after.staticKey !== MASKED_SECRET) {
+  if (!isSecretMask(after.staticKey)) {
     const issue = keyProblem(after.staticKey, after.encrypt, after.cipher, "staticKeyInvalid", "staticKeyLength");
     if (issue) return issue;
   }
@@ -928,11 +934,11 @@ function staticProblem(before: Norm, draft: MacsecDraft, after: Norm): MacsecPro
     if (!PEER_NAME_RE.test(row.name)) return problem("peerNameInvalid", { name: row.name, max: PEER_NAME_MAX });
     if (seen.has(row.name)) return problem("peerNameDuplicate", { name: row.name });
     seen.add(row.name);
-    const storedPeerKey = before.peers.get(row.name)?.key ?? "";
     // The mask stands for the stored key of this peer only; a renamed or new peer needs a typed key.
-    if (row.key === MASKED_SECRET && (storedPeerKey !== MASKED_SECRET || rekey)) return problem("peerKeyMask", { name: row.name });
+    const peerMask = secretMaskProblem(rekey ? null : before.peers.get(row.name)?.key, row.key);
+    if (peerMask) return { key: peerMask, field: "peerKey", values: { name: row.name } };
     if (!row.key && (after.encrypt || !row.disable)) return problem("peerKeyRequired", { name: row.name });
-    if (row.key && row.key !== MASKED_SECRET) {
+    if (row.key && !isSecretMask(row.key)) {
       const issue = keyProblem(row.key, after.encrypt, after.cipher, "peerKeyInvalid", "peerKeyLength", { name: row.name });
       if (issue) return issue;
     }

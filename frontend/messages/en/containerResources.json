@@ -96,7 +96,6 @@
     "authBoth": "Set both username and password, or clear both.",
     "usernameInvalid": "Username must be ASCII and at most {max} characters.",
     "passwordInvalid": "Password must be ASCII and at most {max} characters.",
-    "passwordMask": "Type the password itself, not ***.",
     "mirrorExclusive": "Set a mirror address or a host name, not both.",
     "mirrorAddressInvalid": "Mirror address must be an IP address.",
     "mirrorHostNameInvalid": "Mirror host name must start with a letter or digit and contain only letters, digits, dots and hyphens.",

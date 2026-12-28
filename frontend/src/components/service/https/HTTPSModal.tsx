@@ -13,6 +13,7 @@ import {
 import { VrfSelect } from "@/components/ui/vrf-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -43,6 +44,7 @@ import {
   type HttpsNumberField,
 } from "@/lib/api/https-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 import { usePkiPickLists } from "@/components/vpn/ipsec/PkiPickers";
 
 interface HTTPSModalProps {
@@ -96,7 +98,7 @@ export function HTTPSModal({ open, onClose, onSuccess, config, capabilities }: H
   const addKey = () => {
     const problem = httpsNewKeyProblem(form.keys, drafts.keyId, drafts.keySecret);
     if (problem) {
-      setError(t(`modal.errors.${problem}`));
+      setError(isSecretMaskProblem(problem) ? tc(problem, { field: t("modal.secretKey") }) : t(`modal.errors.${problem}`));
       return;
     }
     update({ keys: httpsKeysWithTyped(form.keys, drafts.keyId, drafts.keySecret) });
@@ -110,7 +112,9 @@ export function HTTPSModal({ open, onClose, onSuccess, config, capabilities }: H
       setError(
         "field" in issue
           ? tc("rangeError", { field: numberLabels[issue.field], ...issue.range })
-          : t(`modal.errors.${issue.problem}`, issue.params),
+          : isSecretMaskProblem(issue.problem)
+            ? tc(issue.problem, { field: t("modal.secretKey") })
+            : t(`modal.errors.${issue.problem}`, issue.params),
       );
       return;
     }
@@ -341,9 +345,7 @@ export function HTTPSModal({ open, onClose, onSuccess, config, capabilities }: H
                   onChange={(e) => setPending({ keyId: e.target.value })}
                   className="font-mono text-sm"
                 />
-                <Input
-                  type="password"
-                  autoComplete="new-password"
+                <SecretInput
                   aria-label={t("modal.secretKey")}
                   placeholder={t("modal.secretKey")}
                   value={drafts.keySecret}

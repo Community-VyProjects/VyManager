@@ -1,7 +1,7 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
 import { VyOSResponse } from "../types/api";
-import { firstDuplicate, flag, leaf, multi, requiredLeaf, text } from "../save-ops";
+import { firstDuplicate, flag, isSecretMask, leaf, multi, requiredLeaf, text } from "../save-ops";
 
 // ============================================================================
 // TypeScript Interfaces
@@ -193,13 +193,10 @@ interface DHCPDdnsKeaCapability extends DHCPFieldCapability {
   tsig_algorithms: string[];
 }
 
-/** Config responses replace a secret with this. It is never written back. */
-export const MASKED_SECRET = "***";
-
 /** The TSIG secret an edit writes: trimmed, and blank when it is empty or the mask. */
 function tsigSecretToWrite(key: DHCPDdnsTsigKey): string {
   const secret = text(key.secret);
-  return secret === MASKED_SECRET ? "" : secret;
+  return isSecretMask(secret) ? "" : secret;
 }
 
 /** Set the range start and stop that changed. A set replaces the value, so the range and its other children stay. */

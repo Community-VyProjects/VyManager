@@ -46,12 +46,6 @@ export function optionalCpuSet(text: string, bounds: NumberRange): boolean {
   });
 }
 
-/** A typed proxy password that would be mistaken for (or mixed with) the stored mask. */
-export function maskedSecretProblem(stored: string, typed: string, mask: string): boolean {
-  if (typed === stored) return false;
-  return typed.includes(mask);
-}
-
 /** Keys under `opts` in the systemAdvanced messages. */
 export type SystemOptionProblem = "httpSourceExclusive";
 

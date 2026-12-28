@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { NumberField } from "@/components/ui/number-field";
 import {
@@ -101,10 +101,8 @@ export function GenerateKeyFields({ idPrefix, form, onChange, saving }: Generate
           </p>
           <div className="space-y-2">
             <Label htmlFor={`${idPrefix}-passphrase`}>{t("shared.passphrase")}</Label>
-            <Input
+            <SecretInput
               id={`${idPrefix}-passphrase`}
-              type="password"
-              autoComplete="new-password"
               value={form.passphrase}
               onChange={(e) => onChange({ ...form, passphrase: e.target.value })}
             />

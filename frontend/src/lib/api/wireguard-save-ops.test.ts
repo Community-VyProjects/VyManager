@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
-  MASKED_SECRET,
   NO_INTERFACE_DRAFTS,
   clientConfigProblem,
   clientConfigText,
@@ -49,6 +48,7 @@ import {
 import { apiClient } from "./client";
 import { caughtMessage } from "../api-error";
 import { firstFreeName } from "../free-name";
+import { MASKED_SECRET } from "../save-ops";
 
 // Capabilities as the backend returns them on each lab.
 function caps(v15: boolean): WireGuardCapabilities {
@@ -694,11 +694,12 @@ describe("interfaceProblem", () => {
     assert.equal(base((f) => (f.name = " wg1 ")), "interfaceExists");
     assert.equal(base((f) => (f.privateKey = "")), "privateKeyRequired");
     assert.equal(base((f) => (f.privateKey = "abc=")), "privateKeyInvalid");
-    assert.equal(base((f) => (f.privateKey = ` ${MASKED_SECRET} `)), "privateKeyMask");
+    assert.equal(base((f) => (f.privateKey = ` ${MASKED_SECRET} `)), "secretIsMask");
     // An edit keeps the stored key with the mask; without a stored key the mask is refused.
     assert.equal(interfaceProblem(iface(), interfaceForm(iface()), CAPS15, others), null);
     const keyless = iface({ private_key: null });
-    assert.equal(key(interfaceProblem(keyless, { ...interfaceForm(keyless), privateKey: MASKED_SECRET }, CAPS15, others)), "privateKeyMask");
+    assert.equal(key(interfaceProblem(keyless, { ...interfaceForm(keyless), privateKey: MASKED_SECRET }, CAPS15, others)), "secretIsMask");
+    assert.equal(key(interfaceProblem(iface(), { ...interfaceForm(iface()), privateKey: `${MASKED_SECRET}x` }, CAPS15, others)), "secretContainsMask");
     assert.equal(base(() => undefined, CAPS14), "peerRequired");
     assert.equal(key(interfaceProblem(null, editInterface(null, (g) => {
       g.name = "wg5";
@@ -937,7 +938,7 @@ describe("peerProblem", () => {
     assert.equal(key(fresh((f) => (f.publicKey = "AAAA"))), "publicKeyInvalid");
     assert.deepEqual(fresh((f) => (f.publicKey = ` ${K3} `)), { key: "publicKeyDuplicate", values: { name: "laptop", other: "tab" } });
     assert.equal(key(fresh((f) => (f.allowedIps = [" ", " "]))), "allowedIpsRequired");
-    assert.equal(key(fresh((f) => (f.presharedKey = MASKED_SECRET))), "presharedKeyMask");
+    assert.equal(key(fresh((f) => (f.presharedKey = MASKED_SECRET))), "secretIsMask");
     assert.equal(key(fresh((f) => (f.presharedKey = "short"))), "presharedKeyInvalid");
   });
 

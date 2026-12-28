@@ -56,7 +56,22 @@ import { firstRangeProblem, inRange, wholeOrNull, wholeText, type NumberRange } 
 import { isIPv4Address } from "../validators/ipv4-address";
 import { canonicalPrefix, isFamilyPrefix, isIPAddress, isIPPrefix } from "../validators/ip-address";
 import { withPendingValue } from "../multi-value-pending";
-import { deletesFirst, flag as flagOp, leaf as leafOp, multi, op as bgpOp, requiredLeaf, text, textList, textOrNull, wholeLeaf } from "../save-ops";
+import {
+  deletesFirst,
+  flag as flagOp,
+  leaf as leafOp,
+  multi,
+  op as bgpOp,
+  requiredLeaf,
+  secretLeaf,
+  secretMaskProblem,
+  type SecretMaskProblem,
+  secretText,
+  text,
+  textList,
+  textOrNull,
+  wholeLeaf,
+} from "../save-ops";
 
 /**
  * A save check result: a `bgp` message key and its values. `fieldKey` is the
@@ -71,20 +86,6 @@ export interface BgpSaveProblem<K extends string, F extends string = never> {
 }
 
 type Ops = BgpBatchOperation[];
-
-/** What the config read returns for a stored neighbor or peer-group password. */
-export const MASKED_SECRET = "***";
-
-/**
- * A typed password equal to the mask can only mean "keep" when a password is
- * stored; otherwise the mask itself would be saved.
- */
-export function bgpPasswordProblem(
-  typed: string,
-  stored: string | null | undefined,
-): BgpSaveProblem<"form.passwordIsMask"> | null {
-  return typed.trim() === MASKED_SECRET && stored !== MASKED_SECRET ? { key: "form.passwordIsMask" } : null;
-}
 
 /** A list of numbers in one spelling each. */
 const wholeList = (values: readonly (string | number)[] | null | undefined): string[] =>
@@ -2215,7 +2216,7 @@ function normalPeer<D extends BgpPeerDraft>(draft: D): D {
     remote_as: wholeText(draft.remote_as),
     description: text(draft.description),
     update_source: draft.update_source_kind === "none" ? "" : text(draft.update_source),
-    password: text(draft.password),
+    password: secretText(draft.password),
     port: wholeText(draft.port),
     ebgp_multihop: wholeText(draft.ebgp_multihop),
     ttl_security_hops: wholeText(draft.ttl_security_hops),
@@ -2312,8 +2313,7 @@ function peerOps(ops: Ops, kind: BgpPeerKind, id: string, stored: BgpNeighbor | 
   value("remote_as");
   value("description");
   value("update_source");
-  // The mask is the stored password, kept.
-  if (now.password !== MASKED_SECRET) leafOp(ops, set("password"), unset("password"), was.password, now.password, id);
+  secretLeaf(ops, set("password"), unset("password"), was.password, now.password, id);
   value("port");
   value("ebgp_multihop");
   leafOp(ops, set("ttl_security_hops"), unset("ttl_security"), was.ttl_security_hops, now.ttl_security_hops, id);
@@ -2430,7 +2430,8 @@ type PeerLabelKey = (typeof PEER_RANGE_LABEL_KEYS)[NeighborRangeField] | "form.u
 
 export type BgpPeerProblemKey =
   | "form.remoteAsInvalid"
-  | "form.passwordIsMask"
+  | "form.passwordWhitespace"
+  | SecretMaskProblem
   | "form.updateSourceInterfaceRequired"
   | "form.ipAddressInvalid"
   | "form.rangeInvalid"
@@ -2461,8 +2462,10 @@ function peerLeafProblem(
   if (remoteAsWordProblem(now.remote_as, context.remoteAsWords)) {
     return { key: "form.remoteAsInvalid", values: { ...bgpRange(context.ranges, "asn") }, lists: { words: [...context.remoteAsWords] } };
   }
-  const passwordProblem = bgpPasswordProblem(now.password, stored?.password);
-  if (passwordProblem) return passwordProblem;
+  const mask = secretMaskProblem(stored?.password, now.password);
+  if (mask) return { key: mask };
+  // Lab: a space inside or behind the password fails the commit, and one in front is dropped by the BGP daemon.
+  if (/\s/.test(now.password)) return { key: "form.passwordWhitespace" };
   if (now.update_source_kind === "interface" && !now.update_source) return { key: "form.updateSourceInterfaceRequired" };
   if (now.update_source_kind === "address" && !isIPAddress(now.update_source)) {
     return { key: "form.ipAddressInvalid", fieldKey: "form.updateSource" };

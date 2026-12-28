@@ -4,7 +4,8 @@ import { join, sep } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
-  addedValues, byKey, changedValue, deletesFirst, firstDuplicate, flag, rawList, rawText, invertibleText, leaf, multi, op, rawLeaf, requiredLeaf, text, textList, textOrNull, texts, wholeLeaf,
+  addedValues, byKey, changedValue, deletesFirst, firstDuplicate, flag, invertibleText, isSecretMask, leaf, MASKED_SECRET, multi, op, rawLeaf,
+  rawList, rawText, requiredLeaf, requiredSecretLeaf, secretLeaf, secretMaskProblem, secretText, text, textList, textOrNull, texts, wholeLeaf,
   type SaveOp,
 } from "./save-ops";
 import { canonicalPrefix } from "./validators/ip-address";
@@ -89,6 +90,37 @@ describe("save-ops ops", () => {
     assert.deepEqual(ops((o) => requiredLeaf(o, "set", "a", "b", "t", "|")), [{ op: "set", value: "t|b" }]);
   });
 
+  it("secretText keeps outer spaces and reads a blank as nothing typed", () => {
+    assert.deepEqual([secretText(" a "), secretText("  "), secretText(null)], [" a ", "", ""]);
+    assert.deepEqual([" *** ", "***x", "", null].map(isSecretMask), [true, false, false, false]);
+  });
+
+  it("secretLeaf keeps the stored secret for the mask, sets new text as typed and deletes a cleared one", () => {
+    const sent = (stored: string | null, typed: string) => ops((o) => secretLeaf(o, "set", "del", stored, typed, "t", "|"));
+    assert.deepEqual(sent(MASKED_SECRET, MASKED_SECRET), []);
+    assert.deepEqual(sent(MASKED_SECRET, ` ${MASKED_SECRET} `), []);
+    assert.deepEqual(sent(null, MASKED_SECRET), []);
+    assert.deepEqual(sent(MASKED_SECRET, " new "), [{ op: "set", value: "t| new " }]);
+    assert.deepEqual(sent(MASKED_SECRET, ""), [{ op: "del", value: "t" }]);
+    assert.deepEqual(sent(null, ""), []);
+  });
+
+  it("requiredSecretLeaf never deletes and never sends the mask", () => {
+    const sent = (typed: string | null) => ops((o) => requiredSecretLeaf(o, "set", typed, ["t", "u"]));
+    assert.deepEqual([...sent(""), ...sent(null), ...sent(MASKED_SECRET)], []);
+    assert.deepEqual(sent("new"), [{ op: "set", value: "t,u,new" }]);
+  });
+
+  it("secretMaskProblem refuses a mask that stands for nothing, and text around the loaded one", () => {
+    for (const typed of [MASKED_SECRET, ` ${MASKED_SECRET} `]) assert.equal(secretMaskProblem(null, typed), "secretIsMask", typed);
+    for (const typed of ["***x", "x***", "a***b", "******", "*** "]) {
+      assert.equal(secretMaskProblem(MASKED_SECRET, typed), "secretContainsMask", typed);
+    }
+    for (const typed of [MASKED_SECRET, "new", "", null]) assert.equal(secretMaskProblem(MASKED_SECRET, typed), null);
+    // With nothing stored the mask was never loaded, so a secret may hold its characters.
+    assert.equal(secretMaskProblem("", "a***b"), null);
+  });
+
   it("flag sends only a change, unset being off", () => {
     assert.deepEqual(ops((o) => flag(o, "set", "del", undefined, false)), []);
     assert.deepEqual(ops((o) => flag(o, "set", "del", null, true)), [{ op: "set" }]);
@@ -151,7 +183,7 @@ const ENTRY = `(?:\\[\\w+, \\w+\\]|\\w+)`;
 const HAS = `[\\w.?]+\\.(?:includes|has)\\((?:\\w+\\()?(?:\\w+, )?\\w+\\)?\\)`;
 
 const NAMES =
-  "rawText|rawList|leaf|rawLeaf|wholeLeaf|requiredLeaf|flag|multi|op|text|texts|textList|textOrNull|invertibleText|addedValues|changedValue|firstDuplicate|byKey|withTarget|deletesFirst";
+  "rawText|rawList|leaf|rawLeaf|wholeLeaf|requiredLeaf|flag|multi|op|text|texts|textList|textOrNull|invertibleText|addedValues|changedValue|firstDuplicate|byKey|withTarget|deletesFirst|secretText|isSecretMask|secretMaskProblem|secretLeaf|requiredSecretLeaf";
 
 const SHAPES: Record<string, Shape> = {
   "a helper under its own name": {
@@ -168,6 +200,19 @@ const SHAPES: Record<string, Shape> = {
       "\nfunction firstDuplicate(values: string[]): string | null {",
     ],
     others: ["\n  const flag = (name: string) => flagPart(name);", "\nfunction textLeafLabel() {", "\nconst text = value.trim();"],
+    exempt: {},
+  },
+  "the mask of a stored secret": {
+    pattern: /const \w+ = "\*\*\*"|[!=]== "\*\*\*"|(?:includes|startsWith|endsWith)\("\*\*\*"\)|export \{[^}]*\bMASKED_SECRET\b[^}]*\} from|[!=]== MASKED_SECRET/,
+    copies: [
+      "export const MASKED_SECRET = \"***\";",
+      "const SECRET_MASK = \"***\";",
+      "if (draft.key === \"***\") return null;",
+      "if (typed.includes(\"***\")) return \"retype\";",
+      "export { MASKED_SECRET } from \"./authentication-save-ops\";",
+      "if (password !== MASKED_SECRET) ops.push(op(\"set_password\", password));",
+    ],
+    others: ["import { MASKED_SECRET } from \"../save-ops\";", "<InfoRow value={secret ? MASKED_SECRET : null} />"],
     exempt: {},
   },
   "a value read as text, whatever the helper is called": {
@@ -267,21 +312,15 @@ const SHAPES: Record<string, Shape> = {
     others: ["if (!row) ops.push({ op: \"set_row\", value: id });\n  leaf(ops, \"set_a\", \"delete_a\", row?.a, next.a, id);"],
     exempt: {
       "lib/api/dhcp-server.ts": "updateSubnet and updateStaticMapping take a patch of set and delete fields",
-      "lib/api/dns-dynamic-save-ops.ts": "a masked secret (#2406)",
-      "lib/api/ipoe-server-save-ops.ts": "a masked secret (#2406), and a pool prefix that is created bare or with its mask",
-      "lib/api/ipsec-save-ops.ts": "a masked secret (#2406)",
+      "lib/api/ipoe-server-save-ops.ts": "a pool prefix that is created bare or with its mask",
       "lib/api/isis-save-ops.ts": "an ldp-sync node that is created bare or with its value",
-      "lib/api/l2tp-save-ops.ts": "a masked secret (#2406)",
       "lib/api/load-balancing-wan-ops.ts": "the rule update misses leaves (#1338), and the globals save gets no stored settings (#2407)",
       "lib/api/load-balancing.ts": "the edits miss leaf deletes, and are reworked with them (#1963)",
-      "lib/api/macsec-save-ops.ts": "a masked secret (#2406)",
-      "lib/api/mpls-save-ops.ts": "a masked secret (#2406)",
       "lib/api/nat-save-ops.ts": "a redirect that is created bare or with its port",
       "lib/api/nhrp-save-ops.ts": "a tunnel keeps one multicast value, so a list of several is replaced whole",
       "lib/api/openvpn-save-ops.ts": "the value comes before its row in the packed argument",
       "lib/api/ospf-save-ops.ts": "a passive mode with three states",
-      "lib/api/pppoe-server-save-ops.ts": "a masked secret (#2406), and a tag that is created bare or with its value",
-      "lib/api/service-monitoring.ts": "a masked secret (#2406)",
+      "lib/api/pppoe-server-save-ops.ts": "a tag that is created bare or with its value",
       "lib/api/webproxy-save-ops.ts": "a day that is created bare or with its time",
     },
   },

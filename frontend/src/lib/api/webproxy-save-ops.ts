@@ -16,18 +16,7 @@ import type {
   WebProxyAuthentication,
   WebProxyConfig,
 } from "./webproxy";
-import { flag, leaf, multi, op, rawLeaf, text, textList, textOrNull } from "../save-ops";
-
-/** GET /config returns a configured LDAP bind password as this mask. */
-export const MASKED_SECRET = "***";
-
-/**
- * Unchanged mask keeps the stored secret, a blank field deletes it, and any
- * other text is sent exactly as typed (a password may start or end with a space).
- */
-function secretOps(ops: BatchOperation[], setOp: string, deleteOp: string, before: string | null | undefined, after: string | null | undefined): void {
-  if (text(after) !== MASKED_SECRET) rawLeaf(ops, setOp, deleteOp, before, after);
-}
+import { flag, leaf, multi, op, secretLeaf, secretText, text, textList, textOrNull } from "../save-ops";
 
 // ----- Global settings ------------------------------------------------------
 
@@ -78,7 +67,7 @@ export function authenticationOps(original: WebProxyAuthentication, updated: Web
   leaf(ops, "set_ldap_base_dn", "delete_ldap_base_dn", b.base_dn, a.base_dn);
   leaf(ops, "set_ldap_bind_dn", "delete_ldap_bind_dn", b.bind_dn, a.bind_dn);
   leaf(ops, "set_ldap_filter_expression", "delete_ldap_filter_expression", b.filter_expression, a.filter_expression);
-  secretOps(ops, "set_ldap_password", "delete_ldap_password", b.password, a.password);
+  secretLeaf(ops, "set_ldap_password", "delete_ldap_password", b.password, secretText(a.password));
   leaf(ops, "set_ldap_username_attribute", "delete_ldap_username_attribute", b.username_attribute, a.username_attribute);
   leaf(ops, "set_ldap_port", "delete_ldap_port", b.port, a.port);
   leaf(ops, "set_ldap_version", "delete_ldap_version", b.version, a.version);
@@ -551,7 +540,7 @@ export function webProxyAuthFromDraft(draft: WebProxyAuthDraft): WebProxyAuthent
       version: draft.version || null,
       base_dn: textOrNull(draft.baseDn),
       bind_dn: textOrNull(draft.bindDn),
-      password: draft.password || null,
+      password: secretText(draft.password) || null,
       filter_expression: textOrNull(draft.filterExpression),
       username_attribute: textOrNull(draft.usernameAttribute),
       persistent_connection: draft.persistentConnection,

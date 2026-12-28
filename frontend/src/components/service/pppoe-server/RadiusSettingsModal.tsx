@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
@@ -22,6 +23,7 @@ import { Loader2, Settings } from "lucide-react";
 import { pppoeServerService, PPPoECapabilities, PPPoERadiusSettings } from "@/lib/api/pppoe-server";
 import { PPPOE_RANGES, radiusSettingsProblem, type PPPoERadiusSettingsDraft } from "@/lib/api/pppoe-server-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 
 interface RadiusSettingsModalProps {
   open: boolean;
@@ -67,7 +69,9 @@ export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSett
   const handleSubmit = async () => {
     const issue = radiusSettingsProblem(currentSettings, draft);
     if (issue) {
-      setError(t(`radiusSettings.${issue.problem}`, issue.params));
+      setError(isSecretMaskProblem(issue.problem)
+        ? tc(issue.problem, { field: t("radiusSettings.daeKey") })
+        : t(`radiusSettings.${issue.problem}`, issue.params));
       return;
     }
     setLoading(true);
@@ -219,10 +223,8 @@ export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSett
           </div>
           <div className="space-y-2">
             <Label htmlFor="pppoe-dae-key">{t("radiusSettings.daeKey")}</Label>
-            <Input
+            <SecretInput
               id="pppoe-dae-key"
-              type="password"
-              autoComplete="new-password"
               value={draft.dae_key}
               onChange={(e) => update({ dae_key: e.target.value })}
               placeholder={t("radiusSettings.daeKeyEnter")}

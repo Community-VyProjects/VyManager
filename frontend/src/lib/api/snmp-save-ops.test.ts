@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  MASKED_SECRET,
   normalizeCommunityDraft,
   normalizeGeneralDraft,
   normalizeListenAddressDraft,
@@ -75,6 +74,7 @@ import {
   type SNMPv3View,
 } from "./snmp";
 import { apiClient } from "./client";
+import { MASKED_SECRET } from "../save-ops";
 
 const PORTS = { min: 1, max: 65535 };
 const F = { supported: true, description: "" };

@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  MASKED_SECRET,
   ripDistributeListGlobalOps,
   ripDistributeListInterfaceEmpty,
   ripDeleteSubjectPresent,
@@ -16,6 +15,7 @@ import {
 } from "./rip-save-ops";
 import { apiClient } from "./client";
 import { ripService, type RipBatchOperation, type RipConfig, type RipInterface } from "./rip";
+import { MASKED_SECRET } from "../save-ops";
 
 const CONFIG: RipConfig = {
   configured: true,
@@ -247,10 +247,10 @@ describe("interface save check", () => {
 
   it("accepts the mask only on a key that stores a password", () => {
     assert.equal(ripInterfaceProblem(MD5_STORED, { ...MD5_STORED }), null);
-    assert.equal(ripInterfaceProblem(MD5_STORED, md5([{ key_id: "3", password: MASKED_SECRET }])), "md5PasswordRequired");
-    assert.equal(ripInterfaceProblem(null, md5([{ key_id: "1", password: MASKED_SECRET }])), "md5PasswordRequired");
+    assert.equal(ripInterfaceProblem(MD5_STORED, md5([{ key_id: "3", password: MASKED_SECRET }])), "secretIsMask");
+    assert.equal(ripInterfaceProblem(null, md5([{ key_id: "1", password: MASKED_SECRET }])), "secretIsMask");
     const noPassword = md5([{ key_id: "1", password: "" }]);
-    assert.equal(ripInterfaceProblem(noPassword, md5([{ key_id: "1", password: MASKED_SECRET }])), "md5PasswordRequired");
+    assert.equal(ripInterfaceProblem(noPassword, md5([{ key_id: "1", password: MASKED_SECRET }])), "secretIsMask");
   });
 
   it("keeps a stored key that has no password and requires one on a new key", () => {
@@ -268,9 +268,11 @@ describe("interface save check", () => {
   it("checks the plaintext password and its mask", () => {
     const plain = (password: string) => iface({ authentication_type: "plaintext", plaintext_password: password });
     assert.equal(ripInterfaceProblem(null, plain(" ")), "plaintextRequired");
-    assert.equal(ripInterfaceProblem(null, plain(MASKED_SECRET)), "plaintextRequired");
-    assert.equal(ripInterfaceProblem(MD5_STORED, plain(MASKED_SECRET)), "plaintextRequired");
+    assert.equal(ripInterfaceProblem(null, plain(MASKED_SECRET)), "secretIsMask");
+    assert.equal(ripInterfaceProblem(MD5_STORED, plain(MASKED_SECRET)), "secretIsMask");
     assert.equal(ripInterfaceProblem(PLAIN_STORED, plain(MASKED_SECRET)), null);
+    assert.equal(ripInterfaceProblem(PLAIN_STORED, plain(`${MASKED_SECRET}x`)), "secretContainsMask");
+    assert.equal(ripInterfaceProblem(MD5_STORED, md5([{ key_id: "1", password: `x${MASKED_SECRET}` }])), "secretContainsMask");
     assert.equal(ripInterfaceProblem(null, plain("a b")), "plaintextInvalid");
     assert.equal(ripInterfaceProblem(null, plain("x".repeat(17))), "plaintextInvalid");
     assert.equal(ripInterfaceProblem(null, plain("P1")), null);

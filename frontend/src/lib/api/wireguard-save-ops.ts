@@ -45,10 +45,22 @@ import { isFqdn, isIPAddressOrLinkLocal, isIPPrefix } from "../validators/ip-add
 import { isIPv4Address, ipv4ToNumber } from "../validators/ipv4-address";
 import { isIPv4WithLength } from "../validators/ipv4-prefix";
 import { withPendingValue } from "../multi-value-pending";
-import { flag, leaf, multi, op, rawText, requiredLeaf, text, textList, texts } from "../save-ops";
-
-/** Placeholder the API returns instead of a stored secret. */
-export const MASKED_SECRET = "***";
+import {
+  flag,
+  isSecretMask,
+  leaf,
+  multi,
+  op,
+  rawText,
+  requiredLeaf,
+  requiredSecretLeaf,
+  secretLeaf,
+  secretMaskProblem,
+  type SecretMaskProblem,
+  text,
+  textList,
+  texts,
+} from "../save-ops";
 
 /** Keepalive the generated client peers get (inside every lab range). */
 export const CLIENT_KEEPALIVE = "25";
@@ -348,27 +360,6 @@ const EMPTY_PEER: NormPeer = {
 
 type Ops = WireGuardBatchOperation[];
 
-/**
- * Required secret (interface private-key): blank or the mask keeps the stored
- * key, new text replaces it. The leaf is never deleted.
- */
-function requiredSecret(ops: Ops, setOp: string, typed: string): void {
-  if (typed && typed !== MASKED_SECRET) ops.push(op(setOp, typed));
-}
-
-/**
- * Optional secret (peer preshared-key): the unchanged mask keeps it, a cleared
- * field deletes it, new text sets it.
- */
-function optionalSecret(ops: Ops, setOp: string, deleteOp: string, stored: boolean, typed: string): void {
-  if (stored && typed === MASKED_SECRET) return;
-  if (!typed) {
-    if (stored) ops.push(op(deleteOp));
-    return;
-  }
-  ops.push(op(setOp, typed));
-}
-
 /** Diff the mirror leaves; `mirrorNode` is true when the device holds a `mirror` node (maybe bare). */
 function mirrorOps(ops: Ops, before: NormInterface, after: NormInterface, mirrorNode: boolean): void {
   const leavesBefore = Boolean(before.mirrorIngress || before.mirrorEgress);
@@ -428,7 +419,7 @@ function interfaceDiff(before: NormInterface, after: NormInterface, mirrorNode: 
   leaf(ops, "set_interface_description", "delete_interface_description", before.description, after.description);
   multi(ops, "set_interface_address", "delete_interface_address", before.addresses, after.addresses);
   leaf(ops, "set_interface_port", "delete_interface_port", before.port, after.port);
-  requiredSecret(ops, "set_interface_private_key", after.privateKey);
+  requiredSecretLeaf(ops, "set_interface_private_key", after.privateKey);
   leaf(ops, "set_interface_mtu", "delete_interface_mtu", before.mtu, after.mtu);
   leaf(ops, "set_interface_fwmark", "delete_interface_fwmark", before.fwmark, after.fwmark);
   leaf(ops, "set_interface_mss_clamping", "delete_interface_mss_clamping", before.mss, after.mss);
@@ -444,12 +435,12 @@ function interfaceDiff(before: NormInterface, after: NormInterface, mirrorNode: 
   return ops;
 }
 
-function peerDiff(before: NormPeer, after: NormPeer, storedPsk: boolean): Ops {
+function peerDiff(before: NormPeer, after: NormPeer, storedPsk: string | null | undefined): Ops {
   const ops: Ops = [];
   // A set replaces the stored key; the required leaf is never deleted.
   requiredLeaf(ops, "set_peer_public_key", before.publicKey, after.publicKey);
   multi(ops, "set_peer_allowed_ips", "delete_peer_allowed_ips", before.allowedIps, after.allowedIps);
-  optionalSecret(ops, "set_peer_preshared_key", "delete_peer_preshared_key", storedPsk, after.presharedKey);
+  secretLeaf(ops, "set_peer_preshared_key", "delete_peer_preshared_key", storedPsk, after.presharedKey);
   // Switching from address to host-name deletes the address in the same batch.
   leaf(ops, "set_peer_address", "delete_peer_address", before.address, after.address);
   leaf(ops, "set_peer_host_name", "delete_peer_host_name", before.hostName, after.hostName);
@@ -474,7 +465,7 @@ export interface WireGuardBatch {
 
 function peerCreateGroup(form: PeerForm, caps: Caps): PeerBatchGroup {
   const n = normPeer(form, caps);
-  return { peer: n.name, operations: [op("create_peer"), ...peerDiff(EMPTY_PEER, n, false)] };
+  return { peer: n.name, operations: [op("create_peer"), ...peerDiff(EMPTY_PEER, n, null)] };
 }
 
 /** Create an interface, with its first peers in the same commit. Run `createProblem` first. */
@@ -506,7 +497,7 @@ export function peerCreateBatch(interfaceName: string, form: PeerForm, caps: Cap
 /** Turn the loaded peer into the form. Run `peerProblem` first. */
 export function peerUpdateBatch(interfaceName: string, original: WireGuardPeer, form: PeerForm, caps: Caps): WireGuardBatch {
   const before = normPeer(peerForm(original), caps);
-  const ops = peerDiff(before, normPeer(form, caps), original.preshared_key === MASKED_SECRET);
+  const ops = peerDiff(before, normPeer(form, caps), original.preshared_key);
   return { interface: interfaceName, operations: [], peers: [{ peer: original.name, operations: ops }] };
 }
 
@@ -753,7 +744,7 @@ export type WireGuardProblemKey =
   | "descriptionTooLong"
   | "privateKeyRequired"
   | "privateKeyInvalid"
-  | "privateKeyMask"
+  | SecretMaskProblem
   | "addressRequired"
   | "addressInvalid"
   | "portRequired"
@@ -783,7 +774,6 @@ export type WireGuardProblemKey =
   | "publicKeyIsInterface"
   | "allowedIpsRequired"
   | "allowedIpInvalid"
-  | "presharedKeyMask"
   | "presharedKeyInvalid"
   | "peerDescriptionTooLong"
   | "peerPortRange"
@@ -909,8 +899,9 @@ export function interfaceProblem(
   if (description) return description;
   if (!original && !n.privateKey) return problem("privateKeyRequired");
   // The mask only stands for a key the device already has; otherwise it would be dropped.
-  if (n.privateKey === MASKED_SECRET && original?.private_key !== MASKED_SECRET) return problem("privateKeyMask");
-  if (n.privateKey && n.privateKey !== MASKED_SECRET && !keyOk(n.privateKey, caps)) {
+  const mask = secretMaskProblem(original?.private_key, n.privateKey);
+  if (mask) return problem(mask);
+  if (n.privateKey && !isSecretMask(n.privateKey) && !keyOk(n.privateKey, caps)) {
     return problem("privateKeyInvalid", { size: caps?.limits?.key_bytes ?? "" });
   }
   const address = addressProblem(n.addresses, stored.addresses, caps);
@@ -1021,9 +1012,9 @@ export function peerProblem(
   if (n.allowedIps.length === 0) return problem("allowedIpsRequired", { name });
   const allowed = allowedIpsProblem(n.allowedIps, stored.allowedIps, name);
   if (allowed) return allowed;
-  const storedPsk = original?.preshared_key === MASKED_SECRET;
-  if (n.presharedKey === MASKED_SECRET && !storedPsk) return problem("presharedKeyMask", { name });
-  if (n.presharedKey && n.presharedKey !== MASKED_SECRET && !keyOk(n.presharedKey, caps)) {
+  const mask = secretMaskProblem(original?.preshared_key, n.presharedKey);
+  if (mask) return problem(mask, { name });
+  if (n.presharedKey && !isSecretMask(n.presharedKey) && !keyOk(n.presharedKey, caps)) {
     return problem("presharedKeyInvalid", { name, size: caps?.limits?.key_bytes ?? "" });
   }
   const description = descriptionProblem(n.description, caps, "peerDescriptionTooLong", name);

@@ -14,6 +14,7 @@ import { VrfSelect } from "@/components/ui/vrf-select";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -371,13 +372,12 @@ export function SstpcModal({
               <div className="space-y-2">
                 <Label htmlFor="sstpc-password">{t("auth.password")}</Label>
                 <div className="relative">
-                  <Input
+                  <SecretInput
                     id="sstpc-password"
                     type={showPassword ? "text" : "password"}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder={isEdit ? t("auth.passwordKeepPlaceholder") : t("auth.passwordPlaceholder")}
-                    autoComplete="new-password"
                     className="pr-9"
                   />
                   <button

@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -275,10 +276,9 @@ export function InterfaceModal({
                   <Label htmlFor="wg-privateKey">{t("shared.privateKey")}</Label>
                   <div className="flex gap-2">
                     <div className="relative flex-1">
-                      <Input
+                      <SecretInput
                         id="wg-privateKey"
                         type={showPrivateKey ? "text" : "password"}
-                        autoComplete="new-password"
                         value={form.privateKey}
                         onChange={(e) => {
                           update({ privateKey: e.target.value });

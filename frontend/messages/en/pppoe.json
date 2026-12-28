@@ -27,8 +27,6 @@
       "authenticationIncomplete": "Set both the username and the password, or clear both",
       "usernameNotAscii": "Username may only contain ASCII characters",
       "usernameTooLong": "Username must be at most {max} characters",
-      "passwordMask": "{mask} stands for a stored password and cannot be set as the password",
-      "passwordContainsMask": "Leave the field untouched to keep the stored password, or type a password without {mask}",
       "passwordNotAscii": "Password may only contain ASCII characters",
       "passwordTooLong": "Password must be at most {max} characters",
       "mtuRange": "MTU must be between {min} and {max}",

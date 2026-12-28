@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
@@ -21,6 +22,7 @@ import { Loader2, Settings } from "lucide-react";
 import { ipoeServerService, IPoERadiusSettings } from "@/lib/api/ipoe-server";
 import { IPOE_RANGES, radiusSettingsProblem, type IPoERadiusSettingsDraft } from "@/lib/api/ipoe-server-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 
 interface RadiusSettingsModalProps {
   open: boolean;
@@ -80,7 +82,9 @@ export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSett
     };
     const issue = radiusSettingsProblem(currentSettings, draft);
     if (issue) {
-      setError(t(`radiusSettingsModal.${issue.problem}`, issue.params));
+      setError(isSecretMaskProblem(issue.problem)
+        ? tc(issue.problem, { field: t("radiusSettingsModal.daeKey") })
+        : t(`radiusSettingsModal.${issue.problem}`, issue.params));
       return;
     }
 
@@ -207,10 +211,8 @@ export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSett
           </div>
           <div className="space-y-2">
             <Label htmlFor="ipoe-radius-dae-key">{t("radiusSettingsModal.daeKey")}</Label>
-            <Input
+            <SecretInput
               id="ipoe-radius-dae-key"
-              type="password"
-              autoComplete="new-password"
               value={daeKey}
               onChange={(e) => setDaeKey(e.target.value)}
               placeholder={currentSettings.dynamic_author?.key && daeServer.trim() ? t("leaveBlankToKeep") : t("radiusSettingsModal.daeKeyEnter")}

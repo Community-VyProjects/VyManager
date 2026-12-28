@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NumberField } from "@/components/ui/number-field";
@@ -20,6 +21,7 @@ import { Loader2, Server } from "lucide-react";
 import { l2tpService, L2TPRadiusServer } from "@/lib/api/l2tp";
 import { L2TP_RANGES, radiusServerProblem, type L2TPRadiusServerDraft } from "@/lib/api/l2tp-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 
 interface RadiusServerModalProps {
   open: boolean;
@@ -60,7 +62,7 @@ export function RadiusServerModal({ open, onOpenChange, onSuccess, existingServe
     const issue = radiusServerProblem(existingServer, draft, configuredServers);
     if (issue) {
       const { problem, params } = issue;
-      setError(problem === "keyIsMask" ? t(problem) : t(`radiusServer.${problem}`, params));
+      setError(isSecretMaskProblem(problem) ? tc(problem, { field: t("radiusServer.sharedKey") }) : t(`radiusServer.${problem}`, params));
       return;
     }
     setLoading(true);
@@ -100,10 +102,8 @@ export function RadiusServerModal({ open, onOpenChange, onSuccess, existingServe
           </div>
           <div className="space-y-2">
             <Label htmlFor="l2tp-srv-key">{t("radiusServer.sharedKey")}</Label>
-            <Input
+            <SecretInput
               id="l2tp-srv-key"
-              type="password"
-              autoComplete="new-password"
               value={draft.key}
               onChange={(e) => update({ key: e.target.value })}
               placeholder={existingServer?.key ? t("leaveBlankToKeep") : t("radiusServer.enterSharedKey")}

@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -332,10 +333,8 @@ export function BgpPeerFields({
 
           <div className="space-y-2">
             <Label htmlFor={id("password")}>{t("form.password")}</Label>
-            <Input
+            <SecretInput
               id={id("password")}
-              type="password"
-              autoComplete="new-password"
               value={draft.password}
               disabled={disabled}
               onChange={(e) => update({ password: e.target.value })}

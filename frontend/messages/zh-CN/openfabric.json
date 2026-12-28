@@ -113,7 +113,6 @@
     "psnpIntervalRange": "PSNP 间隔必须是 {min} 到 {max} 之间的整数",
     "metricRange": "度量值必须是 {min} 到 {max} 之间的整数",
     "passwordRequired": "请输入密码",
-    "passwordMask": "请输入新密码；*** 代表已保存的密码",
     "domainPasswordRemove": "已保存的域密码不能单独移除。请删除该域以清除密码。"
   }
 }

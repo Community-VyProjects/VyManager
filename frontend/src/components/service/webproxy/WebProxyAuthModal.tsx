@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Loader2 } from "lucide-react";
@@ -165,10 +166,8 @@ export function WebProxyAuthModal({ open, onOpenChange, auth, caps, onSubmit }: 
               </div>
               <div className="space-y-2 col-span-2">
                 <Label htmlFor="wp-ldap-pass">{t("auth.bindPassword")}</Label>
-                <Input
+                <SecretInput
                   id="wp-ldap-pass"
-                  type="password"
-                  autoComplete="new-password"
                   value={draft.password}
                   onChange={(e) => update({ password: e.target.value })}
                   className="font-mono"

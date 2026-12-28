@@ -12,9 +12,7 @@ import {
   BLANK_PEER_AF,
   blankPeerAf,
   bgpDeleteProblem,
-  bgpPasswordProblem,
   deterministicMedOffProblem,
-  MASKED_SECRET,
   type BgpNeighborInterfaceForm,
   bgpNeighborDraft,
   bgpNeighborOps,
@@ -26,6 +24,7 @@ import {
   discardHolders,
 } from "./bgp-save-ops";
 import { neighbor, NEIGHBOR_FULL, peerGroup, PEER_GROUP_FULL, RANGES } from "./bgp-test-fixtures";
+import { MASKED_SECRET } from "../save-ops";
 
 const AFI = "ipv4-unicast";
 const IFACE_NONE: BgpNeighborInterface = {
@@ -518,16 +517,6 @@ describe("remote-as words", () => {
   });
 });
 
-describe("bgpPasswordProblem", () => {
-  it("refuses the mask unless a password is stored", () => {
-    assert.deepEqual(bgpPasswordProblem(MASKED_SECRET, null), { key: "form.passwordIsMask" });
-    assert.deepEqual(bgpPasswordProblem(` ${MASKED_SECRET} `, undefined), { key: "form.passwordIsMask" });
-    assert.equal(bgpPasswordProblem(MASKED_SECRET, MASKED_SECRET), null);
-    assert.equal(bgpPasswordProblem("s3cret", null), null);
-    assert.equal(bgpPasswordProblem("", null), null);
-  });
-});
-
 describe("bgpNeighborOps and bgpPeerGroupOps", () => {
   const edit = (stored: Parameters<typeof neighbor>[0], next: Parameters<typeof neighbor>[0]) =>
     bgpNeighborOps(neighbor(stored), bgpNeighborDraft(neighbor({ ...stored, ...next })));
@@ -805,7 +794,11 @@ describe("bgpNeighborProblem and bgpPeerGroupProblem", () => {
     assert.equal(groupKey({}, peerGroup()), null);
     assert.equal(groupKey({ name: "NEW", local_as: "65000" }), "form.localAsIsSystemAs");
     assert.equal(groupKey({ name: "NEW", port: "65536" }), "form.rangeInvalid");
-    assert.equal(groupKey({ name: "NEW", password: MASKED_SECRET }), "form.passwordIsMask");
+    assert.equal(groupKey({ name: "NEW", password: MASKED_SECRET }), "secretIsMask");
+    assert.equal(groupKey({ name: "NEW", password: " spaced" }), "form.passwordWhitespace");
+    const stored = peerGroup({ name: "OLD", password: MASKED_SECRET });
+    const around = bgpPeerGroupProblem(stored, { ...bgpPeerGroupDraft(stored), password: `${MASKED_SECRET}x` }, groupContext);
+    assert.equal(around?.key, "secretContainsMask");
   });
 });
 

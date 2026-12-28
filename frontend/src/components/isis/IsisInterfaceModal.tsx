@@ -12,6 +12,7 @@ import {
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -264,20 +265,16 @@ export function IsisInterfaceModal({
             <TabsContent value="auth" className="space-y-4 mt-4">
               <div className="space-y-2">
                 <Label htmlFor="isis-iface-pw-md5">{t("password.md5")}</Label>
-                <Input
+                <SecretInput
                   id="isis-iface-pw-md5"
-                  type="password"
-                  autoComplete="new-password"
                   value={form.password_md5}
                   onChange={(e) => set("password_md5", e.target.value)}
                 />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="isis-iface-pw-plain">{t("password.plaintext")}</Label>
-                <Input
+                <SecretInput
                   id="isis-iface-pw-plain"
-                  type="password"
-                  autoComplete="new-password"
                   value={form.password_plaintext}
                   onChange={(e) => set("password_plaintext", e.target.value)}
                 />

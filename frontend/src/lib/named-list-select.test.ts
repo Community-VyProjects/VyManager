@@ -153,7 +153,7 @@ describe("named list select", () => {
       assert.doesNotMatch(src, /useEffect/, file);
     }
     const fields = readFileSync(join(FRONTEND, "src/components/bgp/BgpPeerFields.tsx"), "utf8");
-    assert.match(fields, /type="password"\s+autoComplete="new-password"/);
+    assert.match(fields, /<SecretInput\s+id=\{id\("password"\)\}/);
     const page = readFileSync(join(FRONTEND, "src/components/bgp/BgpContent.tsx"), "utf8");
     assert.match(page, /if \(loading && !config\)/);
     assert.match(page, /onClick=\{\(\) => void reload\(\)\}\s+disabled=\{refreshing\}/);

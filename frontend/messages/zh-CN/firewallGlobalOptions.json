@@ -103,7 +103,6 @@
     "maxmindKeyQuote": "MaxMind 许可证密钥包含引号字符 {character}，配置值不能包含该字符",
     "maxmindAccountRequired": "MaxMind 提供商需要账户 ID",
     "maxmindKeyRequired": "MaxMind 提供商需要许可证密钥",
-    "licenseKeyIsMask": "请输入许可证密钥本身，而不是掩码",
     "sourceAddressInvalid": "源地址必须是 IPv4 或 IPv6 地址"
   }
 }

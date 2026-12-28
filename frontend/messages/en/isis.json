@@ -165,7 +165,6 @@
     "range": "{label} must be between {min} and {max}.",
     "rowRange": "{name}: {label} must be between {min} and {max}.",
     "passwordRequired": "{label}: enter a password.",
-    "passwordMask": "{label}: enter the password itself, not the mask.",
     "interfaceRequired": "Please select an interface",
     "excludeDuplicate": "{level}: interface {name} is excluded twice.",
     "lfaTiLfaConflict": "{level}: LFA and TI-LFA cannot both be enabled.",

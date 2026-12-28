@@ -1,14 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { SECRET_MASK } from "@/lib/api/system-save-ops";
 import {
   lcdProblem,
-  maskedSecretProblem,
   optionalAutoOrRange,
   optionalCpuSet,
   proxyProblem,
   systemOptionProblem,
 } from "./advanced-form";
+import { MASKED_SECRET } from "@/lib/save-ops";
 
 // Capabilities `ranges` of the 1.5 lab (`option kernel cpu`, `option resource-limits shmmax`); the
 // shmmax max 18446744073709551615 parses from JSON as 2 ** 64.
@@ -27,13 +26,6 @@ describe("advanced settings save checks", () => {
     assert.equal(optionalAutoOrRange("8589934591", SHMMAX), false);
   });
 
-  it("a masked secret typed with nothing stored, or edited around the mask, is refused", () => {
-    assert.equal(maskedSecretProblem("", SECRET_MASK, SECRET_MASK), true);
-    assert.equal(maskedSecretProblem(SECRET_MASK, `${SECRET_MASK}x`, SECRET_MASK), true);
-    assert.equal(maskedSecretProblem(SECRET_MASK, SECRET_MASK, SECRET_MASK), false);
-    assert.equal(maskedSecretProblem(SECRET_MASK, "fresh", SECRET_MASK), false);
-  });
-
   it("http-client source-address and source-interface exclude each other", () => {
     assert.equal(systemOptionProblem({ httpSourceAddress: "192.0.2.1", httpSourceInterface: "eth0" }), "httpSourceExclusive");
     assert.equal(systemOptionProblem({ httpSourceAddress: "", httpSourceInterface: "eth0" }), null);
@@ -46,13 +38,13 @@ describe("advanced settings save checks", () => {
     assert.equal(proxyProblem({ ...empty, url: "http://proxy" }), "urlPortRequired");
     assert.equal(proxyProblem({ ...empty, port: "3128" }), "urlPortRequired");
     assert.equal(proxyProblem({ ...empty, username: "u", password: "p" }), "urlPortRequired");
-    assert.equal(proxyProblem({ ...empty, username: "u", password: SECRET_MASK }), "urlPortRequired");
+    assert.equal(proxyProblem({ ...empty, username: "u", password: MASKED_SECRET }), "urlPortRequired");
     const reachable = { ...empty, url: "http://proxy", port: "3128" };
     assert.equal(proxyProblem(reachable), null);
     assert.equal(proxyProblem({ ...reachable, username: "u" }), "credentialsTogether");
     assert.equal(proxyProblem({ ...reachable, password: "p" }), "credentialsTogether");
-    assert.equal(proxyProblem({ ...reachable, username: "u", password: SECRET_MASK }), null);
-    assert.equal(proxyProblem({ ...reachable, username: "", password: SECRET_MASK }), "credentialsTogether");
+    assert.equal(proxyProblem({ ...reachable, username: "u", password: MASKED_SECRET }), null);
+    assert.equal(proxyProblem({ ...reachable, username: "", password: MASKED_SECRET }), "credentialsTogether");
   });
 
   it("an LCD device needs a model, and every model but sdec needs a device", () => {

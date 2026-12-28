@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   KEEP,
-  MASKED_SECRET,
   acmeCreateForm,
   caProblem,
   generateKeyProblem,
@@ -46,6 +45,7 @@ import {
 import { pkiService, type PKICA, type PKICertificate, type PKIConfigResponse, type BatchOperation } from "./pki";
 import { apiClient } from "./client";
 import { caughtMessage } from "../api-error";
+import { MASKED_SECRET } from "../save-ops";
 
 const CA: PKICA = {
   name: "CA1",

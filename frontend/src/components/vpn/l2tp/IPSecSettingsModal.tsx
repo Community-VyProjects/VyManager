@@ -11,7 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
@@ -32,6 +32,7 @@ import { ipsecService } from "@/lib/api/ipsec";
 import { listedNames } from "@/lib/named-list-select-options";
 import { isRefused } from "@/lib/refused-reads";
 import { caughtMessage } from "@/lib/api-error";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 
 interface IPSecSettingsModalProps {
   open: boolean;
@@ -164,7 +165,7 @@ export function IPSecSettingsModal({
     const issue = ipsecProblem(currentSettings, draft, outsideAddress);
     if (issue) {
       const { problem, params } = issue;
-      setError(problem === "secretIsMask" ? t(problem) : t(`ipsec.${problem}`, params));
+      setError(isSecretMaskProblem(problem) ? tc(problem, { field: t(mode === IPSEC_PSK ? "ipsec.preSharedSecret" : "ipsec.passphrase") }) : t(`ipsec.${problem}`, params));
       return;
     }
     setLoading(true);
@@ -209,10 +210,8 @@ export function IPSecSettingsModal({
           {mode === IPSEC_PSK && (
             <div className="space-y-2">
               <Label htmlFor="l2tp-ipsec-psk">{t("ipsec.preSharedSecret")}</Label>
-              <Input
+              <SecretInput
                 id="l2tp-ipsec-psk"
-                type="password"
-                autoComplete="new-password"
                 value={draft.psk}
                 onChange={(e) => update({ psk: e.target.value })}
                 placeholder={auth.pre_shared_secret ? t("leaveBlankToKeep") : t("ipsec.enterSecret")}
@@ -253,10 +252,8 @@ export function IPSecSettingsModal({
               </div>
               <div className="space-y-2">
                 <Label htmlFor="l2tp-ipsec-passphrase">{t("ipsec.passphrase")}</Label>
-                <Input
+                <SecretInput
                   id="l2tp-ipsec-passphrase"
-                  type="password"
-                  autoComplete="new-password"
                   value={draft.passphrase}
                   onChange={(e) => update({ passphrase: e.target.value })}
                 />

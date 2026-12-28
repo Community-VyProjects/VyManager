@@ -165,7 +165,6 @@
     "range": "{label} 必须介于 {min} 和 {max} 之间。",
     "rowRange": "{name}：{label} 必须介于 {min} 和 {max} 之间。",
     "passwordRequired": "{label}：请输入密码。",
-    "passwordMask": "{label}：请输入密码本身，而不是掩码。",
     "interfaceRequired": "请选择接口",
     "excludeDuplicate": "{level}：接口 {name} 被排除了两次。",
     "lfaTiLfaConflict": "{level}：LFA 和 TI-LFA 不能同时启用。",

@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  MASKED_SECRET,
   serviceMonitoringService,
   type BatchOperation,
   type NetworkEventConfig,
@@ -10,6 +9,7 @@ import {
   type TelegrafPrometheusClient,
   type ZabbixConfig,
 } from "./service-monitoring";
+import { MASKED_SECRET } from "../save-ops";
 
 function stubbed(): { service: typeof serviceMonitoringService; sent: BatchOperation[][] } {
   const sent: BatchOperation[][] = [];

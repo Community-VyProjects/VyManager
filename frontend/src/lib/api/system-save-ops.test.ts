@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  SECRET_MASK,
   collectorValues,
   configManagementOps,
   conntrackLogOps,
@@ -85,7 +84,7 @@ import {
   type TacacsServer,
   type TaskSchedulerTask,
 } from "./system-settings";
-import { deletesFirst } from "../save-ops";
+import { deletesFirst, MASKED_SECRET } from "../save-ops";
 
 // Every op of the contract sections this screen owns (Options / kernel, Console, Sysctl, Watchdog,
 // Wireless, FRR, IP / IPv6, LCD, Logs, Proxy, Update check, Acceleration, Config management).
@@ -291,7 +290,7 @@ describe("advanced settings emits", () => {
     assert.deepEqual(lcdOps({ model: "hd44780", device: "ttyS1" }, { model: "", device: "ttyS1" }), [
       { op: "delete_lcd_model" },
     ]);
-    const stored = { url: "http://p", port: "3128", username: "u", password: SECRET_MASK };
+    const stored = { url: "http://p", port: "3128", username: "u", password: MASKED_SECRET };
     assert.deepEqual(proxyOps(stored, PROXY), [{ op: "delete_proxy" }]);
     assert.deepEqual(lcdOps(LCD, LCD), []);
     const loaded = proxyValues({ proxy: { url: " u ", password: " p " } } as unknown as SystemConfig);
@@ -300,7 +299,7 @@ describe("advanced settings emits", () => {
   });
 
   it("never sends the proxy password mask", () => {
-    const stored = { url: "http://p", port: "", username: "u", password: SECRET_MASK };
+    const stored = { url: "http://p", port: "", username: "u", password: MASKED_SECRET };
     assert.deepEqual(proxyOps(stored, stored), []);
     assert.deepEqual(proxyOps(stored, { ...stored, password: "" }), [{ op: "delete_proxy_password" }]);
     assert.deepEqual(proxyOps(stored, { ...stored, password: " new pw" }), [
@@ -308,7 +307,7 @@ describe("advanced settings emits", () => {
     ]);
     // Typed as the mask with nothing stored: the save check refuses it (advanced-form.test.ts), the emit sends nothing.
     const none = { ...stored, password: "" };
-    assert.deepEqual(proxyOps(none, { ...none, password: SECRET_MASK }), []);
+    assert.deepEqual(proxyOps(none, { ...none, password: MASKED_SECRET }), []);
   });
 
   it("removes one archive location by the masked string it was shown as, never the whole node", async () => {

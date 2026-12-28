@@ -7,10 +7,7 @@
  * node. The config response returns the mask in place of a stored password;
  * the mask is never sent back.
  */
-import { requiredLeaf } from "../save-ops";
-
-/** What the config response returns in place of a stored password. */
-export const MASKED_SECRET = "***";
+import { isSecretMask, requiredLeaf, requiredSecretLeaf, secretMaskProblem, type SecretMaskProblem } from "../save-ops";
 
 /** The two leaves as a form holds them: the username trimmed, the password as typed. */
 export interface AuthenticationForm {
@@ -29,8 +26,7 @@ export type AuthenticationProblemKey =
   | "authenticationIncomplete"
   | "usernameNotAscii"
   | "usernameTooLong"
-  | "passwordMask"
-  | "passwordContainsMask"
+  | SecretMaskProblem
   | "passwordNotAscii"
   | "passwordTooLong";
 
@@ -71,16 +67,12 @@ export function authenticationProblem(
   stored: AuthenticationForm,
   limits: AuthenticationLimits,
 ): AuthenticationProblem | null {
-  const storedPassword = stored.password === MASKED_SECRET;
-  if (n.password === MASKED_SECRET && !storedPassword) return { key: "passwordMask", values: { mask: MASKED_SECRET } };
-  // Typed around the mask: refused, never stripped, and before the length check.
-  if (storedPassword && n.password !== MASKED_SECRET && n.password.includes(MASKED_SECRET)) {
-    return { key: "passwordContainsMask", values: { mask: MASKED_SECRET } };
-  }
+  const mask = secretMaskProblem(stored.password, n.password);
+  if (mask) return { key: mask };
   if (Boolean(n.username) !== Boolean(n.password)) return { key: "authenticationIncomplete" };
   return (
     asciiProblem(n.username, limits.username, "usernameNotAscii", "usernameTooLong") ??
-    (n.password === MASKED_SECRET
+    (isSecretMask(n.password)
       ? null
       : asciiProblem(n.password, limits.password, "passwordNotAscii", "passwordTooLong"))
   );
@@ -97,6 +89,6 @@ export function authenticationOps(b: AuthenticationForm, a: AuthenticationForm):
   }
   const ops: AuthenticationOp[] = [];
   requiredLeaf(ops, "set_authentication_username", b.username, a.username);
-  if (a.password && a.password !== MASKED_SECRET) ops.push({ op: "set_authentication_password", value: a.password });
+  requiredSecretLeaf(ops, "set_authentication_password", a.password);
   return ops;
 }

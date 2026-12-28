@@ -122,7 +122,7 @@ describe("configSyncProblem", () => {
   });
 
   it("rejects the mask as a typed key", () => {
-    assert.deepEqual(configSyncProblem(STORED, draft({ key: " *** " }), RANGES), { key: "keyIsMask" });
+    assert.deepEqual(configSyncProblem(STORED, draft({ key: " *** " }), RANGES), { key: "secretIsMask" });
   });
 
   it("checks port and timeout against the capability ranges", () => {

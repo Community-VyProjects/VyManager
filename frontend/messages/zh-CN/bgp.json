@@ -301,7 +301,6 @@
     "remoteAs": "远端 AS",
     "remoteAsPlaceholder": "{words} 或 AS 号",
     "remoteAsInvalid": "远程 AS 必须是 {words} 或 {min} 到 {max} 之间的整数。",
-    "passwordIsMask": "请输入密码本身，而不是掩码。",
     "peerGroup": "对等体组",
     "updateSource": "更新源",
     "shutdown": "关闭",

@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -33,6 +34,7 @@ import {
   ripNextKeyId,
   type RipAuthMode,
 } from "@/lib/api/rip-save-ops";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 
 const VERSIONS = ["1", "2"];
 
@@ -110,6 +112,10 @@ export function RipInterfaceModal({
 
     const problem = ripInterfaceProblem(existingInterface ?? null, config);
     if (problem) {
+      if (isSecretMaskProblem(problem)) {
+        setError(tc(problem, { field: tc("password") }));
+        return;
+      }
       const max = problem === "md5KeyIdRange" ? MD5_KEY_ID_RANGE.max : PASSWORD_MAX_LENGTH;
       setError(t(`validation.${problem}`, { min: MD5_KEY_ID_RANGE.min, max }));
       return;
@@ -189,12 +195,9 @@ export function RipInterfaceModal({
                       disabled={loading}
                       className="w-24"
                     />
-                    <Input
-                      type="password"
-                      autoComplete="new-password"
+                    <SecretInput
                       aria-label={tc("password")}
                       placeholder={tc("password")}
-                      maxLength={PASSWORD_MAX_LENGTH}
                       value={key.password}
                       onChange={(e) => updateMd5Key(key.uid, "password", e.target.value)}
                       disabled={loading}
@@ -221,12 +224,9 @@ export function RipInterfaceModal({
 
             {authType === "plaintext" && (
               <div className="pl-2 border-l-2 border-border">
-                <Input
-                  type="password"
-                  autoComplete="new-password"
+                <SecretInput
                   aria-label={tc("password")}
                   placeholder={t("interfaceModal.plaintextPlaceholder", { max: PASSWORD_MAX_LENGTH })}
-                  maxLength={PASSWORD_MAX_LENGTH}
                   value={plaintextPassword}
                   onChange={(e) => setPlaintextPassword(e.target.value)}
                   disabled={loading}

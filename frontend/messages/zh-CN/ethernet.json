@@ -170,7 +170,6 @@
     "eui64Invalid": "{value} 不是 IPv6 /64 前缀。",
     "interfaceIdentifierInvalid": "接口标识符必须以 :: 开头，最多包含四组十六进制数，例如 ::1:2。",
     "eapolCertificateRequired": "EAPoL 需要一个证书。",
-    "passphraseMask": "密码短语不能包含 ***。请清空该字段后输入密码短语，或先清空并保存，再重新设置。",
     "parentRequired": "请选择父接口。",
     "sVlanRequired": "请选择父 S-VLAN。",
     "vlanIdExists": "{vlan} 已配置。",

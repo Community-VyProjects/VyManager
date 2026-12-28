@@ -170,7 +170,6 @@
     "eui64Invalid": "{value} is not an IPv6 /64 prefix.",
     "interfaceIdentifierInvalid": "The interface identifier must start with :: and hold up to four hextets, such as ::1:2.",
     "eapolCertificateRequired": "EAPoL needs a certificate.",
-    "passphraseMask": "The passphrase cannot contain ***. Clear the field and type the passphrase, or clear it, save, and set it again.",
     "parentRequired": "Pick a parent interface.",
     "sVlanRequired": "Pick the parent S-VLAN.",
     "vlanIdExists": "{vlan} is already configured.",

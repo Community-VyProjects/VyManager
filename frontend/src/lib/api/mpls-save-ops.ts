@@ -14,10 +14,19 @@ import { canonicalPrefix, isFamilyAddress } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv6Address } from "../validators/ipv6-address";
 import { withPendingValue } from "../multi-value-pending";
-import { flag, leaf, multi, requiredLeaf, text, textList, textOrNull } from "../save-ops";
-
-/** What GET /config returns for a stored neighbor password. Never sent back. */
-export const MASKED_SECRET = "***";
+import {
+  flag,
+  leaf,
+  multi,
+  requiredLeaf,
+  secretLeaf,
+  secretMaskProblem,
+  type SecretMaskProblem,
+  secretText,
+  text,
+  textList,
+  textOrNull,
+} from "../save-ops";
 
 export const MPLS_FAMILIES = ["ipv4", "ipv6"] as const;
 export type MplsFamily = (typeof MPLS_FAMILIES)[number];
@@ -253,7 +262,7 @@ export function normalizeLdpNeighborDraft(draft: MplsLdpNeighborDraft): MplsLdpN
   return {
     address: text(draft.address),
     // Kept as typed: a space at either end is part of the password (the check rejects it).
-    password: draft.password.trim() === "" ? null : draft.password,
+    password: secretText(draft.password) || null,
     session_holdtime: wholeOrNull(draft.session_holdtime),
     ttl_security: wholeOrNull(draft.ttl_security),
   };
@@ -480,7 +489,7 @@ export type MplsLdpNeighborProblem =
   | { key: "neighborAddressInvalid"; values: { address: string } }
   | { key: "neighborExists"; values: { address: string } }
   | { key: "neighborPasswordWhitespace"; values: { address: string } }
-  | { key: "neighborPasswordMasked"; values: { address: string } }
+  | { key: SecretMaskProblem; values: NoValues }
   | { key: "neighborHoldtimeRange"; values: { address: string; min: number; max: number } }
   | { key: "neighborTtlSecurityRange"; values: { address: string; min: number; max: number } };
 
@@ -493,11 +502,11 @@ export function mplsLdpNeighborProblem(
 ): MplsLdpNeighborProblem | null {
   const updated = normalizeLdpNeighborDraft(draft);
   // A typed mask sends nothing (the mask is never sent), so it counts as an edit here.
-  const typedMask = updated.password === MASKED_SECRET && original?.password !== MASKED_SECRET;
+  const mask = secretMaskProblem(original?.password, updated.password);
   if (original === null) {
     const blank = normalizeLdpNeighborDraft(mplsLdpNeighborDraft(null));
     if (JSON.stringify(updated) === JSON.stringify(blank)) return null;
-  } else if (!typedMask && mplsLdpNeighborSaveOps(original, updated).length === 0) {
+  } else if (!mask && mplsLdpNeighborSaveOps(original, updated).length === 0) {
     return null;
   }
   const address = original?.address ?? updated.address;
@@ -509,7 +518,7 @@ export function mplsLdpNeighborProblem(
     // FRR renders `neighbor X password a b`, which fails at apply on both labs;
     // a space at either end is rejected too rather than trimmed away.
     if (/\s/.test(password)) return { key: "neighborPasswordWhitespace", values: { address } };
-    if (typedMask) return { key: "neighborPasswordMasked", values: { address } };
+    if (mask) return { key: mask, values: {} };
   }
   if (badCount(updated.session_holdtime, ranges.session_holdtime)) {
     return { key: "neighborHoldtimeRange", values: { address, ...range(ranges.session_holdtime) } };
@@ -733,13 +742,7 @@ export function mplsLdpNeighborSaveOps(
   const address = original?.address ?? updated.address;
   if (!address) return ops;
   if (original === null) ops.push({ op: "set_ldp_neighbor", value: address });
-  // Not through leaf(): that trims, and the password is sent exactly as typed.
-  const password = updated.password;
-  const stored = original?.password ?? null;
-  if (password !== MASKED_SECRET && password !== stored) {
-    if (password === null) ops.push({ op: "delete_ldp_neighbor_password", value: address });
-    else ops.push({ op: "set_ldp_neighbor_password", value: `${address},${password}` });
-  }
+  secretLeaf(ops, "set_ldp_neighbor_password", "delete_ldp_neighbor_password", original?.password, updated.password, address);
   leaf(ops, "set_ldp_neighbor_session_holdtime", "delete_ldp_neighbor_session_holdtime",
     original?.session_holdtime, updated.session_holdtime, address);
   leaf(ops, "set_ldp_neighbor_ttl_security", "delete_ldp_neighbor_ttl_security",

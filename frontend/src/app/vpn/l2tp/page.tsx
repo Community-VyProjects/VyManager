@@ -37,11 +37,11 @@ import {
 import {
   deleteProblem,
   IPSEC_X509,
-  MASKED_SECRET,
   type L2TPDeleteSubject,
 } from "@/lib/api/l2tp-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { MASKED_SECRET } from "@/lib/save-ops";
 import {
   GeneralSettingsModal,
   LocalUserModal,

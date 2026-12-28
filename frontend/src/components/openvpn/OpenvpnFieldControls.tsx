@@ -23,6 +23,7 @@ import {
 } from "@/lib/api/openvpn-save-ops";
 import type { NumberRange } from "@/lib/validators/number-range";
 import { pkiService } from "@/lib/api/pki";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 
 /** The names of the PKI objects an interface can reference. */
 export interface OpenvpnPkiNames {
@@ -114,6 +115,7 @@ export function useOpenvpnProblemText(): (problem: OpenvpnProblem) => string {
   return (problem) => {
     // An empty name reuses the shared common message.
     if (problem.key === "nameRequired") return tc("interfaceNameRequired");
+    if (isSecretMaskProblem(problem.key)) return tc(problem.key, { field: tc("password") });
     if (problem.key === "protocolForbidden") {
       return t("errors.protocolForbidden", { ...problem.values, mode: modeLabel(String(problem.values?.mode ?? "")) });
     }

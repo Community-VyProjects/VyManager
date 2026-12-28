@@ -38,6 +38,7 @@ import {
 } from "@/lib/api/ospf-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import type { NumberRange } from "@/lib/validators/number-range";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { OspfAuthFields } from "./OspfAuthFields";
 import { useTranslations } from "next-intl";
@@ -153,6 +154,9 @@ export function OspfInterfaceModal({
     if (ifaceProblem === "retransmitWindowRange") return t("interfaceModal.retransmitWindowRange", OSPF_RETRANSMIT_WINDOW);
     if (ifaceProblem) return t(`interfaceModal.${ifaceProblem}`);
     const authProblem = ospfAuthProblem(existingInterface?.authentication, auth);
+    if (authProblem && isSecretMaskProblem(authProblem)) {
+      return tc(authProblem, { field: t(auth.mode === "md5" ? "interfaceModal.md5Key" : "fields.plaintextPassword") });
+    }
     if (authProblem) return t(`auth.${authProblem}`);
     const modeProblem = ospfAreaModeProblem(areas, [...interfaces.filter((i) => i.name !== config.name), config]);
     if (modeProblem) return t(`validation.${modeProblem}`);

@@ -18,12 +18,12 @@ import {
   watchdogOps,
   watchdogValues,
   wirelessOps,
-  SECRET_MASK,
 } from "@/lib/api/system-save-ops";
 import { EditableCard, FlagField, ListField, TextField, useCardDraft } from "./EditableCard";
 import type { AdvancedCardProps } from "./SystemOptionCards";
-import { lcdProblem, maskedSecretProblem, proxyProblem } from "./advanced-form";
+import { lcdProblem, proxyProblem } from "./advanced-form";
 import { firstRangeProblem } from "@/lib/validators/number-range";
+import { secretMaskProblem } from "@/lib/save-ops";
 
 export function WatchdogCard({ config, capabilities, canEdit, onRefresh }: AdvancedCardProps) {
   const { ranges } = capabilities;
@@ -335,7 +335,8 @@ export function ProxyCard({ config, capabilities, canEdit, onRefresh }: Advanced
     opsOf: proxyOps,
     save: (before, after) => systemSettingsService.saveProxy(before, after),
     check: (draft) => {
-      if (maskedSecretProblem(loaded.password, draft.password, SECRET_MASK)) return t("proxy.passwordMask");
+      const mask = secretMaskProblem(loaded.password, draft.password);
+      if (mask) return tc(mask, { field: tc("password") });
       const problem = proxyProblem(draft);
       if (problem) return t(`proxy.${problem}`);
       const bad = firstRangeProblem({ port: draft.port }, { port: capabilities.ranges.proxy_port });
@@ -373,9 +374,7 @@ export function ProxyCard({ config, capabilities, canEdit, onRefresh }: Advanced
           label={tc("password")}
           value={shown.password}
           editing={editing}
-          type="password"
-          autoComplete="new-password"
-          selectAllWhen={loaded.password ? SECRET_MASK : undefined}
+          secret
           onChange={(password) => update({ password })}
         />
       </div>

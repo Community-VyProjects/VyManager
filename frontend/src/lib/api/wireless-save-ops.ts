@@ -30,7 +30,7 @@ import {
   type SubLeafCapabilities,
   type SubLeafGroup,
 } from "./ethernet-save-ops";
-import { MASKED_SECRET, isAscii } from "./authentication-save-ops";
+import { isAscii } from "./authentication-save-ops";
 import { utf8Length } from "../validators/utf8-length";
 import { inRange, type NumberRange } from "../validators/number-range";
 import { isIPv4Address } from "../validators/ipv4-address";
@@ -43,7 +43,7 @@ import type {
   WirelessValueKey,
 } from "./wireless";
 import { isMacAddress } from "../validators/mac-address";
-import { rawText, textList, texts } from "../save-ops";
+import { isSecretMask, rawText, secretMaskProblem, type SecretMaskProblem, textList, texts } from "../save-ops";
 
 /** The lab tag regex of `interfaces wireless`. */
 const NAME_RE = /^wlan[0-9]+$/;
@@ -546,7 +546,7 @@ function radiusOps(e: Emitter, b: WpaForm, a: WpaForm): void {
     const old = stored.get(r.server);
     if (!old) e.set("security_wpa_radius_server", r.server);
     // A blank key keeps the stored one; the mask is never a key.
-    if (r.key && r.key !== MASKED_SECRET) e.set("security_wpa_radius_server_key", r.server, r.key);
+    if (r.key) e.secret("security_wpa_radius_server_key", "", r.key, r.server);
     e.leaf("security_wpa_radius_server_port", old?.port ?? "", r.port, r.server);
     e.flag("security_wpa_radius_server_accounting", old?.accounting ?? false, r.accounting, r.server);
     e.flag("security_wpa_radius_server_disable", old?.disable ?? false, r.disable, r.server);
@@ -556,10 +556,7 @@ function radiusOps(e: Emitter, b: WpaForm, a: WpaForm): void {
 function wpaOps(e: Emitter, b: WpaForm, a: WpaForm): void {
   e.leaf("security_wpa_mode", b.mode, a.mode);
   // The stored passphrase loads as the mask: unchanged it emits nothing.
-  if (a.passphrase !== MASKED_SECRET) {
-    if (a.passphrase) e.set("security_wpa_passphrase", a.passphrase);
-    else if (b.passphrase) e.del("security_wpa_passphrase");
-  }
+  e.secret("security_wpa_passphrase", b.passphrase, a.passphrase);
   e.leaf("security_wpa_username", b.username, a.username);
   e.multi("security_wpa_cipher", b.cipher, a.cipher, "security_wpa_cipher_all");
   e.leaf("security_wpa_group_cipher", b.group_cipher, a.group_cipher);
@@ -662,8 +659,7 @@ export type WirelessOwnProblemKey =
   | "bssidInvalid"
   | "countryCodeRequired"
   | "stationRadioTaken"
-  | "passphraseMask"
-  | "passphraseContainsMask"
+  | SecretMaskProblem
   | "passphraseLength"
   | "usernameNeedsPassphrase"
   | "wpaNeedsKey"
@@ -672,8 +668,6 @@ export type WirelessOwnProblemKey =
   | "radiusServerInvalid"
   | "radiusServerDuplicate"
   | "radiusKeyRequired"
-  | "radiusKeyIsMask"
-  | "radiusKeyMask"
   | "radiusKeyNotAscii"
   | "radiusKeyTooLong"
   | "radiusPortRange"
@@ -760,11 +754,8 @@ function radiusProblem(
     seen.add(row.server);
     const isStored = storedServers.has(row.server);
     if (!row.key && !isStored) return own("radiusKeyRequired", "security", at);
-    // The mask is never a key; around a stored key it is refused, never stripped.
-    if (isStored && row.key.includes(MASKED_SECRET)) {
-      return own("radiusKeyMask", "security", { ...at, mask: MASKED_SECRET });
-    }
-    if (row.key === MASKED_SECRET) return own("radiusKeyIsMask", "security", { ...at, mask: MASKED_SECRET });
+    const mask = secretMaskProblem(null, row.key);
+    if (mask) return own(mask, "security", at);
     if (!isAscii(row.key)) return own("radiusKeyNotAscii", "security", at);
     if (row.key.length > caps.limits.radius_key) {
       return own("radiusKeyTooLong", "security", { ...at, max: caps.limits.radius_key });
@@ -849,14 +840,9 @@ export function wirelessProblem(
   // Security
   if (n.security_kind === "wpa") {
     const w = n.wpa;
-    const storedPassphrase = stored?.wpa.passphrase === MASKED_SECRET;
-    if (w.passphrase === MASKED_SECRET && !storedPassphrase) {
-      return own("passphraseMask", "security", { mask: MASKED_SECRET });
-    }
-    // Typed around the mask: refused, never stripped, and before the length check.
-    if (storedPassphrase && w.passphrase !== MASKED_SECRET && w.passphrase.includes(MASKED_SECRET)) {
-      return own("passphraseContainsMask", "security", { mask: MASKED_SECRET });
-    }
+    // Before the length check: the mask is not what the user means to set.
+    const mask = secretMaskProblem(stored?.wpa.passphrase, w.passphrase);
+    if (mask) return own(mask, "security");
     if (!isAscii(w.username)) return { source: "authentication", area: "security", key: "usernameNotAscii" };
     const usernameMax = caps.limits.wpa_username;
     if (usernameMax !== undefined && characters(w.username) > usernameMax) {
@@ -864,7 +850,7 @@ export function wirelessProblem(
     }
     // Only a passphrase typed in this save is measured; a stored one is the mask. Its characters
     // are left to the device: one version takes non-ASCII text, the other reports it.
-    if (w.passphrase && w.passphrase !== MASKED_SECRET) {
+    if (w.passphrase && !isSecretMask(w.passphrase)) {
       const bounds = (w.username && r.wpa_enterprise_passphrase) || r.wpa_passphrase;
       const length = characters(w.passphrase);
       if (length < bounds.min || length > bounds.max) {

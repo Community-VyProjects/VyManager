@@ -3,10 +3,18 @@ import { withPendingValue } from "../multi-value-pending";
 import { saveIssue, type SaveIssue } from "../save-issue";
 import { canonicalPrefix, isIPAddressOrCidr, isIPAddressOrLinkLocal } from "../validators/ip-address";
 import { firstRangeProblem, parseWhole, type NumberRange, type RangeProblem } from "../validators/number-range";
-import { firstDuplicate, flag, leaf, multi, text, textList, textOrNull } from "../save-ops";
-
-/** API keys load from GET /config as this mask; the save never sends it. */
-export const MASKED_SECRET = "***";
+import {
+  firstDuplicate,
+  flag,
+  leaf,
+  multi,
+  requiredSecretLeaf,
+  secretMaskProblem,
+  type SecretMaskProblem,
+  text,
+  textList,
+  textOrNull,
+} from "../save-ops";
 
 type Capabilities = Pick<HTTPSCapabilities, "features"> | null | undefined;
 
@@ -168,7 +176,7 @@ export const NO_DRAFTS: HttpsDrafts = {
   keySecret: "",
 };
 
-export type HttpsKeyProblem = "keyIncomplete" | "keyIdUnique" | "keyIdComma" | "keySecretMasked";
+export type HttpsKeyProblem = "keyIncomplete" | "keyIdUnique" | "keyIdComma" | SecretMaskProblem;
 
 /**
  * Why the key in the add boxes cannot join the list; two blank boxes are no key. The batch joins
@@ -181,7 +189,7 @@ export function httpsNewKeyProblem(keys: HTTPSApiKey[], id: string, secret: stri
   if (!newId || !newSecret) return "keyIncomplete";
   if (keys.some((key) => key.id.trim() === newId)) return "keyIdUnique";
   if (newId.includes(",")) return "keyIdComma";
-  return newSecret === MASKED_SECRET ? "keySecretMasked" : null;
+  return secretMaskProblem(null, newSecret);
 }
 
 /** The keys with the one in the add boxes; unchanged while the boxes are blank or `httpsNewKeyProblem` refuses it. */
@@ -336,20 +344,16 @@ export function httpsConfigured(config: HTTPSConfig): boolean {
 }
 
 function diffKeys(ops: BatchOperation[], before: HTTPSConfig, after: HTTPSConfig): void {
-  const stored = new Map(before.api.keys.map((key) => [key.id, key.key]));
+  const stored = new Set(before.api.keys.map((key) => key.id));
   const edited = new Map(after.api.keys.map((key) => [key.id, key.key]));
   if (edited.size === 0 && stored.size > 0) {
     ops.push({ op: "delete_api_keys" });
     return;
   }
-  for (const id of stored.keys()) {
+  for (const id of stored) {
     if (!edited.has(id)) ops.push({ op: "delete_api_key", value: id });
   }
-  for (const [id, key] of edited) {
-    // A masked key is the stored one, unchanged.
-    if (key === MASKED_SECRET || !key || stored.get(id) === key) continue;
-    ops.push({ op: "set_api_key", value: `${id},${key}` });
-  }
+  for (const [id, key] of edited) requiredSecretLeaf(ops, "set_api_key", key, id);
 }
 
 function diffRest(

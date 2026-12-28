@@ -38,9 +38,7 @@ import type {
   PKIOpenVPNSharedSecret,
   PKIX509Defaults,
 } from "./pki";
-import { flag, leaf, multi, textList } from "../save-ops";
-
-export const MASKED_SECRET = "***";
+import { flag, isSecretMask, leaf, multi, requiredSecretLeaf, textList } from "../save-ops";
 
 /** The labs' `.{0,255}` description limit, counted in UTF-8 bytes. */
 const PKI_DESCRIPTION_MAX = 255;
@@ -110,8 +108,7 @@ function storedLeaf(
     ops.push({ op: deleteOp });
     return;
   }
-  const value = after.text.trim();
-  if (value && value !== MASKED_SECRET) ops.push({ op: setOp, value });
+  requiredSecretLeaf(ops, setOp, after.text.trim());
 }
 
 // ============================================================================
@@ -485,7 +482,7 @@ export function openSSHUpdateOps(current: PKIOpenSSH, form: OpenSSHForm): BatchO
 
 /** The form sets or keeps a public key. */
 function hasOpenSSHPublicKey(current: PKIOpenSSH | null, form: OpenSSHForm): boolean {
-  const typedKey = !!form.publicKey.text.trim() && form.publicKey.text.trim() !== MASKED_SECRET;
+  const typedKey = !!form.publicKey.text.trim() && !isSecretMask(form.publicKey.text);
   const keptKey = !!current?.public_key && !form.publicKey.remove;
   return typedKey || keptKey;
 }

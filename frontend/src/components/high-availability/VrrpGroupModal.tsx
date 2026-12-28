@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Separator } from "@/components/ui/separator";
@@ -30,7 +31,6 @@ import { cn } from "@/lib/utils";
 import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
 import type { HACapabilities, VrrpGroup, VrrpSyncGroup } from "@/lib/api/high-availability";
 import {
-  HA_PASSWORD_MAX,
   HA_RANGES,
   vrrpGroupDraft,
   vrrpGroupProblem,
@@ -316,12 +316,9 @@ export function VrrpGroupModal({
                     {draft.auth_type && (
                       <div className="space-y-1.5">
                         <Label htmlFor="vrrp-auth-password" className="text-xs text-muted-foreground">{t("vrrpModal.password")}</Label>
-                        <Input
+                        <SecretInput
                           id="vrrp-auth-password"
                           disabled={loading}
-                          type="password"
-                          autoComplete="new-password"
-                          maxLength={HA_PASSWORD_MAX}
                           value={draft.auth_password}
                           onChange={(e) => set("auth_password")(e.target.value)}
                           placeholder={existingGroup?.authentication ? t("vrrpModal.passwordKeep") : undefined}

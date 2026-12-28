@@ -16,7 +16,7 @@ import type {
   TacacsServer,
   TaskSchedulerTask,
 } from "./system-settings";
-import { flag, leaf, multi, rawLeaf, rawText, requiredLeaf, text } from "../save-ops";
+import { flag, leaf, MASKED_SECRET, multi, rawLeaf, rawText, requiredLeaf, secretLeaf, secretText, text } from "../save-ops";
 
 export interface BatchOp {
   op: string;
@@ -125,9 +125,6 @@ export function generalOps(before: GeneralValues, after: GeneralValues, performa
 // Advanced and IP settings cards: values as the form holds them ("" = unset) and the ops of an edit
 // ----------------------------------------------------------------------------
 
-/** A stored secret as GET /config returns it (proxy password, archive URL password); never sent as a value. */
-export const SECRET_MASK = "***";
-
 /**
  * An archive URL as GET /config shows it: the user part (up to the last `@`) has its password
  * replaced by the mask, or is the mask when it has no `:` (the backend's `mask_archive_location`).
@@ -140,7 +137,7 @@ export function maskArchiveLocation(url: string): string {
   if (at < 0) return url;
   const userinfo = rest.slice(0, at);
   const colon = userinfo.indexOf(":");
-  const user = colon < 0 ? SECRET_MASK : `${userinfo.slice(0, colon)}:${SECRET_MASK}`;
+  const user = colon < 0 ? MASKED_SECRET : `${userinfo.slice(0, colon)}:${MASKED_SECRET}`;
   return `${url.slice(0, sep)}://${user}@${rest.slice(at + 1)}`;
 }
 
@@ -467,9 +464,7 @@ export function proxyOps(before: ProxyValues, after: ProxyValues): BatchOp[] {
   leaf(ops, "set_proxy_url", "delete_proxy_url", before.url, after.url);
   leaf(ops, "set_proxy_port", "delete_proxy_port", before.port, after.port);
   leaf(ops, "set_proxy_username", "delete_proxy_username", before.username, after.username);
-  if (after.password !== SECRET_MASK) {
-    rawLeaf(ops, "set_proxy_password", "delete_proxy_password", before.password, after.password);
-  }
+  secretLeaf(ops, "set_proxy_password", "delete_proxy_password", before.password, secretText(after.password));
   return ops;
 }
 

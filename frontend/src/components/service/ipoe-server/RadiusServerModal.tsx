@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NumberField } from "@/components/ui/number-field";
@@ -20,6 +21,7 @@ import { Loader2, Server } from "lucide-react";
 import { ipoeServerService, IPoERadiusServer } from "@/lib/api/ipoe-server";
 import { IPOE_RANGES, radiusServerProblem, type IPoERadiusServerDraft } from "@/lib/api/ipoe-server-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 
 interface RadiusServerModalProps {
   open: boolean;
@@ -68,7 +70,9 @@ export function RadiusServerModal({ open, onOpenChange, onSuccess, existingServe
     };
     const issue = radiusServerProblem(existingServer, draft, configuredServers);
     if (issue) {
-      setError(t(`radiusServerModal.${issue.problem}`, issue.params));
+      setError(isSecretMaskProblem(issue.problem)
+        ? tc(issue.problem, { field: t("radiusServerModal.sharedKey") })
+        : t(`radiusServerModal.${issue.problem}`, issue.params));
       return;
     }
 
@@ -109,10 +113,8 @@ export function RadiusServerModal({ open, onOpenChange, onSuccess, existingServe
           </div>
           <div className="space-y-2">
             <Label htmlFor="ipoe-radius-server-key">{t("radiusServerModal.sharedKey")}</Label>
-            <Input
+            <SecretInput
               id="ipoe-radius-server-key"
-              type="password"
-              autoComplete="new-password"
               value={key}
               onChange={(e) => setKey(e.target.value)}
               placeholder={existingServer?.key ? t("leaveBlankToKeep") : t("radiusServerModal.enterSharedKey")}

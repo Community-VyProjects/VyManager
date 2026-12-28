@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { NamedListSelect } from "@/components/ui/named-list-select";
@@ -219,9 +220,7 @@ export function TextField({
   placeholder,
   bounds,
   multiline = false,
-  type = "text",
-  autoComplete,
-  selectAllWhen,
+  secret = false,
 }: {
   id: string;
   label: string;
@@ -233,10 +232,8 @@ export function TextField({
   bounds?: NumberRange;
   /** A banner: a text area, shown with its line breaks. */
   multiline?: boolean;
-  type?: "text" | "password";
-  autoComplete?: string;
-  /** Select the whole content on focus while it is exactly this text (a loaded secret mask). */
-  selectAllWhen?: string;
+  /** A stored secret, loaded as the mask. */
+  secret?: boolean;
 }) {
   const tc = useTranslations("common");
   const hint = bounds ? tc("rangePlaceholder", { min: bounds.min, max: bounds.max }) : placeholder;
@@ -247,18 +244,15 @@ export function TextField({
       </Label>
       {editing && multiline ? (
         <Textarea id={id} value={value} onChange={(e) => onChange(e.target.value)} placeholder={hint} rows={3} />
+      ) : editing && secret ? (
+        <SecretInput id={id} value={value} onChange={(e) => onChange(e.target.value)} placeholder={hint} className="font-mono text-sm" />
       ) : editing ? (
         <Input
           id={id}
-          type={type}
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          onFocus={(e) => {
-            if (selectAllWhen !== undefined && e.target.value === selectAllWhen) e.target.select();
-          }}
           placeholder={hint}
           inputMode={bounds ? "numeric" : undefined}
-          autoComplete={autoComplete}
           className="font-mono text-sm"
         />
       ) : (

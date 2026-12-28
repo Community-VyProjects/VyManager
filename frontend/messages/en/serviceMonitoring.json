@@ -24,7 +24,6 @@
     "fieldRequired": "{field} is required",
     "fieldRange": "{field} must be a whole number between {min} and {max}",
     "secretKeep": "Leave blank to keep the current secret",
-    "secretIsMask": "Enter the new {field}; the masked value cannot be saved",
     "url": "URL"
   },
   "prometheus": {

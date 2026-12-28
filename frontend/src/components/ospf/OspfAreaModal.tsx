@@ -36,6 +36,7 @@ import {
   type OspfAuthDraft,
 } from "@/lib/api/ospf-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 import { OspfAuthFields } from "./OspfAuthFields";
 import { useTranslations } from "next-intl";
 
@@ -215,7 +216,9 @@ export function OspfAreaModal({
       const stored = existingArea?.virtual_links.find((v) => v.address === link.address.trim());
       const authProblem = ospfAuthProblem(stored?.authentication, link.auth);
       if (authProblem) {
-        setError(t(`auth.${authProblem}`));
+        setError(isSecretMaskProblem(authProblem)
+          ? tc(authProblem, { field: t(link.auth.mode === "md5" ? "interfaceModal.md5Key" : "fields.plaintextPassword") })
+          : t(`auth.${authProblem}`));
         return;
       }
     }

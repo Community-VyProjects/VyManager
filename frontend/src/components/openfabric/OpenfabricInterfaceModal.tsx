@@ -30,6 +30,7 @@ import {
 } from "@/lib/api/openfabric-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { pimProblemArgs } from "@/lib/api/pim-save-ops";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 import { OpenfabricInterfacePick, OpenfabricPasswordFields } from "./OpenfabricFormFields";
 import { interfaceProblemTab, type InterfaceTab } from "./openfabric-form";
 
@@ -81,7 +82,9 @@ export function OpenfabricInterfaceModal({
     const problem = openfabricInterfaceProblem(existing, draft, capabilities);
     if (problem) {
       setTab(interfaceProblemTab(problem.key));
-      setError(t(`validation.${problem.key}`, pimProblemArgs(problem)));
+      setError(isSecretMaskProblem(problem.key)
+        ? tc(problem.key, { field: t("shared.password") })
+        : t(`validation.${problem.key}`, pimProblemArgs(problem)));
       return;
     }
     setSubmitting(true);

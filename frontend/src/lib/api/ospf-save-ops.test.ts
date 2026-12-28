@@ -4,7 +4,6 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   EMPTY_AUTH,
-  MASKED_SECRET,
   OSPF_MD5_KEY_ID,
   OSPF_RETRANSMIT_WINDOW,
   ospfAccessListOps,
@@ -44,6 +43,7 @@ import {
   type OspfInterface,
   type OspfSegmentRouting,
 } from "./ospf";
+import { MASKED_SECRET } from "../save-ops";
 
 const RW = { retransmitWindow: true };
 const NO_RW = { retransmitWindow: false };
@@ -117,7 +117,7 @@ describe("authentication", () => {
   it("rejects a mask typed on a new key id, and a blank or duplicate key", () => {
     const draft = ospfAuthDraft(md5);
     draft.keys = [{ id: "9", value: MASKED_SECRET }];
-    assert.equal(ospfAuthProblem(md5, draft), "md5KeyValueRequired");
+    assert.equal(ospfAuthProblem(md5, draft), "secretIsMask");
     draft.keys = [{ id: "1", value: "" }];
     assert.equal(ospfAuthProblem(md5, draft), "md5KeyValueRequired");
     draft.keys = [{ id: "1", value: "a" }, { id: " 1", value: "b" }];
@@ -139,7 +139,7 @@ describe("authentication", () => {
       { op: "set_area_virtual_link_authentication_plaintext_password", value: "0,192.0.2.1,pw" },
     ]);
     draft.password = MASKED_SECRET;
-    assert.equal(ospfAuthProblem(md5, draft), "plaintextPasswordRequired");
+    assert.equal(ospfAuthProblem(md5, draft), "secretIsMask");
   });
 
   it("drops a second stored mode (1.4 allows md5 and a password together) on save", () => {
@@ -656,7 +656,7 @@ describe("zero-padded whole numbers", () => {
 
   it("a mask on a padded id that pads no stored key is still refused", () => {
     const original = stored({ "7": MASKED_SECRET });
-    assert.equal(ospfAuthProblem(original, md5Draft(original, [{ id: "008", value: MASKED_SECRET }])), "md5KeyValueRequired");
+    assert.equal(ospfAuthProblem(original, md5Draft(original, [{ id: "008", value: MASKED_SECRET }])), "secretIsMask");
   });
 
   it("reports two rows that differ only by padding as one key id, also against a kept stored key", () => {

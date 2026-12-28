@@ -64,7 +64,6 @@ import {
   ISIS_SR_PREFIX_INDEX,
   ISIS_SPF_DELAY,
   ISIS_TIEBREAKER_INDEX,
-  MASKED_SECRET,
 } from "./isis-save-ops";
 import { apiClient } from "./client";
 import {
@@ -75,6 +74,7 @@ import {
   type IsisInterface,
   type IsisSegmentRouting,
 } from "./isis";
+import { MASKED_SECRET } from "../save-ops";
 
 const FRR = { fastReroute: true };
 const NO_FRR = { fastReroute: false };
@@ -229,10 +229,12 @@ describe("interface passwords (md5 and plaintext-password are independent)", () 
 
   it("rejects the mask typed where nothing is stored, and never sends it", () => {
     const form = { ...isisInterfaceForm(md5), password_plaintext: ` ${MASKED_SECRET} ` };
-    assert.deepEqual(isisInterfaceProblem(md5, form, FRR), { key: "passwordMask", label: "interfacePlaintextPassword" });
+    assert.deepEqual(isisInterfaceProblem(md5, form, FRR), { key: "secretIsMask", label: "interfacePlaintextPassword" });
     assert.ok(isisInterfaceOps(md5, form, FRR).every((op) => !(op.value || "").includes(MASKED_SECRET)));
     const fresh = { ...isisInterfaceForm(null), name: "eth1", password_md5: MASKED_SECRET };
-    assert.deepEqual(isisInterfaceProblem(null, fresh, FRR), { key: "passwordMask", label: "interfaceMd5Password" });
+    assert.deepEqual(isisInterfaceProblem(null, fresh, FRR), { key: "secretIsMask", label: "interfaceMd5Password" });
+    const around = { ...isisInterfaceForm(md5), password_md5: `${MASKED_SECRET}x` };
+    assert.deepEqual(isisInterfaceProblem(md5, around, FRR), { key: "secretContainsMask", label: "interfaceMd5Password" });
   });
 });
 
@@ -269,7 +271,7 @@ describe("area and domain password (single mode)", () => {
     const draft = isisPasswordForMode(g.area_password_md5, g.area_password_plaintext, "plaintext-password");
     assert.deepEqual(draft, { mode: "plaintext-password", password: "" });
     assert.deepEqual(isisGeneralProblem(g, { ...form, area_password: { ...draft, password: MASKED_SECRET } }, ONE_IFACE), {
-      key: "passwordMask", label: "areaPassword",
+      key: "secretIsMask", label: "areaPassword",
     });
     assert.deepEqual(isisGeneralProblem(g, { ...form, domain_password: { mode: "md5", password: " " } }, ONE_IFACE), {
       key: "passwordRequired", label: "domainPassword",

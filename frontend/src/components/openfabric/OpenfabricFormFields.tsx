@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { PASSWORD_TYPES, type OpenfabricInterfaceDraft } from "@/lib/api/openfabric-save-ops";
@@ -98,10 +99,8 @@ export function OpenfabricPasswordFields({ idPrefix, passwordType, password, onC
       {passwordType && (
         <div className="space-y-2">
           <Label htmlFor={`${idPrefix}-password`}>{t("shared.password")}</Label>
-          <Input
+          <SecretInput
             id={`${idPrefix}-password`}
-            type="password"
-            autoComplete="new-password"
             value={password}
             onChange={(e) => onChange({ password: e.target.value })}
           />

@@ -96,7 +96,6 @@
     "authBoth": "请同时设置用户名和密码，或同时清空两者。",
     "usernameInvalid": "用户名必须为 ASCII 字符，且最多 {max} 个字符。",
     "passwordInvalid": "密码必须为 ASCII 字符，且最多 {max} 个字符。",
-    "passwordMask": "请输入实际密码，而不是 ***。",
     "mirrorExclusive": "镜像地址和主机名只能设置其中一个。",
     "mirrorAddressInvalid": "镜像地址必须是 IP 地址。",
     "mirrorHostNameInvalid": "镜像主机名必须以字母或数字开头，且只能包含字母、数字、点和连字符。",

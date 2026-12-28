@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FormErrorLine } from "@/components/ui/form-error-line";
@@ -125,10 +126,8 @@ export function AuthServerModal({ protocol, open, onOpenChange, server, servers,
 
           <div className="space-y-2">
             <Label htmlFor="auth-server-key">{t("auth.sharedKey")}</Label>
-            <Input
+            <SecretInput
               id="auth-server-key"
-              type="password"
-              autoComplete="new-password"
               value={values.key}
               onChange={(e) => update({ key: e.target.value })}
               placeholder={isEdit ? t("leaveBlankToKeep") : t("auth.secretPlaceholder")}

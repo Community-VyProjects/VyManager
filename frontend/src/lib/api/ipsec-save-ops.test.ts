@@ -11,7 +11,6 @@ import {
   IPSEC_X509,
   ikeGroupOps,
   ikeGroupProblem,
-  MASKED_SECRET,
   nextFreeNumber,
   ppkOps,
   ppkProblem,
@@ -54,6 +53,7 @@ import {
 } from "./ipsec";
 import { apiClient } from "./client";
 import { caughtMessage } from "../api-error";
+import { MASKED_SECRET } from "../save-ops";
 
 const names = (list: BatchOperation[]) => list.map((op) => op.op);
 
@@ -460,7 +460,13 @@ describe("site-to-site peers", () => {
     assert.equal(s2sPeerProblem(stored, peerDraft({ auth_mode: IPSEC_X509, ca_certificates: ["CA"] }), s2sContext())?.problem,
       "certificateRequired");
     assert.equal(s2sPeerProblem(stored, peerDraft({ auth_mode: IPSEC_X509, ca_certificates: ["CA"], certificate: "c",
-      x509_passphrase: MASKED_SECRET }), s2sContext())?.problem, "passphraseIsMask");
+      x509_passphrase: MASKED_SECRET }), s2sContext())?.problem, "secretIsMask");
+    for (const [mode, field] of [[IPSEC_X509, "x509"], [IPSEC_RSA, "rsa"]] as const) {
+      const authentication = { ...stored.authentication, [field]: { ...stored.authentication[field], passphrase: MASKED_SECRET } };
+      const typed = peerDraft({ auth_mode: mode, ca_certificates: ["CA"], certificate: "c", rsa_local_key: "a", rsa_remote_key: "b",
+        [`${field}_passphrase`]: `${MASKED_SECRET}x` });
+      assert.equal(s2sPeerProblem({ ...stored, authentication }, typed, s2sContext())?.problem, "secretContainsMask", mode);
+    }
     assert.equal(s2sPeerProblem(stored, peerDraft({ auth_mode: IPSEC_RSA, rsa_local_key: "a" }), s2sContext())?.problem,
       "remoteKeyRequired");
     assert.equal(s2sPeerProblem(stored, peerDraft({ tunnels: [] }), s2sContext())?.problem, "tunnelOrVtiRequired");
@@ -821,7 +827,7 @@ describe("RADIUS servers", () => {
     assert.equal(radiusServerProblem(null, draft({ key: "k" }), ["192.0.2.5"])?.problem, "addressExists");
     assert.equal(radiusServerProblem(null, draft({ address: "host", key: "k" }), [])?.problem, "addressInvalid");
     assert.equal(radiusServerProblem(null, draft(), [])?.problem, "keyRequired");
-    assert.equal(radiusServerProblem(null, draft({ key: MASKED_SECRET }), [])?.problem, "keyIsMask");
+    assert.equal(radiusServerProblem(null, draft({ key: MASKED_SECRET }), [])?.problem, "secretIsMask");
     assert.equal(radiusServerProblem(null, draft({ key: "ü" }), [])?.problem, "keyInvalid");
     assert.equal(radiusServerProblem(null, draft({ key: "k", port: "70000" }), [])?.problem, "portRange");
     assert.equal(radiusServerProblem({ address: "192.0.2.5", key: MASKED_SECRET }, draft(), ["192.0.2.5"]), null);

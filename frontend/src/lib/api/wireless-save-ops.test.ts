@@ -24,9 +24,9 @@ import {
   type WirelessFeature,
   type WirelessInterface,
 } from "./wireless";
-import { MASKED_SECRET } from "./authentication-save-ops";
 import { apiClient } from "./client";
 import { caughtMessage } from "../api-error";
+import { MASKED_SECRET } from "../save-ops";
 
 // ============================================================================
 // Fixtures
@@ -671,9 +671,9 @@ describe("the WPA passphrase", () => {
   });
 
   it("never takes the mask as a new passphrase, nor a value typed around a stored one", () => {
-    assert.equal(problemOf(null, (f) => { NEW(f); f.security_kind = "wpa"; f.wpa.passphrase = MASKED_SECRET; }), "passphraseMask");
+    assert.equal(problemOf(null, (f) => { NEW(f); f.security_kind = "wpa"; f.wpa.passphrase = MASKED_SECRET; }), "secretIsMask");
     for (const typed of [`${MASKED_SECRET}more-text`, `more-text${MASKED_SECRET}`, `more${MASKED_SECRET}text`]) {
-      assert.equal(problemOf(wpa, (f) => { f.wpa.passphrase = typed; }), "passphraseContainsMask", typed);
+      assert.equal(problemOf(wpa, (f) => { f.wpa.passphrase = typed; }), "secretContainsMask", typed);
     }
     // With nothing stored, a passphrase may hold the mask's characters.
     assert.equal(problemOf(null, (f) => { NEW(f); f.security_kind = "wpa"; f.wpa.passphrase = `pass${MASKED_SECRET}word`; }), null);
@@ -817,8 +817,8 @@ describe("the RADIUS servers", () => {
     assert.deepEqual(row((r) => { r.key = MASKED_SECRET; }), {
       source: "wireless",
       area: "security",
-      key: "radiusKeyIsMask",
-      values: { server: "192.0.2.3", mask: MASKED_SECRET },
+      key: "secretIsMask",
+      values: { server: "192.0.2.3" },
     });
     // A new server has no stored key to keep, so a key that only contains the mask is a key.
     assert.equal(key(row((r) => { r.key = `a${MASKED_SECRET}b`; })), null);
@@ -833,9 +833,9 @@ describe("the RADIUS servers", () => {
     assert.equal(key(row((r) => { r.port = "0"; })), "radiusPortRange");
     assert.equal(key(row((r) => { r.port = "65536"; })), "radiusPortRange");
     assert.equal(key(row((r) => { r.port = "18e2"; })), "radiusPortRange");
-    // Around a stored key the mask is refused, never stripped.
-    assert.equal(problemOf(wpa, (f) => { f.wpa.radius_servers[0].key = `a${MASKED_SECRET}b`; }), "radiusKeyMask");
-    assert.equal(problemOf(wpa, (f) => { f.wpa.radius_servers[0].key = MASKED_SECRET; }), "radiusKeyMask");
+    // The key field loads blank, so a stored server takes the same keys as a new one.
+    assert.equal(problemOf(wpa, (f) => { f.wpa.radius_servers[0].key = `a${MASKED_SECRET}b`; }), null);
+    assert.equal(problemOf(wpa, (f) => { f.wpa.radius_servers[0].key = MASKED_SECRET; }), "secretIsMask");
     assert.equal(problemOf(wpa, (f) => { f.wpa.radius_source_address = "2001:db8::1"; }), "radiusSourceAddressInvalid");
     // A stored server renamed is a new server: it needs its key typed.
     assert.equal(problemOf(wpa, (f) => { f.wpa.radius_servers[0].server = "192.0.2.7"; }), "radiusKeyRequired");
@@ -1388,15 +1388,13 @@ describe("the wireless screen's sources", () => {
     const start = securityTab.indexOf('id="wireless-wpa-passphrase"');
     assert.notEqual(start, -1);
     const input = securityTab.slice(start, securityTab.indexOf("/>", securityTab.indexOf("onChange", start)));
-    assert.ok(input.includes('type="password"'));
-    assert.ok(input.includes('autoComplete="new-password"'));
-    assert.ok(input.includes("if (e.target.value === MASKED_SECRET) e.target.select();"));
+    assert.match(securityTab.slice(0, start), /<SecretInput\s+$/);
     assert.ok(input.includes("value={wpa.passphrase}"));
     // A RADIUS key loads blank, with dots where the device holds one.
     const keyStart = securityTab.indexOf("id={`wireless-radius-${index}-key`}");
     assert.notEqual(keyStart, -1);
     const keyInput = securityTab.slice(keyStart, securityTab.indexOf("/>", keyStart));
-    assert.ok(keyInput.includes('type="password"') && keyInput.includes('autoComplete="new-password"'));
+    assert.match(securityTab.slice(0, keyStart), /<SecretInput\s+$/);
     assert.ok(keyInput.includes("placeholder={storedServers.includes(server) ? STORED_SECRET_DOTS : undefined}"));
     // The mask takes three of the allowed characters, so the save check reports the length, not the input.
     for (const source of screen) assert.ok(!/maxLength|showPassphrase|showKey|EyeOff|type=\{/.test(source));
@@ -1563,8 +1561,8 @@ describe("the wireless screen's sources", () => {
       ["wireless", "validation.bssidInvalid", ""],
       ["wireless", "validation.countryCodeRequired", ""],
       ["wireless", "validation.stationRadioTaken", "{device,{name"],
-      ["wireless", "validation.passphraseMask", "{mask"],
-      ["wireless", "validation.passphraseContainsMask", "{mask"],
+      ["common", "secretIsMask", "{field"],
+      ["common", "secretContainsMask", "{field"],
       ["wireless", "validation.passphraseLength", "{max,{min"],
       ["wireless", "validation.usernameNeedsPassphrase", ""],
       ["wireless", "validation.wpaNeedsKey", ""],
@@ -1573,8 +1571,6 @@ describe("the wireless screen's sources", () => {
       ["wireless", "validation.radiusServerInvalid", "{value"],
       ["wireless", "validation.radiusServerDuplicate", "{server"],
       ["wireless", "validation.radiusKeyRequired", "{server"],
-      ["wireless", "validation.radiusKeyIsMask", "{mask,{server"],
-      ["wireless", "validation.radiusKeyMask", "{mask,{server"],
       ["wireless", "validation.radiusKeyNotAscii", "{server"],
       ["wireless", "validation.radiusKeyTooLong", "{max,{server"],
       ["wireless", "validation.radiusPortRange", "{max,{min,{server"],

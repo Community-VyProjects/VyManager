@@ -7,7 +7,6 @@ import {
   HOLDOFF_RANGE,
   HOST_UNIQ_MAX_BYTES,
   IDLE_TIMEOUT_RANGE,
-  MASKED_SECRET,
   MRU_RANGE,
   MTU_RANGE,
   PD_LENGTH_RANGE,
@@ -39,6 +38,7 @@ import {
 } from "./pppoe";
 import { apiClient } from "./client";
 import { caughtMessage } from "../api-error";
+import { MASKED_SECRET } from "../save-ops";
 
 const ONLY_1_5 = [
   "address_dhcpv6",
@@ -433,11 +433,11 @@ describe("authentication", () => {
   it("refuses text typed around the mask on a stored password, naming the mask", () => {
     for (const typed of ["***new", "new***", "a***b", "******"]) {
       const issue = pppoeProblem(stored(), edit(stored(), (f) => { f.password = typed; }), CAPS14);
-      assert.deepEqual(issue, { key: "passwordContainsMask", values: { mask: MASKED_SECRET } }, typed);
+      assert.deepEqual(issue, { key: "secretContainsMask" }, typed);
     }
     // Checked before the length check.
     const long = `${MASKED_SECRET}${"a".repeat(600)}`;
-    assert.equal(key(stored(), edit(stored(), (f) => { f.password = long; }), CAPS14), "passwordContainsMask");
+    assert.equal(key(stored(), edit(stored(), (f) => { f.password = long; }), CAPS14), "secretContainsMask");
   });
 
   it("lets an interface with no stored password take any valid one but the mask itself", () => {
@@ -446,8 +446,8 @@ describe("authentication", () => {
       pppoeUpdateOps(bare(), edit(bare(), (f) => { f.username = "u"; f.password = "a***b"; }), CAPS14),
       [{ op: "set_authentication_username", value: "u" }, { op: "set_authentication_password", value: "a***b" }],
     );
-    assert.equal(key(bare(), edit(bare(), (f) => { f.username = "u"; f.password = MASKED_SECRET; })), "passwordMask");
-    assert.equal(key(null, newForm((f) => { f.username = "u"; f.password = MASKED_SECRET; })), "passwordMask");
+    assert.equal(key(bare(), edit(bare(), (f) => { f.username = "u"; f.password = MASKED_SECRET; })), "secretIsMask");
+    assert.equal(key(null, newForm((f) => { f.username = "u"; f.password = MASKED_SECRET; })), "secretIsMask");
   });
 
   it("checks ASCII and the device's length limits", () => {
@@ -1071,9 +1071,8 @@ describe("source locks", () => {
     const start = modal.indexOf('id="pppoe-pass"');
     assert.notEqual(start, -1);
     const input = modal.slice(start, modal.indexOf("/>", start));
-    assert.equal(input.includes('type="password"'), true);
-    assert.equal(input.includes('autoComplete="new-password"'), true);
-    assert.equal(input.includes("e.target.value === MASKED_SECRET) e.target.select()"), true);
+    assert.match(modal.slice(0, start), /<SecretInput\s+$/);
+    assert.equal(input.includes("value={form.password}"), true);
     assert.equal(modal.includes("maxLength={DESCRIPTION_MAX}"), true);
     assert.equal(modal.split("maxLength").length, 2);
   });

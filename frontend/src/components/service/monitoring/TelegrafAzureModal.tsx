@@ -12,16 +12,17 @@ import {
 import { Button } from "@/components/ui/button";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Loader2 } from "lucide-react";
 import {
-  MASKED_SECRET,
   TelegrafAzure,
   ServiceMonitoringCapabilities,
   serviceMonitoringService,
 } from "@/lib/api/service-monitoring";
 import { caughtMessage } from "@/lib/api-error";
+import { secretMaskProblem } from "@/lib/save-ops";
 
 interface TelegrafAzureModalProps {
   open: boolean;
@@ -69,9 +70,9 @@ export function TelegrafAzureModal({ open, onOpenChange, original, caps, onSucce
       setError(t("common.fieldRequired", { field: t("telegraf.azure.clientSecret") }));
       return;
     }
-    // The mask is never sent, so a typed mask would set nothing.
-    if (clientSecret === MASKED_SECRET) {
-      setError(t("common.secretIsMask", { field: t("telegraf.azure.clientSecret") }));
+    const mask = secretMaskProblem(null, clientSecret);
+    if (mask) {
+      setError(tc(mask, { field: t("telegraf.azure.clientSecret") }));
       return;
     }
     if (groupMetrics === "single-table" && !table.trim()) {
@@ -154,10 +155,8 @@ export function TelegrafAzureModal({ open, onOpenChange, original, caps, onSucce
           </div>
           <div className="space-y-2">
             <Label htmlFor="azure-client-secret">{t("telegraf.azure.clientSecret")}</Label>
-            <Input
+            <SecretInput
               id="azure-client-secret"
-              type="password"
-              autoComplete="new-password"
               placeholder={secretStored ? t("common.secretKeep") : undefined}
               value={clientSecret}
               onChange={(e) => setClientSecret(e.target.value)}

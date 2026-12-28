@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   DESCRIPTION_MAX_BYTES,
-  MASKED_SECRET,
   SAFE_PORT_DEFAULTS,
   WEBPROXY_RANGES,
   authenticationOps,
@@ -44,6 +43,7 @@ import type {
   WebProxyAuthentication,
   WebProxyConfig,
 } from "./webproxy";
+import { MASKED_SECRET } from "../save-ops";
 
 function squidguard(overrides: Partial<SquidGuard> = {}): SquidGuard {
   return {

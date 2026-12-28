@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -444,10 +445,8 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
       </div>
       <div className="space-y-2">
         <Label htmlFor={`${id}-value`} className="text-sm">{t("password.value")}</Label>
-        <Input
+        <SecretInput
           id={`${id}-value`}
-          type="password"
-          autoComplete="new-password"
           value={draft.password}
           disabled={generalOff || !draft.mode}
           onChange={(e) => onChange({ ...draft, password: e.target.value })}

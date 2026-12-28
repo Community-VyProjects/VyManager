@@ -301,7 +301,6 @@
     "remoteAs": "Remote AS",
     "remoteAsPlaceholder": "{words} or an AS number",
     "remoteAsInvalid": "Remote AS must be {words} or a whole number from {min} to {max}.",
-    "passwordIsMask": "Enter the password itself, not the mask.",
     "peerGroup": "Peer Group",
     "updateSource": "Update Source",
     "shutdown": "Shutdown",

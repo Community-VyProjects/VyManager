@@ -20,10 +20,17 @@ import type {
 } from "./openfabric";
 import { first, rangeProblem } from "./pim-save-ops";
 import { wholeText } from "../validators/number-range";
-import { flag, leaf, requiredLeaf, text } from "../save-ops";
-
-/** What GET /config returns in place of a stored password. */
-export const MASKED_SECRET = "***";
+import {
+  flag,
+  leaf,
+  MASKED_SECRET,
+  requiredLeaf,
+  requiredSecretLeaf,
+  secretMaskProblem,
+  type SecretMaskProblem,
+  secretText,
+  text,
+} from "../save-ops";
 
 /** The password modes `domain-password` and an interface `password` take. */
 export const PASSWORD_TYPES = ["md5", "plaintext"] as const;
@@ -69,11 +76,6 @@ export interface OpenfabricDomainDraft {
 function passwordTypeText(value: string): string {
   const trimmed = text(value);
   return (PASSWORD_TYPES as readonly string[]).includes(trimmed) ? trimmed : "";
-}
-
-/** A secret is sent as typed: blank (after trim) is none, any other text stays untrimmed. */
-function secretText(passwordType: string, value: string): string {
-  return passwordType && text(value) ? value : "";
 }
 
 export function interfaceDraftFromConfig(iface: OpenfabricInterfaceConfig | null): OpenfabricInterfaceDraft {
@@ -123,7 +125,7 @@ function normalizeInterface(draft: OpenfabricInterfaceDraft): OpenfabricInterfac
     metric: wholeText(draft.metric),
     passive: draft.passive,
     passwordType,
-    password: secretText(passwordType, draft.password),
+    password: passwordType ? secretText(draft.password) : "",
   };
 }
 
@@ -141,7 +143,7 @@ function normalizeDomain(draft: OpenfabricDomainDraft): OpenfabricDomainDraft {
     maxLspLifetime: wholeText(draft.maxLspLifetime),
     spfInterval: wholeText(draft.spfInterval),
     passwordType,
-    password: secretText(passwordType, draft.password),
+    password: passwordType ? secretText(draft.password) : "",
     firstInterface: normalizeInterface(draft.firstInterface),
   };
 }
@@ -169,15 +171,17 @@ export type OpenfabricProblemKey =
   | "psnpIntervalRange"
   | "metricRange"
   | "passwordRequired"
-  | "passwordMask"
   | "domainPasswordRemove";
 
 /** A keyed error under `validation`; a range key carries the served min and max. */
-export interface OpenfabricProblem {
-  key: OpenfabricProblemKey;
+export interface OpenfabricProblem<K extends string = OpenfabricProblemKey> {
+  key: K;
   min?: number;
   max?: number;
 }
+
+/** The domain and interface forms also have a password, whose mask texts are the `common` ones. */
+export type OpenfabricFormProblemKey = OpenfabricProblemKey | SecretMaskProblem;
 
 function problem(key: OpenfabricProblemKey): OpenfabricProblem {
   return { key };
@@ -210,12 +214,13 @@ function passwordProblem(
   afterType: string,
   password: string,
   removable: boolean,
-): OpenfabricProblem | null {
+): OpenfabricProblem<OpenfabricFormProblemKey> | null {
   const before = beforeType ?? "";
   if (!afterType) return before && !removable ? problem("domainPasswordRemove") : null;
   if (!password) return problem("passwordRequired");
-  if (password === MASKED_SECRET && afterType !== before) return problem("passwordMask");
-  return null;
+  // The mask stands for the password of the stored type only.
+  const mask = secretMaskProblem(afterType === before ? MASKED_SECRET : null, password);
+  return mask && { key: mask };
 }
 
 type RangeField<D> = [keyof D & string, OpenfabricRangeKey, OpenfabricProblemKey];
@@ -252,7 +257,7 @@ export function openfabricInterfaceProblem(
   original: OpenfabricInterfaceConfig | null,
   draft: OpenfabricInterfaceDraft,
   caps: Caps,
-): OpenfabricProblem | null {
+): OpenfabricProblem<OpenfabricFormProblemKey> | null {
   const d = normalizeInterface(draft);
   if (!original && !d.name) return problem("interfaceRequired");
   if (!d.ipv4 && !d.ipv6) return problem("addressFamilyRequired");
@@ -272,7 +277,7 @@ export function openfabricDomainProblem(
   original: OpenfabricDomainConfig | null,
   draft: OpenfabricDomainDraft,
   caps: Caps,
-): OpenfabricProblem | null {
+): OpenfabricProblem<OpenfabricFormProblemKey> | null {
   const d = normalizeDomain(draft);
   if (!original) {
     if (!d.name) return problem("nameRequired");
@@ -333,9 +338,8 @@ function passwordOps(
     if (before) ops.push({ op: deleteOp, value: target });
     return;
   }
-  if (afterType === before && password === MASKED_SECRET) return;
   if (before && before !== afterType) ops.push({ op: deleteOp, value: target });
-  ops.push({ op: `${setPrefix}${afterType}`, value: `${target},${password}` });
+  requiredSecretLeaf(ops, `${setPrefix}${afterType}`, password, target);
 }
 
 /** The ops that turn `original` (null for an Add) into `draft` under `domain`. */

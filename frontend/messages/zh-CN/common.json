@@ -113,6 +113,8 @@
   "instanceCount": "{count, plural, one {# 个实例} other {# 个实例}}",
   "role": "角色",
   "optionalField": "{label}<muted>（可选）</muted>",
+  "secretIsMask": "{field}：*** 代表已保存的密钥，不能作为新值保存。请输入实际的值。",
+  "secretContainsMask": "{field}：文本仍包含代表已保存密钥的 ***。请清空该字段并输入完整的新值。如需使用包含 *** 的值，请先移除已保存的密钥并保存。",
   "ruleDrag": {
     "instructions": "要移动一行，请按空格键或回车键，使用方向键移动，再按空格键或回车键放下，或按 Esc 取消。",
     "start": "已拿起{item}。",

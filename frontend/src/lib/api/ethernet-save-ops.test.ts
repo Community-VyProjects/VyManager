@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  MASKED_SECRET,
   NO_DRAFTS,
   coalesceRangeKey,
   ethernetDeleteOps,
@@ -36,6 +35,7 @@ import type {
   VIFSConfig,
   VlanParent,
 } from "./types/ethernet";
+import { MASKED_SECRET } from "../save-ops";
 
 // ============================================================================
 // Fixtures
@@ -694,10 +694,10 @@ describe("ethernetProblem", () => {
 
   it("needs a certificate for any EAPoL leaf and refuses a typed mask", () => {
     assert.equal(key(check((f) => { f.eapol.ca_certificate = ["ca1"]; })), "eapolCertificateRequired");
-    assert.equal(key(check((f) => { f.eapol.certificate = "c1"; f.eapol.passphrase = MASKED_SECRET; })), "passphraseMask");
+    assert.equal(key(check((f) => { f.eapol.certificate = "c1"; f.eapol.passphrase = MASKED_SECRET; })), "secretIsMask");
     const stored = eth({ eapol: { configured: true, ca_certificate: [], certificate: "c1", passphrase: MASKED_SECRET } });
     assert.equal(check(() => {}, stored), null);
-    assert.equal(key(check((f) => { f.eapol.passphrase = `${MASKED_SECRET}x`; }, stored)), "passphraseMask");
+    assert.equal(key(check((f) => { f.eapol.passphrase = `${MASKED_SECRET}x`; }, stored)), "secretContainsMask");
     assert.equal(check((f) => { f.eapol.certificate = ""; }, stored), null);
     assert.deepEqual(ethernetSaveOps(stored, edit(stored, (f) => { f.eapol.certificate = ""; })), [op("delete_eapol")]);
   });

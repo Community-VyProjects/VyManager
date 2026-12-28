@@ -1,9 +1,6 @@
 import type { BatchOperation, ConfigSyncCapabilities, ConfigSyncConfig } from "./config-sync";
 import { inRange, type NumberRange } from "../validators/number-range";
-import { leaf, text } from "../save-ops";
-
-/** What the config response returns for a stored secondary key. */
-export const MASKED_SECRET = "***";
+import { leaf, requiredSecretLeaf, secretMaskProblem, type SecretMaskProblem, text } from "../save-ops";
 
 export interface ConfigSyncRanges {
   port: NumberRange;
@@ -104,7 +101,7 @@ export type ConfigSyncProblem =
   | { key: "modeRequired" }
   | { key: "addressRequired" }
   | { key: "keyRequired" }
-  | { key: "keyIsMask" }
+  | { key: SecretMaskProblem }
   | { key: "portRange"; values: NumberRange }
   | { key: "timeoutRange"; values: NumberRange }
   | { key: "sectionRequired" };
@@ -122,7 +119,8 @@ export function configSyncProblem(
   const updated = normalizeDraft(draft);
   if (!updated.mode) return { key: "modeRequired" };
   if (!updated.address) return { key: "addressRequired" };
-  if (updated.key === MASKED_SECRET) return { key: "keyIsMask" };
+  const mask = secretMaskProblem(null, updated.key);
+  if (mask) return { key: mask };
   if (!updated.key && original.secondary.key === null) return { key: "keyRequired" };
   if (!inRange(updated.port, ranges.port)) {
     return { key: "portRange", values: { ...ranges.port } };
@@ -154,9 +152,7 @@ export function configSyncOps(original: ConfigSyncConfig, draft: ConfigSyncDraft
 
   leaf(ops, "set_mode", "delete_mode", original.mode, updated.mode);
   leaf(ops, "set_secondary_address", "delete_secondary_address", original.secondary.address, updated.address);
-  if (updated.key && updated.key !== MASKED_SECRET) {
-    ops.push({ op: "set_secondary_key", value: updated.key });
-  }
+  requiredSecretLeaf(ops, "set_secondary_key", updated.key);
   leaf(
     ops,
     "set_secondary_port",

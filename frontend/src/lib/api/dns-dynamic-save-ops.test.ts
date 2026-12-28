@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  MASKED_SECRET,
   USERNAME_MAX_LENGTH,
   dnsDynamicDeleteEntryOps,
   dnsDynamicDeleteOps,
@@ -27,6 +26,7 @@ import {
 } from "./dns-dynamic";
 import { apiClient } from "./client";
 import { withPendingValue } from "../multi-value-pending";
+import { MASKED_SECRET } from "../save-ops";
 
 const CAPS: Pick<DNSDynamicCapabilities, "ranges" | "values"> = {
   ranges: {
@@ -363,7 +363,7 @@ describe("entry save", () => {
   });
 
   it("never emits the mask", () => {
-    const ops = blockedSave(null, { ...FULL, password: MASKED_SECRET }, "passwordMasked");
+    const ops = blockedSave(null, { ...FULL, password: MASKED_SECRET }, "secretIsMask");
     assert.ok(ops.every((op) => !(op.value ?? "").includes(MASKED_SECRET)));
   });
 });
@@ -545,9 +545,10 @@ describe("entry save check", () => {
   });
 
   it("rejects a typed mask when nothing is stored", () => {
-    assert.deepEqual(problem(null, { ...FULL, password: MASKED_SECRET }), { key: "passwordMasked", values: {} });
+    assert.deepEqual(problem(null, { ...FULL, password: MASKED_SECRET }), { key: "secretIsMask", values: {} });
+    assert.deepEqual(problem(STORED, { password: `${MASKED_SECRET}x` }), { key: "secretContainsMask", values: {} });
     assert.deepEqual(problem(NSU, { protocol: "dyndns2", password: MASKED_SECRET }), {
-      key: "passwordMasked",
+      key: "secretIsMask",
       values: {},
     });
   });

@@ -19,7 +19,20 @@ import { isMacAddress } from "../validators/mac-address";
 import { PORT_RANGE } from "../validators/port-multi";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { CONNECTION_LIMIT_PATTERN } from "./pppoe-server-save-ops";
-import { firstDuplicate, flag, leaf, multi, requiredLeaf, text, textList } from "../save-ops";
+import {
+  firstDuplicate,
+  flag,
+  leaf,
+  multi,
+  requiredLeaf,
+  requiredSecretLeaf,
+  secretLeaf,
+  secretMaskProblem,
+  type SecretMaskProblem,
+  secretText,
+  text,
+  textList,
+} from "../save-ops";
 
 /** Request item for global ops; the builder ignores it. */
 export const GLOBAL_ITEM = "ipoe";
@@ -51,15 +64,6 @@ export const IPOE_RANGES = {
   /** client-ipv6-pool <p> delegate <x> delegation-prefix. */
   ipv6DelegationPrefix: { min: 32, max: 64 },
 } as const satisfies Record<string, NumberRange>;
-
-/**
- * Secret as both the save checks and the emit read it: never trimmed, and a
- * blank one counts as not typed (the router rejects a blank value).
- */
-function secret(value: string | null | undefined): string {
-  const v = value ?? "";
-  return v.trim() ? v : "";
-}
 
 /**
  * A plain section whose bare node turns a module on (shaper, limits, snmp, extended-scripts).
@@ -352,6 +356,7 @@ export interface IPoERadiusServerDraft {
 }
 
 export type IPoERadiusServerProblem =
+  | SecretMaskProblem
   | "addressRequired"
   | "addressExists"
   | "keyRequired"
@@ -368,7 +373,9 @@ export function radiusServerProblem(
   const address = text(draft.address);
   if (!address) return saveIssue("addressRequired");
   if (!current && configured.includes(address)) return saveIssue("addressExists");
-  if (!current?.key && !secret(draft.key)) return saveIssue("keyRequired");
+  const mask = secretMaskProblem(null, draft.key);
+  if (mask) return saveIssue(mask);
+  if (!current?.key && !secretText(draft.key)) return saveIssue("keyRequired");
   return rangeIssue("portRange", draft.port, IPOE_RANGES.port)
     ?? rangeIssue("acctPortRange", draft.acct_port, IPOE_RANGES.port)
     ?? rangeIssue("priorityRange", draft.priority, IPOE_RANGES.radiusPriority)
@@ -379,8 +386,7 @@ export function radiusServerProblem(
 export function radiusServerOps(current: IPoERadiusServer | null, draft: IPoERadiusServerDraft): BatchOperation[] {
   const ops: BatchOperation[] = [];
   if (!current) ops.push({ op: "set_radius_server" });
-  const key = secret(draft.key);
-  if (key) ops.push({ op: "set_radius_server_key", value: key });
+  requiredSecretLeaf(ops, "set_radius_server_key", secretText(draft.key));
   leaf(ops, "set_radius_server_port", "delete_radius_server_port", current?.port, draft.port);
   leaf(ops, "set_radius_server_acct_port", "delete_radius_server_acct_port", current?.acct_port, draft.acct_port);
   leaf(ops, "set_radius_server_priority", "delete_radius_server_priority", current?.priority, draft.priority);
@@ -417,6 +423,7 @@ export interface IPoERadiusSettingsDraft {
 }
 
 export type IPoERadiusSettingsProblem =
+  | SecretMaskProblem
   | "timeoutRange"
   | "maxTryRange"
   | "interimIntervalRange"
@@ -438,9 +445,11 @@ export function radiusSettingsProblem(
     ?? rangeIssue("acctTimeoutRange", draft.acct_timeout, IPOE_RANGES.radiusAcctTimeout)
     ?? rangeIssue("daePortRange", draft.dae_port, IPOE_RANGES.port);
   if (ranged) return ranged;
-  if (text(draft.dae_server) && !current.dynamic_author?.key && !secret(draft.dae_key)) return saveIssue("daeKeyRequired");
+  const mask = secretMaskProblem(null, draft.dae_key);
+  if (mask) return saveIssue(mask);
+  if (text(draft.dae_server) && !current.dynamic_author?.key && !secretText(draft.dae_key)) return saveIssue("daeKeyRequired");
   // The key only serves the DAE server; a save without a server drops it.
-  if (!text(draft.dae_server) && secret(draft.dae_key)) return saveIssue("daeServerRequired");
+  if (!text(draft.dae_server) && secretText(draft.dae_key)) return saveIssue("daeServerRequired");
   const multiplier = IPOE_RANGES.radiusRateLimitMultiplier;
   if (!decimalInRange(draft.rate_limit_multiplier, multiplier)) {
     return saveIssue("multiplierRange", { min: multiplier.min, max: multiplier.max });
@@ -463,7 +472,7 @@ export function radiusSettingsOps(current: IPoERadiusSettings, draft: IPoERadius
   leaf(ops, "set_radius_acct_timeout", "delete_radius_acct_timeout", current.acct_timeout, draft.acct_timeout);
 
   const dae = current.dynamic_author;
-  const daeKey = secret(draft.dae_key);
+  const daeKey = secretText(draft.dae_key);
   // The key only serves the DAE server: with no server in the draft (cleared
   // now, or a stored key that never had one) the key is dropped too.
   const serverAfter = !!text(draft.dae_server);
@@ -476,8 +485,8 @@ export function radiusSettingsOps(current: IPoERadiusSettings, draft: IPoERadius
   } else {
     leaf(ops, "set_radius_dynamic_author_server", "delete_radius_dynamic_author_server", dae?.server, draft.dae_server);
     leaf(ops, "set_radius_dynamic_author_port", "delete_radius_dynamic_author_port", dae?.port, draft.dae_port);
-    if (daeKey) ops.push({ op: "set_radius_dynamic_author_key", value: daeKey });
-    else if (!keyAfter && dae?.key) ops.push({ op: "delete_radius_dynamic_author_key" });
+    // A blank key beside a server keeps the stored one.
+    secretLeaf(ops, "set_radius_dynamic_author_key", "delete_radius_dynamic_author_key", keyAfter ? null : dae?.key, daeKey);
   }
 
   const rl = current.rate_limit;

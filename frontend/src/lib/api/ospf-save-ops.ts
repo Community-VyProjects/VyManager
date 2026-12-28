@@ -21,10 +21,22 @@ import type {
   OspfTimersThrottleSpf,
   OspfVirtualLink,
 } from "./ospf";
-import { byKey, firstDuplicate, flag, leaf, multi, requiredLeaf, text, textOrNull, type Scalar, wholeLeaf } from "../save-ops";
-
-/** Secrets load from GET /config as this mask. ospfAuthOps never sends it back. */
-export const MASKED_SECRET = "***";
+import {
+  byKey,
+  firstDuplicate,
+  flag,
+  isSecretMask,
+  leaf,
+  multi,
+  requiredLeaf,
+  requiredSecretLeaf,
+  type Scalar,
+  secretMaskProblem,
+  type SecretMaskProblem,
+  text,
+  textOrNull,
+  wholeLeaf,
+} from "../save-ops";
 
 type Op = OspfBatchOperation;
 
@@ -114,7 +126,8 @@ export type OspfAuthProblem =
   | "md5KeyValueRequired"
   | "md5KeyInvalid"
   | "plaintextPasswordRequired"
-  | "plaintextPasswordInvalid";
+  | "plaintextPasswordInvalid"
+  | SecretMaskProblem;
 
 /** Error key under ``auth`` for a draft the lab would reject, or null. */
 export function ospfAuthProblem(
@@ -133,9 +146,9 @@ export function ospfAuthProblem(
       if (seen.has(row.id)) return "md5KeyIdDuplicate";
       seen.add(row.id);
       if (!row.value) return "md5KeyValueRequired";
-      if (row.value === MASKED_SECRET) {
-        if (storedKeys.get(row.id) !== MASKED_SECRET) return "md5KeyValueRequired";
-      } else if (/\s/.test(row.value) || row.value.length > 16) {
+      const mask = secretMaskProblem(storedKeys.get(row.id), row.value);
+      if (mask) return mask;
+      if (!isSecretMask(row.value) && (/\s/.test(row.value) || row.value.length > 16)) {
         return "md5KeyInvalid";
       }
     }
@@ -143,9 +156,10 @@ export function ospfAuthProblem(
   if (draft.mode === "plaintext-password") {
     const password = text(draft.password);
     if (!password) return "plaintextPasswordRequired";
-    if (password === MASKED_SECRET) {
-      if (before !== "plaintext-password") return "plaintextPasswordRequired";
-    } else if (/\s/.test(password) || password.length > 8) {
+    const stored = before === "plaintext-password" ? original?.plaintext_password : null;
+    const mask = secretMaskProblem(stored, password);
+    if (mask) return mask;
+    if (!isSecretMask(password) && (/\s/.test(password) || password.length > 8)) {
       return "plaintextPasswordInvalid";
     }
   }
@@ -202,16 +216,12 @@ export function ospfAuthOps(
     for (const [id, raw] of afterKeys) {
       const value = text(raw);
       // A masked key is kept as stored; a mask on a new key is blocked by ospfAuthProblem.
-      if (value === MASKED_SECRET || value === "") continue;
+      if (isSecretMask(value) || value === "") continue;
       setKey(id, value);
     }
   }
   if (after === "plaintext-password") {
-    const password = text(updated.plaintext_password);
-    const unchanged = before === after && password === text(original?.plaintext_password);
-    if (password !== MASKED_SECRET && password !== "" && !unchanged) {
-      ops.push({ op: `set_${p}_authentication_plaintext_password`, value: `${target},${password}` });
-    }
+    requiredSecretLeaf(ops, `set_${p}_authentication_plaintext_password`, text(updated.plaintext_password), target);
   }
   if (after === "null" && before !== "null") {
     ops.push({ op: `set_${p}_authentication_null`, value: target });

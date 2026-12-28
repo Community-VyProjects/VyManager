@@ -12,11 +12,13 @@ import {
 import { Button } from "@/components/ui/button";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Loader2 } from "lucide-react";
-import { MASKED_SECRET, TelegrafSplunk, serviceMonitoringService } from "@/lib/api/service-monitoring";
+import { TelegrafSplunk, serviceMonitoringService } from "@/lib/api/service-monitoring";
 import { caughtMessage } from "@/lib/api-error";
+import { secretMaskProblem } from "@/lib/save-ops";
 
 interface TelegrafSplunkModalProps {
   open: boolean;
@@ -49,9 +51,9 @@ export function TelegrafSplunkModal({ open, onOpenChange, original, onSuccess }:
       setError(t("common.fieldRequired", { field: t("telegraf.token") }));
       return;
     }
-    // The mask is never sent, so a typed mask would set nothing.
-    if (token === MASKED_SECRET) {
-      setError(t("common.secretIsMask", { field: t("telegraf.token") }));
+    const mask = secretMaskProblem(null, token);
+    if (mask) {
+      setError(tc(mask, { field: t("telegraf.token") }));
       return;
     }
     setSubmitting(true);
@@ -91,10 +93,8 @@ export function TelegrafSplunkModal({ open, onOpenChange, original, onSuccess }:
           </div>
           <div className="space-y-2">
             <Label htmlFor="splunk-token">{t("telegraf.token")}</Label>
-            <Input
+            <SecretInput
               id="splunk-token"
-              type="password"
-              autoComplete="new-password"
               placeholder={tokenStored ? t("common.secretKeep") : t("telegraf.splunk.tokenPlaceholder")}
               value={token}
               onChange={(e) => setToken(e.target.value)}

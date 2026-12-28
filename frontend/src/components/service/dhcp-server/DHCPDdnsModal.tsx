@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -453,9 +454,7 @@ export function DHCPDdnsModal({
                             ))}
                           </SelectContent>
                         </Select>
-                        <Input
-                          type="password"
-                          autoComplete="new-password"
+                        <SecretInput
                           className="font-mono"
                           placeholder={t("ddns.base64Secret")}
                           aria-label={t("ddns.tsigSecret")}

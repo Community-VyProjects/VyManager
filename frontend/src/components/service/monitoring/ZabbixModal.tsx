@@ -13,6 +13,7 @@ import { VrfSelect } from "@/components/ui/vrf-select";
 import { Button } from "@/components/ui/button";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
@@ -20,7 +21,6 @@ import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Loader2, Plus, Trash2 } from "lucide-react";
 import {
-  MASKED_SECRET,
   ZabbixConfig,
   ZabbixServerActive,
   ServiceMonitoringCapabilities,
@@ -31,6 +31,7 @@ import { firstRangeProblem, type NumberRange } from "@/lib/validators/number-ran
 import { withPendingValue } from "@/lib/multi-value-pending";
 import { ZABBIX_LOG_SIZE_RANGE } from "@/lib/api/service-monitoring-ranges";
 import { PORT_RANGE } from "@/lib/validators/port-multi";
+import { secretMaskProblem } from "@/lib/save-ops";
 
 interface ZabbixModalProps {
   open: boolean;
@@ -164,9 +165,9 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
       setError(t("common.fieldRequired", { field: t("zabbix.pskSecret") }));
       return;
     }
-    // The mask is never sent, so typing it with no stored secret would set nothing.
-    if (pskSecret === MASKED_SECRET && !original?.authentication?.psk_secret) {
-      setError(t("common.secretIsMask", { field: t("zabbix.pskSecret") }));
+    const mask = secretMaskProblem(original?.authentication?.psk_secret, pskSecret);
+    if (mask) {
+      setError(tc(mask, { field: t("zabbix.pskSecret") }));
       return;
     }
     setSubmitting(true);
@@ -367,10 +368,8 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="z-psk-secret">{t("zabbix.pskSecret")}</Label>
-                    <Input
+                    <SecretInput
                       id="z-psk-secret"
-                      type="password"
-                      autoComplete="new-password"
                       value={pskSecret}
                       onChange={(e) => setPskSecret(e.target.value)}
                     />
