@@ -18,7 +18,7 @@ describe("system settings confirms", () => {
   });
 
   for (const file of screens) {
-    it(`${file} confirms through the shared dialog and reads errors with caughtMessage`, () => {
+    it(`${file} confirms through the shared dialog`, () => {
       const source = read(file);
       assert.doesNotMatch(source, /<AlertDialog\b|SettingsConfirmDialog/);
       if (source.includes("<PageConfirmDialog")) {
