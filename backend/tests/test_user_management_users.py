@@ -249,7 +249,7 @@ def _warnings(caplog):
 
 
 @requires_db
-def test_the_lower_casing_does_not_wait_for_a_row_another_save_holds(client, caplog):
+def test_the_lower_casing_gives_up_while_another_save_holds_a_user(client, caplog):
     _twins()
     held, done = threading.Event(), threading.Event()
 
@@ -268,7 +268,7 @@ def test_the_lower_casing_does_not_wait_for_a_row_another_save_holds(client, cap
     finally:
         done.set()
         holder.join()
-    # The delete stands and the other save was not held up; the next write lower-cases.
+    # The delete stands; the next write lower-cases.
     assert _warnings(caplog) == ["Stored emails were left in their letter case: LockNotAvailableError"]
     assert _emails("uc_instance") == ["Kim@example.com"]
     assert client.delete("/user-management/users/uc_none").status_code == 200
@@ -305,8 +305,9 @@ def test_a_restore_stands_when_another_save_stops_the_lower_casing(client, monke
 
 @requires_db
 def test_a_save_that_waits_for_the_deleted_user_is_not_ended_by_the_lower_casing(client):
-    """The other save holds the row the lower-casing wants and has waited for the deleted user's
-    row for a second when the delete is through: the moment Postgres looks for a deadlock."""
+    """The other save holds the row the lower-casing wants and waits for the deleted user's row
+    from 0.3 s on; the delete is through at 1 s. Inside the delete's transaction the lower-casing
+    would wait for that save from then on, and Postgres, looking for a deadlock at 1.3 s, would end it."""
     _twins()
     _sql('INSERT INTO sessions (id,token,"userId","expiresAt","createdAt","updatedAt")'
          " VALUES ('uc_slow','uc_slow','uc_overlap',NOW()+interval '1 h',NOW(),NOW())")
@@ -344,6 +345,78 @@ def test_a_save_that_waits_for_the_deleted_user_is_not_ended_by_the_lower_casing
         for thread in threads:
             thread.join()
     assert (deleted.status_code, failed) == (200, [])
+
+
+def _beside(save, request):
+    """Run `save(conn, started)` on a connection of its own beside `request()`; what ended it, if anything."""
+    ready, started, ended = threading.Event(), threading.Event(), []
+
+    async def other(conn):
+        try:
+            await save(conn, ready, started)
+        except asyncpg.PostgresError as stopped:
+            ended.append(type(stopped).__name__)
+        finally:
+            ready.set()
+
+    thread = threading.Thread(target=_run, args=(other,))
+    thread.start()
+    try:
+        assert ready.wait(10)
+        started.set()
+        answer = request()
+    finally:
+        started.set()
+        thread.join()
+    return answer, ended
+
+
+@requires_db
+def test_a_user_added_while_the_lower_casing_waits_keeps_both_emails_as_stored(client):
+    """A restore has rewritten one user of a pair when the other is deleted, and adds that one
+    again while the lower-casing waits: the statement must see the user added, not the table as
+    it was when it began to wait."""
+    _twins()
+
+    async def restore(conn, ready, started):
+        async with conn.transaction():
+            await conn.execute("UPDATE users SET name = 'Kim' WHERE id = 'uc_instance'")
+            ready.set()
+            await asyncio.to_thread(started.wait, 10)
+            await asyncio.sleep(0.25)
+            await conn.execute(
+                'INSERT INTO users (id,email,name,role,"emailVerified","createdAt","updatedAt")'
+                " VALUES ('uc_again','kIM@example.com','uc_again','VIEWER',true,NOW(),NOW())")
+
+    deleted, ended = _beside(restore, lambda: client.delete("/user-management/users/uc_overlap"))
+    assert (deleted.status_code, ended) == (200, [])
+    assert _emails("uc_instance", "uc_again") == ["Kim@example.com", "kIM@example.com"]
+
+
+@requires_db
+def test_the_lower_casing_waits_once_for_all_other_saves_not_once_for_each(client, caplog):
+    """Two saves hold one user each, for 0.3 s and for 0.7 s. One wait for both ends at the
+    limit; a wait for each row in turn would last longer than the limit while holding the first."""
+    _sql("UPDATE users SET email = 'Jane.Doe@Example.com' WHERE id = 'uc_none'")
+    _sql("UPDATE users SET email = 'Sam@Example.com' WHERE id = 'uc_site'")
+
+    def hold(user, seconds):
+        async def save(conn, ready, started):
+            async with conn.transaction():
+                await conn.execute("UPDATE users SET name = name WHERE id = $1", user)
+                ready.set()
+                await asyncio.to_thread(started.wait, 10)
+                await asyncio.sleep(seconds)
+        return save
+
+    def delete_beside_the_longer_save():
+        return _beside(hold("uc_site", 0.7), lambda: client.delete("/user-management/users/uc_overlap"))
+
+    with caplog.at_level("WARNING", logger="user_emails"):
+        (deleted, longer), shorter = _beside(hold("uc_none", 0.3), delete_beside_the_longer_save)
+    assert (deleted.status_code, longer, shorter) == (200, [], [])
+    assert _warnings(caplog) == ["Stored emails were left in their letter case: LockNotAvailableError"]
+    assert _emails("uc_none", "uc_site") == ["Jane.Doe@Example.com", "Sam@Example.com"]
 
 
 @requires_db
