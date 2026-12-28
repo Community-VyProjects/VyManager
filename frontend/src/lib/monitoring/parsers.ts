@@ -35,32 +35,39 @@ export interface TrafficEntry {
 // tcpdump writes a port after its address as ".port", and `monitor traffic`
 // resolves names unless the capture is numeric: the address can be a hostname
 // and the port a service name ("fileserver.lan.microsoft-ds"). A hostname that
-// ends in a service name cannot be told from a plain hostname, so the rest of
-// the line and the other address decide wherever they can.
+// ends in a service name cannot be told from a plain hostname, so the payload
+// and the other address decide wherever they can.
 
-// /etc/services names (the same file on VyOS 1.4 and 1.5) of the UDP services
-// whose payload tcpdump decodes. A decoded line does not say it is UDP, so
-// between two hostnames only these names are taken as a port.
+// The UDP services of /etc/services (the same file on VyOS 1.4 and 1.5) whose
+// payload tcpdump 4.99.3 decodes instead of printing "UDP, length N": found by
+// sending one packet per service through it, plus nfs and sunrpc, which it
+// decodes by content. A decoded line has such a service on one side at least.
 const DECODED_SERVICES = new Set([
-  "domain", "bootps", "bootpc", "tftp", "kerberos", "sunrpc", "ntp",
-  "netbios-ns", "netbios-dgm", "snmp", "snmp-trap", "isakmp", "ldp", "syslog",
-  "route", "dhcpv6-client", "dhcpv6-server", "l2f", "radius", "radius-acct",
-  "nfs", "ipsec-nat-t", "sip", "mdns",
+  "afs3-bos", "afs3-callback", "afs3-fileserver", "afs3-kaserver",
+  "afs3-prserver", "afs3-rmtsys", "afs3-update", "afs3-vlserver", "afs3-volser",
+  "babel", "bootpc", "bootps", "datametrics", "dhcpv6-client", "dhcpv6-server",
+  "domain", "ipsec-nat-t", "isakmp", "kerberos", "kerberos4", "l2f", "ldp",
+  "mdns", "nfs", "ntp", "ptp-event", "ptp-general", "radius", "radius-acct",
+  "route", "sa-msg-port", "sip", "snmp", "snmp-trap", "sunrpc", "syslog",
+  "tftp", "zephyr-clt", "zephyr-hm",
 ]);
 
 // IPv4 complete address: exactly 4 numeric octets
 const IPV4_RE = /^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/;
 
-// Payloads tcpdump prints only after it has printed both ports.
-const PORTS_PRINTED_RE = /^(?:Flags \[|UDP,|tcp \d|\[\|tcp\]|sctp )/;
-// Payloads of packets that have no ports: other IP protocols, tunnels, and
-// later fragments ("tcp", or "ip-proto-6" in a numeric capture).
+// Payloads tcpdump prints only after it has printed both ports. (SCTP ports
+// are always numbers, which the addresses show by themselves.)
+const PORTS_PRINTED_RE = /^(?:Flags \[|UDP,|truncated-udplength|tcp \d|\[\|tcp\]|DCCP )/;
+// Payloads of the port-less packets a VyOS router sends or forwards: ICMP,
+// routing protocols, tunnels, IPsec, and later fragments ("esp", or
+// "ip-proto-50" in a numeric capture). Only consulted between two hostnames,
+// where a last label can look like a port ("core.domain", "node.5").
 const NO_PORTS_RE =
-  /^(?:ICMP6?\b|(?:tcp|udp|icmp)$|ip-proto-\d|igmp\b|OSPFv\d|VRRPv\d|PIMv\d|GREv\d|ESP\(|AH\(|IP6? )/;
-
-type PortSign = "port" | "none" | "unknown";
+  /^(?:ICMP6?\b|IP6? |GREv\d|ESP\(|IPComp\(|OSPFv\d|VRRPv\d|PIMv\d|EIGRP |RSVP|igmp\b|l2tp \d|mobility:|no next header|ip-proto-\d|(?:tcp|udp|icmp|ipv6-icmp|sctp|dccp|esp|ah|gre|ipcomp|ipencap|ipv6|ospf|vrrp|pim|l2tp|eigrp|rsvp)$)/;
 
 // What one address says by itself about a port after its last dot.
+type PortSign = "port" | "none" | "likely" | "unknown";
+
 function portSign(addr: string): PortSign {
   const lastDot = addr.lastIndexOf(".");
   if (lastDot < 1) return "none";
@@ -77,34 +84,30 @@ function portSign(addr: string): PortSign {
     return IPV4_RE.test(addr.slice(addr.lastIndexOf(":") + 1)) ? "none" : "port";
   }
 
-  if (/^\d{1,5}$/.test(port) || DECODED_SERVICES.has(port.toLowerCase())) return "port";
-  return "unknown";
+  // A hostname: its last label may be a port or part of the name.
+  return /^\d{1,5}$/.test(port) || DECODED_SERVICES.has(port) ? "likely" : "unknown";
 }
 
 // tcpdump prints both ports or neither.
 function linePorts(src: string, dst: string, payload: string): boolean {
-  if (NO_PORTS_RE.test(payload)) return false;
-  if (PORTS_PRINTED_RE.test(payload)) return true;
   const signs = [portSign(src), portSign(dst)];
-  return !signs.includes("none") && signs.includes("port");
+  if (signs.includes("none")) return false;
+  if (PORTS_PRINTED_RE.test(payload) || signs.includes("port")) return true;
+  return !NO_PORTS_RE.test(payload) && signs.includes("likely");
 }
 
-function splitIpPort(addr: string): { ip: string; port: string } {
-  const lastDot = addr.lastIndexOf(".");
-  if (lastDot < 1) return { ip: addr, port: "" };
-  return { ip: addr.slice(0, lastDot), port: addr.slice(lastDot + 1) };
+function lastLabel(text: string): string {
+  return text.slice(text.lastIndexOf(".") + 1);
 }
 
 function detectProto(netProto: string, payload: string, hasPorts: boolean): string {
-  if (netProto === "ARP") return "ARP";
   if (/^(?:Flags \[|tcp\b|\[\|tcp\]|ip-proto-6$)/.test(payload)) return "TCP";
-  if (/^(?:UDP,|udp$|ip-proto-17$)/.test(payload)) return "UDP";
-  if (/^(?:ICMP6\b|ip-proto-58$)/.test(payload)) return "ICMPv6";
+  if (/^(?:udp$|ip-proto-17$)/.test(payload)) return "UDP";
+  if (/^(?:ICMP6\b|ipv6-icmp$)/.test(payload)) return "ICMPv6";
   if (/^(?:ICMP\b|icmp$|ip-proto-1$)/.test(payload)) return "ICMP";
-  if (/^sctp /.test(payload)) return "SCTP";
-  if (/^DCCP/.test(payload)) return "DCCP";
-  // TCP always says "Flags [": any other payload with ports is a decoded UDP
-  // one (DNS, NTP, DHCP, SNMP, ...).
+  if (/^(?:sctp\b|ip-proto-132$)/.test(payload)) return "SCTP";
+  if (/^(?:DCCP |dccp$|ip-proto-33$)/.test(payload)) return "DCCP";
+  // Any other payload after ports is UDP: "UDP, length N", or one tcpdump decoded (DNS, NTP, ...).
   if (hasPorts) return "UDP";
   return netProto;
 }
@@ -114,20 +117,28 @@ function detectProto(netProto: string, payload: string, hasPorts: boolean): stri
 // "HH:MM:SS.µs ARP, Request who-has ..."
 // "HH:MM:SS.µs PPPoE  [ses 0x1] IP src > dst: ..."  (PPPoE, MPLS and VLAN
 // headers come before the packet; "ethertype ARP, ARP, ..." names ARP twice)
+// A packet that is not IP or ARP (LLDP, STP, PPPoE control) has no row.
 const TCPDUMP_RE =
   /^(\d{1,2}:\d{2}:\d{2}[.,]\d+)\s+(?:.*?\s)??(IP6?|ARP(?!, ARP)),?\s+(.*)/;
-const IP_TRAFFIC_RE = /^(\S+)\s+>\s+(\S+):\s*(.*)/;
-// After an IPv6 extension header the ports come after the addresses:
-// "IP6 a > b: HBH https > 5000: Flags [P.], ..."; a later fragment is only "frag (1232|1232)".
-const IP6_EXTENSION_RE = /^(?:(?:HBH|DSTOPT|frag \([^)]*\))\s*)+/;
-const LATE_PORTS_RE = /^(\S+) > (\S+): (.*)/;
+// "truncated-ip - 1460 bytes missing! " comes before the addresses of a cut-off packet.
+const IP_TRAFFIC_RE = /^(?:truncated-ip - \d+ bytes missing! )?(\S+)\s+>\s+(\S+):\s*(.*)/;
+// After an IPv6 extension header or an AH header the ports come after the
+// addresses: "IP6 a > b: HBH https > 5000: Flags [P.], ...",
+// "IP a > b: AH(spi=0x00000100,seq=0x1,icv=0x...): 40000 > https: Flags [S], ...".
+// SCTP repeats the addresses there ("HBH a.1000 > b.2000: sctp (1) ...").
+// A later fragment is only "frag (1232|1232)".
+const HEADERS_RE = /^(?:(?:HBH|DSTOPT|RT6 \([^)]*\)|frag \([^)]*\)|AH\([^)]*\):)\s*)+/;
+const LATE_PORTS_RE = /^(\S+) > (\S+):\s*(.*)/;
+// The packet inside a tunnel is printed after the outer one: "GREv0, length 44: IP ...".
+const INNER_PACKET_RE = /(?:^|: )IP6? .*/;
 // "Request who-has 10.0.0.1 tell 10.0.0.2", "Request who-has 10.0.0.1 (Broadcast) tell 10.0.0.2",
 // "Reply 10.0.0.1 is-at 52:54:00:11:22:33 (oui Unknown)"
 const ARP_REQUEST_RE = /^Request who-has (\S+) (?:\(.*\) )?tell ([^\s,]+)/;
 const ARP_REPLY_RE = /^Reply (\S+) is-at /;
 const FLAGS_RE = /^Flags \[([^\]]*)\]/;
-// "length 10", "length: 24" (RIP, syslog, RADIUS); not "bad length" or "bad hdr length".
-const LENGTH_RE = /(?<!bad |hdr )length:? (\d+)/;
+// "length 10", "length: 24" (RIP, syslog, RADIUS); not the size of a bad
+// header ("bad length 392 > 3", "bad hdr length 8", "truncated-udplength 4").
+const LENGTH_RE = /(?<![\w-])(?<!bad |hdr |header )length:? (\d+)/;
 // DNS and mDNS end in the size alone: "... PTR? 4.64.64.100.in-addr.arpa. (42)"
 const TRAILING_LENGTH_RE = / \((\d+)\)$/;
 
@@ -154,19 +165,26 @@ export function parseTrafficLine(line: string, id: number): TrafficEntry | null 
     [, srcIp, dstIp, info] = tm;
     payload = info;
 
-    const extension = info.match(IP6_EXTENSION_RE);
-    if (extension) {
-      payload = info.slice(extension[0].length);
+    const headers = info.match(HEADERS_RE);
+    if (headers) {
+      payload = info.slice(headers[0].length);
       const late = payload.match(LATE_PORTS_RE);
-      if (late) [, srcPort, dstPort, payload] = late;
+      if (late) {
+        srcPort = lastLabel(late[1]);
+        dstPort = lastLabel(late[2]);
+        payload = late[3];
+      }
     } else if (linePorts(srcIp, dstIp, payload)) {
-      ({ ip: srcIp, port: srcPort } = splitIpPort(srcIp));
-      ({ ip: dstIp, port: dstPort } = splitIpPort(dstIp));
+      srcPort = lastLabel(srcIp);
+      dstPort = lastLabel(dstIp);
+      srcIp = srcIp.slice(0, srcIp.lastIndexOf("."));
+      dstIp = dstIp.slice(0, dstIp.lastIndexOf("."));
     }
   }
 
   const flagsM = payload.match(FLAGS_RE);
-  const lengthM = info.match(LENGTH_RE) ?? info.match(TRAILING_LENGTH_RE);
+  const own = info.replace(INNER_PACKET_RE, "");
+  const lengthM = own.match(LENGTH_RE) ?? own.match(TRAILING_LENGTH_RE);
 
   return {
     id,
