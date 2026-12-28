@@ -10,8 +10,8 @@ key (the tree has no ``mac``) and no sub-interface list. The stored
 
 from typing import TYPE_CHECKING, Any, Dict, Optional
 
+from ..masked_secret import MASKED_SECRET
 from .ethernet_config_parse import (
-    MASKED_SECRET,
     config_list,
     config_section,
     config_value,

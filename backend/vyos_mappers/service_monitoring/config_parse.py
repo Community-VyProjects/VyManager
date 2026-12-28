@@ -10,7 +10,7 @@ MASKED_SECRET when set, never in plaintext.
 
 from typing import Any, Dict, List, Optional, Tuple
 
-MASKED_SECRET = "***"
+from ..masked_secret import MASKED_SECRET
 
 
 def _str_val(raw: Any) -> Optional[str]:

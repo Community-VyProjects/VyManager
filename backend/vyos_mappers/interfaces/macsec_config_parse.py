@@ -6,8 +6,8 @@ builds its response models from them.
 
 from typing import TYPE_CHECKING, Any, Dict, List
 
+from ..masked_secret import MASKED_SECRET
 from .ethernet_config_parse import (
-    MASKED_SECRET,
     config_list,
     config_section,
     config_value,

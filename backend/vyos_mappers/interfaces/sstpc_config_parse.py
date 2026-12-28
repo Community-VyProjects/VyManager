@@ -6,7 +6,8 @@ builds its response models from them.
 
 from typing import TYPE_CHECKING, Any, Dict, List
 
-from .ethernet_config_parse import MASKED_SECRET, config_section, config_value
+from ..masked_secret import MASKED_SECRET
+from .ethernet_config_parse import config_section, config_value
 
 if TYPE_CHECKING:
     from .sstpc import SstpcInterfaceMapper

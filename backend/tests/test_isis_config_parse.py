@@ -1,6 +1,6 @@
 """IS-IS GET /config parse lives on the mapper."""
 
-from vyos_mappers.isis.config_parse import MASKED_SECRET
+from vyos_mappers.masked_secret import MASKED_SECRET
 from vyos_mappers.isis.isis_versions import get_isis_mapper
 
 

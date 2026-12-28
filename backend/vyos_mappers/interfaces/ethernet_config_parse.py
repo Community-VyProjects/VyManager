@@ -8,10 +8,11 @@ edit against the same shape whether or not the device holds the node.
 
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
+from ..masked_secret import MASKED_SECRET
+
 if TYPE_CHECKING:
     from .ethernet import EthernetInterfaceMapper
 
-MASKED_SECRET = "***"
 
 COALESCE_FLAGS = ("adaptive-rx", "adaptive-tx", "cqe-mode-rx", "cqe-mode-tx")
 COALESCE_VALUES = (

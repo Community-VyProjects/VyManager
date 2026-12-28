@@ -6,7 +6,7 @@ the tree.
 
 from typing import Any, Dict, List
 
-MASKED_SECRET = "***"
+from ..masked_secret import MASKED_SECRET
 
 
 def _as_list(value: Any) -> List[str]:

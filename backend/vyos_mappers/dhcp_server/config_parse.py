@@ -7,12 +7,11 @@ models from these plain dicts. Where a leaf sits (under ``option`` or not,
 
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
+from ..masked_secret import MASKED_SECRET
 from .dhcp_server_catalog import _as_list, _as_text, parse_client_classes, parse_scope
 
 if TYPE_CHECKING:
     from .dhcp_server import DHCPServerMapper
-
-MASKED_SECRET = "***"
 
 
 def _dict(node: Any) -> Dict[str, Any]:

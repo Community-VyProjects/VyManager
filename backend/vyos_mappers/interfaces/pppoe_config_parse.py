@@ -6,10 +6,10 @@ builds its response models from them.
 
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
+from ..masked_secret import MASKED_SECRET
+
 if TYPE_CHECKING:
     from .pppoe import PppoeInterfaceMapper
-
-MASKED_SECRET = "***"
 
 
 def _as_list(value: Any) -> List[str]:

@@ -9,6 +9,7 @@ secret and loads as MASKED_SECRET, never in plaintext.
 
 from typing import TYPE_CHECKING, Any, Dict, FrozenSet, List, Optional
 
+from ..masked_secret import MASKED_SECRET
 from .nhrp import (
     DYNAMIC_MAP_NODE,
     MAP_CISCO_NODE,
@@ -24,8 +25,6 @@ from .nhrp import (
 
 if TYPE_CHECKING:
     from .nhrp import NhrpMapper
-
-MASKED_SECRET = "***"
 
 
 def _to_list(value: Any) -> List[str]:

@@ -17,7 +17,8 @@ commit-archive location with a password comes back masked
 
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Tuple
 
-from .archive_location import MASKED_SECRET, archive_locations, mask_archive_location
+from ..masked_secret import MASKED_SECRET
+from .archive_location import archive_locations, mask_archive_location
 from .system import (
     CONNTRACK_GLOBAL_TIMEOUT_NODES,
     CONNTRACK_RULE_FAMILIES,

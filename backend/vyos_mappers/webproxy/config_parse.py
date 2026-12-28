@@ -6,8 +6,7 @@ the tree.
 
 from typing import Any, Dict, List, Optional
 
-# A configured LDAP bind password is returned as this mask, never in clear.
-MASKED_SECRET = "***"
+from ..masked_secret import MASKED_SECRET
 
 
 def _parse_multi(value: Any) -> List[str]:

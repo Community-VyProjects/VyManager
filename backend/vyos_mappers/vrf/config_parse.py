@@ -15,13 +15,13 @@ from vyos_mappers.dhcpv6_server.dhcpv6_server import DHCPv6ServerMapper
 from vyos_mappers.failover.failover import FailoverMapper
 from vyos_mappers.interface_nodes import interface_nodes
 from vyos_mappers.isis.isis import IsisMapper
+from vyos_mappers.masked_secret import MASKED_SECRET
 from vyos_mappers.ospf.ospf import OspfMapper
 from vyos_mappers.ospfv3.ospfv3 import Ospfv3Mapper
 from vyos_mappers.rpki.rpki import RpkiMapper
 from vyos_mappers.static_routes.config_parse import parse_routes
 from vyos_mappers.static_routes.static_routes import StaticRoutesMapper
 
-MASKED_SECRET = "***"
 
 # Secret leaves in each raw sub-tree the response returns; "*" is a tag node.
 _SECRET_PATHS: Dict[str, Tuple[Tuple[str, ...], ...]] = {

@@ -7,7 +7,7 @@ and load masked.
 
 from typing import Any, Dict, List, Optional
 
-MASKED_SECRET = "***"
+from ..masked_secret import MASKED_SECRET
 
 
 def _safe_int(value) -> Optional[int]:

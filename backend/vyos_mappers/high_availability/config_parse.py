@@ -6,7 +6,7 @@ the tree. The VRRP authentication password is a secret and loads masked.
 
 from typing import Any, Dict, List, Optional
 
-MASKED_SECRET = "***"
+from ..masked_secret import MASKED_SECRET
 
 
 def _dict(value: Any) -> Dict[str, Any]:

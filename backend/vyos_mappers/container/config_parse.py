@@ -9,7 +9,7 @@ from typing import Any, Dict, List
 
 import appliance_mode
 
-MASKED_SECRET = "***"
+from ..masked_secret import MASKED_SECRET
 
 
 def _parse_multi(raw) -> List[str]:

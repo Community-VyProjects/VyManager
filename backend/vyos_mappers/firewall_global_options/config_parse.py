@@ -7,8 +7,8 @@ parse reads the shape the device returned, not the version string: the
 
 from typing import Any, Dict, List, Optional
 
-# Returned instead of the stored MaxMind license key.
-MASKED_SECRET = "***"
+from ..masked_secret import MASKED_SECRET
+
 
 _TOGGLE_LEAVES = (
     "all-ping",

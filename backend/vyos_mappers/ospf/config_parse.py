@@ -7,7 +7,7 @@ passwords are secrets and load masked.
 
 from typing import Any, Dict, List, Optional
 
-MASKED_SECRET = "***"
+from ..masked_secret import MASKED_SECRET
 
 
 def _deep_get(d: Any, *keys):

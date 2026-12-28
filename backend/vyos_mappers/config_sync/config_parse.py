@@ -7,8 +7,7 @@ keeps its version.
 
 from typing import Any, Dict, List, Optional
 
-# The secondary API key is a secret: the response only says it is set.
-MASKED_SECRET = "***"
+from ..masked_secret import MASKED_SECRET
 
 
 def _int(raw: Any) -> Optional[int]:

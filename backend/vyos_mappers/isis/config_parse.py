@@ -8,9 +8,9 @@ mapper.version. Passwords come back as ``MASKED_SECRET`` when set.
 
 from typing import Any, Dict, List, Optional, Tuple
 
+from ..masked_secret import MASKED_SECRET
 from ..segment_routing_names import srv6_locator_names
 
-MASKED_SECRET = "***"
 SRV6_NODE_MSD_KEYS = ("max-end-d", "max-end-pop", "max-h-encaps", "max-segs-left")
 
 

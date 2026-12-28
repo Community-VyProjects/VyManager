@@ -6,7 +6,7 @@ config response. Secrets come back as ``***`` when set.
 
 from typing import Any, Dict, List, Optional
 
-MASKED_SECRET = "***"
+from ..masked_secret import MASKED_SECRET
 
 
 def _as_list(value: Any) -> List[str]:
