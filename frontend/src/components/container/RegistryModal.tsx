@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -21,6 +22,7 @@ import { REGISTRY_USERNAME_MAX, registryProblem } from "@/lib/api/container-save
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PORT_RANGE } from "@/lib/validators/port-multi";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 
 interface Props {
   open: boolean;
@@ -70,7 +72,9 @@ export function RegistryModal({ open, onOpenChange, registry, capabilities, exis
     };
     const issue = registryProblem(registry, draft, { features, values, existingNames });
     if (issue) {
-      setError(t(`registryProblems.${issue.key}`, issue.values));
+      setError(isSecretMaskProblem(issue.key)
+        ? tc(issue.key, { field: t("registryModal.password") })
+        : t(`registryProblems.${issue.key}`, issue.values));
       return;
     }
     setSaving(true);
@@ -146,13 +150,10 @@ export function RegistryModal({ open, onOpenChange, registry, capabilities, exis
               </div>
               <div className="space-y-2">
                 <Label htmlFor="reg-pass">{t("registryModal.password")}</Label>
-                <Input
+                <SecretInput
                   id="reg-pass"
-                  type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  maxLength={values.registry_password_max_length}
-                  autoComplete="new-password"
                 />
               </div>
             </div>

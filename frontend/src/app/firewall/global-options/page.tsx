@@ -10,6 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Badge } from "@/components/ui/badge";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { NamedListSelect } from "@/components/ui/named-list-select";
@@ -50,6 +51,7 @@ import { FeatureGroup } from "@/lib/api/user-management";
 import { isRefused } from "@/lib/refused-reads";
 import type { SaveIssue } from "@/lib/save-issue";
 import { cn } from "@/lib/utils";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 import { PageLoading } from "@/components/layout/PageStates";
 
 const TIMEOUT_LABEL_KEYS = {
@@ -157,6 +159,7 @@ function FirewallGlobalOptionsScreen({ hasWrite }: { hasWrite: boolean }) {
     return key.startsWith("udp_") ? t("timeouts.udpName", { label }) : label;
   };
   const problemText = ({ problem: key, params }: SaveIssue<GlobalOptionsProblemKey>) =>
+    isSecretMaskProblem(key) ? tc(key, { field: t("geoip.licenseKey") }) :
     t(`errors.${key}`, key === "timeoutRange" ? { ...params, name: timeoutName(params.timeout as TimeoutKey) } : params);
 
   const handleSave = async () => {
@@ -580,11 +583,9 @@ function FirewallGlobalOptionsScreen({ hasWrite }: { hasWrite: boolean }) {
                   </SettingRow>
                   <SettingRow fieldId="geoip-license-key" label={t("geoip.licenseKey")}>
                     {(id) => (
-                      <Input
+                      <SecretInput
                         id={id}
                         disabled={formLocked}
-                        type="password"
-                        autoComplete="new-password"
                         value={draft.geoip.maxmind_license_key}
                         onChange={(e) => update((next) => (next.geoip.maxmind_license_key = e.target.value))}
                         className="h-8 text-xs"

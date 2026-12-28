@@ -14,6 +14,7 @@ import { VrfSelect } from "@/components/ui/vrf-select";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -34,7 +35,7 @@ import {
   sstpcModalIsEdit,
   sstpcWriteKind,
 } from "./sstpc-modal-mode";
-import { text } from "@/lib/save-ops";
+import { secretMaskProblem, text } from "@/lib/save-ops";
 
 interface SstpcModalProps {
   open: boolean;
@@ -160,7 +161,8 @@ export function SstpcModal({
       const m = Number(mtu);
       if (!Number.isInteger(m) || m < 68 || m > 1500) return t("validation.mtuRange");
     }
-    return null;
+    const mask = secretMaskProblem(null, password);
+    return mask && tc(mask, { field: t("auth.password") });
   };
 
   const validateCreate = (): string | null => {
@@ -371,13 +373,12 @@ export function SstpcModal({
               <div className="space-y-2">
                 <Label htmlFor="sstpc-password">{t("auth.password")}</Label>
                 <div className="relative">
-                  <Input
+                  <SecretInput
                     id="sstpc-password"
                     type={showPassword ? "text" : "password"}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder={isEdit ? t("auth.passwordKeepPlaceholder") : t("auth.passwordPlaceholder")}
-                    autoComplete="new-password"
                     className="pr-9"
                   />
                   <button

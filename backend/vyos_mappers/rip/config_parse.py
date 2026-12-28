@@ -7,7 +7,7 @@ and load masked.
 
 from typing import Any, Dict, List, Optional
 
-MASKED_SECRET = "***"
+from ..masked_secret import MASKED_SECRET, mask_secret
 
 
 def _safe_int(value) -> Optional[int]:
@@ -117,7 +117,7 @@ def _parse_interfaces(raw: dict) -> List[Dict[str, Any]]:
                 "name": iface_name,
                 "authentication_type": auth_type,
                 "md5_keys": md5_keys,
-                "plaintext_password": MASKED_SECRET if plaintext else None,
+                "plaintext_password": mask_secret(plaintext),
                 "receive_version": (cfg.get("receive", {}) or {}).get("version"),
                 "send_version": (cfg.get("send", {}) or {}).get("version"),
                 "split_horizon": split_horizon,

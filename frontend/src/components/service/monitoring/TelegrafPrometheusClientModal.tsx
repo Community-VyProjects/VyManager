@@ -12,12 +12,12 @@ import {
 import { Button } from "@/components/ui/button";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Loader2 } from "lucide-react";
 import {
-  MASKED_SECRET,
   TelegrafPrometheusClient,
   ServiceMonitoringCapabilities,
   serviceMonitoringService,
@@ -26,6 +26,7 @@ import { caughtMessage } from "@/lib/api-error";
 import { firstRangeProblem } from "@/lib/validators/number-range";
 import { withPendingValue } from "@/lib/multi-value-pending";
 import { PORT_RANGE } from "@/lib/validators/port-multi";
+import { secretMaskProblem, secretText } from "@/lib/save-ops";
 
 interface TelegrafPrometheusClientModalProps {
   open: boolean;
@@ -69,14 +70,15 @@ export function TelegrafPrometheusClientModal({
   };
 
   const handleSubmit = async () => {
+    const secret = secretText(password);
     const bad = firstRangeProblem({ port }, { port: PORT_RANGE });
     if (bad) {
       setError(t("common.fieldRange", { field: t("common.port"), min: bad.range.min, max: bad.range.max }));
       return;
     }
-    // The mask is never sent, so typing it with no stored password would set nothing.
-    if (password === MASKED_SECRET && !original?.authentication?.password) {
-      setError(t("common.secretIsMask", { field: t("telegraf.password") }));
+    const mask = secretMaskProblem(original?.authentication?.password, secret);
+    if (mask) {
+      setError(tc(mask, { field: t("telegraf.password") }));
       return;
     }
     setSubmitting(true);
@@ -89,7 +91,7 @@ export function TelegrafPrometheusClientModal({
         allow_from: withPendingValue(allowFrom, pendingAllowFrom),
         authentication: {
           username: username || null,
-          password: password || null,
+          password: secret || null,
         },
       });
       onSuccess();
@@ -160,10 +162,8 @@ export function TelegrafPrometheusClientModal({
           </div>
           <div className="space-y-2">
             <Label htmlFor="prom-password">{t("telegraf.password")}</Label>
-            <Input
+            <SecretInput
               id="prom-password"
-              type="password"
-              autoComplete="new-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />

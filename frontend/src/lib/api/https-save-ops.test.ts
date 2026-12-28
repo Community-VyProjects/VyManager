@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   EMPTY_HTTPS_CONFIG,
-  MASKED_SECRET,
   NO_DRAFTS,
   buildHttpsSaveOps,
   httpsConfigured,
@@ -24,6 +23,7 @@ import {
 } from "./https-save-ops";
 import { httpsService, type BatchOperation, type HTTPSConfig } from "./https";
 import { caughtMessage } from "../api-error";
+import { MASKED_SECRET } from "../save-ops";
 
 const V15 = { capsReady: true, corsIndependent: false, restContainer: true };
 const V14 = { capsReady: true, corsIndependent: true, restContainer: false };
@@ -323,7 +323,7 @@ describe("httpsService.saveConfig", () => {
     });
     const result = await service.saveConfig(LOADED, updated, V15);
     assert.deepEqual(result, { success: true });
-    assert.deepEqual(sent, [[{ op: "set_api_key", value: "new,fresh" }]]);
+    assert.deepEqual(sent, [[{ op: "set_api_key", value: "new, fresh " }]]);
   });
 
   it("throws the device text of a rejected commit", async () => {
@@ -515,11 +515,11 @@ describe("the dialog form", () => {
     assert.deepEqual(saved.allowClientAddresses, ["10.0.0.0/8"]);
     // Already listed: not added twice.
     assert.deepEqual(saved.corsOrigins, ["https://a.example"]);
-    assert.deepEqual(saved.keys.at(-1), { id: "new", key: "fresh" });
+    assert.deepEqual(saved.keys.at(-1), { id: "new", key: " fresh " });
     assert.deepEqual(buildHttpsSaveOps(LOADED, httpsFormConfig(saved), V15), [
       { op: "set_listen_address", value: "192.0.2.2" },
       { op: "set_allow_client_address", value: "10.0.0.0/8" },
-      { op: "set_api_key", value: "new,fresh" },
+      { op: "set_api_key", value: "new, fresh " },
     ]);
     assert.deepEqual(withDrafts(form(), NO_DRAFTS), form());
   });
@@ -531,7 +531,7 @@ describe("the dialog form", () => {
     assert.equal(httpsNewKeyProblem(keys, " ", "secret"), "keyIncomplete");
     assert.equal(httpsNewKeyProblem(keys, " vym ", "secret"), "keyIdUnique");
     assert.equal(httpsNewKeyProblem(keys, "a,b", "secret"), "keyIdComma");
-    assert.equal(httpsNewKeyProblem(keys, "new", ` ${MASKED_SECRET} `), "keySecretMasked");
+    assert.equal(httpsNewKeyProblem(keys, "new", ` ${MASKED_SECRET} `), "secretIsMask");
     assert.equal(httpsNewKeyProblem(keys, "new", "se,cret"), null);
 
     for (const [id, secret] of [["new", ""], ["", "secret"], ["vym", "secret"], ["a,b", "secret"], ["new", MASKED_SECRET]]) {
@@ -546,7 +546,7 @@ describe("the dialog form", () => {
     assert.deepEqual(httpsProblem(form(), drafts("", "secret"), RANGES), { problem: "keyIncomplete", params: {} });
     assert.deepEqual(httpsProblem(form(), drafts("ops", "secret"), RANGES), { problem: "keyIdUnique", params: {} });
     assert.deepEqual(httpsProblem(form(), drafts("a,b", "secret"), RANGES), { problem: "keyIdComma", params: {} });
-    assert.deepEqual(httpsProblem(form(), drafts("new", MASKED_SECRET), RANGES), { problem: "keySecretMasked", params: {} });
+    assert.deepEqual(httpsProblem(form(), drafts("new", MASKED_SECRET), RANGES), { problem: "secretIsMask", params: {} });
     assert.equal(httpsProblem(form(), drafts("new", "fresh"), RANGES), null);
   });
 

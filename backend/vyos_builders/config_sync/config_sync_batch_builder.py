@@ -25,7 +25,6 @@ The section names and their children are the mapper's ``section_tree()``.
 from typing import Any, Dict, List, cast
 from vyos_mappers import CommandMapperRegistry
 from vyos_builders.base import BatchBuilder
-from vyos_mappers.config_sync.config_parse import MASKED_SECRET
 from vyos_mappers.config_sync.config_sync import (
     PORT_DEFAULT,
     PORT_MAX,
@@ -35,6 +34,7 @@ from vyos_mappers.config_sync.config_sync import (
     TIMEOUT_MIN,
     ConfigSyncMapper,
 )
+from vyos_mappers.masked_secret import MASKED_SECRET
 
 
 class ConfigSyncBatchBuilder(BatchBuilder):

@@ -1,8 +1,6 @@
 {
   "examplePlaceholder": "例如 {example}",
   "leaveBlankToKeep": "留空以保留当前值",
-  "secretIsMask": "请输入真实密钥，而不是掩码",
-  "keyIsMask": "请输入真实密钥，而不是掩码",
   "poolName": "地址池名称",
   "poolNameRequired": "地址池名称为必填项",
   "poolExists": "地址池 {name} 已存在",
@@ -110,7 +108,6 @@
     "pskRequired": "预共享密钥为必填项",
     "caRequired": "请至少选择一个 CA 证书",
     "certificateRequired": "请选择证书",
-    "passphraseIsMask": "请输入真实密码短语，而不是掩码",
     "ikeLifetimeRange": "IKE 生存期必须介于 {min} 和 {max} 之间",
     "lifetimeRange": "ESP 生存期必须介于 {min} 和 {max} 之间"
   },
@@ -262,7 +259,6 @@
     "usernameRequired": "用户名为必填项",
     "userExists": "用户 {username} 已存在",
     "passwordRequired": "新用户必须设置密码",
-    "passwordIsMask": "请输入真实密码，而不是掩码",
     "staticIpInvalid": "静态 IP {value} 不是有效的 IPv4 地址",
     "rateDownloadRange": "下行速率必须介于 {min} 和 {max} 之间",
     "rateUploadRange": "上行速率必须介于 {min} 和 {max} 之间",

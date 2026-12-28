@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NumberField } from "@/components/ui/number-field";
@@ -59,7 +60,8 @@ export function RadiusServerModal({ open, onOpenChange, onSuccess, existingServe
       switch (problem) {
         case "addressExists": setError(tc("alreadyConfigured", { name: params.name })); break;
         case "addressInvalid": setError(t("modal.ipv4Invalid", params)); break;
-        case "keyIsMask": setError(t("modal.secretIsMask")); break;
+        case "secretIsMask":
+        case "secretContainsMask": setError(tc(problem, { field: t("radiusModal.key") })); break;
         case "portRange": setError(tc("rangeError", { field: tc("port"), ...params })); break;
         default: setError(t(`radiusModal.${problem}`, params));
       }
@@ -104,10 +106,8 @@ export function RadiusServerModal({ open, onOpenChange, onSuccess, existingServe
             </div>
             <div className="space-y-2">
               <Label htmlFor="ipsec-radius-key">{t("radiusModal.key")}</Label>
-              <Input
+              <SecretInput
                 id="ipsec-radius-key"
-                type="password"
-                autoComplete="new-password"
                 value={draft.key}
                 onChange={(e) => update({ key: e.target.value })}
                 placeholder={existingServer?.key ? t("modal.leaveBlankToKeep") : undefined}

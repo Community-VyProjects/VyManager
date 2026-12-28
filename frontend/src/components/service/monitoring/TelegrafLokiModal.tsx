@@ -12,10 +12,10 @@ import {
 import { Button } from "@/components/ui/button";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Loader2 } from "lucide-react";
 import {
-  MASKED_SECRET,
   TelegrafLoki,
   ServiceMonitoringCapabilities,
   serviceMonitoringService,
@@ -23,6 +23,7 @@ import {
 import { caughtMessage } from "@/lib/api-error";
 import { firstRangeProblem } from "@/lib/validators/number-range";
 import { PORT_RANGE } from "@/lib/validators/port-multi";
+import { secretMaskProblem, secretText } from "@/lib/save-ops";
 
 interface TelegrafLokiModalProps {
   open: boolean;
@@ -50,19 +51,20 @@ export function TelegrafLokiModal({ open, onOpenChange, original, caps, onSucces
   };
 
   const handleSubmit = async () => {
+    const secret = secretText(password);
     const name = username.trim();
     if (!url.trim()) {
       setError(t("common.fieldRequired", { field: t("common.url") }));
       return;
     }
     // Clearing the username clears the password with it, so a typed password needs a username.
-    if (name ? !password && !passwordStored : !!password) {
+    if (name ? !secret && !passwordStored : !!secret) {
       setError(t("telegraf.loki.authPair"));
       return;
     }
-    // The mask is never sent, so a typed mask would set nothing.
-    if (password === MASKED_SECRET) {
-      setError(t("common.secretIsMask", { field: t("telegraf.password") }));
+    const mask = secretMaskProblem(null, secret);
+    if (mask) {
+      setError(tc(mask, { field: t("telegraf.password") }));
       return;
     }
     const bad = firstRangeProblem({ port }, { port: PORT_RANGE });
@@ -79,7 +81,7 @@ export function TelegrafLokiModal({ open, onOpenChange, original, caps, onSucces
         metric_name_label: metricNameLabel.trim() || null,
         authentication: {
           username: name || null,
-          password: password || null,
+          password: secret || null,
         },
       });
       onSuccess();
@@ -138,10 +140,8 @@ export function TelegrafLokiModal({ open, onOpenChange, original, caps, onSucces
           </div>
           <div className="space-y-2">
             <Label htmlFor="loki-password">{t("telegraf.password")}</Label>
-            <Input
+            <SecretInput
               id="loki-password"
-              type="password"
-              autoComplete="new-password"
               placeholder={passwordStored ? t("common.secretKeep") : undefined}
               value={password}
               onChange={(e) => setPassword(e.target.value)}

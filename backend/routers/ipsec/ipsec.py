@@ -23,7 +23,7 @@ import httpx
 import inspect
 import json
 import logging
-from batch_dispatch import resolve_batch_method
+from batch_dispatch import call_comma_batch_op, call_item_batch_op, resolve_batch_method
 
 logger = logging.getLogger(__name__)
 
@@ -94,11 +94,6 @@ async def get_ipsec_capabilities(request: Request):
 # Endpoint 2: Config (Generalized Data)
 # ========================================================================
 
-def _number(item: Dict[str, Any]) -> int:
-    """A proposal's or tunnel's number, to sort 2 before 10."""
-    return int(item.get("number") or 0)
-
-
 @router.get("/config")
 async def get_ipsec_config(request: Request, refresh: bool = False):
     """
@@ -121,130 +116,7 @@ async def get_ipsec_config(request: Request, refresh: bool = False):
         full_config = await run_in_threadpool(service.get_full_config, refresh=refresh)
 
         mapper = cast(IPSecMapper, CommandMapperRegistry.get_mapper("ipsec", version))
-        config = mapper.parse_config(full_config)
-
-        # Convert to list format for frontend consumption
-        ike_groups = []
-        for name, data in config.get("ike_groups", {}).items():
-            proposals = []
-            for prop_num, prop_data in data.get("proposals", {}).items():
-                proposals.append(prop_data)
-            ike_groups.append({
-                **data,
-                "proposals": sorted(proposals, key=_number),
-            })
-
-        esp_groups = []
-        for name, data in config.get("esp_groups", {}).items():
-            proposals = []
-            for prop_num, prop_data in data.get("proposals", {}).items():
-                proposals.append(prop_data)
-            esp_groups.append({
-                **data,
-                "proposals": sorted(proposals, key=_number),
-            })
-
-        site_to_site_peers = []
-        for name, data in config.get("site_to_site_peers", {}).items():
-            tunnels = []
-            for tunnel_num, tunnel_data in data.get("tunnels", {}).items():
-                tunnels.append(tunnel_data)
-            auth = data.get("authentication")
-            peer = {
-                **data,
-                "tunnels": sorted(tunnels, key=_number),
-            }
-            if isinstance(auth, dict):
-                masked_auth = dict(auth)
-                x509 = dict(masked_auth.get("x509") or {})
-                rsa = dict(masked_auth.get("rsa") or {})
-                if x509.get("passphrase"):
-                    x509["passphrase"] = "***"
-                if rsa.get("passphrase"):
-                    rsa["passphrase"] = "***"
-                masked_auth["x509"] = x509
-                masked_auth["rsa"] = rsa
-                peer["authentication"] = masked_auth
-            site_to_site_peers.append(peer)
-
-        ra_connections = []
-        for name, data in config.get("remote_access", {}).get("connections", {}).items():
-            masked = {**data}
-            if masked.get("auth_psk"):
-                masked["auth_psk"] = "***"
-            if masked.get("auth_x509_passphrase"):
-                masked["auth_x509_passphrase"] = "***"
-            local_users = []
-            for user in masked.get("local_users") or []:
-                user = {**user}
-                if user.get("password"):
-                    user["password"] = "***"
-                local_users.append(user)
-            masked["local_users"] = local_users
-            ra_connections.append(masked)
-
-        ra_pools = []
-        for name, data in config.get("remote_access", {}).get("pools", {}).items():
-            ra_pools.append(data)
-
-        psk_entries = []
-        for name, data in config.get("authentication", {}).get("psk", {}).items():
-            # Mask secrets for display
-            masked = {**data}
-            if masked.get("secret"):
-                masked["secret"] = "***"
-            psk_entries.append(masked)
-
-        ppk_entries = []
-        for name, data in config.get("authentication", {}).get("ppk", {}).items():
-            masked = {**data}
-            if masked.get("secret"):
-                masked["secret"] = "***"
-            ppk_entries.append(masked)
-
-        profiles = []
-        for name, data in config.get("profiles", {}).items():
-            masked = {**data}
-            if masked.get("auth_psk"):
-                masked["auth_psk"] = "***"
-            profiles.append(masked)
-
-        radius = config.get("remote_access", {}).get("radius") or {}
-        radius_servers = []
-        for server in radius.get("servers") or []:
-            masked = {**server}
-            if masked.get("key"):
-                masked["key"] = "***"
-            radius_servers.append(masked)
-
-        return {
-            "ike_groups": ike_groups,
-            "esp_groups": esp_groups,
-            "site_to_site_peers": site_to_site_peers,
-            "remote_access": {
-                "connections": ra_connections,
-                "pools": ra_pools,
-                "dhcp": config.get("remote_access", {}).get("dhcp") or {},
-                "radius": {**radius, "servers": radius_servers},
-            },
-            "profiles": profiles,
-            "authentication": {
-                "psk": psk_entries,
-                "ppk": ppk_entries,
-            },
-            "options": config.get("options", {}),
-            "log": config.get("log", {}),
-            "interfaces": config.get("interfaces", []),
-            "disable_uniqreqids": config.get("disable_uniqreqids", False),
-            "totals": {
-                "ike_groups": len(ike_groups),
-                "esp_groups": len(esp_groups),
-                "site_to_site_peers": len(site_to_site_peers),
-                "remote_access_connections": len(ra_connections),
-                "remote_access_pools": len(ra_pools),
-                "profiles": len(profiles),
-            },
-        }
+        return mapper.parse_config(full_config)
     except HTTPException:
         raise
     except Exception:
@@ -277,40 +149,20 @@ async def ipsec_batch_configure(http_request: Request, request: IPSecBatchReques
         builder = IPSecBatchBuilder(version=version)
 
         for operation in request.operations:
-
-            method = resolve_batch_method(builder, operation.op)
-
-            sig = inspect.signature(method)
-            params = [p for p in sig.parameters.keys() if p != "self"]
-
-            args = []
-            effective_name = operation.item_name or request.item_name
-            if len(params) >= 1:
-                args.append(effective_name)
-            if len(params) >= 2:
-                if not operation.value:
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"Operation {operation.op} requires a value",
-                    )
-                if len(params) >= 3:
-                    parts = operation.value.split("|", len(params) - 2)
-                    if len(parts) != len(params) - 1:
-                        raise HTTPException(
-                            status_code=400,
-                            detail=f"Operation {operation.op} requires a value",
-                        )
-                    args.extend(parts)
-                else:
-                    args.append(operation.value)
-
+            params = inspect.signature(resolve_batch_method(builder, operation.op)).parameters
             try:
-                method(*args)
-            except TypeError:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Invalid parameters for operation {operation.op}",
-                )
+                if not params:
+                    # A single-instance op (delete_log_level) names no item and takes no value.
+                    call_comma_batch_op(builder, operation.op, operation.value)
+                else:
+                    # Secrets accept spaces, so a whitespace-only value is sent as typed.
+                    call_item_batch_op(
+                        builder,
+                        operation.op,
+                        operation.item_name or request.item_name,
+                        operation.value,
+                        blank_is_missing=False,
+                    )
             except ValueError:
                 raise HTTPException(
                     status_code=400,

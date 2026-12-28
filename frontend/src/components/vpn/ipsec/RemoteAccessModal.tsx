@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NamedListSelect } from "@/components/ui/named-list-select";
@@ -118,11 +119,16 @@ export function RemoteAccessModal({
         case "timeoutRange": setError(tc("rangeError", { field: t("page.settings.timeout"), ...params })); break;
         case "localPortRange": setError(tc("rangeError", { field: t("modal.localPort"), ...params })); break;
         case "prefixInvalid": setError(t("modal.prefixInvalid", params)); break;
-        case "secretIsMask": setError(t("modal.secretIsMask")); break;
+        case "secretIsMask":
+        case "secretContainsMask":
+          setError(tc(problem, {
+            field: params.user ? t("raModal.passwordRow", { name: params.user })
+              : t(params.secret === "psk" ? "modal.preSharedKey" : "modal.passphrase"),
+          }));
+          break;
         case "pskRequired": setError(t("modal.pskRequired")); break;
         case "caRequired": setError(t("modal.caRequired")); break;
         case "certificateRequired": setError(t("modal.certificateRequired")); break;
-        case "passphraseIsMask": setError(t("modal.passphraseIsMask")); break;
         default: setError(t(`raModal.${problem}`, params));
       }
       return;
@@ -382,10 +388,8 @@ export function RemoteAccessModal({
               {mode === IPSEC_PSK && (
                 <div className="space-y-2">
                   <Label htmlFor="ra-psk">{t("modal.preSharedKey")}</Label>
-                  <Input
+                  <SecretInput
                     id="ra-psk"
-                    type="password"
-                    autoComplete="new-password"
                     value={draft.psk}
                     onChange={(e) => update({ psk: e.target.value })}
                     placeholder={existingConnection?.auth_psk ? t("modal.leaveBlankToKeep") : undefined}
@@ -413,10 +417,8 @@ export function RemoteAccessModal({
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="ra-x509-passphrase">{t("modal.passphrase")}</Label>
-                    <Input
+                    <SecretInput
                       id="ra-x509-passphrase"
-                      type="password"
-                      autoComplete="new-password"
                       value={draft.x509_passphrase}
                       onChange={(e) => update({ x509_passphrase: e.target.value })}
                     />
@@ -441,7 +443,7 @@ export function RemoteAccessModal({
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => update({ users: [...draft.users, { username: "", password: "", disabled: false }] })}
+                    onClick={() => update({ users: [...draft.users, { username: "", password: "", disabled: false, loadedName: null }] })}
                   >
                     <Plus className="mr-1 h-3 w-3" /> {tc("addUser")}
                   </Button>
@@ -451,7 +453,7 @@ export function RemoteAccessModal({
                 ) : (
                   draft.users.map((user, i) => {
                     const rowName = user.username.trim() || t("raModal.userN", { n: i + 1 });
-                    const stored = existingConnection?.local_users.some((u) => u.username === user.username.trim());
+                    const stored = !!user.loadedName && user.loadedName === user.username.trim();
                     return (
                       <div key={i} className="flex items-center gap-2">
                         <Input
@@ -461,11 +463,9 @@ export function RemoteAccessModal({
                           onChange={(e) => updateUser(i, { username: e.target.value })}
                           placeholder={tc("username")}
                         />
-                        <Input
+                        <SecretInput
                           id={`ra-user-${i}-password`}
                           aria-label={t("raModal.passwordRow", { name: rowName })}
-                          type="password"
-                          autoComplete="new-password"
                           value={user.password}
                           onChange={(e) => updateUser(i, { password: e.target.value })}
                           placeholder={stored ? t("modal.leaveBlankToKeep") : tc("password")}

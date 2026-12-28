@@ -16,7 +16,7 @@ import type {
   TacacsServer,
   TaskSchedulerTask,
 } from "./system-settings";
-import { flag, leaf, multi, rawLeaf, rawText, requiredLeaf, text } from "../save-ops";
+import { flag, leaf, MASKED_SECRET, multi, rawLeaf, rawText, requiredLeaf, requiredSecretLeaf, secretLeaf, secretText, text } from "../save-ops";
 
 export interface BatchOp {
   op: string;
@@ -91,11 +91,8 @@ export interface TaskValues {
 export const GLOBAL_ITEM = "_";
 
 function pushUserPassword(ops: BatchOp[], values: LoginUserValues): void {
-  if (!values.password) return;
-  ops.push({
-    op: values.encrypted ? "set_user_encrypted_password" : "set_user_plaintext_password",
-    value: values.password,
-  });
+  const op = values.encrypted ? "set_user_encrypted_password" : "set_user_plaintext_password";
+  requiredSecretLeaf(ops, op, secretText(values.password));
 }
 
 /**
@@ -125,9 +122,6 @@ export function generalOps(before: GeneralValues, after: GeneralValues, performa
 // Advanced and IP settings cards: values as the form holds them ("" = unset) and the ops of an edit
 // ----------------------------------------------------------------------------
 
-/** A stored secret as GET /config returns it (proxy password, archive URL password); never sent as a value. */
-export const SECRET_MASK = "***";
-
 /**
  * An archive URL as GET /config shows it: the user part (up to the last `@`) has its password
  * replaced by the mask, or is the mask when it has no `:` (the backend's `mask_archive_location`).
@@ -140,7 +134,7 @@ export function maskArchiveLocation(url: string): string {
   if (at < 0) return url;
   const userinfo = rest.slice(0, at);
   const colon = userinfo.indexOf(":");
-  const user = colon < 0 ? SECRET_MASK : `${userinfo.slice(0, colon)}:${SECRET_MASK}`;
+  const user = colon < 0 ? MASKED_SECRET : `${userinfo.slice(0, colon)}:${MASKED_SECRET}`;
   return `${url.slice(0, sep)}://${user}@${rest.slice(at + 1)}`;
 }
 
@@ -467,9 +461,7 @@ export function proxyOps(before: ProxyValues, after: ProxyValues): BatchOp[] {
   leaf(ops, "set_proxy_url", "delete_proxy_url", before.url, after.url);
   leaf(ops, "set_proxy_port", "delete_proxy_port", before.port, after.port);
   leaf(ops, "set_proxy_username", "delete_proxy_username", before.username, after.username);
-  if (after.password !== SECRET_MASK) {
-    rawLeaf(ops, "set_proxy_password", "delete_proxy_password", before.password, after.password);
-  }
+  secretLeaf(ops, "set_proxy_password", "delete_proxy_password", before.password, secretText(after.password));
   return ops;
 }
 
@@ -638,7 +630,7 @@ export function staticHostOps(before: StaticHostValues | null, after: StaticHost
 export function radiusServerOps(before: RadiusServer | null, after: AuthServerValues): BatchOp[] {
   const ops: BatchOp[] = [];
   if (!before) ops.push({ op: "set_radius_server" });
-  if (after.key) ops.push({ op: "set_radius_server_key", value: after.key });
+  requiredSecretLeaf(ops, "set_radius_server_key", secretText(after.key));
   leaf(ops, "set_radius_server_port", "delete_radius_server_port", before?.port, after.port);
   leaf(ops, "set_radius_server_priority", "delete_radius_server_priority", before?.priority, after.priority);
   leaf(ops, "set_radius_server_timeout", "delete_radius_server_timeout", before?.timeout, after.timeout);
@@ -650,7 +642,7 @@ export function radiusServerOps(before: RadiusServer | null, after: AuthServerVa
 export function tacacsServerOps(before: TacacsServer | null, after: AuthServerValues): BatchOp[] {
   const ops: BatchOp[] = [];
   if (!before) ops.push({ op: "set_tacacs_server" });
-  if (after.key) ops.push({ op: "set_tacacs_server_key", value: after.key });
+  requiredSecretLeaf(ops, "set_tacacs_server_key", secretText(after.key));
   leaf(ops, "set_tacacs_server_port", "delete_tacacs_server_port", before?.port, after.port);
   flag(ops, "set_tacacs_server_disable", "delete_tacacs_server_disable", before?.disable ?? false, after.disable);
   return ops;

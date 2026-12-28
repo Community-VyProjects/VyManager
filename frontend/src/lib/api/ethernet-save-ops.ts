@@ -52,14 +52,11 @@ import { isMacAddress } from "../validators/mac-address";
 import { isDhcpOptionText, isDuid } from "../validators/dhcp-option";
 import { isHostName } from "../validators/host-name";
 import { utf8Length } from "../validators/utf8-length";
-import { firstDuplicate, multi, rawText, text, textList, type SaveOp } from "../save-ops";
+import { firstDuplicate, isSecretMask, multi, rawText, type SaveOp, secretMaskProblem, type SecretMaskProblem, secretText, text, textList } from "../save-ops";
 
 // ============================================================================
 // Leaf lists
 // ============================================================================
-
-/** The masked value GET /config returns for a stored EAPoL passphrase. */
-export const MASKED_SECRET = "***";
 
 /** MTU an interface (ethernet or bond parent) has when its `mtu` leaf is unset. A VLAN has no default. */
 const PARENT_DEFAULT_MTU = 1500;
@@ -540,8 +537,12 @@ function normalizeEthernet(f: EthernetForm): EthernetForm {
 
 /** The `eapol` leaves as the check and the emit read them. */
 export function normalizeEapol(f: EapolForm): EapolForm {
-  // The passphrase is sent as typed; only the mask check reads it as a whole.
-  return { ...f, certificate: text(f.certificate), ca_certificate: textList(f.ca_certificate) };
+  return {
+    certificate: text(f.certificate),
+    ca_certificate: textList(f.ca_certificate),
+    // Sent as typed; only spaces count as none.
+    passphrase: secretText(f.passphrase),
+  };
 }
 
 function normalizeVlan(f: VlanForm): VlanForm {
@@ -583,6 +584,11 @@ export class Emitter {
     if (before === after) return;
     if (after) this.set(leaf, ...tags, after);
     else this.del(leaf, ...tags);
+  }
+
+  /** `leaf` for a secret loaded as the mask, which is never sent. */
+  secret(leaf: string, before: string, after: string, ...tags: string[]): void {
+    if (!isSecretMask(after)) this.leaf(leaf, before, after, ...tags);
   }
 
   /** Valueless leaf, under `tags`: set when turned on, delete when turned off. */
@@ -757,7 +763,7 @@ export function eapolOps(e: Emitter, b: EapolForm, a: EapolForm, configured: boo
   e.section("eapol", !eapolNode, eapolEmpty(a) || certificateCleared, () => {
     e.leaf("eapol_certificate", b.certificate, a.certificate);
     e.multi("eapol_ca_certificate", b.ca_certificate, a.ca_certificate);
-    e.leaf("eapol_passphrase", b.passphrase, a.passphrase);
+    e.secret("eapol_passphrase", b.passphrase, a.passphrase);
   });
 }
 
@@ -939,7 +945,7 @@ export type EthernetProblemKey =
   | "eui64Invalid"
   | "interfaceIdentifierInvalid"
   | "eapolCertificateRequired"
-  | "passphraseMask"
+  | SecretMaskProblem
   | "parentRequired"
   | "sVlanRequired"
   | "vlanIdExists"
@@ -1169,14 +1175,12 @@ export function ethernetProblem(
 }
 
 /**
- * The `eapol` checks (normalized forms; `stored` null on create): a typed
- * passphrase may not hold the mask, and new leaves need a certificate.
+ * The `eapol` checks (normalized forms; `stored` null on create): the mask is
+ * no passphrase, and new leaves need a certificate.
  */
 export function eapolProblem(stored: EapolForm | null, n: EapolForm): EthernetProblem | null {
-  const storedPassphrase = stored?.passphrase === MASKED_SECRET;
-  if (n.passphrase.includes(MASKED_SECRET) && !(storedPassphrase && n.passphrase === MASKED_SECRET)) {
-    return problem("passphraseMask", "eapol");
-  }
+  const mask = secretMaskProblem(stored?.passphrase, n.passphrase);
+  if (mask) return problem(mask, "eapol");
   // Clearing a stored certificate removes EAPoL; new leaves without one cannot commit.
   if (!eapolEmpty(n) && !n.certificate && !stored?.certificate) {
     return problem("eapolCertificateRequired", "eapol");

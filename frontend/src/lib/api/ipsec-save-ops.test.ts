@@ -11,7 +11,6 @@ import {
   IPSEC_X509,
   ikeGroupOps,
   ikeGroupProblem,
-  MASKED_SECRET,
   nextFreeNumber,
   ppkOps,
   ppkProblem,
@@ -54,6 +53,7 @@ import {
 } from "./ipsec";
 import { apiClient } from "./client";
 import { caughtMessage } from "../api-error";
+import { MASKED_SECRET } from "../save-ops";
 
 const names = (list: BatchOperation[]) => list.map((op) => op.op);
 
@@ -460,7 +460,14 @@ describe("site-to-site peers", () => {
     assert.equal(s2sPeerProblem(stored, peerDraft({ auth_mode: IPSEC_X509, ca_certificates: ["CA"] }), s2sContext())?.problem,
       "certificateRequired");
     assert.equal(s2sPeerProblem(stored, peerDraft({ auth_mode: IPSEC_X509, ca_certificates: ["CA"], certificate: "c",
-      x509_passphrase: MASKED_SECRET }), s2sContext())?.problem, "passphraseIsMask");
+      x509_passphrase: MASKED_SECRET }), s2sContext())?.problem, "secretIsMask");
+    for (const [mode, field] of [[IPSEC_X509, "x509"], [IPSEC_RSA, "rsa"]] as const) {
+      const authentication = { ...stored.authentication!, [field]: { ...stored.authentication![field], passphrase: MASKED_SECRET } };
+      const typed = peerDraft({ auth_mode: mode, ca_certificates: ["CA"], certificate: "c", rsa_local_key: "a", rsa_remote_key: "b",
+        [`${field}_passphrase`]: `${MASKED_SECRET}x` });
+      assert.equal(s2sPeerProblem({ ...stored, authentication }, typed, s2sContext())?.problem, "secretContainsMask", mode);
+      assert.equal(s2sPeerProblem(stored, { ...typed, [`${field}_passphrase`]: MASKED_SECRET }, s2sContext())?.problem, "secretIsMask", mode);
+    }
     assert.equal(s2sPeerProblem(stored, peerDraft({ auth_mode: IPSEC_RSA, rsa_local_key: "a" }), s2sContext())?.problem,
       "remoteKeyRequired");
     assert.equal(s2sPeerProblem(stored, peerDraft({ tunnels: [] }), s2sContext())?.problem, "tunnelOrVtiRequired");
@@ -555,7 +562,7 @@ describe("site-to-site peers", () => {
 describe("remote-access connections", () => {
   it("creates a connection with its users and server mode", () => {
     const draft = { ...raConnectionDraft(null), name: "ra2", ike_group: "IKE", esp_group: "ESP", local_address: "any",
-      psk: "secret", users: [{ username: "bob", password: "pw", disabled: true }] };
+      psk: "secret", users: [{ username: "bob", password: "pw", disabled: true, loadedName: null }] };
     assert.equal(raConnectionProblem(null, draft, raContext()), null);
     assert.deepEqual(raConnectionOps(null, draft), [
       { op: "create_ra_connection" },
@@ -664,18 +671,30 @@ describe("remote-access connections", () => {
       "delete_ra_connection_auth_x509_cert", "delete_ra_connection_auth_x509_passphrase"]);
   });
 
+  it("keeps a blank password only for the user the row was loaded for", () => {
+    const base = storedConnection();
+    const stored = { ...base, local_users: [...base.local_users, { username: "bob", password: MASKED_SECRET }] } as RAConnection;
+    const [alice, bob] = raConnectionDraft(stored).users;
+    const check = (users: typeof alice[]) => raConnectionProblem(stored, { ...raConnectionDraft(stored), users }, raContext());
+    assert.equal(check([alice, bob]), null);
+    // alice renamed to the removed bob would keep bob's password.
+    assert.deepEqual(check([{ ...alice, username: "bob" }]), { problem: "userPasswordRequired", params: { name: "bob" } });
+    assert.equal(check([{ ...alice, username: "bob", password: "new" }]), null);
+    assert.equal(check([bob, { username: "alice", password: "", disabled: false, loadedName: null }])?.problem, "userPasswordRequired");
+  });
+
   it("needs a password for a new or renamed user; blank keeps a stored one", () => {
     const stored = storedConnection();
-    const users = (rows: { username: string; password: string; disabled: boolean }[]) =>
+    const users = (rows: ReturnType<typeof raConnectionDraft>["users"]) =>
       ({ ...raConnectionDraft(stored), users: rows });
-    assert.equal(raConnectionProblem(stored, users([{ username: "alice", password: "", disabled: false }]), raContext()),
+    assert.equal(raConnectionProblem(stored, users([{ username: "alice", password: "", disabled: false, loadedName: "alice" }]), raContext()),
       null);
-    assert.deepEqual(raConnectionProblem(stored, users([{ username: "bob", password: "", disabled: false }]),
+    assert.deepEqual(raConnectionProblem(stored, users([{ username: "bob", password: "", disabled: false, loadedName: null }]),
       raContext()), { problem: "userPasswordRequired", params: { name: "bob" } });
     // A rename deletes alice and creates alice2: it needs a password too.
-    assert.equal(raConnectionProblem(stored, users([{ username: "alice2", password: " ", disabled: true }]),
+    assert.equal(raConnectionProblem(stored, users([{ username: "alice2", password: " ", disabled: true, loadedName: "alice" }]),
       raContext())?.problem, "userPasswordRequired");
-    assert.equal(raConnectionProblem(stored, users([{ username: "alice2", password: "pw", disabled: false }]),
+    assert.equal(raConnectionProblem(stored, users([{ username: "alice2", password: "pw", disabled: false, loadedName: "alice" }]),
       raContext()), null);
   });
 
@@ -689,7 +708,17 @@ describe("remote-access connections", () => {
       "localAddressRequired");
     assert.equal(raConnectionProblem(null, { ...raConnectionDraft(null), name: "ra2", ike_group: "I", esp_group: "E",
       local_address: "any" }, raContext())?.problem, "pskRequired");
-    assert.equal(raConnectionProblem(stored, draft({ psk: MASKED_SECRET }), raContext())?.problem, "secretIsMask");
+    // The params choose the label of the refused field.
+    assert.deepEqual(raConnectionProblem(stored, draft({ psk: MASKED_SECRET }), raContext()),
+      { problem: "secretIsMask", params: { secret: "psk" } });
+    const x509 = { server_mode: IPSEC_X509, ca_certificates: ["CA"], certificate: "c" };
+    assert.deepEqual(raConnectionProblem(stored, draft({ ...x509, x509_passphrase: MASKED_SECRET }), raContext()),
+      { problem: "secretIsMask", params: { secret: "passphrase" } });
+    assert.deepEqual(raConnectionProblem({ ...stored, auth_x509_passphrase: MASKED_SECRET },
+      draft({ ...x509, x509_passphrase: `${MASKED_SECRET}x` }), raContext()),
+    { problem: "secretContainsMask", params: { secret: "passphrase" } });
+    assert.deepEqual(raConnectionProblem(stored, draft({ users: [{ username: "alice", password: MASKED_SECRET, disabled: false, loadedName: "alice" }] }),
+      raContext()), { problem: "secretIsMask", params: { user: "alice" } });
     assert.equal(raConnectionProblem(stored, draft({ server_mode: "" }), raContext())?.problem, "caRequired");
     assert.equal(raConnectionProblem(stored, draft({ pools: ["dhcp", "radius"] }), raContext())?.problem,
       "poolDhcpAndRadius");
@@ -700,14 +729,14 @@ describe("remote-access connections", () => {
       "radiusPoolNeedsEapRadius");
     assert.equal(raConnectionProblem(stored, draft({ client_mode: "eap-radius" }), raContext())?.problem,
       "eapRadiusNeedsServer");
-    assert.equal(raConnectionProblem(stored, draft({ users: [{ username: "", password: "x", disabled: false }] }),
+    assert.equal(raConnectionProblem(stored, draft({ users: [{ username: "", password: "x", disabled: false, loadedName: null }] }),
       raContext())?.problem, "userNameRequired");
-    assert.equal(raConnectionProblem(stored, draft({ users: [{ username: "", password: "", disabled: false }] }),
+    assert.equal(raConnectionProblem(stored, draft({ users: [{ username: "", password: "", disabled: false, loadedName: null }] }),
       raContext()), null);
-    assert.equal(raConnectionProblem(stored, draft({ users: [{ username: "a|b", password: "", disabled: false }] }),
+    assert.equal(raConnectionProblem(stored, draft({ users: [{ username: "a|b", password: "", disabled: false, loadedName: null }] }),
       raContext())?.problem, "userNameInvalid");
     assert.equal(raConnectionProblem(stored, draft({ users: [
-      { username: "x", password: "", disabled: false }, { username: " x", password: "", disabled: false }] }),
+      { username: "x", password: "", disabled: false, loadedName: null }, { username: " x", password: "", disabled: false, loadedName: null }] }),
     raContext())?.problem, "userDuplicate");
     assert.equal(raConnectionProblem(stored, draft({ timeout: "86401" }), raContext())?.problem, "timeoutRange");
     assert.equal(raConnectionProblem(stored, draft({ local_prefixes: ["bad"] }), raContext())?.problem,
@@ -821,7 +850,7 @@ describe("RADIUS servers", () => {
     assert.equal(radiusServerProblem(null, draft({ key: "k" }), ["192.0.2.5"])?.problem, "addressExists");
     assert.equal(radiusServerProblem(null, draft({ address: "host", key: "k" }), [])?.problem, "addressInvalid");
     assert.equal(radiusServerProblem(null, draft(), [])?.problem, "keyRequired");
-    assert.equal(radiusServerProblem(null, draft({ key: MASKED_SECRET }), [])?.problem, "keyIsMask");
+    assert.equal(radiusServerProblem(null, draft({ key: MASKED_SECRET }), [])?.problem, "secretIsMask");
     assert.equal(radiusServerProblem(null, draft({ key: "ü" }), [])?.problem, "keyInvalid");
     assert.equal(radiusServerProblem(null, draft({ key: "k", port: "70000" }), [])?.problem, "portRange");
     assert.equal(radiusServerProblem({ address: "192.0.2.5", key: MASKED_SECRET }, draft(), ["192.0.2.5"]), null);
@@ -851,6 +880,7 @@ describe("PSKs and PPKs", () => {
     assert.deepEqual(ppkProblem(null, keyDraft({ ids: ["@x"], secret: "s" }), others),
       { problem: "ppkIdTaken", params: { id: "@x", name: "other" } });
     assert.equal(ppkProblem(null, keyDraft({ ids: ["@y"], secret: "s" }), others), null);
+    assert.equal(ppkProblem(null, keyDraft({ ids: ["@y"], secret: MASKED_SECRET }), others)?.problem, "secretIsMask");
     assert.deepEqual(names(ppkOps({ name: "k1", identities: ["@y"], secret: MASKED_SECRET, secret_type: "hex" },
       keyDraft({ ids: ["@y"] }))), ["create_auth_ppk", "delete_auth_ppk_secret_type"]);
   });

@@ -13,6 +13,7 @@ import {
 import { VrfSelect } from "@/components/ui/vrf-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NamedListSelect } from "@/components/ui/named-list-select";
@@ -28,7 +29,6 @@ import {
   DESCRIPTION_MAX,
   HOLDOFF_RANGE,
   IDLE_TIMEOUT_RANGE,
-  MASKED_SECRET,
   MRU_RANGE,
   MTU_RANGE,
   PD_LENGTH_RANGE,
@@ -49,6 +49,7 @@ import {
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
 import type { NumberRange } from "@/lib/validators/number-range";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 
 type PppoeTab = "basic" | "ppp" | "routing" | "ip" | "ipv6" | "dhcpv6" | "mirror";
 
@@ -65,8 +66,8 @@ const PROBLEM_TAB: Record<PppoeProblemKey, PppoeTab> = {
   authenticationIncomplete: "ppp",
   usernameNotAscii: "ppp",
   usernameTooLong: "ppp",
-  passwordMask: "ppp",
-  passwordContainsMask: "ppp",
+  secretIsMask: "ppp",
+  secretContainsMask: "ppp",
   passwordNotAscii: "ppp",
   passwordTooLong: "ppp",
   mtuRange: "ppp",
@@ -152,8 +153,11 @@ export function PppoeModal({
   };
 
   // An empty name reuses the shared common message.
-  const problemText = (p: PppoeProblem) =>
-    p.key === "nameRequired" ? tc("interfaceNameRequired") : t(`modal.errors.${p.key}`, p.values);
+  const problemText = (p: PppoeProblem) => {
+    if (p.key === "nameRequired") return tc("interfaceNameRequired");
+    if (isSecretMaskProblem(p.key)) return tc(p.key, { field: t("ppp.password") });
+    return t(`modal.errors.${p.key}`, p.values);
+  };
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -348,15 +352,9 @@ export function PppoeModal({
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="pppoe-pass">{t("ppp.password")}</Label>
-                  <Input
+                  <SecretInput
                     id="pppoe-pass"
-                    type="password"
-                    autoComplete="new-password"
                     value={form.password}
-                    onFocus={(e) => {
-                      // Typing or pasting over the mask replaces it.
-                      if (e.target.value === MASKED_SECRET) e.target.select();
-                    }}
                     onChange={(e) => update({ password: e.target.value })}
                   />
                 </div>

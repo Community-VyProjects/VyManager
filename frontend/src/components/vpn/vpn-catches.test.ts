@@ -56,9 +56,10 @@ describe("the WireGuard dialogs' secret inputs", () => {
     }
     assert.deepEqual(inputs.sort(), [
       "src/components/vpn/GenerateClientConfigModal.tsx",
-      "src/components/vpn/InterfaceModal.tsx",
-      "src/components/vpn/PeerModal.tsx",
     ]);
+    for (const file of ["InterfaceModal", "PeerModal"]) {
+      assert.match(readFileSync(`src/components/vpn/${file}.tsx`, "utf8"), /<SecretInput\n/, file);
+    }
   });
 });
 

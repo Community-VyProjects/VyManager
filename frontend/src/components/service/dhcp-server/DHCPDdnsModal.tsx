@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -27,9 +28,13 @@ import {
   type DHCPCapabilitiesResponse,
   type DHCPDdnsConfig,
   type DHCPDdnsDomain,
-  type DHCPDdnsTsigKey,
+  type DdnsForm,
+  type DdnsTsigKeyForm,
+  type DdnsProblem,
 } from "@/lib/api/dhcp-server";
+import type { SaveIssue } from "@/lib/save-issue";
 import { caughtMessage } from "@/lib/api-error";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 
 interface DHCPDdnsModalProps {
@@ -41,7 +46,7 @@ interface DHCPDdnsModalProps {
 }
 
 /** The form for the stored config; secrets load blank, which keeps the configured one. */
-const ddnsForm = (ddns: DHCPDdnsConfig): DHCPDdnsConfig => ({
+const ddnsForm = (ddns: DHCPDdnsConfig): DdnsForm => ({
   present: ddns.present,
   send_updates: ddns.send_updates ?? "",
   conflict_resolution: ddns.conflict_resolution ?? "",
@@ -54,7 +59,7 @@ const ddnsForm = (ddns: DHCPDdnsConfig): DHCPDdnsConfig => ({
   qualifying_suffix: ddns.qualifying_suffix ?? "",
   hostname_char_replacement: ddns.hostname_char_replacement ?? "",
   hostname_char_set: ddns.hostname_char_set ?? "",
-  tsig_keys: ddns.tsig_keys.map((k) => ({ ...k, secret: "" })),
+  tsig_keys: ddns.tsig_keys.map((k) => ({ ...k, secret: "", loaded_name: k.name })),
   forward_domains: ddns.forward_domains.map((d) => ({
     ...d,
     dns_servers: d.dns_servers.map((s) => ({ ...s })),
@@ -77,12 +82,16 @@ export function DHCPDdnsModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The page remounts this dialog on every open, so the form starts from the stored config.
-  const [form, setForm] = useState<DHCPDdnsConfig>(() => ddnsForm(ddns));
+  const [form, setForm] = useState<DdnsForm>(() => ddnsForm(ddns));
   const leaf = capabilities?.fields.dynamic_dns_update_leaf?.supported ?? false;
   const keaCaps = capabilities?.fields.dynamic_dns_update_kea;
   const kea = keaCaps?.supported ?? false;
   const toggleValues = keaCaps?.toggle_values || [];
   const replaceClientNameValues = keaCaps?.replace_client_name_values || [];
+  const problemText = ({ problem, params }: SaveIssue<DdnsProblem>) =>
+    isSecretMaskProblem(problem)
+      ? tc("rowError", { name: params.name, error: tc(problem, { field: t("ddns.tsigSecret") }) })
+      : t(`ddns.errors.${problem}`);
   const algorithms = keaCaps?.tsig_algorithms || [];
   const keyNames = Array.from(new Set(form.tsig_keys.map((k) => k.name.trim()).filter(Boolean)));
 
@@ -90,11 +99,11 @@ export function DHCPDdnsModal({
     setForm((prev) => ({
       ...prev,
       present: true,
-      tsig_keys: [...prev.tsig_keys, { name: "", algorithm: "", secret: "" }],
+      tsig_keys: [...prev.tsig_keys, { name: "", algorithm: "", secret: "", loaded_name: null }],
     }));
   };
 
-  const updateKey = (index: number, patch: Partial<DHCPDdnsTsigKey>) => {
+  const updateKey = (index: number, patch: Partial<DdnsTsigKeyForm>) => {
     setForm((prev) => ({
       ...prev,
       tsig_keys: prev.tsig_keys.map((k, i) => (i === index ? { ...k, ...patch } : k)),
@@ -141,7 +150,7 @@ export function DHCPDdnsModal({
     setLoading(true);
     setError(null);
     try {
-      await dhcpServerService.saveDdns(ddns, form, leaf, kea, (problem) => t(`ddns.errors.${problem}`));
+      await dhcpServerService.saveDdns(ddns, form, leaf, kea, problemText);
       onOpenChange(false);
       onSuccess();
     } catch (err) {
@@ -453,9 +462,7 @@ export function DHCPDdnsModal({
                             ))}
                           </SelectContent>
                         </Select>
-                        <Input
-                          type="password"
-                          autoComplete="new-password"
+                        <SecretInput
                           className="font-mono"
                           placeholder={t("ddns.base64Secret")}
                           aria-label={t("ddns.tsigSecret")}

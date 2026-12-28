@@ -41,7 +41,6 @@
     "modeRequired": "请选择同步模式。",
     "addressRequired": "请输入辅助路由器地址。",
     "keyRequired": "请输入辅助路由器的 API 密钥。",
-    "keyIsMask": "API 密钥不能为 ***。",
     "portRange": "端口必须在 {min}-{max} 之间。",
     "timeoutRange": "超时必须在 {min}-{max} 秒之间。",
     "sectionRequired": "请至少选择一个要同步的配置段。"

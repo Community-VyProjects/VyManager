@@ -17,10 +17,25 @@ import type {
 import { isIPv4Address } from "../validators/ipv4-address";
 import { canonicalPrefix, isIPPrefix } from "../validators/ip-address";
 import { inRange, wholeOrNull, wholeText, type NumberRange } from "../validators/number-range";
-import { byKey, firstDuplicate, flag, leaf, multi, op, requiredLeaf, text, textOrNull, type Scalar, wholeLeaf } from "../save-ops";
-
-/** Passwords load from GET /config as this mask. The emit never sends it back. */
-export const MASKED_SECRET = "***";
+import {
+  byKey,
+  firstDuplicate,
+  flag,
+  leaf,
+  MASKED_SECRET,
+  multi,
+  op,
+  requiredLeaf,
+  requiredSecretLeaf,
+  type Scalar,
+  secretLeaf,
+  secretMaskProblem,
+  type SecretMaskProblem,
+  secretText,
+  text,
+  textOrNull,
+  wholeLeaf,
+} from "../save-ops";
 
 type Op = BatchOperation;
 
@@ -96,7 +111,7 @@ export type IsisProblemKey =
   | "range"
   | "rowRange"
   | "passwordRequired"
-  | "passwordMask"
+  | SecretMaskProblem
   | "interfaceRequired"
   | "excludeDuplicate"
   | "lfaTiLfaConflict"
@@ -159,32 +174,10 @@ function firstProblem(...checks: (() => IsisProblem | null)[]): IsisProblem | nu
   return null;
 }
 
-// ============================================================================
-// Secrets. Sent exactly as typed; only an empty or all-whitespace field is
-// cleared, and the mask (also with stray spaces) is never sent.
-// ============================================================================
-
-function isMask(value: string): boolean {
-  return value.trim() === MASKED_SECRET;
-}
-
-function isCleared(value: string): boolean {
-  return value.trim() === "";
-}
-
-/** One secret leaf: kept mask → nothing, cleared → delete when stored, new text → set. */
-function secret(ops: Op[], setOp: string, deleteOp: string, target: string | undefined, stored: boolean, value: string): void {
-  if (isMask(value)) return;
-  if (isCleared(value)) {
-    if (stored) ops.push(op(deleteOp, target));
-    return;
-  }
-  ops.push(op(setOp, target === undefined ? value : [target, value]));
-}
-
-/** A mask typed where nothing is stored would be sent as the secret. */
-function maskProblem(label: IsisLabel, stored: boolean, value: string): IsisProblem | null {
-  return !stored && isMask(value) ? { key: "passwordMask", label } : null;
+/** The mask typed as, or around, the password `label` names. */
+function maskProblem(label: IsisLabel, stored: string | null, value: string): IsisProblem | null {
+  const key = secretMaskProblem(stored, value);
+  return key && { key, label };
 }
 
 // ============================================================================
@@ -245,7 +238,7 @@ function passwordOps(
   const stored = storedModes(md5Before, plainBefore);
   // No mode, or the selected stored mode cleared, leaves no password: delete
   // the node so no empty ``<scope>-password`` stays behind.
-  if (draft.mode === "" || (stored.has(draft.mode) && isCleared(draft.password))) {
+  if (draft.mode === "" || (stored.has(draft.mode) && !secretText(draft.password))) {
     if (stored.size > 0) ops.push(op(`delete_${p}`));
     return;
   }
@@ -253,14 +246,14 @@ function passwordOps(
     if (mode !== draft.mode) ops.push(op(`delete_${p}_${passwordSuffix(mode)}`));
   }
   const suffix = passwordSuffix(draft.mode);
-  secret(ops, `set_${p}_${suffix}`, `delete_${p}_${suffix}`, undefined, stored.has(draft.mode), draft.password);
+  requiredSecretLeaf(ops, `set_${p}_${suffix}`, secretText(draft.password));
 }
 
 function passwordProblem(label: IsisLabel, md5Before: Scalar, plainBefore: Scalar, draft: IsisPasswordDraft): IsisProblem | null {
   if (draft.mode === "") return null;
   const stored = storedModes(md5Before, plainBefore).has(draft.mode);
-  if (isCleared(draft.password) && !stored) return { key: "passwordRequired", label };
-  return maskProblem(label, stored, draft.password);
+  if (!secretText(draft.password) && !stored) return { key: "passwordRequired", label };
+  return maskProblem(label, stored ? MASKED_SECRET : null, draft.password);
 }
 
 // ============================================================================
@@ -425,15 +418,15 @@ function frrOps(ops: Op[], name: string, before: IsisInterfaceForm | null, after
 
 /** md5 and plaintext-password are independent; when no stored mode is left, delete the node. */
 function interfacePasswordOps(ops: Op[], name: string, original: IsisInterface | null, form: IsisInterfaceForm): void {
-  const md5Stored = !!text(original?.password_md5);
-  const plainStored = !!text(original?.password_plaintext);
-  if ((md5Stored || plainStored) && isCleared(form.password_md5) && isCleared(form.password_plaintext)) {
+  const md5 = secretText(form.password_md5);
+  const plaintext = secretText(form.password_plaintext);
+  if ((original?.password_md5 || original?.password_plaintext) && !md5 && !plaintext) {
     ops.push(op("delete_interface_password", name));
     return;
   }
-  secret(ops, "set_interface_password_md5", "delete_interface_password_md5", name, md5Stored, form.password_md5);
-  secret(ops, "set_interface_password_plaintext", "delete_interface_password_plaintext", name,
-    plainStored, form.password_plaintext);
+  secretLeaf(ops, "set_interface_password_md5", "delete_interface_password_md5", original?.password_md5, md5, name);
+  secretLeaf(ops, "set_interface_password_plaintext", "delete_interface_password_plaintext",
+    original?.password_plaintext, plaintext, name);
 }
 
 /**
@@ -504,8 +497,8 @@ export function isisInterfaceProblem(
     () => rangeProblem(form.priority, "priority", ISIS_PRIORITY),
     () => rangeProblem(form.psnp_interval, "psnpInterval", ISIS_PSNP_INTERVAL),
     () => rangeProblem(form.ldp_sync_holddown, "ldpSyncHolddown", ISIS_LDP_SYNC_HOLDDOWN),
-    () => maskProblem("interfaceMd5Password", !!text(original?.password_md5), form.password_md5),
-    () => maskProblem("interfacePlaintextPassword", !!text(original?.password_plaintext), form.password_plaintext),
+    () => maskProblem("interfaceMd5Password", original?.password_md5 ?? null, form.password_md5),
+    () => maskProblem("interfacePlaintextPassword", original?.password_plaintext ?? null, form.password_plaintext),
   );
   if (problem || !opts.fastReroute) return problem;
   for (const { key, level } of ISIS_FRR_LEVELS) {

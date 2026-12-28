@@ -1,7 +1,7 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
 import type { NumberRange } from "@/lib/validators/number-range";
-import { flag, leaf, multi, requiredLeaf } from "@/lib/save-ops";
+import { flag, leaf, multi, requiredLeaf, requiredSecretLeaf, secretLeaf, secretText } from "@/lib/save-ops";
 
 // ============================================================================
 // Interfaces
@@ -239,9 +239,6 @@ export interface ServiceMonitoringCapabilities {
   };
 }
 
-/** A configured secret comes back as this mask; it is never sent back. */
-export const MASKED_SECRET = "***";
-
 export interface BatchOperation {
   op: string;
   value?: string | null;
@@ -336,10 +333,7 @@ class ServiceMonitoringService {
     requiredLeaf(ops, "set_telegraf_influxdb_url", orig?.url, data.url);
     leaf(ops, "set_telegraf_influxdb_port", "delete_telegraf_influxdb_port", orig?.port, data.port);
     leaf(ops, "set_telegraf_influxdb_bucket", "delete_telegraf_influxdb_bucket", orig?.bucket, data.bucket);
-    if (data.authentication.token && data.authentication.token !== MASKED_SECRET) {
-      // A blank field keeps the stored token.
-      ops.push({ op: "set_telegraf_influxdb_auth_token", value: data.authentication.token });
-    }
+    requiredSecretLeaf(ops, "set_telegraf_influxdb_auth_token", secretText(data.authentication.token));
     const organization = data.authentication.organization;
     requiredLeaf(ops, "set_telegraf_influxdb_auth_organization", orig?.authentication?.organization, organization);
 
@@ -370,17 +364,13 @@ class ServiceMonitoringService {
     // secret (blank keeps the stored one) and clearing the username removes the
     // authentication node rather than leaving one leaf behind.
     const username = data.authentication.username ?? null;
-    const password = data.authentication.password ?? null;
-    const newPassword = password && password !== MASKED_SECRET ? password : null;
     if (!username) {
       if (orig?.authentication?.username || orig?.authentication?.password) {
         ops.push({ op: "delete_telegraf_loki_auth" });
       }
     } else {
       requiredLeaf(ops, "set_telegraf_loki_auth_username", orig?.authentication?.username, username);
-      if (newPassword) {
-        ops.push({ op: "set_telegraf_loki_auth_password", value: newPassword });
-      }
+      requiredSecretLeaf(ops, "set_telegraf_loki_auth_password", secretText(data.authentication.password));
     }
 
     return this.batch(ops);
@@ -404,10 +394,7 @@ class ServiceMonitoringService {
     // url and token are required by the lab's verify: a set replaces them and
     // the output delete clears them.
     requiredLeaf(ops, "set_telegraf_splunk_url", orig?.url, data.url);
-    if (data.authentication.token && data.authentication.token !== MASKED_SECRET) {
-      // A blank field keeps the stored token.
-      ops.push({ op: "set_telegraf_splunk_auth_token", value: data.authentication.token });
-    }
+    requiredSecretLeaf(ops, "set_telegraf_splunk_auth_token", secretText(data.authentication.token));
     flag(ops, "set_telegraf_splunk_auth_insecure", "delete_telegraf_splunk_auth_insecure",
       orig?.authentication?.insecure, data.authentication.insecure);
 
@@ -439,10 +426,7 @@ class ServiceMonitoringService {
     leaf(ops, "set_telegraf_azure_group_metrics", "delete_telegraf_azure_group_metrics",
       orig?.group_metrics, data.group_metrics);
     requiredLeaf(ops, "set_telegraf_azure_auth_client_id", origAuth?.client_id, auth.client_id);
-    if (auth.client_secret && auth.client_secret !== MASKED_SECRET) {
-      // A blank field keeps the stored client secret.
-      ops.push({ op: "set_telegraf_azure_auth_client_secret", value: auth.client_secret });
-    }
+    requiredSecretLeaf(ops, "set_telegraf_azure_auth_client_secret", secretText(auth.client_secret));
     requiredLeaf(ops, "set_telegraf_azure_auth_tenant_id", origAuth?.tenant_id, auth.tenant_id);
 
     return this.batch(ops);
@@ -472,12 +456,8 @@ class ServiceMonitoringService {
       orig?.metric_version, data.metric_version);
     leaf(ops, "set_telegraf_prometheus_client_auth_username", "delete_telegraf_prometheus_client_auth_username",
       orig?.authentication?.username, data.authentication.username);
-    // The password loads as the mask: unchanged skips, cleared deletes, new text sets.
-    const password = data.authentication.password ?? null;
-    if (password !== MASKED_SECRET && password !== (orig?.authentication?.password ?? null)) {
-      if (password) ops.push({ op: "set_telegraf_prometheus_client_auth_password", value: password });
-      else if (orig?.authentication?.password) ops.push({ op: "delete_telegraf_prometheus_client_auth_password" });
-    }
+    secretLeaf(ops, "set_telegraf_prometheus_client_auth_password", "delete_telegraf_prometheus_client_auth_password",
+      orig?.authentication?.password, secretText(data.authentication.password));
 
     multi(ops, "set_telegraf_prometheus_client_allow_from", "delete_telegraf_prometheus_client_allow_from",
       orig?.allow_from, data.allow_from, { clearOp: "delete_telegraf_prometheus_client_all_allow_from" });
@@ -534,13 +514,12 @@ class ServiceMonitoringService {
       }
     }
 
-    // Each leaf is set or deleted on its own (the lab commits each alone). The
-    // PSK secret loads as the mask: unchanged skips, cleared deletes, new text
-    // sets. Clearing every leaf removes the node, so no empty `psk` is left.
+    // Each leaf is set or deleted on its own (the lab commits each alone).
+    // Clearing every leaf removes the node, so no empty `psk` is left.
     const origAuth = orig?.authentication;
     const mode = data.authentication.mode ?? null;
     const pskId = data.authentication.psk_id ?? null;
-    const pskSecret = data.authentication.psk_secret ?? null;
+    const pskSecret = secretText(data.authentication.psk_secret);
     if (!mode && !pskId && !pskSecret) {
       if (origAuth?.mode || origAuth?.psk_id || origAuth?.psk_secret) {
         ops.push({ op: "delete_zabbix_auth" });
@@ -548,10 +527,7 @@ class ServiceMonitoringService {
     } else {
       leaf(ops, "set_zabbix_auth_mode", "delete_zabbix_auth_mode", origAuth?.mode, mode);
       leaf(ops, "set_zabbix_auth_psk_id", "delete_zabbix_auth_psk_id", origAuth?.psk_id, pskId);
-      if (pskSecret !== MASKED_SECRET) {
-        if (pskSecret) ops.push({ op: "set_zabbix_auth_psk_secret", value: pskSecret });
-        else if (origAuth?.psk_secret) ops.push({ op: "delete_zabbix_auth_psk_secret" });
-      }
+      secretLeaf(ops, "set_zabbix_auth_psk_secret", "delete_zabbix_auth_psk_secret", origAuth?.psk_secret, pskSecret);
     }
 
     leaf(ops, "set_zabbix_limits_buffer_flush_interval", "delete_zabbix_limits_buffer_flush_interval",

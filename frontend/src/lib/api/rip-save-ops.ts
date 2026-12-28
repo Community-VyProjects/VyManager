@@ -8,11 +8,22 @@ import type {
   RipNetworkDistance,
   RipRedistribute,
 } from "./rip";
+import { saveIssue, type SaveIssue } from "../save-issue";
 import { inRange, type NumberRange } from "../validators/number-range";
-import { flag, leaf, requiredLeaf, text, textOrNull, type Scalar } from "../save-ops";
-
-/** Secrets load from GET /config as this mask. ripInterfaceOps never sends it back. */
-export const MASKED_SECRET = "***";
+import {
+  flag,
+  isSecretMask,
+  leaf,
+  requiredLeaf,
+  requiredSecretLeaf,
+  rowMaskProblem,
+  type Scalar,
+  secretMaskProblem,
+  type SecretMaskProblem,
+  secretText,
+  text,
+  textOrNull,
+} from "../save-ops";
 
 /** Lab bounds for the interface authentication leaves (same on 1.4 and 1.5). */
 export const MD5_KEY_ID_RANGE: NumberRange = { min: 1, max: 255 };
@@ -79,10 +90,19 @@ export function ripSettingsOps(original: RipConfig, updated: RipSettingsDraft): 
 
 export type RipAuthMode = "" | "md5" | "plaintext";
 
-/** Rows with the id and password trimmed. A row the user never filled is dropped. */
-export function ripMd5Rows(keys: RipMd5Key[] | null | undefined): RipMd5Key[] {
+/** A key row as the editor holds it. */
+export interface RipMd5Row extends RipMd5Key {
+  /** The id of the stored key the row was filled from; null for a new row or a key stored without a password. */
+  loadedId: string | null;
+}
+
+/** An interface as the editor holds it. */
+export type RipInterfaceDraft = Omit<RipInterface, "md5_keys"> & { md5_keys: RipMd5Row[] };
+
+/** Rows with the id trimmed and the password as typed. A row the user never filled is dropped. */
+export function ripMd5Rows<K extends RipMd5Key>(keys: K[] | null | undefined): K[] {
   return (keys || [])
-    .map((key) => ({ key_id: text(key.key_id), password: text(key.password) }))
+    .map((key) => ({ ...key, key_id: text(key.key_id), password: secretText(key.password) }))
     .filter((key) => key.key_id !== "" || key.password !== "");
 }
 
@@ -104,47 +124,51 @@ export type RipInterfaceProblem =
   | "md5PasswordRequired"
   | "md5PasswordInvalid"
   | "plaintextRequired"
-  | "plaintextInvalid";
+  | "plaintextInvalid"
+  | SecretMaskProblem;
 
 function passwordInvalid(value: string): boolean {
   return /\s/.test(value) || value.length > PASSWORD_MAX_LENGTH;
 }
 
-/** `validation.*` key for an interface the lab would reject, or null. */
-export function ripInterfaceProblem(original: RipInterface | null, updated: RipInterface): RipInterfaceProblem | null {
-  if (!text(updated.name)) return "selectInterface";
+/** Why the lab would reject an interface (a `validation.*` key), or null. A mask problem of an md5 key names its `id`. */
+export function ripInterfaceProblem(
+  original: RipInterface | null,
+  updated: RipInterfaceDraft,
+): SaveIssue<RipInterfaceProblem> | null {
+  if (!text(updated.name)) return saveIssue("selectInterface");
   const mode = (updated.authentication_type || "") as RipAuthMode;
   if (mode === "md5") {
     const rows = ripMd5Rows(updated.md5_keys);
-    if (rows.length === 0) return "md5KeyRequired";
+    if (rows.length === 0) return saveIssue("md5KeyRequired");
     const stored = new Map(ripMd5Rows(original?.md5_keys).map((key) => [key.key_id, key.password]));
     const seen = new Set<string>();
     for (const row of rows) {
-      if (!row.key_id) return "md5KeyIdRequired";
+      if (!row.key_id) return saveIssue("md5KeyIdRequired");
       // The lab commits `01` as its own tag beside `1`; only the plain number is offered.
-      if (!inRange(row.key_id, MD5_KEY_ID_RANGE) || row.key_id.startsWith("0")) return "md5KeyIdRange";
-      if (seen.has(row.key_id)) return "md5KeyIdDuplicate";
+      if (!inRange(row.key_id, MD5_KEY_ID_RANGE) || row.key_id.startsWith("0")) return saveIssue("md5KeyIdRange");
+      if (seen.has(row.key_id)) return saveIssue("md5KeyIdDuplicate");
       seen.add(row.key_id);
       if (!row.password) {
         // A key the device stores without a password stays as stored; a new key needs one.
-        if (stored.get(row.key_id) !== "") return "md5PasswordRequired";
+        if (stored.get(row.key_id) !== "") return saveIssue("md5PasswordRequired");
         continue;
       }
-      if (row.password === MASKED_SECRET) {
-        // The mask keeps a stored password; on any other key it is not a password.
-        if (stored.get(row.key_id) !== MASKED_SECRET) return "md5PasswordRequired";
-      } else if (passwordInvalid(row.password)) {
-        return "md5PasswordInvalid";
+      // The mask keeps a stored password; on any other key it is not a password.
+      const mask = rowMaskProblem(stored.get(row.key_id), row.password, row.key_id, row.loadedId);
+      if (mask) return saveIssue(mask, { id: row.key_id });
+      if (!isSecretMask(row.password) && passwordInvalid(row.password)) {
+        return saveIssue("md5PasswordInvalid");
       }
     }
   }
   if (mode === "plaintext") {
-    const password = text(updated.plaintext_password);
-    if (!password) return "plaintextRequired";
-    if (password === MASKED_SECRET) {
-      if (text(original?.plaintext_password) !== MASKED_SECRET) return "plaintextRequired";
-    } else if (passwordInvalid(password)) {
-      return "plaintextInvalid";
+    const password = secretText(updated.plaintext_password);
+    if (!password) return saveIssue("plaintextRequired");
+    const mask = secretMaskProblem(original?.plaintext_password, password);
+    if (mask) return saveIssue(mask);
+    if (!isSecretMask(password) && passwordInvalid(password)) {
+      return saveIssue("plaintextInvalid");
     }
   }
   return null;
@@ -183,14 +207,10 @@ export function ripInterfaceOps(original: RipInterface | null, updated: RipInter
     }
     for (const row of rows) {
       // A masked key, or a stored key with no password, stays as stored; ripInterfaceProblem blocks both on a new key.
-      if (row.password === MASKED_SECRET || row.password === "") continue;
-      ops.push({ op: "set_interface_authentication_md5_key", value: `${name},${row.key_id},${row.password}` });
+      requiredSecretLeaf(ops, "set_interface_authentication_md5_key", row.password, [name, row.key_id]);
     }
     if (mode === "plaintext") {
-      const password = text(updated.plaintext_password);
-      if (password !== MASKED_SECRET && password !== "" && password !== storedPlaintext) {
-        ops.push({ op: "set_interface_authentication_plaintext", value: `${name},${password}` });
-      }
+      requiredSecretLeaf(ops, "set_interface_authentication_plaintext", secretText(updated.plaintext_password), name);
     }
   }
 

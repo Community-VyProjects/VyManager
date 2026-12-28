@@ -25,13 +25,26 @@ import { utf8Length } from "../validators/utf8-length";
 import { isIPv4WithLength } from "../validators/ipv4-prefix";
 import { isPlainName, isTagName } from "../validators/tag-name";
 import { PORT_RANGE } from "../validators/port-multi";
-import { addedValues, changedValue, firstDuplicate, flag, leaf, multi, requiredLeaf, text, textList } from "../save-ops";
+import {
+  addedValues,
+  changedValue,
+  firstDuplicate,
+  flag,
+  isSecretMask,
+  leaf,
+  multi,
+  requiredLeaf,
+  requiredSecretLeaf,
+  secretLeaf,
+  secretMaskProblem,
+  type SecretMaskProblem,
+  secretText,
+  text,
+  textList,
+} from "../save-ops";
 
 /** Request item for global ops; the builder ignores it. */
 export const GLOBAL_ITEM = "pppoe";
-
-/** What the config response returns for a stored secret. */
-export const MASKED_SECRET = "***";
 
 // ============================================================================
 // Lab ranges (val_help) the capabilities do not carry
@@ -108,15 +121,6 @@ export function isPoolRange(value: string): boolean {
 // ============================================================================
 
 /**
- * Secret as both the save checks and the emit read it: never trimmed, and a
- * blank one counts as not typed (the router rejects a blank value).
- */
-function secret(value: string | null | undefined): string {
-  const v = value ?? "";
-  return v.trim() ? v : "";
-}
-
-/**
  * A plain section whose bare node turns a module on (shaper, snmp, limits,
  * extended-scripts). `leaves` emits the child diffs; the section set is sent
  * only when it turns on with no child set in the same batch, and turning it
@@ -137,28 +141,6 @@ function section(
   const children = leaves();
   if (!before && !children.some((op) => op.op.startsWith("set_"))) ops.push({ op: setOp });
   ops.push(...children);
-}
-
-/**
- * Optional secret loaded as the mask: the untouched mask skips, a cleared
- * field deletes, and new text sets.
- */
-function optionalSecret(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  stored: string | null | undefined,
-  draft: string,
-): void {
-  if (stored && draft === MASKED_SECRET) return;
-  const typed = secret(draft);
-  if (typed) ops.push({ op: setOp, value: typed });
-  else if (stored) ops.push({ op: deleteOp });
-}
-
-/** A typed secret equal to the mask while nothing is stored would never be sent. */
-function typedMask(stored: string | null | undefined, draft: string): boolean {
-  return !stored && draft === MASKED_SECRET;
 }
 
 // ============================================================================
@@ -318,7 +300,7 @@ export type PPPoELocalUserProblem =
   | "usernameRequired"
   | "userExists"
   | "passwordRequired"
-  | "passwordIsMask"
+  | SecretMaskProblem
   | "staticIpInvalid"
   | "rateDownloadRange"
   | "rateUploadRange"
@@ -332,8 +314,9 @@ export function localUserProblem(
   const username = text(draft.username);
   if (!username) return saveIssue("usernameRequired");
   if (!current && configured.includes(username)) return saveIssue("userExists", { username });
-  if (typedMask(null, draft.password)) return saveIssue("passwordIsMask");
-  if (!current?.password && !secret(draft.password)) return saveIssue("passwordRequired");
+  const mask = secretMaskProblem(null, draft.password);
+  if (mask) return saveIssue(mask);
+  if (!current?.password && !secretText(draft.password)) return saveIssue("passwordRequired");
   const staticIp = changedValue(current?.static_ip, draft.static_ip);
   if (staticIp && !isIPv4Address(staticIp)) return saveIssue("staticIpInvalid", { value: staticIp });
   const rate = rangeIssue("rateDownloadRange", changedValue(current?.rate_limit.download, draft.rate_download),
@@ -349,8 +332,7 @@ export function localUserProblem(
 export function localUserOps(current: PPPoELocalUser | null, draft: PPPoELocalUserDraft): BatchOperation[] {
   const ops: BatchOperation[] = [];
   if (!current) ops.push({ op: "create_local_user" });
-  const password = secret(draft.password);
-  if (password) ops.push({ op: "set_local_user_password", value: password });
+  requiredSecretLeaf(ops, "set_local_user_password", secretText(draft.password));
   leaf(ops, "set_local_user_static_ip", "delete_local_user_static_ip", current?.static_ip, draft.static_ip);
   const hadRate = !!text(current?.rate_limit.download) || !!text(current?.rate_limit.upload);
   if (hadRate && !text(draft.rate_download) && !text(draft.rate_upload)) {
@@ -388,7 +370,7 @@ export type PPPoERadiusServerProblem =
   | "addressExists"
   | "addressInvalid"
   | "keyRequired"
-  | "keyIsMask"
+  | SecretMaskProblem
   | "keyInvalid"
   | "portRange"
   | "acctPortRange"
@@ -405,9 +387,10 @@ export function radiusServerProblem(
   if (!current && configured.includes(address)) return saveIssue("addressExists", { address });
   // The address names an existing server and is not editable, so only Add checks its format.
   if (!current && !isIPv4Address(address)) return saveIssue("addressInvalid", { address });
-  if (typedMask(null, draft.key)) return saveIssue("keyIsMask");
-  if (!current?.key && !secret(draft.key)) return saveIssue("keyRequired");
-  const key = secret(draft.key);
+  const mask = secretMaskProblem(null, draft.key);
+  if (mask) return saveIssue(mask);
+  if (!current?.key && !secretText(draft.key)) return saveIssue("keyRequired");
+  const key = secretText(draft.key);
   if (key && !RADIUS_KEY.test(key)) return saveIssue("keyInvalid", { max: RADIUS_KEY_MAX });
   return rangeIssue("portRange", draft.port, PPPOE_RANGES.port)
     ?? rangeIssue("acctPortRange", draft.acct_port, PPPOE_RANGES.port)
@@ -419,8 +402,7 @@ export function radiusServerProblem(
 export function radiusServerOps(current: PPPoERadiusServer | null, draft: PPPoERadiusServerDraft): BatchOperation[] {
   const ops: BatchOperation[] = [];
   if (!current) ops.push({ op: "set_radius_server" });
-  const key = secret(draft.key);
-  if (key) ops.push({ op: "set_radius_server_key", value: key });
+  requiredSecretLeaf(ops, "set_radius_server_key", secretText(draft.key));
   leaf(ops, "set_radius_server_port", "delete_radius_server_port", current?.port, draft.port);
   leaf(ops, "set_radius_server_acct_port", "delete_radius_server_acct_port", current?.acct_port, draft.acct_port);
   leaf(ops, "set_radius_server_priority", "delete_radius_server_priority", current?.priority, draft.priority);
@@ -468,7 +450,7 @@ export type PPPoERadiusSettingsProblem =
   | "acctTimeoutRange"
   | "daePortRange"
   | "daeNeedsServer"
-  | "daeKeyIsMask"
+  | SecretMaskProblem
   | "daeKeyRequired"
   | "multiplierRange";
 
@@ -493,15 +475,16 @@ export function radiusSettingsProblem(
     if (daeServer && !isIPv4Address(daeServer)) return saveIssue("daeServerInvalid", { value: daeServer });
     const port = rangeIssue("daePortRange", draft.dae_port, PPPOE_RANGES.port);
     if (port) return port;
-    if (typedMask(current.dynamic_author.key, draft.dae_key)) return saveIssue("daeKeyIsMask");
+    const mask = secretMaskProblem(current.dynamic_author.key, draft.dae_key);
+    if (mask) return saveIssue(mask);
     // Lab verify: a DAE server needs a key.
-    if (!secret(draft.dae_key)) return saveIssue("daeKeyRequired");
+    if (!secretText(draft.dae_key)) return saveIssue("daeKeyRequired");
   } else if (!text(current.dynamic_author.server)) {
     // A port or key stored without a server can only be kept or cleared here. (Clearing a stored
     // server deletes all three, so what is typed beside it is not sent either.)
     const dae = current.dynamic_author;
     const portChanged = !!changedValue(dae.port, draft.dae_port);
-    const keyTyped = !!secret(draft.dae_key) && !(dae.key && draft.dae_key === MASKED_SECRET);
+    const keyTyped = !!secretText(draft.dae_key) && !(dae.key && isSecretMask(draft.dae_key));
     if (portChanged || keyTyped) return saveIssue("daeNeedsServer");
   }
   const multiplier = text(draft.rate_limit_multiplier);
@@ -531,7 +514,7 @@ export function radiusSettingsOps(current: PPPoERadiusSettings, draft: PPPoERadi
   if (text(draft.dae_server)) {
     leaf(ops, "set_radius_dynamic_author_server", "delete_radius_dynamic_author_server", dae.server, draft.dae_server);
     leaf(ops, "set_radius_dynamic_author_port", "delete_radius_dynamic_author_port", dae.port, draft.dae_port);
-    optionalSecret(ops, "set_radius_dynamic_author_key", "delete_radius_dynamic_author_key", dae.key, draft.dae_key);
+    secretLeaf(ops, "set_radius_dynamic_author_key", "delete_radius_dynamic_author_key", dae.key, secretText(draft.dae_key));
   } else if (text(dae.server)) {
     // Lab: deleting the server alone commits but leaves port and key behind, so clearing a
     // stored server deletes whichever of the three is stored.
@@ -543,7 +526,7 @@ export function radiusSettingsOps(current: PPPoERadiusSettings, draft: PPPoERadi
     // enabled: an untouched one is left alone, a cleared one is deleted. Without a stored
     // value the field is disabled, so nothing new is sent without a server.
     if (text(dae.port) && !text(draft.dae_port)) ops.push({ op: "delete_radius_dynamic_author_port" });
-    if (dae.key && !secret(draft.dae_key)) ops.push({ op: "delete_radius_dynamic_author_key" });
+    if (dae.key && !secretText(draft.dae_key)) ops.push({ op: "delete_radius_dynamic_author_key" });
   }
 
   const rl = current.rate_limit;
@@ -809,7 +792,7 @@ export type PPPoEPppOptionsProblem =
   | "interfaceIdInvalid"
   | "peerInterfaceIdInvalid"
   | "peerSecretRequired"
-  | "peerSecretIsMask"
+  | SecretMaskProblem
   | "peerSecretInvalid";
 
 /** An interface id: one of the leaf's keywords or four colon-separated digit groups. */
@@ -853,8 +836,9 @@ export function pppOptionsProblem(
   if (!secretSupported || text(draft.ipv6_peer_interface_id) !== CALLING_SID) return null;
   const stored = current.ipv6_peer_interface_id_secret;
   const value = draft.ipv6_peer_interface_id_secret;
-  if (typedMask(stored, value)) return saveIssue("peerSecretIsMask");
-  if (stored && value === MASKED_SECRET) return null;
+  const mask = secretMaskProblem(stored, value);
+  if (mask) return saveIssue(mask);
+  if (isSecretMask(value)) return null;
   // Lab verify (1.5): calling-sid needs the secret.
   if (!value) return saveIssue("peerSecretRequired");
   if (!validPeerSecret(value)) return saveIssue("peerSecretInvalid", { ...PPPOE_RANGES.peerInterfaceIdSecret });
@@ -914,8 +898,8 @@ export function pppOptionsOps(
   leaf(ops, "set_ppp_ipv6_peer_interface_id", "delete_ppp_ipv6_peer_interface_id",
     current.ipv6_peer_interface_id, draft.ipv6_peer_interface_id);
   if (onCallingSid) {
-    optionalSecret(ops, "set_ppp_ipv6_peer_interface_id_secret", "delete_ppp_ipv6_peer_interface_id_secret",
-      storedSecret, draft.ipv6_peer_interface_id_secret);
+    secretLeaf(ops, "set_ppp_ipv6_peer_interface_id_secret", "delete_ppp_ipv6_peer_interface_id_secret",
+      storedSecret, secretText(draft.ipv6_peer_interface_id_secret));
   } else if (leavesCallingSid && storedSecret) {
     ops.push({ op: "delete_ppp_ipv6_peer_interface_id_secret" });
   }

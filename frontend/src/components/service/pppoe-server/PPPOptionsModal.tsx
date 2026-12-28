@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
@@ -27,6 +28,7 @@ import {
   type PPPoEPppOptionsDraft,
 } from "@/lib/api/pppoe-server-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 
 /** The lab takes four colon-separated decimal digit groups for both interface ids. */
 const INTERFACE_ID_EXAMPLE = "1:2:3:4";
@@ -92,7 +94,9 @@ export function PPPOptionsModal({ open, onOpenChange, onSuccess, current, capabi
       peerInterfaceId: values?.ipv6_peer_interface_id_keywords || [],
     });
     if (issue) {
-      setError(t(`pppOptions.${issue.problem}`, issue.params));
+      setError(isSecretMaskProblem(issue.problem)
+        ? tc(issue.problem, { field: t("pppOptions.peerInterfaceIdSecret") })
+        : t(`pppOptions.${issue.problem}`, issue.params));
       return;
     }
     setLoading(true);
@@ -253,10 +257,8 @@ export function PPPOptionsModal({ open, onOpenChange, onSuccess, current, capabi
           {showSecret && (
             <div className="space-y-2">
               <Label htmlFor="pppoe-ipv6-peer-secret">{t("pppOptions.peerInterfaceIdSecret")}</Label>
-              <Input
+              <SecretInput
                 id="pppoe-ipv6-peer-secret"
-                type="password"
-                autoComplete="new-password"
                 value={draft.ipv6_peer_interface_id_secret}
                 onChange={(e) => update({ ipv6_peer_interface_id_secret: e.target.value })}
               />

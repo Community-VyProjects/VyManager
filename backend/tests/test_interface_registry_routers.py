@@ -1828,14 +1828,13 @@ def test_sstpc_parse_config_without_interfaces(full_config):
     ("sstpc", SstpcInterfaceMapper),
 ])
 def test_macsec_and_sstpc_mappers_keep_only_the_delegating_parse(module, mapper_cls):
-    """The walk lives in `<type>_config_parse`; the mask comes from the shared ethernet walk."""
+    """The walk lives in `<type>_config_parse`, on the shared ethernet helpers."""
     for gone in ("parse_single_interface", "parse_interfaces_of_type", "_values", "_secret"):
         assert not hasattr(mapper_cls, gone), gone
     source = (BACKEND / "vyos_mappers" / "interfaces" / f"{module}.py").read_text()
     assert "MASKED_SECRET" not in source
     parse_source = (BACKEND / "vyos_mappers" / "interfaces" / f"{module}_config_parse.py").read_text()
     assert "from .ethernet_config_parse import" in parse_source
-    assert 'MASKED_SECRET = "***"' not in parse_source
 
 
 # Kept outside the interface packages on purpose: WireGuard, whose page is under VPN.

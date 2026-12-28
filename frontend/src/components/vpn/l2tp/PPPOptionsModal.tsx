@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
@@ -27,6 +28,7 @@ import {
   type L2TPPppOptionsDraft,
 } from "@/lib/api/l2tp-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 
 /** The lab takes four colon-separated decimal digit groups for both interface ids. */
 const INTERFACE_ID_EXAMPLE = "1:2:3:4";
@@ -93,7 +95,7 @@ export function PPPOptionsModal({ open, onOpenChange, onSuccess, currentOptions,
     });
     if (issue) {
       const { problem, params } = issue;
-      setError(problem === "secretIsMask" ? t(problem) : t(`ppp.${problem}`, params));
+      setError(isSecretMaskProblem(problem) ? tc(problem, { field: t("ppp.peerInterfaceIdSecret") }) : t(`ppp.${problem}`, params));
       return;
     }
     setLoading(true);
@@ -250,10 +252,8 @@ export function PPPOptionsModal({ open, onOpenChange, onSuccess, currentOptions,
           {showSecret && (
             <div className="space-y-2">
               <Label htmlFor="l2tp-ipv6-peer-secret">{t("ppp.peerInterfaceIdSecret")}</Label>
-              <Input
+              <SecretInput
                 id="l2tp-ipv6-peer-secret"
-                type="password"
-                autoComplete="new-password"
                 value={draft.ipv6_peer_interface_id_secret}
                 onChange={(e) => update({ ipv6_peer_interface_id_secret: e.target.value })}
               />

@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -34,6 +35,7 @@ import {
   type ConfigSyncRanges,
 } from "@/lib/api/config-sync-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 
 interface Props {
   open: boolean;
@@ -83,7 +85,8 @@ export function ConfigSyncModal({ open, onOpenChange, config, capabilities, rang
   const handleSubmit = async () => {
     const problem = configSyncProblem(config, draft, ranges);
     if (problem) {
-      setError("values" in problem ? t(`problem.${problem.key}`, problem.values) : t(`problem.${problem.key}`));
+      setError(isSecretMaskProblem(problem.key) ? tc(problem.key, { field: t("content.apiKey") })
+        : "values" in problem ? t(`problem.${problem.key}`, problem.values) : t(`problem.${problem.key}`));
       return;
     }
     setSaving(true);
@@ -153,10 +156,9 @@ export function ConfigSyncModal({ open, onOpenChange, config, capabilities, rang
                 <div className="space-y-1.5 col-span-2">
                   <Label htmlFor="apiKey" className="text-xs text-muted-foreground">{t("content.apiKey")}</Label>
                   <div className="relative">
-                    <Input
+                    <SecretInput
                       id="apiKey"
                       type={showKey ? "text" : "password"}
-                      autoComplete="new-password"
                       value={draft.key}
                       onChange={(e) => update({ key: e.target.value })}
                       placeholder={keyStored ? t("modal.apiKeyKeep") : t("modal.apiKeyPlaceholder")}

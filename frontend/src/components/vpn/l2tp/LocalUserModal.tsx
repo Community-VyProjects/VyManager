@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NumberField } from "@/components/ui/number-field";
@@ -20,6 +21,7 @@ import { Loader2, Users } from "lucide-react";
 import { l2tpService, L2TPLocalUser } from "@/lib/api/l2tp";
 import { L2TP_RANGES, localUserProblem, type L2TPLocalUserDraft } from "@/lib/api/l2tp-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 
 interface LocalUserModalProps {
   open: boolean;
@@ -56,7 +58,9 @@ export function LocalUserModal({ open, onOpenChange, onSuccess, existingUser, co
   const handleSubmit = async () => {
     const issue = localUserProblem(existingUser, draft, configuredUsers);
     if (issue) {
-      setError(t(`user.${issue.problem}`, issue.params));
+      setError(isSecretMaskProblem(issue.problem)
+        ? tc(issue.problem, { field: tc("password") })
+        : t(`user.${issue.problem}`, issue.params));
       return;
     }
     setLoading(true);
@@ -96,10 +100,8 @@ export function LocalUserModal({ open, onOpenChange, onSuccess, existingUser, co
           </div>
           <div className="space-y-2">
             <Label htmlFor="l2tp-user-password">{tc("password")}</Label>
-            <Input
+            <SecretInput
               id="l2tp-user-password"
-              type="password"
-              autoComplete="new-password"
               value={draft.password}
               onChange={(e) => update({ password: e.target.value })}
               placeholder={existingUser?.password ? t("leaveBlankToKeep") : t("user.enterPassword")}

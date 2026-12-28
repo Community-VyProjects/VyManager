@@ -77,7 +77,7 @@ describe("draft", () => {
     assert.deepEqual(STORED.sections.interfaces, ["bonding", "ethernet"]);
   });
 
-  it("trims every field and dedupes children", () => {
+  it("trims every field but the key and dedupes children", () => {
     assert.deepEqual(
       normalizeDraft({
         mode: " load ",
@@ -90,7 +90,7 @@ describe("draft", () => {
       {
         mode: "load",
         address: "192.0.2.9",
-        key: "K1",
+        key: " K1 ",
         port: "22",
         timeout: "9",
         sections: { interfaces: ["bonding", "vti"] },
@@ -122,7 +122,7 @@ describe("configSyncProblem", () => {
   });
 
   it("rejects the mask as a typed key", () => {
-    assert.deepEqual(configSyncProblem(STORED, draft({ key: " *** " }), RANGES), { key: "keyIsMask" });
+    assert.deepEqual(configSyncProblem(STORED, draft({ key: " *** " }), RANGES), { key: "secretIsMask" });
   });
 
   it("checks port and timeout against the capability ranges", () => {
@@ -193,7 +193,7 @@ describe("configSyncOps", () => {
       [
         { op: "set_mode", value: "load" },
         { op: "set_secondary_address", value: "192.0.2.1" },
-        { op: "set_secondary_key", value: "T-key" },
+        { op: "set_secondary_key", value: " T-key " },
         { op: "set_secondary_timeout", value: "30" },
         { op: "set_section", value: "firewall" },
         { op: "set_section_sub", value: "interfaces,ethernet" },

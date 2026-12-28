@@ -136,7 +136,6 @@
     "saved": "Proxy settings saved",
     "title": "Proxy",
     "url": "URL",
-    "passwordMask": "The password must not contain ***. Clear the field and type the new password, or remove the stored password and save first.",
     "urlPortRequired": "A proxy needs a URL and a port.",
     "credentialsTogether": "Set the username and the password together, or clear both."
   },

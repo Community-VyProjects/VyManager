@@ -20,7 +20,6 @@
  */
 import type { OpenvpnBatchOperation, OpenvpnCapabilities, OpenvpnInterface } from "./openvpn";
 import {
-  MASKED_SECRET,
   authenticationOps,
   authenticationProblem,
   type AuthenticationProblemKey,
@@ -33,9 +32,7 @@ import { isInterfaceIdentifier } from "../validators/interface-identifier";
 import { ipv4ToNumber, isIPv4Address } from "../validators/ipv4-address";
 import { inRange, type NumberRange } from "../validators/number-range";
 import { canonicalPrefix } from "../validators/ip-address";
-import { flag, leaf, multi, op, rawText, requiredLeaf, text, textList } from "../save-ops";
-
-export { MASKED_SECRET } from "./authentication-save-ops";
+import { flag, leaf, MASKED_SECRET, multi, op, rawText, requiredLeaf, secretMaskProblem, secretText, text, textList } from "../save-ops";
 
 // ============================================================================
 // CLI words the rules below read
@@ -367,7 +364,7 @@ export function openvpnForm(existing: OpenvpnInterface | null, existingNames: st
     tls_version_min: rawText(tls?.tls_version_min),
     username: rawText(existing?.authentication?.username),
     password: "",
-    password_stored: existing?.authentication?.password === MASKED_SECRET,
+    password_stored: !!existing?.authentication?.password,
     server_subnets: [...(server?.subnet ?? [])],
     server_topology: rawText(server?.topology),
     server_domain_name: rawText(server?.domain_name),
@@ -580,7 +577,7 @@ function normalize(f: OpenvpnForm, caps: Caps, stored: OpenvpnForm): OpenvpnForm
     gate(key, chips(name), list(stored[name], "", openvpnListKey(name)), []);
 
   const username = gateText("authentication", "username");
-  const typed = gate("authentication", f.password, "", "");
+  const typed = gate("authentication", secretText(f.password), "", "");
   const mfa = gateFlag("server", "mfa_totp");
   const mfaText = (field: StringField): string => (mfa ? gateText("server", field) : "");
   const replace = f.replace_default_route;
@@ -1144,8 +1141,8 @@ export const OPENVPN_PROBLEM_TAB = {
   authenticationIncomplete: "auth",
   usernameNotAscii: "auth",
   usernameTooLong: "auth",
-  passwordMask: "auth",
-  passwordContainsMask: "auth",
+  secretIsMask: "auth",
+  secretContainsMask: "auth",
   passwordNotAscii: "auth",
   passwordTooLong: "auth",
   serverSubnetRequired: "server",
@@ -1395,10 +1392,11 @@ function* problems(
 
   // Authentication
   if (shows.authentication) {
-    // Blank keeps the stored password, so the mask itself is never a way to keep it.
-    if (form.password === MASKED_SECRET) yield problem("passwordMask", { mask: MASKED_SECRET });
+    // The field loads blank and blank keeps the stored password, so only the mask alone is refused.
+    const mask = secretMaskProblem(null, form.password);
+    if (mask) yield problem(mask);
     if (changed("username", "password")) {
-      const auth = authenticationProblem(n, stored, {
+      const auth = authenticationProblem(n, { ...stored, password: secretText(form.password) ? "" : stored.password }, {
         username: openvpnLimit(caps, "authentication_username"),
         password: openvpnLimit(caps, "authentication_password"),
       });

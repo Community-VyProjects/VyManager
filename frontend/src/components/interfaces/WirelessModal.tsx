@@ -42,6 +42,7 @@ import {
 import type { SubDrafts, SubForm } from "@/lib/api/ethernet-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 import {
   AddressField,
   CheckField,
@@ -141,6 +142,12 @@ export function WirelessModal({ open, onOpenChange, onSuccess, capabilities, oth
       return tc("rowError", { name: sectionTitle(p.section), error: t("validation.stbcRxInvalid", { digits: list(p.lists).digits }) });
     }
     if (p.key === "nameRequired") return tc("interfaceNameRequired");
+    if (isSecretMaskProblem(p.key)) {
+      const server = p.values?.server;
+      return server
+        ? tc("rowError", { name: server, error: tc(p.key, { field: t("security.sharedSecret") }) })
+        : tc(p.key, { field: te("modal.passphrase") });
+    }
     if (p.key === "alreadyConfigured") return tc("alreadyConfigured", { name: p.values?.name ?? "" });
     return t(`validation.${p.key}`, p.values);
   };

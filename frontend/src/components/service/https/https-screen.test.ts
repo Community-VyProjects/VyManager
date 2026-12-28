@@ -38,7 +38,7 @@ describe("HTTPS screens", () => {
   it("checks the form in the save-ops file and only translates the answer", () => {
     assert.match(
       modal,
-      /const issue = httpsProblem\(form, drafts, ranges\);\n\s*if \(issue\) \{\n\s*setError\(\n\s*"field" in issue\n\s*\? tc\("rangeError", \{ field: numberLabels\[issue\.field\], \.\.\.issue\.range \}\)\n\s*: t\(`modal\.errors\.\$\{issue\.problem\}`, issue\.params\),\n\s*\);\n\s*return;/,
+      /const issue = httpsProblem\(form, drafts, ranges\);\n\s*if \(issue\) \{\n\s*setError\(\n\s*"field" in issue\n\s*\? tc\("rangeError", \{ field: numberLabels\[issue\.field\], \.\.\.issue\.range \}\)\n\s*: isSecretMaskProblem\(issue\.problem\)\n\s*\? tc\(issue\.problem, \{ field: t\("modal\.secretKey"\) \}\)\n\s*: t\(`modal\.errors\.\$\{issue\.problem\}`, issue\.params\),\n\s*\);\n\s*return;/,
     );
     // The check hands back the shared range problem itself: no message key per field.
     assert.match(saveOps, /const bad = firstRangeProblem\(httpsNumbers\(form\), ranges\);\n\s*if \(bad\) return bad;/);
@@ -68,7 +68,7 @@ describe("HTTPS screens", () => {
       assert.match(String(labels.secretLength), /bytes|字节/, locale);
     }
     assert.match(modal, /<NumberField\n(?:(?!\/>)[\s\S])*range=\{ranges\?\.\[field\]\}/);
-    assert.equal(modal.match(/<Input\n/g)?.length, 2);
+    assert.equal(modal.match(/<Input\n/g)?.length, 1);
   });
 
   it("edits every list with the shared chip editor and saves its add-box text", () => {
@@ -152,8 +152,7 @@ describe("HTTPS screens", () => {
   });
 
   it("hides the typed secret from autofill and names the icon buttons", () => {
-    assert.match(modal, /type="password"\n\s*autoComplete="new-password"/);
-    assert.equal(modal.match(/type="password"/g)?.length, 1);
+    assert.equal(modal.match(/<SecretInput\n/g)?.length, 1);
     // An autofilled user name in the Key ID box would block every save as an incomplete key.
     assert.match(modal, /placeholder=\{t\("modal\.keyId"\)\}\n\s*autoComplete="off"/);
     assert.match(modal, /aria-label=\{tc\("removeValue", \{ value: row\.id \}\)\}/);
@@ -165,7 +164,7 @@ describe("HTTPS screens", () => {
 
   it("has every error key in both locales and none the screens stopped reading", () => {
     const keys = [
-      "keyIdUnique", "keyIdComma", "keySecretMasked", "keyIncomplete",
+      "keyIdUnique", "keyIdComma", "keyIncomplete",
       "listenAddressInvalid", "allowClientInvalid", "configurationFailed",
     ];
     const en = leafKeys(messages("en"));
@@ -175,7 +174,7 @@ describe("HTTPS screens", () => {
     // A key or address problem is read through `modal.errors.${issue.problem}`; every other key is read by name.
     const problems = ["HttpsKeyProblem", "HttpsAddressProblem"].flatMap(
       (type) => new RegExp(`export type ${type} = ([^;]+);`).exec(saveOps)?.[1].match(/\w+/g) ?? [],
-    );
+    ).filter((name) => name !== "SecretMaskProblem");
     assert.deepEqual([...problems].sort(), keys.filter((key) => key !== "configurationFailed").sort());
     const read = new Set([...(modal + content).matchAll(/\bt\("([\w.]+)"/g)].map((match) => match[1]));
     for (const problem of problems) read.add(`modal.errors.${problem}`);

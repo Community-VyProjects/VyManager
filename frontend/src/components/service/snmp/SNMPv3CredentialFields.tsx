@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { NamedListSelect } from "@/components/ui/named-list-select";
@@ -58,10 +58,8 @@ export function SNMPSecretField({ id, label, value, onChange, stored, minLength,
           ))}
         </RadioGroup>
       </div>
-      <Input
+      <SecretInput
         id={id}
-        type="password"
-        autoComplete="new-password"
         value={value.value}
         onChange={(e) => onChange({ ...value, value: e.target.value })}
         placeholder={placeholder}

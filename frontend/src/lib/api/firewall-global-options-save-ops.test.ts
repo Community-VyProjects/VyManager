@@ -4,7 +4,6 @@ import {
   draftFromConfig,
   globalOptionsProblem,
   globalOptionsSaveOps,
-  MASKED_SECRET,
   type GlobalOptionsDraft,
 } from "./firewall-global-options-save-ops";
 import {
@@ -13,6 +12,7 @@ import {
   type GlobalOptionsBatchOperation,
 } from "./firewall-global-options";
 import { apiClient } from "./client";
+import { MASKED_SECRET } from "../save-ops";
 
 /** The bounds capabilities serve (backend RESOLVER_INTERVAL_RANGE and TIMEOUT_RANGE). */
 const RANGES = { resolver_interval: { min: 10, max: 3600 }, timeouts: { min: 1, max: 21474836 } };
@@ -196,7 +196,7 @@ describe("globalOptionsSaveOps", () => {
       [{ op: "delete_geoip_provider" }, { op: "delete_geoip_maxmind_license_key" }],
     );
     assert.deepEqual(edit(fullConfig(), (d) => (d.geoip.maxmind_license_key = " NEWKEY ")).ops, [
-      { op: "set_geoip_maxmind_license_key", value: "NEWKEY" },
+      { op: "set_geoip_maxmind_license_key", value: " NEWKEY " },
     ]);
   });
 
@@ -320,7 +320,10 @@ describe("globalOptionsProblem", () => {
   });
 
   it("rejects the mask typed as a new key", () => {
-    assert.equal(check(emptyConfig(), (d) => (d.geoip.maxmind_license_key = MASKED_SECRET)), "licenseKeyIsMask");
+    assert.equal(check(emptyConfig(), (d) => (d.geoip.maxmind_license_key = MASKED_SECRET)), "secretIsMask");
+    const stored = emptyConfig();
+    stored.geoip = { ...stored.geoip, maxmind_account_id: "1", maxmind_license_key: MASKED_SECRET };
+    assert.equal(check(stored, (d) => (d.geoip.maxmind_license_key = `${MASKED_SECRET}x`)), "secretContainsMask");
   });
 
   it("checks the geoip source address", () => {

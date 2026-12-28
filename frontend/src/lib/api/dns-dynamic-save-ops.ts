@@ -12,10 +12,19 @@ import { isWebUrl } from "../validators/web-url";
 import { isHostName } from "../validators/host-name";
 import { isPlainName } from "../validators/tag-name";
 import { withPendingValue } from "../multi-value-pending";
-import { leaf, multi, text, textList, textOrNull, type Scalar } from "../save-ops";
-
-/** What GET /config returns for a stored password. Never sent back. */
-export const MASKED_SECRET = "***";
+import {
+  isSecretMask,
+  leaf,
+  MASKED_SECRET,
+  multi,
+  type Scalar,
+  secretLeaf,
+  secretMaskProblem,
+  type SecretMaskProblem,
+  text,
+  textList,
+  textOrNull,
+} from "../save-ops";
 
 /** The protocol that takes a key file instead of a password (lab verify). */
 export const NSUPDATE = "nsupdate";
@@ -177,7 +186,7 @@ export type DNSDynamicEntryProblem =
   | { key: "usernameNotAscii"; values: { value: string } }
   | { key: "usernameTooLong"; values: { max: number } }
   | { key: "passwordRequired"; values: NoValues }
-  | { key: "passwordMasked"; values: NoValues }
+  | { key: SecretMaskProblem; values: NoValues }
   | { key: "passwordNotAscii"; values: NoValues }
   | { key: "passwordTooLong"; values: { max: number } }
   | { key: "serverRequired"; values: NoValues }
@@ -234,11 +243,12 @@ export function dnsDynamicEntryProblem(
 
   const nsupdate = updated.protocol === NSUPDATE;
   if (!nsupdate) {
-    const stored = original?.password === MASKED_SECRET && original.protocol !== NSUPDATE;
+    const stored = original?.protocol === NSUPDATE ? null : original?.password;
     if (updated.password === null) return { key: "passwordRequired", values: {} };
-    if (updated.password === MASKED_SECRET && !stored) return { key: "passwordMasked", values: {} };
+    const mask = secretMaskProblem(stored, updated.password);
+    if (mask) return { key: mask, values: {} };
     const max = capabilities.values.password_max_length;
-    if (updated.password !== MASKED_SECRET) {
+    if (!isSecretMask(updated.password)) {
       if (!ASCII_PATTERN.test(updated.password)) return { key: "passwordNotAscii", values: {} };
       if (updated.password.length > max) return { key: "passwordTooLong", values: { max } };
     }
@@ -378,17 +388,6 @@ function addressOps(ops: BatchOperation[], name: string, before: DynamicNameEntr
 }
 
 /**
- * password: the loaded mask unchanged sends nothing, cleared deletes, new
- * text sets. Leaving for nsupdate nulls it in the normalizer, so a stored
- * (masked) password is deleted then.
- */
-function passwordOps(ops: BatchOperation[], name: string, before: string | null, after: string | null): void {
-  if (after === MASKED_SECRET) return;
-  if (after !== null) ops.push({ op: "set_name_password", value: `${name},${after}` });
-  else if (before !== null) ops.push({ op: "delete_name_password", value: name });
-}
-
-/**
  * Every op that turns the stored entry (null for Add) into the saved one;
  * empty when nothing changed. One batch of leaf diffs: the entry is never
  * deleted and re-set.
@@ -405,7 +404,8 @@ export function dnsDynamicEntrySaveOps(original: DynamicNameEntry | null, update
   for (const [key, read] of LEAVES_AFTER_ADDRESS) {
     leaf(ops, `set_name_${key}`, `delete_name_${key}`, read(before), read(updated), name);
   }
-  passwordOps(ops, name, before.password ?? null, updated.password ?? null);
+  // Leaving for nsupdate clears the password in the normalizer, so a stored one is deleted then.
+  secretLeaf(ops, "set_name_password", "delete_name_password", before.password, updated.password, name);
   multi(ops, "set_name_hostname", "delete_name_hostname",
     before.hostnames, updated.hostnames, { clearOp: "delete_name_hostnames", target: name });
   return ops;

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
-  MASKED_SECRET,
   serviceMonitoringService,
   type BatchOperation,
   type NetworkEventConfig,
@@ -10,6 +10,7 @@ import {
   type TelegrafPrometheusClient,
   type ZabbixConfig,
 } from "./service-monitoring";
+import { MASKED_SECRET } from "../save-ops";
 
 function stubbed(): { service: typeof serviceMonitoringService; sent: BatchOperation[][] } {
   const sent: BatchOperation[][] = [];
@@ -378,7 +379,7 @@ describe("whole-section deletes", () => {
 });
 
 describe("secrets of only spaces", () => {
-  it("replace the stored one, as typed, and never delete it", async () => {
+  it("count as none: they delete a stored optional secret", async () => {
     const { service, sent } = stubbed();
     const client = {
       port: null, listen_address: null, metric_version: null, allow_from: [],
@@ -388,8 +389,33 @@ describe("secrets of only spaces", () => {
     const authentication = { mode: "pre-shared-secret", psk_id: "id", psk_secret: MASKED_SECRET };
     await service.saveZabbix(zabbix({ authentication }), zabbix({ authentication: { ...authentication, psk_secret: "  " } }));
     assert.deepEqual(sent, [
-      [{ op: "set_telegraf_prometheus_client_auth_password", value: "  " }],
-      [{ op: "set_zabbix_auth_psk_secret", value: "  " }],
+      [{ op: "delete_telegraf_prometheus_client_auth_password" }],
+      [{ op: "delete_zabbix_auth_psk_secret" }],
     ]);
   });
+});
+
+describe("mask refusals of the monitoring dialogs", () => {
+  // The stored secret each dialog loads as the mask, or null for a field that loads blank.
+  const DIALOGS = {
+    TelegrafAzure: ["clientSecret", "null"],
+    TelegrafInfluxDB: ["token", "null"],
+    TelegrafLoki: ["password", "null"],
+    TelegrafPrometheusClient: ["password", "original?.authentication?.password"],
+    TelegrafSplunk: ["token", "null"],
+    Zabbix: ["pskSecret", "original?.authentication?.psk_secret"],
+  };
+
+  for (const [name, [state, stored]] of Object.entries(DIALOGS)) {
+    it(`${name} checks its secret and stops the save`, () => {
+      const source = readFileSync(new URL(`../../components/service/monitoring/${name}Modal.tsx`, import.meta.url), "utf8");
+      // Only spaces count as none, in the checks and in what is sent.
+      assert.ok(source.includes(`const secret = secretText(${state});`));
+      assert.match(source, /: secret \|\| null,/);
+      const start = source.indexOf(`const mask = secretMaskProblem(${stored}, secret);`);
+      assert.notEqual(start, -1);
+      assert.match(source.slice(start), /^[^\n]*\n\s*if \(mask\) \{\n\s*setError\(tc\(mask, \{ field: [^\n]*\n\s*return;/);
+      assert.ok(start < source.indexOf("await ", start));
+    });
+  }
 });

@@ -132,8 +132,6 @@
     "certificate": "Certificate",
     "examplePlaceholder": "e.g. {example}",
     "leaveBlankToKeep": "Leave blank to keep current",
-    "secretIsMask": "Enter the actual secret, not the mask",
-    "passphraseIsMask": "Enter the actual passphrase, not the mask",
     "loadPkiFailed": "Failed to load the PKI certificates and keys",
     "noCas": "The PKI has no CA certificates.",
     "authMode": "Authentication Mode",
@@ -232,7 +230,6 @@
     "userNameInvalid": "{name} is not a valid username",
     "userDuplicate": "User {name} is listed twice",
     "userPasswordRequired": "User {name} needs a password",
-    "userPasswordIsMask": "Enter the actual password, not the mask",
     "userN": "user {n}",
     "usernameRow": "Username of user {n}",
     "passwordRow": "Password of {name}"

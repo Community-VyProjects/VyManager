@@ -427,13 +427,6 @@ def test_the_stored_password_never_leaves_the_backend(monkeypatch, commit):
     assert vtun9["authentication"] is None
 
 
-def test_mask_is_the_one_shared_constant():
-    assert openvpn_config_parse.MASKED_SECRET is ethernet_config_parse.MASKED_SECRET
-    assert openvpn_config_parse.MASKED_SECRET == "***"
-    assert "MASKED_SECRET =" not in PARSE.read_text()
-    assert '"***"' not in PARSE.read_text()
-
-
 def test_parse_imports_the_shared_walk_helpers():
     source = PARSE.read_text()
     for helper in ("config_list", "config_section", "config_value", "parse_ip", "parse_ipv6"):

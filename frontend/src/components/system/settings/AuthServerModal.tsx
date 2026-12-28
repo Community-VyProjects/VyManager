@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FormErrorLine } from "@/components/ui/form-error-line";
@@ -18,7 +19,7 @@ import { type AuthServerValues } from "@/lib/api/system-save-ops";
 import { useSettingsSave } from "./EditableCard";
 import { authServerProblem } from "./login-form";
 import { firstRangeProblem } from "@/lib/validators/number-range";
-import { text } from "@/lib/save-ops";
+import { isSecretMaskProblem, text } from "@/lib/save-ops";
 
 export type AuthProtocol = "radius" | "tacacs";
 
@@ -70,7 +71,9 @@ export function AuthServerModal({ protocol, open, onOpenChange, server, servers,
       server?.server ?? null,
     );
     if (problem) {
-      setError(problem === "exists" ? tc("alreadyConfigured", { name: address.trim() }) : t(`auth.${problem}`));
+      if (problem === "exists") setError(tc("alreadyConfigured", { name: address.trim() }));
+      else if (isSecretMaskProblem(problem)) setError(tc(problem, { field: t("auth.sharedKey") }));
+      else setError(t(`auth.${problem}`));
       return;
     }
     const bad = firstRangeProblem(
@@ -125,10 +128,8 @@ export function AuthServerModal({ protocol, open, onOpenChange, server, servers,
 
           <div className="space-y-2">
             <Label htmlFor="auth-server-key">{t("auth.sharedKey")}</Label>
-            <Input
+            <SecretInput
               id="auth-server-key"
-              type="password"
-              autoComplete="new-password"
               value={values.key}
               onChange={(e) => update({ key: e.target.value })}
               placeholder={isEdit ? t("leaveBlankToKeep") : t("auth.secretPlaceholder")}

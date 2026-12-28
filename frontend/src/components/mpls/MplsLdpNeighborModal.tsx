@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Loader2 } from "lucide-react";
 import { mplsService, type MplsLdpNeighbor, type MplsRanges } from "@/lib/api/mpls";
@@ -22,6 +23,7 @@ import {
   type MplsLdpNeighborDraft,
 } from "@/lib/api/mpls-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { NumberField } from "@/components/ui/number-field";
 import { MplsReadOnlyValue } from "./MplsFields";
@@ -73,6 +75,10 @@ export function MplsLdpNeighborModal({ open, onOpenChange, entry, existingAddres
     }
   };
 
+  const problemText = problem && (isSecretMaskProblem(problem.key)
+    ? tc(problem.key, { field: t("neighbors.password") })
+    : t(`problems.${problem.key}`, problem.values));
+
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-md">
@@ -99,10 +105,8 @@ export function MplsLdpNeighborModal({ open, onOpenChange, entry, existingAddres
 
           <div className="space-y-1.5">
             <Label htmlFor="ldp-neighbor-pw">{t("neighbors.password")}</Label>
-            <Input
+            <SecretInput
               id="ldp-neighbor-pw"
-              type="password"
-              autoComplete="new-password"
               value={draft.password}
               onChange={(e) => update({ password: e.target.value })}
               disabled={saving}
@@ -131,7 +135,7 @@ export function MplsLdpNeighborModal({ open, onOpenChange, entry, existingAddres
           />
         </div>
 
-        <FormErrorLine message={problem ? t(`problems.${problem.key}`, problem.values) : error} />
+        <FormErrorLine message={problemText ?? error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>

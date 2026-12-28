@@ -5,6 +5,7 @@
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { Plus, Trash2, X } from "lucide-react";
@@ -21,7 +22,6 @@ import {
   type WirelessForm,
   type WpaForm,
 } from "@/lib/api/wireless-save-ops";
-import { MASKED_SECRET } from "@/lib/api/authentication-save-ops";
 import { CheckField, TextField } from "@/components/network/EthernetSubInterfaceFields";
 import { SelectField, STORED_SECRET_DOTS, ValueChecks } from "@/components/network/ValueFieldControls";
 
@@ -100,15 +100,9 @@ export function WirelessSecurityFields({
             />
             <div className="space-y-2">
               <Label htmlFor="wireless-wpa-passphrase">{te("modal.passphrase")}</Label>
-              <Input
+              <SecretInput
                 id="wireless-wpa-passphrase"
-                type="password"
-                autoComplete="new-password"
                 value={wpa.passphrase}
-                onFocus={(e) => {
-                  // Typing or pasting over the mask replaces it.
-                  if (e.target.value === MASKED_SECRET) e.target.select();
-                }}
                 onChange={(e) => setWpa({ passphrase: e.target.value })}
                 disabled={disabled}
               />
@@ -214,13 +208,11 @@ export function WirelessSecurityFields({
                     />
                     <div className="space-y-2">
                       <Label htmlFor={`wireless-radius-${index}-key`}>{t("security.sharedSecret")}</Label>
-                      <Input
+                      <SecretInput
                         id={`wireless-radius-${index}-key`}
-                        type="password"
-                        autoComplete="new-password"
                         value={row.key}
                         onChange={(e) => setServer(index, { key: e.target.value })}
-                        placeholder={storedServers.includes(server) ? STORED_SECRET_DOTS : undefined}
+                        placeholder={row.loadedServer === server && storedServers.includes(server) ? STORED_SECRET_DOTS : undefined}
                         disabled={disabled}
                       />
                     </div>

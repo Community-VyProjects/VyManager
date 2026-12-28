@@ -40,6 +40,7 @@ import { caughtMessage } from "@/lib/api-error";
 import type { NumberRange } from "@/lib/validators/number-range";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { OspfAuthFields } from "./OspfAuthFields";
+import { useOspfAuthProblemText } from "./useOspfAuthProblemText";
 import { useTranslations } from "next-intl";
 
 interface OspfInterfaceModalProps {
@@ -74,6 +75,7 @@ export function OspfInterfaceModal({
 }: OspfInterfaceModalProps) {
   const t = useTranslations("ospf");
   const tc = useTranslations("common");
+  const authProblemText = useOspfAuthProblemText();
   const isEditMode = !!existingInterface;
   const showRetransmitWindow = capabilities?.features?.interfaces?.retransmit_window === true;
   // Interface ldp-sync runs only in the default VRF.
@@ -153,7 +155,7 @@ export function OspfInterfaceModal({
     if (ifaceProblem === "retransmitWindowRange") return t("interfaceModal.retransmitWindowRange", OSPF_RETRANSMIT_WINDOW);
     if (ifaceProblem) return t(`interfaceModal.${ifaceProblem}`);
     const authProblem = ospfAuthProblem(existingInterface?.authentication, auth);
-    if (authProblem) return t(`auth.${authProblem}`);
+    if (authProblem) return authProblemText(authProblem);
     const modeProblem = ospfAreaModeProblem(areas, [...interfaces.filter((i) => i.name !== config.name), config]);
     if (modeProblem) return t(`validation.${modeProblem}`);
     return null;

@@ -116,7 +116,7 @@ export function leaf(
   rawLeaf(ops, setOp, deleteOp, text(before), text(after), target, separator);
 }
 
-/** `leaf` for a value whose outer spaces count, such as a secret: compared and sent as typed. Only spaces is cleared. */
+/** `leaf` for a value whose outer spaces count, such as a banner: compared and sent as typed. Only spaces is cleared. */
 export function rawLeaf(
   ops: SaveOp[], setOp: string, deleteOp: string, before: string | null | undefined, after: string | null | undefined,
   target?: Target, separator?: string,
@@ -136,6 +136,74 @@ export function wholeLeaf(
   ops: SaveOp[], setOp: string, deleteOp: string, before: Scalar, after: Scalar, target?: Target, separator?: string,
 ): void {
   leaf(ops, setOp, deleteOp, wholeText(before), wholeText(after), target, separator);
+}
+
+/** What a config response returns in place of a stored secret. No op ever sends it back. */
+export const MASKED_SECRET = "***";
+
+/** A secret as the save checks and the emit read it: as typed (its outer spaces count), and "" when blank. */
+export function secretText(value: string | null | undefined): string {
+  return value && text(value) ? value : "";
+}
+
+/** Whether a secret field holds nothing but the mask, which is never sent. */
+export function isSecretMask(typed: string | null | undefined): boolean {
+  return text(typed) === MASKED_SECRET;
+}
+
+/** The mask where a new secret belongs; both are keys of the `common` messages and take the field's label. */
+export type SecretMaskProblem = "secretIsMask" | "secretContainsMask";
+
+export function isSecretMaskProblem(problem: string): problem is SecretMaskProblem {
+  return problem === "secretIsMask" || problem === "secretContainsMask";
+}
+
+/**
+ * Why a save refuses a typed secret rather than stripping the mask from it: the mask alone with no secret stored
+ * for it to stand for, or text typed around the loaded mask. `stored` is null for a field that does not load the mask.
+ * `loaded` is set for a field that still shows a mask it can no longer keep: a switched type, a renamed row.
+ */
+export function secretMaskProblem(
+  stored: string | null | undefined, typed: string | null | undefined, loaded = !!stored,
+): SecretMaskProblem | null {
+  if (!stored && isSecretMask(typed)) return "secretIsMask";
+  return loaded && typed !== MASKED_SECRET && typed?.includes(MASKED_SECRET) ? "secretContainsMask" : null;
+}
+
+/**
+ * True while a row of a keyed list still has the key it was loaded under. Only then is its unshown secret the one
+ * stored under that key: a row renamed onto another stored entry would keep the secret of that entry. `loadedKey` is
+ * null for a new row.
+ */
+export function hasLoadedKey(key: string, loadedKey: string | null): boolean {
+  return loadedKey === key;
+}
+
+/** `secretMaskProblem` of a row that loads the mask: `stored` is the secret under the `key` the row has now. */
+export function rowMaskProblem(
+  stored: string | null | undefined, typed: string | null | undefined, key: string, loadedKey: string | null,
+): SecretMaskProblem | null {
+  return secretMaskProblem(hasLoadedKey(key, loadedKey) ? stored : null, typed, loadedKey !== null);
+}
+
+/**
+ * A secret loaded as the mask: the mask sends nothing, a cleared field deletes, new text is set as typed.
+ * A form that reads only spaces as cleared passes `secretText`.
+ */
+export function secretLeaf(
+  ops: SaveOp[], setOp: string, deleteOp: string, stored: string | null | undefined, typed: string | null | undefined,
+  target?: Target, separator?: string,
+): void {
+  if (typed === stored) return;
+  if (typed) requiredSecretLeaf(ops, setOp, typed, target, separator);
+  else if (stored) ops.push(op(deleteOp, target, separator));
+}
+
+/** A secret the device requires, set as typed: an empty field and the mask keep the stored one. */
+export function requiredSecretLeaf(
+  ops: SaveOp[], setOp: string, typed: string | null | undefined, target?: Target, separator?: string,
+): void {
+  if (typed && !isSecretMask(typed)) ops.push(op(setOp, under(target, typed), separator));
 }
 
 /** A leaf the device requires: a change is a set, and a blank sends nothing (its delete fails the commit). */

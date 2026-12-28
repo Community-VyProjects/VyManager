@@ -6,7 +6,7 @@ the tree.
 
 from typing import Any, Dict, List
 
-MASKED_SECRET = "***"
+from ..masked_secret import mask_secret
 
 
 def _list(value: Any) -> List[str]:
@@ -47,7 +47,7 @@ def _radius(cfg: Dict[str, Any]) -> Dict[str, Any]:
         srv_cfg = _node(srv_cfg)
         servers.append({
             "address": addr,
-            "key": MASKED_SECRET if srv_cfg.get("key") else None,
+            "key": mask_secret(srv_cfg.get("key")),
             "port": srv_cfg.get("port"),
             "acct_port": srv_cfg.get("acct-port"),
             "priority": srv_cfg.get("priority"),
@@ -74,7 +74,7 @@ def _radius(cfg: Dict[str, Any]) -> Dict[str, Any]:
         "dynamic_author": {
             "server": dae.get("server"),
             "port": dae.get("port"),
-            "key": MASKED_SECRET if dae.get("key") else None,
+            "key": mask_secret(dae.get("key")),
         },
         "rate_limit": {
             "enable": "enable" in rate_limit,

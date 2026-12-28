@@ -106,7 +106,7 @@ describe("BGP ranges", () => {
   });
 
   it("applies the lab verify rules across neighbor and peer-group leaves", () => {
-    const base = { localAs: "", systemAs: "65000", remoteAs: "", ebgpMultihop: "", ttlSecurityHops: "", overrideCapability: false, password: "", routeReflectorClient: false };
+    const base = { localAs: "", systemAs: "65000", remoteAs: "", ebgpMultihop: "", ttlSecurityHops: "", overrideCapability: false, routeReflectorClient: false };
     const peer = { address: "192.0.2.1", peerGroup: "", peerGroupRemoteAs: null, memberRemoteAs: [] };
     const n = { ...base, remoteAs: "65001" };
     assert.equal(peerProblem(base), null);
@@ -125,8 +125,6 @@ describe("BGP ranges", () => {
     assert.equal(peerProblem({ ...base, localAs: "65001" }), null);
     assert.equal(peerProblem({ ...base, ebgpMultihop: "2", ttlSecurityHops: "1" }), "multihopWithTtl");
     assert.equal(peerProblem({ ...base, overrideCapability: true, strictCapabilityMatch: true }), "overrideWithStrict");
-    assert.equal(peerProblem({ ...base, password: "a b" }), "passwordWhitespace");
-    assert.equal(peerProblem({ ...base, password: " ab " }), null);
     assert.equal(peerProblem({ ...base, neighbor: peer }), "remoteAsRequired");
     assert.equal(peerProblem({ ...base, neighbor: { ...peer, peerGroup: "PG" } }), "remoteAsRequired");
     assert.equal(peerProblem({ ...base, neighbor: { ...peer, peerGroup: "PG", peerGroupRemoteAs: "65002" } }), null);

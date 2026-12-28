@@ -14,6 +14,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { AdjustMssField } from "@/components/interfaces/AdjustMssField";
 import { InterfaceSelect } from "@/components/ui/interface-select";
@@ -26,7 +27,6 @@ import { pkiService, type PKIConfigResponse } from "@/lib/api/pki";
 import { answeredMessage } from "@/lib/api-error";
 import { isRefused } from "@/lib/refused-reads";
 import {
-  MASKED_SECRET,
   newPdRow,
   type EapolForm,
   type DhcpForm,
@@ -42,6 +42,7 @@ import {
   type SubForm,
   type SubLeafCapabilities,
 } from "@/lib/api/ethernet-save-ops";
+import { isSecretMaskProblem, type SecretMaskProblem } from "@/lib/save-ops";
 
 /** The message values of a problem's lists, each joined the way the locale writes a list. */
 export function useProblemLists(): (lists: Record<string, readonly string[]> | undefined) => Record<string, string> {
@@ -85,7 +86,8 @@ export function useEthernetProblemText(): (p: EthernetProblem) => string {
       return tc("rangeError", { field: rangeLabel(p.field), min: p.values?.min ?? "", max: p.values?.max ?? "" });
     }
     if (p.key === "nameRequired") return tc("interfaceNameRequired");
-    return t(`errors.${p.key as Exclude<EthernetProblemKey, "range" | "nameRequired">}`, { ...p.values, ...list(p.lists) });
+    if (isSecretMaskProblem(p.key)) return tc(p.key, { field: t("modal.passphrase") });
+    return t(`errors.${p.key as Exclude<EthernetProblemKey, "range" | "nameRequired" | SecretMaskProblem>}`, { ...p.values, ...list(p.lists) });
   };
 }
 
@@ -861,15 +863,10 @@ export function EapolFields({
       </div>
       <div className="space-y-2">
         <Label htmlFor={`${idPrefix}-eapol-passphrase`}>{t("modal.passphrase")}</Label>
-        <Input
+        <SecretInput
           id={`${idPrefix}-eapol-passphrase`}
-          type="password"
-          autoComplete="new-password"
           value={eapol.passphrase}
           onChange={(e) => onChange({ ...eapol, passphrase: e.target.value })}
-          onFocus={(e) => {
-            if (e.target.value === MASKED_SECRET) e.target.select();
-          }}
           disabled={disabled}
         />
       </div>

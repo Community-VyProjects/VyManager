@@ -12,7 +12,6 @@ import {
   containerWithDrafts,
   emptyContainer,
   MACVLAN_PARENT_TYPES,
-  MASKED_SECRET,
   networkDeleteOps,
   networkNameProblem,
   networkOps,
@@ -35,6 +34,7 @@ import {
   type ContainerRegistry,
   type ContainerValues,
 } from "./container";
+import { MASKED_SECRET } from "../save-ops";
 
 const ON: ContainerFeatures = {
   allow_host_cgroups: true,
@@ -529,7 +529,9 @@ describe("registryOps / registryProblem", () => {
     const cleared = { ...loaded, authentication: { username: "", password: "" } };
     assert.deepEqual(registryOps(loaded, cleared, ON), [{ op: "delete_registry_auth", value: "docker.io" }]);
     assert.equal(rp(loaded, { ...loaded, authentication: { username: "", password: MASKED_SECRET } }), "authBoth");
-    assert.equal(rp(null, { ...loaded, name: "r.example", authentication: { username: "u", password: MASKED_SECRET } }), "passwordMask");
+    assert.equal(rp(loaded, { ...loaded, authentication: { username: "u", password: "  " } }), "authBoth");
+    assert.equal(rp(null, { ...loaded, name: "r.example", authentication: { username: "u", password: MASKED_SECRET } }), "secretIsMask");
+    assert.equal(rp(loaded, { ...loaded, authentication: { username: "u", password: `${MASKED_SECRET}x` } }), "secretContainsMask");
     assert.equal(rp(loaded, { ...loaded, authentication: { username: "u", password: "x".repeat(513) } }), "passwordInvalid");
   });
 

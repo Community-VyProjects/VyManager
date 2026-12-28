@@ -41,8 +41,6 @@ export const DESCRIPTION_MAX = 255;
 /** `host-uniq` is this many hex byte pairs at most. */
 export const HOST_UNIQ_MAX_BYTES = 18;
 
-export { MASKED_SECRET } from "./authentication-save-ops";
-
 const INTERFACE_NAME_RE = /^pppoe[0-9]+$/;
 const SERVICE_NAME_RE = /^[a-zA-Z0-9]+$/;
 const HOST_UNIQ_RE = new RegExp(`^([a-fA-F0-9]{2}){1,${HOST_UNIQ_MAX_BYTES}}$`);

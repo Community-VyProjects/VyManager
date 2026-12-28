@@ -40,13 +40,22 @@ import { isIPv4Address } from "../validators/ipv4-address";
 import { parseWhole, wholeText } from "../validators/number-range";
 import { isIPv4WithLength } from "../validators/ipv4-prefix";
 import { withPendingValue } from "../multi-value-pending";
-import { flag, leaf, multi, requiredLeaf, text, textList } from "../save-ops";
+import {
+  flag,
+  isSecretMask,
+  leaf,
+  MASKED_SECRET,
+  multi,
+  requiredLeaf,
+  secretLeaf,
+  secretMaskProblem,
+  type SecretMaskProblem,
+  text,
+  textList,
+} from "../save-ops";
 
 type Op = NhrpBatchOperation;
 type Caps = NhrpCapabilities;
-
-/** What GET /config returns in place of a stored pass phrase. */
-export const MASKED_SECRET = "***";
 
 /** Lab limit of the pass phrase, in UTF-8 bytes: "ääää" commits, "äääää" does not. */
 const PASS_PHRASE_MAX_BYTES = 8;
@@ -109,7 +118,7 @@ export interface NhrpShortcutTargetDraft {
  * other text stays untrimmed. A non-ASCII space is a character the builder
  * takes, so it is not blank here either.
  */
-function secretText(value: string): string {
+function passPhraseText(value: string): string {
   return /^[ \t\n\r\f\v]*$/.test(value) ? "" : value;
 }
 
@@ -154,7 +163,7 @@ export function nhrpShortcutTargetDraft(target: NhrpShortcutTarget | null): Nhrp
 function normalizeTunnel(draft: NhrpTunnelDraft): NhrpTunnelDraft {
   return {
     name: text(draft.name),
-    authentication: secretText(draft.authentication),
+    authentication: passPhraseText(draft.authentication),
     // Whole numbers: a padded one is its canonical text for the check, the compare and the emit.
     holdingTime: wholeText(draft.holdingTime),
     mtu: wholeText(draft.mtu),
@@ -205,8 +214,6 @@ function isWord(value: string): boolean {
 type NhrpProblemKey =
   | "tunnelRequired"
   | "passPhraseInvalid"
-  | "passPhraseMask"
-  | "passPhraseRetype"
   | "holdingTimeRange"
   | "holdingTimeInvalid"
   | "mtuRange"
@@ -235,13 +242,16 @@ type NhrpProblemKey =
  * A keyed error under `validation`. A range key carries the served bounds,
  * `value` the rejected entry and `keywords` the served keyword list.
  */
-export interface NhrpProblem {
-  key: NhrpProblemKey;
+export interface NhrpProblem<K extends string = NhrpProblemKey> {
+  key: K;
   min?: number;
   max?: number;
   value?: string;
   keywords?: string[];
 }
+
+/** The tunnel form also has the pass phrase, whose mask texts are the `common` ones. */
+type NhrpTunnelProblem = NhrpProblem<NhrpProblemKey | SecretMaskProblem>;
 
 function problem(key: NhrpProblemKey, extra: Omit<NhrpProblem, "key"> = {}): NhrpProblem {
   return { key, ...extra };
@@ -254,12 +264,11 @@ function problem(key: NhrpProblemKey, extra: Omit<NhrpProblem, "key"> = {}): Nhr
  * is the loaded mask with something typed or pasted around it (or cannot be
  * told from that), so it is refused, never altered or sent.
  */
-function passPhraseProblem(original: NhrpTunnel | null, value: string): NhrpProblem | null {
+function passPhraseProblem(original: NhrpTunnel | null, value: string): NhrpTunnelProblem | null {
   if (!value) return null;
-  if (value === MASKED_SECRET) return original?.authentication ? null : problem("passPhraseMask");
-  if (original?.authentication && value.includes(MASKED_SECRET)) {
-    return problem("passPhraseRetype");
-  }
+  const mask = secretMaskProblem(original?.authentication, value);
+  if (mask) return { key: mask };
+  if (isSecretMask(value)) return null;
   return isPassPhrase(value) ? null : problem("passPhraseInvalid", { max: PASS_PHRASE_MAX_BYTES });
 }
 
@@ -291,7 +300,7 @@ export function nhrpTunnelProblem(
   original: NhrpTunnel | null,
   draft: NhrpTunnelDraft,
   caps: Caps,
-): NhrpProblem | null {
+): NhrpTunnelProblem | null {
   const d = normalizeTunnel(draft);
   const before = normalizeTunnel(nhrpTunnelDraft(original));
   if (!original && !d.name) return problem("tunnelRequired");
@@ -396,16 +405,6 @@ export function nhrpShortcutTargetProblem(
 // Emits
 // ============================================================================
 
-/** The mask is never sent: unchanged keeps the stored pass phrase, blank deletes it, new text sets it. */
-function passPhraseOps(ops: Op[], tunnel: string, original: NhrpTunnel | null, value: string): void {
-  if (value === MASKED_SECRET) return;
-  if (!value) {
-    if (original?.authentication) ops.push({ op: "delete_authentication", value: tunnel });
-    return;
-  }
-  ops.push({ op: "set_authentication", value: `${tunnel},${value}` });
-}
-
 function multicastOps(ops: Op[], tunnel: string, before: string[], after: string[], caps: Caps): void {
   if (caps.multicast_multi) {
     multi(ops, "set_multicast", "delete_multicast",
@@ -430,7 +429,7 @@ export function nhrpTunnelOps(original: NhrpTunnel | null, draft: NhrpTunnelDraf
   const ops: Op[] = [];
 
   if (!original) ops.push({ op: "set_tunnel", value: name });
-  passPhraseOps(ops, name, original, d.authentication);
+  secretLeaf(ops, "set_authentication", "delete_authentication", original?.authentication, d.authentication, name);
   leaf(ops, "set_holding_time", "delete_holding_time", before.holdingTime, d.holdingTime, name);
   if (features.mtu.supported) leaf(ops, "set_mtu", "delete_mtu", before.mtu, d.mtu, name);
   if (features.network_id.supported) {

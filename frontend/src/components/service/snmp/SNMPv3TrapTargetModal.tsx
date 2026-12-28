@@ -19,6 +19,7 @@ import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Loader2 } from "lucide-react";
 import { snmpService, SNMPCapabilities, SNMPv3TrapTarget } from "@/lib/api/snmp";
 import {
+  isSnmpMaskProblem,
   normalizeV3TrapTargetDraft,
   snmpV3TrapTargetDraft,
   snmpV3TrapTargetProblem,
@@ -27,6 +28,7 @@ import {
   storedSecretMode,
   type SNMPv3TrapTargetDraft,
 } from "@/lib/api/snmp-save-ops";
+import { useSnmpMaskText } from "./useSnmpMaskText";
 import { caughtMessage } from "@/lib/api-error";
 import { SNMPv3CredentialFields } from "./SNMPv3CredentialFields";
 
@@ -54,6 +56,7 @@ export function SNMPv3TrapTargetModal({
 }: Props) {
   const t = useTranslations("snmp");
   const tc = useTranslations("common");
+  const maskText = useSnmpMaskText();
   const isEdit = entry !== null;
   const v3 = capabilities.features.v3;
   const typeLabels: Record<string, string> = { inform: t("values.inform"), trap: t("values.trap") };
@@ -68,6 +71,9 @@ export function SNMPv3TrapTargetModal({
   };
 
   const problem = snmpV3TrapTargetProblem(entry, draft, existingAddresses, capabilities);
+  const problemText = problem && (isSnmpMaskProblem(problem)
+    ? maskText(problem)
+    : t(`v3Trap.errors.${problem.key}`, problem.values));
   const normalized = normalizeV3TrapTargetDraft(draft);
   const hasChanges = snmpV3TrapTargetSaveOps(entry, normalized).length > 0;
   // A changed auth type invalidates a stored encrypted key: it cannot be kept.
@@ -190,7 +196,7 @@ export function SNMPv3TrapTargetModal({
           />
         </fieldset>
 
-        <FormErrorLine message={problem ? t(`v3Trap.errors.${problem.key}`, problem.values) : error} />
+        <FormErrorLine message={problemText ?? error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>

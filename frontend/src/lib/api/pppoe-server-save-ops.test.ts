@@ -16,7 +16,6 @@ import {
   isVlanValue,
   localUserOps,
   localUserProblem,
-  MASKED_SECRET,
   PPPOE_RANGES,
   pppOptionsOps,
   pppOptionsProblem,
@@ -42,6 +41,7 @@ import {
   type PPPoERadiusSettings,
 } from "./pppoe-server";
 import { apiClient } from "./client";
+import { MASKED_SECRET } from "../save-ops";
 
 const THREAD_KEYWORDS = ["all", "half"];
 
@@ -370,7 +370,7 @@ describe("localUserOps", () => {
   it("rejects a duplicate, a missing password, the mask and a one-way rate limit", () => {
     assert.equal(localUserProblem(null, userDraft(null, { username: "alice ", password: "x" }), ["alice"])?.problem, "userExists");
     assert.equal(localUserProblem(null, userDraft(null, { username: "bob" }), [])?.problem, "passwordRequired");
-    assert.equal(localUserProblem(alice, userDraft(alice, { password: MASKED_SECRET }), [])?.problem, "passwordIsMask");
+    assert.equal(localUserProblem(alice, userDraft(alice, { password: MASKED_SECRET }), [])?.problem, "secretIsMask");
     assert.equal(localUserProblem(alice, userDraft(alice, { rate_upload: "" }), [])?.problem, "rateLimitBothDirections");
     assert.equal(localUserProblem(alice, userDraft(alice), []), null);
   });
@@ -414,7 +414,7 @@ describe("radiusServerOps", () => {
       { op: "set_radius_server_backup" },
     ]);
     assert.equal(radiusServerProblem(null, { ...draft, key: "" }, [])?.problem, "keyRequired");
-    assert.equal(radiusServerProblem(null, { ...draft, key: MASKED_SECRET }, [])?.problem, "keyIsMask");
+    assert.equal(radiusServerProblem(null, { ...draft, key: MASKED_SECRET }, [])?.problem, "secretIsMask");
     assert.equal(radiusServerProblem(null, { ...draft, address: "192.0.2.1" }, ["192.0.2.1"])?.problem, "addressExists");
     assert.deepEqual(radiusServerProblem(null, { ...draft, priority: "256" }, []),
       { problem: "priorityRange", params: { min: 1, max: 255 } });
@@ -477,9 +477,10 @@ describe("radiusSettingsOps", () => {
 
   it("requires a DAE key for a server and rejects the typed mask", () => {
     assert.equal(radiusSettingsProblem(current, radiusDraft(current, { dae_key: "" }))?.problem, "daeKeyRequired");
+    assert.equal(radiusSettingsProblem(current, radiusDraft(current, { dae_key: `${MASKED_SECRET}x` }))?.problem, "secretContainsMask");
     const empty = radius();
     assert.equal(radiusSettingsProblem(empty, radiusDraft(empty, { dae_server: "192.0.2.2", dae_key: MASKED_SECRET }))?.problem,
-      "daeKeyIsMask");
+      "secretIsMask");
     assert.equal(radiusSettingsProblem(empty, radiusDraft(empty, { dae_server: "192.0.2.2", dae_key: "k", dae_port: "0" }))?.problem,
       "daePortRange");
     assert.deepEqual(radiusSettingsOps(empty, radiusDraft(empty, { dae_server: "192.0.2.2", dae_key: "k" })), [
@@ -693,7 +694,9 @@ describe("pppOptionsOps", () => {
     assert.equal(pppProblem(empty, draft, true)?.problem, "peerSecretRequired");
     assert.equal(pppProblem(empty, draft, false), null);
     assert.equal(pppProblem(empty, { ...draft, ipv6_peer_interface_id_secret: MASKED_SECRET }, true)?.problem,
-      "peerSecretIsMask");
+      "secretIsMask");
+    assert.equal(pppProblem(current, pppDraft(current, { ipv6_peer_interface_id_secret: `${MASKED_SECRET}0123456789abcdef` }), true)?.problem,
+      "secretContainsMask");
     assert.deepEqual(pppProblem(empty, { ...draft, ipv6_peer_interface_id_secret: "short" }, true),
       { problem: "peerSecretInvalid", params: { min: 16, max: 128 } });
     assert.equal(pppProblem(empty, { ...draft, ipv6_peer_interface_id_secret: "has a space in it!!" }, true)?.problem,

@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
@@ -21,6 +22,7 @@ import { Loader2, Settings } from "lucide-react";
 import { l2tpService, L2TPRadiusSettings } from "@/lib/api/l2tp";
 import { L2TP_RANGES, radiusSettingsProblem, type L2TPRadiusSettingsDraft } from "@/lib/api/l2tp-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 
 interface RadiusSettingsModalProps {
   open: boolean;
@@ -65,7 +67,7 @@ export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSett
     const issue = radiusSettingsProblem(currentSettings, draft);
     if (issue) {
       const { problem, params } = issue;
-      setError(problem === "keyIsMask" ? t(problem) : t(`radiusSettings.${problem}`, params));
+      setError(isSecretMaskProblem(problem) ? tc(problem, { field: t("radiusSettings.daeKey") }) : t(`radiusSettings.${problem}`, params));
       return;
     }
     setLoading(true);
@@ -204,10 +206,8 @@ export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSett
           </div>
           <div className="space-y-2">
             <Label htmlFor="l2tp-dae-key">{t("radiusSettings.daeKey")}</Label>
-            <Input
+            <SecretInput
               id="l2tp-dae-key"
-              type="password"
-              autoComplete="new-password"
               value={draft.dae_key}
               onChange={(e) => update({ dae_key: e.target.value })}
               placeholder={t("radiusSettings.enterDaeKey")}

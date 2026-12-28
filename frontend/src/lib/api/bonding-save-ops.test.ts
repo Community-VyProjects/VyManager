@@ -15,10 +15,10 @@ import {
   type BondingProblem,
 } from "./bonding-save-ops";
 import { bondingService, type BondingCapabilities, type BondingInterface } from "./bonding";
-import { MASKED_SECRET } from "./ethernet-save-ops";
 import { apiClient } from "./client";
 import { caughtMessage } from "../api-error";
 import type { EthernetOp, SubInterfaceConfig, VIFConfig, VIFSConfig } from "./types/ethernet";
+import { MASKED_SECRET } from "../save-ops";
 
 // ============================================================================
 // Fixtures
@@ -525,10 +525,10 @@ describe("bondingProblem", () => {
   it("runs the ethernet EAPoL checks where the device has EAPoL", () => {
     assert.equal(key(create((f) => { f.eapol.passphrase = "pw"; })), "eapolCertificateRequired");
     assert.equal(create((f) => { f.eapol.passphrase = "pw"; }, CAPS14), null);
-    assert.equal(key(create((f) => { f.eapol = { certificate: "C", ca_certificate: [], passphrase: MASKED_SECRET }; })), "passphraseMask");
+    assert.equal(key(create((f) => { f.eapol = { certificate: "C", ca_certificate: [], passphrase: MASKED_SECRET }; })), "secretIsMask");
     const loaded = bond({ eapol: { configured: true, ca_certificate: [], certificate: "C", passphrase: MASKED_SECRET } });
     assert.equal(change(loaded, (f) => { f.description = "x"; }), null);
-    assert.equal(key(change(loaded, (f) => { f.eapol.passphrase = `${MASKED_SECRET}x`; })), "passphraseMask");
+    assert.equal(key(change(loaded, (f) => { f.eapol.passphrase = `${MASKED_SECRET}x`; })), "secretContainsMask");
   });
 
   it("checks and saves the add-box text that was typed but not added", () => {

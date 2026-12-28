@@ -1,8 +1,6 @@
 {
   "examplePlaceholder": "e.g. {example}",
   "leaveBlankToKeep": "Leave blank to keep current",
-  "secretIsMask": "Enter the actual secret, not the mask",
-  "keyIsMask": "Enter the actual key, not the mask",
   "poolName": "Pool Name",
   "poolNameRequired": "Pool name is required",
   "poolExists": "Pool {name} already exists",
@@ -110,7 +108,6 @@
     "pskRequired": "A pre-shared secret is required",
     "caRequired": "Choose at least one CA certificate",
     "certificateRequired": "Choose a certificate",
-    "passphraseIsMask": "Enter the actual passphrase, not the mask",
     "ikeLifetimeRange": "IKE lifetime must be between {min} and {max}",
     "lifetimeRange": "ESP lifetime must be between {min} and {max}"
   },
@@ -262,7 +259,6 @@
     "usernameRequired": "Username is required",
     "userExists": "User {username} already exists",
     "passwordRequired": "Password is required for new users",
-    "passwordIsMask": "Enter the actual password, not the mask",
     "staticIpInvalid": "Static IP {value} is not a valid IPv4 address",
     "rateDownloadRange": "Download rate must be between {min} and {max}",
     "rateUploadRange": "Upload rate must be between {min} and {max}",

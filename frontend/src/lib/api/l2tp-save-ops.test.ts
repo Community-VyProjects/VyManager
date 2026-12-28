@@ -20,7 +20,6 @@ import {
   L2TP_RANGES,
   localUserOps,
   localUserProblem,
-  MASKED_SECRET,
   pppOptionsOps,
   pppOptionsProblem,
   radiusServerOps,
@@ -46,6 +45,7 @@ import {
   type L2TPRadiusSettings,
 } from "./l2tp";
 import { apiClient } from "./client";
+import { MASKED_SECRET } from "../save-ops";
 
 const ops = (...names: string[]) => names;
 const names = (list: BatchOperation[]) => list.map((op) => op.op);
@@ -431,7 +431,7 @@ describe("local users", () => {
   it("refuses an existing name, a missing or masked password and a one-way rate limit", () => {
     assert.equal(localUserProblem(null, userDraft({ password: "x" }), ["alice"])?.problem, "userExists");
     assert.equal(localUserProblem(null, userDraft(), [])?.problem, "passwordRequired");
-    assert.equal(localUserProblem(null, userDraft({ password: MASKED_SECRET }), [])?.problem, "passwordIsMask");
+    assert.equal(localUserProblem(null, userDraft({ password: MASKED_SECRET }), [])?.problem, "secretIsMask");
     assert.equal(localUserProblem(stored, userDraft({ rate_download: "1000", rate_upload: "" }), [])?.problem, "rateLimitBothDirections");
     assert.equal(localUserProblem(stored, userDraft({ rate_download: "0", rate_upload: "1" }), [])?.problem, "rateDownloadRange");
     assert.equal(localUserProblem(stored, userDraft({ static_ip: "x" }), [])?.problem, "staticIpInvalid");
@@ -474,7 +474,7 @@ describe("RADIUS servers", () => {
     assert.equal(radiusServerProblem(null, serverDraft({ key: "k" }), ["10.0.0.1"])?.problem, "addressExists");
     assert.equal(radiusServerProblem(null, serverDraft({ address: "10.0.0.1|x", key: "k" }), [])?.problem, "addressInvalid");
     assert.equal(radiusServerProblem(null, serverDraft(), [])?.problem, "keyRequired");
-    assert.equal(radiusServerProblem(null, serverDraft({ key: MASKED_SECRET }), [])?.problem, "keyIsMask");
+    assert.equal(radiusServerProblem(null, serverDraft({ key: MASKED_SECRET }), [])?.problem, "secretIsMask");
     assert.equal(radiusServerProblem(null, serverDraft({ key: "ключ" }), [])?.problem, "keyInvalid");
     assert.equal(radiusServerProblem(stored, serverDraft({ port: "0" }), [])?.problem, "portRange");
     assert.equal(radiusServerProblem(stored, serverDraft({ priority: "256" }), [])?.problem, "priorityRange");
@@ -531,7 +531,8 @@ describe("RADIUS settings", () => {
 
   it("refuses a DAE server without a key and a masked key with nothing stored", () => {
     assert.equal(radiusSettingsProblem(withDae, radiusDraft({ dae_server: "10.0.0.4", dae_key: "" }))?.problem, "daeKeyRequired");
-    assert.equal(radiusSettingsProblem(emptyRadius(), radiusDraft({ dae_server: "10.0.0.4", dae_key: MASKED_SECRET }))?.problem, "keyIsMask");
+    assert.equal(radiusSettingsProblem(emptyRadius(), radiusDraft({ dae_server: "10.0.0.4", dae_key: MASKED_SECRET }))?.problem, "secretIsMask");
+    assert.equal(radiusSettingsProblem(withDae, radiusDraft({ dae_server: "10.0.0.4", dae_key: `${MASKED_SECRET}x` }))?.problem, "secretContainsMask");
     assert.equal(radiusSettingsProblem(emptyRadius(), radiusDraft({ dae_port: "3799" }))?.problem, "daeNeedsServer");
     // Clearing the stored server drops what is beside it, so the leftovers are not checked.
     assert.equal(radiusSettingsProblem(withDae, radiusDraft({ dae_port: "3799", dae_key: MASKED_SECRET })), null);
@@ -602,7 +603,11 @@ describe("IPsec settings", () => {
     assert.equal(ipsecProblem(emptyIpsec(), ipsecDraft({ mode: "x509", ca_certificates: ["ca"] }), "1.2.3.4")?.problem, "certificateRequired");
     assert.equal(
       ipsecProblem(emptyIpsec(), ipsecDraft({ mode: "x509", ca_certificates: ["ca"], certificate: "c", passphrase: MASKED_SECRET }), "1.2.3.4")?.problem,
-      "passphraseIsMask",
+      "secretIsMask",
+    );
+    assert.equal(
+      ipsecProblem(x509, ipsecDraft({ mode: "x509", ca_certificates: ["ca1", "ca2"], certificate: "srv", passphrase: `${MASKED_SECRET}x` }), "1.2.3.4")?.problem,
+      "secretContainsMask",
     );
     assert.equal(ipsecProblem(psk, ipsecDraft({ mode: "pre-shared-secret", ike_lifetime: "29" }), "1.2.3.4")?.problem, "ikeLifetimeRange");
     // Everything cleared removes the section: nothing to check.
@@ -844,6 +849,10 @@ describe("PPP options", () => {
     ]);
     assert.equal(pppOptionsProblem(stored, { ...keep, ipv6_peer_interface_id_secret: "" }, true, KEYWORDS)?.problem, "peerSecretRequired");
     assert.equal(pppOptionsProblem(emptyPpp(), { ...keep }, true, KEYWORDS)?.problem, "secretIsMask");
+    assert.equal(
+      pppOptionsProblem(stored, { ...keep, ipv6_peer_interface_id_secret: `${MASKED_SECRET}0123456789abcdef` }, true, KEYWORDS)?.problem,
+      "secretContainsMask",
+    );
     assert.equal(pppOptionsProblem(stored, { ...keep, ipv6_peer_interface_id_secret: "short" }, true, KEYWORDS)?.problem, "peerSecretInvalid");
     // 1.4 has no secret leaf: nothing is checked or sent for it.
     assert.equal(pppOptionsProblem(emptyPpp(), pppDraft({ ipv6_peer_interface_id: CALLING_SID }), false, KEYWORDS), null);
@@ -957,6 +966,8 @@ describe("advanced settings", () => {
   it("checks the host name, a masked secret, the connection limit and the fwmark", () => {
     assert.equal(advancedProblem(emptyConfig(), advancedDraft({ lns_host_name: "-x" }))?.problem, "hostNameInvalid");
     assert.equal(advancedProblem(emptyConfig(), advancedDraft({ lns_shared_secret: MASKED_SECRET }))?.problem, "secretIsMask");
+    const lns = { ...emptyConfig(), lns: { ...emptyConfig().lns, shared_secret: MASKED_SECRET } };
+    assert.equal(advancedProblem(lns, advancedDraft({ lns_shared_secret: `${MASKED_SECRET}x` }))?.problem, "secretContainsMask");
     assert.equal(advancedProblem(emptyConfig(), advancedDraft({ limits_enabled: true, limits_connection_limit: "10" }))?.problem, "connectionLimitFormat");
     assert.equal(advancedProblem(emptyConfig(), advancedDraft({ limits_enabled: true, limits_connection_limit: "10/min" })), null);
     assert.equal(advancedProblem(emptyConfig(), advancedDraft({ shaper_enabled: true, shaper_fwmark: "0" }))?.problem, "fwmarkRange");

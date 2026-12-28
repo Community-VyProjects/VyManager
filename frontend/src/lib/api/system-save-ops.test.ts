@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  SECRET_MASK,
   collectorValues,
   configManagementOps,
   conntrackLogOps,
@@ -85,7 +84,7 @@ import {
   type TacacsServer,
   type TaskSchedulerTask,
 } from "./system-settings";
-import { deletesFirst } from "../save-ops";
+import { deletesFirst, MASKED_SECRET } from "../save-ops";
 
 // Every op of the contract sections this screen owns (Options / kernel, Console, Sysctl, Watchdog,
 // Wireless, FRR, IP / IPv6, LCD, Logs, Proxy, Update check, Acceleration, Config management).
@@ -291,7 +290,7 @@ describe("advanced settings emits", () => {
     assert.deepEqual(lcdOps({ model: "hd44780", device: "ttyS1" }, { model: "", device: "ttyS1" }), [
       { op: "delete_lcd_model" },
     ]);
-    const stored = { url: "http://p", port: "3128", username: "u", password: SECRET_MASK };
+    const stored = { url: "http://p", port: "3128", username: "u", password: MASKED_SECRET };
     assert.deepEqual(proxyOps(stored, PROXY), [{ op: "delete_proxy" }]);
     assert.deepEqual(lcdOps(LCD, LCD), []);
     const loaded = proxyValues({ proxy: { url: " u ", password: " p " } } as unknown as SystemConfig);
@@ -300,7 +299,7 @@ describe("advanced settings emits", () => {
   });
 
   it("never sends the proxy password mask", () => {
-    const stored = { url: "http://p", port: "", username: "u", password: SECRET_MASK };
+    const stored = { url: "http://p", port: "", username: "u", password: MASKED_SECRET };
     assert.deepEqual(proxyOps(stored, stored), []);
     assert.deepEqual(proxyOps(stored, { ...stored, password: "" }), [{ op: "delete_proxy_password" }]);
     assert.deepEqual(proxyOps(stored, { ...stored, password: " new pw" }), [
@@ -308,7 +307,7 @@ describe("advanced settings emits", () => {
     ]);
     // Typed as the mask with nothing stored: the save check refuses it (advanced-form.test.ts), the emit sends nothing.
     const none = { ...stored, password: "" };
-    assert.deepEqual(proxyOps(none, { ...none, password: SECRET_MASK }), []);
+    assert.deepEqual(proxyOps(none, { ...none, password: MASKED_SECRET }), []);
   });
 
   it("removes one archive location by the masked string it was shown as, never the whole node", async () => {
@@ -783,7 +782,13 @@ describe("named entry ops", () => {
     ]);
     const user: LoginUser = { username: "ann", full_name: "Ann", has_password: true, ssh_keys: [] };
     // A blank password keeps the stored one; an unchanged name sends nothing.
-    assert.deepEqual(userUpdateOps(user, { fullName: "Ann", password: "", encrypted: false }), []);
+    for (const password of ["", "  "]) {
+      for (const encrypted of [false, true]) {
+        assert.deepEqual(userUpdateOps(user, { fullName: "Ann", password, encrypted }), []);
+      }
+    }
+    assert.deepEqual(userUpdateOps(user, { fullName: "Ann", password: " a b ", encrypted: false }),
+      [{ op: "set_user_plaintext_password", value: " a b " }]);
     assert.deepEqual(userUpdateOps(user, { fullName: "", password: "", encrypted: false }), [
       { op: "delete_user_full_name" },
     ]);
@@ -849,6 +854,12 @@ describe("named entry ops", () => {
       { op: "delete_radius_server_timeout" },
       { op: "delete_radius_server_disable" },
     ]);
+    // The save check refuses a typed mask (login-form.test.ts); the emit never sends it.
+    for (const key of [MASKED_SECRET, "  "]) {
+      for (const ops of [radiusServerOps(radius, { ...values, key }), tacacsServerOps(null, { ...values, key })]) {
+        assert.equal(ops.some((op) => op.op.endsWith("_key")), false, key);
+      }
+    }
     assert.deepEqual(tacacsServerOps(null, values), [
       { op: "set_tacacs_server" },
       { op: "set_tacacs_server_key", value: "k3y" },

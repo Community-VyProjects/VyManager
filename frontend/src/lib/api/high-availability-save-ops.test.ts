@@ -208,6 +208,13 @@ describe("vrrpGroupSaveOps", () => {
       vrrpGroupProblem(null, { ...addressed, auth_type: "ah", auth_password: "123456789" }, [], []),
       { key: "passwordTooLong", max: 8 },
     );
+    assert.equal(vrrpGroupProblem(null, { ...addressed, auth_type: "ah", auth_password: "***" }, [], [])?.key, "secretIsMask");
+    // Without a type the password field is hidden and nothing in it is sent.
+    for (const auth_password of ["***", "123456789"]) {
+      assert.equal(vrrpGroupProblem(null, { ...addressed, auth_type: "", auth_password }, [], []), null, auth_password);
+    }
+    const masked = { ...vrrpGroupDraft(GROUP), auth_type: "ah", auth_password: "***" };
+    assert.equal(vrrpGroupProblem(GROUP, masked, [], [])?.key, "secretIsMask");
     assert.equal(vrrpGroupProblem(GROUP, { ...vrrpGroupDraft(GROUP), auth_type: "ah" }, [], []), null);
     assert.deepEqual(
       vrrpGroupProblem(null, {

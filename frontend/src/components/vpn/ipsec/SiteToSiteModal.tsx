@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -135,7 +136,8 @@ export function SiteToSiteModal({
           break;
         case "caRequired": setError(t("modal.caRequired")); break;
         case "certificateRequired": setError(t("modal.certificateRequired")); break;
-        case "passphraseIsMask": setError(t("modal.passphraseIsMask")); break;
+        case "secretIsMask":
+        case "secretContainsMask": setError(tc(problem, { field: t("modal.passphrase") })); break;
         case "prefixInvalid": setError(t("modal.prefixInvalid", params)); break;
         case "tunnelRange": setError(tunnel(t("s2sModal.tunnelNumber"))); break;
         case "tunnelLocalPortRange": setError(tunnel(t("modal.localPort"))); break;
@@ -423,10 +425,8 @@ export function SiteToSiteModal({
                     </div>
                     <div className="space-y-2">
                       <Label htmlFor="s2s-x509-passphrase">{t("modal.passphrase")}</Label>
-                      <Input
+                      <SecretInput
                         id="s2s-x509-passphrase"
-                        type="password"
-                        autoComplete="new-password"
                         value={draft.x509_passphrase}
                         onChange={(e) => update({ x509_passphrase: e.target.value })}
                       />
@@ -459,10 +459,8 @@ export function SiteToSiteModal({
                     </div>
                     <div className="space-y-2">
                       <Label htmlFor="s2s-rsa-passphrase">{t("modal.passphrase")}</Label>
-                      <Input
+                      <SecretInput
                         id="s2s-rsa-passphrase"
-                        type="password"
-                        autoComplete="new-password"
                         value={draft.rsa_passphrase}
                         onChange={(e) => update({ rsa_passphrase: e.target.value })}
                       />

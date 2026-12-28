@@ -13,6 +13,7 @@ import {
 import { VrfSelect } from "@/components/ui/vrf-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -72,6 +73,7 @@ import {
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import { caughtMessage } from "@/lib/api-error";
 import type { NumberRange } from "@/lib/validators/number-range";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 
 type MacsecTab = "basic" | "security" | "addresses" | "advanced";
 
@@ -90,14 +92,14 @@ const PROBLEM_TAB: Record<MacsecProblemKey, MacsecTab> = {
   cakRequired: "security",
   cakInvalid: "security",
   cakLength: "security",
-  cakMask: "security",
+  secretIsMask: "security",
+  secretContainsMask: "security",
   cknRequired: "security",
   cknInvalid: "security",
   mkaPriorityRange: "security",
   staticKeyRequired: "security",
   staticKeyInvalid: "security",
   staticKeyLength: "security",
-  staticKeyMask: "security",
   peerRequired: "security",
   peerNameRequired: "security",
   peerNameInvalid: "security",
@@ -105,7 +107,6 @@ const PROBLEM_TAB: Record<MacsecProblemKey, MacsecTab> = {
   peerKeyRequired: "security",
   peerKeyInvalid: "security",
   peerKeyLength: "security",
-  peerKeyMask: "security",
   peerMacRequired: "security",
   peerMacInvalid: "security",
   ipAdjustMssRange: "advanced",
@@ -178,7 +179,7 @@ export function MacsecModal({
   const addPeer = () =>
     setDraft((d) => ({
       ...d,
-      peers: [...d.peers, { name: nextPeerName(d.peers, original), key: "", mac: "", disable: false }],
+      peers: [...d.peers, { name: nextPeerName(d.peers, original), key: "", mac: "", disable: false, loadedName: null }],
     }));
   const removePeer = (index: number) => setDraft((d) => ({ ...d, peers: d.peers.filter((_, i) => i !== index) }));
   const updatePeer = (index: number, patch: Partial<MacsecPeerDraft>) =>
@@ -206,8 +207,14 @@ export function MacsecModal({
   };
 
   // An empty name reuses the shared common message.
-  const problemText = (p: MacsecProblem) =>
-    p.key === "nameRequired" ? tc("interfaceNameRequired") : t(`modal.errors.${p.key}`, p.values);
+  const problemText = (p: MacsecProblem) => {
+    if (p.key === "nameRequired") return tc("interfaceNameRequired");
+    if (isSecretMaskProblem(p.key)) {
+      const line = tc(p.key, { field: t(`modal.security.${p.field ?? "cak"}`) });
+      return p.values?.name ? tc("rowError", { name: p.values.name, error: line }) : line;
+    }
+    return t(`modal.errors.${p.key}`, p.values);
+  };
 
   const handleSubmit = async () => {
     const saved = withDrafts(draft, drafts);
@@ -416,10 +423,8 @@ export function MacsecModal({
                 <h4 className="text-sm font-medium">{t("modal.security.mkaTitle")}</h4>
                 <div className="space-y-2">
                   <Label htmlFor="cak">{t("modal.security.cak")}</Label>
-                  <Input
+                  <SecretInput
                     id="cak"
-                    type="password"
-                    autoComplete="new-password"
                     value={draft.mka_cak}
                     onChange={(e) => update({ mka_cak: e.target.value })}
                     placeholder={keyPlaceholder}
@@ -450,10 +455,8 @@ export function MacsecModal({
                 <h4 className="text-sm font-medium">{t("modal.security.staticTitle")}</h4>
                 <div className="space-y-2">
                   <Label htmlFor="staticKey">{t("modal.security.localKey")}</Label>
-                  <Input
+                  <SecretInput
                     id="staticKey"
-                    type="password"
-                    autoComplete="new-password"
                     value={draft.static_key}
                     onChange={(e) => update({ static_key: e.target.value })}
                     placeholder={keyPlaceholder}
@@ -502,10 +505,8 @@ export function MacsecModal({
                       </div>
                       <div className="space-y-1">
                         <Label htmlFor={`peerKey${index}`} className="text-xs">{t("modal.security.peerKey")}</Label>
-                        <Input
+                        <SecretInput
                           id={`peerKey${index}`}
-                          type="password"
-                          autoComplete="new-password"
                           value={peer.key}
                           onChange={(e) => updatePeer(index, { key: e.target.value })}
                           placeholder={t("modal.security.peerKeyPlaceholder")}

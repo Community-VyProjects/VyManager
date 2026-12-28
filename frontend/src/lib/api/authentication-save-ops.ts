@@ -1,18 +1,21 @@
 /**
  * The `authentication username` / `authentication password` pair the PPPoE,
- * WWAN and OpenVPN interfaces share, with the mask the wireless interface's
- * secrets use too: its save check and its batch ops.
+ * WWAN and OpenVPN interfaces share: its save check and its batch ops.
  *
  * The device needs both leaves or neither and rejects a bare `authentication`
  * node. The config response returns the mask in place of a stored password;
  * the mask is never sent back.
  */
-import { requiredLeaf } from "../save-ops";
+import {
+  isSecretMask,
+  requiredLeaf,
+  requiredSecretLeaf,
+  secretMaskProblem,
+  type SecretMaskProblem,
+  secretText,
+} from "../save-ops";
 
-/** What the config response returns in place of a stored password. */
-export const MASKED_SECRET = "***";
-
-/** The two leaves as a form holds them: the username trimmed, the password as typed. */
+/** The two leaves as a form holds them: the username trimmed, the password as typed (only spaces count as none). */
 export interface AuthenticationForm {
   username: string;
   /** MASKED_SECRET while the stored password is kept. */
@@ -29,8 +32,7 @@ export type AuthenticationProblemKey =
   | "authenticationIncomplete"
   | "usernameNotAscii"
   | "usernameTooLong"
-  | "passwordMask"
-  | "passwordContainsMask"
+  | SecretMaskProblem
   | "passwordNotAscii"
   | "passwordTooLong";
 
@@ -71,18 +73,15 @@ export function authenticationProblem(
   stored: AuthenticationForm,
   limits: AuthenticationLimits,
 ): AuthenticationProblem | null {
-  const storedPassword = stored.password === MASKED_SECRET;
-  if (n.password === MASKED_SECRET && !storedPassword) return { key: "passwordMask", values: { mask: MASKED_SECRET } };
-  // Typed around the mask: refused, never stripped, and before the length check.
-  if (storedPassword && n.password !== MASKED_SECRET && n.password.includes(MASKED_SECRET)) {
-    return { key: "passwordContainsMask", values: { mask: MASKED_SECRET } };
-  }
-  if (Boolean(n.username) !== Boolean(n.password)) return { key: "authenticationIncomplete" };
+  const password = secretText(n.password);
+  const mask = secretMaskProblem(stored.password, password);
+  if (mask) return { key: mask };
+  if (Boolean(n.username) !== Boolean(password)) return { key: "authenticationIncomplete" };
   return (
     asciiProblem(n.username, limits.username, "usernameNotAscii", "usernameTooLong") ??
-    (n.password === MASKED_SECRET
+    (isSecretMask(password)
       ? null
-      : asciiProblem(n.password, limits.password, "passwordNotAscii", "passwordTooLong"))
+      : asciiProblem(password, limits.password, "passwordNotAscii", "passwordTooLong"))
   );
 }
 
@@ -92,11 +91,12 @@ export function authenticationProblem(
  * not sent.
  */
 export function authenticationOps(b: AuthenticationForm, a: AuthenticationForm): AuthenticationOp[] {
-  if (!a.username && !a.password) {
+  const password = secretText(a.password);
+  if (!a.username && !password) {
     return b.username || b.password ? [{ op: "delete_authentication" }] : [];
   }
   const ops: AuthenticationOp[] = [];
   requiredLeaf(ops, "set_authentication_username", b.username, a.username);
-  if (a.password && a.password !== MASKED_SECRET) ops.push({ op: "set_authentication_password", value: a.password });
+  requiredSecretLeaf(ops, "set_authentication_password", password);
   return ops;
 }

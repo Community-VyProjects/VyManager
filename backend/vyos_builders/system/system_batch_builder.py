@@ -38,7 +38,7 @@ from typing import Any, Dict, List, Sequence, Tuple, cast
 from vyos_builders.base import BatchBuilder
 from vyos_builders.value_checks import IP_PROTOCOL, choice, padded_number
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.system.archive_location import MASKED_SECRET
+from vyos_mappers.masked_secret import MASKED_SECRET
 from vyos_mappers.system.system import (
     AMD_PSTATE_DRIVERS,
     CONNTRACK_LOG_EVENTS,

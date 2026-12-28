@@ -7,10 +7,7 @@ import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { quoteIn } from "../validators/config-value";
 import { isIPAddress } from "../validators/ip-address";
 import type { NumberRange } from "../validators/number-range";
-import { flag, leaf, multi, requiredLeaf, text, textList } from "../save-ops";
-
-/** A stored MaxMind license key loads as this mask; the save never sends it. */
-export const MASKED_SECRET = "***";
+import { flag, leaf, multi, requiredLeaf, secretLeaf, secretMaskProblem, type SecretMaskProblem, secretText, text, textList } from "../save-ops";
 
 /** Single-value leaves whose builder ops are `set_<key>` / `delete_<key>`. */
 export const TOGGLE_KEYS = [
@@ -135,7 +132,7 @@ function normalize(draft: GlobalOptionsDraft): GlobalOptionsDraft {
     geoip: {
       provider: text(draft.geoip.provider),
       maxmind_account_id: text(draft.geoip.maxmind_account_id),
-      maxmind_license_key: text(draft.geoip.maxmind_license_key),
+      maxmind_license_key: secretText(draft.geoip.maxmind_license_key),
       maxmind_lite: draft.geoip.maxmind_lite,
       source_address: text(draft.geoip.source_address),
       vrf: text(draft.geoip.vrf),
@@ -153,7 +150,7 @@ export type GlobalOptionsProblemKey =
   | "maxmindKeyQuote"
   | "maxmindAccountRequired"
   | "maxmindKeyRequired"
-  | "licenseKeyIsMask"
+  | SecretMaskProblem
   | "sourceAddressInvalid";
 
 /** A batch the lab would reject, or null. `ranges` are the served bounds; a timeout issue names its field in `timeout`. */
@@ -171,10 +168,8 @@ export function globalOptionsProblem(
     if (timeout) return timeout;
   }
   const geoip = updated.geoip;
-  const storedKey = original.geoip.maxmind_license_key === MASKED_SECRET;
-  if (geoip.maxmind_license_key === MASKED_SECRET && !storedKey) {
-    return saveIssue("licenseKeyIsMask");
-  }
+  const mask = secretMaskProblem(original.geoip.maxmind_license_key, geoip.maxmind_license_key);
+  if (mask) return saveIssue(mask);
   const accountQuote = quoteIn(geoip.maxmind_account_id);
   if (accountQuote) return saveIssue("maxmindAccountQuote", { character: accountQuote });
   const keyQuote = quoteIn(geoip.maxmind_license_key);
@@ -282,12 +277,8 @@ function emitGeoip(ops: Ops, before: GlobalOptionsDraft, after: GlobalOptionsDra
     for (const key of GEOIP_VALUE_KEYS) {
       leaf(ops, `set_geoip_${key}`, `delete_geoip_${key}`, before.geoip[key], after.geoip[key]);
     }
-    // The stored key loads as the mask: unchanged mask keeps it, a cleared
-    // field deletes it, new text sets it.
-    const key = after.geoip.maxmind_license_key;
-    if (key !== MASKED_SECRET) {
-      leaf(ops, "set_geoip_maxmind_license_key", "delete_geoip_maxmind_license_key", before.geoip.maxmind_license_key, key);
-    }
+    secretLeaf(ops, "set_geoip_maxmind_license_key", "delete_geoip_maxmind_license_key",
+      before.geoip.maxmind_license_key, after.geoip.maxmind_license_key);
     flag(ops, "set_geoip_maxmind_lite", "delete_geoip_maxmind_lite", before.geoip.maxmind_lite, after.geoip.maxmind_lite);
   });
 }

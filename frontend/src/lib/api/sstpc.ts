@@ -1,6 +1,6 @@
 import { throwIfFailed } from "@/lib/api-error";
 import { apiClient } from "./client";
-import { flag, leaf } from "@/lib/save-ops";
+import { flag, leaf, requiredSecretLeaf, secretText } from "@/lib/save-ops";
 
 // ============================================================================
 // TypeScript Interfaces
@@ -86,7 +86,7 @@ function buildInterfaceOps(config: SstpcCreateConfig): SstpcBatchOperation[] {
   if (config.port) ops.push({ op: "set_port", value: config.port });
 
   if (config.username) ops.push({ op: "set_authentication_username", value: config.username });
-  if (config.password) ops.push({ op: "set_authentication_password", value: config.password });
+  requiredSecretLeaf(ops, "set_authentication_password", secretText(config.password));
   if (config.ssl_ca_certificate) ops.push({ op: "set_ssl_ca_certificate", value: config.ssl_ca_certificate });
 
   if (config.default_route_distance) ops.push({ op: "set_default_route_distance", value: config.default_route_distance });
@@ -151,7 +151,7 @@ class SstpcService {
     value("set_port", "delete_port", current.port, updated.port);
     value("set_authentication_username", "delete_authentication_username", current.authentication?.username, updated.username);
     // The form loads no password: typed text replaces the stored one, sent as typed.
-    if (updated.password) ops.push({ op: "set_authentication_password", value: updated.password });
+    requiredSecretLeaf(ops, "set_authentication_password", secretText(updated.password));
     value("set_ssl_ca_certificate", "delete_ssl_ca_certificate", current.ssl?.ca_certificate, updated.ssl_ca_certificate);
     value("set_default_route_distance", "delete_default_route_distance",
       current.default_route_distance, updated.default_route_distance);

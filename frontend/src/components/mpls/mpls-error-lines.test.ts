@@ -36,7 +36,7 @@ describe("MPLS error lines", () => {
     });
   }
 
-  for (const file of ["MplsLdpSetupModal.tsx", "MplsLdpTargetedModal.tsx", "MplsLdpNeighborModal.tsx"]) {
+  for (const file of ["MplsLdpSetupModal.tsx", "MplsLdpTargetedModal.tsx"]) {
     it(`${file} renders the shared error line for its save check and device error`, () => {
       assert.match(
         read(file),
@@ -44,4 +44,10 @@ describe("MPLS error lines", () => {
       );
     });
   }
+
+  it("MplsLdpNeighborModal.tsx renders it too, a mask problem with the shared text", () => {
+    const modal = read("MplsLdpNeighborModal.tsx");
+    assert.match(modal, /<FormErrorLine message=\{problemText \?\? error\} \/>/);
+    assert.match(modal, /isSecretMaskProblem\(problem\.key\)\n\s*\? tc\(problem\.key, \{ field: t\("neighbors\.password"\) \}\)\n\s*: t\(`problems/);
+  });
 });

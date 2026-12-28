@@ -17,10 +17,19 @@ import { canonicalPrefix, isIPAddress, isIPPrefix } from "@/lib/validators/ip-ad
 import { inRange, wholeOrNull, type NumberRange } from "@/lib/validators/number-range";
 import { utf8Length } from "@/lib/validators/utf8-length";
 import { withPendingValue } from "@/lib/multi-value-pending";
-import { leaf, multi, text, textList, textOrNull } from "@/lib/save-ops";
-
-/** What GET /config returns for a stored secret. Never sent back. */
-export const MASKED_SECRET = "***";
+import {
+  isSecretMask,
+  isSecretMaskProblem,
+  leaf,
+  multi,
+  requiredSecretLeaf,
+  secretMaskProblem,
+  type SecretMaskProblem,
+  secretText,
+  text,
+  textList,
+  textOrNull,
+} from "@/lib/save-ops";
 
 // Tag-name regexes from the lab node.def, minus the comma the batch splits on.
 /** `community <name>`: `[[:alnum:]-_!@*#]{1,100}` (the length comes from capabilities). */
@@ -44,11 +53,6 @@ const ENCRYPTED_KEY = /^[0-9a-f]+$/;
 
 export type SecretMode = "plaintext" | "encrypted";
 export const SECRET_MODES: readonly SecretMode[] = ["plaintext", "encrypted"];
-
-/** A typed secret: blank is null ("keep" when one is stored); not trimmed. */
-function secret(value: string): string | null {
-  return text(value) === "" ? null : value;
-}
 
 function codePoints(value: string): number {
   return [...value].length;
@@ -82,7 +86,7 @@ function secretDraft(credential: SNMPv3Credential | null | undefined): SecretDra
 }
 
 function normalizeSecret(draft: SecretDraft): SecretSetting {
-  return { mode: draft.mode, value: secret(draft.value) };
+  return { mode: draft.mode, value: secretText(draft.value) || null };
 }
 
 /** New keys for one user while the engine id changes (the stored keys were derived from the old one). */
@@ -235,7 +239,11 @@ export function snmpTrapTargetDraft(entry: SNMPTrapTarget | null): SNMPTrapTarge
 
 /** `community` null keeps the stored one. */
 export function normalizeTrapTargetDraft(draft: SNMPTrapTargetDraft): SNMPTrapTarget {
-  return { address: text(draft.address), community: secret(draft.community), port: wholeOrNull(draft.port) };
+  return {
+    address: text(draft.address),
+    community: secretText(draft.community) || null,
+    port: wholeOrNull(draft.port),
+  };
 }
 
 export interface SNMPScriptExtensionDraft {
@@ -444,7 +452,26 @@ function untouched<S, U>(
 }
 
 /** Why a typed secret cannot be sent. */
-export type SecretIssue = "Required" | "Masked" | "TooShort" | "KeyInvalid";
+export type SecretIssue = "Required" | "TooShort" | "KeyInvalid";
+
+/** The label of a refused secret; a key of the `snmp` namespace. */
+export type SNMPSecretLabel = "content.community" | "credential.authTitle" | "credential.privacyTitle";
+
+/** A typed mask, with the user it was typed for when the form lists several. */
+export interface SNMPMaskProblem {
+  key: SecretMaskProblem;
+  values: { field: SNMPSecretLabel; name?: string };
+}
+
+/** Every SNMP secret loads blank, so only the mask alone is refused. */
+function maskIssue(field: SNMPSecretLabel, typed: string | null, name?: string): SNMPMaskProblem | null {
+  const key = secretMaskProblem(null, typed);
+  return key && { key, values: { field, name } };
+}
+
+export function isSnmpMaskProblem(problem: { key: string }): problem is SNMPMaskProblem {
+  return isSecretMaskProblem(problem.key);
+}
 
 /**
  * `required`: a value must be typed (nothing stored, or the stored leaf no
@@ -454,7 +481,6 @@ export type SecretIssue = "Required" | "Masked" | "TooShort" | "KeyInvalid";
 function secretIssue(setting: SecretSetting, required: boolean, min: number): SecretIssue | null {
   const value = setting.value;
   if (value === null) return required ? "Required" : null;
-  if (value === MASKED_SECRET) return "Masked";
   if (setting.mode === "plaintext") return utf8Length(value) < min ? "TooShort" : null;
   return ENCRYPTED_KEY.test(value) ? null : "KeyInvalid";
 }
@@ -510,7 +536,8 @@ export type SNMPGeneralProblem =
   | { key: "engineIdInUse"; values: NoValues }
   | { key: "mibInterfaceMaxRange"; values: NumberRange }
   | { key: `rekeyAuth${SecretIssue}`; values: { name: string; min: number } }
-  | { key: `rekeyPrivacy${SecretIssue}`; values: { name: string; min: number } };
+  | { key: `rekeyPrivacy${SecretIssue}`; values: { name: string; min: number } }
+  | SNMPMaskProblem;
 
 /** The first reason the lab would reject the general settings, or null. An untouched save is never blocked. */
 export function snmpGeneralProblem(
@@ -544,6 +571,9 @@ export function snmpGeneralProblem(
     const min = capabilities.features.v3.password_min_length;
     for (const user of original.v3.users) {
       const row = updated.rekeys.find((rekey) => rekey.name === user.name);
+      const mask = row && (maskIssue("credential.authTitle", row.auth.value, user.name)
+        ?? maskIssue("credential.privacyTitle", row.privacy.value, user.name));
+      if (mask) return mask;
       const auth = row ? secretIssue(row.auth, true, min) : "Required";
       if (auth) return { key: `rekeyAuth${auth}`, values: { name: user.name, min } };
       const privacy = row ? secretIssue(row.privacy, true, min) : "Required";
@@ -660,7 +690,7 @@ export type SNMPTrapTargetProblem =
   | { key: "addressInvalid"; values: { value: string } }
   | { key: "addressExists"; values: { address: string } }
   | { key: "communityRequired"; values: NoValues }
-  | { key: "communityMasked"; values: NoValues }
+  | SNMPMaskProblem
   | { key: "portRange"; values: NumberRange };
 
 export function snmpTrapTargetProblem(
@@ -672,15 +702,16 @@ export function snmpTrapTargetProblem(
   const updated = normalizeTrapTargetDraft(draft);
   const blank = normalizeTrapTargetDraft(snmpTrapTargetDraft(null));
   // A typed mask sends nothing but is still an edit to reject.
-  if (updated.community !== MASKED_SECRET && untouched(original, updated, blank, snmpTrapTargetSaveOps)) return null;
+  if (!isSecretMask(updated.community) && untouched(original, updated, blank, snmpTrapTargetSaveOps)) return null;
   if (!updated.address) return { key: "addressRequired", values: {} };
   if (!isIPAddress(updated.address)) return { key: "addressInvalid", values: { value: updated.address } };
   if (original === null && existing.some((address) => canonicalPrefix(address) === canonicalPrefix(updated.address))) {
     return { key: "addressExists", values: { address: updated.address } };
   }
   // The lab needs a community on every v1/v2c trap target.
-  if (updated.community === null && original?.community !== MASKED_SECRET) return { key: "communityRequired", values: {} };
-  if (updated.community === MASKED_SECRET) return { key: "communityMasked", values: {} };
+  if (updated.community === null && !original?.community) return { key: "communityRequired", values: {} };
+  const mask = maskIssue("content.community", updated.community);
+  if (mask) return mask;
   const range = capabilities.features.trap_target.port_range;
   if (!inRange(updated.port ?? "", range)) return { key: "portRange", values: { min: range.min, max: range.max } };
   return null;
@@ -771,7 +802,8 @@ export function snmpV3ViewProblem(
 
 export type CredentialProblem =
   | { key: `auth${SecretIssue}`; values: { min: number } }
-  | { key: `privacy${SecretIssue}`; values: { min: number } };
+  | { key: `privacy${SecretIssue}`; values: { min: number } }
+  | SNMPMaskProblem;
 
 export type SNMPv3UserProblem =
   | { key: "nameRequired"; values: NoValues }
@@ -798,7 +830,7 @@ export function snmpV3UserProblem(
   const updated = normalizeV3UserDraft(draft);
   const blank = normalizeV3UserDraft(snmpV3UserDraft(null));
   // A typed mask sends nothing but is still an edit to reject.
-  const masked = updated.auth.secret.value === MASKED_SECRET || updated.privacy.secret.value === MASKED_SECRET;
+  const masked = isSecretMask(updated.auth.secret.value) || isSecretMask(updated.privacy.secret.value);
   if (!masked && untouched(original, updated, blank, snmpV3UserSaveOps)) return null;
   if (!updated.name) return { key: "nameRequired", values: {} };
   if (!V3_USER_VIEW_NAME.test(updated.name)) return { key: "nameInvalid", values: { value: updated.name } };
@@ -811,6 +843,9 @@ export function snmpV3UserProblem(
   if (retype && (updated.auth.secret.value === null || updated.privacy.secret.value === null)) {
     return { key: "authTypeNeedsKeys", values: {} };
   }
+  const mask = maskIssue("credential.authTitle", updated.auth.secret.value)
+    ?? maskIssue("credential.privacyTitle", updated.privacy.secret.value);
+  if (mask) return mask;
   const auth = secretIssue(updated.auth.secret, storedSecretMode(original?.auth) === null, min);
   if (auth) return { key: `auth${auth}`, values: { min } };
   const privacy = secretIssue(updated.privacy.secret, storedSecretMode(original?.privacy) === null, min);
@@ -842,7 +877,7 @@ export function snmpV3TrapTargetProblem(
   const blank = normalizeV3TrapTargetDraft(snmpV3TrapTargetDraft(null));
   // A typed mask, or a mode switch with no new value, sends nothing but is still an edit to reject.
   const pending = (credential: CredentialSetting, stored: SNMPv3Credential | null | undefined) =>
-    credential.secret.value === MASKED_SECRET ||
+    isSecretMask(credential.secret.value) ||
     (storedSecretMode(stored) !== null && storedSecretMode(stored) !== credential.secret.mode);
   const edited = pending(updated.auth, original?.auth) || pending(updated.privacy, original?.privacy);
   if (!edited && untouched(original, updated, blank, snmpV3TrapTargetSaveOps)) return null;
@@ -864,6 +899,9 @@ export function snmpV3TrapTargetProblem(
   if (rekeys.privacy && updated.privacy.secret.value === null) {
     return { key: "privacyRekeyRequired", values: { address: updated.address } };
   }
+  const mask = maskIssue("credential.authTitle", updated.auth.secret.value)
+    ?? maskIssue("credential.privacyTitle", updated.privacy.secret.value);
+  if (mask) return mask;
   const auth = secretIssue(updated.auth.secret, storedSecretMode(original?.auth) !== updated.auth.secret.mode, min);
   if (auth) return { key: `auth${auth}`, values: { min } };
   const privacy = secretIssue(
@@ -957,9 +995,7 @@ export function snmpTrapTargetSaveOps(original: SNMPTrapTarget | null, updated: 
   const address = updated.address;
   if (!address) return ops;
   if (original === null) ops.push({ op: "set_trap_target", value: address });
-  if (updated.community !== null && updated.community !== MASKED_SECRET) {
-    ops.push({ op: "set_trap_target_community", value: `${address},${updated.community}` });
-  }
+  requiredSecretLeaf(ops, "set_trap_target_community", updated.community, address);
   leaf(ops, "set_trap_target_port", "delete_trap_target_port", wholeOrNull(original?.port), updated.port, address);
   return ops;
 }
@@ -1025,9 +1061,9 @@ function secretOps(
   stored: SecretMode | null,
   setting: SecretSetting,
 ): void {
-  if (setting.value === null || setting.value === MASKED_SECRET) return;
+  if (setting.value === null || isSecretMask(setting.value)) return;
   if (stored !== null && stored !== setting.mode) ops.push({ op: `delete_${prefix}_${stored}_password`, value: target });
-  ops.push({ op: `set_${prefix}_${setting.mode}_password`, value: `${target},${setting.value}` });
+  requiredSecretLeaf(ops, `set_${prefix}_${setting.mode}_password`, setting.value, target);
 }
 
 /**
@@ -1043,7 +1079,7 @@ function userSecretOps(
   stored: SNMPv3Credential | null | undefined,
   setting: SecretSetting,
 ): void {
-  if (setting.value === null || setting.value === MASKED_SECRET) return;
+  if (setting.value === null || isSecretMask(setting.value)) return;
   if (setting.mode === "encrypted" && stored?.plaintext_password) {
     ops.push({ op: `delete_${prefix}_plaintext_password`, value: name });
   }

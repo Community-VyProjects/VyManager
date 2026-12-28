@@ -37,6 +37,7 @@ import {
 } from "@/lib/api/ospf-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { OspfAuthFields } from "./OspfAuthFields";
+import { useOspfAuthProblemText } from "./useOspfAuthProblemText";
 import { useTranslations } from "next-intl";
 
 interface OspfAreaModalProps {
@@ -62,6 +63,8 @@ interface RangeRow {
 
 interface LinkRow {
   address: string;
+  /** The address of the stored link the row was filled from; null for a new row. */
+  loadedAddress: string | null;
   deadInterval: string;
   helloInterval: string;
   retransmitInterval: string;
@@ -75,7 +78,7 @@ const toInt = (value: string) => (value.trim() ? parseInt(value.trim(), 10) : nu
 
 function emptyLink(): LinkRow {
   return {
-    address: "", deadInterval: "", helloInterval: "", retransmitInterval: "",
+    address: "", loadedAddress: null, deadInterval: "", helloInterval: "", retransmitInterval: "",
     retransmitWindow: "", transmitDelay: "", auth: ospfAuthDraft(null),
   };
 }
@@ -94,6 +97,7 @@ export function OspfAreaModal({
 }: OspfAreaModalProps) {
   const t = useTranslations("ospf");
   const tc = useTranslations("common");
+  const authProblemText = useOspfAuthProblemText();
   const isEditMode = !!existingArea;
   const areaCaps = capabilities?.features?.areas;
   const linkCaps = capabilities?.features?.virtual_links;
@@ -118,6 +122,7 @@ export function OspfAreaModal({
   const [links, setLinks] = useState<LinkRow[]>(() =>
     (existingArea?.virtual_links ?? []).map((v) => ({
       address: v.address,
+      loadedAddress: v.address,
       deadInterval: toText(v.dead_interval),
       helloInterval: toText(v.hello_interval),
       retransmitInterval: toText(v.retransmit_interval),
@@ -212,10 +217,13 @@ export function OspfAreaModal({
       return;
     }
     for (const link of links.filter((l) => !linkBlank(l))) {
-      const stored = existingArea?.virtual_links.find((v) => v.address === link.address.trim());
+      // A link moved to another address keeps no secret, not even one stored there.
+      const stored = link.loadedAddress === link.address.trim()
+        ? existingArea?.virtual_links.find((v) => v.address === link.loadedAddress)
+        : undefined;
       const authProblem = ospfAuthProblem(stored?.authentication, link.auth);
       if (authProblem) {
-        setError(t(`auth.${authProblem}`));
+        setError(tc("rowError", { name: link.address.trim(), error: authProblemText(authProblem) }));
         return;
       }
     }

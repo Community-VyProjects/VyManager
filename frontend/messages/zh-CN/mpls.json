@@ -49,7 +49,6 @@
     "neighborAddressInvalid": "{address} 不是有效的 IPv4 地址",
     "neighborExists": "邻居 {address} 已配置",
     "neighborPasswordWhitespace": "{address} 的密码不能包含空格",
-    "neighborPasswordMasked": "{address} 的密码不能为 ***",
     "neighborHoldtimeRange": "{address} 的会话保持时间必须在 {min} 到 {max} 之间",
     "neighborTtlSecurityRange": "{address} 的 TTL 安全跳数必须在 {min} 到 {max} 之间",
     "ldpInterfaceLast": "{name} 是最后一个 LDP 接口。LDP 至少需要一个接口；请改用“移除 LDP”。",

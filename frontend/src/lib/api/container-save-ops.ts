@@ -30,10 +30,21 @@ import { isPortRangeValue, PORT_RANGE } from "../validators/port-multi";
 import { isHostName } from "../validators/host-name";
 import { isPlainName } from "../validators/tag-name";
 import { withPendingValue } from "../multi-value-pending";
-import { flag, leaf, multi, op, rawText, requiredLeaf, text, textList } from "../save-ops";
-
-/** The registry password loads as this mask; the save never sends it. */
-export const MASKED_SECRET = "***";
+import {
+  flag,
+  isSecretMask,
+  leaf,
+  multi,
+  op,
+  rawText,
+  requiredLeaf,
+  requiredSecretLeaf,
+  secretMaskProblem,
+  type SecretMaskProblem,
+  secretText,
+  text,
+  textList,
+} from "../save-ops";
 
 // ============================================================================
 // Lab bounds (node.def syntax and val_help on both labs)
@@ -1060,7 +1071,7 @@ interface NormalizedRegistry {
 
 function normalizeRegistry(reg: ContainerRegistry | null): NormalizedRegistry {
   const username = text(reg?.authentication?.username);
-  const password = rawText(reg?.authentication?.password);
+  const password = secretText(reg?.authentication?.password);
   const mirror = reg?.mirror;
   return {
     disabled: reg?.disabled ?? false,
@@ -1101,10 +1112,7 @@ export function registryOps(
     if (storedAuth) ops.push({ op: "delete_registry_auth", value: n });
   } else {
     requiredLeaf(ops, "set_registry_auth_username", before.auth?.username, after.auth.username, n);
-    const password = after.auth.password;
-    if (password && password !== MASKED_SECRET) {
-      ops.push(op("set_registry_auth_password", [n, password]));
-    }
+    requiredSecretLeaf(ops, "set_registry_auth_password", after.auth.password, n);
   }
 
   if (features.registry_mirror) {
@@ -1136,7 +1144,7 @@ export type RegistryProblemKey =
   | "authBoth"
   | "usernameInvalid"
   | "passwordInvalid"
-  | "passwordMask"
+  | SecretMaskProblem
   | "mirrorExclusive"
   | "mirrorAddressInvalid"
   | "mirrorHostNameInvalid"
@@ -1165,14 +1173,14 @@ export function registryProblem(
   const reg = normalizeRegistry(draft);
   if (reg.auth) {
     const { username, password } = reg.auth;
-    const storedPassword = !!original?.authentication?.password;
-    if (password === MASKED_SECRET && !storedPassword) return problem("passwordMask");
+    const mask = secretMaskProblem(original?.authentication?.password, password);
+    if (mask) return problem(mask);
     if (!username || !password) return problem("authBoth");
     if (username.length > REGISTRY_USERNAME_MAX || !isAscii(username)) {
       return problem("usernameInvalid", { max: REGISTRY_USERNAME_MAX });
     }
     const max = context.values.registry_password_max_length;
-    if (password !== MASKED_SECRET && (password.length > max || !isAscii(password))) {
+    if (!isSecretMask(password) && (password.length > max || !isAscii(password))) {
       return problem("passwordInvalid", { max });
     }
   }

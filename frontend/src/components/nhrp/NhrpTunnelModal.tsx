@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Label } from "@/components/ui/label";
@@ -23,11 +24,11 @@ import { NumberField } from "@/components/ui/number-field";
 import { caughtMessage } from "@/lib/api-error";
 import { nhrpService, type NhrpCapabilities, type NhrpConfig, type NhrpTunnel } from "@/lib/api/nhrp";
 import {
-  MASKED_SECRET,
   nhrpTunnelDraft,
   nhrpTunnelProblem,
   type NhrpTunnelDraft,
 } from "@/lib/api/nhrp-save-ops";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 import { nhrpProblemArgs } from "./nhrp-form";
 
 type FlagKey = "redirect" | "shortcut" | "nonCaching" | "shortcutDestination" | "registrationNoUnique";
@@ -76,7 +77,9 @@ export function NhrpTunnelModal({
     event.preventDefault();
     const problem = nhrpTunnelProblem(existing, draft, capabilities);
     if (problem) {
-      setError(t(`validation.${problem.key}`, nhrpProblemArgs(problem, t("listSeparator"))));
+      setError(isSecretMaskProblem(problem.key)
+        ? tc(problem.key, { field: t("shared.passPhrase") })
+        : t(`validation.${problem.key}`, nhrpProblemArgs(problem, t("listSeparator"))));
       return;
     }
     setSubmitting(true);
@@ -140,15 +143,9 @@ export function NhrpTunnelModal({
 
           <div className="space-y-2">
             <Label htmlFor="tunnel-pass-phrase">{t("shared.passPhrase")}</Label>
-            <Input
+            <SecretInput
               id="tunnel-pass-phrase"
-              type="password"
-              autoComplete="new-password"
               value={draft.authentication}
-              onFocus={(e) => {
-                // Typing or pasting over the mask replaces it.
-                if (e.target.value === MASKED_SECRET) e.target.select();
-              }}
               onChange={(e) => update("authentication", e.target.value)}
             />
           </div>
