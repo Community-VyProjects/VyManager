@@ -1,5 +1,4 @@
 {
-  "defaultValue": "{value} (default)",
   "example": "e.g. {value}",
   "addEntry": "Add Entry",
   "protocol": "Protocol",
@@ -56,7 +55,6 @@
       "usernameNotAscii": "Username {value} may only contain ASCII characters",
       "usernameTooLong": "Username must be at most {max} characters",
       "passwordRequired": "Password is required for this protocol",
-      "passwordMasked": "Enter the password itself, not the mask",
       "passwordNotAscii": "Password may only contain ASCII characters",
       "passwordTooLong": "Password must be at most {max} characters",
       "serverRequired": "nsupdate requires a server",

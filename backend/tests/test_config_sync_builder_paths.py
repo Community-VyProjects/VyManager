@@ -208,10 +208,12 @@ def test_system_login_capability_reads_the_mapper(monkeypatch):
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
 def test_capabilities_lists_come_from_the_mapper(version):
-    features = ConfigSyncBatchBuilder(version=version).get_capabilities()["features"]
+    caps = ConfigSyncBatchBuilder(version=version).get_capabilities()
+    features = caps["features"]
     assert features["mode"]["values"] == ["load", "set"]
-    assert features["secondary"]["port"] == {"range": {"min": 1, "max": 65535}, "default": 443}
-    assert features["secondary"]["timeout"] == {"range": {"min": 1, "max": 3600}, "default": 60}
+    assert caps["ranges"] == {"port": {"min": 1, "max": 65535}, "timeout": {"min": 1, "max": 3600}}
+    assert features["secondary"]["port"] == {"default": 443}
+    assert features["secondary"]["timeout"] == {"default": 60}
 
 
 def test_capability_tree_is_a_copy():

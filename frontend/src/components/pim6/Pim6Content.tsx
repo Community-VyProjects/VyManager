@@ -28,7 +28,7 @@ import {
   type Pim6RangeKey,
   type Pim6RpAddress,
 } from "@/lib/api/pim6";
-import { pimProblemArgs, pimRange, pimText } from "@/lib/api/pim-save-ops";
+import { pimProblemArgs, pimRange } from "@/lib/api/pim-save-ops";
 import {
   pim6GlobalDraft,
   pim6GlobalProblem,
@@ -37,12 +37,14 @@ import {
   type Pim6InterfaceDraft,
   type Pim6Problem,
 } from "@/lib/api/pim6-save-ops";
-import { prefixListService } from "@/lib/api/prefix-list";
-import type { ApiError } from "@/lib/types/api";
 import { Pim6InterfaceModal } from "./Pim6InterfaceModal";
 import { Pim6RpAddressModal } from "./Pim6RpAddressModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { text } from "@/lib/save-ops";
+import { caughtMessage } from "@/lib/api-error";
+import { emptyPickLists, readPickLists } from "@/lib/pick-lists";
+import { usePickListText } from "@/hooks/usePickLists";
 
 type Pim6DeleteKind = "interface" | "rpAddress" | "pim6";
 
@@ -63,6 +65,9 @@ const DELETE_ACTIONS: Record<Pim6DeleteKind, (name: string, config: Pim6Config) 
 // Main Component
 // ============================================================================
 
+/** The lists the pickers of this screen take from other features. */
+const PICKS = ["prefixLists"] as const;
+
 export function Pim6Content() {
   const t = useTranslations("pim6");
   const tc = useTranslations("common");
@@ -75,11 +80,11 @@ export function Pim6Content() {
   // A re-read after a save; the page stays mounted and every write control waits.
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const pickListText = usePickListText();
+  const [lists, setLists] = useState(() => emptyPickLists(PICKS));
   // Picker lists that failed to load (a 403 stays silent: the user may not read that feature).
   const [listErrors, setListErrors] = useState<string[]>([]);
   const [activeTab, setActiveTab] = useState("general");
-
-  const [prefixListNames, setPrefixListNames] = useState<string[]>([]);
 
   // Interface search
   const [ifaceSearch, setIfaceSearch] = useState("");
@@ -115,32 +120,24 @@ export function Pim6Content() {
       pim6Service.getConfig(refresh),
       pim6Service.getCapabilities(),
     ]);
-    // Picker names come from a feature with its own permission. A 403
-    // leaves the picker empty without a message; any other failure says so.
-    const failed: string[] = [];
-    const prefixLists = await prefixListService.getConfig()
-      .then((c) => c.ipv6_lists.map((pl) => pl.name))
-      .catch((err: unknown) => {
-        if ((err as ApiError).status !== 403) failed.push(t("errors.loadPrefixListsFailed"));
-        return [] as string[];
-      });
+    const picks = await readPickLists(PICKS, pickListText);
     setConfig(configData);
     setCapabilities(capsData);
-    setPrefixListNames(prefixLists);
-    setListErrors(failed);
+    setLists(picks.lists);
+    setListErrors(picks.errors);
     setError(null);
-  }, [t]);
+  }, [pickListText]);
 
   useEffect(() => {
     fetchData(false)
-      .catch((err) => setError((err as ApiError).message || t("content.loadFailed")))
+      .catch((err) => setError(caughtMessage(err, t("content.loadFailed"))))
       .finally(() => setLoading(false));
   }, [fetchData, t]);
 
   const retry = () => {
     setLoading(true);
     fetchData(true)
-      .catch((err) => setError((err as ApiError).message || t("content.loadFailed")))
+      .catch((err) => setError(caughtMessage(err, t("content.loadFailed"))))
       .finally(() => setLoading(false));
   };
 
@@ -149,7 +146,7 @@ export function Pim6Content() {
     try {
       await fetchData(true);
     } catch (err) {
-      setError((err as ApiError).message || t("content.loadFailed"));
+      setError(caughtMessage(err, t("content.loadFailed")));
     } finally {
       setRefreshing(false);
     }
@@ -189,7 +186,7 @@ export function Pim6Content() {
       await reload();
       setGeneralEditing(false);
     } catch (err) {
-      setGeneralError((err as ApiError).message || t("content.saveFailed"));
+      setGeneralError(caughtMessage(err, t("content.saveFailed")));
     } finally {
       setGeneralSaving(false);
     }
@@ -201,7 +198,7 @@ export function Pim6Content() {
 
   const startEditRpTimer = () => {
     if (!config) return;
-    setRpKeepAliveTimer(pimText(config.rp?.keep_alive_timer));
+    setRpKeepAliveTimer(text(config.rp?.keep_alive_timer));
     setRpTimerEditing(true);
     setRpTimerError(null);
   };
@@ -220,7 +217,7 @@ export function Pim6Content() {
       await reload();
       setRpTimerEditing(false);
     } catch (err) {
-      setRpTimerError((err as ApiError).message || t("content.saveRpTimerFailed"));
+      setRpTimerError(caughtMessage(err, t("content.saveRpTimerFailed")));
     } finally {
       setRpTimerSaving(false);
     }
@@ -322,7 +319,7 @@ export function Pim6Content() {
   if (error && !config) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive">{error}</p>
+        <FormErrorLine message={error} />
         <Button variant="outline" onClick={retry}>
           {tc("retry")}
         </Button>
@@ -336,7 +333,7 @@ export function Pim6Content() {
       <Input
         id={id}
         inputMode="numeric"
-        value={pimText(shown?.[field])}
+        value={text(shown?.[field])}
         onChange={(e) => patchDraft({ [field]: e.target.value } as Partial<Pim6GlobalDraft>)}
         disabled={generalDisabled}
         placeholder={rangeText(key)}
@@ -789,7 +786,7 @@ export function Pim6Content() {
         onSubmit={submitRp}
         existingRp={editingRp}
         configuredRps={config?.rp?.addresses ?? []}
-        prefixListNames={prefixListNames}
+        prefixListNames={lists.prefixLists.ipv6}
       />
 
       <PageConfirmDialog

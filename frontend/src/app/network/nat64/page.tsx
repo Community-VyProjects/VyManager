@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import {
   nat64Service,
+  type NAT64Capabilities,
   type NAT64ConfigResponse,
   type NAT64SourceRule,
   type NAT64TranslationPool,
@@ -39,7 +40,6 @@ import {
 import {
   NAT64_FIRST_POOL,
   NAT64_FIRST_RULE,
-  NAT64_NUMBER_RANGE,
   nextNAT64PoolNumber,
   nextNAT64RuleNumber,
 } from "@/lib/api/nat64-save-ops";
@@ -61,6 +61,7 @@ function NAT64Screen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("nat64");
   const tc = useTranslations("common");
   const [config, setConfig] = useState<NAT64ConfigResponse | null>(null);
+  const [capabilities, setCapabilities] = useState<NAT64Capabilities | null>(null);
   const [selectedNumber, setSelectedNumber] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -76,7 +77,12 @@ function NAT64Screen({ hasWrite }: { hasWrite: boolean }) {
 
   const fetchConfig = useCallback(async (refresh: boolean) => {
     try {
-      setConfig(await nat64Service.getConfig(refresh));
+      const [data, caps] = await Promise.all([
+        nat64Service.getConfig(refresh),
+        nat64Service.getCapabilities(),
+      ]);
+      setConfig(data);
+      setCapabilities(caps);
       setError(null);
     } catch (err) {
       setError(answeredMessage(err, t("page.loadFailed")));
@@ -98,8 +104,9 @@ function NAT64Screen({ hasWrite }: { hasWrite: boolean }) {
   const rules = config?.source_rules ?? [];
   // The rule on screen comes from the config each render, so a reload shows its new pools.
   const selectedRule = rules.find((r) => r.rule_number === selectedNumber) ?? null;
-  const nextRuleNumber = nextNAT64RuleNumber(rules);
-  const nextPoolNumber = selectedRule ? nextNAT64PoolNumber(selectedRule) : null;
+  const ranges = capabilities?.ranges;
+  const nextRuleNumber = ranges ? nextNAT64RuleNumber(rules, ranges.rule_number) : null;
+  const nextPoolNumber = ranges && selectedRule ? nextNAT64PoolNumber(selectedRule, ranges.pool_number) : null;
 
   const openRuleDialog = (rule: NAT64SourceRule | null) => {
     if (!hasWrite) return;
@@ -214,10 +221,10 @@ function NAT64Screen({ hasWrite }: { hasWrite: boolean }) {
                 {t("page.addRule")}
               </Button>
             )}
-            {hasWrite && config && nextRuleNumber === null && (
+            {hasWrite && ranges && nextRuleNumber === null && (
               <div className="mt-2">
                 <FormErrorLine
-                  message={t("page.ruleNumbersExhausted", { min: NAT64_FIRST_RULE, max: NAT64_NUMBER_RANGE.max })}
+                  message={t("page.ruleNumbersExhausted", { min: NAT64_FIRST_RULE, max: ranges.rule_number.max })}
                 />
               </div>
             )}
@@ -418,10 +425,10 @@ function NAT64Screen({ hasWrite }: { hasWrite: boolean }) {
                     </Button>
                   )}
                 </div>
-                {hasWrite && nextPoolNumber === null && (
+                {hasWrite && ranges && nextPoolNumber === null && (
                   <div className="mb-4">
                     <FormErrorLine
-                      message={t("page.poolNumbersExhausted", { min: NAT64_FIRST_POOL, max: NAT64_NUMBER_RANGE.max })}
+                      message={t("page.poolNumbersExhausted", { min: NAT64_FIRST_POOL, max: ranges.pool_number.max })}
                     />
                   </div>
                 )}
@@ -569,17 +576,18 @@ function NAT64Screen({ hasWrite }: { hasWrite: boolean }) {
       </SplitPage>
 
       {/* Dialogs: mounted for writers only, remounted on every open */}
-      {hasWrite && (
+      {hasWrite && ranges && (
         <NAT64RuleDialog
           key={`rule-${dialogKey}`}
           open={ruleDialogOpen}
           onOpenChange={setRuleDialogOpen}
           rule={editingRule}
           nextRuleNumber={nextRuleNumber}
+          ranges={ranges}
           onSuccess={() => void reload()}
         />
       )}
-      {hasWrite && selectedRule && (
+      {hasWrite && ranges && selectedRule && (
         <NAT64PoolDialog
           key={`pool-${dialogKey}`}
           open={poolDialogOpen}
@@ -587,6 +595,7 @@ function NAT64Screen({ hasWrite }: { hasWrite: boolean }) {
           ruleNumber={selectedRule.rule_number}
           pool={editingPool}
           nextPoolNumber={nextPoolNumber}
+          ranges={ranges}
           onSuccess={() => void reload()}
         />
       )}

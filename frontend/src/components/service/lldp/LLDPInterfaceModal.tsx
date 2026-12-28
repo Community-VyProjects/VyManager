@@ -127,7 +127,7 @@ export function LLDPInterfaceModal({
                 value={draft.mode}
                 names={capabilities.values.modes || []}
                 onValueChange={(mode) => update({ mode })}
-                noneLabel={t("modal.defaultValue", { value: modeLabels[defaultMode] ?? defaultMode })}
+                noneLabel={tc("defaultPlaceholder", { value: modeLabels[defaultMode] ?? defaultMode })}
                 labels={modeLabels}
                 disabled={submitting}
               />
@@ -193,7 +193,7 @@ export function LLDPInterfaceModal({
                   value={draft.datum}
                   names={capabilities.values.datums || []}
                   onValueChange={(datum) => update({ datum })}
-                  noneLabel={t("modal.defaultValue", { value: defaults.datum ?? "" })}
+                  noneLabel={tc("defaultPlaceholder", { value: defaults.datum ?? "" })}
                   disabled={submitting}
                 />
               </div>

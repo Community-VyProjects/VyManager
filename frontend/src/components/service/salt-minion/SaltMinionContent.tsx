@@ -24,8 +24,6 @@ import {
   type SaltMinionCapabilities,
   type SaltMinionConfig,
 } from "@/lib/api/salt-minion";
-import { saltMinionIntervalRange } from "@/lib/api/salt-minion-save-ops";
-import type { NumberRange } from "@/lib/validators/number-range";
 import { caughtMessage } from "@/lib/api-error";
 import { SaltMinionSettingsModal } from "./SaltMinionSettingsModal";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -41,7 +39,6 @@ export function SaltMinionContent() {
 
   const [config, setConfig] = useState<SaltMinionConfig | null>(null);
   const [capabilities, setCapabilities] = useState<SaltMinionCapabilities | null>(null);
-  const [intervalRange, setIntervalRange] = useState<NumberRange | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -58,14 +55,8 @@ export function SaltMinionContent() {
           saltMinionService.getConfig(refreshData),
           saltMinionService.getCapabilities(),
         ]);
-        const range = saltMinionIntervalRange(caps);
-        if (!range) {
-          setError(t("content.loadFailed"));
-          return;
-        }
         setConfig(cfg);
         setCapabilities(caps);
-        setIntervalRange(range);
         setError(null);
       } catch (err) {
         setError(caughtMessage(err, t("content.loadFailed")));
@@ -109,7 +100,7 @@ export function SaltMinionContent() {
     return <PageLoading />;
   }
 
-  if (!config || !capabilities || !intervalRange) {
+  if (!config || !capabilities) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
         <FormErrorLine message={error ?? t("content.loadFailed")} />
@@ -121,6 +112,7 @@ export function SaltMinionContent() {
   }
 
   const supported = capabilities.features.salt_minion.supported;
+  const intervalRange = capabilities.ranges.interval;
   const writeBusy = refreshing;
 
   // A refresh that shows the service already removed closes the confirm.
@@ -214,8 +206,8 @@ export function SaltMinionContent() {
                   value={
                     config.interval !== null
                       ? t("content.intervalValue", { value: String(config.interval) })
-                      : t("content.intervalDefault", {
-                          value: String(capabilities.features.interval.default),
+                      : tc("defaultPlaceholder", {
+                          value: t("content.intervalValue", { value: String(capabilities.features.interval.default) }),
                         })
                   }
                 />
@@ -225,7 +217,7 @@ export function SaltMinionContent() {
                   label={t("content.hash")}
                   value={
                     config.hash ??
-                    t("content.hashDefault", { value: capabilities.features.hash.default })
+                    tc("defaultPlaceholder", { value: capabilities.features.hash.default })
                   }
                   mono
                 />
@@ -308,7 +300,7 @@ export function SaltMinionContent() {
         </div>
       </div>
 
-      {supported && settingsOpen && (
+      {supported && intervalRange && settingsOpen && (
         <SaltMinionSettingsModal
           open={settingsOpen}
           onOpenChange={setSettingsOpen}

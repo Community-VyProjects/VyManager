@@ -14,38 +14,37 @@ import type {
   VppAnyConfig,
   VppBatchOperation,
   VppBridgeMember,
+  VppCapabilities,
   VppConfigResponse,
+  VppRanges,
   VppSubType,
   VppVif,
 } from "./vpp";
 import { isInterfaceAddress } from "../validators/interface-address";
-import { IPV6_MIN_MTU } from "../validators/ipv6-min-mtu";
 import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { utf8Length } from "../validators/utf8-length";
 import { withPendingValue } from "../multi-value-pending";
 import { canonicalAddress, canonicalPrefix, isIPAddress } from "../validators/ip-address";
 import { isMacAddress, isMulticastMac } from "../validators/mac-address";
+import { flag, leaf, multi, op, text, textList } from "../save-ops";
 
 // ============================================================================
-// Lab bounds (node.def on 1.5; 1.4 has no `interfaces vpp`)
+// Lab bounds and lengths (node.def on 1.5; 1.4 has no `interfaces vpp`)
 // ============================================================================
 
-export const MTU_RANGE: NumberRange = { min: 68, max: 16000 };
-/**
- * Bond, GRE, IPIP and VXLAN verify run `verify_mtu_ipv6`, which refuses an MTU
- * below 1280 unless `ipv6 address no-default-link-local` is set; VPP interfaces
- * have no ipv6 node, so the floor always applies. Loopback and vif MTU do not.
- */
-export const IPV6_MTU_RANGE: NumberRange = { min: IPV6_MIN_MTU, max: MTU_RANGE.max };
+/** The sub-types whose `mtu` starts at the IPv6 minimum (their verify runs `verify_mtu_ipv6`). */
 const IPV6_MTU_TYPES: ReadonlySet<VppSubType> = new Set(["bonding", "gre", "ipip", "vxlan"]);
 
-/** The MTU range the lab accepts on this sub-type's own `mtu` leaf. */
-export function vppMtuRange(subType: VppSubType): NumberRange {
-  return IPV6_MTU_TYPES.has(subType) ? IPV6_MTU_RANGE : MTU_RANGE;
+/** The served bounds; null until capabilities load and where the device has no VPP. */
+export function vppRanges(caps: VppCapabilities | null): VppRanges | null {
+  return caps?.supported ? caps.ranges : null;
 }
-export const VLAN_ID_RANGE: NumberRange = { min: 0, max: 4094 };
-export const GRE_KEY_RANGE: NumberRange = { min: 0, max: 4294967295 };
-export const VNI_RANGE: NumberRange = { min: 0, max: 16777214 };
+
+/** The MTU range the lab accepts on this sub-type's own `mtu` leaf. */
+export function vppMtuRange(subType: VppSubType, ranges: VppRanges): NumberRange {
+  return IPV6_MTU_TYPES.has(subType) ? ranges.ipv6_mtu : ranges.mtu;
+}
+
 /** `description` (interface and vif) is `.{0,255}`, counted in UTF-8 bytes. */
 export const DESCRIPTION_MAX = 255;
 /** An xconnect joins exactly two interfaces (conf_mode verify). */
@@ -222,29 +221,12 @@ export function withDrafts(form: VppForm, drafts: VppDrafts): VppForm {
 // Normalizer (read by both the save check and the emit)
 // ============================================================================
 
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
-/** Trimmed, non-empty, de-duplicated (by `key`) list in input order. */
-function list(values: string[], key: (v: string) => string = (v) => v): string[] {
-  const out: string[] = [];
-  const seen = new Set<string>();
-  for (const value of values) {
-    const v = text(value);
-    if (!v || seen.has(key(v))) continue;
-    seen.add(key(v));
-    out.push(v);
-  }
-  return out;
-}
-
 function normalizeVif(v: VppVifForm): VppVifForm {
   return {
     vlan_id: wholeText(v.vlan_id),
     description: text(v.description),
     disable: v.disable,
-    addresses: list(v.addresses, canonicalPrefix),
+    addresses: textList(v.addresses, canonicalPrefix),
     mtu: wholeText(v.mtu),
   };
 }
@@ -279,8 +261,8 @@ function normalize(subType: VppSubType, f: VppForm): VppForm {
     tunnel_type: t("tunnel_type"),
     key: n("key"),
     vni: n("vni"),
-    addresses: has("addresses") ? list(f.addresses, canonicalPrefix) : [],
-    members: has("members") ? list(f.members) : [],
+    addresses: has("addresses") ? textList(f.addresses, canonicalPrefix) : [],
+    members: has("members") ? textList(f.members) : [],
     bridge_members: bridgeMembers,
     // A row the user added and never filled is dropped; one with data but no id is a problem.
     vifs: has("vifs") ? f.vifs.map(normalizeVif).filter((v) => !vifIsBlank(v)) : [],
@@ -291,62 +273,14 @@ function normalize(subType: VppSubType, f: VppForm): VppForm {
 // Emit helpers
 // ============================================================================
 
-function op(name: string, value?: string): VppBatchOperation {
-  return value === undefined ? { op: name } : { op: name, value };
-}
-
-/** `"<vlan>:<value>"` for a vif op, else the value itself. */
-function scoped(scope: string | undefined, value: string): string {
-  return scope === undefined ? value : `${scope}:${value}`;
-}
-
-/** Single-value leaf: set replaces, delete only when cleared. */
-function leaf(ops: VppBatchOperation[], setOp: string, deleteOp: string, before: string, after: string, scope?: string): void {
-  if (before === after) return;
-  ops.push(after ? op(setOp, scoped(scope, after)) : op(deleteOp, scope));
-}
-
-/** Valueless leaf: set when turned on, delete when turned off. */
-function flag(ops: VppBatchOperation[], setOp: string, deleteOp: string, before: boolean, after: boolean, scope?: string): void {
-  if (before !== after) ops.push(op(after ? setOp : deleteOp, scope));
-}
-
-/**
- * `multi:` leaf diffed by key: removed values deleted, added ones set. A list
- * that had entries and ends empty sends the one bulk delete.
- */
-function multi(
-  ops: VppBatchOperation[],
-  names: { set: string; delete: string; bulk: string },
-  before: string[],
-  after: string[],
-  key: (v: string) => string = (v) => v,
-  scope?: string,
-): void {
-  if (before.length > 0 && after.length === 0) {
-    ops.push(op(names.bulk, scope));
-    return;
-  }
-  const beforeKeys = new Set(before.map(key));
-  const afterKeys = new Set(after.map(key));
-  for (const v of before) if (!afterKeys.has(key(v))) ops.push(op(names.delete, scoped(scope, v)));
-  for (const v of after) if (!beforeKeys.has(key(v))) ops.push(op(names.set, scoped(scope, v)));
-}
-
 /** `v` is the VLAN id the ops name: the stored text of a loaded vif, the normalized id of a new one. */
 function vifLeafOps(t: VppSubType, before: VppVifForm, after: VppVifForm, v: string): VppBatchOperation[] {
   const ops: VppBatchOperation[] = [];
-  leaf(ops, `set_${t}_vif_description`, `delete_${t}_vif_description`, before.description, after.description, v);
+  leaf(ops, `set_${t}_vif_description`, `delete_${t}_vif_description`, before.description, after.description, v, ":");
   flag(ops, `set_${t}_vif_disable`, `delete_${t}_vif_disable`, before.disable, after.disable, v);
-  leaf(ops, `set_${t}_vif_mtu`, `delete_${t}_vif_mtu`, before.mtu, after.mtu, v);
-  multi(
-    ops,
-    { set: `set_${t}_vif_address`, delete: `delete_${t}_vif_address`, bulk: `delete_${t}_vif_addresses` },
-    before.addresses,
-    after.addresses,
-    canonicalPrefix,
-    v,
-  );
+  leaf(ops, `set_${t}_vif_mtu`, `delete_${t}_vif_mtu`, before.mtu, after.mtu, v, ":");
+  multi(ops, `set_${t}_vif_address`, `delete_${t}_vif_address`,
+    before.addresses, after.addresses, { clearOp: `delete_${t}_vif_addresses`, key: canonicalPrefix, target: v, separator: ":" });
   return ops;
 }
 
@@ -405,12 +339,12 @@ function diffOps(t: VppSubType, before: VppForm, after: VppForm, storedIds: Map<
   }
   if (vppHas(t, "disable")) flag(ops, `set_${t}_disable`, `delete_${t}_disable`, before.disable, after.disable);
   if (vppHas(t, "addresses")) {
-    multi(ops, { set: `set_${t}_address`, delete: `delete_${t}_address`, bulk: `delete_${t}_addresses` },
-      before.addresses, after.addresses, canonicalPrefix);
+    multi(ops, `set_${t}_address`, `delete_${t}_address`,
+      before.addresses, after.addresses, { clearOp: `delete_${t}_addresses`, key: canonicalPrefix });
   }
   if (vppHas(t, "members")) {
-    multi(ops, { set: `set_${t}_member`, delete: `delete_${t}_member`, bulk: `delete_${t}_members` },
-      before.members, after.members);
+    multi(ops, `set_${t}_member`, `delete_${t}_member`,
+      before.members, after.members, { clearOp: `delete_${t}_members` });
   }
   if (vppHas(t, "bridge_members")) bridgeMemberOps(ops, before.bridge_members, after.bridge_members);
   if (vppHas(t, "vifs")) vifOps(ops, t, before.vifs, after.vifs, storedIds);
@@ -450,6 +384,8 @@ export interface VppSaveContext {
   settingsInterfaces: string[];
   /** `capabilities.values.vif_address_keywords` (dhcp, dhcpv6). */
   vifAddressKeywords: string[];
+  /** `vppRanges` of the capabilities; a save without them is refused. */
+  ranges: VppRanges | null;
   /** Interfaces a VPP feature already holds (`verify_vpp_interface_not_in_feature`). */
   featureInterfaces: string[];
   /** Names under `service pppoe-server interface`. */
@@ -491,8 +427,8 @@ export function vppRemovalHold(
   }
   const owner = vppMemberOwner(name, name, ctx.rows);
   if (owner) return { kind: "member", owner };
-  const holds = (list: string[], vlans: boolean) =>
-    list.find((i) => i === name || (vlans && i.startsWith(`${name}.`))) ?? null;
+  const holds = (names: string[], vlans: boolean) =>
+    names.find((i) => i === name || (vlans && i.startsWith(`${name}.`))) ?? null;
   if (FEATURE_CHECKED.has(subType)) {
     const held = holds(ctx.featureInterfaces, FEATURE_MATCHES_VLANS.has(subType));
     if (held) return { kind: "feature", held };
@@ -577,6 +513,7 @@ function bridgesHolding(gre: string, rows: VppRows): string[] {
 // ============================================================================
 
 export type VppProblemKey =
+  | "capabilitiesMissing"
   | "nameRequired"
   | "namePattern"
   | "nameExists"
@@ -662,17 +599,17 @@ function bridgeProblem(n: VppForm, ctx: VppSaveContext): VppProblem | null {
   return null;
 }
 
-function vifProblem(vifs: VppVifForm[], ctx: VppSaveContext): VppProblem | null {
+function vifProblem(vifs: VppVifForm[], ctx: VppSaveContext, ranges: VppRanges): VppProblem | null {
   const seen = new Set<string>();
   for (const v of vifs) {
     if (!v.vlan_id) return problem("vifIdRequired");
-    if (!inRange(v.vlan_id, VLAN_ID_RANGE)) return problem("vifIdRange", { vlan: v.vlan_id, ...bounds(VLAN_ID_RANGE) });
+    if (!inRange(v.vlan_id, ranges.vlan_id)) return problem("vifIdRange", { vlan: v.vlan_id, ...bounds(ranges.vlan_id) });
     if (seen.has(v.vlan_id)) return problem("vifIdDuplicate", { vlan: v.vlan_id });
     seen.add(v.vlan_id);
     if (utf8Length(v.description) > DESCRIPTION_MAX) {
       return problem("vifDescriptionTooLong", { vlan: v.vlan_id, max: DESCRIPTION_MAX });
     }
-    if (!inRange(v.mtu, MTU_RANGE)) return problem("vifMtuRange", { vlan: v.vlan_id, ...bounds(MTU_RANGE) });
+    if (!inRange(v.mtu, ranges.mtu)) return problem("vifMtuRange", { vlan: v.vlan_id, ...bounds(ranges.mtu) });
     for (const a of v.addresses) {
       if (!isInterfaceAddress(a) && !ctx.vifAddressKeywords.includes(a)) {
         return problem("vifAddressInvalid", { vlan: v.vlan_id, value: a });
@@ -689,6 +626,8 @@ export function vppProblem(
   updated: VppForm,
   ctx: VppSaveContext,
 ): VppProblem | null {
+  const { ranges } = ctx;
+  if (!ranges) return problem("capabilitiesMissing");
   const n = normalize(subType, updated);
   const loaded = original ? vppForm(subType, original) : null;
   const stored = loaded ? normalize(subType, loaded) : null;
@@ -702,7 +641,7 @@ export function vppProblem(
     if (configuredNames(ctx.rows, ALL_VPP_SUB_TYPES).includes(n.name)) return problem("nameExists", { name: n.name });
   }
   if (utf8Length(n.description) > DESCRIPTION_MAX) return problem("descriptionTooLong", { max: DESCRIPTION_MAX });
-  const mtuRange = vppMtuRange(subType);
+  const mtuRange = vppMtuRange(subType, ranges);
   if (!inRange(n.mtu, mtuRange)) return problem("mtuRange", bounds(mtuRange));
   if (has("mac") && n.mac) {
     if (!isMacAddress(n.mac)) return problem("macInvalid");
@@ -718,10 +657,10 @@ export function vppProblem(
     const [bridge] = bridgesHolding(original.name, ctx.rows);
     if (bridge) return problem("greInBridgeNotTeb", { bridge });
   }
-  if (!inRange(n.key, GRE_KEY_RANGE)) return problem("keyRange", bounds(GRE_KEY_RANGE));
+  if (!inRange(n.key, ranges.gre_key)) return problem("keyRange", bounds(ranges.gre_key));
   if (has("vni")) {
     if (!n.vni) return problem("vniRequired");
-    if (!inRange(n.vni, VNI_RANGE)) return problem("vniRange", bounds(VNI_RANGE));
+    if (!inRange(n.vni, ranges.vni)) return problem("vniRange", bounds(ranges.vni));
   }
   for (const value of n.addresses) if (!isInterfaceAddress(value)) return problem("addressInvalid", { value });
 
@@ -750,7 +689,7 @@ export function vppProblem(
       if (hold?.kind === "feature") return problem("vifInFeature", { vlan, held: hold.held });
       if (hold?.kind === "pppoe") return problem("vifInPppoe", { vlan, held: hold.held });
     }
-    return vifProblem(n.vifs, ctx);
+    return vifProblem(n.vifs, ctx, ranges);
   }
   return null;
 }

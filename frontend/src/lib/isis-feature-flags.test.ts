@@ -3,7 +3,6 @@ import { describe, it } from "node:test";
 import {
   isisInterfaceFastRerouteSupported,
   isisLdpSyncSupported,
-  isisLspRefreshRange,
   isisSrv6Supported,
   isisTeExportSupported,
   type IsisFeatureFlags,
@@ -40,11 +39,5 @@ describe("ISIS UI feature gates", () => {
     assert.equal(isisLdpSyncSupported(flags({ ldp_sync: true })), true);
     assert.equal(isisLdpSyncSupported(flags({ srv6: true, te_export: true })), false);
     assert.equal(isisLdpSyncSupported(undefined), false);
-  });
-
-  it("reads the lsp-refresh-interval range from capabilities", () => {
-    assert.deepEqual(isisLspRefreshRange({ lsp_refresh_interval: { min: 1, max: 65235 } }), { min: 1, max: 65235 });
-    assert.deepEqual(isisLspRefreshRange({ lsp_refresh_interval: { min: 2, max: 65235 } }), { min: 2, max: 65235 });
-    assert.deepEqual(isisLspRefreshRange(null), { min: 2, max: 65235 });
   });
 });

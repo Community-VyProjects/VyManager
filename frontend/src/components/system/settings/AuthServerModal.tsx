@@ -10,14 +10,16 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { systemSettingsService, type RadiusServer, type SystemRanges, type TacacsServer } from "@/lib/api/system-settings";
-import { leafText, type AuthServerValues } from "@/lib/api/system-save-ops";
+import { type AuthServerValues } from "@/lib/api/system-save-ops";
 import { useSettingsSave } from "./EditableCard";
 import { authServerProblem } from "./login-form";
-import { firstRangeProblem } from "@/lib/validators/number-range";
+import { firstRangeIssue } from "@/lib/save-issue";
+import { isSecretMaskProblem, text } from "@/lib/save-ops";
 
 export type AuthProtocol = "radius" | "tacacs";
 
@@ -45,9 +47,9 @@ export function AuthServerModal({ protocol, open, onOpenChange, server, servers,
   const [address, setAddress] = useState(server?.server ?? "");
   const [values, setValues] = useState<AuthServerValues>({
     key: "",
-    port: leafText(server?.port),
-    priority: leafText(radius?.priority),
-    timeout: leafText(radius?.timeout),
+    port: text(server?.port),
+    priority: text(radius?.priority),
+    timeout: text(radius?.timeout),
     disable: server?.disable ?? false,
   });
   const { busy: loading, run } = useSettingsSave(onSuccess);
@@ -69,10 +71,12 @@ export function AuthServerModal({ protocol, open, onOpenChange, server, servers,
       server?.server ?? null,
     );
     if (problem) {
-      setError(problem === "exists" ? tc("alreadyConfigured", { name: address.trim() }) : t(`auth.${problem}`));
+      if (problem === "exists") setError(tc("alreadyConfigured", { name: address.trim() }));
+      else if (isSecretMaskProblem(problem)) setError(tc(problem, { field: t("auth.sharedKey") }));
+      else setError(t(`auth.${problem}`));
       return;
     }
-    const bad = firstRangeProblem(
+    const bad = firstRangeIssue(
       { port: values.port, priority: values.priority, timeout: values.timeout },
       {
         port: portRange,
@@ -82,7 +86,7 @@ export function AuthServerModal({ protocol, open, onOpenChange, server, servers,
     );
     if (bad) {
       const labels = { port: tc("port"), priority: t("auth.priority"), timeout: tc("timeoutSeconds") };
-      setError(tc("rangeError", { field: labels[bad.field], ...bad.range }));
+      setError(tc("rangeError", { field: labels[bad.field], ...bad.params }));
       return;
     }
 
@@ -110,8 +114,6 @@ export function AuthServerModal({ protocol, open, onOpenChange, server, servers,
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4 py-2">
-          <FormErrorLine message={error} />
-
           <div className="space-y-2">
             <Label htmlFor="auth-server-address">{t("auth.serverAddress")}</Label>
             <Input
@@ -126,10 +128,8 @@ export function AuthServerModal({ protocol, open, onOpenChange, server, servers,
 
           <div className="space-y-2">
             <Label htmlFor="auth-server-key">{t("auth.sharedKey")}</Label>
-            <Input
+            <SecretInput
               id="auth-server-key"
-              type="password"
-              autoComplete="new-password"
               value={values.key}
               onChange={(e) => update({ key: e.target.value })}
               placeholder={isEdit ? t("leaveBlankToKeep") : t("auth.secretPlaceholder")}
@@ -182,6 +182,7 @@ export function AuthServerModal({ protocol, open, onOpenChange, server, servers,
             <Label htmlFor="auth-server-disable">{t("auth.disableServer")}</Label>
           </div>
 
+          <FormErrorLine message={error} />
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
               {tc("cancel")}

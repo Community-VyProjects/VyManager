@@ -8,13 +8,17 @@ import { Badge } from "@/components/ui/badge";
 import {
   X,
   Server,
-  RefreshCw,
   MemoryStick,
   HardDrive,
   Activity,
 } from "lucide-react";
 import { CardSizeMenu } from "@/components/dashboard/CardSizeMenu";
+import { CardLiveButton } from "@/components/dashboard/CardLiveButton";
+import { CardStreamError } from "@/components/dashboard/CardStreamError";
+import { CardWaiting } from "@/components/dashboard/CardWaiting";
 import { useDashboardData } from "@/contexts/DashboardDataContext";
+import { useChannelError } from "@/hooks/useChannelError";
+import { useStreamSnapshot } from "@/hooks/useStreamSnapshot";
 import { LoadData, DiskPartition } from "@/hooks/useDashboardSSE";
 
 // ============================================================================
@@ -90,9 +94,10 @@ export function SystemInfoCard({
 }: SystemInfoCardProps) {
   const t = useTranslations("dashboard");
   const [autoRefresh, setAutoRefresh] = useState(true);
-  const { status: sseStatus, data: sseData } = useDashboardData();
+  const { data: sseData } = useDashboardData();
+  const streamError = useChannelError("system-info");
 
-  const info = autoRefresh ? sseData.systemInfo : null;
+  const info = useStreamSnapshot(sseData.systemInfo, autoRefresh);
   const memory = info?.memory ?? { total: null, free: null, used: null };
   const version = info?.version ?? {};
   const disk = filterRealDisks(info?.disk ?? []);
@@ -103,9 +108,6 @@ export function SystemInfoCard({
   const totalGB = parseMemoryGB(memory.total);
   const memPct = totalGB > 0 ? (usedGB / totalGB) * 100 : 0;
 
-  const isLoading = !info && sseStatus === "connecting";
-  const isConnected = sseStatus === "connected";
-
   return (
     <Card className="flex flex-col h-full">
       <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-4 shrink-0">
@@ -114,17 +116,7 @@ export function SystemInfoCard({
           <CardTitle className="text-lg font-medium">{t("systemInfo.title")}</CardTitle>
         </div>
         <div className="flex items-center gap-2">
-          <Button
-            variant={autoRefresh ? "default" : "outline"}
-            size="sm"
-            onClick={() => setAutoRefresh((v) => !v)}
-            title={autoRefresh ? t("stream.streaming", { status: sseStatus }) : t("stream.paused")}
-          >
-            <RefreshCw
-              className={`h-4 w-4 mr-1 ${autoRefresh && isConnected ? "animate-spin" : ""}`}
-            />
-            {autoRefresh ? t("stream.live") : t("stream.paused")}
-          </Button>
+          <CardLiveButton live={autoRefresh} onLiveChange={setAutoRefresh} />
           {onSpanChange && (
             <CardSizeMenu
               span={span}
@@ -134,18 +126,18 @@ export function SystemInfoCard({
             />
           )}
           {onRemove && (
-            <Button variant="ghost" size="sm" onClick={onRemove}>
+            <Button variant="ghost" size="sm" onClick={onRemove} title={t("removeCard")}>
               <X className="h-4 w-4" />
             </Button>
           )}
         </div>
       </CardHeader>
 
+      <CardStreamError message={streamError} />
+
       <CardContent className="space-y-5 overflow-y-auto flex-1 min-h-0">
-        {isLoading ? (
-          <div className="text-center text-muted-foreground py-6 text-sm">
-            {t("stream.connecting")}
-          </div>
+        {info === null ? (
+          <CardWaiting live={autoRefresh} error={streamError} />
         ) : (
           <>
             {/* ── Version / Hardware ── */}

@@ -13,6 +13,7 @@ import {
 import { VrfSelect } from "@/components/ui/vrf-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NamedListSelect } from "@/components/ui/named-list-select";
@@ -24,15 +25,7 @@ import { Separator } from "@/components/ui/separator";
 import { Loader2, Plus, Trash2 } from "lucide-react";
 import { pppoeService, type PppoeCapabilities, type PppoeInterface } from "@/lib/api/pppoe";
 import {
-  DEFAULT_ROUTE_DISTANCE_RANGE,
   DESCRIPTION_MAX,
-  HOLDOFF_RANGE,
-  IDLE_TIMEOUT_RANGE,
-  MASKED_SECRET,
-  MRU_RANGE,
-  MTU_RANGE,
-  PD_LENGTH_RANGE,
-  SLA_ID_RANGE,
   nextPdInstance,
   pppoeDefault,
   pppoeDhcpv6Address,
@@ -46,14 +39,16 @@ import {
   type PppoeProblem,
   type PppoeProblemKey,
 } from "@/lib/api/pppoe-save-ops";
+import { useProblemLists } from "@/components/network/EthernetSubInterfaceFields";
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
 import type { NumberRange } from "@/lib/validators/number-range";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 
 type PppoeTab = "basic" | "ppp" | "routing" | "ip" | "ipv6" | "dhcpv6" | "mirror";
 
-/** The tab holding the field a save problem names. */
-const PROBLEM_TAB: Record<PppoeProblemKey, PppoeTab> = {
+/** The tab holding the field a save problem names; unloaded capabilities belong to no tab. */
+const PROBLEM_TAB: Record<Exclude<PppoeProblemKey, "capabilitiesMissing">, PppoeTab> = {
   nameRequired: "basic",
   namePattern: "basic",
   nameExists: "basic",
@@ -65,8 +60,8 @@ const PROBLEM_TAB: Record<PppoeProblemKey, PppoeTab> = {
   authenticationIncomplete: "ppp",
   usernameNotAscii: "ppp",
   usernameTooLong: "ppp",
-  passwordMask: "ppp",
-  passwordContainsMask: "ppp",
+  secretIsMask: "ppp",
+  secretContainsMask: "ppp",
   passwordNotAscii: "ppp",
   passwordTooLong: "ppp",
   mtuRange: "ppp",
@@ -79,17 +74,17 @@ const PROBLEM_TAB: Record<PppoeProblemKey, PppoeTab> = {
   hostUniqInvalid: "ppp",
   onDemandWithVrf: "routing",
   defaultRouteDistanceRange: "routing",
-  ipAdjustMssRange: "ip",
-  ipv6AdjustMssRange: "ipv6",
+  ipAdjustMssInvalid: "ip",
+  ipv6AdjustMssInvalid: "ipv6",
   interfaceIdentifierInvalid: "ipv6",
   duidInvalid: "dhcpv6",
   pdInstanceRequired: "dhcpv6",
-  pdInstanceInvalid: "dhcpv6",
+  pdInstanceRange: "dhcpv6",
   pdInstanceDuplicate: "dhcpv6",
   pdLengthRange: "dhcpv6",
   pdInterfaceRequired: "dhcpv6",
   pdInterfaceDuplicate: "dhcpv6",
-  pdAddressInvalid: "dhcpv6",
+  pdAddressRange: "dhcpv6",
   pdSlaIdRange: "dhcpv6",
   mirrorSelf: "mirror",
   mirrorWithRedirect: "mirror",
@@ -116,6 +111,9 @@ export function PppoeModal({
 }: PppoeModalProps) {
   const t = useTranslations("pppoe");
   const tc = useTranslations("common");
+  const te = useTranslations("ethernet");
+  const list = useProblemLists();
+  const ranges = capabilities?.ranges;
   const isEdit = !!existing;
   const original = existing ?? null;
 
@@ -152,14 +150,21 @@ export function PppoeModal({
   };
 
   // An empty name reuses the shared common message.
-  const problemText = (p: PppoeProblem) =>
-    p.key === "nameRequired" ? tc("interfaceNameRequired") : t(`modal.errors.${p.key}`, p.values);
+  const problemText = (p: PppoeProblem) => {
+    if (p.key === "nameRequired") return tc("interfaceNameRequired");
+    if (isSecretMaskProblem(p.key)) return tc(p.key, { field: t("ppp.password") });
+    if (p.key === "capabilitiesMissing") return tc("capabilitiesMissing");
+    if (p.key === "ipAdjustMssInvalid" || p.key === "ipv6AdjustMssInvalid") {
+      return te(`errors.${p.key}`, { ...p.values, ...list(p.lists) });
+    }
+    return t(`modal.errors.${p.key}`, p.values);
+  };
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     const issue = pppoeProblem(original, form, capabilities, { existingNames: existingInterfaces });
     if (issue) {
-      setTab(PROBLEM_TAB[issue.key]);
+      if (issue.key !== "capabilitiesMissing") setTab(PROBLEM_TAB[issue.key]);
       setError(problemText(issue));
       return;
     }
@@ -188,11 +193,11 @@ export function PppoeModal({
     loose: t("ip.sourceValidationOptions.loose"),
     disable: t("ip.sourceValidationOptions.disable"),
   };
-  const rangeText = (range: NumberRange) => tc("rangePlaceholder", { min: range.min, max: range.max });
-  /** The device default as the placeholder, or the range until capabilities load. */
-  const defaultText = (leaf: keyof PppoeCapabilities["defaults"], range: NumberRange) => {
+  const rangeText = (range: NumberRange | undefined) => range && tc("rangePlaceholder", { min: range.min, max: range.max });
+  /** The device default as the placeholder, or the range where none is known. */
+  const defaultText = (leaf: keyof PppoeCapabilities["defaults"], range: NumberRange | undefined) => {
     const value = pppoeDefault(capabilities, leaf);
-    return value ? t("modal.defaultPlaceholder", { value }) : rangeText(range);
+    return value ? tc("defaultPlaceholder", { value }) : rangeText(range);
   };
 
   const numberField = (
@@ -200,7 +205,7 @@ export function PppoeModal({
     label: string,
     value: string,
     onChange: (value: string) => void,
-    placeholder: string,
+    placeholder: string | undefined,
     labelClassName?: string,
   ) => (
     <div className="space-y-2">
@@ -244,11 +249,7 @@ export function PppoeModal({
             </DialogDescription>
           </DialogHeader>
 
-          <div className="mt-4">
-            <FormErrorLine message={error} />
-          </div>
-
-          <Tabs value={tab} onValueChange={(v) => setTab(v as PppoeTab)} className="mt-2">
+          <Tabs value={tab} onValueChange={(v) => setTab(v as PppoeTab)} className="mt-4">
             <TabsList className="grid w-full grid-cols-7">
               <TabsTrigger value="basic">{t("tabs.basic")}</TabsTrigger>
               <TabsTrigger value="ppp">PPP</TabsTrigger>
@@ -352,15 +353,9 @@ export function PppoeModal({
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="pppoe-pass">{t("ppp.password")}</Label>
-                  <Input
+                  <SecretInput
                     id="pppoe-pass"
-                    type="password"
-                    autoComplete="new-password"
                     value={form.password}
-                    onFocus={(e) => {
-                      // Typing or pasting over the mask replaces it.
-                      if (e.target.value === MASKED_SECRET) e.target.select();
-                    }}
                     onChange={(e) => update({ password: e.target.value })}
                   />
                 </div>
@@ -369,8 +364,8 @@ export function PppoeModal({
               <Separator />
 
               <div className="grid grid-cols-2 gap-4">
-                {numberField("pppoe-mtu", "MTU", form.mtu, (mtu) => update({ mtu }), defaultText("mtu", MTU_RANGE))}
-                {numberField("pppoe-mru", "MRU", form.mru, (mru) => update({ mru }), rangeText(MRU_RANGE))}
+                {numberField("pppoe-mtu", "MTU", form.mtu, (mtu) => update({ mtu }), defaultText("mtu", ranges?.mtu))}
+                {numberField("pppoe-mru", "MRU", form.mru, (mru) => update({ mru }), rangeText(ranges?.mru))}
               </div>
 
               <div className="grid grid-cols-2 gap-4">
@@ -396,9 +391,9 @@ export function PppoeModal({
 
               <div className="grid grid-cols-3 gap-4">
                 {numberField("pppoe-holdoff", t("ppp.holdoff"), form.holdoff, (holdoff) => update({ holdoff }),
-                  rangeText(HOLDOFF_RANGE))}
+                  rangeText(ranges?.holdoff))}
                 {numberField("pppoe-idle", t("ppp.idleTimeout"), form.idle_timeout,
-                  (idle_timeout) => update({ idle_timeout }), rangeText(IDLE_TIMEOUT_RANGE))}
+                  (idle_timeout) => update({ idle_timeout }), rangeText(ranges?.idle_timeout))}
                 <div className="space-y-2">
                   <Label htmlFor="pppoe-hostuniq">{t("ppp.hostUniq")}</Label>
                   <Input
@@ -419,7 +414,7 @@ export function PppoeModal({
                 (no_default_route) => update({ no_default_route }))}
               {numberField("pppoe-drd", t("routing.defaultRouteDistance"), form.default_route_distance,
                 (default_route_distance) => update({ default_route_distance }),
-                defaultText("default_route_distance", DEFAULT_ROUTE_DISTANCE_RANGE))}
+                defaultText("default_route_distance", ranges?.default_route_distance))}
               {checkField("pppoe-no-peer-dns", t("routing.noPeerDns"), form.no_peer_dns,
                 (no_peer_dns) => update({ no_peer_dns }))}
             </TabsContent>
@@ -430,6 +425,8 @@ export function PppoeModal({
                 id="pppoe-ip-mss"
                 value={form.ip_adjust_mss}
                 onChange={(ip_adjust_mss) => update({ ip_adjust_mss })}
+                range={ranges?.adjust_mss}
+                keywords={capabilities?.values.adjust_mss_keywords}
               />
               {checkField("pppoe-ip-disable-forwarding", t("ip.disableIpv4Forwarding"), form.ip_disable_forwarding,
                 (ip_disable_forwarding) => update({ ip_disable_forwarding }))}
@@ -464,6 +461,8 @@ export function PppoeModal({
                 id="pppoe-ipv6-mss"
                 value={form.ipv6_adjust_mss}
                 onChange={(ipv6_adjust_mss) => update({ ipv6_adjust_mss })}
+                range={ranges?.adjust_mss}
+                keywords={capabilities?.values.adjust_mss_keywords}
               />
               {checkField("pppoe-ipv6-disable-forwarding", t("ipv6.disableIpv6Forwarding"), form.ipv6_disable_forwarding,
                 (ipv6_disable_forwarding) => update({ ipv6_disable_forwarding }))}
@@ -524,7 +523,7 @@ export function PppoeModal({
                   onClick={() =>
                     setForm((f) => ({
                       ...f,
-                      pd: [...f.pd, { instance: nextPdInstance(f.pd, loaded.pd), length: "", interfaces: [] }],
+                      pd: [...f.pd, { instance: nextPdInstance(f.pd, loaded.pd, capabilities), length: "", interfaces: [] }],
                     }))
                   }
                 >
@@ -540,9 +539,9 @@ export function PppoeModal({
                 <div key={idx} className="rounded-lg border p-3 space-y-3 bg-muted/20">
                   <div className="grid grid-cols-[1fr_1fr_auto] gap-3 items-end">
                     {numberField(`pppoe-pd-${idx}-instance`, t("dhcpv6.instance"), pd.instance,
-                      (instance) => updatePd(idx, { instance }), "")}
+                      (instance) => updatePd(idx, { instance }), rangeText(ranges?.pd_id))}
                     {numberField(`pppoe-pd-${idx}-length`, t("dhcpv6.prefixLength"), pd.length,
-                      (length) => updatePd(idx, { length }), defaultText("dhcpv6_pd_length", PD_LENGTH_RANGE))}
+                      (length) => updatePd(idx, { length }), defaultText("dhcpv6_pd_length", ranges?.pd_length))}
                     <Button
                       type="button"
                       variant="ghost"
@@ -584,9 +583,9 @@ export function PppoeModal({
                           />
                         </div>
                         {numberField(`pppoe-pd-${idx}-if-${ifaceIdx}-address`, t("dhcpv6.address"), di.address,
-                          (address) => updatePdInterface(idx, ifaceIdx, { address }), "", "text-xs")}
+                          (address) => updatePdInterface(idx, ifaceIdx, { address }), rangeText(ranges?.pd_interface_address), "text-xs")}
                         {numberField(`pppoe-pd-${idx}-if-${ifaceIdx}-sla`, "SLA ID", di.sla_id,
-                          (sla_id) => updatePdInterface(idx, ifaceIdx, { sla_id }), rangeText(SLA_ID_RANGE), "text-xs")}
+                          (sla_id) => updatePdInterface(idx, ifaceIdx, { sla_id }), rangeText(ranges?.pd_sla_id), "text-xs")}
                         <Button
                           type="button"
                           variant="ghost"
@@ -630,6 +629,9 @@ export function PppoeModal({
             </TabsContent>
           </Tabs>
 
+          <div className="mt-4 empty:hidden">
+            <FormErrorLine message={error} />
+          </div>
           <DialogFooter className="mt-4">
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
               {tc("cancel")}

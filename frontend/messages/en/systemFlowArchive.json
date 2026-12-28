@@ -70,7 +70,6 @@
     "diffFailed": "Failed to load diff for this backup.",
     "restoreFailedDetail": "Could not restore configuration",
     "restored": "Configuration restored successfully",
-    "restoreUnexpected": "An unexpected error occurred during restore",
     "title": "Restore from Archive",
     "filterPlaceholder": "Filter backups...",
     "noMatching": "No matching files",

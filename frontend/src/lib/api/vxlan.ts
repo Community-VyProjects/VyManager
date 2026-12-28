@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
+import type { NumberRange } from "@/lib/validators/number-range";
 import { vxlanCreateOps, vxlanDeleteOps, vxlanUpdateOps, type VxlanForm } from "./vxlan-save-ops";
 
 // ============================================================================
@@ -97,6 +98,21 @@ export interface VxlanConfigResponse {
   total: number;
 }
 
+/** The numeric leaves whose bounds the capabilities serve. */
+export type VxlanRangeKey =
+  | "mtu"
+  | "vni"
+  | "vlan_id"
+  | "port"
+  | "parameters_ip_tos"
+  | "parameters_ip_ttl"
+  | "adjust_mss"
+  | "arp_cache_timeout"
+  | "base_reachable_time"
+  | "dup_addr_detect_transmits";
+
+export type VxlanRanges = Record<VxlanRangeKey, NumberRange>;
+
 export interface VxlanCapabilities {
   version: string;
   features: Record<string, { supported: boolean; description: string }>;
@@ -105,13 +121,13 @@ export interface VxlanCapabilities {
     source_validation: string[];
     ipv6_accept_dad: string[];
     parameters_ip_df: string[];
+    adjust_mss_keywords: string[];
   };
   /** Lab `node.def` defaults: the value the device uses while the leaf is unset. */
   defaults: {
     port: string;
   };
-  instance_name?: string;
-  instance_id?: string;
+  ranges: VxlanRanges;
 }
 
 export interface VyOSResponse {
@@ -156,7 +172,7 @@ class VxlanService {
   ): Promise<VyOSResponse> {
     if (operations.length === 0) return NO_CHANGES;
     const result = await apiClient.post<VyOSResponse>("/vyos/vxlan/batch", {
-      interface_name: interfaceName,
+      interface: interfaceName,
       operations,
     });
     throwIfFailed(result);

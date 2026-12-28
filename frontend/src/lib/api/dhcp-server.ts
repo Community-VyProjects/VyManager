@@ -1,6 +1,21 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
 import { VyOSResponse } from "../types/api";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
+import { wholeText, type NumberRange } from "../validators/number-range";
+import {
+  firstDuplicate,
+  flag,
+  hasLoadedKey,
+  leaf,
+  multi,
+  requiredLeaf,
+  requiredSecretLeaf,
+  secretMaskProblem,
+  type SecretMaskProblem,
+  text,
+  wholeLeaf,
+} from "../save-ops";
 
 // ============================================================================
 // TypeScript Interfaces
@@ -20,6 +35,8 @@ export interface DhcpCatalogLeaf {
   help: string;
   choices: string[];
   group: string;
+  /** The bounds of a numeric leaf; null on every other leaf. */
+  range: NumberRange | null;
 }
 
 export interface DhcpCatalog {
@@ -192,15 +209,6 @@ interface DHCPDdnsKeaCapability extends DHCPFieldCapability {
   tsig_algorithms: string[];
 }
 
-/** Config responses replace a secret with this. It is never written back. */
-export const MASKED_SECRET = "***";
-
-/** The TSIG secret an edit writes: trimmed, and blank when it is empty or the mask. */
-function tsigSecretToWrite(key: DHCPDdnsTsigKey): string {
-  const secret = (key.secret ?? "").trim();
-  return secret === MASKED_SECRET ? "" : secret;
-}
-
 /** Set the range start and stop that changed. A set replaces the value, so the range and its other children stay. */
 export function rangeAddressOps(
   rangeId: string,
@@ -208,54 +216,82 @@ export function rangeAddressOps(
   next: { start: string; stop: string },
 ): DHCPBatchOperation[] {
   const ops: DHCPBatchOperation[] = [];
-  if (next.start && next.start !== prev.start) {
-    ops.push({ op: "set_subnet_range_start", value: `${rangeId}|${next.start}` });
-  }
-  if (next.stop && next.stop !== prev.stop) {
-    ops.push({ op: "set_subnet_range_stop", value: `${rangeId}|${next.stop}` });
-  }
+  requiredLeaf(ops, "set_subnet_range_start", prev.start, next.start, rangeId, "|");
+  requiredLeaf(ops, "set_subnet_range_stop", prev.stop, next.stop, rangeId, "|");
   return ops;
 }
 
-export type DdnsProblem = "tsigKeyIncomplete" | "dnsServerAddress" | "unknownKey" | "duplicateName" | "missingName";
+/** A TSIG key as the form holds it. */
+export interface DdnsTsigKeyForm extends DHCPDdnsTsigKey {
+  /** The name of the stored key the row was filled from; null for a new row. */
+  loaded_name: string | null;
+}
 
-/** A Kea dynamic-dns-update edit the lab commit would reject, or null. */
-export function ddnsProblem(original: DHCPDdnsConfig, updated: DHCPDdnsConfig): DdnsProblem | null {
+export type DdnsForm = Omit<DHCPDdnsConfig, "tsig_keys"> & { tsig_keys: DdnsTsigKeyForm[] };
+
+/**
+ * A numeric field outside its range; the issue holds `min`, `max` and, for a DNS server, its domain's `name` and,
+ * when the domain lists several, the `server` id.
+ */
+export type DdnsRangeProblem = "ttlPercentRange" | "dnsServerIdRange" | "dnsServerPortRange";
+
+export type DdnsProblem = DdnsRangeProblem | "tsigKeyIncomplete" | "dnsServerAddress" | "unknownKey" | "duplicateName" | "missingName" | SecretMaskProblem;
+
+/** Why the lab commit would reject a Kea dynamic-dns-update edit, or null. A mask problem names its TSIG key, a range problem its bounds. */
+export function ddnsProblem(original: DHCPDdnsConfig, updated: DdnsForm, ranges: DHCPServerRanges): SaveIssue<DdnsProblem> | null {
   if (!updated.present) return null;
+  const ttl = rangeIssue("ttlPercentRange", updated.ttl_percent, ranges.ddns_ttl_percent);
+  if (ttl) return ttl;
   const configured = new Set(original.tsig_keys.map((k) => k.name));
   const names = new Set<string>();
   for (const key of updated.tsig_keys) {
     const name = key.name.trim();
     if (!name) {
-      if (key.algorithm || tsigSecretToWrite(key)) return "missingName";
+      if (key.algorithm || text(key.secret)) return saveIssue("missingName");
       continue;
     }
-    if (names.has(name)) return "duplicateName";
+    if (names.has(name)) return saveIssue("duplicateName");
     names.add(name);
-    if (!key.algorithm) return "tsigKeyIncomplete";
-    if (!configured.has(name) && !tsigSecretToWrite(key)) return "tsigKeyIncomplete";
+    // The field loads blank, and a blank secret keeps the stored one.
+    const mask = secretMaskProblem(null, key.secret);
+    if (mask) return saveIssue(mask, { name });
+    if (!key.algorithm) return saveIssue("tsigKeyIncomplete");
+    if (!(configured.has(name) && hasLoadedKey(name, key.loaded_name)) && !text(key.secret)) return saveIssue("tsigKeyIncomplete");
   }
   for (const list of [updated.forward_domains, updated.reverse_domains]) {
-    const domainNames = list.map((d) => d.name.trim()).filter(Boolean);
-    if (new Set(domainNames).size !== domainNames.length) return "duplicateName";
+    if (firstDuplicate(list.map((d) => d.name)) !== null) return saveIssue("duplicateName");
   }
   for (const domain of [...updated.forward_domains, ...updated.reverse_domains]) {
     if (!domain.name.trim()) {
-      if (domain.key_name || domain.dns_servers.length) return "missingName";
+      if (domain.key_name || domain.dns_servers.length) return saveIssue("missingName");
       continue;
     }
-    if (domain.key_name && !names.has(domain.key_name)) return "unknownKey";
-    if (domain.dns_servers.some((s) => !s.id.trim() && ((s.address ?? "").trim() || (s.port ?? "").trim()))) {
-      return "missingName";
+    if (domain.key_name && !names.has(domain.key_name)) return saveIssue("unknownKey");
+    if (domain.dns_servers.some((s) => !s.id.trim() && (text(s.address) || text(s.port)))) {
+      return saveIssue("missingName");
     }
-    const ids = domain.dns_servers.map((s) => s.id.trim()).filter(Boolean);
-    if (new Set(ids).size !== ids.length) return "duplicateName";
-    if (domain.dns_servers.some((s) => s.id.trim() && !(s.address ?? "").trim())) {
-      return "dnsServerAddress";
+    const name = domain.name.trim();
+    for (const server of domain.dns_servers) {
+      const row: Record<string, string> = domain.dns_servers.length > 1 ? { name, server: server.id.trim() } : { name };
+      const bad = rangeIssue("dnsServerIdRange", server.id, ranges.ddns_dns_server_id, row)
+        ?? rangeIssue("dnsServerPortRange", server.port, ranges.ddns_dns_server_port, row);
+      if (bad) return bad;
+    }
+    if (firstDuplicate(domain.dns_servers.map((s) => wholeText(s.id))) !== null) return saveIssue("duplicateName");
+    if (domain.dns_servers.some((s) => s.id.trim() && !text(s.address))) {
+      return saveIssue("dnsServerAddress");
     }
   }
   return null;
 }
+
+/** The numeric leaves whose bounds the capabilities serve; a catalog leaf carries its own `range`. */
+export type DHCPServerRangeKey = "lease" | "client_prefix_length";
+
+/** The ones of leaves 1.4 lacks; a device without the leaf serves no bounds for it. */
+export type DHCPServerV15RangeKey = "subnet_id" | "ddns_ttl_percent" | "ddns_dns_server_id" | "ddns_dns_server_port";
+
+export type DHCPServerRanges = Record<DHCPServerRangeKey, NumberRange> & Partial<Record<DHCPServerV15RangeKey, NumberRange>>;
 
 export interface DHCPCapabilitiesResponse {
   fields: {
@@ -307,6 +343,7 @@ export interface DHCPCapabilitiesResponse {
     client_class?: DHCPFieldCapability;
   };
   catalog?: DhcpCatalog;
+  ranges: DHCPServerRanges;
   instance_name?: string;
   instance_id?: string;
 }
@@ -1072,28 +1109,10 @@ export class DHCPServerService {
     extra: DHCPBatchOperation[] = [],
   ): Promise<VyOSResponse> {
     const operations: DHCPBatchOperation[] = [];
-    const addedAddr = updated.listen_addresses.filter((a) => !original.listen_addresses.includes(a));
-    const removedAddr = original.listen_addresses.filter((a) => !updated.listen_addresses.includes(a));
-    for (const a of removedAddr) operations.push({ op: "delete_listen_address", value: a });
-    for (const a of addedAddr) operations.push({ op: "set_listen_address", value: a });
-
-    const origIfaces = original.listen_interfaces ?? [];
-    const nextIfaces = updated.listen_interfaces ?? [];
-    const addedIface = nextIfaces.filter((i) => !origIfaces.includes(i));
-    const removedIface = origIfaces.filter((i) => !nextIfaces.includes(i));
-    for (const i of removedIface) operations.push({ op: "delete_listen_interface", value: i });
-    for (const i of addedIface) operations.push({ op: "set_listen_interface", value: i });
-
-    if (updated.hostfile_update !== original.hostfile_update) {
-      operations.push({
-        op: updated.hostfile_update ? "set_hostfile_update" : "delete_hostfile_update",
-      });
-    }
-    if (updated.host_decl_name !== original.host_decl_name) {
-      operations.push({
-        op: updated.host_decl_name ? "set_host_decl_name" : "delete_host_decl_name",
-      });
-    }
+    multi(operations, "set_listen_address", "delete_listen_address", original.listen_addresses, updated.listen_addresses);
+    multi(operations, "set_listen_interface", "delete_listen_interface", original.listen_interfaces, updated.listen_interfaces);
+    flag(operations, "set_hostfile_update", "delete_hostfile_update", original.hostfile_update, updated.hostfile_update);
+    flag(operations, "set_host_decl_name", "delete_host_decl_name", original.host_decl_name, updated.host_decl_name);
     operations.push(...extra);
     if (operations.length === 0) {
       return NO_CHANGES;
@@ -1110,26 +1129,14 @@ export class DHCPServerService {
     canCert: boolean
   ): Promise<VyOSResponse> {
     const operations: DHCPBatchOperation[] = [];
-    const orig = original ?? {};
-    const scalar = (
-      field: keyof DHCPFailoverConfig,
-      setOp: string,
-      deleteOp: string
-    ) => {
-      const next = (updated[field] ?? "").trim();
-      const prev = (orig[field] ?? "").trim();
-      if (next === prev) return;
-      if (next) operations.push({ op: setOp, value: next });
-      else operations.push({ op: deleteOp });
-    };
-    scalar("mode", "set_failover_mode", "delete_failover_mode");
-    scalar("name", "set_failover_name", "delete_failover_name");
-    scalar("remote", "set_failover_remote", "delete_failover_remote");
-    scalar("source_address", "set_failover_source_address", "delete_failover_source_address");
-    scalar("status", "set_failover_status", "delete_failover_status");
+    leaf(operations, "set_failover_mode", "delete_failover_mode", original?.mode, updated.mode);
+    leaf(operations, "set_failover_name", "delete_failover_name", original?.name, updated.name);
+    leaf(operations, "set_failover_remote", "delete_failover_remote", original?.remote, updated.remote);
+    leaf(operations, "set_failover_source_address", "delete_failover_source_address", original?.source_address, updated.source_address);
+    leaf(operations, "set_failover_status", "delete_failover_status", original?.status, updated.status);
     if (canCert) {
-      scalar("certificate", "set_failover_certificate", "delete_failover_certificate");
-      scalar("ca_certificate", "set_failover_ca_certificate", "delete_failover_ca_certificate");
+      leaf(operations, "set_failover_certificate", "delete_failover_certificate", original?.certificate, updated.certificate);
+      leaf(operations, "set_failover_ca_certificate", "delete_failover_ca_certificate", original?.ca_certificate, updated.ca_certificate);
     }
     if (operations.length === 0) return NO_CHANGES;
     return this.batchConfigure({ network_name: "_global", operations });
@@ -1137,32 +1144,22 @@ export class DHCPServerService {
 
   async saveDdns(
     original: DHCPDdnsConfig,
-    updated: DHCPDdnsConfig,
-    leaf: boolean,
+    updated: DdnsForm,
+    hasUpdateLeaf: boolean,
     kea: boolean,
+    ranges: DHCPServerRanges,
     /** The translated text for a save check problem, thrown so the modal shows it. */
-    problemText: (problem: DdnsProblem) => string,
+    problemText: (issue: SaveIssue<DdnsProblem>) => string,
   ): Promise<VyOSResponse> {
     const operations: DHCPBatchOperation[] = [];
-    if (leaf) {
-      if (updated.present !== original.present) {
-        operations.push({
-          op: updated.present ? "set_dynamic_dns_update" : "delete_dynamic_dns_update",
-        });
-      }
-    }
+    if (hasUpdateLeaf) flag(operations, "set_dynamic_dns_update", "delete_dynamic_dns_update", original.present, updated.present);
     if (kea) {
       if (!updated.present && original.present) {
         operations.push({ op: "delete_dynamic_dns_update" });
       } else if (updated.present) {
-        const problem = ddnsProblem(original, updated);
+        const problem = ddnsProblem(original, updated, ranges);
         if (problem) throw new Error(problemText(problem));
-        const nextSend = updated.send_updates ?? "";
-        const prevSend = original.send_updates ?? "";
-        if (nextSend !== prevSend) {
-          if (nextSend) operations.push({ op: "set_ddns_send_updates", value: nextSend });
-          else operations.push({ op: "delete_ddns_send_updates" });
-        }
+        leaf(operations, "set_ddns_send_updates", "delete_ddns_send_updates", original.send_updates, updated.send_updates);
         // Container-level behavior leaves. Key is the TS field, value is the
         // VyOS leaf name; set wire format is "<leaf>|<value>", delete sends
         // just "<leaf>".
@@ -1178,12 +1175,10 @@ export class DHCPServerService {
           ["hostname_char_replacement", "hostname-char-replacement"],
           ["hostname_char_set", "hostname-char-set"],
         ];
-        for (const [tsField, leaf] of scalarFields) {
-          const next = ((updated[tsField] as string | undefined) ?? "").trim();
-          const prev = ((original[tsField] as string | undefined) ?? "").trim();
-          if (next === prev) continue;
-          if (next) operations.push({ op: "set_ddns_scalar", value: `${leaf}|${next}` });
-          else operations.push({ op: "delete_ddns_scalar", value: leaf });
+        for (const [tsField, node] of scalarFields) {
+          const scalar = tsField === "ttl_percent" ? wholeLeaf : leaf;
+          scalar(operations, "set_ddns_scalar", "delete_ddns_scalar",
+            original[tsField] as string | undefined, updated[tsField] as string | undefined, node, "|");
         }
         const origKeys = new Map(original.tsig_keys.map((k) => [k.name, k]));
         const nextKeys = new Map(
@@ -1195,14 +1190,9 @@ export class DHCPServerService {
         for (const [name, key] of nextKeys) {
           const prev = origKeys.get(name);
           if (!prev) operations.push({ op: "set_ddns_tsig_key", value: name });
-          if ((key.algorithm ?? "") !== (prev?.algorithm ?? "") && key.algorithm) {
-            operations.push({ op: "set_ddns_tsig_key_algorithm", value: `${name}|${key.algorithm}` });
-          }
-          // A blank or masked secret keeps the configured one.
-          const secret = tsigSecretToWrite(key);
-          if (secret) {
-            operations.push({ op: "set_ddns_tsig_key_secret", value: `${name}|${secret}` });
-          }
+          requiredLeaf(operations, "set_ddns_tsig_key_algorithm", prev?.algorithm, key.algorithm, name, "|");
+          // Base64, so a pasted outer space is never part of it.
+          requiredSecretLeaf(operations, "set_ddns_tsig_key_secret", text(key.secret), name, "|");
         }
         const diffDomains = (kind: "forward-domain" | "reverse-domain", origList: DHCPDdnsDomain[], nextList: DHCPDdnsDomain[]) => {
           const origMap = new Map(origList.map((d) => [d.name, d]));
@@ -1213,45 +1203,25 @@ export class DHCPServerService {
           for (const [name, domain] of nextMap) {
             const prev = origMap.get(name);
             if (!prev) operations.push({ op: "set_ddns_domain", value: `${kind}|${name}` });
-            if ((domain.key_name ?? "") !== (prev?.key_name ?? "")) {
-              if (domain.key_name) {
-                operations.push({ op: "set_ddns_domain_key_name", value: `${kind}|${name}|${domain.key_name}` });
-              } else if (prev?.key_name) {
-                operations.push({ op: "delete_ddns_domain_key_name", value: `${kind}|${name}` });
-              }
-            }
-            const origServers = new Map((prev?.dns_servers ?? []).map((s) => [s.id, s]));
+            leaf(operations, "set_ddns_domain_key_name", "delete_ddns_domain_key_name",
+              prev?.key_name, domain.key_name, [kind, name], "|");
+            // An id is a number (`01` is server `1`); a stored one is named as the router holds it.
+            const origServers = new Map((prev?.dns_servers ?? []).map((s) => [wholeText(s.id), s]));
             const nextServers = new Map(
-              domain.dns_servers.filter((s) => s.id.trim()).map((s) => [s.id.trim(), s])
+              domain.dns_servers.filter((s) => s.id.trim()).map((s) => [wholeText(s.id), s])
             );
-            for (const id of origServers.keys()) {
+            for (const [id, stored] of origServers) {
               if (!nextServers.has(id)) {
-                operations.push({ op: "delete_ddns_domain_dns_server", value: `${kind}|${name}|${id}` });
+                operations.push({ op: "delete_ddns_domain_dns_server", value: `${kind}|${name}|${stored.id}` });
               }
             }
             for (const [id, server] of nextServers) {
               const prevS = origServers.get(id);
-              const address = (server.address ?? "").trim();
-              if (address !== (prevS?.address ?? "") && address) {
-                operations.push({
-                  op: "set_ddns_domain_dns_server_address",
-                  value: `${kind}|${name}|${id}|${address}`,
-                });
-              }
-              const port = (server.port ?? "").trim();
-              if (port !== (prevS?.port ?? "")) {
-                if (port) {
-                  operations.push({
-                    op: "set_ddns_domain_dns_server_port",
-                    value: `${kind}|${name}|${id}|${port}`,
-                  });
-                } else if (prevS?.port) {
-                  operations.push({
-                    op: "delete_ddns_domain_dns_server_port",
-                    value: `${kind}|${name}|${id}`,
-                  });
-                }
-              }
+              const target = [kind, name, prevS?.id ?? id];
+              requiredLeaf(operations, "set_ddns_domain_dns_server_address",
+                prevS?.address, server.address, target, "|");
+              wholeLeaf(operations, "set_ddns_domain_dns_server_port", "delete_ddns_domain_dns_server_port",
+                prevS?.port, server.port, target, "|");
             }
           }
         };

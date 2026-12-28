@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -21,7 +21,6 @@ import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Loader2 } from "lucide-react";
 import { bondingService, type BondingCapabilities, type BondingInterface } from "@/lib/api/bonding";
-import { showService, type InterfaceName } from "@/lib/api/show";
 import {
   NO_BONDING_DRAFTS,
   bondMemberCandidates,
@@ -42,7 +41,9 @@ import {
 } from "@/lib/api/bonding-save-ops";
 import type { SubDrafts, SubForm } from "@/lib/api/ethernet-save-ops";
 import type { EthernetInterface } from "@/lib/api/types/ethernet";
-import { answeredMessage, caughtMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
+import { errorLines } from "@/lib/pick-lists";
+import { usePickLists } from "@/hooks/usePickLists";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
 import {
   AddressField,
@@ -52,9 +53,11 @@ import {
   IpFields,
   MirrorFields,
   TextField,
-  useEapolPki,
   useEthernetProblemText,
 } from "@/components/network/EthernetSubInterfaceFields";
+
+const PKI_PICKS = ["pki"] as const;
+const INTERFACE_PICKS = ["interfaces"] as const;
 
 type BondingTab = "basic" | "bond" | "ip" | "dhcp" | "advanced" | "eapol";
 
@@ -106,27 +109,10 @@ export function BondingModal({
   const sub = bondingSubCapabilities(capabilities);
   const hasEapol = bondingSupports(capabilities, "eapol");
   // EAPoL certificate and CA picks, read only where the device has EAPoL.
-  const pki = useEapolPki(open && hasEapol);
+  const { lists: { pki }, error: pkiError } = usePickLists(PKI_PICKS, open && hasEapol);
 
   // The interface list is readable with bonding read alone; the page's ethernet config needs ethernet read.
-  const [shown, setShown] = useState<InterfaceName[]>([]);
-  const [shownError, setShownError] = useState<string | null>(null);
-  useEffect(() => {
-    if (!open) return;
-    let cancelled = false;
-    showService
-      .getAllInterfaces()
-      .then((res) => {
-        if (!cancelled) setShown(res.interfaces);
-      })
-      .catch((err) => {
-        if (cancelled || (err as { status?: number })?.status === 403) return;
-        setShownError(answeredMessage(err, ti("page.failedToLoadInterfaces")));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [open, ti]);
+  const { lists: { interfaces: shown }, error: shownError } = usePickLists(INTERFACE_PICKS, open);
 
   const lockedName = lockedIdentity(original, (i) => i.name, form.name);
   // An interface cannot mirror or redirect to itself, nor delegate a prefix to itself.
@@ -200,12 +186,12 @@ export function BondingModal({
   /** The device default as the unset item and the placeholder; until capabilities load, the common texts. */
   const defaultText = (leaf: "mtu" | "mode" | "hash_policy" | "lacp_rate") => {
     const value = bondingDefault(capabilities, leaf);
-    return value ? t("form.defaultValue", { value }) : undefined;
+    return value ? tc("defaultPlaceholder", { value }) : undefined;
   };
   const ranges = capabilities?.ranges;
   const values = capabilities?.values;
   const arpTargetsLabel = t("form.arpTargets");
-  const loadError = hasEapol ? pki.error : null;
+  const loadError = errorLines(shownError, hasEapol ? pkiError : null);
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -217,9 +203,7 @@ export function BondingModal({
           </DialogHeader>
 
           <div className="mt-4 space-y-2">
-            <FormErrorLine message={shownError} />
             <FormErrorLine message={loadError} />
-            <FormErrorLine message={error} />
           </div>
 
           <Tabs value={tab} onValueChange={(v) => setTab(v as BondingTab)} className="mt-2">
@@ -515,6 +499,9 @@ export function BondingModal({
             )}
           </Tabs>
 
+          <div className="mt-4 empty:hidden">
+            <FormErrorLine message={error} />
+          </div>
           <DialogFooter className="mt-4">
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
               {tc("cancel")}

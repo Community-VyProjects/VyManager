@@ -38,8 +38,9 @@ PROTOCOL_BUILDERS = {
     "isis": IsisBatchBuilder,
     "bgp": BgpBatchBuilder,
 }
-# Service and static trees. Root set exists only where the VRF UI enables the
-# feature node itself. Delete of the feature root exists for every entry.
+# Service and static trees. A set of the root exists for RPKI, DHCP and DHCPv6: a
+# bare RPKI node commits, a DHCP server once the same commit gives it a shared
+# network with a subnet. A delete of the feature root exists for every entry.
 FEATURE_BUILDERS = {
     "dhcpv6": DHCPv6ServerBatchBuilder,
     "dhcp": DHCPServerBatchBuilder,
@@ -136,7 +137,7 @@ _PROTO_KEYS = tuple(sorted(_ALL_BUILDERS, key=len, reverse=True))
 
 def vrf_protocol_capabilities(proto: str, version: str) -> Dict[str, Any]:
     """The global builder's capabilities as they hold below a VRF."""
-    builder = PROTOCOL_BUILDERS[proto](version)
+    builder = _ALL_BUILDERS[proto](version)
     capabilities = builder.get_capabilities()
     for flag in (*DEFAULT_VRF_ONLY.get(proto, {}), *NOT_IN_VRF_TREE.get(proto, {})):
         capabilities["features"][flag] = {**capabilities["features"][flag], "supported": False}
@@ -415,6 +416,7 @@ def run_vrf_protocol_op(
     value: Optional[str] = None,
 ) -> Any:
     """Queue one VRF-prefixed feature op onto ``owner``."""
+    owner._checked_name(vrf_name)
     if value == "":
         # A blank value would end the path in '' or, on a feature leaf
         # delete that drops the value, widen it to the parent node.

@@ -62,10 +62,6 @@ describe("the policies screens' catches", () => {
     );
   });
 
-  it("do not read the thrown message themselves", () => {
-    assert.deepEqual(lines(/\binstanceof\s+Error\b|\bthrownMessage\(|as ApiError\)\.message|\bresult\.error\b/g), []);
-  });
-
   it("show every caught failure through caughtMessage", () => {
     // The route-map page's picker loads and the rule modal's group load name their own failure.
     const catches = lines(/\bcatch \((?:err|error)\) \{/g);

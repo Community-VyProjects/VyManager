@@ -58,6 +58,7 @@ interface ContextMenuState { x: number; y: number; value: string }
 
 export function LogTable({ output, isRunning, onClear }: LogTableProps) {
   const t = useTranslations("monitoring");
+  const tc = useTranslations("common");
   const [entries, setEntries] = useState<LogEntry[]>([]);
   const [search, setSearch] = useState("");
   const [severityFilter, setSeverityFilter] = useState<LogSeverity | null>(null);
@@ -214,7 +215,7 @@ export function LogTable({ output, isRunning, onClear }: LogTableProps) {
           <Button variant="outline" size="sm" className="h-7 px-2" onClick={exportCSV} disabled={entries.length === 0} title={t("log.exportCsv")}>
             <Download className="h-3.5 w-3.5" />
           </Button>
-          <Button variant="ghost" size="sm" className="h-7 px-2 text-muted-foreground" onClick={handleClear} disabled={entries.length === 0} title={t("table.clear")}>
+          <Button variant="ghost" size="sm" className="h-7 px-2 text-muted-foreground" onClick={handleClear} disabled={entries.length === 0} title={tc("clear")}>
             <Trash2 className="h-3.5 w-3.5" />
           </Button>
         </div>

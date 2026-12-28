@@ -229,17 +229,13 @@ export function PseudoEthernetModal({
               <DialogDescription>{isEdit ? t("edit.description") : t("create.description")}</DialogDescription>
             </DialogHeader>
 
-            <div className="mt-4">
-              <FormErrorLine message={error} />
-            </div>
-
-            <Tabs value={tab} onValueChange={(v) => setTab(v as PseudoEthernetTab)} className="mt-2">
+            <Tabs value={tab} onValueChange={(v) => setTab(v as PseudoEthernetTab)} className="mt-4">
               <TabsList className={`grid w-full ${isEdit ? "grid-cols-5" : "grid-cols-4"}`}>
                 <TabsTrigger value="basic">{te("modal.tabs.basic")}</TabsTrigger>
                 <TabsTrigger value="ip">{te("modal.tabs.ip")}</TabsTrigger>
                 <TabsTrigger value="dhcp">{te("modal.tabs.dhcp")}</TabsTrigger>
                 <TabsTrigger value="advanced">{te("modal.tabs.advanced")}</TabsTrigger>
-                {isEdit && <TabsTrigger value="vlans">{ti("table.vlans")}</TabsTrigger>}
+                {isEdit && <TabsTrigger value="vlans">{tc("shown.vlans")}</TabsTrigger>}
               </TabsList>
 
               <TabsContent value="basic" className="mt-4 space-y-4">
@@ -285,7 +281,7 @@ export function PseudoEthernetModal({
                       id="peth-mode"
                       value={form.mode}
                       names={capabilities?.values.mode || []}
-                      noneLabel={defaultMode ? t("form.modeDefault", { value: defaultMode }) : tc("default")}
+                      noneLabel={defaultMode ? tc("defaultPlaceholder", { value: defaultMode }) : tc("default")}
                       onValueChange={(mode) => update({ mode })}
                       disabled={loading}
                     />
@@ -460,6 +456,9 @@ export function PseudoEthernetModal({
               )}
             </Tabs>
 
+            <div className="mt-4 empty:hidden">
+              <FormErrorLine message={error} />
+            </div>
             <DialogFooter className="mt-4">
               <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
                 {tc("cancel")}

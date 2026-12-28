@@ -123,7 +123,7 @@ export function SaltMinionSettingsModal({
             </Label>
             <Input
               id="sm-id"
-              placeholder={t("settings.minionIdPlaceholder")}
+              placeholder={tc("defaultPlaceholder", { value: t("content.hostname") })}
               value={draft.id}
               onChange={(e) => update({ id: e.target.value })}
             />
@@ -137,7 +137,7 @@ export function SaltMinionSettingsModal({
               className="space-y-1.5"
               label={t("settings.interval")}
               range={intervalRange}
-              placeholder={t("settings.intervalPlaceholder", {
+              placeholder={tc("defaultPlaceholder", {
                 value: String(capabilities.features.interval.default),
               })}
               value={draft.interval}
@@ -158,7 +158,7 @@ export function SaltMinionSettingsModal({
               value={draft.hash}
               names={capabilities.features.hash.values || []}
               onValueChange={(hash) => update({ hash })}
-              noneLabel={t("hash.defaultLabel", { value: capabilities.features.hash.default })}
+              noneLabel={tc("defaultPlaceholder", { value: capabilities.features.hash.default })}
               disabled={submitting}
             />
           </div>

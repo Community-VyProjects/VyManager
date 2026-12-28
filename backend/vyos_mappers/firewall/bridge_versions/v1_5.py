@@ -8,10 +8,43 @@ re-check the node: the builder already called ``require_node``. The shared
 ``excluded_rule_nodes``.
 """
 
-from typing import Dict, FrozenSet, List
+from typing import Dict, FrozenSet, List, Mapping
 
 from ...ip_protocols import IP_PROTOCOLS, PROTOCOL_KEYWORDS
 from ..bridge import BASE_CHAINS, RULE_ACTIONS, BridgeFirewallMapper
+from ..family import BYTE_RANGE, LIMIT_RATE_COUNT, RULE_RANGES, SET_RANGES
+
+# 1.5-only numeric rule leaves whose bounds are the ipv4/ipv6 ones.
+_FAMILY_NODES = (
+    "connection-mark",
+    "dscp",
+    "dscp-exclude",
+    "limit burst",
+    "mark",
+    "packet-length",
+    "packet-length-exclude",
+    "tcp mss",
+)
+_BYTE_NODES = (
+    *(f"{leaf} {child}" for leaf in ("ttl", "hop-limit") for child in ("eq", "gt", "lt")),
+    *(f"{leaf} {child}" for leaf in ("icmp", "icmpv6") for child in ("type", "code")),
+    "set ttl",
+    "set hop-limit",
+)
+
+# Bounds of the 1.5-only rule leaves from the lab validators, keyed by the rule field.
+RANGES_V1_5: Dict[str, Mapping[str, int]] = {
+    # ``<n>`` of ``limit rate <n>/<unit>``.
+    "limit_rate_count": LIMIT_RATE_COUNT,
+    **{
+        node.replace(" ", "_").replace("-", "_"): bounds
+        for node, bounds in (
+            *((node, RULE_RANGES[node]) for node in _FAMILY_NODES),
+            *((node, BYTE_RANGE) for node in _BYTE_NODES),
+            *SET_RANGES.items(),
+        )
+    },
+}
 
 # Base chains on 1.5 (find of node.def): all four.
 BASE_CHAINS_V15 = BASE_CHAINS
@@ -94,6 +127,9 @@ class BridgeFirewallMapperV1_5(BridgeFirewallMapper):
     # ========================================================================
     # Version tables
     # ========================================================================
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {**super().ranges(), **{key: dict(bounds) for key, bounds in RANGES_V1_5.items()}}
 
     def excluded_rule_nodes(self, chain: str) -> FrozenSet[str]:
         return _V15_CHAIN_EXCLUDED[chain if self._is_base_chain(chain) else "name"]

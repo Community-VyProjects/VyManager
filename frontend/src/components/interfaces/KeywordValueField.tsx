@@ -21,7 +21,7 @@ interface KeywordValueFieldProps {
   /** Item labels: unset, a typed value (also the value input's aria-label). */
   labels: Record<"none" | "custom", string>;
   /** Placeholder of the value input. */
-  placeholder: string;
+  placeholder?: string;
   value: string;
   onChange: (value: string) => void;
   /** The denser control size the MACsec and VXLAN dialogs use. */

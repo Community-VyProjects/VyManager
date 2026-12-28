@@ -25,7 +25,7 @@ import {
   type NameServerEntry,
   type ZoneCache,
 } from "@/lib/api/dns-forwarding";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { DNSForwardingSettingsModal } from "./DNSForwardingSettingsModal";
 import { DNSForwardingNameServerModal } from "./DNSForwardingNameServerModal";
 import { DNSForwardingDomainModal } from "./DNSForwardingDomainModal";
@@ -142,7 +142,7 @@ export function DNSForwardingContent() {
         setCaps(capsData);
         setError(null);
       } catch (err) {
-        setError((err as ApiError).message || t("content.loadFailed"));
+        setError(caughtMessage(err, t("content.loadFailed")));
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -172,7 +172,7 @@ export function DNSForwardingContent() {
   if (!config || !caps) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive whitespace-pre-wrap">{error ?? t("content.loadFailed")}</p>
+        <FormErrorLine message={error ?? t("content.loadFailed")} />
         <Button variant="outline" onClick={retry}>{tc("retry")}</Button>
       </div>
     );
@@ -327,7 +327,7 @@ export function DNSForwardingContent() {
                     variant={config.configured ? "default" : "secondary"}
                     className={config.configured ? "bg-green-500/10 text-green-600 border-green-500/20" : ""}
                   >
-                    {config.configured ? t("content.configured") : t("content.unconfigured")}
+                    {config.configured ? t("content.configured") : tc("notConfigured")}
                   </Badge>
                 </div>
                 <p className="text-sm text-muted-foreground mt-0.5">{t("content.subtitle")}</p>
@@ -414,7 +414,7 @@ export function DNSForwardingContent() {
                     <TableHeader>
                       <TableRow>
                         <TableHead>{t("labels.ipAddress")}</TableHead>
-                        <TableHead>{t("labels.port")}</TableHead>
+                        <TableHead>{tc("port")}</TableHead>
                         {hasWrite && <TableHead className="text-right">{tc("actions")}</TableHead>}
                       </TableRow>
                     </TableHeader>
@@ -496,7 +496,7 @@ export function DNSForwardingContent() {
                 <CardContent className="pt-4 space-y-4 text-sm">
                   <div className="grid grid-cols-2 gap-x-8 gap-y-2">
                     <ValueRow label={t("labels.dnssec")} value={shown(config.dnssec)} />
-                    <ValueRow label={t("labels.port")} value={shown(config.port)} />
+                    <ValueRow label={tc("port")} value={shown(config.port)} />
                     <ValueRow label={t("labels.system")} value={flag(config.system)} />
                     <ValueRow label={t("labels.ignoreHostsFile")} value={flag(config.ignore_hosts_file)} />
                     <ValueRow label={t("labels.noServeRfc1918")} value={flag(config.no_serve_rfc1918)} />

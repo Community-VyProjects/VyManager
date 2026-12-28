@@ -127,11 +127,11 @@ function FirewallGroupsScreen({ hasWrite }: { hasWrite: boolean }) {
       await applyConfig(false);
       setLoadError(null);
     } catch (err) {
-      setLoadError(caughtMessage(err, t("page.loadFailed")));
+      setLoadError(caughtMessage(err, tc("pickLists.firewallGroups")));
     } finally {
       setLoading(false);
     }
-  }, [applyConfig, t]);
+  }, [applyConfig, tc]);
 
   /** Re-read from the device without swapping the page for the spinner. */
   const reload = useCallback(async () => {
@@ -140,11 +140,11 @@ function FirewallGroupsScreen({ hasWrite }: { hasWrite: boolean }) {
       await applyConfig(true);
       setReloadError(null);
     } catch (err) {
-      setReloadError(caughtMessage(err, t("page.loadFailed")));
+      setReloadError(caughtMessage(err, tc("pickLists.firewallGroups")));
     } finally {
       setRefreshing(false);
     }
-  }, [applyConfig, t]);
+  }, [applyConfig, tc]);
 
   useEffect(() => {
     void loadData();

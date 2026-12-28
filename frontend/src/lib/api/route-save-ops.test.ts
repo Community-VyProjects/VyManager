@@ -48,8 +48,6 @@ const RANGES = {
   limit_rate: { min: 0, max: 4294967295 },
   recent_count: { min: 1, max: 255 },
   recent_time: { min: 0, max: 4294967295 },
-  tcp_mss: { min: 1, max: 16384 },
-  geoip_asn: { min: 1, max: 4294967294 },
   set_connection_mark: { min: 0, max: 2147483647 },
   set_dscp: { min: 0, max: 63 },
   set_mark: { min: 1, max: 2147483647 },
@@ -89,6 +87,7 @@ const CAPS14: RouteCapabilitiesResponse = {
 const CAPS15: RouteCapabilitiesResponse = {
   ...CAPS14,
   version: "1.5",
+  ranges: { ...RANGES, tcp_mss: { min: 1, max: 16384 }, geoip_asn: { min: 1, max: 4294967294 }, limit_rate: { min: 1, max: 4294967295 } },
   features: {
     ipv4_policy_route: { supported: true },
     ipv6_policy_route: { supported: true },
@@ -675,7 +674,7 @@ describe("ruleSaveOps edit", () => {
 describe("routeRuleProblem", () => {
   const problem = (form: RouteRuleForm, caps = CAPS15, family: "route" | "route6" = "route", existing: number[] = []) =>
     routeRuleProblem(family, null, form, caps, existing);
-  const key = (...args: Parameters<typeof problem>) => problem(...args)?.key ?? null;
+  const key = (...args: Parameters<typeof problem>) => problem(...args)?.problem ?? null;
   const base = () => emptyRuleForm("10");
 
   it("accepts a full tcp rule of each family and an empty one", () => {
@@ -700,9 +699,9 @@ describe("routeRuleProblem", () => {
   it("checks the rule number on create", () => {
     assert.equal(key(emptyRuleForm(" ")), "ruleNumberRequired");
     for (const value of ["0", "1000000", "1.5", "1e2", "-1"]) {
-      assert.deepEqual(problem(emptyRuleForm(value)), { key: "ruleNumberRange", min: 1, max: 999999, value });
+      assert.deepEqual(problem(emptyRuleForm(value)), { problem: "ruleNumberRange", params: { min: 1, max: 999999, value } });
     }
-    assert.deepEqual(problem(emptyRuleForm(" 10 "), CAPS15, "route", [10]), { key: "ruleNumberTaken", rule: 10 });
+    assert.deepEqual(problem(emptyRuleForm(" 10 "), CAPS15, "route", [10]), { problem: "ruleNumberTaken", params: { rule: 10 } });
     assert.equal(key(emptyRuleForm("11"), CAPS15, "route", [10]), null);
     assert.equal(routeRuleProblem("route", bareRule(10), emptyRuleForm("10"), CAPS15, [10]), null);
   });
@@ -710,7 +709,7 @@ describe("routeRuleProblem", () => {
   it("bounds the description", () => {
     const f = base();
     f.description = "x".repeat(256);
-    assert.deepEqual(problem(f), { key: "descriptionTooLong", max: 255 });
+    assert.deepEqual(problem(f), { problem: "descriptionTooLong", params: { max: 255 } });
     f.description = ` ${"x".repeat(255)} `;
     assert.equal(key(f), null);
   });
@@ -803,12 +802,12 @@ describe("routeRuleProblem", () => {
     for (const value of ["256", "-1", "1.5", "1e3", "!", "!!6", "bogus", "!bogus", "!1.5"]) {
       const f = base();
       f.protocol = value;
-      assert.deepEqual(problem(f), { key: "protocolInvalid", min: 0, max: 255 }, value);
+      assert.deepEqual(problem(f), { problem: "protocolInvalid", params: { min: 0, max: 255 } }, value);
     }
     for (const value of ["!6", "!253", "!300"]) {
       const f = base();
       f.protocol = value;
-      assert.deepEqual(problem(f), { key: "protocolNumberNegated" }, value);
+      assert.deepEqual(problem(f), { problem: "protocolNumberNegated", params: {} }, value);
     }
   });
 
@@ -847,7 +846,7 @@ describe("routeRuleProblem", () => {
     }
     for (const value of ["256", "-1", "1.5", "abc", "1e3", "+5", "echo"]) {
       f.icmpv6_type = value;
-      assert.deepEqual(problem(f, CAPS15, "route6"), { key: "icmpv6TypeInvalid", min: 0, max: 255 }, value);
+      assert.deepEqual(problem(f, CAPS15, "route6"), { problem: "icmpv6TypeInvalid", params: { min: 0, max: 255 } }, value);
     }
   });
 
@@ -927,13 +926,13 @@ describe("routeRuleProblem", () => {
     f.protocol = "tcp";
     f.tcp_flags = ["syn", "ack"];
     f.tcp_flags_not = [" ack "];
-    assert.deepEqual(problem(f), { key: "tcpFlagConflict", value: "ack" });
+    assert.deepEqual(problem(f), { problem: "tcpFlagConflict", params: { value: "ack" } });
   });
 
   it("lab 7: weekdays must be full names from the capability list", () => {
     const f = base();
     f.time_weekdays = ["Mon"];
-    assert.deepEqual(problem(f), { key: "weekdayInvalid", value: "Mon" });
+    assert.deepEqual(problem(f), { problem: "weekdayInvalid", params: { value: "Mon" } });
     f.time_weekdays = ["Sunday", "Monday"];
     assert.equal(key(f), null);
   });
@@ -942,12 +941,14 @@ describe("routeRuleProblem", () => {
     const f = base();
     f.limit_rate = "10";
     assert.equal(key(f, CAPS14), "limitRateUnsupported");
-    for (const bad of ["10", "10/week", "x/second", "10/second/1", "4294967296/second"]) {
+    for (const bad of ["10", "10/week", "x/second", "10/second/1", "0/second", "4294967296/second"]) {
       f.limit_rate = bad;
       assert.equal(key(f), "limitRateInvalid", bad);
     }
-    f.limit_rate = " 10/second ";
-    assert.equal(key(f), null);
+    for (const good of [" 10/second ", "1/second"]) {
+      f.limit_rate = good;
+      assert.equal(key(f), null, good);
+    }
     const burst = base();
     burst.limit_burst = "5";
     assert.equal(key(burst, CAPS14), null);
@@ -976,9 +977,9 @@ describe("routeRuleProblem", () => {
       const f = base();
       edit(f);
       const issue = problem(f, CAPS15, family);
-      assert.equal(issue?.key, expected);
-      assert.equal(issue?.min, min, expected);
-      assert.equal(issue?.max, max, expected);
+      assert.equal(issue?.problem, expected);
+      assert.equal(issue?.params.min, min, expected);
+      assert.equal(issue?.params.max, max, expected);
     }
     const ranges = base();
     ranges.packet_length = ["64-128", "1500"];
@@ -1015,7 +1016,7 @@ describe("routeRuleProblem", () => {
       for (const value of ["!10", "!10-20"]) {
         const f = base();
         edit(f, value);
-        assert.deepEqual(problem(f), { key: "negationNotAllowed", value }, `${label} ${value}`);
+        assert.deepEqual(problem(f), { problem: "negationNotAllowed", params: { value } }, `${label} ${value}`);
       }
       for (const value of ["10", "10-20"]) {
         const f = base();
@@ -1032,7 +1033,7 @@ describe("routeRuleProblem", () => {
     for (const value of ["5-10", "!5", "x"]) {
       const f = base();
       f.connection_mark = [value];
-      assert.deepEqual(problem(f), { key: "connectionMarkRange", min: 0, max: 2147483647, value }, value);
+      assert.deepEqual(problem(f), { problem: "connectionMarkRange", params: { min: 0, max: 2147483647, value } }, value);
     }
     const f = base();
     f.connection_mark = ["5", "2147483647"];
@@ -1042,7 +1043,7 @@ describe("routeRuleProblem", () => {
   it("rejects a geoip country the capability list lacks", () => {
     const f = base();
     f.destination_geoip_country_code = ["XX"];
-    assert.deepEqual(problem(f), { key: "geoipCountryUnknown", value: "xx" });
+    assert.deepEqual(problem(f), { problem: "geoipCountryUnknown", params: { value: "xx" } });
     f.destination_geoip_country_code = [" US "];
     assert.equal(key(f), null);
   });
@@ -1094,40 +1095,40 @@ describe("policy ops", () => {
 
   it("checks the name and description", () => {
     const form = (name: string, description = "") => ({ name, description, default_log: false, interfaces: [] });
-    assert.equal(policyProblem(form("  "), [], CAPS15)?.key, "nameRequired");
-    assert.equal(policyProblem(form("a b"), [], CAPS15)?.key, "nameInvalid");
+    assert.equal(policyProblem(form("  "), [], CAPS15)?.problem, "nameRequired");
+    assert.equal(policyProblem(form("a b"), [], CAPS15)?.problem, "nameInvalid");
     for (const bad of ["-P", "_P", ".P", "P Q", "P/Q"]) {
-      assert.equal(policyProblem(form(bad), [], CAPS15)?.key, "nameInvalid", bad);
+      assert.equal(policyProblem(form(bad), [], CAPS15)?.problem, "nameInvalid", bad);
     }
     for (const good of ["P", "1", "a.b-c_d", "P-", "9_x."]) {
       assert.equal(policyProblem(form(good), [], CAPS15), null, good);
     }
-    assert.equal(policyProblem(form(" PBR "), ["PBR"], CAPS15)?.key, "nameTaken");
+    assert.equal(policyProblem(form(" PBR "), ["PBR"], CAPS15)?.problem, "nameTaken");
     assert.equal(policyProblem(form("pbr"), ["PBR"], CAPS15), null);
-    assert.deepEqual(policyProblem(form("P", "x".repeat(256)), null, CAPS15), { key: "descriptionTooLong", max: 255 });
+    assert.deepEqual(policyProblem(form("P", "x".repeat(256)), null, CAPS15), { problem: "descriptionTooLong", params: { max: 255 } });
     assert.equal(policyProblem(form(""), null, CAPS15), null);
   });
 
   it("description: 255 bytes on one line, no quote", () => {
     const form = (description: string): PolicyForm => ({ name: "P", description, default_log: false, interfaces: [] });
     assert.equal(policyProblem(form("x".repeat(255)), [], CAPS15), null);
-    assert.deepEqual(policyProblem(form("x".repeat(256)), [], CAPS15), { key: "descriptionTooLong", max: 255 });
+    assert.deepEqual(policyProblem(form("x".repeat(256)), [], CAPS15), { problem: "descriptionTooLong", params: { max: 255 } });
     assert.equal(policyProblem(form("中".repeat(85)), null, CAPS15), null);
-    assert.deepEqual(policyProblem(form("中".repeat(86)), null, CAPS15), { key: "descriptionTooLong", max: 255 });
+    assert.deepEqual(policyProblem(form("中".repeat(86)), null, CAPS15), { problem: "descriptionTooLong", params: { max: 255 } });
     for (const quote of ["'", '"']) {
-      assert.deepEqual(policyProblem(form(`a${quote}b`), null, CAPS15), { key: "descriptionQuote", character: quote });
+      assert.deepEqual(policyProblem(form(`a${quote}b`), null, CAPS15), { problem: "descriptionQuote", params: { character: quote } });
       // The name pattern leaves no room for a quote.
-      assert.equal(policyProblem({ ...form(""), name: `P${quote}` }, [], CAPS15)?.key, "nameInvalid");
+      assert.equal(policyProblem({ ...form(""), name: `P${quote}` }, [], CAPS15)?.problem, "nameInvalid");
     }
   });
 
   it("an added interface is a pattern without whitespace or a quote; a stored one is not rechecked", () => {
     const form = (interfaces: string[]): PolicyForm => ({ name: "P", description: "", default_log: false, interfaces });
     assert.equal(policyProblem(form(["eth0", "eth*"]), [], CAPS15), null);
-    assert.deepEqual(policyProblem(form(["eth 1"]), [], CAPS15), { key: "interfacePatternInvalid", value: "eth 1" });
+    assert.deepEqual(policyProblem(form(["eth 1"]), [], CAPS15), { problem: "interfacePatternInvalid", params: { value: "eth 1" } });
     for (const quote of ["'", '"']) {
       const value = `eth${quote}`;
-      assert.deepEqual(policyProblem(form([value]), null, CAPS15), { key: "valueQuote", value, character: quote });
+      assert.deepEqual(policyProblem(form([value]), null, CAPS15), { problem: "valueQuote", params: { value, character: quote } });
       assert.equal(policyProblem(form([value]), null, CAPS15, [value]), null);
     }
   });
@@ -1138,15 +1139,15 @@ describe("quote and byte checks of a rule", () => {
 
   it("rule description: 255 bytes on one line, no quote", () => {
     assert.equal(check({ description: "x".repeat(255) }), null);
-    assert.deepEqual(check({ description: "x".repeat(256) }), { key: "descriptionTooLong", max: 255 });
+    assert.deepEqual(check({ description: "x".repeat(256) }), { problem: "descriptionTooLong", params: { max: 255 } });
     assert.equal(check({ description: "中".repeat(85) }), null);
-    assert.deepEqual(check({ description: "中".repeat(86) }), { key: "descriptionTooLong", max: 255 });
+    assert.deepEqual(check({ description: "中".repeat(86) }), { problem: "descriptionTooLong", params: { max: 255 } });
     for (const quote of ["'", '"']) {
-      assert.deepEqual(check({ description: `a${quote}b` }), { key: "descriptionQuote", character: quote });
+      assert.deepEqual(check({ description: `a${quote}b` }), { problem: "descriptionQuote", params: { character: quote } });
     }
     // An edit checks it too.
     const stored = bareRule(10);
-    assert.equal(routeRuleProblem("route", stored, { ...ruleFormFrom(stored), description: "it's" }, CAPS15, [10])?.key, "descriptionQuote");
+    assert.equal(routeRuleProblem("route", stored, { ...ruleFormFrom(stored), description: "it's" }, CAPS15, [10])?.problem, "descriptionQuote");
   });
 
   it("every free-text value refuses each quote", () => {
@@ -1176,7 +1177,7 @@ describe("quote and byte checks of a rule", () => {
     for (const key of TEXT) {
       for (const quote of ["'", '"']) {
         const value = `a${quote}b`;
-        assert.deepEqual(check({ [key]: value }), { key: "valueQuote", value, character: quote }, key);
+        assert.deepEqual(check({ [key]: value }), { problem: "valueQuote", params: { value, character: quote } }, key);
       }
     }
   });
@@ -1202,8 +1203,8 @@ describe("chip drafts", () => {
   });
 
   it("a typed invalid value is a problem on Save", () => {
-    assert.equal(routeRuleProblem("route", null, withDrafts(form, { ...NO_DRAFTS, dscp: "64" }), CAPS15, [])?.key, "dscpRange");
-    assert.equal(routeRuleProblem("route", null, withDrafts(form, { ...NO_DRAFTS, connection_mark: "x" }), CAPS15, [])?.key, "connectionMarkRange");
+    assert.equal(routeRuleProblem("route", null, withDrafts(form, { ...NO_DRAFTS, dscp: "64" }), CAPS15, [])?.problem, "dscpRange");
+    assert.equal(routeRuleProblem("route", null, withDrafts(form, { ...NO_DRAFTS, connection_mark: "x" }), CAPS15, [])?.problem, "connectionMarkRange");
   });
 
   it("every chip list has a draft", () => {
@@ -1220,8 +1221,8 @@ describe("the typed interface pattern", () => {
     assert.deepEqual(withInterfaceDraft(form(["eth0"]), " eth* ").interfaces, ["eth0", "eth*"]);
     assert.deepEqual(withInterfaceDraft(form(["eth0", "eth*"]), "eth*").interfaces, ["eth0", "eth*"]);
     assert.deepEqual(policyProblem(withInterfaceDraft(form(["eth0"]), "eth 1"), null, CAPS15, ["eth0"]), {
-      key: "interfacePatternInvalid",
-      value: "eth 1",
+      problem: "interfacePatternInvalid",
+      params: { value: "eth 1" },
     });
   });
 
@@ -1424,8 +1425,8 @@ describe("op coverage", () => {
 /** The values a catalog text reads (`{name}`, `{count, plural, ...}`); the `{# rule}` inside a plural is not one. */
 const textValues = (text: unknown) => [...new Set([...String(text).matchAll(/\{(\w+)(?=[,}])/g)].map((m) => m[1]))].sort();
 const catalog = (locale: string, name: string) => JSON.parse(readFileSync(`messages/${locale}/${name}.json`, "utf8"));
-/** The values a flat problem carries. */
-const carried = (problem: object) => Object.entries(problem).filter(([name, value]) => name !== "key" && value !== undefined).map(([name]) => name).sort();
+/** The values an issue carries. */
+const carried = ({ params }: { params: object }) => Object.keys(params).sort();
 
 describe("save check texts", () => {
   const rule = (over: Partial<RouteRuleForm>, family: "route" | "route6" = "route", caps = CAPS15) =>
@@ -1491,11 +1492,11 @@ describe("save check texts", () => {
     setVrfTableConflict: rule({ set_vrf: "BLUE", set_table: "100" }),
   };
   /** Catalog entries that are not a save check: the fallbacks of a failed request. */
-  const FALLBACKS = ["updateFailed", "createFailed", "groupsLoadFailed"];
+  const FALLBACKS = ["updateFailed", "createFailed"];
 
   it("has one problem of every key, and the catalogs no other error", () => {
     for (const problems of [POLICY, SHARED, RULE]) {
-      for (const [key, problem] of Object.entries(problems)) assert.equal(problem?.key, key, key);
+      for (const [key, problem] of Object.entries(problems)) assert.equal(problem?.problem, key, key);
     }
     for (const locale of ["en", "zh-CN"]) {
       assert.deepEqual(Object.keys(catalog(locale, "routePolicy").policyErrors).sort(), Object.keys(POLICY).sort(), locale);

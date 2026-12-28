@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/table";
 import { Card, CardContent } from "@/components/ui/card";
 import { Plus, Trash2, Pencil, Network, Shield, ArrowRight, TableProperties } from "lucide-react";
-import type { RoutingTable, StaticRoute } from "@/lib/api/static-routes";
+import type { RoutingTable, StaticRoute, StaticRouteRanges } from "@/lib/api/static-routes";
 import type { RouteFamily, StaticRouteFeatures } from "@/lib/api/static-routes-save-ops";
 import { cn } from "@/lib/utils";
 import { useTranslations } from "next-intl";
@@ -40,6 +40,8 @@ export type RoutingTableDeleteSubject =
 interface RoutingTablesAccordionProps {
   tables: RoutingTable[];
   features: StaticRouteFeatures;
+  /** Numeric bounds, from capabilities. */
+  ranges: StaticRouteRanges;
   /** The user may change static routes; without it the accordion only shows them. */
   canWrite: boolean;
   onRefresh: () => void;
@@ -48,7 +50,7 @@ interface RoutingTablesAccordionProps {
 
 type RouteEdit = { tableId: number; family: RouteFamily; route: StaticRoute | null };
 
-export function RoutingTablesAccordion({ tables, features, canWrite, onRefresh, onConfirm }: RoutingTablesAccordionProps) {
+export function RoutingTablesAccordion({ tables, features, ranges, canWrite, onRefresh, onConfirm }: RoutingTablesAccordionProps) {
   const t = useTranslations("routingExtras");
   const tc = useTranslations("common");
   // The subjects stay set after close so the title, scope and locked fields do not flip
@@ -235,6 +237,7 @@ export function RoutingTablesAccordion({ tables, features, canWrite, onRefresh, 
               family={routeEdit.family}
               existing={routeEdit.route}
               features={features}
+              ranges={ranges}
               configured={configured}
             />
           )}
@@ -246,6 +249,7 @@ export function RoutingTablesAccordion({ tables, features, canWrite, onRefresh, 
             onSuccess={onRefresh}
             existing={tableEdit}
             configured={tables.map((table) => table.table_id)}
+            ranges={ranges}
           />
         </>
       )}

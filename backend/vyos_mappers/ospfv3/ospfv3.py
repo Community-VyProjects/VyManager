@@ -15,6 +15,24 @@ from vyos_builders.value_checks import interface_name
 
 from ..base import BaseFeatureMapper
 
+# Lab syntax bounds (protocols ospfv3, identical on 1.4 and 1.5).
+RANGES: Dict[str, Dict[str, int]] = {
+    "area_id": {"min": 0, "max": 4294967295},
+    "reference_bandwidth": {"min": 1, "max": 4294967},
+    "metric": {"min": 0, "max": 16777214},
+    "distance": {"min": 1, "max": 255},
+    "grace_period": {"min": 5, "max": 1800},
+    "supported_grace_time": {"min": 10, "max": 1800},
+    "cost": {"min": 1, "max": 65535},
+    "dead_interval": {"min": 1, "max": 65535},
+    "hello_interval": {"min": 1, "max": 65535},
+    "ifmtu": {"min": 1, "max": 65535},
+    "retransmit_interval": {"min": 1, "max": 65535},
+    "transmit_delay": {"min": 1, "max": 65535},
+    "instance_id": {"min": 0, "max": 255},
+    "priority": {"min": 0, "max": 255},
+}
+
 
 class Ospfv3Mapper(BaseFeatureMapper):
     """All OSPFv3 commands (identical on VyOS 1.4 and 1.5)."""
@@ -23,6 +41,9 @@ class Ospfv3Mapper(BaseFeatureMapper):
         from .config_parse import parse_config as parse_ospfv3_config
 
         return parse_ospfv3_config(self, full_config)
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     # ========================================================================
     # Allowed values (lab node.def lines, identical on 1.4 and 1.5)

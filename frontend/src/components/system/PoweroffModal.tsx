@@ -3,14 +3,16 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumberField } from "@/components/ui/number-field";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { AlertCircle, PowerOff } from "lucide-react";
 import { powerService } from "@/lib/api/power";
-import { scheduleRequest } from "@/lib/api/power-schedule";
-import { ApiError } from "@/lib/types/api";
+import { SCHEDULE_MINUTES_RANGE, scheduleRequest } from "@/lib/api/power-schedule";
+import { caughtMessage } from "@/lib/api-error";
 
 interface PoweroffModalProps {
   open: boolean;
@@ -35,7 +37,7 @@ export function PoweroffModal({ open, onOpenChange, onSuccess }: PoweroffModalPr
     try {
       const check = scheduleRequest(action, timeValue, minutesValue);
       if (check.problem) {
-        setError(t(`modal.${check.problem}`));
+        setError(t(`modal.${check.problem}`, SCHEDULE_MINUTES_RANGE));
         setLoading(false);
         return;
       }
@@ -45,7 +47,7 @@ export function PoweroffModal({ open, onOpenChange, onSuccess }: PoweroffModalPr
       handleClose();
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("poweroff.failed"));
+      setError(caughtMessage(err, t("poweroff.failed")));
     } finally {
       setLoading(false);
     }
@@ -60,7 +62,7 @@ export function PoweroffModal({ open, onOpenChange, onSuccess }: PoweroffModalPr
   };
 
   return (
-    <Dialog open={open} onOpenChange={handleClose}>
+    <Dialog open={open} onOpenChange={(next) => { if (!next && !loading) handleClose(); }}>
       <DialogContent className="sm:max-w-[500px]">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -73,20 +75,10 @@ export function PoweroffModal({ open, onOpenChange, onSuccess }: PoweroffModalPr
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-6">
-          {/* Error Display */}
-          {error && (
-            <div className="rounded-lg border border-destructive/20 bg-destructive/10 p-3">
-              <div className="flex items-start gap-2">
-                <AlertCircle className="h-5 w-5 text-destructive flex-shrink-0 mt-0.5" />
-                <p className="text-sm text-destructive">{error}</p>
-              </div>
-            </div>
-          )}
-
           {/* Poweroff Options */}
           <div className="space-y-4">
             <Label>{t("poweroff.options")}</Label>
-            <RadioGroup value={action} onValueChange={(value) => setAction(value as "now" | "at" | "in")}>
+            <RadioGroup value={action} disabled={loading} onValueChange={(value) => setAction(value as "now" | "at" | "in")}>
               <div className="flex items-center space-x-2">
                 <RadioGroupItem value="now" id="now" />
                 <Label htmlFor="now" className="font-normal cursor-pointer">
@@ -108,6 +100,7 @@ export function PoweroffModal({ open, onOpenChange, onSuccess }: PoweroffModalPr
                   </Label>
                   <Input
                     id="time"
+                    disabled={loading}
                     value={timeValue}
                     onChange={(e) => setTimeValue(e.target.value)}
                     placeholder="19:30"
@@ -127,20 +120,18 @@ export function PoweroffModal({ open, onOpenChange, onSuccess }: PoweroffModalPr
               </div>
 
               {action === "in" && (
-                <div className="ml-6 mt-2">
-                  <Label htmlFor="minutes" className="text-sm text-muted-foreground">
-                    {t("modal.minutesLabel")}
-                  </Label>
-                  <Input
-                    id="minutes"
-                    type="number"
-                    min="1"
-                    value={minutesValue}
-                    onChange={(e) => setMinutesValue(e.target.value)}
-                    placeholder="5"
-                    className="mt-1"
-                  />
-                </div>
+                <NumberField
+                  id="minutes"
+                  className="ml-6 mt-2"
+                  labelClassName="text-sm text-muted-foreground"
+                  inputClassName="mt-1"
+                  disabled={loading}
+                  label={t("modal.minutesLabel")}
+                  value={minutesValue}
+                  onChange={setMinutesValue}
+                  range={SCHEDULE_MINUTES_RANGE}
+                  placeholder="5"
+                />
               )}
             </RadioGroup>
           </div>
@@ -159,6 +150,8 @@ export function PoweroffModal({ open, onOpenChange, onSuccess }: PoweroffModalPr
               </div>
             </div>
           </div>
+
+          <FormErrorLine message={error} />
 
           {/* Actions */}
           <div className="flex gap-3 justify-end">

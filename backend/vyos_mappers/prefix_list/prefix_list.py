@@ -24,6 +24,14 @@ FAMILIES: Dict[str, str] = {"ipv4": "prefix-list", "ipv6": "prefix-list6"}
 # Lab `allowed:` of rule action, the same on 1.4 and 1.5.
 RULE_ACTIONS: Tuple[str, ...] = ("permit", "deny")
 
+# Lab syntax bounds (the same on 1.4 and 1.5).
+RANGES: Dict[str, Dict[str, int]] = {
+    "rule": {"min": 1, "max": 65535},
+    # ge / le of a prefix-list (ipv4) and a prefix-list6 (ipv6) rule.
+    "prefix_length_ipv4": {"min": 0, "max": 32},
+    "prefix_length_ipv6": {"min": 0, "max": 128},
+}
+
 
 class PrefixListMapper(BaseFeatureMapper):
     """Prefix-list paths shared by VyOS 1.4 and 1.5."""
@@ -39,6 +47,9 @@ class PrefixListMapper(BaseFeatureMapper):
         from .config_parse import parse_config as parse_prefix_list_config
 
         return parse_prefix_list_config(self, full_config)
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def rule_trees(self, full_config: Dict[str, Any], list_type: str, name: str) -> Optional[Dict[int, Any]]:
         """Raw rule subtrees of one list (reorder), or None when the list is absent."""

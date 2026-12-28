@@ -1,4 +1,75 @@
-import type { BatchOperation, WANRule } from "./load-balancing";
+import type { BatchOperation, LBRanges, WANInterfaceHealth, WANRule } from "./load-balancing";
+import { wholeLeaf } from "../save-ops";
+import { rangeIssue, saveIssue, type FieldRangeIssue, type SaveIssue } from "../save-issue";
+import { firstFreeNumber, wholeOrNull, wholeText, type NumberRange } from "../validators/number-range";
+
+/** The WAN fields a range check names; the capabilities serve each as `wan_<field>`. */
+type WanRangeField = "failure_count" | "success_count" | "rule_id" | "weight" | "burst" | "rate";
+
+interface WanRangeIssue<F extends WanRangeField> extends FieldRangeIssue<F> {
+  /** The outbound interface a weight belongs to. */
+  interface?: string;
+}
+
+/** The first value outside its served range, read as the emit sends it. A blank value is unset and passes. */
+function firstWanProblem<F extends WanRangeField>(
+  ranges: LBRanges | null | undefined,
+  checks: [field: F, value: string | null | undefined, iface?: string][],
+): WanRangeIssue<F> | SaveIssue<"capabilitiesMissing"> | null {
+  if (!ranges) return saveIssue("capabilitiesMissing");
+  for (const [field, value, iface] of checks) {
+    const issue = rangeIssue("rangeError", wholeText(value), ranges[`wan_${field}`]);
+    if (issue) return { ...issue, field, interface: iface };
+  }
+  return null;
+}
+
+/** `original` is null for a new rule: only then is the typed number checked, an edit keeps the stored one. */
+export function wanRuleRangeProblem(
+  original: WANRule | null, rule: WANRule, ranges: LBRanges | null | undefined,
+): WanRangeIssue<"rule_id" | "weight" | "burst" | "rate"> | SaveIssue<"capabilitiesMissing"> | null {
+  return firstWanProblem(ranges, [
+    ["rule_id", original ? null : rule.rule_id],
+    ...rule.interfaces.map((item): ["weight", string | null, string] => ["weight", item.weight, item.interface]),
+    ["burst", rule.limit?.burst],
+    ["rate", rule.limit?.rate],
+  ]);
+}
+
+/** The first weight typed on an outbound row with no interface; the save skips only a blank row. */
+export function weightWithoutInterface(rows: readonly { interface: string; weight: string }[]): string | null {
+  return rows.find((row) => !row.interface.trim() && row.weight.trim())?.weight.trim() ?? null;
+}
+
+/** Whether a new rule's number is a configured one, in any padding: its save would merge into that rule. */
+export function wanRuleIdTaken(ruleId: string, existingIds: readonly string[]): boolean {
+  return existingIds.some((id) => wholeText(id) === wholeText(ruleId));
+}
+
+export function wanInterfaceRangeProblem(
+  iface: WANInterfaceHealth, ranges: LBRanges | null | undefined,
+): WanRangeIssue<"failure_count" | "success_count"> | SaveIssue<"capabilitiesMissing"> | null {
+  return firstWanProblem(ranges, [
+    ["failure_count", iface.failure_count],
+    ["success_count", iface.success_count],
+  ]);
+}
+
+/** The number of a new health test: one past the highest, else the first free one. */
+export function nextWanTestId(testIds: string[], range: NumberRange): number | null {
+  const used = testIds.map((id) => Number(wholeText(id)));
+  const next = Math.max(0, ...used) + 1;
+  return firstFreeNumber(used, next, range) ?? firstFreeNumber(used, 1, range);
+}
+
+/** The two health counters of a WAN interface; `original` is null for a new one. */
+export function appendWanCountOps(ops: BatchOperation[], original: WANInterfaceHealth | null, updated: WANInterfaceHealth): void {
+  for (const field of ["failure_count", "success_count"] as const) {
+    wholeLeaf(
+      ops, `set_wan_interface_health_${field}`, `delete_wan_interface_health_${field}`, original?.[field], updated[field],
+    );
+  }
+}
 
 export interface WANGlobalsSettings {
   disable_source_nat: boolean;
@@ -9,6 +80,21 @@ export interface WANGlobalsSettings {
 }
 
 type WANGroup = NonNullable<NonNullable<WANRule["source"]>["group"]>;
+
+/** The limit with its two numbers as they are compared and sent. */
+function wholeLimit(limit: WANRule["limit"]): WANRule["limit"] {
+  if (!limit) return null;
+  const whole = { ...limit, burst: wholeOrNull(limit.burst), rate: wholeOrNull(limit.rate) };
+  return Object.values(whole).some(Boolean) ? whole : null;
+}
+
+function appendInterfaceOps(ops: BatchOperation[], interfaces: WANRule["interfaces"]): void {
+  for (const iface of interfaces) {
+    const weight = wholeOrNull(iface.weight);
+    ops.push({ op: "set_wan_rule_interface", value: iface.interface });
+    if (weight) ops.push({ op: "set_wan_rule_interface_weight", value: `${iface.interface}|${weight}` });
+  }
+}
 
 function appendLimitOps(ops: BatchOperation[], limit: WANRule["limit"]): void {
   if (!limit) return;
@@ -54,11 +140,7 @@ export function buildWanRuleCreateOps(rule: WANRule): BatchOperation[] {
   if (rule.exclude)
     ops.push({ op: "set_wan_rule_exclude" });
 
-  for (const iface of rule.interfaces) {
-    ops.push({ op: "set_wan_rule_interface", value: iface.interface });
-    if (iface.weight)
-      ops.push({ op: "set_wan_rule_interface_weight", value: `${iface.interface}|${iface.weight}` });
-  }
+  appendInterfaceOps(ops, rule.interfaces);
 
   if (rule.source?.address)
     ops.push({ op: "set_wan_rule_source_address", value: rule.source.address });
@@ -69,7 +151,7 @@ export function buildWanRuleCreateOps(rule: WANRule): BatchOperation[] {
   if (rule.destination?.port)
     ops.push({ op: "set_wan_rule_destination_port", value: rule.destination.port });
 
-  appendLimitOps(ops, rule.limit);
+  appendLimitOps(ops, wholeLimit(rule.limit));
   appendGroupOps(ops, "source", rule.source?.group);
   appendGroupOps(ops, "destination", rule.destination?.group);
 
@@ -112,11 +194,7 @@ export function buildWanRuleUpdateOps(original: WANRule, updated: WANRule): Batc
 
   for (const iface of original.interfaces)
     ops.push({ op: "delete_wan_rule_interface", value: iface.interface });
-  for (const iface of updated.interfaces) {
-    ops.push({ op: "set_wan_rule_interface", value: iface.interface });
-    if (iface.weight)
-      ops.push({ op: "set_wan_rule_interface_weight", value: `${iface.interface}|${iface.weight}` });
-  }
+  appendInterfaceOps(ops, updated.interfaces);
 
   if (updated.source?.address !== original.source?.address) {
     if (updated.source?.address)
@@ -127,9 +205,10 @@ export function buildWanRuleUpdateOps(original: WANRule, updated: WANRule): Batc
       ops.push({ op: "set_wan_rule_destination_address", value: updated.destination.address });
   }
 
-  if (JSON.stringify(updated.limit ?? null) !== JSON.stringify(original.limit ?? null)) {
+  const limit = wholeLimit(updated.limit);
+  if (JSON.stringify(limit) !== JSON.stringify(wholeLimit(original.limit))) {
     ops.push({ op: "delete_wan_rule_limit" });
-    appendLimitOps(ops, updated.limit);
+    appendLimitOps(ops, limit);
   }
 
   if (groupJson(updated.source?.group) !== groupJson(original.source?.group)) {

@@ -1,22 +1,18 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useTranslations } from "next-intl";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Code } from "lucide-react";
 import { VrfInstance, VrfCapabilities, vrfService } from "@/lib/api/vrf";
+import type { ScreenBusy } from "@/components/ui/section-editor";
+import { VrfRawConfig } from "./VrfRawConfig";
 import { Ospfv3Content } from "@/components/ospfv3/Ospfv3Content";
 
 interface VrfOspfv3TabProps {
   vrf: VrfInstance;
   capabilities: VrfCapabilities;
   canWrite: boolean;
+  /** The host's commit tracker: the VRF screen is locked while a save runs. */
+  run: ScreenBusy["run"];
   onRefresh: () => Promise<void>;
 }
 
@@ -24,10 +20,9 @@ interface VrfOspfv3TabProps {
  * `vrf name <vrf> protocols ospfv3` is the global OSPFv3 tree, so this tab is
  * the OSPFv3 screen with its saves sent below the VRF.
  */
-export function VrfOspfv3Tab({ vrf, capabilities, canWrite, onRefresh }: VrfOspfv3TabProps) {
+export function VrfOspfv3Tab({ vrf, capabilities, canWrite, run, onRefresh }: VrfOspfv3TabProps) {
   const t = useTranslations("vrfProtocols");
-  const [rawConfigOpen, setRawConfigOpen] = useState(false);
-  const service = useMemo(() => vrfService.ospfv3(vrf.name), [vrf.name]);
+  const service = useMemo(() => vrfService.ospfv3(vrf.name, run), [vrf.name, run]);
   const ospfv3 = vrf.ospfv3;
 
   return (
@@ -49,27 +44,9 @@ export function VrfOspfv3Tab({ vrf, capabilities, canWrite, onRefresh }: VrfOspf
         }}
       />
 
-      {ospfv3.raw_config && (
-        <div className="flex justify-end">
-          <Button variant="outline" size="sm" onClick={() => setRawConfigOpen(true)}>
-            <Code className="h-3.5 w-3.5 mr-1.5" />
-            {t("tabs.viewRawConfig")}
-          </Button>
-        </div>
-      )}
-
-      <Dialog open={rawConfigOpen} onOpenChange={setRawConfigOpen}>
-        <DialogContent className="max-w-2xl max-h-[80vh]">
-          <DialogHeader>
-            <DialogTitle>{t("ospfv3.rawTitle", { vrf: vrf.name })}</DialogTitle>
-          </DialogHeader>
-          <div className="max-h-[60vh] overflow-y-auto">
-            <pre className="text-xs font-mono bg-muted p-4 rounded-lg overflow-x-auto">
-              {JSON.stringify(ospfv3.raw_config, null, 2)}
-            </pre>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <div className="flex justify-end empty:hidden">
+        <VrfRawConfig title={t("ospfv3.rawTitle", { vrf: vrf.name })} config={ospfv3.raw_config} />
+      </div>
     </div>
   );
 }

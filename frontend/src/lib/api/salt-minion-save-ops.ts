@@ -1,20 +1,10 @@
 import type {
   BatchOperation,
-  SaltMinionCapabilities,
   SaltMinionConfig,
 } from "./salt-minion";
 import { canonicalAddress, isIPAddressOrFqdn } from "../validators/ip-address";
 import { inRange, type NumberRange } from "../validators/number-range";
-
-/** The interval bounds from capabilities, or null when they are missing. */
-export function saltMinionIntervalRange(
-  capabilities: Pick<SaltMinionCapabilities, "features"> | null | undefined,
-): NumberRange | null {
-  const range = capabilities?.features?.interval?.range;
-  return typeof range?.min === "number" && typeof range?.max === "number"
-    ? { min: range.min, max: range.max }
-    : null;
-}
+import { leaf, multi, text, texts } from "../save-ops";
 
 /** The settings modal's raw field values. `hash` and `sourceInterface` "" = unset. */
 export interface SaltMinionDraft {
@@ -30,21 +20,17 @@ export function draftFromConfig(config: SaltMinionConfig): SaltMinionDraft {
   return {
     masters: [...config.masters],
     id: config.id ?? "",
-    interval: config.interval !== null ? String(config.interval) : "",
+    interval: text(config.interval),
     hash: config.hash ?? "",
     masterKey: config.master_key ?? "",
     sourceInterface: config.source_interface ?? "",
   };
 }
 
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
 /** The one normalizer the save check and the emit both read. */
 export function normalizeDraft(draft: SaltMinionDraft): SaltMinionDraft {
   return {
-    masters: draft.masters.map(text).filter(Boolean),
+    masters: texts(draft.masters),
     id: text(draft.id),
     interval: text(draft.interval),
     hash: text(draft.hash),
@@ -82,20 +68,6 @@ export function saltMinionProblem(
   return null;
 }
 
-/** A single-value leaf: set when changed to a value, delete when cleared. */
-function leaf(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  before: string | null,
-  after: string,
-): void {
-  const stored = text(before);
-  if (after === stored) return;
-  if (after) ops.push({ op: setOp, value: after });
-  else ops.push({ op: deleteOp });
-}
-
 /**
  * The ops that turn `original` into `draft`. A set replaces a single value, so
  * a leaf is only deleted when it is cleared. `master` is multi: removed values
@@ -105,25 +77,15 @@ export function saltMinionOps(original: SaltMinionConfig, draft: SaltMinionDraft
   const updated = normalizeDraft(draft);
   const ops: BatchOperation[] = [];
 
-  const stored = original.masters.map(text);
-  const wanted = [...new Set(updated.masters)];
-  if (wanted.length === 0 && stored.length > 0) {
-    ops.push({ op: "delete_all_masters" });
-  } else {
-    for (const master of stored) {
-      if (!wanted.includes(master)) ops.push({ op: "delete_master", value: master });
-    }
-    for (const master of wanted) {
-      if (!stored.includes(master)) ops.push({ op: "set_master", value: master });
-    }
-  }
+  multi(ops, "set_master", "delete_master",
+    original.masters, updated.masters, { clearOp: "delete_all_masters" });
 
   leaf(ops, "set_id", "delete_id", original.id, updated.id);
   leaf(
     ops,
     "set_interval",
     "delete_interval",
-    original.interval !== null ? String(original.interval) : null,
+    original.interval,
     updated.interval,
   );
   leaf(ops, "set_hash", "delete_hash", original.hash, updated.hash);

@@ -412,7 +412,7 @@ export function LLDPContent() {
                                   variant="ghost"
                                   size="icon"
                                   className="h-7 w-7 text-destructive hover:text-destructive"
-                                  aria-label={t("content.removeInterface", { name: iface.name })}
+                                  aria-label={tc("removeValue", { value: iface.name })}
                                   disabled={writeBusy}
                                   onClick={() => openConfirm({ kind: "deleteInterface", name: iface.name })}
                                 >

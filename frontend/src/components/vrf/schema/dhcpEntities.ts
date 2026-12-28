@@ -1,9 +1,17 @@
 // DHCP per-entity schemas: shared-network → subnet → range/static-mapping,
 // plus client-classes. DHCP server is VyOS 1.5+ (capability dhcp_server).
 
+import type { VrfDhcpRangeKey } from "@/lib/api/vrf";
+import type { SchemaFieldKind } from "@/lib/api/vrf-schema-save-ops";
 import { EntityGroupSpec, FieldSpec } from "./types";
 
-const NUM_OPTS = new Set(["bootfile-size", "client-prefix-length", "interface-mtu", "time-offset", "ipv6-only-preferred"]);
+/** Number options and the served bounds of each. */
+const NUM_OPTS = new Map<string, VrfDhcpRangeKey>([
+  ["bootfile-size", "bootfile_size"],
+  ["client-prefix-length", "client_prefix_length"],
+  ["interface-mtu", "interface_mtu"],
+  ["ipv6-only-preferred", "ipv6_only_preferred"],
+]);
 const MULTI_OPTS = new Set(["name-server", "ntp-server", "domain-search", "smtp-server", "pop-server", "time-server", "wins-server"]);
 const VALUE_OPTIONS = [
   "default-router", "domain-name", "name-server", "domain-search", "ntp-server",
@@ -13,20 +21,26 @@ const VALUE_OPTIONS = [
   "capwap-controller", "interface-mtu", "ipv6-only-preferred", "wpad-url",
 ];
 
+function optionKind(opt: string): SchemaFieldKind<VrfDhcpRangeKey> {
+  const rangeKey = NUM_OPTS.get(opt);
+  if (rangeKey) return { type: "number", rangeKey };
+  if (opt === "time-offset") return { type: "signed" };
+  return { type: MULTI_OPTS.has(opt) ? "list" : "text" };
+}
+
 // Generic option fields for a DHCP scope: all share the scope's generic option
 // op, differentiated by `args` (the option name).
-function optionFields(genericOp: string): FieldSpec[] {
+function optionFields(genericOp: string): FieldSpec<VrfDhcpRangeKey>[] {
   return VALUE_OPTIONS.map((opt) => ({
     op: genericOp,
     args: [opt],
     label: opt,
-    type: MULTI_OPTS.has(opt) ? ("list" as const) : NUM_OPTS.has(opt) ? ("number" as const) : ("text" as const),
-    listClearAll: MULTI_OPTS.has(opt) ? true : undefined,
+    ...optionKind(opt),
     path: ["option", opt],
   }));
 }
 
-const RANGE_GROUP: EntityGroupSpec = {
+const RANGE_GROUP: EntityGroupSpec<VrfDhcpRangeKey> = {
   label: "Range",
   rawKey: "range",
   createOp: "vrf_dhcp_subnet_range",
@@ -37,14 +51,14 @@ const RANGE_GROUP: EntityGroupSpec = {
       fields: [
         { op: "vrf_dhcp_subnet_range_start", label: "Start", type: "text", path: ["start"] },
         { op: "vrf_dhcp_subnet_range_stop", label: "Stop", type: "text", path: ["stop"] },
-        { op: "vrf_dhcp_subnet_range_client_class", label: "Client class", type: "text", path: ["client-class"] },
+        { op: "vrf_dhcp_subnet_range_client_class", label: "Client class", type: "text", path: ["client-class"], clientClass: true },
       ],
     },
     { title: "Options", fields: optionFields("vrf_dhcp_subnet_range_option") },
   ],
 };
 
-const STATIC_MAPPING_GROUP: EntityGroupSpec = {
+const STATIC_MAPPING_GROUP: EntityGroupSpec<VrfDhcpRangeKey> = {
   label: "Static Mapping",
   rawKey: "static-mapping",
   createOp: "vrf_dhcp_static_mapping",
@@ -65,7 +79,7 @@ const STATIC_MAPPING_GROUP: EntityGroupSpec = {
   ],
 };
 
-const SUBNET_GROUP: EntityGroupSpec = {
+const SUBNET_GROUP: EntityGroupSpec<VrfDhcpRangeKey> = {
   label: "Subnet",
   rawKey: "subnet",
   createOp: "vrf_dhcp_subnet",
@@ -76,8 +90,8 @@ const SUBNET_GROUP: EntityGroupSpec = {
       fields: [
         { op: "vrf_dhcp_subnet_description", label: "Description", type: "text", path: ["description"] },
         { op: "vrf_dhcp_subnet_disable", label: "Disable", type: "toggle", path: ["disable"] },
-        { op: "vrf_dhcp_subnet_id", label: "Subnet ID", type: "number", path: ["subnet-id"] },
-        { op: "vrf_dhcp_subnet_client_class", label: "Client class", type: "text", path: ["client-class"] },
+        { op: "vrf_dhcp_subnet_id", label: "Subnet ID", type: "number", rangeKey: "subnet_id", path: ["subnet-id"] },
+        { op: "vrf_dhcp_subnet_client_class", label: "Client class", type: "text", path: ["client-class"], clientClass: true },
         { op: "vrf_dhcp_subnet_ignore_client_id", label: "Ignore client ID", type: "toggle", path: ["ignore-client-id"] },
         { op: "vrf_dhcp_subnet_ping_check", label: "Ping check", type: "toggle", path: ["ping-check"] },
         { op: "vrf_dhcp_subnet_option_ip_forwarding", label: "IP forwarding", type: "toggle", path: ["option", "ip-forwarding"] },
@@ -86,7 +100,7 @@ const SUBNET_GROUP: EntityGroupSpec = {
     {
       title: "Lease",
       fields: [
-        { op: "vrf_dhcp_subnet_lease_default", label: "Lease", type: "number", path: ["lease"] },
+        { op: "vrf_dhcp_subnet_lease_default", label: "Lease", type: "number", rangeKey: "lease", path: ["lease"] },
       ],
     },
     { title: "Options", fields: optionFields("vrf_dhcp_subnet_option") },
@@ -94,7 +108,7 @@ const SUBNET_GROUP: EntityGroupSpec = {
   children: [RANGE_GROUP, STATIC_MAPPING_GROUP],
 };
 
-export const DHCP_SHARED_NETWORK_GROUP: EntityGroupSpec = {
+export const DHCP_SHARED_NETWORK_GROUP: EntityGroupSpec<VrfDhcpRangeKey> = {
   label: "Shared Network",
   rawKey: "shared-network-name",
   createOp: "vrf_dhcp_shared_network",
@@ -115,7 +129,7 @@ export const DHCP_SHARED_NETWORK_GROUP: EntityGroupSpec = {
   children: [SUBNET_GROUP],
 };
 
-export const DHCP_CLIENT_CLASS_GROUP: EntityGroupSpec = {
+export const DHCP_CLIENT_CLASS_GROUP: EntityGroupSpec<VrfDhcpRangeKey> = {
   label: "Client Class",
   rawKey: "client-class",
   createOp: "vrf_dhcp_client_class",

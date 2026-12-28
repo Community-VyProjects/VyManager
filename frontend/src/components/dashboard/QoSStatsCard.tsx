@@ -5,18 +5,15 @@ import { useTranslations } from "next-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import {
-  X,
-  Gauge,
-  RefreshCw,
-  AlertTriangle,
-  CheckCircle2,
-} from "lucide-react";
+import { X, Gauge, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { CardSizeMenu } from "@/components/dashboard/CardSizeMenu";
-import { QoSClassStats } from "@/lib/api/qos";
+import { CardLiveButton } from "@/components/dashboard/CardLiveButton";
+import { CardStreamError } from "@/components/dashboard/CardStreamError";
+import { CardWaiting } from "@/components/dashboard/CardWaiting";
 import { formatBytes } from "@/lib/utils";
 import { formatBitrate, qosCakeKey, qosSampleKey, useQoSRates } from "@/hooks/useQoSRates";
 import { useDashboardData } from "@/contexts/DashboardDataContext";
+import { useChannelError } from "@/hooks/useChannelError";
 import { QoSInterfaceSelect } from "@/components/qos/QoSInterfaceSelect";
 import { QoSCakeInterfaceView } from "@/components/qos/QoSCakeInterfaceView";
 
@@ -30,21 +27,18 @@ interface QoSStatsCardProps {
   onConfigChange?: (config: Record<string, unknown>) => void;
 }
 
-function classLabel(c: QoSClassStats): string {
-  if (c.class_name === "root" || c.class_name === "default") return c.class_name;
-  return `class ${c.class_name}`;
-}
-
 export function QoSStatsCard({ onRemove, span = 1, onSpanChange, height, onHeightChange, config, onConfigChange }: QoSStatsCardProps) {
   const t = useTranslations("dashboard");
+  const tq = useTranslations("qos");
+  const tc = useTranslations("common");
   const [autoRefresh, setAutoRefresh] = useState(true);
   // Watched interface; "" = all. Seeded from saved card config, editable live.
   const [selected, setSelected] = useState<string>(() => (config?.interface as string) || "");
   // QoS rides the shared dashboard SSE stream (same call as interface counters).
-  const { status: sseStatus, data: sseData } = useDashboardData();
+  const { data: sseData } = useDashboardData();
+  const streamError = useChannelError("qos-stats");
   const { stats, rates } = useQoSRates(sseData.qosStats, autoRefresh);
   const loading = stats === null;
-  const error = sseStatus === "error" ? t("qos.streamDisconnected") : null;
 
   const shaperIfaces = stats?.interfaces ?? [];
   const cakeIfaces = stats?.cake ?? [];
@@ -83,15 +77,7 @@ export function QoSStatsCard({ onRemove, span = 1, onSpanChange, height, onHeigh
               onChange={handleSelect}
             />
           )}
-          <Button
-            variant={autoRefresh ? "default" : "outline"}
-            size="sm"
-            onClick={() => setAutoRefresh((v) => !v)}
-            title={autoRefresh ? t("stream.liveVia", { status: sseStatus }) : t("stream.paused")}
-          >
-            <RefreshCw className={`h-4 w-4 mr-1 ${autoRefresh && sseStatus === "connected" ? "animate-spin" : ""}`} />
-            {autoRefresh ? t("stream.live") : t("stream.paused")}
-          </Button>
+          <CardLiveButton live={autoRefresh} onLiveChange={setAutoRefresh} />
           {onSpanChange && (
             <CardSizeMenu
               span={span}
@@ -101,18 +87,18 @@ export function QoSStatsCard({ onRemove, span = 1, onSpanChange, height, onHeigh
             />
           )}
           {onRemove && (
-            <Button variant="ghost" size="sm" onClick={onRemove}>
+            <Button variant="ghost" size="sm" onClick={onRemove} title={t("removeCard")}>
               <X className="h-4 w-4" />
             </Button>
           )}
         </div>
       </CardHeader>
 
+      <CardStreamError message={streamError} />
+
       <CardContent className="flex flex-col flex-1 min-h-0 p-0">
-        {error && !stats ? (
-          <div className="px-4 py-6 text-destructive text-sm text-center">{error}</div>
-        ) : loading && !stats ? (
-          <div className="px-4 py-6 text-center text-muted-foreground text-sm">{t("stream.loading")}</div>
+        {loading ? (
+          <CardWaiting live={autoRefresh} error={streamError} />
         ) : !applied ? (
           <div className="flex flex-1 items-center justify-center px-6 text-center text-sm text-muted-foreground">
             {t("qos.notApplied")}
@@ -142,7 +128,7 @@ export function QoSStatsCard({ onRemove, span = 1, onSpanChange, height, onHeigh
                     {drops > 0 ? (
                       <span className="flex items-center gap-1 text-[10px] text-amber-600 dark:text-amber-400 shrink-0">
                         <AlertTriangle className="h-3 w-3" />
-                        {t("qos.drops", { count: drops.toLocaleString() })}
+                        {t("qos.drops", { count: drops })}
                       </span>
                     ) : (
                       <span className="flex items-center gap-1 text-[10px] text-emerald-600 dark:text-emerald-400 shrink-0">
@@ -154,9 +140,9 @@ export function QoSStatsCard({ onRemove, span = 1, onSpanChange, height, onHeigh
 
                   {/* Per-class rows */}
                   {iface.classes.map((c) => {
-                    const live = rates[qosSampleKey(iface.interface, c.class_name)] ?? 0;
+                    const live = rates[qosSampleKey(iface.interface, c.class_name)];
                     const cap = c.ceiling ?? c.bandwidth ?? 0;
-                    const pct = cap > 0 ? Math.min(100, (live / cap) * 100) : 0;
+                    const pct = cap > 0 ? Math.min(100, ((live ?? 0) / cap) * 100) : 0;
                     const color = pct >= 90 ? "bg-red-500" : pct >= 60 ? "bg-amber-500" : "bg-emerald-500";
                     return (
                       <div
@@ -176,7 +162,11 @@ export function QoSStatsCard({ onRemove, span = 1, onSpanChange, height, onHeigh
                         }
                       >
                         <div className="w-24 shrink-0 min-w-0">
-                          <p className="font-mono text-xs font-medium truncate">{classLabel(c)}</p>
+                          <p className="font-mono text-xs font-medium truncate">{c.class_name === "default"
+                              ? tc("shown.default")
+                              : c.class_name === "root"
+                                ? c.class_name
+                                : tq("where.class", { id: c.class_name })}</p>
                           {c.queue_type && (
                             <p className="text-[10px] text-muted-foreground leading-tight truncate">{c.queue_type}</p>
                           )}
@@ -200,7 +190,7 @@ export function QoSStatsCard({ onRemove, span = 1, onSpanChange, height, onHeigh
             {/* CAKE interfaces */}
             {shownCake.map((ck) => (
               <div key={`cake-${ck.interface}`} className="border-b last:border-0 p-3">
-                <QoSCakeInterfaceView cake={ck} live={rates[qosCakeKey(ck.interface)] ?? 0} />
+                <QoSCakeInterfaceView cake={ck} live={rates[qosCakeKey(ck.interface)]} />
               </div>
             ))}
           </div>

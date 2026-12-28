@@ -8,9 +8,10 @@ import { Button } from "@/components/ui/button";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { CardSizeMenu } from "@/components/dashboard/CardSizeMenu";
 import { pppoeServerService, type PPPoESessionsResponse } from "@/lib/api/pppoe-server";
-import type { ApiError } from "@/lib/types/api";
+import { answeredMessage } from "@/lib/api-error";
 import { PPPoEStatsChart, type PPPoEStatsPoint } from "@/components/service/pppoe-server/PPPoEStatsChart";
 import { useDashboardData } from "@/contexts/DashboardDataContext";
+import { useStreamSnapshot } from "@/hooks/useStreamSnapshot";
 import { cardPixelHeight, DEFAULT_HEIGHT } from "@/lib/dashboard-layout";
 
 interface PppoeStatsCardProps {
@@ -54,14 +55,34 @@ function pointFromSessions(response: PPPoESessionsResponse, now: number): PPPoES
   };
 }
 
+interface Readings {
+  points: PPPoEStatsPoint[];
+  count: number | null;
+  /** The time of the newest one. */
+  at: number;
+}
+
+/**
+ * The readings with one more, unless a newer one is there: a refresh is as old
+ * as its start, so a payload held since before it does not replace it, and it
+ * does not replace a payload that came while it ran.
+ */
+function addReading(readings: Readings, response: PPPoESessionsResponse, at: number): Readings {
+  if (at < readings.at) return readings;
+  const points = [...readings.points, pointFromSessions(response, at)]
+    .filter((item) => item.timestamp >= at - 120_000)
+    .slice(-120);
+  return { points, count: response.total, at };
+}
+
 export function PppoeStatsCard({ onRemove, span = 1, onSpanChange, height, onHeightChange }: PppoeStatsCardProps) {
   const t = useTranslations("dashboard");
   const tc = useTranslations("common");
   const tp = useTranslations("pppoeServer");
   const { data, channelErrors, channelErrorSeq } = useDashboardData();
-  const [points, setPoints] = useState<PPPoEStatsPoint[]>([]);
-  const [sessionCount, setSessionCount] = useState<number | null>(null);
+  const [readings, setReadings] = useState<Readings>({ points: [], count: null, at: 0 });
   const [paused, setPaused] = useState(false);
+  const response = useStreamSnapshot(data.pppoeSessions, !paused);
   const [loading, setLoading] = useState(false);
   const [refreshOutcome, setRefreshOutcome] = useState<RefreshOutcome | null>(null);
 
@@ -77,27 +98,20 @@ export function PppoeStatsCard({ onRemove, span = 1, onSpanChange, height, onHei
     : [tp("errors.loadSessions"), errorDetail].filter(Boolean).join("\n");
 
   useEffect(() => {
-    if (paused) return;
-    const response = data.pppoeSessions;
     if (!response) return;
-    const now = Date.now();
-    setSessionCount(response.total);
-    const point = pointFromSessions(response, now);
-    setPoints((current) => [...current, point].filter((item) => item.timestamp >= now - 120_000).slice(-120));
-  }, [data.pppoeSessions, paused]);
+    setReadings((current) => addReading(current, response, response.receivedAt));
+  }, [response]);
 
   const fetchStats = async () => {
     const started = { payload: data.pppoeSessions, streamErrorSeq };
+    const startedAt = Date.now();
     try {
       setLoading(true);
-      const response = await pppoeServerService.getSessions();
-      const now = Date.now();
+      const answer = await pppoeServerService.getSessions();
       setRefreshOutcome({ ...started, error: null });
-      setSessionCount(response.total);
-      const point = pointFromSessions(response, now);
-      setPoints((current) => [...current, point].filter((item) => item.timestamp >= now - 120_000).slice(-120));
+      setReadings((current) => addReading(current, answer, startedAt));
     } catch (err) {
-      setRefreshOutcome({ ...started, error: (err as ApiError).message || "" });
+      setRefreshOutcome({ ...started, error: answeredMessage(err, "") });
     } finally {
       setLoading(false);
     }
@@ -110,8 +124,8 @@ export function PppoeStatsCard({ onRemove, span = 1, onSpanChange, height, onHei
           <Activity className="h-5 w-5 text-primary" />
           <div>
             <CardTitle className="text-lg font-medium">{t("pppoe.title")}</CardTitle>
-            {shownError === null && sessionCount !== null && (
-              <p className="text-xs text-muted-foreground">{t("pppoe.activeSessions", { count: sessionCount })}</p>
+            {shownError === null && readings.count !== null && (
+              <p className="text-xs text-muted-foreground">{t("pppoe.activeSessions", { count: readings.count })}</p>
             )}
           </div>
         </div>
@@ -126,7 +140,7 @@ export function PppoeStatsCard({ onRemove, span = 1, onSpanChange, height, onHei
             <CardSizeMenu span={span} onSpanChange={onSpanChange} height={height} onHeightChange={onHeightChange} />
           )}
           {onRemove && (
-            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={onRemove} title={t("pppoe.removeCard")}>
+            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={onRemove} title={t("removeCard")}>
               <X className="h-3.5 w-3.5" />
             </Button>
           )}
@@ -134,7 +148,7 @@ export function PppoeStatsCard({ onRemove, span = 1, onSpanChange, height, onHei
       </CardHeader>
       <CardContent className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pt-0">
         <FormErrorLine message={shownError} />
-        <PPPoEStatsChart points={points} height={chartHeight} sessionsOnly />
+        <PPPoEStatsChart points={readings.points} height={chartHeight} sessionsOnly />
       </CardContent>
     </Card>
   );

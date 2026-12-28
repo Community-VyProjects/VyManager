@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  MASKED_SECRET,
   normalizeCommunityDraft,
   normalizeGeneralDraft,
   normalizeListenAddressDraft,
@@ -75,22 +74,24 @@ import {
   type SNMPv3View,
 } from "./snmp";
 import { apiClient } from "./client";
+import { MASKED_SECRET } from "../save-ops";
 
 const PORTS = { min: 1, max: 65535 };
 const F = { supported: true, description: "" };
 
 const CAPS: SNMPCapabilities = {
   version: "1.4",
+  ranges: { listen_port: PORTS, trap_port: PORTS, v3_trap_port: PORTS, mib_interface_max: { min: 1, max: 4294967295 } },
   features: {
     snmp: { ...F, text_max_length: 255 },
     protocol: { ...F, values: ["udp", "tcp"], default: "udp" },
     oid_enable: { ...F, multi_value: true, values: ["ip-forward", "ip-route-table"] },
     smux_peer: { ...F, multi_value: true },
-    listen_address: { ...F, default_port: "161", port_range: PORTS },
+    listen_address: { ...F, default_port: "161" },
     community: { ...F, authorization_values: ["ro", "rw"], default_authorization: "ro", name_max_length: 100 },
-    mib: { ...F, interface_prefixes: ["eth", "bond"], interface_max_range: { min: 1, max: 4294967295 } },
+    mib: { ...F, interface_prefixes: ["eth", "bond"] },
     script_extensions: F,
-    trap_target: { ...F, default_port: "162", port_range: PORTS },
+    trap_target: { ...F, default_port: "162" },
     v3: {
       ...F,
       auth_types: ["md5", "sha"],
@@ -106,7 +107,6 @@ const CAPS: SNMPCapabilities = {
       trap_protocol_values: ["udp", "tcp"],
       default_trap_protocol: "udp",
       default_trap_port: "162",
-      port_range: PORTS,
       password_min_length: 8,
     },
   },
@@ -514,7 +514,11 @@ describe("general save", () => {
     assert.equal(generalProblem(CONFIG, { engineid: "0a0b", rekeys: cjk("密码字") }), null);
     assert.equal(generalProblem(CONFIG, { engineid: "0a0b", rekeys: cjk("密码") })?.key, "rekeyAuthTooShort");
     const masked = [{ ...rekeys[0], privacy: { mode: "encrypted" as const, value: MASKED_SECRET } }];
-    assert.equal(generalProblem(CONFIG, { engineid: "0a0b", rekeys: masked })?.key, "rekeyPrivacyMasked");
+    assert.deepEqual(generalProblem(CONFIG, { engineid: "0a0b", rekeys: masked }),
+      { key: "secretIsMask", values: { field: "credential.privacyTitle", name: rekeys[0].name } });
+    const maskedAuth = [{ ...rekeys[0], auth: { mode: "plaintext" as const, value: MASKED_SECRET } }];
+    assert.deepEqual(generalProblem(CONFIG, { engineid: "0a0b", rekeys: maskedAuth }),
+      { key: "secretIsMask", values: { field: "credential.authTitle", name: rekeys[0].name } });
     const upper = [{ ...rekeys[0], privacy: { mode: "encrypted" as const, value: "ABCD" } }];
     assert.equal(generalProblem(CONFIG, { engineid: "0a0b", rekeys: upper })?.key, "rekeyPrivacyKeyInvalid");
     const full = [{ ...rekeys[0], privacy: { mode: "encrypted" as const, value: "abcd01" } }];
@@ -728,7 +732,9 @@ describe("trap target", () => {
       { op: "set_trap_target_community", value: "192.0.2.50,new" },
     ]);
     assert.deepEqual(saveTrap(TRAP, { port: "" }), [{ op: "delete_trap_target_port", value: "192.0.2.50" }]);
-    assert.equal(trapProblem(TRAP, { community: MASKED_SECRET })?.key, "communityMasked");
+    assert.deepEqual(trapProblem(TRAP, { community: MASKED_SECRET }), { key: "secretIsMask", values: { field: "content.community", name: undefined } });
+    // The field loads blank, so text that holds the mask was typed on purpose.
+    assert.equal(trapProblem(TRAP, { community: "a***b" }), null);
     assert.deepEqual(
       snmpTrapTargetSaveOps(TRAP, normalizeTrapTargetDraft(trapDraft(TRAP, { community: MASKED_SECRET }))),
       [],
@@ -993,7 +999,10 @@ describe("v3 user", () => {
     assert.equal(userProblem(null, { ...full, privacy: cred("", "encrypted", "") })?.key, "privacyRequired");
     assert.equal(userProblem(null, { ...full, auth: cred("", "plaintext", "short") })?.key, "authTooShort");
     assert.equal(userProblem(null, { ...full, auth: cred("", "encrypted", "0A") })?.key, "authKeyInvalid");
-    assert.equal(userProblem(USER, { auth: cred("sha", "plaintext", MASKED_SECRET) })?.key, "authMasked");
+    assert.deepEqual(userProblem(USER, { privacy: cred("aes", "plaintext", MASKED_SECRET) }),
+      { key: "secretIsMask", values: { field: "credential.privacyTitle", name: undefined } });
+    assert.deepEqual(userProblem(USER, { auth: cred("sha", "plaintext", MASKED_SECRET) }),
+      { key: "secretIsMask", values: { field: "credential.authTitle", name: undefined } });
     assert.equal(userProblem(USER, { privacy: cred("aes", "encrypted", "xyz") })?.key, "privacyKeyInvalid");
     assert.equal(userProblem(USER, { privacy: cred("aes", "plaintext", "1234567") })?.key, "privacyTooShort");
     // The lab `.{8,}` counts UTF-8 bytes: 3 CJK characters (9 bytes) pass, 2 (6 bytes) are refused.
@@ -1155,7 +1164,10 @@ describe("v3 trap target", () => {
     assert.equal(v3TrapProblem(null, { address: "192.0.2.9", ...keys })?.key, "addressExists");
     assert.equal(v3TrapProblem(null, { address: "x", ...keys })?.key, "addressInvalid");
     assert.equal(v3TrapProblem(V3TRAP, { port: "0" })?.key, "portRange");
-    assert.equal(v3TrapProblem(V3TRAP, { auth: cred("sha", "plaintext", MASKED_SECRET) })?.key, "authMasked");
+    for (const [side, field] of [["auth", "credential.authTitle"], ["privacy", "credential.privacyTitle"]] as const) {
+      assert.deepEqual(v3TrapProblem(V3TRAP, { [side]: cred(side === "auth" ? "sha" : "aes", "plaintext", MASKED_SECRET) }),
+        { key: "secretIsMask", values: { field, name: undefined } }, side);
+    }
     assert.equal(v3TrapProblem(V3TRAP, { privacy: cred("aes", "encrypted", "GG") })?.key, "privacyKeyInvalid");
   });
 });

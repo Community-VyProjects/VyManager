@@ -116,7 +116,7 @@ def ip_address(label: str, value: str) -> str:
 # Interface-type prefixes the lab `vrf-name` validator refuses at the start of
 # a name, on 1.4 and 1.5. Its pattern breaks the `vtun` alternative across a
 # line, so a name starting with vtun passes on both labs.
-_VRF_RESERVED_PREFIXES = (
+VRF_RESERVED_PREFIXES = (
     "bond", "br", "dum", "eth", "lan", "eno", "ens", "enp", "enx", "gnv", "ipoe", "l2tp", "l2tpeth",
     "ppp", "pppoe", "peth", "tun", "vti", "vxlan", "wg", "wlan", "wwan",
 )  # fmt: skip
@@ -127,19 +127,19 @@ def vrf_name(label: str, value: str, characters: str | None) -> str:
     """A VRF name the lab `vrf-name` validator takes.
 
     At most 15 characters, not ``lo``, not starting with a digit or an
-    interface-type prefix. ``characters`` is the character class of the
-    version (1.5 takes letters, digits, hyphen and underscore only; 1.4 has no
-    such rule and passes None).
+    interface-type prefix. ``characters`` is the regex the whole name has to
+    match on the version (``vyos_mappers/vrf_names.py``); None where a leaf
+    only names a VRF and the version's validator has no such rule (1.4).
     """
     word(label, value)
     if (
         len(value) > VRF_NAME_MAX_LENGTH
         or value == "lo"
         or value[0].isdecimal()
-        or value.startswith(_VRF_RESERVED_PREFIXES)
+        or value.startswith(VRF_RESERVED_PREFIXES)
         or (characters is not None and not re.fullmatch(characters, value))
     ):
-        allowed = "" if characters is None else ", only letters, digits, hyphen and underscore"
+        allowed = "" if characters is None else ", only letters, digits, hyphen and underscore and starting with a letter"
         raise ValueError(
             f"{label} must be a VRF name: at most {VRF_NAME_MAX_LENGTH} characters{allowed}, "
             "not lo, and not starting with a digit or an interface type"
@@ -191,6 +191,18 @@ def padded_number(label: str, value: str, bounds: Mapping[str, int]) -> str:
     if not _PADDED_DECIMAL.fullmatch(value) or not bounds["min"] <= int(value) <= bounds["max"]:
         raise ValueError(f"{label} must be a number from {bounds['min']} to {bounds['max']}")
     return value
+
+
+def ospf_area_id(value: str, bounds: Mapping[str, int]) -> str:
+    """An OSPF or OSPFv3 area ID as both labs take it: a decimal in the bounds or an IPv4 address."""
+    text = str(value).strip()
+    try:
+        # Only an address has a dot.
+        if "." in text:
+            return ipv4_address("area_id", text)
+        return padded_number("area_id", text, bounds)
+    except ValueError:
+        raise ValueError(f"area_id must be {bounds['min']}-{bounds['max']} or an IPv4 address") from None
 
 
 def number_or_span(label: str, value: str, bounds: Mapping[str, int]) -> str:

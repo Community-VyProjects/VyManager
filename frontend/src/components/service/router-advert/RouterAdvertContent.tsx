@@ -127,7 +127,7 @@ export function RouterAdvertContent() {
   const totalPrefixes = config.interfaces.reduce((s, i) => s + i.prefixes.length, 0);
   const totalRoutes = config.interfaces.reduce((s, i) => s + i.routes.length, 0);
   const configuredNames = config.interfaces.map((i) => i.name);
-  const defaultValue = (value: string) => t("shared.defaultValue", { value });
+  const defaultValue = (value: string) => tc("defaultPlaceholder", { value });
 
   // Deleting the only configured interface removes the whole service, so the delete reads the
   // names on screen and the action is built each render.
@@ -426,8 +426,9 @@ function ExpandedDetail({
   defaults: RouterAdvertCapabilities["defaults"];
 }) {
   const t = useTranslations("routerAdvert");
+  const tc = useTranslations("common");
   const separator = t("shared.separator");
-  const defaultValue = (value: string) => t("shared.defaultValue", { value });
+  const defaultValue = (value: string) => tc("defaultPlaceholder", { value });
   const flagBadge = (label: string, tone: string) => (
     <Badge variant="secondary" className={`text-xs ${tone}`}>
       {label}

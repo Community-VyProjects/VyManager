@@ -3,6 +3,13 @@ from typing import Any, Dict, List
 
 from ..base import BaseFeatureMapper
 
+# Numeric bounds from the lab validators.
+RANGES: Dict[str, Dict[str, int]] = {
+    "rule_number": {"min": 1, "max": 999999},
+    "pool_number": {"min": 1, "max": 999999},
+    "match_mark": {"min": 1, "max": 2147483647},
+}
+
 
 class NAT64Mapper(BaseFeatureMapper):
     """Base NAT64 mapper with path generation for all nat64 commands.
@@ -20,6 +27,9 @@ class NAT64Mapper(BaseFeatureMapper):
       nat64 source rule <num> translation pool <num> protocol tcp
       nat64 source rule <num> translation pool <num> protocol udp
     """
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     # ==================== Rule-level paths ====================
 

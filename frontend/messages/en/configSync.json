@@ -13,7 +13,6 @@
     "timeoutValue": "{value}s",
     "apiKey": "API Key",
     "keyConfigured": "Key Configured",
-    "notSetKey": "Not Set",
     "syncSections": "Sync Sections",
     "all": "All",
     "noSections": "No sections selected"
@@ -33,7 +32,6 @@
     "secondaryRouter": "Secondary Router",
     "apiKeyPlaceholder": "API key for secondary router",
     "apiKeyKeep": "Leave blank to keep the current key",
-    "defaultValue": "{value} (default)",
     "timeout": "Timeout (seconds)",
     "simpleSections": "Simple Sections"
   },
@@ -41,7 +39,6 @@
     "modeRequired": "Choose a sync mode.",
     "addressRequired": "Enter the secondary router address.",
     "keyRequired": "Enter the API key of the secondary router.",
-    "keyIsMask": "The API key cannot be ***.",
     "portRange": "Port must be {min}-{max}.",
     "timeoutRange": "Timeout must be {min}-{max} seconds.",
     "sectionRequired": "Choose at least one section to sync."

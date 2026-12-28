@@ -16,8 +16,6 @@
     "subtitle": "适用于 Mesh 网络的距离矢量路由协议",
     "deleteBabel": "删除 Babel",
     "loadFailed": "加载 Babel 配置失败",
-    "loadAccessListsFailed": "加载访问列表失败",
-    "loadPrefixListsFailed": "加载前缀列表失败",
     "saveParametersFailed": "保存参数失败",
     "saveRedistributionFailed": "保存重分发设置失败",
     "saveDistributeListFailed": "保存分发列表失败"

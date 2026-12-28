@@ -1,4 +1,5 @@
 import type { BatchOperation, EventEnvironmentVar, EventHandlerEntry } from "./event-handler";
+import { leaf, requiredLeaf, text, textOrNull } from "../save-ops";
 
 /** The event modal's raw field values. */
 export interface EventDraft {
@@ -21,10 +22,6 @@ export function draftFromEvent(event: EventHandlerEntry | null): EventDraft {
   };
 }
 
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
 /**
  * Event and environment names are the first parts of a comma-split batch value,
  * so a comma would move the rest onto another node; whitespace is refused too.
@@ -42,12 +39,12 @@ export function normalizeEventDraft(draft: EventDraft): EventHandlerEntry {
   return {
     name: text(draft.name),
     filter: {
-      pattern: text(draft.pattern) || null,
-      syslog_identifier: text(draft.syslogIdentifier) || null,
+      pattern: textOrNull(draft.pattern),
+      syslog_identifier: textOrNull(draft.syslogIdentifier),
     },
     script: {
-      path: text(draft.path) || null,
-      arguments: text(draft.arguments) || null,
+      path: textOrNull(draft.path),
+      arguments: textOrNull(draft.arguments),
       environment: draft.environment.map((env) => ({ name: text(env.name), value: env.value ?? null })),
     },
   };
@@ -120,37 +117,6 @@ export function eventCreateOps(event: EventHandlerEntry): BatchOperation[] {
 }
 
 /**
- * One single-value leaf: a set replaces the stored value, so the delete is
- * emitted only when the field is cleared.
- */
-function leaf(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  name: string,
-  before: string | null,
-  after: string | null,
-): void {
-  if (before === after) return;
-  if (after) ops.push({ op: setOp, value: `${name},${after}` });
-  else ops.push({ op: deleteOp, value: name });
-}
-
-/**
- * A leaf verify requires (`filter pattern`, `script path`): it is only ever
- * replaced by a set; the event delete removes it.
- */
-function required(
-  ops: BatchOperation[],
-  setOp: string,
-  name: string,
-  before: string | null,
-  after: string | null,
-): void {
-  if (after && after !== before) ops.push({ op: setOp, value: `${name},${after}` });
-}
-
-/**
  * The ops that turn `original` into `updated`; empty when nothing changed. Only
  * changed leaves are set and only removed variables deleted, so nothing the
  * screen did not touch is dropped.
@@ -158,30 +124,12 @@ function required(
 export function eventUpdateOps(original: EventHandlerEntry, updated: EventHandlerEntry): BatchOperation[] {
   const name = original.name;
   const ops: BatchOperation[] = [];
-  required(
-    ops,
-    "set_event_filter_pattern",
-    name,
-    text(original.filter.pattern) || null,
-    updated.filter.pattern ?? null,
-  );
-  leaf(
-    ops,
-    "set_event_filter_syslog_identifier",
-    "delete_event_filter_syslog_identifier",
-    name,
-    text(original.filter.syslog_identifier) || null,
-    updated.filter.syslog_identifier ?? null,
-  );
-  required(ops, "set_event_script_path", name, text(original.script.path) || null, updated.script.path ?? null);
-  leaf(
-    ops,
-    "set_event_script_arguments",
-    "delete_event_script_arguments",
-    name,
-    text(original.script.arguments) || null,
-    updated.script.arguments ?? null,
-  );
+  requiredLeaf(ops, "set_event_filter_pattern", original.filter.pattern, updated.filter.pattern, name);
+  leaf(ops, "set_event_filter_syslog_identifier", "delete_event_filter_syslog_identifier",
+    original.filter.syslog_identifier, updated.filter.syslog_identifier, name);
+  requiredLeaf(ops, "set_event_script_path", original.script.path, updated.script.path, name);
+  leaf(ops, "set_event_script_arguments", "delete_event_script_arguments",
+    original.script.arguments, updated.script.arguments, name);
 
   const before = new Map(original.script.environment.map((env) => [env.name, env.value ?? null]));
   const after = new Map(updated.script.environment.map((env) => [env.name, env.value ?? null]));

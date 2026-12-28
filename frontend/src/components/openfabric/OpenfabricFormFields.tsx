@@ -1,50 +1,21 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { showService, type InterfaceName } from "@/lib/api/show";
 import { PASSWORD_TYPES, type OpenfabricInterfaceDraft } from "@/lib/api/openfabric-save-ops";
-import type { ApiError } from "@/lib/types/api";
-
-/**
- * The interfaces an Add form may offer (every interface no domain uses yet),
- * and the keyed load error. Nothing is fetched while `enabled` is false.
- */
-export function useFreeInterfaces(enabled: boolean, used: string[]) {
-  const t = useTranslations("openfabric");
-  const [interfaces, setInterfaces] = useState<InterfaceName[]>([]);
-  const [loadError, setLoadError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!enabled) return;
-    let cancelled = false;
-    showService
-      .getAllInterfaces()
-      .then((res) => {
-        if (!cancelled) setInterfaces([...res.interfaces].sort((a, b) => a.name.localeCompare(b.name)));
-      })
-      .catch((err) => {
-        if (!cancelled) setLoadError((err as ApiError).message || t("modal.interfacesLoadFailed"));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [enabled, t]);
-
-  return { interfaces: interfaces.filter((i) => !used.includes(i.name)), loadError };
-}
 
 interface InterfacePickProps {
   idPrefix: string;
   /** Read-only name: the interface is the tag id, so an edit cannot rename it. */
   isEdit: boolean;
   draft: Pick<OpenfabricInterfaceDraft, "name" | "ipv4" | "ipv6">;
-  interfaces: InterfaceName[];
+  /** The interfaces a domain already uses, left out of the Add picker: one can be in one domain only. */
+  usedInterfaces: string[];
   onChange: (patch: Partial<OpenfabricInterfaceDraft>) => void;
 }
 
@@ -53,7 +24,7 @@ export function OpenfabricInterfacePick({
   idPrefix,
   isEdit,
   draft,
-  interfaces,
+  usedInterfaces,
   onChange,
 }: InterfacePickProps) {
   const t = useTranslations("openfabric");
@@ -70,7 +41,7 @@ export function OpenfabricInterfacePick({
             id={`${idPrefix}-name`}
             value={draft.name}
             onValueChange={(name) => onChange({ name })}
-            interfaces={interfaces}
+            filter={(iface) => !usedInterfaces.includes(iface.name)}
             placeholder={tc("selectInterface")}
           />
         )}
@@ -111,6 +82,7 @@ interface PasswordFieldsProps {
 /** Password mode (none / md5 / plaintext) and its value; a stored password loads as the mask. */
 export function OpenfabricPasswordFields({ idPrefix, passwordType, password, onChange }: PasswordFieldsProps) {
   const t = useTranslations("openfabric");
+  const tc = useTranslations("common");
   const labels: Record<string, string> = { md5: t("shared.md5"), plaintext: t("shared.plaintext") };
 
   return (
@@ -127,11 +99,9 @@ export function OpenfabricPasswordFields({ idPrefix, passwordType, password, onC
       </div>
       {passwordType && (
         <div className="space-y-2">
-          <Label htmlFor={`${idPrefix}-password`}>{t("shared.password")}</Label>
-          <Input
+          <Label htmlFor={`${idPrefix}-password`}>{tc("password")}</Label>
+          <SecretInput
             id={`${idPrefix}-password`}
-            type="password"
-            autoComplete="new-password"
             value={password}
             onChange={(e) => onChange({ password: e.target.value })}
           />

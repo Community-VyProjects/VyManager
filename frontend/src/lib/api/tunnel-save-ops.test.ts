@@ -2,20 +2,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
-  ARP_CACHE_TIMEOUT_RANGE,
-  BASE_REACHABLE_TIME_RANGE,
   DESCRIPTION_MAX,
-  ENCAPLIMIT_RANGE,
-  ERSPAN_HW_ID_RANGE,
-  ERSPAN_INDEX_RANGE,
-  FLOWLABEL_BOUNDS,
-  HOPLIMIT_RANGE,
-  KEY_RANGE,
-  MTU_RANGE,
   NO_DRAFTS,
   TCLASS_BOUNDS,
-  TOS_RANGE,
-  TTL_RANGE,
   tunnelControls,
   tunnelCreateOps,
   tunnelDefault,
@@ -30,14 +19,32 @@ import {
   type TunnelSaveContext,
 } from "./tunnel-save-ops";
 import { CUSTOM_UNTYPED } from "../keyword-value-mode";
-import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
-import { FLOWLABEL_INHERIT } from "../validators/flowlabel";
-import { tunnelService, type TunnelBatchOperation, type TunnelCapabilities, type TunnelInterface } from "./tunnel";
+import { FLOWLABEL_BOUNDS, FLOWLABEL_INHERIT } from "../validators/flowlabel";
+import { tunnelService, type TunnelBatchOperation, type TunnelCapabilities, type TunnelInterface, type TunnelRanges } from "./tunnel";
 import { apiClient } from "./client";
 import { caughtMessage } from "../api-error";
-import { ADJUST_MSS_RANGE, CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
+import { CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
 import { IPV6_MIN_MTU } from "../validators/ipv6-min-mtu";
 import { firstFreeName } from "../free-name";
+
+/** The messages of the `ethernet` catalog every interface type with served bounds shares. */
+const SHARED_KEYS: readonly string[] = ["ipAdjustMssInvalid", "ipv6AdjustMssInvalid"];
+
+/** As the backend serves them. */
+const RANGES: TunnelRanges = {
+  mtu: { min: 68, max: 16000 },
+  parameters_ip_tos: { min: 0, max: 99 },
+  parameters_ip_ttl: { min: 0, max: 255 },
+  parameters_ip_key: { min: 0, max: 4294967295 },
+  parameters_ipv6_encaplimit: { min: 0, max: 255 },
+  parameters_ipv6_hoplimit: { min: 0, max: 255 },
+  parameters_erspan_index: { min: 0, max: 63 },
+  parameters_erspan_hw_id: { min: 0, max: 63 },
+  adjust_mss: { min: 536, max: 65534 },
+  arp_cache_timeout: { min: 1, max: 86400 },
+  base_reachable_time: { min: 1, max: 86400 },
+  dup_addr_detect_transmits: { min: 0, max: 2147483647 },
+};
 
 /** Capabilities as the 1.4.3 and the 1.5 rolling lab serve them. */
 function caps(v15: boolean): TunnelCapabilities {
@@ -50,6 +57,7 @@ function caps(v15: boolean): TunnelCapabilities {
       ipv6_accept_dad: ["0", "1", "2"],
       erspan_direction: ["ingress", "egress"],
       erspan_version: ["1", "2"],
+      adjust_mss_keywords: [CLAMP_MSS_TO_PMTU],
     },
     defaults: {
       mtu: "1476",
@@ -58,6 +66,7 @@ function caps(v15: boolean): TunnelCapabilities {
       parameters_ipv6_encaplimit: "4",
       parameters_ipv6_hoplimit: "64",
     },
+    ranges: RANGES,
   };
 }
 const CAPS14 = caps(false);
@@ -245,14 +254,6 @@ describe("capabilities", () => {
     assert.equal(tunnelDefault(CAPS15, "mtu"), "1476");
     assert.equal(tunnelDefault(CAPS15, "parameters_ip_ttl"), "64");
     assert.equal(tunnelDefault(null, "mtu"), "");
-  });
-
-  it("saves with the 1.4 rules while capabilities are unknown", () => {
-    assert.equal(tunnelProblem(bare(), edit(bare(), (f) => (f.description = "x")), null), null);
-    assert.deepEqual(
-      tunnelProblem(bare(), edit(bare(), (f) => f.addresses.push("2001:db8:5::/64")), undefined),
-      { key: "addressInvalid", values: { value: "2001:db8:5::/64" } },
-    );
   });
 });
 
@@ -708,16 +709,16 @@ describe("tunnelProblem", () => {
       f.remote = "2001:db8::2";
     };
     const cases: [keyof TunnelForm, TunnelProblemKey, { min: number; max: number }, string[], string[], ((f: TunnelForm) => void)?][] = [
-      ["mtu", "mtuRange", MTU_RANGE, ["67", "16001", "abc", "1e3", "-1"], ["1280", "16000", "1476"]],
-      ["parameters_ip_tos", "tosRange", TOS_RANGE, ["100", "x"], ["0", "99"]],
-      ["parameters_ip_ttl", "ttlRange", TTL_RANGE, ["256", "-1"], ["0", "255"]],
-      ["parameters_ip_key", "keyRange", KEY_RANGE, ["4294967296", "1.5"], ["0", "4294967295"]],
-      ["parameters_ipv6_hoplimit", "hoplimitRange", HOPLIMIT_RANGE, ["256"], ["0", "255"], v6],
-      ["parameters_erspan_index", "erspanIndexRange", ERSPAN_INDEX_RANGE, ["64"], ["0", "63"], erspan],
-      ["parameters_erspan_hw_id", "erspanHwIdRange", ERSPAN_HW_ID_RANGE, ["64", "1048575"], ["0", "63"], erspan],
-      ["ip_arp_cache_timeout", "arpCacheTimeoutRange", ARP_CACHE_TIMEOUT_RANGE, ["0", "86401"], ["1", "86400"]],
-      ["ipv6_base_reachable_time", "baseReachableTimeRange", BASE_REACHABLE_TIME_RANGE, ["0", "86401"], ["1", "86400"]],
-      ["ipv6_dup_addr_detect_transmits", "dadTransmitsRange", DAD_TRANSMITS_RANGE, ["-1", "2147483648", "x"], ["0", "5", "2147483647"]],
+      ["mtu", "mtuRange", RANGES.mtu, ["67", "16001", "abc", "1e3", "-1"], ["1280", "16000", "1476"]],
+      ["parameters_ip_tos", "tosRange", RANGES.parameters_ip_tos, ["100", "x"], ["0", "99"]],
+      ["parameters_ip_ttl", "ttlRange", RANGES.parameters_ip_ttl, ["256", "-1"], ["0", "255"]],
+      ["parameters_ip_key", "keyRange", RANGES.parameters_ip_key, ["4294967296", "1.5"], ["0", "4294967295"]],
+      ["parameters_ipv6_hoplimit", "hoplimitRange", RANGES.parameters_ipv6_hoplimit, ["256"], ["0", "255"], v6],
+      ["parameters_erspan_index", "erspanIndexRange", RANGES.parameters_erspan_index, ["64"], ["0", "63"], erspan],
+      ["parameters_erspan_hw_id", "erspanHwIdRange", RANGES.parameters_erspan_hw_id, ["64", "1048575"], ["0", "63"], erspan],
+      ["ip_arp_cache_timeout", "arpCacheTimeoutRange", RANGES.arp_cache_timeout, ["0", "86401"], ["1", "86400"]],
+      ["ipv6_base_reachable_time", "baseReachableTimeRange", RANGES.base_reachable_time, ["0", "86401"], ["1", "86400"]],
+      ["ipv6_dup_addr_detect_transmits", "dadTransmitsRange", RANGES.dup_addr_detect_transmits, ["-1", "2147483648", "x"], ["0", "5", "2147483647"]],
     ];
     for (const [field, k, range, bad, good, base] of cases) {
       const form = (value: string) => newForm((f) => {
@@ -732,11 +733,11 @@ describe("tunnelProblem", () => {
   });
 
   it("takes adjust-mss as clamp-mss-to-pmtu or 536-65534 and names the keyword", () => {
-    for (const [field, k] of [["ip_adjust_mss", "ipAdjustMssRange"], ["ipv6_adjust_mss", "ipv6AdjustMssRange"]] as const) {
+    for (const [field, k] of [["ip_adjust_mss", "ipAdjustMssInvalid"], ["ipv6_adjust_mss", "ipv6AdjustMssInvalid"]] as const) {
       for (const bad of ["535", "65535", "clamp", "1.5", CUSTOM_UNTYPED]) {
         assert.deepEqual(
           tunnelProblem(null, newForm((f) => (f[field] = bad)), CAPS15),
-          { key: k, values: { min: ADJUST_MSS_RANGE.min, max: ADJUST_MSS_RANGE.max, keyword: CLAMP_MSS_TO_PMTU } },
+          { key: k, values: { ...RANGES.adjust_mss }, lists: { keywords: [CLAMP_MSS_TO_PMTU] } },
           `${field}=${bad}`,
         );
       }
@@ -774,7 +775,7 @@ describe("tunnelProblem", () => {
     for (const bad of ["256", "None", "-1", CUSTOM_UNTYPED]) {
       assert.deepEqual(
         tunnelProblem(null, v6((f) => (f.parameters_ipv6_encaplimit = bad)), CAPS15),
-        { key: "encaplimitInvalid", values: { min: ENCAPLIMIT_RANGE.min, max: ENCAPLIMIT_RANGE.max, keyword: "none" } },
+        { key: "encaplimitInvalid", values: { ...RANGES.parameters_ipv6_encaplimit, keyword: "none" } },
         bad,
       );
     }
@@ -997,13 +998,13 @@ describe("tunnelProblem", () => {
 
   it("returns every keyed problem, each with a message in both locales", () => {
     const keyed = new Set<TunnelProblemKey>([
-      "nameRequired", "namePattern", "nameExists", "encapsulationRequired", "sourceRequired", "sourceAddressRequired",
+      "capabilitiesMissing", "nameRequired", "namePattern", "nameExists", "encapsulationRequired", "sourceRequired", "sourceAddressRequired",
       "sourceAddressInvalid", "remoteRequired", "remoteInvalid", "endpointsInUse", "descriptionTooLong", "mtuRange",
       "addressInvalid", "eui64Invalid", "mtuNeedsIpv6Off", "tosRange", "ttlRange", "keyRange", "keyRequired",
       "anySourceNeedsKey", "noPmtuDiscoveryNeedsTtl", "ignoreDfNeedsNoPmtuDiscovery", "encaplimitInvalid",
       "hoplimitRange", "flowlabelInvalid", "tclassInvalid", "erspanIndexRange", "erspanHwIdRange",
       "erspanVersion1Fields", "erspanVersion2NeedsDirection", "sixrdPrefixInvalid", "sixrdRelayPrefixInvalid",
-      "ipAdjustMssRange", "arpCacheTimeoutRange", "ipv6AdjustMssRange", "baseReachableTimeRange", "dadTransmitsRange",
+      "ipAdjustMssInvalid", "arpCacheTimeoutRange", "ipv6AdjustMssInvalid", "baseReachableTimeRange", "dadTransmitsRange",
       "mirrorSelf", "mirrorWithRedirect",
     ]);
     const modal = readFileSync(new URL("../../components/interfaces/TunnelModal.tsx", import.meta.url), "utf8");
@@ -1018,12 +1019,12 @@ describe("tunnelProblem", () => {
       for (const k of keyed) {
         // An empty name renders the shared common message.
         if (k === "nameRequired") assert.equal(typeof read(locale, "common.json").interfaceNameRequired, "string");
+        else if (k === "capabilitiesMissing") assert.equal(typeof read(locale, "common.json")[k], "string", `${locale} ${k}`);
+        else if (SHARED_KEYS.includes(k)) assert.equal(typeof read(locale, "ethernet.json").errors[k], "string", `${locale} ${k}`);
         else assert.equal(typeof catalog.modal.errors[k], "string", `${locale} ${k}`);
       }
-      for (const k of ["ipAdjustMssRange", "ipv6AdjustMssRange", "encaplimitInvalid"]) {
-        for (const p of ["{min}", "{max}", "{keyword}"]) assert.ok(catalog.modal.errors[k].includes(p), `${locale} ${k} ${p}`);
-      }
       for (const [k, placeholders] of [
+        ["encaplimitInvalid", ["{min}", "{max}", "{keyword}"]],
         ["flowlabelInvalid", ["{min}", "{max}", "{keyword}"]],
         ["tclassInvalid", ["{min}", "{max}"]],
       ] as const) {
@@ -1051,6 +1052,27 @@ describe("tunnelProblem", () => {
       const used = [...source.matchAll(/\bt(?:\.rich)?\("([a-zA-Z0-9.]+)"/g)].map((m) => m[1]);
       assert.ok(used.length > 0, file);
       for (const k of used) assert.ok(has(k), `${file} ${k}`);
+    }
+  });
+
+  it("refuses every save while the capabilities are missing", () => {
+    assert.deepEqual(tunnelProblem(null, newForm(), null), { key: "capabilitiesMissing" });
+    assert.equal(key(bare(), tunnelForm(bare()), {}, null), "capabilitiesMissing");
+  });
+
+  it("follows the served bounds", () => {
+    const served = { ...CAPS15, ranges: { ...RANGES, mtu: { min: 1400, max: 1401 }, adjust_mss: { min: 600, max: 700 } }, values: { ...CAPS15.values, adjust_mss_keywords: ["other"] } };
+    const at = (value: string) => tunnelProblem(null, newForm((f) => (f.mtu = value)), served);
+    for (const value of ["1400", "1401"]) assert.equal(at(value), null, value);
+    for (const value of ["1399", "1402"]) assert.deepEqual(at(value), { key: "mtuRange", values: { min: 1400, max: 1401 } }, value);
+    const mss = (value: string) => tunnelProblem(null, newForm((f) => (f.ip_adjust_mss = value)), served);
+    for (const value of ["600", "700", "other"]) assert.equal(mss(value), null, value);
+    for (const value of ["599", "701", CLAMP_MSS_TO_PMTU]) {
+      assert.deepEqual(
+        mss(value),
+        { key: "ipAdjustMssInvalid", values: { min: 600, max: 700 }, lists: { keywords: ["other"] } },
+        value,
+      );
     }
   });
 });
@@ -1147,6 +1169,8 @@ describe("TunnelModal source", () => {
 
   it("renders both adjust-mss leaves with the shared field and keeps no mode helper of its own", () => {
     assert.equal(modal.match(/<AdjustMssField\b/g)?.length, 2);
+    assert.equal(modal.split("range={ranges?.adjust_mss}").length, 3);
+    assert.equal(modal.split("keywords={capabilities?.values.adjust_mss_keywords}").length, 3);
     assert.doesNotMatch(modal, /getMssMode|mssMode|MssCustom|IsCustom|clamp-mss-to-pmtu/);
   });
 

@@ -6,7 +6,9 @@ import { AppLayout } from "@/components/layout/AppLayout";
 import { PageLoading } from "@/components/layout/PageStates";
 import { ReadGate, type Granted } from "@/components/layout/ReadGate";
 import { PAGE_FEATURES } from "@/lib/page-features";
+import { apiClient } from "@/lib/api/client";
 import { useNavTitle } from "@/i18n/nav-title";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
@@ -22,7 +24,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Plus, RefreshCw, AlertCircle, Search, Cable, Pencil, Trash2, Network, ChevronRight, ChevronDown, Shield, Boxes, Waypoints, Link2, GitMerge, Box, Layers, ArrowDownToLine, Repeat, Lock, ArrowLeftRight, Wifi, Signal } from "lucide-react";
+import { Plus, RefreshCw, Search, Cable, Pencil, Trash2, Network, ChevronRight, ChevronDown, Shield, Boxes, Waypoints, Link2, GitMerge, Box, Layers, ArrowDownToLine, Repeat, Lock, ArrowLeftRight, Wifi, Signal } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useTranslations } from "next-intl";
 import { Fragment, Suspense } from "react";
@@ -739,14 +741,19 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
   useEffect(() => {
     if (error || !interfaces.length) return;
     let cancelled = false;
+    let reading = false;
     const refreshTransceivers = async () => {
+      // A router that is slow to answer is not asked again before it has.
+      if (reading) return;
+      reading = true;
       const entries = await Promise.all(interfaces.map(async (iface) => {
         try {
-          return [iface.name, await ethernetService.getTransceiver(iface.name)] as const;
+          return [iface.name, await apiClient.whenFree(() => ethernetService.getTransceiver(iface.name))] as const;
         } catch {
           return [iface.name, null] as const;
         }
       }));
+      reading = false;
       if (!cancelled) setTransceiverStatuses(Object.fromEntries(entries));
     };
     void refreshTransceivers();
@@ -1391,26 +1398,20 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
     return (
       <AppLayout>
         <div className="p-6">
-          <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-4 flex items-start gap-3">
-            <AlertCircle className="h-5 w-5 text-destructive mt-0.5" />
-            <div className="flex-1">
-              <h3 className="font-semibold text-destructive">{t("page.failedToLoadInterfaces")}</h3>
-              <p className="text-sm text-destructive/90 mt-1">{error}</p>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={loading}
-                onClick={() => {
-                  setLoading(true);
-                  void loadData();
-                }}
-                className="mt-3"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 mr-2 ${loading ? "animate-spin" : ""}`} />
-                {t("page.tryAgain")}
-              </Button>
-            </div>
-          </div>
+          <FormErrorLine message={error} />
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={loading}
+            onClick={() => {
+              setLoading(true);
+              void loadData();
+            }}
+            className="mt-3"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 mr-2 ${loading ? "animate-spin" : ""}`} />
+            {t("page.tryAgain")}
+          </Button>
         </div>
       </AppLayout>
     );
@@ -2225,7 +2226,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
             <div className="flex items-start justify-between mb-4">
               <div className="flex-1">
                 <h1 className="text-2xl font-bold text-foreground">
-                  {selectedType === "ethernet" ? t("titles.ethernet") : selectedType === "vlan" ? t("titles.vlan") : selectedType === "vxlan" ? t("titles.vxlan") : selectedType === "tunnel" ? t("titles.tunnel") : selectedType === "l2tpv3" ? t("titles.l2tpv3") : selectedType === "dummy" ? t("titles.dummy") : selectedType === "geneve" ? t("titles.geneve") : selectedType === "input" ? t("titles.input") : selectedType === "loopback" ? t("titles.loopback") : selectedType === "macsec" ? t("titles.macsec") : selectedType === "bonding" ? t("titles.bonding") : selectedType === "bridge" ? t("titles.bridge") : selectedType === "pppoe" ? t("titles.pppoe") : selectedType === "pseudo-ethernet" ? t("titles.pseudoEthernet") : selectedType === "sstpc" ? t("titles.sstpc") : selectedType === "virtual-ethernet" ? t("titles.virtualEthernet") : selectedType === "vpp" ? t("titles.vpp") : selectedType === "vti" ? t("titles.vti") : selectedType === "wireless" ? t("titles.wireless") : selectedType === "wwan" ? t("titles.wwan") : t("titles.wireguard")}
+                  {selectedType === "ethernet" ? t("titles.ethernet") : selectedType === "vlan" ? tc("shown.vlans") : selectedType === "vxlan" ? t("titles.vxlan") : selectedType === "tunnel" ? t("titles.tunnel") : selectedType === "l2tpv3" ? t("titles.l2tpv3") : selectedType === "dummy" ? t("titles.dummy") : selectedType === "geneve" ? t("titles.geneve") : selectedType === "input" ? t("titles.input") : selectedType === "loopback" ? t("titles.loopback") : selectedType === "macsec" ? t("titles.macsec") : selectedType === "bonding" ? t("titles.bonding") : selectedType === "bridge" ? t("titles.bridge") : selectedType === "pppoe" ? t("titles.pppoe") : selectedType === "pseudo-ethernet" ? t("titles.pseudoEthernet") : selectedType === "sstpc" ? t("titles.sstpc") : selectedType === "virtual-ethernet" ? t("titles.virtualEthernet") : selectedType === "vpp" ? t("titles.vpp") : selectedType === "vti" ? t("titles.vti") : selectedType === "wireless" ? t("titles.wireless") : selectedType === "wwan" ? t("titles.wwan") : t("titles.wireguard")}
                 </h1>
                 <p className="text-sm text-muted-foreground mt-2">
                   {selectedType === "ethernet"
@@ -2479,7 +2480,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                           <TableHead>{t("table.addresses")}</TableHead>
                           <TableHead>VRF</TableHead>
                           <TableHead>{t("table.macHwId")}</TableHead>
-                          <TableHead>{t("table.vlans")}</TableHead>
+                          <TableHead>{tc("shown.vlans")}</TableHead>
                           <TableHead>{t("table.optic")}</TableHead>
                           <TableHead className="w-[80px]"></TableHead>
                         </TableRow>
@@ -2551,7 +2552,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                               <TableCell>
                                 {!opticLabel ? <span className="text-muted-foreground">-</span> : null}
                                 {optic === "none" ? <span className="text-muted-foreground" title={t("optic.noneTitle")}>{t("optic.na")}</span> : null}
-                                {optic === "error" ? <Badge variant="outline" className="cursor-pointer" onClick={openOptic} title={t("optic.errorTitle")}>{t("optic.error")}</Badge> : null}
+                                {optic === "error" ? <Badge variant="outline" className="cursor-pointer" onClick={openOptic} title={t("optic.errorTitle")}>{tc("error")}</Badge> : null}
                                 {optic === "absent" ? <Badge variant="outline" className="cursor-pointer border-yellow-500/30 bg-yellow-500/10 text-yellow-700 dark:text-yellow-400" onClick={openOptic} title={t("optic.absentTitle")}>{t("optic.warning")}</Badge> : null}
                                 {optic === "alarm" ? <Badge variant="destructive" className="cursor-pointer" onClick={openOptic} title={t("optic.alarmTitle")}>{t("optic.alarm")}</Badge> : null}
                                 {optic === "warning" ? <Badge variant="outline" className="cursor-pointer border-yellow-500/30 bg-yellow-500/10 text-yellow-700 dark:text-yellow-400" onClick={openOptic} title={t("optic.warningTitle")}>{t("optic.warning")}</Badge> : null}
@@ -3338,7 +3339,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                       <TableHeader>
                         <TableRow>
                           <TableHead>{tc("name")}</TableHead>
-                          <TableHead>{t("table.sourceInterface")}</TableHead>
+                          <TableHead>{tc("sourceInterface")}</TableHead>
                           <TableHead>{t("table.mode")}</TableHead>
                           <TableHead>{t("table.addresses")}</TableHead>
                           <TableHead>{tc("description")}</TableHead>
@@ -3441,8 +3442,8 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                       <TableHeader>
                         <TableRow>
                           <TableHead>{tc("name")}</TableHead>
-                          <TableHead>{t("table.server")}</TableHead>
-                          <TableHead>{t("table.port")}</TableHead>
+                          <TableHead>{tc("server")}</TableHead>
+                          <TableHead>{tc("port")}</TableHead>
                           <TableHead>{tc("description")}</TableHead>
                           <TableHead>{tc("status")}</TableHead>
                           <TableHead className="w-[80px]"></TableHead>
@@ -4351,7 +4352,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                         <TableHead>{tc("name")}</TableHead>
                         <TableHead>{tc("description")}</TableHead>
                         <TableHead>{t("table.addresses")}</TableHead>
-                        <TableHead>{t("table.port")}</TableHead>
+                        <TableHead>{tc("port")}</TableHead>
                         <TableHead>{t("table.peers")}</TableHead>
                         <TableHead>{tc("status")}</TableHead>
                       </TableRow>

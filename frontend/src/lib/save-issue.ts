@@ -15,13 +15,32 @@ export function saveIssue<K extends string>(
 
 /**
  * A value that is not empty and not a whole number inside the range, as a keyed issue naming the
- * bounds (`{min}`/`{max}`) and any `extra` values, such as the row it belongs to. Empty passes.
+ * bounds (`{min}`/`{max}`) and any `extra` values, such as the row it belongs to. Empty passes, and
+ * so does every value of a leaf this device serves no bounds for.
  */
 export function rangeIssue<K extends string>(
   problem: K,
   value: string | null | undefined,
-  range: NumberRange,
+  range: NumberRange | undefined,
   extra: Record<string, string | number> = {},
 ): SaveIssue<K> | null {
-  return inRange(value ?? "", range) ? null : saveIssue(problem, { min: range.min, max: range.max, ...extra });
+  if (!range || inRange(value ?? "", range)) return null;
+  return saveIssue(problem, { min: range.min, max: range.max, ...extra });
+}
+
+/** A `common.rangeError` issue and the form field it is in; the screen adds that field's label. */
+export interface FieldRangeIssue<F extends string> extends SaveIssue<"rangeError"> {
+  field: F;
+}
+
+/** `rangeIssue` over a table of fields: the first one, in the order of `ranges`, outside its range. */
+export function firstRangeIssue<F extends string>(
+  values: Record<F, string>,
+  ranges: Partial<Record<F, NumberRange>>,
+): FieldRangeIssue<F> | null {
+  for (const field of Object.keys(ranges) as F[]) {
+    const issue = rangeIssue("rangeError", values[field], ranges[field]);
+    if (issue) return { ...issue, field };
+  }
+  return null;
 }

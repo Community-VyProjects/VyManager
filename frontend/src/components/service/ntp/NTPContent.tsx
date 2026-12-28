@@ -17,7 +17,7 @@ import { Clock, RefreshCw, Pencil, Trash2, Plus, Globe, ShieldCheck, Server } fr
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog } from "@/components/ui/page-confirm-dialog";
 import { ntpService, type NTPCapabilities, type NTPConfig, type NTPServer } from "@/lib/api/ntp";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { NTPGlobalSettingsModal } from "./NTPGlobalSettingsModal";
 import { NTPServerModal } from "./NTPServerModal";
 import { useLeapSecondLabels, useTimestampLabels } from "./ntp-form";
@@ -104,7 +104,7 @@ export function NTPContent() {
         setCapabilities(caps);
         setError(null);
       } catch (err) {
-        setError(thrownMessage(err, t("content.loadFailed")));
+        setError(caughtMessage(err, t("content.loadFailed")));
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -134,7 +134,7 @@ export function NTPContent() {
   if (!config || !capabilities) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive whitespace-pre-wrap">{error ?? t("content.loadFailed")}</p>
+        <FormErrorLine message={error ?? t("content.loadFailed")} />
         <Button variant="outline" onClick={retry}>
           {tc("retry")}
         </Button>
@@ -393,7 +393,7 @@ export function NTPContent() {
                   <Badge variant="secondary">
                     {config.leap_second
                       ? leapLabel(config.leap_second)
-                      : t("defaultValue", { value: leapLabel(leapDefault) })}
+                      : tc("defaultPlaceholder", { value: leapLabel(leapDefault) })}
                   </Badge>
                 </div>
                 <div className="flex items-center gap-2">

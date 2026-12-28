@@ -19,6 +19,15 @@ from ..base import BaseFeatureMapper
 
 BASE = ["container"]
 
+# Numeric bounds from the lab validators.
+RANGES: Dict[str, Dict[str, int]] = {
+    # MB, as shared memory; 0 is no limit.
+    "memory": {"min": 0, "max": 16384},
+    "shared_memory": {"min": 0, "max": 8192},
+    "uid": {"min": 0, "max": 65535},
+    "gid": {"min": 0, "max": 65535},
+}
+
 
 class GraphQLMutation(NamedTuple):
     """One GraphQL mutation: the result field and the document.
@@ -114,8 +123,11 @@ class ContainerMapper(BaseFeatureMapper):
             raise ValueError(f"container {node} is not supported on this device")
 
     # ========================================================================
-    # Allowed values (lab ``allowed:`` lists)
+    # Allowed values (lab ``allowed:`` lists) and numeric bounds
     # ========================================================================
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def capability_values(self) -> List[str]:
         return [

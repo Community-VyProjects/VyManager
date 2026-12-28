@@ -225,4 +225,5 @@ class BfdBatchBuilder(BatchBuilder):
                     "description": "VRF-aware BFD peers",
                 },
             },
+            "ranges": self.m.ranges(),
         }

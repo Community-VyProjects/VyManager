@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
+import type { NumberRange } from "@/lib/validators/number-range";
 import {
   igmpDeleteAllGroups,
   igmpDeleteInterfaceGroups,
@@ -28,6 +29,19 @@ export interface IgmpProxyConfig {
   interfaces: IgmpProxyInterface[];
 }
 
+/** The numeric leaves whose bounds the capabilities serve. */
+export type IgmpProxyRangeKey = "threshold";
+
+export type IgmpProxyRanges = Record<IgmpProxyRangeKey, NumberRange>;
+
+export interface IgmpProxyCapabilities {
+  version: string;
+  features: Record<string, { supported: boolean; description: string }>;
+  ranges: IgmpProxyRanges;
+  instance_name?: string;
+  instance_id?: string;
+}
+
 export interface IgmpProxyBatchOperation {
   op: string;
   value?: string;
@@ -51,6 +65,10 @@ const NO_CHANGES: VyOSResponse = { success: true, data: null };
 // ============================================================================
 
 class IgmpProxyService {
+  async getCapabilities(): Promise<IgmpProxyCapabilities> {
+    return apiClient.get<IgmpProxyCapabilities>("/vyos/igmp-proxy/capabilities");
+  }
+
   async getConfig(refresh = false): Promise<IgmpProxyConfig> {
     return apiClient.get<IgmpProxyConfig>("/vyos/igmp-proxy/config", {
       refresh: refresh.toString(),

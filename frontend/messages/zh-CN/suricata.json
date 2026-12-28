@@ -36,7 +36,6 @@
   "nameGroupToPreview": "为组命名后即可看到变量。",
   "done": "完成",
   "notPrefix": "排除 ",
-  "remove": "移除",
   "removeInline": "移除",
   "groupStillUsed": "{name} 仍被 {groups} 使用。请先编辑这些组。",
   "prefixMustBeNetwork": "请使用地址或网络前缀。前缀必须是网络地址。",
@@ -136,7 +135,6 @@
   "viewOnly": "你可以查看此页面，但不能修改。",
   "loadFailed": "无法加载 Suricata。",
   "removeFailed": "无法移除 Suricata。",
-  "interfacesLoadFailed": "无法加载路由器接口。",
   "issues": {
     "noInterface": "请至少选择一个接口。没有接口时设备不会保存 Suricata。",
     "badInterface": "{name} 不是 Suricata 可以监视的接口。",

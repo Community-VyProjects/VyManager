@@ -194,7 +194,7 @@ VRF_REFUSAL = {
     "1.4": "^match source-vrf must be a VRF name: at most 15 characters, "
     "not lo, and not starting with a digit or an interface type$",
     "1.5": "^match source-vrf must be a VRF name: at most 15 characters, only letters, digits, hyphen and "
-    "underscore, not lo, and not starting with a digit or an interface type$",
+    "underscore and starting with a letter, not lo, and not starting with a digit or an interface type$",
 }
 
 

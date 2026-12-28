@@ -14,12 +14,12 @@ import {
   type WwanProblem,
 } from "./wwan-save-ops";
 import { wwanService, type WwanCapabilities, type WwanFeature, type WwanInterface } from "./wwan";
-import { MASKED_SECRET } from "./authentication-save-ops";
 import { NO_DRAFTS, withDrafts } from "./ethernet-save-ops";
 import { IPV6_MIN_MTU } from "../validators/ipv6-min-mtu";
 import { apiClient } from "./client";
-import { caughtMessage, thrownMessage } from "../api-error";
+import { caughtMessage } from "../api-error";
 import type { EthernetOp } from "./types/ethernet";
+import { MASKED_SECRET } from "../save-ops";
 
 // ============================================================================
 // Fixtures
@@ -380,15 +380,14 @@ describe("the WWAN username and password", () => {
     assert.deepEqual(create((f) => { f.username = "user"; f.password = MASKED_SECRET; }), {
       area: "connection",
       source: "authentication",
-      key: "passwordMask",
-      values: { mask: MASKED_SECRET },
+      key: "secretIsMask",
     });
     const loaded = withLogin();
     for (const typed of [`${MASKED_SECRET}new`, `new${MASKED_SECRET}`, `a${MASKED_SECRET}b`, ` ${MASKED_SECRET}`]) {
-      assert.equal(key(saved(loaded, (f) => { f.password = typed; }).problem), "passwordContainsMask", typed);
+      assert.equal(key(saved(loaded, (f) => { f.password = typed; }).problem), "secretContainsMask", typed);
     }
     // Checked before the length, so the message names the way out.
-    assert.equal(key(saved(loaded, (f) => { f.password = MASKED_SECRET + "x".repeat(600); }).problem), "passwordContainsMask");
+    assert.equal(key(saved(loaded, (f) => { f.password = MASKED_SECRET + "x".repeat(600); }).problem), "secretContainsMask");
     // With no stored password, a value that holds the mask is a password like any other.
     assert.equal(create((f) => { f.username = "user"; f.password = `a${MASKED_SECRET}b`; }), null);
   });
@@ -731,7 +730,6 @@ describe("wwanService", () => {
   it("throws a rejected commit's device error and never refreshes the config itself", async () => {
     await withPost({ success: false, error: "No APN configured for wwan0" }, async (posts) => {
       await assert.rejects(wwanService.batchConfigure("wwan0", [op("delete_interface")]), (err: unknown) => {
-        assert.equal(thrownMessage(err, "fallback"), "No APN configured for wwan0");
         assert.equal(caughtMessage(err, "fallback"), "No APN configured for wwan0");
         return true;
       });
@@ -739,7 +737,7 @@ describe("wwanService", () => {
     });
     await withPost({ success: false, error: null }, async () => {
       await assert.rejects(wwanService.deleteInterface("wwan0"), (err: unknown) => {
-        assert.equal(thrownMessage(err, "fallback"), "fallback");
+        assert.equal(caughtMessage(err, "fallback"), "fallback");
         return true;
       });
     });
@@ -762,9 +760,7 @@ describe("the WWAN screen's sources", () => {
   it("loads the stored password as the mask into a password input the browser does not fill", () => {
     const start = modal.indexOf('id="wwan-password"');
     const input = modal.slice(start, modal.indexOf("/>", modal.indexOf("onChange", start)));
-    assert.ok(input.includes('type="password"'));
-    assert.ok(input.includes('autoComplete="new-password"'));
-    assert.ok(input.includes("if (e.target.value === MASKED_SECRET) e.target.select();"));
+    assert.match(modal.slice(0, start), /<SecretInput\s+$/);
     assert.ok(input.includes("value={form.password}"));
     // The mask takes three of the allowed characters, so the save check reports the length, not the input.
     assert.ok(!/maxLength|showPassword|type=\{/.test(modal));
@@ -824,12 +820,12 @@ describe("the WWAN screen's sources", () => {
       ["common", "alreadyConfigured", "{name"],
       ["common", "interfaceNameRequired", ""],
       ["pppoe", "routing.connectOnDemand", ""],
-      ["pppoe", "modal.defaultPlaceholder", "{value"],
+      ["common", "defaultPlaceholder", "{value"],
       ["pppoe", "modal.errors.authenticationIncomplete", ""],
       ["pppoe", "modal.errors.usernameNotAscii", ""],
       ["pppoe", "modal.errors.usernameTooLong", "{max"],
-      ["pppoe", "modal.errors.passwordMask", "{mask"],
-      ["pppoe", "modal.errors.passwordContainsMask", "{mask"],
+      ["common", "secretIsMask", "{field"],
+      ["common", "secretContainsMask", "{field"],
       ["pppoe", "modal.errors.passwordNotAscii", ""],
       ["pppoe", "modal.errors.passwordTooLong", "{max"],
       ["ethernet", "modal.createFailed", ""],

@@ -56,7 +56,6 @@ import {
   serverDisableProblem,
   type DHCPv6Problem,
 } from "@/lib/api/dhcpv6-server-save-ops";
-import type { ApiError } from "@/lib/types/api";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useProblemText } from "./DHCPv6ServerFields";
@@ -69,6 +68,7 @@ import { DHCPv6ServerPrefixDelegationModal } from "./DHCPv6ServerPrefixDelegatio
 import { DHCPv6ServerStaticMappingModal } from "./DHCPv6ServerStaticMappingModal";
 import { PageLoading } from "@/components/layout/PageStates";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
+import { caughtMessage } from "@/lib/api-error";
 
 /** A page-level change that waits for Cancel/Apply. */
 type Pending =
@@ -191,7 +191,7 @@ export function DHCPv6ServerContent() {
         setCaps(capsData);
         setError(null);
       } catch (err) {
-        setError((err as ApiError).message || t("content.loadFailed"));
+        setError(caughtMessage(err, t("content.loadFailed")));
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -319,10 +319,7 @@ export function DHCPv6ServerContent() {
 
   /** A save check that blocks the change: thrown so the confirm stays open with it. */
   const blocked = (problem: DHCPv6Problem | null) => {
-    if (problem) {
-      const rejection: ApiError = { message: problemText(problem) };
-      throw rejection;
-    }
+    if (problem) throw new Error(problemText(problem));
   };
 
   const runPending = async (p: Pending): Promise<unknown> => {

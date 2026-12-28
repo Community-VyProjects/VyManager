@@ -1,6 +1,5 @@
 {
   "form": {
-    "defaultValue": "Default ({value})",
     "stp": "Spanning tree",
     "priority": "Bridge priority",
     "forwardingDelay": "Forwarding delay",

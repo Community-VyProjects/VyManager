@@ -41,12 +41,29 @@ from vyos_builders.value_checks import interface_name
 from ..base import BaseFeatureMapper
 from .config_parse import parse_config as parse_pim6_config
 
+# Lab syntax bounds (protocols pim6, identical on 1.4 and 1.5).
+RANGES: Dict[str, Dict[str, int]] = {
+    # join-prune-interval, keep-alive-timer, register-suppress-time, rp keep-alive-timer
+    "timer": {"min": 1, "max": 65535},
+    "packets": {"min": 1, "max": 255},
+    "dr_priority": {"min": 1, "max": 4294967295},
+    "hello": {"min": 1, "max": 180},
+    "mld_interval": {"min": 1, "max": 65535},
+    "last_member_query_count": {"min": 1, "max": 255},
+    "last_member_query_interval": {"min": 100, "max": 6553500},
+    "max_response_time": {"min": 100, "max": 6553500},
+    "mld_version": {"min": 1, "max": 2},
+}
+
 
 class Pim6Mapper(BaseFeatureMapper):
     """All PIMv6 commands (identical on VyOS 1.4 and 1.5)."""
 
     def parse_config(self, full_config: Any) -> Dict[str, Any]:
         return parse_pim6_config(self, full_config)
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def _base(self) -> List[str]:
         return ["protocols", "pim6"]

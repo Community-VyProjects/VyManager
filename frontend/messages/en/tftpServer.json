@@ -9,7 +9,6 @@
     "notConfigured": "The TFTP server is not configured.",
     "settings": "Settings",
     "directory": "Directory",
-    "defaultPort": "Default ({value})",
     "uploads": "Uploads",
     "allowed": "Allowed",
     "readOnlyUploads": "Read-only",

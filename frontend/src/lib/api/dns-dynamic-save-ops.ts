@@ -12,9 +12,20 @@ import { isWebUrl } from "../validators/web-url";
 import { isHostName } from "../validators/host-name";
 import { isPlainName } from "../validators/tag-name";
 import { withPendingValue } from "../multi-value-pending";
-
-/** What GET /config returns for a stored password. Never sent back. */
-export const MASKED_SECRET = "***";
+import {
+  isSecretMask,
+  leaf,
+  MASKED_SECRET,
+  multi,
+  type Scalar,
+  secretLeaf,
+  secretMaskProblem,
+  type SecretMaskProblem,
+  text,
+  textList,
+  textOrNull,
+} from "../save-ops";
+import { isAsciiText } from "../validators/config-value";
 
 /** The protocol that takes a key file instead of a password (lab verify). */
 export const NSUPDATE = "nsupdate";
@@ -24,9 +35,6 @@ export const IP_VERSION_DEFAULT = "ipv4";
 
 /** `username` is `[[:ascii:]]{1,128}` on both labs. */
 export const USERNAME_MAX_LENGTH = 128;
-
-/** `[[:ascii:]]`: the lab regex for `username` and `password`. */
-const ASCII_PATTERN = /^[\x00-\x7F]*$/;
 
 /** A `host-name` as both labs take it here: a host-name, or `@`/`*` and an optional suffix. */
 const isRecordName = (value: string): boolean => isHostName(value) || /^[@*][-.A-Za-z0-9]*$/.test(value);
@@ -45,14 +53,6 @@ function isAuthKeyPath(value: string): boolean {
 
 export type AddressSource = "interface" | "web";
 
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
-function orNull(value: string): string | null {
-  return value === "" ? null : value;
-}
-
 // ---------------------------------------------------------------------------
 // Drafts (the modals' raw field values) and the one normalizer each
 // ---------------------------------------------------------------------------
@@ -64,13 +64,13 @@ export interface DNSDynamicGlobalDraft {
 
 export function dnsDynamicGlobalDraft(config: DNSDynamicConfig): DNSDynamicGlobalDraft {
   return {
-    interval: config.interval !== null ? String(config.interval) : "",
+    interval: text(config.interval),
     vrf: config.vrf ?? "",
   };
 }
 
 export function normalizeGlobalDraft(draft: DNSDynamicGlobalDraft): DNSDynamicGlobalSettings {
-  return { interval: parseWhole(draft.interval), vrf: orNull(text(draft.vrf)) };
+  return { interval: parseWhole(draft.interval), vrf: textOrNull(draft.vrf) };
 }
 
 export interface DNSDynamicEntryDraft {
@@ -95,10 +95,6 @@ export interface DNSDynamicEntryDraft {
   zone: string;
 }
 
-function numberText(value: number | null | undefined): string {
-  return value === null || value === undefined ? "" : String(value);
-}
-
 export function dnsDynamicEntryDraft(entry: DynamicNameEntry | null): DNSDynamicEntryDraft {
   const address = entry?.address;
   // A bare `address web` (no url) is web. Both sources at once fails the lab verify; web wins.
@@ -116,10 +112,10 @@ export function dnsDynamicEntryDraft(entry: DynamicNameEntry | null): DNSDynamic
     webUrl: address?.web_url ?? "",
     webSkip: address?.web_skip ?? "",
     description: entry?.description ?? "",
-    ttl: numberText(entry?.ttl),
+    ttl: text(entry?.ttl),
     key: entry?.key ?? "",
-    expiryTime: numberText(entry?.expiry_time),
-    waitTime: numberText(entry?.wait_time),
+    expiryTime: text(entry?.expiry_time),
+    waitTime: text(entry?.wait_time),
     zone: entry?.zone ?? "",
   };
 }
@@ -132,29 +128,29 @@ export function dnsDynamicEntryDraft(entry: DynamicNameEntry | null): DNSDynamic
  * password is not trimmed; a blank one is unset and the mask means "keep".
  */
 export function normalizeEntryDraft(draft: DNSDynamicEntryDraft): DynamicNameEntry {
-  const protocol = orNull(text(draft.protocol));
+  const protocol = textOrNull(draft.protocol);
   const web = draft.addressSource === "web";
   const password = protocol === NSUPDATE || text(draft.password) === "" ? null : draft.password;
   return {
     name: text(draft.name),
     protocol,
-    server: orNull(text(draft.server)),
-    username: orNull(text(draft.username)),
+    server: textOrNull(draft.server),
+    username: textOrNull(draft.username),
     password,
-    hostnames: [...new Set(draft.hostnames.map(text).filter(Boolean))],
-    ip_version: orNull(text(draft.ipVersion)),
+    hostnames: textList(draft.hostnames),
+    ip_version: textOrNull(draft.ipVersion),
     address: {
-      interface: web ? null : orNull(text(draft.addressInterface)),
+      interface: web ? null : textOrNull(draft.addressInterface),
       web,
-      web_url: web ? orNull(text(draft.webUrl)) : null,
-      web_skip: web ? orNull(text(draft.webSkip)) : null,
+      web_url: web ? textOrNull(draft.webUrl) : null,
+      web_skip: web ? textOrNull(draft.webSkip) : null,
     },
-    description: orNull(text(draft.description)),
+    description: textOrNull(draft.description),
     ttl: parseWhole(draft.ttl),
-    key: orNull(text(draft.key)),
+    key: textOrNull(draft.key),
     expiry_time: parseWhole(draft.expiryTime),
     wait_time: parseWhole(draft.waitTime),
-    zone: orNull(text(draft.zone)),
+    zone: textOrNull(draft.zone),
   };
 }
 
@@ -188,7 +184,7 @@ export type DNSDynamicEntryProblem =
   | { key: "usernameNotAscii"; values: { value: string } }
   | { key: "usernameTooLong"; values: { max: number } }
   | { key: "passwordRequired"; values: NoValues }
-  | { key: "passwordMasked"; values: NoValues }
+  | { key: SecretMaskProblem; values: NoValues }
   | { key: "passwordNotAscii"; values: NoValues }
   | { key: "passwordTooLong"; values: { max: number } }
   | { key: "serverRequired"; values: NoValues }
@@ -237,7 +233,7 @@ export function dnsDynamicEntryProblem(
     return { key: "webUrlInvalid", values: { value: updated.address.web_url } };
   }
   if (updated.username !== null) {
-    if (!ASCII_PATTERN.test(updated.username)) return { key: "usernameNotAscii", values: { value: updated.username } };
+    if (!isAsciiText(updated.username)) return { key: "usernameNotAscii", values: { value: updated.username } };
     if (updated.username.length > USERNAME_MAX_LENGTH) {
       return { key: "usernameTooLong", values: { max: USERNAME_MAX_LENGTH } };
     }
@@ -245,12 +241,13 @@ export function dnsDynamicEntryProblem(
 
   const nsupdate = updated.protocol === NSUPDATE;
   if (!nsupdate) {
-    const stored = original?.password === MASKED_SECRET && original.protocol !== NSUPDATE;
+    const stored = original?.protocol === NSUPDATE ? null : original?.password;
     if (updated.password === null) return { key: "passwordRequired", values: {} };
-    if (updated.password === MASKED_SECRET && !stored) return { key: "passwordMasked", values: {} };
+    const mask = secretMaskProblem(stored, updated.password);
+    if (mask) return { key: mask, values: {} };
     const max = capabilities.values.password_max_length;
-    if (updated.password !== MASKED_SECRET) {
-      if (!ASCII_PATTERN.test(updated.password)) return { key: "passwordNotAscii", values: {} };
+    if (!isSecretMask(updated.password)) {
+      if (!isAsciiText(updated.password)) return { key: "passwordNotAscii", values: {} };
       if (updated.password.length > max) return { key: "passwordTooLong", values: { max } };
     }
   } else {
@@ -310,49 +307,6 @@ export function dnsDynamicEntryTypedCheck(
 // Emits
 // ---------------------------------------------------------------------------
 
-/**
- * A single-value leaf: a set replaces the stored value, a cleared leaf is
- * deleted (only when one is stored). `target` is the op's leading argument
- * (the entry name), or null for a global leaf.
- */
-function leaf(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  target: string | null,
-  before: string | null,
-  after: string | null,
-): void {
-  if (before === after) return;
-  if (after !== null) ops.push({ op: setOp, value: target === null ? after : `${target},${after}` });
-  else if (target === null) ops.push({ op: deleteOp });
-  else ops.push({ op: deleteOp, value: target });
-}
-
-/** A `multi:` leaf: removed values deleted one by one (bulk when emptied), added values set. */
-function listOps(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  deleteAllOp: string,
-  target: string,
-  before: readonly string[],
-  after: readonly string[],
-): void {
-  const kept = new Set(after);
-  const had = new Set(before);
-  if (before.length > 0 && after.length === 0) {
-    ops.push({ op: deleteAllOp, value: target });
-  } else {
-    for (const value of before) if (!kept.has(value)) ops.push({ op: deleteOp, value: `${target},${value}` });
-  }
-  for (const value of after) if (!had.has(value)) ops.push({ op: setOp, value: `${target},${value}` });
-}
-
-function num(value: number | null | undefined): string | null {
-  return value === null || value === undefined ? null : String(value);
-}
-
 type LeafKey =
   | "protocol"
   | "server"
@@ -365,24 +319,24 @@ type LeafKey =
   | "wait_time"
   | "zone";
 
-type Leaves = [LeafKey, (entry: DynamicNameEntry) => string | null][];
+type Leaves = [LeafKey, (entry: DynamicNameEntry) => Scalar][];
 
 /** Builder ops per single-value entry leaf emitted before the address ops, in order. */
 const LEAVES_BEFORE_ADDRESS: Leaves = [
-  ["protocol", (e) => e.protocol ?? null],
-  ["server", (e) => e.server ?? null],
-  ["username", (e) => e.username ?? null],
-  ["ip_version", (e) => e.ip_version ?? null],
+  ["protocol", (e) => e.protocol],
+  ["server", (e) => e.server],
+  ["username", (e) => e.username],
+  ["ip_version", (e) => e.ip_version],
 ];
 
 /** The single-value entry leaves emitted after the address ops, in order. */
 const LEAVES_AFTER_ADDRESS: Leaves = [
-  ["description", (e) => e.description ?? null],
-  ["ttl", (e) => num(e.ttl)],
-  ["key", (e) => e.key ?? null],
-  ["expiry_time", (e) => num(e.expiry_time)],
-  ["wait_time", (e) => num(e.wait_time)],
-  ["zone", (e) => e.zone ?? null],
+  ["description", (e) => e.description],
+  ["ttl", (e) => e.ttl],
+  ["key", (e) => e.key],
+  ["expiry_time", (e) => e.expiry_time],
+  ["wait_time", (e) => e.wait_time],
+  ["zone", (e) => e.zone],
 ];
 
 const EMPTY_ENTRY: Omit<DynamicNameEntry, "name"> = {
@@ -423,23 +377,12 @@ function addressOps(ops: BatchOperation[], name: string, before: DynamicNameEntr
       }
       return;
     }
-    leaf(ops, "set_name_address_web_url", "delete_name_address_web_url", name, was.web_url, now.web_url);
-    leaf(ops, "set_name_address_web_skip", "delete_name_address_web_skip", name, was.web_skip, now.web_skip);
+    leaf(ops, "set_name_address_web_url", "delete_name_address_web_url", was.web_url, now.web_url, name);
+    leaf(ops, "set_name_address_web_skip", "delete_name_address_web_skip", was.web_skip, now.web_skip, name);
     return;
   }
   if (was.web) ops.push({ op: "delete_name_address_web", value: name });
-  leaf(ops, "set_name_address_interface", "delete_name_address_interface", name, was.interface, now.interface);
-}
-
-/**
- * password: the loaded mask unchanged sends nothing, cleared deletes, new
- * text sets. Leaving for nsupdate nulls it in the normalizer, so a stored
- * (masked) password is deleted then.
- */
-function passwordOps(ops: BatchOperation[], name: string, before: string | null, after: string | null): void {
-  if (after === MASKED_SECRET) return;
-  if (after !== null) ops.push({ op: "set_name_password", value: `${name},${after}` });
-  else if (before !== null) ops.push({ op: "delete_name_password", value: name });
+  leaf(ops, "set_name_address_interface", "delete_name_address_interface", was.interface, now.interface, name);
 }
 
 /**
@@ -453,30 +396,24 @@ export function dnsDynamicEntrySaveOps(original: DynamicNameEntry | null, update
   if (!name) return ops;
   const before: DynamicNameEntry = original ?? { name, ...EMPTY_ENTRY };
   for (const [key, read] of LEAVES_BEFORE_ADDRESS) {
-    leaf(ops, `set_name_${key}`, `delete_name_${key}`, name, read(before), read(updated));
+    leaf(ops, `set_name_${key}`, `delete_name_${key}`, read(before), read(updated), name);
   }
   addressOps(ops, name, before, updated);
   for (const [key, read] of LEAVES_AFTER_ADDRESS) {
-    leaf(ops, `set_name_${key}`, `delete_name_${key}`, name, read(before), read(updated));
+    leaf(ops, `set_name_${key}`, `delete_name_${key}`, read(before), read(updated), name);
   }
-  passwordOps(ops, name, before.password ?? null, updated.password ?? null);
-  listOps(
-    ops,
-    "set_name_hostname",
-    "delete_name_hostname",
-    "delete_name_hostnames",
-    name,
-    before.hostnames,
-    updated.hostnames,
-  );
+  // Leaving for nsupdate clears the password in the normalizer, so a stored one is deleted then.
+  secretLeaf(ops, "set_name_password", "delete_name_password", before.password, updated.password, name);
+  multi(ops, "set_name_hostname", "delete_name_hostname",
+    before.hostnames, updated.hostnames, { clearOp: "delete_name_hostnames", target: name });
   return ops;
 }
 
 /** interval and vrf: set when changed, deleted when cleared. */
 export function dnsDynamicGlobalSaveOps(original: DNSDynamicConfig, updated: DNSDynamicGlobalSettings): BatchOperation[] {
   const ops: BatchOperation[] = [];
-  leaf(ops, "set_interval", "delete_interval", null, num(original.interval), num(updated.interval));
-  leaf(ops, "set_vrf", "delete_vrf", null, original.vrf ?? null, updated.vrf);
+  leaf(ops, "set_interval", "delete_interval", original.interval, updated.interval);
+  leaf(ops, "set_vrf", "delete_vrf", original.vrf, updated.vrf);
   return ops;
 }
 

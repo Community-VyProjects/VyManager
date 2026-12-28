@@ -14,11 +14,6 @@ from vyos_mappers.interfaces.loopback import LoopbackInterfaceMapper
 class LoopbackInterfaceBuilderMixin(BatchBuilder):
     """Complete batch builder for loopback interface operations."""
 
-    _INTERNAL_BUILDER_METHODS = frozenset({
-        "add_set", "add_delete", "add_multiple_sets", "clear",
-        "get_operations", "operation_count", "is_empty", "get_capabilities",
-    })
-
     def __init__(self, version: str):
         super().__init__(version)
         self.interface_mapper_key = "interface_loopback"
@@ -80,6 +75,10 @@ class LoopbackInterfaceBuilderMixin(BatchBuilder):
     def delete_interface_address(self, interface: str, address: str) -> "LoopbackInterfaceBuilderMixin":
         path = self._mapper().get_address(interface, address)
         return self.add_delete(path)
+
+    def set_interface(self, interface: str) -> "LoopbackInterfaceBuilderMixin":
+        """Create the bare tag node (an interface with no other leaves commits)."""
+        return self.add_set(self._mapper().get_interface(interface))
 
     def delete_interface(self, interface: str) -> "LoopbackInterfaceBuilderMixin":
         path = self._mapper().get_interface(interface)

@@ -110,7 +110,7 @@ export function SSHConnectionModal({
           <MultiValueInput
             id="ssh-ports"
             label={t("content.ports")}
-            placeholder={t("content.defaultValue", { value: defaults.port ?? "" })}
+            placeholder={tc("defaultPlaceholder", { value: defaults.port ?? "" })}
             values={ports}
             onChange={editList(setPorts)}
             draft={portDraft}
@@ -162,7 +162,7 @@ export function SSHConnectionModal({
               value={loglevel}
               names={capabilities.values.loglevels || []}
               onValueChange={editList(setLoglevel)}
-              noneLabel={t("content.defaultValue", { value: defaults.loglevel ?? "" })}
+              noneLabel={tc("defaultPlaceholder", { value: defaults.loglevel ?? "" })}
               disabled={submitting}
             />
           </div>

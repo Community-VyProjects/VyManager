@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { natService, type CGNATConfig, type CGNATRule } from "@/lib/api/nat";
+import { natService, type CGNATConfig, type CGNATRanges, type CGNATRule } from "@/lib/api/nat";
 import { caughtMessage } from "@/lib/api-error";
 import {
   nextCGNATRuleNumber,
@@ -29,11 +29,13 @@ interface CGNATRuleDialogProps {
   /** The edited rule, null to create one. */
   rule: CGNATRule | null;
   config: CGNATConfig;
+  /** Numeric bounds, from capabilities. */
+  ranges: CGNATRanges;
   onSuccess: () => void;
 }
 
 /** Create or re-point `nat cgnat rule <n>`. The page remounts it (key) on every open. */
-export function CGNATRuleDialog({ open, onOpenChange, rule, config, onSuccess }: CGNATRuleDialogProps) {
+export function CGNATRuleDialog({ open, onOpenChange, rule, config, ranges, onSuccess }: CGNATRuleDialogProps) {
   const t = useTranslations("nat");
   const tc = useTranslations("common");
   const [fields, setFields] = useState<CGNATRuleFields>({
@@ -43,7 +45,7 @@ export function CGNATRuleDialog({ open, onOpenChange, rule, config, onSuccess }:
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const ruleNumber = rule ? rule.rule_number : nextCGNATRuleNumber(config.rules);
+  const ruleNumber = rule ? rule.rule_number : nextCGNATRuleNumber(config.rules, ranges);
   // A pool can back one rule only; the edited rule's own pools stay listed.
   const used = poolsUsedByOtherRules(config.rules, rule?.rule_number ?? null);
   const internalNames = config.internal_pools.map((pool) => pool.name).filter((name) => !used.internal.has(name));
@@ -56,7 +58,7 @@ export function CGNATRuleDialog({ open, onOpenChange, rule, config, onSuccess }:
 
   const handleSave = async (event: FormEvent) => {
     event.preventDefault();
-    const problem = ruleProblem(fields, ruleNumber);
+    const problem = ruleProblem(fields, ranges, ruleNumber);
     if (problem || ruleNumber === null) {
       if (problem) setError(t(`cgnat.problems.${problem.key}`, problem.values));
       return;
@@ -86,8 +88,6 @@ export function CGNATRuleDialog({ open, onOpenChange, rule, config, onSuccess }:
         <form onSubmit={handleSave} noValidate className="flex flex-col flex-1 min-h-0 gap-4">
           <div className="flex-1 min-h-0 overflow-y-auto pr-4">
             <div className="space-y-4">
-              <FormErrorLine message={error} />
-
               <div className="space-y-2">
                 <Label>{t("fields.ruleNumber")}</Label>
                 <div className="flex items-center h-10 px-3 rounded-md border bg-muted/50 font-mono text-sm">
@@ -122,6 +122,7 @@ export function CGNATRuleDialog({ open, onOpenChange, rule, config, onSuccess }:
             </div>
           </div>
 
+          <FormErrorLine message={error} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
               {tc("cancel")}

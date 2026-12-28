@@ -18,8 +18,7 @@
     "hideChains": "隐藏链",
     "loadFailed": "加载防火墙配置失败",
     "reorderFailed": "保存规则排序失败",
-    "countersFailed": "加载规则计数器失败",
-    "groupsFailed": "加载防火墙组失败"
+    "countersFailed": "加载规则计数器失败"
   },
   "columns": {
     "srcPort": "源端口",

@@ -18,13 +18,6 @@ export interface BgpPolicyNames {
   asPathLists: string[];
 }
 
-export const EMPTY_POLICY_NAMES: BgpPolicyNames = {
-  routeMaps: [],
-  prefixLists: { ipv4: [], ipv6: [] },
-  accessLists: [],
-  asPathLists: [],
-};
-
 type AfConfig = BgpPeerAfDraft;
 type BgpKey = Parameters<ReturnType<typeof useTranslations<"bgp">>>[0];
 type TextField = {

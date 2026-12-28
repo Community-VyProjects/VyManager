@@ -1,6 +1,5 @@
 {
   "form": {
-    "defaultValue": "Default ({value})",
     "lacpRate": "LACP rate",
     "minLinks": "Minimum links",
     "miiMonInterval": "MII monitor interval",

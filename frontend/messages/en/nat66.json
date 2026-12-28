@@ -29,8 +29,7 @@
       "net": "net",
       "addr": "addr",
       "mac": "mac",
-      "domain": "domain",
-      "port": "port"
+      "domain": "domain"
     },
     "editRule": "Edit rule {number}",
     "deleteRule": "Delete rule {number}",
@@ -71,7 +70,6 @@
     "createRule": "Create Rule",
     "translationRequired": "A rule needs a translation address unless it is an exclude rule",
     "oneAddressGroup": "Only one address, network or domain group can be set per side",
-    "groupsLoadFailed": "Failed to load firewall groups",
     "descriptionTooLong": "Description must be at most {max} bytes",
     "portListInvalid": "A port must be a list of ports, port ranges or service names",
     "portInvalid": "Translation port must be a port or port range"

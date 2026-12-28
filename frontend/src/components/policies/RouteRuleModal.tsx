@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -23,6 +23,7 @@ import {
   type RouteCapabilitiesResponse,
   type RoutePolicyType,
   type RouteRangeKey,
+  type RouteV15RangeKey,
 } from "@/lib/api/route";
 import {
   NO_DRAFTS,
@@ -37,9 +38,8 @@ import {
   type SingleKey,
 } from "@/lib/api/route-save-ops";
 import { nextRuleNumber } from "@/lib/rule-list";
-import { firewallGroupsService } from "@/lib/api/firewall-groups";
-import type { GroupsConfigResponse } from "@/lib/api/types/firewall-groups";
 import { caughtMessage } from "@/lib/api-error";
+import { usePickLists } from "@/hooks/usePickLists";
 import {
   groupKindOf,
   groupNames,
@@ -50,6 +50,8 @@ import {
   splitLimitRate,
   type GroupKind,
 } from "./route-rule-form";
+
+const PICKS = ["firewallGroups"] as const;
 
 interface RouteRuleModalProps {
   open: boolean;
@@ -134,25 +136,9 @@ export function RouteRuleModal({
   const [drafts, setDrafts] = useState<RouteRuleDrafts>(NO_DRAFTS);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [groups, setGroups] = useState<GroupsConfigResponse | null>(null);
-  const [groupsError, setGroupsError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    firewallGroupsService
-      .getConfig()
-      .then((config) => {
-        if (active) setGroups(config);
-      })
-      .catch((err) => {
-        if (active) setGroupsError(caughtMessage(err, t("errors.groupsLoadFailed")));
-      });
-    return () => {
-      active = false;
-    };
-  }, [t]);
-
-  const names = groupNames(groups, policyType);
+  const { lists: { firewallGroups }, error: groupsError } = usePickLists(PICKS);
+  const names = groupNames(firewallGroups, policyType);
   const { values, ranges } = caps;
   const geoipOn = caps.features.geoip_matching.supported === true;
   const tcpMssOn = caps.features.tcp_mss_matching.supported === true;
@@ -169,10 +155,10 @@ export function RouteRuleModal({
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     const saved = withDrafts(form, drafts);
-    const problem = routeRuleProblem(policyType, existing, saved, caps, existingRuleNumbers);
-    if (problem) {
-      const args = { min: "", max: "", value: "", rule: "", ...problem };
-      setError(isSharedPolicyError(problem.key) ? tp(`policyErrors.${problem.key}`, args) : t(`errors.${problem.key}`, args));
+    const issue = routeRuleProblem(policyType, existing, saved, caps, existingRuleNumbers);
+    if (issue) {
+      const { problem: key, params } = issue;
+      setError(isSharedPolicyError(key) ? tp(`policyErrors.${key}`, params) : t(`errors.${key}`, params));
       return;
     }
     // The stored rule number, not the form field, picks the rule an edit writes.
@@ -197,10 +183,13 @@ export function RouteRuleModal({
     onOpenChange(next);
   };
 
-  const rangeHint = (key: RouteRangeKey): string => tc("rangePlaceholder", ranges[key]);
+  const rangeHint = (key: RouteRangeKey | RouteV15RangeKey): string | undefined => {
+    const range = ranges[key];
+    return range && tc("rangePlaceholder", { ...range });
+  };
 
   // A text leaf; `rangeKey` shows the bounds of a leaf that also takes a range or a `!` (match mark, tcp mss).
-  const textField = (key: SingleKey, label: string, placeholder?: string, rangeKey?: RouteRangeKey) => (
+  const textField = (key: SingleKey, label: string, placeholder?: string, rangeKey?: RouteRangeKey | RouteV15RangeKey) => (
     <div className="space-y-2">
       <Label htmlFor={`rr-${key}`}>{label}</Label>
       <Input
@@ -224,7 +213,7 @@ export function RouteRuleModal({
     />
   );
 
-  const listField = (key: ChipKey, label: string, rangeKey: RouteRangeKey) => (
+  const listField = (key: ChipKey, label: string, rangeKey: RouteRangeKey | RouteV15RangeKey) => (
     <MultiValueInput
       label={label}
       values={form[key]}

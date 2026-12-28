@@ -36,11 +36,11 @@ from vyos_mappers.interfaces.dummy_versions.v1_5 import DummyMapper_v1_5
 from vyos_mappers.interfaces.geneve import GeneveInterfaceMapper
 from vyos_mappers.interfaces.l2tpv3 import L2TPv3InterfaceMapper
 from vyos_mappers.interfaces.macsec import MacsecInterfaceMapper
+from vyos_mappers.interfaces.vxlan import VxlanInterfaceMapper
 from vyos_mappers.ipsec.ipsec import IPSecMapper
 from vyos_mappers.ipsec.ipsec_versions.v1_5 import IPSecMapperV1_5
 from vyos_mappers.vrf.vrf import VrfMapper
 from vyos_mappers.vrf.vrf_versions.v1_5 import VrfMapperV1_5
-from vyos_mappers.vxlan import VxlanMapper
 
 BACKEND = Path(__file__).resolve().parent.parent
 MAPPERS = BACKEND / "vyos_mappers"
@@ -330,7 +330,7 @@ def test_the_walk_finds_the_mapper_families():
         GeneveInterfaceMapper,
         L2TPv3InterfaceMapper,
         MacsecInterfaceMapper,
-        VxlanMapper,
+        VxlanInterfaceMapper,
     ):
         assert cls.__name__ in names
 
@@ -398,7 +398,7 @@ GATED_BUILDERS: Tuple[Tuple[Any, str], ...] = (
     (GeneveInterfaceMapper, "interfaces/geneve.py"),
     (L2TPv3InterfaceMapper, "interfaces/l2tpv3.py"),
     (MacsecInterfaceMapper, "interfaces/macsec.py"),
-    (VxlanMapper, "vxlan/vxlan_batch_builder.py"),
+    (VxlanInterfaceMapper, "interfaces/vxlan.py"),
 )
 # Builder ops whose gate call builds the node name; each one is read below so
 # the list cannot grow unseen. DHCP server gates ``dynamic-dns-update <kind>``

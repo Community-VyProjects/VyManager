@@ -21,8 +21,8 @@ import { StaticRouteModal } from "@/components/routing/StaticRouteModal";
 import { staticRouteDeleteAction } from "@/components/routing/static-route-actions";
 import type { StaticRoute } from "@/lib/api/static-routes";
 import type { RouteFamily } from "@/lib/api/static-routes-save-ops";
+import { answeredRun } from "@/lib/api-error";
 import { VrfInstance, VrfCapabilities, vrfService, vrfStaticRouteFeatures } from "@/lib/api/vrf";
-import { throwIfFailed } from "@/lib/api-error";
 
 /** A delete the tab confirms, with the VRF it was opened for. */
 type ConfirmSubject = { kind: "route"; vrf: string; route: StaticRoute } | { kind: "clear"; vrf: string };
@@ -79,17 +79,14 @@ export function VrfStaticRoutesTab({
       confirmLabel: tc("delete"),
       failedMessage: t("staticRoutes.clearFailed"),
       destructive: true,
-      run: async () => {
-        throwIfFailed(await vrfService.deleteStatic(subject.vrf));
-      },
+      run: answeredRun(() => vrfService.deleteStatic(subject.vrf), t("staticRoutes.clearFailed")),
       onSuccess: onRefresh,
     };
   };
 
-  // The VRF page stays mounted across a reload and a VRF switch, so a subject that is gone closes its confirm.
+  // The tab stays mounted across a reload, so a subject that is gone closes its confirm.
   const subjectPresent =
     !!confirmSubject &&
-    confirmSubject.vrf === vrf.name &&
     (confirmSubject.kind === "clear"
       ? vrf.static !== null
       : (confirmSubject.route.route_type === "ipv4" ? vrf.static?.routes : vrf.static?.routes6)?.some(
@@ -120,7 +117,7 @@ export function VrfStaticRoutesTab({
     if (route.next_hops.length > 0) types.push(t("staticRoutes.nextHopCount", { count: route.next_hops.length }));
     if (route.interfaces.length > 0) types.push(t("staticRoutes.interfaceCount", { count: route.interfaces.length }));
     if (route.blackhole) types.push(t("staticRoutes.typeBlackhole"));
-    if (route.reject) types.push(t("staticRoutes.typeReject"));
+    if (route.reject) types.push(tc("shown.reject"));
     if (route.dhcp_interfaces.length > 0) {
       types.push(t("staticRoutes.dhcpInterfaceCount", { count: route.dhcp_interfaces.length }));
     }
@@ -140,7 +137,7 @@ export function VrfStaticRoutesTab({
     }
     targets.push(...route.dhcp_interfaces);
     if (route.blackhole) targets.push(t("staticRoutes.typeBlackhole"));
-    if (route.reject) targets.push(t("staticRoutes.typeReject"));
+    if (route.reject) targets.push(tc("shown.reject"));
     return targets.length > 0 ? new Intl.ListFormat(locale, { style: "narrow", type: "conjunction" }).format(targets) : "—";
   };
 
@@ -288,6 +285,7 @@ export function VrfStaticRoutesTab({
           family={family}
           existing={editRoute}
           features={features}
+          ranges={capabilities.static.ranges}
           configured={routes.map((route) => route.destination)}
         />
       )}

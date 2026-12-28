@@ -4,6 +4,7 @@
   "actions": "Actions",
   "add": "Add",
   "cancel": "Cancel",
+  "capabilitiesMissing": "The device capabilities could not be loaded; reload the page before saving.",
   "close": "Close",
   "columnToggle": {
     "columns": "Columns",
@@ -86,12 +87,12 @@
     "warning": "warning"
   },
   "clear": "Clear",
-  "unexpectedError": "An unexpected error occurred",
   "saveFailed": "Save failed",
   "deleteFailed": "Delete failed",
   "port": "Port",
   "alreadyConfigured": "{name} is already configured.",
   "rangeError": "{field} must be a whole number from {min} to {max}.",
+  "wholeNumber": "{field} must be a whole number.",
   "rangePlaceholder": "{min}–{max}",
   "defaultPlaceholder": "Default: {value}",
   "rowError": "{name}: {error}",
@@ -110,9 +111,12 @@
   "timezone": "Timezone",
   "addUser": "Add User",
   "notConfigured": "Not configured",
+  "logoAlt": "VyOS Logo",
   "instanceCount": "{count, plural, one {# instance} other {# instances}}",
   "role": "Role",
   "optionalField": "{label} <muted>(optional)</muted>",
+  "secretIsMask": "{field}: *** stands for a stored secret and cannot be saved as one. Enter the value itself.",
+  "secretContainsMask": "{field}: the text still contains the *** of the stored secret. Clear the field and type the whole new value. To use one that contains ***, first save with the field empty, if it can be left empty.",
   "ruleDrag": {
     "instructions": "To move a row, press Space or Enter, use the arrow keys, then press Space or Enter to drop it, or Escape to cancel.",
     "start": "Picked up {item}.",
@@ -129,5 +133,24 @@
     "renumbered": "{count, plural, one {# rule} other {# rules}} will be renumbered",
     "save": "Save Order",
     "saving": "Saving Order..."
+  },
+  "pickLists": {
+    "routeMaps": "Failed to load route maps",
+    "accessLists": "Failed to load access lists",
+    "prefixLists": "Failed to load prefix lists",
+    "asPathLists": "Failed to load AS path lists",
+    "communityLists": "Failed to load community lists",
+    "extcommunityLists": "Failed to load extended community lists",
+    "largeCommunityLists": "Failed to load large community lists",
+    "bfdProfiles": "Failed to load BFD profiles",
+    "routingTables": "Failed to load routing tables",
+    "vrfs": "Failed to load VRFs",
+    "bgpPeers": "Failed to load BGP neighbors and peer-groups",
+    "vrfBgpPeers": "Failed to load VRF BGP neighbors and peer-groups",
+    "interfaces": "Failed to load interfaces",
+    "pki": "Failed to load the PKI certificates and keys",
+    "ipsecGroups": "Failed to load the IPsec IKE and ESP groups",
+    "firewallGroups": "Failed to load firewall groups",
+    "flowtables": "Failed to load flowtables"
   }
 }

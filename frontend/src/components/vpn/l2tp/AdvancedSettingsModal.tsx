@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
@@ -20,15 +21,16 @@ import { NumberField } from "@/components/ui/number-field";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Loader2, Settings } from "lucide-react";
 import { l2tpService, L2TPConfigResponse, L2TPCapabilities } from "@/lib/api/l2tp";
-import { advancedProblem, L2TP_RANGES, type L2TPAdvancedDraft } from "@/lib/api/l2tp-save-ops";
+import { advancedProblem, type L2TPAdvancedDraft } from "@/lib/api/l2tp-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 
 interface AdvancedSettingsModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   config: L2TPConfigResponse;
-  capabilities: L2TPCapabilities | null;
+  capabilities: L2TPCapabilities;
 }
 
 type LogLevelKey =
@@ -85,10 +87,10 @@ export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, c
   };
 
   const handleSubmit = async () => {
-    const issue = advancedProblem(config, draft);
+    const issue = advancedProblem(config, draft, capabilities.ranges);
     if (issue) {
       const { problem, params } = issue;
-      setError(problem === "secretIsMask" ? t(problem) : t(`advanced.${problem}`, params));
+      setError(isSecretMaskProblem(problem) ? tc(problem, { field: t("advanced.sharedSecret") }) : t(`advanced.${problem}`, params));
       return;
     }
     setLoading(true);
@@ -131,10 +133,8 @@ export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, c
             </div>
             <div className="space-y-2">
               <Label htmlFor="l2tp-lns-secret">{t("advanced.sharedSecret")}</Label>
-              <Input
+              <SecretInput
                 id="l2tp-lns-secret"
-                type="password"
-                autoComplete="new-password"
                 value={draft.lns_shared_secret}
                 onChange={(e) => update({ lns_shared_secret: e.target.value })}
               />
@@ -147,7 +147,7 @@ export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, c
             <NamedListSelect
               id="l2tp-log-level"
               value={draft.log_level}
-              names={capabilities?.values.log_levels || []}
+              names={capabilities.values.log_levels}
               labels={logLabels}
               noneLabel={tc("default")}
               onValueChange={(log_level) => update({ log_level })}
@@ -203,7 +203,7 @@ export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, c
             label={t("advanced.fwmark")}
             value={draft.shaper_fwmark}
             onChange={(shaper_fwmark) => update({ shaper_fwmark })}
-            range={L2TP_RANGES.shaperFwmark}
+            range={capabilities.ranges.shaper_fwmark}
             disabled={!draft.shaper_enabled}
           />
 

@@ -9,6 +9,7 @@ import inspect
 
 import pytest
 
+from batch_dispatch import internal_builder_methods
 from vyos_builders.load_balancing import LoadBalancingBatchBuilder
 
 
@@ -394,7 +395,7 @@ def test_every_load_balancing_emitter_is_tabulated():
         name
         for name, meth in inspect.getmembers(proto, predicate=inspect.ismethod)
         if not name.startswith("_")
-        and name not in {"get_capabilities", "is_empty", "get_operations", "add_set", "add_delete"}
+        and name not in internal_builder_methods(proto)
     }
     covered = {item[0] for item in COMMON_CASES + V14_CASES + V15_CASES + REJECT_ON_14}
     assert methods == covered

@@ -1107,7 +1107,7 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
                               {zones.map((dstZone) => {
                                 const cell = getCellInfo(srcZone.name, dstZone.name, zones, ipv4Config, ipv6Config, {
                                   intraZone: t("matrix.intraZone"),
-                                  defaultAction: (action) => t("matrix.defaultAction", { action }),
+                                  defaultAction: (action) => tc("defaultPlaceholder", { value: action === "reject" ? tc("shown.reject") : tc("shown.drop") }),
                                   intraAction: (action) => (action === "accept" ? t("policy.accept") : t("policy.drop")),
                                 });
                                 const isLocalSelf = srcZone.name === dstZone.name && srcZone.local_zone;

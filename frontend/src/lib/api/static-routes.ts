@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
+import type { NumberRange } from "@/lib/validators/number-range";
 import {
   arpSaveOps,
   deleteArpEntryOps,
@@ -139,6 +140,14 @@ interface FeatureFlag {
   description: string;
 }
 
+/** The numeric leaves whose bounds the capabilities serve. */
+export type StaticRouteRangeKey = "distance" | "tag" | "table";
+
+export type StaticRouteRanges = Record<StaticRouteRangeKey, NumberRange>;
+
+/** Bounds of a route's own leaves: all a VRF has, whose static tree has no `table`. */
+export type StaticRouteLeafRanges = Pick<StaticRouteRanges, "distance" | "tag">;
+
 export interface StaticRoutesCapabilities {
   version: string;
   features: {
@@ -147,6 +156,7 @@ export interface StaticRoutesCapabilities {
     multicast_mroute: FeatureFlag;
     route_dhcp_interface_multi: FeatureFlag;
   };
+  ranges: StaticRouteRanges;
   instance_name?: string;
   instance_id?: string;
 }

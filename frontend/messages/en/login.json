@@ -1,19 +1,18 @@
 {
   "subtitle": "Professional VyOS Management",
   "email": "Email",
-  "password": "Password",
   "signIn": "Sign in",
   "signingIn": "Signing in...",
   "connectingTo": "Connecting to <strong>{host}</strong>",
   "orContinueWith": "or continue with",
   "twoFactorRequired": "Your administrator requires two-factor authentication before you can continue.",
   "twoFactorPrompt": "Enter a second-factor code to finish signing in.",
+  "signedOut": "You have been signed out. Sign in again to continue.",
   "backToPassword": "Back to password",
   "errors": {
     "ssoDenied": "Single sign-on was denied. Your account may not be a member of a group permitted to access VyManager. Contact your administrator.",
     "generic": "An error occurred",
     "oauthFailed": "OAuth sign-in failed",
-    "revokeFailed": "Failed to revoke other sessions",
     "loginCancelledRetry": "Login cancelled. Please try again from your other device or choose to continue.",
     "loginCancelled": "Login cancelled"
   },

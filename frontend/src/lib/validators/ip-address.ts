@@ -1,4 +1,5 @@
-import { isIPv4Address } from "./ipv4-address";
+import { texts } from "../save-ops";
+import { isIPv4Address, isIPv4Range } from "./ipv4-address";
 import { isIPv4Prefix, isIPv4WithLength } from "./ipv4-prefix";
 import { ipv6Groups, isIPv6Address } from "./ipv6-address";
 import { isIPv6LinkLocal } from "./ipv6-link-local";
@@ -15,6 +16,11 @@ export function isIPAddress(value: string): boolean {
 /** A VyOS `ip-prefix` value: an `ipv4-prefix` or `ipv6-prefix` (no host bits set). */
 export function isIPPrefix(value: string): boolean {
   return isIPv4Prefix(value) || isIPv6Prefix(value);
+}
+
+/** A value the lab `ip-address` or `ip-prefix` validator takes: an address, or a prefix with no host bits. */
+export function isIPAddressOrPrefix(value: string): boolean {
+  return isIPAddress(value) || isIPPrefix(value);
 }
 
 /**
@@ -44,6 +50,16 @@ export function isFamilyAddress(value: string, family: IPFamily): boolean {
 /** An `ipv4-prefix` or `ipv6-prefix` value (no host bits) of the given family. A surrounding space is refused. */
 export function isFamilyPrefix(value: string, family: IPFamily): boolean {
   return family === "ipv4" ? isIPv4Prefix(value) : isIPv6Prefix(value);
+}
+
+/** An address, or a prefix with no host bits, of the given family. A surrounding space is refused. */
+export function isFamilyAddressOrPrefix(value: string, family: IPFamily): boolean {
+  return isFamilyAddress(value, family) || isFamilyPrefix(value, family);
+}
+
+/** An IPv4 address, prefix (no host bits) or `a-b` range. A surrounding space is refused. */
+export function isIPv4AddressPrefixOrRange(value: string): boolean {
+  return isFamilyAddressOrPrefix(value, "ipv4") || isIPv4Range(value);
 }
 
 const FQDN = /^[A-Za-z0-9][-.A-Za-z0-9]*$/;
@@ -90,9 +106,8 @@ export function canonicalPrefix(value: string): string {
  */
 export function keyed(values: (string | number | null | undefined)[]): Map<string, string> {
   const map = new Map<string, string>();
-  for (const value of values) {
-    const text = value == null ? "" : String(value).trim();
-    if (text && !map.has(canonicalPrefix(text))) map.set(canonicalPrefix(text), text);
+  for (const value of texts(values)) {
+    if (!map.has(canonicalPrefix(value))) map.set(canonicalPrefix(value), value);
   }
   return map;
 }

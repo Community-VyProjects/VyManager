@@ -17,14 +17,7 @@ from vyos_builders.base import BatchBuilder
 from vyos_builders.value_checks import DESCRIPTION_MAX_LENGTH, choice, ipv4_address, padded_number, prefix, word
 from vyos_builders.value_checks import description as _description
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.access_list.access_list import AccessListMapper
-
-# Lab syntax bounds (the same on 1.4 and 1.5).
-RANGES: Dict[str, Dict[str, int]] = {
-    "rule": {"min": 1, "max": 65535},
-    # IPv4 list number: u32 tag.
-    "ipv4_list": {"min": 0, "max": 4294967295},
-}
+from vyos_mappers.access_list.access_list import RANGES, AccessListMapper
 
 
 def _ranged_number(key: str, label: str, value: str) -> str:
@@ -222,7 +215,7 @@ class AccessListBatchBuilder(BatchBuilder):
                 "ipv6_access_lists": {"supported": True},
             },
             "values": {"rule_actions": list(mapper.rule_action_values())},
-            "ranges": RANGES,
+            "ranges": mapper.ranges(),
             # IPv4 list numbers whose rules need a destination.
             "extended_ranges": [{"min": low, "max": high} for low, high in mapper.extended_ranges()],
             "description_max_length": DESCRIPTION_MAX_LENGTH,

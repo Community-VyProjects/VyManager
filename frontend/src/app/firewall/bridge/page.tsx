@@ -63,10 +63,10 @@ import {
   type BridgeChainDraft,
 } from "@/lib/api/firewall-bridge-save-ops";
 import { firewallFeatureSupported } from "@/lib/api/firewall-capability-gates";
-import { firewallGroupsService } from "@/lib/api/firewall-groups";
 import type { GroupsConfigResponse } from "@/lib/api/types/firewall-groups";
 import { answeredRun, caughtMessage } from "@/lib/api-error";
-import { isRefused } from "@/lib/refused-reads";
+import { readPickLists } from "@/lib/pick-lists";
+import { usePickListText } from "@/hooks/usePickLists";
 import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { cn } from "@/lib/utils";
@@ -180,6 +180,7 @@ function BridgeFirewallScreen({ hasWrite }: { hasWrite: boolean }) {
   // Reorder state
   const [reorderedRules, setReorderedRules] = useState<BridgeRule[] | null>(null);
   const [savingReorder, setSavingReorder] = useState(false);
+  const pickListText = usePickListText();
   const [reorderError, setReorderError] = useState<string | null>(null);
 
   // Column visibility
@@ -207,16 +208,12 @@ function BridgeFirewallScreen({ hasWrite }: { hasWrite: boolean }) {
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
 
-  /** Firewall groups for the rule dialog; a failed read is shown, a 403 is not. */
+  /** Firewall groups for the rule dialog. */
   const loadLists = useCallback(async () => {
-    try {
-      setGroupsConfig(await firewallGroupsService.getConfig());
-      setListsError(null);
-    } catch (err) {
-      setGroupsConfig(null);
-      setListsError(isRefused(err) ? null : caughtMessage(err, t("page.groupsLoadFailed")));
-    }
-  }, [t]);
+    const { lists, errors } = await readPickLists(["firewallGroups"], pickListText);
+    setGroupsConfig(lists.firewallGroups);
+    setListsError(errors.join("\n") || null);
+  }, [pickListText]);
 
   const loadData = useCallback(async (refresh: boolean) => {
     try {

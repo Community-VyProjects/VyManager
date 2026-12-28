@@ -9,6 +9,7 @@ secret and loads as MASKED_SECRET, never in plaintext.
 
 from typing import TYPE_CHECKING, Any, Dict, FrozenSet, List, Optional
 
+from ..masked_secret import mask_secret
 from .nhrp import (
     DYNAMIC_MAP_NODE,
     MAP_CISCO_NODE,
@@ -24,8 +25,6 @@ from .nhrp import (
 
 if TYPE_CHECKING:
     from .nhrp import NhrpMapper
-
-MASKED_SECRET = "***"
 
 
 def _to_list(value: Any) -> List[str]:
@@ -91,7 +90,7 @@ def _parse_tunnel(mapper: "NhrpMapper", name: str, cfg: Dict[str, Any]) -> Dict[
     nodes = mapper.versioned_nodes()
     return {
         "name": name,
-        "authentication": MASKED_SECRET if cfg.get(mapper.AUTHENTICATION_KEY) is not None else None,
+        "authentication": mask_secret(cfg.get(mapper.AUTHENTICATION_KEY) is not None),
         "holding_time": _text(cfg.get(mapper.HOLD_TIME_KEY)),
         "maps": _parse_maps(mapper, cfg, nodes),
         "dynamic_maps": _parse_dynamic_maps(cfg.get("dynamic-map")) if DYNAMIC_MAP_NODE in nodes else [],

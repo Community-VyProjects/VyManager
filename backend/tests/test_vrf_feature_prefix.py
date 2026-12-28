@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from batch_dispatch import call_comma_batch_op
 from vyos_builders.dhcp_server.dhcp_server_batch_builder import DHCPServerBatchBuilder
 from vyos_builders.failover.failover_batch_builder import FailoverBatchBuilder
 from vyos_builders.static_routes.static_routes_batch_builder import StaticRoutesBatchBuilder
@@ -278,10 +279,14 @@ def _schema_fields(text: str):
         path = re.findall(r"path:\s*\[([^\]]*)\]", body)
         if not path or not re.search(r"\"", path[0]):
             continue
+        if args and re.search(r"(?:^|,)\s*[A-Za-z]\w*\s*(?:,|$)", args[0]):
+            continue  # the body of a map: its values are expanded below
         yield {
             "op": block.group(1),
             "args": re.findall(r"\"([^\"]+)\"", args[0]) if args else [],
             "path": re.findall(r"\"([^\"]+)\"", path[0]),
+            # A toggle has no value, and a list without clear-all is deleted value by value.
+            "cleared_whole": not re.search(r'type:\s*"(?:toggle|list)"', body) or "listClearAll" in body,
         }
     for match in re.finditer(
         r"\[\s*(\"[^\"]+\"(?:\s*,\s*\"[^\"]+\")*)\s*,?\s*\]\.map\(\((\w+)\) => \(\{([^}]*)\}\)\)",
@@ -358,6 +363,42 @@ def test_ui_schema_round_trip_uses_the_1_5_nodes():
         builder.set_vrf_dhcp_shared_network_ddns_field("blue", "NET,not-a-field,1")
     with pytest.raises(ValueError, match="^option must be one of: default-router, "):
         builder.delete_vrf_dhcp_subnet_option("blue", "LAN,10.0.0.0/24,not-a-node")
+
+
+def test_every_dhcp_value_field_of_the_vrf_tab_can_be_cleared():
+    """The editor clears a field with the ids alone: the delete removes the set's leaf, whatever its value."""
+    root = Path(__file__).resolve().parents[2] / "frontend" / "src" / "components" / "vrf" / "schema"
+
+    def run(op, parts):
+        builder = VrfBatchBuilder("1.5")
+        try:
+            call_comma_batch_op(builder, op, ",".join(parts))
+        except ValueError:
+            return None
+        return [entry["path"] for entry in builder.get_operations()]
+
+    checked = set()
+    for name, ids in (
+        ("schemas.ts", []),
+        ("dhcpEntities.ts", ["LAN", "10.9.0.0/24", "X1"]),
+        ("dhcpv6Entities.ts", ["LAN", "2001:db8::/64", "2001:db8:1::"]),
+    ):
+        for field in _schema_fields((root / name).read_text()):
+            op, args = field["op"], field["args"]
+            if not op.startswith("vrf_dhcp") or not field.get("cleared_whole", True):
+                continue
+            prefixes = [["blue", *ids[:depth]] for depth in range(len(ids) + 1)] + [["blue", *ids[:2], "X1"]]
+            # The shortest that fits: too few ids are refused, and one too many ends up in the value.
+            fits = next(
+                ((p, path) for p in prefixes for v in ("1", "64", "00:11:22:33:44:55")
+                 if (path := run(f"set_{op}", [*p, *args, v]))),
+                None,
+            )
+            assert fits, f"no sample fits set_{op} {args}"
+            prefix, [path] = fits
+            assert run(f"delete_{op}", [*prefix, *args]) == [path[:-1]], (op, args)
+            checked.add((op, *args))
+    assert len(checked) > 100
 
 
 def test_short_value_is_rejected_on_every_path():

@@ -16,30 +16,40 @@ from starlette.concurrency import run_in_threadpool
 
 import candidate_state
 import config_revisions
-from bgp_status import bgp_configured, bgp_gql_fields, build_bgp_status
+from bgp_status import BGP_ALIAS, bgp_configured, bgp_gql_fields, bgp_status_payload, build_bgp_status
 from firewall_statistics import (
     FIREWALL_STATS_INTEREST,
     fetch_firewall_statistics_text,
     parse_firewall_statistics,
     zone_chain_names,
 )
-from gql_show import gql_result, gql_text, op_field, show_field
-from hardware_status import build_hardware_status, hardware_gql_fields, hardware_read_failed
+from gql_show import gql_errors, gql_result, gql_text, op_field, show_field
+from hardware_status import HARDWARE_ALIAS, build_hardware_status, hardware_gql_fields
 from interface_show import parse_gql_interface_counters
-from ipsec_status import build_ipsec_status, ipsec_configured, ipsec_gql_fields
-from openvpn_status import build_openvpn_status, openvpn_configured, openvpn_gql_fields
+from ipsec_status import IPSEC_ALIAS, build_ipsec_status, empty_ipsec_status, ipsec_configured, ipsec_gql_fields
+from openvpn_status import (
+    build_openvpn_status,
+    empty_openvpn_status,
+    openvpn_configured,
+    openvpn_gql_fields,
+    openvpn_read_errors,
+)
 from pppoe_status import PPPoESessionsUnavailable, load_pppoe_sessions
-from qos_status import StatsTargets, build_qos_stats, qos_gql_fields
+from qos_status import StatsTargets, build_qos_stats, qos_gql_fields, qos_read_errors
+from session_vyos_service import cached_session_service
 from transceiver_status import (
     build_transceiver_status,
     physical_ethernet_interfaces,
     transceiver_fetch_timeout,
     transceiver_gql_fields,
 )
-from vrrp_status import build_vrrp_status, vrrp_configured, vrrp_gql_fields, vrrp_status_payload
+from vrrp_status import VRRP_ALIAS, build_vrrp_status, vrrp_configured, vrrp_gql_fields, vrrp_status_payload
 from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.bgp import BgpMapper
 from vyos_mappers.high_availability import HighAvailabilityMapper
 from vyos_mappers.interfaces.catalog import InterfaceCatalogMapper
+from vyos_mappers.interfaces.openvpn import OpenvpnInterfaceMapper
+from vyos_mappers.ipsec import IPSecMapper
 from vyos_mappers.pppoe_server import PPPoEServerMapper
 from vyos_mappers.qos.qos import QoSMapper
 from vyos_mappers.system.environment import SystemEnvironmentMapper
@@ -95,9 +105,9 @@ def _build_gql_payload(api_key: str, version: str, qos_targets: Optional[StatsTa
             k, cast(HighAvailabilityMapper, CommandMapperRegistry.get_mapper("high_availability", version))
         )
     if include_bgp:
-        fields += bgp_gql_fields(k)
+        fields += bgp_gql_fields(k, cast(BgpMapper, CommandMapperRegistry.get_mapper("bgp", version)))
     if include_ipsec:
-        fields += ipsec_gql_fields(k)
+        fields += ipsec_gql_fields(k, cast(IPSecMapper, CommandMapperRegistry.get_mapper("ipsec", version)))
     return {"query": "{ " + " ".join(fields) + " }"}
 
 
@@ -112,20 +122,28 @@ def _build_gql_wg_status_payload(api_key: str, version: str, iface_names: List[s
     return {"query": "{ " + " ".join(fields) + " }"}
 
 
-def _is_live_timeout(exc: BaseException) -> bool:
-    """True when this error, or one it wraps, is an HTTP timeout.
-
-    GraphQL reads time out with httpx; REST reads through pyvyos (the PPPoE
-    text-table fallback) time out with requests.
-    """
+def _wraps(exc: BaseException, kinds: tuple[type[BaseException], ...]) -> bool:
+    """Whether this error, or one it wraps, is one of ``kinds``."""
     current: BaseException | None = exc
     for _ in range(5):
         if current is None:
             return False
-        if isinstance(current, (httpx.TimeoutException, requests.exceptions.Timeout)):
+        if isinstance(current, kinds):
             return True
         current = current.__cause__
     return False
+
+
+# GraphQL reads go through httpx; REST reads through pyvyos (the PPPoE
+# text-table fallback) through requests.
+def _is_live_timeout(exc: BaseException) -> bool:
+    """True for an HTTP timeout."""
+    return _wraps(exc, (httpx.TimeoutException, requests.exceptions.Timeout))
+
+
+def _got_no_answer(exc: BaseException) -> bool:
+    """True when the router was not reached or did not answer in time."""
+    return _wraps(exc, (httpx.TransportError, requests.exceptions.ConnectionError, requests.exceptions.Timeout))
 
 
 def _log_live_gql_failure(label: str, exc: BaseException) -> None:
@@ -212,14 +230,18 @@ async def _fetch_gql_openvpn_status(service) -> Optional[dict]:
 
     ``ShowOpenvpn`` can take anywhere from 2 to 16 s on a loaded host, so it runs
     concurrently with a generous timeout instead of riding the fast/slow shared
-    query. Returns the ``data`` dict (``{OpenvpnServer: ..., ...}``) for
-    ``build_openvpn_status``, or ``None`` on any error so the caller keeps the
-    last snapshot instead of showing no tunnels.
+    query. Returns the ``data`` dict (``{OpenvpnServer: ..., ...}``), or
+    ``None`` on any error so the caller keeps the last snapshot instead of
+    showing no tunnels.
     """
     api_key = str(service.config.apikey)
     url = f"{service.config.protocol}://{service.config.hostname}:{service.config.port}/graphql"
-    payload = {"query": "{ " + " ".join(openvpn_gql_fields(json.dumps(api_key))) + " }"}
     try:
+        mapper = cast(
+            OpenvpnInterfaceMapper,
+            CommandMapperRegistry.get_mapper("interface_openvpn", service.get_version() or ""),
+        )
+        payload = {"query": "{ " + " ".join(openvpn_gql_fields(json.dumps(api_key), mapper)) + " }"}
         async with httpx.AsyncClient(verify=service.config.verify, timeout=30.0) as client:
             resp = await client.post(url, json=payload, auth=("vyos", api_key))
         if resp.status_code != 200:
@@ -394,9 +416,16 @@ class DeviceDataBroadcaster:
     Slow data (CPU, RAM, disk, sensors, gated feature status): fetched every 15 s.
     WireGuard live peer status: background task, minimum 15 s between queries.
 
-    A failed read keeps the card's last snapshot. A feature the config read
-    says is not configured gets its empty payload; before the first config
-    read its gate is ``None`` and nothing is read or pushed for it.
+    A failed read keeps the card's last snapshot. When the router answered
+    the read with a refusal, an ``error`` event tells the card, with the
+    router's text or ``""``; a request that got no answer is only a missed
+    poll. A feature the config read says is not configured gets its empty
+    payload; before the first config read its gate is ``None`` and nothing is
+    read or pushed for it.
+
+    An edited instance gets a new VyOS service and the old one is retired
+    (``session_vyos_service``). The pump then moves to the new one and starts
+    over: what it knew may be another router's.
     """
 
     def __init__(self, key: str, service) -> None:
@@ -405,6 +434,16 @@ class DeviceDataBroadcaster:
         self._subscribers: list[tuple[asyncio.Queue, frozenset[str]]] = []
         self._task: Optional[asyncio.Task] = None
         self._wg_task: Optional[asyncio.Task] = None
+        self._openvpn_task: Optional[asyncio.Task] = None
+        self._pppoe_task: Optional[asyncio.Task] = None
+        self._transceiver_task: Optional[asyncio.Task] = None
+        self._firewall_task: Optional[asyncio.Task] = None
+        self._start_over()
+
+    def _start_over(self) -> None:
+        """Forget everything read through the current service."""
+        # Counts the poll cycles; 0 is a slow one, which reads the config first.
+        self._cycle: int = 0
         self._last_wg_status: dict = {}
         self._last_wg_query_time: float = 0.0
         # ``WireGuardMapper.parse_config`` of the cached config; None until the
@@ -414,14 +453,11 @@ class DeviceDataBroadcaster:
         # system-info card does not stop memory, version and load.
         self._last_cpu_count: Optional[int] = None
         self._last_disk: Optional[list] = None
-        # True once a hardware-sensors payload was pushed.
-        self._hardware_pushed: bool = False
         # OpenVPN status runs on its own task (ShowOpenvpn is slow/erratic) so it
-        # never stalls the fast counters/QoS query.
-        self._openvpn_task: Optional[asyncio.Task] = None
-        self._last_openvpn_status: dict = {}
+        # never stalls the fast counters/QoS query. The payload is None until the
+        # first good read and after a refused one.
+        self._openvpn_payload: Optional[dict] = None
         self._last_openvpn_query_time: float = 0.0
-        self._openvpn_fetched: bool = False
         # Shaper and cake interfaces (interface, policy) discovered from config;
         # refreshed on the slow cycle and used to build per-interface QoS aliases.
         # None until the first config read: no QoS read and no qos-stats push.
@@ -437,18 +473,15 @@ class DeviceDataBroadcaster:
         self._ipsec_configured: Optional[bool] = None
         # Whether service pppoe-server is configured (gates the sessions fetch).
         self._pppoe_configured: Optional[bool] = None
-        self._pppoe_task: Optional[asyncio.Task] = None
         # Transceiver DDM runs on its own task: one ``ethtool --module-info`` per
         # physical port, so its cost grows with port count and must never ride
         # the shared query. Interest-gated like PPPoE sessions.
-        self._transceiver_task: Optional[asyncio.Task] = None
         # Physical Ethernet ports; None until the first config read.
         self._transceiver_interfaces: Optional[list[str]] = None
         self._transceiver_pending: list[str] = []
         self._last_transceiver_query_time: float = 0.0
         # Firewall statistics walks every nft ruleset. Interest-gated and kept
         # off the shared query so a dashboard without the hits card pays nothing.
-        self._firewall_task: Optional[asyncio.Task] = None
         self._last_firewall_query_time: float = 0.0
         # Zone chain names; None until the first config read.
         self._zone_chains: Optional[dict[str, set[str]]] = None
@@ -488,17 +521,13 @@ class DeviceDataBroadcaster:
         if not self._subscribers:
             if self._task and not self._task.done():
                 self._task.cancel()
-            if self._wg_task and not self._wg_task.done():
-                self._wg_task.cancel()
-            if self._openvpn_task and not self._openvpn_task.done():
-                self._openvpn_task.cancel()
-            if self._pppoe_task and not self._pppoe_task.done():
-                self._pppoe_task.cancel()
-            if self._transceiver_task and not self._transceiver_task.done():
-                self._transceiver_task.cancel()
-            if self._firewall_task and not self._firewall_task.done():
-                self._firewall_task.cancel()
-            _broadcasters.pop(self._key, None)
+            self._cancel_fetches()
+            self._unregister()
+
+    def _unregister(self) -> None:
+        """Leave the registry, unless a newer pump of this instance took the place."""
+        if _broadcasters.get(self._key) is self:
+            del _broadcasters[self._key]
 
     def _has_interest(self, name: str) -> bool:
         return any(name in interests for _, interests in self._subscribers)
@@ -506,6 +535,40 @@ class DeviceDataBroadcaster:
     # ------------------------------------------------------------------
     # Internal helpers
     # ------------------------------------------------------------------
+
+    def _cancel_fetches(self) -> None:
+        """Drop the fetches that run on their own tasks, with whatever they would answer."""
+        for name in ("_wg_task", "_openvpn_task", "_pppoe_task", "_transceiver_task", "_firewall_task"):
+            task: Optional[asyncio.Task] = getattr(self, name)
+            if task is not None:
+                task.cancel()
+                setattr(self, name, None)
+
+    def use_service(self, service) -> None:
+        """Poll through ``service`` from now on when the current one is retired."""
+        if service is self._service or service.retired or not self._service.retired:
+            return
+        self._cancel_fetches()
+        self._service = service
+        self._start_over()
+
+    def _service_is_current(self) -> bool:
+        """Whether there is a service to poll with, after moving off a retired one.
+
+        A retired service holds the instance's old address and key: no read
+        starts with it any more, and those under way are cancelled here. Until
+        a request builds the instance's new service there is none.
+        """
+        if self._service.retired:
+            self._cancel_fetches()
+            current = cached_session_service(self._key)
+            if current is not None:
+                self.use_service(current)
+        return not self._service.retired
+
+    def _push_error(self, channel: str, detail: str = "") -> None:
+        """Tell a card its last read failed. ``detail`` is the router's text; the card has its own words."""
+        self._push_to_all({"type": "error", "data": {"channel": channel, "message": detail}})
 
     def _push_to_all(self, event: dict) -> None:
         """Put an event into every subscriber queue. Drop oldest if full."""
@@ -525,6 +588,7 @@ class DeviceDataBroadcaster:
             iface_list = gql_result(gql, "InterfaceCounters")
             if not isinstance(iface_list, list):
                 # A failed read keeps the last counters; it is not zero interfaces.
+                self._push_error("interface-counters", gql_errors(gql, "InterfaceCounters"))
                 return
             interfaces = parse_gql_interface_counters(iface_list)
             self._push_to_all({
@@ -533,7 +597,7 @@ class DeviceDataBroadcaster:
             })
         except Exception:
             logger.exception("Broadcaster: interface-counters parse error")
-            self._push_to_all({"type": "error", "data": {"channel": "interface-counters", "message": "Parse failed"}})
+            self._push_error("interface-counters")
 
     def _broadcast_system_info(self, gql: dict) -> None:
         """Push system-info from the slow query.
@@ -553,6 +617,7 @@ class DeviceDataBroadcaster:
             if isinstance(storage_result, (dict, list)):
                 self._last_disk = parse_gql_storage(storage_result)
             if not isinstance(sys_result, dict):
+                self._push_error("system-info", gql_errors(gql, "SystemStatus"))
                 return
             load = parse_gql_load(sys_result.get("uptime") or {}, self._last_cpu_count or 1)
             if self._last_cpu_count is None:
@@ -568,7 +633,7 @@ class DeviceDataBroadcaster:
             })
         except Exception:
             logger.exception("Broadcaster: system-info parse error")
-            self._push_to_all({"type": "error", "data": {"channel": "system-info", "message": "Parse failed"}})
+            self._push_error("system-info")
 
     def _handle_wg_cycle(self) -> None:
         """Push WireGuard peers and drive the live summary task.
@@ -619,7 +684,7 @@ class DeviceDataBroadcaster:
             self._push_to_all({"type": "wireguard-peers", "data": wg_payload})
         except Exception:
             logger.exception("Broadcaster: wireguard-peers error")
-            self._push_to_all({"type": "error", "data": {"channel": "wireguard-peers", "message": "Failed to fetch"}})
+            self._push_error("wireguard-peers")
 
     def _broadcast_qos(self, gql: dict, qos_targets: StatsTargets) -> None:
         """Parse QoS stats from the shared GraphQL result and push a qos-stats event.
@@ -630,11 +695,13 @@ class DeviceDataBroadcaster:
         """
         try:
             payload = build_qos_stats(gql, qos_targets)
-            if payload is not None:
-                self._push_to_all({"type": "qos-stats", "data": payload})
+            if payload is None:
+                self._push_error("qos-stats", qos_read_errors(gql, qos_targets))
+                return
+            self._push_to_all({"type": "qos-stats", "data": payload})
         except Exception:
             logger.exception("Broadcaster: qos-stats parse error")
-            self._push_to_all({"type": "error", "data": {"channel": "qos-stats", "message": "Parse failed"}})
+            self._push_error("qos-stats")
 
     async def _refresh_config_state(self) -> None:
         """Refresh every config-derived gate from the cached config.
@@ -646,9 +713,12 @@ class DeviceDataBroadcaster:
         physical Ethernet ports and the zone chain names. A failed read keeps
         the previous values.
         """
+        service = self._service
         try:
-            cfg = await run_in_threadpool(self._service.get_full_config, refresh=False)
-            version = self._service.get_version() or ""
+            cfg = await run_in_threadpool(service.get_full_config, refresh=False)
+            if self._service is not service:
+                return  # the config of the router before the instance was edited
+            version = service.get_version() or ""
             wireguard = cast(WireGuardMapper, CommandMapperRegistry.get_mapper("wireguard", version))
             self._cached_qos_targets = _qos_mapper(version).stats_targets(cfg)
             self._openvpn_configured = openvpn_configured(cfg)
@@ -661,28 +731,27 @@ class DeviceDataBroadcaster:
             self._transceiver_interfaces = physical_ethernet_interfaces(cfg)
             self._zone_chains = zone_chain_names(cfg)
         except Exception:
+            if service.retired:
+                return  # The instance was edited: its old service refuses to read.
             logger.exception("Broadcaster: config-state refresh error")
 
     def _push_unconfigured(self) -> None:
         """Give each card whose feature is not configured its empty payload.
 
-        A gate that is still ``None`` (no config read yet) pushes nothing. The
-        BGP, IPsec and OpenVPN builders return their empty payload for a
-        result with no op node.
+        A gate that is still ``None`` (no config read yet) pushes nothing.
         """
         if self._vrrp_configured is False:
             self._push_to_all({"type": "vrrp-status", "data": vrrp_status_payload([])})
         if self._bgp_configured is False:
-            self._push_to_all({"type": "bgp-status", "data": build_bgp_status({})})
+            self._push_to_all({"type": "bgp-status", "data": bgp_status_payload([])})
         if self._ipsec_configured is False:
-            self._push_to_all({"type": "ipsec-status", "data": build_ipsec_status({})})
+            self._push_to_all({"type": "ipsec-status", "data": empty_ipsec_status()})
         if self._openvpn_configured is False:
             if self._openvpn_task is not None:
                 self._openvpn_task.cancel()
                 self._openvpn_task = None
-            self._last_openvpn_status = {}
-            self._openvpn_fetched = False
-            self._push_to_all({"type": "openvpn-status", "data": build_openvpn_status({})})
+            self._openvpn_payload = None
+            self._push_to_all({"type": "openvpn-status", "data": empty_openvpn_status()})
 
     def _handle_openvpn_cycle(self) -> None:
         """Drive the concurrent OpenVPN status fetch and push the latest snapshot.
@@ -690,8 +759,8 @@ class DeviceDataBroadcaster:
         Mirrors ``_handle_wg_cycle``: collect a completed fetch, start a new one
         when the cooldown has elapsed, and push the last good snapshot every cycle.
         ``ShowOpenvpn`` is slow/erratic, so it runs off the shared query path here.
-        Only pushes once a first successful result has arrived, so the card shows
-        "Loading…" rather than flashing an empty list before then.
+        Pushes no snapshot before the first good read, nor after a refused one:
+        the card keeps what it shows with the error.
         """
         try:
             # Collect a completed fetch. A failed or cancelled one keeps the
@@ -704,11 +773,14 @@ class DeviceDataBroadcaster:
                         result = task.result()
                     except Exception:
                         logger.exception("Broadcaster: OpenVPN status fetch error")
-                if result is not None:
-                    self._last_openvpn_status = result
-                    self._openvpn_fetched = True
+                # First: an answer that cannot be parsed must not be collected again.
                 self._openvpn_task = None
                 self._last_openvpn_query_time = asyncio.get_event_loop().time()
+                if result is not None:
+                    self._openvpn_payload = None
+                    self._openvpn_payload = build_openvpn_status(result)
+                    if self._openvpn_payload is None:
+                        self._push_error("openvpn-status", openvpn_read_errors(result))
 
             # Start a new fetch if the cooldown has elapsed.
             now = asyncio.get_event_loop().time()
@@ -718,11 +790,11 @@ class DeviceDataBroadcaster:
                     _fetch_gql_openvpn_status(self._service)
                 )
 
-            if self._openvpn_fetched:
-                self._push_to_all({"type": "openvpn-status", "data": build_openvpn_status(self._last_openvpn_status)})
+            if self._openvpn_payload is not None:
+                self._push_to_all({"type": "openvpn-status", "data": self._openvpn_payload})
         except Exception:
             logger.exception("Broadcaster: openvpn-status error")
-            self._push_to_all({"type": "error", "data": {"channel": "openvpn-status", "message": "Failed to fetch"}})
+            self._push_error("openvpn-status")
 
     def _broadcast_vrrp(self, gql: dict) -> None:
         """Parse live VRRP group state from the shared GraphQL result and push an event.
@@ -731,45 +803,58 @@ class DeviceDataBroadcaster:
         """
         try:
             payload = build_vrrp_status(gql)
-            if payload is not None:
-                self._push_to_all({"type": "vrrp-status", "data": payload})
+            if payload is None:
+                self._push_error("vrrp-status", gql_errors(gql, VRRP_ALIAS))
+                return
+            self._push_to_all({"type": "vrrp-status", "data": payload})
         except Exception:
             logger.exception("Broadcaster: vrrp-status parse error")
-            self._push_to_all({"type": "error", "data": {"channel": "vrrp-status", "message": "Parse failed"}})
+            self._push_error("vrrp-status")
 
     def _broadcast_bgp(self, gql: dict) -> None:
-        """Parse live BGP session state from the shared GraphQL result and push an event."""
+        """Parse live BGP session state from the shared GraphQL result and push an event.
+
+        A failed read keeps the last snapshot.
+        """
         try:
-            self._push_to_all({"type": "bgp-status", "data": build_bgp_status(gql)})
+            payload = build_bgp_status(gql)
+            if payload is None:
+                self._push_error("bgp-status", gql_errors(gql, BGP_ALIAS))
+                return
+            self._push_to_all({"type": "bgp-status", "data": payload})
         except Exception:
             logger.exception("Broadcaster: bgp-status parse error")
-            self._push_to_all({"type": "error", "data": {"channel": "bgp-status", "message": "Parse failed"}})
+            self._push_error("bgp-status")
 
     def _broadcast_ipsec(self, gql: dict) -> None:
-        """Parse live IPSec tunnel state from the shared GraphQL result and push an event."""
+        """Parse live IPSec tunnel state from the shared GraphQL result and push an event.
+
+        A failed read keeps the last snapshot.
+        """
         try:
-            self._push_to_all({"type": "ipsec-status", "data": build_ipsec_status(gql)})
+            payload = build_ipsec_status(gql)
+            if payload is None:
+                self._push_error("ipsec-status", gql_errors(gql, IPSEC_ALIAS))
+                return
+            self._push_to_all({"type": "ipsec-status", "data": payload})
         except Exception:
             logger.exception("Broadcaster: ipsec-status parse error")
-            self._push_to_all({"type": "error", "data": {"channel": "ipsec-status", "message": "Parse failed"}})
+            self._push_error("ipsec-status")
 
     def _broadcast_hardware(self, gql: dict) -> None:
         """Parse hardware sensor readings from the shared GraphQL result and push an event.
 
-        A failed ``show environment sensors`` keeps the last snapshot; before
-        the first good reading it pushes the failure in ``error`` so the card
-        does not wait forever.
+        A failed ``show environment sensors`` keeps the last snapshot.
         """
         try:
             payload = build_hardware_status(gql)
-            if payload is not None:
-                self._hardware_pushed = True
-                self._push_to_all({"type": "hardware-sensors", "data": payload})
-            elif not self._hardware_pushed:
-                self._push_to_all({"type": "hardware-sensors", "data": hardware_read_failed(gql)})
+            if payload is None:
+                self._push_error("hardware-sensors", gql_errors(gql, HARDWARE_ALIAS))
+                return
+            self._push_to_all({"type": "hardware-sensors", "data": payload})
         except Exception:
             logger.exception("Broadcaster: hardware-sensors parse error")
-            self._push_to_all({"type": "error", "data": {"channel": "hardware-sensors", "message": "Parse failed"}})
+            self._push_error("hardware-sensors")
 
     def _pppoe_mapper(self) -> PPPoEServerMapper:
         return cast(
@@ -783,7 +868,7 @@ class DeviceDataBroadcaster:
         ``ShowSessionsAccelppp`` is a ~2s GraphQL call, so it runs off the shared
         query path (same pattern as OpenVPN) and is only started when pppoe-server
         is configured and a subscriber asked for ``pppoe-sessions``. A failed
-        fetch pushes a ``pppoe-sessions`` error; a timeout is a missed poll.
+        fetch pushes a ``pppoe-sessions`` error; one that got no answer is a missed poll.
         """
         try:
             if self._pppoe_task is not None and self._pppoe_task.done():
@@ -799,16 +884,10 @@ class DeviceDataBroadcaster:
                         logger.warning("Broadcaster: pppoe-sessions unavailable: %s", exc.detail)
                     else:
                         _log_live_gql_failure("Broadcaster: pppoe-sessions fetch", exc)
-                    if not _is_live_timeout(exc):
-                        message = (
-                            exc.detail
-                            if isinstance(exc, PPPoESessionsUnavailable)
-                            else "Failed to fetch"
+                    if not _got_no_answer(exc):
+                        self._push_error(
+                            "pppoe-sessions", exc.detail if isinstance(exc, PPPoESessionsUnavailable) else ""
                         )
-                        self._push_to_all({
-                            "type": "error",
-                            "data": {"channel": "pppoe-sessions", "message": message},
-                        })
                     return
                 self._pppoe_task = None
                 payload = {
@@ -836,7 +915,7 @@ class DeviceDataBroadcaster:
                 )
         except Exception:
             logger.exception("Broadcaster: pppoe-sessions error")
-            self._push_to_all({"type": "error", "data": {"channel": "pppoe-sessions", "message": "Failed to fetch"}})
+            self._push_error("pppoe-sessions")
 
     def _handle_transceiver_cycle(self, *, start: bool) -> None:
         """Collect a completed DDM sweep and start the next one when due.
@@ -897,7 +976,7 @@ class DeviceDataBroadcaster:
             )
         except Exception:
             logger.exception("Broadcaster: transceiver-health error")
-            self._push_to_all({"type": "error", "data": {"channel": "transceiver-health", "message": "Failed to fetch"}})
+            self._push_error("transceiver-health")
 
     def _handle_firewall_cycle(self, *, start: bool) -> None:
         """Collect a completed firewall-statistics fetch and start the next when due.
@@ -949,10 +1028,7 @@ class DeviceDataBroadcaster:
             )
         except Exception:
             logger.exception("Broadcaster: firewall-statistics error")
-            self._push_to_all({
-                "type": "error",
-                "data": {"channel": FIREWALL_STATS_INTEREST, "message": "Failed to fetch"},
-            })
+            self._push_error(FIREWALL_STATS_INTEREST)
 
     def _on_task_done(self, fut: asyncio.Future) -> None:
         """Clean up if _run() exits unexpectedly."""
@@ -961,21 +1037,71 @@ class DeviceDataBroadcaster:
         exc = fut.exception()
         if exc:
             logger.error("Broadcaster _run crashed for %s: %s", self._key, exc)
-            _broadcasters.pop(self._key, None)
-            if self._wg_task and not self._wg_task.done():
-                self._wg_task.cancel()
-            if self._openvpn_task and not self._openvpn_task.done():
-                self._openvpn_task.cancel()
-            if self._pppoe_task and not self._pppoe_task.done():
-                self._pppoe_task.cancel()
-            if self._transceiver_task and not self._transceiver_task.done():
-                self._transceiver_task.cancel()
-            if self._firewall_task and not self._firewall_task.done():
-                self._firewall_task.cancel()
+            self._unregister()
+            self._cancel_fetches()
 
     # ------------------------------------------------------------------
     # Main loop
     # ------------------------------------------------------------------
+
+    async def _poll(self) -> bool:
+        """One poll cycle; False when the service was retired while it answered."""
+        service = self._service
+        slow = self._cycle % _SLOW_EVERY == 0
+        if slow:
+            # Refresh config-derived gates before building the query.
+            await self._refresh_config_state()
+        targets = self._cached_qos_targets
+        vrrp = self._vrrp_configured is True
+        bgp = self._bgp_configured is True
+        ipsec = self._ipsec_configured is True
+        if service.retired:
+            return False
+        if slow:
+            # Full query: counters + system info + QoS + sensors + VRRP + BGP + IPSec
+            gql = await _fetch_graphql_dashboard(service, qos_targets=targets, include_vrrp=vrrp, include_bgp=bgp, include_ipsec=ipsec)
+        else:
+            # Fast query: interface counters + QoS
+            gql = await _fetch_graphql_fast(service, qos_targets=targets)
+        if service.retired:
+            return False
+
+        # A missed sample (None) keeps the last snapshot. A timeout is not a card error.
+        if gql is not None:
+            self._broadcast_interface_counters(gql)
+            if targets is not None:
+                self._broadcast_qos(gql, targets)
+            if slow:
+                self._broadcast_system_info(gql)
+                self._broadcast_hardware(gql)
+            if slow and vrrp:
+                self._broadcast_vrrp(gql)
+            if slow and bgp:
+                self._broadcast_bgp(gql)
+            if slow and ipsec:
+                self._broadcast_ipsec(gql)
+        if slow:
+            self._push_unconfigured()
+            # WireGuard peers come from the config; the live summary
+            # runs on its own task.
+            self._handle_wg_cycle()
+
+        # OpenVPN runs on its own concurrent task (slow/erratic op) so it
+        # never blocks the shared queries above; driven every cycle.
+        if self._openvpn_configured:
+            self._handle_openvpn_cycle()
+
+        # PPPoE traffic history needs a sample on every 3-second cycle.
+        # The in-flight task guard prevents overlapping session queries.
+        self._handle_pppoe_cycle(start=True)
+
+        # Transceiver DDM is one ethtool per physical port, so its own
+        # task re-sweeps on a 15 s floor rather than every cycle.
+        self._handle_transceiver_cycle(start=True)
+        self._handle_firewall_cycle(start=True)
+
+        self._cycle += 1
+        return True
 
     async def _run(self) -> None:
         # The task starts inside whichever request subscribed first and would
@@ -983,74 +1109,15 @@ class DeviceDataBroadcaster:
         # Nor are its reads that request's (config_revisions).
         candidate_state.staging_feature.set(None)
         config_revisions.outside_request()
-        cycle = 0
         try:
             while self._subscribers:
-                if cycle % _SLOW_EVERY == 0:
-                    # Refresh config-derived gates before building the query.
-                    await self._refresh_config_state()
-                    targets = self._cached_qos_targets
-                    vrrp = self._vrrp_configured is True
-                    bgp = self._bgp_configured is True
-                    ipsec = self._ipsec_configured is True
-                    # Full query: counters + system info + QoS + sensors + VRRP + BGP + IPSec
-                    gql = await _fetch_graphql_dashboard(self._service, qos_targets=targets, include_vrrp=vrrp, include_bgp=bgp, include_ipsec=ipsec)
-                    if gql is not None:
-                        self._broadcast_interface_counters(gql)
-                        self._broadcast_system_info(gql)
-                        if targets is not None:
-                            self._broadcast_qos(gql, targets)
-                        self._broadcast_hardware(gql)
-                        if vrrp:
-                            self._broadcast_vrrp(gql)
-                        if bgp:
-                            self._broadcast_bgp(gql)
-                        if ipsec:
-                            self._broadcast_ipsec(gql)
-                    # A missed sample keeps the last snapshot. A timeout is not a card error.
-                    self._push_unconfigured()
-                    # WireGuard peers come from the config; the live summary
-                    # runs on its own task.
-                    self._handle_wg_cycle()
-                else:
-                    # Fast query: interface counters + QoS
-                    targets = self._cached_qos_targets
-                    gql = await _fetch_graphql_fast(self._service, qos_targets=targets)
-                    if gql is not None:
-                        self._broadcast_interface_counters(gql)
-                        if targets is not None:
-                            self._broadcast_qos(gql, targets)
-                    # Missed fast sample keeps the last counters. Do not error the card.
-
-                # OpenVPN runs on its own concurrent task (slow/erratic op) so it
-                # never blocks the shared queries above; driven every cycle.
-                if self._openvpn_configured:
-                    self._handle_openvpn_cycle()
-
-                # PPPoE traffic history needs a sample on every 3-second cycle.
-                # The in-flight task guard prevents overlapping session queries.
-                self._handle_pppoe_cycle(start=True)
-
-                # Transceiver DDM is one ethtool per physical port, so its own
-                # task re-sweeps on a 15 s floor rather than every cycle.
-                self._handle_transceiver_cycle(start=True)
-                self._handle_firewall_cycle(start=True)
-
-                cycle += 1
+                if self._service_is_current() and not await self._poll():
+                    continue  # the service changed: read the new one at once
                 await asyncio.sleep(_FAST_INTERVAL)
         except asyncio.CancelledError:
             raise
         finally:
-            if self._wg_task and not self._wg_task.done():
-                self._wg_task.cancel()
-            if self._openvpn_task and not self._openvpn_task.done():
-                self._openvpn_task.cancel()
-            if self._pppoe_task and not self._pppoe_task.done():
-                self._pppoe_task.cancel()
-            if self._transceiver_task and not self._transceiver_task.done():
-                self._transceiver_task.cancel()
-            if self._firewall_task and not self._firewall_task.done():
-                self._firewall_task.cancel()
+            self._cancel_fetches()
 
 
 # Global broadcaster registry: instance_id -> DeviceDataBroadcaster
@@ -1059,8 +1126,12 @@ _broadcasters: dict[str, DeviceDataBroadcaster] = {}
 
 
 def _get_broadcaster(service) -> DeviceDataBroadcaster:
-    """Return the existing broadcaster for this device instance, creating one if needed."""
+    """Return the existing broadcaster for this device instance, creating one if needed.
+
+    One that still holds a retired service goes on with ``service``.
+    """
     key: str = service.config.instance_id
     if key not in _broadcasters:
         _broadcasters[key] = DeviceDataBroadcaster(key, service)
+    _broadcasters[key].use_service(service)
     return _broadcasters[key]

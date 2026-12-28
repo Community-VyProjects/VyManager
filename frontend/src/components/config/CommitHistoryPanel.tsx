@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { ChevronDown, ChevronRight, History, Loader2, RefreshCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { answeredMessage } from "@/lib/api-error";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -34,9 +36,10 @@ const BORDER: Record<Tone, string> = {
  */
 export function CommitHistoryPanel() {
   const t = useTranslations("configChanges.history");
+  const tc = useTranslations("common");
   const tp = useTranslations("configChanges.pending");
   const [entries, setEntries] = useState<HistoryEntry[] | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState<Set<string>>(new Set());
 
@@ -49,18 +52,18 @@ export function CommitHistoryPanel() {
       const fetched = await pendingService.history(MOST_SHOWN);
       if (latest()) {
         setEntries(fetched);
-        setFailed(false);
+        setError(null);
       }
-    } catch {
+    } catch (err) {
       if (latest()) {
-        setFailed(true);
+        setError(answeredMessage(err, t("loadFailed")));
       }
     } finally {
       if (latest()) {
         setLoading(false);
       }
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     void load();
@@ -111,11 +114,15 @@ export function CommitHistoryPanel() {
         </div>
         <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
           {loading ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <RefreshCw className="h-4 w-4 mr-2" />}
-          {t("refresh")}
+          {tc("refresh")}
         </Button>
       </CardHeader>
       <CardContent>
-        {failed && <p className="text-sm text-destructive mb-3">{t("loadFailed")}</p>}
+        {error && (
+          <div className="mb-3">
+            <FormErrorLine message={error} />
+          </div>
+        )}
         {entries !== null && entries.length === 0 && <p className="text-sm text-muted-foreground">{t("none")}</p>}
         <ul className="space-y-2">
           {(entries ?? []).map((entry) => {

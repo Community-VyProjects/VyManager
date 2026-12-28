@@ -57,7 +57,7 @@ describe("PKI dialogs", () => {
   it("no screen file reads a thrown message or styles an error itself", () => {
     for (const file of [...components, PAGE]) {
       const source = read(file);
-      assert.doesNotMatch(source, /\binstanceof\s+Error\b|\bthrownMessage\(|as ApiError\)|\bresult\.(?:success|error)\b/, file);
+      assert.doesNotMatch(source, /\binstanceof\s+Error\b|as ApiError\)|\bresult\.(?:success|error)\b/, file);
       assert.doesNotMatch(source, /bg-destructive\/10|type="number"/, file);
     }
   });

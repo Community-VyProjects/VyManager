@@ -1,5 +1,6 @@
-import type { BatchOperation, ConsoleDevice, ConsoleServerCapabilities } from "./console-server";
+import type { BatchOperation, ConsoleDevice } from "./console-server";
 import { inRange, wholeOrNull, type NumberRange } from "../validators/number-range";
+import { leaf, text, textOrNull } from "../save-ops";
 
 /** The `device` tag regex of service console-server (both labs). */
 const DEVICE_NAME = /^(ttyS\d+|usb\d+b.*p.*)$/;
@@ -33,14 +34,6 @@ export interface ConsoleDeviceValues {
   sshPort: string | null;
 }
 
-/** The SSH port bounds from capabilities, or null when they are missing. */
-export function consoleSshPortRange(
-  capabilities: Pick<ConsoleServerCapabilities, "features"> | null | undefined,
-): NumberRange | null {
-  const port = capabilities?.features?.ssh_port;
-  return typeof port?.min === "number" && typeof port?.max === "number" ? { min: port.min, max: port.max } : null;
-}
-
 export function deviceDraftFrom(device: ConsoleDevice | null): ConsoleDeviceDraft {
   return {
     name: device?.name ?? "",
@@ -50,24 +43,20 @@ export function deviceDraftFrom(device: ConsoleDevice | null): ConsoleDeviceDraf
     dataBits: device?.data_bits ?? "",
     parity: device?.parity ?? "",
     stopBits: device?.stop_bits ?? "",
-    sshPort: device?.ssh?.port != null ? String(device.ssh.port) : "",
+    sshPort: text(device?.ssh?.port),
   };
-}
-
-function text(value: string): string | null {
-  return value.trim() || null;
 }
 
 /** The one normalizer the save check and the emit both read. A port in digits loses its leading zeros. */
 export function normalizeDeviceDraft(draft: ConsoleDeviceDraft): ConsoleDeviceValues {
   return {
     name: draft.name.trim(),
-    alias: text(draft.alias),
-    description: text(draft.description),
-    speed: text(draft.speed),
-    dataBits: text(draft.dataBits),
-    parity: text(draft.parity),
-    stopBits: text(draft.stopBits),
+    alias: textOrNull(draft.alias),
+    description: textOrNull(draft.description),
+    speed: textOrNull(draft.speed),
+    dataBits: textOrNull(draft.dataBits),
+    parity: textOrNull(draft.parity),
+    stopBits: textOrNull(draft.stopBits),
     sshPort: wholeOrNull(draft.sshPort),
   };
 }
@@ -139,18 +128,14 @@ export function deviceOps(original: ConsoleDeviceValues | null, updated: Console
   const ops: BatchOperation[] = [];
   if (!original) ops.push({ op: "set_device", device });
 
-  const leaf = (setOp: string, deleteOp: string, before: string | null, after: string | null) => {
-    if (before === after) return;
-    if (after === null) ops.push({ op: deleteOp, device });
-    else ops.push({ op: setOp, device, value: after });
-  };
-
-  leaf("set_device_alias", "delete_device_alias", original?.alias ?? null, updated.alias);
-  leaf("set_device_description", "delete_device_description", original?.description ?? null, updated.description);
-  leaf("set_device_speed", "delete_device_speed", original?.speed ?? null, updated.speed);
-  leaf("set_device_data_bits", "delete_device_data_bits", original?.dataBits ?? null, updated.dataBits);
-  leaf("set_device_parity", "delete_device_parity", original?.parity ?? null, updated.parity);
-  leaf("set_device_stop_bits", "delete_device_stop_bits", original?.stopBits ?? null, updated.stopBits);
-  leaf("set_device_ssh_port", "delete_device_ssh", original?.sshPort ?? null, updated.sshPort);
-  return ops;
+  const changes: Omit<BatchOperation, "device">[] = [];
+  leaf(changes, "set_device_alias", "delete_device_alias", original?.alias, updated.alias);
+  leaf(changes, "set_device_description", "delete_device_description", original?.description, updated.description);
+  leaf(changes, "set_device_speed", "delete_device_speed", original?.speed, updated.speed);
+  leaf(changes, "set_device_data_bits", "delete_device_data_bits", original?.dataBits, updated.dataBits);
+  leaf(changes, "set_device_parity", "delete_device_parity", original?.parity, updated.parity);
+  leaf(changes, "set_device_stop_bits", "delete_device_stop_bits", original?.stopBits, updated.stopBits);
+  leaf(changes, "set_device_ssh_port", "delete_device_ssh", original?.sshPort, updated.sshPort);
+  // The router takes the device beside the value, not packed into it.
+  return [...ops, ...changes.map((change) => ({ ...change, device }))];
 }

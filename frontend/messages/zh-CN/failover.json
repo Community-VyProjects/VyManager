@@ -73,7 +73,6 @@
     "interface": "接口",
     "interfaceRequired": "接口 *",
     "onlink": "Onlink（直连）",
-    "defaultValue": "默认（{value}）",
     "createFailed": "创建故障转移路由失败",
     "updateFailed": "更新故障转移路由失败",
     "addDhcpInterface": "添加 DHCP 接口",

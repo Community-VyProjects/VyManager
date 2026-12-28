@@ -26,7 +26,6 @@ describe("the interface dialogs' catches", () => {
   for (const path of sources) {
     it(`${path} uses caughtMessage with a translated fallback`, () => {
       const source = readFileSync(path, "utf8");
-      assert.doesNotMatch(source, /\bthrownMessage\(|\binstanceof\s+Error\b/);
       assert.match(source, /caughtMessage\(err, (isEdit \? )?te?\(/);
     });
   }

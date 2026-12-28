@@ -23,6 +23,13 @@ from ..base import BaseFeatureMapper
 
 BASE = ["service", "ndp-proxy"]
 
+# Numeric bounds from the lab val_help, the same on 1.4 and 1.5; milliseconds.
+RANGES: Dict[str, Dict[str, int]] = {
+    "route_refresh": {"min": 10000, "max": 120000},
+    "interface_timeout": {"min": 500, "max": 120000},
+    "interface_ttl": {"min": 10000, "max": 120000},
+}
+
 
 class NdpProxyMapper(BaseFeatureMapper):
     """Mapper for NDP Proxy commands. Identical on VyOS 1.4 and 1.5."""
@@ -31,6 +38,9 @@ class NdpProxyMapper(BaseFeatureMapper):
         from .config_parse import parse_config as parse_ndp_proxy_config
 
         return parse_ndp_proxy_config(self, full_config)
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     # ========================================================================
     # Global Paths

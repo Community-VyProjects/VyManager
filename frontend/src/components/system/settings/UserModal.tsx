@@ -15,6 +15,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { UserPlus, Edit2 } from "lucide-react";
 import { systemSettingsService, type LoginUser } from "@/lib/api/system-settings";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 import { useSettingsSave } from "./EditableCard";
 import { userProblem } from "./login-form";
 
@@ -53,7 +54,9 @@ export function UserModal({ open, onOpenChange, user, existingNames, onSuccess }
     const name = username.trim();
     const problem = userProblem({ username, password, confirmPassword, encrypted }, isEdit ? null : existingNames);
     if (problem) {
-      setError(problem === "exists" ? tc("alreadyConfigured", { name }) : t(`userModal.${problem}`));
+      if (problem === "exists") setError(tc("alreadyConfigured", { name }));
+      else if (isSecretMaskProblem(problem)) setError(tc(problem, { field: tc("password") }));
+      else setError(t(`userModal.${problem}`));
       return;
     }
 
@@ -83,8 +86,6 @@ export function UserModal({ open, onOpenChange, user, existingNames, onSuccess }
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4 py-2">
-          <FormErrorLine message={error} />
-
           <div className="space-y-2">
             <Label htmlFor="user-username">{tc("username")}</Label>
             <Input
@@ -147,6 +148,7 @@ export function UserModal({ open, onOpenChange, user, existingNames, onSuccess }
             </div>
           )}
 
+          <FormErrorLine message={error} />
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
               {tc("cancel")}

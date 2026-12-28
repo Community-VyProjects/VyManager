@@ -12,6 +12,8 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumberField } from "@/components/ui/number-field";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Separator } from "@/components/ui/separator";
@@ -30,8 +32,6 @@ import { cn } from "@/lib/utils";
 import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
 import type { HACapabilities, VrrpGroup, VrrpSyncGroup } from "@/lib/api/high-availability";
 import {
-  HA_PASSWORD_MAX,
-  HA_RANGES,
   vrrpGroupDraft,
   vrrpGroupProblem,
   type HAAddressDraft,
@@ -39,16 +39,17 @@ import {
   type VrrpGroupDraft,
   type VrrpGroupProblemKey,
 } from "@/lib/api/high-availability-save-ops";
-import { HA_FIELD_LABELS } from "./ha-field-labels";
+import { haFieldLabel } from "./ha-field-labels";
 import { GarpFields, HealthCheckFields, TransitionScriptFields } from "./HaSectionFields";
 import { caughtMessage } from "@/lib/api-error";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 
 interface VrrpGroupModalProps {
   onOpenChange: (open: boolean) => void;
   existingGroup?: VrrpGroup | null;
   existingNames: string[];
   syncGroups: VrrpSyncGroup[];
-  capabilities?: HACapabilities | null;
+  capabilities: HACapabilities;
   onSubmit: (draft: VrrpGroupDraft) => Promise<void>;
 }
 
@@ -64,8 +65,8 @@ export function VrrpGroupModal({
   const t = useTranslations("highAvailability");
   const tc = useTranslations("common");
   const isEdit = !!existingGroup;
-  const timeoutSupported = capabilities?.features.health_check_timeout?.supported ?? false;
-  const authTypes = capabilities?.auth_types || [];
+  const timeoutSupported = capabilities.features.health_check_timeout.supported;
+  const authTypes = capabilities.auth_types;
   const [draft, setDraft] = useState<VrrpGroupDraft>(() => {
     const loaded = vrrpGroupDraft(existingGroup);
     // A new group starts with one empty virtual address row (the lab requires one).
@@ -104,12 +105,13 @@ export function VrrpGroupModal({
   const problemText = (problem: HAProblem<VrrpGroupProblemKey>): string => {
     if (problem.key === "outOfRange") {
       return t("outOfRange", {
-        field: t(HA_FIELD_LABELS[problem.field!]),
+        field: haFieldLabel(t, tc, problem.field!),
         min: problem.min!,
         max: problem.max!,
       });
     }
     if (problem.key === "healthCheckPingAndScript") return t("healthCheckPingAndScript");
+    if (isSecretMaskProblem(problem.key)) return tc(problem.key, { field: tc("password") });
     return t(`vrrpModal.${problem.key}`, {
       address: problem.address ?? "",
       name: problem.name ?? "",
@@ -125,7 +127,7 @@ export function VrrpGroupModal({
     setError(null);
     // A peer address typed but not added with + is saved too, not dropped.
     const saved = { ...draft, peer_addresses: withPendingValue(draft.peer_addresses, pendingPeer) };
-    const problem = vrrpGroupProblem(existingGroup ?? null, saved, existingNames, syncGroups);
+    const problem = vrrpGroupProblem(existingGroup ?? null, saved, existingNames, syncGroups, capabilities.ranges);
     if (problem) {
       setError(problemText(problem));
       return;
@@ -171,7 +173,7 @@ export function VrrpGroupModal({
               className="h-8 w-8 shrink-0 text-destructive hover:text-destructive"
               onClick={() => removeRow(list, idx)}
               disabled={loading}
-              aria-label={t("remove")}
+              aria-label={tc("remove")}
             >
               <X className="h-4 w-4" />
             </Button>
@@ -195,8 +197,6 @@ export function VrrpGroupModal({
 
         <div className="flex-1 min-h-0 overflow-y-auto -mx-6 px-6">
           <div className="space-y-5 py-2">
-            <FormErrorLine message={error} />
-
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <Label htmlFor="vrrp-name">{t("vrrpModal.groupName")} <span className="text-destructive">*</span></Label>
@@ -209,17 +209,16 @@ export function VrrpGroupModal({
                   className={isEdit ? "opacity-60" : ""}
                 />
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="vrrp-vrid">{t("vrid")} <span className="text-destructive">*</span></Label>
-                <Input
-                  id="vrrp-vrid"
-                  disabled={loading}
-                  type="number"
-                  {...HA_RANGES.vrid}
-                  value={draft.vrid}
-                  onChange={(e) => set("vrid")(e.target.value)}
-                />
-              </div>
+              <NumberField
+                id="vrrp-vrid"
+                className="space-y-1.5"
+                disabled={loading}
+                label={t("vrid")}
+                required
+                value={draft.vrid}
+                onChange={set("vrid")}
+                range={capabilities.ranges.vrid}
+              />
             </div>
 
             <div className="grid grid-cols-2 gap-4">
@@ -233,33 +232,29 @@ export function VrrpGroupModal({
                   placeholder={tc("selectInterface")}
                 />
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="vrrp-priority">{t("priority")}</Label>
-                <Input
-                  id="vrrp-priority"
-                  disabled={loading}
-                  type="number"
-                  {...HA_RANGES.priority}
-                  value={draft.priority}
-                  onChange={(e) => set("priority")(e.target.value)}
-                  placeholder={t("vrrpModal.defaultValue", { value: "100" })}
-                />
-              </div>
+              <NumberField
+                id="vrrp-priority"
+                className="space-y-1.5"
+                disabled={loading}
+                label={t("priority")}
+                value={draft.priority}
+                onChange={set("priority")}
+                range={capabilities.ranges.priority}
+                placeholder={tc("defaultPlaceholder", { value: "100" })}
+              />
             </div>
 
             <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <Label htmlFor="vrrp-advertise-interval">{t("vrrpModal.advertiseInterval")}</Label>
-                <Input
-                  id="vrrp-advertise-interval"
-                  disabled={loading}
-                  type="number"
-                  {...HA_RANGES.advertise_interval}
-                  value={draft.advertise_interval}
-                  onChange={(e) => set("advertise_interval")(e.target.value)}
-                  placeholder={t("vrrpModal.defaultValue", { value: "1" })}
-                />
-              </div>
+              <NumberField
+                id="vrrp-advertise-interval"
+                className="space-y-1.5"
+                disabled={loading}
+                label={t("vrrpModal.advertiseInterval")}
+                value={draft.advertise_interval}
+                onChange={set("advertise_interval")}
+                range={capabilities.ranges.advertise_interval}
+                placeholder={tc("defaultPlaceholder", { value: "1" })}
+              />
               <div className="space-y-1.5">
                 <Label htmlFor="vrrp-description">{tc("description")}</Label>
                 <Input
@@ -317,13 +312,10 @@ export function VrrpGroupModal({
                     </div>
                     {draft.auth_type && (
                       <div className="space-y-1.5">
-                        <Label htmlFor="vrrp-auth-password" className="text-xs text-muted-foreground">{t("vrrpModal.password")}</Label>
-                        <Input
+                        <Label htmlFor="vrrp-auth-password" className="text-xs text-muted-foreground">{tc("password")}</Label>
+                        <SecretInput
                           id="vrrp-auth-password"
                           disabled={loading}
-                          type="password"
-                          autoComplete="new-password"
-                          maxLength={HA_PASSWORD_MAX}
                           value={draft.auth_password}
                           onChange={(e) => set("auth_password")(e.target.value)}
                           placeholder={existingGroup?.authentication ? t("vrrpModal.passwordKeep") : undefined}
@@ -347,17 +339,16 @@ export function VrrpGroupModal({
                         {t("vrrpModal.disablePreemption")}
                       </label>
                     </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="vrrp-preempt-delay" className="text-xs text-muted-foreground">{t("vrrpModal.preemptDelay")}</Label>
-                      <Input
-                        id="vrrp-preempt-delay"
-                        disabled={loading}
-                        type="number"
-                        {...HA_RANGES.preempt_delay}
-                        value={draft.preempt_delay}
-                        onChange={(e) => set("preempt_delay")(e.target.value)}
-                      />
-                    </div>
+                    <NumberField
+                      id="vrrp-preempt-delay"
+                      className="space-y-1.5"
+                      labelClassName="text-xs text-muted-foreground"
+                      disabled={loading}
+                      label={t("vrrpModal.preemptDelay")}
+                      value={draft.preempt_delay}
+                      onChange={set("preempt_delay")}
+                      range={capabilities.ranges.preempt_delay}
+                    />
                   </div>
                 </div>
 
@@ -400,13 +391,14 @@ export function VrrpGroupModal({
                     value={draft.health_check}
                     onChange={set("health_check")}
                     timeoutSupported={timeoutSupported}
+                    ranges={capabilities.ranges}
                     disabled={loading}
                   />
                 </div>
 
                 <div className="space-y-3" role="group" aria-labelledby="vrrp-garp">
                   <p id="vrrp-garp" className="text-sm font-medium leading-none">{t("garp")}</p>
-                  <GarpFields value={draft.garp} onChange={set("garp")} disabled={loading} />
+                  <GarpFields value={draft.garp} onChange={set("garp")} ranges={capabilities.ranges} disabled={loading} />
                 </div>
 
                 <div className="space-y-3" role="group" aria-labelledby="vrrp-transition-scripts">
@@ -446,6 +438,7 @@ export function VrrpGroupModal({
           </div>
         </div>
 
+        <FormErrorLine message={error} />
         <DialogFooter className="shrink-0">
           <Button variant="outline" onClick={() => close(false)} disabled={loading}>
             {tc("cancel")}

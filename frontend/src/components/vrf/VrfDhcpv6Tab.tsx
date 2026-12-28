@@ -5,15 +5,10 @@ import { useTranslations } from "next-intl";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Code, Server, Settings2 } from "lucide-react";
-import { VrfInstance } from "@/lib/api/vrf";
+import { Server, Settings2 } from "lucide-react";
+import { VrfInstance, type VrfDhcpv6Ranges } from "@/lib/api/vrf";
+import { VrfDeleteService } from "./VrfDeleteService";
+import { VrfRawConfig } from "./VrfRawConfig";
 import { SchemaEditor } from "./schema/SchemaEditor";
 import { DHCPV6_SCHEMA } from "./schema/schemas";
 import { EntityListEditor } from "./schema/EntityListEditor";
@@ -21,14 +16,16 @@ import { DHCPV6_SHARED_NETWORK_GROUP } from "./schema/dhcpv6Entities";
 
 interface VrfDhcpv6TabProps {
   vrf: VrfInstance;
+  ranges: VrfDhcpv6Ranges;
   canWrite: boolean;
+  /** The VRF screen commits or re-reads the device. */
+  locked: boolean;
   onRefresh: () => void;
 }
 
-export function VrfDhcpv6Tab({ vrf, canWrite, onRefresh }: VrfDhcpv6TabProps) {
+export function VrfDhcpv6Tab({ vrf, ranges, canWrite, locked, onRefresh }: VrfDhcpv6TabProps) {
   const t = useTranslations("vrfProtocols");
   const tc = useTranslations("common");
-  const [rawConfigOpen, setRawConfigOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const dhcpv6 = vrf.dhcpv6;
 
@@ -39,8 +36,10 @@ export function VrfDhcpv6Tab({ vrf, canWrite, onRefresh }: VrfDhcpv6TabProps) {
       title={t("dhcpv6.settingsTitle", { vrf: vrf.name })}
       vrfName={vrf.name}
       sections={DHCPV6_SCHEMA}
+      ranges={ranges}
       scope="dhcpv6"
       rawConfig={dhcpv6?.raw_config}
+      createOp={dhcpv6?.configured ? undefined : "vrf_dhcpv6"}
       canWrite={canWrite}
       onSaved={onRefresh}
     />
@@ -51,7 +50,7 @@ export function VrfDhcpv6Tab({ vrf, canWrite, onRefresh }: VrfDhcpv6TabProps) {
       <div className="flex flex-col items-center justify-center py-16">
         <Server className="h-12 w-12 text-muted-foreground mb-4" />
         <h3 className="text-lg font-semibold mb-2">{t("dhcpv6.server")}</h3>
-        <p className="text-sm text-muted-foreground mb-4">{t("tabs.notConfigured")}</p>
+        <p className="text-sm text-muted-foreground mb-4">{tc("notConfigured")}</p>
         {canWrite && (
           <Button variant="outline" size="sm" onClick={() => setEditOpen(true)}>
             <Settings2 className="h-3.5 w-3.5 mr-1.5" />
@@ -107,8 +106,10 @@ export function VrfDhcpv6Tab({ vrf, canWrite, onRefresh }: VrfDhcpv6TabProps) {
       <EntityListEditor
         vrfName={vrf.name}
         group={DHCPV6_SHARED_NETWORK_GROUP}
+        ranges={ranges}
         rawParent={dhcpv6.raw_config}
         canWrite={canWrite}
+        locked={locked}
         onRefresh={onRefresh}
       />
 
@@ -120,27 +121,10 @@ export function VrfDhcpv6Tab({ vrf, canWrite, onRefresh }: VrfDhcpv6TabProps) {
             {t("tabs.editSettings")}
           </Button>
         )}
-        {dhcpv6.raw_config && (
-          <Button variant="outline" size="sm" onClick={() => setRawConfigOpen(true)}>
-            <Code className="h-3.5 w-3.5 mr-1.5" />
-            {t("tabs.viewRawConfig")}
-          </Button>
-        )}
+        {canWrite && <VrfDeleteService vrfName={vrf.name} service="dhcpv6" onDeleted={onRefresh} />}
+        <VrfRawConfig title={t("dhcpv6.rawTitle", { vrf: vrf.name })} config={dhcpv6.raw_config} />
       </div>
       {editor}
-
-      <Dialog open={rawConfigOpen} onOpenChange={setRawConfigOpen}>
-        <DialogContent className="max-w-2xl max-h-[80vh]">
-          <DialogHeader>
-            <DialogTitle>{t("dhcpv6.rawTitle", { vrf: vrf.name })}</DialogTitle>
-          </DialogHeader>
-          <ScrollArea className="max-h-[60vh]">
-            <pre className="text-xs font-mono bg-muted p-4 rounded-lg overflow-x-auto">
-              {JSON.stringify(dhcpv6.raw_config, null, 2)}
-            </pre>
-          </ScrollArea>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

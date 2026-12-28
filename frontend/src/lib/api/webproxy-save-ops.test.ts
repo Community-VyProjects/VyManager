@@ -2,9 +2,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   DESCRIPTION_MAX_BYTES,
-  MASKED_SECRET,
-  SAFE_PORT_DEFAULTS,
-  WEBPROXY_RANGES,
   authenticationOps,
   cachePeerDraft,
   cachePeerFromDraft,
@@ -27,6 +24,7 @@ import {
   webProxyAuthDraft,
   webProxyAuthFromDraft,
   webProxyAuthProblem,
+  webProxyAuthSecretProblem,
   webProxySettingsDraft,
   webProxySettingsFromDraft,
   webProxySettingsProblem,
@@ -43,7 +41,34 @@ import type {
   VyOSResponse,
   WebProxyAuthentication,
   WebProxyConfig,
+  WebProxyCapabilities,
+  WebProxyRanges,
 } from "./webproxy";
+import { MASKED_SECRET } from "../save-ops";
+
+/** As the backend serves them. */
+const RANGES: WebProxyRanges = {
+  auth_children: { min: 1, max: 500 },
+  auth_credentials_ttl: { min: 1, max: 600 },
+  ldap_port: { min: 1, max: 65535 },
+  cache_peer_http_port: { min: 1025, max: 65535 },
+  cache_peer_icp_port: { min: 1, max: 65535 },
+  default_port: { min: 1025, max: 65535 },
+  listen_port: { min: 1025, max: 65535 },
+  cache_size: { min: 0, max: 4294967295 },
+  mem_cache_size: { min: 1, max: 100000 },
+  maximum_object_size: { min: 1, max: 1000000 },
+  minimum_object_size: { min: 1, max: 100000 },
+  reply_body_max_size: { min: 1, max: 100000 },
+  safe_port: { min: 1, max: 1024 },
+  ssl_safe_port: { min: 1, max: 65535 },
+  auto_update_hour: { min: 0, max: 23 },
+  rule_number: { min: 1, max: 1024 },
+};
+const CAPS: Pick<WebProxyCapabilities, "ranges" | "defaults"> = {
+  ranges: RANGES,
+  defaults: { safe_ports: [21, 70, 80, 210, 280, 443, 488, 591, 777, 873], ssl_safe_ports: [443] },
+};
 
 function squidguard(overrides: Partial<SquidGuard> = {}): SquidGuard {
   return {
@@ -275,43 +300,55 @@ describe("webProxyService", () => {
 describe("save checks", () => {
   it("refuses a comma in every tag name the batch router splits on", () => {
     // `name,<value>` reaches the builder as two arguments.
-    assert.deepEqual(cachePeerProblem({ ...cachePeerDraft(null), name: "up,stream", address: "192.0.2.1" }, [], false), {
+    assert.deepEqual(cachePeerProblem({ ...cachePeerDraft(null), name: "up,stream", address: "192.0.2.1" }, RANGES, [], false), {
       key: "comma",
       field: "name",
       values: { value: "up,stream" },
     });
-    assert.deepEqual(listenAddressProblem({ ...listenAddressDraft(null), address: "192.0.2.1,3128" }, [], false)?.key, "comma");
+    assert.deepEqual(listenAddressProblem({ ...listenAddressDraft(null), address: "192.0.2.1,3128" }, RANGES, [], false)?.key, "comma");
     assert.deepEqual(sourceGroupProblem({ name: "lan,wan", address: [], domain: [], ldap_ip_search: [], ldap_user_search: [] }, [], false)?.key, "comma");
     assert.deepEqual(timePeriodProblem({ name: "work,hours", days: [] }, [], false)?.key, "comma");
     assert.equal(timePeriodProblem({ name: "work-hours", days: [] }, [], false), null);
   });
 
   it("refuses a blank or taken name after trim, but not the edited object's own", () => {
-    assert.deepEqual(cachePeerProblem({ ...cachePeerDraft(null), name: "  ", address: "192.0.2.1" }, [], false)?.key, "required");
-    assert.deepEqual(cachePeerProblem({ ...cachePeerDraft(null), name: " up ", address: "192.0.2.1" }, ["up"], false), {
+    assert.deepEqual(cachePeerProblem({ ...cachePeerDraft(null), name: "  ", address: "192.0.2.1" }, RANGES, [], false)?.key, "required");
+    assert.deepEqual(cachePeerProblem({ ...cachePeerDraft(null), name: " up ", address: "192.0.2.1" }, RANGES, ["up"], false), {
       key: "exists",
       field: "name",
       values: { value: "up" },
     });
     const stored = { name: "up", address: "192.0.2.1" };
-    assert.equal(cachePeerProblem(cachePeerDraft(stored), ["up"], true), null);
-    assert.deepEqual(cachePeerProblem({ ...cachePeerDraft(stored), address: " " }, ["up"], true)?.field, "address");
+    assert.equal(cachePeerProblem(cachePeerDraft(stored), RANGES, ["up"], true), null);
+    assert.deepEqual(cachePeerProblem({ ...cachePeerDraft(stored), address: " " }, RANGES, ["up"], true)?.field, "address");
     assert.deepEqual(sourceGroupProblem({ name: "lan ", address: [], domain: [], ldap_ip_search: [], ldap_user_search: [] }, ["lan"], false)?.key, "exists");
     assert.deepEqual(timePeriodProblem({ name: " ", days: [] }, [], false)?.key, "required");
-    assert.deepEqual(listenAddressProblem({ ...listenAddressDraft(null), address: "192.0.2.1" }, ["192.0.2.1"], false)?.key, "exists");
+    assert.deepEqual(listenAddressProblem({ ...listenAddressDraft(null), address: "192.0.2.1" }, RANGES, ["192.0.2.1"], false)?.key, "exists");
+  });
+
+  it("refuses an LDAP password that is the mask with none stored, or text typed around the loaded one", () => {
+    const bare = auth();
+    const none = { ...bare, ldap: { ...bare.ldap, password: null } };
+    const stored = { ...bare, ldap: { ...bare.ldap, password: MASKED_SECRET } };
+    const check = (from: typeof none | typeof stored, password: string) =>
+      webProxyAuthSecretProblem(from, { ...webProxyAuthDraft(from), password });
+    assert.equal(check(none, MASKED_SECRET), "secretIsMask");
+    assert.equal(check(none, "a***b"), null);
+    for (const typed of ["***new", ` ${MASKED_SECRET} `]) assert.equal(check(stored, typed), "secretContainsMask", typed);
+    for (const typed of [MASKED_SECRET, "new", ""]) assert.equal(check(stored, typed), null, typed);
   });
 
   it("refuses number text that is not a plain whole number", () => {
     for (const bad of ["1.5", "1e3", "-1", "0x10", "12a"]) {
-      assert.deepEqual(cachePeerProblem({ ...cachePeerDraft(null), name: "up", address: "a", httpPort: bad }, [], false), {
+      assert.deepEqual(cachePeerProblem({ ...cachePeerDraft(null), name: "up", address: "a", httpPort: bad }, RANGES, [], false), {
         key: "range",
         field: "httpPort",
-        values: { ...WEBPROXY_RANGES.cachePeerHttpPort },
+        values: { ...RANGES.cache_peer_http_port },
       });
-      assert.deepEqual(webProxyAuthProblem({ ...webProxyAuthDraft(auth()), port: bad })?.field, "port");
-      assert.deepEqual(webProxySettingsProblem({ ...webProxySettingsDraft(config()), cacheSize: bad })?.field, "cacheSize");
+      assert.deepEqual(webProxyAuthProblem({ ...webProxyAuthDraft(auth()), port: bad }, RANGES)?.field, "port");
+      assert.deepEqual(webProxySettingsProblem({ ...webProxySettingsDraft(config()), cacheSize: bad }, CAPS)?.field, "cacheSize");
     }
-    assert.equal(cachePeerProblem({ ...cachePeerDraft(null), name: "up", address: "a", httpPort: " 3128 ", icpPort: "" }, [], false), null);
+    assert.equal(cachePeerProblem({ ...cachePeerDraft(null), name: "up", address: "a", httpPort: " 3128 ", icpPort: "" }, RANGES, [], false), null);
     assert.deepEqual(cachePeerFromDraft({ ...cachePeerDraft(null), name: " up ", address: " a ", httpPort: "08", icpPort: "" }), {
       name: "up",
       address: "a",
@@ -326,13 +363,13 @@ describe("save checks", () => {
   it("checks a safe port typed into the add box but not added", () => {
     const draft = webProxySettingsDraft(config({ safe_ports: ["81"] }));
     const typed = { ...draft, safePorts: withPendingValue(draft.safePorts, " 80x ") };
-    assert.deepEqual(webProxySettingsProblem(typed), {
+    assert.deepEqual(webProxySettingsProblem(typed, CAPS), {
       key: "listRange",
       field: "safePorts",
-      values: { value: "80x", ...WEBPROXY_RANGES.safePort },
+      values: { value: "80x", ...RANGES.safe_port },
     });
     const good = { ...draft, sslSafePorts: withPendingValue(draft.sslSafePorts, " 8443 ") };
-    assert.equal(webProxySettingsProblem(good), null);
+    assert.equal(webProxySettingsProblem(good, CAPS), null);
     assert.deepEqual(settingsOps(config({ safe_ports: ["81"] }), webProxySettingsFromDraft(config({ safe_ports: ["81"] }), good)), [
       { op: "add_ssl_safe_port", value: "8443" },
     ]);
@@ -346,28 +383,28 @@ describe("save checks", () => {
   });
 
   it("bounds the rule number and the update hour", () => {
-    assert.deepEqual(ruleProblem(rule({ number: " " }), [], false)?.key, "required");
-    assert.deepEqual(ruleProblem(rule({ number: "0" }), [], false), {
+    assert.deepEqual(ruleProblem(rule({ number: " " }), RANGES, [], false)?.key, "required");
+    assert.deepEqual(ruleProblem(rule({ number: "0" }), RANGES, [], false), {
       key: "range",
       field: "number",
-      values: { ...WEBPROXY_RANGES.ruleNumber },
+      values: { ...RANGES.rule_number },
     });
-    assert.equal(ruleProblem(rule({ number: "1" }), [], false), null);
-    assert.equal(ruleProblem(rule({ number: "1024" }), [], false), null);
-    assert.equal(ruleProblem(rule({ number: "1025" }), [], false)?.key, "range");
-    assert.deepEqual(ruleProblem(rule({ number: "1.5" }), [], false)?.key, "range");
-    assert.deepEqual(ruleProblem(rule({ number: "10" }), ["10"], false), { key: "exists", field: "number", values: { value: "10" } });
-    assert.equal(ruleProblem(rule({ number: "10" }), ["10"], true), null);
+    assert.equal(ruleProblem(rule({ number: "1" }), RANGES, [], false), null);
+    assert.equal(ruleProblem(rule({ number: "1024" }), RANGES, [], false), null);
+    assert.equal(ruleProblem(rule({ number: "1025" }), RANGES, [], false)?.key, "range");
+    assert.deepEqual(ruleProblem(rule({ number: "1.5" }), RANGES, [], false)?.key, "range");
+    assert.deepEqual(ruleProblem(rule({ number: "10" }), RANGES, ["10"], false), { key: "exists", field: "number", values: { value: "10" } });
+    assert.equal(ruleProblem(rule({ number: "10" }), RANGES, ["10"], true), null);
     const sg = squidGuardDraft(squidguard({ auto_update_hour: 3 }));
     assert.equal(sg.autoUpdateHour, "3");
-    assert.equal(squidGuardProblem(sg), null);
-    assert.deepEqual(squidGuardProblem({ ...sg, autoUpdateHour: "24" }), {
+    assert.equal(squidGuardProblem(sg, RANGES), null);
+    assert.deepEqual(squidGuardProblem({ ...sg, autoUpdateHour: "24" }, RANGES), {
       key: "range",
       field: "autoUpdateHour",
-      values: { ...WEBPROXY_RANGES.autoUpdateHour },
+      values: { ...RANGES.auto_update_hour },
     });
-    assert.equal(squidGuardProblem({ ...sg, autoUpdateHour: "0" }), null);
-    assert.equal(squidGuardProblem({ ...sg, autoUpdateHour: "23" }), null);
+    assert.equal(squidGuardProblem({ ...sg, autoUpdateHour: "0" }, RANGES), null);
+    assert.equal(squidGuardProblem({ ...sg, autoUpdateHour: "23" }, RANGES), null);
     assert.deepEqual(squidGuardGlobalOps(squidguard({ auto_update_hour: 3 }), squidGuardFromDraft({ ...sg, autoUpdateHour: "" })), [
       { op: "delete_squidguard_auto_update" },
     ]);
@@ -376,26 +413,26 @@ describe("save checks", () => {
 
 describe("lab bounds", () => {
   const peer = (patch: Partial<ReturnType<typeof cachePeerDraft>>) =>
-    cachePeerProblem({ ...cachePeerDraft(null), name: "up", address: "192.0.2.1", ...patch }, [], false);
-  const listen = (port: string) => listenAddressProblem({ ...listenAddressDraft(null), address: "192.0.2.1", port }, [], false);
-  const authAt = (patch: Partial<ReturnType<typeof webProxyAuthDraft>>) => webProxyAuthProblem({ ...webProxyAuthDraft(auth()), ...patch });
+    cachePeerProblem({ ...cachePeerDraft(null), name: "up", address: "192.0.2.1", ...patch }, RANGES, [], false);
+  const listen = (port: string) => listenAddressProblem({ ...listenAddressDraft(null), address: "192.0.2.1", port }, RANGES, [], false);
+  const authAt = (patch: Partial<ReturnType<typeof webProxyAuthDraft>>) => webProxyAuthProblem({ ...webProxyAuthDraft(auth()), ...patch }, RANGES);
   const settings = (patch: Partial<ReturnType<typeof webProxySettingsDraft>>) =>
-    webProxySettingsProblem({ ...webProxySettingsDraft(config()), ...patch });
+    webProxySettingsProblem({ ...webProxySettingsDraft(config()), ...patch }, CAPS);
 
   it("takes each numeric leaf at its lab bounds and refuses one past either end", () => {
     const leaves: [string, (value: string) => { key: string; field: string; values: object } | null, { min: number; max: number }][] = [
-      ["authChildren", (children) => authAt({ children }), WEBPROXY_RANGES.authChildren],
-      ["authCredentialsTtl", (credentialsTtl) => authAt({ credentialsTtl }), WEBPROXY_RANGES.authCredentialsTtl],
-      ["ldapPort", (port) => authAt({ port }), WEBPROXY_RANGES.ldapPort],
-      ["cachePeerHttpPort", (httpPort) => peer({ httpPort }), WEBPROXY_RANGES.cachePeerHttpPort],
-      ["cachePeerIcpPort", (icpPort) => peer({ icpPort }), WEBPROXY_RANGES.cachePeerIcpPort],
-      ["listenPort", listen, WEBPROXY_RANGES.listenPort],
-      ["defaultPort", (defaultPort) => settings({ defaultPort }), WEBPROXY_RANGES.defaultPort],
-      ["cacheSize", (cacheSize) => settings({ cacheSize }), WEBPROXY_RANGES.cacheSize],
-      ["memCacheSize", (memCacheSize) => settings({ memCacheSize }), WEBPROXY_RANGES.memCacheSize],
-      ["maxObjectSize", (maxObjectSize) => settings({ maxObjectSize }), WEBPROXY_RANGES.maxObjectSize],
-      ["minObjectSize", (minObjectSize) => settings({ minObjectSize }), WEBPROXY_RANGES.minObjectSize],
-      ["replyBodyMaxSize", (replyBodyMaxSize) => settings({ replyBodyMaxSize }), WEBPROXY_RANGES.replyBodyMaxSize],
+      ["authChildren", (children) => authAt({ children }), RANGES.auth_children],
+      ["authCredentialsTtl", (credentialsTtl) => authAt({ credentialsTtl }), RANGES.auth_credentials_ttl],
+      ["ldapPort", (port) => authAt({ port }), RANGES.ldap_port],
+      ["cachePeerHttpPort", (httpPort) => peer({ httpPort }), RANGES.cache_peer_http_port],
+      ["cachePeerIcpPort", (icpPort) => peer({ icpPort }), RANGES.cache_peer_icp_port],
+      ["listenPort", listen, RANGES.listen_port],
+      ["defaultPort", (defaultPort) => settings({ defaultPort }), RANGES.default_port],
+      ["cacheSize", (cacheSize) => settings({ cacheSize }), RANGES.cache_size],
+      ["memCacheSize", (memCacheSize) => settings({ memCacheSize }), RANGES.mem_cache_size],
+      ["maxObjectSize", (maxObjectSize) => settings({ maxObjectSize }), RANGES.maximum_object_size],
+      ["minObjectSize", (minObjectSize) => settings({ minObjectSize }), RANGES.minimum_object_size],
+      ["replyBodyMaxSize", (replyBodyMaxSize) => settings({ replyBodyMaxSize }), RANGES.reply_body_max_size],
     ];
     for (const [leaf, check, range] of leaves) {
       assert.equal(check(String(range.min)), null, `${leaf} min`);
@@ -407,33 +444,13 @@ describe("lab bounds", () => {
     }
   });
 
-  it("pins the lab bounds", () => {
-    assert.deepEqual(WEBPROXY_RANGES, {
-      authChildren: { min: 1, max: 500 },
-      authCredentialsTtl: { min: 1, max: 600 },
-      ldapPort: { min: 1, max: 65535 },
-      cachePeerHttpPort: { min: 1025, max: 65535 },
-      cachePeerIcpPort: { min: 1, max: 65535 },
-      defaultPort: { min: 1025, max: 65535 },
-      listenPort: { min: 1025, max: 65535 },
-      cacheSize: { min: 0, max: 4294967295 },
-      memCacheSize: { min: 1, max: 100000 },
-      maxObjectSize: { min: 1, max: 1000000 },
-      minObjectSize: { min: 1, max: 100000 },
-      replyBodyMaxSize: { min: 1, max: 100000 },
-      safePort: { min: 1, max: 1024 },
-      sslSafePort: { min: 1, max: 65535 },
-      autoUpdateHour: { min: 0, max: 23 },
-      ruleNumber: { min: 1, max: 1024 },
-    });
-    // A disk cache of 0 disables it; the u32 top is the largest the leaf takes.
+  it("takes a cache size of 0, which turns the disk cache off, up to the u32 top", () => {
     assert.equal(settings({ cacheSize: "0" }), null);
     assert.equal(settings({ cacheSize: "4294967296" })?.key, "range");
   });
 
   it("refuses safe ports outside 1-1024 and the ports squid allows by default", () => {
-    assert.deepEqual(SAFE_PORT_DEFAULTS, [21, 70, 80, 210, 280, 443, 488, 591, 777, 873]);
-    for (const port of SAFE_PORT_DEFAULTS) {
+    for (const port of CAPS.defaults.safe_ports) {
       assert.deepEqual(settings({ safePorts: [String(port)] }), { key: "portDefault", field: "safePorts", values: { value: String(port) } });
     }
     for (const port of ["1", "20", "22", "69", "71", "79", "81", "209", "211", "279", "281", "442", "444", "487", "489", "590", "592", "776", "778", "872", "874", "1024"]) {
@@ -443,9 +460,19 @@ describe("lab bounds", () => {
       assert.deepEqual(settings({ safePorts: [port] }), {
         key: "listRange",
         field: "safePorts",
-        values: { value: port, ...WEBPROXY_RANGES.safePort },
+        values: { value: port, ...RANGES.safe_port },
       });
     }
+  });
+
+  it("takes the refused ports from the capabilities", () => {
+    const served = { ranges: RANGES, defaults: { safe_ports: [22], ssl_safe_ports: [444] } };
+    const check = (patch: Partial<ReturnType<typeof webProxySettingsDraft>>) =>
+      webProxySettingsProblem({ ...webProxySettingsDraft(config()), ...patch }, served)?.key;
+    assert.equal(check({ safePorts: ["22"] }), "portDefault");
+    assert.equal(check({ safePorts: ["21"] }), undefined);
+    assert.equal(check({ sslSafePorts: ["444"] }), "portDefault");
+    assert.equal(check({ sslSafePorts: ["443"] }), undefined);
   });
 
   it("refuses SSL safe port 443, which squid allows by default, and ports outside 1-65535", () => {
@@ -473,8 +500,8 @@ describe("lab text validators", () => {
   const group = (patch: Partial<SquidGuardSourceGroup>) =>
     sourceGroupProblem({ name: "lan", address: [], domain: [], ldap_ip_search: [], ldap_user_search: [], ...patch }, [], false);
   const period = (patch: Partial<SquidGuardTimePeriod>) => timePeriodProblem({ name: "work", days: [], ...patch }, [], false);
-  const settings = (appendDomain: string) => webProxySettingsProblem({ ...webProxySettingsDraft(config()), appendDomain });
-  const peer = (address: string) => cachePeerProblem({ ...cachePeerDraft(null), name: "up", address }, [], false);
+  const settings = (appendDomain: string) => webProxySettingsProblem({ ...webProxySettingsDraft(config()), appendDomain }, CAPS);
+  const peer = (address: string) => cachePeerProblem({ ...cachePeerDraft(null), name: "up", address }, RANGES, [], false);
 
   it("takes a source-group or time-period description of at most 255 UTF-8 bytes", () => {
     for (const check of [(description: string) => group({ description }), (description: string) => period({ description })]) {
@@ -501,9 +528,9 @@ describe("lab text validators", () => {
 
   it("takes an IPv4 address or FQDN in every local-block and local-ok list, with the add-box text merged", () => {
     const sg = squidGuardDraft(squidguard());
-    const sgCheck = (local_block: string[], local_ok: string[] = []) => squidGuardProblem({ ...sg, local_block, local_ok });
+    const sgCheck = (local_block: string[], local_ok: string[] = []) => squidGuardProblem({ ...sg, local_block, local_ok }, RANGES);
     const ruleCheck = (local_block: string[], local_ok: string[] = []) =>
-      ruleProblem(rule({ number: "10", local_block, local_ok }), [], false);
+      ruleProblem(rule({ number: "10", local_block, local_ok }), RANGES, [], false);
     for (const check of [sgCheck, ruleCheck]) {
       assert.equal(check(["192.0.2.1", "ads.example.com"], ["intranet"]), null);
       assert.deepEqual(check(["ads.example.com", withPendingValue([], " 2001:db8::1 ")[0]]), {
@@ -519,7 +546,7 @@ describe("lab text validators", () => {
       assert.equal(check(["*.ads"])?.key, "listIpv4OrFqdn");
     }
     // The URL and keyword lists have no validator on the lab.
-    assert.equal(squidGuardProblem({ ...sg, local_block_url: ["http://x/a b"], local_block_keyword: ["a b"] }), null);
+    assert.equal(squidGuardProblem({ ...sg, local_block_url: ["http://x/a b"], local_block_keyword: ["a b"] }, RANGES), null);
   });
 
   it("takes an IPv4 address, prefix or range as a source-group address, with the add-box text merged", () => {
@@ -534,8 +561,8 @@ describe("lab text validators", () => {
 
 describe("IPv4 address leaves", () => {
   it("takes only an IPv4 address as the listen address and the outgoing address", () => {
-    const listen = (address: string) => listenAddressProblem({ ...listenAddressDraft(null), address }, [], false);
-    const outgoing = (outgoingAddress: string) => webProxySettingsProblem({ ...webProxySettingsDraft(config()), outgoingAddress });
+    const listen = (address: string) => listenAddressProblem({ ...listenAddressDraft(null), address }, RANGES, [], false);
+    const outgoing = (outgoingAddress: string) => webProxySettingsProblem({ ...webProxySettingsDraft(config()), outgoingAddress }, CAPS);
     assert.equal(listen("192.0.2.1"), null);
     assert.equal(outgoing(" 192.0.2.1 "), null);
     assert.equal(outgoing(""), null);
@@ -547,10 +574,10 @@ describe("IPv4 address leaves", () => {
 
   it("leaves a stored non-IPv4 value editable (the leaves have no lab validator)", () => {
     const stored = { ...listenAddressDraft(null), address: "host.example", port: "3128" };
-    assert.equal(listenAddressProblem(stored, ["host.example"], true), null);
+    assert.equal(listenAddressProblem(stored, RANGES, ["host.example"], true), null);
     const draft = { ...webProxySettingsDraft(config()), outgoingAddress: "host.example" };
-    assert.equal(webProxySettingsProblem(draft, "host.example"), null);
-    assert.deepEqual(webProxySettingsProblem({ ...draft, outgoingAddress: "other.example" }, "host.example")?.key, "ipv4");
+    assert.equal(webProxySettingsProblem(draft, CAPS, "host.example"), null);
+    assert.deepEqual(webProxySettingsProblem({ ...draft, outgoingAddress: "other.example" }, CAPS, "host.example")?.key, "ipv4");
   });
 });
 

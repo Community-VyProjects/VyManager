@@ -16,7 +16,6 @@ import {
   type OpenfabricInterfaceConfig,
 } from "./openfabric";
 import {
-  MASKED_SECRET,
   domainDraftFromConfig,
   interfaceDraftFromConfig,
   isNet,
@@ -35,6 +34,7 @@ import {
   type OpenfabricDomainDraft,
   type OpenfabricInterfaceDraft,
 } from "./openfabric-save-ops";
+import { MASKED_SECRET } from "../save-ops";
 
 const feature = { supported: true, description: "" };
 const CAPS: OpenfabricCapabilities = {
@@ -204,7 +204,7 @@ describe("domain create", () => {
 
   it("rejects the mask as a new password", () => {
     const draft = domain({ name: "NEW", passwordType: "md5", password: MASKED_SECRET, firstInterface: first }, null);
-    assert.deepEqual(openfabricDomainProblem(CONFIGURED, null, draft, CAPS), { key: "passwordMask" });
+    assert.deepEqual(openfabricDomainProblem(CONFIGURED, null, draft, CAPS), { key: "secretIsMask" });
   });
 });
 
@@ -276,7 +276,7 @@ describe("domain edit", () => {
 
   it("needs new text for a switched type and any text for a kept one", () => {
     assert.deepEqual(openfabricDomainProblem(CONFIGURED, FAB, domain({ passwordType: "md5" }), CAPS), {
-      key: "passwordMask",
+      key: "secretIsMask",
     });
     assert.deepEqual(openfabricDomainProblem(CONFIGURED, FAB, domain({ password: " " }), CAPS), {
       key: "passwordRequired",
@@ -379,12 +379,20 @@ describe("interface", () => {
       max: 16777215,
     });
     assert.deepEqual(openfabricInterfaceProblem(ETH0, iface({ passwordType: "plaintext" }), CAPS), {
-      key: "passwordMask",
+      key: "secretIsMask",
     });
     assert.deepEqual(
       openfabricInterfaceProblem(ETH1, iface({ passwordType: "md5", password: MASKED_SECRET }, ETH1), CAPS),
-      { key: "passwordMask" },
+      { key: "secretIsMask" },
     );
+    // Typed around the loaded mask of the stored type (#1877).
+    for (const typed of ["***new", "new***"]) {
+      assert.deepEqual(openfabricInterfaceProblem(ETH0, iface({ password: typed }), CAPS), { key: "secretContainsMask" }, typed);
+      assert.deepEqual(openfabricDomainProblem(CONFIGURED, FAB, domain({ password: typed }), CAPS), { key: "secretContainsMask" }, typed);
+      // The field still shows the mask after a type switch.
+      const switched = { passwordType: "plaintext", password: typed };
+      assert.deepEqual(openfabricInterfaceProblem(ETH0, iface(switched), CAPS), { key: "secretContainsMask" }, typed);
+    }
     assert.deepEqual(openfabricInterfaceProblem(null, iface({ name: " " }, null), CAPS), { key: "interfaceRequired" });
   });
 });

@@ -37,10 +37,6 @@ describe("the sites screens' catches", () => {
     assert.ok(sources.includes(ADMIN_PAGE));
   });
 
-  it("do not read the thrown message themselves", () => {
-    assert.deepEqual(lines(/\binstanceof\s+Error\b|\bthrownMessage\(|as ApiError\)\.message|\bApiError\b/g), []);
-  });
-
   it("do not log a failure instead of showing it", () => {
     assert.deepEqual(lines(/\bconsole\.\w+\(/g), []);
   });
@@ -106,10 +102,16 @@ describe("the sites screens' catches", () => {
   });
 
   it("offer Backup & Restore to a System Administrator only, as its routes require", () => {
-    for (const [path, opener] of [[PAGE, "setBackupRestoreOpen(true)"], [ADMIN_PAGE, "setBackupOpen(true)"]]) {
+    for (const [path, opener, isOpen] of [
+      [PAGE, "setBackupRestoreOpen(true)", "backupRestoreOpen"],
+      [ADMIN_PAGE, "setBackupOpen(true)", "backupOpen"],
+    ]) {
       const source = readFileSync(path, "utf8");
       assert.match(source, /const canManage = isSystemAdministrator\(session\?\.user\);/, path);
-      assert.match(source, /\{canManage && \(\n\s*<BackupRestoreModal\n/, path);
+      // Once open it stays although the session is gone: a restore that replaces everything
+      // ends this login, and the result is shown once. Only the gated control below opens it.
+      assert.ok(source.includes(`{(canManage || ${isOpen}) && (\n`), path);
+      assert.match(source, /\{\(canManage \|\| \w+\) && \(\n\s*<BackupRestoreModal\n/, path);
       assert.equal(source.match(/<BackupRestoreModal\b/g)?.length, 1, path);
       // The one control that opens it sits under the same gate.
       assert.equal(source.split(opener).length - 1, 1, path);

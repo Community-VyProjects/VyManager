@@ -53,7 +53,6 @@
     "addressGroups": "地址组",
     "networkGroups": "网络组",
     "portGroups": "端口组",
-    "loadFailed": "加载防火墙分组失败",
     "searchPlaceholder": "按名称、描述或成员搜索...",
     "filterAll": "全部（{count}）",
     "filterType": "{label}（{count}）",

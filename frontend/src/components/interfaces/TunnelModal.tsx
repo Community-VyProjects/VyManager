@@ -23,23 +23,15 @@ import { InterfaceSelect } from "@/components/ui/interface-select";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { AdjustMssField } from "@/components/interfaces/AdjustMssField";
+import { useProblemLists } from "@/components/network/EthernetSubInterfaceFields";
 import { KeywordValueField } from "@/components/interfaces/KeywordValueField";
 import { Loader2, Waypoints } from "lucide-react";
 import { tunnelService, type TunnelInterface, type TunnelCapabilities } from "@/lib/api/tunnel";
 import {
-  ARP_CACHE_TIMEOUT_RANGE,
-  BASE_REACHABLE_TIME_RANGE,
   DESCRIPTION_MAX,
   ENCAPLIMIT_NONE,
-  ENCAPLIMIT_RANGE,
-  ERSPAN_HW_ID_RANGE,
-  ERSPAN_INDEX_RANGE,
-  HOPLIMIT_RANGE,
-  KEY_RANGE,
-  MTU_RANGE,
   NO_DRAFTS,
-  TOS_RANGE,
-  TTL_RANGE,
+  TCLASS_BOUNDS,
   tunnelControls,
   tunnelDefault,
   tunnelForm,
@@ -54,8 +46,7 @@ import {
   type TunnelProblemKey,
   valueKey,
 } from "@/lib/api/tunnel-save-ops";
-import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
-import { FLOWLABEL_INHERIT } from "@/lib/validators/flowlabel";
+import { FLOWLABEL_BOUNDS, FLOWLABEL_INHERIT } from "@/lib/validators/flowlabel";
 import type { NumberRange } from "@/lib/validators/number-range";
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
@@ -64,6 +55,7 @@ type TunnelTab = "general" | "addresses" | "parameters" | "ip" | "ipv6" | "advan
 
 /** The tab holding the field a save problem names. */
 const PROBLEM_TAB: Record<TunnelProblemKey, TunnelTab> = {
+  capabilitiesMissing: "general",
   nameRequired: "general",
   namePattern: "general",
   nameExists: "general",
@@ -96,9 +88,9 @@ const PROBLEM_TAB: Record<TunnelProblemKey, TunnelTab> = {
   erspanVersion2NeedsDirection: "parameters",
   sixrdPrefixInvalid: "parameters",
   sixrdRelayPrefixInvalid: "parameters",
-  ipAdjustMssRange: "ip",
+  ipAdjustMssInvalid: "ip",
   arpCacheTimeoutRange: "ip",
-  ipv6AdjustMssRange: "ipv6",
+  ipv6AdjustMssInvalid: "ipv6",
   baseReachableTimeRange: "ipv6",
   dadTransmitsRange: "ipv6",
   mirrorSelf: "advanced",
@@ -119,6 +111,8 @@ interface TunnelModalProps {
 export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, others, existing }: TunnelModalProps) {
   const t = useTranslations("tunnel");
   const tc = useTranslations("common");
+  const te = useTranslations("ethernet");
+  const list = useProblemLists();
   const isEdit = !!existing;
   const original = existing ?? null;
 
@@ -145,8 +139,14 @@ export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, other
   };
 
   // An empty name reuses the shared common message.
-  const problemText = (p: TunnelProblem) =>
-    p.key === "nameRequired" ? tc("interfaceNameRequired") : t(`modal.errors.${p.key}`, p.values);
+  const problemText = (p: TunnelProblem) => {
+    if (p.key === "nameRequired") return tc("interfaceNameRequired");
+    if (p.key === "capabilitiesMissing") return tc("capabilitiesMissing");
+    if (p.key === "ipAdjustMssInvalid" || p.key === "ipv6AdjustMssInvalid") {
+      return te(`errors.${p.key}`, { ...p.values, ...list(p.lists) });
+    }
+    return t(`modal.errors.${p.key}`, p.values);
+  };
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -176,8 +176,10 @@ export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, other
   const sourceValidationLabels = { strict: t("ip.strict"), loose: t("ip.loose"), disable: t("ip.disable") };
   const acceptDadLabels = { "0": t("ipv6.acceptDad0"), "1": t("ipv6.acceptDad1"), "2": t("ipv6.acceptDad2") };
   const directionLabels = { ingress: t("parameters.ingress"), egress: t("parameters.egress") };
-  const rangeText = (range: NumberRange) => tc("rangePlaceholder", { min: range.min, max: range.max });
-  const defaultText = (value: string) => (value ? t("modal.defaultPlaceholder", { value }) : undefined);
+  const ranges = capabilities?.ranges;
+  /** The served bounds; nothing until capabilities load. */
+  const rangeText = (range: NumberRange | undefined) => range && tc("rangePlaceholder", { min: range.min, max: range.max });
+  const defaultText = (value: string) => (value ? tc("defaultPlaceholder", { value }) : undefined);
   const endpointExample = ipv6Endpoints ? "2001:db8::1" : "192.0.2.1";
 
   const numberField = (
@@ -185,7 +187,7 @@ export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, other
     label: string,
     value: string,
     onChange: (value: string) => void,
-    range: NumberRange,
+    range: NumberRange | undefined,
     opts: { placeholder?: string } = {},
   ) => (
     <div className="space-y-2">
@@ -232,11 +234,7 @@ export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, other
             </DialogDescription>
           </DialogHeader>
 
-          <div className="mt-4">
-            <FormErrorLine message={error} />
-          </div>
-
-          <Tabs value={tab} onValueChange={(v) => setTab(v as TunnelTab)} className="mt-2">
+          <Tabs value={tab} onValueChange={(v) => setTab(v as TunnelTab)} className="mt-4">
             <TabsList className="grid w-full grid-cols-6">
               <TabsTrigger value="general">{t("tabs.general")}</TabsTrigger>
               <TabsTrigger value="addresses">{t("tabs.addresses")}</TabsTrigger>
@@ -321,7 +319,7 @@ export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, other
               </div>
 
               <div className="grid grid-cols-2 gap-4">
-                {numberField("tunnel-mtu", "MTU", form.mtu, (mtu) => update({ mtu }), MTU_RANGE, {
+                {numberField("tunnel-mtu", "MTU", form.mtu, (mtu) => update({ mtu }), ranges?.mtu, {
                   placeholder: defaultText(tunnelDefault(capabilities, "mtu")),
                 })}
                 <div className="space-y-2">
@@ -385,14 +383,14 @@ export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, other
             <TabsContent value="parameters" className="space-y-4 mt-4">
               <div className="grid grid-cols-2 gap-4">
                 {numberField("tunnel-tos", "TOS", form.parameters_ip_tos,
-                  (parameters_ip_tos) => update({ parameters_ip_tos }), TOS_RANGE)}
+                  (parameters_ip_tos) => update({ parameters_ip_tos }), ranges?.parameters_ip_tos)}
                 {numberField("tunnel-ttl", "TTL", form.parameters_ip_ttl,
-                  (parameters_ip_ttl) => update({ parameters_ip_ttl }), TTL_RANGE, {
+                  (parameters_ip_ttl) => update({ parameters_ip_ttl }), ranges?.parameters_ip_ttl, {
                     placeholder: defaultText(tunnelDefault(capabilities, "parameters_ip_ttl")),
                   })}
                 {shown.key &&
                   numberField("tunnel-key", t("parameters.key"), form.parameters_ip_key,
-                    (parameters_ip_key) => update({ parameters_ip_key }), KEY_RANGE)}
+                    (parameters_ip_key) => update({ parameters_ip_key }), ranges?.parameters_ip_key)}
               </div>
 
               {(shown.noPmtuDiscovery || shown.ignoreDf) && (
@@ -432,9 +430,9 @@ export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, other
                       />
                     </div>
                     {numberField("tunnel-erspanHwId", t("parameters.hardwareId"), form.parameters_erspan_hw_id,
-                      (parameters_erspan_hw_id) => update({ parameters_erspan_hw_id }), ERSPAN_HW_ID_RANGE)}
+                      (parameters_erspan_hw_id) => update({ parameters_erspan_hw_id }), ranges?.parameters_erspan_hw_id)}
                     {numberField("tunnel-erspanIndex", t("parameters.index"), form.parameters_erspan_index,
-                      (parameters_erspan_index) => update({ parameters_erspan_index }), ERSPAN_INDEX_RANGE)}
+                      (parameters_erspan_index) => update({ parameters_erspan_index }), ranges?.parameters_erspan_index)}
                   </div>
                 </div>
               )}
@@ -453,13 +451,13 @@ export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, other
                         none: defaultText(tunnelDefault(capabilities, "parameters_ipv6_encaplimit")) ?? tc("default"),
                         custom: t("parameters.encapLimitCustom"),
                       }}
-                      placeholder={rangeText(ENCAPLIMIT_RANGE)}
+                      placeholder={rangeText(ranges?.parameters_ipv6_encaplimit)}
                       value={form.parameters_ipv6_encaplimit}
                       onChange={(parameters_ipv6_encaplimit) => update({ parameters_ipv6_encaplimit })}
                       inputMode="numeric"
                     />
                     {numberField("tunnel-hoplimit", t("parameters.hopLimit"), form.parameters_ipv6_hoplimit,
-                      (parameters_ipv6_hoplimit) => update({ parameters_ipv6_hoplimit }), HOPLIMIT_RANGE, {
+                      (parameters_ipv6_hoplimit) => update({ parameters_ipv6_hoplimit }), ranges?.parameters_ipv6_hoplimit, {
                         placeholder: defaultText(tunnelDefault(capabilities, "parameters_ipv6_hoplimit")),
                       })}
                     <KeywordValueField
@@ -470,7 +468,7 @@ export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, other
                         none: tc("none"),
                         custom: t("parameters.flowLabelCustom"),
                       }}
-                      placeholder="0x0"
+                      placeholder={tc("rangePlaceholder", FLOWLABEL_BOUNDS)}
                       value={form.parameters_ipv6_flowlabel}
                       onChange={(parameters_ipv6_flowlabel) => update({ parameters_ipv6_flowlabel })}
                       inputClassName="font-mono"
@@ -481,7 +479,7 @@ export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, other
                         id="tunnel-tclass"
                         value={form.parameters_ipv6_tclass}
                         onChange={(e) => update({ parameters_ipv6_tclass: e.target.value })}
-                        placeholder="0x0"
+                        placeholder={tc("rangePlaceholder", TCLASS_BOUNDS)}
                         className="font-mono"
                       />
                     </div>
@@ -518,6 +516,8 @@ export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, other
               <div className="grid grid-cols-2 gap-4">
                 <AdjustMssField
                   id="tunnel-ipAdjustMss"
+                  range={ranges?.adjust_mss}
+                  keywords={capabilities?.values.adjust_mss_keywords}
                   value={form.ip_adjust_mss}
                   onChange={(ip_adjust_mss) => update({ ip_adjust_mss })}
                 />
@@ -526,7 +526,7 @@ export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, other
                   t("ip.arpCacheTimeout"),
                   form.ip_arp_cache_timeout,
                   (ip_arp_cache_timeout) => update({ ip_arp_cache_timeout }),
-                  ARP_CACHE_TIMEOUT_RANGE,
+                  ranges?.arp_cache_timeout,
                 )}
               </div>
 
@@ -579,6 +579,8 @@ export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, other
               <div className="grid grid-cols-2 gap-4">
                 <AdjustMssField
                   id="tunnel-ipv6AdjustMss"
+                  range={ranges?.adjust_mss}
+                  keywords={capabilities?.values.adjust_mss_keywords}
                   value={form.ipv6_adjust_mss}
                   onChange={(ipv6_adjust_mss) => update({ ipv6_adjust_mss })}
                 />
@@ -587,7 +589,7 @@ export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, other
                   t("ipv6.baseReachableTime"),
                   form.ipv6_base_reachable_time,
                   (ipv6_base_reachable_time) => update({ ipv6_base_reachable_time }),
-                  BASE_REACHABLE_TIME_RANGE,
+                  ranges?.base_reachable_time,
                 )}
               </div>
 
@@ -596,7 +598,7 @@ export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, other
                 t("ipv6.dadTransmitCount"),
                 form.ipv6_dup_addr_detect_transmits,
                 (ipv6_dup_addr_detect_transmits) => update({ ipv6_dup_addr_detect_transmits }),
-                DAD_TRANSMITS_RANGE,
+                ranges?.dup_addr_detect_transmits,
               )}
 
               <div className="space-y-2">
@@ -651,6 +653,9 @@ export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, other
             </TabsContent>
           </Tabs>
 
+          <div className="mt-4 empty:hidden">
+            <FormErrorLine message={error} />
+          </div>
           <DialogFooter className="mt-4">
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
               {tc("cancel")}

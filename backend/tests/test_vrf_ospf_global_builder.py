@@ -215,6 +215,7 @@ def test_15_leaf_gate_reads_the_mapper_not_the_version(monkeypatch):
         OspfMapper, "get_interface_retransmit_window",
         lambda self, iface, value: self._interface(iface) + ["retransmit-window", value], raising=False,
     )
+    monkeypatch.setattr(OspfMapper, "ranges", lambda self: {"retransmit_window": {"min": 50, "max": 60}})
     assert _ospf_capabilities("1.4")["features"]["interfaces"]["retransmit_window"] is True
     assert _run("1.4", "set_vrf_ospf_interface_retransmit_window", "eth0,50") == [
         ("set", PREFIX + ["interface", "eth0", "retransmit-window", "50"]),

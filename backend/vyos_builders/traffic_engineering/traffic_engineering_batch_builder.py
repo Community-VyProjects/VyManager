@@ -47,7 +47,7 @@ class TrafficEngineeringBatchBuilder(BatchBuilder):
                 },
                 "admin_groups": {
                     "supported": supported,
-                    "description": "Named administrative groups with bit-position mapping (0-31)",
+                    "description": "Named administrative groups with bit-position mapping",
                 },
                 "interface_params": {
                     "supported": supported,
@@ -55,7 +55,7 @@ class TrafficEngineeringBatchBuilder(BatchBuilder):
                 },
             },
             # Lab val_help bounds; empty where the node does not exist.
-            "ranges": self.m.value_ranges(),
+            "ranges": self.m.ranges(),
         }
 
     # -----------------------------------------------------------------------

@@ -57,7 +57,6 @@
     "tryAdjustingSearch": "Try adjusting your search",
     "addRuleToStart": "Add a rule to get started",
     "loadFailed": "Failed to load bridge firewall configuration",
-    "groupsLoadFailed": "Failed to load firewall groups",
     "defaultActionUpdated": "Default action updated",
     "updateDefaultActionFailed": "Failed to update default action",
     "defaultJumpTargetUpdated": "Default jump target updated",

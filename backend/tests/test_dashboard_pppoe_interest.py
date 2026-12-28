@@ -116,7 +116,7 @@ def test_pppoe_cycle_failed_fetch_pushes_a_channel_error():
         broadcaster._handle_pppoe_cycle(start=False)
         assert pushed == [{
             "type": "error",
-            "data": {"channel": "pppoe-sessions", "message": "Failed to fetch"},
+            "data": {"channel": "pppoe-sessions", "message": ""},
         }]
         assert broadcaster._pppoe_task is None
 
@@ -145,8 +145,9 @@ def test_pppoe_cycle_unavailable_sessions_push_the_device_detail():
 @pytest.mark.parametrize("timeout", [
     requests.exceptions.ReadTimeout("read timed out"),
     requests.exceptions.ConnectTimeout("connect timed out"),
+    requests.exceptions.ConnectionError("connection refused"),
 ])
-def test_pppoe_cycle_text_table_timeout_is_a_missed_poll(timeout):
+def test_pppoe_cycle_text_table_without_an_answer_is_a_missed_poll(timeout):
     """The GraphQL timeout falls back to ``device.show``; its requests timeout stays silent."""
 
     async def scenario():
@@ -154,7 +155,7 @@ def test_pppoe_cycle_text_table_timeout_is_a_missed_poll(timeout):
         pushed = []
         broadcaster._push_to_all = lambda event: pushed.append(event)
 
-        unavailable = PPPoESessionsUnavailable("Unable to read PPPoE sessions")
+        unavailable = PPPoESessionsUnavailable()
         unavailable.__cause__ = timeout
         task = _failed_task(unavailable)
         await asyncio.sleep(0)

@@ -31,7 +31,7 @@ import {
 import { AuthServerModal, type AuthProtocol } from "./AuthServerModal";
 import { EditableCard, ListField, TextField, ValuesField, VrfField, useCardDraft, useSettingsSave } from "./EditableCard";
 import { withPendingValue } from "@/lib/multi-value-pending";
-import { firstRangeProblem } from "@/lib/validators/number-range";
+import { rangeIssue } from "@/lib/save-issue";
 
 interface Props {
   config: SystemConfig;
@@ -88,8 +88,8 @@ export function LoginAuthPanel({ config, capabilities, isReadOnly, onRefresh }: 
     opsOf: tacacsGlobalOps,
     save: (before, after) => systemSettingsService.saveTacacsGlobal(before, after),
     check: (draft) => {
-      const bad = firstRangeProblem({ timeout: draft.timeout }, { timeout: capabilities.ranges.tacacs_timeout });
-      return bad ? tc("rangeError", { field: tc("timeoutSeconds"), ...bad.range }) : null;
+      const bad = rangeIssue("rangeError", draft.timeout, capabilities.ranges.tacacs_timeout);
+      return bad ? tc("rangeError", { field: tc("timeoutSeconds"), ...bad.params }) : null;
     },
     savedToast: t("auth.tacacsSaved"),
     onRefresh,

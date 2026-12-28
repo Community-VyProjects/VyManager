@@ -7,13 +7,10 @@ import type {
   DHCPv6UpstreamInterface,
 } from "./dhcpv6-relay";
 import { inRange, parseWhole, type NumberRange } from "../validators/number-range";
-import { canonicalPrefix, keyed } from "../validators/ip-address";
+import { canonicalPrefix } from "../validators/ip-address";
 import { isIPv6Address } from "../validators/ipv6-address";
 import { withPendingValue } from "../multi-value-pending";
-
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
+import { flag, leaf, multi, text, textOrNull, texts } from "../save-ops";
 
 // ---------------------------------------------------------------------------
 // Draft (the modal's raw field values) and the one normalizer
@@ -41,7 +38,7 @@ export interface DHCPv6RelayDraft {
 export function dhcpv6RelayDraft(config: DHCPv6RelayConfig): DHCPv6RelayDraft {
   return {
     disabled: config.disabled,
-    maxHopCount: config.max_hop_count !== null ? String(config.max_hop_count) : "",
+    maxHopCount: text(config.max_hop_count),
     useInterfaceIdOption: config.use_interface_id_option,
     listen: config.listen_interfaces.map((row) => ({ interface: row.interface, address: row.address ?? "" })),
     upstream: config.upstream_interfaces.map((row) => ({ interface: row.interface, addresses: [...row.addresses] })),
@@ -60,10 +57,10 @@ export function normalizeDhcpv6RelayDraft(draft: DHCPv6RelayDraft): DHCPv6RelayS
     max_hop_count: parseWhole(draft.maxHopCount),
     use_interface_id_option: draft.useInterfaceIdOption,
     listen_interfaces: draft.listen
-      .map((row) => ({ interface: text(row.interface), address: text(row.address) || null }))
+      .map((row) => ({ interface: text(row.interface), address: textOrNull(row.address) }))
       .filter((row) => row.interface),
     upstream_interfaces: draft.upstream
-      .map((row) => ({ interface: text(row.interface), addresses: row.addresses.map(text).filter(Boolean) }))
+      .map((row) => ({ interface: text(row.interface), addresses: texts(row.addresses) }))
       .filter((row) => row.interface),
   };
 }
@@ -91,7 +88,7 @@ export type DHCPv6RelayProblem =
 export function dhcpv6RelayProblem(
   original: DHCPv6RelayConfig,
   draft: DHCPv6RelayDraft,
-  capabilities: Pick<DHCPv6RelayCapabilities, "features">,
+  capabilities: Pick<DHCPv6RelayCapabilities, "ranges">,
   unchecked: Readonly<Record<string, string>> = {},
 ): DHCPv6RelayProblem | null {
   const updated = normalizeDhcpv6RelayDraft(draft);
@@ -112,7 +109,7 @@ export function dhcpv6RelayProblem(
       seen.add(canonicalPrefix(addr));
     }
   }
-  const range = capabilities.features.max_hop_count.range;
+  const range = capabilities.ranges.max_hop_count;
   if (!inRange(draft.maxHopCount, range)) return { key: "hopCountRange", values: range };
 
   if (updated.disabled) return null;
@@ -140,7 +137,7 @@ export function dhcpv6RelayTypedCheck(
   original: DHCPv6RelayConfig,
   draft: DHCPv6RelayDraft,
   typed: Readonly<Record<string, string>>,
-  capabilities: Pick<DHCPv6RelayCapabilities, "features">,
+  capabilities: Pick<DHCPv6RelayCapabilities, "ranges">,
 ): DHCPv6RelayTypedCheck {
   const submitted: DHCPv6RelayDraft = {
     ...draft,
@@ -154,7 +151,7 @@ export function dhcpv6RelayTypedCheck(
   const unfinished = Object.fromEntries(
     draft.upstream.map((row, index) => [
       row.interface,
-      submitted.upstream[index].addresses === row.addresses ? "" : (typed[row.interface] ?? "").trim(),
+      submitted.upstream[index].addresses === row.addresses ? "" : text(typed[row.interface]),
     ]),
   );
   return {
@@ -167,15 +164,6 @@ export function dhcpv6RelayTypedCheck(
 // ---------------------------------------------------------------------------
 // Emits
 // ---------------------------------------------------------------------------
-
-function pair(iface: string, addr: string): string {
-  return `${iface},${addr}`;
-}
-
-function flag(ops: BatchOperation[], set: string, del: string, before: boolean, after: boolean): void {
-  if (after && !before) ops.push({ op: set });
-  else if (!after && before) ops.push({ op: del });
-}
 
 function listenOps(
   ops: BatchOperation[],
@@ -196,11 +184,7 @@ function listenOps(
     if (!old) ops.push({ op: "set_listen_interface", value: row.interface });
     // One address per listen interface: a set replaces it, clearing deletes it.
     if (canonicalPrefix(old?.address ?? "") === canonicalPrefix(row.address ?? "")) continue;
-    if (row.address !== null) {
-      ops.push({ op: "set_listen_interface_address", value: pair(row.interface, row.address) });
-    } else {
-      ops.push({ op: "delete_listen_interface_address", value: row.interface });
-    }
+    leaf(ops, "set_listen_interface_address", "delete_listen_interface_address", old?.address, row.address, row.interface);
   }
 }
 
@@ -221,19 +205,9 @@ function upstreamOps(
   for (const row of after) {
     const old = stored.get(row.interface);
     if (!old) ops.push({ op: "set_upstream_interface", value: row.interface });
-    const had = keyed(old?.addresses ?? []);
-    const has = keyed(row.addresses);
-    if (had.size > 0 && has.size === 0) {
-      ops.push({ op: "delete_upstream_interface_addresses", value: row.interface });
-    } else {
-      // A delete names the stored text, so the device finds the node it has.
-      for (const [key, addr] of had) {
-        if (!has.has(key)) ops.push({ op: "delete_upstream_interface_address", value: pair(row.interface, addr) });
-      }
-    }
-    for (const [key, addr] of has) {
-      if (!had.has(key)) ops.push({ op: "set_upstream_interface_address", value: pair(row.interface, addr) });
-    }
+    // A delete names the stored text, so the device finds the node it has.
+    multi(ops, "set_upstream_interface_address", "delete_upstream_interface_address", old?.addresses, row.addresses,
+      { clearOp: "delete_upstream_interface_addresses", key: canonicalPrefix, target: row.interface });
   }
 }
 
@@ -246,10 +220,7 @@ export function dhcpv6RelaySaveOps(original: DHCPv6RelayConfig, updated: DHCPv6R
   const ops: BatchOperation[] = [];
   listenOps(ops, original.listen_interfaces, updated.listen_interfaces);
   upstreamOps(ops, original.upstream_interfaces, updated.upstream_interfaces);
-  if (updated.max_hop_count !== original.max_hop_count) {
-    if (updated.max_hop_count !== null) ops.push({ op: "set_max_hop_count", value: String(updated.max_hop_count) });
-    else ops.push({ op: "delete_max_hop_count" });
-  }
+  leaf(ops, "set_max_hop_count", "delete_max_hop_count", original.max_hop_count, updated.max_hop_count);
   flag(
     ops,
     "set_use_interface_id_option",

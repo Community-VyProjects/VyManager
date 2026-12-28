@@ -28,7 +28,6 @@ import { NumberField } from "@/components/ui/number-field";
 import { natGroupLabel, natGroupNames } from "./nat-groups";
 import {
   NAT_FIRST_RULE,
-  NAT_RANGES,
   PORT_GROUP,
   inverted,
   matchGroupTypes,
@@ -70,7 +69,7 @@ export interface NATRuleDialogProps {
   existing: SourceNATRule | DestinationNATRule | null;
   /** The number a new rule gets; null when none is free. */
   ruleNumber: number | null;
-  capabilities: NATCapabilities | null;
+  capabilities: NATCapabilities;
   /** Configured firewall groups for the group pickers; null while they are not loaded. */
   groups: GroupsConfigResponse | null;
   fqdnSupported: boolean;
@@ -294,9 +293,8 @@ export function NATRuleDialog({
   const tc = useTranslations("common");
   const isEdit = !!existing;
   const isSource = kind === "source";
-  const values = capabilities?.values;
-  // The page opens the dialog only once capabilities have loaded.
-  const groupTypes = matchGroupTypes(values?.group_types);
+  const { values, ranges } = capabilities;
+  const groupTypes = matchGroupTypes(values.group_types);
 
   // Seeded once per open: the page remounts the dialog with a new key.
   const [fields, setFields] = useState<NATRuleFields>(() => ruleFields(kind, existing));
@@ -318,7 +316,7 @@ export function NATRuleDialog({
   const setInterfaceValue = (value: string) =>
     update(fields.interfaceKind === "name" ? { interfaceName: value } : { interfaceGroup: value });
   const interfaceGroups = natGroupNames(groups, "interface-group");
-  const hashOptions = [...new Set([...(values?.load_balance_hashes ?? []), ...fields.hashes])];
+  const hashOptions = [...new Set([...values.load_balance_hashes, ...fields.hashes])];
 
   const modal = isSource ? "sourceModal" : "destModal";
 
@@ -327,10 +325,10 @@ export function NATRuleDialog({
     const submitted = { ...fields, backends: withPendingBackend(fields.backends, backendName, backendWeight) };
     const target = existing ? existing.rule_number : ruleNumber;
     if (target === null) {
-      setError(t("problems.ruleNumbersExhausted", { min: NAT_FIRST_RULE, max: NAT_RANGES.rule.max }));
+      setError(t("problems.ruleNumbersExhausted", { min: NAT_FIRST_RULE, max: ranges.rule_number.max }));
       return;
     }
-    const issue = natRuleProblem(kind, existing, submitted, { fqdnSupported });
+    const issue = natRuleProblem(kind, existing, submitted, { fqdnSupported }, ranges);
     if (issue) {
       setError(t(`problems.${issue.problem}`, issue.params));
       return;
@@ -369,8 +367,6 @@ export function NATRuleDialog({
         <form noValidate onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 gap-4">
           <div className="flex-1 min-h-0 overflow-y-auto pr-4">
             <fieldset disabled={saving} className="space-y-4">
-              <FormErrorLine message={error} />
-
               <div className="flex items-center gap-2 bg-muted/30 border border-muted rounded-md px-3 py-2">
                 <span className="text-xs text-muted-foreground">
                   {isEdit ? t("form.ruleNumber") : t("form.ruleNumberAuto")}
@@ -539,7 +535,7 @@ export function NATRuleDialog({
                       <NamedListSelect
                         id="translation-address-mapping"
                         value={fields.addressMapping}
-                        names={values?.address_mappings ?? []}
+                        names={values.address_mappings}
                         onValueChange={(addressMapping) => update({ addressMapping })}
                       />
                     </div>
@@ -548,7 +544,7 @@ export function NATRuleDialog({
                       <NamedListSelect
                         id="translation-port-mapping"
                         value={fields.portMapping}
-                        names={values?.port_mappings ?? []}
+                        names={values.port_mappings}
                         onValueChange={(portMapping) => update({ portMapping })}
                       />
                     </div>
@@ -559,8 +555,8 @@ export function NATRuleDialog({
                     <NamedListSelect
                       id="protocol"
                       value={fields.protocol}
-                      names={values?.protocols ?? []}
-                      noneLabel={tc("defaultPlaceholder", { value: "all" })}
+                      names={values.protocols}
+                      noneLabel={tc("defaultPlaceholder", { value: tc("shown.all") })}
                       onValueChange={(protocol) => update({ protocol })}
                     />
                   </div>
@@ -590,7 +586,7 @@ export function NATRuleDialog({
                     <NamedListSelect
                       id="packet-type"
                       value={fields.packetType}
-                      names={values?.packet_types ?? []}
+                      names={values.packet_types}
                       onValueChange={(packetType) => update({ packetType })}
                     />
                   </div>
@@ -633,7 +629,7 @@ export function NATRuleDialog({
                               backends: fields.backends.map((row, i) => (i === index ? { ...row, weight } : row)),
                             })
                           }
-                          range={NAT_RANGES.weight}
+                          range={ranges.backend_weight}
                           className="w-32"
                           labelClassName="sr-only"
                           mono
@@ -666,7 +662,7 @@ export function NATRuleDialog({
                         label={t("form.backendWeight")}
                         value={backendWeight}
                         onChange={setBackendWeight}
-                        range={NAT_RANGES.weight}
+                        range={ranges.backend_weight}
                         className="w-32 space-y-1"
                         labelClassName="text-xs"
                         mono
@@ -710,6 +706,7 @@ export function NATRuleDialog({
             </fieldset>
           </div>
 
+          <FormErrorLine message={error} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
               {tc("cancel")}

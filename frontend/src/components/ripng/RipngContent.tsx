@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
@@ -53,12 +54,11 @@ import {
   type RipNgDeleteKind,
   type RipNgDeleteSubject,
   type RipNgListKind,
+  type RipNgSettingsProblem,
 } from "@/lib/api/ripng-save-ops";
-import { routeMapService } from "@/lib/api/route-map";
-import { accessListService } from "@/lib/api/access-list";
-import { prefixListService } from "@/lib/api/prefix-list";
-import { isRefused } from "@/lib/refused-reads";
 import { answeredMessage, caughtMessage } from "@/lib/api-error";
+import { emptyPickLists, readPickLists } from "@/lib/pick-lists";
+import { usePickListText } from "@/hooks/usePickLists";
 import { RipngInterfaceModal } from "./RipngInterfaceModal";
 import { RipngRedistributeModal } from "./RipngRedistributeModal";
 import { RipngDistributeListInterfaceModal } from "./RipngDistributeListInterfaceModal";
@@ -66,6 +66,14 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+
+/** The label of each overview field a range error names. */
+const OVERVIEW_LABELS = {
+  default_metric: "overview.defaultMetric",
+  update: "overview.updateInterval",
+  timeout: "overview.timeoutInterval",
+  garbage_collection: "overview.garbageCollection",
+} as const satisfies Record<RipNgSettingsProblem["key"], string>;
 
 const LIST_KINDS: readonly RipNgListKind[] = ["network", "aggregateAddress", "route", "passiveInterface"];
 const isListKind = (kind: RipNgDeleteKind): kind is RipNgListKind =>
@@ -83,6 +91,9 @@ const DELETE_ACTIONS: Record<RipNgDeleteKind, (name: string) => Promise<unknown>
   ripng: () => ripNgService.deleteRipng(),
 };
 
+/** The lists the pickers of this screen take from other features. */
+const PICKS = ["routeMaps", "accessLists", "prefixLists"] as const;
+
 export function RipngContent() {
   const t = useTranslations("ripng");
   const tc = useTranslations("common");
@@ -95,13 +106,11 @@ export function RipngContent() {
   // A re-read after a save; the page stays mounted and every write control waits.
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const pickListText = usePickListText();
+  const [lists, setLists] = useState(() => emptyPickLists(PICKS));
   // Picker lists that failed to load (a 403 stays silent: the user may not read that feature).
   const [listErrors, setListErrors] = useState<string[]>([]);
   const [activeTab, setActiveTab] = useState("overview");
-
-  const [routeMapNames, setRouteMapNames] = useState<string[]>([]);
-  const [accessListNames, setAccessListNames] = useState<string[]>([]);
-  const [prefixListNames, setPrefixListNames] = useState<string[]>([]);
 
   // ============================================================
   // Overview / Timers editing
@@ -157,29 +166,17 @@ export function RipngContent() {
   // ============================================================
 
   const fetchData = useCallback(async (refresh: boolean) => {
-    // Picker names come from features with their own permissions. A 403
-    // leaves the picker empty without a message; any other failure says so.
-    const failed: string[] = [];
-    const names = (load: Promise<string[]>, message: string) =>
-      load.catch((err: unknown) => {
-        if (!isRefused(err)) failed.push(message);
-        return [] as string[];
-      });
-    const [configData, capData, routeMaps, accessLists, prefixLists] = await Promise.all([
+    const [configData, capData, picks] = await Promise.all([
       ripNgService.getConfig(refresh),
       ripNgService.getCapabilities(),
-      names(routeMapService.getConfig().then((c) => c.route_maps.map((rm) => rm.name)), t("errors.loadRouteMapsFailed")),
-      names(accessListService.getConfig().then((c) => c.ipv6_lists.map((al) => al.number)), t("errors.loadAccessListsFailed")),
-      names(prefixListService.getConfig().then((c) => c.ipv6_lists.map((pl) => pl.name)), t("errors.loadPrefixListsFailed")),
+      readPickLists(PICKS, pickListText),
     ]);
     setConfig(configData);
     setCapabilities(capData);
-    setRouteMapNames(routeMaps);
-    setAccessListNames(accessLists);
-    setPrefixListNames(prefixLists);
-    setListErrors(failed);
+    setLists(picks.lists);
+    setListErrors(picks.errors);
     setError(null);
-  }, [t]);
+  }, [pickListText]);
 
   useEffect(() => {
     fetchData(false)
@@ -236,7 +233,7 @@ export function RipngContent() {
     };
     const problem = ripngSettingsProblem(draft, capabilities);
     if (problem) {
-      setOverviewError(t(`validation.${problem.key}`, ripngProblemArgs(problem)));
+      setOverviewError(tc("rangeError", { field: t(OVERVIEW_LABELS[problem.key]), ...ripngProblemArgs(problem) }));
       return;
     }
     try {
@@ -705,19 +702,14 @@ export function RipngContent() {
                     <h3 className="font-semibold mb-4">{t("overview.globalSettings")}</h3>
                     <div className="space-y-4">
                       {/* Default Metric */}
-                      <div className="space-y-2">
-                        <Label htmlFor="ripng-default-metric">{t("overview.defaultMetric")}</Label>
-                        <Input
-                          id="ripng-default-metric"
-                          type="number"
-                          min={metricRange?.min}
-                          max={metricRange?.max}
-                          placeholder={metricRange ? tc("rangePlaceholder", metricRange) : ""}
-                          value={overviewEditing ? ovDefaultMetric : (config?.default_metric ?? "")}
-                          disabled={!overviewEditing || overviewSaving}
-                          onChange={(e) => setOvDefaultMetric(e.target.value)}
-                        />
-                      </div>
+                      <NumberField
+                        id="ripng-default-metric"
+                        label={t("overview.defaultMetric")}
+                        value={overviewEditing ? ovDefaultMetric : String(config?.default_metric ?? "")}
+                        onChange={setOvDefaultMetric}
+                        range={metricRange}
+                        disabled={!overviewEditing || overviewSaving}
+                      />
 
                       {/* Route Map */}
                       <div className="space-y-2">
@@ -725,7 +717,7 @@ export function RipngContent() {
                         <NamedListSelect
                           id="ripng-route-map"
                           value={overviewEditing ? ovRouteMap : (config?.route_map ?? "")}
-                          names={routeMapNames}
+                          names={lists.routeMaps}
                           disabled={!overviewEditing || overviewSaving}
                           onValueChange={setOvRouteMap}
                         />
@@ -751,45 +743,33 @@ export function RipngContent() {
                   <CardContent className="p-6">
                     <h3 className="font-semibold mb-4">{t("overview.timers")}</h3>
                     <div className="space-y-4">
-                      <div className="space-y-2">
-                        <Label htmlFor="ripng-update-interval">{t("overview.updateInterval")}</Label>
-                        <Input
-                          id="ripng-update-interval"
-                          type="number"
-                          min={timerRange?.min}
-                          max={timerRange?.max}
-                          placeholder="30"
-                          value={overviewEditing ? ovTimerUpdate : (config?.timers.update ?? "")}
-                          disabled={!overviewEditing || overviewSaving}
-                          onChange={(e) => setOvTimerUpdate(e.target.value)}
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="ripng-timeout-interval">{t("overview.timeoutInterval")}</Label>
-                        <Input
-                          id="ripng-timeout-interval"
-                          type="number"
-                          min={timerRange?.min}
-                          max={timerRange?.max}
-                          placeholder="180"
-                          value={overviewEditing ? ovTimerTimeout : (config?.timers.timeout ?? "")}
-                          disabled={!overviewEditing || overviewSaving}
-                          onChange={(e) => setOvTimerTimeout(e.target.value)}
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="ripng-gc-interval">{t("overview.garbageCollection")}</Label>
-                        <Input
-                          id="ripng-gc-interval"
-                          type="number"
-                          min={timerRange?.min}
-                          max={timerRange?.max}
-                          placeholder="120"
-                          value={overviewEditing ? ovTimerGc : (config?.timers.garbage_collection ?? "")}
-                          disabled={!overviewEditing || overviewSaving}
-                          onChange={(e) => setOvTimerGc(e.target.value)}
-                        />
-                      </div>
+                      <NumberField
+                        id="ripng-update-interval"
+                        label={t("overview.updateInterval")}
+                        value={overviewEditing ? ovTimerUpdate : String(config?.timers.update ?? "")}
+                        onChange={setOvTimerUpdate}
+                        range={timerRange}
+                        placeholder="30"
+                        disabled={!overviewEditing || overviewSaving}
+                      />
+                      <NumberField
+                        id="ripng-timeout-interval"
+                        label={t("overview.timeoutInterval")}
+                        value={overviewEditing ? ovTimerTimeout : String(config?.timers.timeout ?? "")}
+                        onChange={setOvTimerTimeout}
+                        range={timerRange}
+                        placeholder="180"
+                        disabled={!overviewEditing || overviewSaving}
+                      />
+                      <NumberField
+                        id="ripng-gc-interval"
+                        label={t("overview.garbageCollection")}
+                        value={overviewEditing ? ovTimerGc : String(config?.timers.garbage_collection ?? "")}
+                        onChange={setOvTimerGc}
+                        range={timerRange}
+                        placeholder="120"
+                        disabled={!overviewEditing || overviewSaving}
+                      />
                     </div>
                   </CardContent>
                 </Card>
@@ -1044,7 +1024,7 @@ export function RipngContent() {
                               : field === "prefix_list_in" ? t("filters.prefixListIn")
                               : t("filters.prefixListOut");
                             const isAcl = field.startsWith("access");
-                            const names = isAcl ? accessListNames : prefixListNames;
+                            const names = isAcl ? lists.accessLists.ipv6 : lists.prefixLists.ipv6;
                             const currentVal = dlGlobalEditing
                               ? (dlGlobalDraft[field] ?? "")
                               : (config?.distribute_list.global_filters[field] ?? "");
@@ -1158,7 +1138,7 @@ export function RipngContent() {
         onOpenChange={setRedistModalOpen}
         existingEntry={editingRedist}
         existingProtocols={config?.redistribute.map((r) => r.protocol) ?? []}
-        routeMapNames={routeMapNames}
+        routeMapNames={lists.routeMaps}
         protocols={capabilities?.features.redistribute.protocols || []}
         capabilities={capabilities}
         onSubmit={submitRedist}
@@ -1170,8 +1150,8 @@ export function RipngContent() {
         onOpenChange={setDlIfaceModalOpen}
         existingEntry={editingDlIface}
         existingInterfaces={config?.distribute_list.interface_filters.map((f) => f.interface) ?? []}
-        accessListNames={accessListNames}
-        prefixListNames={prefixListNames}
+        accessListNames={lists.accessLists.ipv6}
+        prefixListNames={lists.prefixLists.ipv6}
         onSubmit={submitDlIface}
       />
 

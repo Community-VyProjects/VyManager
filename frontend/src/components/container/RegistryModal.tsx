@@ -12,6 +12,8 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumberField } from "@/components/ui/number-field";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -20,7 +22,7 @@ import type { ContainerCapabilities, ContainerRegistry, ContainerRegistryMirror 
 import { REGISTRY_USERNAME_MAX, registryProblem } from "@/lib/api/container-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import { PORT_RANGE } from "@/lib/validators/port-multi";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 
 interface Props {
   open: boolean;
@@ -40,7 +42,7 @@ export function RegistryModal({ open, onOpenChange, registry, capabilities, exis
   const tm = useTranslations("containers");
   const tc = useTranslations("common");
   const isEditMode = !!registry;
-  const { features, values } = capabilities;
+  const { features, values, ranges } = capabilities;
 
   const [name, setName] = useState(registry?.name ?? "");
   const [disabled, setDisabled] = useState(registry?.disabled ?? false);
@@ -68,9 +70,11 @@ export function RegistryModal({ open, onOpenChange, registry, capabilities, exis
       authentication: { username, password },
       mirror: features.registry_mirror && mirrorOn ? mirror : null,
     };
-    const issue = registryProblem(registry, draft, { features, values, existingNames });
+    const issue = registryProblem(registry, draft, { features, ranges, values, existingNames });
     if (issue) {
-      setError(t(`registryProblems.${issue.key}`, issue.values));
+      setError(isSecretMaskProblem(issue.key)
+        ? tc(issue.key, { field: tc("password") })
+        : t(`registryProblems.${issue.key}`, issue.values));
       return;
     }
     setSaving(true);
@@ -134,7 +138,7 @@ export function RegistryModal({ open, onOpenChange, registry, capabilities, exis
             <div className="space-y-3 pt-1">
               <p className="text-sm font-semibold">{t("registryModal.authentication")}</p>
               <div className="space-y-2">
-                <Label htmlFor="reg-user">{t("registryModal.username")}</Label>
+                <Label htmlFor="reg-user">{tc("username")}</Label>
                 <Input
                   id="reg-user"
                   value={username}
@@ -145,14 +149,11 @@ export function RegistryModal({ open, onOpenChange, registry, capabilities, exis
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="reg-pass">{t("registryModal.password")}</Label>
-                <Input
+                <Label htmlFor="reg-pass">{tc("password")}</Label>
+                <SecretInput
                   id="reg-pass"
-                  type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  maxLength={values.registry_password_max_length}
-                  autoComplete="new-password"
                 />
               </div>
             </div>
@@ -177,10 +178,15 @@ export function RegistryModal({ open, onOpenChange, registry, capabilities, exis
                       <Label htmlFor="mir-path">{t("registryModal.path")}</Label>
                       <Input id="mir-path" value={mirror.path ?? ""} onChange={(e) => setMirrorField({ path: e.target.value })} placeholder="/v2" className="font-mono" />
                     </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="mir-port">{t("registryModal.port")}</Label>
-                      <Input id="mir-port" type="number" min={PORT_RANGE.min} max={PORT_RANGE.max} value={mirror.port ?? ""} onChange={(e) => setMirrorField({ port: e.target.value })} placeholder={t("registryModal.portPlaceholder")} className="font-mono" />
-                    </div>
+                    <NumberField
+                      id="mir-port"
+                      label={tc("port")}
+                      value={mirror.port ?? ""}
+                      onChange={(value) => setMirrorField({ port: value })}
+                      range={ranges.registry_mirror_port}
+                      placeholder={t("registryModal.portPlaceholder")}
+                      mono
+                    />
                   </div>
                 )}
               </div>

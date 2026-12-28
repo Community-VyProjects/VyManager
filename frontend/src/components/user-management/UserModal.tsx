@@ -145,8 +145,6 @@ function UserForm({ existing, callerId, onCallerChanged, onSaved, onCancel, onBu
     // The validators own the messages: the browser's own checks would show its text, in its language.
     <form onSubmit={handleSubmit} noValidate className="min-w-0 space-y-4">
       <fieldset disabled={saving} className="min-w-0 space-y-4">
-        <FormErrorLine message={error} />
-
         <div className="space-y-2">
           <Label htmlFor="user-name">{tc.rich("optionalField", { label: tc("name"), muted })}</Label>
           <Input
@@ -220,6 +218,8 @@ function UserForm({ existing, callerId, onCallerChanged, onSaved, onCancel, onBu
           </>
         )}
       </fieldset>
+
+      <FormErrorLine message={error} />
 
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onCancel} disabled={saving}>
