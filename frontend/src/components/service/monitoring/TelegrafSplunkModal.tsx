@@ -18,7 +18,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Loader2 } from "lucide-react";
 import { TelegrafSplunk, serviceMonitoringService } from "@/lib/api/service-monitoring";
 import { caughtMessage } from "@/lib/api-error";
-import { secretMaskProblem } from "@/lib/save-ops";
+import { secretMaskProblem, secretText } from "@/lib/save-ops";
 
 interface TelegrafSplunkModalProps {
   open: boolean;
@@ -42,16 +42,17 @@ export function TelegrafSplunkModal({ open, onOpenChange, original, onSuccess }:
   };
 
   const handleSubmit = async () => {
+    const secret = secretText(token);
     // url and token are required by the lab's verify.
     if (!url.trim()) {
       setError(t("common.fieldRequired", { field: t("common.url") }));
       return;
     }
-    if (!token && !tokenStored) {
+    if (!secret && !tokenStored) {
       setError(t("common.fieldRequired", { field: t("telegraf.token") }));
       return;
     }
-    const mask = secretMaskProblem(null, token);
+    const mask = secretMaskProblem(null, secret);
     if (mask) {
       setError(tc(mask, { field: t("telegraf.token") }));
       return;
@@ -62,7 +63,7 @@ export function TelegrafSplunkModal({ open, onOpenChange, original, onSuccess }:
       await serviceMonitoringService.saveTelegrafSplunk(original, {
         url: url.trim(),
         authentication: {
-          token: token || null,
+          token: secret || null,
           insecure,
         },
       });

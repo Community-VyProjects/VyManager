@@ -23,7 +23,7 @@ import {
 import { caughtMessage } from "@/lib/api-error";
 import { firstRangeProblem } from "@/lib/validators/number-range";
 import { PORT_RANGE } from "@/lib/validators/port-multi";
-import { secretMaskProblem } from "@/lib/save-ops";
+import { secretMaskProblem, secretText } from "@/lib/save-ops";
 
 interface TelegrafLokiModalProps {
   open: boolean;
@@ -51,17 +51,18 @@ export function TelegrafLokiModal({ open, onOpenChange, original, caps, onSucces
   };
 
   const handleSubmit = async () => {
+    const secret = secretText(password);
     const name = username.trim();
     if (!url.trim()) {
       setError(t("common.fieldRequired", { field: t("common.url") }));
       return;
     }
     // Clearing the username clears the password with it, so a typed password needs a username.
-    if (name ? !password && !passwordStored : !!password) {
+    if (name ? !secret && !passwordStored : !!secret) {
       setError(t("telegraf.loki.authPair"));
       return;
     }
-    const mask = secretMaskProblem(null, password);
+    const mask = secretMaskProblem(null, secret);
     if (mask) {
       setError(tc(mask, { field: t("telegraf.password") }));
       return;
@@ -80,7 +81,7 @@ export function TelegrafLokiModal({ open, onOpenChange, original, caps, onSucces
         metric_name_label: metricNameLabel.trim() || null,
         authentication: {
           username: name || null,
-          password: password || null,
+          password: secret || null,
         },
       });
       onSuccess();

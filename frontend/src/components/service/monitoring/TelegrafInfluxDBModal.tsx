@@ -23,7 +23,7 @@ import {
 import { caughtMessage } from "@/lib/api-error";
 import { firstRangeProblem } from "@/lib/validators/number-range";
 import { PORT_RANGE } from "@/lib/validators/port-multi";
-import { secretMaskProblem } from "@/lib/save-ops";
+import { secretMaskProblem, secretText } from "@/lib/save-ops";
 
 interface TelegrafInfluxDBModalProps {
   open: boolean;
@@ -56,16 +56,17 @@ export function TelegrafInfluxDBModal({
   };
 
   const handleSubmit = async () => {
+    const secret = secretText(token);
     // url, token and organization are required by the lab's verify.
     if (!url.trim()) {
       setError(t("common.fieldRequired", { field: t("common.url") }));
       return;
     }
-    if (!token && !tokenStored) {
+    if (!secret && !tokenStored) {
       setError(t("common.fieldRequired", { field: t("telegraf.token") }));
       return;
     }
-    const mask = secretMaskProblem(null, token);
+    const mask = secretMaskProblem(null, secret);
     if (mask) {
       setError(tc(mask, { field: t("telegraf.token") }));
       return;
@@ -87,7 +88,7 @@ export function TelegrafInfluxDBModal({
         port: port ? parseInt(port, 10) : null,
         bucket: bucket.trim() || null,
         authentication: {
-          token: token || null,
+          token: secret || null,
           organization: organization.trim(),
         },
       });

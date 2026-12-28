@@ -52,7 +52,7 @@ import { isMacAddress } from "../validators/mac-address";
 import { isDhcpOptionText, isDuid } from "../validators/dhcp-option";
 import { isHostName } from "../validators/host-name";
 import { utf8Length } from "../validators/utf8-length";
-import { firstDuplicate, isSecretMask, multi, rawText, type SaveOp, secretMaskProblem, type SecretMaskProblem, text, textList } from "../save-ops";
+import { firstDuplicate, isSecretMask, multi, rawText, type SaveOp, secretMaskProblem, type SecretMaskProblem, secretText, text, textList } from "../save-ops";
 
 // ============================================================================
 // Leaf lists
@@ -537,8 +537,12 @@ function normalizeEthernet(f: EthernetForm): EthernetForm {
 
 /** The `eapol` leaves as the check and the emit read them. */
 export function normalizeEapol(f: EapolForm): EapolForm {
-  // The passphrase is sent as typed; only the mask check reads it as a whole.
-  return { ...f, certificate: text(f.certificate), ca_certificate: textList(f.ca_certificate) };
+  return {
+    certificate: text(f.certificate),
+    ca_certificate: textList(f.ca_certificate),
+    // Sent as typed; only spaces count as none.
+    passphrase: secretText(f.passphrase),
+  };
 }
 
 function normalizeVlan(f: VlanForm): VlanForm {

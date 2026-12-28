@@ -22,7 +22,7 @@ import {
   serviceMonitoringService,
 } from "@/lib/api/service-monitoring";
 import { caughtMessage } from "@/lib/api-error";
-import { secretMaskProblem } from "@/lib/save-ops";
+import { secretMaskProblem, secretText } from "@/lib/save-ops";
 
 interface TelegrafAzureModalProps {
   open: boolean;
@@ -53,6 +53,7 @@ export function TelegrafAzureModal({ open, onOpenChange, original, caps, onSucce
   };
 
   const handleSubmit = async () => {
+    const secret = secretText(clientSecret);
     // url, database and the three authentication leaves are required by the
     // lab's verify; single-table grouping also needs a table.
     const required: [string, string][] = [
@@ -66,11 +67,11 @@ export function TelegrafAzureModal({ open, onOpenChange, original, caps, onSucce
       setError(t("common.fieldRequired", { field: missing[1] }));
       return;
     }
-    if (!clientSecret && !secretStored) {
+    if (!secret && !secretStored) {
       setError(t("common.fieldRequired", { field: t("telegraf.azure.clientSecret") }));
       return;
     }
-    const mask = secretMaskProblem(null, clientSecret);
+    const mask = secretMaskProblem(null, secret);
     if (mask) {
       setError(tc(mask, { field: t("telegraf.azure.clientSecret") }));
       return;
@@ -89,7 +90,7 @@ export function TelegrafAzureModal({ open, onOpenChange, original, caps, onSucce
         group_metrics: groupMetrics || null,
         authentication: {
           client_id: clientId.trim(),
-          client_secret: clientSecret || null,
+          client_secret: secret || null,
           tenant_id: tenantId.trim(),
         },
       });

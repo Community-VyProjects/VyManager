@@ -63,6 +63,7 @@ describe("SSTPC password", () => {
     const current = { name: "sstpc0", authentication: { username: "u", password: "***" } } as SstpcInterface;
     await service.updateInterface("sstpc0", current, { password: " new " });
     await service.updateInterface("sstpc0", current, { password: "***" });
+    await service.updateInterface("sstpc0", current, { password: "  " });
     await service.createInterface({ name: "sstpc1", password: "***" });
     assert.deepEqual(sent, [[{ op: "set_authentication_password", value: " new " }], []]);
   });

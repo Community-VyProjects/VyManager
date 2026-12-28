@@ -6,9 +6,16 @@
  * node. The config response returns the mask in place of a stored password;
  * the mask is never sent back.
  */
-import { isSecretMask, requiredLeaf, requiredSecretLeaf, secretMaskProblem, type SecretMaskProblem } from "../save-ops";
+import {
+  isSecretMask,
+  requiredLeaf,
+  requiredSecretLeaf,
+  secretMaskProblem,
+  type SecretMaskProblem,
+  secretText,
+} from "../save-ops";
 
-/** The two leaves as a form holds them: the username trimmed, the password as typed. */
+/** The two leaves as a form holds them: the username trimmed, the password as typed (only spaces count as none). */
 export interface AuthenticationForm {
   username: string;
   /** MASKED_SECRET while the stored password is kept. */
@@ -66,14 +73,15 @@ export function authenticationProblem(
   stored: AuthenticationForm,
   limits: AuthenticationLimits,
 ): AuthenticationProblem | null {
-  const mask = secretMaskProblem(stored.password, n.password);
+  const password = secretText(n.password);
+  const mask = secretMaskProblem(stored.password, password);
   if (mask) return { key: mask };
-  if (Boolean(n.username) !== Boolean(n.password)) return { key: "authenticationIncomplete" };
+  if (Boolean(n.username) !== Boolean(password)) return { key: "authenticationIncomplete" };
   return (
     asciiProblem(n.username, limits.username, "usernameNotAscii", "usernameTooLong") ??
-    (isSecretMask(n.password)
+    (isSecretMask(password)
       ? null
-      : asciiProblem(n.password, limits.password, "passwordNotAscii", "passwordTooLong"))
+      : asciiProblem(password, limits.password, "passwordNotAscii", "passwordTooLong"))
   );
 }
 
@@ -83,11 +91,12 @@ export function authenticationProblem(
  * not sent.
  */
 export function authenticationOps(b: AuthenticationForm, a: AuthenticationForm): AuthenticationOp[] {
-  if (!a.username && !a.password) {
+  const password = secretText(a.password);
+  if (!a.username && !password) {
     return b.username || b.password ? [{ op: "delete_authentication" }] : [];
   }
   const ops: AuthenticationOp[] = [];
   requiredLeaf(ops, "set_authentication_username", b.username, a.username);
-  requiredSecretLeaf(ops, "set_authentication_password", a.password);
+  requiredSecretLeaf(ops, "set_authentication_password", password);
   return ops;
 }

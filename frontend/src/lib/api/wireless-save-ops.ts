@@ -43,7 +43,7 @@ import type {
   WirelessValueKey,
 } from "./wireless";
 import { isMacAddress } from "../validators/mac-address";
-import { hasLoadedKey, isSecretMask, rawText, secretMaskProblem, type SecretMaskProblem, textList, texts } from "../save-ops";
+import { hasLoadedKey, isSecretMask, rawText, secretMaskProblem, type SecretMaskProblem, secretText, textList, texts } from "../save-ops";
 
 /** The lab tag regex of `interfaces wireless`. */
 const NAME_RE = /^wlan[0-9]+$/;
@@ -367,7 +367,7 @@ function section<T extends { enabled: boolean }>(sec: T, empty: T): T {
 
 /** A RADIUS row as the check and the emit read it: the key as typed, the rest trimmed. */
 function radiusRow(row: RadiusServerForm): RadiusServerForm {
-  return { ...row, server: row.server.trim(), port: row.port.trim() };
+  return { ...row, server: row.server.trim(), key: secretText(row.key), port: row.port.trim() };
 }
 
 /** A row the user added and never filled. */
@@ -390,7 +390,7 @@ function normalize(form: WirelessForm, caps: Caps): WirelessForm {
     form.security_kind === "wpa"
       ? {
           mode: form.wpa.mode.trim(),
-          passphrase: form.wpa.passphrase,
+          passphrase: secretText(form.wpa.passphrase),
           username: has("wpa_username") ? form.wpa.username.trim() : "",
           cipher: textList(form.wpa.cipher),
           group_cipher: form.wpa.group_cipher.trim(),

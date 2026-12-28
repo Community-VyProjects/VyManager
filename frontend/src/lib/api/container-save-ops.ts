@@ -41,6 +41,7 @@ import {
   requiredSecretLeaf,
   secretMaskProblem,
   type SecretMaskProblem,
+  secretText,
   text,
   textList,
 } from "../save-ops";
@@ -1070,7 +1071,7 @@ interface NormalizedRegistry {
 
 function normalizeRegistry(reg: ContainerRegistry | null): NormalizedRegistry {
   const username = text(reg?.authentication?.username);
-  const password = rawText(reg?.authentication?.password);
+  const password = secretText(reg?.authentication?.password);
   const mirror = reg?.mirror;
   return {
     disabled: reg?.disabled ?? false,

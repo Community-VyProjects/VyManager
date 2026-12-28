@@ -648,7 +648,12 @@ describe("the WPA passphrase", () => {
   });
 
   it("is deleted when cleared, which needs RADIUS to stay", () => {
-    assert.deepEqual(edited(wpa, (f) => { f.wpa.passphrase = ""; }), ["delete_security_wpa_passphrase"]);
+    for (const none of ["", " ".repeat(8)]) {
+      assert.deepEqual(edited(wpa, (f) => { f.wpa.passphrase = none; }), ["delete_security_wpa_passphrase"]);
+    }
+    assert.equal(problemOf(wpa, (f) => {
+      f.wpa.radius_servers.push({ server: "192.0.2.7", key: "  ", port: "", accounting: false, disable: false, loadedServer: null });
+    }), "radiusKeyRequired");
     assert.equal(problemOf(wpa, (f) => { f.wpa.passphrase = ""; }), null);
     assert.equal(
       problemOf(wpa, (f) => {

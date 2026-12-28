@@ -32,7 +32,7 @@ import { isInterfaceIdentifier } from "../validators/interface-identifier";
 import { ipv4ToNumber, isIPv4Address } from "../validators/ipv4-address";
 import { inRange, type NumberRange } from "../validators/number-range";
 import { canonicalPrefix } from "../validators/ip-address";
-import { flag, leaf, MASKED_SECRET, multi, op, rawText, requiredLeaf, secretMaskProblem, text, textList } from "../save-ops";
+import { flag, leaf, MASKED_SECRET, multi, op, rawText, requiredLeaf, secretMaskProblem, secretText, text, textList } from "../save-ops";
 
 // ============================================================================
 // CLI words the rules below read
@@ -577,7 +577,7 @@ function normalize(f: OpenvpnForm, caps: Caps, stored: OpenvpnForm): OpenvpnForm
     gate(key, chips(name), list(stored[name], "", openvpnListKey(name)), []);
 
   const username = gateText("authentication", "username");
-  const typed = gate("authentication", f.password, "", "");
+  const typed = gate("authentication", secretText(f.password), "", "");
   const mfa = gateFlag("server", "mfa_totp");
   const mfaText = (field: StringField): string => (mfa ? gateText("server", field) : "");
   const replace = f.replace_default_route;
@@ -1396,7 +1396,7 @@ function* problems(
     const mask = secretMaskProblem(null, form.password);
     if (mask) yield problem(mask);
     if (changed("username", "password")) {
-      const auth = authenticationProblem(n, { ...stored, password: form.password ? "" : stored.password }, {
+      const auth = authenticationProblem(n, { ...stored, password: secretText(form.password) ? "" : stored.password }, {
         username: openvpnLimit(caps, "authentication_username"),
         password: openvpnLimit(caps, "authentication_password"),
       });

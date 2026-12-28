@@ -26,7 +26,7 @@ import { caughtMessage } from "@/lib/api-error";
 import { firstRangeProblem } from "@/lib/validators/number-range";
 import { withPendingValue } from "@/lib/multi-value-pending";
 import { PORT_RANGE } from "@/lib/validators/port-multi";
-import { secretMaskProblem } from "@/lib/save-ops";
+import { secretMaskProblem, secretText } from "@/lib/save-ops";
 
 interface TelegrafPrometheusClientModalProps {
   open: boolean;
@@ -70,12 +70,13 @@ export function TelegrafPrometheusClientModal({
   };
 
   const handleSubmit = async () => {
+    const secret = secretText(password);
     const bad = firstRangeProblem({ port }, { port: PORT_RANGE });
     if (bad) {
       setError(t("common.fieldRange", { field: t("common.port"), min: bad.range.min, max: bad.range.max }));
       return;
     }
-    const mask = secretMaskProblem(original?.authentication?.password, password);
+    const mask = secretMaskProblem(original?.authentication?.password, secret);
     if (mask) {
       setError(tc(mask, { field: t("telegraf.password") }));
       return;
@@ -90,7 +91,7 @@ export function TelegrafPrometheusClientModal({
         allow_from: withPendingValue(allowFrom, pendingAllowFrom),
         authentication: {
           username: username || null,
-          password: password || null,
+          password: secret || null,
         },
       });
       onSuccess();

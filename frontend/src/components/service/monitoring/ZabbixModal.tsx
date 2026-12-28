@@ -31,7 +31,7 @@ import { firstRangeProblem, type NumberRange } from "@/lib/validators/number-ran
 import { withPendingValue } from "@/lib/multi-value-pending";
 import { ZABBIX_LOG_SIZE_RANGE } from "@/lib/api/service-monitoring-ranges";
 import { PORT_RANGE } from "@/lib/validators/port-multi";
-import { secretMaskProblem } from "@/lib/save-ops";
+import { secretMaskProblem, secretText } from "@/lib/save-ops";
 
 interface ZabbixModalProps {
   open: boolean;
@@ -124,6 +124,7 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
   };
 
   const handleSubmit = async () => {
+    const secret = secretText(pskSecret);
     const savedServers = withPendingValue(servers, pendingServer);
     // The lab's verify requires at least one server.
     if (savedServers.length === 0) {
@@ -161,11 +162,11 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
       setError(t("common.fieldRequired", { field: t("zabbix.pskId") }));
       return;
     }
-    if (authMode === "pre-shared-secret" && !pskSecret) {
+    if (authMode === "pre-shared-secret" && !secret) {
       setError(t("common.fieldRequired", { field: t("zabbix.pskSecret") }));
       return;
     }
-    const mask = secretMaskProblem(original?.authentication?.psk_secret, pskSecret);
+    const mask = secretMaskProblem(original?.authentication?.psk_secret, secret);
     if (mask) {
       setError(tc(mask, { field: t("zabbix.pskSecret") }));
       return;
@@ -185,7 +186,7 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
         authentication: {
           mode: authMode || null,
           psk_id: id || null,
-          psk_secret: pskSecret || null,
+          psk_secret: secret || null,
         },
         limits: {
           buffer_flush_interval: bufferFlushInterval ? parseInt(bufferFlushInterval, 10) : null,

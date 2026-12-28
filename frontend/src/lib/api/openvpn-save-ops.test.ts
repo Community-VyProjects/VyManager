@@ -2274,6 +2274,9 @@ describe("save checks", () => {
     const stored = client({ authentication: { username: "user", password: MASKED_SECRET } });
     assert.equal(key(client(), CAPS14, (f) => { f.username = "u"; }), "authenticationIncomplete");
     assert.equal(key(client(), CAPS14, (f) => { f.password = "p"; }), "authenticationIncomplete");
+    // Only spaces count as blank: the stored password stays, and without one the pair is incomplete.
+    assert.equal(key(client(), CAPS14, (f) => { f.username = "u"; f.password = "  "; }), "authenticationIncomplete");
+    assert.equal(key(stored, CAPS14, (f) => { f.password = "  "; }), undefined);
     assert.equal(key(stored, CAPS14, (f) => { f.username = ""; f.password = "p"; }), "authenticationIncomplete");
     assert.equal(key(stored, CAPS14, (f) => { f.username = "other"; }), undefined);
     assert.deepEqual(openvpnProblem(stored, edit(stored, (f) => { f.password = MASKED_SECRET; }), CAPS14), {

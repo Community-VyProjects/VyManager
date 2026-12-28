@@ -62,7 +62,7 @@ describe("input and loopback saves", () => {
     }
   });
 
-  it("replaces a typed sstpc password as typed, and never deletes it", async () => {
+  it("replaces a typed sstpc password as typed, never deletes it, and skips one of only spaces", async () => {
     const stored = {
       name: "sstpc0", type: "sstpc", authentication: { username: "u", password: "***" },
     } as unknown as Parameters<typeof sstpcService.updateInterface>[1];
@@ -70,7 +70,7 @@ describe("input and loopback saves", () => {
     await sstpcService.updateInterface("sstpc0", stored, { username: "v" });
     assert.deepEqual(ops(), [
       [{ op: "set_authentication_password", value: "new " }],
-      [{ op: "set_authentication_password", value: "   " }],
+      // The batch route refuses "   " as a missing value, so nothing is sent for it.
       [{ op: "set_authentication_username", value: "v" }],
     ]);
   });

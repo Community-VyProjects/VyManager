@@ -413,7 +413,9 @@ describe("ethernetSaveOps", () => {
     assert.deepEqual(ethernetSaveOps(loaded, edit(loaded, (f) => { f.eapol.ca_certificate = ["ca1", "ca2"]; })), [
       op("set_eapol_ca_certificate", "ca2"),
     ]);
-    assert.deepEqual(ethernetSaveOps(loaded, edit(loaded, (f) => { f.eapol.passphrase = ""; })), [op("delete_eapol_passphrase")]);
+    for (const none of ["", "  "]) {
+      assert.deepEqual(ethernetSaveOps(loaded, edit(loaded, (f) => { f.eapol.passphrase = none; })), [op("delete_eapol_passphrase")]);
+    }
     assert.deepEqual(ethernetSaveOps(loaded, edit(loaded, (f) => { f.eapol.passphrase = "new secret"; })), [
       op("set_eapol_passphrase", "new secret"),
     ]);

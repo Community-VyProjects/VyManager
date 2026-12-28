@@ -2,7 +2,7 @@
 // dialogs (the Login & Auth and Scheduler tabs), kept free of React so they can be unit-tested
 // (login-form.test.ts).
 
-import { secretMaskProblem, type SecretMaskProblem } from "@/lib/save-ops";
+import { secretMaskProblem, type SecretMaskProblem, secretText } from "@/lib/save-ops";
 
 /** Keys under `userModal` in the systemLogin messages; `exists` is the shared "already configured". */
 export type UserProblem = "usernameRequired" | "exists" | "passwordMismatch";
@@ -62,7 +62,7 @@ export function authServerProblem(
     const server = draft.server.trim();
     if (!server) return "serverRequired";
     if (servers.some((s) => s.server === server)) return "exists";
-    if (!draft.key) return "keyRequired";
+    if (!secretText(draft.key)) return "keyRequired";
   }
   const mask = secretMaskProblem(null, draft.key);
   if (mask) return mask;
