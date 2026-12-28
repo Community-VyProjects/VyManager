@@ -82,11 +82,11 @@ describe("the config a save was built from", () => {
   it("is its parent directory's when its own loaded nothing, as on the IPsec screen", () => {
     const revisions = loaded(["/vyos/vpn/ipsec/config", A]);
     assert.equal(revisions.baseFor("/vyos/vpn/ipsec/reset/peer"), A);
-    assert.equal(revisions.baseFor("/vyos/vpn/ipsec/batch"), A);
+    assert.equal(revisions.baseFor("/vyos/vpn/ipsec/peers/batch"), A);
 
     revisions.record("/vyos/vpn/ipsec/reset/config", B, revisions.begin("/page"));
     assert.equal(revisions.baseFor("/vyos/vpn/ipsec/reset/peer"), B);
-    assert.equal(revisions.baseFor("/vyos/vpn/ipsec/batch"), A);
+    assert.equal(revisions.baseFor("/vyos/vpn/ipsec/peers/batch"), A);
   });
 
   it("is never another screen's: not a sibling's, a child's or the feature group's", () => {

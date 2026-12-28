@@ -178,7 +178,7 @@ def instance_service(instance: dict, org_id: Optional[str]) -> VyOSService:
 
     For the request's active instance (``get_session_vyos_service``) and for a
     row a user may reach without being connected to it: connecting to it, its
-    router setup, the update check of a site. Called on the event loop and on
+    router access, the update check of a site. Called on the event loop and on
     worker threads. ``instance`` is the row as the request's instance
     (``active_instance``) carries one, with ``device_keys.ROW_READ`` taken
     before it was read; ``org_id`` is its organization. The row is admitted

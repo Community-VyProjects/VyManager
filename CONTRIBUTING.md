@@ -2,7 +2,7 @@
 
 **Thanks for contributing! This document explains how we work so we can move fast without breaking things.**
 
-**[Development setup instructions](https://github.com/Community-VyProjects/VyManager?tab=readme-ov-file#development-setup)**
+**[Development setup instructions](README.md#-development--manual-setup)**
 
 ---
 
@@ -83,7 +83,7 @@ If you're adding a new feature, follow [How to Add a New Feature](backend/README
 - Routers go in `routers/{feature}/`.
 - Builders go in `vyos_builders/{feature}/`.
 - Mappers go in `vyos_mappers/{feature}/`. Add a `{feature}_versions/` subclass only when the versions differ. Path existence belongs in the mapper: `require_node` raises for a node the version does not have. Builders call it and do not read the version string.
-- Every endpoint calls `require_read_permission` or `require_write_permission` first. No unprotected configuration endpoints.
+- A feature's capabilities, config and batch endpoints call `require_read_permission` or `require_write_permission` first. No unprotected configuration endpoints.
 - Async everywhere. No blocking calls: anything that talks to a router goes through `run_in_threadpool`.
 - Sensitive data (API keys, SSH keys, passwords) must be encrypted at rest using the existing encryption utilities.
 

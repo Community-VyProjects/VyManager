@@ -32,4 +32,4 @@ Rules:
 
 ## Public endpoints
 
-A handful of endpoints work without authentication: the API root `/`, the interactive docs at `/docs` and the spec at `/openapi.json`, `/session/onboarding-status`, and `/vyos/version/check`. Everything else requires a session or token.
+A handful of endpoints work without authentication: the API root `/`, the interactive docs at `/docs` and `/redoc`, the spec at `/openapi.json`, `/session/onboarding-status`, `/oauth-config/public` (the login page's provider list) and `/vyos/version/check`. `/session/restore` and `/session/restore/preview` work without one only while no user exists. Everything else requires a session or token.

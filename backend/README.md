@@ -1,6 +1,6 @@
 # VyManager Backend API
 
-FastAPI backend that provides version-aware VyOS router management. Automatically translates API requests into correct VyOS commands based on the detected device version (1.4 vs 1.5).
+FastAPI backend that provides version-aware VyOS router management. Translates API requests into the VyOS commands of the version set on the instance (1.4 or 1.5).
 
 ## What This Does
 
@@ -11,7 +11,7 @@ Frontend sends simple JSON requests → Backend translates to version-specific V
 - ✅ Handles version differences automatically (VyOS 1.4 vs 1.5)
 - ✅ Batches multiple changes into ONE API call (faster!)
 - ✅ Caches configuration for fast reads
-- ✅ Clean, self-contained code - each interface type in its own complete file
+- ✅ One structure for every feature: router, builder, mapper
 
 ---
 
@@ -39,7 +39,7 @@ Visit `http://localhost:8000/docs` to see all endpoints and try them in your bro
 
 ### 3. Example API Calls
 
-Every call needs an API token and the instance it is for: see [Authentication](../docs-site/docs/reference/authentication.md). A token must allow writes for the `POST` calls.
+Every call needs an API token and the instance it is for: see [Authentication](../docs-site/docs/reference/authentication.md). The batch calls need a token that allows writes.
 
 ```bash
 export TOKEN=<api-token> INSTANCE=<instance-id>
@@ -200,19 +200,19 @@ backend/
 
 ## How to Add a New Feature
 
-The code below is taken from the dummy interface, which has every part a feature needs and little else. `tests/test_contributor_docs.py` compares it with the files, so it stays what the code does. `# ...` marks lines left out.
+The code below is taken from the dummy interface, which is small and has nearly every part (step 3 names a builder that checks values, which this one does not). `tests/test_contributor_docs.py` compares it with the files, so it stays what the code does. `# ...` marks lines left out.
 
-Interface types are files inside the shared `interfaces/` packages. Every other feature has a package of its own; NTP is a small example with the same parts:
+Interface types are files inside the shared `interfaces/` packages (WireGuard, which has its own, aside), and the firewall pages are files inside `firewall/`. Every other feature has a package of its own; NTP is a small example with the same parts:
 
 | Part | Interface type | Any other feature |
 |---|---|---|
 | Mapper | `vyos_mappers/interfaces/dummy.py` | `vyos_mappers/ntp/ntp.py` |
 | Config walk | `vyos_mappers/interfaces/dummy_config_parse.py` | `vyos_mappers/ntp/config_parse.py` |
-| 1.5 subclass | `vyos_mappers/interfaces/dummy_versions/v1_5.py` | `vyos_mappers/ntp/ntp_versions/v1_5.py` |
+| Version subclass | `vyos_mappers/interfaces/dummy_versions/v1_5.py` | `vyos_mappers/ntp/ntp_versions/v1_5.py` |
 | Builder | `vyos_builders/interfaces/dummy.py` | `vyos_builders/ntp/ntp_batch_builder.py` |
 | Router | `routers/interfaces/dummy.py` | `routers/ntp/ntp.py` |
 
-Start from the router's own command templates, `/opt/vyatta/share/vyatta-cfg/templates`, on VyOS 1.4 and on 1.5. The `node.def` files there say which commands exist on each version and which values they take.
+Start from the command templates on a VyOS router, `/opt/vyatta/share/vyatta-cfg/templates`, on 1.4 and on 1.5. The `node.def` files there say which commands exist on each version and which values they take.
 
 ### Step 1: Create the Mapper
 
@@ -266,7 +266,7 @@ class DummyInterfaceMapper(BaseFeatureMapper):
 
 `_VERSIONED_NODES`, `versioned_nodes` and `require_node` are only needed when the versions differ (step 2). A fixed list of values a command takes is a mapper method too (`source_validation_values`).
 
-The walk that turns the router's config into the `GET /config` answer has a file of its own and returns plain dicts:
+The walk that turns the VyOS config into the `GET /config` answer has a file of its own and returns plain dicts:
 
 **File:** `vyos_mappers/interfaces/dummy_config_parse.py`
 
@@ -369,11 +369,11 @@ class DummyInterfaceBuilderMixin(BatchBuilder):
         return self.add_set(self._versioned_path("mac", "get_mac", interface, mac))
 ```
 
-`get_capabilities` reads the mapper and never the version string. A value the router would refuse raises `ValueError` before it is sent; the checks more than one feature needs are in `vyos_builders/value_checks.py`.
+`get_capabilities` reads the mapper and never the version string. Raise `ValueError` for a value VyOS would refuse, so that it is answered with a 400 and never sent. The checks more than one feature needs are in `vyos_builders/value_checks.py`; `vyos_builders/rpki/rpki_batch_builder.py` uses them.
 
 ### Step 4: Create the Router
 
-Three endpoints: `GET /capabilities`, `GET /config` and `POST /batch`. Each checks its permission first, and everything that talks to the router runs through `run_in_threadpool`, because a call on the event loop holds up every other request.
+Three endpoints: `GET /capabilities`, `GET /config` and `POST /batch`. Each checks its permission first, and everything that talks to VyOS runs through `run_in_threadpool`, because a call on the event loop holds up every other request.
 
 **File:** `routers/interfaces/dummy.py`
 
@@ -446,8 +446,8 @@ async def batch_configure(http_request: Request, request: BatchRequest) -> VyOSR
 
 - Operation names only reach the builder through `batch_dispatch.py`: `call_comma_batch_op`, `call_item_batch_op` when the request names one object for all its operations, or `resolve_batch_method` under both. Never call `getattr(builder, op)` in a router.
 - Catch `ValueError` around the operations only. `execute_batch` raises one for an empty batch, and that is not the client's 400.
-- The text of an unexpected exception goes to the log, not into the answer: it can hold the router's address.
-- A commit VyOS rejects is an HTTP 200 with `success: false` and the router's text in `error`.
+- The text of an unexpected exception goes to the log, not into the answer: it can hold the address of the VyOS router.
+- A commit VyOS rejects is an HTTP 200 with `success: false` and the text of VyOS in `error`.
 
 ### Step 5: Register Everything
 
@@ -473,7 +473,12 @@ A feature with a permission of its own also needs its `FeatureGroup` in `rbac_pe
 
 ### Step 6: Add the Screen
 
-An operation no screen sends is not finished. The frontend part is a client in `frontend/src/lib/api/`, the page and dialogs, the menu entry, the strings in both languages and, for a permission of its own, the entry in `frontend/src/lib/feature-permissions.ts`: see the [frontend README](../frontend/README.md).
+An operation no screen sends is not finished. The frontend part is:
+
+- the client in `frontend/src/lib/api/`, the page and its dialogs: see the [frontend README](../frontend/README.md)
+- the menu entry in `frontend/src/lib/navigation.ts`
+- the strings in English and Chinese: see [Messages](../frontend/messages/README.md)
+- for a permission of its own, the `FeatureGroup` value in `frontend/src/lib/api/user-management.ts` and its entry in `frontend/src/lib/feature-permissions.ts`
 
 ### Step 7: Test It
 
@@ -489,7 +494,7 @@ Add tests under `backend/tests/` for the paths of every operation on 1.4 and 1.5
 ☐ vyos_mappers/<feature>/<feature>.py                    - Commands both versions have
 ☐ vyos_mappers/<feature>/config_parse.py                 - GET /config walk
 ☐ vyos_mappers/<feature>/<feature>_versions/__init__.py  - Factory   (only when the versions differ)
-☐ vyos_mappers/<feature>/<feature>_versions/v1_5.py      - Subclass  (only when the versions differ)
+☐ vyos_mappers/<feature>/<feature>_versions/v1_5.py      - Commands only 1.5 has (v1_4.py: only 1.4)
 ☐ vyos_mappers/__init__.py                               - Register the mapper
 ☐ vyos_builders/<feature>/<feature>_batch_builder.py     - Operations and get_capabilities
 ☐ routers/<feature>/<feature>.py                         - GET /capabilities, GET /config, POST /batch
@@ -497,6 +502,7 @@ Add tests under `backend/tests/` for the paths of every operation on 1.4 and 1.5
 ☐ rbac_permissions.py                                    - Permission, when the feature has its own
 ☐ app.py                                                 - Include the router
 ☐ tests/                                                 - Paths, config walk, router
+☐ frontend/                                              - Client, page, menu entry, strings, permission
 ```
 
 ---
@@ -511,7 +517,7 @@ Add tests under `backend/tests/` for the paths of every operation on 1.4 and 1.5
 
 | Difference | Where it goes |
 |---|---|
-| A command only 1.5 has | Path method on the 1.5 subclass, and a row in `_VERSIONED_NODES` |
+| A command only one version has | Path method on that version's subclass, and a row in `_VERSIONED_NODES` |
 | A list of values that differs | Mapper method on the shared class, overridden on the subclass |
 | No difference | One class, no version files |
 
@@ -540,7 +546,7 @@ An operation for a command the version does not have raises `ValueError` in `req
 }
 ```
 
-A batch is one commit.
+The operations of one request stay together. A save from the browser is staged and committed later with the other pending changes; a call with an API token is committed at once, as one commit, unless it asks to be staged (`X-VyManager-Stage: 1`).
 
 ---
 

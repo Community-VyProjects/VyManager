@@ -57,7 +57,7 @@ VyManager is an open‑source, enterprise‑grade control plane for **VyOS** rou
 
 - **Centralised Management** – add, remove, and configure VyOS instances from one UI.
 - **Live Dashboards** – real‑time interface counters, system info, network graphs, and WireGuard peers via GraphQL.
-- **Role‑Based Access Control** – OWNER, ADMIN, VIEWER per site.
+- **Role‑Based Access Control** – ADMIN, OPERATOR, VIEWER per site or instance.
 - **Multi‑Version Support** – automatically adapts features based on the connected VyOS version.
 - **Docker‑First Deployment** – runs anywhere with Docker Compose.
 - **Light, Dark & Custom Themes** – choose what suits you.
@@ -271,7 +271,7 @@ Create a `.env` file in the same directory. **You must change the following valu
 
 | Variable | Description | Generate with |
 |----------|-------------|---------------|
-| `POSTGRES_PASSWORD` | Database password (must match in `DATABASE_URL`) | `openssl rand -hex 32` |
+| `DATABASE_URL` | Holds the database password: use the same one in place of `CHANGE_ME_POSTGRES_PASSWORD` in `docker-compose.yml` | `openssl rand -hex 32` |
 | `BETTER_AUTH_SECRET` | Session token secret (must be the **same** in both places in the file) | `openssl rand -base64 32` |
 | `SSH_ENCRYPTION_KEY` | Encryption key for SSH private keys at rest | `openssl rand -hex 32` |
 | `BETTER_AUTH_URL` / `NEXT_PUBLIC_APP_URL` | The URL users will use to access VyManager | e.g., `http://192.168.1.50:3000` |

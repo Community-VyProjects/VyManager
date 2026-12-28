@@ -164,7 +164,7 @@ async def try_login(pool: asyncpg.Pool) -> None:
 
     Runs beside the application, not in a request: a failure is logged and
     left to the instance's SSH settings. Gives way to a run started from
-    there, and stops once the row no longer waits for a login.
+    there or by the setup wizard, and stops once the row no longer waits for a login.
     """
     try:
         await _try_login(_open_conn(pool))

@@ -255,7 +255,7 @@ async def configure_bridge_batch(request: Request, body: BridgeBatchRequest):
     chain); rule ops also take the request's ``rule_number``. The op's
     remaining arguments come from ``value``, split on ``|`` when there are
     several (``set_rule_source_group``: ``<group-type>|<group-name>``).
-    A node this device or chain lacks is a 400.
+    A node this device or chain lacks and a value it refuses are a 400.
 
     Requires WRITE permission on FIREWALL_BRIDGE feature.
     """
