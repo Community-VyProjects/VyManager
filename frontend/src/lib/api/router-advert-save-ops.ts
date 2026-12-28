@@ -10,11 +10,11 @@ import type {
   RouterAdvertRangeKey,
 } from "./router-advert";
 import { inRange, parseWhole, wholeOrNull, wholeText, type NumberRange } from "../validators/number-range";
-import { flag, leaf } from "./pim-save-ops";
 import { canonicalPrefix } from "../validators/ip-address";
 import { isIPv6Address } from "../validators/ipv6-address";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { withPendingValue } from "../multi-value-pending";
+import { flag, leaf, multi, text, textList } from "../save-ops";
 
 /** What `infinity` counts as when both labs compare lifetimes (the uint32 maximum). */
 export const INFINITY_SECONDS = 4294967295;
@@ -23,10 +23,6 @@ export const INFINITY_SECONDS = 4294967295;
 export const BASE_INTERFACE_PREFIX = "::/64";
 
 type Caps = Pick<RouterAdvertCapabilities, "features" | "values" | "ranges" | "defaults">;
-
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
 
 function numberText(value: number | null | undefined): string | null {
   return value === null || value === undefined ? null : String(value);
@@ -181,15 +177,8 @@ export function interfaceDraft(iface: RouterAdvertInterface | null): InterfaceDr
   };
 }
 
-/** Trimmed, blank-free values, first text kept per compare key. */
-function dedupe(field: ListField, values: readonly string[]): string[] {
-  const seen = new Map<string, string>();
-  for (const value of values) {
-    const t = text(value);
-    if (t && !seen.has(listKey(field, t))) seen.set(listKey(field, t), t);
-  }
-  return [...seen.values()];
-}
+/** `listKey` of one list, the compare key of `textList` and `multi`. */
+const keyOf = (field: ListField) => (value: string) => listKey(field, value);
 
 export function normalizePrefixDraft(draft: PrefixDraft): RAPrefix {
   return {
@@ -221,17 +210,17 @@ export function normalizeNat64Draft(draft: Nat64Draft): NAT64Prefix {
 export function normalizeInterfaceDraft(draft: InterfaceDraft): RouterAdvertInterface {
   return {
     name: text(draft.name),
-    auto_ignore: dedupe("autoIgnore", draft.autoIgnore),
+    auto_ignore: textList(draft.autoIgnore, keyOf("autoIgnore")),
     captive_portal: text(draft.captivePortal) || null,
     default_lifetime: wholeOrNull(draft.defaultLifetime),
     default_preference: text(draft.defaultPreference) || null,
-    dnssl: dedupe("dnssl", draft.dnssl),
+    dnssl: textList(draft.dnssl, keyOf("dnssl")),
     hop_limit: parseWhole(draft.hopLimit),
     interval_max: parseWhole(draft.intervalMax),
     interval_min: parseWhole(draft.intervalMin),
     link_mtu: parseWhole(draft.linkMtu),
     managed_flag: draft.managedFlag,
-    name_server: dedupe("nameServer", draft.nameServer),
+    name_server: textList(draft.nameServer, keyOf("nameServer")),
     name_server_lifetime: parseWhole(draft.nameServerLifetime),
     nat64_prefixes: draft.nat64Prefixes.map(normalizeNat64Draft),
     no_send_advert: draft.noSendAdvert,
@@ -241,7 +230,7 @@ export function normalizeInterfaceDraft(draft: InterfaceDraft): RouterAdvertInte
     reachable_time: parseWhole(draft.reachableTime),
     retrans_timer: parseWhole(draft.retransTimer),
     routes: draft.routes.map(normalizeRouteDraft),
-    source_address: dedupe("sourceAddress", draft.sourceAddress),
+    source_address: textList(draft.sourceAddress, keyOf("sourceAddress")),
   };
 }
 
@@ -451,7 +440,7 @@ export function interfaceProblem(draft: InterfaceDraft, caps: Caps): RouterAdver
   const dns = listProblem("nameServer", draft.nameServer, isIPv6Address, "nameServerInvalid", "nameServerDuplicate");
   if (dns) return dns;
   const max = caps.values.max_name_servers;
-  if (dedupe("nameServer", draft.nameServer).length > max) return problem("nameServerLimit", { max });
+  if (textList(draft.nameServer, keyOf("nameServer")).length > max) return problem("nameServerLimit", { max });
   const lifetime = rangeCheck(caps, draft.nameServerLifetime, "name_server_lifetime", "nameServerLifetimeRange");
   if (lifetime) return lifetime;
   const nsLifetime = parseWhole(draft.nameServerLifetime);
@@ -478,21 +467,6 @@ export function interfaceProblem(draft: InterfaceDraft, caps: Caps): RouterAdver
 // Emits
 // ---------------------------------------------------------------------------
 
-/** Deletes for removed values (stored text) and sets for added ones (typed text), compared on the list key. */
-function listOps(
-  ops: BatchOperation[],
-  field: ListField,
-  set: string,
-  del: string,
-  before: readonly string[],
-  after: readonly string[]
-) {
-  const beforeKeys = new Set(before.map((v) => listKey(field, v)));
-  const afterKeys = new Set(after.map((v) => listKey(field, v)));
-  for (const value of before) if (!afterKeys.has(listKey(field, value))) ops.push({ op: del, value });
-  for (const value of after) if (!beforeKeys.has(listKey(field, value))) ops.push({ op: set, value });
-}
-
 function interfaceOps(
   original: RouterAdvertInterface | null,
   updated: RouterAdvertInterface,
@@ -502,15 +476,17 @@ function interfaceOps(
   const o = original;
   const u = updated;
   if (!o) ops.push({ op: "set_interface" });
-  listOps(ops, "autoIgnore", "set_interface_auto_ignore", "delete_interface_auto_ignore", o?.auto_ignore ?? [], u.auto_ignore);
+  multi(ops, "set_interface_auto_ignore", "delete_interface_auto_ignore", o?.auto_ignore ?? [], u.auto_ignore, { key: keyOf("autoIgnore") });
   // 1.5 only: a stored value on a device without the leaf is left alone.
   if (features.captive_portal) {
-    leaf(ops, "set_interface_captive_portal", "delete_interface_captive_portal", undefined, o?.captive_portal ?? null, u.captive_portal);
+    leaf(ops, "set_interface_captive_portal", "delete_interface_captive_portal", o?.captive_portal ?? null, u.captive_portal);
   }
-  leaf(ops, "set_interface_default_lifetime", "delete_interface_default_lifetime", undefined, wholeOrNull(o?.default_lifetime), u.default_lifetime);
-  leaf(ops, "set_interface_default_preference", "delete_interface_default_preference", undefined, o?.default_preference ?? null, u.default_preference);
-  listOps(ops, "dnssl", "set_interface_dnssl", "delete_interface_dnssl", o?.dnssl ?? [], u.dnssl);
-  leaf(ops, "set_interface_hop_limit", "delete_interface_hop_limit", undefined, numberText(o?.hop_limit), numberText(u.hop_limit));
+  leaf(ops, "set_interface_default_lifetime", "delete_interface_default_lifetime",
+    wholeOrNull(o?.default_lifetime), u.default_lifetime);
+  leaf(ops, "set_interface_default_preference", "delete_interface_default_preference",
+    o?.default_preference ?? null, u.default_preference);
+  multi(ops, "set_interface_dnssl", "delete_interface_dnssl", o?.dnssl ?? [], u.dnssl, { key: keyOf("dnssl") });
+  leaf(ops, "set_interface_hop_limit", "delete_interface_hop_limit", numberText(o?.hop_limit), numberText(u.hop_limit));
 
   // Deleting both interval leaves leaves a bare `interval` node on both labs: delete the node instead.
   const maxBefore = numberText(o?.interval_max);
@@ -520,27 +496,24 @@ function interfaceOps(
   if (maxAfter === null && minAfter === null && (maxBefore !== null || minBefore !== null)) {
     ops.push({ op: "delete_interface_interval" });
   } else {
-    leaf(ops, "set_interface_interval_max", "delete_interface_interval_max", undefined, maxBefore, maxAfter);
-    leaf(ops, "set_interface_interval_min", "delete_interface_interval_min", undefined, minBefore, minAfter);
+    leaf(ops, "set_interface_interval_max", "delete_interface_interval_max", maxBefore, maxAfter);
+    leaf(ops, "set_interface_interval_min", "delete_interface_interval_min", minBefore, minAfter);
   }
 
-  leaf(ops, "set_interface_link_mtu", "delete_interface_link_mtu", undefined, numberText(o?.link_mtu), numberText(u.link_mtu));
-  flag(ops, "set_interface_managed_flag", "delete_interface_managed_flag", undefined, o?.managed_flag, u.managed_flag);
-  listOps(ops, "nameServer", "set_interface_name_server", "delete_interface_name_server", o?.name_server ?? [], u.name_server);
-  leaf(
-    ops,
-    "set_interface_name_server_lifetime",
-    "delete_interface_name_server_lifetime",
-    undefined,
-    numberText(o?.name_server_lifetime),
-    numberText(u.name_server_lifetime)
-  );
-  flag(ops, "set_interface_no_send_advert", "delete_interface_no_send_advert", undefined, o?.no_send_advert, u.no_send_advert);
-  flag(ops, "set_interface_no_send_interval", "delete_interface_no_send_interval", undefined, o?.no_send_interval, u.no_send_interval);
-  flag(ops, "set_interface_other_config_flag", "delete_interface_other_config_flag", undefined, o?.other_config_flag, u.other_config_flag);
-  leaf(ops, "set_interface_reachable_time", "delete_interface_reachable_time", undefined, numberText(o?.reachable_time), numberText(u.reachable_time));
-  leaf(ops, "set_interface_retrans_timer", "delete_interface_retrans_timer", undefined, numberText(o?.retrans_timer), numberText(u.retrans_timer));
-  listOps(ops, "sourceAddress", "set_interface_source_address", "delete_interface_source_address", o?.source_address ?? [], u.source_address);
+  leaf(ops, "set_interface_link_mtu", "delete_interface_link_mtu", numberText(o?.link_mtu), numberText(u.link_mtu));
+  flag(ops, "set_interface_managed_flag", "delete_interface_managed_flag", o?.managed_flag, u.managed_flag);
+  multi(ops, "set_interface_name_server", "delete_interface_name_server", o?.name_server ?? [], u.name_server, { key: keyOf("nameServer") });
+  leaf(ops, "set_interface_name_server_lifetime", "delete_interface_name_server_lifetime",
+    numberText(o?.name_server_lifetime), numberText(u.name_server_lifetime));
+  flag(ops, "set_interface_no_send_advert", "delete_interface_no_send_advert", o?.no_send_advert, u.no_send_advert);
+  flag(ops, "set_interface_no_send_interval", "delete_interface_no_send_interval", o?.no_send_interval, u.no_send_interval);
+  flag(ops, "set_interface_other_config_flag", "delete_interface_other_config_flag",
+    o?.other_config_flag, u.other_config_flag);
+  leaf(ops, "set_interface_reachable_time", "delete_interface_reachable_time",
+    numberText(o?.reachable_time), numberText(u.reachable_time));
+  leaf(ops, "set_interface_retrans_timer", "delete_interface_retrans_timer",
+    numberText(o?.retrans_timer), numberText(u.retrans_timer));
+  multi(ops, "set_interface_source_address", "delete_interface_source_address", o?.source_address ?? [], u.source_address, { key: keyOf("sourceAddress") });
   return ops;
 }
 
@@ -548,30 +521,38 @@ function prefixOps(before: RAPrefix | null, after: RAPrefix, features: RouterAdv
   const ops: BatchOperation[] = [];
   if (!before) ops.push({ op: "set_prefix" });
   if (features.prefix_base_interface) {
-    leaf(ops, "set_prefix_base_interface", "delete_prefix_base_interface", undefined, before?.base_interface ?? null, after.base_interface);
+    leaf(ops, "set_prefix_base_interface", "delete_prefix_base_interface",
+      before?.base_interface ?? null, after.base_interface);
   }
-  flag(ops, "set_prefix_decrement_lifetime", "delete_prefix_decrement_lifetime", undefined, before?.decrement_lifetime, after.decrement_lifetime);
-  flag(ops, "set_prefix_deprecate_prefix", "delete_prefix_deprecate_prefix", undefined, before?.deprecate_prefix, after.deprecate_prefix);
-  flag(ops, "set_prefix_no_autonomous_flag", "delete_prefix_no_autonomous_flag", undefined, before?.no_autonomous_flag, after.no_autonomous_flag);
-  flag(ops, "set_prefix_no_on_link_flag", "delete_prefix_no_on_link_flag", undefined, before?.no_on_link_flag, after.no_on_link_flag);
-  leaf(ops, "set_prefix_preferred_lifetime", "delete_prefix_preferred_lifetime", undefined, wholeOrNull(before?.preferred_lifetime), after.preferred_lifetime);
-  leaf(ops, "set_prefix_valid_lifetime", "delete_prefix_valid_lifetime", undefined, wholeOrNull(before?.valid_lifetime), after.valid_lifetime);
+  flag(ops, "set_prefix_decrement_lifetime", "delete_prefix_decrement_lifetime",
+    before?.decrement_lifetime, after.decrement_lifetime);
+  flag(ops, "set_prefix_deprecate_prefix", "delete_prefix_deprecate_prefix",
+    before?.deprecate_prefix, after.deprecate_prefix);
+  flag(ops, "set_prefix_no_autonomous_flag", "delete_prefix_no_autonomous_flag",
+    before?.no_autonomous_flag, after.no_autonomous_flag);
+  flag(ops, "set_prefix_no_on_link_flag", "delete_prefix_no_on_link_flag", before?.no_on_link_flag, after.no_on_link_flag);
+  leaf(ops, "set_prefix_preferred_lifetime", "delete_prefix_preferred_lifetime",
+    wholeOrNull(before?.preferred_lifetime), after.preferred_lifetime);
+  leaf(ops, "set_prefix_valid_lifetime", "delete_prefix_valid_lifetime",
+    wholeOrNull(before?.valid_lifetime), after.valid_lifetime);
   return ops;
 }
 
 function routeOps(before: RARoute | null, after: RARoute): BatchOperation[] {
   const ops: BatchOperation[] = [];
   if (!before) ops.push({ op: "set_route" });
-  flag(ops, "set_route_no_remove_route", "delete_route_no_remove_route", undefined, before?.no_remove_route, after.no_remove_route);
-  leaf(ops, "set_route_preference", "delete_route_preference", undefined, before?.route_preference ?? null, after.route_preference);
-  leaf(ops, "set_route_valid_lifetime", "delete_route_valid_lifetime", undefined, wholeOrNull(before?.valid_lifetime), after.valid_lifetime);
+  flag(ops, "set_route_no_remove_route", "delete_route_no_remove_route", before?.no_remove_route, after.no_remove_route);
+  leaf(ops, "set_route_preference", "delete_route_preference", before?.route_preference ?? null, after.route_preference);
+  leaf(ops, "set_route_valid_lifetime", "delete_route_valid_lifetime",
+    wholeOrNull(before?.valid_lifetime), after.valid_lifetime);
   return ops;
 }
 
 function nat64Ops(before: NAT64Prefix | null, after: NAT64Prefix): BatchOperation[] {
   const ops: BatchOperation[] = [];
   if (!before) ops.push({ op: "set_nat64prefix" });
-  leaf(ops, "set_nat64prefix_valid_lifetime", "delete_nat64prefix_valid_lifetime", undefined, wholeOrNull(before?.valid_lifetime), after.valid_lifetime);
+  leaf(ops, "set_nat64prefix_valid_lifetime", "delete_nat64prefix_valid_lifetime",
+    wholeOrNull(before?.valid_lifetime), after.valid_lifetime);
   return ops;
 }
 

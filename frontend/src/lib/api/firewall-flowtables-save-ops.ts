@@ -2,6 +2,7 @@ import type { Flowtable, FlowtableBatchOperation } from "./firewall-flowtables";
 import { saveIssue, type SaveIssue } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { isRulesetName } from "../validators/tag-name";
+import { leaf, multi } from "../save-ops";
 
 
 /** Lab `description` syntax `.{0,255}`, in UTF-8 bytes. */
@@ -84,35 +85,9 @@ export function flowtableSaveOps(
 
   if (!before) ops.push({ op: "set_flowtable" });
 
-  const oldDescription = before?.description ?? "";
-  if (after.description !== oldDescription) {
-    ops.push(
-      after.description
-        ? { op: "set_flowtable_description", value: after.description }
-        : { op: "delete_flowtable_description" }
-    );
-  }
-
-  const oldInterfaces = before?.interfaces ?? [];
-  for (const iface of oldInterfaces) {
-    if (!after.interfaces.includes(iface)) {
-      ops.push({ op: "delete_flowtable_interface", value: iface });
-    }
-  }
-  for (const iface of after.interfaces) {
-    if (!oldInterfaces.includes(iface)) {
-      ops.push({ op: "set_flowtable_interface", value: iface });
-    }
-  }
-
-  const oldOffload = before?.offload ?? "";
-  if (after.offload !== oldOffload) {
-    ops.push(
-      after.offload
-        ? { op: "set_flowtable_offload", value: after.offload }
-        : { op: "delete_flowtable_offload" }
-    );
-  }
+  leaf(ops, "set_flowtable_description", "delete_flowtable_description", before?.description, after.description);
+  multi(ops, "set_flowtable_interface", "delete_flowtable_interface", before?.interfaces, after.interfaces);
+  leaf(ops, "set_flowtable_offload", "delete_flowtable_offload", before?.offload, after.offload);
 
   return ops;
 }

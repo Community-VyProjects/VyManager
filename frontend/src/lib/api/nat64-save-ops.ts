@@ -8,6 +8,7 @@ import type {
   NAT64TranslationPool,
   NAT64TranslationPoolProtocol,
 } from "./nat64";
+import { flag, leaf, requiredLeaf, text } from "../save-ops";
 
 /** Lab `val_help` of `nat64 source rule <n> match mark` (1.4 and 1.5). */
 export const MATCH_MARK_RANGE: NumberRange = { min: 1, max: 2147483647 };
@@ -40,49 +41,6 @@ export type NAT64RuleProblem = "sourcePrefixRequired" | "sourcePrefixInvalid" | 
 export type NAT64PoolProblem = "addressRequired" | "portRequired" | "portInvalid" | "descriptionTooLong";
 
 const NO_PROTOCOL: NAT64TranslationPoolProtocol = { tcp: false, udp: false, icmp: false };
-
-/** Text leaf as both the save check and the emit read it. */
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
-/** Optional value leaf: a set replaces it, a cleared field deletes it. */
-function leaf(
-  ops: NAT64BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  before: string | null | undefined,
-  after: string,
-): void {
-  const value = text(after);
-  if (value === text(before)) return;
-  ops.push(value ? { op: setOp, value } : { op: deleteOp });
-}
-
-/**
- * Leaf the lab commit requires on its parent: it is only ever replaced. The
- * save check rejects a blank value; the leaf goes with the parent delete.
- */
-function requiredLeaf(
-  ops: NAT64BatchOperation[],
-  setOp: string,
-  before: string | null | undefined,
-  after: string,
-): void {
-  const value = text(after);
-  if (value && value !== text(before)) ops.push({ op: setOp, value });
-}
-
-function flag(
-  ops: NAT64BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  before: boolean,
-  after: boolean,
-): void {
-  if (after && !before) ops.push({ op: setOp });
-  else if (!after && before) ops.push({ op: deleteOp });
-}
 
 /** The value the save sends when it differs from the stored one; null when unchanged or cleared. */
 function changed(before: string | null | undefined, after: string): string | null {

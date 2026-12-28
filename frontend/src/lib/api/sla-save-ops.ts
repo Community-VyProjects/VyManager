@@ -1,5 +1,6 @@
 import type { BatchOperation, SLAServerConfig, SLAServers } from "./sla";
 import { inRange, parseWhole, type NumberRange } from "../validators/number-range";
+import { leaf } from "../save-ops";
 
 export type SLAServer = "owamp" | "twamp";
 
@@ -64,10 +65,7 @@ function serverOps(server: SLAServer, before: SLAServerConfig, after: SLAServerC
   const out: BatchOperation[] = [];
   if (!before.enabled) out.push({ op: ops.set });
   const beforePort = before.enabled ? before.port : null;
-  if (after.port !== beforePort) {
-    if (after.port !== null) out.push({ op: ops.setPort, value: String(after.port) });
-    else out.push({ op: ops.delPort });
-  }
+  leaf(out, ops.setPort, ops.delPort, beforePort, after.port);
   return out;
 }
 

@@ -1,5 +1,6 @@
 import type { BatchOperation, ConfigSyncCapabilities, ConfigSyncConfig } from "./config-sync";
 import { inRange, type NumberRange } from "../validators/number-range";
+import { leaf, text } from "../save-ops";
 
 /** What the config response returns for a stored secondary key. */
 export const MASKED_SECRET = "***";
@@ -85,10 +86,6 @@ export function withSectionChild(
   return next;
 }
 
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
 /** The one normalizer the save check and the emit both read. */
 export function normalizeDraft(draft: ConfigSyncDraft): ConfigSyncDraft {
   return {
@@ -135,20 +132,6 @@ export function configSyncProblem(
   }
   if (Object.keys(updated.sections).length === 0) return { key: "sectionRequired" };
   return null;
-}
-
-/** A single-value leaf: set when changed to a value, delete when cleared. */
-function leaf(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  before: string | null,
-  after: string,
-): void {
-  const stored = text(before);
-  if (after === stored) return;
-  if (after) ops.push({ op: setOp, value: after });
-  else ops.push({ op: deleteOp });
 }
 
 /** `system login` is the 1.5-only node with its own ops; every other child goes through section_sub. */

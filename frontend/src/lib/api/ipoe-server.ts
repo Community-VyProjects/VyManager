@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
+import { text } from "@/lib/save-ops";
 import {
   advancedOps,
   authMacOps,
@@ -11,7 +12,6 @@ import {
   ipv6PoolOps,
   radiusServerOps,
   radiusSettingsOps,
-  text,
   type IPoEAdvancedDraft,
   type IPoEAuthMacDraft,
   type IPoEGeneralDraft,

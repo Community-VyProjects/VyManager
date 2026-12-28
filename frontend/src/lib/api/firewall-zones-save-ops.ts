@@ -6,7 +6,7 @@ import type {
   ZonesCapabilities,
 } from "./types/firewall-zones";
 import { isRulesetName } from "../validators/tag-name";
-
+import { flag, leaf, multi, text } from "../save-ops";
 
 /** The local zone /provision creates with the first zone when the device has none. */
 export const NEW_LOCAL_ZONE = "LOCAL";
@@ -91,10 +91,6 @@ export function intraZoneDraft(intra: ZoneIntraFiltering | null | undefined): In
 // ============================================================================
 // Normalizer (one for the checks and the emits)
 // ============================================================================
-
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
 
 function names(values: string[]): string[] {
   const out: string[] = [];
@@ -191,37 +187,6 @@ export function intraZoneProblem(draft: IntraZoneDraft): IntraZoneProblem | null
 // Emits
 // ============================================================================
 
-/**
- * A single-value leaf: a change emits only the set (the set replaces the old
- * value); a clear emits the delete, and only when the leaf was set.
- */
-function leaf(
-  ops: ZoneBatchOperation[],
-  before: string,
-  after: string,
-  set: (value: string) => ZoneBatchOperation,
-  remove: ZoneBatchOperation
-): void {
-  if (after === before) return;
-  if (after) ops.push(set(after));
-  else if (before) ops.push(remove);
-}
-
-function list(
-  ops: ZoneBatchOperation[],
-  before: string[],
-  after: string[],
-  setOp: string,
-  deleteOp: string
-): void {
-  for (const value of before) {
-    if (!after.includes(value)) ops.push({ op: deleteOp, value });
-  }
-  for (const value of after) {
-    if (!before.includes(value)) ops.push({ op: setOp, value });
-  }
-}
-
 /** Batch ops that turn a configured zone into `draft` (one commit). */
 export function zoneUpdateOps(
   original: FirewallZone,
@@ -232,16 +197,12 @@ export function zoneUpdateOps(
   const after = normalizeZoneDraft(draft);
   const ops: ZoneBatchOperation[] = [];
 
-  leaf(ops, before.description, after.description,
-    (value) => ({ op: "set_zone_description", value }), { op: "delete_zone_description" });
-  leaf(ops, before.defaultAction, after.defaultAction,
-    (value) => ({ op: "set_zone_default_action", value }), { op: "delete_zone_default_action" });
-  if (after.defaultLog !== before.defaultLog) {
-    ops.push({ op: after.defaultLog ? "set_zone_default_log" : "delete_zone_default_log" });
-  }
+  leaf(ops, "set_zone_description", "delete_zone_description", before.description, after.description);
+  leaf(ops, "set_zone_default_action", "delete_zone_default_action", before.defaultAction, after.defaultAction);
+  flag(ops, "set_zone_default_log", "delete_zone_default_log", before.defaultLog, after.defaultLog);
 
-  list(ops, before.interfaces, after.interfaces, "set_zone_interface", "delete_zone_interface");
-  list(ops, before.vrfs, after.vrfs, "set_zone_vrf", "delete_zone_vrf");
+  multi(ops, "set_zone_interface", "delete_zone_interface", before.interfaces, after.interfaces);
+  multi(ops, "set_zone_vrf", "delete_zone_vrf", before.vrfs, after.vrfs);
 
   if (caps?.features.default_firewall.supported) {
     if (!after.defaultFirewallName && !after.defaultFirewallIpv6Name) {
@@ -250,12 +211,8 @@ export function zoneUpdateOps(
         ops.push({ op: "delete_zone_default_firewall" });
       }
     } else {
-      leaf(ops, before.defaultFirewallName, after.defaultFirewallName,
-        (value) => ({ op: "set_zone_default_firewall_name", value }),
-        { op: "delete_zone_default_firewall_name" });
-      leaf(ops, before.defaultFirewallIpv6Name, after.defaultFirewallIpv6Name,
-        (value) => ({ op: "set_zone_default_firewall_ipv6_name", value }),
-        { op: "delete_zone_default_firewall_ipv6_name" });
+      leaf(ops, "set_zone_default_firewall_name", "delete_zone_default_firewall_name", before.defaultFirewallName, after.defaultFirewallName);
+      leaf(ops, "set_zone_default_firewall_ipv6_name", "delete_zone_default_firewall_ipv6_name", before.defaultFirewallIpv6Name, after.defaultFirewallIpv6Name);
     }
   }
 
@@ -273,12 +230,10 @@ export function fromPolicyOps(original: ZoneFromPolicy | null, draft: ZoneFromDr
     return original ? [{ op: "delete_zone_from", value: from }] : [];
   }
   const ops: ZoneBatchOperation[] = original ? [] : [{ op: "set_zone_from", value: from }];
-  leaf(ops, text(original?.firewall_name), after.firewallName,
-    (value) => ({ op: "set_zone_from_firewall_name", value: `${from}:${value}` }),
-    { op: "delete_zone_from_firewall_name", value: from });
-  leaf(ops, text(original?.firewall_ipv6_name), after.firewallIpv6Name,
-    (value) => ({ op: "set_zone_from_firewall_ipv6_name", value: `${from}:${value}` }),
-    { op: "delete_zone_from_firewall_ipv6_name", value: from });
+  leaf(ops, "set_zone_from_firewall_name", "delete_zone_from_firewall_name",
+    text(original?.firewall_name), after.firewallName, from, ":");
+  leaf(ops, "set_zone_from_firewall_ipv6_name", "delete_zone_from_firewall_ipv6_name",
+    text(original?.firewall_ipv6_name), after.firewallIpv6Name, from, ":");
   return ops;
 }
 
@@ -292,15 +247,9 @@ export function intraZoneOps(original: ZoneIntraFiltering | null, draft: IntraZo
     return original ? [{ op: "delete_zone_intra_zone_filtering" }] : [];
   }
   const ops: ZoneBatchOperation[] = [];
-  leaf(ops, text(original?.action), after.action,
-    (value) => ({ op: "set_zone_intra_zone_action", value }),
-    { op: "delete_zone_intra_zone_action" });
-  leaf(ops, text(original?.firewall_name), after.firewallName,
-    (value) => ({ op: "set_zone_intra_zone_firewall_name", value }),
-    { op: "delete_zone_intra_zone_firewall_name" });
-  leaf(ops, text(original?.firewall_ipv6_name), after.firewallIpv6Name,
-    (value) => ({ op: "set_zone_intra_zone_firewall_ipv6_name", value }),
-    { op: "delete_zone_intra_zone_firewall_ipv6_name" });
+  leaf(ops, "set_zone_intra_zone_action", "delete_zone_intra_zone_action", text(original?.action), after.action);
+  leaf(ops, "set_zone_intra_zone_firewall_name", "delete_zone_intra_zone_firewall_name", text(original?.firewall_name), after.firewallName);
+  leaf(ops, "set_zone_intra_zone_firewall_ipv6_name", "delete_zone_intra_zone_firewall_ipv6_name", text(original?.firewall_ipv6_name), after.firewallIpv6Name);
   return ops;
 }
 

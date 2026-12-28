@@ -8,6 +8,7 @@ import { isIPv6Address } from "../validators/ipv6-address";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { canonicalPrefix } from "../validators/ip-address";
 import { inRange, parseWhole, type NumberRange } from "../validators/number-range";
+import { flag, leaf, text } from "../save-ops";
 
 /** `prefix <p> mode` allowed: on both labs; static is the lab default. */
 export const PREFIX_MODES = ["static", "auto", "interface"] as const;
@@ -15,10 +16,6 @@ export type PrefixMode = (typeof PREFIX_MODES)[number];
 
 function isPrefixMode(value: string | null): value is PrefixMode {
   return (PREFIX_MODES as readonly string[]).includes(value ?? "");
-}
-
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
 }
 
 // ---------------------------------------------------------------------------
@@ -159,23 +156,6 @@ export function interfaceProblem(
 // ---------------------------------------------------------------------------
 // Emits
 // ---------------------------------------------------------------------------
-
-function flag(ops: BatchOperation[], set: string, del: string, before: boolean, after: boolean) {
-  if (after && !before) ops.push({ op: set });
-  else if (!after && before) ops.push({ op: del });
-}
-
-function leaf(
-  ops: BatchOperation[],
-  set: string,
-  del: string,
-  before: string | null,
-  after: string | null
-) {
-  if (after === before) return;
-  if (after !== null) ops.push({ op: set, value: after });
-  else ops.push({ op: del });
-}
 
 function numberText(value: number | null): string | null {
   return value === null ? null : String(value);

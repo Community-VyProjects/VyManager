@@ -9,6 +9,7 @@ import type {
   VrrpSyncGroup,
 } from "./high-availability";
 import { decimalInRange, inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { flag, leaf, multi, text, textList } from "../save-ops";
 
 type Op = BatchOperation;
 type Scalar = string | null | undefined;
@@ -16,19 +17,6 @@ type Scalar = string | null | undefined;
 // ============================================================================
 // Normalizers. The save checks and the emits read values through these.
 // ============================================================================
-
-function haText(value: Scalar): string {
-  return value == null ? "" : String(value).trim();
-}
-
-function textList(values: string[]): string[] {
-  const out: string[] = [];
-  for (const value of values) {
-    const text = haText(value);
-    if (text && !out.includes(text)) out.push(text);
-  }
-  return out;
-}
 
 // ============================================================================
 // Numeric bounds from the lab validators (same on 1.4 and 1.5 unless noted)
@@ -112,25 +100,6 @@ function garpRanges(value: HAGarpDraft): Array<[HAField, string, NumberRange]> {
 // Emit helpers
 // ============================================================================
 
-/** A single-value leaf: set replaces the value; clear emits the delete. */
-function leaf(ops: Op[], setOp: string, deleteOp: string, before: string, after: string, prefix = ""): void {
-  if (before === after) return;
-  if (after) ops.push({ op: setOp, value: `${prefix}${after}` });
-  else if (before) ops.push(prefix ? { op: deleteOp, value: prefix.slice(0, -1) } : { op: deleteOp });
-}
-
-/** A presence flag. */
-function flag(ops: Op[], setOp: string, deleteOp: string, before: boolean, after: boolean): void {
-  if (before === after) return;
-  ops.push({ op: after ? setOp : deleteOp });
-}
-
-/** A multi-value leaf: delete each removed value, set each added value. */
-function multi(ops: Op[], setOp: string, deleteOp: string, before: string[], after: string[]): void {
-  for (const value of before) if (!after.includes(value)) ops.push({ op: deleteOp, value });
-  for (const value of after) if (!before.includes(value)) ops.push({ op: setOp, value });
-}
-
 type SectionLeaf = { set: string; del: string; before: string; after: string };
 
 /**
@@ -181,37 +150,37 @@ const NUMERIC_HEALTH_CHECK = new Set(["failure_count", "interval", "timeout"]);
 
 function healthCheckDraft(value: VrrpGroupHealthCheck | null | undefined): HAHealthCheckDraft {
   return {
-    failure_count: haText(value?.failure_count),
-    interval: haText(value?.interval),
-    ping: haText(value?.ping),
-    script: haText(value?.script),
-    timeout: haText(value?.timeout),
+    failure_count: text(value?.failure_count),
+    interval: text(value?.interval),
+    ping: text(value?.ping),
+    script: text(value?.script),
+    timeout: text(value?.timeout),
   };
 }
 
 function transitionDraft(value: VrrpGroupTransitionScript | null | undefined): HATransitionScriptDraft {
   return {
-    backup: haText(value?.backup),
-    fault: haText(value?.fault),
-    master: haText(value?.master),
-    stop: haText(value?.stop),
+    backup: text(value?.backup),
+    fault: text(value?.fault),
+    master: text(value?.master),
+    stop: text(value?.stop),
   };
 }
 
 function garpDraft(value: VrrpGarp | null | undefined): HAGarpDraft {
   return {
-    interval: haText(value?.interval),
-    master_delay: haText(value?.master_delay),
-    master_refresh: haText(value?.master_refresh),
-    master_refresh_repeat: haText(value?.master_refresh_repeat),
-    master_repeat: haText(value?.master_repeat),
+    interval: text(value?.interval),
+    master_delay: text(value?.master_delay),
+    master_refresh: text(value?.master_refresh),
+    master_refresh_repeat: text(value?.master_refresh_repeat),
+    master_repeat: text(value?.master_repeat),
   };
 }
 
 function normalizeHealthCheck(value: HAHealthCheckDraft): HAHealthCheckDraft {
   const out = { ...value };
   for (const key of HEALTH_CHECK_KEYS) {
-    out[key] = NUMERIC_HEALTH_CHECK.has(key) ? wholeText(value[key]) : haText(value[key]);
+    out[key] = NUMERIC_HEALTH_CHECK.has(key) ? wholeText(value[key]) : text(value[key]);
   }
   return out;
 }
@@ -227,16 +196,16 @@ function keepHiddenTimeout(before: HAHealthCheckDraft, after: HAHealthCheckDraft
 
 function normalizeTransition(value: HATransitionScriptDraft): HATransitionScriptDraft {
   return {
-    backup: haText(value.backup),
-    fault: haText(value.fault),
-    master: haText(value.master),
-    stop: haText(value.stop),
+    backup: text(value.backup),
+    fault: text(value.fault),
+    master: text(value.master),
+    stop: text(value.stop),
   };
 }
 
 function normalizeGarp(value: HAGarpDraft): HAGarpDraft {
   return {
-    interval: haText(value.interval),
+    interval: text(value.interval),
     master_delay: wholeText(value.master_delay),
     master_refresh: wholeText(value.master_refresh),
     master_refresh_repeat: wholeText(value.master_refresh_repeat),
@@ -309,19 +278,19 @@ export function vrrpGroupDraft(group: VrrpGroup | null | undefined): VrrpGroupDr
     (items ?? []).map((item) => ({ address: item.address, interface: item.interface ?? "" }));
   return {
     name: group?.name ?? "",
-    vrid: haText(group?.vrid),
-    interface: haText(group?.interface),
-    description: haText(group?.description),
-    priority: haText(group?.priority),
-    advertise_interval: haText(group?.advertise_interval),
+    vrid: text(group?.vrid),
+    interface: text(group?.interface),
+    description: text(group?.description),
+    priority: text(group?.priority),
+    advertise_interval: text(group?.advertise_interval),
     addresses: addresses(group?.addresses),
     excluded_addresses: addresses(group?.excluded_addresses),
-    auth_type: haText(group?.authentication?.type),
+    auth_type: text(group?.authentication?.type),
     auth_password: "",
-    preempt_delay: haText(group?.preempt_delay),
+    preempt_delay: text(group?.preempt_delay),
     no_preempt: group?.no_preempt ?? false,
     peer_addresses: [...(group?.peer_addresses ?? [])],
-    hello_source_address: haText(group?.hello_source_address),
+    hello_source_address: text(group?.hello_source_address),
     rfc3768_compatibility: group?.rfc3768_compatibility ?? false,
     track_interfaces: [...(group?.track.interfaces ?? [])],
     track_exclude_vrrp_interface: group?.track.exclude_vrrp_interface ?? false,
@@ -334,8 +303,8 @@ export function vrrpGroupDraft(group: VrrpGroup | null | undefined): VrrpGroupDr
 function addressMap(items: HAAddressDraft[]): Map<string, string> {
   const out = new Map<string, string>();
   for (const item of items) {
-    const address = haText(item.address);
-    if (address && !out.has(address)) out.set(address, haText(item.interface));
+    const address = text(item.address);
+    if (address && !out.has(address)) out.set(address, text(item.interface));
   }
   return out;
 }
@@ -343,18 +312,18 @@ function addressMap(items: HAAddressDraft[]): Map<string, string> {
 function normalizeVrrpGroup(draft: VrrpGroupDraft): VrrpGroupDraft {
   return {
     ...draft,
-    name: haText(draft.name),
+    name: text(draft.name),
     vrid: wholeText(draft.vrid),
-    interface: haText(draft.interface),
-    description: haText(draft.description),
+    interface: text(draft.interface),
+    description: text(draft.description),
     priority: wholeText(draft.priority),
     advertise_interval: wholeText(draft.advertise_interval),
-    auth_type: haText(draft.auth_type),
+    auth_type: text(draft.auth_type),
     // A password is sent as typed (the lab accepts spaces); only an empty field means keep.
     auth_password: draft.auth_password,
     preempt_delay: wholeText(draft.preempt_delay),
     peer_addresses: textList(draft.peer_addresses),
-    hello_source_address: haText(draft.hello_source_address),
+    hello_source_address: text(draft.hello_source_address),
     track_interfaces: textList(draft.track_interfaces),
     health_check: normalizeHealthCheck(draft.health_check),
     garp: normalizeGarp(draft.garp),
@@ -386,9 +355,9 @@ export function vrrpGroupProblem(
   if (!original && existingNames.includes(next.name)) return { key: "nameExists" };
   if (!next.vrid) return { key: "vridRequired" };
   if (!next.interface) return { key: "interfaceRequired" };
-  const addresses = draft.addresses.map((item) => haText(item.address)).filter(Boolean);
+  const addresses = draft.addresses.map((item) => text(item.address)).filter(Boolean);
   if (addresses.length === 0) return { key: "addressRequired" };
-  for (const list of [addresses, draft.excluded_addresses.map((item) => haText(item.address)).filter(Boolean)]) {
+  for (const list of [addresses, draft.excluded_addresses.map((item) => text(item.address)).filter(Boolean)]) {
     const repeated = list.find((address, index) => list.indexOf(address) !== index);
     if (repeated) return { key: "duplicateAddress", address: repeated };
   }
@@ -524,7 +493,7 @@ export function vrrpSyncGroupDraft(group: VrrpSyncGroup | null | undefined): Vrr
 
 function normalizeSyncGroup(draft: VrrpSyncGroupDraft): VrrpSyncGroupDraft {
   return {
-    name: haText(draft.name),
+    name: text(draft.name),
     members: textList(draft.members),
     health_check: normalizeHealthCheck(draft.health_check),
     transition_script: normalizeTransition(draft.transition_script),
@@ -608,41 +577,41 @@ export interface VirtualServerDraft {
 export function virtualServerDraft(server: VirtualServer | null | undefined): VirtualServerDraft {
   return {
     name: server?.name ?? "",
-    address: haText(server?.address),
-    port: haText(server?.port),
-    fwmark: haText(server?.fwmark),
-    protocol: haText(server?.protocol),
-    algorithm: haText(server?.algorithm),
-    forward_method: haText(server?.forward_method),
-    delay_loop: haText(server?.delay_loop),
-    persistence_timeout: haText(server?.persistence_timeout),
+    address: text(server?.address),
+    port: text(server?.port),
+    fwmark: text(server?.fwmark),
+    protocol: text(server?.protocol),
+    algorithm: text(server?.algorithm),
+    forward_method: text(server?.forward_method),
+    delay_loop: text(server?.delay_loop),
+    persistence_timeout: text(server?.persistence_timeout),
     real_servers: (server?.real_servers ?? []).map((item) => ({
       address: item.address,
-      port: haText(item.port),
-      connection_timeout: haText(item.connection_timeout),
-      health_check_script: haText(item.health_check_script),
+      port: text(item.port),
+      connection_timeout: text(item.connection_timeout),
+      health_check_script: text(item.health_check_script),
     })),
   };
 }
 
 function normalizeRealServer(item: HARealServerDraft): HARealServerDraft {
   return {
-    address: haText(item.address),
+    address: text(item.address),
     port: wholeText(item.port),
     connection_timeout: wholeText(item.connection_timeout),
-    health_check_script: haText(item.health_check_script),
+    health_check_script: text(item.health_check_script),
   };
 }
 
 function normalizeVirtualServer(draft: VirtualServerDraft): VirtualServerDraft {
   return {
-    name: haText(draft.name),
-    address: haText(draft.address),
+    name: text(draft.name),
+    address: text(draft.address),
     port: wholeText(draft.port),
     fwmark: wholeText(draft.fwmark),
-    protocol: haText(draft.protocol),
-    algorithm: haText(draft.algorithm),
-    forward_method: haText(draft.forward_method),
+    protocol: text(draft.protocol),
+    algorithm: text(draft.algorithm),
+    forward_method: text(draft.forward_method),
     delay_loop: wholeText(draft.delay_loop),
     persistence_timeout: wholeText(draft.persistence_timeout),
     real_servers: draft.real_servers.map(normalizeRealServer),
@@ -758,8 +727,8 @@ export interface HAGlobalsDraft {
 
 export function haGlobalsDraft(config: HAConfig | null | undefined): HAGlobalsDraft {
   return {
-    startup_delay: haText(config?.vrrp.global_parameters.startup_delay),
-    version: haText(config?.vrrp.global_parameters.version),
+    startup_delay: text(config?.vrrp.global_parameters.startup_delay),
+    version: text(config?.vrrp.global_parameters.version),
     garp: garpDraft(config?.vrrp.global_parameters.garp),
     snmp: config?.vrrp.snmp ?? false,
     snmp_trap: config?.vrrp.snmp_trap ?? false,
@@ -780,7 +749,7 @@ export function haGlobalsProblem(draft: HAGlobalsDraft): HAProblem<never> | null
 function normalizeGlobals(draft: HAGlobalsDraft, options: HAGlobalsSaveOptions): HAGlobalsDraft {
   return {
     startup_delay: wholeText(draft.startup_delay),
-    version: haText(draft.version),
+    version: text(draft.version),
     garp: normalizeGarp(draft.garp),
     snmp: draft.snmp,
     // trap is a child of snmp and exists only where capabilities say so.

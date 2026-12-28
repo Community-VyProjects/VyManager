@@ -18,6 +18,7 @@ import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { isMacAddress } from "../validators/mac-address";
 import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { isPortOrRange, isServiceName } from "../validators/port-multi";
+import { leaf, requiredLeaf } from "../save-ops";
 
 type Caps = FirewallGroupsCapabilities;
 type Op = GroupBatchOperation;
@@ -293,13 +294,6 @@ function listChanges(before: string[], after: string[], key: (value: string) => 
 // Emits
 // ============================================================================
 
-/** Single-value leaf: change = one set (replaces), clear = delete with no value. */
-function leaf(name: string, before: string, after: string): Op[] {
-  if (after && after !== before) return [{ op: `set_${name}`, value: after }];
-  if (!after && before) return [{ op: `delete_${name}` }];
-  return [];
-}
-
 function listOps(name: string, before: string[], after: string[], key: (value: string) => string): Op[] {
   const { removed, added } = listChanges(before, after, key);
   return [
@@ -313,19 +307,16 @@ export function groupSaveOps(original: FirewallGroup | null, draft: GroupDraft):
   const { type, key, members } = groupTypeEntry(original?.type ?? draft.type);
   const b = normalizeGroupDraft(groupDraft(original));
   const a = normalizeGroupDraft(draft);
-  return [
-    ...(original ? [] : [{ op: `set_${key}` }]),
-    ...leaf(`${key}_description`, b.description, a.description),
-    ...(members ? listOps(`${key}_${members.op}`, b.members, a.members, members.key) : []),
-    ...(type === "remote-group"
-      ? [
-          // The device needs a URL, so an emptied one is a problem of the save check, never a delete.
-          ...(a.url ? leaf(`${key}_url`, b.url, a.url) : []),
-          ...leaf(`${key}_interval`, b.interval, a.interval),
-        ]
-      : []),
-    ...listOps(`${key}_include`, b.included_groups, a.included_groups, asTyped),
-  ];
+  const ops: Op[] = original ? [] : [{ op: `set_${key}` }];
+  leaf(ops, `set_${key}_description`, `delete_${key}_description`, b.description, a.description);
+  if (members) ops.push(...listOps(`${key}_${members.op}`, b.members, a.members, members.key));
+  if (type === "remote-group") {
+    // The device needs a URL, so an emptied one is a problem of the save check, never a delete.
+    requiredLeaf(ops, `set_${key}_url`, b.url, a.url);
+    leaf(ops, `set_${key}_interval`, `delete_${key}_interval`, b.interval, a.interval);
+  }
+  ops.push(...listOps(`${key}_include`, b.included_groups, a.included_groups, asTyped));
+  return ops;
 }
 
 export function groupDeleteOps(type: GroupType): Op[] {

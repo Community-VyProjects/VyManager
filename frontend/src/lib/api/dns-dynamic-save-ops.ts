@@ -12,6 +12,7 @@ import { isWebUrl } from "../validators/web-url";
 import { isHostName } from "../validators/host-name";
 import { isPlainName } from "../validators/tag-name";
 import { withPendingValue } from "../multi-value-pending";
+import { leaf, multi, text } from "../save-ops";
 
 /** What GET /config returns for a stored password. Never sent back. */
 export const MASKED_SECRET = "***";
@@ -44,10 +45,6 @@ function isAuthKeyPath(value: string): boolean {
 }
 
 export type AddressSource = "interface" | "web";
-
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
 
 function orNull(value: string): string | null {
   return value === "" ? null : value;
@@ -310,45 +307,6 @@ export function dnsDynamicEntryTypedCheck(
 // Emits
 // ---------------------------------------------------------------------------
 
-/**
- * A single-value leaf: a set replaces the stored value, a cleared leaf is
- * deleted (only when one is stored). `target` is the op's leading argument
- * (the entry name), or null for a global leaf.
- */
-function leaf(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  target: string | null,
-  before: string | null,
-  after: string | null,
-): void {
-  if (before === after) return;
-  if (after !== null) ops.push({ op: setOp, value: target === null ? after : `${target},${after}` });
-  else if (target === null) ops.push({ op: deleteOp });
-  else ops.push({ op: deleteOp, value: target });
-}
-
-/** A `multi:` leaf: removed values deleted one by one (bulk when emptied), added values set. */
-function listOps(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  deleteAllOp: string,
-  target: string,
-  before: readonly string[],
-  after: readonly string[],
-): void {
-  const kept = new Set(after);
-  const had = new Set(before);
-  if (before.length > 0 && after.length === 0) {
-    ops.push({ op: deleteAllOp, value: target });
-  } else {
-    for (const value of before) if (!kept.has(value)) ops.push({ op: deleteOp, value: `${target},${value}` });
-  }
-  for (const value of after) if (!had.has(value)) ops.push({ op: setOp, value: `${target},${value}` });
-}
-
 function num(value: number | null | undefined): string | null {
   return value === null || value === undefined ? null : String(value);
 }
@@ -423,12 +381,12 @@ function addressOps(ops: BatchOperation[], name: string, before: DynamicNameEntr
       }
       return;
     }
-    leaf(ops, "set_name_address_web_url", "delete_name_address_web_url", name, was.web_url, now.web_url);
-    leaf(ops, "set_name_address_web_skip", "delete_name_address_web_skip", name, was.web_skip, now.web_skip);
+    leaf(ops, "set_name_address_web_url", "delete_name_address_web_url", was.web_url, now.web_url, name);
+    leaf(ops, "set_name_address_web_skip", "delete_name_address_web_skip", was.web_skip, now.web_skip, name);
     return;
   }
   if (was.web) ops.push({ op: "delete_name_address_web", value: name });
-  leaf(ops, "set_name_address_interface", "delete_name_address_interface", name, was.interface, now.interface);
+  leaf(ops, "set_name_address_interface", "delete_name_address_interface", was.interface, now.interface, name);
 }
 
 /**
@@ -453,30 +411,23 @@ export function dnsDynamicEntrySaveOps(original: DynamicNameEntry | null, update
   if (!name) return ops;
   const before: DynamicNameEntry = original ?? { name, ...EMPTY_ENTRY };
   for (const [key, read] of LEAVES_BEFORE_ADDRESS) {
-    leaf(ops, `set_name_${key}`, `delete_name_${key}`, name, read(before), read(updated));
+    leaf(ops, `set_name_${key}`, `delete_name_${key}`, read(before), read(updated), name);
   }
   addressOps(ops, name, before, updated);
   for (const [key, read] of LEAVES_AFTER_ADDRESS) {
-    leaf(ops, `set_name_${key}`, `delete_name_${key}`, name, read(before), read(updated));
+    leaf(ops, `set_name_${key}`, `delete_name_${key}`, read(before), read(updated), name);
   }
   passwordOps(ops, name, before.password ?? null, updated.password ?? null);
-  listOps(
-    ops,
-    "set_name_hostname",
-    "delete_name_hostname",
-    "delete_name_hostnames",
-    name,
-    before.hostnames,
-    updated.hostnames,
-  );
+  multi(ops, "set_name_hostname", "delete_name_hostname",
+    before.hostnames, updated.hostnames, { clearOp: "delete_name_hostnames", target: name });
   return ops;
 }
 
 /** interval and vrf: set when changed, deleted when cleared. */
 export function dnsDynamicGlobalSaveOps(original: DNSDynamicConfig, updated: DNSDynamicGlobalSettings): BatchOperation[] {
   const ops: BatchOperation[] = [];
-  leaf(ops, "set_interval", "delete_interval", null, num(original.interval), num(updated.interval));
-  leaf(ops, "set_vrf", "delete_vrf", null, original.vrf ?? null, updated.vrf);
+  leaf(ops, "set_interval", "delete_interval", num(original.interval), num(updated.interval));
+  leaf(ops, "set_vrf", "delete_vrf", original.vrf ?? null, updated.vrf);
   return ops;
 }
 

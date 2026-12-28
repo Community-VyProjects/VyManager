@@ -10,10 +10,7 @@ import { inRange, parseWhole, type NumberRange } from "../validators/number-rang
 import { canonicalPrefix, keyed } from "../validators/ip-address";
 import { isIPv6Address } from "../validators/ipv6-address";
 import { withPendingValue } from "../multi-value-pending";
-
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
+import { flag, text } from "../save-ops";
 
 // ---------------------------------------------------------------------------
 // Draft (the modal's raw field values) and the one normalizer
@@ -170,11 +167,6 @@ export function dhcpv6RelayTypedCheck(
 
 function pair(iface: string, addr: string): string {
   return `${iface},${addr}`;
-}
-
-function flag(ops: BatchOperation[], set: string, del: string, before: boolean, after: boolean): void {
-  if (after && !before) ops.push({ op: set });
-  else if (!after && before) ops.push({ op: del });
 }
 
 function listenOps(

@@ -11,6 +11,7 @@ import { PORT_RANGE, isPortOrRange } from "../validators/port-multi";
 import { isIPv4WithLength } from "../validators/ipv4-prefix";
 import { isTagName } from "../validators/tag-name";
 import { withPendingValue } from "../multi-value-pending";
+import { leaf, text } from "../save-ops";
 
 /** Lab `val_help` bounds of the CGNAT numeric leaves (ports use the shared `PORT_RANGE`). */
 export const CGNAT_SEQ_RANGE: NumberRange = { min: 1, max: 999999 };
@@ -67,26 +68,8 @@ export interface CGNATProblem {
   values?: Record<string, string | number>;
 }
 
-/** Text leaf as both the save check and the emit read it. */
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
 function problem(key: CGNATProblemKey, values?: Record<string, string | number>): CGNATProblem {
   return values ? { key, values } : { key };
-}
-
-/** Optional value leaf: a set replaces it, a cleared field deletes it. */
-function leaf(
-  ops: NATBatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  before: string | null | undefined,
-  after: string,
-): void {
-  const value = text(after);
-  if (value === text(before)) return;
-  ops.push(value ? { op: setOp, value } : { op: deleteOp });
 }
 
 /**

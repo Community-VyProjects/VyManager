@@ -1,4 +1,5 @@
 import type { BatchOperation, EventEnvironmentVar, EventHandlerEntry } from "./event-handler";
+import { leaf, requiredLeaf, text } from "../save-ops";
 
 /** The event modal's raw field values. */
 export interface EventDraft {
@@ -19,10 +20,6 @@ export function draftFromEvent(event: EventHandlerEntry | null): EventDraft {
     arguments: event?.script.arguments ?? "",
     environment: (event?.script.environment ?? []).map((env) => ({ ...env })),
   };
-}
-
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
 }
 
 /**
@@ -120,37 +117,6 @@ export function eventCreateOps(event: EventHandlerEntry): BatchOperation[] {
 }
 
 /**
- * One single-value leaf: a set replaces the stored value, so the delete is
- * emitted only when the field is cleared.
- */
-function leaf(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  name: string,
-  before: string | null,
-  after: string | null,
-): void {
-  if (before === after) return;
-  if (after) ops.push({ op: setOp, value: `${name},${after}` });
-  else ops.push({ op: deleteOp, value: name });
-}
-
-/**
- * A leaf verify requires (`filter pattern`, `script path`): it is only ever
- * replaced by a set; the event delete removes it.
- */
-function required(
-  ops: BatchOperation[],
-  setOp: string,
-  name: string,
-  before: string | null,
-  after: string | null,
-): void {
-  if (after && after !== before) ops.push({ op: setOp, value: `${name},${after}` });
-}
-
-/**
  * The ops that turn `original` into `updated`; empty when nothing changed. Only
  * changed leaves are set and only removed variables deleted, so nothing the
  * screen did not touch is dropped.
@@ -158,30 +124,12 @@ function required(
 export function eventUpdateOps(original: EventHandlerEntry, updated: EventHandlerEntry): BatchOperation[] {
   const name = original.name;
   const ops: BatchOperation[] = [];
-  required(
-    ops,
-    "set_event_filter_pattern",
-    name,
-    text(original.filter.pattern) || null,
-    updated.filter.pattern ?? null,
-  );
-  leaf(
-    ops,
-    "set_event_filter_syslog_identifier",
-    "delete_event_filter_syslog_identifier",
-    name,
-    text(original.filter.syslog_identifier) || null,
-    updated.filter.syslog_identifier ?? null,
-  );
-  required(ops, "set_event_script_path", name, text(original.script.path) || null, updated.script.path ?? null);
-  leaf(
-    ops,
-    "set_event_script_arguments",
-    "delete_event_script_arguments",
-    name,
-    text(original.script.arguments) || null,
-    updated.script.arguments ?? null,
-  );
+  requiredLeaf(ops, "set_event_filter_pattern", text(original.filter.pattern) || null, updated.filter.pattern ?? null, name);
+  leaf(ops, "set_event_filter_syslog_identifier", "delete_event_filter_syslog_identifier",
+    text(original.filter.syslog_identifier) || null, updated.filter.syslog_identifier ?? null, name);
+  requiredLeaf(ops, "set_event_script_path", text(original.script.path) || null, updated.script.path ?? null, name);
+  leaf(ops, "set_event_script_arguments", "delete_event_script_arguments",
+    text(original.script.arguments) || null, updated.script.arguments ?? null, name);
 
   const before = new Map(original.script.environment.map((env) => [env.name, env.value ?? null]));
   const after = new Map(updated.script.environment.map((env) => [env.name, env.value ?? null]));

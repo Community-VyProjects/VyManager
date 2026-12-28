@@ -18,8 +18,9 @@ import type {
   OpenfabricInterfaceConfig,
   OpenfabricRangeKey,
 } from "./openfabric";
-import { first, flag, leaf, pimText, rangeProblem } from "./pim-save-ops";
+import { first, rangeProblem } from "./pim-save-ops";
 import { wholeText } from "../validators/number-range";
+import { flag, leaf, text } from "../save-ops";
 
 /** What GET /config returns in place of a stored password. */
 export const MASKED_SECRET = "***";
@@ -70,13 +71,13 @@ function numberText(value: number | null | undefined): string {
 }
 
 function passwordTypeText(value: string): string {
-  const text = pimText(value);
-  return (PASSWORD_TYPES as readonly string[]).includes(text) ? text : "";
+  const trimmed = text(value);
+  return (PASSWORD_TYPES as readonly string[]).includes(trimmed) ? trimmed : "";
 }
 
 /** A secret is sent as typed: blank (after trim) is none, any other text stays untrimmed. */
 function secretText(passwordType: string, value: string): string {
-  return passwordType && pimText(value) ? value : "";
+  return passwordType && text(value) ? value : "";
 }
 
 export function interfaceDraftFromConfig(iface: OpenfabricInterfaceConfig | null): OpenfabricInterfaceDraft {
@@ -116,7 +117,7 @@ export function domainDraftFromConfig(domain: OpenfabricDomainConfig | null): Op
 function normalizeInterface(draft: OpenfabricInterfaceDraft): OpenfabricInterfaceDraft {
   const passwordType = passwordTypeText(draft.passwordType);
   return {
-    name: pimText(draft.name),
+    name: text(draft.name),
     ipv4: draft.ipv4,
     ipv6: draft.ipv6,
     csnpInterval: wholeText(draft.csnpInterval),
@@ -133,8 +134,8 @@ function normalizeInterface(draft: OpenfabricInterfaceDraft): OpenfabricInterfac
 function normalizeDomain(draft: OpenfabricDomainDraft): OpenfabricDomainDraft {
   const passwordType = passwordTypeText(draft.passwordType);
   return {
-    name: pimText(draft.name),
-    net: pimText(draft.net),
+    name: text(draft.name),
+    net: text(draft.net),
     fabricTier: wholeText(draft.fabricTier),
     logAdjacencyChanges: draft.logAdjacencyChanges,
     purgeOriginator: draft.purgeOriginator,
@@ -280,7 +281,7 @@ export function openfabricDomainProblem(
   if (!original) {
     if (!d.name) return problem("nameRequired");
     if (d.name.includes(",")) return problem("nameComma");
-    if (config.domains.some((domain) => pimText(domain.name) === d.name)) return problem("nameExists");
+    if (config.domains.some((domain) => text(domain.name) === d.name)) return problem("nameExists");
     if (openfabricNeedsNet(config)) {
       const net = netProblem(d.net, caps);
       if (net) return net;
@@ -296,7 +297,7 @@ export function openfabricDomainProblem(
 
 /** Changing the NET of a configured protocol; clearing it is not allowed. */
 export function openfabricNetProblem(net: string, caps: Caps): OpenfabricProblem | null {
-  return netProblem(pimText(net), caps);
+  return netProblem(text(net), caps);
 }
 
 export type OpenfabricDeleteProblemKey = "lastDomain" | "lastInterface";
@@ -354,19 +355,19 @@ export function openfabricInterfaceOps(
 
   if (!original) ops.push({ op: "set_domain_interface", value: target });
   flag(ops, "set_domain_interface_address_family_ipv4", "delete_domain_interface_address_family_ipv4",
-    target, before.ipv4, d.ipv4);
+    before.ipv4, d.ipv4, target);
   flag(ops, "set_domain_interface_address_family_ipv6", "delete_domain_interface_address_family_ipv6",
-    target, before.ipv6, d.ipv6);
-  leaf(ops, "set_domain_interface_metric", "delete_domain_interface_metric", target, before.metric, d.metric);
-  flag(ops, "set_domain_interface_passive", "delete_domain_interface_passive", target, before.passive, d.passive);
+    before.ipv6, d.ipv6, target);
+  leaf(ops, "set_domain_interface_metric", "delete_domain_interface_metric", before.metric, d.metric, target);
+  flag(ops, "set_domain_interface_passive", "delete_domain_interface_passive", before.passive, d.passive, target);
   leaf(ops, "set_domain_interface_csnp_interval", "delete_domain_interface_csnp_interval",
-    target, before.csnpInterval, d.csnpInterval);
+    before.csnpInterval, d.csnpInterval, target);
   leaf(ops, "set_domain_interface_hello_interval", "delete_domain_interface_hello_interval",
-    target, before.helloInterval, d.helloInterval);
+    before.helloInterval, d.helloInterval, target);
   leaf(ops, "set_domain_interface_hello_multiplier", "delete_domain_interface_hello_multiplier",
-    target, before.helloMultiplier, d.helloMultiplier);
+    before.helloMultiplier, d.helloMultiplier, target);
   leaf(ops, "set_domain_interface_psnp_interval", "delete_domain_interface_psnp_interval",
-    target, before.psnpInterval, d.psnpInterval);
+    before.psnpInterval, d.psnpInterval, target);
   passwordOps(ops, "set_domain_interface_password_", "delete_domain_interface_password",
     target, original?.password_type, d.passwordType, d.password);
   return ops;
@@ -391,21 +392,16 @@ export function openfabricDomainOps(
     if (openfabricNeedsNet(config)) ops.push({ op: "set_net", value: d.net });
     ops.push({ op: "set_domain", value: name });
   }
-  leaf(ops, "set_domain_fabric_tier", "delete_domain_fabric_tier", name, before.fabricTier, d.fabricTier);
+  leaf(ops, "set_domain_fabric_tier", "delete_domain_fabric_tier", before.fabricTier, d.fabricTier, name);
   flag(ops, "set_domain_log_adjacency_changes", "delete_domain_log_adjacency_changes",
-    name, before.logAdjacencyChanges, d.logAdjacencyChanges);
-  flag(ops, "set_domain_purge_originator", "delete_domain_purge_originator",
-    name, before.purgeOriginator, d.purgeOriginator);
-  flag(ops, "set_domain_set_overload_bit", "delete_domain_set_overload_bit",
-    name, before.setOverloadBit, d.setOverloadBit);
-  leaf(ops, "set_domain_lsp_gen_interval", "delete_domain_lsp_gen_interval",
-    name, before.lspGenInterval, d.lspGenInterval);
+    before.logAdjacencyChanges, d.logAdjacencyChanges, name);
+  flag(ops, "set_domain_purge_originator", "delete_domain_purge_originator", before.purgeOriginator, d.purgeOriginator, name);
+  flag(ops, "set_domain_set_overload_bit", "delete_domain_set_overload_bit", before.setOverloadBit, d.setOverloadBit, name);
+  leaf(ops, "set_domain_lsp_gen_interval", "delete_domain_lsp_gen_interval", before.lspGenInterval, d.lspGenInterval, name);
   leaf(ops, "set_domain_lsp_refresh_interval", "delete_domain_lsp_refresh_interval",
-    name, before.lspRefreshInterval, d.lspRefreshInterval);
-  leaf(ops, "set_domain_max_lsp_lifetime", "delete_domain_max_lsp_lifetime",
-    name, before.maxLspLifetime, d.maxLspLifetime);
-  leaf(ops, "set_domain_spf_interval", "delete_domain_spf_interval",
-    name, before.spfInterval, d.spfInterval);
+    before.lspRefreshInterval, d.lspRefreshInterval, name);
+  leaf(ops, "set_domain_max_lsp_lifetime", "delete_domain_max_lsp_lifetime", before.maxLspLifetime, d.maxLspLifetime, name);
+  leaf(ops, "set_domain_spf_interval", "delete_domain_spf_interval", before.spfInterval, d.spfInterval, name);
   passwordOps(ops, "set_domain_password_", "delete_domain_password",
     name, original?.domain_password_type, d.passwordType, d.password);
   if (!original) ops.push(...openfabricInterfaceOps(name, null, d.firstInterface));
@@ -414,8 +410,8 @@ export function openfabricDomainOps(
 
 /** `net` is a single-value leaf: the set replaces it. An unchanged NET posts nothing. */
 export function openfabricNetOps(original: Pick<OpenfabricConfig, "net">, net: string): BatchOperation[] {
-  const value = pimText(net);
-  return value === pimText(original.net) ? [] : [{ op: "set_net", value }];
+  const value = text(net);
+  return value === text(original.net) ? [] : [{ op: "set_net", value }];
 }
 
 export function openfabricDeleteDomainOps(name: string): BatchOperation[] {

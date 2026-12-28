@@ -33,6 +33,7 @@ import { isInterfaceIdentifier } from "../validators/interface-identifier";
 import { ipv4ToNumber, isIPv4Address } from "../validators/ipv4-address";
 import { inRange, type NumberRange } from "../validators/number-range";
 import { canonicalPrefix } from "../validators/ip-address";
+import { flag, leaf, multi, op, requiredLeaf, text, textList } from "../save-ops";
 
 export { MASKED_SECRET } from "./authentication-save-ops";
 
@@ -510,10 +511,6 @@ export function openvpnShows(form: ShowsInput, caps: Caps): OpenvpnShows {
 // Normalizer (read by both the save check and the emit)
 // ============================================================================
 
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
 const same = (value: string): string => value;
 
 /** The chip lists that hold addresses or prefixes. */
@@ -532,15 +529,7 @@ export function openvpnListKey(name: keyof OpenvpnDrafts): (value: string) => st
 
 /** Trimmed, non-empty list in input order with the add-box text merged; one entry per `key`. */
 function list(values: string[], typed = "", key: (value: string) => string = same): string[] {
-  const out: string[] = [];
-  const seen = new Set<string>();
-  for (const value of withPendingValue(values, typed, key)) {
-    const v = text(value);
-    if (!v || seen.has(key(v))) continue;
-    seen.add(key(v));
-    out.push(v);
-  }
-  return out;
+  return textList(withPendingValue(values, typed, key), key);
 }
 
 const localAddressBlank = (row: OpenvpnLocalAddressForm) => !row.address && !row.subnet_mask;
@@ -723,54 +712,6 @@ function sides(original: OpenvpnInterface | null, form: OpenvpnForm, caps: Caps)
 
 type Ops = OpenvpnBatchOperation[];
 
-/** One op; `value` carries the extra arguments (none for a name-only op). */
-function op(name: string, value?: string): OpenvpnBatchOperation {
-  return value === undefined ? { op: name } : { op: name, value };
-}
-
-/** Single-value leaf: set when changed, delete when cleared. */
-function leaf(ops: Ops, setOp: string, deleteOp: string, before: string, after: string): void {
-  if (before === after) return;
-  ops.push(after ? op(setOp, after) : op(deleteOp));
-}
-
-/** Valueless leaf: set when turned on, delete when turned off. */
-function flag(ops: Ops, setOp: string, deleteOp: string, before: boolean, after: boolean, scope?: string): void {
-  if (before !== after) ops.push(op(after ? setOp : deleteOp, scope));
-}
-
-/** A leaf the device requires: deleting it fails the commit, so it is only ever set. */
-function required(ops: Ops, setOp: string, before: string, after: string): void {
-  if (after && before !== after) ops.push(op(setOp, after));
-}
-
-/**
- * A `multi:` leaf, value by value: a removed value is deleted by its own path,
- * an added one is set, and the node goes only when the stored list ends empty
- * (`deleteAllOp` null: the list is required and never ends empty). `scope` is
- * the tag the leaf sits under (`<client>`).
- */
-function multi(
-  ops: Ops,
-  setOp: string,
-  deleteOp: string,
-  deleteAllOp: string | null,
-  before: string[],
-  after: string[],
-  key: (value: string) => string = same,
-  scope?: string,
-): void {
-  if (deleteAllOp && before.length > 0 && after.length === 0) {
-    ops.push(op(deleteAllOp, scope));
-    return;
-  }
-  const pack = (value: string) => (scope === undefined ? value : `${scope}:${value}`);
-  const kept = new Set(after.map(key));
-  const had = new Set(before.map(key));
-  for (const value of before) if (!kept.has(key(value))) ops.push(op(deleteOp, pack(value)));
-  for (const value of after) if (!had.has(key(value))) ops.push(op(setOp, pack(value)));
-}
-
 function replaceDefaultRouteOps(ops: Ops, b: OpenvpnForm, a: OpenvpnForm): void {
   if (!a.replace_default_route) {
     if (b.replace_default_route) ops.push(op("delete_replace_default_route"));
@@ -823,10 +764,10 @@ function encryptionOps(ops: Ops, b: OpenvpnForm, a: OpenvpnForm): void {
     return;
   }
   leaf(ops, "set_encryption_cipher", "delete_encryption_cipher", b.cipher, a.cipher);
-  multi(ops, "set_encryption_ncp_cipher", "delete_encryption_ncp_cipher", "delete_encryption_ncp_ciphers",
-    b.ncp_ciphers, a.ncp_ciphers);
-  multi(ops, "set_encryption_data_cipher", "delete_encryption_data_cipher", "delete_encryption_data_ciphers",
-    b.data_ciphers, a.data_ciphers);
+  multi(ops, "set_encryption_ncp_cipher", "delete_encryption_ncp_cipher",
+    b.ncp_ciphers, a.ncp_ciphers, { clearOp: "delete_encryption_ncp_ciphers" });
+  multi(ops, "set_encryption_data_cipher", "delete_encryption_data_cipher",
+    b.data_ciphers, a.data_ciphers, { clearOp: "delete_encryption_data_ciphers" });
   leaf(ops, "set_encryption_data_ciphers_fallback", "delete_encryption_data_ciphers_fallback",
     b.data_ciphers_fallback, a.data_ciphers_fallback);
 }
@@ -850,12 +791,12 @@ function tlsOps(ops: Ops, b: OpenvpnForm, a: OpenvpnForm): void {
   // The two keys exclude each other: the one left goes in the same batch as the one set.
   leaf(ops, "set_tls_auth_key", "delete_tls_auth_key", tlsKey(b, "auth"), tlsKey(a, "auth"));
   leaf(ops, "set_tls_crypt_key", "delete_tls_crypt_key", tlsKey(b, "crypt"), tlsKey(a, "crypt"));
-  multi(ops, "set_tls_ca_certificate", "delete_tls_ca_certificate", "delete_tls_ca_certificates",
-    b.tls_ca_certificates, a.tls_ca_certificates);
+  multi(ops, "set_tls_ca_certificate", "delete_tls_ca_certificate",
+    b.tls_ca_certificates, a.tls_ca_certificates, { clearOp: "delete_tls_ca_certificates" });
   leaf(ops, "set_tls_certificate", "delete_tls_certificate", b.tls_certificate, a.tls_certificate);
   leaf(ops, "set_tls_dh_params", "delete_tls_dh_params", b.tls_dh_params, a.tls_dh_params);
-  multi(ops, "set_tls_peer_fingerprint", "delete_tls_peer_fingerprint", "delete_tls_peer_fingerprints",
-    b.tls_peer_fingerprints, a.tls_peer_fingerprints);
+  multi(ops, "set_tls_peer_fingerprint", "delete_tls_peer_fingerprint",
+    b.tls_peer_fingerprints, a.tls_peer_fingerprints, { clearOp: "delete_tls_peer_fingerprints" });
   leaf(ops, "set_tls_role", "delete_tls_role", b.tls_role, a.tls_role);
   leaf(ops, "set_tls_version_min", "delete_tls_version_min", b.tls_version_min, a.tls_version_min);
 }
@@ -889,8 +830,8 @@ function bridgeOps(ops: Ops, b: OpenvpnForm, a: OpenvpnForm): void {
   }
   leaf(ops, "set_server_bridge_gateway", "delete_server_bridge_gateway", b.bridge_gateway, a.bridge_gateway);
   // A bridge needs both ends of its range, so neither is ever deleted alone.
-  required(ops, "set_server_bridge_start", b.bridge_start, a.bridge_start);
-  required(ops, "set_server_bridge_stop", b.bridge_stop, a.bridge_stop);
+  requiredLeaf(ops, "set_server_bridge_start", b.bridge_start, a.bridge_start);
+  requiredLeaf(ops, "set_server_bridge_stop", b.bridge_stop, a.bridge_stop);
   leaf(ops, "set_server_bridge_subnet_mask", "delete_server_bridge_subnet_mask",
     b.bridge_subnet_mask, a.bridge_subnet_mask);
   flag(ops, "set_server_bridge_disable", "delete_server_bridge_disable", b.bridge_disable, a.bridge_disable);
@@ -904,8 +845,8 @@ function poolOps(ops: Ops, b: OpenvpnForm, a: OpenvpnForm): void {
     return;
   }
   // A pool needs both ends of its range, so neither is ever deleted alone.
-  required(ops, "set_server_client_ip_pool_start", b.pool_start, a.pool_start);
-  required(ops, "set_server_client_ip_pool_stop", b.pool_stop, a.pool_stop);
+  requiredLeaf(ops, "set_server_client_ip_pool_start", b.pool_start, a.pool_start);
+  requiredLeaf(ops, "set_server_client_ip_pool_stop", b.pool_stop, a.pool_stop);
   leaf(ops, "set_server_client_ip_pool_subnet_mask", "delete_server_client_ip_pool_subnet_mask",
     b.pool_subnet_mask, a.pool_subnet_mask);
   flag(ops, "set_server_client_ip_pool_disable", "delete_server_client_ip_pool_disable", b.pool_disable, a.pool_disable);
@@ -933,12 +874,30 @@ function clientOps(ops: Ops, before: OpenvpnClientForm | undefined, after: Openv
     return;
   }
   flag(ops, "set_server_client_disable", "delete_server_client_disable", before?.disable ?? false, after.disable, name);
-  multi(ops, "set_server_client_ip", "delete_server_client_ip", "delete_server_client_ips",
-    one(before?.ip ?? ""), one(after.ip), canonicalPrefix, name);
-  multi(ops, "set_server_client_subnet", "delete_server_client_subnet", "delete_server_client_subnets",
-    before?.subnet ?? [], after.subnet, canonicalPrefix, name);
-  multi(ops, "set_server_client_push_route", "delete_server_client_push_route", "delete_server_client_push_routes",
-    before?.push_route ?? [], after.push_route, canonicalPrefix, name);
+  multi(
+    ops,
+    "set_server_client_ip",
+    "delete_server_client_ip",
+    one(before?.ip ?? ""),
+    one(after.ip),
+    { clearOp: "delete_server_client_ips", key: canonicalPrefix, target: name, separator: ":" },
+  );
+  multi(
+    ops,
+    "set_server_client_subnet",
+    "delete_server_client_subnet",
+    before?.subnet ?? [],
+    after.subnet,
+    { clearOp: "delete_server_client_subnets", key: canonicalPrefix, target: name, separator: ":" },
+  );
+  multi(
+    ops,
+    "set_server_client_push_route",
+    "delete_server_client_push_route",
+    before?.push_route ?? [],
+    after.push_route,
+    { clearOp: "delete_server_client_push_routes", key: canonicalPrefix, target: name, separator: ":" },
+  );
 }
 
 function clientsOps(ops: Ops, before: OpenvpnClientForm[], after: OpenvpnClientForm[]): void {
@@ -987,13 +946,13 @@ function serverOps(ops: Ops, b: OpenvpnForm, a: OpenvpnForm): void {
     return;
   }
   // A server needs a subnet, so the node is never deleted on its own.
-  multi(ops, "set_server_subnet", "delete_server_subnet", null, b.server_subnets, a.server_subnets, canonicalPrefix);
+  multi(ops, "set_server_subnet", "delete_server_subnet", b.server_subnets, a.server_subnets, { key: canonicalPrefix });
   leaf(ops, "set_server_topology", "delete_server_topology", b.server_topology, a.server_topology);
   leaf(ops, "set_server_domain_name", "delete_server_domain_name", b.server_domain_name, a.server_domain_name);
   leaf(ops, "set_server_max_connections", "delete_server_max_connections",
     b.server_max_connections, a.server_max_connections);
-  multi(ops, "set_server_name_server", "delete_server_name_server", "delete_server_name_servers",
-    b.server_name_servers, a.server_name_servers, canonicalPrefix);
+  multi(ops, "set_server_name_server", "delete_server_name_server",
+    b.server_name_servers, a.server_name_servers, { clearOp: "delete_server_name_servers", key: canonicalPrefix });
   flag(ops, "set_server_reject_unconfigured_clients", "delete_server_reject_unconfigured_clients",
     b.server_reject_unconfigured_clients, a.server_reject_unconfigured_clients);
   pushRouteOps(ops, b.server_push_routes, a.server_push_routes);
@@ -1066,8 +1025,8 @@ function ipv6Ops(ops: Ops, b: OpenvpnForm, a: OpenvpnForm): void {
     return;
   }
   flag(ops, "set_ipv6_address_autoconf", "delete_ipv6_address_autoconf", b.ipv6_address_autoconf, a.ipv6_address_autoconf);
-  multi(ops, "set_ipv6_address_eui64", "delete_ipv6_address_eui64", "delete_ipv6_address_eui64s",
-    b.ipv6_address_eui64, a.ipv6_address_eui64, canonicalPrefix);
+  multi(ops, "set_ipv6_address_eui64", "delete_ipv6_address_eui64",
+    b.ipv6_address_eui64, a.ipv6_address_eui64, { clearOp: "delete_ipv6_address_eui64s", key: canonicalPrefix });
   flag(ops, "set_ipv6_address_no_default_link_local", "delete_ipv6_address_no_default_link_local",
     b.ipv6_address_no_default_link_local, a.ipv6_address_no_default_link_local);
   leaf(ops, "set_ipv6_address_interface_identifier", "delete_ipv6_address_interface_identifier",
@@ -1092,7 +1051,7 @@ function diffOps(b: OpenvpnForm, a: OpenvpnForm, mirrorNode: boolean): Ops {
   const ops: Ops = [];
   // `mode` is required and can change on a stored interface, together with
   // the deletes of the leaves the new mode forbids, in this one batch.
-  required(ops, "set_mode", b.mode, a.mode);
+  requiredLeaf(ops, "set_mode", b.mode, a.mode);
   leaf(ops, "set_interface_description", "delete_interface_description", b.description, a.description);
   flag(ops, "set_interface_disable", "delete_interface_disable", b.disabled, a.disabled);
   leaf(ops, "set_device_type", "delete_device_type", b.device_type, a.device_type);
@@ -1104,14 +1063,15 @@ function diffOps(b: OpenvpnForm, a: OpenvpnForm, mirrorNode: boolean): Ops {
   replaceDefaultRouteOps(ops, b, a);
   // Deleting `dco` alone leaves a bare `offload`, so the parent goes.
   flag(ops, "set_offload_dco", "delete_offload", b.offload_dco, a.offload_dco);
-  multi(ops, "set_openvpn_option", "delete_openvpn_option", "delete_openvpn_options",
-    b.openvpn_options, a.openvpn_options);
+  multi(ops, "set_openvpn_option", "delete_openvpn_option",
+    b.openvpn_options, a.openvpn_options, { clearOp: "delete_openvpn_options" });
   localAddressOps(ops, b.local_addresses, a.local_addresses);
   leaf(ops, "set_local_host", "delete_local_host", b.local_host, a.local_host);
   leaf(ops, "set_local_port", "delete_local_port", b.local_port, a.local_port);
-  multi(ops, "set_remote_address", "delete_remote_address", "delete_remote_addresses",
-    b.remote_address, a.remote_address, canonicalPrefix);
-  multi(ops, "set_remote_host", "delete_remote_host", "delete_remote_hosts", b.remote_host, a.remote_host, canonicalPrefix);
+  multi(ops, "set_remote_address", "delete_remote_address",
+    b.remote_address, a.remote_address, { clearOp: "delete_remote_addresses", key: canonicalPrefix });
+  multi(ops, "set_remote_host", "delete_remote_host",
+    b.remote_host, a.remote_host, { clearOp: "delete_remote_hosts", key: canonicalPrefix });
   leaf(ops, "set_remote_port", "delete_remote_port", b.remote_port, a.remote_port);
   keepAliveOps(ops, b, a);
   encryptionOps(ops, b, a);

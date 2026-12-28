@@ -8,13 +8,10 @@ import type {
 import { isIPv4Address } from "../validators/ipv4-address";
 import { inRange, parseWhole, type NumberRange } from "../validators/number-range";
 import { withPendingValue } from "../multi-value-pending";
+import { leaf, multi, text } from "../save-ops";
 
 /** The lab rejects `interface lo` ("does not support the loopback interface"). */
 export const DHCP_RELAY_LOOPBACK = "lo";
-
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
 
 function cleanList(values: readonly string[]): string[] {
   return values.map(text).filter(Boolean);
@@ -155,28 +152,6 @@ export function dhcpRelayTypedCheck(
 // Emits
 // ---------------------------------------------------------------------------
 
-/**
- * A `multi:` leaf: removed values are deleted one by one, or with the bulk
- * delete when the list is emptied; added values are set.
- */
-function listOps(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  deleteAllOp: string,
-  before: readonly string[],
-  after: readonly string[],
-): void {
-  const kept = new Set(after);
-  const had = new Set(before);
-  if (before.length > 0 && after.length === 0) {
-    ops.push({ op: deleteAllOp });
-  } else {
-    for (const value of before) if (!kept.has(value)) ops.push({ op: deleteOp, value });
-  }
-  for (const value of new Set(after)) if (!had.has(value)) ops.push({ op: setOp, value });
-}
-
 function numberText(value: number | null): string | null {
   return value === null ? null : String(value);
 }
@@ -206,18 +181,13 @@ function relayOptionOps(ops: BatchOperation[], original: DHCPRelayConfig, update
   const before = optionValues(original.relay_options);
   const after = optionValues(updated.relay_options);
   const keys = Object.keys(OPTION_OPS) as (keyof DHCPRelayOptionValues)[];
-  const changed = keys.filter((key) => before[key] !== after[key]);
-  if (changed.length === 0) return;
+  if (keys.every((key) => before[key] === after[key])) return;
   const allCleared = keys.every((key) => after[key] === null);
   if (allCleared && original.relay_options.configured) {
     ops.push({ op: "delete_relay_options" });
     return;
   }
-  for (const key of changed) {
-    const value = after[key];
-    if (value !== null) ops.push({ op: OPTION_OPS[key].set, value });
-    else ops.push({ op: OPTION_OPS[key].del });
-  }
+  for (const key of keys) leaf(ops, OPTION_OPS[key].set, OPTION_OPS[key].del, before[key], after[key]);
 }
 
 /**
@@ -227,24 +197,12 @@ function relayOptionOps(ops: BatchOperation[], original: DHCPRelayConfig, update
  */
 export function dhcpRelaySaveOps(original: DHCPRelayConfig, updated: DHCPRelaySettings): BatchOperation[] {
   const ops: BatchOperation[] = [];
-  listOps(ops, "set_interface", "delete_interface", "delete_interfaces", original.interfaces, updated.interfaces);
-  listOps(
-    ops,
-    "set_listen_interface",
-    "delete_listen_interface",
-    "delete_listen_interfaces",
-    original.listen_interfaces,
-    updated.listen_interfaces,
-  );
-  listOps(
-    ops,
-    "set_upstream_interface",
-    "delete_upstream_interface",
-    "delete_upstream_interfaces",
-    original.upstream_interfaces,
-    updated.upstream_interfaces,
-  );
-  listOps(ops, "set_server", "delete_server", "delete_servers", original.servers, updated.servers);
+  multi(ops, "set_interface", "delete_interface", original.interfaces, updated.interfaces, { clearOp: "delete_interfaces" });
+  multi(ops, "set_listen_interface", "delete_listen_interface",
+    original.listen_interfaces, updated.listen_interfaces, { clearOp: "delete_listen_interfaces" });
+  multi(ops, "set_upstream_interface", "delete_upstream_interface",
+    original.upstream_interfaces, updated.upstream_interfaces, { clearOp: "delete_upstream_interfaces" });
+  multi(ops, "set_server", "delete_server", original.servers, updated.servers, { clearOp: "delete_servers" });
   relayOptionOps(ops, original, updated);
   if (updated.disabled !== original.disabled) ops.push(...dhcpRelayDisableOps(updated.disabled));
   return ops;

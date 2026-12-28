@@ -9,6 +9,7 @@ import { descriptionIssue, type DescriptionProblemKey } from "../validators/desc
 import { canonicalPrefix, isFamilyPrefix } from "../validators/ip-address";
 import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { isPlainName } from "../validators/tag-name";
+import { leaf, requiredLeaf } from "../save-ops";
 
 type Caps = PrefixListCapabilitiesResponse;
 type Op = PrefixListBatchOperation;
@@ -77,30 +78,19 @@ export function normalizeListForm(form: PrefixListForm): PrefixListForm {
 // Emits
 // ============================================================================
 
-/** Single-value leaf: change = one set (replaces), clear = delete with no value. */
-function leaf(setOp: string, deleteOp: string, before: string, after: string): Op[] {
-  if (after && after !== before) return [{ op: setOp, value: after }];
-  if (!after && before) return [{ op: deleteOp }];
-  return [];
-}
-
-/** A required leaf (action, prefix): the lab verify needs it, so it is only ever replaced. */
-function required(setOp: string, before: string, after: string): Op[] {
-  return after && after !== before ? [{ op: setOp, value: after }] : [];
-}
-
 export function listCreateOps(form: PrefixListForm): Op[] {
   const f = normalizeListForm(form);
-  return [
-    { op: "create_prefix_list" },
-    ...leaf("set_prefix_list_description", "delete_prefix_list_description", "", f.description),
-  ];
+  const ops: Op[] = [{ op: "create_prefix_list" }];
+  leaf(ops, "set_prefix_list_description", "delete_prefix_list_description", "", f.description);
+  return ops;
 }
 
 export function listUpdateOps(original: PrefixList, updated: PrefixListForm): Op[] {
   const b = normalizeListForm(listFormFrom(original));
   const a = normalizeListForm(updated);
-  return leaf("set_prefix_list_description", "delete_prefix_list_description", b.description, a.description);
+  const ops: Op[] = [];
+  leaf(ops, "set_prefix_list_description", "delete_prefix_list_description", b.description, a.description);
+  return ops;
 }
 
 export function listDeleteOps(): Op[] {
@@ -115,14 +105,13 @@ export function ruleDeleteOps(): Op[] {
 export function ruleSaveOps(original: PrefixListRule | null, updated: PrefixListRuleForm): Op[] {
   const before = normalizeRuleForm(original ? ruleFormFrom(original) : emptyRuleForm());
   const after = normalizeRuleForm(updated);
-  return [
-    ...(original ? [] : [{ op: "create_rule" }]),
-    ...required("set_rule_action", before.action, after.action),
-    ...leaf("set_rule_description", "delete_rule_description", before.description, after.description),
-    ...required("set_rule_prefix", before.prefix, after.prefix),
-    ...leaf("set_rule_ge", "delete_rule_ge", before.ge, after.ge),
-    ...leaf("set_rule_le", "delete_rule_le", before.le, after.le),
-  ];
+  const ops: Op[] = original ? [] : [{ op: "create_rule" }];
+  requiredLeaf(ops, "set_rule_action", before.action, after.action);
+  leaf(ops, "set_rule_description", "delete_rule_description", before.description, after.description);
+  requiredLeaf(ops, "set_rule_prefix", before.prefix, after.prefix);
+  leaf(ops, "set_rule_ge", "delete_rule_ge", before.ge, after.ge);
+  leaf(ops, "set_rule_le", "delete_rule_le", before.le, after.le);
+  return ops;
 }
 
 // ============================================================================

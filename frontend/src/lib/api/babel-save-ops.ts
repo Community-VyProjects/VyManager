@@ -12,6 +12,7 @@ import type {
 import { inRange, wholeOrNull, type NumberRange } from "../validators/number-range";
 import { hasWhitespaceOrControl } from "../validators/config-value";
 import { isPlainName } from "../validators/tag-name";
+import { flag, leaf, text, textOrNull } from "../save-ops";
 
 type Op = BabelBatchOperation;
 type Scalar = string | number | null | undefined;
@@ -22,54 +23,9 @@ export type BabelAddressFamily = "ipv4" | "ipv6";
 // Normalizers. The save checks and the emit read values through these.
 // ============================================================================
 
-function babelText(value: Scalar): string {
-  return value == null ? "" : String(value).trim();
-}
-
 /** A stored number as form text; unset is empty. */
 export function babelFormText(value: number | null | undefined): string {
   return value != null ? String(value) : "";
-}
-
-function babelValue(value: Scalar): string | null {
-  const text = babelText(value);
-  return text === "" ? null : text;
-}
-
-function withTarget(target: string | undefined, value?: string): string | undefined {
-  if (target === undefined) return value;
-  return value === undefined ? target : `${target},${value}`;
-}
-
-/** Set a single-value leaf when it changed, delete it when it was cleared. */
-function leaf(
-  ops: Op[],
-  setOp: string,
-  deleteOp: string,
-  target: string | undefined,
-  before: string | null,
-  after: string | null,
-): void {
-  if (after === before) return;
-  if (after === null) {
-    ops.push(target === undefined ? { op: deleteOp } : { op: deleteOp, value: target });
-  } else {
-    ops.push({ op: setOp, value: withTarget(target, after) });
-  }
-}
-
-/** Set or delete a valueless leaf when the flag changed. */
-function flag(
-  ops: Op[],
-  setOp: string,
-  deleteOp: string,
-  target: string | undefined,
-  before: boolean | null | undefined,
-  after: boolean,
-): void {
-  if (!!before === after) return;
-  const op = after ? setOp : deleteOp;
-  ops.push(target === undefined ? { op } : { op, value: target });
 }
 
 // ============================================================================
@@ -126,17 +82,17 @@ function first(...problems: (BabelProblem | null)[]): BabelProblem | null {
 
 /** A changed numeric value outside its served range. Blank passes (that clears the leaf). */
 function rangeProblem(caps: Caps, key: BabelRangeKey, problem: BabelProblemKey, before: Scalar, after: Scalar): BabelProblem | null {
-  const text = wholeOrNull(after);
+  const trimmed = wholeOrNull(after);
   const range = babelRange(caps, key);
-  if (text === null || text === wholeOrNull(before) || !range || inRange(text, range)) return null;
+  if (trimmed === null || trimmed === wholeOrNull(before) || !range || inRange(trimmed, range)) return null;
   return { key: problem, min: range.min, max: range.max };
 }
 
 /** A changed value not in the capability list. */
 function choiceProblem(allowed: string[] | undefined, problem: BabelProblemKey, before: Scalar, after: Scalar): BabelProblem | null {
-  const text = babelValue(after);
-  if (text === null || text === babelValue(before) || !allowed || allowed.includes(text)) return null;
-  return { key: problem, value: text };
+  const trimmed = textOrNull(after);
+  if (trimmed === null || trimmed === textOrNull(before) || !allowed || allowed.includes(trimmed)) return null;
+  return { key: problem, value: trimmed };
 }
 
 // ============================================================================
@@ -181,11 +137,11 @@ export const BABEL_INTERFACE_NUMBERS: readonly { field: BabelInterfaceNumberFiel
 
 /** A channel keyword, or a number inside the served channel range. */
 function channelProblem(caps: Caps, before: Scalar, after: Scalar): BabelProblem | null {
-  const text = wholeOrNull(after);
-  if (text === null || text === wholeOrNull(before) || !caps) return null;
-  if (caps.features?.interfaces?.channel_keywords?.includes(text)) return null;
+  const trimmed = wholeOrNull(after);
+  if (trimmed === null || trimmed === wholeOrNull(before) || !caps) return null;
+  if (caps.features?.interfaces?.channel_keywords?.includes(trimmed)) return null;
   const range = babelRange(caps, "channel");
-  if (!range || inRange(text, range)) return null;
+  if (!range || inRange(trimmed, range)) return null;
   return { key: "channelRange", min: range.min, max: range.max };
 }
 
@@ -195,9 +151,9 @@ export function babelInterfaceProblem(
   caps: Caps,
   configured: string[] = [],
 ): BabelProblem | null {
-  const name = babelText(updated.name);
+  const name = text(updated.name);
   if (!name) return { key: "selectInterface" };
-  if (original === null && configured.map(babelText).includes(name)) return { key: "interfaceExists", value: name };
+  if (original === null && configured.map(text).includes(name)) return { key: "interfaceExists", value: name };
   const values = caps?.features?.interfaces;
   return first(
     choiceProblem(values?.type_values, "typeInvalid", original?.type, updated.type),
@@ -211,20 +167,22 @@ export function babelInterfaceProblem(
 /** Ops for one interface; ``original`` is null on create. The interface node itself is never re-created. */
 export function babelInterfaceOps(original: BabelInterface | null, updated: BabelInterfaceDraft): Op[] {
   const ops: Op[] = [];
-  const name = babelText(original?.name ?? updated.name);
+  const name = text(original?.name ?? updated.name);
   if (original === null) ops.push({ op: "set_interface", value: name });
-  const text = (field: "type" | "split_horizon") =>
-    leaf(ops, `set_interface_${field}`, `delete_interface_${field}`, name, babelValue(original?.[field]), babelValue(updated[field]));
+  const choice = (field: "type" | "split_horizon") =>
+    leaf(ops, `set_interface_${field}`, `delete_interface_${field}`,
+      textOrNull(original?.[field]), textOrNull(updated[field]), name);
   const number = (field: BabelInterfaceNumberField | "channel") =>
-    leaf(ops, `set_interface_${field}`, `delete_interface_${field}`, name, wholeOrNull(original?.[field]), wholeOrNull(updated[field]));
-  text("type");
+    leaf(ops, `set_interface_${field}`, `delete_interface_${field}`,
+      wholeOrNull(original?.[field]), wholeOrNull(updated[field]), name);
+  choice("type");
   number("channel");
   number("hello_interval");
   number("update_interval");
   number("rxcost");
-  text("split_horizon");
-  flag(ops, "set_interface_enable_timestamps", "delete_interface_enable_timestamps", name,
-    original?.enable_timestamps, updated.enable_timestamps);
+  choice("split_horizon");
+  flag(ops, "set_interface_enable_timestamps", "delete_interface_enable_timestamps",
+    original?.enable_timestamps, updated.enable_timestamps, name);
   number("max_rtt_penalty");
   number("rtt_decay");
   number("rtt_min");
@@ -253,9 +211,9 @@ export function babelParametersProblem(original: BabelParameters, updated: Babel
 
 export function babelParametersOps(original: BabelParameters, updated: BabelParametersDraft): Op[] {
   const ops: Op[] = [];
-  flag(ops, "set_parameters_diversity", "delete_parameters_diversity", undefined, original.diversity, updated.diversity);
+  flag(ops, "set_parameters_diversity", "delete_parameters_diversity", original.diversity, updated.diversity);
   for (const field of ["diversity_factor", "resend_delay", "smoothing_half_life"] as const) {
-    leaf(ops, `set_parameters_${field}`, `delete_parameters_${field}`, undefined,
+    leaf(ops, `set_parameters_${field}`, `delete_parameters_${field}`,
       wholeOrNull(original[field]), wholeOrNull(updated[field]));
   }
   return ops;
@@ -268,7 +226,7 @@ export function babelParametersOps(original: BabelParameters, updated: BabelPara
 const FAMILIES: readonly BabelAddressFamily[] = ["ipv4", "ipv6"];
 
 function protocolSet(values: string[]): Set<string> {
-  return new Set(values.map(babelText).filter(Boolean));
+  return new Set(values.map(text).filter(Boolean));
 }
 
 export function babelRedistributeProblem(original: BabelRedistribute, updated: BabelRedistribute, caps: Caps): BabelProblem | null {
@@ -308,19 +266,19 @@ type ListField = (typeof LIST_FIELDS)[number];
 
 /** A changed list name the mapper would refuse for this family and direction. */
 function listNameProblem(af: BabelAddressFamily, field: ListField, caps: Caps, before: Scalar, after: Scalar): BabelProblem | null {
-  const text = field.startsWith("access") && af === "ipv4" ? wholeOrNull(after) : babelValue(after);
-  const stored = field.startsWith("access") && af === "ipv4" ? wholeOrNull(before) : babelValue(before);
-  if (text === null || text === stored) return null;
-  if (field.startsWith("prefix")) return isPlainName(text) ? null : { key: "prefixListInvalid", value: text };
+  const trimmed = field.startsWith("access") && af === "ipv4" ? wholeOrNull(after) : textOrNull(after);
+  const stored = field.startsWith("access") && af === "ipv4" ? wholeOrNull(before) : textOrNull(before);
+  if (trimmed === null || trimmed === stored) return null;
+  if (field.startsWith("prefix")) return isPlainName(trimmed) ? null : { key: "prefixListInvalid", value: trimmed };
   // access-list6 is a free text tag, sent as one CLI word.
-  if (af === "ipv6") return hasWhitespaceOrControl(text) ? { key: "accessList6Invalid", value: text } : null;
+  if (af === "ipv6") return hasWhitespaceOrControl(trimmed) ? { key: "accessList6Invalid", value: trimmed } : null;
   const range = babelRange(caps, "access_list");
-  if (!range || inRange(text, range)) return null;
-  return { key: "accessListInvalid", value: text, min: range.min, max: range.max };
+  if (!range || inRange(trimmed, range)) return null;
+  return { key: "accessListInvalid", value: trimmed, min: range.min, max: range.max };
 }
 
 function listValue(af: BabelAddressFamily, field: ListField, value: Scalar): string | null {
-  return field.startsWith("access") && af === "ipv4" ? wholeOrNull(value) : babelValue(value);
+  return field.startsWith("access") && af === "ipv4" ? wholeOrNull(value) : textOrNull(value);
 }
 
 function filterProblem(af: BabelAddressFamily, original: DistributeListFilter | null, updated: DistributeListFilter, caps: Caps) {
@@ -347,7 +305,7 @@ function babelDistributeListGlobalOps(
 ): Op[] {
   const ops: Op[] = [];
   for (const field of LIST_FIELDS) {
-    leaf(ops, `set_distribute_list_${af}_${field}`, `delete_distribute_list_${af}_${field}`, undefined,
+    leaf(ops, `set_distribute_list_${af}_${field}`, `delete_distribute_list_${af}_${field}`,
       listValue(af, field, original[field]), listValue(af, field, updated[field]));
   }
   return ops;
@@ -363,7 +321,7 @@ export function babelDistributeListGlobalsOps(
 
 /** True when the per-interface filter names no list, so a save would emit nothing. */
 export function babelDistributeListInterfaceEmpty(entry: DistributeListFilter): boolean {
-  return LIST_FIELDS.every((field) => babelValue(entry[field]) === null);
+  return LIST_FIELDS.every((field) => textOrNull(entry[field]) === null);
 }
 
 export function babelDistributeListInterfaceProblem(
@@ -373,10 +331,10 @@ export function babelDistributeListInterfaceProblem(
   caps: Caps,
   configured: string[] = [],
 ): BabelProblem | null {
-  const iface = babelText(updated.interface);
+  const iface = text(updated.interface);
   if (!iface) return { key: "selectInterface" };
   if (original === null) {
-    if (configured.map(babelText).includes(iface)) return { key: "interfaceExists", value: iface };
+    if (configured.map(text).includes(iface)) return { key: "interfaceExists", value: iface };
     // An edit may clear every list (that deletes the entry); a new entry must name one.
     if (babelDistributeListInterfaceEmpty(updated)) return { key: "selectList" };
   }
@@ -393,14 +351,14 @@ export function babelDistributeListInterfaceOps(
   original: DistributeListInterfaceFilter | null,
   updated: DistributeListInterfaceFilter,
 ): Op[] {
-  const iface = babelText(original?.interface ?? updated.interface);
+  const iface = text(original?.interface ?? updated.interface);
   if (original !== null && babelDistributeListInterfaceEmpty(updated)) {
     return babelDeleteOps.interfaceFilter(af, iface);
   }
   const ops: Op[] = [];
   for (const field of LIST_FIELDS) {
-    leaf(ops, `set_distribute_list_${af}_iface_${field}`, `delete_distribute_list_${af}_iface_${field}`, iface,
-      listValue(af, field, original?.[field]), listValue(af, field, updated[field]));
+    leaf(ops, `set_distribute_list_${af}_iface_${field}`, `delete_distribute_list_${af}_iface_${field}`,
+      listValue(af, field, original?.[field]), listValue(af, field, updated[field]), iface);
   }
   return ops;
 }

@@ -7,6 +7,7 @@ import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { quoteIn } from "../validators/config-value";
 import { isIPAddress } from "../validators/ip-address";
 import type { NumberRange } from "../validators/number-range";
+import { flag, leaf, text } from "../save-ops";
 
 /** A stored MaxMind license key loads as this mask; the save never sends it. */
 export const MASKED_SECRET = "***";
@@ -73,10 +74,6 @@ export interface GlobalOptionsDraft {
     vrf: string;
   };
   timeouts: Record<TimeoutKey, string>;
-}
-
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
 }
 
 function num(value: number | null | undefined): string {
@@ -199,19 +196,6 @@ export function globalOptionsProblem(
 // ==================== Emit ====================
 
 type Ops = GlobalOptionsBatchOperation[];
-
-/** A single-value leaf: set when changed, delete when cleared. */
-function leaf(ops: Ops, setOp: string, deleteOp: string, before: string, after: string): void {
-  if (before === after) return;
-  if (after) ops.push({ op: setOp, value: after });
-  else ops.push({ op: deleteOp });
-}
-
-/** A valueless flag. */
-function flag(ops: Ops, setOp: string, deleteOp: string, before: boolean, after: boolean): void {
-  if (before === after) return;
-  ops.push({ op: after ? setOp : deleteOp });
-}
 
 function stateEmpty(state: StateDraft): boolean {
   return !state.action && !state.log && !state.log_level;

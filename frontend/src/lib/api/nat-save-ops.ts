@@ -15,6 +15,7 @@ import { isFqdn } from "../validators/ip-address";
 import { isPortMulti, isPortOrRange } from "../validators/port-multi";
 import { isPortProtocol } from "../validators/port-protocol";
 import { utf8Length } from "../validators/utf8-length";
+import { flag, leaf, multi } from "../save-ops";
 
 /** Lab `val_help` bounds read by the save checks and the inputs. */
 export const NAT_RANGES = {
@@ -392,24 +393,6 @@ export function staticRuleProblem(original: StaticNATRule | null, fields: Static
 
 // ==================== Emit ====================
 
-/** Optional value leaf: a set replaces it, a cleared field deletes it. */
-function leaf(
-  ops: NATBatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  before: string | null | undefined,
-  after: string,
-): void {
-  const value = text(after);
-  if (value === text(before)) return;
-  ops.push(value ? { op: setOp, value } : { op: deleteOp });
-}
-
-function flag(ops: NATBatchOperation[], setOp: string, deleteOp: string, before: boolean, after: boolean): void {
-  if (after && !before) ops.push({ op: setOp });
-  else if (!after && before) ops.push({ op: deleteOp });
-}
-
 function sideOps(
   ops: NATBatchOperation[],
   prefix: string,
@@ -418,9 +401,9 @@ function sideOps(
   after: NATSideFields,
   options: NATRuleOptions,
 ): void {
-  leaf(ops, `set_${prefix}_address`, `delete_${prefix}_address`, before?.address, after.address);
-  leaf(ops, `set_${prefix}_port`, `delete_${prefix}_port`, before?.port, effectivePort(fields, after.port));
-  if (options.fqdnSupported) leaf(ops, `set_${prefix}_fqdn`, `delete_${prefix}_fqdn`, before?.fqdn, after.fqdn);
+  leaf(ops, `set_${prefix}_address`, `delete_${prefix}_address`, text(before?.address), text(after.address));
+  leaf(ops, `set_${prefix}_port`, `delete_${prefix}_port`, text(before?.port), text(effectivePort(fields, after.port)));
+  if (options.fqdnSupported) leaf(ops, `set_${prefix}_fqdn`, `delete_${prefix}_fqdn`, text(before?.fqdn), text(after.fqdn));
   const types = new Set([...Object.keys(before?.group ?? {}), ...Object.keys(after.groups)]);
   for (const type of types) {
     const was = text(before?.group?.[type]);
@@ -485,16 +468,8 @@ function loadBalanceOps(
 ): void {
   const wasHashes = hashValues(before?.hash);
   const nowHashes = hashValues(fields.hashes);
-  if (nowHashes.length === 0) {
-    if (wasHashes.length > 0) ops.push({ op: `delete_${r}_load_balance_hash` });
-  } else {
-    for (const value of wasHashes) {
-      if (!nowHashes.includes(value)) ops.push({ op: `delete_${r}_load_balance_hash_value`, value });
-    }
-    for (const value of nowHashes) {
-      if (!wasHashes.includes(value)) ops.push({ op: `set_${r}_load_balance_hash`, value });
-    }
-  }
+  multi(ops, `set_${r}_load_balance_hash`, `delete_${r}_load_balance_hash_value`, wasHashes, nowHashes,
+    { clearOp: `delete_${r}_load_balance_hash` });
   const was = new Map((before?.backends ?? []).map((b) => [text(b.name), text(b.weight)]));
   const now = new Map(backendRows(fields.backends).filter((row) => row.name).map((row) => [row.name, row.weight]));
   for (const name of was.keys()) {
@@ -517,9 +492,9 @@ export function natRuleOps(
 ): NATBatchOperation[] {
   const r = `${kind}_rule`;
   const ops: NATBatchOperation[] = original ? [] : [{ op: `set_${r}` }];
-  leaf(ops, `set_${r}_description`, `delete_${r}_description`, original?.description, fields.description);
-  leaf(ops, `set_${r}_protocol`, `delete_${r}_protocol`, original?.protocol, fields.protocol);
-  leaf(ops, `set_${r}_packet_type`, `delete_${r}_packet_type`, original?.packet_type, fields.packetType);
+  leaf(ops, `set_${r}_description`, `delete_${r}_description`, text(original?.description), text(fields.description));
+  leaf(ops, `set_${r}_protocol`, `delete_${r}_protocol`, text(original?.protocol), text(fields.protocol));
+  leaf(ops, `set_${r}_packet_type`, `delete_${r}_packet_type`, text(original?.packet_type), text(fields.packetType));
   const iface = kind === "source"
     ? (original as SourceNATRule | null)?.outbound_interface
     : (original as DestinationNATRule | null)?.inbound_interface;
@@ -527,29 +502,15 @@ export function natRuleOps(
   sideOps(ops, `${r}_source`, original?.source, fields, fields.source, options);
   sideOps(ops, `${r}_destination`, original?.destination, fields, fields.destination, options);
   const translation = original?.translation;
-  leaf(ops, `set_${r}_translation_address`, `delete_${r}_translation_address`, translation?.address, fields.translationAddress);
-  leaf(
-    ops,
-    `set_${r}_translation_port`,
-    `delete_${r}_translation_port`,
-    translation?.port,
-    effectivePort(fields, fields.translationPort),
-  );
+  leaf(ops, `set_${r}_translation_address`, `delete_${r}_translation_address`,
+    text(translation?.address), text(fields.translationAddress));
+  leaf(ops, `set_${r}_translation_port`, `delete_${r}_translation_port`,
+    text(translation?.port), text(effectivePort(fields, fields.translationPort)));
   if (kind === "destination") redirectOps(ops, r, translation?.redirect, fields);
-  leaf(
-    ops,
-    `set_${r}_translation_options_address_mapping`,
-    `delete_${r}_translation_options_address_mapping`,
-    translation?.options?.address_mapping,
-    fields.addressMapping,
-  );
-  leaf(
-    ops,
-    `set_${r}_translation_options_port_mapping`,
-    `delete_${r}_translation_options_port_mapping`,
-    translation?.options?.port_mapping,
-    fields.portMapping,
-  );
+  leaf(ops, `set_${r}_translation_options_address_mapping`, `delete_${r}_translation_options_address_mapping`,
+    text(translation?.options?.address_mapping), text(fields.addressMapping));
+  leaf(ops, `set_${r}_translation_options_port_mapping`, `delete_${r}_translation_options_port_mapping`,
+    text(translation?.options?.port_mapping), text(fields.portMapping));
   loadBalanceOps(ops, r, original?.load_balance, fields);
   flag(ops, `set_${r}_disable`, `delete_${r}_disable`, original?.disable ?? false, fields.disable);
   flag(ops, `set_${r}_exclude`, `delete_${r}_exclude`, original?.exclude ?? false, fields.exclude);
@@ -575,7 +536,8 @@ export function destinationRuleOps(
 
 export function staticRuleOps(original: StaticNATRule | null, fields: StaticRuleFields): NATBatchOperation[] {
   const ops: NATBatchOperation[] = original ? [] : [{ op: "set_static_rule" }];
-  leaf(ops, "set_static_rule_description", "delete_static_rule_description", original?.description, fields.description);
+  leaf(ops, "set_static_rule_description", "delete_static_rule_description",
+    text(original?.description), text(fields.description));
   // Set only: a static rule without a destination address or an inbound interface fails the commit,
   // and the save check requires both.
   const destinationAddress = text(fields.destinationAddress);
@@ -588,13 +550,8 @@ export function staticRuleOps(original: StaticNATRule | null, fields: StaticRule
   }
   // The translation is optional. Clearing it deletes the node: deleting only the address leaves an
   // empty `translation` the commit rejects.
-  leaf(
-    ops,
-    "set_static_rule_translation_address",
-    "delete_static_rule_translation",
-    original?.translation?.address,
-    fields.translationAddress,
-  );
+  leaf(ops, "set_static_rule_translation_address", "delete_static_rule_translation",
+    text(original?.translation?.address), text(fields.translationAddress));
   flag(ops, "set_static_rule_log", "delete_static_rule_log", original?.log ?? false, fields.log);
   return ops;
 }

@@ -5,13 +5,14 @@ import type {
   Pim6MldJoin,
   Pim6RpAddress,
 } from "./pim6";
-import { first, flag, pimText, pimValue, rangeProblem, wholeLeaf } from "./pim-save-ops";
+import { first, rangeProblem } from "./pim-save-ops";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { isIPv6Address } from "../validators/ipv6-address";
 import { canonicalPrefix, keyed } from "../validators/ip-address";
 import { isIPv6Multicast } from "../validators/multicast-address";
 import { isPlainName } from "../validators/tag-name";
 import { withPendingValue } from "../multi-value-pending";
+import { flag, text, textOrNull, wholeLeaf } from "../save-ops";
 
 type Op = Pim6BatchOperation;
 type Scalar = string | number | null | undefined;
@@ -78,10 +79,10 @@ export interface Pim6GlobalDraft {
 /** The draft the General tab starts from. */
 export function pim6GlobalDraft(config: Pim6Config): Pim6GlobalDraft {
   return {
-    join_prune_interval: pimText(config.join_prune_interval),
-    keep_alive_timer: pimText(config.keep_alive_timer),
-    register_suppress_time: pimText(config.register_suppress_time),
-    packets: pimText(config.packets),
+    join_prune_interval: text(config.join_prune_interval),
+    keep_alive_timer: text(config.keep_alive_timer),
+    register_suppress_time: text(config.register_suppress_time),
+    packets: text(config.packets),
   };
 }
 
@@ -96,12 +97,12 @@ export function pim6GlobalProblem(draft: Pim6GlobalDraft, caps: Caps): Pim6Probl
 
 export function pim6GlobalOps(original: Pim6Config, updated: Pim6GlobalDraft): Op[] {
   const ops: Op[] = [];
-  wholeLeaf(ops, "set_join_prune_interval", "delete_join_prune_interval", undefined,
+  wholeLeaf(ops, "set_join_prune_interval", "delete_join_prune_interval",
     original.join_prune_interval, updated.join_prune_interval);
-  wholeLeaf(ops, "set_keep_alive_timer", "delete_keep_alive_timer", undefined, original.keep_alive_timer, updated.keep_alive_timer);
-  wholeLeaf(ops, "set_register_suppress_time", "delete_register_suppress_time", undefined,
+  wholeLeaf(ops, "set_keep_alive_timer", "delete_keep_alive_timer", original.keep_alive_timer, updated.keep_alive_timer);
+  wholeLeaf(ops, "set_register_suppress_time", "delete_register_suppress_time",
     original.register_suppress_time, updated.register_suppress_time);
-  wholeLeaf(ops, "set_packets", "delete_packets", undefined, original.packets, updated.packets);
+  wholeLeaf(ops, "set_packets", "delete_packets", original.packets, updated.packets);
   return ops;
 }
 
@@ -111,18 +112,18 @@ export function pim6GlobalOps(original: Pim6Config, updated: Pim6GlobalDraft): O
 
 /** `rp keep-alive-timer` with no `rp address` fails the commit, so the timer needs an RP address. */
 export function pim6RpTimerProblem(value: Scalar, caps: Caps, config?: Pim6Config | null): Pim6Problem | null {
-  if (config && pimValue(value) !== null && (config.rp?.addresses.length ?? 0) === 0) return { key: "rpRequired" };
+  if (config && textOrNull(value) !== null && (config.rp?.addresses.length ?? 0) === 0) return { key: "rpRequired" };
   return rangeProblem(caps, "timer", "rpKeepAliveRange", value);
 }
 
 export function pim6RpTimerOps(original: Pim6Config, value: Scalar): Op[] {
   const ops: Op[] = [];
   // Clearing the timer of an `rp` node with no address would leave it empty; delete the node.
-  if (pimValue(value) === null && pimValue(original.rp?.keep_alive_timer) !== null
+  if (textOrNull(value) === null && textOrNull(original.rp?.keep_alive_timer) !== null
     && (original.rp?.addresses.length ?? 0) === 0) {
     return pim6DeleteOps.rp();
   }
-  wholeLeaf(ops, "set_rp_keep_alive_timer", "delete_rp_keep_alive_timer", undefined, original.rp?.keep_alive_timer, value);
+  wholeLeaf(ops, "set_rp_keep_alive_timer", "delete_rp_keep_alive_timer", original.rp?.keep_alive_timer, value);
   return ops;
 }
 
@@ -155,13 +156,13 @@ export interface Pim6InterfaceDraft {
 function joinProblem(joins: Pim6MldJoin[]): Pim6Problem | null {
   const groups = new Set<string>();
   for (const join of joins) {
-    const group = pimText(join.group);
+    const group = text(join.group);
     if (!isIPv6Multicast(group)) return { key: "joinGroupInvalid" };
     if (groups.has(canonicalPrefix(group))) return { key: "joinExists" };
     groups.add(canonicalPrefix(group));
     const sources = new Set<string>();
     for (const raw of join.sources) {
-      const source = pimText(raw);
+      const source = text(raw);
       if (!isIPv6Address(source)) return { key: "joinSourceInvalid" };
       if (sources.has(canonicalPrefix(source))) return { key: "joinSourceExists" };
       sources.add(canonicalPrefix(source));
@@ -176,9 +177,9 @@ export function pim6InterfaceProblem(
   caps: Caps,
   configured: string[] = [],
 ): Pim6Problem | null {
-  const name = pimText(updated.name);
+  const name = text(updated.name);
   if (!name) return { key: "selectInterface" };
-  if (original === null && configured.map(pimText).includes(name)) return { key: "interfaceExists" };
+  if (original === null && configured.map(text).includes(name)) return { key: "interfaceExists" };
   const mld = updated.mld;
   return first(
     rangeProblem(caps, "dr_priority", "drPriorityRange", updated.dr_priority),
@@ -224,7 +225,7 @@ export function pim6RpGroupsWithDraft(groups: string[], typed: string): string[]
 function joinMap(joins: Pim6MldJoin[] | undefined): Map<string, { group: string; sources: Map<string, string> }> {
   const map = new Map<string, { group: string; sources: Map<string, string> }>();
   for (const join of joins ?? []) {
-    const group = pimText(join.group);
+    const group = text(join.group);
     if (group && !map.has(canonicalPrefix(group))) map.set(canonicalPrefix(group), { group, sources: keyed(join.sources) });
   }
   return map;
@@ -241,7 +242,7 @@ export const READ_ONLY_MLD_LEAVES = ["last_member_query_interval", "max_response
 
 /** Delete a loaded leaf the user removed; never set one. */
 function removeOnly(ops: Op[], deleteOp: string, target: string, before: Scalar, after: Scalar): void {
-  if (pimValue(before) !== null && pimValue(after) === null) ops.push({ op: deleteOp, value: target });
+  if (textOrNull(before) !== null && textOrNull(after) === null) ops.push({ op: deleteOp, value: target });
 }
 
 function mldOps(ops: Op[], name: string, before: Pim6MldDraft | null, after: Pim6MldDraft | null): void {
@@ -252,13 +253,13 @@ function mldOps(ops: Op[], name: string, before: Pim6MldDraft | null, after: Pim
   }
   if (!after) return;
   if (!before) ops.push({ op: "set_interface_mld", value: name });
-  flag(ops, "set_interface_mld_disable", "delete_interface_mld_disable", name, before?.disabled, after.disabled);
-  wholeLeaf(ops, "set_interface_mld_interval", "delete_interface_mld_interval", name, before?.interval, after.interval);
-  wholeLeaf(ops, "set_interface_mld_last_member_query_count", "delete_interface_mld_last_member_query_count", name,
-    before?.last_member_query_count, after.last_member_query_count);
+  flag(ops, "set_interface_mld_disable", "delete_interface_mld_disable", before?.disabled, after.disabled, name);
+  wholeLeaf(ops, "set_interface_mld_interval", "delete_interface_mld_interval", before?.interval, after.interval, name);
+  wholeLeaf(ops, "set_interface_mld_last_member_query_count", "delete_interface_mld_last_member_query_count",
+    before?.last_member_query_count, after.last_member_query_count, name);
   // Set is never sent for these; a loaded value can only be removed.
   for (const key of READ_ONLY_MLD_LEAVES) removeOnly(ops, `delete_interface_mld_${key}`, name, before?.[key], after[key]);
-  wholeLeaf(ops, "set_interface_mld_version", "delete_interface_mld_version", name, before?.version, after.version);
+  wholeLeaf(ops, "set_interface_mld_version", "delete_interface_mld_version", before?.version, after.version, name);
   // A join group is a tag: a kept group only diffs its sources.
   // Deletes and kept groups use the loaded text so they address the stored node.
   const old = joinMap(before?.joins);
@@ -286,14 +287,15 @@ function mldOps(ops: Op[], name: string, before: Pim6MldDraft | null, after: Pim
 /** Ops for one interface; ``original`` is null on create. The interface node itself is never re-created. */
 export function pim6InterfaceOps(original: Pim6InterfaceDraft | null, updated: Pim6InterfaceDraft): Op[] {
   const ops: Op[] = [];
-  const name = pimText(original?.name ?? updated.name);
+  const name = text(original?.name ?? updated.name);
   if (original === null) ops.push({ op: "set_interface", value: name });
-  wholeLeaf(ops, "set_interface_dr_priority", "delete_interface_dr_priority", name, original?.dr_priority, updated.dr_priority);
-  wholeLeaf(ops, "set_interface_hello", "delete_interface_hello", name, original?.hello, updated.hello);
-  flag(ops, "set_interface_no_bsm", "delete_interface_no_bsm", name, original?.no_bsm, updated.no_bsm);
-  flag(ops, "set_interface_no_unicast_bsm", "delete_interface_no_unicast_bsm", name,
-    original?.no_unicast_bsm, updated.no_unicast_bsm);
-  flag(ops, "set_interface_passive", "delete_interface_passive", name, original?.passive, updated.passive);
+  wholeLeaf(ops, "set_interface_dr_priority", "delete_interface_dr_priority",
+    original?.dr_priority, updated.dr_priority, name);
+  wholeLeaf(ops, "set_interface_hello", "delete_interface_hello", original?.hello, updated.hello, name);
+  flag(ops, "set_interface_no_bsm", "delete_interface_no_bsm", original?.no_bsm, updated.no_bsm, name);
+  flag(ops, "set_interface_no_unicast_bsm", "delete_interface_no_unicast_bsm",
+    original?.no_unicast_bsm, updated.no_unicast_bsm, name);
+  flag(ops, "set_interface_passive", "delete_interface_passive", original?.passive, updated.passive, name);
   mldOps(ops, name, original?.mld ?? null, updated.mld);
   return ops;
 }
@@ -313,13 +315,13 @@ export function pim6RpProblem(
   updated: Pim6RpAddress,
   others: Pim6RpAddress[] = [],
 ): Pim6Problem | null {
-  const address = pimText(updated.address);
+  const address = text(updated.address);
   if (!isIPv6Address(address)) return { key: "rpAddressInvalid" };
   if (original === null && others.some((rp) => canonicalPrefix(rp.address) === canonicalPrefix(address))) {
     return { key: "rpAddressExists" };
   }
-  const groups = updated.groups.map(pimText).filter(Boolean);
-  const prefixList = pimValue(updated.prefix_list6);
+  const groups = updated.groups.map(text).filter(Boolean);
+  const prefixList = textOrNull(updated.prefix_list6);
   // An edit may not remove the last group: the user deletes the RP instead.
   if (groups.length === 0) return original === null ? { key: "groupRequired" } : { key: "groupLast" };
   if (prefixList !== null && !isPlainName(prefixList)) return { key: "prefixListInvalid" };
@@ -353,22 +355,22 @@ export function pim6RpDeleteOps(config: Pim6Config | null | undefined, address: 
  */
 export function pim6RpOps(original: Pim6RpAddress | null, updated: Pim6RpAddress): Op[] {
   const ops: Op[] = [];
-  const address = pimText(original?.address ?? updated.address);
+  const address = text(original?.address ?? updated.address);
   const after = keyed(updated.groups);
-  const prefixList = pimValue(updated.prefix_list6);
+  const prefixList = textOrNull(updated.prefix_list6);
   if (original !== null && after.size === 0) return ops;
   if (original === null) ops.push({ op: "set_rp_address", value: address });
   const before = keyed(original?.groups ?? []);
   for (const [key, group] of before) {
     if (!after.has(key)) ops.push({ op: "delete_rp_address_group", value: `${address},${group}` });
   }
-  if (pimValue(original?.prefix_list6) !== null && prefixList === null) {
+  if (textOrNull(original?.prefix_list6) !== null && prefixList === null) {
     ops.push({ op: "delete_rp_address_prefix_list6", value: address });
   }
   for (const [key, group] of after) {
     if (!before.has(key)) ops.push({ op: "set_rp_address_group", value: `${address},${group}` });
   }
-  if (prefixList !== null && prefixList !== pimValue(original?.prefix_list6)) {
+  if (prefixList !== null && prefixList !== textOrNull(original?.prefix_list6)) {
     ops.push({ op: "set_rp_address_prefix_list6", value: `${address},${prefixList}` });
   }
   return ops;
@@ -379,8 +381,8 @@ export function pim6RpOps(original: Pim6RpAddress | null, updated: Pim6RpAddress
 // ============================================================================
 
 export const pim6DeleteOps = {
-  interface: (name: string): Op[] => [{ op: "delete_interface", value: pimText(name) }],
-  rpAddress: (address: string): Op[] => [{ op: "delete_rp_address", value: pimText(address) }],
+  interface: (name: string): Op[] => [{ op: "delete_interface", value: text(name) }],
+  rpAddress: (address: string): Op[] => [{ op: "delete_rp_address", value: text(address) }],
   rp: (): Op[] => [{ op: "delete_rp" }],
   all: (): Op[] => [{ op: "delete_pim6" }],
 };

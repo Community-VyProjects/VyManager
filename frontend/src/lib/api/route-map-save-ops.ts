@@ -15,10 +15,10 @@ import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv6Address } from "../validators/ipv6-address";
 import { inRange, type NumberRange } from "../validators/number-range";
 import { isTagName } from "../validators/tag-name";
+import { flag, leaf, multi, textList } from "../save-ops";
 
 type Caps = RouteMapCapabilities;
 type Op = RouteMapBatchOperation;
-
 
 // ============================================================================
 // Forms
@@ -224,10 +224,6 @@ export function withDrafts(form: RouteMapRuleForm, drafts: RouteMapRuleDrafts): 
 // Normalizer (read by both the save check and the emit)
 // ============================================================================
 
-function uniqueTrimmed(values: string[]): string[] {
-  return [...new Set(values.map((v) => v.trim()).filter(Boolean))];
-}
-
 /** `set as-path prepend|exclude` is ONE value of AS numbers separated by single spaces. */
 const AS_PATH_KEYS: SingleKey[] = ["set_as_path_exclude", "set_as_path_prepend"];
 
@@ -236,7 +232,7 @@ export function normalizeRuleForm(form: RouteMapRuleForm): RouteMapRuleForm {
   const out = { ...form } as RouteMapRuleForm;
   for (const key of SINGLE_KEYS) out[key] = (form[key] ?? "").trim();
   for (const key of AS_PATH_KEYS) out[key] = out[key].split(/\s+/).filter(Boolean).join(" ");
-  for (const key of LIST_KEYS) out[key] = uniqueTrimmed(form[key] ?? []);
+  for (const key of LIST_KEYS) out[key] = textList(form[key] ?? []);
   for (const key of FLAG_KEYS) out[key] = form[key] === true;
   return out;
 }
@@ -248,30 +244,6 @@ export function normalizeMapForm(form: RouteMapForm): RouteMapForm {
 // ============================================================================
 // Emit helpers
 // ============================================================================
-
-const same = (value: string) => value;
-
-/** Single-value leaf: change = one set (replaces), clear = delete with no value. */
-function leaf(setOp: string, deleteOp: string, before: string, after: string, key: (v: string) => string = same): Op[] {
-  if (after && (!before || key(after) !== key(before))) return [{ op: setOp, value: after }];
-  if (!after && before) return [{ op: deleteOp }];
-  return [];
-}
-
-/** Valueless flag. */
-function flag(setOp: string, deleteOp: string, before: boolean, after: boolean): Op[] {
-  if (after && !before) return [{ op: setOp }];
-  if (!after && before) return [{ op: deleteOp }];
-  return [];
-}
-
-/** `multi:` leaf: delete only the removed values, set only the added ones (never the node). */
-function multi(setOp: string, deleteOp: string, before: string[], after: string[]): Op[] {
-  return [
-    ...before.filter((v) => !after.includes(v)).map((value) => ({ op: deleteOp, value })),
-    ...after.filter((v) => !before.includes(v)).map((value) => ({ op: setOp, value })),
-  ];
-}
 
 /** `set ip-next-hop`: one leaf; a set of any of its three forms replaces the others. */
 function ipNexthop(before: string, after: string): Op[] {
@@ -313,13 +285,20 @@ function nodeHasValue(node: Node, form: RouteMapRuleForm): boolean {
 }
 
 function emitNode(node: Node, before: RouteMapRuleForm, after: RouteMapRuleForm): Op[] {
+  const ops: Op[] = [];
   switch (node.kind) {
-    case "single":
-      return leaf(node.set, node.del, before[node.key], after[node.key], node.cmp);
+    case "single": {
+      const was = before[node.key];
+      const now = after[node.key];
+      if (!node.cmp || node.cmp(was) !== node.cmp(now)) leaf(ops, node.set, node.del, was, now);
+      return ops;
+    }
     case "flag":
-      return flag(node.set, node.del, before[node.key], after[node.key]);
+      flag(ops, node.set, node.del, before[node.key], after[node.key]);
+      return ops;
     case "list":
-      return multi(node.set, node.del, before[node.key], after[node.key]);
+      multi(ops, node.set, node.del, before[node.key], after[node.key]);
+      return ops;
     case "ipNexthop":
       return ipNexthop(before.set_ip_nexthop, after.set_ip_nexthop);
     case "gated":
@@ -505,16 +484,17 @@ function ruleTree(caps: Caps): Node[] {
 /** Route-map ops: sent without a rule number. */
 export function mapCreateOps(form: RouteMapForm): Op[] {
   const f = normalizeMapForm(form);
-  return [
-    { op: "set_route_map" },
-    ...leaf("set_route_map_description", "delete_route_map_description", "", f.description),
-  ];
+  const ops: Op[] = [{ op: "set_route_map" }];
+  leaf(ops, "set_route_map_description", "delete_route_map_description", "", f.description);
+  return ops;
 }
 
 export function mapUpdateOps(original: RouteMap, updated: RouteMapForm): Op[] {
   const b = normalizeMapForm(mapFormFrom(original));
   const a = normalizeMapForm(updated);
-  return leaf("set_route_map_description", "delete_route_map_description", b.description, a.description);
+  const ops: Op[] = [];
+  leaf(ops, "set_route_map_description", "delete_route_map_description", b.description, a.description);
+  return ops;
 }
 
 export function mapDeleteOps(): Op[] {

@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
+import { text } from "@/lib/save-ops";
 import {
   advancedOps,
   authOps,
@@ -12,7 +13,6 @@ import {
   pppOptionsOps,
   radiusServerOps,
   radiusSettingsOps,
-  text,
   type L2TPAdvancedDraft,
   type L2TPAuthDraft,
   type L2TPGeneralDraft,

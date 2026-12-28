@@ -6,6 +6,7 @@ import type {
 } from "./tftp-server";
 import { canonicalAddress, isIPAddress } from "../validators/ip-address";
 import { inRange, wholeOrNull, type NumberRange } from "../validators/number-range";
+import { flag, leaf, requiredLeaf, text, wholeLeaf } from "../save-ops";
 
 /** The port bounds from capabilities, or null when they are missing. */
 export function tftpPortRange(
@@ -44,10 +45,6 @@ export function generalDraftFromConfig(config: TFTPServerConfig): TFTPServerGene
 
 export function listenDraftFrom(listen: TFTPServerListenAddress | null): TFTPServerListenDraft {
   return { address: listen?.address ?? "", vrf: listen?.vrf ?? "" };
-}
-
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
 }
 
 /** The one normalizer the save check and the emit both read for the settings; the port is read as `wholeText`. */
@@ -130,18 +127,9 @@ export function tftpSetupOps(general: TFTPServerGeneral, listen: TFTPServerListe
  */
 export function tftpGeneralOps(original: TFTPServerConfig, updated: TFTPServerGeneral): BatchOperation[] {
   const ops: BatchOperation[] = [];
-  const directory = text(original.directory) || null;
-  if (updated.directory && updated.directory !== directory) {
-    ops.push({ op: "set_directory", value: updated.directory });
-  }
-  const port = wholeOrNull(original.port);
-  if (updated.port !== port) {
-    if (updated.port) ops.push({ op: "set_port", value: updated.port });
-    else ops.push({ op: "delete_port" });
-  }
-  if (updated.allowUpload !== original.allow_upload) {
-    ops.push({ op: updated.allowUpload ? "set_allow_upload" : "delete_allow_upload" });
-  }
+  requiredLeaf(ops, "set_directory", original.directory, updated.directory);
+  wholeLeaf(ops, "set_port", "delete_port", original.port, updated.port);
+  flag(ops, "set_allow_upload", "delete_allow_upload", original.allow_upload, updated.allowUpload);
   return ops;
 }
 
@@ -151,10 +139,9 @@ export function tftpListenOps(
   updated: TFTPServerListenAddress,
 ): BatchOperation[] {
   if (original === null) return listenCreateOps(updated);
-  const vrf = text(original.vrf) || null;
-  if (updated.vrf === vrf) return [];
-  if (updated.vrf) return [{ op: "set_listen_address_vrf", value: `${original.address},${updated.vrf}` }];
-  return [{ op: "delete_listen_address_vrf", value: original.address }];
+  const ops: BatchOperation[] = [];
+  leaf(ops, "set_listen_address_vrf", "delete_listen_address_vrf", original.vrf, updated.vrf, original.address);
+  return ops;
 }
 
 /**

@@ -22,6 +22,7 @@ import { utf8Length } from "../validators/utf8-length";
 import { IPV6_MIN_MTU } from "../validators/ipv6-min-mtu";
 import { isDuid } from "../validators/dhcp-option";
 import { isPlainName } from "../validators/tag-name";
+import { flag, leaf, multi, op, requiredLeaf, text, textList } from "../save-ops";
 
 // ============================================================================
 // Lab bounds (node.def validators and commit checks on 1.4 and 1.5)
@@ -225,20 +226,6 @@ export function nextPdInstance(rows: PppoePdInstanceForm[], loaded: PppoePdInsta
 // Normalizer (read by both the save check and the emit)
 // ============================================================================
 
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
-/** Trimmed, non-empty, de-duplicated list in input order. */
-function list(values: string[]): string[] {
-  const out: string[] = [];
-  for (const value of values) {
-    const v = text(value);
-    if (v && !out.includes(v)) out.push(v);
-  }
-  return out;
-}
-
 /**
  * Trimmed prefix-delegation rows. A row left entirely blank is dropped; a row
  * that holds data keeps its blank id, so the save check can refuse it.
@@ -282,7 +269,7 @@ function normalize(f: PppoeForm, caps: Caps, stored: PppoeForm): PppoeForm {
     default_route_distance: text(f.default_route_distance),
     ip_adjust_mss: text(f.ip_adjust_mss),
     ip_source_validation: text(f.ip_source_validation),
-    addresses: list(pppoeDhcpv6Address(caps) ? f.addresses : stored.addresses),
+    addresses: textList(pppoeDhcpv6Address(caps) ? f.addresses : stored.addresses),
     ipv6_adjust_mss: text(f.ipv6_adjust_mss),
     ipv6_address_interface_identifier: text(
       pppoeSupports(caps, "ipv6_address_interface_identifier")
@@ -312,42 +299,9 @@ function sides(original: PppoeInterface | null, form: PppoeForm, caps: Caps): { 
 // Emit helpers
 // ============================================================================
 
-/** One op; `value` carries the extra arguments (none for a name-only op). */
-function op(name: string, value?: string): PppoeBatchOperation {
-  return value === undefined ? { op: name } : { op: name, value };
-}
-
-/** Single-value leaf: set when changed, delete when cleared. `scope` is the packed parent (`<instance>:<interface>`). */
-function leaf(
-  ops: PppoeBatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  before: string,
-  after: string,
-  scope?: string,
-): void {
-  if (before === after) return;
-  if (after) ops.push(op(setOp, scope === undefined ? after : `${scope}:${after}`));
-  else ops.push(op(deleteOp, scope));
-}
-
-/** Valueless leaf: set when turned on, delete when turned off. */
-function flag(ops: PppoeBatchOperation[], setOp: string, deleteOp: string, before: boolean, after: boolean): void {
-  if (before !== after) ops.push(op(after ? setOp : deleteOp));
-}
-
-/**
- * `source-interface` is required: deleting it fails the commit, so it is only
- * ever set (the save check keeps it filled) and its delete op is never sent.
- */
-function required(ops: PppoeBatchOperation[], setOp: string, before: string, after: string): void {
-  if (after && before !== after) ops.push(op(setOp, after));
-}
-
 /** The `address` multi leaf: a removed value is deleted by its value path, an added one is set. */
 function addressOps(ops: PppoeBatchOperation[], before: string[], after: string[]): void {
-  for (const v of before) if (!after.includes(v)) ops.push(op("delete_address", v));
-  for (const v of after) if (!before.includes(v)) ops.push(op("set_address", v));
+  multi(ops, "set_address", "delete_address", before, after);
 }
 
 const ipEmpty = (f: PppoeForm) => !f.ip_adjust_mss && !f.ip_disable_forwarding && !f.ip_source_validation;
@@ -398,9 +352,9 @@ function pdInterfaceOps(
     return;
   }
   leaf(ops, "set_dhcpv6_pd_interface_address", "delete_dhcpv6_pd_interface_address",
-    before?.address ?? "", after.address, scope);
+    before?.address ?? "", after.address, scope, ":");
   leaf(ops, "set_dhcpv6_pd_interface_sla_id", "delete_dhcpv6_pd_interface_sla_id",
-    before?.sla_id ?? "", after.sla_id, scope);
+    before?.sla_id ?? "", after.sla_id, scope, ":");
 }
 
 /** One instance: only its changed leaves and interfaces; a kept instance is never deleted and re-created. */
@@ -414,7 +368,7 @@ function pdInstanceOps(
     ops.push(op("set_dhcpv6_pd_instance", id));
     return;
   }
-  leaf(ops, "set_dhcpv6_pd_length", "delete_dhcpv6_pd_length", before?.length ?? "", after.length, id);
+  leaf(ops, "set_dhcpv6_pd_length", "delete_dhcpv6_pd_length", before?.length ?? "", after.length, id, ":");
   const stored = new Map((before?.interfaces ?? []).map((i) => [i.name, i]));
   const kept = new Set(after.interfaces.map((i) => i.name));
   for (const name of stored.keys()) if (!kept.has(name)) ops.push(op("delete_dhcpv6_pd_interface", `${id}:${name}`));
@@ -476,7 +430,7 @@ function mirrorOps(ops: PppoeBatchOperation[], before: PppoeForm, after: PppoeFo
 
 function diffOps(b: PppoeForm, a: PppoeForm, mirrorNode: boolean): PppoeBatchOperation[] {
   const ops: PppoeBatchOperation[] = [];
-  required(ops, "set_source_interface", b.source_interface, a.source_interface);
+  requiredLeaf(ops, "set_source_interface", b.source_interface, a.source_interface);
   leaf(ops, "set_interface_description", "delete_interface_description", b.description, a.description);
   flag(ops, "set_interface_disable", "delete_interface_disable", b.disabled, a.disabled);
   leaf(ops, "set_access_concentrator", "delete_access_concentrator", b.access_concentrator, a.access_concentrator);

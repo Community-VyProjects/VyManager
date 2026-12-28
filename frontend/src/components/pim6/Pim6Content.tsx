@@ -28,7 +28,7 @@ import {
   type Pim6RangeKey,
   type Pim6RpAddress,
 } from "@/lib/api/pim6";
-import { pimProblemArgs, pimRange, pimText } from "@/lib/api/pim-save-ops";
+import { pimProblemArgs, pimRange } from "@/lib/api/pim-save-ops";
 import {
   pim6GlobalDraft,
   pim6GlobalProblem,
@@ -43,6 +43,7 @@ import { Pim6InterfaceModal } from "./Pim6InterfaceModal";
 import { Pim6RpAddressModal } from "./Pim6RpAddressModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { text } from "@/lib/save-ops";
 
 type Pim6DeleteKind = "interface" | "rpAddress" | "pim6";
 
@@ -201,7 +202,7 @@ export function Pim6Content() {
 
   const startEditRpTimer = () => {
     if (!config) return;
-    setRpKeepAliveTimer(pimText(config.rp?.keep_alive_timer));
+    setRpKeepAliveTimer(text(config.rp?.keep_alive_timer));
     setRpTimerEditing(true);
     setRpTimerError(null);
   };
@@ -336,7 +337,7 @@ export function Pim6Content() {
       <Input
         id={id}
         inputMode="numeric"
-        value={pimText(shown?.[field])}
+        value={text(shown?.[field])}
         onChange={(e) => patchDraft({ [field]: e.target.value } as Partial<Pim6GlobalDraft>)}
         disabled={generalDisabled}
         placeholder={rangeText(key)}

@@ -8,6 +8,7 @@ import type {
 import { saveIssue, rangeIssue, type SaveIssue } from "../save-issue";
 import { hasWhitespaceOrControl, quoteIn } from "../validators/config-value";
 import { descriptionIssue } from "../validators/description";
+import { leaf, requiredLeaf } from "../save-ops";
 
 type Caps = PolicyListCapabilities;
 type Op = PolicyListBatchOperation;
@@ -72,35 +73,24 @@ export function normalizeListForm(form: PolicyListForm): PolicyListForm {
 /** The kind with `_`: its list ops are `set_<ident>`, `delete_<ident>`, and its config field is `<ident>s`. */
 export const policyListIdent = (kind: PolicyListKind): string => kind.replaceAll("-", "_");
 
-/** Single-value leaf: change = one set (replaces), clear = delete with no value. */
-function leaf(setOp: string, deleteOp: string, before: string, after: string): Op[] {
-  if (after && after !== before) return [{ op: setOp, value: after }];
-  if (!after && before) return [{ op: deleteOp }];
-  return [];
-}
-
-/** A leaf the lab requires on every rule (action, regex): it is only ever replaced. */
-function required(setOp: string, before: string, after: string): Op[] {
-  return after && after !== before ? [{ op: setOp, value: after }] : [];
-}
-
-function listDescriptionOps(kind: PolicyListKind, before: string, after: string): Op[] {
+function listDescriptionOps(ops: Op[], kind: PolicyListKind, before: string, after: string): void {
   const ident = policyListIdent(kind);
-  return leaf(`set_${ident}_description`, `delete_${ident}_description`, before, after);
+  leaf(ops, `set_${ident}_description`, `delete_${ident}_description`, before, after);
 }
 
 /** A new list with its first rule; the request carries the rule number for the rule ops. */
 export function listCreateOps(kind: PolicyListKind, list: PolicyListForm, rule: PolicyListRuleForm): Op[] {
-  return [
-    { op: `set_${policyListIdent(kind)}` },
-    ...listDescriptionOps(kind, "", normalizeListForm(list).description),
-    ...ruleSaveOps(null, rule),
-  ];
+  const ops: Op[] = [{ op: `set_${policyListIdent(kind)}` }];
+  listDescriptionOps(ops, kind, "", normalizeListForm(list).description);
+  ops.push(...ruleSaveOps(null, rule));
+  return ops;
 }
 
 export function listUpdateOps(kind: PolicyListKind, original: PolicyList, updated: PolicyListForm): Op[] {
   const before = normalizeListForm(listFormFrom(original));
-  return listDescriptionOps(kind, before.description, normalizeListForm(updated).description);
+  const ops: Op[] = [];
+  listDescriptionOps(ops, kind, before.description, normalizeListForm(updated).description);
+  return ops;
 }
 
 export function listDeleteOps(kind: PolicyListKind): Op[] {
@@ -115,12 +105,11 @@ export function ruleDeleteOps(): Op[] {
 export function ruleSaveOps(original: PolicyListRule | null, updated: PolicyListRuleForm): Op[] {
   const before = normalizeRuleForm(original ? ruleFormFrom(original) : emptyRuleForm());
   const after = normalizeRuleForm(updated);
-  return [
-    ...(original ? [] : [{ op: "set_rule" }]),
-    ...required("set_rule_action", before.action, after.action),
-    ...required("set_rule_regex", before.regex, after.regex),
-    ...leaf("set_rule_description", "delete_rule_description", before.description, after.description),
-  ];
+  const ops: Op[] = original ? [] : [{ op: "set_rule" }];
+  requiredLeaf(ops, "set_rule_action", before.action, after.action);
+  requiredLeaf(ops, "set_rule_regex", before.regex, after.regex);
+  leaf(ops, "set_rule_description", "delete_rule_description", before.description, after.description);
+  return ops;
 }
 
 // ============================================================================

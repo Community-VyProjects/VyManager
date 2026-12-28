@@ -24,6 +24,7 @@ import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import { isIPAddress } from "@/lib/validators/ip-address";
 import { isMacAddress } from "@/lib/validators/mac-address";
 import { PORT_RANGE } from "@/lib/validators/port-multi";
+import { flag, leaf, multi, op, requiredLeaf, text, textList } from "../save-ops";
 
 // ============================================================================
 // Lab bounds (node.def val_help on 1.4 and 1.5)
@@ -184,20 +185,6 @@ export function withDrafts(form: GeneveForm, drafts: GeneveDrafts): GeneveForm {
 // Normalizer (read by both the save check and the emit)
 // ============================================================================
 
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
-/** Trimmed, non-empty, de-duplicated list in input order. */
-function list(values: string[]): string[] {
-  const out: string[] = [];
-  for (const value of values) {
-    const v = text(value);
-    if (v && !out.includes(v)) out.push(v);
-  }
-  return out;
-}
-
 function normalize(f: GeneveForm, caps: Caps): GeneveForm {
   return {
     ...f,
@@ -209,7 +196,7 @@ function normalize(f: GeneveForm, caps: Caps): GeneveForm {
     mtu: text(f.mtu),
     mac: text(f.mac),
     vrf: text(f.vrf),
-    addresses: list(f.addresses),
+    addresses: textList(f.addresses),
     parameters_ip_df: text(f.parameters_ip_df),
     parameters_ip_tos: text(f.parameters_ip_tos),
     parameters_ip_ttl: text(f.parameters_ip_ttl),
@@ -222,7 +209,7 @@ function normalize(f: GeneveForm, caps: Caps): GeneveForm {
     ipv6_base_reachable_time: text(f.ipv6_base_reachable_time),
     ipv6_dup_addr_detect_transmits: text(f.ipv6_dup_addr_detect_transmits),
     ipv6_source_validation: text(f.ipv6_source_validation),
-    ipv6_address_eui64: list(f.ipv6_address_eui64),
+    ipv6_address_eui64: textList(f.ipv6_address_eui64),
     // A 1.5-only leaf the device lacks is never read or sent.
     ipv6_address_interface_identifier: geneveSupports(caps, "ipv6_address_interface_identifier")
       ? text(f.ipv6_address_interface_identifier)
@@ -236,40 +223,6 @@ function normalize(f: GeneveForm, caps: Caps): GeneveForm {
 // ============================================================================
 // Emit helpers
 // ============================================================================
-
-/** One op; `value` is the one extra argument (none for a name-only op). */
-function op(name: string, value?: string): GeneveBatchOperation {
-  return value === undefined ? { op: name } : { op: name, value };
-}
-
-/** Single-value leaf: set when changed, delete when cleared. */
-function leaf(ops: GeneveBatchOperation[], setOp: string, deleteOp: string, before: string, after: string): void {
-  if (before === after) return;
-  ops.push(after ? op(setOp, after) : op(deleteOp));
-}
-
-/** Valueless leaf: set when turned on, delete when turned off. */
-function flag(ops: GeneveBatchOperation[], setOp: string, deleteOp: string, before: boolean, after: boolean): void {
-  if (before !== after) ops.push(op(after ? setOp : deleteOp));
-}
-
-/**
- * `multi:` leaf diffed by value: removed values deleted, added ones set. The
- * builder has no bulk delete, so an emptied list deletes each value.
- */
-function multi(ops: GeneveBatchOperation[], setOp: string, deleteOp: string, before: string[], after: string[]): void {
-  for (const v of before) if (!after.includes(v)) ops.push(op(deleteOp, v));
-  for (const v of after) if (!before.includes(v)) ops.push(op(setOp, v));
-}
-
-/**
- * `remote` and `vni` are required: deleting either fails the commit, so they
- * are only ever set (the save check keeps them filled) and their delete ops
- * are never sent.
- */
-function required(ops: GeneveBatchOperation[], setOp: string, before: string, after: string): void {
-  if (after && before !== after) ops.push(op(setOp, after));
-}
 
 /** Diff the mirror leaves; `mirrorNode` is true when the device holds a `mirror` node (maybe bare). */
 function mirrorOps(ops: GeneveBatchOperation[], before: GeneveForm, after: GeneveForm, mirrorNode: boolean): void {
@@ -332,8 +285,8 @@ function ipv6Ops(ops: GeneveBatchOperation[], b: GeneveForm, a: GeneveForm): voi
 
 function diffOps(before: GeneveForm, after: GeneveForm, mirrorNode: boolean): GeneveBatchOperation[] {
   const ops: GeneveBatchOperation[] = [];
-  required(ops, "set_remote", before.remote, after.remote);
-  required(ops, "set_vni", before.vni, after.vni);
+  requiredLeaf(ops, "set_remote", before.remote, after.remote);
+  requiredLeaf(ops, "set_vni", before.vni, after.vni);
   leaf(ops, "set_port", "delete_port", before.port, after.port);
   leaf(ops, "set_interface_description", "delete_interface_description", before.description, after.description);
   multi(ops, "set_interface_address", "delete_interface_address", before.addresses, after.addresses);

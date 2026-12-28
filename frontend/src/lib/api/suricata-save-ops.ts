@@ -10,6 +10,7 @@
 
 import { isIPAddress, isIPPrefix } from "../validators/ip-address";
 import { isPortRangeValue } from "../validators/port-multi";
+import { leaf, multi } from "../save-ops";
 
 export interface SuricataMember {
   value: string;
@@ -357,26 +358,8 @@ export function withLogTypes(log: SuricataLog, types: string[]): SuricataLog {
   return { ...log, types: [...types], types_set: true };
 }
 
-function tokenSet(items: SuricataMember[]): Set<string> {
-  return new Set(items.map(memberToken));
-}
-
-function diffTokens(
-  ops: SuricataOp[],
-  setOp: string,
-  deleteOp: string,
-  name: string,
-  before: SuricataMember[],
-  after: SuricataMember[],
-) {
-  const oldTokens = tokenSet(before);
-  const nextTokens = tokenSet(after);
-  for (const token of oldTokens) {
-    if (!nextTokens.has(token)) ops.push({ op: deleteOp, value: `${name},${token}` });
-  }
-  for (const token of nextTokens) {
-    if (!oldTokens.has(token)) ops.push({ op: setOp, value: `${name},${token}` });
-  }
+function tokens(items: SuricataMember[]): string[] {
+  return items.map(memberToken);
 }
 
 function diffGroups(
@@ -404,25 +387,13 @@ function diffGroups(
         ops.push({ op: setGroup, value: name });
         continue;
       }
-      diffTokens(ops, setMember, deleteMember, name, [], next.members);
-      diffTokens(ops, setRef, deleteRef, name, [], next.groups);
+      multi(ops, setMember, deleteMember, [], tokens(next.members), { target: name });
+      multi(ops, setRef, deleteRef, [], tokens(next.groups), { target: name });
       continue;
     }
-    diffTokens(ops, setMember, deleteMember, name, previous.members, next.members);
-    diffTokens(ops, setRef, deleteRef, name, previous.groups, next.groups);
+    multi(ops, setMember, deleteMember, tokens(previous.members), tokens(next.members), { target: name });
+    multi(ops, setRef, deleteRef, tokens(previous.groups), tokens(next.groups), { target: name });
   }
-}
-
-/** A single-value leaf: set a new value, delete when cleared, nothing when unchanged. */
-function leaf(
-  ops: SuricataOp[],
-  setOp: string,
-  deleteOp: string,
-  before: string | null,
-  after: string | null,
-) {
-  if (after && after !== before) ops.push({ op: setOp, value: after });
-  else if (!after && before) ops.push({ op: deleteOp });
 }
 
 function diffLog(ops: SuricataOp[], before: SuricataLog, after: SuricataLog) {
@@ -437,26 +408,12 @@ function diffLog(ops: SuricataOp[], before: SuricataLog, after: SuricataLog) {
   const nextTypes = effectiveTypes(after);
   // An unset type list already logs alerts; alert alone keeps it unset.
   if (before.enabled && !before.types_set && nextTypes.length === 1 && nextTypes[0] === "alert") return;
-  const oldTypes = new Set(stored.types_set ? stored.types : []);
-  const nextSet = new Set(nextTypes);
-  for (const eventType of oldTypes) {
-    if (!nextSet.has(eventType)) ops.push({ op: "delete_log_eve_type", value: eventType });
-  }
-  for (const eventType of nextSet) {
-    if (!oldTypes.has(eventType)) ops.push({ op: "set_log_eve_type", value: eventType });
-  }
+  multi(ops, "set_log_eve_type", "delete_log_eve_type", stored.types_set ? stored.types : [], nextTypes);
 }
 
 export function buildOps(original: SuricataConfig, updated: SuricataConfig): SuricataOp[] {
   const ops: SuricataOp[] = [];
-  const oldIfaces = new Set(original.interfaces);
-  const nextIfaces = new Set(updated.interfaces);
-  for (const name of oldIfaces) {
-    if (!nextIfaces.has(name)) ops.push({ op: "delete_interface", value: name });
-  }
-  for (const name of nextIfaces) {
-    if (!oldIfaces.has(name)) ops.push({ op: "set_interface", value: name });
-  }
+  multi(ops, "set_interface", "delete_interface", original.interfaces, updated.interfaces);
   diffGroups(ops, "address", original.address_groups, updated.address_groups);
   diffGroups(ops, "port", original.port_groups, updated.port_groups);
   diffLog(ops, original.log, updated.log);

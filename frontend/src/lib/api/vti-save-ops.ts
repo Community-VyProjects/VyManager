@@ -20,6 +20,7 @@ import { utf8Length } from "@/lib/validators/utf8-length";
 import { withPendingValue } from "../multi-value-pending";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import { canonicalPrefix } from "@/lib/validators/ip-address";
+import { flag, leaf, multi, op, text, textList } from "../save-ops";
 
 // ============================================================================
 // Lab bounds (node.def val_help on 1.4 and 1.5)
@@ -153,29 +154,12 @@ export function withDrafts(form: VtiForm, drafts: VtiDrafts): VtiForm {
 // Normalizer (read by both the save check and the emit)
 // ============================================================================
 
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
 /**
  * Compare key of an address or prefix: IPv6 lowercased and expanded, so
  * `2001:DB8::1/64` and `2001:db8:0::1/64` are one value. Ops carry the typed
  * or the loaded text, so a delete names the node as the device stored it.
  */
 export const valueKey = (value: string): string => canonicalPrefix(value);
-
-/** Trimmed, non-empty list, de-duplicated by `valueKey` (the first spelling wins), in input order. */
-function list(values: string[]): string[] {
-  const out: string[] = [];
-  const seen = new Set<string>();
-  for (const value of values) {
-    const v = text(value);
-    if (!v || seen.has(valueKey(v))) continue;
-    seen.add(valueKey(v));
-    out.push(v);
-  }
-  return out;
-}
 
 function normalize(f: VtiForm): VtiForm {
   return {
@@ -184,7 +168,7 @@ function normalize(f: VtiForm): VtiForm {
     description: text(f.description),
     mtu: text(f.mtu),
     vrf: text(f.vrf),
-    addresses: list(f.addresses),
+    addresses: textList(f.addresses, valueKey),
     ip_adjust_mss: text(f.ip_adjust_mss),
     ip_arp_cache_timeout: text(f.ip_arp_cache_timeout),
     ip_source_validation: text(f.ip_source_validation),
@@ -193,7 +177,7 @@ function normalize(f: VtiForm): VtiForm {
     ipv6_base_reachable_time: text(f.ipv6_base_reachable_time),
     ipv6_dup_addr_detect_transmits: text(f.ipv6_dup_addr_detect_transmits),
     ipv6_source_validation: text(f.ipv6_source_validation),
-    ipv6_address_eui64: list(f.ipv6_address_eui64),
+    ipv6_address_eui64: textList(f.ipv6_address_eui64, valueKey),
     mirror_ingress: text(f.mirror_ingress),
     mirror_egress: text(f.mirror_egress),
     redirect: text(f.redirect),
@@ -203,44 +187,6 @@ function normalize(f: VtiForm): VtiForm {
 // ============================================================================
 // Emit helpers
 // ============================================================================
-
-/** One op; `value` is the one extra argument (none for a name-only op). */
-function op(name: string, value?: string): VtiBatchOperation {
-  return value === undefined ? { op: name } : { op: name, value };
-}
-
-/** Single-value leaf: set when changed, delete when cleared. */
-function leaf(ops: VtiBatchOperation[], setOp: string, deleteOp: string, before: string, after: string): void {
-  if (before === after) return;
-  ops.push(after ? op(setOp, after) : op(deleteOp));
-}
-
-/** Valueless leaf: set when turned on, delete when turned off. */
-function flag(ops: VtiBatchOperation[], setOp: string, deleteOp: string, before: boolean, after: boolean): void {
-  if (before !== after) ops.push(op(after ? setOp : deleteOp));
-}
-
-/**
- * `multi:` leaf diffed by compare key: removed values deleted, added ones set.
- * A list the user empties is removed with its node delete (`clearOp`).
- */
-function multi(
-  ops: VtiBatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  clearOp: string,
-  before: string[],
-  after: string[],
-): void {
-  if (before.length > 0 && after.length === 0) {
-    ops.push(op(clearOp));
-    return;
-  }
-  const beforeKeys = new Set(before.map(valueKey));
-  const afterKeys = new Set(after.map(valueKey));
-  for (const v of before) if (!afterKeys.has(valueKey(v))) ops.push(op(deleteOp, v));
-  for (const v of after) if (!beforeKeys.has(valueKey(v))) ops.push(op(setOp, v));
-}
 
 /** Diff the mirror leaves; `mirrorNode` is true when the device holds a `mirror` node (maybe bare). */
 function mirrorOps(ops: VtiBatchOperation[], before: VtiForm, after: VtiForm, mirrorNode: boolean): void {
@@ -284,7 +230,8 @@ function ipv6Ops(ops: VtiBatchOperation[], b: VtiForm, a: VtiForm): void {
   leaf(ops, "set_ipv6_source_validation", "delete_ipv6_source_validation",
     b.ipv6_source_validation, a.ipv6_source_validation);
   flag(ops, "set_ipv6_address_autoconf", "delete_ipv6_address_autoconf", b.ipv6_address_autoconf, a.ipv6_address_autoconf);
-  multi(ops, "set_ipv6_address_eui64", "delete_ipv6_address_eui64", "delete_ipv6_address_eui64_all", b.ipv6_address_eui64, a.ipv6_address_eui64);
+  multi(ops, "set_ipv6_address_eui64", "delete_ipv6_address_eui64",
+    b.ipv6_address_eui64, a.ipv6_address_eui64, { clearOp: "delete_ipv6_address_eui64_all", key: valueKey });
   flag(ops, "set_ipv6_address_no_default_link_local", "delete_ipv6_address_no_default_link_local",
     b.ipv6_address_no_default_link_local, a.ipv6_address_no_default_link_local);
 }
@@ -292,7 +239,8 @@ function ipv6Ops(ops: VtiBatchOperation[], b: VtiForm, a: VtiForm): void {
 function diffOps(before: VtiForm, after: VtiForm, mirrorNode: boolean): VtiBatchOperation[] {
   const ops: VtiBatchOperation[] = [];
   leaf(ops, "set_interface_description", "delete_interface_description", before.description, after.description);
-  multi(ops, "set_interface_address", "delete_interface_address", "delete_interface_addresses", before.addresses, after.addresses);
+  multi(ops, "set_interface_address", "delete_interface_address",
+    before.addresses, after.addresses, { clearOp: "delete_interface_addresses", key: valueKey });
   leaf(ops, "set_interface_mtu", "delete_interface_mtu", before.mtu, after.mtu);
   leaf(ops, "set_interface_vrf", "delete_interface_vrf", before.vrf, after.vrf);
   flag(ops, "set_interface_disable", "delete_interface_disable", before.disable, after.disable);

@@ -34,12 +34,13 @@ import type {
   NhrpShortcutTarget,
   NhrpTunnel,
 } from "./nhrp";
-import { first, flag, leaf, pimRange, pimText, rangeProblem } from "./pim-save-ops";
+import { first, pimRange, rangeProblem } from "./pim-save-ops";
 import { canonicalPrefix, isIPAddress, keyed } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { parseWhole, wholeText } from "../validators/number-range";
 import { isIPv4WithLength } from "../validators/ipv4-prefix";
 import { withPendingValue } from "../multi-value-pending";
+import { flag, leaf, multi, text, textList } from "../save-ops";
 
 type Op = NhrpBatchOperation;
 type Caps = NhrpCapabilities;
@@ -112,11 +113,6 @@ function secretText(value: string): string {
   return /^[ \t\n\r\f\v]*$/.test(value) ? "" : value;
 }
 
-/** Trimmed, blank-free and deduplicated values, in entry order. */
-function uniqueList(values: string[]): string[] {
-  return [...keyed(values).values()];
-}
-
 export function nhrpTunnelDraft(tunnel: NhrpTunnel | null): NhrpTunnelDraft {
   return {
     name: tunnel?.name ?? "",
@@ -157,13 +153,13 @@ export function nhrpShortcutTargetDraft(target: NhrpShortcutTarget | null): Nhrp
 
 function normalizeTunnel(draft: NhrpTunnelDraft): NhrpTunnelDraft {
   return {
-    name: pimText(draft.name),
+    name: text(draft.name),
     authentication: secretText(draft.authentication),
     // Whole numbers: a padded one is its canonical text for the check, the compare and the emit.
     holdingTime: wholeText(draft.holdingTime),
     mtu: wholeText(draft.mtu),
     networkId: wholeText(draft.networkId),
-    multicast: uniqueList(withPendingValue(draft.multicast, draft.multicastPending, canonicalPrefix)),
+    multicast: textList(withPendingValue(draft.multicast, draft.multicastPending, canonicalPrefix)),
     multicastPending: "",
     redirect: draft.redirect,
     shortcut: draft.shortcut,
@@ -174,23 +170,23 @@ function normalizeTunnel(draft: NhrpTunnelDraft): NhrpTunnelDraft {
 }
 
 function normalizeMap(draft: NhrpMapDraft): NhrpMapDraft {
-  return { tunnelIp: pimText(draft.tunnelIp), nbma: pimText(draft.nbma), cisco: draft.cisco, register: draft.register };
+  return { tunnelIp: text(draft.tunnelIp), nbma: text(draft.nbma), cisco: draft.cisco, register: draft.register };
 }
 
 function normalizeNhs(draft: NhrpNhsDraft): NhrpNhsDraft {
   return {
-    tunnelIp: pimText(draft.tunnelIp),
-    nbmaAddresses: uniqueList(withPendingValue(draft.nbmaAddresses, draft.nbmaPending, canonicalPrefix)),
+    tunnelIp: text(draft.tunnelIp),
+    nbmaAddresses: textList(withPendingValue(draft.nbmaAddresses, draft.nbmaPending, canonicalPrefix)),
     nbmaPending: "",
   };
 }
 
 function normalizeDynamicMap(draft: NhrpDynamicMapDraft): NhrpDynamicMapDraft {
-  return { network: pimText(draft.network), nbmaDomainName: pimText(draft.nbmaDomainName) };
+  return { network: text(draft.network), nbmaDomainName: text(draft.nbmaDomainName) };
 }
 
 function normalizeShortcutTarget(draft: NhrpShortcutTargetDraft): NhrpShortcutTargetDraft {
-  return { target: pimText(draft.target), holdingTime: wholeText(draft.holdingTime) };
+  return { target: text(draft.target), holdingTime: wholeText(draft.holdingTime) };
 }
 
 // ============================================================================
@@ -337,7 +333,7 @@ export function nhrpMapProblem(
     } else if (!isIPv4Address(d.tunnelIp)) {
       return problem("mapTunnelIpInvalid");
     }
-    if (tunnel.maps.some((map) => pimText(map.tunnel_ip) === d.tunnelIp)) return problem("mapExists");
+    if (tunnel.maps.some((map) => text(map.tunnel_ip) === d.tunnelIp)) return problem("mapExists");
   }
   return mapNbmaProblem(d.nbma, d.nbma !== normalizeMap(nhrpMapDraft(original)).nbma, caps);
 }
@@ -354,7 +350,7 @@ export function nhrpNhsProblem(
     const keywords = caps.values.nhs_tunnel_ip;
     if (!d.tunnelIp) return problem("tunnelIpRequired");
     if (!keywords.includes(d.tunnelIp) && !isIPv4Address(d.tunnelIp)) return problem("nhsTunnelIpInvalid", { keywords });
-    if (tunnel.nhs_entries.some((nhs) => pimText(nhs.tunnel_ip) === d.tunnelIp)) return problem("nhsExists");
+    if (tunnel.nhs_entries.some((nhs) => text(nhs.tunnel_ip) === d.tunnelIp)) return problem("nhsExists");
   }
   // A stored address is not sent again, so it is not checked.
   const stored = keyed(original?.nbma_addresses ?? []);
@@ -372,7 +368,7 @@ export function nhrpDynamicMapProblem(
   if (!original) {
     if (!d.network) return problem("networkRequired");
     if (!isIPv4WithLength(d.network)) return problem("networkInvalid");
-    if (tunnel.dynamic_maps.some((map) => pimText(map.network) === d.network)) return problem("dynamicMapExists");
+    if (tunnel.dynamic_maps.some((map) => text(map.network) === d.network)) return problem("dynamicMapExists");
   }
   if (!d.nbmaDomainName) return problem("domainRequired");
   if (d.nbmaDomainName === normalizeDynamicMap(nhrpDynamicMapDraft(original)).nbmaDomainName) return null;
@@ -389,7 +385,7 @@ export function nhrpShortcutTargetProblem(
   if (!original) {
     if (!d.target) return problem("targetRequired");
     if (!isIPv4WithLength(d.target)) return problem("targetInvalid");
-    if (tunnel.shortcut_targets.some((target) => pimText(target.target) === d.target)) return problem("targetExists");
+    if (tunnel.shortcut_targets.some((target) => text(target.target) === d.target)) return problem("targetExists");
   }
   // The node is 1.4-only, where the lab does not check the value; a stored one is not sent again.
   if (d.holdingTime === normalizeShortcutTarget(nhrpShortcutTargetDraft(original)).holdingTime) return null;
@@ -410,37 +406,10 @@ function passPhraseOps(ops: Op[], tunnel: string, original: NhrpTunnel | null, v
   ops.push({ op: "set_authentication", value: `${tunnel},${value}` });
 }
 
-/**
- * A multi-value leaf: set what was added, delete what was removed, and send
- * `deleteAllOp` when the list was emptied. Values compare on their
- * `canonicalPrefix` key (lowercased, IPv6 expanded); a delete names the stored text.
- */
-function listOps(
-  ops: Op[],
-  setOp: string,
-  deleteOp: string,
-  deleteAllOp: string,
-  target: string,
-  before: string[],
-  after: string[],
-): void {
-  const stored = keyed(before);
-  const wanted = keyed(after);
-  if (wanted.size === 0) {
-    if (stored.size > 0) ops.push({ op: deleteAllOp, value: target });
-    return;
-  }
-  for (const [key, value] of stored) {
-    if (!wanted.has(key)) ops.push({ op: deleteOp, value: `${target},${value}` });
-  }
-  for (const [key, value] of wanted) {
-    if (!stored.has(key)) ops.push({ op: setOp, value: `${target},${value}` });
-  }
-}
-
 function multicastOps(ops: Op[], tunnel: string, before: string[], after: string[], caps: Caps): void {
   if (caps.multicast_multi) {
-    listOps(ops, "set_multicast", "delete_multicast", "delete_all_multicast", tunnel, before, after);
+    multi(ops, "set_multicast", "delete_multicast",
+      before, after, { clearOp: "delete_all_multicast", key: canonicalPrefix, target: tunnel });
     return;
   }
   // One value: a set replaces it, so a switch sends no delete.
@@ -462,24 +431,24 @@ export function nhrpTunnelOps(original: NhrpTunnel | null, draft: NhrpTunnelDraf
 
   if (!original) ops.push({ op: "set_tunnel", value: name });
   passPhraseOps(ops, name, original, d.authentication);
-  leaf(ops, "set_holding_time", "delete_holding_time", name, before.holdingTime, d.holdingTime);
-  if (features.mtu.supported) leaf(ops, "set_mtu", "delete_mtu", name, before.mtu, d.mtu);
+  leaf(ops, "set_holding_time", "delete_holding_time", before.holdingTime, d.holdingTime, name);
+  if (features.mtu.supported) leaf(ops, "set_mtu", "delete_mtu", before.mtu, d.mtu, name);
   if (features.network_id.supported) {
-    leaf(ops, "set_network_id", "delete_network_id", name, before.networkId, d.networkId);
+    leaf(ops, "set_network_id", "delete_network_id", before.networkId, d.networkId, name);
   }
   multicastOps(ops, name, before.multicast, d.multicast, caps);
-  flag(ops, "set_redirect", "delete_redirect", name, before.redirect, d.redirect);
-  flag(ops, "set_shortcut", "delete_shortcut", name, before.shortcut, d.shortcut);
+  flag(ops, "set_redirect", "delete_redirect", before.redirect, d.redirect, name);
+  flag(ops, "set_shortcut", "delete_shortcut", before.shortcut, d.shortcut, name);
   if (features.non_caching.supported) {
-    flag(ops, "set_non_caching", "delete_non_caching", name, before.nonCaching, d.nonCaching);
+    flag(ops, "set_non_caching", "delete_non_caching", before.nonCaching, d.nonCaching, name);
   }
   if (features.shortcut_destination.supported) {
     flag(ops, "set_shortcut_destination", "delete_shortcut_destination",
-      name, before.shortcutDestination, d.shortcutDestination);
+      before.shortcutDestination, d.shortcutDestination, name);
   }
   if (features.registration_no_unique.supported) {
     flag(ops, "set_registration_no_unique", "delete_registration_no_unique",
-      name, before.registrationNoUnique, d.registrationNoUnique);
+      before.registrationNoUnique, d.registrationNoUnique, name);
   }
   return ops;
 }
@@ -513,10 +482,10 @@ export function nhrpMapOps(tunnel: string, original: NhrpMapEntry | null, draft:
     else if (!caps.map_nbma_required) ops.push({ op: "delete_map_nbma", value: target });
   }
   if (caps.features.map_cisco.supported) {
-    flag(ops, "set_map_cisco", "delete_map_cisco", target, before.cisco, d.cisco);
+    flag(ops, "set_map_cisco", "delete_map_cisco", before.cisco, d.cisco, target);
   }
   if (caps.features.map_register.supported) {
-    flag(ops, "set_map_register", "delete_map_register", target, before.register, d.register);
+    flag(ops, "set_map_register", "delete_map_register", before.register, d.register, target);
   }
   return ops;
 }
@@ -537,7 +506,8 @@ export function nhrpNhsOps(tunnel: string, original: NhrpNhsEntry | null, draft:
   const ops: Op[] = [];
 
   if (!original) ops.push({ op: "set_nhs", value: target });
-  listOps(ops, "set_nhs_nbma", "delete_nhs_nbma", "delete_nhs_all_nbma", target, before.nbmaAddresses, d.nbmaAddresses);
+  multi(ops, "set_nhs_nbma", "delete_nhs_nbma",
+    before.nbmaAddresses, d.nbmaAddresses, { clearOp: "delete_nhs_all_nbma", key: canonicalPrefix, target });
   return ops;
 }
 
@@ -587,7 +557,7 @@ export function nhrpShortcutTargetOps(
 
   if (!original) ops.push({ op: "set_shortcut_target", value: target });
   leaf(ops, "set_shortcut_target_holding_time", "delete_shortcut_target_holding_time",
-    target, before.holdingTime, d.holdingTime);
+    before.holdingTime, d.holdingTime, target);
   return ops;
 }
 

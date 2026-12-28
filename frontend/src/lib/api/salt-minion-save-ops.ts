@@ -5,6 +5,7 @@ import type {
 } from "./salt-minion";
 import { canonicalAddress, isIPAddressOrFqdn } from "../validators/ip-address";
 import { inRange, type NumberRange } from "../validators/number-range";
+import { leaf, text } from "../save-ops";
 
 /** The interval bounds from capabilities, or null when they are missing. */
 export function saltMinionIntervalRange(
@@ -35,10 +36,6 @@ export function draftFromConfig(config: SaltMinionConfig): SaltMinionDraft {
     masterKey: config.master_key ?? "",
     sourceInterface: config.source_interface ?? "",
   };
-}
-
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
 }
 
 /** The one normalizer the save check and the emit both read. */
@@ -80,20 +77,6 @@ export function saltMinionProblem(
     return { key: "intervalRange", values: { min: range.min, max: range.max } };
   }
   return null;
-}
-
-/** A single-value leaf: set when changed to a value, delete when cleared. */
-function leaf(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  before: string | null,
-  after: string,
-): void {
-  const stored = text(before);
-  if (after === stored) return;
-  if (after) ops.push({ op: setOp, value: after });
-  else ops.push({ op: deleteOp });
 }
 
 /**

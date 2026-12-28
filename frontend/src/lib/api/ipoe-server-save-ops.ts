@@ -19,6 +19,7 @@ import { isMacAddress } from "../validators/mac-address";
 import { PORT_RANGE } from "../validators/port-multi";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { CONNECTION_LIMIT_PATTERN } from "./pppoe-server-save-ops";
+import { flag, leaf, multi, text, textList } from "../save-ops";
 
 /** Request item for global ops; the builder ignores it. */
 export const GLOBAL_ITEM = "ipoe";
@@ -51,11 +52,6 @@ export const IPOE_RANGES = {
   ipv6DelegationPrefix: { min: 32, max: 64 },
 } as const satisfies Record<string, NumberRange>;
 
-/** Text leaf as both the save checks and the emit read it. */
-export function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
 /**
  * Secret as both the save checks and the emit read it: never trimmed, and a
  * blank one counts as not typed (the router rejects a blank value).
@@ -63,67 +59,6 @@ export function text(value: string | null | undefined): string {
 function secret(value: string | null | undefined): string {
   const v = value ?? "";
   return v.trim() ? v : "";
-}
-
-/** Trimmed, non-empty, de-duplicated list in input order. */
-function list(values: (string | null | undefined)[] | null | undefined): string[] {
-  const out: string[] = [];
-  for (const value of values ?? []) {
-    const v = text(value);
-    if (v && !out.includes(v)) out.push(v);
-  }
-  return out;
-}
-
-/**
- * Single-value leaf: set when changed, delete when cleared. `prefix` is the
- * leading value part an op takes before the leaf value (a MAC address); the
- * delete then takes only that part.
- */
-function leaf(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  before: string | null | undefined,
-  after: string | null | undefined,
-  prefix?: string,
-): void {
-  const b = text(before);
-  const a = text(after);
-  if (a === b) return;
-  if (a) ops.push({ op: setOp, value: prefix ? `${prefix}|${a}` : a });
-  else ops.push(prefix ? { op: deleteOp, value: prefix } : { op: deleteOp });
-}
-
-/** Valueless leaf: set when turned on, delete when turned off. */
-function flag(ops: BatchOperation[], setOp: string, deleteOp: string, before: boolean, after: boolean): void {
-  if (before === after) return;
-  ops.push({ op: after ? setOp : deleteOp });
-}
-
-/**
- * `multi:` leaf: delete each removed value and set each added one. With
- * `deleteAllOp`, an emptied list deletes the node once instead.
- */
-function multi(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  before: string[] | null | undefined,
-  after: string[],
-  deleteAllOp?: string,
-): void {
-  const b = list(before);
-  const a = list(after);
-  const removed = b.filter((v) => !a.includes(v));
-  if (deleteAllOp && a.length === 0 && b.length > 0) {
-    ops.push({ op: deleteAllOp });
-  } else {
-    for (const v of removed) ops.push({ op: deleteOp, value: v });
-  }
-  for (const v of a) {
-    if (!b.includes(v)) ops.push({ op: setOp, value: v });
-  }
 }
 
 /**
@@ -174,8 +109,8 @@ export function generalOps(
   leaf(ops, "set_description", "delete_description", current.description, draft.description);
   leaf(ops, "set_default_pool", "delete_default_pool", current.default_pool, draft.default_pool);
   leaf(ops, "set_default_ipv6_pool", "delete_default_ipv6_pool", current.default_ipv6_pool, draft.default_ipv6_pool);
-  multi(ops, "set_gateway_address", "delete_gateway_address", current.gateway_addresses, draft.gateway_addresses,
-    "delete_all_gateway_addresses");
+  multi(ops, "set_gateway_address", "delete_gateway_address",
+    current.gateway_addresses, draft.gateway_addresses, { clearOp: "delete_all_gateway_addresses" });
   multi(ops, "set_name_server", "delete_name_server", current.name_servers, draft.name_servers);
   leaf(ops, "set_max_concurrent_sessions", "delete_max_concurrent_sessions",
     current.max_concurrent_sessions, draft.max_concurrent_sessions);
@@ -273,7 +208,7 @@ export type IPoEInterfaceProblem =
 
 /** The first VLAN entry that is not an id or a start-end range inside the lab range, or null. */
 export function invalidVlan(vlans: string[]): string | null {
-  for (const vlan of list(vlans)) {
+  for (const vlan of textList(vlans)) {
     const parts = vlan.split("-");
     // Digits only: the lab validator rejects spaces around the dash, which inRange would trim away.
     const ok = parts.length <= 2 && parts.every((part) => /^\d+$/.test(part) && inRange(part, IPOE_RANGES.vlan));
@@ -299,7 +234,7 @@ export function interfaceProblem(
   const name = text(draft.interface);
   if (!name) return saveIssue("interfaceRequired");
   if (!current && configured.includes(name)) return saveIssue("interfaceExists");
-  const vlans = list(draft.vlans);
+  const vlans = textList(draft.vlans);
   const badVlan = invalidVlan(vlans);
   if (badVlan !== null) return saveIssue("vlanInvalid", { vlan: badVlan, ...IPOE_RANGES.vlan });
   if (text(draft.client_subnet) && vlans.length > 0) return saveIssue("subnetWithVlan");
@@ -327,7 +262,8 @@ export function interfaceOps(
   if (vlanMonSupported) {
     flag(ops, "set_interface_vlan_mon", "delete_interface_vlan_mon", !!current?.vlan_mon, draft.vlan_mon);
   }
-  multi(ops, "set_interface_vlan", "delete_interface_vlan", current?.vlans, draft.vlans, "delete_interface_all_vlans");
+  multi(ops, "set_interface_vlan", "delete_interface_vlan",
+    current?.vlans, draft.vlans, { clearOp: "delete_interface_all_vlans" });
   leaf(ops, "set_interface_lua_username", "delete_interface_lua_username", current?.lua_username, draft.lua_username);
   const relay = current?.external_dhcp?.dhcp_relay;
   const giaddr = current?.external_dhcp?.giaddr;
@@ -383,17 +319,17 @@ export function authMacOps(current: IPoEAuthMac | null, draft: IPoEAuthMacDraft)
   const mac = current ? current.mac : text(draft.mac);
   const ops: BatchOperation[] = [];
   if (!current) ops.push({ op: "set_auth_interface_mac", value: mac });
-  leaf(ops, "set_auth_mac_ip_address", "delete_auth_mac_ip_address", current?.ip_address, draft.ip_address, mac);
-  leaf(ops, "set_auth_mac_vlan", "delete_auth_mac_vlan", current?.vlan, draft.vlan, mac);
+  leaf(ops, "set_auth_mac_ip_address", "delete_auth_mac_ip_address", current?.ip_address, draft.ip_address, mac, "|");
+  leaf(ops, "set_auth_mac_vlan", "delete_auth_mac_vlan", current?.vlan, draft.vlan, mac, "|");
   const rate = current?.rate_limit;
   if (!text(draft.rate_download) && !text(draft.rate_upload)) {
     // Both cleared: drop the rate-limit node instead of leaving it empty.
     if (text(rate?.download) || text(rate?.upload)) ops.push({ op: "delete_auth_mac_rate_limit", value: mac });
   } else {
     leaf(ops, "set_auth_mac_rate_limit_download", "delete_auth_mac_rate_limit_download",
-      rate?.download, draft.rate_download, mac);
+      rate?.download, draft.rate_download, mac, "|");
     leaf(ops, "set_auth_mac_rate_limit_upload", "delete_auth_mac_rate_limit_upload",
-      rate?.upload, draft.rate_upload, mac);
+      rate?.upload, draft.rate_upload, mac, "|");
   }
   return ops;
 }
@@ -581,7 +517,7 @@ export function ipPoolProblem(
   if (!current && configured.includes(name)) return saveIssue("poolExists");
   if (text(draft.next_pool) === name) return saveIssue("nextPoolSelf");
   // Lab verify: a pool with next-pool must contain a range.
-  if (text(draft.next_pool) && list(draft.ranges).length === 0) return saveIssue("nextPoolWithoutRange");
+  if (text(draft.next_pool) && textList(draft.ranges).length === 0) return saveIssue("nextPoolWithoutRange");
   return null;
 }
 

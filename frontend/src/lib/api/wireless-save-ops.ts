@@ -43,6 +43,7 @@ import type {
   WirelessValueKey,
 } from "./wireless";
 import { isMacAddress } from "../validators/mac-address";
+import { textList } from "../save-ops";
 
 /** The lab tag regex of `interfaces wireless`. */
 const NAME_RE = /^wlan[0-9]+$/;
@@ -350,23 +351,13 @@ export function withWirelessDrafts(form: WirelessForm, drafts: WirelessDrafts): 
 // Normalizer (read by both the save check and the emit)
 // ============================================================================
 
-/** Trimmed, non-empty, de-duplicated list in input order. */
-function list(values: string[]): string[] {
-  const out: string[] = [];
-  for (const value of values) {
-    const v = value.trim();
-    if (v && !out.includes(v)) out.push(v);
-  }
-  return out;
-}
-
 /** Every text of a section trimmed and every list cleaned; a section that is off holds nothing. */
 function section<T extends { enabled: boolean }>(sec: T, empty: T): T {
   if (!sec.enabled) return empty;
   const out: Record<string, unknown> = { ...sec };
   for (const [k, v] of Object.entries(sec as Record<string, unknown>)) {
     if (typeof v === "string") out[k] = v.trim();
-    else if (Array.isArray(v)) out[k] = list(v as string[]);
+    else if (Array.isArray(v)) out[k] = textList(v as string[]);
   }
   return out as T;
 }
@@ -398,7 +389,7 @@ function normalize(form: WirelessForm, caps: Caps): WirelessForm {
           mode: form.wpa.mode.trim(),
           passphrase: form.wpa.passphrase,
           username: has("wpa_username") ? form.wpa.username.trim() : "",
-          cipher: list(form.wpa.cipher),
+          cipher: textList(form.wpa.cipher),
           group_cipher: form.wpa.group_cipher.trim(),
           group_mgmt_cipher: form.wpa.group_mgmt_cipher.trim(),
           radius_source_address: form.wpa.radius_source_address.trim(),
@@ -426,8 +417,8 @@ function normalize(form: WirelessForm, caps: Caps): WirelessForm {
     wep,
     station: {
       mode: form.station.mode.trim(),
-      accept_mac: list(form.station.accept_mac),
-      deny_mac: list(form.station.deny_mac),
+      accept_mac: textList(form.station.accept_mac),
+      deny_mac: textList(form.station.deny_mac),
     },
     capabilities: {
       ...form.capabilities,

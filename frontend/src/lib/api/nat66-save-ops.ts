@@ -9,6 +9,7 @@ import { isPortProtocol } from "../validators/port-protocol";
 import { isPortMulti, isPortOrRange } from "../validators/port-multi";
 import { utf8Length } from "../validators/utf8-length";
 import { firstFreeNumber, type NumberRange } from "../validators/number-range";
+import { flag, leaf, text } from "../save-ops";
 
 /** `description` is `.{0,255}`, counted in UTF-8 bytes. */
 export const NAT66_DESCRIPTION_MAX = 255;
@@ -59,11 +60,6 @@ export type NAT66RuleProblem =
   | "portListInvalid"
   | "portInvalid";
 
-/** Text leaf as both the save check and the emit read it. */
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
 /** Client key of a CLI group type: ``address-group`` -> ``address_group``. */
 export function groupKey(groupType: string): keyof NAT66RuleGroup {
   return groupType.replace(/-/g, "_") as keyof NAT66RuleGroup;
@@ -77,30 +73,6 @@ function effectivePort(fields: NAT66RuleFields, value: string): string {
 function effectiveGroup(fields: NAT66RuleFields, key: keyof NAT66RuleGroup, value: string | null | undefined): string {
   if (key === "port_group" && !isPortProtocol(fields.protocol)) return "";
   return text(value);
-}
-
-/** Optional value leaf: a set replaces it, a cleared field deletes it. */
-function leaf(
-  ops: NAT66BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  before: string | null | undefined,
-  after: string,
-): void {
-  const value = text(after);
-  if (value === text(before)) return;
-  ops.push(value ? { op: setOp, value } : { op: deleteOp });
-}
-
-function flag(
-  ops: NAT66BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  before: boolean,
-  after: boolean,
-): void {
-  if (after && !before) ops.push({ op: setOp });
-  else if (!after && before) ops.push({ op: deleteOp });
 }
 
 /** Blank side fields: no group match is touched until the user picks one. */

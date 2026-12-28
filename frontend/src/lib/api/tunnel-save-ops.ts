@@ -26,6 +26,7 @@ import { withPendingValue } from "../multi-value-pending";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import { canonicalPrefix, isIPAddress } from "@/lib/validators/ip-address";
 import { isIPv6Prefix } from "@/lib/validators/ipv6-prefix";
+import { flag, leaf, multi, op, text, textList } from "../save-ops";
 
 // ============================================================================
 // Lab bounds (node.def val_help on 1.4 and 1.5)
@@ -289,10 +290,6 @@ export function withDrafts(form: TunnelForm, drafts: TunnelDrafts): TunnelForm {
 // Normalizer (read by both the save check and the emit)
 // ============================================================================
 
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
 /**
  * Compare key of an address or prefix: IPv6 lowercased and expanded, so
  * `2001:DB8::1/64` and `2001:db8:0::1/64` are one value. Ops carry the typed
@@ -300,26 +297,13 @@ function text(value: string | null | undefined): string {
  */
 export const valueKey = (value: string): string => canonicalPrefix(value);
 
-/** Trimmed, non-empty list, de-duplicated by `valueKey` (the first spelling wins), in input order. */
-function list(values: string[]): string[] {
-  const out: string[] = [];
-  const seen = new Set<string>();
-  for (const value of values) {
-    const v = text(value);
-    if (!v || seen.has(valueKey(v))) continue;
-    seen.add(valueKey(v));
-    out.push(v);
-  }
-  return out;
-}
-
 /** Every string field trimmed, every list trimmed and de-duplicated. */
 function normalize(f: TunnelForm): TunnelForm {
   const out = { ...f } as Record<keyof TunnelForm, unknown>;
   for (const field of Object.keys(f) as (keyof TunnelForm)[]) {
     const value = f[field];
     if (typeof value === "string") out[field] = text(value);
-    else if (Array.isArray(value)) out[field] = list(value);
+    else if (Array.isArray(value)) out[field] = textList(value, valueKey);
   }
   return out as unknown as TunnelForm;
 }
@@ -365,48 +349,10 @@ function effectiveForm(stored: TunnelForm | null, form: TunnelForm): TunnelForm 
 // Emit helpers
 // ============================================================================
 
-/** One op; `value` is the one extra argument (none for a name-only op). */
-function op(name: string, value?: string): TunnelBatchOperation {
-  return value === undefined ? { op: name } : { op: name, value };
-}
-
-/** Single-value leaf: set when changed, delete when cleared. */
-function leaf(ops: TunnelBatchOperation[], setOp: string, deleteOp: string, before: string, after: string): void {
-  if (before === after) return;
-  ops.push(after ? op(setOp, after) : op(deleteOp));
-}
-
 /** An address or prefix leaf: another spelling of the stored value is the same value. */
 function addressLeaf(ops: TunnelBatchOperation[], setOp: string, deleteOp: string, before: string, after: string): void {
   if (valueKey(before) === valueKey(after)) return;
   leaf(ops, setOp, deleteOp, before, after);
-}
-
-/** Valueless leaf: set when turned on, delete when turned off. */
-function flag(ops: TunnelBatchOperation[], setOp: string, deleteOp: string, before: boolean, after: boolean): void {
-  if (before !== after) ops.push(op(after ? setOp : deleteOp));
-}
-
-/**
- * `multi:` leaf diffed by compare key: removed values deleted, added ones set.
- * A list the user empties is removed with its node delete (`clearOp`).
- */
-function multi(
-  ops: TunnelBatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  clearOp: string,
-  before: string[],
-  after: string[],
-): void {
-  if (before.length > 0 && after.length === 0) {
-    ops.push(op(clearOp));
-    return;
-  }
-  const beforeKeys = new Set(before.map(valueKey));
-  const afterKeys = new Set(after.map(valueKey));
-  for (const v of before) if (!afterKeys.has(valueKey(v))) ops.push(op(deleteOp, v));
-  for (const v of after) if (!beforeKeys.has(valueKey(v))) ops.push(op(setOp, v));
 }
 
 /** Diff the mirror leaves; `mirrorNode` is true when the device holds a `mirror` node (maybe bare). */
@@ -490,8 +436,8 @@ function ipv6Ops(ops: TunnelBatchOperation[], b: TunnelForm, a: TunnelForm): voi
   leaf(ops, "set_ipv6_source_validation", "delete_ipv6_source_validation",
     b.ipv6_source_validation, a.ipv6_source_validation);
   flag(ops, "set_ipv6_address_autoconf", "delete_ipv6_address_autoconf", b.ipv6_address_autoconf, a.ipv6_address_autoconf);
-  multi(ops, "set_ipv6_address_eui64", "delete_ipv6_address_eui64", "delete_ipv6_address_eui64_all",
-    b.ipv6_address_eui64, a.ipv6_address_eui64);
+  multi(ops, "set_ipv6_address_eui64", "delete_ipv6_address_eui64",
+    b.ipv6_address_eui64, a.ipv6_address_eui64, { clearOp: "delete_ipv6_address_eui64_all", key: valueKey });
   flag(ops, "set_ipv6_address_no_default_link_local", "delete_ipv6_address_no_default_link_local",
     b.ipv6_address_no_default_link_local, a.ipv6_address_no_default_link_local);
 }
@@ -500,7 +446,8 @@ function diffOps(before: TunnelForm, after: TunnelForm, mirrorNode: boolean): Tu
   const ops: TunnelBatchOperation[] = [];
   tunnelOps(ops, before, after);
   leaf(ops, "set_interface_description", "delete_interface_description", before.description, after.description);
-  multi(ops, "set_interface_address", "delete_interface_address", "delete_interface_addresses", before.addresses, after.addresses);
+  multi(ops, "set_interface_address", "delete_interface_address",
+    before.addresses, after.addresses, { clearOp: "delete_interface_addresses", key: valueKey });
   leaf(ops, "set_interface_mtu", "delete_interface_mtu", before.mtu, after.mtu);
   leaf(ops, "set_interface_vrf", "delete_interface_vrf", before.vrf, after.vrf);
   flag(ops, "set_interface_disable", "delete_interface_disable", before.disable, after.disable);

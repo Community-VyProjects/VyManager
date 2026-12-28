@@ -45,6 +45,7 @@ import { isFqdn, isIPAddressOrLinkLocal, isIPPrefix } from "../validators/ip-add
 import { isIPv4Address, ipv4ToNumber } from "../validators/ipv4-address";
 import { isIPv4WithLength } from "../validators/ipv4-prefix";
 import { withPendingValue } from "../multi-value-pending";
+import { flag, leaf, multi, op, text, textList } from "../save-ops";
 
 /** Placeholder the API returns instead of a stored secret. */
 export const MASKED_SECRET = "***";
@@ -242,20 +243,6 @@ export function peerWithDraft(form: PeerForm, allowedIpsDraft: string): PeerForm
 // Normalizer (read by both the save check and the emit)
 // ============================================================================
 
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
-/** Trimmed, non-empty, de-duplicated list in input order. */
-function list(values: string[]): string[] {
-  const out: string[] = [];
-  for (const value of values) {
-    const v = text(value);
-    if (v && !out.includes(v)) out.push(v);
-  }
-  return out;
-}
-
 interface NormInterface {
   name: string;
   description: string;
@@ -280,7 +267,7 @@ function normInterface(f: InterfaceForm, caps: Caps): NormInterface {
   return {
     name: text(f.name),
     description: text(f.description),
-    addresses: list(f.addresses),
+    addresses: textList(f.addresses),
     port: text(f.port),
     privateKey: text(f.privateKey),
     mtu: text(f.mtu),
@@ -302,7 +289,7 @@ function normInterface(f: InterfaceForm, caps: Caps): NormInterface {
     ipv6: {
       acceptDad: text(f.ipv6.acceptDad),
       autoconf: f.ipv6.autoconf,
-      eui64: list(f.ipv6.eui64),
+      eui64: textList(f.ipv6.eui64),
       noDefaultLinkLocal: f.ipv6.noDefaultLinkLocal,
       mss: text(f.ipv6.mss),
       baseReachableTime: text(f.ipv6.baseReachableTime),
@@ -333,7 +320,7 @@ function normPeer(f: PeerForm, caps: Caps): NormPeer {
   return {
     name: text(f.name),
     publicKey: text(f.publicKey),
-    allowedIps: list(f.allowedIps),
+    allowedIps: textList(f.allowedIps),
     presharedKey: text(f.presharedKey),
     address: text(f.address),
     port: text(f.port),
@@ -362,30 +349,6 @@ const EMPTY_PEER: NormPeer = {
 // ============================================================================
 
 type Ops = WireGuardBatchOperation[];
-
-/** One op; `value` is the one extra argument (none for a name-only op). */
-function op(name: string, value?: string): WireGuardBatchOperation {
-  return value === undefined ? { op: name } : { op: name, value };
-}
-
-/** Single-value leaf: set when changed, delete when cleared. */
-function leaf(ops: Ops, setOp: string, deleteOp: string, before: string, after: string): void {
-  if (before === after) return;
-  ops.push(after ? op(setOp, after) : op(deleteOp));
-}
-
-/** Valueless leaf: set when turned on, delete when turned off. */
-function flag(ops: Ops, setOp: string, deleteOp: string, before: boolean, after: boolean): void {
-  if (before !== after) ops.push(op(after ? setOp : deleteOp));
-}
-
-/** `multi:` leaf diffed by value through keyed Maps: removed values deleted, added ones set. */
-function multi(ops: Ops, setOp: string, deleteOp: string, before: string[], after: string[]): void {
-  const kept = new Map(after.map((v) => [v, true]));
-  const stored = new Map(before.map((v) => [v, true]));
-  for (const v of before) if (!kept.has(v)) ops.push(op(deleteOp, v));
-  for (const v of after) if (!stored.has(v)) ops.push(op(setOp, v));
-}
 
 /**
  * Required secret (interface private-key): blank or the mask keeps the stored
@@ -915,7 +878,7 @@ function addressProblem(addresses: string[], stored: string[], caps: Caps): Wire
 
 /** The first client address that is no `ip-prefix`: it becomes the client peer's allowed IPs. */
 function clientAddressProblem(value: string): WireGuardProblem | null {
-  const bad = list(value.split(",")).find((v) => !isIPPrefix(v));
+  const bad = textList(value.split(",")).find((v) => !isIPPrefix(v));
   return bad === undefined ? null : problem("clientAddressInvalid", { value: bad });
 }
 
@@ -1229,7 +1192,7 @@ export function quickSetupServerProblem(
   const named = nameProblem(text(input.interfaceName), interfaces.map((i) => i.name));
   if (named) return named;
   if (!text(input.serverAddress)) return problem("addressRequired");
-  const address = addressProblem(list(input.serverAddress.split(",")), [], caps);
+  const address = addressProblem(textList(input.serverAddress.split(",")), [], caps);
   if (address) return address;
   const port = text(input.listenPort);
   if (!port) return problem("portRequired");
