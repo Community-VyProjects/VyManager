@@ -6,8 +6,11 @@ const page = readFileSync("src/app/monitoring/page.tsx", "utf8");
 
 describe("the monitoring screen", () => {
   it("shows why a run failed once it is no longer running", () => {
-    // On a row of its own, after the live status that only a running command has.
-    assert.match(page, /\{isRunning && \(\n(?:(?! {18}\)\}\n)[\s\S])*? {18}\)\}\n {16}<\/div>\n\n *\{\/\* Why a run failed \*\/\}\n {16}<FormErrorLine message=\{error\} \/>\n/);
+    // In a row of its own beside the controls, not in the status only a running command has.
+    const row = page.indexOf('\n                <FormErrorLine message={error} />\n');
+    const status = page.indexOf('\n                  {isRunning && (\n');
+    const statusEnd = page.indexOf('\n                  )}\n', status);
+    assert.ok(status > 0 && statusEnd > status && row > statusEnd);
   });
 
   it("starts a run without the last one's output", () => {
