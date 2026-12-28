@@ -1,7 +1,7 @@
 import type { BatchOperation, SSHCapabilities, SSHConfig } from "./ssh";
 import { canonicalAddress, canonicalPrefix, isIPAddress, isIPAddressOrLinkLocal, isIPPrefix } from "../validators/ip-address";
 import { inRange, wholeOrNull, wholeText, type NumberRange } from "../validators/number-range";
-import { flag, leaf, multi, text, textList, texts } from "../save-ops";
+import { firstDuplicate, flag, leaf, multi, text, textList, texts } from "../save-ops";
 
 export type SSHRangeField =
   | "port"
@@ -100,16 +100,6 @@ export type SSHProblem =
   | { key: "duplicate"; values: { value: string } }
   | { key: RangeKey; values: NumberRange }
   | { key: "rekeyDataRequired" };
-
-function firstDuplicate(values: string[], canonical: (value: string) => string = (v) => v): string | null {
-  const seen = new Set<string>();
-  for (const value of values) {
-    const key = canonical(value);
-    if (seen.has(key)) return value;
-    seen.add(key);
-  }
-  return null;
-}
 
 /** Blocks a save the lab validators or verify would reject. */
 export function sshProblem(config: SSHConfig, ranges: SSHRanges): SSHProblem | null {
@@ -212,7 +202,7 @@ export function sshOps(original: SSHConfig, updated: SSHConfig, features: SSHFea
   // A stored port is compared as a number and deleted as stored (`022` is port 22, deleted as `022`).
   multi(ops, "set_port", "delete_port", original.ports, after.ports, { clearOp: "delete_all_ports", key: wholeText });
   multi(ops, "set_listen_address", "delete_listen_address",
-    before.listen_addresses, after.listen_addresses, { clearOp: "delete_all_listen_addresses" });
+    before.listen_addresses, after.listen_addresses, { clearOp: "delete_all_listen_addresses", key: canonicalAddress });
   multi(ops, "set_vrf", "delete_vrf", before.vrfs, after.vrfs, { clearOp: "delete_all_vrfs" });
   leaf(ops, "set_loglevel", "delete_loglevel", before.loglevel, after.loglevel);
   leaf(
@@ -318,7 +308,7 @@ export function sshOps(original: SSHConfig, updated: SSHConfig, features: SSHFea
   } else {
     if (!db.enabled) ops.push({ op: "set_dynamic_protection" });
     multi(ops, "set_dynamic_protection_allow_from", "delete_dynamic_protection_allow_from",
-      db.allow_from, da.allow_from, { clearOp: "delete_all_dynamic_protection_allow_from" });
+      db.allow_from, da.allow_from, { clearOp: "delete_all_dynamic_protection_allow_from", key: canonicalPrefix });
     leaf(ops, "set_dynamic_protection_block_time", "delete_dynamic_protection_block_time", db.block_time, da.block_time);
     leaf(ops, "set_dynamic_protection_detect_time", "delete_dynamic_protection_detect_time", db.detect_time, da.detect_time);
     leaf(ops, "set_dynamic_protection_threshold", "delete_dynamic_protection_threshold", db.threshold, da.threshold);

@@ -2,11 +2,12 @@
 
 import { useTranslations } from "next-intl";
 import { systemSettingsService, type SystemCapabilities, type SystemConfig } from "@/lib/api/system-settings";
-import { kernelOps, kernelValues, leafText, systemOptionOps, systemOptionValues } from "@/lib/api/system-save-ops";
+import { kernelOps, kernelValues, systemOptionOps, systemOptionValues } from "@/lib/api/system-save-ops";
 import { EditableCard, FlagField, InterfaceField, ListField, TextField, useCardDraft } from "./EditableCard";
 import { EntryListCard } from "./EntryListCard";
 import { AUTO_LIMIT, bigMax, optionalAutoOrRange, optionalCpuSet, systemOptionProblem } from "./advanced-form";
 import { firstRangeProblem } from "@/lib/validators/number-range";
+import { text } from "@/lib/save-ops";
 
 export interface AdvancedCardProps {
   config: SystemConfig;
@@ -314,7 +315,7 @@ export function HugepagesCard({ config, capabilities, canEdit, onRefresh }: Adva
       emptyText={t("hugepages.empty")}
       nameLabel={t("hugepages.size")}
       valueLabel={t("hugepages.count")}
-      entries={configured.map((h) => ({ name: h.size, value: leafText(h.count) }))}
+      entries={configured.map((h) => ({ name: h.size, value: text(h.count) }))}
       canEdit={canEdit}
       nameField={{
         kind: "select",

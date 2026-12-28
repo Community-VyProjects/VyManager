@@ -20,7 +20,7 @@ import { utf8Length } from "@/lib/validators/utf8-length";
 import { withPendingValue } from "../multi-value-pending";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import { canonicalPrefix } from "@/lib/validators/ip-address";
-import { flag, leaf, multi, op, text, textList } from "../save-ops";
+import { addedValues, flag, leaf, multi, op, text, textList } from "../save-ops";
 
 // ============================================================================
 // Lab bounds (node.def val_help on 1.4 and 1.5)
@@ -339,8 +339,7 @@ export function vtiProblem(
   const n = normalize(form);
   const stored = original ? normalize(vtiForm(original)) : null;
   const touched = (...fields: (keyof VtiForm)[]) => !stored || fields.some((f) => !same(stored[f], n[f]));
-  const added = (value: string, before: string[] | undefined) =>
-    !before?.some((b) => valueKey(b) === valueKey(value));
+  const added = (value: string, before: string[] | undefined) => addedValues(before, [value], valueKey).length > 0;
   const first = (...checks: (VtiProblem | null)[]) => checks.find((c) => c !== null) ?? null;
   const ownName = original ? original.name : n.name;
 

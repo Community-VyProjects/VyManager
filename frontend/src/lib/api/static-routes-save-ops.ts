@@ -25,7 +25,7 @@ import { isIPv6Address } from "@/lib/validators/ipv6-address";
 import { canonicalAddress, canonicalPrefix, isFamilyAddress, isFamilyPrefix, isIPAddress } from "@/lib/validators/ip-address";
 import { isMacAddress } from "@/lib/validators/mac-address";
 import { utf8Length } from "@/lib/validators/utf8-length";
-import { flag, leaf, multi, op, text, texts, type SaveOp } from "@/lib/save-ops";
+import { byKey, flag, leaf, multi, op, text, texts, type SaveOp } from "@/lib/save-ops";
 
 /** Lab `val_help` ranges under `protocols static` (1.4 and 1.5). */
 export const DISTANCE_RANGE = { min: 1, max: 255 } as const;
@@ -73,10 +73,6 @@ function rangeProblem(value: string, field: RangeField, name?: string) {
 // ============================================================================
 // Leaf ops
 // ============================================================================
-
-function byName<T>(rows: T[], name: (row: T) => string): Map<string, T> {
-  return new Map(rows.map((row) => [name(row), row]));
-}
 
 // ============================================================================
 // Routes
@@ -341,8 +337,8 @@ function bfdSourceOps(
     return;
   }
   // 1.4: each source is a tag with its own profile; a kept one keeps its stored spelling.
-  const oldSources = byName(before, (src) => canonicalAddress(src.address));
-  const newSources = byName(after, (src) => canonicalAddress(src.address));
+  const oldSources = byKey(before, (src) => canonicalAddress(src.address));
+  const newSources = byKey(after, (src) => canonicalAddress(src.address));
   for (const [k, src] of oldSources) {
     if (!newSources.has(k)) ops.push(op("delete_next_hop_bfd_multi_hop_source", [key, src.address]));
   }
@@ -443,16 +439,16 @@ function staticRouteLeafOps(
   leaf(ops, "set_description", "delete_description", before?.description, after.description);
 
   // Next-hops compare on their address key; a kept one keeps its stored spelling in the ops.
-  const oldHops = byName(before?.nextHops ?? [], (nh) => canonicalAddress(nh.address));
-  const newHops = byName(after.nextHops, (nh) => canonicalAddress(nh.address));
+  const oldHops = byKey(before?.nextHops ?? [], (nh) => canonicalAddress(nh.address));
+  const newHops = byKey(after.nextHops, (nh) => canonicalAddress(nh.address));
   for (const [k, nh] of oldHops) if (!newHops.has(k)) ops.push(op("delete_next_hop", nh.address));
   for (const [k, nh] of newHops) {
     const was = oldHops.get(k) ?? null;
     nextHopOps(ops, was, was ? { ...nh, address: was.address } : nh, family, features);
   }
 
-  const oldIfaces = byName(before?.interfaces ?? [], (i) => i.interface);
-  const newIfaces = byName(after.interfaces, (i) => i.interface);
+  const oldIfaces = byKey(before?.interfaces ?? [], (i) => i.interface);
+  const newIfaces = byKey(after.interfaces, (i) => i.interface);
   for (const name of oldIfaces.keys()) if (!newIfaces.has(name)) ops.push(op("delete_interface", name));
   for (const [name, iface] of newIfaces) interfaceOps(ops, oldIfaces.get(name) ?? null, iface, family, features);
 
@@ -745,8 +741,8 @@ function mrouteTargetOps(
   rootConfigured: boolean,
   features: MrouteFeatures,
 ): void {
-  const oldRows = byName(before, (row) => row.name);
-  const newRows = byName(after, (row) => row.name);
+  const oldRows = byKey(before, (row) => row.name);
+  const newRows = byKey(after, (row) => row.name);
   if (after.length === 0 && before.length > 0 && rootConfigured) {
     // Removing the last one deletes the node that holds the list, so 1.4
     // does not keep an empty `multicast route <prefix>`.

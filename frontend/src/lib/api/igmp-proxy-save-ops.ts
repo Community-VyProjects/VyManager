@@ -9,7 +9,7 @@ import { leaf, multi } from "../save-ops";
 type Op = IgmpProxyBatchOperation;
 
 // ============================================================================
-// Values. The modals' checks and the emit read values through these.
+// The threshold the modals check.
 // ============================================================================
 
 /** The lab `threshold` range (`numeric --range 1-255`). */

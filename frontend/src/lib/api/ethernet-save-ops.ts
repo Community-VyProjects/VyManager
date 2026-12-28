@@ -52,7 +52,7 @@ import { isMacAddress } from "../validators/mac-address";
 import { isDhcpOptionText, isDuid } from "../validators/dhcp-option";
 import { isHostName } from "../validators/host-name";
 import { utf8Length } from "../validators/utf8-length";
-import { text, textList } from "../save-ops";
+import { multi, text, textList, type SaveOp } from "../save-ops";
 
 // ============================================================================
 // Leaf lists
@@ -580,24 +580,28 @@ export class Emitter {
     this.ops.push({ op: `delete_${this.name(leaf)}`, args: [...this.ids, ...args] });
   }
 
-  /** Single-value leaf: set when changed, delete when cleared. */
-  leaf(leaf: string, before: string, after: string): void {
+  /** Single-value leaf, under `tags`: set when changed, delete when cleared. */
+  leaf(leaf: string, before: string, after: string, ...tags: string[]): void {
     if (before === after) return;
-    if (after) this.set(leaf, after);
-    else this.del(leaf);
+    if (after) this.set(leaf, ...tags, after);
+    else this.del(leaf, ...tags);
   }
 
-  /** Valueless leaf: set when turned on, delete when turned off. */
-  flag(leaf: string, before: boolean, after: boolean): void {
+  /** Valueless leaf, under `tags`: set when turned on, delete when turned off. */
+  flag(leaf: string, before: boolean, after: boolean, ...tags: string[]): void {
     if (before === after) return;
-    if (after) this.set(leaf);
-    else this.del(leaf);
+    if (after) this.set(leaf, ...tags);
+    else this.del(leaf, ...tags);
   }
 
   /** `multi:` leaf diffed by value. */
   multi(leaf: string, before: string[], after: string[]): void {
-    for (const v of before) if (!after.includes(v)) this.del(leaf, v);
-    for (const v of after) if (!before.includes(v)) this.set(leaf, v);
+    const changes: SaveOp[] = [];
+    multi(changes, "set", "delete", before, after);
+    for (const { op, value } of changes) {
+      if (op === "set") this.set(leaf, value ?? "");
+      else this.del(leaf, value ?? "");
+    }
   }
 
   /** A section the edit empties is deleted as one node; otherwise its leaves are diffed. */
@@ -660,25 +664,15 @@ function pdOps(e: Emitter, before: PdForm[], after: PdForm[], pdNeedsInterface: 
       e.del("dhcpv6_options_pd", p.id);
       continue;
     }
-    if (old.length !== p.length) {
-      if (p.length) e.set("dhcpv6_options_pd_length", p.id, p.length);
-      else e.del("dhcpv6_options_pd_length", p.id);
-    }
+    e.leaf("dhcpv6_options_pd_length", old.length, p.length, p.id);
     const oldIfaces = new Map(old.interfaces.map((i) => [i.name, i]));
     const keptIfaces = new Set(p.interfaces.map((i) => i.name));
     for (const i of old.interfaces) if (!keptIfaces.has(i.name)) e.del("dhcpv6_options_pd_interface", p.id, i.name);
     for (const i of p.interfaces) {
       const was = oldIfaces.get(i.name);
       if (!was) e.set("dhcpv6_options_pd_interface", p.id, i.name);
-      const pairs: [string, string, string][] = [
-        ["dhcpv6_options_pd_interface_address", was?.address ?? "", i.address],
-        ["dhcpv6_options_pd_interface_sla_id", was?.sla_id ?? "", i.sla_id],
-      ];
-      for (const [leaf, from, to] of pairs) {
-        if (from === to) continue;
-        if (to) e.set(leaf, p.id, i.name, to);
-        else e.del(leaf, p.id, i.name);
-      }
+      e.leaf("dhcpv6_options_pd_interface_address", was?.address ?? "", i.address, p.id, i.name);
+      e.leaf("dhcpv6_options_pd_interface_sla_id", was?.sla_id ?? "", i.sla_id, p.id, i.name);
     }
   }
 }

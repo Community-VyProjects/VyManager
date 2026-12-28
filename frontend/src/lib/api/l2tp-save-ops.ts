@@ -32,7 +32,7 @@ import { PORT_RANGE } from "../validators/port-multi";
 import { isHostName } from "../validators/host-name";
 // The client-ip-pool range leaf has the same lab validator on PPPoE and L2TP (accel-ppp).
 import { isPoolRange } from "./pppoe-server-save-ops";
-import { addedValues, flag, leaf, multi, text, textList } from "../save-ops";
+import { addedValues, changedValue, firstDuplicate, flag, leaf, multi, requiredLeaf, text, textList } from "../save-ops";
 
 /** Request item for global ops (and RADIUS server ops); the builder ignores it. */
 export const GLOBAL_ITEM = "l2tp";
@@ -156,20 +156,6 @@ function optionalSecret(
 /** A typed secret equal to the mask while nothing is stored would never be sent. */
 function typedMask(stored: string | null | undefined, draft: string): boolean {
   return !stored && draft === MASKED_SECRET;
-}
-
-/**
- * A leaf value the save adds or changes. Format checks read only these: a stored value a newer
- * check would refuse must not block an unrelated edit.
- */
-function changedValue(before: string | null | undefined, after: string | null | undefined): string | null {
-  const a = text(after);
-  return a && a !== text(before) ? a : null;
-}
-
-/** First trimmed value that appears twice, or null. */
-function firstDuplicate(values: string[]): string | null {
-  return values.find((value, index) => values.indexOf(value) !== index) ?? null;
 }
 
 // ============================================================================
@@ -418,12 +404,8 @@ export function localUserOps(current: L2TPLocalUser | null, draft: L2TPLocalUser
     if (hadRate) ops.push({ op: "delete_local_user_rate_limit" });
   } else {
     // Both directions are set here (the save check refuses one alone): a changed one is set.
-    if (download !== text(current?.rate_limit.download)) {
-      ops.push({ op: "set_local_user_rate_limit_download", value: download });
-    }
-    if (upload !== text(current?.rate_limit.upload)) {
-      ops.push({ op: "set_local_user_rate_limit_upload", value: upload });
-    }
+    requiredLeaf(ops, "set_local_user_rate_limit_download", current?.rate_limit.download, download);
+    requiredLeaf(ops, "set_local_user_rate_limit_upload", current?.rate_limit.upload, upload);
   }
   flag(ops, "set_local_user_disable", "delete_local_user_disable", !!current?.disabled, draft.disabled);
   return ops;
@@ -597,9 +579,7 @@ export function radiusSettingsOps(current: L2TPRadiusSettings, draft: L2TPRadius
   // whole when the server is cleared or nothing is left; the server and key never go alone.
   const dae = current.dynamic_author;
   if (text(draft.dae_server)) {
-    if (text(draft.dae_server) !== text(dae.server)) {
-      ops.push({ op: "set_radius_dae_server", value: text(draft.dae_server) });
-    }
+    requiredLeaf(ops, "set_radius_dae_server", dae.server, draft.dae_server);
     leaf(ops, "set_radius_dae_port", "delete_radius_dae_port", dae.port, draft.dae_port);
     // The key is required beside a server (see the save check): the mask keeps it, new text sets it.
     const key = secret(draft.dae_key);
@@ -731,9 +711,7 @@ export function ipsecOps(current: L2TPIPSecSettings, draft: L2TPIPSecDraft): Bat
     if (auth.pre_shared_secret) ops.push({ op: "delete_ipsec_psk" });
     multi(ops, "set_ipsec_x509_ca_certificate", "delete_ipsec_x509_ca_certificate_value",
       auth.x509.ca_certificates, draft.ca_certificates);
-    if (text(draft.certificate) !== text(auth.x509.certificate)) {
-      ops.push({ op: "set_ipsec_x509_certificate", value: text(draft.certificate) });
-    }
+    requiredLeaf(ops, "set_ipsec_x509_certificate", auth.x509.certificate, draft.certificate);
     optionalSecret(ops, "set_ipsec_x509_passphrase", "delete_ipsec_x509_passphrase",
       auth.x509.passphrase, draft.passphrase);
   }

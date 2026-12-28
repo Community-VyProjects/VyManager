@@ -21,16 +21,12 @@ import { byKey, flag, leaf, multi, text, textOrNull, type Scalar, wholeLeaf } fr
 type Op = Ospfv3BatchOperation;
 
 // ============================================================================
-// Normalizers. The save checks and the emit read values through these.
+// Save checks. Bounds come from the builder RANGES served in capabilities.
 // ============================================================================
 
 function anyValue(values: Scalar[]): boolean {
   return values.some((v) => textOrNull(v) !== null);
 }
-
-// ============================================================================
-// Save checks. Bounds come from the builder RANGES served in capabilities.
-// ============================================================================
 
 export type Ospfv3ProblemKey =
   | "routerIdInvalid"

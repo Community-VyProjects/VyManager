@@ -6,11 +6,11 @@ import type {
   TrafficEngineeringConfig,
 } from "./traffic-engineering";
 import { ANY_WHOLE, inRange, parseWhole, wholeText, type NumberRange } from "../validators/number-range";
-import { multi, text, textList, wholeLeaf } from "../save-ops";
+import { multi, requiredLeaf, text, textList, wholeLeaf } from "../save-ops";
 
 // ============================================================================
 // Form fields. Every value the save check and the emit read goes through
-// teText (names) or wholeText (numbers), so a padded value is checked and sent the same way.
+// text (names) or wholeText (numbers), so a padded value is checked and sent the same way.
 // ============================================================================
 
 export type TeRangeKey = "bit_position" | "max_bandwidth" | "max_reservable_bandwidth" | "metric";
@@ -135,10 +135,8 @@ export function adminGroupOps(original: AdminGroup | null, fields: AdminGroupFie
   const name = original ? original.name : text(fields.name);
   const ops: TeBatchOperation[] = [];
   if (!original) ops.push({ op: "set_admin_group", value: name });
-  const bit = wholeText(fields.bitPosition);
-  if (bit && bit !== wholeText(original?.bit_position)) {
-    ops.push({ op: "set_admin_group_bit_position", value: `${name},${bit}` });
-  }
+  requiredLeaf(ops, "set_admin_group_bit_position",
+    wholeText(original?.bit_position), wholeText(fields.bitPosition), name);
   return ops;
 }
 

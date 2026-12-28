@@ -14,7 +14,7 @@ import { canonicalPrefix } from "../validators/ip-address";
 import { isIPv6Address } from "../validators/ipv6-address";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { withPendingValue } from "../multi-value-pending";
-import { flag, leaf, multi, text, textList } from "../save-ops";
+import { flag, leaf, multi, text, textList, textOrNull } from "../save-ops";
 
 /** What `infinity` counts as when both labs compare lifetimes (the uint32 maximum). */
 export const INFINITY_SECONDS = 4294967295;
@@ -23,10 +23,6 @@ export const INFINITY_SECONDS = 4294967295;
 export const BASE_INTERFACE_PREFIX = "::/64";
 
 type Caps = Pick<RouterAdvertCapabilities, "features" | "values" | "ranges" | "defaults">;
-
-function numberText(value: number | null | undefined): string | null {
-  return value === null || value === undefined ? null : String(value);
-}
 
 /** A normalized lifetime field: blank is unset, a whole number in range, or (when `keywords` is given) one of them. */
 function lifetimeOutOfRange(value: string, range: NumberRange, keywords: readonly string[]): boolean {
@@ -155,12 +151,12 @@ export function interfaceDraft(iface: RouterAdvertInterface | null): InterfaceDr
     name: iface?.name ?? "",
     defaultLifetime: iface?.default_lifetime ?? "",
     defaultPreference: iface?.default_preference ?? "",
-    hopLimit: numberText(iface?.hop_limit) ?? "",
-    linkMtu: numberText(iface?.link_mtu) ?? "",
-    reachableTime: numberText(iface?.reachable_time) ?? "",
-    retransTimer: numberText(iface?.retrans_timer) ?? "",
-    intervalMax: numberText(iface?.interval_max) ?? "",
-    intervalMin: numberText(iface?.interval_min) ?? "",
+    hopLimit: text(iface?.hop_limit),
+    linkMtu: text(iface?.link_mtu),
+    reachableTime: text(iface?.reachable_time),
+    retransTimer: text(iface?.retrans_timer),
+    intervalMax: text(iface?.interval_max),
+    intervalMin: text(iface?.interval_min),
     captivePortal: iface?.captive_portal ?? "",
     managedFlag: iface?.managed_flag ?? false,
     otherConfigFlag: iface?.other_config_flag ?? false,
@@ -169,7 +165,7 @@ export function interfaceDraft(iface: RouterAdvertInterface | null): InterfaceDr
     sourceAddress: [...(iface?.source_address ?? [])],
     autoIgnore: [...(iface?.auto_ignore ?? [])],
     nameServer: [...(iface?.name_server ?? [])],
-    nameServerLifetime: numberText(iface?.name_server_lifetime) ?? "",
+    nameServerLifetime: text(iface?.name_server_lifetime),
     dnssl: [...(iface?.dnssl ?? [])],
     prefixes: (iface?.prefixes ?? []).map(prefixDraft),
     routes: (iface?.routes ?? []).map(routeDraft),
@@ -486,13 +482,13 @@ function interfaceOps(
   leaf(ops, "set_interface_default_preference", "delete_interface_default_preference",
     o?.default_preference ?? null, u.default_preference);
   multi(ops, "set_interface_dnssl", "delete_interface_dnssl", o?.dnssl ?? [], u.dnssl, { key: keyOf("dnssl") });
-  leaf(ops, "set_interface_hop_limit", "delete_interface_hop_limit", numberText(o?.hop_limit), numberText(u.hop_limit));
+  leaf(ops, "set_interface_hop_limit", "delete_interface_hop_limit", textOrNull(o?.hop_limit), textOrNull(u.hop_limit));
 
   // Deleting both interval leaves leaves a bare `interval` node on both labs: delete the node instead.
-  const maxBefore = numberText(o?.interval_max);
-  const minBefore = numberText(o?.interval_min);
-  const maxAfter = numberText(u.interval_max);
-  const minAfter = numberText(u.interval_min);
+  const maxBefore = textOrNull(o?.interval_max);
+  const minBefore = textOrNull(o?.interval_min);
+  const maxAfter = textOrNull(u.interval_max);
+  const minAfter = textOrNull(u.interval_min);
   if (maxAfter === null && minAfter === null && (maxBefore !== null || minBefore !== null)) {
     ops.push({ op: "delete_interface_interval" });
   } else {
@@ -500,19 +496,19 @@ function interfaceOps(
     leaf(ops, "set_interface_interval_min", "delete_interface_interval_min", minBefore, minAfter);
   }
 
-  leaf(ops, "set_interface_link_mtu", "delete_interface_link_mtu", numberText(o?.link_mtu), numberText(u.link_mtu));
+  leaf(ops, "set_interface_link_mtu", "delete_interface_link_mtu", textOrNull(o?.link_mtu), textOrNull(u.link_mtu));
   flag(ops, "set_interface_managed_flag", "delete_interface_managed_flag", o?.managed_flag, u.managed_flag);
   multi(ops, "set_interface_name_server", "delete_interface_name_server", o?.name_server ?? [], u.name_server, { key: keyOf("nameServer") });
   leaf(ops, "set_interface_name_server_lifetime", "delete_interface_name_server_lifetime",
-    numberText(o?.name_server_lifetime), numberText(u.name_server_lifetime));
+    textOrNull(o?.name_server_lifetime), textOrNull(u.name_server_lifetime));
   flag(ops, "set_interface_no_send_advert", "delete_interface_no_send_advert", o?.no_send_advert, u.no_send_advert);
   flag(ops, "set_interface_no_send_interval", "delete_interface_no_send_interval", o?.no_send_interval, u.no_send_interval);
   flag(ops, "set_interface_other_config_flag", "delete_interface_other_config_flag",
     o?.other_config_flag, u.other_config_flag);
   leaf(ops, "set_interface_reachable_time", "delete_interface_reachable_time",
-    numberText(o?.reachable_time), numberText(u.reachable_time));
+    textOrNull(o?.reachable_time), textOrNull(u.reachable_time));
   leaf(ops, "set_interface_retrans_timer", "delete_interface_retrans_timer",
-    numberText(o?.retrans_timer), numberText(u.retrans_timer));
+    textOrNull(o?.retrans_timer), textOrNull(u.retrans_timer));
   multi(ops, "set_interface_source_address", "delete_interface_source_address", o?.source_address ?? [], u.source_address, { key: keyOf("sourceAddress") });
   return ops;
 }

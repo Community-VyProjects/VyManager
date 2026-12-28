@@ -1,7 +1,7 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
 import type { NumberRange } from "@/lib/validators/number-range";
-import { flag, leaf, multi, rawLeaf, requiredLeaf } from "@/lib/save-ops";
+import { flag, leaf, multi, requiredLeaf } from "@/lib/save-ops";
 
 // ============================================================================
 // Interfaces
@@ -377,9 +377,7 @@ class ServiceMonitoringService {
         ops.push({ op: "delete_telegraf_loki_auth" });
       }
     } else {
-      if (username !== (orig?.authentication?.username ?? null)) {
-        ops.push({ op: "set_telegraf_loki_auth_username", value: username });
-      }
+      requiredLeaf(ops, "set_telegraf_loki_auth_username", orig?.authentication?.username, username);
       if (newPassword) {
         ops.push({ op: "set_telegraf_loki_auth_password", value: newPassword });
       }
@@ -476,9 +474,9 @@ class ServiceMonitoringService {
       orig?.authentication?.username, data.authentication.username);
     // The password loads as the mask: unchanged skips, cleared deletes, new text sets.
     const password = data.authentication.password ?? null;
-    if (password !== MASKED_SECRET) {
-      rawLeaf(ops, "set_telegraf_prometheus_client_auth_password", "delete_telegraf_prometheus_client_auth_password",
-        orig?.authentication?.password, password);
+    if (password !== MASKED_SECRET && password !== (orig?.authentication?.password ?? null)) {
+      if (password) ops.push({ op: "set_telegraf_prometheus_client_auth_password", value: password });
+      else if (orig?.authentication?.password) ops.push({ op: "delete_telegraf_prometheus_client_auth_password" });
     }
 
     multi(ops, "set_telegraf_prometheus_client_allow_from", "delete_telegraf_prometheus_client_allow_from",
@@ -551,7 +549,8 @@ class ServiceMonitoringService {
       leaf(ops, "set_zabbix_auth_mode", "delete_zabbix_auth_mode", origAuth?.mode, mode);
       leaf(ops, "set_zabbix_auth_psk_id", "delete_zabbix_auth_psk_id", origAuth?.psk_id, pskId);
       if (pskSecret !== MASKED_SECRET) {
-        rawLeaf(ops, "set_zabbix_auth_psk_secret", "delete_zabbix_auth_psk_secret", origAuth?.psk_secret, pskSecret);
+        if (pskSecret) ops.push({ op: "set_zabbix_auth_psk_secret", value: pskSecret });
+        else if (origAuth?.psk_secret) ops.push({ op: "delete_zabbix_auth_psk_secret" });
       }
     }
 
@@ -561,9 +560,7 @@ class ServiceMonitoringService {
       orig?.limits?.buffer_size, data.limits.buffer_size);
 
     leaf(ops, "set_zabbix_log_debug_level", "delete_zabbix_log_debug_level", orig?.log?.debug_level, data.log.debug_level);
-    // The lab range is 0-1024, so 0 is a real size, not "unset".
-    const logSize = data.log.size ?? null;
-    leaf(ops, "set_zabbix_log_size", "delete_zabbix_log_size", orig?.log?.size, logSize);
+    leaf(ops, "set_zabbix_log_size", "delete_zabbix_log_size", orig?.log?.size, data.log.size);
     flag(ops, "set_zabbix_log_remote_commands", "delete_zabbix_log_remote_commands",
       orig?.log?.remote_commands, data.log.remote_commands);
 
@@ -622,9 +619,8 @@ class ServiceMonitoringService {
     multi(ops, "set_prometheus_frr_exporter_bgp_option", "delete_prometheus_frr_exporter_bgp_option",
       original?.bgp_options, data.bgp_options);
 
-    const peerDescription = data.bgp_peer_description ?? null;
     leaf(ops, "set_prometheus_frr_exporter_bgp_peer_description", "delete_prometheus_frr_exporter_bgp_peer_description",
-      original?.bgp_peer_description, peerDescription);
+      original?.bgp_peer_description, data.bgp_peer_description);
 
     multi(ops, "set_prometheus_frr_exporter_ospf_instance", "delete_prometheus_frr_exporter_ospf_instance",
       original?.ospf_instances, data.ospf_instances, { clearOp: "delete_prometheus_frr_exporter_all_ospf_instances" });

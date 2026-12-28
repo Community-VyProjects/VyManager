@@ -14,10 +14,11 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { systemSettingsService, type RadiusServer, type SystemRanges, type TacacsServer } from "@/lib/api/system-settings";
-import { leafText, type AuthServerValues } from "@/lib/api/system-save-ops";
+import { type AuthServerValues } from "@/lib/api/system-save-ops";
 import { useSettingsSave } from "./EditableCard";
 import { authServerProblem } from "./login-form";
 import { firstRangeProblem } from "@/lib/validators/number-range";
+import { text } from "@/lib/save-ops";
 
 export type AuthProtocol = "radius" | "tacacs";
 
@@ -45,9 +46,9 @@ export function AuthServerModal({ protocol, open, onOpenChange, server, servers,
   const [address, setAddress] = useState(server?.server ?? "");
   const [values, setValues] = useState<AuthServerValues>({
     key: "",
-    port: leafText(server?.port),
-    priority: leafText(radius?.priority),
-    timeout: leafText(radius?.timeout),
+    port: text(server?.port),
+    priority: text(radius?.priority),
+    timeout: text(radius?.timeout),
     disable: server?.disable ?? false,
   });
   const { busy: loading, run } = useSettingsSave(onSuccess);

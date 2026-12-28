@@ -9,7 +9,7 @@ import type {
   RipRedistribute,
 } from "./rip";
 import { inRange, type NumberRange } from "../validators/number-range";
-import { flag, leaf, text, textOrNull, type Scalar } from "../save-ops";
+import { flag, leaf, requiredLeaf, text, textOrNull, type Scalar } from "../save-ops";
 
 /** Secrets load from GET /config as this mask. ripInterfaceOps never sends it back. */
 export const MASKED_SECRET = "***";
@@ -231,10 +231,7 @@ export function ripNetworkDistanceOps(original: RipNetworkDistance | null, updat
   const prefix = text(updated.prefix);
   if (original === null) ops.push({ op: "set_network_distance", value: prefix });
   // The screen requires a distance, so it is only ever replaced.
-  const distance = textOrNull(updated.distance);
-  if (distance !== null && distance !== textOrNull(original?.distance)) {
-    ops.push({ op: "set_network_distance_value", value: `${prefix},${distance}` });
-  }
+  requiredLeaf(ops, "set_network_distance_value", original?.distance, updated.distance, prefix);
   leaf(ops, "set_network_distance_access_list", "delete_network_distance_access_list",
     original?.access_list, updated.access_list, prefix);
   return ops;

@@ -15,7 +15,7 @@ import { isFqdn } from "../validators/ip-address";
 import { isPortMulti, isPortOrRange } from "../validators/port-multi";
 import { isPortProtocol } from "../validators/port-protocol";
 import { utf8Length } from "../validators/utf8-length";
-import { flag, invertibleText, leaf, multi } from "../save-ops";
+import { changedValue, flag, invertibleText, leaf, multi, requiredLeaf } from "../save-ops";
 
 /** Lab `val_help` bounds read by the save checks and the inputs. */
 export const NAT_RANGES = {
@@ -260,8 +260,7 @@ function isStaticAddress(value: string): boolean {
 
 /** The value the save sends when it differs from the stored one; null when the leaf is unchanged or cleared. */
 function changed(before: string | null | undefined, after: string): string | null {
-  const value = invertibleText(after);
-  return value && value !== invertibleText(before) ? value : null;
+  return changedValue(invertibleText(before), invertibleText(after));
 }
 
 function descriptionIssue(before: string | null | undefined, after: string): NATIssue | null {
@@ -472,7 +471,7 @@ function loadBalanceOps(
   for (const [name, weight] of now) {
     const stored = was.get(name);
     if (stored === undefined) ops.push({ op: `set_${r}_load_balance_backend`, value: name });
-    if (weight && weight !== stored) ops.push({ op: `set_${r}_load_balance_backend_weight`, value: `${name}|${weight}` });
+    requiredLeaf(ops, `set_${r}_load_balance_backend_weight`, stored, weight, name, "|");
   }
 }
 
@@ -533,14 +532,10 @@ export function staticRuleOps(original: StaticNATRule | null, fields: StaticRule
     invertibleText(original?.description), invertibleText(fields.description));
   // Set only: a static rule without a destination address or an inbound interface fails the commit,
   // and the save check requires both.
-  const destinationAddress = invertibleText(fields.destinationAddress);
-  if (destinationAddress && destinationAddress !== invertibleText(original?.destination?.address)) {
-    ops.push({ op: "set_static_rule_destination_address", value: destinationAddress });
-  }
-  const inboundInterface = invertibleText(fields.inboundInterface);
-  if (inboundInterface && inboundInterface !== invertibleText(original?.inbound_interface)) {
-    ops.push({ op: "set_static_rule_inbound_interface", value: inboundInterface });
-  }
+  requiredLeaf(ops, "set_static_rule_destination_address",
+    invertibleText(original?.destination?.address), invertibleText(fields.destinationAddress));
+  requiredLeaf(ops, "set_static_rule_inbound_interface",
+    invertibleText(original?.inbound_interface), invertibleText(fields.inboundInterface));
   // The translation is optional. Clearing it deletes the node: deleting only the address leaves an
   // empty `translation` the commit rejects.
   leaf(ops, "set_static_rule_translation_address", "delete_static_rule_translation",

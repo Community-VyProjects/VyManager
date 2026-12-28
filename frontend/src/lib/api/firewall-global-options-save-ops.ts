@@ -7,7 +7,7 @@ import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { quoteIn } from "../validators/config-value";
 import { isIPAddress } from "../validators/ip-address";
 import type { NumberRange } from "../validators/number-range";
-import { flag, leaf, multi, text, textList } from "../save-ops";
+import { flag, leaf, multi, requiredLeaf, text, textList } from "../save-ops";
 
 /** A stored MaxMind license key loads as this mask; the save never sends it. */
 export const MASKED_SECRET = "***";
@@ -76,10 +76,6 @@ export interface GlobalOptionsDraft {
   timeouts: Record<TimeoutKey, string>;
 }
 
-function num(value: number | null | undefined): string {
-  return value == null ? "" : String(value);
-}
-
 function stateDraft(state: StatePolicyState | null | undefined): StateDraft {
   return { action: text(state?.action), log: state?.log === true, log_level: text(state?.log_level) };
 }
@@ -89,12 +85,12 @@ export function draftFromConfig(config: FirewallGlobalOptionsConfig): GlobalOpti
   const toggles = {} as Record<ToggleKey, string>;
   for (const key of TOGGLE_KEYS) toggles[key] = text(config[key]);
   const timeouts = {} as Record<TimeoutKey, string>;
-  for (const key of TIMEOUT_KEYS) timeouts[key] = num(config.timeouts?.[key]);
+  for (const key of TIMEOUT_KEYS) timeouts[key] = text(config.timeouts?.[key]);
   const geoip = config.geoip;
   return {
     toggles,
     resolver_cache: config.resolver_cache === true,
-    resolver_interval: num(config.resolver_interval),
+    resolver_interval: text(config.resolver_interval),
     states: {
       established: stateDraft(config.state_policy?.established),
       invalid: stateDraft(config.state_policy?.invalid),
@@ -263,9 +259,7 @@ function emitStatePolicy(ops: Ops, before: GlobalOptionsDraft, after: GlobalOpti
     }
     // offload-target is required under offload: a clear deletes offload.
     section(ops, !before.offload_target, !after.offload_target, "delete_state_policy_offload", () => {
-      if (before.offload_target !== after.offload_target) {
-        ops.push({ op: "set_state_policy_offload_target", value: after.offload_target });
-      }
+      requiredLeaf(ops, "set_state_policy_offload_target", before.offload_target, after.offload_target);
     });
   });
 }

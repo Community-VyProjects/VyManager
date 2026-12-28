@@ -35,7 +35,7 @@ import { ipv4ToNumber, isIPv4Address } from "../validators/ipv4-address";
 import { ipv6Groups } from "../validators/ipv6-address";
 import { utf8Length } from "../validators/utf8-length";
 import { PORT_RANGE } from "../validators/port-multi";
-import { addedValues, flag, leaf, multi, requiredLeaf, text, textList, type SaveOp } from "../save-ops";
+import { addedValues, byKey, changedValue, firstDuplicate, flag, leaf, multi, requiredLeaf, text, textList, type SaveOp } from "../save-ops";
 
 /** Request item of the global settings batch; each op names its leaf value in `item_name`. */
 export const SETTINGS_ITEM = "_settings";
@@ -160,20 +160,6 @@ function typedMask(stored: string | null | undefined, draft: string): boolean {
   return !stored && draft === MASKED_SECRET;
 }
 
-/**
- * A leaf value the save adds or changes. Format checks read only these: a stored value a newer
- * check would refuse must not block an unrelated edit.
- */
-function changedValue(before: string | null | undefined, after: string | null | undefined): string | null {
-  const a = text(after);
-  return a && a !== text(before) ? a : null;
-}
-
-/** First trimmed value that appears twice, or null. */
-function firstDuplicate(values: string[]): string | null {
-  return values.find((value, index) => values.indexOf(value) !== index) ?? null;
-}
-
 /** The next row number not used by a row on screen nor by a stored row (`min` when there is none). */
 export function nextFreeNumber(onScreen: string[], stored: string[], min: number): string {
   const used = new Set([...onScreen, ...stored].map((n) => Number(text(n))).filter((n) => Number.isFinite(n)));
@@ -260,9 +246,9 @@ function proposalOps(
   before: IPSecProposal[] | null | undefined,
   after: IPSecProposalRow[],
 ): void {
-  const was = new Map((before ?? []).map((p) => [text(p.number), p]));
+  const was = byKey(before ?? [], (p) => p.number);
   const sent = sentRows(after, [...was.keys()], proposalFilled);
-  const now = new Map(sent.map((row) => [text(row.number), row]));
+  const now = byKey(sent, (row) => row.number);
   for (const number of was.keys()) {
     if (!now.has(number)) ops.push({ op: deleteOp, value: number });
   }
@@ -270,10 +256,7 @@ function proposalOps(
     const prev = was.get(number);
     if (!prev) ops.push({ op: createOp, value: number });
     for (const { field, set, remove } of fields) {
-      const a = text(row[field]);
-      const b = text(prev?.[field]);
-      if (a === b) continue;
-      ops.push(a ? { op: set, value: `${number}|${a}` } : { op: remove, value: number });
+      leaf(ops, set, remove, prev?.[field], row[field], number, "|");
     }
   }
 }
@@ -717,7 +700,7 @@ export function s2sPeerProblem(
     const bad = rangeIssue("tunnelRange", number, IPSEC_RANGES.tunnel, { number });
     if (bad) return bad;
   }
-  const storedTunnels = new Map((current?.tunnels ?? []).map((tunnel) => [text(tunnel.number), tunnel]));
+  const storedTunnels = byKey(current?.tunnels ?? [], (tunnel) => tunnel.number);
   for (const row of counted) {
     const number = text(row.number);
     // Lab verify: each tunnel needs its own ESP group or the peer's default one.
@@ -821,7 +804,7 @@ export function s2sPeerOps(current: SiteToSitePeer | null, draft: S2SPeerDraft):
   multi(ops, "set_s2s_peer_vti_ts_remote_prefix", "delete_s2s_peer_vti_ts_remote_prefix",
     vti?.traffic_selector?.remote_prefix, bound ? draft.vti_remote_prefixes : []);
 
-  const stored = new Map((current?.tunnels ?? []).map((tunnel) => [text(tunnel.number), tunnel]));
+  const stored = byKey(current?.tunnels ?? [], (tunnel) => tunnel.number);
   const rows = tunnelRows(current, draft);
   const kept = new Set(rows.map((row) => text(row.number)));
   for (const number of stored.keys()) {
@@ -1135,7 +1118,7 @@ export function raConnectionOps(current: RAConnection | null, draft: RAConnectio
   leaf(ops, "set_ra_connection_childless", "delete_ra_connection_childless", current?.childless, draft.childless);
 
   // Local users keyed by name: values `<user>` or `<user>|<password>`.
-  const stored = new Map((current?.local_users ?? []).map((user) => [text(user.username), user]));
+  const stored = byKey(current?.local_users ?? [], (user) => user.username);
   const rows = userRows(draft);
   const kept = new Set(rows.map((row) => text(row.username)));
   for (const username of stored.keys()) {

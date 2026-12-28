@@ -26,7 +26,7 @@ import { withPendingValue } from "../multi-value-pending";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import { canonicalPrefix, isIPAddress } from "@/lib/validators/ip-address";
 import { isIPv6Prefix } from "@/lib/validators/ipv6-prefix";
-import { flag, leaf, multi, op, text, textList } from "../save-ops";
+import { addedValues, flag, leaf, multi, op, requiredLeaf, text, textList } from "../save-ops";
 
 // ============================================================================
 // Lab bounds (node.def val_help on 1.4 and 1.5)
@@ -374,7 +374,7 @@ function mirrorOps(ops: TunnelBatchOperation[], before: TunnelForm, after: Tunne
  * set and never deleted (its delete cannot commit).
  */
 function tunnelOps(ops: TunnelBatchOperation[], b: TunnelForm, a: TunnelForm): void {
-  if (a.encapsulation && a.encapsulation !== b.encapsulation) ops.push(op("set_encapsulation", a.encapsulation));
+  requiredLeaf(ops, "set_encapsulation", b.encapsulation, a.encapsulation);
   addressLeaf(ops, "set_source_address", "delete_source_address", b.source_address, a.source_address);
   leaf(ops, "set_source_interface", "delete_source_interface", b.source_interface, a.source_interface);
   addressLeaf(ops, "set_remote", "delete_remote", b.remote, a.remote);
@@ -636,8 +636,7 @@ export function tunnelProblem(
   const stored = original ? normalize(tunnelForm(original)) : null;
   const n = effectiveForm(stored, form);
   const touched = (...fields: (keyof TunnelForm)[]) => !stored || fields.some((f) => !same(f, stored[f], n[f]));
-  const added = (value: string, before: string[] | undefined) =>
-    !before?.some((b) => valueKey(b) === valueKey(value));
+  const added = (value: string, before: string[] | undefined) => addedValues(before, [value], valueKey).length > 0;
   const first = (...checks: (TunnelProblem | null)[]) => checks.find((c) => c !== null) ?? null;
   const ownName = original ? original.name : n.name;
   const shown = tunnelControls(n.encapsulation);

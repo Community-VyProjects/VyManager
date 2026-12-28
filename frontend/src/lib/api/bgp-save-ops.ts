@@ -56,7 +56,7 @@ import { firstRangeProblem, inRange, wholeOrNull, wholeText, type NumberRange } 
 import { isIPv4Address } from "../validators/ipv4-address";
 import { canonicalPrefix, isFamilyPrefix, isIPAddress, isIPPrefix } from "../validators/ip-address";
 import { withPendingValue } from "../multi-value-pending";
-import { deletesFirst, flag as flagOp, leaf as leafOp, multi, text, textList, wholeLeaf } from "../save-ops";
+import { deletesFirst, flag as flagOp, leaf as leafOp, multi, text, textList, wholeLeaf, op as bgpOp } from "../save-ops";
 
 /**
  * A save check result: a `bgp` message key and its values. `fieldKey` is the
@@ -89,9 +89,6 @@ export function bgpPasswordProblem(
 /** A list of numbers in one spelling each. */
 const wholeList = (values: readonly (string | number)[] | null | undefined): string[] =>
   [...new Set((values ?? []).map(wholeText).filter(Boolean))];
-
-/** One delete op, of the root (`target` undefined) or of a tag. */
-const del = (op: string, target?: string): BgpBatchOperation => (target === undefined ? { op } : { op, value: target });
 
 /**
  * One node of the config tree across an edit: whether it existed, whether it
@@ -127,15 +124,15 @@ function container(remove: BgpBatchOperation | null, parts: readonly Part[], bar
 function valuePart(setOp: string, deleteOp: string | null, target: string | undefined, before: string, after: string): Part {
   const ops: Ops = [];
   if (after) leafOp(ops, setOp, "", before, after, target);
-  else if (before && deleteOp) ops.push(del(deleteOp, target));
+  else if (before && deleteOp) ops.push(bgpOp(deleteOp, target));
   return { was: Boolean(before), now: Boolean(after), ops };
 }
 
 /** A valueless leaf; `deleteOp` null as in `valuePart`. */
 function flagPart(setOp: string, deleteOp: string | null, target: string | undefined, before: boolean, after: boolean): Part {
   const ops: Ops = [];
-  if (after && !before) ops.push(del(setOp, target));
-  else if (before && !after && deleteOp) ops.push(del(deleteOp, target));
+  if (after && !before) ops.push(bgpOp(setOp, target));
+  else if (before && !after && deleteOp) ops.push(bgpOp(deleteOp, target));
   return { was: before, now: after, ops };
 }
 
@@ -165,8 +162,6 @@ function regroupPart<K extends string>(
     .map((key) => ({ op: `${setPrefix}_${key}`, value: target === undefined ? now[key] : `${target},${now[key]}` }));
   return container(remove, [{ was: keys.some((key) => was[key]), now: keys.some((key) => now[key]), ops: cleared ? [remove, ...sets] : sets }]);
 }
-
-/** Deletes before sets: a replaced tag (one local-as, one role) goes before its new value comes. */
 
 /** A keyword-or-number leaf (`auto` or an index) outside its keywords and range. */
 function keywordNumberOk(value: string, keywords: readonly string[], range: NumberRange): boolean {
@@ -334,15 +329,15 @@ function familyOps(families: readonly BgpAddressFamily[], afi: string, section: 
   const holds = af ? afHolds(af) : null;
   const rest = holds !== null && (Object.keys(holds) as AfSection[]).some((name) => name !== section && holds[name]);
   // The l2vpn-evpn family has its own delete (the same path).
-  const remove = afi === "l2vpn-evpn" ? del("delete_af_l2vpn_evpn") : del("delete_af", afi);
+  const remove = afi === "l2vpn-evpn" ? bgpOp("delete_af_l2vpn_evpn") : bgpOp("delete_af", afi);
   const family = container(remove, [part, kept(rest)], af !== undefined);
-  return deletesFirst(container(del("delete_address_family"), [family, kept(families.some((other) => other.afi !== afi))]).ops);
+  return deletesFirst(container(bgpOp("delete_address_family"), [family, kept(families.some((other) => other.afi !== afi))]).ops);
 }
 
 /** Ops from the loaded address family to the form; run bgpAfDistanceProblem first. */
 export function bgpAfDistanceOps(families: readonly BgpAddressFamily[], afi: string, form: BgpAfDistanceForm): BgpBatchOperation[] {
   const before = bgpAfDistanceForm(families.find((family) => family.afi === afi));
-  return familyOps(families, afi, "distance", container(del("delete_af_distance", afi), [
+  return familyOps(families, afi, "distance", container(bgpOp("delete_af_distance", afi), [
     trioPart("set_af_distance", afi, before, form),
     distancePrefixPart("set_af_distance_prefix", "delete_af_distance_prefix", afi, before.prefixes, form.prefixes),
   ]));
@@ -486,7 +481,7 @@ function vpnPart(afi: string, was: BgpAfVpnForm, now: BgpAfVpnForm): Part {
     [K in keyof BgpAfVpnForm]: BgpAfVpnForm[K] extends string ? K : never;
   }[keyof BgpAfVpnForm];
   const value = (name: TextLeaf) => valuePart(`set_af_${name}`, `delete_af_${name}`, afi, was[name], now[name]);
-  const node = (name: string, parts: Part[]) => container(del(`delete_af_${name}`, afi), parts);
+  const node = (name: string, parts: Part[]) => container(bgpOp(`delete_af_${name}`, afi), parts);
   return container(null, [
     node("export", [flagPart("set_af_export_vpn", "delete_af_export_vpn", afi, was.export_vpn, now.export_vpn)]),
     node("import", [
@@ -745,14 +740,14 @@ export function bgpPeerAfOps(
   // A group of leaves under one node: the last one out deletes the node (`parent`), or the
   // node above it (`top`) where the group is all that node holds.
   const group = (parent: string, fields: readonly GroupField[], top?: string) => {
-    const node = container(del(op("delete", parent), v), fields.map((field) => {
+    const node = container(bgpOp(op("delete", parent), v), fields.map((field) => {
       const was = original[field];
       const now = updated[field];
       return typeof was === "boolean" || typeof now === "boolean"
         ? flagPart(op("set", field), op("delete", field), v, Boolean(was), Boolean(now))
         : valuePart(op("set", field), op("delete", field), v, text(was), text(now));
     }));
-    ops.push(...(top ? container(del(op("delete", top), v), [node]) : node).ops);
+    ops.push(...(top ? container(bgpOp(op("delete", top), v), [node]) : node).ops);
   };
   for (const parent of ["route_map", "prefix_list", "filter_list", "distribute_list"] as const) {
     group(parent, [`${parent}_import`, `${parent}_export`]);
@@ -922,7 +917,7 @@ export function bgpOverviewOps(config: Pick<BgpConfig, "system_as" | "parameters
   wholeLeaf(ops, "set_system_as", "delete_system_as", config.system_as, form.systemAs);
   // The router id is one leaf of `parameters`; the parameters tab holds the others.
   ops.push(...parametersPart(config.parameters, form.routerId, bgpParametersForm(config.parameters)).ops);
-  ops.push(...container(del("delete_timers"), [
+  ops.push(...container(bgpOp("delete_timers"), [
     valuePart("set_timers_keepalive", "delete_timers_keepalive", undefined, wholeText(config.timers.keepalive), wholeText(form.keepalive)),
     valuePart("set_timers_holdtime", "delete_timers_holdtime", undefined, wholeText(config.timers.holdtime), wholeText(form.holdtime)),
   ]).ops);
@@ -1003,7 +998,7 @@ export function bgpListenOps(listen: BgpListen | null | undefined, form: BgpList
       added.push({ op: "set_listen_range_peer_group", value: `${was?.prefix ?? row.prefix},${row.peerGroup}` });
     }
   }
-  return container(del("delete_listen"), [
+  return container(bgpOp("delete_listen"), [
     { was: false, now: false, ops: removed },
     valuePart("set_listen_limit", "delete_listen_limit", undefined, before.limit, wholeText(form.limit)),
     { was: before.ranges.length > 0, now: rows.length > 0, ops: added },
@@ -1036,11 +1031,11 @@ export function bgpSrv6Problem(
 
 export function bgpSrv6Ops(config: Pick<BgpConfig, "srv6_locator" | "sid_vpn_per_vrf_export">, form: BgpSrv6Form): Ops {
   return [
-    ...container(del("delete_srv6"), [
+    ...container(bgpOp("delete_srv6"), [
       valuePart("set_srv6_locator", "delete_srv6_locator", undefined, text(config.srv6_locator), text(form.locator)),
     ]).ops,
     // `sid vpn per-vrf export` is all the sid node holds.
-    ...container(del("delete_sid"), [
+    ...container(bgpOp("delete_sid"), [
       valuePart("set_sid_vpn_per_vrf_export", "delete_sid_vpn_per_vrf_export", undefined, wholeText(config.sid_vpn_per_vrf_export), wholeText(form.sidExport)),
     ]).ops,
   ];
@@ -1068,8 +1063,8 @@ export function bgpInterfacesOps(interfaces: readonly BgpInterface[] | null | un
   const stored = new Map((interfaces ?? []).map((iface) => [iface.name, iface.mpls_forwarding]));
   const now = new Map(rows.map((row) => [text(row.name), row.mplsForwarding] as const).filter(([name]) => name));
   const entry = (name: string) =>
-    container(del("delete_interface", name), [
-      container(del("delete_interface_mpls", name), [
+    container(bgpOp("delete_interface", name), [
+      container(bgpOp("delete_interface_mpls", name), [
         flagPart("set_interface_mpls_forwarding", null, name, stored.get(name) ?? false, now.get(name) ?? false),
       ]),
     ], stored.has(name));
@@ -1344,33 +1339,33 @@ function parametersPart(current: BgpParameters, routerId: string, form: BgpParam
     .filter((peer) => removed || !peersWas.includes(peer))
     .map((peer) => ({ op: "set_parameters_confederation_peers", value: peer }));
 
-  return container(del("delete_parameters"), [
+  return container(bgpOp("delete_parameters"), [
     valuePart("set_parameters_router_id", "delete_parameters_router_id", undefined, text(current.router_id), text(routerId)),
     value("cluster_id"),
-    container(del("delete_parameters_default"), [value("default_local_pref")]),
+    container(bgpOp("delete_parameters_default"), [value("default_local_pref")]),
     value("minimum_holdtime"),
     value("labeled_unicast"),
     ...BGP_PARAMETER_FLAGS.map((key) => flag(key, was.flags[key], now.flags[key])),
-    container(del("delete_parameters_bestpath"), [
+    container(bgpOp("delete_parameters_bestpath"), [
       // Lab: a bare `as-path` or `peer-type` fails the commit, so the last flag out takes its node.
-      container(del("delete_parameters_bestpath_as_path"), BESTPATH_AS_PATH_FLAGS.map(bestpathFlag)),
+      container(bgpOp("delete_parameters_bestpath_as_path"), BESTPATH_AS_PATH_FLAGS.map(bestpathFlag)),
       bestpathFlag("compare_routerid"),
-      container(del("delete_parameters_bestpath_peer_type"), [bestpathFlag("peer_type_multipath_relax")]),
+      container(bgpOp("delete_parameters_bestpath_peer_type"), [bestpathFlag("peer_type_multipath_relax")]),
       valuePart("set_parameters_bestpath_bandwidth", "delete_parameters_bestpath_bandwidth", undefined, was.bestpath.bandwidth, now.bestpath.bandwidth),
       listPart("set_parameters_bestpath_med", "delete_parameters_bestpath_med", undefined, was.bestpath.med, now.bestpath.med),
     ]),
     value("as_notation"),
     value("input_queue_limit"),
     value("output_queue_limit"),
-    container(del("delete_parameters_update_delay"), [value("update_delay_establish_wait"), value("update_delay_max_delay")]),
-    container(del("delete_parameters_distance"), [
-      container(del("delete_parameters_distance_global"), [trioPart("set_parameters_distance_global", undefined, was.distance, now.distance)]),
+    container(bgpOp("delete_parameters_update_delay"), [value("update_delay_establish_wait"), value("update_delay_max_delay")]),
+    container(bgpOp("delete_parameters_distance"), [
+      container(bgpOp("delete_parameters_distance_global"), [trioPart("set_parameters_distance_global", undefined, was.distance, now.distance)]),
       distancePrefixPart("set_parameters_distance_prefix", "delete_parameters_distance_prefix", undefined, was.distance_prefixes, now.distance_prefixes),
     ]),
-    container(del("delete_parameters_graceful_restart"), [
+    container(bgpOp("delete_parameters_graceful_restart"), [
       valuePart("set_parameters_graceful_restart_stalepath_time", null, undefined, was.stalepath_time, now.stalepath_time),
     ]),
-    container(del("delete_parameters_conditional_advertisement"), [
+    container(bgpOp("delete_parameters_conditional_advertisement"), [
       valuePart(
         "set_parameters_conditional_advertisement_timer",
         "delete_parameters_conditional_advertisement_timer",
@@ -1379,9 +1374,9 @@ function parametersPart(current: BgpParameters, routerId: string, form: BgpParam
         now.conditional_advertisement_timer,
       ),
     ]),
-    regroupPart("set_parameters_tcp_keepalive", del("delete_parameters_tcp_keepalive"), undefined, TCP_KEEPALIVE_LEAVES, was.tcp_keepalive, now.tcp_keepalive),
-    regroupPart("set_parameters_dampening", del("delete_parameters_dampening"), undefined, DAMPENING_LEAVES, was.dampening, now.dampening),
-    container(del("delete_parameters_confederation"), [
+    regroupPart("set_parameters_tcp_keepalive", bgpOp("delete_parameters_tcp_keepalive"), undefined, TCP_KEEPALIVE_LEAVES, was.tcp_keepalive, now.tcp_keepalive),
+    regroupPart("set_parameters_dampening", bgpOp("delete_parameters_dampening"), undefined, DAMPENING_LEAVES, was.dampening, now.dampening),
+    container(bgpOp("delete_parameters_confederation"), [
       valuePart(
         "set_parameters_confederation_identifier",
         "delete_parameters_confederation_identifier",
@@ -1389,7 +1384,7 @@ function parametersPart(current: BgpParameters, routerId: string, form: BgpParam
         was.confederation.identifier,
         now.confederation.identifier,
       ),
-      { was: peersWas.length > 0, now: peersNow.length > 0, ops: removed ? [del("delete_parameters_confederation_peers"), ...peers] : peers },
+      { was: peersWas.length > 0, now: peersNow.length > 0, ops: removed ? [bgpOp("delete_parameters_confederation_peers"), ...peers] : peers },
     ]),
   ]);
 }
@@ -1503,7 +1498,7 @@ function rowDeleteOps(families: readonly BgpAddressFamily[], afi: string, sectio
 
 export function bgpNetworkDeleteOps(families: readonly BgpAddressFamily[], afi: string, prefix: string): Ops {
   const af = families.find((family) => family.afi === afi);
-  return rowDeleteOps(families, afi, "networks", del("delete_af_network", `${afi},${prefix}`), (af?.networks ?? []).some((n) => n.prefix !== prefix));
+  return rowDeleteOps(families, afi, "networks", bgpOp("delete_af_network", `${afi},${prefix}`), (af?.networks ?? []).some((n) => n.prefix !== prefix));
 }
 
 export function bgpAggregateDeleteOps(families: readonly BgpAddressFamily[], afi: string, prefix: string): Ops {
@@ -1512,7 +1507,7 @@ export function bgpAggregateDeleteOps(families: readonly BgpAddressFamily[], afi
     families,
     afi,
     "aggregates",
-    del("delete_af_aggregate_address", `${afi},${prefix}`),
+    bgpOp("delete_af_aggregate_address", `${afi},${prefix}`),
     (af?.aggregate_addresses ?? []).some((a) => a.prefix !== prefix),
   );
 }
@@ -1531,9 +1526,9 @@ export function bgpRedistributeDeleteOps(
   const same = (row: BgpAddressFamily["redistribute"][number]) =>
     "table" in source ? row.protocol === "table" && row.table === source.table : row.protocol === source.protocol;
   const remove = "table" in source
-    ? del("delete_af_redistribute_table", `${afi},${source.table}`)
-    : del("delete_af_redistribute", `${afi},${source.protocol}`);
-  return familyOps(families, afi, "redistribute", container(del("delete_af_redistribute_all", afi), [
+    ? bgpOp("delete_af_redistribute_table", `${afi},${source.table}`)
+    : bgpOp("delete_af_redistribute", `${afi},${source.protocol}`);
+  return familyOps(families, afi, "redistribute", container(bgpOp("delete_af_redistribute_all", afi), [
     { was: true, now: false, ops: [remove] },
     kept((af?.redistribute ?? []).some((row) => !same(row))),
   ]));
@@ -1659,7 +1654,7 @@ export function bgpMaximumPathsProblem(
 
 export function bgpMaximumPathsOps(families: readonly BgpAddressFamily[], afi: string, form: BgpMaximumPathsForm): Ops {
   const was = bgpMaximumPathsForm(families.find((family) => family.afi === afi));
-  return familyOps(families, afi, "maximumPaths", container(del("delete_af_maximum_paths", afi), [
+  return familyOps(families, afi, "maximumPaths", container(bgpOp("delete_af_maximum_paths", afi), [
     valuePart("set_af_maximum_paths_ebgp", "delete_af_maximum_paths_ebgp", afi, was.ebgp, wholeText(form.ebgp)),
     valuePart("set_af_maximum_paths_ibgp", "delete_af_maximum_paths_ibgp", afi, was.ibgp, wholeText(form.ibgp)),
   ]));
@@ -1675,7 +1670,7 @@ export function bgpMaximumPathsOps(families: readonly BgpAddressFamily[], afi: s
  */
 export function bgpLocalInstallOps(families: readonly BgpAddressFamily[], afi: string, interfaces: readonly string[]): Ops {
   const af = families.find((family) => family.afi === afi);
-  return familyOps(families, afi, "localInstall", container(del("delete_af_local_install", afi), [
+  return familyOps(families, afi, "localInstall", container(bgpOp("delete_af_local_install", afi), [
     listPart("set_af_local_install_interface", "delete_af_local_install_interface", afi, textList(af?.local_install_interfaces), textList(interfaces)),
   ], af?.local_install));
 }
@@ -1881,7 +1876,7 @@ function evpnRouteTargets(
   now: Record<EvpnRtList, string[]>,
 ): Part {
   return container(
-    del(evpnOp("delete", `${prefix}route_target`), target),
+    bgpOp(evpnOp("delete", `${prefix}route_target`), target),
     EVPN_RT_LISTS.map((name) => listPart(evpnOp("set", `${prefix}${name}`), evpnOp("delete", `${prefix}${name}`), target, was[name], now[name])),
     bare,
   );
@@ -1909,7 +1904,7 @@ export function bgpEvpnOps(families: readonly BgpAddressFamily[], form: BgpEvpnF
     if (now[unicast] && !was[unicast] && !now[routeMap]) ops.push({ op: evpnOp("set", unicast) });
     if (now[unicast]) leafOp(ops, evpnOp("set", routeMap), evpnOp("delete", routeMap), was[routeMap], now[routeMap]);
     // `unicast` is all `advertise <family>` holds.
-    return container(del(evpnOp("delete", `advertise_${family}`)), [{ was: was[unicast], now: now[unicast], ops }], node[`advertise_${family}`]);
+    return container(bgpOp(evpnOp("delete", `advertise_${family}`)), [{ was: was[unicast], now: now[unicast], ops }], node[`advertise_${family}`]);
   });
 
   // VNIs: a loaded tag is named by its stored text in its delete and in every child op; a new one is normalized.
@@ -1917,7 +1912,7 @@ export function bgpEvpnOps(families: readonly BgpAddressFamily[], form: BgpEvpnF
   const rows = now.vnis.map((row) => ({ row, stored: storedVni(loaded, row.vni) }));
   const vnis: Part[] = loaded
     .filter((vni) => !rows.some(({ stored }) => stored === vni))
-    .map((vni) => ({ was: true, now: false, ops: [del(evpnOp("delete", "vni"), vni.vni)] }));
+    .map((vni) => ({ was: true, now: false, ops: [bgpOp(evpnOp("delete", "vni"), vni.vni)] }));
   for (const { row, stored } of rows) {
     const tag = stored?.vni ?? wholeText(row.vni);
     const before = stored ? vniRow(stored) : BLANK_EVPN_VNI;
@@ -1938,23 +1933,23 @@ export function bgpEvpnOps(families: readonly BgpAddressFamily[], form: BgpEvpnF
   // The family is a container too: emptied, `familyOps` deletes it with one op.
   return familyOps(families, "l2vpn-evpn", "evpn", container(null, [
     { was: was.flags.length > 0, now: now.flags.length > 0, ops: [
-      ...was.flags.filter((name) => !now.flags.includes(name)).map((name) => del(evpnOp("delete", name.replace(/-/g, "_")))),
-      ...now.flags.filter((name) => !was.flags.includes(name)).map((name) => del(evpnOp("set", name.replace(/-/g, "_")))),
+      ...was.flags.filter((name) => !now.flags.includes(name)).map((name) => bgpOp(evpnOp("delete", name.replace(/-/g, "_")))),
+      ...now.flags.filter((name) => !was.flags.includes(name)).map((name) => bgpOp(evpnOp("set", name.replace(/-/g, "_")))),
     ] },
     valuePart(evpnOp("set", "advertise_pip"), evpnOp("delete", "advertise_pip"), undefined, was.advertise_pip, now.advertise_pip),
-    container(del(evpnOp("delete", "advertise")), advertise, node.advertise),
-    container(del(evpnOp("delete", "default_originate")), [flag("default_originate_ipv4"), flag("default_originate_ipv6")], node.default_originate),
-    container(del(evpnOp("delete", "flooding")), [flag("flooding_disable"), flag("flooding_head_end_replication")], node.flooding),
+    container(bgpOp(evpnOp("delete", "advertise")), advertise, node.advertise),
+    container(bgpOp(evpnOp("delete", "default_originate")), [flag("default_originate_ipv4"), flag("default_originate_ipv6")], node.default_originate),
+    container(bgpOp(evpnOp("delete", "flooding")), [flag("flooding_disable"), flag("flooding_head_end_replication")], node.flooding),
     valuePart(evpnOp("set", "rd"), evpnOp("delete", "rd"), undefined, was.rd, now.rd),
     // Single-leaf containers: the cleared leaf deletes its container.
-    container(del(evpnOp("delete", "mac_vrf")), [
+    container(bgpOp(evpnOp("delete", "mac_vrf")), [
       valuePart(evpnOp("set", "mac_vrf_soo"), evpnOp("delete", "mac_vrf_soo"), undefined, was.mac_vrf_soo, now.mac_vrf_soo),
     ], node.mac_vrf),
-    container(del(evpnOp("delete", "ead_es_frag")), [
+    container(bgpOp(evpnOp("delete", "ead_es_frag")), [
       valuePart(evpnOp("set", "ead_es_frag_evi_limit"), evpnOp("delete", "ead_es_frag_evi_limit"), undefined, was.ead_es_frag_evi_limit, now.ead_es_frag_evi_limit),
     ], node.ead_es_frag),
     evpnRouteTargets("", undefined, Boolean(node.route_target), was, now),
-    container(del(evpnOp("delete", "ead_es_route_target")), [
+    container(bgpOp(evpnOp("delete", "ead_es_route_target")), [
       listPart(evpnOp("set", "ead_es_route_target_export"), evpnOp("delete", "ead_es_route_target_export"), undefined, was.ead_es_route_target_export, now.ead_es_route_target_export),
     ], node.ead_es_route_target),
     ...vnis,
@@ -2029,7 +2024,7 @@ export function bgpBmpMirrorBufferProblem(
  * child out takes the node with it. `target`: the target the edit is on.
  */
 function bmpOps(bmp: BgpBmp | null | undefined, part: Part, target?: string): Ops {
-  return container(del("delete_bmp"), [
+  return container(bgpOp("delete_bmp"), [
     part,
     kept(target !== undefined && bmp?.mirror_buffer_limit != null),
     kept((bmp?.targets ?? []).some((other) => other.name !== target)),
@@ -2041,7 +2036,7 @@ export function bgpBmpMirrorBufferOps(bmp: BgpBmp | null | undefined, value: str
 }
 
 export function bgpBmpTargetDeleteOps(bmp: BgpBmp | null | undefined, name: string): Ops {
-  return bmpOps(bmp, { was: true, now: false, ops: [del("delete_bmp_target", name)] }, name);
+  return bmpOps(bmp, { was: true, now: false, ops: [bgpOp("delete_bmp_target", name)] }, name);
 }
 
 export function bgpBmpToggleOps(name: string, leaf: "mirror", enabled: boolean): Ops {
@@ -2062,9 +2057,9 @@ export function bgpBmpSourceInterfaceOps(name: string, iface: string | null): Op
 export function bgpBmpMonitorOps(target: Pick<BgpBmpTarget, "name" | "monitors">, afi: string, policy: string, enabled: boolean): Ops {
   const has = (a: string, p: string) => target.monitors.some((monitor) => monitor.afi === a && monitor.policy === p);
   const afis = [...new Set([...target.monitors.map((monitor) => monitor.afi), afi])];
-  return container(del("delete_bmp_target_monitor_all", target.name), afis.map((a) => {
+  return container(bgpOp("delete_bmp_target_monitor_all", target.name), afis.map((a) => {
     const policies = [...new Set([...target.monitors.filter((monitor) => monitor.afi === a).map((monitor) => monitor.policy), ...(a === afi ? [policy] : [])])];
-    return container(del("delete_bmp_target_monitor_afi", `${target.name},${a}`), policies.map((p) =>
+    return container(bgpOp("delete_bmp_target_monitor_afi", `${target.name},${a}`), policies.map((p) =>
       flagPart("set_bmp_target_monitor", "delete_bmp_target_monitor", `${target.name},${a},${p}`, has(a, p), a === afi && p === policy ? enabled : has(a, p)),
     ));
   })).ops;
@@ -2296,7 +2291,7 @@ function localAsOps(ops: Ops, kind: BgpPeerKind, id: string, stored: BgpNeighbor
  * (removing those aborts bgpd): they keep the node and only the leaf goes.
  */
 function pathAttributeOps(ops: Ops, kind: BgpPeerKind, id: string, stored: BgpPathAttribute | undefined, value: string): void {
-  ops.push(...container(del(`delete_${kind}_path_attribute`, id), [
+  ops.push(...container(bgpOp(`delete_${kind}_path_attribute`, id), [
     valuePart(
       `set_${kind}_path_attribute_treat_as_withdraw`,
       `delete_${kind}_path_attribute_treat_as_withdraw`,
@@ -2374,15 +2369,15 @@ function peerAfsOps(
   linkState: { was: boolean; now: boolean },
 ): void {
   const removed = Object.keys(stored).filter((afi) => !(afi in now));
-  ops.push(...container(del(`delete_${kind}_address_family`, id), [
+  ops.push(...container(bgpOp(`delete_${kind}_address_family`, id), [
     flagPart(`set_${kind}_link_state`, `delete_${kind}_link_state`, id, linkState.was, linkState.now),
-    ...removed.map((afi) => ({ was: true, now: false, ops: [del(`delete_${kind}_af`, `${id},${afi}`)] })),
+    ...removed.map((afi) => ({ was: true, now: false, ops: [bgpOp(`delete_${kind}_af`, `${id},${afi}`)] })),
     ...Object.entries(now).map(([afi, af]) => ({
       was: afi in stored,
       // The bare family node is the switch itself.
       now: true,
       ops: [
-        ...(afi in stored ? [] : [del(`set_${kind}_af`, `${id},${afi}`)]),
+        ...(afi in stored ? [] : [bgpOp(`set_${kind}_af`, `${id},${afi}`)]),
         ...bgpPeerAfOps(kind, id, afi, stored[afi] ?? BLANK_PEER_AF, af),
       ],
     })),
@@ -2401,7 +2396,7 @@ export function bgpNeighborOps(stored: BgpNeighbor | null, draft: BgpNeighborDra
   for (const name of NEIGHBOR_FLAGS) flagOp(ops, `set_neighbor_${name}`, `delete_neighbor_${name}`, was[name], now[name], id);
   leafOp(ops, "set_neighbor_advertisement_interval", "delete_neighbor_advertisement_interval",
     was.advertisement_interval, now.advertisement_interval, id);
-  ops.push(...regroupPart("set_neighbor_timers", del("delete_neighbor_timers", id), id, TIMER_LEAVES, was.timers, now.timers).ops);
+  ops.push(...regroupPart("set_neighbor_timers", bgpOp("delete_neighbor_timers", id), id, TIMER_LEAVES, was.timers, now.timers).ops);
   peerAfsOps(ops, "neighbor", id, stored?.address_families ?? {}, now.address_families, { was: was.link_state, now: now.link_state });
   return ops;
 }

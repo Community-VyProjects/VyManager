@@ -249,8 +249,8 @@ export function poolsUsedByOtherRules(
 ): { internal: Set<string>; external: Set<string> } {
   const others = rules.filter((rule) => rule.rule_number !== ruleNumber);
   return {
-    internal: new Set(others.map((rule) => text(rule.source_pool)).filter(Boolean)),
-    external: new Set(others.map((rule) => text(rule.translation_pool)).filter(Boolean)),
+    internal: new Set(texts(others.map((rule) => rule.source_pool))),
+    external: new Set(texts(others.map((rule) => rule.translation_pool))),
   };
 }
 

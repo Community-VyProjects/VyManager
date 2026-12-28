@@ -43,6 +43,7 @@ import { showService, InterfaceName } from "@/lib/api/show";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { OspfAuthFields } from "./OspfAuthFields";
 import { useTranslations } from "next-intl";
+import { text } from "@/lib/save-ops";
 
 interface OspfInterfaceModalProps {
   open: boolean;
@@ -59,7 +60,6 @@ interface OspfInterfaceModalProps {
   memberInterfaces?: string[];
 }
 
-const toText = (value: number | string | null | undefined) => (value == null ? "" : String(value));
 const toInt = (value: string) => (value.trim() ? parseInt(value.trim(), 10) : null);
 
 /** Seeded from props on mount; the page remounts it with a new key on every open. */
@@ -87,14 +87,14 @@ export function OspfInterfaceModal({
 
   const [name, setName] = useState(existingInterface?.name ?? "");
   const [area, setArea] = useState(existingInterface?.area ?? "");
-  const [cost, setCost] = useState(toText(existingInterface?.cost));
-  const [priority, setPriority] = useState(toText(existingInterface?.priority));
-  const [helloInterval, setHelloInterval] = useState(toText(existingInterface?.hello_interval));
-  const [deadInterval, setDeadInterval] = useState(toText(existingInterface?.dead_interval));
-  const [helloMultiplier, setHelloMultiplier] = useState(toText(existingInterface?.hello_multiplier));
-  const [retransmitInterval, setRetransmitInterval] = useState(toText(existingInterface?.retransmit_interval));
-  const [retransmitWindow, setRetransmitWindow] = useState(toText(existingInterface?.retransmit_window));
-  const [transmitDelay, setTransmitDelay] = useState(toText(existingInterface?.transmit_delay));
+  const [cost, setCost] = useState(text(existingInterface?.cost));
+  const [priority, setPriority] = useState(text(existingInterface?.priority));
+  const [helloInterval, setHelloInterval] = useState(text(existingInterface?.hello_interval));
+  const [deadInterval, setDeadInterval] = useState(text(existingInterface?.dead_interval));
+  const [helloMultiplier, setHelloMultiplier] = useState(text(existingInterface?.hello_multiplier));
+  const [retransmitInterval, setRetransmitInterval] = useState(text(existingInterface?.retransmit_interval));
+  const [retransmitWindow, setRetransmitWindow] = useState(text(existingInterface?.retransmit_window));
+  const [transmitDelay, setTransmitDelay] = useState(text(existingInterface?.transmit_delay));
   const [network, setNetwork] = useState(existingInterface?.network ?? "");
   const [passive, setPassive] = useState<OspfPassiveMode>(ospfPassiveMode(existingInterface));
   const [bfd, setBfd] = useState(existingInterface?.bfd ?? false);
@@ -102,8 +102,8 @@ export function OspfInterfaceModal({
   const [mtuIgnore, setMtuIgnore] = useState(existingInterface?.mtu_ignore ?? false);
   const [ldpSync, setLdpSync] = useState(existingInterface?.ldp_sync ?? false);
   const [ldpSyncDisable, setLdpSyncDisable] = useState(existingInterface?.ldp_sync_disable ?? false);
-  const [ldpSyncHolddown, setLdpSyncHolddown] = useState(toText(existingInterface?.ldp_sync_holddown));
-  const [bandwidth, setBandwidth] = useState(toText(existingInterface?.bandwidth));
+  const [ldpSyncHolddown, setLdpSyncHolddown] = useState(text(existingInterface?.ldp_sync_holddown));
+  const [bandwidth, setBandwidth] = useState(text(existingInterface?.bandwidth));
   const [auth, setAuth] = useState<OspfAuthDraft>(ospfAuthDraft(existingInterface?.authentication));
 
   const [loading, setLoading] = useState(false);

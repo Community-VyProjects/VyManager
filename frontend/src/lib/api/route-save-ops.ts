@@ -12,7 +12,7 @@ import { descriptionIssue, type DescriptionProblemKey } from "../validators/desc
 import { inRange, type NumberRange } from "../validators/number-range";
 import { isPortProtocol } from "../validators/port-protocol";
 import { isRulesetName } from "../validators/tag-name";
-import { flag, leaf, multi, textList, texts } from "../save-ops";
+import { flag, leaf, multi, text, textList, texts } from "../save-ops";
 
 type Caps = RouteCapabilitiesResponse;
 
@@ -220,11 +220,11 @@ function orderedWeekdays(days: string[], caps: Caps): string[] {
 /** Trim every field and dedupe every list, so the check and the emit see the same value. */
 export function normalizeRuleForm(form: RouteRuleForm, caps: Caps): RouteRuleForm {
   const out = { ...form } as RouteRuleForm;
-  out.rule_number = form.rule_number.trim();
-  out.description = form.description.trim();
-  out.action = form.action.trim();
-  for (const key of SINGLE_KEYS) out[key] = (form[key] ?? "").trim();
-  for (const key of LIST_KEYS) out[key] = textList(form[key] ?? []);
+  out.rule_number = text(form.rule_number);
+  out.description = text(form.description);
+  out.action = text(form.action);
+  for (const key of SINGLE_KEYS) out[key] = text(form[key]);
+  for (const key of LIST_KEYS) out[key] = textList(form[key]);
   for (const key of FLAG_KEYS) out[key] = form[key] === true;
   out.source_geoip_country_code = out.source_geoip_country_code.map((c) => c.toLowerCase());
   out.destination_geoip_country_code = out.destination_geoip_country_code.map((c) => c.toLowerCase());
@@ -237,7 +237,7 @@ export function normalizeRuleForm(form: RouteRuleForm, caps: Caps): RouteRuleFor
 export function normalizePolicyForm(form: PolicyForm): PolicyForm {
   return {
     name: form.name.trim(),
-    description: form.description.trim(),
+    description: text(form.description),
     default_log: form.default_log === true,
     interfaces: textList(form.interfaces),
   };

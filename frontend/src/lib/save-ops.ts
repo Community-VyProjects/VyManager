@@ -61,6 +61,22 @@ export function addedValues(
   return textList(after, key).filter((value) => !stored.has(key(value)));
 }
 
+/** The value an edit gives a leaf, which a save check reads; null when the leaf is unchanged or cleared. */
+export function changedValue(before: Scalar, after: Scalar): string | null {
+  const value = text(after);
+  return value && value !== text(before) ? value : null;
+}
+
+/** The first value a list repeats (blanks do not count), compared by `key`; null when each is listed once. */
+export function firstDuplicate(values: Iterable<Scalar>, key: (value: string) => string = sameText): string | null {
+  const seen = new Set<string>();
+  for (const value of texts(values)) {
+    if (seen.has(key(value))) return value;
+    seen.add(key(value));
+  }
+  return null;
+}
+
 /** Rows by the trimmed text of their key. */
 export function byKey<T>(items: Iterable<T>, key: (item: T) => Scalar): Map<string, T> {
   const map = new Map<string, T>();

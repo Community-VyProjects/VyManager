@@ -14,7 +14,7 @@ import { canonicalPrefix, isFamilyAddress } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv6Address } from "../validators/ipv6-address";
 import { withPendingValue } from "../multi-value-pending";
-import { flag, leaf, multi, text, textList, textOrNull } from "../save-ops";
+import { flag, leaf, multi, requiredLeaf, text, textList, textOrNull } from "../save-ops";
 
 /** What GET /config returns for a stored neighbor password. Never sent back. */
 export const MASKED_SECRET = "***";
@@ -601,9 +601,7 @@ export function mplsLdpSetupOps(settings: MplsLdpSetupSettings): BatchOperation[
  */
 export function mplsLdpGeneralSaveOps(original: MplsLdpConfig, updated: MplsLdpGeneralSettings): BatchOperation[] {
   const ops: BatchOperation[] = [];
-  if (updated.router_id !== null && updated.router_id !== original.router_id) {
-    ops.push({ op: "set_ldp_router_id", value: updated.router_id });
-  }
+  requiredLeaf(ops, "set_ldp_router_id", original.router_id, updated.router_id);
   for (const key of DISCOVERY_TIMERS) {
     leaf(ops, `set_ldp_discovery_${key}`, `delete_ldp_discovery_${key}`, original.discovery[key], updated.timers[key]);
   }

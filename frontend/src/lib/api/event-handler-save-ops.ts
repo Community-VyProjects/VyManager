@@ -124,12 +124,12 @@ export function eventCreateOps(event: EventHandlerEntry): BatchOperation[] {
 export function eventUpdateOps(original: EventHandlerEntry, updated: EventHandlerEntry): BatchOperation[] {
   const name = original.name;
   const ops: BatchOperation[] = [];
-  requiredLeaf(ops, "set_event_filter_pattern", text(original.filter.pattern) || null, updated.filter.pattern ?? null, name);
+  requiredLeaf(ops, "set_event_filter_pattern", original.filter.pattern, updated.filter.pattern, name);
   leaf(ops, "set_event_filter_syslog_identifier", "delete_event_filter_syslog_identifier",
-    text(original.filter.syslog_identifier) || null, updated.filter.syslog_identifier ?? null, name);
-  requiredLeaf(ops, "set_event_script_path", text(original.script.path) || null, updated.script.path ?? null, name);
+    original.filter.syslog_identifier, updated.filter.syslog_identifier, name);
+  requiredLeaf(ops, "set_event_script_path", original.script.path, updated.script.path, name);
   leaf(ops, "set_event_script_arguments", "delete_event_script_arguments",
-    text(original.script.arguments) || null, updated.script.arguments ?? null, name);
+    original.script.arguments, updated.script.arguments, name);
 
   const before = new Map(original.script.environment.map((env) => [env.name, env.value ?? null]));
   const after = new Map(updated.script.environment.map((env) => [env.name, env.value ?? null]));

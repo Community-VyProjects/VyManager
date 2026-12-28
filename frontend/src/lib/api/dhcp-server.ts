@@ -209,12 +209,8 @@ export function rangeAddressOps(
   next: { start: string; stop: string },
 ): DHCPBatchOperation[] {
   const ops: DHCPBatchOperation[] = [];
-  if (next.start && next.start !== prev.start) {
-    ops.push({ op: "set_subnet_range_start", value: `${rangeId}|${next.start}` });
-  }
-  if (next.stop && next.stop !== prev.stop) {
-    ops.push({ op: "set_subnet_range_stop", value: `${rangeId}|${next.stop}` });
-  }
+  requiredLeaf(ops, "set_subnet_range_start", prev.start, next.start, rangeId, "|");
+  requiredLeaf(ops, "set_subnet_range_stop", prev.stop, next.stop, rangeId, "|");
   return ops;
 }
 

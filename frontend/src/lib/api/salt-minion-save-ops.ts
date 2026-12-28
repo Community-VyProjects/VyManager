@@ -96,7 +96,7 @@ export function saltMinionOps(original: SaltMinionConfig, draft: SaltMinionDraft
     ops,
     "set_interval",
     "delete_interval",
-    original.interval !== null ? String(original.interval) : null,
+    original.interval,
     updated.interval,
   );
   leaf(ops, "set_hash", "delete_hash", original.hash, updated.hash);

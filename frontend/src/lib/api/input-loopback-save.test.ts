@@ -61,4 +61,17 @@ describe("input and loopback saves", () => {
       await assert.rejects(commit(), { message: "" });
     }
   });
+
+  it("replaces a typed sstpc password as typed, and never deletes it", async () => {
+    const stored = {
+      name: "sstpc0", type: "sstpc", authentication: { username: "u", password: "***" },
+    } as unknown as Parameters<typeof sstpcService.updateInterface>[1];
+    for (const password of ["new ", "   "]) await sstpcService.updateInterface("sstpc0", stored, { password });
+    await sstpcService.updateInterface("sstpc0", stored, { username: "v" });
+    assert.deepEqual(ops(), [
+      [{ op: "set_authentication_password", value: "new " }],
+      [{ op: "set_authentication_password", value: "   " }],
+      [{ op: "set_authentication_username", value: "v" }],
+    ]);
+  });
 });

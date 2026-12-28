@@ -19,7 +19,7 @@ import { isMacAddress } from "../validators/mac-address";
 import { PORT_RANGE } from "../validators/port-multi";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { CONNECTION_LIMIT_PATTERN } from "./pppoe-server-save-ops";
-import { flag, leaf, multi, text, textList } from "../save-ops";
+import { firstDuplicate, flag, leaf, multi, text, textList } from "../save-ops";
 
 /** Request item for global ops; the builder ignores it. */
 export const GLOBAL_ITEM = "ipoe";
@@ -567,11 +567,6 @@ export type IPoEIPv6PoolProblem =
 /** A row the user added and never filled is dropped; any other row counts. */
 function filled(a: string, b: string): boolean {
   return !!text(a) || !!text(b);
-}
-
-/** First trimmed value that appears twice, or null. */
-function firstDuplicate(values: string[]): string | null {
-  return values.find((value, index) => values.indexOf(value) !== index) ?? null;
 }
 
 export function ipv6PoolProblem(

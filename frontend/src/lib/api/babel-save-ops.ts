@@ -22,11 +22,6 @@ export type BabelAddressFamily = "ipv4" | "ipv6";
 // Normalizers. The save checks and the emit read values through these.
 // ============================================================================
 
-/** A stored number as form text; unset is empty. */
-export function babelFormText(value: number | null | undefined): string {
-  return value != null ? String(value) : "";
-}
-
 // ============================================================================
 // Save checks. Bounds and value lists come from capabilities; without them the
 // mapper's own check answers. A value the edit did not change is never checked,

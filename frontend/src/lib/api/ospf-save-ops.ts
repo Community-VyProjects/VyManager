@@ -21,7 +21,7 @@ import type {
   OspfTimersThrottleSpf,
   OspfVirtualLink,
 } from "./ospf";
-import { byKey, flag, leaf, multi, text, textOrNull, type Scalar, wholeLeaf } from "../save-ops";
+import { byKey, firstDuplicate, flag, leaf, multi, text, textOrNull, type Scalar, wholeLeaf } from "../save-ops";
 
 /** Secrets load from GET /config as this mask. ospfAuthOps never sends it back. */
 export const MASKED_SECRET = "***";
@@ -353,12 +353,7 @@ export function ospfAreaModeProblem(
 }
 
 export function ospfAreaProblem(updated: OspfArea): OspfAreaProblem | null {
-  const nets = new Set<string>();
-  for (const net of updated.networks) {
-    const trimmed = text(net);
-    if (nets.has(trimmed)) return "networkExists";
-    nets.add(trimmed);
-  }
+  if (firstDuplicate(updated.networks) !== null) return "networkExists";
   return (
     listProblem<OspfAreaRange, OspfAreaProblem>(updated.ranges, (r) => r.prefix, "rangePrefixRequired", "rangeDuplicate") ??
     listProblem<OspfVirtualLink, OspfAreaProblem>(

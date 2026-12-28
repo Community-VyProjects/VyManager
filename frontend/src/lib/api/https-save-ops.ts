@@ -130,8 +130,8 @@ export function httpsForm(config: HTTPSConfig): HttpsForm {
   return {
     listenAddresses: [...config.listen_addresses],
     allowClientAddresses: [...config.allow_client_addresses],
-    port: num(config.port),
-    bodySize: num(config.request_body_size_limit),
+    port: text(config.port),
+    bodySize: text(config.request_body_size_limit),
     httpRedirect: config.enable_http_redirect,
     tlsVersions: [...config.tls_versions],
     vrf: config.vrf ?? "",
@@ -145,8 +145,8 @@ export function httpsForm(config: HTTPSConfig): HttpsForm {
     graphqlEnabled: graphql.enabled,
     graphqlIntrospection: graphql.introspection,
     graphqlAuthType: graphql.authentication.auth_type ?? "",
-    expiration: num(graphql.authentication.expiration),
-    secretLength: num(graphql.authentication.secret_length),
+    expiration: text(graphql.authentication.expiration),
+    secretLength: text(graphql.authentication.secret_length),
     corsOrigins: [...graphql.cors_allow_origins],
   };
 }
@@ -275,10 +275,6 @@ export function httpsFormConfig(form: HttpsForm): HTTPSConfig {
   };
 }
 
-function num(value: number | null | undefined): string {
-  return value == null ? "" : String(value);
-}
-
 /** Trim every field the save diffs, so the loaded and edited configs compare. */
 function normalizeHttpsConfig(config: HTTPSConfig): HTTPSConfig {
   const graphql = config.api.graphql;
@@ -394,9 +390,9 @@ function diffGraphql(
     flag(ops, "set_api_graphql_introspection", "delete_api_graphql_introspection",
       was.enabled && was.introspection, now.introspection);
     leaf(ops, "set_api_graphql_auth_expiration", "delete_api_graphql_auth_expiration",
-      num(wasAuth.expiration), num(now.authentication.expiration));
+      text(wasAuth.expiration), text(now.authentication.expiration));
     leaf(ops, "set_api_graphql_auth_secret_length", "delete_api_graphql_auth_secret_length",
-      num(wasAuth.secret_length), num(now.authentication.secret_length));
+      text(wasAuth.secret_length), text(now.authentication.secret_length));
   }
 
   // 1.4 CORS is an api child. 1.5 CORS lives under graphql, so it goes with
@@ -437,9 +433,9 @@ export function buildHttpsSaveOps(
     after.allow_client_addresses,
     { clearOp: "delete_allow_client_addresses", key: canonicalPrefix },
   );
-  leaf(ops, "set_port", "delete_port", num(before.port), num(after.port));
+  leaf(ops, "set_port", "delete_port", text(before.port), text(after.port));
   leaf(ops, "set_request_body_size_limit", "delete_request_body_size_limit",
-    num(before.request_body_size_limit), num(after.request_body_size_limit));
+    text(before.request_body_size_limit), text(after.request_body_size_limit));
   multi(ops, "set_tls_version", "delete_tls_version",
     before.tls_versions, after.tls_versions, { clearOp: "delete_tls_versions" });
   leaf(ops, "set_vrf", "delete_vrf", text(before.vrf), text(after.vrf));

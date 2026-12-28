@@ -2,7 +2,7 @@ import type { Flowtable, FlowtableBatchOperation } from "./firewall-flowtables";
 import { saveIssue, type SaveIssue } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { isRulesetName } from "../validators/tag-name";
-import { leaf, multi } from "../save-ops";
+import { leaf, multi, text, textList } from "../save-ops";
 
 /** Lab `description` syntax `.{0,255}`, in UTF-8 bytes. */
 const DESCRIPTION_MAX = 255;
@@ -40,16 +40,11 @@ interface Normalized {
 
 /** One normalizer for the check and the emit. */
 function normalize(draft: FlowtableDraft): Normalized {
-  const interfaces: string[] = [];
-  for (const raw of draft.interfaces) {
-    const iface = raw.trim();
-    if (iface && !interfaces.includes(iface)) interfaces.push(iface);
-  }
   return {
-    name: draft.name.trim(),
-    description: draft.description.trim(),
-    interfaces,
-    offload: draft.offload.trim(),
+    name: text(draft.name),
+    description: text(draft.description),
+    interfaces: textList(draft.interfaces),
+    offload: text(draft.offload),
   };
 }
 
@@ -66,7 +61,7 @@ export function flowtableProblem(
     if (existingNames.includes(next.name)) return saveIssue("alreadyConfigured", { name: next.name });
   }
   // A stored description never blocks another change.
-  const stored = original?.description?.trim() ?? "";
+  const stored = text(original?.description);
   const description = next.description === stored ? null : descriptionIssue(next.description, DESCRIPTION_MAX);
   if (description) return description;
   if (next.interfaces.length === 0) return saveIssue("interfaceRequired");

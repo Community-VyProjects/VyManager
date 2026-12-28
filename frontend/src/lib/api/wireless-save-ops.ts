@@ -460,20 +460,6 @@ function listOps(e: Emitter, leaf: string, all: string, before: string[], after:
   else e.multi(leaf, before, after);
 }
 
-/** A single-value leaf under a tag (`ids`). */
-function leafAt(e: Emitter, leaf: string, ids: string[], before: string, after: string): void {
-  if (before === after) return;
-  if (after) e.set(leaf, ...ids, after);
-  else e.del(leaf, ...ids);
-}
-
-/** A valueless leaf under a tag (`ids`). */
-function flagAt(e: Emitter, leaf: string, ids: string[], before: boolean, after: boolean): void {
-  if (before === after) return;
-  if (after) e.set(leaf, ...ids);
-  else e.del(leaf, ...ids);
-}
-
 /** `stbc rx` and `stbc tx`: clearing both removes the `stbc` node, so no bare one stays. */
 function stbcOps(e: Emitter, prefix: string, b: StbcForm, a: StbcForm): void {
   if ((b.stbc_rx || b.stbc_tx) && !a.stbc_rx && !a.stbc_tx) {
@@ -569,9 +555,9 @@ function radiusOps(e: Emitter, b: WpaForm, a: WpaForm): void {
     if (!old) e.set("security_wpa_radius_server", r.server);
     // A blank key keeps the stored one; the mask is never a key.
     if (r.key && r.key !== MASKED_SECRET) e.set("security_wpa_radius_server_key", r.server, r.key);
-    leafAt(e, "security_wpa_radius_server_port", [r.server], old?.port ?? "", r.port);
-    flagAt(e, "security_wpa_radius_server_accounting", [r.server], old?.accounting ?? false, r.accounting);
-    flagAt(e, "security_wpa_radius_server_disable", [r.server], old?.disable ?? false, r.disable);
+    e.leaf("security_wpa_radius_server_port", old?.port ?? "", r.port, r.server);
+    e.flag("security_wpa_radius_server_accounting", old?.accounting ?? false, r.accounting, r.server);
+    e.flag("security_wpa_radius_server_disable", old?.disable ?? false, r.disable, r.server);
   }
 }
 

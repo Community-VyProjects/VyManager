@@ -299,11 +299,6 @@ function sides(original: PppoeInterface | null, form: PppoeForm, caps: Caps): { 
 // Emit helpers
 // ============================================================================
 
-/** The `address` multi leaf: a removed value is deleted by its value path, an added one is set. */
-function addressOps(ops: PppoeBatchOperation[], before: string[], after: string[]): void {
-  multi(ops, "set_address", "delete_address", before, after);
-}
-
 const ipEmpty = (f: PppoeForm) => !f.ip_adjust_mss && !f.ip_disable_forwarding && !f.ip_source_validation;
 
 function ipOps(ops: PppoeBatchOperation[], b: PppoeForm, a: PppoeForm): void {
@@ -450,7 +445,7 @@ function diffOps(b: PppoeForm, a: PppoeForm, mirrorNode: boolean): PppoeBatchOpe
     b.default_route_distance, a.default_route_distance);
   flag(ops, "set_no_peer_dns", "delete_no_peer_dns", b.no_peer_dns, a.no_peer_dns);
   ipOps(ops, b, a);
-  addressOps(ops, b.addresses, a.addresses);
+  multi(ops, "set_address", "delete_address", b.addresses, a.addresses);
   ipv6Ops(ops, b, a);
   dhcpv6Ops(ops, b, a);
   mirrorOps(ops, b, a, mirrorNode);

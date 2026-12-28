@@ -66,10 +66,6 @@ export interface OpenfabricDomainDraft {
   firstInterface: OpenfabricInterfaceDraft;
 }
 
-function numberText(value: number | null | undefined): string {
-  return value === null || value === undefined ? "" : String(value);
-}
-
 function passwordTypeText(value: string): string {
   const trimmed = text(value);
   return (PASSWORD_TYPES as readonly string[]).includes(trimmed) ? trimmed : "";
@@ -85,11 +81,11 @@ export function interfaceDraftFromConfig(iface: OpenfabricInterfaceConfig | null
     name: iface?.name ?? "",
     ipv4: iface?.address_family_ipv4 ?? false,
     ipv6: iface?.address_family_ipv6 ?? false,
-    csnpInterval: numberText(iface?.csnp_interval),
-    helloInterval: numberText(iface?.hello_interval),
-    helloMultiplier: numberText(iface?.hello_multiplier),
-    psnpInterval: numberText(iface?.psnp_interval),
-    metric: numberText(iface?.metric),
+    csnpInterval: text(iface?.csnp_interval),
+    helloInterval: text(iface?.hello_interval),
+    helloMultiplier: text(iface?.hello_multiplier),
+    psnpInterval: text(iface?.psnp_interval),
+    metric: text(iface?.metric),
     passive: iface?.passive ?? false,
     passwordType: iface?.password_type ?? "",
     password: iface?.password_type ? (iface.password_value ?? MASKED_SECRET) : "",
@@ -100,14 +96,14 @@ export function domainDraftFromConfig(domain: OpenfabricDomainConfig | null): Op
   return {
     name: domain?.name ?? "",
     net: "",
-    fabricTier: numberText(domain?.fabric_tier),
+    fabricTier: text(domain?.fabric_tier),
     logAdjacencyChanges: domain?.log_adjacency_changes ?? false,
     purgeOriginator: domain?.purge_originator ?? false,
     setOverloadBit: domain?.set_overload_bit ?? false,
-    lspGenInterval: numberText(domain?.lsp_gen_interval),
-    lspRefreshInterval: numberText(domain?.lsp_refresh_interval),
-    maxLspLifetime: numberText(domain?.max_lsp_lifetime),
-    spfInterval: numberText(domain?.spf_interval),
+    lspGenInterval: text(domain?.lsp_gen_interval),
+    lspRefreshInterval: text(domain?.lsp_refresh_interval),
+    maxLspLifetime: text(domain?.max_lsp_lifetime),
+    spfInterval: text(domain?.spf_interval),
     passwordType: domain?.domain_password_type ?? "",
     password: domain?.domain_password_type ? (domain.domain_password_value ?? MASKED_SECRET) : "",
     firstInterface: interfaceDraftFromConfig(null),

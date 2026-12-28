@@ -21,10 +21,6 @@ import { flag, leaf, multi, op, requiredLeaf, text, texts } from "../save-ops";
 // Core helpers
 // ============================================================================
 
-function numberText(value: number | null | undefined): string {
-  return value == null ? "" : String(value);
-}
-
 /** A list with `pending`, the add-box text typed but not added; compared by `valueKey`. */
 function list(values: string[], pending = ""): string[] {
   return texts(withPendingValue(values, pending, valueKey));
@@ -452,7 +448,7 @@ export interface GlobalDraft {
 
 export function globalDraftFromConfig(config: DHCPv6ServerConfig): GlobalDraft {
   return {
-    preference: numberText(config.preference),
+    preference: text(config.preference),
     nameServers: [...config.global_name_servers],
     pendingNameServer: "",
     listenInterfaces: [...config.listen_interfaces],
@@ -479,7 +475,7 @@ export function globalOps(
 ): BatchOperation[] {
   const updated = normalizeGlobal(draft);
   const ops: BatchOperation[] = [];
-  leaf(ops, "set_preference", "delete_preference", numberText(original.preference), updated.preference);
+  leaf(ops, "set_preference", "delete_preference", text(original.preference), updated.preference);
   multi(ops, "set_global_name_server", "delete_global_name_server",
     original.global_name_servers, updated.nameServers, { key: valueKey });
   if (supported(capabilities, "listen_interface")) {
@@ -650,11 +646,11 @@ export function subnetDraftFromConfig(
 ): SubnetDraft {
   return {
     subnet: subnet?.subnet ?? "",
-    subnetId: numberText(subnet?.subnet_id),
+    subnetId: text(subnet?.subnet_id),
     interface: subnet?.interface ?? "",
-    leaseDefault: numberText(subnet?.lease_default),
-    leaseMinimum: numberText(subnet?.lease_minimum),
-    leaseMaximum: numberText(subnet?.lease_maximum),
+    leaseDefault: text(subnet?.lease_default),
+    leaseMinimum: text(subnet?.lease_minimum),
+    leaseMaximum: text(subnet?.lease_maximum),
     options: optionsDraftFromConfig(subnet?.options ?? null, capabilities, "subnet"),
   };
 }
@@ -735,17 +731,17 @@ export function subnetOps(
     leaf(ops, "set_subnet_interface", "delete_subnet_interface", original?.interface ?? "", updated.interface, parts);
   }
   if (supported(capabilities, "subnet_id")) {
-    const before = numberText(original?.subnet_id);
+    const before = text(original?.subnet_id);
     // A running server rejects a subnet without an id: the delete only goes out while disabled.
     if (config.disabled) leaf(ops, "set_subnet_id", "delete_subnet_id", before, updated.subnetId, parts);
     else requiredLeaf(ops, "set_subnet_id", before, updated.subnetId, parts);
   }
   leaf(ops, "set_subnet_lease_default", "delete_subnet_lease_default",
-    numberText(original?.lease_default), updated.leaseDefault, parts);
+    text(original?.lease_default), updated.leaseDefault, parts);
   leaf(ops, "set_subnet_lease_minimum", "delete_subnet_lease_minimum",
-    numberText(original?.lease_minimum), updated.leaseMinimum, parts);
+    text(original?.lease_minimum), updated.leaseMinimum, parts);
   leaf(ops, "set_subnet_lease_maximum", "delete_subnet_lease_maximum",
-    numberText(original?.lease_maximum), updated.leaseMaximum, parts);
+    text(original?.lease_maximum), updated.leaseMaximum, parts);
   optionOps(ops, "subnet", parts, original?.options ?? null, updated.options, capabilities);
   return ops;
 }
@@ -933,10 +929,10 @@ export function prefixDelegationDraftFromConfig(
   return {
     subnet,
     prefix: entry?.prefix ?? "",
-    delegatedLength: numberText(entry?.delegated_length),
-    prefixLength: numberText(entry?.prefix_length),
+    delegatedLength: text(entry?.delegated_length),
+    prefixLength: text(entry?.prefix_length),
     excludedPrefix: entry?.excluded_prefix ?? "",
-    excludedPrefixLength: numberText(entry?.excluded_prefix_length),
+    excludedPrefixLength: text(entry?.excluded_prefix_length),
     start: entry?.start ?? "",
     stop: entry?.stop ?? "",
   };
@@ -1022,18 +1018,18 @@ export function prefixDelegationOps(
     const parts = [...base, original?.prefix ?? updated.prefix];
     if (!original) ops.push(op("set_subnet_pd_prefix", parts));
     requiredLeaf(ops, "set_subnet_pd_prefix_delegated_length",
-      numberText(original?.delegated_length), updated.delegatedLength, parts);
-    requiredLeaf(ops, "set_subnet_pd_prefix_length", numberText(original?.prefix_length), updated.prefixLength, parts);
+      text(original?.delegated_length), updated.delegatedLength, parts);
+    requiredLeaf(ops, "set_subnet_pd_prefix_length", text(original?.prefix_length), updated.prefixLength, parts);
     leaf(ops, "set_subnet_pd_prefix_excluded_prefix", "delete_subnet_pd_prefix_excluded_prefix",
       original?.excluded_prefix ?? "", updated.excludedPrefix, parts);
     leaf(ops, "set_subnet_pd_prefix_excluded_prefix_length", "delete_subnet_pd_prefix_excluded_prefix_length",
-      numberText(original?.excluded_prefix_length), updated.excludedPrefixLength, parts);
+      text(original?.excluded_prefix_length), updated.excludedPrefixLength, parts);
     return ops;
   }
   if (!pdByStart(capabilities)) return ops;
   const parts = [...base, original?.start ?? updated.start];
   requiredLeaf(ops, "set_subnet_pd_start_stop", original?.stop ?? "", updated.stop, parts);
-  requiredLeaf(ops, "set_subnet_pd_start_prefix_length", numberText(original?.prefix_length), updated.prefixLength, parts);
+  requiredLeaf(ops, "set_subnet_pd_start_prefix_length", text(original?.prefix_length), updated.prefixLength, parts);
   return ops;
 }
 

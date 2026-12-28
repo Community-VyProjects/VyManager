@@ -530,9 +530,7 @@ export function nhrpDynamicMapOps(
   const ops: Op[] = [];
 
   if (!original) ops.push({ op: "set_dynamic_map", value: target });
-  if (d.nbmaDomainName && d.nbmaDomainName !== before.nbmaDomainName) {
-    ops.push({ op: "set_dynamic_map_nbma_domain", value: `${target},${d.nbmaDomainName}` });
-  }
+  requiredLeaf(ops, "set_dynamic_map_nbma_domain", before.nbmaDomainName, d.nbmaDomainName, target);
   return ops;
 }
 

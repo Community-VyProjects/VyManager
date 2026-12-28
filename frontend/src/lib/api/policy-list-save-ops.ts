@@ -8,7 +8,7 @@ import type {
 import { saveIssue, rangeIssue, type SaveIssue } from "../save-issue";
 import { hasWhitespaceOrControl, quoteIn } from "../validators/config-value";
 import { descriptionIssue } from "../validators/description";
-import { leaf, requiredLeaf } from "../save-ops";
+import { leaf, requiredLeaf, text } from "../save-ops";
 
 type Caps = PolicyListCapabilities;
 type Op = PolicyListBatchOperation;
@@ -33,20 +33,19 @@ export function emptyRuleForm(ruleNumber: string = "", action: string = ""): Pol
   return { rule_number: ruleNumber, action, description: "", regex: "" };
 }
 
-const str = (value: string | number | null | undefined): string => (value == null ? "" : String(value));
 
 /** The editable form of a loaded rule. */
 export function ruleFormFrom(rule: PolicyListRule): PolicyListRuleForm {
   return {
     rule_number: String(rule.rule_number),
-    action: str(rule.action),
-    description: str(rule.description),
-    regex: str(rule.regex),
+    action: text(rule.action),
+    description: text(rule.description),
+    regex: text(rule.regex),
   };
 }
 
 export function listFormFrom(list: PolicyList): PolicyListForm {
-  return { name: list.name, description: str(list.description) };
+  return { name: list.name, description: text(list.description) };
 }
 
 // ============================================================================

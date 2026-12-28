@@ -8,7 +8,7 @@ import type {
 import { isIPv4Address } from "../validators/ipv4-address";
 import { inRange, parseWhole, type NumberRange } from "../validators/number-range";
 import { withPendingValue } from "../multi-value-pending";
-import { leaf, multi, text, texts } from "../save-ops";
+import { leaf, multi, text, textOrNull, texts } from "../save-ops";
 
 /** The lab rejects `interface lo` ("does not support the loopback interface"). */
 export const DHCP_RELAY_LOOPBACK = "lo";
@@ -148,10 +148,6 @@ export function dhcpRelayTypedCheck(
 // Emits
 // ---------------------------------------------------------------------------
 
-function numberText(value: number | null): string | null {
-  return value === null ? null : String(value);
-}
-
 type OptionOps = { set: string; del: string };
 
 const OPTION_OPS: Record<keyof DHCPRelayOptionValues, OptionOps> = {
@@ -162,8 +158,8 @@ const OPTION_OPS: Record<keyof DHCPRelayOptionValues, OptionOps> = {
 
 function optionValues(options: DHCPRelayOptionValues): Record<keyof DHCPRelayOptionValues, string | null> {
   return {
-    hop_count: numberText(options.hop_count),
-    max_size: numberText(options.max_size),
+    hop_count: textOrNull(options.hop_count),
+    max_size: textOrNull(options.max_size),
     relay_agents_packets: options.relay_agents_packets,
   };
 }

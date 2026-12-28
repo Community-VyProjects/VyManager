@@ -151,7 +151,7 @@ export function dhcpv6RelayTypedCheck(
   const unfinished = Object.fromEntries(
     draft.upstream.map((row, index) => [
       row.interface,
-      submitted.upstream[index].addresses === row.addresses ? "" : (typed[row.interface] ?? "").trim(),
+      submitted.upstream[index].addresses === row.addresses ? "" : text(typed[row.interface]),
     ]),
   );
   return {

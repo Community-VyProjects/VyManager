@@ -15,7 +15,7 @@ import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv6Address } from "../validators/ipv6-address";
 import { inRange, type NumberRange } from "../validators/number-range";
 import { isTagName } from "../validators/tag-name";
-import { flag, leaf, multi, textList } from "../save-ops";
+import { flag, leaf, multi, text, textList } from "../save-ops";
 
 type Caps = RouteMapCapabilities;
 type Op = RouteMapBatchOperation;
@@ -145,7 +145,6 @@ export function emptyRuleForm(ruleNumber: string = "", action: string = ""): Rou
   return form;
 }
 
-const str = (value: string | number | null | undefined): string => (value == null ? "" : String(value));
 const list = (value: string[] | null | undefined): string[] => [...(value ?? [])];
 
 /** Match leaves the form reads under the same name (`match_<field>`). */
@@ -161,22 +160,22 @@ const SET_FIELDS = SINGLE_KEYS.filter((key) => key.startsWith("set_") && key !==
 function ipNexthopValue(set: SetActions): string {
   if (set.ip_nexthop_peer_address) return IP_NEXTHOP_PEER_ADDRESS;
   if (set.ip_nexthop_unchanged) return IP_NEXTHOP_UNCHANGED;
-  return str(set.ip_nexthop);
+  return text(set.ip_nexthop);
 }
 
 /** The editable form of a loaded rule. */
 export function ruleFormFrom(rule: RouteMapRule): RouteMapRuleForm {
   const m = rule.match;
   const s = rule.set;
-  const form = emptyRuleForm(String(rule.rule_number), str(rule.action));
-  form.description = str(rule.description);
-  form.call = str(rule.call);
-  form.continue_rule = str(rule.continue_rule);
-  form.on_match_goto = str(rule.on_match_goto);
+  const form = emptyRuleForm(String(rule.rule_number), text(rule.action));
+  form.description = text(rule.description);
+  form.call = text(rule.call);
+  form.continue_rule = text(rule.continue_rule);
+  form.on_match_goto = text(rule.on_match_goto);
   form.on_match_next = rule.on_match_next === true;
   const record = form as unknown as Record<string, string>;
-  for (const field of MATCH_FIELDS) record[`match_${field}`] = str(m[field] as string | number | null);
-  for (const field of SET_FIELDS) record[`set_${field}`] = str(s[field] as string | number | null);
+  for (const field of MATCH_FIELDS) record[`match_${field}`] = text(m[field] as string | number | null);
+  for (const field of SET_FIELDS) record[`set_${field}`] = text(s[field] as string | number | null);
   form.set_ip_nexthop = ipNexthopValue(s);
   form.match_community_exact_match = m.community_exact_match === true;
   form.match_evpn_default_route = m.evpn_default_route === true;
@@ -198,7 +197,7 @@ export function ruleFormFrom(rule: RouteMapRule): RouteMapRuleForm {
 }
 
 export function mapFormFrom(routeMap: RouteMap): RouteMapForm {
-  return { name: routeMap.name, description: str(routeMap.description) };
+  return { name: routeMap.name, description: text(routeMap.description) };
 }
 
 /** Text typed into a list's add box but never added; merged into the list on save. */
@@ -230,15 +229,15 @@ const AS_PATH_KEYS: SingleKey[] = ["set_as_path_exclude", "set_as_path_prepend"]
 /** Trim every field and dedupe every list, so the check and the emit see the same value. */
 export function normalizeRuleForm(form: RouteMapRuleForm): RouteMapRuleForm {
   const out = { ...form } as RouteMapRuleForm;
-  for (const key of SINGLE_KEYS) out[key] = (form[key] ?? "").trim();
+  for (const key of SINGLE_KEYS) out[key] = text(form[key]);
   for (const key of AS_PATH_KEYS) out[key] = out[key].split(/\s+/).filter(Boolean).join(" ");
-  for (const key of LIST_KEYS) out[key] = textList(form[key] ?? []);
+  for (const key of LIST_KEYS) out[key] = textList(form[key]);
   for (const key of FLAG_KEYS) out[key] = form[key] === true;
   return out;
 }
 
 export function normalizeMapForm(form: RouteMapForm): RouteMapForm {
-  return { name: form.name.trim(), description: form.description.trim() };
+  return { name: text(form.name), description: text(form.description) };
 }
 
 // ============================================================================

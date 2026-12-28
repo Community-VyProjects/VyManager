@@ -1,6 +1,6 @@
 import { throwIfFailed } from "@/lib/api-error";
 import { apiClient } from "./client";
-import { flag, leaf, rawLeaf } from "@/lib/save-ops";
+import { flag, leaf } from "@/lib/save-ops";
 
 // ============================================================================
 // TypeScript Interfaces
@@ -150,10 +150,8 @@ class SstpcService {
     value("set_server", "delete_server", current.server, updated.server);
     value("set_port", "delete_port", current.port, updated.port);
     value("set_authentication_username", "delete_authentication_username", current.authentication?.username, updated.username);
-    if (updated.password !== undefined) {
-      rawLeaf(ops, "set_authentication_password", "delete_authentication_password",
-        current.authentication?.password, updated.password);
-    }
+    // The form loads no password: typed text replaces the stored one, sent as typed.
+    if (updated.password) ops.push({ op: "set_authentication_password", value: updated.password });
     value("set_ssl_ca_certificate", "delete_ssl_ca_certificate", current.ssl?.ca_certificate, updated.ssl_ca_certificate);
     value("set_default_route_distance", "delete_default_route_distance",
       current.default_route_distance, updated.default_route_distance);

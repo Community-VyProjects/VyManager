@@ -9,7 +9,7 @@ import type {
   VrrpSyncGroup,
 } from "./high-availability";
 import { decimalInRange, inRange, wholeText, type NumberRange } from "../validators/number-range";
-import { flag, leaf, multi, text, textList } from "../save-ops";
+import { flag, leaf, multi, requiredLeaf, text, textList, texts } from "../save-ops";
 
 type Op = BatchOperation;
 
@@ -350,9 +350,9 @@ export function vrrpGroupProblem(
   if (!original && existingNames.includes(next.name)) return { key: "nameExists" };
   if (!next.vrid) return { key: "vridRequired" };
   if (!next.interface) return { key: "interfaceRequired" };
-  const addresses = draft.addresses.map((item) => text(item.address)).filter(Boolean);
+  const addresses = texts(draft.addresses.map((item) => item.address));
   if (addresses.length === 0) return { key: "addressRequired" };
-  for (const list of [addresses, draft.excluded_addresses.map((item) => text(item.address)).filter(Boolean)]) {
+  for (const list of [addresses, texts(draft.excluded_addresses.map((item) => item.address))]) {
     const repeated = list.find((address, index) => list.indexOf(address) !== index);
     if (repeated) return { key: "duplicateAddress", address: repeated };
   }
@@ -409,8 +409,8 @@ export function vrrpGroupSaveOps(
   const ops: Op[] = [];
   if (!original) ops.push({ op: "create_vrrp_group" });
 
-  if (after.vrid !== before.vrid) ops.push({ op: "set_vrrp_group_vrid", value: after.vrid });
-  if (after.interface !== before.interface) ops.push({ op: "set_vrrp_group_interface", value: after.interface });
+  requiredLeaf(ops, "set_vrrp_group_vrid", before.vrid, after.vrid);
+  requiredLeaf(ops, "set_vrrp_group_interface", before.interface, after.interface);
   leaf(ops, "set_vrrp_group_description", "delete_vrrp_group_description", before.description, after.description);
   leaf(ops, "set_vrrp_group_priority", "delete_vrrp_group_priority", before.priority, after.priority);
   leaf(
@@ -424,7 +424,7 @@ export function vrrpGroupSaveOps(
   if (!after.auth_type) {
     if (original?.authentication) ops.push({ op: "delete_vrrp_group_auth" });
   } else {
-    if (after.auth_type !== before.auth_type) ops.push({ op: "set_vrrp_group_auth_type", value: after.auth_type });
+    requiredLeaf(ops, "set_vrrp_group_auth_type", before.auth_type, after.auth_type);
     if (after.auth_password) ops.push({ op: "set_vrrp_group_auth_password", value: after.auth_password });
   }
 
@@ -690,9 +690,7 @@ export function virtualServerSaveOps(original: VirtualServer | null, draft: Virt
     const old = was.get(address);
     if (!old) ops.push({ op: "set_virtual_server_real_server", value: address });
     // port is required on a real server: it is replaced, never deleted.
-    if (item.port && item.port !== old?.port) {
-      ops.push({ op: "set_virtual_server_real_server_port", value: `${address}|${item.port}` });
-    }
+    requiredLeaf(ops, "set_virtual_server_real_server_port", old?.port, item.port, address, "|");
     leaf(
       ops, "set_virtual_server_real_server_connection_timeout", "delete_virtual_server_real_server_connection_timeout",
       old?.connection_timeout ?? "", item.connection_timeout, address, "|",

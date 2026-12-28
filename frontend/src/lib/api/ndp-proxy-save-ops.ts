@@ -157,14 +157,10 @@ export function interfaceProblem(
 // Emits
 // ---------------------------------------------------------------------------
 
-function numberText(value: number | null): string | null {
-  return value === null ? null : String(value);
-}
-
 /** The global route-refresh change (a set replaces the value; clearing deletes it). */
 export function routeRefreshGroups(before: number | null, after: number | null): NdpProxyBatchGroup[] {
   const ops: BatchOperation[] = [];
-  leaf(ops, "set_route_refresh", "delete_route_refresh", numberText(before), numberText(after));
+  leaf(ops, "set_route_refresh", "delete_route_refresh", before, after);
   return ops.length ? [{ interface: null, prefix: null, operations: ops }] : [];
 }
 
@@ -200,8 +196,8 @@ export function interfaceSaveGroups(
     original?.enable_router_bit ?? false,
     updated.enable_router_bit
   );
-  leaf(ifaceOps, "set_interface_timeout", "delete_interface_timeout", numberText(original?.timeout ?? null), numberText(updated.timeout));
-  leaf(ifaceOps, "set_interface_ttl", "delete_interface_ttl", numberText(original?.ttl ?? null), numberText(updated.ttl));
+  leaf(ifaceOps, "set_interface_timeout", "delete_interface_timeout", original?.timeout, updated.timeout);
+  leaf(ifaceOps, "set_interface_ttl", "delete_interface_ttl", original?.ttl, updated.ttl);
   if (ifaceOps.length) groups.push({ interface: name, prefix: null, operations: ifaceOps });
 
   const before = new Map((original?.prefixes ?? []).map((p) => [p.prefix, p]));

@@ -11,15 +11,11 @@ import type {
 import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { canonicalAddress, canonicalPrefix } from "../validators/ip-address";
 import { withPendingValue } from "../multi-value-pending";
-import { flag, leaf, multi, op, requiredLeaf, text, texts } from "../save-ops";
+import { byKey, flag, leaf, multi, op, requiredLeaf, text, texts } from "../save-ops";
 
 // ============================================================================
 // Core helpers
 // ============================================================================
-
-function numberText(value: number | null | undefined): string {
-  return value == null ? "" : String(value);
-}
 
 let lastRowId = 0;
 
@@ -279,26 +275,26 @@ export function settingsDraftFromConfig(config: DNSForwardingConfig): SettingsDr
   return {
     listenAddresses: [...config.listen_addresses],
     allowFrom: [...config.allow_from],
-    port: numberText(config.port),
-    cacheSize: numberText(config.cache_size),
+    port: text(config.port),
+    cacheSize: text(config.cache_size),
     dnssec: config.dnssec ?? "",
     system: config.system,
-    negativeTtl: numberText(config.negative_ttl),
-    timeout: numberText(config.timeout),
+    negativeTtl: text(config.negative_ttl),
+    timeout: text(config.timeout),
     dhcpInterfaces: [...config.dhcp_interfaces],
     ignoreHostsFile: config.ignore_hosts_file,
     noServeRfc1918: config.no_serve_rfc1918,
     sourceAddresses: [...config.source_addresses],
-    serveStaleExtension: numberText(config.serve_stale_extension),
+    serveStaleExtension: text(config.serve_stale_extension),
     dns64Prefix: config.dns64_prefix ?? "",
     excludeThrottleAddresses: [...config.exclude_throttle_addresses],
     ecsAddFor: [...config.ecs_options.ecs_add_for],
-    ecsIpv4Bits: numberText(config.ecs_options.ecs_ipv4_bits),
+    ecsIpv4Bits: text(config.ecs_options.ecs_ipv4_bits),
     ednsSubnetAllowList: [...config.ecs_options.edns_subnet_allow_list],
-    minimumTtlOverride: numberText(config.minimum_ttl_override),
+    minimumTtlOverride: text(config.minimum_ttl_override),
     nothingBelowNxdomain: config.nothing_below_nxdomain ?? "",
     recursionExcludeAddresses: [...config.recursion_exclude_addresses],
-    ttlPercent: numberText(config.ttl_percent),
+    ttlPercent: text(config.ttl_percent),
   };
 }
 
@@ -394,12 +390,12 @@ export function settingsOps(
     original.listen_addresses, updated.listenAddresses, { clearOp: "delete_listen_addresses", key: addressKey });
   multi(ops, "set_allow_from", "delete_allow_from",
     original.allow_from, updated.allowFrom, { clearOp: "delete_allow_from_all", key: addressKey });
-  leaf(ops, "set_port", "delete_port", numberText(original.port), updated.port);
-  leaf(ops, "set_cache_size", "delete_cache_size", numberText(original.cache_size), updated.cacheSize);
+  leaf(ops, "set_port", "delete_port", text(original.port), updated.port);
+  leaf(ops, "set_cache_size", "delete_cache_size", text(original.cache_size), updated.cacheSize);
   leaf(ops, "set_dnssec", "delete_dnssec", original.dnssec ?? "", updated.dnssec);
   flag(ops, "set_system", "delete_system", original.system, updated.system);
-  leaf(ops, "set_negative_ttl", "delete_negative_ttl", numberText(original.negative_ttl), updated.negativeTtl);
-  leaf(ops, "set_timeout", "delete_timeout", numberText(original.timeout), updated.timeout);
+  leaf(ops, "set_negative_ttl", "delete_negative_ttl", text(original.negative_ttl), updated.negativeTtl);
+  leaf(ops, "set_timeout", "delete_timeout", text(original.timeout), updated.timeout);
   multi(ops, "set_dhcp_interface", "delete_dhcp_interface",
     original.dhcp_interfaces, updated.dhcpInterfaces, { clearOp: "delete_dhcp_interfaces", key: exactKey });
   flag(ops, "set_ignore_hosts_file", "delete_ignore_hosts_file", original.ignore_hosts_file, updated.ignoreHostsFile);
@@ -407,7 +403,7 @@ export function settingsOps(
   multi(ops, "set_source_address", "delete_source_address",
     original.source_addresses, updated.sourceAddresses, { clearOp: "delete_source_addresses", key: addressKey });
   leaf(ops, "set_serve_stale_extension", "delete_serve_stale_extension",
-    numberText(original.serve_stale_extension), updated.serveStaleExtension);
+    text(original.serve_stale_extension), updated.serveStaleExtension);
   leaf(ops, "set_dns64_prefix", "delete_dns64_prefix", original.dns64_prefix ?? "", updated.dns64Prefix);
   multi(
     ops,
@@ -428,7 +424,7 @@ export function settingsOps(
     multi(ops, "set_options_ecs_add_for", "delete_options_ecs_add_for",
       ecs.ecs_add_for, updated.ecsAddFor, { clearOp: "delete_options_ecs_add_for_all", key: addressKey });
     leaf(ops, "set_options_ecs_ipv4_bits", "delete_options_ecs_ipv4_bits",
-      numberText(ecs.ecs_ipv4_bits), updated.ecsIpv4Bits);
+      text(ecs.ecs_ipv4_bits), updated.ecsIpv4Bits);
     multi(
       ops,
       "set_options_edns_subnet_allow_list",
@@ -441,7 +437,7 @@ export function settingsOps(
 
   if (supported(features, "minimum_ttl_override")) {
     leaf(ops, "set_minimum_ttl_override", "delete_minimum_ttl_override",
-      numberText(original.minimum_ttl_override), updated.minimumTtlOverride);
+      text(original.minimum_ttl_override), updated.minimumTtlOverride);
   }
   if (supported(features, "nothing_below_nxdomain")) {
     leaf(ops, "set_nothing_below_nxdomain", "delete_nothing_below_nxdomain",
@@ -458,7 +454,7 @@ export function settingsOps(
     );
   }
   if (supported(features, "ttl_percent")) {
-    leaf(ops, "set_ttl_percent", "delete_ttl_percent", numberText(original.ttl_percent), updated.ttlPercent);
+    leaf(ops, "set_ttl_percent", "delete_ttl_percent", text(original.ttl_percent), updated.ttlPercent);
   }
   return ops;
 }
@@ -473,7 +469,7 @@ export interface NameServerDraft {
 }
 
 export function nameServerDraftFromConfig(entry: NameServerEntry | null): NameServerDraft {
-  return { ip: entry?.ip ?? "", port: numberText(entry?.port) };
+  return { ip: entry?.ip ?? "", port: text(entry?.port) };
 }
 
 function normalizeNameServer(draft: NameServerDraft): NameServerDraft {
@@ -504,7 +500,7 @@ export function nameServerOps(original: NameServerEntry | null, draft: NameServe
   const ops: BatchOperation[] = [];
   const ip = original ? original.ip : updated.ip;
   if (!original) ops.push(op("set_name_server", ip));
-  leaf(ops, "set_name_server_port", "delete_name_server_port", numberText(original?.port), updated.port, ip);
+  leaf(ops, "set_name_server_port", "delete_name_server_port", text(original?.port), updated.port, ip);
   return ops;
 }
 
@@ -595,7 +591,7 @@ export function domainOps(original: DomainForwarder | null, draft: DomainDraft):
     const ip = before ? before.ip : ns.ip;
     if (!before) ops.push(op("set_domain_name_server", [domain, ip]));
     leaf(ops, "set_domain_name_server_port", "delete_domain_name_server_port",
-      numberText(before?.port), ns.port, [domain, ip]);
+      text(before?.port), ns.port, [domain, ip]);
   }
   flag(ops, "set_domain_addnta", "delete_domain_addnta", original?.addnta ?? false, updated.addnta, domain);
   flag(ops, "set_domain_recursion_desired", "delete_domain_recursion_desired",
@@ -736,7 +732,7 @@ const MULTI_TYPES = Object.keys(MULTI_RECORDS) as MultiRecordType[];
 const SINGLE_TYPES = Object.keys(SINGLE_RECORDS) as SingleRecordType[];
 
 function base(record: { hostname: string; ttl?: number | null; disabled: boolean }): RecordBase {
-  return { id: rowId(), hostname: record.hostname, ttl: numberText(record.ttl), disabled: record.disabled };
+  return { id: rowId(), hostname: record.hostname, ttl: text(record.ttl), disabled: record.disabled };
 }
 
 export function emptyMxServer(): MXServerDraft {
@@ -779,15 +775,15 @@ export function authDomainDraftFromConfig(domain: AuthoritativeDomain | null): A
       spf: (r?.spf ?? []).map((x) => ({ ...base(x), value: x.value ?? "" })),
       mx: (r?.mx ?? []).map((x) => ({
         ...base(x),
-        servers: x.servers.map((s) => ({ id: rowId(), server: s.server, priority: numberText(s.priority) })),
+        servers: x.servers.map((s) => ({ id: rowId(), server: s.server, priority: text(s.priority) })),
       })),
       naptr: (r?.naptr ?? []).map((x) => ({
         ...base(x),
         rules: x.rules.map((rule) => ({
           id: rowId(),
           rule: rule.rule,
-          order: numberText(rule.order),
-          preference: numberText(rule.preference),
+          order: text(rule.order),
+          preference: text(rule.preference),
           service: rule.service ?? "",
           replacement: rule.replacement ?? "",
           regexp: rule.regexp ?? "",
@@ -803,9 +799,9 @@ export function authDomainDraftFromConfig(domain: AuthoritativeDomain | null): A
           id: rowId(),
           entry: e.entry,
           hostname: e.hostname ?? "",
-          port: numberText(e.port),
-          priority: numberText(e.priority),
-          weight: numberText(e.weight),
+          port: text(e.port),
+          priority: text(e.priority),
+          weight: text(e.weight),
         })),
       })),
     },
@@ -1009,10 +1005,6 @@ function storedTags<T extends { hostname: string }>(
   return (hostname, id) => byHost.get(hostname)?.get(id) ?? id;
 }
 
-function byHostname<T extends RecordBase>(rows: T[]): Map<string, T> {
-  return new Map(rows.map((row) => [row.hostname, row]));
-}
-
 /** The ttl and disable leaves every record type has. */
 function recordBaseOps(ops: BatchOperation[], type: RecordType, parts: string[], before: RecordBase | null, after: RecordBase): void {
   leaf(ops, `set_auth_${type}_ttl`, `delete_auth_${type}_ttl`, before?.ttl ?? "", after.ttl, parts);
@@ -1032,8 +1024,8 @@ function recordOps<T extends RecordBase>(
   after: T[],
   body: (parts: string[], before: T | null, after: T) => void,
 ): void {
-  const stored = byHostname(before);
-  const wanted = byHostname(after);
+  const stored = byKey(before, (row) => row.hostname);
+  const wanted = byKey(after, (row) => row.hostname);
   for (const hostname of stored.keys()) {
     if (!wanted.has(hostname)) ops.push(op(`delete_auth_${type}`, [domain, hostname]));
   }
@@ -1167,11 +1159,11 @@ export function zoneCacheDraftFromConfig(zone: ZoneCache | null): ZoneCacheDraft
     url: zone?.source_url ?? "",
     axfr: zone?.source_axfr ?? "",
     dnssec: o?.dnssec ?? "",
-    maxZoneSize: numberText(o?.max_zone_size),
-    refreshInterval: numberText(o?.refresh_interval),
+    maxZoneSize: text(o?.max_zone_size),
+    refreshInterval: text(o?.refresh_interval),
     refreshOnReload: o?.refresh_on_reload ?? false,
-    retryInterval: numberText(o?.retry_interval),
-    timeout: numberText(o?.timeout),
+    retryInterval: text(o?.retry_interval),
+    timeout: text(o?.timeout),
     zonemd: o?.zonemd ?? "",
   };
 }
@@ -1229,14 +1221,14 @@ export function zoneCacheOps(original: ZoneCache | null, draft: ZoneCacheDraft):
   }
   leaf(ops, "set_zone_cache_dnssec", "delete_zone_cache_dnssec", o?.dnssec ?? "", updated.dnssec, zone);
   leaf(ops, "set_zone_cache_max_zone_size", "delete_zone_cache_max_zone_size",
-    numberText(o?.max_zone_size), updated.maxZoneSize, zone);
+    text(o?.max_zone_size), updated.maxZoneSize, zone);
   leaf(ops, "set_zone_cache_refresh_interval", "delete_zone_cache_refresh_interval",
-    numberText(o?.refresh_interval), updated.refreshInterval, zone);
+    text(o?.refresh_interval), updated.refreshInterval, zone);
   flag(ops, "set_zone_cache_refresh_on_reload", "delete_zone_cache_refresh_on_reload",
     o?.refresh_on_reload ?? false, updated.refreshOnReload, zone);
   leaf(ops, "set_zone_cache_retry_interval", "delete_zone_cache_retry_interval",
-    numberText(o?.retry_interval), updated.retryInterval, zone);
-  leaf(ops, "set_zone_cache_timeout", "delete_zone_cache_timeout", numberText(o?.timeout), updated.timeout, zone);
+    text(o?.retry_interval), updated.retryInterval, zone);
+  leaf(ops, "set_zone_cache_timeout", "delete_zone_cache_timeout", text(o?.timeout), updated.timeout, zone);
   leaf(ops, "set_zone_cache_zonemd", "delete_zone_cache_zonemd", o?.zonemd ?? "", updated.zonemd, zone);
   return ops;
 }

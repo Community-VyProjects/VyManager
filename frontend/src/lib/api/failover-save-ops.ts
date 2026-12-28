@@ -20,7 +20,7 @@ import type { FailoverBatchOperation, FailoverCapabilities, FailoverRoute } from
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv4Prefix } from "../validators/ipv4-prefix";
 import { inRange, type NumberRange, wholeText } from "../validators/number-range";
-import { flag, leaf, op, text } from "../save-ops";
+import { flag, leaf, op, requiredLeaf, text } from "../save-ops";
 
 // ============================================================================
 // Lab defaults (an unset leaf behaves as these)
@@ -82,7 +82,7 @@ export function failoverSupports(caps: Caps, flag: FailoverVersionedFeature): bo
 
 /** The check type the device applies: the set value, or the lab default. */
 export function failoverEffectiveCheckType(type: string | null | undefined): string {
-  return (type ?? "").trim() || DEFAULT_CHECK_TYPE;
+  return text(type) || DEFAULT_CHECK_TYPE;
 }
 
 export function emptyTargetRow(): FailoverTargetRow {
@@ -101,18 +101,17 @@ export function emptyDhcpRow(): FailoverDhcpRow {
   return { name: "", interface: "", metric: "", onlink: false, check: emptyCheck() };
 }
 
-const s = (value: string | number | null | undefined): string => (value == null ? "" : String(value));
 
 function checkForm(check: FailoverRoute["next_hops"][number]["check"] | undefined): FailoverCheckForm {
   return {
-    policy: s(check?.policy),
-    type: s(check?.type),
-    port: s(check?.port),
-    timeout: s(check?.timeout),
+    policy: text(check?.policy),
+    type: text(check?.type),
+    port: text(check?.port),
+    timeout: text(check?.timeout),
     targets: (check?.targets ?? []).map((t) => ({
       address: t.address,
-      interface: s(t.interface),
-      vrf: s(t.vrf),
+      interface: text(t.interface),
+      vrf: text(t.vrf),
     })),
   };
 }
@@ -126,15 +125,15 @@ export function failoverForm(existing: FailoverRoute | null): FailoverForm {
     destination: existing.destination,
     next_hops: existing.next_hops.map((nh) => ({
       address: nh.address,
-      interface: s(nh.interface),
-      metric: s(nh.metric),
+      interface: text(nh.interface),
+      metric: text(nh.metric),
       onlink: nh.onlink,
       check: checkForm(nh.check),
     })),
     dhcp_interfaces: existing.dhcp_interfaces.map((d) => ({
       name: d.name,
-      interface: s(d.interface),
-      metric: s(d.metric),
+      interface: text(d.interface),
+      metric: text(d.metric),
       onlink: d.onlink,
       check: checkForm(d.check),
     })),
@@ -392,7 +391,7 @@ function gatewayOps(kind: Kind, before: NormGateway | null, after: NormGateway):
   if (!before) ops.push(op(`set_${kind}`, key));
 
   if (kind === "next_hop") {
-    if (after.interface && after.interface !== b.interface) ops.push(op("set_next_hop_interface", [key, after.interface]));
+    requiredLeaf(ops, "set_next_hop_interface", b.interface, after.interface, key);
   } else {
     leaf(ops, "set_dhcp_interface_interface", "delete_dhcp_interface_interface", b.interface, after.interface, owner);
   }

@@ -8,7 +8,7 @@ import type {
   NAT64TranslationPool,
   NAT64TranslationPoolProtocol,
 } from "./nat64";
-import { flag, leaf, requiredLeaf, text } from "../save-ops";
+import { changedValue, flag, leaf, requiredLeaf, text } from "../save-ops";
 
 /** Lab `val_help` of `nat64 source rule <n> match mark` (1.4 and 1.5). */
 export const MATCH_MARK_RANGE: NumberRange = { min: 1, max: 2147483647 };
@@ -42,12 +42,6 @@ export type NAT64PoolProblem = "addressRequired" | "portRequired" | "portInvalid
 
 const NO_PROTOCOL: NAT64TranslationPoolProtocol = { tcp: false, udp: false, icmp: false };
 
-/** The value the save sends when it differs from the stored one; null when unchanged or cleared. */
-function changed(before: string | null | undefined, after: string): string | null {
-  const value = text(after);
-  return value && value !== text(before) ? value : null;
-}
-
 /**
  * The match mark is a whole number, so the save check and the emit compare it without its leading
  * zeros: padding alone (`010` against a stored `10`, or the reverse) is no change.
@@ -57,7 +51,7 @@ function sameMark(before: string | null | undefined, after: string): boolean {
 }
 
 function descriptionTooLong(before: string | null | undefined, after: string): boolean {
-  const value = changed(before, after);
+  const value = changedValue(before, after);
   return value !== null && utf8Length(value) > NAT64_DESCRIPTION_MAX;
 }
 
@@ -71,9 +65,9 @@ export function nat64RuleProblem(
   current: NAT64SourceRule | null = null,
 ): NAT64RuleProblem | null {
   if (!text(fields.sourcePrefix)) return "sourcePrefixRequired";
-  const prefix = changed(current?.source_prefix, fields.sourcePrefix);
+  const prefix = changedValue(current?.source_prefix, fields.sourcePrefix);
   if (prefix !== null && !isIPv6Prefix(prefix)) return "sourcePrefixInvalid";
-  const mark = sameMark(current?.match_mark, fields.matchMark) ? null : changed(current?.match_mark, fields.matchMark);
+  const mark = sameMark(current?.match_mark, fields.matchMark) ? null : changedValue(current?.match_mark, fields.matchMark);
   // A changed mark is sent as typed (not normalized), so the leading-zero refusal stays beside the range check.
   if (mark !== null && (!inRange(mark, MATCH_MARK_RANGE) || mark.startsWith("0"))) return "matchMarkRange";
   if (descriptionTooLong(current?.description, fields.description)) return "descriptionTooLong";
@@ -90,7 +84,7 @@ export function nat64PoolProblem(
 ): NAT64PoolProblem | null {
   if (!text(fields.address)) return "addressRequired";
   if (!text(fields.port)) return "portRequired";
-  const port = changed(current?.port, fields.port);
+  const port = changedValue(current?.port, fields.port);
   if (port !== null && !isPortOrRange(port)) return "portInvalid";
   if (descriptionTooLong(current?.description, fields.description)) return "descriptionTooLong";
   return null;

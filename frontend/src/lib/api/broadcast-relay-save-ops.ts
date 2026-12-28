@@ -138,8 +138,7 @@ export function broadcastRelayUpdateOps(
 ): BatchOperation[] {
   const id = original.id;
   const ops: BatchOperation[] = [];
-  const port = (value: number | null | undefined) => (value != null ? String(value) : null);
-  leaf(ops, "set_instance_port", "delete_instance_port", port(original.port), port(updated.port), id);
+  leaf(ops, "set_instance_port", "delete_instance_port", original.port, updated.port, id);
 
   multi(ops, "set_instance_interface", "delete_instance_interface", original.interfaces, updated.interfaces, { target: id });
 

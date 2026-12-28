@@ -17,26 +17,12 @@ import type {
 import { isIPv4Address } from "../validators/ipv4-address";
 import { canonicalPrefix, isIPPrefix } from "../validators/ip-address";
 import { inRange, wholeOrNull, wholeText, type NumberRange } from "../validators/number-range";
-import { byKey, flag, leaf, multi, op, text, textOrNull, texts, wholeLeaf, type Scalar } from "../save-ops";
+import { byKey, firstDuplicate, flag, leaf, multi, op, requiredLeaf, text, textOrNull, type Scalar, wholeLeaf } from "../save-ops";
 
 /** Passwords load from GET /config as this mask. The emit never sends it back. */
 export const MASKED_SECRET = "***";
 
 type Op = BatchOperation;
-
-// ============================================================================
-// Normalizers. The save checks and the emit read text and blank tests through these;
-// whole numbers go through the shared wholeText / wholeOrNull / wholeLeaf.
-// ============================================================================
-
-function firstDuplicate(values: Scalar[]): string | null {
-  const seen = new Set<string>();
-  for (const v of texts(values)) {
-    if (seen.has(v)) return v;
-    seen.add(v);
-  }
-  return null;
-}
 
 // ============================================================================
 // Fixed level and address-family node names
@@ -777,8 +763,7 @@ export function isisSpfDelayOps(original: IsisSpfDelayIetf, form: IsisSpfDelayFo
     return ops;
   }
   for (const [field] of ISIS_SPF_DELAY_FIELDS) {
-    const value = wholeOrNull(form[field]);
-    if (value !== null && value !== wholeOrNull(original[field])) ops.push(op(`set_spf_delay_ietf_${field}`, value));
+    requiredLeaf(ops, `set_spf_delay_ietf_${field}`, wholeText(original[field]), wholeText(form[field]));
   }
   return ops;
 }

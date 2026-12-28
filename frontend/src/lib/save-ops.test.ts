@@ -4,7 +4,7 @@ import { join, sep } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
-  addedValues, byKey, deletesFirst, flag, invertibleText, leaf, multi, op, rawLeaf, requiredLeaf, text, textList, textOrNull, texts, wholeLeaf,
+  addedValues, byKey, changedValue, deletesFirst, firstDuplicate, flag, invertibleText, leaf, multi, op, rawLeaf, requiredLeaf, text, textList, textOrNull, texts, wholeLeaf,
   type SaveOp,
 } from "./save-ops";
 import { canonicalPrefix } from "./validators/ip-address";
@@ -33,6 +33,16 @@ describe("save-ops values", () => {
     assert.deepEqual(addedValues(["a"], [" a", "b", "b "]), ["b"]);
     assert.deepEqual(addedValues(["2001:db8::1"], ["2001:DB8:0::1", "::2"], canonicalPrefix), ["::2"]);
     assert.deepEqual(addedValues(null, ["a"]), ["a"]);
+  });
+
+  it("gives a save check only a value the edit changes", () => {
+    assert.deepEqual([changedValue("a", " b "), changedValue("a", "a "), changedValue("a", " "), changedValue(null, 5)], ["b", null, null, "5"]);
+  });
+
+  it("finds the first repeat, blanks aside", () => {
+    assert.equal(firstDuplicate(["a", " ", "b", "", " a"]), "a");
+    assert.equal(firstDuplicate(["2001:db8::1", "2001:DB8:0::1"], canonicalPrefix), "2001:DB8:0::1");
+    assert.equal(firstDuplicate(["2001:db8::1", "2001:DB8:0::1"]), null);
   });
 
   it("indexes rows by the trimmed key, the last row of a key winning", () => {
@@ -113,7 +123,7 @@ describe("save-ops ops", () => {
   });
 });
 
-// The scan reads every source file and fails on one that writes a helper out again. It sees a copy by
+// The scan reads every file under src and fails on one that writes a helper out again. It sees a copy by
 // its text, so one built another way (an object of closures, a check split over two functions) passes.
 const SRC = fileURLToPath(new URL("..", import.meta.url));
 const HOME = "lib/save-ops.ts";
@@ -128,26 +138,61 @@ interface Shape {
   exempt: Record<string, string>;
 }
 
+// Regex parts shared by the shapes below.
+const OBJECT = "(?:\\{\\s*op: |op\\()";
+const ENTRY = `(?:\\[\\w+, \\w+\\]|\\w+)`;
+const HAS = `[\\w.?]+\\.(?:includes|has)\\((?:\\w+\\()?(?:\\w+, )?\\w+\\)?\\)`;
+
+const NAMES =
+  "leaf|rawLeaf|wholeLeaf|requiredLeaf|flag|multi|op|text|texts|textList|textOrNull|invertibleText|addedValues|changedValue|firstDuplicate|byKey|withTarget|deletesFirst";
+
 const SHAPES: Record<string, Shape> = {
   "a helper under its own name": {
-    pattern:
-      /(?:^|\n)(?:export )?(?:async )?(?:function (?:leaf|rawLeaf|wholeLeaf|requiredLeaf|flag|multi|text|texts|textList|textOrNull|addedValues|byKey|withTarget|deletesFirst)\b|const (?:leaf|flag|multi|text|texts|textList|textOrNull|deletesFirst) = \([^)]*\)[^=\n]*=>)/,
+    pattern: new RegExp(
+      `(?:^|\\n)(?:export )?(?:async )?(?:function (?:${NAMES})\\b|const (?:${NAMES}) = \\([^)]*\\)[^=\\n]*=>)`,
+    ),
     copies: [
       "\nfunction leaf(ops: Op[], setOp: string): void {",
       "\nexport function text(value: string): string {",
       "\nfunction byKey<T>(rows: T[]) {",
       "\nconst text = (value: string | null | undefined): string => (value ?? \"\").trim();",
       "\nconst deletesFirst = (ops: Ops): Ops => [];",
+      "\nconst requiredLeaf = (ops: Op[], setOp: string): void => {",
+      "\nfunction firstDuplicate(values: string[]): string | null {",
     ],
     others: ["\n  const flag = (name: string) => flagPart(name);", "\nfunction textLeafLabel() {", "\nconst text = value.trim();"],
     exempt: {},
   },
+  "a value read as text, whatever the helper is called": {
+    pattern:
+      /(?:return|=>)\s*\(?\w+ (?:[!=]==? (?:null|undefined)(?: (?:\|\||&&) \w+ [!=]== undefined)?) \? (?:(?:""|null) : String\(\w+\)|String\(\w+\)(?:\.trim\(\))? : (?:""|null))/,
+    copies: [
+      "return value == null ? \"\" : String(value).trim();",
+      "return value === null || value === undefined ? \"\" : String(value);",
+      "const str = (value: string | number | null): string => (value == null ? \"\" : String(value));",
+      "return value != null ? String(value) : \"\";",
+      "return value === null ? null : String(value);",
+    ],
+    others: ["return value == null ? tc(\"notSet\") : String(value);", "return row === undefined ? null : row.name;"],
+    exempt: {},
+  },
+  "an op built from optional arguments": {
+    pattern: /(?:===?|!==?) (?:undefined|null) \? \{ op(?:: \w+)?(?:, value[^}]*)? \} : \{ op(?:: \w+)?(?:, value[^}]*)? \}/,
+    copies: [
+      "return value === undefined ? { op: name } : { op: name, value };",
+      "const del = (op: string, target?: string) => (target === undefined ? { op } : { op, value: target });",
+      "return value != null ? { op: name, value } : { op: name };",
+    ],
+    others: ["return ops.map(({ op, value }) => (value == null ? { op } : { op, item_name: value }));"],
+    exempt: {},
+  },
   "a leaf that picks its set or delete op": {
     pattern:
-      /\.push\(\s*[\w.]+\s*\?\s*(?:\{ op: |op\()(?:setOp|`set_|"set_)[^;]*?:\s*(?:\{ op: |op\()(?:deleteOp|delOp|`delete_|"delete_)|\.push\(\{ op: [\w.]+ \? (?:setOp|"set_\w+"|`set_[^`]*`) : (?:deleteOp|"delete_\w+"|`delete_[^`]*`)/,
+      /\.push\(\s*[\w.]+\s*\?\s*(?:\{ op: |op\()(?:set\b|setOp|`set_|"set_)[^;]*?:\s*(?:\{ op: |op\()(?:remove\b|deleteOp|delOp|`delete_|"delete_)|\.push\(\{ op: [\w.]+ \? (?:setOp|"set_\w+"|`set_[^`]*`) : (?:deleteOp|"delete_\w+"|`delete_[^`]*`)/,
     copies: [
       "ops.push(now ? { op: setOp, value: now } : { op: deleteOp });",
       "ops.push(a ? { op: setOp, value: `${number}|${a}` } : { op: deleteOp, value: number });",
+      "ops.push(a ? { op: set, value: `${number}|${a}` } : { op: remove, value: number });",
       "ops.push(now ? { op: `set_${name}`, value: now } : { op: `delete_${name}` });",
       "ops.push(after ? op(setOp, after) : op(deleteOp));",
       "ops.push(\n      row.port\n        ? { op: \"set_port\", value: `${id},${row.port}` }\n        : { op: \"delete_port\", value: id },\n    );",
@@ -160,8 +205,11 @@ const SHAPES: Record<string, Shape> = {
     },
   },
   "a set and a delete in an if and its else": {
-    pattern:
-      /if \([^\n]*\)\s*(?:\{\s*)?\w+\.push\((?:\{ op: |op\()(?:(?:\w+\.)?setOp|"set_|`set_)[^\n]*\n\s*(?:\} )?else\s*(?:if \([^\n]*\)\s*)?(?:\{\s*)?\w+\.push\((?:\{ op: |op\()(?:(?:\w+\.)?deleteOp|"delete_|`delete_)/,
+    pattern: new RegExp(
+      [["(?:(?:\\w+\\.)?setOp|\"set_|`set_)", "(?:(?:\\w+\\.)?deleteOp|\"delete_|`delete_)"], ["(?:(?:\\w+\\.)?deleteOp|\"delete_|`delete_)", "(?:(?:\\w+\\.)?setOp|\"set_|`set_)"]]
+        .map(([first, second]) => `if \\([^\\n]*\\)\\s*(?:\\{\\s*)?\\w+\\.push\\(${OBJECT}${first}[^;]*;\\s*(?:\\} )?else\\s*(?:if \\([^\\n]*\\)\\s*)?(?:\\{\\s*)?\\w+\\.push\\(${OBJECT}${second}`)
+        .join("|"),
+    ),
     copies: [
       "if (after) ops.push({ op: setOp, value: after });\n  else ops.push({ op: deleteOp });",
       "if (data.port) ops.push({ op: \"set_port\", value: data.port });\n      else if (orig?.port) ops.push({ op: \"delete_port\" });",
@@ -169,31 +217,55 @@ const SHAPES: Record<string, Shape> = {
       "if (next)\n      ops.push({ op: \"set_vrf\", value: next });\n    else\n      ops.push({ op: \"delete_vrf\" });",
       "if (next) {\n  ops.push({ op: field.setOp, value: next });\n} else if (field.was) {\n  ops.push({ op: field.deleteOp });",
       "if (a) ops.push(op(`set_${name}`, a));\n  else ops.push(op(`delete_${name}`));",
+      "if (!next) ops.push({ op: `delete_${name}` });\n    else ops.push({ op: `set_${name}`, value: next });",
+      "if (gone) {\n      ops.push({\n        op: \"delete_mac\",\n        value: name,\n      });\n    } else if (mac) {\n      ops.push({\n        op: \"set_mac\",",
     ],
     others: ["if (!row) ops.push({ op: \"set_row\", value: id });\n  leaf(ops, \"set_a\", \"delete_a\", row?.a, next.a, id);"],
     exempt: {
-      "lib/api/dhcp-server.ts": "updateSubnet takes a patch of set and delete fields, with no stored value to compare",
+      "lib/api/dhcp-server.ts": "updateSubnet and updateStaticMapping take a patch of set and delete fields",
       "lib/api/dns-dynamic-save-ops.ts": "a masked secret (#2406)",
       "lib/api/ipoe-server-save-ops.ts": "a masked secret (#2406), and a pool prefix that is created bare or with its mask",
       "lib/api/ipsec-save-ops.ts": "a masked secret (#2406)",
       "lib/api/isis-save-ops.ts": "an ldp-sync node that is created bare or with its value",
       "lib/api/l2tp-save-ops.ts": "a masked secret (#2406)",
-      "lib/api/load-balancing-wan-ops.ts": "the rule update misses leaves, and is reworked with them (#1338)",
+      "lib/api/load-balancing-wan-ops.ts": "the rule update misses leaves (#1338), and the globals save gets no stored settings (#2407)",
       "lib/api/load-balancing.ts": "the edits miss leaf deletes, and are reworked with them (#1963)",
       "lib/api/macsec-save-ops.ts": "a masked secret (#2406)",
+      "lib/api/mpls-save-ops.ts": "a masked secret (#2406)",
       "lib/api/nat-save-ops.ts": "a redirect that is created bare or with its port",
+      "lib/api/nhrp-save-ops.ts": "a tunnel keeps one multicast value, so a list of several is replaced whole",
       "lib/api/openvpn-save-ops.ts": "the value comes before its row in the packed argument",
       "lib/api/ospf-save-ops.ts": "a passive mode with three states",
       "lib/api/pppoe-server-save-ops.ts": "a masked secret (#2406), and a tag that is created bare or with its value",
+      "lib/api/service-monitoring.ts": "a masked secret (#2406)",
       "lib/api/webproxy-save-ops.ts": "a day that is created bare or with its time",
     },
   },
-  "a list diffed value by value": {
+  "a required leaf set by hand": {
     pattern:
-      /for \(const (\w+) of [^\n]*\) ?\{?\s*if \(![\w.?]+\.(?:includes|has)\((?:\w+\()?\1\)?\)\)[^\n]*\n(?:\s*\}\s*)?\s*for \(const (\w+) of [^\n]*\) ?\{?\s*if \(![\w.?]+\.(?:includes|has)\((?:\w+\()?\2\)?\)\)[^\n]*(?:\.push|\.set|set)\(|for \(const (\w+) of [\w.?]+\.filter\(\((\w+)\) => ![\w.?]+\.(?:includes|has)\(\4\)\)\) ?\{?\s*\w+\.push\((?:\{ op: |op\()|const \w+ = [\w.?]+\.filter\(\((\w+)\) => ![\w.?]+\.(?:includes|has)\(\5\)\);\n\s*const \w+ = [\w.?]+\.filter\(\((\w+)\) => ![\w.?]+\.(?:includes|has)\(\6\)\);/,
+      /if \((\w[\w.]*)(?: !== null)? && \1 !== (?!MASKED_SECRET)[^\n]*\) (?:\{\s*)?(?:\w+\.push\((?:\{\s*op: |op\()|return \[\{ op: )(?:setOp|"set_|`set_)/,
+    copies: [
+      "if (after && after !== before) ops.push({ op: setOp, value: after });",
+      "if (d.name && d.name !== before.name) {\n    ops.push({ op: \"set_name\", value: `${target},${d.name}` });",
+      "if (id !== null && id !== original.id) {\n    ops.push({ op: \"set_id\", value: id });",
+      "if (a.mode && a.mode !== b.mode) ops.push(op(\"set_mode\", a.mode));",
+    ],
+    others: ["if (key && key !== MASKED_SECRET) ops.push({ op: \"set_key\", value: key });"],
+    exempt: {},
+  },
+  "a list diffed value by value": {
+    pattern: new RegExp(
+      [
+        `for \\(const ${ENTRY} of [^\\n]*\\) ?\\{?\\s*if \\(!${HAS}\\)[^\\n]*\\n(?:\\s*\\}\\s*)?\\s*for \\(const ${ENTRY} of [^\\n]*\\) ?\\{?\\s*if \\(!${HAS}\\)[^\\n]*(?:\\.push|\\.set|set)\\(`,
+        "for \\(const \\w+ of [\\w.?]+\\.filter\\(\\((?<c>\\w+)\\) => ![\\w.?]+\\.(?:includes|has)\\(\\k<c>\\)\\)\\) ?\\{?\\s*\\w+\\.push\\((?:\\{ op: |op\\()",
+        "const \\w+ = [\\w.?]+\\.filter\\(\\((?<d>\\w+)\\) => ![\\w.?]+\\.(?:includes|has)\\(\\k<d>\\)\\);\\n\\s*const \\w+ = [\\w.?]+\\.filter\\(\\((?<e>\\w+)\\) => ![\\w.?]+\\.(?:includes|has)\\(\\k<e>\\)\\);",
+      ].join("|"),
+    ),
     copies: [
       "for (const v of before) if (!after.includes(v)) ops.push(op(deleteOp, v));\n  for (const v of after) if (!before.includes(v)) ops.push(op(setOp, v));",
       "for (const v of before) {\n    if (!after.has(key(v))) ops.push({ op: deleteOp, value: v });\n  }\n  for (const v of after) {\n    if (!before.has(key(v))) ops.push({ op: setOp, value: v });\n  }",
+      "for (const [k, value] of stored) if (!wanted.has(k)) ops.push(op(deleteOp, value));\n  for (const [k, value] of wanted) if (!stored.has(k)) ops.push(op(setOp, value));",
+      "for (const v of before) if (!now.has(listKey(field, v))) ops.push(op(deleteOp, v));\n  for (const v of after) if (!was.has(listKey(field, v))) ops.push(op(setOp, v));",
       "for (const a of current.addresses.filter((x) => !addresses.includes(x))) {\n        ops.push({ op: \"delete_address\", value: a });",
       "const removed = stored.filter((s) => !sources.includes(s));\n    const added = sources.filter((s) => !stored.includes(s));",
       "for (const name of before) if (!after.includes(name)) del(name);\n  for (const name of after) if (!before.includes(name)) set(name);",
@@ -201,21 +273,30 @@ const SHAPES: Record<string, Shape> = {
     others: ["for (const name of before.keys()) if (!after.has(name)) ops.push(op(\"delete_row\", name));\n  for (const [name, row] of after) rowOps(name, row);"],
     exempt: {
       "lib/api/config-sync-save-ops.ts": "a child of a section has one of two op names, picked per value",
-      "lib/api/ethernet-save-ops.ts": "the Emitter of the interface screens names ops by VLAN level and sends `args`, not a packed value",
     },
   },
   "a list of trimmed values": {
-    pattern: /\.map\((?:text|\((\w+)\) => (?:\1\.trim\(\)|text\(\1\)))\)\s*\.filter\((?:Boolean|\((\w+)\) => (?:!!\2|\2 !== ""|\2))\)/,
+    pattern:
+      /\.map\((?:text|\((\w+)\) => (?:\1\.trim\(\)|text\(\1(?:\.\w+)?\)))\)\s*\.filter\((?:Boolean|\((\w+)\) => (?:!!\2|\2 !== ""|\2))\)|if \((\w+) && !(\w+)\.(?:includes|has)\((?:\w+\()?\3\)?\)\) \4\.(?:push\(\3\)|add\(\3\)|set\((?:\w+\()?\3\)?, \3\))/,
     copies: [
       "return values.map(text).filter(Boolean);",
       "return values.map((v) => v.trim()).filter(Boolean);",
       "return values.map(text).filter((v) => v !== \"\");",
+      "const all = rows.map((row) => text(row.address)).filter(Boolean);",
+      "const v = text(value);\n    if (v && !out.includes(v)) out.push(v);",
+      "if (v && !seen.has(key(v))) seen.set(key(v), v);",
     ],
     others: ["return values.map((row) => row.name).filter(Boolean);"],
     exempt: {
       "lib/search/labels.ts": "search words, not a leaf",
       "lib/two-factor.ts": "policy methods, not a leaf",
     },
+  },
+  "rows indexed by the text of their key": {
+    pattern: /new Map\([^\n]*\.map\(\((\w+)\) => \[text\(\1\.\w+\), \1\]\)\)/,
+    copies: ["const was = new Map((before ?? []).map((row) => [text(row.id), row]));"],
+    others: ["const was = new Map(rows.map((row) => [text(row.id), text(row.seq)]));", "const was = new Map(rows.map((row) => [row.id, row]));"],
+    exempt: {},
   },
 };
 
@@ -228,7 +309,7 @@ function sources(dir: string): string[] {
 }
 
 describe("save-ops copies", () => {
-  const files = [...sources("lib"), ...sources("components")].filter((file) => file !== HOME);
+  const files = sources(".").map((file) => file.slice(2)).filter((file) => file !== HOME);
   const source = new Map(files.map((file) => [file, readFileSync(join(SRC, file), "utf8")]));
 
   for (const [name, shape] of Object.entries(SHAPES)) {

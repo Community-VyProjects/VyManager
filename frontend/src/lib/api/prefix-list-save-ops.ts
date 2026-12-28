@@ -9,7 +9,7 @@ import { descriptionIssue, type DescriptionProblemKey } from "../validators/desc
 import { canonicalPrefix, isFamilyPrefix } from "../validators/ip-address";
 import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { isPlainName } from "../validators/tag-name";
-import { leaf, requiredLeaf } from "../save-ops";
+import { leaf, requiredLeaf, text } from "../save-ops";
 
 type Caps = PrefixListCapabilitiesResponse;
 type Op = PrefixListBatchOperation;
@@ -36,22 +36,21 @@ export function emptyRuleForm(ruleNumber: string = "", action: string = ""): Pre
   return { rule_number: ruleNumber, action, description: "", prefix: "", ge: "", le: "" };
 }
 
-const str = (value: string | number | null | undefined): string => (value == null ? "" : String(value));
 
 /** The editable form of a loaded rule. */
 export function ruleFormFrom(rule: PrefixListRule): PrefixListRuleForm {
   return {
     rule_number: String(rule.rule_number),
-    action: str(rule.action),
-    description: str(rule.description),
-    prefix: str(rule.prefix),
-    ge: str(rule.ge),
-    le: str(rule.le),
+    action: text(rule.action),
+    description: text(rule.description),
+    prefix: text(rule.prefix),
+    ge: text(rule.ge),
+    le: text(rule.le),
   };
 }
 
 export function listFormFrom(list: PrefixList): PrefixListForm {
-  return { name: list.name, description: str(list.description) };
+  return { name: list.name, description: text(list.description) };
 }
 
 // ============================================================================

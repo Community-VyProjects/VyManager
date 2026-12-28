@@ -16,10 +16,6 @@ import { flag, leaf, multi, text, textOrNull, texts, wholeLeaf, type Scalar } fr
 type Op = PimBatchOperation;
 
 // ============================================================================
-// Normalizers. The save checks and the emit read values through these.
-// ============================================================================
-
-// ============================================================================
 // Save checks. Bounds come from the builder RANGES served in capabilities.
 // ============================================================================
 
@@ -129,20 +125,19 @@ export interface PimGlobalDraft {
 
 /** The draft the General tab starts from. */
 export function pimGlobalDraft(config: PimConfig): PimGlobalDraft {
-  const str = (v: Scalar) => text(v);
   return {
     ecmp: config.ecmp,
     ecmp_rebalance: config.ecmp_rebalance,
     no_v6_secondary: config.no_v6_secondary,
-    join_prune_interval: str(config.join_prune_interval),
-    keep_alive_timer: str(config.keep_alive_timer),
-    register_suppress_time: str(config.register_suppress_time),
-    packets: str(config.packets),
-    igmp_watermark_warning: str(config.igmp_watermark_warning),
-    register_accept_list_prefix_list: str(config.register_accept_list_prefix_list),
-    ssm_prefix_list: str(config.ssm_prefix_list),
+    join_prune_interval: text(config.join_prune_interval),
+    keep_alive_timer: text(config.keep_alive_timer),
+    register_suppress_time: text(config.register_suppress_time),
+    packets: text(config.packets),
+    igmp_watermark_warning: text(config.igmp_watermark_warning),
+    register_accept_list_prefix_list: text(config.register_accept_list_prefix_list),
+    ssm_prefix_list: text(config.ssm_prefix_list),
     spt_infinity_and_beyond: config.spt_switchover?.infinity_and_beyond ?? false,
-    spt_prefix_list: str(config.spt_switchover?.prefix_list),
+    spt_prefix_list: text(config.spt_switchover?.prefix_list),
   };
 }
 

@@ -11,7 +11,7 @@ import { canonicalPrefix } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { inRange, wholeText } from "../validators/number-range";
-import { flag, leaf, requiredLeaf } from "../save-ops";
+import { flag, leaf, requiredLeaf, text } from "../save-ops";
 
 type Caps = AccessListCapabilitiesResponse;
 type Op = AccessListBatchOperation;
@@ -75,7 +75,6 @@ export function emptyRuleForm(ruleNumber: string = "", action: string = ""): Acc
   };
 }
 
-const str = (value: string | number | null | undefined): string => (value == null ? "" : String(value));
 
 /** The device may hold two source leaves (any + network); FRR uses `any`, so any > host > network. */
 function choiceOf(any: boolean, host: string | null, network: string | null): EndpointChoice | "" {
@@ -89,22 +88,22 @@ function choiceOf(any: boolean, host: string | null, network: string | null): En
 export function ruleFormFrom(rule: AccessListRule): AccessListRuleForm {
   return {
     rule_number: String(rule.rule_number),
-    action: str(rule.action),
-    description: str(rule.description),
+    action: text(rule.action),
+    description: text(rule.description),
     source: choiceOf(rule.source_any, rule.source_host, rule.source_network),
-    source_host: str(rule.source_host),
-    source_network: str(rule.source_network),
-    source_inverse_mask: str(rule.source_inverse_mask),
+    source_host: text(rule.source_host),
+    source_network: text(rule.source_network),
+    source_inverse_mask: text(rule.source_inverse_mask),
     source_exact_match: rule.source_exact_match,
     destination: choiceOf(rule.destination_any, rule.destination_host, rule.destination_network) || "none",
-    destination_host: str(rule.destination_host),
-    destination_network: str(rule.destination_network),
-    destination_inverse_mask: str(rule.destination_inverse_mask),
+    destination_host: text(rule.destination_host),
+    destination_network: text(rule.destination_network),
+    destination_inverse_mask: text(rule.destination_inverse_mask),
   };
 }
 
 export function listFormFrom(list: AccessList): AccessListForm {
-  return { name: list.number, description: str(list.description) };
+  return { name: list.number, description: text(list.description) };
 }
 
 // ============================================================================
@@ -186,7 +185,7 @@ const NO_LEAVES: RuleLeaves = {
 
 /** The leaves the device holds, every one of them (two source leaves included). */
 function storedLeaves(rule: AccessListRule): RuleLeaves {
-  const t = (value: string | null) => str(value).trim();
+  const t = (value: string | null) => text(value);
   const leaves = {
     action: t(rule.action),
     description: t(rule.description),

@@ -23,7 +23,7 @@ import { showService, type InterfaceName } from "@/lib/api/show";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { answeredMessage, caughtMessage } from "@/lib/api-error";
 import { DESCRIPTION_MAX } from "@/lib/api/vti-save-ops";
-import { texts } from "@/lib/save-ops";
+import { textList } from "@/lib/save-ops";
 import { utf8Length } from "@/lib/validators/utf8-length";
 
 interface LoopbackModalProps {
@@ -116,7 +116,7 @@ export function LoopbackModal({
     setError(null);
 
     try {
-      const addrList = texts(addresses.split(/[\n,]/));
+      const addrList = textList(addresses.split(/[\n,]/));
 
       await loopbackService.updateInterface(existing.name, existing, {
         description: description.trim() || null,
@@ -150,7 +150,7 @@ export function LoopbackModal({
     setError(null);
 
     try {
-      const addrList = texts(addresses.split(/[\n,]/));
+      const addrList = textList(addresses.split(/[\n,]/));
 
       const config: Parameters<typeof loopbackService.createInterface>[0] = {
         name: "lo",

@@ -45,7 +45,7 @@ import { isFqdn, isIPAddressOrLinkLocal, isIPPrefix } from "../validators/ip-add
 import { isIPv4Address, ipv4ToNumber } from "../validators/ipv4-address";
 import { isIPv4WithLength } from "../validators/ipv4-prefix";
 import { withPendingValue } from "../multi-value-pending";
-import { flag, leaf, multi, op, text, textList, texts } from "../save-ops";
+import { flag, leaf, multi, op, requiredLeaf, text, textList, texts } from "../save-ops";
 
 /** Placeholder the API returns instead of a stored secret. */
 export const MASKED_SECRET = "***";
@@ -449,7 +449,7 @@ function interfaceDiff(before: NormInterface, after: NormInterface, mirrorNode: 
 function peerDiff(before: NormPeer, after: NormPeer, storedPsk: boolean): Ops {
   const ops: Ops = [];
   // A set replaces the stored key; the required leaf is never deleted.
-  if (after.publicKey && after.publicKey !== before.publicKey) ops.push(op("set_peer_public_key", after.publicKey));
+  requiredLeaf(ops, "set_peer_public_key", before.publicKey, after.publicKey);
   multi(ops, "set_peer_allowed_ips", "delete_peer_allowed_ips", before.allowedIps, after.allowedIps);
   optionalSecret(ops, "set_peer_preshared_key", "delete_peer_preshared_key", storedPsk, after.presharedKey);
   // Switching from address to host-name deletes the address in the same batch.

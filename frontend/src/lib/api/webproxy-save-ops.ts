@@ -316,7 +316,7 @@ export const DESCRIPTION_MAX_BYTES = 255;
 
 /** A description over the lab byte limit (blank is unset). */
 function descriptionProblem(description: string | null | undefined): WebProxyProblem<"description", "tooLong"> | null {
-  const value = (description ?? "").trim();
+  const value = text(description);
   return utf8Length(value) > DESCRIPTION_MAX_BYTES ? problem("tooLong", "description", { max: DESCRIPTION_MAX_BYTES }) : null;
 }
 
@@ -343,10 +343,6 @@ function listValueProblem<F extends string, K extends ProblemKey>(
 
 /** `source-group <name>`: the lab regex, matched whole. */
 const SOURCE_GROUP_NAME = /^[^0-9][a-zA-Z_][a-zA-Z0-9][\w.-]*$/;
-
-function numberText(value: number | null | undefined): string {
-  return value === null || value === undefined ? "" : String(value);
-}
 
 /** The shared range check as a keyed problem: the first field outside its lab range (blank passes). */
 function rangeProblem<F extends string>(
@@ -424,12 +420,12 @@ export type WebProxySettingsField =
 export function webProxySettingsDraft(config: WebProxyConfig): WebProxySettingsDraft {
   return {
     appendDomain: config.append_domain ?? "",
-    defaultPort: numberText(config.default_port),
-    cacheSize: numberText(config.cache_size),
-    memCacheSize: numberText(config.mem_cache_size),
-    maxObjectSize: numberText(config.maximum_object_size),
-    minObjectSize: numberText(config.minimum_object_size),
-    replyBodyMaxSize: numberText(config.reply_body_max_size),
+    defaultPort: text(config.default_port),
+    cacheSize: text(config.cache_size),
+    memCacheSize: text(config.mem_cache_size),
+    maxObjectSize: text(config.maximum_object_size),
+    minObjectSize: text(config.minimum_object_size),
+    replyBodyMaxSize: text(config.reply_body_max_size),
     outgoingAddress: config.outgoing_address ?? "",
     disableAccessLog: config.disable_access_log,
     domainBlock: [...config.domain_block],
@@ -520,10 +516,10 @@ export function webProxyAuthDraft(auth: WebProxyAuthentication): WebProxyAuthDra
   return {
     method: auth.method ?? "",
     realm: auth.realm ?? "",
-    children: numberText(auth.children),
-    credentialsTtl: numberText(auth.credentials_ttl),
+    children: text(auth.children),
+    credentialsTtl: text(auth.credentials_ttl),
     server: auth.ldap.server ?? "",
-    port: numberText(auth.ldap.port),
+    port: text(auth.ldap.port),
     version: auth.ldap.version ?? "",
     baseDn: auth.ldap.base_dn ?? "",
     bindDn: auth.ldap.bind_dn ?? "",
@@ -582,8 +578,8 @@ export function cachePeerDraft(peer: CachePeer | null): CachePeerDraft {
     name: peer?.name ?? "",
     address: peer?.address ?? "",
     type: peer?.type ?? "",
-    httpPort: numberText(peer?.http_port),
-    icpPort: numberText(peer?.icp_port),
+    httpPort: text(peer?.http_port),
+    icpPort: text(peer?.icp_port),
     options: peer?.options ?? "",
   };
 }
@@ -629,7 +625,7 @@ export type ListenAddressField = "address" | "port";
 export function listenAddressDraft(addr: ListenAddress | null): ListenAddressDraft {
   return {
     address: addr?.address ?? "",
-    port: numberText(addr?.port),
+    port: text(addr?.port),
     disableTransparent: addr?.disable_transparent ?? false,
   };
 }
@@ -673,7 +669,7 @@ export function squidGuardDraft(sg: SquidGuard): SquidGuardDraft {
     local_block_url: [...sg.local_block_url],
     local_ok: [...sg.local_ok],
     local_ok_url: [...sg.local_ok_url],
-    autoUpdateHour: numberText(auto_update_hour),
+    autoUpdateHour: text(auto_update_hour),
   };
 }
 

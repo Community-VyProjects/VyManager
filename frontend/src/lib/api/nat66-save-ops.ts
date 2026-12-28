@@ -9,7 +9,7 @@ import { isPortProtocol } from "../validators/port-protocol";
 import { isPortMulti, isPortOrRange } from "../validators/port-multi";
 import { utf8Length } from "../validators/utf8-length";
 import { firstFreeNumber, type NumberRange } from "../validators/number-range";
-import { flag, leaf, text } from "../save-ops";
+import { changedValue, flag, leaf, text } from "../save-ops";
 
 /** `description` is `.{0,255}`, counted in UTF-8 bytes. */
 export const NAT66_DESCRIPTION_MAX = 255;
@@ -92,12 +92,6 @@ export function sideFields(
   };
 }
 
-/** The value the save sends when it differs from the stored one; null when unchanged or cleared. */
-function changed(before: string | null | undefined, after: string): string | null {
-  const value = text(after);
-  return value && value !== text(before) ? value : null;
-}
-
 /**
  * A rule the lab commit would reject: both rule types need a translation
  * address unless they are exclude rules (1.4 and 1.5), and 1.5 allows one
@@ -116,13 +110,13 @@ export function nat66RuleProblem(
     const exclusive = EXCLUSIVE_GROUPS.filter((key) => effectiveGroup(fields, key, side.groups[key]));
     if (exclusive.length > 1) return "oneAddressGroup";
   }
-  const description = changed(current?.description, fields.description);
+  const description = changedValue(current?.description, fields.description);
   if (description !== null && utf8Length(description) > NAT66_DESCRIPTION_MAX) return "descriptionTooLong";
   for (const side of ["source", "destination"] as const) {
-    const port = changed(current?.[side]?.port, effectivePort(fields, fields[side].port));
+    const port = changedValue(current?.[side]?.port, effectivePort(fields, fields[side].port));
     if (port !== null && !isPortMulti(port)) return "portListInvalid";
   }
-  const translationPort = changed(current?.translation?.port, effectivePort(fields, fields.translationPort));
+  const translationPort = changedValue(current?.translation?.port, effectivePort(fields, fields.translationPort));
   if (translationPort !== null && !isPortOrRange(translationPort)) return "portInvalid";
   return null;
 }

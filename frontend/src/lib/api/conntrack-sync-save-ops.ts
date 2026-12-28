@@ -4,7 +4,7 @@ import type {
   ConntrackSyncFeatures,
 } from "./conntrack-sync";
 import { inRange, wholeText, type NumberRange } from "../validators/number-range";
-import { flag, leaf, multi, text, textList, wholeLeaf, type Scalar } from "../save-ops";
+import { byKey, flag, leaf, multi, requiredLeaf, text, textList, type Scalar, wholeLeaf } from "../save-ops";
 
 type Op = BatchOperation;
 
@@ -168,7 +168,7 @@ export function conntrackSyncProblem(
 export function conntrackSyncSaveOps(original: ConntrackSyncConfig, draft: ConntrackSyncDraft): Op[] {
   const ops: Op[] = [];
 
-  const before = new Map(original.interfaces.map((iface) => [text(iface.name), iface]));
+  const before = byKey(original.interfaces, (iface) => iface.name);
   const after = new Map(
     draft.interfaces.map((row) => [text(row.name), row] as const).filter(([name]) => name),
   );
@@ -187,10 +187,8 @@ export function conntrackSyncSaveOps(original: ConntrackSyncConfig, draft: Connt
   multi(ops, "set_expect_sync", "delete_expect_sync",
     original.expect_sync, draft.expect_sync, { clearOp: "delete_expect_syncs" });
 
-  const group = text(draft.sync_group);
-  if (group && group !== text(original.failover_mechanism?.vrrp?.sync_group)) {
-    ops.push({ op: "set_failover_vrrp_sync_group", value: group });
-  }
+  requiredLeaf(ops, "set_failover_vrrp_sync_group",
+    original.failover_mechanism?.vrrp?.sync_group, draft.sync_group);
 
   wholeLeaf(ops, "set_event_listen_queue_size", "delete_event_listen_queue_size",
     original.event_listen_queue_size, draft.event_listen_queue_size);

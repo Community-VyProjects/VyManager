@@ -12,7 +12,7 @@ import { isWebUrl } from "../validators/web-url";
 import { isHostName } from "../validators/host-name";
 import { isPlainName } from "../validators/tag-name";
 import { withPendingValue } from "../multi-value-pending";
-import { leaf, multi, text, textList } from "../save-ops";
+import { leaf, multi, text, textList, textOrNull } from "../save-ops";
 
 /** What GET /config returns for a stored password. Never sent back. */
 export const MASKED_SECRET = "***";
@@ -46,10 +46,6 @@ function isAuthKeyPath(value: string): boolean {
 
 export type AddressSource = "interface" | "web";
 
-function orNull(value: string): string | null {
-  return value === "" ? null : value;
-}
-
 // ---------------------------------------------------------------------------
 // Drafts (the modals' raw field values) and the one normalizer each
 // ---------------------------------------------------------------------------
@@ -67,7 +63,7 @@ export function dnsDynamicGlobalDraft(config: DNSDynamicConfig): DNSDynamicGloba
 }
 
 export function normalizeGlobalDraft(draft: DNSDynamicGlobalDraft): DNSDynamicGlobalSettings {
-  return { interval: parseWhole(draft.interval), vrf: orNull(text(draft.vrf)) };
+  return { interval: parseWhole(draft.interval), vrf: textOrNull(draft.vrf) };
 }
 
 export interface DNSDynamicEntryDraft {
@@ -92,10 +88,6 @@ export interface DNSDynamicEntryDraft {
   zone: string;
 }
 
-function numberText(value: number | null | undefined): string {
-  return value === null || value === undefined ? "" : String(value);
-}
-
 export function dnsDynamicEntryDraft(entry: DynamicNameEntry | null): DNSDynamicEntryDraft {
   const address = entry?.address;
   // A bare `address web` (no url) is web. Both sources at once fails the lab verify; web wins.
@@ -113,10 +105,10 @@ export function dnsDynamicEntryDraft(entry: DynamicNameEntry | null): DNSDynamic
     webUrl: address?.web_url ?? "",
     webSkip: address?.web_skip ?? "",
     description: entry?.description ?? "",
-    ttl: numberText(entry?.ttl),
+    ttl: text(entry?.ttl),
     key: entry?.key ?? "",
-    expiryTime: numberText(entry?.expiry_time),
-    waitTime: numberText(entry?.wait_time),
+    expiryTime: text(entry?.expiry_time),
+    waitTime: text(entry?.wait_time),
     zone: entry?.zone ?? "",
   };
 }
@@ -129,29 +121,29 @@ export function dnsDynamicEntryDraft(entry: DynamicNameEntry | null): DNSDynamic
  * password is not trimmed; a blank one is unset and the mask means "keep".
  */
 export function normalizeEntryDraft(draft: DNSDynamicEntryDraft): DynamicNameEntry {
-  const protocol = orNull(text(draft.protocol));
+  const protocol = textOrNull(draft.protocol);
   const web = draft.addressSource === "web";
   const password = protocol === NSUPDATE || text(draft.password) === "" ? null : draft.password;
   return {
     name: text(draft.name),
     protocol,
-    server: orNull(text(draft.server)),
-    username: orNull(text(draft.username)),
+    server: textOrNull(draft.server),
+    username: textOrNull(draft.username),
     password,
     hostnames: textList(draft.hostnames),
-    ip_version: orNull(text(draft.ipVersion)),
+    ip_version: textOrNull(draft.ipVersion),
     address: {
-      interface: web ? null : orNull(text(draft.addressInterface)),
+      interface: web ? null : textOrNull(draft.addressInterface),
       web,
-      web_url: web ? orNull(text(draft.webUrl)) : null,
-      web_skip: web ? orNull(text(draft.webSkip)) : null,
+      web_url: web ? textOrNull(draft.webUrl) : null,
+      web_skip: web ? textOrNull(draft.webSkip) : null,
     },
-    description: orNull(text(draft.description)),
+    description: textOrNull(draft.description),
     ttl: parseWhole(draft.ttl),
-    key: orNull(text(draft.key)),
+    key: textOrNull(draft.key),
     expiry_time: parseWhole(draft.expiryTime),
     wait_time: parseWhole(draft.waitTime),
-    zone: orNull(text(draft.zone)),
+    zone: textOrNull(draft.zone),
   };
 }
 
@@ -307,10 +299,6 @@ export function dnsDynamicEntryTypedCheck(
 // Emits
 // ---------------------------------------------------------------------------
 
-function num(value: number | null | undefined): string | null {
-  return value === null || value === undefined ? null : String(value);
-}
-
 type LeafKey =
   | "protocol"
   | "server"
@@ -336,10 +324,10 @@ const LEAVES_BEFORE_ADDRESS: Leaves = [
 /** The single-value entry leaves emitted after the address ops, in order. */
 const LEAVES_AFTER_ADDRESS: Leaves = [
   ["description", (e) => e.description ?? null],
-  ["ttl", (e) => num(e.ttl)],
+  ["ttl", (e) => textOrNull(e.ttl)],
   ["key", (e) => e.key ?? null],
-  ["expiry_time", (e) => num(e.expiry_time)],
-  ["wait_time", (e) => num(e.wait_time)],
+  ["expiry_time", (e) => textOrNull(e.expiry_time)],
+  ["wait_time", (e) => textOrNull(e.wait_time)],
   ["zone", (e) => e.zone ?? null],
 ];
 
@@ -426,7 +414,7 @@ export function dnsDynamicEntrySaveOps(original: DynamicNameEntry | null, update
 /** interval and vrf: set when changed, deleted when cleared. */
 export function dnsDynamicGlobalSaveOps(original: DNSDynamicConfig, updated: DNSDynamicGlobalSettings): BatchOperation[] {
   const ops: BatchOperation[] = [];
-  leaf(ops, "set_interval", "delete_interval", num(original.interval), num(updated.interval));
+  leaf(ops, "set_interval", "delete_interval", original.interval, updated.interval);
   leaf(ops, "set_vrf", "delete_vrf", original.vrf ?? null, updated.vrf);
   return ops;
 }
