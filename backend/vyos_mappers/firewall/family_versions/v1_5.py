@@ -73,7 +73,7 @@ _RAW_ABSENT_IPV4 = frozenset({"source group dynamic-address-group", "destination
 
 _RAW_ACTIONS = ("accept", "drop", "reject", "continue", "return", "jump", "queue", "notrack")
 
-_V15_RANGES: Mapping[str, Mapping[str, int]] = {
+RANGES_V1_5: Mapping[str, Mapping[str, int]] = {
     "source geoip asn": {"min": 1, "max": 4294967294},
     "destination geoip asn": {"min": 1, "max": 4294967294},
     "gre key": {"min": 0, "max": 4294967295},
@@ -142,6 +142,6 @@ class FirewallFamilyMapperV1_5(FirewallFamilyMapper):
         return ("gre", "47")
 
     def ranges(self) -> Dict[str, Dict[str, int]]:
-        bounds = {**_V15_RANGES, f"set {self.hop_leaf}": BYTE_RANGE}
+        bounds = {**RANGES_V1_5, f"set {self.hop_leaf}": BYTE_RANGE}
         return {**super().ranges(), **{node: dict(pair) for node, pair in bounds.items()}}
 

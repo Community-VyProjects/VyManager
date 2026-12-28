@@ -71,10 +71,10 @@ def _interface(domain: str, iface: str) -> List[str]:
 class OpenfabricMapperV1_5(OpenfabricMapper):
     """OpenFabric mapper for VyOS 1.5."""
 
-    # ── Root ──────────────────────────────────────────────────────────────
     def ranges(self) -> Dict[str, Dict[str, int]]:
         return {**super().ranges(), **{key: dict(bounds) for key, bounds in RANGES_V1_5.items()}}
 
+    # ── Root ──────────────────────────────────────────────────────────────
     def get_openfabric_path(self) -> List[str]:
         return list(BASE)
 

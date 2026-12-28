@@ -32,7 +32,7 @@ RANGES_V1_5: Dict[str, Dict[str, int]] = {
     # Seconds, for the ICMP and the DNS modules.
     "blackbox_module_timeout": {"min": 1, "max": 60},
     # The validator takes 1; val_help starts at 100.
-    "network_event_queue_size": {"min": 100, "max": 2147483647},
+    "network_event_queue_size": {"min": 1, "max": 2147483647},
 }
 
 

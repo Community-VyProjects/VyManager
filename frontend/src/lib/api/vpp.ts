@@ -116,9 +116,8 @@ export type VppRangeKey =
 
 export type VppRanges = Record<VppRangeKey, NumberRange>;
 
-export interface VppCapabilities {
+interface VppCapabilitiesBase {
   version: string;
-  supported: boolean;
   features: Record<VppSubType, VppFeatureCapability>;
   /** Lab `allowed:` values; every list is empty where the device has no VPP. */
   values: {
@@ -127,9 +126,11 @@ export interface VppCapabilities {
     gre_tunnel_types: string[];
     vif_address_keywords: string[];
   };
-  /** Empty where the device has no VPP (`supported` false): read it through `vppRanges`. */
-  ranges: VppRanges;
 }
+
+/** A device without VPP serves no bounds: read them through `vppRanges`. */
+export type VppCapabilities = VppCapabilitiesBase &
+  ({ supported: true; ranges: VppRanges } | { supported: false; ranges: Partial<VppRanges> });
 
 export interface VppConfigResponse {
   bonding: VppBondingConfig[];

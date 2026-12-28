@@ -104,7 +104,7 @@ export function ConntrackSyncContent() {
     );
   }
 
-  const { defaults } = capabilities;
+  const { features, defaults } = capabilities;
   const configured = config.configured;
 
   return (
@@ -317,7 +317,7 @@ export function ConntrackSyncContent() {
                           : tc("defaultPlaceholder", { value: t("content.sizeMb", { value: defaults.sync_queue_size }) })}
                       </span>
                     </div>
-                    {defaults.purge_timeout !== undefined && (
+                    {features.purge_timeout.supported && defaults.purge_timeout !== undefined && (
                       <div className="flex items-center gap-2">
                         <span className="text-muted-foreground w-28 shrink-0">{t("content.purgeTimeout")}</span>
                         <span className="font-mono text-xs">

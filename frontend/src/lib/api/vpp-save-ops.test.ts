@@ -640,7 +640,7 @@ describe("vppProblem", () => {
       values: { bonding_modes: [], bonding_hash_policies: [], gre_tunnel_types: [], vif_address_keywords: [] },
     };
     assert.equal(vppRanges(null), null);
-    assert.equal(vppRanges({ ...base, supported: false, ranges: {} as VppRanges }), null);
+    assert.equal(vppRanges({ ...base, supported: false, ranges: {} }), null);
     assert.deepEqual(vppRanges({ ...base, supported: true, ranges: RANGES }), RANGES);
     assert.deepEqual(vppProblem("loopback", null, createForm("loopback", "vpplo1"), ctx({ ranges: null })), { key: "capabilitiesMissing" });
   });

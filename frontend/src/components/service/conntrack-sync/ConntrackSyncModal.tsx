@@ -288,7 +288,7 @@ export function ConntrackSyncModal({ config, capabilities, onClose, onSubmit }: 
                   </div>
                 </div>
 
-                {defaults.purge_timeout !== undefined && (
+                {features.purge_timeout.supported && defaults.purge_timeout !== undefined && (
                   <NumberField
                     id="purge-timeout"
                     className="space-y-1.5"

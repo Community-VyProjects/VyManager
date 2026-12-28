@@ -27,7 +27,7 @@ from ..vpp import VppInterfaceMapper
 BASE = ["interfaces", "vpp"]
 
 # Numeric bounds from the lab validators.
-RANGES: Dict[str, Dict[str, int]] = {
+RANGES_V1_5: Dict[str, Dict[str, int]] = {
     # Loopback and vif.
     "mtu": {"min": 68, "max": 16000},
     # Bond, GRE, IPIP and VXLAN verify run ``verify_mtu_ipv6``, which refuses an
@@ -60,7 +60,7 @@ class VppMapper_v1_5(VppInterfaceMapper):
         return ["dhcp", "dhcpv6"]
 
     def ranges(self) -> Dict[str, Dict[str, int]]:
-        return {key: dict(bounds) for key, bounds in RANGES.items()}
+        return {**super().ranges(), **{key: dict(bounds) for key, bounds in RANGES_V1_5.items()}}
 
     # =========================================================================
     # Internal base helpers

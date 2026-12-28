@@ -19,8 +19,7 @@ from rbac_permissions import FeatureGroup
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.nat import NATBatchBuilder
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.nat.nat import RANGES, NATMapper
-from vyos_mappers.nat.nat import NAT_GROUP_TYPES
+from vyos_mappers.nat.nat import NAT_GROUP_TYPES, RANGES, NATMapper
 
 logger = logging.getLogger(__name__)
 

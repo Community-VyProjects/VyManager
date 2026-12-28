@@ -413,8 +413,8 @@ export function DHCPServerContent() {
                 {t("page.highAvailability")}
               </Button>
             )}
-            {hasWrite && (capabilities?.fields.dynamic_dns_update_leaf?.supported ||
-              capabilities?.fields.dynamic_dns_update_kea?.supported) && (
+            {hasWrite && (capabilities.fields.dynamic_dns_update_leaf?.supported ||
+              capabilities.fields.dynamic_dns_update_kea?.supported) && (
               <Button
                 className="w-full mt-2"
                 size="sm"
@@ -425,7 +425,7 @@ export function DHCPServerContent() {
                 {t("page.dynamicDns")}
               </Button>
             )}
-            {hasWrite && capabilities?.fields.client_class?.supported && (
+            {hasWrite && capabilities.fields.client_class?.supported && (
               <Button
                 className="w-full mt-2"
                 size="sm"
@@ -747,7 +747,7 @@ export function DHCPServerContent() {
                                         >
                                           {subnet.subnet}
                                         </ClickableSubnet>
-                                        {capabilities?.fields.subnet_id.supported && subnet.subnet_id && (
+                                        {capabilities.fields.subnet_id.supported && subnet.subnet_id && (
                                           <Badge variant="outline" className="text-xs ml-1">
                                             {t("page.subnetIdBadge", { id: subnet.subnet_id })}
                                           </Badge>
@@ -1323,7 +1323,7 @@ export function DHCPServerContent() {
                                           {t("page.addStatic")}
                                         </Button>
                                       ) : null}
-                                      {hasWrite && (lease.state === "active" || capabilities?.fields.clear_inactive_lease?.supported) && (
+                                      {hasWrite && (lease.state === "active" || capabilities.fields.clear_inactive_lease?.supported) && (
                                         <Button
                                           variant="ghost"
                                           size="icon"
@@ -1427,7 +1427,7 @@ export function DHCPServerContent() {
               />
             )}
 
-            {capabilities?.fields.client_class?.supported && (
+            {capabilities.fields.client_class?.supported && (
               <DHCPClientClassModal
                 key={`class-${modalKey}`}
                 open={clientClassOpen}

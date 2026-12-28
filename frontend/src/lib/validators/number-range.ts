@@ -31,8 +31,8 @@ const U32_DIGITS = 10;
 /**
  * True for an empty value or a plain decimal integer inside the range, so a sign, point or exponent
  * never passes; surrounding spaces are ignored. It reads at most 10 digits (the lab u32 leaves), or
- * as many as a wider `range.max` has, so an overlong value never passes either. A leaf with only a
- * lower bound takes `max: Number.POSITIVE_INFINITY` and any number of digits. The compare is exact
+ * as many as a wider `range.max` has, so an overlong value never passes either. `max:
+ * Number.POSITIVE_INFINITY` (a filter, never a served range) takes any number of digits. The compare is exact
  * up to `Number.MAX_SAFE_INTEGER`: a wider leaf (a u64) needs its own bigint compare.
  */
 export function inRange(value: string, range: NumberRange): boolean {

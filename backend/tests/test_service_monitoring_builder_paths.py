@@ -342,7 +342,7 @@ def test_ranges_match_the_lab_validators():
         "frr_exporter_ospf_instance": {"min": 1, "max": 65535},
         "blackbox_exporter_port": {"min": 1, "max": 65535},
         "blackbox_module_timeout": {"min": 1, "max": 60},
-        "network_event_queue_size": {"min": 100, "max": 2147483647},
+        "network_event_queue_size": {"min": 1, "max": 2147483647},
     }
 
 

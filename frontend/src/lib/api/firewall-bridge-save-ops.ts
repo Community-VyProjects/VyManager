@@ -490,7 +490,7 @@ export function buildRuleDeleteOps(): BridgeBatchOperation[] {
 }
 
 // ============================================================================
-// Value ranges (lab val_help)
+// Number fields (the capabilities serve their bounds)
 // ============================================================================
 
 /** Numeric value and list leaves a rule carries, in the order the save check reads them. */

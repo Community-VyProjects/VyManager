@@ -12,8 +12,7 @@ import pytest
 from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
 from tests.value_check_rows import check_trimmed_value_reaches_the_path
 from vyos_builders.ospf.ospf_batch_builder import OspfBatchBuilder
-from vyos_mappers.ospf.ospf import RANGES
-from vyos_mappers.ospf.ospf import OspfMapper
+from vyos_mappers.ospf.ospf import RANGES, OspfMapper
 from vyos_mappers.ospf.ospf_versions import get_ospf_mapper
 from vyos_mappers.ospf.ospf_versions.v1_5 import OspfMapperV1_5
 
