@@ -39,7 +39,7 @@ import commit_confirm_state
 import device_keys
 from fastapi_permissions import reject_api_token, reject_read_only_token, require_super_admin
 from managed_instance import UNCHANGED, managed_instance, write_ssh_key
-from user_emails import lower_case_emails_once_committed
+from user_emails import lower_case_emails
 from rbac_permissions import is_super_admin
 from backup_crypto import (
     encrypt_backup,
@@ -1900,11 +1900,12 @@ async def restore_backup(
             if skipped:
                 skipped_counts[table] = skipped
 
+        # A backup from before the migration brings emails with capitals back.
+        await lower_case_emails(conn)
+
     _retire_once_committed(request, (instance_id for instance_id in affected_instance_ids if instance_id))
     # The pinned API certificates are the restored ones from here on.
     after_commit(request, api_cert.reload)
-    # A backup from before the migration brings emails with capitals back.
-    lower_case_emails_once_committed(request)
 
     if mode == "replace":
         warnings.append(

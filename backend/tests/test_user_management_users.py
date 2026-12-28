@@ -288,6 +288,22 @@ def test_an_address_taken_while_the_rest_are_lower_cased_leaves_the_write_done(c
 
 
 @requires_db
+def test_a_restore_stands_when_another_save_stops_the_lower_casing(client, monkeypatch, caplog):
+    backup = client.post("/session/backup", json={"passphrase": "pw"})
+    _sql("UPDATE users SET name = 'changed' WHERE id = 'uc_site'")
+    monkeypatch.setattr(
+        user_emails, "LOWER_CASE_EMAILS", "UPDATE users SET email = 'uc_site@t.test' WHERE id = 'uc_none'")
+    with caplog.at_level("WARNING", logger="user_emails"):
+        restored = client.post(
+            "/session/restore", files={"file": ("b.vymgr", backup.content)},
+            data={"passphrase": "pw", "mode": "merge", "confirm": "merge"})
+    assert restored.status_code == 200, restored.text
+    assert _warnings(caplog) == ["Stored emails were left in their letter case: UniqueViolationError"]
+    listed = {user["id"]: user["name"] for user in client.get("/user-management/users").json()}
+    assert listed["uc_site"] == "uc_site"
+
+
+@requires_db
 def test_a_refused_edit_lower_cases_nothing(client):
     # What waits for the commit is dropped with the handler's writes.
     _twins()
