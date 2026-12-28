@@ -41,10 +41,13 @@ globalThis.fetch = (async (input: unknown) => {
   return byHook && !url.includes("disableRefresh") ? byHook() : answer();
 }) as typeof fetch;
 
-// The minute timer: kept aside, and run by the test.
+// The minute timer and the time a question may stay open: kept aside, and run by the test.
 const minutes = new Map<() => void, number>();
+const waits = new Set<() => void>();
 const realSetInterval = globalThis.setInterval;
 const realClearInterval = globalThis.clearInterval;
+const realSetTimeout = globalThis.setTimeout;
+const realClearTimeout = globalThis.clearTimeout;
 globalThis.setInterval = ((run: () => void, ms: number) => {
   if (ms < 10_000) return realSetInterval(run, ms);
   minutes.set(run, ms);
@@ -54,11 +57,22 @@ globalThis.clearInterval = ((handle: unknown) => {
   if (typeof handle === "function") minutes.delete(handle as () => void);
   else realClearInterval(handle as never);
 }) as never;
+globalThis.setTimeout = ((run: () => void, ms?: number, ...rest: unknown[]) => {
+  if (ms !== 20_000) return realSetTimeout(run, ms, ...rest);
+  waits.add(run);
+  return run;
+}) as never;
+globalThis.clearTimeout = ((handle: unknown) => {
+  if (typeof handle === "function") waits.delete(handle as () => void);
+  else realClearTimeout(handle as never);
+}) as never;
 
 after(() => {
   globalThis.fetch = realFetch;
   globalThis.setInterval = realSetInterval;
   globalThis.clearInterval = realClearInterval;
+  globalThis.setTimeout = realSetTimeout;
+  globalThis.clearTimeout = realClearTimeout;
 });
 
 import * as React from "react";
@@ -70,6 +84,12 @@ const settle = (ms = 60) =>
   React.act(async () => {
     await new Promise((resolve) => setTimeout(resolve, ms));
   });
+const theQuestionTimesOut = async () => {
+  await React.act(async () => {
+    for (const run of [...waits]) run();
+  });
+  await settle();
+};
 const aMinutePasses = async () => {
   await React.act(async () => {
     for (const run of [...minutes.keys()]) run();
@@ -246,6 +266,59 @@ describe("SessionWatch", () => {
     await aMinutePasses();
     await signal();
     assert.deepEqual(went, []);
+    await React.act(async () => endHold());
+    await settle();
+    assert.deepEqual(went, [SIGNED_OUT_LOGIN]);
+  });
+
+  it("goes on watching one page after another, as the root layout does", async () => {
+    const opened = await open("/login", signedOut);
+    const goTo = async (path: string) => {
+      pathname = path;
+      dom.reconfigure({ url: `http://localhost:3000${path}` });
+      const { SessionWatch } = await import("./SessionWatch");
+      await React.act(async () => opened.render(React.createElement(SessionWatch)));
+      await settle();
+    };
+    assert.equal(minutes.size, 0);
+    // Signed in on the login page and pushed on: the hook lags, the server knows the login.
+    answer = signedIn;
+    await goTo("/");
+    assert.equal(minutes.size, 1);
+    assert.deepEqual(went, []);
+    await goTo("/login");
+    assert.equal(minutes.size, 0);
+    await goTo("/sites");
+    assert.equal(minutes.size, 1);
+    answer = signedOut;
+    await aMinutePasses();
+    assert.deepEqual(went, [SIGNED_OUT_LOGIN]);
+  });
+
+  it("is not stopped by a question that is never answered", async () => {
+    await open("/network/nat", signedIn);
+    answer = () => new Promise<Response>(() => {});
+    await aMinutePasses();
+    await aMinutePasses();
+    await signal();
+    assert.deepEqual(went, []);
+    answer = signedOut;
+    await theQuestionTimesOut();
+    assert.deepEqual(went, []);
+    await aMinutePasses();
+    assert.deepEqual(went, [SIGNED_OUT_LOGIN]);
+  });
+
+  it("keeps a page that came to be held while the question was open", async () => {
+    await open("/sites", signedIn);
+    let give: (response: Response) => void = () => {};
+    answer = () => new Promise<Response>((resolve) => (give = resolve));
+    await signal();
+    const endHold = holdPage();
+    await React.act(async () => give(signedOut()));
+    await settle();
+    assert.deepEqual(went, []);
+    answer = signedOut;
     await React.act(async () => endHold());
     await settle();
     assert.deepEqual(went, [SIGNED_OUT_LOGIN]);

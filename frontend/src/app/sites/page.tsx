@@ -1035,7 +1035,8 @@ export default function SitesPage() {
       />
 
       {/* Full Backup & Restore Modal */}
-      {canManage && (
+      {/* Open, it stays although the session is gone: a restore that replaces everything ends this login, and its result is shown once. */}
+      {(canManage || backupRestoreOpen) && (
         <BackupRestoreModal
           open={backupRestoreOpen}
           onOpenChange={setBackupRestoreOpen}

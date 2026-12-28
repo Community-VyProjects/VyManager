@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { sourceCode } from "./test-source";
 import { holdPage, notifyLoginQuestioned, onLoginQuestioned, pageHeld, questionsLogin } from "./login-signal";
 
 describe("questionsLogin", () => {
@@ -59,17 +58,24 @@ describe("holdPage", () => {
 });
 
 describe("the restore dialog", () => {
-  const modal = readFileSync(join(import.meta.dirname, "../components/session/BackupRestoreModal.tsx"), "utf8");
+  const modal = sourceCode("components/session/BackupRestoreModal.tsx");
 
   it("holds the page from before the restore is sent, so its result can be read", () => {
     assert.match(modal, /hold\.current \?\?= holdPage\(\);\s*try \{\s*const result = await sessionService\.restore\(/);
   });
 
-  it("ends the hold when the restore failed, when the dialog closes, and when it is taken off the page", () => {
+  it("ends the hold when the restore failed, when the dialog closes in any way, and when it is taken off the page", () => {
     assert.match(modal, /\} catch \(err\) \{\s*endHold\(\);\s*setRestoreError\(/);
     assert.match(modal, /if \(!next && busy\) return;\s*if \(!next\) endHold\(\);\s*onOpenChange\(next\);/);
     assert.match(modal, /const close = \(\) => \{\s*endHold\(\);\s*onOpenChange\(false\);/);
     assert.match(modal, /useEffect\(\(\) => \(\) => hold\.current\?\.\(\), \[\]\);/);
-    assert.equal(modal.match(/onOpenChange\(/g)?.length, 2);
+    // Esc, the X and a click outside go through the function that ends the hold; nothing else closes it.
+    assert.match(modal, /<Dialog open=\{open\} onOpenChange=\{handleOpenChange\}>/);
+    assert.equal(modal.match(/onOpenChange\b/g)?.length, 5);
+  });
+
+  it("stays on its page while it is open, although the session the page reads is gone", () => {
+    assert.match(sourceCode("app/sites/page.tsx"), /\{\(canManage \|\| backupRestoreOpen\) && \(\s*<BackupRestoreModal\s+open=\{backupRestoreOpen\}/);
+    assert.match(sourceCode("app/administration/page.tsx"), /\{\(canManage \|\| backupOpen\) && \(\s*<BackupRestoreModal\s+open=\{backupOpen\}/);
   });
 });

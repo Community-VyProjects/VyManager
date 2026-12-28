@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { join, relative } from "node:path";
-import { askLogin, saysSignedOut, SESSION_CHECK_MS, SIGNED_OUT_LOGIN } from "./session-ready";
+import { askLogin, saysSignedOut, SESSION_ASK_MS, SESSION_CHECK_MS, SIGNED_OUT_LOGIN } from "./session-ready";
+import { sourceCode } from "./test-source";
 
 const user = { user: { id: "1" } };
 
@@ -34,14 +35,21 @@ describe("askLogin", () => {
 });
 
 describe("the check", () => {
-  it("runs once a minute", () => {
+  it("runs once a minute, and gives a question a third of that to be answered", () => {
     assert.equal(SESSION_CHECK_MS, 60_000);
+    assert.equal(SESSION_ASK_MS, 20_000);
+  });
+
+  it("has no answer when the request is left hanging", async () => {
+    const began = Date.now();
+    assert.equal(await askLogin(() => new Promise(() => {}), 30), "unknown");
+    assert.equal(Date.now() - began < 1000, true);
+    // An answer in time is taken, and its timer does not keep the process waiting.
+    assert.equal(await askLogin(async () => ({ data: null, error: null }), 60_000), "out");
   });
 });
 
 describe("the login page's reason", () => {
-  const src = join(import.meta.dirname, "..");
-
   it("is read from the address SessionWatch goes to", () => {
     assert.equal(saysSignedOut(SIGNED_OUT_LOGIN.slice(SIGNED_OUT_LOGIN.indexOf("?"))), true);
     assert.equal(saysSignedOut(""), false);
@@ -50,7 +58,7 @@ describe("the login page's reason", () => {
   });
 
   it("is shown with the password form only, and gives way to an error", () => {
-    const page = readFileSync(join(src, "app/login/page.tsx"), "utf8");
+    const page = sourceCode("app/login/page.tsx");
     assert.match(page, /setSignedOut\(saysSignedOut\(window\.location\.search\)\);/);
     assert.match(
       page,
@@ -68,12 +76,10 @@ describe("going to the login page", () => {
       if (entry.isDirectory()) return sources(path);
       return /\.tsx?$/.test(entry.name) && !/\.test\.ts$/.test(entry.name) ? [path] : [];
     });
-  const code = (path: string) =>
-    readFileSync(path, "utf8")
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .replace(/^\s*\/\/.*$/gm, "");
-  // The login page's path in a string of any kind, or the address SessionWatch goes to, by name.
-  const NAMES_LOGIN = /[`'"]\/login(?![\w-])|\bSIGNED_OUT_LOGIN\b/g;
+  const code = (path: string) => sourceCode(relative(src, path));
+  // The login page's path wherever a string can hold it (not inside a longer path, a host
+  // name or a file name), or the address SessionWatch goes to, by name.
+  const NAMES_LOGIN = /(?<![\w/.-])\/login(?![\w.-])|\bSIGNED_OUT_LOGIN\b/g;
 
   it("is named nowhere but in these places, so nothing else can send a page there", () => {
     const found: Record<string, number> = {};
@@ -117,7 +123,10 @@ describe("going to the login page", () => {
     assert.match(proxy, /import \{ isPublicRoute \} from "\.\/lib\/public-routes"/);
     assert.match(proxy, /if \(isPublicRoute\(pathname\) \|\| isStaticFile\)/);
     assert.match(code(join(src, "components/auth/SessionWatch.tsx")), /import \{ isPublicRoute \} from "@\/lib\/public-routes"/);
-    assert.match(code(join(src, "components/layout/AppLayout.tsx")), /return isPublicRoute\(pathname\) \|\| pathname === "\/sites";/);
+    // The app frame is left off those pages and the site manager.
+    const frame = code(join(src, "components/layout/AppLayout.tsx"));
+    assert.match(frame, /function hasNoAppFrame\(pathname: string\) \{\s*return isPublicRoute\(pathname\) \|\| pathname === "\/sites";/);
+    assert.match(frame, /if \(isNestedLayout \|\| hasNoAppFrame\(pathname\)\) \{/);
   });
 
   it("is not done by a sign-out button or the dashboard themselves", () => {
@@ -134,5 +143,8 @@ describe("going to the login page", () => {
       dashboard,
       /if \(!session\?\.user && \(await askLogin\(\(\) => authClient\.getSession\(\)\)\) === "out"\) \{\s*return;\s*\}\s*await loadSession\(\);/,
     );
+    // Its permission read goes through the API client, which raises the login signal.
+    assert.match(dashboard, /setCanEditDashboard\(\(await dashboardService\.getPermissions\(\)\)\["DASHBOARD"\] === "WRITE"\);/);
+    assert.match(code(join(src, "lib/api/dashboard.ts")), /apiClient\.get<Record<string, string>>\("\/vyos\/permissions"\)/);
   });
 });

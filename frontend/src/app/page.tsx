@@ -251,8 +251,7 @@ export default function Home() {
 
       // Check if user has permission to edit the dashboard layout
       try {
-        const permissions = await dashboardService.getPermissions();
-        setCanEditDashboard(permissions["DASHBOARD"] === "WRITE");
+        setCanEditDashboard((await dashboardService.getPermissions())["DASHBOARD"] === "WRITE");
       } catch {
         // If permissions check fails, default to no edit access
       }
