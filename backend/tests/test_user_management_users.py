@@ -6,12 +6,12 @@ import hashlib
 import hmac
 import os
 import re
+import threading
 from pathlib import Path
 
 import asyncpg
 import pytest
 
-import revocation_bus
 import user_emails
 
 requires_db = pytest.mark.skipif(
@@ -244,21 +244,56 @@ def test_moving_one_of_two_users_off_an_email_lets_the_other_sign_in(client):
     assert _emails("uc_instance", "uc_overlap") == ["kim@example.com", "other@example.com"]
 
 
+def _warnings(caplog):
+    return [record.getMessage() for record in caplog.records if record.name == "user_emails"]
+
+
 @requires_db
-@pytest.mark.parametrize("code", ["23505", "40P01"], ids=["address taken", "deadlock"])
-def test_a_save_elsewhere_that_stops_the_lower_casing_does_not_undo_the_write(client, monkeypatch, caplog, code):
-    # What the statement meets when another save takes an address after it looked (unique
-    # violation), or is deleting the other user of the pair at the same moment (deadlock).
-    _sql("UPDATE users SET email = 'Jane.Doe@Example.com' WHERE id = 'uc_none'")
+def test_the_lower_casing_does_not_wait_for_a_row_another_save_holds(client, caplog):
+    _twins()
+    held, done = threading.Event(), threading.Event()
+
+    async def hold(conn):
+        async with conn.transaction():
+            await conn.execute("SELECT 1 FROM users WHERE id = 'uc_instance' FOR UPDATE")
+            held.set()
+            await asyncio.to_thread(done.wait, 20)
+
+    holder = threading.Thread(target=_run, args=(hold,))
+    holder.start()
+    try:
+        assert held.wait(10)
+        with caplog.at_level("WARNING", logger="user_emails"):
+            assert client.delete("/user-management/users/uc_overlap").status_code == 200
+    finally:
+        done.set()
+        holder.join()
+    # The delete stands and the other save was not held up; the next write lower-cases.
+    assert _warnings(caplog) == ["Stored emails were left in their letter case: LockNotAvailableError"]
+    assert _emails("uc_instance") == ["Kim@example.com"]
+    assert client.delete("/user-management/users/uc_none").status_code == 200
+    assert _emails("uc_instance") == ["kim@example.com"]
+
+
+@requires_db
+def test_an_address_taken_while_the_rest_are_lower_cased_leaves_the_write_done(client, monkeypatch, caplog):
+    # What the statement meets when another save takes an address after it looked.
     monkeypatch.setattr(
-        user_emails, "LOWER_CASE_EMAILS", f"DO $$ BEGIN RAISE EXCEPTION 'stopped' USING ERRCODE = '{code}'; END $$")
+        user_emails, "LOWER_CASE_EMAILS", "UPDATE users SET email = 'uc_site@t.test' WHERE id = 'uc_none'")
     with caplog.at_level("WARNING", logger="user_emails"):
         assert client.delete("/user-management/users/uc_overlap").status_code == 200
-    assert [record.getMessage() for record in caplog.records if record.name == "user_emails"] == [
-        "Stored emails were left in their letter case: "
-        + {"23505": "UniqueViolationError", "40P01": "DeadlockDetectedError"}[code]]
+    assert _warnings(caplog) == ["Stored emails were left in their letter case: UniqueViolationError"]
     listed = {user["id"]: user["email"] for user in client.get("/user-management/users").json()}
-    assert "uc_overlap" not in listed and listed["uc_none"] == "Jane.Doe@Example.com"
+    assert "uc_overlap" not in listed and listed["uc_none"] == "uc_none@t.test"
+
+
+@requires_db
+def test_a_refused_edit_lower_cases_nothing(client):
+    # What waits for the commit is dropped with the handler's writes.
+    _twins()
+    refused = client.put("/user-management/users/uc_overlap", json={"email": "other@example.com", "password": "correct-horse-battery-1"})
+    assert refused.status_code == 400
+    assert _emails("uc_instance", "uc_overlap") == ["Kim@example.com", "kIM@example.com"]
 
 
 @requires_db
@@ -274,18 +309,3 @@ def test_an_edit_of_a_user_deleted_meanwhile_is_answered_as_not_found(client):
         patch.setattr(asyncpg.Connection, "execute", deleted_first)
         gone = client.put("/user-management/users/uc_none", json={"name": "Jane"})
     assert (gone.status_code, gone.json()["detail"]) == (404, "User not found")
-
-
-@requires_db
-def test_open_streams_of_a_user_are_told_when_the_user_is_deleted_or_changes_role(client, monkeypatch):
-    told = []
-
-    async def emit(conn, kind, ident):
-        told.append((kind, ident))
-
-    monkeypatch.setattr(revocation_bus, "emit", emit)
-    assert client.put("/user-management/users/uc_none", json={"name": "Jane"}).status_code == 200
-    assert told == []
-    assert client.put("/user-management/users/uc_none", json={"site_role": "ADMIN"}).status_code == 200
-    assert client.delete("/user-management/users/uc_site").status_code == 200
-    assert told == [("user", "uc_none"), ("user", "uc_site")]

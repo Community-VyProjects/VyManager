@@ -7,6 +7,9 @@ whose email is stored with capitals cannot sign in.
 import logging
 
 import asyncpg
+from fastapi import Request
+
+from org_scope import after_commit
 
 logger = logging.getLogger(__name__)
 
@@ -22,18 +25,31 @@ LOWER_CASE_EMAILS = """
       )
 """
 
+# How long the statement waits for a row or an address another save holds. Below
+# Postgres's deadlock_timeout (1 s unless configured), so it gives up before
+# Postgres would look for a deadlock and end the other save instead.
+LOCK_WAIT_MS = 500
 
-async def lower_case_emails(conn: asyncpg.Connection) -> None:
-    """Lower-case every stored email no other user has.
+
+def lower_case_emails_once_committed(request: Request) -> None:
+    """Lower-case every stored email no other user has, once this handler's writes are committed.
 
     For what the migration could not see: rows a restore wrote from an older
     backup, and a user left alone with an address by a delete or an edit.
+
+    After the commit and in a transaction of its own, so it holds none of the
+    handler's rows while it waits and cannot undo the handler's write. Given up
+    when another save is in its way; the next restore, delete or email edit runs
+    it again.
     """
-    try:
-        async with conn.transaction():
-            await conn.execute(LOWER_CASE_EMAILS)
-    except (asyncpg.UniqueViolationError, asyncpg.DeadlockDetectedError) as taken:
-        # Another save took one of the addresses after the statement looked, or is
-        # changing the other user of a pair right now. The write this follows stands;
-        # the statement is given up as a whole and runs again after the next one.
-        logger.warning("Stored emails were left in their letter case: %s", type(taken).__name__)
+    pool = request.app.state.db_pool
+
+    async def lower_case() -> None:
+        try:
+            async with pool.acquire() as conn, conn.transaction():
+                await conn.execute(f"SET LOCAL lock_timeout = {LOCK_WAIT_MS}")
+                await conn.execute(LOWER_CASE_EMAILS)
+        except asyncpg.PostgresError as stopped:
+            logger.warning("Stored emails were left in their letter case: %s", type(stopped).__name__)
+
+    after_commit(request, lower_case)
