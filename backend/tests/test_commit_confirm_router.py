@@ -426,6 +426,7 @@ def test_a_replace_restore_forgets_every_instance_it_wiped_once_that_is_committe
     monkeypatch.setattr(session_router, "decrypt_backup", lambda data, passphrase: payload)
     monkeypatch.setattr(session_router, "_decode_and_validate", lambda data: None)
     monkeypatch.setattr(session_router, "_table_columns", no_columns)
+    monkeypatch.setattr(session_router, "lower_case_emails_once_committed", lambda request: None)
     for row in (ROW_A, ROW_B):
         device_keys.note(row, "router.lab", 443, "org-2")
         device_keys.verified(row)

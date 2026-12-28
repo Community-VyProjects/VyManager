@@ -39,6 +39,7 @@ import commit_confirm_state
 import device_keys
 from fastapi_permissions import reject_api_token, reject_read_only_token, require_super_admin
 from managed_instance import UNCHANGED, managed_instance, write_ssh_key
+from user_emails import lower_case_emails_once_committed
 from rbac_permissions import is_super_admin
 from backup_crypto import (
     encrypt_backup,
@@ -1573,16 +1574,6 @@ BACKUP_EXCLUDED_TABLES: List[str] = [
     "config_commits",  # history of the commits sent to a running router
 ]
 
-# Natural unique key per table for merge mode. When a row collides on this key
-# (e.g. same email but a different id) we skip it and report a warning rather
-# than aborting the whole restore.
-BACKUP_NATURAL_KEYS: Dict[str, List[str]] = {
-    "users": ["email"],
-    "sites": ["name"],
-    "instances": ["siteId", "name"],
-    "oauth_providers": ["providerId"],
-}
-
 # Primary key for merge upserts when the table has no single id column.
 BACKUP_CONFLICT_KEYS: Dict[str, List[str]] = {
     "ssh_host_keys": ["instanceId", "host", "port"],
@@ -1912,6 +1903,8 @@ async def restore_backup(
     _retire_once_committed(request, (instance_id for instance_id in affected_instance_ids if instance_id))
     # The pinned API certificates are the restored ones from here on.
     after_commit(request, api_cert.reload)
+    # A backup from before the migration brings emails with capitals back.
+    lower_case_emails_once_committed(request)
 
     if mode == "replace":
         warnings.append(
