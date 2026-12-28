@@ -6,7 +6,6 @@
   "errors": {
     "updateFailed": "Failed to update rule",
     "createFailed": "Failed to add rule",
-    "groupsLoadFailed": "Failed to load firewall groups",
     "ruleNumberRequired": "Enter a rule number",
     "ruleNumberRange": "{value} is not a rule number: enter a whole number from {min} to {max}",
     "ruleNumberTaken": "Rule {rule} already exists in this policy",

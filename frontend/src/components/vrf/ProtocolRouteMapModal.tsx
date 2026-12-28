@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -22,9 +22,10 @@ import { NamedListSelect } from "@/components/ui/named-list-select";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Loader2 } from "lucide-react";
 import { vrfService, type VrfCapabilities, type VrfInstance } from "@/lib/api/vrf";
-import { routeMapService } from "@/lib/api/route-map";
 import { caughtMessage } from "@/lib/api-error";
-import { isRefused } from "@/lib/refused-reads";
+import { usePickLists } from "@/hooks/usePickLists";
+
+const PICKS = ["routeMaps"] as const;
 
 export type RouteMapFamily = "ip" | "ipv6";
 
@@ -58,38 +59,15 @@ export function ProtocolRouteMapModal({
 }: ProtocolRouteMapModalProps) {
   const t = useTranslations("vrf");
   const tc = useTranslations("common");
-  const trm = useTranslations("routeMap");
   const editing = target.protocol !== "";
 
   const [family, setFamily] = useState<RouteMapFamily>(target.family);
   const [protocol, setProtocol] = useState(target.protocol);
   const [routeMap, setRouteMap] = useState(target.routeMap);
-  const [routeMapNames, setRouteMapNames] = useState<string[]>([]);
-  // A failed route-map read is shown, not taken for "no route-maps".
-  const [listError, setListError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    let live = true;
-    routeMapService
-      .getConfig()
-      .then((config) => {
-        if (!live) return;
-        setRouteMapNames(config.route_maps.map((rm) => rm.name));
-        setListError(null);
-      })
-      .catch((err: unknown) => {
-        if (!live) return;
-        setRouteMapNames([]);
-        // No route-map read permission leaves the picker empty without an error.
-        setListError(isRefused(err) ? null : trm("page.loadFailed"));
-      });
-    return () => {
-      live = false;
-    };
-  }, [open, trm]);
+  const { lists, error: listError } = usePickLists(PICKS, open);
 
   const flag = capabilities.features.protocol_route_maps;
   const allowed = (family === "ip" ? flag.ip_protocols : flag.ipv6_protocols) || [];
@@ -178,7 +156,7 @@ export function ProtocolRouteMapModal({
             <NamedListSelect
               id="rm-route-map"
               value={routeMap}
-              names={routeMapNames}
+              names={lists.routeMaps}
               onValueChange={setRouteMap}
               disabled={saving}
             />

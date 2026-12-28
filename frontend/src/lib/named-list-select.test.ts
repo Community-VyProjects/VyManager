@@ -183,11 +183,10 @@ describe("named list select", () => {
       const body = page.slice(page.indexOf(`const ${handler}`), page.indexOf("};", page.indexOf(`const ${handler}`)));
       assert.doesNotMatch(body, /setEditing(Neighbor|PeerGroup)\(null\)/, handler);
     }
-    assert.match(page, /\}, \[t, scoped\]\);/);
+    assert.match(page, /\}, \[scoped, pickListText\]\);/);
     assert.match(page, /bgpNetworkProblem\(selectedAfi, afLeaves, currentAf\?\.networks \|\| \[\], afNetwork, ranges\)/);
     assert.match(page, /bgpAggregateProblem\(selectedAfi, currentAf\?\.aggregate_addresses \|\| \[\], prefix\)/);
-    assert.match(page, /staticRoutesService\.getConfig\(\)/);
-    assert.match(page, /names=\{staticTableIds\.filter\(/);
+    assert.match(page, /names=\{lists\.routingTables\.filter\(/);
     assert.doesNotMatch(page, /type="number"/);
     assert.match(page, /setPickedAfi\(afi\);\n\s*setAfRedistProto\(""\);\n\s*setAfRedistTable\(""\);/);
     assert.match(page, /bgpBmpTargetProblem\(null, bmpNew, \{ ranges, configuredNames: bmpNames \}\)/);
@@ -232,11 +231,11 @@ describe("named list select", () => {
   it("loads the IPv6 access and prefix lists that RIPng and OSPFv3 reference", () => {
     for (const file of ["src/components/ripng/RipngContent.tsx", "src/components/ospfv3/Ospfv3Content.tsx"]) {
       const src = readFileSync(join(FRONTEND, file), "utf8");
-      assert.doesNotMatch(src, /ipv4_lists/, file);
-      assert.match(src, /accessListService\.getConfig\(\)\.then\(\(c\) => c\.ipv6_lists/, file);
+      assert.doesNotMatch(src, /(?:access|prefix)Lists\.ipv4/, file);
+      assert.match(src, /accessListNames=\{lists\.accessLists\.ipv6\}/, file);
     }
     const ripng = readFileSync(join(FRONTEND, "src/components/ripng/RipngContent.tsx"), "utf8");
-    assert.match(ripng, /prefixListService\.getConfig\(\)\.then\(\(c\) => c\.ipv6_lists/);
+    assert.match(ripng, /prefixListNames=\{lists\.prefixLists\.ipv6\}/);
   });
 
   it("uses InterfaceSelect for the RIPng distribute-list and passive interfaces", () => {
@@ -304,11 +303,8 @@ describe("named list select", () => {
     assert.match(src, /disabled=\{busy \|\| !inputValue\.trim\(\)\}/);
     // A list remove opens the confirm dialog instead of committing at once.
     assert.match(src, /onClick=\{\(\) => openDelete\(kind, item\)\}/);
-    // A failed picker list load is reported unless it is a 403.
-    assert.match(src, /if \(!isRefused\(err\)\) failed\.push\(message\);/);
-    for (const key of ["loadRouteMapsFailed", "loadAccessListsFailed", "loadPrefixListsFailed"]) {
-      assert.match(src, new RegExp(`t\\("errors\\.${key}"\\)`), key);
-    }
+    assert.match(src, /const PICKS = \["routeMaps", "accessLists", "prefixLists"\] as const;/);
+    assert.match(src, /readPickLists\(PICKS, pickListText\)/);
     assert.doesNotMatch(src, /\.catch\(\(\) => \[\]/);
     assert.match(src, /<FormErrorLine message=\{listErrors\.join\("\\n"\)\} \/>/);
     // Every write control waits for any running commit, so two commits never run at once.

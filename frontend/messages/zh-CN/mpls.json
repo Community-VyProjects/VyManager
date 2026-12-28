@@ -2,8 +2,6 @@
   "interface": "接口",
   "errors": {
     "loadConfig": "加载 MPLS 配置失败",
-    "loadInterfaces": "加载接口列表失败",
-    "loadAccessLists": "加载访问列表失败",
     "addInterface": "添加接口失败",
     "removeInterface": "移除接口失败",
     "saveParameters": "保存参数失败",

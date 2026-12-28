@@ -64,11 +64,9 @@ import {
   type Ospfv3Problem,
 } from "@/lib/api/ospfv3-save-ops";
 import { parseWhole } from "@/lib/validators/number-range";
-import { routeMapService } from "@/lib/api/route-map";
-import { bfdService } from "@/lib/api/bfd";
-import { accessListService } from "@/lib/api/access-list";
-import { isRefused } from "@/lib/refused-reads";
 import { answeredMessage, caughtMessage } from "@/lib/api-error";
+import { emptyPickLists, readPickLists } from "@/lib/pick-lists";
+import { usePickListText } from "@/hooks/usePickLists";
 import { Ospfv3AreaModal } from "./Ospfv3AreaModal";
 import { Ospfv3InterfaceModal } from "./Ospfv3InterfaceModal";
 import { Ospfv3RedistributeModal } from "./Ospfv3RedistributeModal";
@@ -104,6 +102,9 @@ interface Ospfv3Scope {
   reload: () => Promise<void>;
 }
 
+/** The lists the pickers of this screen take from other features. */
+const PICKS = ["routeMaps", "accessLists", "bfdProfiles"] as const;
+
 export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
   const t = useTranslations("ospfv3");
   const tc = useTranslations("common");
@@ -119,14 +120,11 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
   const capabilities = scope ? scope.capabilities : loadedCapabilities;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const pickListText = usePickListText();
+  const [lists, setLists] = useState(() => emptyPickLists(PICKS));
   // Picker lists that failed to load (a 403 stays silent: the user may not read that feature).
   const [listErrors, setListErrors] = useState<string[]>([]);
   const [activeTab, setActiveTab] = useState("overview");
-
-  // Policy names for dropdowns
-  const [routeMapNames, setRouteMapNames] = useState<string[]>([]);
-  const [accessListNames, setAccessListNames] = useState<string[]>([]);
-  const [bfdProfileNames, setBfdProfileNames] = useState<string[]>([]);
 
   // Search filters
   const [areaSearch, setAreaSearch] = useState("");
@@ -201,34 +199,25 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
         setCapabilities(capData);
       }
 
-      // Picker names come from features with their own permissions. A 403
-      // leaves the picker empty without a message; any other failure says so.
-      const failed: string[] = [];
-      const names = (load: Promise<string[]>, message: string) =>
-        load.catch((err: unknown) => {
-          if (!isRefused(err)) failed.push(message);
-          return [] as string[];
-        });
-      const [rmNames, aclNames, bfdNames] = await Promise.all([
-        names(routeMapService.getConfig().then((c) => c.route_maps.map((rm) => rm.name)), t("page.loadRouteMapsFailed")),
-        names(accessListService.getConfig().then((c) => c.ipv6_lists.map((al) => al.number)), t("page.loadAccessListsFailed")),
-        names(bfdService.getConfig().then((c) => c.profiles.map((p) => p.name)), t("page.loadBfdProfilesFailed")),
-      ]);
-      setRouteMapNames(rmNames);
-      setAccessListNames(aclNames);
-      setBfdProfileNames(bfdNames);
-      setListErrors(failed);
+      const picks = await readPickLists(PICKS, pickListText);
+      setLists(picks.lists);
+      setListErrors(picks.errors);
     } catch (err) {
       setError(answeredMessage(err, t("page.loadFailed")));
     } finally {
       setLoading(false);
     }
-  }, [t, scoped]);
+  }, [t, scoped, pickListText]);
 
   // A host's new config is a save or its own Refresh: the pick lists load again with it.
   useEffect(() => {
     loadData();
   }, [loadData, scopeConfig]);
+
+  // A section is typed into only between Edit and its save.
+  const overviewLocked = !overviewEditing || overviewSaving;
+  const diLocked = !diEditing || diSaving;
+  const advancedLocked = !advancedEditing || advancedSaving;
 
   const reload = () => (scope ? scope.reload() : loadData(true));
 
@@ -725,7 +714,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                         <Input
                           id="ospfv3-router-id"
                           value={overviewEditing ? routerId : (config?.parameters.router_id ?? "")}
-                          disabled={!overviewEditing}
+                          disabled={overviewLocked}
                           onChange={(e) => setRouterId(e.target.value)}
                           placeholder={t("overview.routerIdPlaceholder")}
                         />
@@ -737,7 +726,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                         onChange={setRefBandwidth}
                         range={ospfv3Range(capabilities, "reference_bandwidth")}
                         placeholder={tc("defaultPlaceholder", { value: "100 Mbps" })}
-                        disabled={!overviewEditing}
+                        disabled={overviewLocked}
                         className=""
                         labelClassName="text-sm"
                       />
@@ -754,7 +743,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                         <Checkbox
                           id="ospfv3-log-adj"
                           checked={overviewEditing ? logAdjChanges : config?.log_adjacency_changes === true}
-                          disabled={!overviewEditing}
+                          disabled={overviewLocked}
                           onCheckedChange={(checked) => setLogAdjChanges(!!checked)}
                         />
                         <Label htmlFor="ospfv3-log-adj">{t("overview.logAdjacencyChanges")}</Label>
@@ -763,7 +752,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                         <Checkbox
                           id="ospfv3-log-adj-detail"
                           checked={overviewEditing ? logAdjChanges && logAdjDetail : config?.log_adjacency_changes_detail}
-                          disabled={!overviewEditing || !logAdjChanges}
+                          disabled={overviewLocked || !logAdjChanges}
                           onCheckedChange={(checked) => setLogAdjDetail(!!checked)}
                         />
                         <Label htmlFor="ospfv3-log-adj-detail">{t("overview.logAdjacencyChangesDetail")}</Label>
@@ -808,7 +797,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                         <Checkbox
                           id="ospfv3-di-enabled"
                           checked={diEditing ? diEnabled : config?.default_information.enabled}
-                          disabled={!diEditing}
+                          disabled={diLocked}
                           onCheckedChange={(checked) => setDiEnabled(!!checked)}
                         />
                         <Label htmlFor="ospfv3-di-enabled">{tc("enabled")}</Label>
@@ -817,7 +806,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                         <Checkbox
                           id="ospfv3-di-always"
                           checked={diEditing ? diAlways : config?.default_information.always}
-                          disabled={!diEditing || !diEnabled}
+                          disabled={diLocked || !diEnabled}
                           onCheckedChange={(checked) => setDiAlways(!!checked)}
                         />
                         <Label htmlFor="ospfv3-di-always">{t("overview.always")}</Label>
@@ -829,7 +818,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                         onChange={setDiMetric}
                         range={ospfv3Range(capabilities, "metric")}
                         placeholder={tc("default")}
-                        disabled={!diEditing || !diEnabled}
+                        disabled={diLocked || !diEnabled}
                         className=""
                         labelClassName="text-sm"
                       />
@@ -838,7 +827,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                         <Select
                           value={(diEditing ? diMetricType : (config?.default_information.metric_type != null ? String(config.default_information.metric_type) : "")) || NONE_SENTINEL}
                           onValueChange={(v) => setDiMetricType(v === NONE_SENTINEL ? "" : v)}
-                          disabled={!diEditing || !diEnabled}
+                          disabled={diLocked || !diEnabled}
                         >
                           <SelectTrigger id="ospfv3-di-metric-type">
                             <SelectValue placeholder={tc("default")} />
@@ -856,8 +845,8 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                         <NamedListSelect
                           id="ospfv3-di-route-map"
                           value={diEditing ? diRouteMap : (config?.default_information.route_map ?? "")}
-                          names={routeMapNames}
-                          disabled={!diEditing || !diEnabled}
+                          names={lists.routeMaps}
+                          disabled={diLocked || !diEnabled}
                           onValueChange={setDiRouteMap}
                         />
                       </div>
@@ -1292,7 +1281,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                         onChange={setDistGlobal}
                         range={ospfv3Range(capabilities, "distance")}
                         placeholder="110"
-                        disabled={!advancedEditing}
+                        disabled={advancedLocked}
                         className=""
                         labelClassName="text-sm"
                       />
@@ -1303,7 +1292,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                         onChange={setDistExternal}
                         range={ospfv3Range(capabilities, "distance")}
                         placeholder={tc("default")}
-                        disabled={!advancedEditing}
+                        disabled={advancedLocked}
                         className=""
                         labelClassName="text-sm"
                       />
@@ -1314,7 +1303,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                         onChange={setDistInterArea}
                         range={ospfv3Range(capabilities, "distance")}
                         placeholder={tc("default")}
-                        disabled={!advancedEditing}
+                        disabled={advancedLocked}
                         className=""
                         labelClassName="text-sm"
                       />
@@ -1325,7 +1314,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                         onChange={setDistIntraArea}
                         range={ospfv3Range(capabilities, "distance")}
                         placeholder={tc("default")}
-                        disabled={!advancedEditing}
+                        disabled={advancedLocked}
                         className=""
                         labelClassName="text-sm"
                       />
@@ -1342,7 +1331,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                         <Checkbox
                           id="ospfv3-gr-enabled"
                           checked={advancedEditing ? grEnabled : config?.graceful_restart.enabled}
-                          disabled={!advancedEditing}
+                          disabled={advancedLocked}
                           onCheckedChange={(checked) => setGrEnabled(!!checked)}
                         />
                         <Label htmlFor="ospfv3-gr-enabled">{t("advanced.enableGracefulRestart")}</Label>
@@ -1354,7 +1343,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                         onChange={setGrPeriod}
                         range={ospfv3Range(capabilities, "grace_period")}
                         placeholder={tc("defaultPlaceholder", { value: "120" })}
-                        disabled={!advancedEditing || !grEnabled}
+                        disabled={advancedLocked || !grEnabled}
                         className=""
                         labelClassName="text-sm"
                       />
@@ -1362,7 +1351,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                         <Checkbox
                           id="ospfv3-gr-helper"
                           checked={advancedEditing ? grHelperEnable : config?.graceful_restart.helper.enable}
-                          disabled={!advancedEditing || !grEnabled}
+                          disabled={advancedLocked || !grEnabled}
                           onCheckedChange={(checked) => setGrHelperEnable(!!checked)}
                         />
                         <Label htmlFor="ospfv3-gr-helper">{t("advanced.enableHelper")}</Label>
@@ -1378,6 +1367,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                                   type="button"
                                   variant="ghost"
                                   size="sm"
+                                  disabled={advancedLocked}
                                   aria-label={tc("delete")}
                                   onClick={() => setGrHelperRouterIds((ids) => ids.filter((x) => x !== id))}
                                 >
@@ -1393,11 +1383,13 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                                 value={grHelperRouterIdDraft}
                                 onChange={(e) => { setGrHelperRouterIdDraft(e.target.value); setGrHelperRouterIdError(null); }}
                                 placeholder="192.0.2.1"
+                                disabled={advancedLocked}
                               />
                               <Button
                                 type="button"
                                 variant="outline"
                                 size="sm"
+                                disabled={advancedLocked}
                                 aria-label={tc("add")}
                                 onClick={() => {
                                   const { ids, problem } = ospfv3RouterIdsWithDraft(grHelperRouterIds, grHelperRouterIdDraft);
@@ -1423,7 +1415,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                         <Checkbox
                           id="ospfv3-gr-lsa-check"
                           checked={advancedEditing ? grHelperLsaCheck : config?.graceful_restart.helper.lsa_check_disable}
-                          disabled={!advancedEditing || !grEnabled}
+                          disabled={advancedLocked || !grEnabled}
                           onCheckedChange={(checked) => setGrHelperLsaCheck(!!checked)}
                         />
                         <Label htmlFor="ospfv3-gr-lsa-check">{t("advanced.disableLsaCheck")}</Label>
@@ -1432,7 +1424,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                         <Checkbox
                           id="ospfv3-gr-planned"
                           checked={advancedEditing ? grHelperPlannedOnly : config?.graceful_restart.helper.planned_only}
-                          disabled={!advancedEditing || !grEnabled}
+                          disabled={advancedLocked || !grEnabled}
                           onCheckedChange={(checked) => setGrHelperPlannedOnly(!!checked)}
                         />
                         <Label htmlFor="ospfv3-gr-planned">{t("advanced.plannedOnly")}</Label>
@@ -1444,7 +1436,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                         onChange={setGrHelperGraceTime}
                         range={ospfv3Range(capabilities, "supported_grace_time")}
                         placeholder={tc("default")}
-                        disabled={!advancedEditing || !grEnabled}
+                        disabled={advancedLocked || !grEnabled}
                         className=""
                         labelClassName="text-sm"
                       />
@@ -1465,7 +1457,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
         onSubmit={editingArea ? handleUpdateArea : handleCreateArea}
         existingArea={editingArea}
         existingAreaIds={config?.areas.map((a) => a.area_id) ?? []}
-        accessListNames={accessListNames}
+        accessListNames={lists.accessLists.ipv6}
         capabilities={capabilities}
       />
 
@@ -1476,7 +1468,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
         onSubmit={editingIface ? handleUpdateInterface : handleCreateInterface}
         existingInterface={editingIface}
         capabilities={capabilities}
-        bfdProfileNames={bfdProfileNames}
+        bfdProfileNames={lists.bfdProfiles}
         areaIds={(config?.areas ?? []).map((a) => a.area_id)}
         configuredInterfaces={(config?.interfaces ?? []).map((i) => i.name)}
         memberInterfaces={scope?.interfaces}
@@ -1490,7 +1482,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
         capabilities={capabilities}
         existingProtocols={config?.redistribute.map((r) => r.protocol) ?? []}
         existingEntry={editingRedist}
-        routeMapNames={routeMapNames}
+        routeMapNames={lists.routeMaps}
       />
 
       <PageConfirmDialog

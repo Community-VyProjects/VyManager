@@ -35,11 +35,7 @@
     "loadFailed": "Failed to load OSPF configuration",
     "saveParametersFailed": "Failed to save parameters",
     "saveDefaultInfoFailed": "Failed to save default information",
-    "saveAdvancedFailed": "Failed to save advanced settings",
-    "loadRouteMapsFailed": "Failed to load route maps",
-    "loadAccessListsFailed": "Failed to load access lists",
-    "loadBfdProfilesFailed": "Failed to load BFD profiles",
-    "loadRoutingTablesFailed": "Failed to load routing tables"
+    "saveAdvancedFailed": "Failed to save advanced settings"
   },
   "stats": {
     "areas": "Areas",

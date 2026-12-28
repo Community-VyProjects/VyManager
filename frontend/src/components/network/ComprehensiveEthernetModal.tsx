@@ -40,6 +40,8 @@ import {
   type SubForm,
 } from "@/lib/api/ethernet-save-ops";
 import { answeredMessage, caughtMessage } from "@/lib/api-error";
+import { errorLines } from "@/lib/pick-lists";
+import { usePickLists } from "@/hooks/usePickLists";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
 import {
   AddressField,
@@ -49,9 +51,10 @@ import {
   IpFields,
   MirrorFields,
   TextField,
-  useEapolPki,
   useEthernetProblemText,
 } from "./EthernetSubInterfaceFields";
+
+const PICKS = ["pki"] as const;
 
 interface ComprehensiveEthernetModalProps {
   open: boolean;
@@ -129,7 +132,7 @@ export function ComprehensiveEthernetModal({
   }, [open, isEdit, configuredKey, t]);
 
   // EAPoL certificate and CA picks; a refused read (403) leaves them empty without an error.
-  const pki = useEapolPki(open);
+  const { lists: { pki }, error: pkiError } = usePickLists(PICKS, open);
 
   const lockedName = lockedIdentity(existing, (i) => i.name, form.name);
   const ownName = lockedName.value.trim();
@@ -168,7 +171,7 @@ export function ComprehensiveEthernetModal({
   const values = capabilities?.values;
   const coalescing = ethernetSupports(capabilities, "interrupt_coalescing");
   const ic = form.interrupt_coalescing;
-  const loadError = [availableError, pki.error].filter(Boolean).join("\n") || null;
+  const loadError = errorLines(availableError, pkiError);
   const noFreePorts = !isEdit && !available.loading && !availableError && available.names.length === 0;
 
   return (

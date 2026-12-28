@@ -581,10 +581,8 @@ describe("screens", () => {
 
   it("uses the shared pickers and reports a failed picker load unless it is a 403", () => {
     const page = read("PimContent.tsx");
-    assert.match(page, /if \(!isRefused\(err\)\) failed\.push\(/);
-    for (const key of ["loadPrefixListsFailed", "loadBfdProfilesFailed"]) {
-      assert.match(page, new RegExp(`t\\("errors\\.${key}"\\)`), key);
-    }
+    assert.match(page, /const PICKS = \["prefixLists", "bfdProfiles"\] as const;/);
+    assert.match(page, /readPickLists\(PICKS, pickListText\)/);
     assert.equal(page.match(/<NamedListSelect/g)?.length, 3);
     const modal = read("PimInterfaceModal.tsx");
     assert.match(modal, /<NamedListSelect\n\s*id="pim-bfd-profile"/);

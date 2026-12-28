@@ -1491,7 +1491,7 @@ describe("save check texts", () => {
     setVrfTableConflict: rule({ set_vrf: "BLUE", set_table: "100" }),
   };
   /** Catalog entries that are not a save check: the fallbacks of a failed request. */
-  const FALLBACKS = ["updateFailed", "createFailed", "groupsLoadFailed"];
+  const FALLBACKS = ["updateFailed", "createFailed"];
 
   it("has one problem of every key, and the catalogs no other error", () => {
     for (const problems of [POLICY, SHARED, RULE]) {

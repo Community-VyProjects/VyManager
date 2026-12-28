@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Select,
@@ -9,14 +8,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { showService, InterfaceName } from "@/lib/api/show";
+import type { InterfaceName } from "@/lib/api/show";
+import { usePickLists, usePickListText } from "@/hooks/usePickLists";
 import {
   fromSelectValue,
   interfaceSelectOptions,
   toSelectValue,
 } from "@/lib/interface-select-options";
-import { answeredMessage } from "@/lib/api-error";
-import { isRefused } from "@/lib/refused-reads";
+
+const PICKS = ["interfaces"] as const;
 
 export interface InterfaceSelectProps {
   /** Currently selected interface name (or sentinel `noneOption.value`). */
@@ -70,38 +70,10 @@ export function InterfaceSelect({
 }: InterfaceSelectProps) {
   const t = useTranslations("sharedUi");
   const provided = interfaces !== undefined;
-  const [fetched, setFetched] = useState<InterfaceName[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const { lists, loading, error: loadError } = usePickLists(PICKS, !provided);
+  const pickListText = usePickListText();
 
-  useEffect(() => {
-    if (provided) return;
-    let active = true;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- show loading while fetching interface options
-    setLoading(true);
-    showService
-      .getAllInterfaces()
-      .then((res) => {
-        if (!active) return;
-        setFetched(res.interfaces);
-        setLoadError(null);
-      })
-      .catch((err) => {
-        // A failed load is an error, not an empty interface list ("" when it gave no message). A 403
-        // leaves the picker empty: the user may not read the interfaces.
-        if (!active) return;
-        setFetched([]);
-        setLoadError(isRefused(err) ? null : answeredMessage(err, ""));
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [provided]);
-
-  let list = provided ? interfaces! : fetched;
+  let list = provided ? interfaces! : lists.interfaces;
   const loadFailed = !provided && loadError !== null;
   if (filter) list = list.filter(filter);
   // A fixed value is its own item, never a stray interface name.
@@ -120,14 +92,14 @@ export function InterfaceSelect({
             loading
               ? t("interfaceSelect.loading")
               : loadFailed
-                ? t("interfaceSelect.loadFailed")
+                ? pickListText("interfaces")
                 : (placeholder ?? t("interfaceSelect.placeholder"))
           }
         />
       </SelectTrigger>
       <SelectContent>
         {loadFailed && (
-          <div className="px-2 py-1.5 text-sm text-destructive whitespace-pre-wrap">{loadError || t("interfaceSelect.loadFailed")}</div>
+          <div className="px-2 py-1.5 text-sm text-destructive whitespace-pre-wrap">{loadError}</div>
         )}
         {noneOption && (
           <SelectItem value={toSelectValue(noneOption.value, noneOption.value)}>{noneOption.label}</SelectItem>
@@ -138,7 +110,7 @@ export function InterfaceSelect({
           </SelectItem>
         ))}
         {list.length === 0 && !noneOption && !extraOptions?.length && !loadFailed ? (
-          <div className="px-2 py-1.5 text-sm text-muted-foreground">{emptyText ?? t("interfaceSelect.empty")}</div>
+          <div className="px-2 py-1.5 text-sm text-muted-foreground whitespace-pre-wrap">{emptyText ?? t("interfaceSelect.empty")}</div>
         ) : (
           list.map((iface) => (
             <SelectItem key={iface.name} value={iface.name}>

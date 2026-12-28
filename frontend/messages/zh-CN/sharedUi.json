@@ -2,14 +2,12 @@
   "vrfSelect": {
     "placeholder": "选择 VRF",
     "loading": "正在加载 VRF...",
-    "empty": "没有可用的 VRF",
-    "loadFailed": "加载 VRF 失败"
+    "empty": "没有可用的 VRF"
   },
   "interfaceSelect": {
     "placeholder": "选择接口",
     "loading": "正在加载接口...",
-    "empty": "没有可用的接口",
-    "loadFailed": "加载接口失败"
+    "empty": "没有可用的接口"
   },
   "theme": {
     "title": "主题",

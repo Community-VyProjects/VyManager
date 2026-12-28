@@ -45,9 +45,9 @@ import {
   type RpkiTimerFields,
   type RpkiTimerKey,
 } from "@/lib/api/rpki-save-ops";
-import { pkiService } from "@/lib/api/pki";
 import { answeredRun, caughtMessage } from "@/lib/api-error";
-import { isRefused } from "@/lib/refused-reads";
+import { readPickLists } from "@/lib/pick-lists";
+import { usePickListText } from "@/hooks/usePickLists";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { RpkiCacheServerModal } from "./RpkiCacheServerModal";
 import { useRpkiProblemText } from "./useRpkiProblemText";
@@ -93,6 +93,7 @@ export function RpkiContent({ scope }: { scope?: RpkiScope }) {
   const [loadedCapabilities, setCapabilities] = useState<RpkiCapabilities | null>(null);
   const config = scope ? scope.config : loadedConfig;
   const capabilities = scope ? scope.capabilities : loadedCapabilities;
+  const pickListText = usePickListText();
   const [sshKeyNames, setSshKeyNames] = useState<string[]>([]);
   // Picker lists that failed to load (a 403 stays silent: the user may not read PKI).
   const [listErrors, setListErrors] = useState<string[]>([]);
@@ -139,16 +140,10 @@ export function RpkiContent({ scope }: { scope?: RpkiScope }) {
   // Permissions load after mount, so this read has its own effect.
   const loadSshKeys = useCallback(async () => {
     if (!hasWritePermission) return;
-    try {
-      const pki = await pkiService.getConfig();
-      setSshKeyNames(pki.openssh.map((k) => k.name));
-      setListErrors([]);
-    } catch (err: unknown) {
-      setSshKeyNames([]);
-      // A 403 stays silent: the user may not read PKI.
-      setListErrors(isRefused(err) ? [] : [t("errors.loadSshKeys")]);
-    }
-  }, [hasWritePermission, t]);
+    const { lists, errors } = await readPickLists(["pki"], pickListText);
+    setSshKeyNames(lists.pki.openssh);
+    setListErrors(errors);
+  }, [hasWritePermission, pickListText]);
 
   /** Full-page load: the spinner shows until the first read settles. */
   const load = useCallback((refresh: boolean) => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -20,14 +20,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { pkiService } from "@/lib/api/pki";
 import {
   dhcpServerService,
   type DHCPCapabilitiesResponse,
   type DHCPFailoverConfig,
 } from "@/lib/api/dhcp-server";
 import { caughtMessage } from "@/lib/api-error";
+import { NamedListSelect } from "@/components/ui/named-list-select";
+import { usePickLists } from "@/hooks/usePickLists";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+
+const PICKS = ["pki"] as const;
 
 interface DHCPFailoverModalProps {
   open: boolean;
@@ -55,34 +58,17 @@ export function DHCPFailoverModal({
   capabilities,
 }: DHCPFailoverModalProps) {
   const t = useTranslations("dhcpServer");
-  const tp = useTranslations("pki");
   const tc = useTranslations("common");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The page remounts this dialog on every open, so the form starts from the stored config.
   const [form, setForm] = useState<DHCPFailoverConfig>(() => failoverForm(failover));
-  const [certs, setCerts] = useState<string[]>([]);
-  const [cas, setCas] = useState<string[]>([]);
   const failoverCaps = capabilities?.fields.failover;
   const modes = failoverCaps?.modes || [];
   const statuses = failoverCaps?.statuses || [];
   const canCert = capabilities?.fields.failover_certificate?.supported ?? false;
 
-  // The certificate names come from PKI; state is set only once the read answers.
-  useEffect(() => {
-    if (!open || !canCert) return;
-    pkiService
-      .getConfig()
-      .then((pki) => {
-        setCerts(pki.certificates.map((c) => c.name));
-        setCas(pki.ca.map((c) => c.name));
-      })
-      .catch((err) => {
-        setCerts([]);
-        setCas([]);
-        setError(caughtMessage(err, tp("page.failedToLoad")));
-      });
-  }, [open, canCert, tp]);
+  const { lists: { pki }, error: pkiError } = usePickLists(PICKS, open && canCert);
 
   const set = (field: keyof DHCPFailoverConfig, value: string) => {
     setForm((prev) => ({ ...prev, [field]: value === "__none__" ? "" : value }));
@@ -173,46 +159,27 @@ export function DHCPFailoverModal({
             <>
               <div className="space-y-1">
                 <Label htmlFor="failover-certificate">{t("failover.certificate")}</Label>
-                <Select
-                  value={form.certificate || "__none__"}
+                <NamedListSelect
+                  id="failover-certificate"
+                  value={form.certificate ?? ""}
+                  names={pki.storedCertificates}
                   onValueChange={(v) => set("certificate", v)}
                   disabled={loading}
-                >
-                  <SelectTrigger id="failover-certificate">
-                    <SelectValue placeholder={tc("none")} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__none__">{tc("none")}</SelectItem>
-                    {certs.map((name) => (
-                      <SelectItem key={name} value={name}>
-                        {name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                />
               </div>
               <div className="space-y-1">
                 <Label htmlFor="failover-ca-certificate">{t("failover.caCertificate")}</Label>
-                <Select
-                  value={form.ca_certificate || "__none__"}
+                <NamedListSelect
+                  id="failover-ca-certificate"
+                  value={form.ca_certificate ?? ""}
+                  names={pki.cas}
                   onValueChange={(v) => set("ca_certificate", v)}
                   disabled={loading}
-                >
-                  <SelectTrigger id="failover-ca-certificate">
-                    <SelectValue placeholder={tc("none")} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__none__">{tc("none")}</SelectItem>
-                    {cas.map((name) => (
-                      <SelectItem key={name} value={name}>
-                        {name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                />
               </div>
             </>
           )}
+          <FormErrorLine message={pkiError} />
           <FormErrorLine message={error} />
         </fieldset>
         <DialogFooter>

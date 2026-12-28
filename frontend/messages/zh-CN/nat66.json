@@ -70,7 +70,6 @@
     "createRule": "创建规则",
     "translationRequired": "规则需要转换地址，除非它是排除规则",
     "oneAddressGroup": "每一侧只能设置一个地址组、网络组或域名组",
-    "groupsLoadFailed": "加载防火墙组失败",
     "descriptionTooLong": "描述最多 {max} 字节",
     "portListInvalid": "端口必须是端口、端口范围或服务名称的列表",
     "portInvalid": "转换端口必须是端口或端口范围"

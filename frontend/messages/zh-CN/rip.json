@@ -13,10 +13,7 @@
     "addNeighborFailed": "添加邻居失败",
     "addRouteFailed": "添加路由失败",
     "addPassiveIfaceFailed": "添加被动接口失败",
-    "saveFiltersFailed": "保存过滤器失败",
-    "loadRouteMapsFailed": "加载路由映射失败",
-    "loadAccessListsFailed": "加载访问列表失败",
-    "loadPrefixListsFailed": "加载前缀列表失败"
+    "saveFiltersFailed": "保存过滤器失败"
   },
   "stats": {
     "version": "版本",

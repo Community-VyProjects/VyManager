@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -37,9 +37,8 @@ import {
   type SingleKey,
 } from "@/lib/api/route-save-ops";
 import { nextRuleNumber } from "@/lib/rule-list";
-import { firewallGroupsService } from "@/lib/api/firewall-groups";
-import type { GroupsConfigResponse } from "@/lib/api/types/firewall-groups";
 import { caughtMessage } from "@/lib/api-error";
+import { usePickLists } from "@/hooks/usePickLists";
 import {
   groupKindOf,
   groupNames,
@@ -50,6 +49,8 @@ import {
   splitLimitRate,
   type GroupKind,
 } from "./route-rule-form";
+
+const PICKS = ["firewallGroups"] as const;
 
 interface RouteRuleModalProps {
   open: boolean;
@@ -134,25 +135,9 @@ export function RouteRuleModal({
   const [drafts, setDrafts] = useState<RouteRuleDrafts>(NO_DRAFTS);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [groups, setGroups] = useState<GroupsConfigResponse | null>(null);
-  const [groupsError, setGroupsError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    firewallGroupsService
-      .getConfig()
-      .then((config) => {
-        if (active) setGroups(config);
-      })
-      .catch((err) => {
-        if (active) setGroupsError(caughtMessage(err, t("errors.groupsLoadFailed")));
-      });
-    return () => {
-      active = false;
-    };
-  }, [t]);
-
-  const names = groupNames(groups, policyType);
+  const { lists: { firewallGroups }, error: groupsError } = usePickLists(PICKS);
+  const names = groupNames(firewallGroups, policyType);
   const { values, ranges } = caps;
   const geoipOn = caps.features.geoip_matching.supported === true;
   const tcpMssOn = caps.features.tcp_mss_matching.supported === true;

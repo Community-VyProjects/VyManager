@@ -37,7 +37,10 @@ import {
 } from "@/lib/api/ipsec-save-ops";
 import { withPendingValue } from "@/lib/multi-value-pending";
 import { caughtMessage } from "@/lib/api-error";
-import { CaCheckboxList, usePkiPickLists } from "./PkiPickers";
+import { usePickLists } from "@/hooks/usePickLists";
+import { CaCheckboxList } from "@/components/pki/CaCheckboxList";
+
+const PICKS = ["pki"] as const;
 
 interface SiteToSiteModalProps {
   open: boolean;
@@ -85,7 +88,7 @@ export function SiteToSiteModal({
   const [pendingTsRemote, setPendingTsRemote] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { pki, pkiError } = usePkiPickLists(open);
+  const { lists: { pki }, error: pkiError } = usePickLists(PICKS, open);
 
   const update = (patch: Partial<S2SPeerDraft>) => setDraft((current) => ({ ...current, ...patch }));
   // Rows are keyed by their number: it is assigned when the row is added and not editable.
@@ -408,10 +411,12 @@ export function SiteToSiteModal({
                       <Label htmlFor="s2s-use-x509-id" className="cursor-pointer text-sm">{t("s2sModal.useX509Id")}</Label>
                     </div>
                     <CaCheckboxList
-                      idPrefix="s2s-ca"
+                      id="s2s-ca"
+                      label={t("modal.caCertificate")}
                       values={draft.ca_certificates}
                       onChange={(ca_certificates) => update({ ca_certificates })}
                       pki={pki}
+                      disabled={loading}
                     />
                     <div className="space-y-2">
                       <Label htmlFor="s2s-certificate">{t("modal.certificate")}</Label>

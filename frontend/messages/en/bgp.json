@@ -269,13 +269,6 @@
       "l2vpn-evpn": "L2VPN EVPN"
     },
     "bfd": "BFD",
-    "loadRouteMapsFailed": "Failed to load route maps",
-    "loadBfdProfilesFailed": "Failed to load BFD profiles",
-    "loadStaticTablesFailed": "Failed to load routing tables",
-    "loadVrfsFailed": "Failed to load VRFs",
-    "loadPrefixListsFailed": "Failed to load prefix lists",
-    "loadAccessListsFailed": "Failed to load access lists",
-    "loadAsPathListsFailed": "Failed to load AS path lists",
     "listen": {
       "addRange": "Add range",
       "prefixRequired": "Enter the prefix of every listen range.",

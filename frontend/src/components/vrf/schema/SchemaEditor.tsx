@@ -31,8 +31,11 @@ import {
   type SchemaValue,
 } from "@/lib/api/vrf-schema-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { usePickLists } from "@/hooks/usePickLists";
 import { FieldSpec, SectionSpec } from "./types";
 import { useSchemaText } from "./useSchemaText";
+
+const PICKS = ["pki"] as const;
 
 interface SchemaEditorProps {
   open: boolean;
@@ -97,6 +100,7 @@ export function SchemaEditor({
 
   const prefix = [vrfName, ...contextArgs];
   const allFields = sections.flatMap((s) => s.fields);
+  const { lists: { pki }, error: pkiError } = usePickLists(PICKS, open && allFields.some((f) => f.pki));
 
   const handleSave = async () => {
     const badNumber = schemaNumberProblem(allFields, values);
@@ -152,7 +156,7 @@ export function SchemaEditor({
                       key={schemaFieldKey(field)}
                       field={field}
                       scope={scope}
-                      clientClasses={clientClasses}
+                      names={field.pki ? pki[field.pki] : field.clientClass ? clientClasses : undefined}
                       value={values[schemaFieldKey(field)]}
                       disabled={!canWrite || saving}
                       onChange={(v) => setField(schemaFieldKey(field), v)}
@@ -166,6 +170,7 @@ export function SchemaEditor({
           </div>
         </div>
 
+        <FormErrorLine message={pkiError} />
         <FormErrorLine message={error} />
 
         <DialogFooter>
@@ -185,7 +190,7 @@ export function SchemaEditor({
 function FieldControl({
   field,
   scope,
-  clientClasses,
+  names,
   value,
   disabled,
   onChange,
@@ -194,7 +199,8 @@ function FieldControl({
 }: {
   field: FieldSpec;
   scope?: string;
-  clientClasses: string[];
+  /** The configured objects the field picks from. */
+  names?: string[];
   value: SchemaValue;
   disabled: boolean;
   onChange: (v: SchemaValue) => void;
@@ -229,14 +235,14 @@ function FieldControl({
     );
   }
 
-  if (field.type === "text" && field.clientClass) {
+  if (field.type === "text" && names) {
     return (
       <div className="space-y-1.5">
         <Label htmlFor={id} className="text-xs">{label}</Label>
         <NamedListSelect
           id={id}
           value={(value as string) || ""}
-          names={clientClasses}
+          names={names}
           disabled={disabled}
           onValueChange={onChange}
         />

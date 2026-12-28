@@ -132,5 +132,24 @@
     "renumbered": "{count, plural, one {# rule} other {# rules}} will be renumbered",
     "save": "Save Order",
     "saving": "Saving Order..."
+  },
+  "pickLists": {
+    "routeMaps": "Failed to load route maps",
+    "accessLists": "Failed to load access lists",
+    "prefixLists": "Failed to load prefix lists",
+    "asPathLists": "Failed to load AS path lists",
+    "communityLists": "Failed to load community lists",
+    "extcommunityLists": "Failed to load extended community lists",
+    "largeCommunityLists": "Failed to load large community lists",
+    "bfdProfiles": "Failed to load BFD profiles",
+    "routingTables": "Failed to load routing tables",
+    "vrfs": "Failed to load VRFs",
+    "bgpPeers": "Failed to load BGP neighbors and peer-groups",
+    "vrfBgpPeers": "Failed to load VRF BGP neighbors and peer-groups",
+    "interfaces": "Failed to load interfaces",
+    "pki": "Failed to load the PKI certificates and keys",
+    "ipsecGroups": "Failed to load the IPsec IKE and ESP groups",
+    "firewallGroups": "Failed to load firewall groups",
+    "flowtables": "Failed to load flowtables"
   }
 }

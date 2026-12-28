@@ -61,12 +61,9 @@ import {
   type IsisRedistributeForm,
 } from "@/lib/api/isis-save-ops";
 import { isisInterfaceFastRerouteSupported } from "@/lib/isis-feature-flags";
-import { routeMapService } from "@/lib/api/route-map";
-import { bfdService } from "@/lib/api/bfd";
-import { prefixListService } from "@/lib/api/prefix-list";
-import { showService, type InterfaceName } from "@/lib/api/show";
 import { answeredMessage, caughtMessage } from "@/lib/api-error";
-import { isRefused } from "@/lib/refused-reads";
+import { emptyPickLists, readPickLists } from "@/lib/pick-lists";
+import { usePickListText } from "@/hooks/usePickLists";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { IsisInterfaceModal } from "./IsisInterfaceModal";
 import { IsisRedistributeModal } from "./IsisRedistributeModal";
@@ -124,6 +121,9 @@ interface IsisScope {
 // Main Component
 // ============================================================================
 
+/** The lists the pickers of this screen take from other features. */
+const PICKS = ["routeMaps", "bfdProfiles", "prefixLists", "interfaces"] as const;
+
 export function IsisContent({ scope }: { scope?: IsisScope }) {
   const t = useTranslations("isis");
   const tc = useTranslations("common");
@@ -139,14 +139,12 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
   const capabilities = scope ? scope.capabilities : loadedCapabilities;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const pickListText = usePickListText();
+  const [lists, setLists] = useState(() => emptyPickLists(PICKS));
   /** Pick lists that failed to load for a reason other than a 403. */
   const [listErrors, setListErrors] = useState<string[]>([]);
   const [activeTab, setActiveTab] = useState("overview");
 
-  const [routeMapNames, setRouteMapNames] = useState<string[]>([]);
-  const [bfdProfileNames, setBfdProfileNames] = useState<string[]>([]);
-  const [prefixListNames, setPrefixListNames] = useState<string[]>([]);
-  const [interfaces, setInterfaces] = useState<InterfaceName[]>([]);
   const [ifaceSearch, setIfaceSearch] = useState("");
 
   const [modalSeq, setModalSeq] = useState(0);
@@ -202,36 +200,15 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
         setConfig(configData);
         setCapabilities(capsData);
       }
-      // Pick lists come from features with their own permissions. A 403
-      // leaves the list empty without a message; any other failure says so.
-      const failed: string[] = [];
-      const listed = <T,>(load: Promise<T[]>, message: string) =>
-        load.catch((err: unknown) => {
-          if (!isRefused(err)) failed.push(message);
-          return [] as T[];
-        });
-      const [rmNames, bfdNames, plNames, ifaces] = await Promise.all([
-        listed(routeMapService.getConfig().then((c) => c.route_maps.map((rm) => rm.name)), t("page.loadRouteMapsFailed")),
-        listed(bfdService.getConfig().then((c) => c.profiles.map((p) => p.name)), t("page.loadBfdProfilesFailed")),
-        listed(prefixListService.getConfig().then((c) => c.ipv4_lists.map((pl) => pl.name)), t("page.loadPrefixListsFailed")),
-        listed<InterfaceName>(
-          showService
-            .getAllInterfaces()
-            .then((res) => [...res.interfaces].sort((a, b) => a.name.localeCompare(b.name))),
-          t("page.loadInterfacesFailed"),
-        ),
-      ]);
-      setRouteMapNames(rmNames);
-      setBfdProfileNames(bfdNames);
-      setPrefixListNames(plNames);
-      setInterfaces(ifaces);
-      setListErrors(failed);
+      const picks = await readPickLists(PICKS, pickListText);
+      setLists(picks.lists);
+      setListErrors(picks.errors);
     } catch (err) {
       setError(answeredMessage(err, t("page.loadFailed")));
     } finally {
       setLoading(false);
     }
-  }, [t, scoped]);
+  }, [t, scoped, pickListText]);
 
   // A host's new config is a save or its own Refresh: the pick lists load again with it.
   useEffect(() => {
@@ -1019,7 +996,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
                   <IsisSegmentRoutingCard
                     config={config}
                     capabilities={capabilities}
-                    interfaces={interfaces}
+                    interfaces={lists.interfaces}
                     service={service}
                     canEdit={canChange}
                     setupProblem={setupProblem}
@@ -1030,7 +1007,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
                     <IsisFrrCard
                       frr={config.fast_reroute}
                       capabilities={capabilities}
-                      prefixListNames={prefixListNames}
+                      prefixListNames={lists.prefixLists.ipv4}
                       service={service}
                       canEdit={canChange}
                       setupProblem={setupProblem}
@@ -1064,10 +1041,10 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
           onSubmit={submitInterface}
           existingInterface={ifaceModal.existing}
           capabilities={capabilities}
-          interfaces={interfaces}
+          interfaces={lists.interfaces}
           configuredInterfaces={config?.interfaces.map((i) => i.name) ?? []}
           memberInterfaces={scope?.interfaces}
-          bfdProfileNames={bfdProfileNames}
+          bfdProfileNames={lists.bfdProfiles}
           needsNet={!config?.global_config.net}
         />
       )}
@@ -1080,7 +1057,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
           onSubmit={submitRedistribute}
           existing={redistModal.existing}
           entries={redistEntries}
-          routeMapNames={routeMapNames}
+          routeMapNames={lists.routeMaps}
           capabilities={capabilities}
           globalLevel={config?.global_config.level ?? null}
           setupProblem={setupProblem}
@@ -1095,7 +1072,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
           onSubmit={submitDefaultInfo}
           existing={defaultInfoModal.existing}
           entries={defaultInfoEntries}
-          routeMapNames={routeMapNames}
+          routeMapNames={lists.routeMaps}
           setupProblem={setupProblem}
         />
       )}

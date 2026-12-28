@@ -5,8 +5,7 @@
     "saveSettings": "保存设置失败",
     "saveCache": "保存缓存服务器失败",
     "deleteCache": "删除缓存服务器失败",
-    "deleteRpki": "删除 RPKI 失败",
-    "loadSshKeys": "加载 PKI OpenSSH 密钥失败"
+    "deleteRpki": "删除 RPKI 失败"
   },
   "validation": {
     "addressRequired": "缓存服务器地址为必填项",

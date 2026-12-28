@@ -22,9 +22,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { sshService, type SSHConfig, type SSHCapabilities } from "@/lib/api/ssh";
 import { sshRanges, type SSHRanges } from "@/lib/api/ssh-save-ops";
-import { pkiService } from "@/lib/api/pki";
 import { caughtMessage } from "@/lib/api-error";
-import { isRefused } from "@/lib/refused-reads";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { SSHConnectionModal } from "./SSHConnectionModal";
@@ -53,7 +51,6 @@ export function SSHContent() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [openModal, setOpenModal] = useState<ModalKey>(null);
-  const [openSSHKeyNames, setOpenSSHKeyNames] = useState<string[]>([]);
 
   // The action stays set after close so the dialog text does not change while it animates out.
   const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
@@ -98,23 +95,6 @@ export function SSHContent() {
   const retry = () => {
     setLoading(true);
     void loadData(false);
-  };
-
-  /** The authentication dialog picks `trusted-user-ca` from the `pki openssh` names. */
-  const openAuthentication = async () => {
-    if (capabilities?.features.trusted_user_ca) {
-      try {
-        const pki = await pkiService.getConfig();
-        setOpenSSHKeyNames(pki.openssh.map((key) => key.name));
-      } catch (err) {
-        setOpenSSHKeyNames([]);
-        // A 403 stays silent: the user may not read PKI.
-        if (!isRefused(err)) {
-          setError(caughtMessage(err, t("content.loadKeysFailed")));
-        }
-      }
-    }
-    setOpenModal("authentication");
   };
 
   const openService = (action: ServiceAction) => {
@@ -270,7 +250,7 @@ export function SSHContent() {
           <SectionCard
             icon={<KeyRound className="h-4 w-4" />}
             title={t("content.authAccess")}
-            onEdit={hasWrite ? () => void openAuthentication() : undefined}
+            onEdit={hasWrite ? () => setOpenModal("authentication") : undefined}
             disabled={writeBusy}
           >
             <div className="space-y-4">
@@ -363,7 +343,6 @@ export function SSHContent() {
           config={config}
           capabilities={capabilities}
           ranges={ranges}
-          openSSHKeyNames={openSSHKeyNames}
           onSuccess={() => void refresh()}
         />
       )}

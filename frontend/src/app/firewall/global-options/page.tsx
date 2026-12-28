@@ -44,11 +44,11 @@ import {
   type TimeoutKey,
   type ToggleKey,
 } from "@/lib/api/firewall-global-options-save-ops";
-import { flowtablesService } from "@/lib/api/firewall-flowtables";
 import { firewallFeatureSupported } from "@/lib/api/firewall-capability-gates";
 import { caughtMessage } from "@/lib/api-error";
+import { readPickLists } from "@/lib/pick-lists";
+import { usePickListText } from "@/hooks/usePickLists";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { isRefused } from "@/lib/refused-reads";
 import type { SaveIssue } from "@/lib/save-issue";
 import { cn } from "@/lib/utils";
 import { isSecretMaskProblem } from "@/lib/save-ops";
@@ -97,6 +97,7 @@ function FirewallGlobalOptionsScreen({ hasWrite }: { hasWrite: boolean }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const pickListText = usePickListText();
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
@@ -112,22 +113,16 @@ function FirewallGlobalOptionsScreen({ hasWrite }: { hasWrite: boolean }) {
       setOriginal(loaded);
       setDraft(structuredClone(loaded));
       if (firewallFeatureSupported(caps, "state_policy_offload")) {
-        try {
-          const flowtables = await flowtablesService.getConfig();
-          setFlowtableNames(flowtables.flowtables.map((flowtable) => flowtable.name));
-          setFlowtablesError(null);
-        } catch (err) {
-          // Without flowtable read access the picker keeps the loaded target; only another failure is shown.
-          setFlowtablesError(isRefused(err) ? null : caughtMessage(err, t("flowtablesLoadFailed")));
-          setFlowtableNames([]);
-        }
+        const { lists, errors } = await readPickLists(["flowtables"], pickListText);
+        setFlowtableNames(lists.flowtables);
+        setFlowtablesError(errors.join("\n") || null);
       }
     } catch (err) {
       setError(caughtMessage(err, t("loadFailed")));
     } finally {
       setLoading(false);
     }
-  }, [t]);
+  }, [t, pickListText]);
 
   useEffect(() => {
     void loadData();

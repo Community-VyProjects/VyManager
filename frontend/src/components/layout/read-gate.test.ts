@@ -674,9 +674,17 @@ function gateProblems(text: string, page: Gated): string[] {
     !!ts.forEachChild(node, (child) => assigned(child) || undefined);
   if (assigned(screen.body)) problems.push("screen props");
 
-  // A screen of another feature that reads firewall groups does so only with the grant for them.
+  // A screen of another feature that reads firewall groups does so only with the grant for them. The kinds of a
+  // pick-list read that are not written in the call are taken for the groups.
+  const readsGroups = (call: ts.CallExpression) => {
+    const callee = call.expression.getText();
+    if (callee === "firewallGroupsService.getConfig") return true;
+    if (callee !== "readPickLists" && callee !== "usePickLists") return false;
+    const [kinds] = call.arguments;
+    return !kinds || !ts.isArrayLiteralExpression(kinds) || /"firewallGroups"/.test(kinds.getText());
+  };
   const unguarded = (node: ts.Node): boolean => {
-    if (ts.isCallExpression(node) && node.expression.getText() === "firewallGroupsService.getConfig") {
+    if (ts.isCallExpression(node) && readsGroups(node)) {
       for (let child: ts.Node = node, parent = node.parent; parent && parent !== screen; child = parent, parent = parent.parent) {
         if (ts.isConditionalExpression(parent) && textOf(parent.condition) === "canReadGroups" && parent.whenTrue === child) return false;
         if (ts.isBlock(parent)) {
@@ -689,7 +697,7 @@ function gateProblems(text: string, page: Gated): string[] {
     return !!ts.forEachChild(node, (child) => unguarded(child) || undefined);
   };
   if (page.feature !== "FIREWALL_GROUPS" && unguarded(screen.body)) problems.push("groups read");
-  if (page.groups && !callsOf(screen.body).includes("firewallGroupsService.getConfig")) problems.push("groups read");
+  if (page.groups && !/readPickLists\(\["firewallGroups"\], /.test(screen.body.getText())) problems.push("groups read");
   return problems;
 }
 

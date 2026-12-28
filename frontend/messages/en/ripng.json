@@ -11,10 +11,7 @@
     "addAggregateFailed": "Failed to add aggregate address",
     "addRouteFailed": "Failed to add route",
     "addPassiveIfaceFailed": "Failed to add passive interface",
-    "saveFiltersFailed": "Failed to save filters",
-    "loadRouteMapsFailed": "Failed to load route maps",
-    "loadAccessListsFailed": "Failed to load IPv6 access lists",
-    "loadPrefixListsFailed": "Failed to load IPv6 prefix lists"
+    "saveFiltersFailed": "Failed to save filters"
   },
   "stats": {
     "networks": "Networks",

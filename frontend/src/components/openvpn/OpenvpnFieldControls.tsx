@@ -2,11 +2,9 @@
 
 /** Small controls and helpers the OpenVPN dialog's tabs and the wizard's steps share. */
 
-import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useProblemLists } from "@/components/network/EthernetSubInterfaceFields";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
-import { caughtMessage } from "@/lib/api-error";
 import type { OpenvpnCapabilities } from "@/lib/api/openvpn";
 import {
   MODE_CLIENT,
@@ -22,18 +20,8 @@ import {
   type OpenvpnProblem,
 } from "@/lib/api/openvpn-save-ops";
 import type { NumberRange } from "@/lib/validators/number-range";
-import { pkiService } from "@/lib/api/pki";
+import type { PkiNames } from "@/lib/pick-lists";
 import { isSecretMaskProblem } from "@/lib/save-ops";
-
-/** The names of the PKI objects an interface can reference. */
-export interface OpenvpnPkiNames {
-  cas: string[];
-  certificates: string[];
-  dh: string[];
-  sharedSecrets: string[];
-}
-
-const NO_PKI: OpenvpnPkiNames = { cas: [], certificates: [], dh: [], sharedSecrets: [] };
 
 /** What every tab and step receives. */
 export interface OpenvpnFieldsProps {
@@ -41,45 +29,10 @@ export interface OpenvpnFieldsProps {
   /** A patch read from the form (a row, the drafts) is passed as a function of the latest form. */
   update: (patch: OpenvpnPatch) => void;
   capabilities: OpenvpnCapabilities | null;
-  pki: OpenvpnPkiNames;
+  pki: PkiNames;
   disabled: boolean;
   /** The wizard shows only the leaves a first setup needs. */
   quick?: boolean;
-}
-
-/**
- * The PKI names for the pickers, read while the dialog is open. A failed read
- * is reported, never shown as an empty PKI.
- */
-export function useOpenvpnPki(open: boolean): { pki: OpenvpnPkiNames; pkiError: string | null } {
-  const tp = useTranslations("pki");
-  const [pki, setPki] = useState<OpenvpnPkiNames>(NO_PKI);
-  const [pkiError, setPkiError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    let active = true;
-    pkiService
-      .getConfig()
-      .then((config) => {
-        if (!active) return;
-        setPki({
-          cas: config.ca.map((item) => item.name),
-          certificates: config.certificates.map((item) => item.name),
-          dh: config.dh.map((item) => item.name),
-          sharedSecrets: config.openvpn_shared_secrets.map((item) => item.name),
-        });
-        setPkiError(null);
-      })
-      .catch((err) => {
-        if (active) setPkiError(caughtMessage(err, tp("page.failedToLoad")));
-      });
-    return () => {
-      active = false;
-    };
-  }, [open, tp]);
-
-  return { pki, pkiError };
 }
 
 /** The message key of each mode the catalog names. */

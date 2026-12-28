@@ -2,8 +2,6 @@
   "interface": "Interface",
   "errors": {
     "loadConfig": "Failed to load MPLS configuration",
-    "loadInterfaces": "Failed to load the interface list",
-    "loadAccessLists": "Failed to load access lists",
     "addInterface": "Failed to add interface",
     "removeInterface": "Failed to remove interface",
     "saveParameters": "Failed to save parameters",

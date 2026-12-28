@@ -54,14 +54,7 @@ import {
   type BgpBmp,
   type BgpWriteService,
 } from "@/lib/api/bgp";
-import { EMPTY_POLICY_NAMES, type BgpPolicyNames } from "./BgpPeerAfFields";
-import { vrfService, type VrfInstance } from "@/lib/api/vrf";
-import { routeMapService } from "@/lib/api/route-map";
-import { prefixListService } from "@/lib/api/prefix-list";
-import { accessListService } from "@/lib/api/access-list";
-import { asPathListService } from "@/lib/api/as-path-list";
-import { bfdService } from "@/lib/api/bfd";
-import { staticRoutesService } from "@/lib/api/static-routes";
+import type { BgpPolicyNames } from "./BgpPeerAfFields";
 import { BgpNeighborModal } from "./BgpNeighborModal";
 import { BgpPeerGroupModal } from "./BgpPeerGroupModal";
 import { BgpAfDistanceCard, BgpAfVpnCard } from "./BgpAfCards";
@@ -102,7 +95,8 @@ import {
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { afiNameKey, formatUnknownAfi } from "./afi-name";
 import { answeredMessage, caughtMessage } from "@/lib/api-error";
-import { isRefused } from "@/lib/refused-reads";
+import { emptyPickLists, readPickLists } from "@/lib/pick-lists";
+import { usePickListText } from "@/hooks/usePickLists";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { afiFamily, bgpRange, neighborSession, peerGroupMembersOf, type BgpRangeKey } from "@/lib/api/bgp-ranges";
@@ -170,6 +164,9 @@ export interface BgpScope {
   reload: () => Promise<void>;
 }
 
+/** The lists the pickers of this screen take from other features. */
+const PICKS = ["routeMaps", "bfdProfiles", "routingTables", "vrfs", "prefixLists", "accessLists", "asPathLists"] as const;
+
 export function BgpContent({ scope }: { scope?: BgpScope }) {
   const t = useTranslations("bgp");
   const tc = useTranslations("common");
@@ -187,6 +184,15 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const pickListText = usePickListText();
+  const [lists, setLists] = useState(() => emptyPickLists(PICKS));
+  const policyNames: BgpPolicyNames = {
+    routeMaps: lists.routeMaps,
+    prefixLists: lists.prefixLists,
+    // `distribute-list` names an IPv4 access-list number for every address family.
+    accessLists: lists.accessLists.ipv4,
+    asPathLists: lists.asPathLists,
+  };
   // Picker lists that failed to load for a reason other than a refused read.
   const [listErrors, setListErrors] = useState<string[]>([]);
   const searchParams = useSearchParams();
@@ -213,7 +219,6 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
   // Only the user's pick is state; the shown AFI falls back to the first one.
   const [pickedAfi, setPickedAfi] = useState<string>("");
   const [afNetwork, setAfNetwork] = useState<BgpNetworkForm>(BLANK_NETWORK);
-  // The user's path-limit edit of one configured network (null: the loaded values show).
   // The one value leaf of a configured table row that is being edited in its cell.
   const [rowEdit, setRowEdit] = useState<{ afi: string; row: string; leaf: RowLeaf; value: string } | null>(null);
   const [afRedistProto, setAfRedistProto] = useState("");
@@ -229,13 +234,6 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
   // The user's maximum-paths edit, for the AFI it was typed in (null: the loaded values show).
   const [maxPathsEdit, setMaxPathsEdit] = useState<{ afi: string; ebgp: string; ibgp: string } | null>(null);
 
-  // Route-map, BFD profile and static table names for dropdowns
-  const [routeMapNames, setRouteMapNames] = useState<string[]>([]);
-  const [policyNames, setPolicyNames] = useState<BgpPolicyNames>(EMPTY_POLICY_NAMES);
-  const [bfdProfileNames, setBfdProfileNames] = useState<string[]>([]);
-  const [staticTableIds, setStaticTableIds] = useState<string[]>([]);
-  const [vrfInstances, setVrfInstances] = useState<VrfInstance[]>([]);
-
   const paramsSection = useBgpSection<BgpParametersForm>(t("content.saveParamsFailed"), screen);
   const paramsEditing = paramsSection.editing;
   const paramsSaving = paramsSection.saving;
@@ -250,50 +248,17 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
   const [pageConfirmOpen, setPageConfirmOpen] = useState(false);
 
   const fetchData = useCallback(async (refresh: boolean) => {
-    // Picker names come from features with their own permissions. A 403
-    // leaves the picker empty without a message; any other failure says so.
-    const failed: string[] = [];
-    const names = <T,>(load: Promise<T>, empty: T, message: string) =>
-      load.catch((err: unknown) => {
-        if (!isRefused(err)) failed.push(message);
-        return empty;
-      });
     // A host passes its own config and capabilities; only the pick lists load here.
     const own = scoped ? null : Promise.all([bgpService.getConfig(refresh), bgpService.getCapabilities()]);
-    const [loaded, rmNames, bfdNames, tableIds, vrfs, prefixLists, accessLists, asPathLists] = await Promise.all([
-      own,
-      names(routeMapService.getConfig().then((c) => c.route_maps.map((rm) => rm.name)), [], t("content.loadRouteMapsFailed")),
-      names(bfdService.getConfig().then((c) => c.profiles.map((p) => p.name)), [], t("content.loadBfdProfilesFailed")),
-      names(
-        staticRoutesService.getConfig().then((c) => c.routing_tables.map((rt) => String(rt.table_id))),
-        [],
-        t("content.loadStaticTablesFailed"),
-      ),
-      names(vrfService.getConfig().then((c) => c.instances), [] as VrfInstance[], t("content.loadVrfsFailed")),
-      names(
-        prefixListService.getConfig().then((c) => ({
-          ipv4: c.ipv4_lists.map((pl) => pl.name),
-          ipv6: c.ipv6_lists.map((pl) => pl.name),
-        })),
-        EMPTY_POLICY_NAMES.prefixLists,
-        t("content.loadPrefixListsFailed"),
-      ),
-      // `distribute-list` names an IPv4 access-list number for every address family.
-      names(accessListService.getConfig().then((c) => c.ipv4_lists.map((al) => al.number)), [], t("content.loadAccessListsFailed")),
-      names(asPathListService.getConfig().then((c) => c.as_path_lists.map((l) => l.name)), [], t("content.loadAsPathListsFailed")),
-    ]);
+    const [loaded, picks] = await Promise.all([own, readPickLists(PICKS, pickListText)]);
     if (loaded) {
       setConfig(loaded[0]);
       setCapabilities(loaded[1]);
     }
-    setRouteMapNames(rmNames);
-    setPolicyNames({ routeMaps: rmNames, prefixLists, accessLists, asPathLists });
-    setBfdProfileNames(bfdNames);
-    setStaticTableIds(tableIds);
-    setVrfInstances(vrfs);
-    setListErrors(failed);
+    setLists(picks.lists);
+    setListErrors(picks.errors);
     setError(null);
-  }, [t, scoped]);
+  }, [scoped, pickListText]);
 
   // A host's new config is a save or its own Refresh: the pick lists load again with it.
   useEffect(() => {
@@ -527,7 +492,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
         stored={cell.stored}
         value={edit ? edit.value : null}
         range={cell.range}
-        names={routeMapNames}
+        names={lists.routeMaps}
         canEdit={hasWritePermission}
         busy={writeBusy}
         onEdit={() => {
@@ -860,27 +825,27 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
         <div className={scoped ? "pt-4" : "flex-1 p-6 pt-4 overflow-auto"}>
           <Tabs value={activeTab} onValueChange={(tab) => setTabPick({ tab, urlTab })}>
             <TabsList className="mb-4">
-              <TabsTrigger value="overview">{t("content.overviewTab")}</TabsTrigger>
-              <TabsTrigger value="neighbors">
+              <TabsTrigger value="overview" disabled={writeBusy}>{t("content.overviewTab")}</TabsTrigger>
+              <TabsTrigger value="neighbors" disabled={writeBusy}>
                 {t("content.neighbors")}
                 {neighborCount > 0 && (
                   <Badge variant="secondary" className="ml-2">{neighborCount}</Badge>
                 )}
               </TabsTrigger>
-              <TabsTrigger value="peer-groups">
+              <TabsTrigger value="peer-groups" disabled={writeBusy}>
                 {t("content.peerGroups")}
                 {peerGroupCount > 0 && (
                   <Badge variant="secondary" className="ml-2">{peerGroupCount}</Badge>
                 )}
               </TabsTrigger>
-              <TabsTrigger value="address-families">
+              <TabsTrigger value="address-families" disabled={writeBusy}>
                 {t("content.addressFamilies")}
                 {afCount > 0 && (
                   <Badge variant="secondary" className="ml-2">{afCount}</Badge>
                 )}
               </TabsTrigger>
-              <TabsTrigger value="parameters">{t("content.parametersTab")}</TabsTrigger>
-              <TabsTrigger value="bmp">{t("content.bmpTab")}</TabsTrigger>
+              <TabsTrigger value="parameters" disabled={writeBusy}>{t("content.parametersTab")}</TabsTrigger>
+              <TabsTrigger value="bmp" disabled={writeBusy}>{t("content.bmpTab")}</TabsTrigger>
             </TabsList>
 
             {/* ============================================================ */}
@@ -1207,7 +1172,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                   <p className="text-sm text-muted-foreground">
                     {scope ? scope.text.afDescription : t("content.af.description")}
                   </p>
-                  <Select value={selectedAfi} onValueChange={handlePickAfi}>
+                  <Select value={selectedAfi} onValueChange={handlePickAfi} disabled={writeBusy}>
                     <SelectTrigger className="w-[220px]" aria-label={t("content.af.selectPlaceholder")}>
                       <SelectValue placeholder={t("content.af.selectPlaceholder")} />
                     </SelectTrigger>
@@ -1231,7 +1196,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                         families={families}
                         service={service}
                         capabilities={capabilities}
-                        routeMapNames={routeMapNames}
+                        routeMapNames={lists.routeMaps}
                         canEdit={hasWritePermission}
                         screen={screen}
                         onSaved={reload}
@@ -1377,7 +1342,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                                 <NamedListSelect
                                   id="bgp-af-network-route-map"
                                   value={afNetwork.route_map}
-                                  names={routeMapNames}
+                                  names={lists.routeMaps}
                                   disabled={writeBusy}
                                   onValueChange={(route_map) => setAfNetwork({ ...afNetwork, route_map })}
                                 />
@@ -1543,7 +1508,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                               <NamedListSelect
                                 id="bgp-af-redist-route-map"
                                 value={afRedistRouteMap}
-                                names={routeMapNames}
+                                names={lists.routeMaps}
                                 disabled={writeBusy}
                                 onValueChange={setAfRedistRouteMap}
                               />
@@ -1572,7 +1537,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                               <NamedListSelect
                                 id="bgp-af-redist-table"
                                 value={afRedistTable}
-                                names={staticTableIds.filter(
+                                names={lists.routingTables.filter(
                                   (id) => !(currentAf?.redistribute ?? []).some((r) => r.protocol === "table" && wholeText(r.table) === wholeText(id)),
                                 )}
                                 disabled={writeBusy}
@@ -1691,7 +1656,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                               <NamedListSelect
                                 id="bgp-af-agg-route-map"
                                 value={afAggRouteMap}
-                                names={routeMapNames}
+                                names={lists.routeMaps}
                                 disabled={writeBusy}
                                 onValueChange={setAfAggRouteMap}
                               />
@@ -1745,8 +1710,8 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                         afi={selectedAfi}
                         families={families}
                         leaves={afLeaves}
-                        routeMapNames={routeMapNames}
-                        vrfs={scope ? vrfInstances.filter((vrf) => vrf.name !== scope.vrfName) : vrfInstances}
+                        routeMapNames={lists.routeMaps}
+                        vrfs={scope ? lists.vrfs.filter((vrf) => vrf.name !== scope.vrfName) : lists.vrfs}
                         service={service}
                         capabilities={capabilities}
                         canEdit={hasWritePermission}
@@ -2319,7 +2284,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
         capabilities={capabilities}
         policyNames={policyNames}
         deterministicMed={config?.parameters.deterministic_med ?? false}
-        bfdProfileNames={bfdProfileNames}
+        bfdProfileNames={lists.bfdProfiles}
         localAddresses={config?.local_addresses ?? []}
         formatAfi={formatAfi}
         onSubmit={handleSubmitNeighbor}
@@ -2336,7 +2301,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
         capabilities={capabilities}
         policyNames={policyNames}
         deterministicMed={config?.parameters.deterministic_med ?? false}
-        bfdProfileNames={bfdProfileNames}
+        bfdProfileNames={lists.bfdProfiles}
         localAddresses={config?.local_addresses ?? []}
         formatAfi={formatAfi}
         onSubmit={handleSubmitPeerGroup}

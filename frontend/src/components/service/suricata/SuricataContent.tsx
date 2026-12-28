@@ -11,8 +11,10 @@ import { PageConfirmDialog } from "@/components/ui/page-confirm-dialog";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { answeredMessage, answeredRun, caughtMessage } from "@/lib/api-error";
+import { readPickLists } from "@/lib/pick-lists";
+import { usePickListText } from "@/hooks/usePickLists";
 import { suricataService, type SuricataCapabilities } from "@/lib/api/suricata";
-import { showService, type InterfaceName } from "@/lib/api/show";
+import type { InterfaceName } from "@/lib/api/show";
 import {
   blockers,
   cloneConfig,
@@ -37,6 +39,7 @@ export function SuricataContent() {
   const [capabilities, setCapabilities] = useState<SuricataCapabilities | null>(null);
   const [original, setOriginal] = useState<SuricataConfig | null>(null);
   const [draft, setDraft] = useState<SuricataConfig | null>(null);
+  const pickListText = usePickListText();
   const [interfaces, setInterfaces] = useState<InterfaceName[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -47,21 +50,18 @@ export function SuricataContent() {
 
   /** Reads capabilities, config and interfaces; throws when Suricata itself cannot be read. */
   const fetchAll = useCallback(async (refresh: boolean) => {
-    const [caps, cfg, ifaces] = await Promise.all([
+    const [caps, cfg, picks] = await Promise.all([
       suricataService.getCapabilities(),
       suricataService.getConfig(refresh),
-      showService.getAllInterfaces().then(
-        (result) => ({ interfaces: result.interfaces, error: null }),
-        (err: unknown) => ({ interfaces: [] as InterfaceName[], error: answeredMessage(err, t("interfacesLoadFailed")) }),
-      ),
+      readPickLists(["interfaces"], pickListText),
     ]);
     setCapabilities(caps);
     setOriginal(cfg);
     setDraft(cloneConfig(cfg));
-    setInterfaces(ifaces.interfaces);
-    setInterfacesError(ifaces.error);
+    setInterfaces(picks.lists.interfaces);
+    setInterfacesError(picks.errors.join("\n") || null);
     setError(null);
-  }, [t]);
+  }, [pickListText]);
 
   const load = useCallback(async (refresh = false) => {
     setLoading(true);

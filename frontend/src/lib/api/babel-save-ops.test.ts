@@ -505,10 +505,8 @@ describe("screens", () => {
 
   it("reports a failed picker list load unless it is a 403", () => {
     const page = read("BabelContent.tsx");
-    assert.match(page, /if \(!isRefused\(err\)\) failed\.push\(message\);/);
-    for (const key of ["loadAccessListsFailed", "loadPrefixListsFailed"]) {
-      assert.match(page, new RegExp(`t\\("page\\.${key}"\\)`), key);
-    }
+    assert.match(page, /const PICKS = \["accessLists", "prefixLists"\] as const;/);
+    assert.match(page, /readPickLists\(PICKS, pickListText\)/);
     assert.doesNotMatch(page, /\.catch\(\(\) => /);
   });
 

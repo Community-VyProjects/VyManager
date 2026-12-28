@@ -29,11 +29,7 @@
     "loadFailed": "Failed to load IS-IS configuration",
     "saveConfigFailed": "Failed to save configuration",
     "saveTimersFailed": "Failed to save timers",
-    "saveSpfDelayFailed": "Failed to save SPF delay",
-    "loadRouteMapsFailed": "Failed to load route maps",
-    "loadBfdProfilesFailed": "Failed to load BFD profiles",
-    "loadPrefixListsFailed": "Failed to load prefix lists",
-    "loadInterfacesFailed": "Failed to load interfaces"
+    "saveSpfDelayFailed": "Failed to save SPF delay"
   },
   "stats": {
     "interfaces": "Interfaces",

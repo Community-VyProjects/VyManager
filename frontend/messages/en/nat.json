@@ -56,7 +56,6 @@
     "tryAdjustingSearch": "Try adjusting your search",
     "addRuleToStart": "Add a rule to get started",
     "capabilitiesLoadFailed": "Failed to load NAT capabilities",
-    "groupsLoadFailed": "Failed to load firewall groups",
     "masqueradeCard": "Masquerade"
   },
   "ruleRow": {

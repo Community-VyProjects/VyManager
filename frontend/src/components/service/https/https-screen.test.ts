@@ -10,7 +10,7 @@ const FRONTEND = join(HERE, "..", "..", "..", "..");
 const modal = readFileSync(join(HERE, "HTTPSModal.tsx"), "utf8");
 const content = readFileSync(join(HERE, "HTTPSContent.tsx"), "utf8");
 const saveOps = readFileSync(join(FRONTEND, "src/lib/api/https-save-ops.ts"), "utf8");
-const pkiPickers = readFileSync(join(FRONTEND, "src/components/vpn/ipsec/PkiPickers.tsx"), "utf8");
+const pickLists = readFileSync(join(FRONTEND, "src/lib/pick-lists.ts"), "utf8");
 
 type Catalog = { [key: string]: string | Catalog };
 
@@ -126,23 +126,20 @@ describe("HTTPS screens", () => {
     assert.equal(modal.match(/<NamedListSelect\n/g)?.length, 4);
     assert.doesNotMatch(modal, /<Select\b|SelectItem|\.catch\(/);
     // The PKI read is the shared hook, not a copy of it.
-    assert.ok(modal.includes('import { usePkiPickLists } from "@/components/vpn/ipsec/PkiPickers";'));
-    assert.match(modal, /const \{ pki, pkiError \} = usePkiPickLists\(open\);/);
+    assert.ok(modal.includes('import { usePickLists } from "@/hooks/usePickLists";'));
+    assert.match(modal, /const \{ lists: \{ pki \}, error: pkiError \} = usePickLists\(PICKS, open\);/);
     assert.doesNotMatch(modal, /pkiService|isRefused|setPki|NO_PKI/);
     assert.match(modal, /<FormErrorLine message=\{pkiError\} \/>/);
-    for (const [id, list] of [["cert", "certificates"], ["ca-cert", "cas"], ["dh-params", "dh"]]) {
+    for (const [id, list] of [["cert", "unlockedCertificates"], ["ca-cert", "cas"], ["dh-params", "dh"]]) {
       assert.ok(modal.includes(`id="${id}"`), id);
       assert.ok(modal.includes(`names={pki.${list}}`), list);
     }
   });
 
-  it("offers only certificates with a private key, and the DH parameters", () => {
+  it("offers only certificates with a private key that has no password, and the DH parameters", () => {
     // service_https.py reads the certificate's private key unconditionally: a keyless one cannot commit.
-    assert.ok(pkiPickers.includes(
-      "certificates: config.certificates.filter((item) => !!item.private_key).map((item) => item.name),",
-    ));
-    assert.ok(pkiPickers.includes("dh: config.dh.map((item) => item.name),"));
-    assert.match(pkiPickers, /const NO_PKI: PkiPickLists = \{[^}]*\bdh: \[\] \};/);
+    assert.match(pickLists, /const keyed = config\.certificates\.filter\(\(item\) => !!item\.private_key \|\| !!item\.acme\);/);
+    assert.match(pickLists, /unlockedCertificates: named\(unlocked\),/);
     // A stored certificate the list lacks stays selectable.
     assert.deepEqual(listedNames(["with-key"], "keyless"), ["keyless", "with-key"]);
     assert.match(

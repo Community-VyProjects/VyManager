@@ -2,14 +2,12 @@
   "vrfSelect": {
     "placeholder": "Select VRF",
     "loading": "Loading VRFs...",
-    "empty": "No VRFs available",
-    "loadFailed": "Failed to load VRFs"
+    "empty": "No VRFs available"
   },
   "interfaceSelect": {
     "placeholder": "Select an interface",
     "loading": "Loading interfaces...",
-    "empty": "No interfaces available",
-    "loadFailed": "Failed to load interfaces"
+    "empty": "No interfaces available"
   },
   "theme": {
     "title": "Theme",

@@ -4,7 +4,6 @@
   "reset": "Reset",
   "unsavedChanges": "You have unsaved changes",
   "loadFailed": "Failed to load global options",
-  "flowtablesLoadFailed": "Failed to load flowtables",
   "saveSuccess": "Configuration saved successfully",
   "saveFailed": "Failed to save configuration",
   "options": {

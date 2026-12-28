@@ -4,7 +4,6 @@
   "reset": "重置",
   "unsavedChanges": "你有未保存的更改",
   "loadFailed": "加载全局选项失败",
-  "flowtablesLoadFailed": "加载流表失败",
   "saveSuccess": "配置已保存",
   "saveFailed": "保存配置失败",
   "options": {
