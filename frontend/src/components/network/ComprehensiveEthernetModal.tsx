@@ -40,6 +40,7 @@ import {
   type SubForm,
 } from "@/lib/api/ethernet-save-ops";
 import { answeredMessage, caughtMessage } from "@/lib/api-error";
+import { errorLines } from "@/lib/pick-lists";
 import { usePickLists } from "@/hooks/usePickLists";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
 import {
@@ -170,7 +171,7 @@ export function ComprehensiveEthernetModal({
   const values = capabilities?.values;
   const coalescing = ethernetSupports(capabilities, "interrupt_coalescing");
   const ic = form.interrupt_coalescing;
-  const loadError = [availableError, pkiError].filter(Boolean).join("\n") || null;
+  const loadError = errorLines(availableError, pkiError);
   const noFreePorts = !isEdit && !available.loading && !availableError && available.names.length === 0;
 
   return (

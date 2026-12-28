@@ -119,12 +119,11 @@ export function RipContent() {
   // A re-read after a save; the page stays mounted and every write control waits.
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Picker lists that failed to load (a 403 stays silent: the user may not read that feature).
   const pickListText = usePickListText();
   const [lists, setLists] = useState(() => emptyPickLists(PICKS));
+  // Picker lists that failed to load (a 403 stays silent: the user may not read that feature).
   const [listErrors, setListErrors] = useState<string[]>([]);
   const [activeTab, setActiveTab] = useState("overview");
-
 
   // ============================================================
   // Overview / Timers editing

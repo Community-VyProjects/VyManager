@@ -219,6 +219,7 @@ export function StaticRouteModal({
                     id="dhcp-interfaces"
                     values={draft.dhcpInterfaces}
                     onChange={(values) => patch({ dhcpInterfaces: values })}
+                    disabled={saving}
                   />
                 ) : (
                   <InterfaceSelect

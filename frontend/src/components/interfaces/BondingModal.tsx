@@ -42,6 +42,7 @@ import {
 import type { SubDrafts, SubForm } from "@/lib/api/ethernet-save-ops";
 import type { EthernetInterface } from "@/lib/api/types/ethernet";
 import { caughtMessage } from "@/lib/api-error";
+import { errorLines } from "@/lib/pick-lists";
 import { usePickLists } from "@/hooks/usePickLists";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
 import {
@@ -190,7 +191,7 @@ export function BondingModal({
   const ranges = capabilities?.ranges;
   const values = capabilities?.values;
   const arpTargetsLabel = t("form.arpTargets");
-  const loadError = hasEapol ? pkiError : null;
+  const loadError = errorLines(shownError, hasEapol ? pkiError : null);
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -202,7 +203,6 @@ export function BondingModal({
           </DialogHeader>
 
           <div className="mt-4 space-y-2">
-            <FormErrorLine message={shownError} />
             <FormErrorLine message={loadError} />
           </div>
 

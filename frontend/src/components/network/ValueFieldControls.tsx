@@ -73,15 +73,15 @@ export function ValueChecks({
       </p>
       {options.length === 0 && emptyText && <p className="text-xs text-muted-foreground">{emptyText}</p>}
       <div className="flex flex-wrap gap-x-6 gap-y-2">
-        {options.map((value) => (
+        {options.map((value, i) => (
           <div key={value} className="flex items-center gap-2">
             <Checkbox
-              id={`${id}-${value}`}
+              id={`${id}-${i}`}
               checked={selected.includes(value)}
               disabled={disabled}
               onCheckedChange={(c) => onChange(c === true ? [...selected, value] : selected.filter((v) => v !== value))}
             />
-            <Label htmlFor={`${id}-${value}`} className="font-mono font-normal">
+            <Label htmlFor={`${id}-${i}`} className="font-mono font-normal">
               {value}
             </Label>
           </div>

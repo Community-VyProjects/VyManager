@@ -538,6 +538,7 @@ describe("screens", () => {
     const page = read("Pim6Content.tsx");
     assert.match(page, /const PICKS = \["prefixLists"\] as const;/);
     assert.match(page, /readPickLists\(PICKS, pickListText\)/);
+    assert.match(page, /prefixListNames=\{lists\.prefixLists\.ipv6\}/);
     const rp = read("Pim6RpAddressModal.tsx");
     assert.match(rp, /<NamedListSelect\n\s*id="pim6-rp-prefix-list6"/);
     // Groups and the prefix-list6 are both always shown: no mode switch.

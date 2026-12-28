@@ -83,8 +83,8 @@ const PICKS = [
   "accessLists",
   "prefixLists",
 ] as const;
-/** What `match source-peer` names: the peers of the global BGP instance and of every VRF. */
-const PEER_PICKS = ["bgpPeers", "vrfBgpPeers"] as const;
+/** With what `match source-peer` names: the peers of the global BGP instance and of every VRF. */
+const PICKS_WITH_PEERS = [...PICKS, "bgpPeers", "vrfBgpPeers"] as const;
 
 function RouteMapScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("routeMap");
@@ -127,11 +127,8 @@ function RouteMapScreen({ hasWrite }: { hasWrite: boolean }) {
   /** Lists the rule pickers name. */
   const loadPickerLists = useCallback(async (caps: RouteMapCapabilities) => {
     const sourcePeers = caps.features.match_source_peer.supported === true;
-    const [{ lists: names, errors }, peers] = await Promise.all([
-      readPickLists(PICKS, pickListText),
-      // `match source-peer` exists only on some devices.
-      readPickLists(sourcePeers ? PEER_PICKS : [], pickListText),
-    ]);
+    // `match source-peer` exists only on some devices.
+    const { lists: names, errors } = await readPickLists(sourcePeers ? PICKS_WITH_PEERS : PICKS, pickListText);
     setLists({
       asPathLists: names.asPathLists,
       communityLists: names.communityLists,
@@ -141,9 +138,9 @@ function RouteMapScreen({ hasWrite }: { hasWrite: boolean }) {
       ipv6AccessLists: names.accessLists.ipv6,
       ipv4PrefixLists: names.prefixLists.ipv4,
       ipv6PrefixLists: names.prefixLists.ipv6,
-      bgpPeers: [...new Set([...(peers.lists.bgpPeers ?? []), ...(peers.lists.vrfBgpPeers ?? [])])].sort(),
+      bgpPeers: [...new Set([...("bgpPeers" in names ? [...names.bgpPeers, ...names.vrfBgpPeers] : [])])].sort(),
     });
-    setPickerErrors([...new Set([...errors, ...peers.errors])]);
+    setPickerErrors(errors);
   }, [pickListText]);
 
   const applyConfig = useCallback(

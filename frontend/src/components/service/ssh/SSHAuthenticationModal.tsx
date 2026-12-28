@@ -21,6 +21,8 @@ import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { sshService, type SSHCapabilities, type SSHConfig } from "@/lib/api/ssh";
 import { sshProblem, type SSHRanges } from "@/lib/api/ssh-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { errorLines } from "@/lib/pick-lists";
+import { usePickLists } from "@/hooks/usePickLists";
 import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
 import { useSSHProblemMessage } from "./ssh-form";
 
@@ -30,10 +32,11 @@ interface SSHAuthenticationModalProps {
   config: SSHConfig;
   capabilities: SSHCapabilities;
   ranges: SSHRanges;
-  /** `pki openssh` names, for `trusted-user-ca`. */
-  openSSHKeyNames: string[];
   onSuccess: () => void;
 }
+
+/** `trusted-user-ca` names a `pki openssh` key. */
+const PICKS = ["pki"] as const;
 
 type AccessList = "allow_users" | "allow_groups" | "deny_users" | "deny_groups";
 
@@ -50,7 +53,6 @@ export function SSHAuthenticationModal({
   config,
   capabilities,
   ranges,
-  openSSHKeyNames,
   onSuccess,
 }: SSHAuthenticationModalProps) {
   const t = useTranslations("ssh");
@@ -58,6 +60,8 @@ export function SSHAuthenticationModal({
   const problemMessage = useSSHProblemMessage();
   const fidoSupported = capabilities.features.fido;
   const caSupported = capabilities.features.trusted_user_ca;
+
+  const { lists: { pki }, error: pkiError } = usePickLists(PICKS, open && caSupported);
 
   const [disablePassword, setDisablePassword] = useState(config.disable_password_authentication);
   const [access, setAccess] = useState<Record<AccessList, string[]>>({ ...config.access_control });
@@ -163,7 +167,7 @@ export function SSHAuthenticationModal({
                 <NamedListSelect
                   id="ssh-trusted-ca"
                   value={trustedCa}
-                  names={openSSHKeyNames}
+                  names={pki.openssh}
                   onValueChange={(name) => {
                     setTrustedCa(name);
                     setError(null);
@@ -210,7 +214,7 @@ export function SSHAuthenticationModal({
           )}
         </fieldset>
 
-        <FormErrorLine message={error} />
+        <FormErrorLine message={errorLines(pkiError, error)} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={submitting}>

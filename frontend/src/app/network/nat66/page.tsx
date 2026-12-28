@@ -97,7 +97,8 @@ function NAT66Screen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGr
     // Without firewall-group read access the group pickers list no names (stored values still show).
     if (!canReadGroups) return;
     const { lists, errors } = await readPickLists(["firewallGroups"], pickListText);
-    setGroupsConfig(lists.firewallGroups);
+    // A failed re-read keeps the groups on screen.
+    if (lists.firewallGroups) setGroupsConfig(lists.firewallGroups);
     setGroupsError(errors.join("\n") || null);
   }, [t, canReadGroups, pickListText]);
 
@@ -230,7 +231,7 @@ function NAT66Screen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGr
                 ))}
               </ul>
             ) : (
-              <p className="text-muted-foreground">
+              <p className="text-muted-foreground whitespace-pre-wrap">
                 {groupsError ?? t("page.noMembers")}
               </p>
             )}

@@ -267,7 +267,7 @@ export function HTTPSModal({ open, onClose, onSuccess, config, capabilities }: H
               <NamedListSelect
                 id="cert"
                 value={form.certificate}
-                names={pki.certificates}
+                names={pki.unlockedCertificates}
                 onValueChange={(certificate) => update({ certificate })}
                 disabled={loading}
               />

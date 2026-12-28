@@ -62,6 +62,7 @@ export function SuricataContent() {
     setInterfacesError(picks.errors.join("\n") || null);
     setError(null);
   }, [pickListText]);
+
   const load = useCallback(async (refresh = false) => {
     setLoading(true);
     setError(null);

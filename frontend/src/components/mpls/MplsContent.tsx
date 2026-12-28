@@ -38,6 +38,7 @@ import {
 import { FAMILY_LABELS, MPLS_FAMILIES, mplsLdpInterfaceDeleteProblem } from "@/lib/api/mpls-save-ops";
 import { inRange } from "@/lib/validators/number-range";
 import { caughtMessage } from "@/lib/api-error";
+import { errorLines } from "@/lib/pick-lists";
 import { usePickLists } from "@/hooks/usePickLists";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
@@ -84,7 +85,6 @@ export function MplsContent() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<Tab>("overview");
-
 
   const { lists: { interfaces }, loading: interfacesLoading, error: interfacesError } = usePickLists(INTERFACE_PICKS);
   const { lists: { accessLists: accessListNames }, error: accessListsError } = usePickLists(ACCESS_LIST_PICKS);
@@ -525,7 +525,7 @@ export function MplsContent() {
             </div>
           </div>
 
-          {[error, interfacesError, accessListsError].map(
+          {[error, errorLines(interfacesError, accessListsError)].map(
             (message, index) =>
               message && (
                 <div key={index} className="mb-4">

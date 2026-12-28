@@ -254,7 +254,8 @@ function FirewallPoliciesScreen({ hasWrite }: { hasWrite: boolean }) {
 
   const loadGroups = useCallback(async () => {
     const { lists, errors } = await readPickLists(["firewallGroups"], pickListText);
-    setGroups(lists.firewallGroups ? allFirewallGroups(lists.firewallGroups) : []);
+    // A failed re-read keeps the groups on screen.
+    if (lists.firewallGroups) setGroups(allFirewallGroups(lists.firewallGroups));
     if (errors.length > 0) setNotice(errors.join("\n"));
   }, [pickListText]);
 

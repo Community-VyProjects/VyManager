@@ -162,7 +162,7 @@ export function DHCPFailoverModal({
                 <NamedListSelect
                   id="failover-certificate"
                   value={form.certificate ?? ""}
-                  names={pki.certificates}
+                  names={pki.storedCertificates}
                   onValueChange={(v) => set("certificate", v)}
                   disabled={loading}
                 />

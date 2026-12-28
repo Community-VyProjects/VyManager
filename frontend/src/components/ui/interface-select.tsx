@@ -110,7 +110,7 @@ export function InterfaceSelect({
           </SelectItem>
         ))}
         {list.length === 0 && !noneOption && !extraOptions?.length && !loadFailed ? (
-          <div className="px-2 py-1.5 text-sm text-muted-foreground">{emptyText ?? t("interfaceSelect.empty")}</div>
+          <div className="px-2 py-1.5 text-sm text-muted-foreground whitespace-pre-wrap">{emptyText ?? t("interfaceSelect.empty")}</div>
         ) : (
           list.map((iface) => (
             <SelectItem key={iface.name} value={iface.name}>

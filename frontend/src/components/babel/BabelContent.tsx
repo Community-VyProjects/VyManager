@@ -71,8 +71,6 @@ import { FeatureGroup } from "@/lib/api/user-management";
 import type { NumberRange } from "@/lib/validators/number-range";
 import { text } from "@/lib/save-ops";
 
-/** Access-list or prefix-list names per address family. */
-
 /** The commit each delete dialog runs, by the kind of object it removes. */
 const DELETE_ACTIONS: Record<BabelDeleteKind, (name: string) => Promise<unknown>> = {
   interface: (name) => babelService.deleteInterface(name),
@@ -105,12 +103,11 @@ export function BabelContent() {
   // A re-read after a save; the page stays mounted and every write control waits.
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Picker lists that failed to load (a 403 stays silent: the user may not read that feature).
   const pickListText = usePickListText();
   const [lists, setLists] = useState(() => emptyPickLists(PICKS));
+  // Picker lists that failed to load (a 403 stays silent: the user may not read that feature).
   const [listErrors, setListErrors] = useState<string[]>([]);
   const [activeTab, setActiveTab] = useState("interfaces");
-
 
   // Parameters editing
   const [editingParams, setEditingParams] = useState(false);

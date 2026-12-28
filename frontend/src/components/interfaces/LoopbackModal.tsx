@@ -54,7 +54,6 @@ export function LoopbackModal({
   const [mirrorEgress, setMirrorEgress] = useState("");
   const [redirect, setRedirect] = useState("");
 
-  /** The interface list did not load: the pickers offer nothing, and the dialog says why. */
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);

@@ -148,7 +148,8 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
     );
     const groupsLoad = canReadGroups
       ? readPickLists(["firewallGroups"], pickListText).then(({ lists, errors }) => {
-          setGroupsConfig(lists.firewallGroups);
+          // A failed re-read keeps the groups on screen.
+          if (lists.firewallGroups) setGroupsConfig(lists.firewallGroups);
           setGroupsError(errors.join("\n") || null);
         })
       : Promise.resolve();

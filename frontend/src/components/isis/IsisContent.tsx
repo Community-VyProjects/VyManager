@@ -139,9 +139,9 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
   const capabilities = scope ? scope.capabilities : loadedCapabilities;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  /** Pick lists that failed to load for a reason other than a 403. */
   const pickListText = usePickListText();
   const [lists, setLists] = useState(() => emptyPickLists(PICKS));
+  /** Pick lists that failed to load for a reason other than a 403. */
   const [listErrors, setListErrors] = useState<string[]>([]);
   const [activeTab, setActiveTab] = useState("overview");
 

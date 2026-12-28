@@ -130,16 +130,16 @@ describe("HTTPS screens", () => {
     assert.match(modal, /const \{ lists: \{ pki \}, error: pkiError \} = usePickLists\(PICKS, open\);/);
     assert.doesNotMatch(modal, /pkiService|isRefused|setPki|NO_PKI/);
     assert.match(modal, /<FormErrorLine message=\{pkiError\} \/>/);
-    for (const [id, list] of [["cert", "certificates"], ["ca-cert", "cas"], ["dh-params", "dh"]]) {
+    for (const [id, list] of [["cert", "unlockedCertificates"], ["ca-cert", "cas"], ["dh-params", "dh"]]) {
       assert.ok(modal.includes(`id="${id}"`), id);
       assert.ok(modal.includes(`names={pki.${list}}`), list);
     }
   });
 
-  it("offers only certificates with a private key, and the DH parameters", () => {
+  it("offers only certificates with a private key that has no password, and the DH parameters", () => {
     // service_https.py reads the certificate's private key unconditionally: a keyless one cannot commit.
-    assert.match(pickLists, /const keyed = config\.certificates\.filter\(\(item\) => !!item\.private_key\);/);
-    assert.match(pickLists, /certificates: named\(keyed\),/);
+    assert.match(pickLists, /const keyed = config\.certificates\.filter\(\(item\) => !!item\.private_key \|\| !!item\.acme\);/);
+    assert.match(pickLists, /unlockedCertificates: named\(unlocked\),/);
     // A stored certificate the list lacks stays selectable.
     assert.deepEqual(listedNames(["with-key"], "keyless"), ["keyless", "with-key"]);
     assert.match(

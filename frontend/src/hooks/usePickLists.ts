@@ -21,6 +21,13 @@ export function usePickLists<Kind extends PickListKind>(
   const text = usePickListText();
   const [answer, setAnswer] = useState<PickListsAnswer<Kind> | null>(null);
 
+  // A new opening starts from nothing: the last one's failure is not this one's.
+  const [wasEnabled, setWasEnabled] = useState(enabled);
+  if (enabled !== wasEnabled) {
+    setWasEnabled(enabled);
+    if (enabled) setAnswer(null);
+  }
+
   useEffect(() => {
     if (!enabled) return;
     let active = true;

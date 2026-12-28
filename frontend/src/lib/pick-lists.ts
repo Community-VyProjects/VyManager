@@ -22,7 +22,7 @@ import { vrfService, type VrfInstance } from "@/lib/api/vrf";
 import { isRefused } from "@/lib/refused-reads";
 
 /** The names of one list kind that IPv4 and IPv6 keep apart. */
-export interface FamilyNames {
+interface FamilyNames {
   ipv4: string[];
   ipv6: string[];
 }
@@ -32,10 +32,12 @@ export interface PkiNames {
   /** The PKI was read, so an empty list means it has none. */
   loaded: boolean;
   cas: string[];
-  /** Certificates with their private key: a service cannot run on one without it. */
+  /** Certificates with a private key, an ACME one included: VyOS adds its key when it reads the PKI for a service. */
   certificates: string[];
-  /** Those whose key has no password, for the services that refuse one that has (EAPoL, OpenVPN). */
+  /** Those whose key has no password, for the services that cannot be given one (EAPoL, OpenVPN, HTTPS). */
   unlockedCertificates: string[];
+  /** Those with the key in the config itself: the DHCP server reads the `pki` node as it stands, so it has no ACME key. */
+  storedCertificates: string[];
   /** Key pairs with a private key (an RSA local key). */
   privateKeys: string[];
   /** Key pairs with a public key (an RSA remote key). */
@@ -78,12 +80,14 @@ export type PickListKind = keyof PickLists;
 const named = (items: { name: string }[]): string[] => items.map((item) => item.name);
 
 export function pkiNames(config: PKIConfigResponse): PkiNames {
-  const keyed = config.certificates.filter((item) => !!item.private_key);
+  const keyed = config.certificates.filter((item) => !!item.private_key || !!item.acme);
+  const unlocked = keyed.filter((item) => !item.password_protected);
   return {
     loaded: true,
     cas: named(config.ca),
     certificates: named(keyed),
-    unlockedCertificates: named(keyed.filter((item) => !item.password_protected)),
+    unlockedCertificates: named(unlocked),
+    storedCertificates: named(unlocked.filter((item) => !!item.private_key)),
     privateKeys: named(config.key_pairs.filter((item) => !!item.private_key)),
     publicKeys: named(config.key_pairs.filter((item) => !!item.public_key)),
     dh: named(config.dh),
@@ -146,6 +150,7 @@ const EMPTY: PickLists = {
     cas: [],
     certificates: [],
     unlockedCertificates: [],
+    storedCertificates: [],
     privateKeys: [],
     publicKeys: [],
     dh: [],
@@ -194,4 +199,9 @@ export async function readPickLists<Kind extends PickListKind>(
   for (const failure of await Promise.all(kinds.map(read))) if (failure) failures.push(failure);
   const reasons = failures.map(({ reason }) => reason).filter(Boolean);
   return { lists, errors: [...failures.map(({ message }) => message), ...new Set(reasons)] };
+}
+
+/** The error texts of several reads as one, a line they share said once; null without any. */
+export function errorLines(...errors: (string | null)[]): string | null {
+  return [...new Set(errors.flatMap((error) => error?.split("\n") ?? []))].join("\n") || null;
 }

@@ -117,13 +117,12 @@ export function OspfContent({ scope }: { scope?: OspfScope }) {
   const capabilities = scope ? scope.capabilities : loadedCapabilities;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  // Picker lists that failed to load (a 403 stays silent: the user may not read that feature).
   const pickListText = usePickListText();
   const [lists, setLists] = useState(() => emptyPickLists(PICKS));
+  // Picker lists that failed to load (a 403 stays silent: the user may not read that feature).
   const [listErrors, setListErrors] = useState<string[]>([]);
   const [activeTab, setActiveTab] = useState("overview");
 
-  // Policy names for dropdowns
   const [grRouterIdError, setGrRouterIdError] = useState<string | null>(null);
 
   // Search filters
@@ -1622,6 +1621,7 @@ export function OspfContent({ scope }: { scope?: OspfScope }) {
                                   type="button"
                                   variant="ghost"
                                   size="sm"
+                                  disabled={advancedLocked}
                                   aria-label={tc("delete")}
                                   onClick={() => setGrHelperRouterIds((ids) => ids.filter((x) => x !== id))}
                                 >
@@ -1637,11 +1637,13 @@ export function OspfContent({ scope }: { scope?: OspfScope }) {
                                 value={grHelperRouterIdDraft}
                                 onChange={(e) => { setGrHelperRouterIdDraft(e.target.value); setGrRouterIdError(null); }}
                                 placeholder="192.0.2.1"
+                                disabled={advancedLocked}
                               />
                               <Button
                                 type="button"
                                 variant="outline"
                                 size="sm"
+                                disabled={advancedLocked}
                                 aria-label={tc("add")}
                                 onClick={() => {
                                   const { ids, problem } = ospfRouterIdsWithDraft(grHelperRouterIds, grHelperRouterIdDraft);
