@@ -211,7 +211,6 @@ export interface TunnelForm {
   redirect: string;
 }
 
-
 /** The dialog's starting form: the loaded tunnel, or a new one. */
 export function tunnelForm(existing: TunnelInterface | null, existingNames: string[] = []): TunnelForm {
   return {

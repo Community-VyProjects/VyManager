@@ -31,7 +31,7 @@ import { PORT_RANGE } from "@/lib/validators/port-multi";
 import { saveIssue, type SaveIssue } from "@/lib/save-issue";
 import { randomHex } from "@/lib/random-hex";
 import type { KeyRemoval } from "./router-access";
-import { rawText } from "@/lib/save-ops";
+import { rawText, textOrNull } from "@/lib/save-ops";
 
 /**
  * Whether the signed-in user is a System Administrator: the deployment-wide
@@ -60,8 +60,6 @@ export type SitesFormError =
   | "httpConfirmRequired";
 
 export type SitesFormIssue<K extends SitesFormError = SitesFormError> = SaveIssue<K>;
-
-const emptyToNull = (value: string): string | null => value.trim() || null;
 
 /** Backend bounds on the instance request models (session router). */
 export const INSTANCE_RANGES = {
@@ -122,7 +120,7 @@ export function validateSiteDraft(draft: SiteDraft): SitesFormIssue<"siteNameReq
 export function buildSiteCreate(draft: SiteDraft): SiteCreateRequest {
   return {
     name: draft.name.trim(),
-    description: emptyToNull(draft.description),
+    description: textOrNull(draft.description),
   };
 }
 
@@ -131,8 +129,8 @@ export function buildSiteUpdate(existing: Site, draft: SiteDraft): SiteUpdateReq
   const name = draft.name.trim();
   if (name !== existing.name) data.name = name;
 
-  const nextDescription = emptyToNull(draft.description);
-  const previousDescription = emptyToNull(rawText(existing.description));
+  const nextDescription = textOrNull(draft.description);
+  const previousDescription = textOrNull(existing.description);
   if (nextDescription !== previousDescription) data.description = nextDescription;
 
   return Object.keys(data).length === 0 ? null : data;
@@ -265,7 +263,7 @@ export function buildInstanceCreate(draft: InstanceDraft, siteId: string): Insta
   return {
     site_id: siteId,
     name: draft.name.trim(),
-    description: emptyToNull(draft.description),
+    description: textOrNull(draft.description),
     host: draft.host.trim(),
     port,
     api_key: draft.apiKey.trim(),
@@ -292,8 +290,8 @@ export function buildInstanceUpdate(
   const name = draft.name.trim();
   if (name !== existing.name) data.name = name;
 
-  const nextDescription = emptyToNull(draft.description);
-  const previousDescription = emptyToNull(rawText(existing.description));
+  const nextDescription = textOrNull(draft.description);
+  const previousDescription = textOrNull(existing.description);
   if (nextDescription !== previousDescription) data.description = nextDescription;
 
   const host = draft.host.trim();
@@ -310,8 +308,8 @@ export function buildInstanceUpdate(
   const sshPort = parsePort(draft.sshPort) ?? existing.ssh_port;
   if (sshPort !== (existing.ssh_port ?? 22)) data.ssh_port = sshPort;
 
-  const nextUsername = emptyToNull(draft.sshUsername);
-  const previousUsername = emptyToNull(rawText(existing.ssh_username));
+  const nextUsername = textOrNull(draft.sshUsername);
+  const previousUsername = textOrNull(existing.ssh_username);
   if (nextUsername !== previousUsername) data.ssh_username = nextUsername;
 
   const commitConfirmEnabled = draftCommitConfirmEnabled(draft);
@@ -429,7 +427,7 @@ export function sshKeyGenerationBlock(args: {
   draftUsername: string;
 }): SshKeyGenerationBlock | null {
   if (args.activeInstanceId !== args.instanceId) return "sshKeyConnectFirst";
-  if (emptyToNull(args.draftUsername) !== emptyToNull(rawText(args.savedUsername))) {
+  if (textOrNull(args.draftUsername) !== textOrNull(args.savedUsername)) {
     return "sshKeySaveUsernameFirst";
   }
   return null;

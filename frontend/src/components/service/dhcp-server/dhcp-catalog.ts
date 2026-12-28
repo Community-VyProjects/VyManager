@@ -4,7 +4,7 @@ import type {
   DhcpCatalogValue,
   DhcpRoute,
 } from "@/lib/api/dhcp-server";
-import { flag, leaf, multi, texts } from "@/lib/save-ops";
+import { flag, leaf, multi, requiredLeaf, texts } from "@/lib/save-ops";
 
 export type CatalogDraft = Record<string, DhcpCatalogValue>;
 
@@ -99,14 +99,8 @@ export function catalogOps(
       }
       for (const route of next) {
         const prefixKey = route.prefix.trim();
-        const hop = route.next_hop.trim();
         const previous = prev.find((item) => item.prefix.trim() === prefixKey);
-        if (!previous || previous.next_hop.trim() !== hop) {
-          operations.push({
-            op: setOp,
-            value: prefix(childId, `${field.token}|${prefixKey}|${hop}`),
-          });
-        }
+        requiredLeaf(operations, setOp, previous?.next_hop, route.next_hop, [...target, prefixKey], "|");
       }
       continue;
     }

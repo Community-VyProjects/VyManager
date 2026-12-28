@@ -225,7 +225,6 @@ export interface WirelessForm extends SubForm, Record<ApFlag, boolean>, Record<A
   capabilities: RadioCapabilitiesForm;
 }
 
-
 function pick<K extends string, V>(keys: readonly K[], read: (key: K) => V): Record<K, V> {
   return Object.fromEntries(keys.map((k) => [k, read(k)])) as Record<K, V>;
 }

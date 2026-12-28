@@ -11,7 +11,7 @@ import type {
 import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { canonicalAddress, canonicalPrefix } from "../validators/ip-address";
 import { withPendingValue } from "../multi-value-pending";
-import { byKey, flag, leaf, multi, op, requiredLeaf, text, texts } from "../save-ops";
+import { byKey, firstDuplicate, flag, leaf, multi, op, requiredLeaf, text, texts } from "../save-ops";
 
 // ============================================================================
 // Core helpers
@@ -164,17 +164,11 @@ function duplicateProblem(
   name: string | null,
   tab?: string,
 ): DNSForwardingProblem | null {
-  const seen = new Set<string>();
-  for (const value of values) {
-    const k = key(value);
-    if (seen.has(k)) {
-      return name === null
-        ? problem("duplicate", label, { value }, tab)
-        : problem("rowDuplicate", label, { value, name }, tab);
-    }
-    seen.add(k);
-  }
-  return null;
+  const value = firstDuplicate(values, key);
+  if (value === null) return null;
+  return name === null
+    ? problem("duplicate", label, { value }, tab)
+    : problem("rowDuplicate", label, { value, name }, tab);
 }
 
 function first(...problems: (DNSForwardingProblem | null)[]): DNSForwardingProblem | null {

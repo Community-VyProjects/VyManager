@@ -4,7 +4,7 @@ import { join, sep } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
-  addedValues, byKey, changedValue, deletesFirst, firstDuplicate, flag, invertibleText, leaf, multi, op, rawLeaf, requiredLeaf, text, textList, textOrNull, texts, wholeLeaf,
+  addedValues, byKey, changedValue, deletesFirst, firstDuplicate, flag, rawText, invertibleText, leaf, multi, op, rawLeaf, requiredLeaf, text, textList, textOrNull, texts, wholeLeaf,
   type SaveOp,
 } from "./save-ops";
 import { canonicalPrefix } from "./validators/ip-address";
@@ -20,6 +20,10 @@ describe("save-ops values", () => {
     assert.deepEqual([text(" a "), text(null), text(undefined), text(0)], ["a", "", "", "0"]);
     assert.deepEqual([textOrNull(" "), textOrNull(" a")], [null, "a"]);
     assert.deepEqual([invertibleText(" ! "), invertibleText(" !eth0")], ["", "!eth0"]);
+  });
+
+  it("loads a stored value with its outer spaces", () => {
+    assert.deepEqual([rawText(" a "), rawText(null), rawText(undefined)], [" a ", "", ""]);
   });
 
   it("keeps repeats for the duplicate checks and drops them for the emits", () => {
@@ -167,7 +171,7 @@ const SHAPES: Record<string, Shape> = {
   },
   "a value read as text, whatever the helper is called": {
     pattern:
-      /(?:return|=>)\s*\(?\w+ (?:[!=]==? (?:null|undefined)(?: (?:\|\||&&) \w+ [!=]== undefined)?) \? (?:(?:""|null) : String\(\w+\)|String\(\w+\)(?:\.trim\(\))? : (?:""|null))|(?:return|=>)\s*\(?\(?\w+ \?\? ""\)?(?:\.trim\(\))?;/,
+      /(?:return|=>)\s*\(?\w+ (?:[!=]==? (?:null|undefined)(?: (?:\|\||&&) \w+ [!=]== undefined)?) \? (?:(?:""|null) : String\(\w+\)|String\(\w+\)(?:\.trim\(\))? : (?:""|null))|(?:return|=>)\s*\(?\(?\w+ \?\? ""\)?(?:\.trim\(\))?;|(?:return|=>) \w+\.trim\(\) \|\| (?:null|"");/,
     copies: [
       "return value == null ? \"\" : String(value).trim();",
       "return value === null || value === undefined ? \"\" : String(value);",
@@ -175,6 +179,7 @@ const SHAPES: Record<string, Shape> = {
       "return value != null ? String(value) : \"\";",
       "return value === null ? null : String(value);",
       "return (value ?? \"\").trim();",
+      "const emptyToNull = (value: string): string | null => value.trim() || null;",
       "const s = (value: string | null | undefined): string => value ?? \"\";",
     ],
     others: ["return value == null ? tc(\"notSet\") : String(value);", "return row === undefined ? null : row.name;"],
@@ -196,11 +201,12 @@ const SHAPES: Record<string, Shape> = {
     },
   },
   "a repeat found by hand": {
-    pattern: /\.find\(\((\w+), (\w+)\) => (\w+)\.indexOf\(\1\) !== \2\)|new Set\((\w+)\)\.size (?:!==|<) \4\.length|if \(\w+\.has\((?:\w+\()?(\w+)\)?\)\) return \5;/,
+    pattern: /\.find\(\((\w+), (\w+)\) => (\w+)\.indexOf\(\1\) !== \2\)|new Set\((\w+)\)\.size (?:!==|<) \4\.length|if \(\w+\.has\((?:\w+\()?(\w+)\)?\)\) return \5;|for \(const \w+ of \w+\) \{\s*const (\w+) = \w+\(\w+\);\s*if \((\w+)\.has\(\6\)\)[^;]*;\s*(?:\}\s*)?\7\.add\(\6\);\s*\}\s*return null;/,
     copies: [
       "return values.find((value, index) => values.indexOf(value) !== index) ?? null;",
       "if (new Set(ids).size !== ids.length) return \"duplicateName\";",
       "if (seen.has(v)) return v;\n    seen.add(v);",
+      "for (const value of values) {\n    const k = key(value);\n    if (seen.has(k)) {\n      return problem(label, { value });\n    }\n    seen.add(k);\n  }\n  return null;",
     ],
     others: ["const only = values.filter((value, index) => values.indexOf(value) === index);"],
     exempt: {
@@ -280,12 +286,14 @@ const SHAPES: Record<string, Shape> = {
   },
   "a required leaf set by hand": {
     pattern:
-      /if \((?:(\w[\w.]*)(?: !== null)? && \1 !== (?!MASKED_SECRET)[^\n]*|[\w.()]+ !== (?!MASKED_SECRET|undefined\)|null\))[^\n&|]*)\) (?:\{\s*)?(?:\w+\.push\((?:\{\s*op: |op\()|return \[\{ op: )(?:setOp|"set_|`set_)[^\n]*\n(?!\s*(?:\} )?else)/,
+      /if \((?:(\w[\w.]*)(?: !== null)? && \1 !== (?!MASKED_SECRET)[^\n]*|(?:!\w+ \|\| )?[\w.()?]+ !== (?!MASKED_SECRET|undefined\)|null\))[^\n&|]*)\) (?:\{\s*)?(?:\w+\.push\((?:\{\s*op: |op\()|return \[\{ op: )(?:setOp|"set_|`set_)[^\n]*\n(?!\s*(?:\} )?else)/,
     copies: [
       "if (after && after !== before) ops.push({ op: setOp, value: after });\n",
       "if (d.name && d.name !== before.name) {\n    ops.push({ op: \"set_name\", value: `${target},${d.name}` });\n",
       "if (id !== null && id !== original.id) {\n    ops.push({ op: \"set_id\", value: id });\n",
       "if (a.mode && a.mode !== b.mode) ops.push(op(\"set_mode\", a.mode));\n",
+      "if (was?.distance !== row.distance) ops.push({ op: setOp, value: at(row.distance) });\n",
+      "if (!was || was.group !== row.group) {\n      added.push({ op: \"set_group\", value: row.group });\n    }",
       "if (mac !== text(original?.mac)) ops.push({ op: \"set_mac\", value: mac });\n",
       "if (text(draft.server) !== text(dae.server)) {\n      ops.push({ op: \"set_server\", value: text(draft.server) });\n    }",
     ],

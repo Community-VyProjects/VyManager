@@ -328,7 +328,6 @@ export interface VlanForm extends SubForm {
   protocol: string;
 }
 
-
 function flagsOf<K extends string>(keys: readonly K[], source: Partial<Record<K, boolean>> | null | undefined) {
   return Object.fromEntries(keys.map((k) => [k, source?.[k] ?? false])) as Record<K, boolean>;
 }

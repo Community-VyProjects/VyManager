@@ -75,7 +75,6 @@ export function emptyRuleForm(ruleNumber: string = "", action: string = ""): Acc
   };
 }
 
-
 /** The device may hold two source leaves (any + network); FRR uses `any`, so any > host > network. */
 function choiceOf(any: boolean, host: string | null, network: string | null): EndpointChoice | "" {
   if (any) return "any";

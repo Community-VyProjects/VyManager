@@ -101,7 +101,6 @@ export function emptyDhcpRow(): FailoverDhcpRow {
   return { name: "", interface: "", metric: "", onlink: false, check: emptyCheck() };
 }
 
-
 function checkForm(check: FailoverRoute["next_hops"][number]["check"] | undefined): FailoverCheckForm {
   return {
     policy: text(check?.policy),

@@ -153,7 +153,6 @@ export interface PppoeForm {
   mirror_egress: string;
 }
 
-
 /** The dialog's starting form: the loaded interface, or a new one. */
 export function pppoeForm(existing: PppoeInterface | null, existingNames: string[] = []): PppoeForm {
   const dhcpv6 = existing?.dhcpv6_options;

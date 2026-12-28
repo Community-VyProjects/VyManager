@@ -117,7 +117,6 @@ export interface GeneveForm {
   redirect: string;
 }
 
-
 /** The dialog's starting form: the loaded interface, or a new one. */
 export function geneveForm(existing: GeneveInterface | null, existingNames: string[] = []): GeneveForm {
   return {

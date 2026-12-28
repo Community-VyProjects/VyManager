@@ -153,7 +153,6 @@ export interface PeerForm {
   hostName: string;
 }
 
-
 /** The interface dialog's starting form: the loaded interface, or a new one. */
 export function interfaceForm(existing: WireGuardInterface | null, existingNames: string[] = []): InterfaceForm {
   const ip = existing?.ip;

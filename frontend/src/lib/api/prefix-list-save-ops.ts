@@ -36,7 +36,6 @@ export function emptyRuleForm(ruleNumber: string = "", action: string = ""): Pre
   return { rule_number: ruleNumber, action, description: "", prefix: "", ge: "", le: "" };
 }
 
-
 /** The editable form of a loaded rule. */
 export function ruleFormFrom(rule: PrefixListRule): PrefixListRuleForm {
   return {

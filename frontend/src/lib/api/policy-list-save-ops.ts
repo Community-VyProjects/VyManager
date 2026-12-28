@@ -33,7 +33,6 @@ export function emptyRuleForm(ruleNumber: string = "", action: string = ""): Pol
   return { rule_number: ruleNumber, action, description: "", regex: "" };
 }
 
-
 /** The editable form of a loaded rule. */
 export function ruleFormFrom(rule: PolicyListRule): PolicyListRuleForm {
   return {

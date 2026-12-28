@@ -61,7 +61,6 @@ export function dummySupports(caps: Caps, flag: DummyVersionedFeature): boolean 
   return caps?.features?.[flag]?.supported === true;
 }
 
-
 /** The dialog's starting form: the loaded interface, or a new one. */
 export function dummyForm(existing: DummyInterface | null, existingNames: string[] = []): DummyForm {
   return {

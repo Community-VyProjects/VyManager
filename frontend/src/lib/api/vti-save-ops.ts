@@ -96,7 +96,6 @@ export interface VtiForm {
   redirect: string;
 }
 
-
 /** The dialog's starting form: the loaded interface, or a new one. */
 export function vtiForm(existing: VtiInterface | null, existingNames: string[] = []): VtiForm {
   return {

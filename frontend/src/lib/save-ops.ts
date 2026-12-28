@@ -25,7 +25,7 @@ export function text(value: Scalar): string {
   return value == null ? "" : String(value).trim();
 }
 
-/** A value as stored, "" when unset: what a form loads where outer spaces count (a secret, a banner). */
+/** A stored value as a form loads it: untrimmed, and "" when unset. */
 export function rawText(value: string | null | undefined): string {
   return value ?? "";
 }

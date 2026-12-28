@@ -217,7 +217,6 @@ export function nextPdId(rows: MacsecPdDraft[], original: MacsecInterface | null
   return String(n);
 }
 
-
 function emptyIp(): MacsecIpDraft {
   return {
     adjust_mss: "",

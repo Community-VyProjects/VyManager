@@ -56,7 +56,7 @@ import { firstRangeProblem, inRange, wholeOrNull, wholeText, type NumberRange } 
 import { isIPv4Address } from "../validators/ipv4-address";
 import { canonicalPrefix, isFamilyPrefix, isIPAddress, isIPPrefix } from "../validators/ip-address";
 import { withPendingValue } from "../multi-value-pending";
-import { deletesFirst, flag as flagOp, leaf as leafOp, multi, text, textList, wholeLeaf, op as bgpOp } from "../save-ops";
+import { deletesFirst, flag as flagOp, leaf as leafOp, multi, op as bgpOp, requiredLeaf, text, textList, wholeLeaf } from "../save-ops";
 
 /**
  * A save check result: a `bgp` message key and its values. `fieldKey` is the
@@ -255,7 +255,7 @@ function distancePrefixPart(
   const stored = new Map(before.map((row) => [canonicalPrefix(row.prefix), row]));
   for (const row of after) {
     const was = stored.get(canonicalPrefix(row.prefix));
-    if (was?.distance !== row.distance) ops.push({ op: setOp, value: at(`${was?.prefix ?? row.prefix},${row.distance}`) });
+    requiredLeaf(ops, setOp, was?.distance, row.distance, at(was?.prefix ?? row.prefix));
   }
   return { was: before.length > 0, now: after.length > 0, ops };
 }
@@ -994,9 +994,7 @@ export function bgpListenOps(listen: BgpListen | null | undefined, form: BgpList
     const was = stored.get(canonicalPrefix(row.prefix));
     if (!was) added.push({ op: "set_listen_range", value: row.prefix });
     // A peer-group change is a set: the lab refuses a range without one.
-    if (!was || was.peerGroup !== row.peerGroup) {
-      added.push({ op: "set_listen_range_peer_group", value: `${was?.prefix ?? row.prefix},${row.peerGroup}` });
-    }
+    requiredLeaf(added, "set_listen_range_peer_group", was?.peerGroup, row.peerGroup, was?.prefix ?? row.prefix);
   }
   return container(bgpOp("delete_listen"), [
     { was: false, now: false, ops: removed },

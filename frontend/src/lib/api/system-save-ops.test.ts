@@ -37,6 +37,7 @@ import {
   netflowValues,
   operatorGroupOps,
   proxyOps,
+  proxyValues,
   radiusGlobalOps,
   radiusServerOps,
   sflowOps,
@@ -293,6 +294,8 @@ describe("advanced settings emits", () => {
     const stored = { url: "http://p", port: "3128", username: "u", password: SECRET_MASK };
     assert.deepEqual(proxyOps(stored, PROXY), [{ op: "delete_proxy" }]);
     assert.deepEqual(lcdOps(LCD, LCD), []);
+    const loaded = proxyValues({ proxy: { url: " u ", password: " p " } } as unknown as SystemConfig);
+    assert.deepEqual([loaded.url, loaded.password], ["u", " p "]);
     assert.deepEqual(proxyOps(PROXY, PROXY), []);
   });
 

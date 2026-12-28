@@ -115,7 +115,6 @@ export interface L2TPv3Form {
   mirror_egress: string;
 }
 
-
 /** The dialog's starting form: the loaded interface, or a new one. */
 export function l2tpv3Form(existing: L2TPv3Interface | null, existingNames: string[] = []): L2TPv3Form {
   return {

@@ -315,7 +315,6 @@ export function openvpnDraftPatch(list: keyof OpenvpnDrafts, typed: string): Ope
   return (form) => ({ drafts: { ...form.drafts, [list]: typed } });
 }
 
-
 /** The dialog's starting form: the loaded interface, or a new one. */
 export function openvpnForm(existing: OpenvpnInterface | null, existingNames: string[] = []): OpenvpnForm {
   const tls = existing?.tls;

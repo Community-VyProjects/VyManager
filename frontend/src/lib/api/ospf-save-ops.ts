@@ -21,7 +21,7 @@ import type {
   OspfTimersThrottleSpf,
   OspfVirtualLink,
 } from "./ospf";
-import { byKey, firstDuplicate, flag, leaf, multi, text, textOrNull, type Scalar, wholeLeaf } from "../save-ops";
+import { byKey, firstDuplicate, flag, leaf, multi, requiredLeaf, text, textOrNull, type Scalar, wholeLeaf } from "../save-ops";
 
 /** Secrets load from GET /config as this mask. ospfAuthOps never sends it back. */
 export const MASKED_SECRET = "***";
@@ -761,10 +761,7 @@ export function ospfSegmentRoutingOps(
   }
   for (const [prefix, p] of after) {
     const prev = before.get(prefix) ?? null;
-    const index = text(p.index_value);
-    if (!prev || text(prev.index_value) !== index) {
-      second.push({ op: "set_segment_routing_prefix", value: `${prefix},${index}` });
-    }
+    requiredLeaf(second, "set_segment_routing_prefix", prev?.index_value, p.index_value, prefix);
     const was = ospfPrefixFlag(prev);
     const now = ospfPrefixFlag(p);
     if (was !== now) {

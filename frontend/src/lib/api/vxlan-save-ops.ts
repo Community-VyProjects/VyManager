@@ -140,7 +140,6 @@ export function vxlanValues(caps: Caps, leaf: keyof VxlanCapabilities["values"])
   return caps?.values?.[leaf] || [];
 }
 
-
 /** The dialog's starting form: the loaded interface, or a new one. */
 export function vxlanForm(existing: VxlanInterface | null, existingNames: string[] = []): VxlanForm {
   const p = existing?.parameters;
