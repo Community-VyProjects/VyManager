@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { beforeEach, describe, it, mock } from "node:test";
 import { apiClient } from "./client";
 import { inputService } from "./input";
-import { loadBalancingService } from "./load-balancing";
+import { lbService } from "./load-balancing";
 import { loopbackService } from "./loopback";
 import { sstpcService } from "./sstpc";
 
@@ -52,7 +52,7 @@ describe("input and loopback saves", () => {
       () => inputService.deleteInterface("ifb0"),
       () => loopbackService.deleteInterface("lo"),
       () => sstpcService.deleteInterface("sstpc0"),
-      () => loadBalancingService.batchConfigure("web", [{ op: "delete_service" }]),
+      () => lbService.deleteBackend("web"),
     ];
     for (const commit of commits) {
       answer = { success: false, error: "device says no" };
