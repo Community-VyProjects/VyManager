@@ -481,7 +481,7 @@ app.include_router(dummy.router)
 
 A builder needs no registration to be used: import it from the package that owns it. To list its operations under `GET /vyos/operations/{feature}`, add it to the tables in `routers/operations/operations.py`.
 
-A feature with a permission of its own also needs its `FeatureGroup` in `rbac_permissions.py`: the enum, the role tables, the feature list and its parent's children.
+A feature with a permission of its own also needs its `FeatureGroup` in `rbac_permissions.py`: the enum, the feature list (`_INSTANCE_ADMIN_FEATURES`) and its parent's children.
 
 ### Step 6: Add the Screen
 
