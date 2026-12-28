@@ -34,6 +34,7 @@ import {
   catalogCreateOps,
   catalogDraftFrom,
   catalogOps,
+  catalogRangeProblem,
   type CatalogDraft,
 } from "./dhcp-catalog";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
@@ -106,6 +107,11 @@ export function StaticMappingModal({
       : validateMappingCreate(draft, canDuid);
     if (validationError) {
       setError(t(validationError));
+      return;
+    }
+    const badOption = catalogRangeProblem(mappingLeaves, catalogDraft);
+    if (badOption) {
+      setError(tc("rangeError", badOption));
       return;
     }
 

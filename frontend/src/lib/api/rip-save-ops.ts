@@ -6,62 +6,32 @@ import type {
   RipInterface,
   RipMd5Key,
   RipNetworkDistance,
+  RipRanges,
   RipRedistribute,
 } from "./rip";
-import { inRange, type NumberRange } from "../validators/number-range";
+import { firstRangeIssue, rangeIssue, saveIssue, type FieldRangeIssue, type SaveIssue } from "../save-issue";
+import { isIPv4Prefix } from "../validators/ipv4-prefix";
+import { firstFreeId, wholeText, type NumberRange } from "../validators/number-range";
+import {
+  flag,
+  isSecretMask,
+  leaf,
+  requiredLeaf,
+  requiredSecretLeaf,
+  rowMaskProblem,
+  type Scalar,
+  secretMaskProblem,
+  type SecretMaskProblem,
+  secretText,
+  text,
+  textOrNull,
+  wholeLeaf,
+} from "../save-ops";
 
-/** Secrets load from GET /config as this mask. ripInterfaceOps never sends it back. */
-export const MASKED_SECRET = "***";
-
-/** Lab bounds for the interface authentication leaves (same on 1.4 and 1.5). */
-export const MD5_KEY_ID_RANGE: NumberRange = { min: 1, max: 255 };
+/** Longest interface authentication password (same on 1.4 and 1.5). */
 export const PASSWORD_MAX_LENGTH = 16;
 
 type Op = RipBatchOperation;
-type Scalar = string | number | null | undefined;
-
-// ============================================================================
-// Normalizers. The save checks and the emit read values through these.
-// ============================================================================
-
-export function ripText(value: Scalar): string {
-  return value == null ? "" : String(value).trim();
-}
-
-function ripValue(value: Scalar): string | null {
-  const text = ripText(value);
-  return text === "" ? null : text;
-}
-
-function withTarget(target: string | undefined, value?: string): string | undefined {
-  if (target === undefined) return value;
-  return value === undefined ? target : `${target},${value}`;
-}
-
-/** Set a single-value leaf when it changed, delete it when it was cleared. */
-function leaf(
-  ops: Op[],
-  setOp: string,
-  deleteOp: string,
-  target: string | undefined,
-  before: Scalar,
-  after: Scalar,
-): void {
-  const b = ripValue(before);
-  const a = ripValue(after);
-  if (a === b) return;
-  if (a === null) {
-    ops.push(target === undefined ? { op: deleteOp } : { op: deleteOp, value: target });
-  } else {
-    ops.push({ op: setOp, value: withTarget(target, a) });
-  }
-}
-
-/** Set or delete a valueless leaf when the flag changed. */
-function flag(ops: Op[], setOp: string, deleteOp: string, before: boolean, after: boolean): void {
-  if (before === after) return;
-  ops.push({ op: after ? setOp : deleteOp });
-}
 
 // ============================================================================
 // Global settings and timers (one commit)
@@ -83,34 +53,51 @@ export interface RipSettingsDraft {
   timers: RipTimersDraft;
 }
 
+export type RipOverviewField = "default_distance" | "default_metric" | "update" | "timeout" | "garbage_collection";
+
+/** The first overview number outside its served range, with the field it is in. */
+export function ripOverviewProblem(
+  values: Record<RipOverviewField, string>,
+  ranges: RipRanges,
+): FieldRangeIssue<RipOverviewField> | null {
+  const whole = {
+    default_distance: wholeText(values.default_distance),
+    default_metric: wholeText(values.default_metric),
+    update: wholeText(values.update),
+    timeout: wholeText(values.timeout),
+    garbage_collection: wholeText(values.garbage_collection),
+  };
+  return firstRangeIssue(whole, {
+    default_distance: ranges.distance,
+    default_metric: ranges.metric,
+    update: ranges.timer,
+    timeout: ranges.timer,
+    garbage_collection: ranges.timer,
+  });
+}
+
 export function ripTimersOps(original: RipTimersDraft, updated: RipTimersDraft): Op[] {
   const ops: Op[] = [];
-  const before = [original.update, original.timeout, original.garbage_collection].map(ripValue);
-  const after = [updated.update, updated.timeout, updated.garbage_collection].map(ripValue);
+  const before = [original.update, original.timeout, original.garbage_collection].map(textOrNull);
+  const after = [updated.update, updated.timeout, updated.garbage_collection].map(textOrNull);
   // Clearing every timer drops the ``timers`` node instead of leaving it bare.
   if (after.every((v) => v === null)) {
     if (before.some((v) => v !== null)) ops.push({ op: "delete_timers" });
     return ops;
   }
-  leaf(ops, "set_timers_update", "delete_timers_update", undefined, original.update, updated.update);
-  leaf(ops, "set_timers_timeout", "delete_timers_timeout", undefined, original.timeout, updated.timeout);
-  leaf(
-    ops,
-    "set_timers_garbage_collection",
-    "delete_timers_garbage_collection",
-    undefined,
-    original.garbage_collection,
-    updated.garbage_collection,
-  );
+  wholeLeaf(ops, "set_timers_update", "delete_timers_update", original.update, updated.update);
+  wholeLeaf(ops, "set_timers_timeout", "delete_timers_timeout", original.timeout, updated.timeout);
+  wholeLeaf(ops, "set_timers_garbage_collection", "delete_timers_garbage_collection",
+    original.garbage_collection, updated.garbage_collection);
   return ops;
 }
 
 export function ripSettingsOps(original: RipConfig, updated: RipSettingsDraft): Op[] {
   const ops: Op[] = [];
-  leaf(ops, "set_version", "delete_version", undefined, original.version, updated.version);
-  leaf(ops, "set_default_distance", "delete_default_distance", undefined, original.default_distance, updated.default_distance);
-  leaf(ops, "set_default_metric", "delete_default_metric", undefined, original.default_metric, updated.default_metric);
-  leaf(ops, "set_route_map", "delete_route_map", undefined, original.route_map, updated.route_map);
+  leaf(ops, "set_version", "delete_version", original.version, updated.version);
+  wholeLeaf(ops, "set_default_distance", "delete_default_distance", original.default_distance, updated.default_distance);
+  wholeLeaf(ops, "set_default_metric", "delete_default_metric", original.default_metric, updated.default_metric);
+  leaf(ops, "set_route_map", "delete_route_map", original.route_map, updated.route_map);
   flag(
     ops,
     "set_default_information_originate",
@@ -128,20 +115,39 @@ export function ripSettingsOps(original: RipConfig, updated: RipSettingsDraft): 
 
 export type RipAuthMode = "" | "md5" | "plaintext";
 
-/** Rows with the id and password trimmed. A row the user never filled is dropped. */
-export function ripMd5Rows(keys: RipMd5Key[] | null | undefined): RipMd5Key[] {
+/** A key row as the editor holds it. */
+export interface RipMd5Row extends RipMd5Key {
+  /** The id of the stored key the row was filled from; null for a new row or a key stored without a password. */
+  loadedId: string | null;
+}
+
+/** An interface as the editor holds it. */
+export type RipInterfaceDraft = Omit<RipInterface, "md5_keys"> & { md5_keys: RipMd5Row[] };
+
+/** Rows with the id trimmed and the password as typed. A row the user never filled is dropped. */
+export function ripMd5Rows<K extends RipMd5Key>(keys: K[] | null | undefined): K[] {
   return (keys || [])
-    .map((key) => ({ key_id: ripText(key.key_id), password: ripText(key.password) }))
+    .map((key) => ({ ...key, key_id: text(key.key_id), password: secretText(key.password) }))
     .filter((key) => key.key_id !== "" || key.password !== "");
 }
 
+/**
+ * The edited rows, each under the id the device has or gets: a stored id keeps its spelling (`01`),
+ * another spelling of it means the same key, and a new id is its number (`01` is `1`).
+ * The lab commits `01` as its own tag beside `1`, so two stored spellings stay two keys.
+ */
+function ripEditedKeys<K extends RipMd5Key>(original: RipInterface | null, keys: K[] | null | undefined): K[] {
+  const stored = ripMd5Rows(original?.md5_keys).map((key) => key.key_id);
+  return ripMd5Rows(keys).map((key) => {
+    if (stored.includes(key.key_id)) return key;
+    const number = wholeText(key.key_id);
+    return { ...key, key_id: stored.find((id) => wholeText(id) === number) ?? number };
+  });
+}
+
 /** Next key id used by neither a draft row nor a stored key. */
-export function ripNextKeyId(rows: RipMd5Key[], stored: RipMd5Key[] | null | undefined): string {
-  const used = new Set([...rows, ...(stored || [])].map((key) => ripText(key.key_id)));
-  for (let id = MD5_KEY_ID_RANGE.min; id <= MD5_KEY_ID_RANGE.max; id++) {
-    if (!used.has(String(id))) return String(id);
-  }
-  return "";
+export function ripNextKeyId(rows: RipMd5Key[], stored: RipMd5Key[] | null | undefined, range: NumberRange): string {
+  return firstFreeId([...rows, ...(stored || [])].map((key) => key.key_id), range.min, range);
 }
 
 export type RipInterfaceProblem =
@@ -153,47 +159,52 @@ export type RipInterfaceProblem =
   | "md5PasswordRequired"
   | "md5PasswordInvalid"
   | "plaintextRequired"
-  | "plaintextInvalid";
+  | "plaintextInvalid"
+  | SecretMaskProblem;
 
 function passwordInvalid(value: string): boolean {
   return /\s/.test(value) || value.length > PASSWORD_MAX_LENGTH;
 }
 
-/** `validation.*` key for an interface the lab would reject, or null. */
-export function ripInterfaceProblem(original: RipInterface | null, updated: RipInterface): RipInterfaceProblem | null {
-  if (!ripText(updated.name)) return "selectInterface";
+/** Why the lab would reject an interface (a `validation.*` key), or null. A range or mask problem of an md5 key names its `id`. */
+export function ripInterfaceProblem(
+  original: RipInterface | null,
+  updated: RipInterfaceDraft,
+  ranges: RipRanges,
+): SaveIssue<RipInterfaceProblem> | null {
+  if (!text(updated.name)) return saveIssue("selectInterface");
   const mode = (updated.authentication_type || "") as RipAuthMode;
   if (mode === "md5") {
-    const rows = ripMd5Rows(updated.md5_keys);
-    if (rows.length === 0) return "md5KeyRequired";
+    const rows = ripEditedKeys(original, updated.md5_keys);
+    if (rows.length === 0) return saveIssue("md5KeyRequired");
     const stored = new Map(ripMd5Rows(original?.md5_keys).map((key) => [key.key_id, key.password]));
     const seen = new Set<string>();
     for (const row of rows) {
-      if (!row.key_id) return "md5KeyIdRequired";
-      // The lab commits `01` as its own tag beside `1`; only the plain number is offered.
-      if (!inRange(row.key_id, MD5_KEY_ID_RANGE) || row.key_id.startsWith("0")) return "md5KeyIdRange";
-      if (seen.has(row.key_id)) return "md5KeyIdDuplicate";
+      if (!row.key_id) return saveIssue("md5KeyIdRequired");
+      const range = rangeIssue("md5KeyIdRange", wholeText(row.key_id), ranges.md5_key_id, { id: row.key_id });
+      if (range) return range;
+      if (seen.has(row.key_id)) return saveIssue("md5KeyIdDuplicate");
       seen.add(row.key_id);
       if (!row.password) {
         // A key the device stores without a password stays as stored; a new key needs one.
-        if (stored.get(row.key_id) !== "") return "md5PasswordRequired";
+        if (stored.get(row.key_id) !== "") return saveIssue("md5PasswordRequired");
         continue;
       }
-      if (row.password === MASKED_SECRET) {
-        // The mask keeps a stored password; on any other key it is not a password.
-        if (stored.get(row.key_id) !== MASKED_SECRET) return "md5PasswordRequired";
-      } else if (passwordInvalid(row.password)) {
-        return "md5PasswordInvalid";
+      // The mask keeps a stored password; on any other key it is not a password.
+      const mask = rowMaskProblem(stored.get(row.key_id), row.password, row.key_id, row.loadedId);
+      if (mask) return saveIssue(mask, { id: row.key_id });
+      if (!isSecretMask(row.password) && passwordInvalid(row.password)) {
+        return saveIssue("md5PasswordInvalid");
       }
     }
   }
   if (mode === "plaintext") {
-    const password = ripText(updated.plaintext_password);
-    if (!password) return "plaintextRequired";
-    if (password === MASKED_SECRET) {
-      if (ripText(original?.plaintext_password) !== MASKED_SECRET) return "plaintextRequired";
-    } else if (passwordInvalid(password)) {
-      return "plaintextInvalid";
+    const password = secretText(updated.plaintext_password);
+    if (!password) return saveIssue("plaintextRequired");
+    const mask = secretMaskProblem(original?.plaintext_password, password);
+    if (mask) return saveIssue(mask);
+    if (!isSecretMask(password) && passwordInvalid(password)) {
+      return saveIssue("plaintextInvalid");
     }
   }
   return null;
@@ -211,19 +222,19 @@ const SPLIT_HORIZON_SET: Record<string, string> = {
  */
 export function ripInterfaceOps(original: RipInterface | null, updated: RipInterface): Op[] {
   const ops: Op[] = [];
-  const name = ripText(updated.name);
+  const name = text(updated.name);
   if (original === null) ops.push({ op: "set_interface", value: name });
 
   const mode = (updated.authentication_type || "") as RipAuthMode;
   const storedKeys = ripMd5Rows(original?.md5_keys);
-  const storedPlaintext = ripText(original?.plaintext_password);
+  const storedPlaintext = text(original?.plaintext_password);
   if (mode === "") {
     if (storedKeys.length > 0 || storedPlaintext) ops.push({ op: "delete_interface_authentication", value: name });
   } else {
     if (mode !== "plaintext" && storedPlaintext) {
       ops.push({ op: "delete_interface_authentication_plaintext", value: name });
     }
-    const rows = mode === "md5" ? ripMd5Rows(updated.md5_keys) : [];
+    const rows = mode === "md5" ? ripEditedKeys(original, updated.md5_keys) : [];
     const kept = new Set(rows.map((row) => row.key_id));
     for (const key of storedKeys) {
       if (!kept.has(key.key_id)) {
@@ -232,30 +243,21 @@ export function ripInterfaceOps(original: RipInterface | null, updated: RipInter
     }
     for (const row of rows) {
       // A masked key, or a stored key with no password, stays as stored; ripInterfaceProblem blocks both on a new key.
-      if (row.password === MASKED_SECRET || row.password === "") continue;
-      ops.push({ op: "set_interface_authentication_md5_key", value: `${name},${row.key_id},${row.password}` });
+      requiredSecretLeaf(ops, "set_interface_authentication_md5_key", row.password, [name, row.key_id]);
     }
     if (mode === "plaintext") {
-      const password = ripText(updated.plaintext_password);
-      if (password !== MASKED_SECRET && password !== "" && password !== storedPlaintext) {
-        ops.push({ op: "set_interface_authentication_plaintext", value: `${name},${password}` });
-      }
+      requiredSecretLeaf(ops, "set_interface_authentication_plaintext", secretText(updated.plaintext_password), name);
     }
   }
 
-  leaf(ops, "set_interface_send_version", "delete_interface_send_version", name, original?.send_version, updated.send_version);
-  leaf(
-    ops,
-    "set_interface_receive_version",
-    "delete_interface_receive_version",
-    name,
-    original?.receive_version,
-    updated.receive_version,
-  );
+  leaf(ops, "set_interface_send_version", "delete_interface_send_version",
+    original?.send_version, updated.send_version, name);
+  leaf(ops, "set_interface_receive_version", "delete_interface_receive_version",
+    original?.receive_version, updated.receive_version, name);
 
   // disable and poison-reverse cannot both be set, so a switch deletes the old one in the same commit.
-  const beforeSplit = ripText(original?.split_horizon);
-  const afterSplit = ripText(updated.split_horizon);
+  const beforeSplit = text(original?.split_horizon);
+  const afterSplit = text(updated.split_horizon);
   if (beforeSplit !== afterSplit) {
     if (beforeSplit) ops.push({ op: "delete_interface_split_horizon", value: name });
     if (afterSplit && SPLIT_HORIZON_SET[afterSplit]) ops.push({ op: SPLIT_HORIZON_SET[afterSplit], value: name });
@@ -267,12 +269,20 @@ export function ripInterfaceOps(original: RipInterface | null, updated: RipInter
 // Redistribute
 // ============================================================================
 
+export type RipRedistributeProblem = "selectProtocol" | "metricRange";
+
+/** Why a redistribute entry cannot be saved (a `validation.*` key), or null. */
+export function ripRedistributeProblem(updated: RipRedistribute, ranges: RipRanges): SaveIssue<RipRedistributeProblem> | null {
+  if (!text(updated.protocol)) return saveIssue("selectProtocol");
+  return rangeIssue("metricRange", wholeText(updated.metric), ranges.metric);
+}
+
 export function ripRedistributeOps(original: RipRedistribute | null, updated: RipRedistribute): Op[] {
   const ops: Op[] = [];
-  const proto = ripText(updated.protocol);
+  const proto = text(updated.protocol);
   if (original === null) ops.push({ op: "set_redistribute", value: proto });
-  leaf(ops, "set_redistribute_metric", "delete_redistribute_metric", proto, original?.metric, updated.metric);
-  leaf(ops, "set_redistribute_route_map", "delete_redistribute_route_map", proto, original?.route_map, updated.route_map);
+  wholeLeaf(ops, "set_redistribute_metric", "delete_redistribute_metric", original?.metric, updated.metric, proto);
+  leaf(ops, "set_redistribute_route_map", "delete_redistribute_route_map", original?.route_map, updated.route_map, proto);
   return ops;
 }
 
@@ -280,23 +290,39 @@ export function ripRedistributeOps(original: RipRedistribute | null, updated: Ri
 // Network distance
 // ============================================================================
 
+export type RipNetworkDistanceProblem =
+  | "prefixRequired"
+  | "prefixInvalid"
+  | "prefixExists"
+  | "distanceRequired"
+  | "distanceRange";
+
+/** Why a network distance cannot be saved (a `validation.*` key), or null. `configured` holds the stored prefixes. */
+export function ripNetworkDistanceProblem(
+  original: RipNetworkDistance | null,
+  updated: RipNetworkDistance,
+  ranges: RipRanges,
+  configured: string[],
+): SaveIssue<RipNetworkDistanceProblem> | null {
+  const prefix = text(updated.prefix);
+  if (!prefix) return saveIssue("prefixRequired");
+  if (original === null) {
+    if (!isIPv4Prefix(prefix)) return saveIssue("prefixInvalid");
+    if (configured.includes(prefix)) return saveIssue("prefixExists");
+  }
+  const distance = wholeText(updated.distance);
+  if (!distance) return saveIssue("distanceRequired");
+  return rangeIssue("distanceRange", distance, ranges.distance);
+}
+
 export function ripNetworkDistanceOps(original: RipNetworkDistance | null, updated: RipNetworkDistance): Op[] {
   const ops: Op[] = [];
-  const prefix = ripText(updated.prefix);
+  const prefix = text(updated.prefix);
   if (original === null) ops.push({ op: "set_network_distance", value: prefix });
   // The screen requires a distance, so it is only ever replaced.
-  const distance = ripValue(updated.distance);
-  if (distance !== null && distance !== ripValue(original?.distance)) {
-    ops.push({ op: "set_network_distance_value", value: `${prefix},${distance}` });
-  }
-  leaf(
-    ops,
-    "set_network_distance_access_list",
-    "delete_network_distance_access_list",
-    prefix,
-    original?.access_list,
-    updated.access_list,
-  );
+  requiredLeaf(ops, "set_network_distance_value", wholeText(original?.distance), wholeText(updated.distance), prefix);
+  leaf(ops, "set_network_distance_access_list", "delete_network_distance_access_list",
+    original?.access_list, updated.access_list, prefix);
   return ops;
 }
 
@@ -309,7 +335,7 @@ const LIST_FIELDS = ["access_list_in", "access_list_out", "prefix_list_in", "pre
 export function ripDistributeListGlobalOps(original: RipDistributeListGlobal, updated: RipDistributeListGlobal): Op[] {
   const ops: Op[] = [];
   for (const field of LIST_FIELDS) {
-    leaf(ops, `set_distribute_list_${field}`, `delete_distribute_list_${field}`, undefined, original[field], updated[field]);
+    leaf(ops, `set_distribute_list_${field}`, `delete_distribute_list_${field}`, original[field], updated[field]);
   }
   return ops;
 }
@@ -319,23 +345,17 @@ export function ripDistributeListInterfaceOps(
   updated: RipDistributeListInterface,
 ): Op[] {
   const ops: Op[] = [];
-  const iface = ripText(updated.interface);
+  const iface = text(updated.interface);
   for (const field of LIST_FIELDS) {
-    leaf(
-      ops,
-      `set_distribute_list_interface_${field}`,
-      `delete_distribute_list_interface_${field}`,
-      iface,
-      original?.[field],
-      updated[field],
-    );
+    leaf(ops, `set_distribute_list_interface_${field}`, `delete_distribute_list_interface_${field}`,
+      original?.[field], updated[field], iface);
   }
   return ops;
 }
 
 /** True when the per-interface filter names no list, so a save would emit nothing. */
 export function ripDistributeListInterfaceEmpty(entry: RipDistributeListInterface): boolean {
-  return LIST_FIELDS.every((field) => ripValue(entry[field]) === null);
+  return LIST_FIELDS.every((field) => textOrNull(entry[field]) === null);
 }
 
 // ============================================================================

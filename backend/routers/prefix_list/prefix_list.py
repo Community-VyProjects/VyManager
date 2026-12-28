@@ -18,7 +18,7 @@ from rbac_permissions import FeatureGroup
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.prefix_list import PrefixListBatchBuilder
 from vyos_mappers.base import CommandMapperRegistry
-from vyos_mappers.prefix_list.prefix_list import PrefixListMapper
+from vyos_mappers.prefix_list.prefix_list import RANGES, PrefixListMapper
 
 logger = logging.getLogger(__name__)
 
@@ -64,7 +64,7 @@ class PrefixListBatchRequest(BaseModel):
     """One commit on one list. Rule ops need rule_number; list ops take none."""
     list_type: ListType
     name: str = Field(..., min_length=1)
-    rule_number: Optional[int] = Field(None, ge=1, le=65535)
+    rule_number: Optional[int] = Field(None, ge=RANGES["rule"]["min"], le=RANGES["rule"]["max"])
     operations: List[PrefixListBatchOperation]
 
     @field_validator("name")

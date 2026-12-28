@@ -95,8 +95,6 @@ export function CreateCustomBridgeChainModal({
 
         <form noValidate onSubmit={handleSubmit}>
           <fieldset disabled={saving} className="min-w-0 space-y-4">
-            <FormErrorLine message={error} />
-
             <div className="space-y-2">
               <Label htmlFor="bridge-chain-name">{t("createChain.chainName")}</Label>
               <Input
@@ -142,6 +140,7 @@ export function CreateCustomBridgeChainModal({
               </div>
             )}
 
+            <FormErrorLine message={error} />
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>
                 {tc("cancel")}

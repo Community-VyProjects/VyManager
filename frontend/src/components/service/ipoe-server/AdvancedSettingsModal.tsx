@@ -20,7 +20,7 @@ import { NumberField } from "@/components/ui/number-field";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Loader2, Settings } from "lucide-react";
 import { ipoeServerService, IPoECapabilities, IPoEConfigResponse } from "@/lib/api/ipoe-server";
-import { advancedProblem, IPOE_RANGES, type IPoEAdvancedDraft } from "@/lib/api/ipoe-server-save-ops";
+import { advancedProblem, type IPoEAdvancedDraft } from "@/lib/api/ipoe-server-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 
 interface AdvancedSettingsModalProps {
@@ -28,7 +28,7 @@ interface AdvancedSettingsModalProps {
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   config: IPoEConfigResponse;
-  capabilities: IPoECapabilities | null;
+  capabilities: IPoECapabilities;
 }
 
 /** Mounted with a fresh key on every open, so the fields start from the config on screen. */
@@ -75,7 +75,7 @@ export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, c
       scripts_on_pre_up: scriptsOnPreUp,
       scripts_on_up: scriptsOnUp,
     };
-    const issue = advancedProblem(draft);
+    const issue = advancedProblem(draft, capabilities.ranges);
     if (issue) {
       setError(t(`advancedModal.${issue.problem}`, issue.params));
       return;
@@ -110,7 +110,7 @@ export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, c
             <NamedListSelect
               id="ipoe-log-level"
               value={logLevel}
-              names={capabilities?.values.log_levels || []}
+              names={capabilities.values.log_levels}
               onValueChange={setLogLevel}
               noneLabel={tc("default")}
               disabled={loading}
@@ -127,7 +127,7 @@ export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, c
             label={t("advancedModal.shaperFwmark")}
             value={shaperFwmark}
             onChange={setShaperFwmark}
-            range={IPOE_RANGES.shaperFwmark}
+            range={capabilities.ranges.shaper_fwmark}
             disabled={!shaperEnabled}
           />
 

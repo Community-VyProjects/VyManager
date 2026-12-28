@@ -34,7 +34,7 @@ interface InterfaceModalProps {
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   existingInterface: IPoEInterface | null;
-  capabilities: IPoECapabilities | null;
+  capabilities: IPoECapabilities;
   /** Interfaces already under the server; the Add picker leaves them out. */
   configuredInterfaces: string[];
   /** Global lua-file and effective auth mode, which lua-username needs. */
@@ -72,8 +72,8 @@ export function InterfaceModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const vlanMonSupported = capabilities?.features.vlan_mon ?? false;
-  const values = capabilities?.values;
+  const vlanMonSupported = capabilities.features.vlan_mon;
+  const values = capabilities.values;
 
   const handleOpenChange = (next: boolean) => {
     if (!loading) onOpenChange(next);
@@ -92,7 +92,7 @@ export function InterfaceModal({
       dhcp_relay: dhcpRelay,
       giaddr,
     };
-    const issue = interfaceProblem(existingInterface, draft, configuredInterfaces, context);
+    const issue = interfaceProblem(existingInterface, draft, capabilities.ranges, configuredInterfaces, context);
     if (issue) {
       // "Interface name is required" is the shared common text.
       setError(issue.problem === "interfaceRequired"
@@ -147,7 +147,7 @@ export function InterfaceModal({
               <NamedListSelect
                 id="ipoe-interface-mode"
                 value={mode}
-                names={values?.interface_modes || []}
+                names={values.interface_modes}
                 onValueChange={setMode}
                 noneLabel={tc("default")}
                 disabled={loading}
@@ -158,7 +158,7 @@ export function InterfaceModal({
               <NamedListSelect
                 id="ipoe-interface-network"
                 value={network}
-                names={values?.interface_networks || []}
+                names={values.interface_networks}
                 onValueChange={setNetwork}
                 noneLabel={tc("default")}
                 disabled={loading}
@@ -171,7 +171,7 @@ export function InterfaceModal({
             <NamedListSelect
               id="ipoe-start-session"
               value={startSession}
-              names={values?.start_session || []}
+              names={values.start_session}
               onValueChange={setStartSession}
               noneLabel={tc("default")}
               disabled={loading}

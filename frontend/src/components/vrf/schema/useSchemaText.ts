@@ -21,18 +21,18 @@ export function useSchemaText() {
   };
 
   return {
-    field: (scope: string | undefined, f: FieldSpec): string => {
+    field: (scope: string | undefined, f: FieldSpec<string>): string => {
       const seg = fieldSegment(f);
       return lookup(
         [...(scope ? [`schema.${scope}.${seg}.label`] : []), `schema.fields.${seg}.label`],
         f.label
       );
     },
-    section: (s: SectionSpec): string => lookup([`schema.sections.${sectionSegment(s)}`], s.title),
+    section: (s: SectionSpec<string>): string => lookup([`schema.sections.${sectionSegment(s)}`], s.title),
     // Options whose label is the raw config value are shown as-is.
     option: (o: SelectOption): string =>
       o.label === o.value ? o.label : lookup([`schema.options.${optionSegment(o.value)}`], o.label),
-    group: (g: EntityGroupSpec, part: GroupText, fallback: string): string =>
+    group: (g: EntityGroupSpec<string>, part: GroupText, fallback: string): string =>
       lookup([`schema.${groupScope(g)}.group.${part}`], fallback),
   };
 }

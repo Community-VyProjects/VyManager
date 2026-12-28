@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -40,6 +41,7 @@ import {
   type DNSDynamicEntryDraft,
 } from "@/lib/api/dns-dynamic-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 
 interface Props {
   open: boolean;
@@ -78,6 +80,10 @@ export function DNSDynamicEntryModal({ open, onOpenChange, entry, existingNames,
     existingNames,
     capabilities,
   );
+  const problemText = (issue: NonNullable<typeof problem>) =>
+    isSecretMaskProblem(issue.key)
+      ? tc(issue.key, { field: tc("password") })
+      : t(`entry.errors.${issue.key}`, issue.values);
   const hasChanges = dnsDynamicEntrySaveOps(entry, normalizeEntryDraft(submitted)).length > 0;
   const nsupdate = draft.protocol.trim() === NSUPDATE;
   const ipVersionLabels: Record<string, string> = { ipv4: "IPv4", ipv6: "IPv6", both: t("entry.both") };
@@ -90,7 +96,7 @@ export function DNSDynamicEntryModal({ open, onOpenChange, entry, existingNames,
   const handleSubmit = async () => {
     if (problem || !hasChanges) return;
     if (onSave) {
-      setError(t(`entry.errors.${onSave.key}`, onSave.values));
+      setError(problemText(onSave));
       return;
     }
     setSaving(true);
@@ -168,10 +174,8 @@ export function DNSDynamicEntryModal({ open, onOpenChange, entry, existingNames,
                 {!nsupdate && (
                   <div className="space-y-2">
                     <Label htmlFor="ddns-pass">{tc("password")}</Label>
-                    <Input
+                    <SecretInput
                       id="ddns-pass"
-                      type="password"
-                      autoComplete="new-password"
                       value={draft.password}
                       onChange={(e) => update({ password: e.target.value })}
                     />
@@ -194,7 +198,7 @@ export function DNSDynamicEntryModal({ open, onOpenChange, entry, existingNames,
                     names={values.ip_versions}
                     onValueChange={(ipVersion) => update({ ipVersion })}
                     labels={ipVersionLabels}
-                    noneLabel={t("defaultValue", { value: ipVersionLabels[IP_VERSION_DEFAULT] })}
+                    noneLabel={tc("defaultPlaceholder", { value: ipVersionLabels[IP_VERSION_DEFAULT] })}
                     disabled={saving}
                   />
                 </div>
@@ -317,7 +321,7 @@ export function DNSDynamicEntryModal({ open, onOpenChange, entry, existingNames,
           </Tabs>
         </fieldset>
 
-        <FormErrorLine message={problem ? t(`entry.errors.${problem.key}`, problem.values) : error} />
+        <FormErrorLine message={problem ? problemText(problem) : error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>

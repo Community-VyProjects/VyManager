@@ -233,6 +233,7 @@ export function TrafficTable({
   onClear,
 }: TrafficTableProps) {
   const t = useTranslations("monitoring");
+  const tc = useTranslations("common");
   const [entries, setEntries] = useState<TrafficEntry[]>([]);
   const [search, setSearch] = useState("");
   const [protoFilter, setProtoFilter] = useState<string | null>(null);
@@ -461,7 +462,7 @@ export function TrafficTable({
             className="h-7 px-2 text-muted-foreground"
             onClick={handleClear}
             disabled={entries.length === 0}
-            title={t("table.clear")}
+            title={tc("clear")}
           >
             <Trash2 className="h-3.5 w-3.5" />
           </Button>
@@ -479,7 +480,7 @@ export function TrafficTable({
           <TableHeader className="sticky top-0 z-10 bg-card">
             <TableRow className="hover:bg-transparent border-b">
               <TableHead className="w-[110px] text-xs py-2">{t("traffic.time")}</TableHead>
-              <TableHead className="w-[70px] text-xs py-2">{t("traffic.protocol")}</TableHead>
+              <TableHead className="w-[70px] text-xs py-2">{t("filter.attributes.protocol")}</TableHead>
               <TableHead className="w-[130px] text-xs py-2">{t("traffic.srcIp")}</TableHead>
               <TableHead className="w-[62px] text-xs py-2">{t("traffic.srcPort")}</TableHead>
               <TableHead className="w-[130px] text-xs py-2">{t("traffic.dstIp")}</TableHead>
@@ -587,10 +588,10 @@ export function TrafficTable({
               { label: t("table.timestamp"), value: selectedEntry.timestamp },
               { label: t("traffic.networkProtocol"), value: selectedEntry.networkProto },
               { label: t("traffic.transportProtocol"), value: selectedEntry.proto },
-              { label: t("traffic.sourceIp"), value: selectedEntry.srcIp || "—" },
-              { label: t("traffic.sourcePort"), value: selectedEntry.srcPort || "—" },
-              { label: t("traffic.destinationIp"), value: selectedEntry.dstIp || "—" },
-              { label: t("traffic.destinationPort"), value: selectedEntry.dstPort || "—" },
+              { label: t("filter.attributes.src_host"), value: selectedEntry.srcIp || "—" },
+              { label: t("filter.attributes.src_port"), value: selectedEntry.srcPort || "—" },
+              { label: t("filter.attributes.dst_host"), value: selectedEntry.dstIp || "—" },
+              { label: t("filter.attributes.dst_port"), value: selectedEntry.dstPort || "—" },
               { label: t("traffic.tcpFlags"), value: selectedEntry.flags || "—" },
               { label: t("traffic.lengthBytes"), value: selectedEntry.length || "—" },
             ].map(({ label, value }) => (

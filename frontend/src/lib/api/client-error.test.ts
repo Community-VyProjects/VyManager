@@ -260,6 +260,31 @@ describe("ApiClient with an answer that is not an error status", () => {
     clearRecentErrors();
   });
 
+  it("does not record a refusal that carries a reason code: its screen explains it", async () => {
+    const { ApiClient } = await import("./client");
+    for (const [reason, recorded] of [["busy", 0], ["unreachable", 0], [null, 1], ["", 1]] as const) {
+      clearRecentErrors();
+      nextStatus = 200;
+      const answer = { success: false, reason, detail: null };
+      nextBody = JSON.stringify(answer);
+      assert.deepEqual(await new ApiClient("/api").delete("/session/instances/one/router-access"), answer);
+      assert.equal(getRecentErrors().length, recorded, String(reason));
+    }
+    clearRecentErrors();
+  });
+
+  it("does not record the conflicts of a pending commit, and records any other refused one", async () => {
+    const { ApiClient } = await import("./client");
+    for (const [conflicts, recorded] of [[[{ change_id: "1", reason: "changed" }], 0], [[], 1]] as const) {
+      clearRecentErrors();
+      nextStatus = 200;
+      nextBody = JSON.stringify({ success: false, committed: 0, error: "Commit failed", conflicts });
+      await new ApiClient("/api").post("/vyos/config/pending/commit", { scope: "mine" });
+      assert.equal(getRecentErrors().length, recorded);
+    }
+    clearRecentErrors();
+  });
+
   it("calls an HTML page an HTML page, however it begins", async () => {
     for (const body of ["<!DOCTYPE html><html></html>", "<!doctype html>\n<html>", "<html>\n<head></head>"]) {
       nextStatus = 200;

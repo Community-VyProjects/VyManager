@@ -73,7 +73,6 @@
     "interface": "Interface",
     "interfaceRequired": "Interface *",
     "onlink": "Onlink",
-    "defaultValue": "Default ({value})",
     "createFailed": "Failed to create the failover route",
     "updateFailed": "Failed to update the failover route",
     "addDhcpInterface": "Add DHCP Interface",

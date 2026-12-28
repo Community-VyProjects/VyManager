@@ -28,7 +28,7 @@ import {
   type SubnetDraft,
   type OptionsEdit,
 } from "@/lib/api/dhcpv6-server-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { SubnetBasicFields, useProblemText } from "./DHCPv6ServerFields";
 import { DHCPv6ServerOptionsEditor } from "./DHCPv6ServerOptionsEditor";
 
@@ -50,7 +50,7 @@ function initialDraft(
   capabilities: DHCPv6ServerCapabilities,
 ): SubnetDraft {
   const draft = subnetDraftFromConfig(subnet, capabilities);
-  if (!subnet && capabilities.features.subnet_id?.supported === true) draft.subnetId = nextSubnetId(config);
+  if (!subnet && capabilities.features.subnet_id?.supported === true) draft.subnetId = nextSubnetId(config, capabilities.ranges.subnet_id);
   return draft;
 }
 
@@ -94,7 +94,7 @@ export function DHCPv6ServerSubnetModal({ open, onOpenChange, network, subnet, c
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("subnet.saveFailed"));
+      setError(caughtMessage(err, t("subnet.saveFailed")));
     } finally {
       setSaving(false);
     }
@@ -108,8 +108,6 @@ export function DHCPv6ServerSubnetModal({ open, onOpenChange, network, subnet, c
         </DialogHeader>
 
         <form noValidate onSubmit={handleSubmit} className="space-y-4">
-          <FormErrorLine message={error} />
-
           <Tabs value={tab} onValueChange={setTab}>
             {hasOptions && (
               <TabsList>
@@ -139,6 +137,7 @@ export function DHCPv6ServerSubnetModal({ open, onOpenChange, network, subnet, c
             )}
           </Tabs>
 
+          <FormErrorLine message={error} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
               {tc("cancel")}

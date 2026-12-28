@@ -12,17 +12,19 @@ import {
 import { Button } from "@/components/ui/button";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Loader2 } from "lucide-react";
 import {
-  MASKED_SECRET,
   TelegrafLoki,
   ServiceMonitoringCapabilities,
   serviceMonitoringService,
 } from "@/lib/api/service-monitoring";
 import { caughtMessage } from "@/lib/api-error";
-import { firstRangeProblem } from "@/lib/validators/number-range";
-import { PORT_RANGE } from "@/lib/validators/port-multi";
+import { rangeIssue } from "@/lib/save-issue";
+import { parseWhole } from "@/lib/validators/number-range";
+import { secretMaskProblem, secretText } from "@/lib/save-ops";
 
 interface TelegrafLokiModalProps {
   open: boolean;
@@ -50,24 +52,25 @@ export function TelegrafLokiModal({ open, onOpenChange, original, caps, onSucces
   };
 
   const handleSubmit = async () => {
+    const secret = secretText(password);
     const name = username.trim();
     if (!url.trim()) {
       setError(t("common.fieldRequired", { field: t("common.url") }));
       return;
     }
     // Clearing the username clears the password with it, so a typed password needs a username.
-    if (name ? !password && !passwordStored : !!password) {
+    if (name ? !secret && !passwordStored : !!secret) {
       setError(t("telegraf.loki.authPair"));
       return;
     }
-    // The mask is never sent, so a typed mask would set nothing.
-    if (password === MASKED_SECRET) {
-      setError(t("common.secretIsMask", { field: t("telegraf.password") }));
+    const mask = secretMaskProblem(null, secret);
+    if (mask) {
+      setError(tc(mask, { field: tc("password") }));
       return;
     }
-    const bad = firstRangeProblem({ port }, { port: PORT_RANGE });
+    const bad = rangeIssue("rangeError", port, caps.ranges.telegraf_loki_port);
     if (bad) {
-      setError(t("common.fieldRange", { field: t("common.port"), min: bad.range.min, max: bad.range.max }));
+      setError(tc("rangeError", { field: tc("port"), ...bad.params }));
       return;
     }
     setSubmitting(true);
@@ -75,11 +78,11 @@ export function TelegrafLokiModal({ open, onOpenChange, original, caps, onSucces
     try {
       await serviceMonitoringService.saveTelegrafLoki(original, {
         url: url.trim(),
-        port: port ? parseInt(port, 10) : null,
+        port: parseWhole(port),
         metric_name_label: metricNameLabel.trim() || null,
         authentication: {
           username: name || null,
-          password: password || null,
+          password: secret || null,
         },
       });
       onSuccess();
@@ -107,18 +110,14 @@ export function TelegrafLokiModal({ open, onOpenChange, original, caps, onSucces
               onChange={(e) => setUrl(e.target.value)}
             />
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="loki-port">{t("common.port")}</Label>
-            <Input
-              id="loki-port"
-              type="number"
-              min={PORT_RANGE.min}
-              max={PORT_RANGE.max}
-              placeholder={String(caps.features.telegraf.outputs.loki.default_port)}
-              value={port}
-              onChange={(e) => setPort(e.target.value)}
-            />
-          </div>
+          <NumberField
+            id="loki-port"
+            label={tc("port")}
+            value={port}
+            onChange={setPort}
+            range={caps.ranges.telegraf_loki_port}
+            placeholder={String(caps.features.telegraf.outputs.loki.default_port)}
+          />
           <div className="space-y-2">
             <Label htmlFor="loki-label">{t("telegraf.loki.metricNameLabel")}</Label>
             <Input
@@ -129,7 +128,7 @@ export function TelegrafLokiModal({ open, onOpenChange, original, caps, onSucces
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="loki-username">{t("telegraf.username")}</Label>
+            <Label htmlFor="loki-username">{tc("username")}</Label>
             <Input
               id="loki-username"
               value={username}
@@ -137,11 +136,9 @@ export function TelegrafLokiModal({ open, onOpenChange, original, caps, onSucces
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="loki-password">{t("telegraf.password")}</Label>
-            <Input
+            <Label htmlFor="loki-password">{tc("password")}</Label>
+            <SecretInput
               id="loki-password"
-              type="password"
-              autoComplete="new-password"
               placeholder={passwordStored ? t("common.secretKeep") : undefined}
               value={password}
               onChange={(e) => setPassword(e.target.value)}

@@ -4,7 +4,6 @@ import {
   configSyncDeleteOps,
   configSyncOps,
   configSyncProblem,
-  configSyncRanges,
   draftFromConfig,
   normalizeDraft,
   withSectionChild,
@@ -48,25 +47,6 @@ function sections(patch: Record<string, string[] | undefined>): Record<string, s
   return result;
 }
 
-describe("ranges", () => {
-  it("reads the port and timeout bounds from capabilities", () => {
-    const caps = {
-      features: {
-        secondary: {
-          port: { range: { min: 1, max: 65535 }, default: 443 },
-          timeout: { range: { min: 1, max: 3600 }, default: 60 },
-        },
-      },
-    } as unknown as Parameters<typeof configSyncRanges>[0];
-    assert.deepEqual(configSyncRanges(caps), RANGES);
-    assert.equal(configSyncRanges(null), null);
-    assert.equal(
-      configSyncRanges({ features: { secondary: {} } } as unknown as Parameters<typeof configSyncRanges>[0]),
-      null,
-    );
-  });
-});
-
 describe("draft", () => {
   it("loads the stored key as blank and copies the section lists", () => {
     const loaded = draftFromConfig(STORED);
@@ -77,7 +57,7 @@ describe("draft", () => {
     assert.deepEqual(STORED.sections.interfaces, ["bonding", "ethernet"]);
   });
 
-  it("trims every field and dedupes children", () => {
+  it("trims every field but the key and dedupes children", () => {
     assert.deepEqual(
       normalizeDraft({
         mode: " load ",
@@ -90,7 +70,7 @@ describe("draft", () => {
       {
         mode: "load",
         address: "192.0.2.9",
-        key: "K1",
+        key: " K1 ",
         port: "22",
         timeout: "9",
         sections: { interfaces: ["bonding", "vti"] },
@@ -122,20 +102,22 @@ describe("configSyncProblem", () => {
   });
 
   it("rejects the mask as a typed key", () => {
-    assert.deepEqual(configSyncProblem(STORED, draft({ key: " *** " }), RANGES), { key: "keyIsMask" });
+    assert.deepEqual(configSyncProblem(STORED, draft({ key: " *** " }), RANGES), { key: "secretIsMask" });
   });
 
   it("checks port and timeout against the capability ranges", () => {
-    for (const port of ["0", "65536", "4.5", "x"]) {
+    for (const port of ["0", "65536", "4.5", "x", "64e", "1e3", "-1"]) {
       assert.deepEqual(configSyncProblem(STORED, draft({ port }), RANGES), {
         key: "portRange",
         values: RANGES.port,
       });
     }
-    assert.deepEqual(configSyncProblem(STORED, draft({ timeout: "3601" }), RANGES), {
-      key: "timeoutRange",
-      values: RANGES.timeout,
-    });
+    for (const timeout of ["0", "3601", "2.5", "64e", "1e3", "-1"]) {
+      assert.deepEqual(configSyncProblem(STORED, draft({ timeout }), RANGES), {
+        key: "timeoutRange",
+        values: RANGES.timeout,
+      });
+    }
     assert.equal(configSyncProblem(STORED, draft({ port: " 65535 ", timeout: "1" }), RANGES), null);
   });
 
@@ -193,7 +175,7 @@ describe("configSyncOps", () => {
       [
         { op: "set_mode", value: "load" },
         { op: "set_secondary_address", value: "192.0.2.1" },
-        { op: "set_secondary_key", value: "T-key" },
+        { op: "set_secondary_key", value: " T-key " },
         { op: "set_secondary_timeout", value: "30" },
         { op: "set_section", value: "firewall" },
         { op: "set_section_sub", value: "interfaces,ethernet" },
@@ -209,6 +191,11 @@ describe("configSyncOps", () => {
       { op: "set_secondary_key", value: "new" },
       { op: "delete_secondary_port" },
     ]);
+  });
+
+  it("reads a padded number as the same number and sends a new one without padding", () => {
+    assert.deepEqual(configSyncOps(STORED, draft({ port: "08443", timeout: "005" })), []);
+    assert.deepEqual(configSyncOps(STORED, draft({ port: "0443" })), [{ op: "set_secondary_port", value: "443" }]);
   });
 
   it("removes a section with its children and adds a whole one", () => {

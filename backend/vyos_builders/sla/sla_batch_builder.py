@@ -21,9 +21,6 @@ from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.sla import SLAMapper
 from vyos_builders.base import BatchBuilder
 
-# val_help on both labs: u32:1-65535
-PORT_RANGE = {"min": 1, "max": 65535}
-
 
 class SLABatchBuilder(BatchBuilder):
     def __init__(self, version: str):
@@ -37,6 +34,7 @@ class SLABatchBuilder(BatchBuilder):
     def get_capabilities(self) -> Dict[str, Any]:
         return {
             "version": self.version,
+            "ranges": self.m.ranges(),
             "features": {
                 "sla": {
                     "supported": True,
@@ -46,13 +44,11 @@ class SLABatchBuilder(BatchBuilder):
                     "supported": True,
                     "description": "One-Way Active Measurement Protocol (OWAMP) server",
                     "default": 861,
-                    "range": dict(PORT_RANGE),
                 },
                 "twamp_server": {
                     "supported": True,
                     "description": "Two-Way Active Measurement Protocol (TWAMP) server",
                     "default": 862,
-                    "range": dict(PORT_RANGE),
                 },
             },
         }

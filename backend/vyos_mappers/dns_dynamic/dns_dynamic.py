@@ -51,6 +51,14 @@ PROTOCOL_VALUES = [
 # `name <tag> ip-version` allowed: on both labs.
 IP_VERSION_VALUES = ["ipv4", "ipv6", "both"]
 
+# Numeric bounds from the lab val_help (both labs), in seconds.
+RANGES: Dict[str, Dict[str, int]] = {
+    "interval": {"min": 60, "max": 3600},
+    "ttl": {"min": 0, "max": 2147483647},
+    "expiry_time": {"min": 300, "max": 2160000},
+    "wait_time": {"min": 60, "max": 86400},
+}
+
 
 class DNSDynamicMapper(BaseFeatureMapper):
     """Mapper for service dns dynamic (VyOS 1.4 values)."""
@@ -74,6 +82,13 @@ class DNSDynamicMapper(BaseFeatureMapper):
     def password_max_length(self) -> int:
         """`name <tag> password` length limit."""
         return 128
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
+
+    def defaults(self) -> Dict[str, int]:
+        """The value the device uses while the leaf is unset."""
+        return {"interval": 300}
 
     # ========================================================================
     # Global settings

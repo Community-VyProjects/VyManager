@@ -5,7 +5,7 @@
 ``zabbix-agent authentication`` and ``vrf``.
 """
 
-from typing import List
+from typing import Dict, List
 
 from vyos_builders.value_checks import choice
 
@@ -22,6 +22,18 @@ FRR_EXPORTER = PROMETHEUS + ["frr-exporter"]
 FRR_COLLECTOR = FRR_EXPORTER + ["collector"]
 FRR_BGP = FRR_COLLECTOR + ["bgp"]
 BLACKBOX = PROMETHEUS + ["blackbox-exporter"]
+
+# Bounds of the 1.5-only leaves from the lab val_help and validators.
+RANGES_V1_5: Dict[str, Dict[str, int]] = {
+    "node_exporter_port": {"min": 1, "max": 65535},
+    "frr_exporter_port": {"min": 1, "max": 65535},
+    "frr_exporter_ospf_instance": {"min": 1, "max": 65535},
+    "blackbox_exporter_port": {"min": 1, "max": 65535},
+    # Seconds, for the ICMP and the DNS modules.
+    "blackbox_module_timeout": {"min": 1, "max": 60},
+    # The validator takes 1; val_help starts at 100.
+    "network_event_queue_size": {"min": 1, "max": 2147483647},
+}
 
 
 class ServiceMonitoringMapperV1_5(ServiceMonitoringMapper):
@@ -56,6 +68,9 @@ class ServiceMonitoringMapperV1_5(ServiceMonitoringMapper):
 
     # frr-exporter collector bgp peer-description: allowed "json plain-text".
     _FRR_PEER_DESCRIPTIONS = ("json", "plain-text")
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {**super().ranges(), **{key: dict(bounds) for key, bounds in RANGES_V1_5.items()}}
 
     def zabbix_auth_modes(self) -> List[str]:
         return list(self._AUTH_MODES)

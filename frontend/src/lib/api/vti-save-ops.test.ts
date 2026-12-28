@@ -2,10 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
-  ARP_CACHE_TIMEOUT_RANGE,
-  BASE_REACHABLE_TIME_RANGE,
   DESCRIPTION_MAX,
-  MTU_RANGE,
   NO_DRAFTS,
   vtiCreateOps,
   vtiDefault,
@@ -20,13 +17,24 @@ import {
   type VtiSaveContext,
 } from "./vti-save-ops";
 import { CUSTOM_UNTYPED } from "../keyword-value-mode";
-import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
-import { vtiService, type VtiBatchOperation, type VtiCapabilities, type VtiInterface } from "./vti";
+import { vtiService, type VtiBatchOperation, type VtiCapabilities, type VtiInterface, type VtiRanges } from "./vti";
 import { apiClient } from "./client";
 import { caughtMessage } from "../api-error";
-import { ADJUST_MSS_RANGE, CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
+import { CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
 import { IPV6_MIN_MTU } from "../validators/ipv6-min-mtu";
 import { firstFreeName } from "../free-name";
+
+/** The messages of the `ethernet` catalog every interface type with served bounds shares. */
+const SHARED_KEYS: readonly string[] = ["ipAdjustMssInvalid", "ipv6AdjustMssInvalid"];
+
+/** As the backend serves them. */
+const RANGES: VtiRanges = {
+  mtu: { min: 68, max: 16000 },
+  adjust_mss: { min: 536, max: 65534 },
+  arp_cache_timeout: { min: 1, max: 86400 },
+  base_reachable_time: { min: 1, max: 86400 },
+  dup_addr_detect_transmits: { min: 0, max: 2147483647 },
+};
 
 /** Capabilities as the 1.4.3 and the 1.5 rolling lab serve them. */
 function caps(v15: boolean): VtiCapabilities {
@@ -34,8 +42,9 @@ function caps(v15: boolean): VtiCapabilities {
   return {
     version: v15 ? "2026.09.23-0027-rolling" : "1.4.3",
     features: { address: f(true), address_ipv6_network: f(v15), mirror: f(true), redirect: f(true) },
-    values: { source_validation: ["strict", "loose", "disable"], ipv6_accept_dad: ["0", "1", "2"] },
+    values: { source_validation: ["strict", "loose", "disable"], ipv6_accept_dad: ["0", "1", "2"], adjust_mss_keywords: [CLAMP_MSS_TO_PMTU] },
     defaults: { mtu: "1500" },
+    ranges: RANGES,
   };
 }
 const CAPS14 = caps(false);
@@ -342,13 +351,6 @@ describe("vtiProblem", () => {
     c: VtiCapabilities | null = CAPS15,
   ): VtiProblemKey | null => vtiProblem(original, form, c, ctx)?.key ?? null;
 
-  it("applies the stricter 1.4 rules while capabilities are unknown", () => {
-    assert.equal(key(null, newForm(), {}, null), null);
-    assert.equal(key(bare(), vtiForm(bare()), {}, null), null);
-    assert.equal(key(null, newForm((f) => (f.addresses = ["2001:db8:5::/64"])), {}, null), "addressInvalid");
-    assert.equal(key(null, newForm((f) => (f.addresses = ["2001:db8:5::/64"]))), null);
-  });
-
   it("checks the name on create only", () => {
     assert.equal(key(null, newForm((f) => (f.name = " "))), "nameRequired");
     for (const bad of ["vti", "vtiA", "tun0", "vti0.1", "VTI0"]) assert.equal(key(null, newForm((f) => (f.name = bad))), "namePattern", bad);
@@ -370,10 +372,10 @@ describe("vtiProblem", () => {
 
   it("checks every range with {min}/{max} and digits only", () => {
     const cases: [keyof VtiForm, VtiProblemKey, { min: number; max: number }, string[], string[]][] = [
-      ["mtu", "mtuRange", MTU_RANGE, ["67", "16001", "abc", "1e3", "-1"], ["1280", "16000", "1500"]],
-      ["ip_arp_cache_timeout", "arpCacheTimeoutRange", ARP_CACHE_TIMEOUT_RANGE, ["0", "86401"], ["1", "86400"]],
-      ["ipv6_base_reachable_time", "baseReachableTimeRange", BASE_REACHABLE_TIME_RANGE, ["0", "86401"], ["1", "86400"]],
-      ["ipv6_dup_addr_detect_transmits", "dadTransmitsRange", DAD_TRANSMITS_RANGE, ["-1", "2147483648", "x"], ["0", "5", "2147483647"]],
+      ["mtu", "mtuRange", RANGES.mtu, ["67", "16001", "abc", "1e3", "-1"], ["1280", "16000", "1500"]],
+      ["ip_arp_cache_timeout", "arpCacheTimeoutRange", RANGES.arp_cache_timeout, ["0", "86401"], ["1", "86400"]],
+      ["ipv6_base_reachable_time", "baseReachableTimeRange", RANGES.base_reachable_time, ["0", "86401"], ["1", "86400"]],
+      ["ipv6_dup_addr_detect_transmits", "dadTransmitsRange", RANGES.dup_addr_detect_transmits, ["-1", "2147483648", "x"], ["0", "5", "2147483647"]],
     ];
     for (const [field, k, range, bad, good] of cases) {
       for (const value of bad) {
@@ -390,11 +392,11 @@ describe("vtiProblem", () => {
   });
 
   it("takes adjust-mss as clamp-mss-to-pmtu or 536-65534 and names the keyword", () => {
-    for (const [field, k] of [["ip_adjust_mss", "ipAdjustMssRange"], ["ipv6_adjust_mss", "ipv6AdjustMssRange"]] as const) {
+    for (const [field, k] of [["ip_adjust_mss", "ipAdjustMssInvalid"], ["ipv6_adjust_mss", "ipv6AdjustMssInvalid"]] as const) {
       for (const bad of ["535", "65535", "clamp", "1.5", CUSTOM_UNTYPED]) {
         assert.deepEqual(
           vtiProblem(null, newForm((f) => (f[field] = bad)), CAPS15),
-          { key: k, values: { min: ADJUST_MSS_RANGE.min, max: ADJUST_MSS_RANGE.max, keyword: CLAMP_MSS_TO_PMTU } },
+          { key: k, values: { ...RANGES.adjust_mss }, lists: { keywords: [CLAMP_MSS_TO_PMTU] } },
           `${field}=${bad}`,
         );
       }
@@ -402,7 +404,6 @@ describe("vtiProblem", () => {
         assert.equal(key(null, newForm((f) => (f[field] = good))), null, `${field}=${good}`);
       }
     }
-    assert.equal(ADJUST_MSS_RANGE.max, 65534);
   });
 
   it("rejects bad numeric text instead of deleting the leaf", () => {
@@ -461,7 +462,7 @@ describe("vtiProblem", () => {
         change(f);
       });
     assert.equal(key(null, off()), null);
-    assert.equal(key(null, off((f) => (f.mtu = String(MTU_RANGE.min)))), null);
+    assert.equal(key(null, off((f) => (f.mtu = String(RANGES.mtu.min)))), null);
     assert.equal(key(null, off((f) => (f.addresses = ["2001:db8::5/64"]))), "mtuNeedsIpv6Off");
     assert.equal(key(null, off((f) => (f.ipv6_address_eui64 = ["2001:db8::/64"]))), "mtuNeedsIpv6Off");
     assert.equal(key(null, off((f) => (f.ipv6_address_autoconf = true))), "mtuNeedsIpv6Off");
@@ -495,6 +496,7 @@ describe("vtiProblem", () => {
   it("returns every keyed problem, each with a message in both locales", () => {
     const loaded = bare();
     const cases: [VtiProblemKey, VtiInterface | null, (f: VtiForm) => void, VtiSaveContext?, (VtiCapabilities | null)?][] = [
+      ["capabilitiesMissing", null, () => {}, {}, null],
       ["nameRequired", null, (f) => (f.name = "")],
       ["namePattern", null, (f) => (f.name = "eth0")],
       ["nameExists", null, (f) => (f.name = "vti0"), { others: [bare()] }],
@@ -503,9 +505,9 @@ describe("vtiProblem", () => {
       ["addressInvalid", null, (f) => (f.addresses = ["192.0.2.0/24"])],
       ["eui64Invalid", null, (f) => (f.ipv6_address_eui64 = ["2001:db8::1/64"])],
       ["mtuNeedsIpv6Off", null, (f) => (f.mtu = "1200")],
-      ["ipAdjustMssRange", null, (f) => (f.ip_adjust_mss = "1")],
+      ["ipAdjustMssInvalid", null, (f) => (f.ip_adjust_mss = "1")],
       ["arpCacheTimeoutRange", null, (f) => (f.ip_arp_cache_timeout = "0")],
-      ["ipv6AdjustMssRange", null, (f) => (f.ipv6_adjust_mss = "1")],
+      ["ipv6AdjustMssInvalid", null, (f) => (f.ipv6_adjust_mss = "1")],
       ["baseReachableTimeRange", null, (f) => (f.ipv6_base_reachable_time = "0")],
       ["dadTransmitsRange", null, (f) => (f.ipv6_dup_addr_detect_transmits = "x")],
       ["mirrorSelf", loaded, (f) => (f.mirror_ingress = "vti0")],
@@ -529,11 +531,9 @@ describe("vtiProblem", () => {
       for (const k of seen) {
         // An empty name renders the shared common message.
         if (k === "nameRequired") assert.equal(typeof read(locale, "common.json").interfaceNameRequired, "string");
+        else if (k === "capabilitiesMissing") assert.equal(typeof read(locale, "common.json")[k], "string", `${locale} ${k}`);
+        else if (SHARED_KEYS.includes(k)) assert.equal(typeof read(locale, "ethernet.json").errors[k], "string", `${locale} ${k}`);
         else assert.equal(typeof catalog.modal.errors[k], "string", `${locale} ${k}`);
-      }
-      // The adjust-mss messages name the range and the keyword.
-      for (const k of ["ipAdjustMssRange", "ipv6AdjustMssRange"]) {
-        for (const p of ["{min}", "{max}", "{keyword}"]) assert.ok(catalog.modal.errors[k].includes(p), `${locale} ${k} ${p}`);
       }
     }
   });
@@ -546,6 +546,27 @@ describe("vtiProblem", () => {
     const read = (locale: string) =>
       JSON.parse(readFileSync(new URL(`../../../messages/${locale}/vti.json`, import.meta.url), "utf8"));
     assert.deepEqual(keys(read("zh-CN")), keys(read("en")));
+  });
+
+  it("refuses every save while the capabilities are missing", () => {
+    assert.deepEqual(vtiProblem(null, newForm(), null), { key: "capabilitiesMissing" });
+    assert.equal(key(bare(), vtiForm(bare()), {}, null), "capabilitiesMissing");
+  });
+
+  it("follows the served bounds", () => {
+    const served = { ...CAPS15, ranges: { ...RANGES, mtu: { min: 1400, max: 1401 }, adjust_mss: { min: 600, max: 700 } }, values: { ...CAPS15.values, adjust_mss_keywords: ["other"] } };
+    const at = (value: string) => vtiProblem(null, newForm((f) => (f.mtu = value)), served);
+    for (const value of ["1400", "1401"]) assert.equal(at(value), null, value);
+    for (const value of ["1399", "1402"]) assert.deepEqual(at(value), { key: "mtuRange", values: { min: 1400, max: 1401 } }, value);
+    const mss = (value: string) => vtiProblem(null, newForm((f) => (f.ip_adjust_mss = value)), served);
+    for (const value of ["600", "700", "other"]) assert.equal(mss(value), null, value);
+    for (const value of ["599", "701", CLAMP_MSS_TO_PMTU]) {
+      assert.deepEqual(
+        mss(value),
+        { key: "ipAdjustMssInvalid", values: { min: 600, max: 700 }, lists: { keywords: ["other"] } },
+        value,
+      );
+    }
   });
 });
 
@@ -680,6 +701,8 @@ describe("VtiModal source", () => {
 
   it("renders both adjust-mss leaves with the shared field and keeps no mode helper of its own", () => {
     assert.equal(modal.match(/<AdjustMssField\b/g)?.length, 2);
+    assert.equal(modal.split("range={ranges?.adjust_mss}").length, 3);
+    assert.equal(modal.split("keywords={capabilities?.values.adjust_mss_keywords}").length, 3);
     assert.doesNotMatch(modal, /getMssMode|mssMode|MssCustom|IsCustom|clamp-mss-to-pmtu/);
   });
 

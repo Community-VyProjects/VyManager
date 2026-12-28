@@ -2,11 +2,12 @@
 
 import { useTranslations } from "next-intl";
 import { systemSettingsService, type SystemCapabilities, type SystemConfig } from "@/lib/api/system-settings";
-import { kernelOps, kernelValues, leafText, systemOptionOps, systemOptionValues } from "@/lib/api/system-save-ops";
+import { kernelOps, kernelValues, systemOptionOps, systemOptionValues } from "@/lib/api/system-save-ops";
 import { EditableCard, FlagField, InterfaceField, ListField, TextField, useCardDraft } from "./EditableCard";
 import { EntryListCard } from "./EntryListCard";
 import { AUTO_LIMIT, bigMax, optionalAutoOrRange, optionalCpuSet, systemOptionProblem } from "./advanced-form";
-import { firstRangeProblem } from "@/lib/validators/number-range";
+import { rangeIssue } from "@/lib/save-issue";
+import { text } from "@/lib/save-ops";
 
 export interface AdvancedCardProps {
   config: SystemConfig;
@@ -26,11 +27,8 @@ export function SystemOptionsCard({ config, capabilities, canEdit, onRefresh }: 
     check: (draft) => {
       const problem = systemOptionProblem(draft);
       if (problem) return t(`opts.${problem}`);
-      const bad = firstRangeProblem(
-        { rebootOnUpgradeFailure: draft.rebootOnUpgradeFailure },
-        { rebootOnUpgradeFailure: capabilities.ranges.reboot_on_upgrade_failure },
-      );
-      return bad ? tc("rangeError", { field: t("opts.rebootOnUpgradeFailure"), ...bad.range }) : null;
+      const bad = rangeIssue("rangeError", draft.rebootOnUpgradeFailure, capabilities.ranges.reboot_on_upgrade_failure);
+      return bad ? tc("rangeError", { field: t("opts.rebootOnUpgradeFailure"), ...bad.params }) : null;
     },
     savedToast: t("opts.saved"),
     onRefresh,
@@ -151,15 +149,15 @@ export function KernelOptionsCard({ config, capabilities, canEdit, onRefresh }: 
         [draft.nohzFull, t("kernel.nohzFull")],
         [draft.rcuNoCbs, t("kernel.rcuNoCbs")],
       ] as const;
-      for (const [text, field] of cpuFields) {
-        if (cpuRange && !optionalCpuSet(text, cpuRange)) return t("errors.cpuSet", { field, min: cpuRange.min, max: cpuRange.max });
+      for (const [cpus, field] of cpuFields) {
+        if (cpuRange && !optionalCpuSet(cpus, cpuRange)) return t("errors.cpuSet", { field, min: cpuRange.min, max: cpuRange.max });
       }
       const limits = [
         [draft.maxMapCount, capabilities.ranges.resource_limits_max_map_count, t("kernel.maxMapCount")],
         [draft.shmmax, capabilities.ranges.resource_limits_shmmax, t("kernel.shmmax")],
       ] as const;
-      for (const [text, bounds, field] of limits) {
-        if (bounds && !optionalAutoOrRange(text, bounds)) {
+      for (const [limit, bounds, field] of limits) {
+        if (bounds && !optionalAutoOrRange(limit, bounds)) {
           return t("errors.autoOrRange", { field, min: BigInt(bounds.min).toString(), max: bigMax(bounds).toString() });
         }
       }
@@ -304,8 +302,8 @@ export function HugepagesCard({ config, capabilities, canEdit, onRefresh }: Adva
   const configured = config.options?.kernel?.memory?.hugepage_sizes ?? [];
   const countProblem = (count: string) => {
     if (!count) return t("errors.required", { field: t("hugepages.count") });
-    const bad = firstRangeProblem({ count }, { count: countRange });
-    return bad ? tc("rangeError", { field: t("hugepages.count"), ...bad.range }) : null;
+    const bad = rangeIssue("rangeError", count, countRange);
+    return bad ? tc("rangeError", { field: t("hugepages.count"), ...bad.params }) : null;
   };
   return (
     <EntryListCard
@@ -314,7 +312,7 @@ export function HugepagesCard({ config, capabilities, canEdit, onRefresh }: Adva
       emptyText={t("hugepages.empty")}
       nameLabel={t("hugepages.size")}
       valueLabel={t("hugepages.count")}
-      entries={configured.map((h) => ({ name: h.size, value: leafText(h.count) }))}
+      entries={configured.map((h) => ({ name: h.size, value: text(h.count) }))}
       canEdit={canEdit}
       nameField={{
         kind: "select",

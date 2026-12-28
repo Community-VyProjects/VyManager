@@ -33,14 +33,17 @@ import {
   type OpenvpnTab,
 } from "@/lib/api/openvpn-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { usePickLists } from "@/hooks/usePickLists";
 import { withPendingValue } from "@/lib/multi-value-pending";
 import { cn } from "@/lib/utils";
 import { OpenvpnBasicFields } from "./OpenvpnBasicFields";
 import { CheckField } from "@/components/network/EthernetSubInterfaceFields";
-import { openvpnModeKey, useOpenvpnModeLabel, useOpenvpnPki, useOpenvpnProblemText } from "./OpenvpnFieldControls";
+import { openvpnModeKey, useOpenvpnModeLabel, useOpenvpnProblemText } from "./OpenvpnFieldControls";
 import { OpenvpnAuthFields, OpenvpnNetworkFields } from "./OpenvpnNetworkFields";
 import { OpenvpnEncryptionFields, OpenvpnTlsFields } from "./OpenvpnSecurityFields";
 import { OpenvpnServerFields } from "./OpenvpnServerFields";
+
+const PICKS = ["pki"] as const;
 
 const STEPS = ["mode", "basics", "network", "encryption", "authentication", "review"] as const;
 const LAST_STEP = STEPS.length - 1;
@@ -101,7 +104,7 @@ export function OpenvpnWizard({ open, onOpenChange, onSuccess, capabilities, exi
   const [step, setStep] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { pki, pkiError } = useOpenvpnPki(open);
+  const { lists: { pki }, error: pkiError } = usePickLists(PICKS, open);
   const shows = openvpnShows(form, capabilities);
 
   const update = (patch: OpenvpnPatch) => {
@@ -207,7 +210,6 @@ export function OpenvpnWizard({ open, onOpenChange, onSuccess, capabilities, exi
 
           <Progress value={((step + 1) / STEPS.length) * 100} className="h-1" />
 
-          <FormErrorLine message={error} />
           <FormErrorLine message={pkiError} />
 
           <div className="min-h-[320px] space-y-4">
@@ -293,6 +295,7 @@ export function OpenvpnWizard({ open, onOpenChange, onSuccess, capabilities, exi
             )}
           </div>
 
+          <FormErrorLine message={error} />
           <DialogFooter className="flex-row justify-between sm:justify-between">
             <Button
               type="button"

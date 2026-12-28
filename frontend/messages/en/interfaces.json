@@ -4,7 +4,6 @@
     "total": "{count} total",
     "loadFailed": "Failed to load interface data",
     "loading": "Loading interfaces...",
-    "failedToLoadInterfaces": "Failed to load interfaces",
     "tryAgain": "Try Again",
     "noTypes": "None of the interface types you may view is available on this device."
   },
@@ -27,7 +26,6 @@
   },
   "titles": {
     "ethernet": "Ethernet Interfaces",
-    "vlan": "VLANs",
     "vxlan": "VXLAN Interfaces",
     "tunnel": "Tunnel Interfaces",
     "l2tpv3": "L2TPv3 Interfaces",
@@ -215,7 +213,6 @@
     "parent": "Parent",
     "addresses": "Addresses",
     "macHwId": "MAC / HW ID",
-    "vlans": "VLANs",
     "optic": "Optic",
     "source": "Source",
     "remotes": "Remotes",
@@ -228,10 +225,7 @@
     "cipher": "Cipher",
     "securityMode": "Security Mode",
     "acService": "AC / Service",
-    "sourceInterface": "Source Interface",
     "mode": "Mode",
-    "server": "Server",
-    "port": "Port",
     "peer": "Peer",
     "namespace": "Namespace",
     "subInterfaces": "Sub-interfaces",
@@ -262,7 +256,6 @@
     "healthyTitle": "Optic healthy",
     "na": "N/A",
     "noneTitle": "No optical transceiver",
-    "error": "Error",
     "errorTitle": "Transceiver read failed",
     "absentTitle": "No transceiver detected"
   },

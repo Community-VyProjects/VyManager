@@ -10,14 +10,23 @@ import type {
   MplsRanges,
 } from "./mpls";
 import { inRange, wholeOrNull, type NumberRange } from "../validators/number-range";
-import { flag, leaf } from "./pim-save-ops";
 import { canonicalPrefix, isFamilyAddress } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv6Address } from "../validators/ipv6-address";
 import { withPendingValue } from "../multi-value-pending";
-
-/** What GET /config returns for a stored neighbor password. Never sent back. */
-export const MASKED_SECRET = "***";
+import {
+  flag,
+  leaf,
+  multi,
+  requiredLeaf,
+  secretLeaf,
+  secretMaskProblem,
+  type SecretMaskProblem,
+  secretText,
+  text,
+  textList,
+  textOrNull,
+} from "../save-ops";
 
 export const MPLS_FAMILIES = ["ipv4", "ipv6"] as const;
 export type MplsFamily = (typeof MPLS_FAMILIES)[number];
@@ -27,15 +36,6 @@ export const FAMILY_LABELS: Record<MplsFamily, string> = { ipv4: "IPv4", ipv6: "
 
 type NoValues = Record<string, never>;
 
-function text(value: string | number | null | undefined): string {
-  return value == null ? "" : String(value).trim();
-}
-
-function orNull(value: string | number | null | undefined): string | null {
-  const trimmed = text(value);
-  return trimmed === "" ? null : trimmed;
-}
-
 /** Normalized number field outside its range (unset is never out of range). */
 function badCount(value: string | null, range: NumberRange): boolean {
   return value !== null && !inRange(value, range);
@@ -43,19 +43,6 @@ function badCount(value: string | null, range: NumberRange): boolean {
 
 function range(values: NumberRange): NumberRange {
   return { min: values.min, max: values.max };
-}
-
-/** Trimmed, blank-free values, de-duplicated by `key` (the first spelling wins). */
-function uniqueValues(values: readonly string[], key: (value: string) => string = (value) => value): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const raw of values) {
-    const value = text(raw);
-    if (!value || seen.has(key(value))) continue;
-    seen.add(key(value));
-    out.push(value);
-  }
-  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -134,10 +121,10 @@ export function mplsLdpGeneralDraft(ldp: MplsLdpConfig): MplsLdpGeneralDraft {
 
 export function normalizeLdpGeneralDraft(draft: MplsLdpGeneralDraft): MplsLdpGeneralSettings {
   return {
-    router_id: orNull(draft.router_id),
+    router_id: textOrNull(draft.router_id),
     timers: mapTimers((key) => wholeOrNull(draft.timers[key])),
-    transport_ipv4_address: orNull(draft.transport_ipv4_address),
-    transport_ipv6_address: orNull(draft.transport_ipv6_address),
+    transport_ipv4_address: textOrNull(draft.transport_ipv4_address),
+    transport_ipv6_address: textOrNull(draft.transport_ipv6_address),
     parameters: { ...draft.parameters },
   };
 }
@@ -240,7 +227,7 @@ export const NO_TARGETED_TYPED: MplsLdpTargetedTyped = { ipv4: "", ipv6: "" };
 export function normalizeLdpTargetedDraft(draft: MplsLdpTargetedDraft): MplsLdpTargetedSettings {
   const family = (f: MplsFamily): MplsTargetedSettings => ({
     enable: draft[f].enable,
-    addresses: uniqueValues(draft[f].addresses, canonicalPrefix),
+    addresses: textList(draft[f].addresses, canonicalPrefix),
     hello_holdtime: wholeOrNull(draft[f].hello_holdtime),
     hello_interval: wholeOrNull(draft[f].hello_interval),
   });
@@ -275,7 +262,7 @@ export function normalizeLdpNeighborDraft(draft: MplsLdpNeighborDraft): MplsLdpN
   return {
     address: text(draft.address),
     // Kept as typed: a space at either end is part of the password (the check rejects it).
-    password: draft.password.trim() === "" ? null : draft.password,
+    password: secretText(draft.password) || null,
     session_holdtime: wholeOrNull(draft.session_holdtime),
     ttl_security: wholeOrNull(draft.ttl_security),
   };
@@ -301,10 +288,10 @@ export function mplsLdpSetupDraft(): MplsLdpSetupDraft {
 
 export function normalizeLdpSetupDraft(draft: MplsLdpSetupDraft): MplsLdpSetupSettings {
   return {
-    router_id: orNull(draft.router_id),
-    interfaces: uniqueValues(draft.interfaces),
-    transport_ipv4_address: orNull(draft.transport_ipv4_address),
-    transport_ipv6_address: orNull(draft.transport_ipv6_address),
+    router_id: textOrNull(draft.router_id),
+    interfaces: textList(draft.interfaces),
+    transport_ipv4_address: textOrNull(draft.transport_ipv4_address),
+    transport_ipv6_address: textOrNull(draft.transport_ipv6_address),
   };
 }
 
@@ -502,7 +489,7 @@ export type MplsLdpNeighborProblem =
   | { key: "neighborAddressInvalid"; values: { address: string } }
   | { key: "neighborExists"; values: { address: string } }
   | { key: "neighborPasswordWhitespace"; values: { address: string } }
-  | { key: "neighborPasswordMasked"; values: { address: string } }
+  | { key: SecretMaskProblem; values: NoValues }
   | { key: "neighborHoldtimeRange"; values: { address: string; min: number; max: number } }
   | { key: "neighborTtlSecurityRange"; values: { address: string; min: number; max: number } };
 
@@ -515,11 +502,11 @@ export function mplsLdpNeighborProblem(
 ): MplsLdpNeighborProblem | null {
   const updated = normalizeLdpNeighborDraft(draft);
   // A typed mask sends nothing (the mask is never sent), so it counts as an edit here.
-  const typedMask = updated.password === MASKED_SECRET && original?.password !== MASKED_SECRET;
+  const mask = secretMaskProblem(original?.password, updated.password);
   if (original === null) {
     const blank = normalizeLdpNeighborDraft(mplsLdpNeighborDraft(null));
     if (JSON.stringify(updated) === JSON.stringify(blank)) return null;
-  } else if (!typedMask && mplsLdpNeighborSaveOps(original, updated).length === 0) {
+  } else if (!mask && mplsLdpNeighborSaveOps(original, updated).length === 0) {
     return null;
   }
   const address = original?.address ?? updated.address;
@@ -531,7 +518,7 @@ export function mplsLdpNeighborProblem(
     // FRR renders `neighbor X password a b`, which fails at apply on both labs;
     // a space at either end is rejected too rather than trimmed away.
     if (/\s/.test(password)) return { key: "neighborPasswordWhitespace", values: { address } };
-    if (typedMask) return { key: "neighborPasswordMasked", values: { address } };
+    if (mask) return { key: mask, values: {} };
   }
   if (badCount(updated.session_holdtime, ranges.session_holdtime)) {
     return { key: "neighborHoldtimeRange", values: { address, ...range(ranges.session_holdtime) } };
@@ -595,15 +582,9 @@ export function mplsParametersSaveOps(original: MplsParameters, updated: MplsPar
   const had = filled([original.maximum_ttl, original.no_propagate_ttl]);
   const has = filled([updated.maximum_ttl, updated.no_propagate_ttl]);
   section(ops, "delete_parameters", had, has, () => {
-    leaf(ops, "set_parameters_maximum_ttl", "delete_parameters_maximum_ttl", undefined, original.maximum_ttl, updated.maximum_ttl);
-    flag(
-      ops,
-      "set_parameters_no_propagate_ttl",
-      "delete_parameters_no_propagate_ttl",
-      undefined,
-      original.no_propagate_ttl,
-      updated.no_propagate_ttl,
-    );
+    leaf(ops, "set_parameters_maximum_ttl", "delete_parameters_maximum_ttl", original.maximum_ttl, updated.maximum_ttl);
+    flag(ops, "set_parameters_no_propagate_ttl", "delete_parameters_no_propagate_ttl",
+      original.no_propagate_ttl, updated.no_propagate_ttl);
   });
   return ops;
 }
@@ -629,21 +610,20 @@ export function mplsLdpSetupOps(settings: MplsLdpSetupSettings): BatchOperation[
  */
 export function mplsLdpGeneralSaveOps(original: MplsLdpConfig, updated: MplsLdpGeneralSettings): BatchOperation[] {
   const ops: BatchOperation[] = [];
-  if (updated.router_id !== null && updated.router_id !== original.router_id) {
-    ops.push({ op: "set_ldp_router_id", value: updated.router_id });
-  }
+  requiredLeaf(ops, "set_ldp_router_id", original.router_id, updated.router_id);
   for (const key of DISCOVERY_TIMERS) {
-    leaf(ops, `set_ldp_discovery_${key}`, `delete_ldp_discovery_${key}`, undefined, original.discovery[key], updated.timers[key]);
+    leaf(ops, `set_ldp_discovery_${key}`, `delete_ldp_discovery_${key}`, original.discovery[key], updated.timers[key]);
   }
   for (const family of MPLS_FAMILIES) {
     const key = `transport_${family}_address` as const;
-    leaf(ops, `set_ldp_discovery_${key}`, `delete_ldp_discovery_${key}`, undefined, original.discovery[key], updated[key]);
+    leaf(ops, `set_ldp_discovery_${key}`, `delete_ldp_discovery_${key}`, original.discovery[key], updated[key]);
   }
   const had = filled(LDP_PARAMETER_FLAGS.map((key) => original.parameters[key]));
   const has = filled(LDP_PARAMETER_FLAGS.map((key) => updated.parameters[key]));
   section(ops, "delete_ldp_parameters", had, has, () => {
     for (const key of LDP_PARAMETER_FLAGS) {
-      flag(ops, `set_ldp_parameters_${key}`, `delete_ldp_parameters_${key}`, undefined, original.parameters[key], updated.parameters[key]);
+      flag(ops, `set_ldp_parameters_${key}`, `delete_ldp_parameters_${key}`,
+        original.parameters[key], updated.parameters[key]);
     }
   });
   return ops;
@@ -670,14 +650,8 @@ export function mplsLdpFiltersSaveOps(original: MplsLdpConfig, updated: MplsLdpF
   section(ops, "delete_ldp_allocation", filled(MPLS_FAMILIES.map((f) => before.allocation[f])),
     filled(MPLS_FAMILIES.map((f) => updated.allocation[f])), () => {
       for (const family of MPLS_FAMILIES) {
-        leaf(
-          ops,
-          `set_ldp_allocation_${family}_access_list`,
-          `delete_ldp_allocation_${family}`,
-          undefined,
-          before.allocation[family],
-          updated.allocation[family],
-        );
+        leaf(ops, `set_ldp_allocation_${family}_access_list`, `delete_ldp_allocation_${family}`,
+          before.allocation[family], updated.allocation[family]);
       }
     });
 
@@ -689,10 +663,10 @@ export function mplsLdpFiltersSaveOps(original: MplsLdpConfig, updated: MplsLdpF
         const a = updated.export[family];
         const prefix = `ldp_export_${family}`;
         section(ops, `delete_${prefix}`, exportFilled(b), exportFilled(a), () => {
-          flag(ops, `set_${prefix}_explicit_null`, `delete_${prefix}_explicit_null`, undefined, b.explicit_null, a.explicit_null);
+          flag(ops, `set_${prefix}_explicit_null`, `delete_${prefix}_explicit_null`, b.explicit_null, a.explicit_null);
           section(ops, `delete_${prefix}_filter`, filterFilled(b), filterFilled(a), () => {
             for (const list of ["filter_access_list", "neighbor_access_list"] as const) {
-              leaf(ops, `set_${prefix}_${list}`, `delete_${prefix}_${list}`, undefined, b[list], a[list]);
+              leaf(ops, `set_${prefix}_${list}`, `delete_${prefix}_${list}`, b[list], a[list]);
             }
           });
         });
@@ -707,7 +681,7 @@ export function mplsLdpFiltersSaveOps(original: MplsLdpConfig, updated: MplsLdpF
         const prefix = `ldp_import_${family}`;
         section(ops, `delete_${prefix}`, filterFilled(b), filterFilled(a), () => {
           for (const list of ["filter_access_list", "neighbor_access_list"] as const) {
-            leaf(ops, `set_${prefix}_${list}`, `delete_${prefix}_${list}`, undefined, b[list], a[list]);
+            leaf(ops, `set_${prefix}_${list}`, `delete_${prefix}_${list}`, b[list], a[list]);
           }
         });
       }
@@ -730,17 +704,10 @@ export function mplsLdpTargetedSaveOps(original: MplsLdpConfig, updated: MplsLdp
         const a = updated[family];
         const prefix = `ldp_targeted_neighbor_${family}`;
         section(ops, `delete_${prefix}`, targetedFilled(b), targetedFilled(a), () => {
-          flag(ops, `set_${prefix}_enable`, `delete_${prefix}_enable`, undefined, b.enable, a.enable);
-          const kept = new Set(a.addresses.map(canonicalPrefix));
-          const had = new Set(b.addresses.map(canonicalPrefix));
-          for (const address of b.addresses) {
-            if (!kept.has(canonicalPrefix(address))) ops.push({ op: `delete_${prefix}_address`, value: address });
-          }
-          for (const address of a.addresses) {
-            if (!had.has(canonicalPrefix(address))) ops.push({ op: `set_${prefix}_address`, value: address });
-          }
-          leaf(ops, `set_${prefix}_hello_holdtime`, `delete_${prefix}_hello_holdtime`, undefined, b.hello_holdtime, a.hello_holdtime);
-          leaf(ops, `set_${prefix}_hello_interval`, `delete_${prefix}_hello_interval`, undefined, b.hello_interval, a.hello_interval);
+          flag(ops, `set_${prefix}_enable`, `delete_${prefix}_enable`, b.enable, a.enable);
+          multi(ops, `set_${prefix}_address`, `delete_${prefix}_address`, b.addresses, a.addresses, { key: canonicalPrefix });
+          leaf(ops, `set_${prefix}_hello_holdtime`, `delete_${prefix}_hello_holdtime`, b.hello_holdtime, a.hello_holdtime);
+          leaf(ops, `set_${prefix}_hello_interval`, `delete_${prefix}_hello_interval`, b.hello_interval, a.hello_interval);
         });
       }
     });
@@ -753,14 +720,8 @@ export function mplsLdpInterfaceSaveOps(original: MplsLdpInterface | null, updat
   const name = text(updated.name);
   if (!name) return ops;
   if (original === null) ops.push({ op: "set_ldp_interface", value: name });
-  flag(
-    ops,
-    "set_ldp_interface_disable_hello",
-    "delete_ldp_interface_disable_hello",
-    name,
-    original?.disable_establish_hello,
-    updated.disable_establish_hello,
-  );
+  flag(ops, "set_ldp_interface_disable_hello", "delete_ldp_interface_disable_hello",
+    original?.disable_establish_hello, updated.disable_establish_hello, name);
   return ops;
 }
 
@@ -781,29 +742,11 @@ export function mplsLdpNeighborSaveOps(
   const address = original?.address ?? updated.address;
   if (!address) return ops;
   if (original === null) ops.push({ op: "set_ldp_neighbor", value: address });
-  // Not through leaf(): that trims, and the password is sent exactly as typed.
-  const password = updated.password;
-  const stored = original?.password ?? null;
-  if (password !== MASKED_SECRET && password !== stored) {
-    if (password === null) ops.push({ op: "delete_ldp_neighbor_password", value: address });
-    else ops.push({ op: "set_ldp_neighbor_password", value: `${address},${password}` });
-  }
-  leaf(
-    ops,
-    "set_ldp_neighbor_session_holdtime",
-    "delete_ldp_neighbor_session_holdtime",
-    address,
-    original?.session_holdtime,
-    updated.session_holdtime,
-  );
-  leaf(
-    ops,
-    "set_ldp_neighbor_ttl_security",
-    "delete_ldp_neighbor_ttl_security",
-    address,
-    original?.ttl_security,
-    updated.ttl_security,
-  );
+  secretLeaf(ops, "set_ldp_neighbor_password", "delete_ldp_neighbor_password", original?.password, updated.password, address);
+  leaf(ops, "set_ldp_neighbor_session_holdtime", "delete_ldp_neighbor_session_holdtime",
+    original?.session_holdtime, updated.session_holdtime, address);
+  leaf(ops, "set_ldp_neighbor_ttl_security", "delete_ldp_neighbor_ttl_security",
+    original?.ttl_security, updated.ttl_security, address);
   return ops;
 }
 

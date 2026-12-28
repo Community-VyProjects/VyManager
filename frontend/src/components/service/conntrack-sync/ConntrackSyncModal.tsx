@@ -23,7 +23,7 @@ import {
   Layers,
   Settings2,
 } from "lucide-react";
-import type { ConntrackSyncConfig, ConntrackSyncFeatures } from "@/lib/api/conntrack-sync";
+import type { ConntrackSyncCapabilities, ConntrackSyncConfig } from "@/lib/api/conntrack-sync";
 import {
   conntrackSyncDraft,
   conntrackSyncProblem,
@@ -40,13 +40,14 @@ import { withPendingValue } from "@/lib/multi-value-pending";
 
 interface ConntrackSyncModalProps {
   config: ConntrackSyncConfig;
-  features: ConntrackSyncFeatures;
+  capabilities: ConntrackSyncCapabilities;
   onClose: () => void;
   onSubmit: (draft: ConntrackSyncDraft) => Promise<void>;
 }
 
 /** Mounted only while open, so the draft starts from the loaded config. */
-export function ConntrackSyncModal({ config, features, onClose, onSubmit }: ConntrackSyncModalProps) {
+export function ConntrackSyncModal({ config, capabilities, onClose, onSubmit }: ConntrackSyncModalProps) {
+  const { features, ranges, defaults } = capabilities;
   const t = useTranslations("conntrackSync");
   const tc = useTranslations("common");
   const [saving, setSaving] = useState(false);
@@ -93,7 +94,7 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
       listen_addresses: withPendingValue(draft.listen_addresses, pendingListen),
       ignore_addresses: withPendingValue(draft.ignore_addresses, pendingIgnore),
     };
-    const problem = conntrackSyncProblem(submitted, features);
+    const problem = conntrackSyncProblem(submitted, capabilities);
     if (problem) {
       setError(t(`validation.${problem.key}`, problem.values));
       return;
@@ -178,7 +179,7 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
                       label={tc("port")}
                       value={row.port}
                       onChange={(value) => updateIfaceRow(index, "port", value)}
-                      range={features.interface_port}
+                      range={ranges.interface_port}
                     />
                     <Button
                       variant="ghost"
@@ -271,8 +272,8 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
                       label={t("modal.eventQueue")}
                       value={draft.event_listen_queue_size}
                       onChange={(value) => update("event_listen_queue_size", value)}
-                      range={features.event_listen_queue_size}
-                      placeholder={tc("defaultPlaceholder", { value: features.event_listen_queue_size.default })}
+                      range={ranges.event_listen_queue_size}
+                      placeholder={tc("defaultPlaceholder", { value: defaults.event_listen_queue_size })}
                     />
                     <NumberField
                       id="sync-queue"
@@ -281,13 +282,13 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
                       label={t("modal.syncQueue")}
                       value={draft.sync_queue_size}
                       onChange={(value) => update("sync_queue_size", value)}
-                      range={features.sync_queue_size}
-                      placeholder={tc("defaultPlaceholder", { value: features.sync_queue_size.default })}
+                      range={ranges.sync_queue_size}
+                      placeholder={tc("defaultPlaceholder", { value: defaults.sync_queue_size })}
                     />
                   </div>
                 </div>
 
-                {features.purge_timeout.supported && (
+                {features.purge_timeout.supported && defaults.purge_timeout !== undefined && (
                   <NumberField
                     id="purge-timeout"
                     className="space-y-1.5"
@@ -295,8 +296,8 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
                     label={t("modal.purgeTimeout")}
                     value={draft.purge_timeout}
                     onChange={(value) => update("purge_timeout", value)}
-                    range={features.purge_timeout}
-                    placeholder={tc("defaultPlaceholder", { value: features.purge_timeout.default })}
+                    range={ranges.purge_timeout}
+                    placeholder={tc("defaultPlaceholder", { value: defaults.purge_timeout })}
                   />
                 )}
 
@@ -306,7 +307,7 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
                   </Label>
                   <Input
                     id="mcast-group"
-                    placeholder={tc("defaultPlaceholder", { value: features.mcast_group.default })}
+                    placeholder={tc("defaultPlaceholder", { value: defaults.mcast_group })}
                     value={draft.mcast_group}
                     onChange={(e) => update("mcast_group", e.target.value)}
                   />

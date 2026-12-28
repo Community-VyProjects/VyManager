@@ -19,7 +19,7 @@ import { NumberField } from "@/components/ui/number-field";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Loader2, Settings } from "lucide-react";
 import { l2tpService, L2TPCapabilities, L2TPConfigResponse } from "@/lib/api/l2tp";
-import { generalProblem, L2TP_RANGES, type L2TPGeneralDraft } from "@/lib/api/l2tp-save-ops";
+import { generalProblem, type L2TPGeneralDraft } from "@/lib/api/l2tp-save-ops";
 import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
 import { caughtMessage } from "@/lib/api-error";
 
@@ -28,7 +28,7 @@ interface GeneralSettingsModalProps {
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   config: L2TPConfigResponse;
-  capabilities: L2TPCapabilities | null;
+  capabilities: L2TPCapabilities;
 }
 
 /** Mounted with a fresh key on every open, so the fields start from the config on screen. */
@@ -53,7 +53,7 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const threadKeywords = capabilities?.values.thread_count_keywords || [];
+  const threadKeywords = capabilities.values.thread_count_keywords;
   const update = (patch: Partial<L2TPGeneralDraft>) => setDraft((current) => ({ ...current, ...patch }));
   /** A list edit drops the last save check, which may have been about that list. */
   const editList = listEditor(() => setError(null));
@@ -68,7 +68,7 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
       name_servers: withPendingValue(draft.name_servers, pendingNameServer),
       wins_servers: withPendingValue(draft.wins_servers, pendingWinsServer),
     };
-    const issue = generalProblem(config, saved, threadKeywords);
+    const issue = generalProblem(config, saved, capabilities.ranges, threadKeywords);
     if (issue) {
       setError(t(`general.${issue.problem}`, issue.params));
       return;
@@ -175,14 +175,14 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
               label={t("general.mtu")}
               value={draft.mtu}
               onChange={(mtu) => update({ mtu })}
-              range={L2TP_RANGES.mtu}
+              range={capabilities.ranges.mtu}
             />
             <NumberField
               id="l2tp-max-sessions"
               label={t("general.maxSessions")}
               value={draft.max_concurrent_sessions}
               onChange={(max_concurrent_sessions) => update({ max_concurrent_sessions })}
-              range={L2TP_RANGES.maxConcurrentSessions}
+              range={capabilities.ranges.max_concurrent_sessions}
             />
             <div className="space-y-2">
               <Label htmlFor="l2tp-thread-count">{t("general.threadCount")}</Label>
@@ -191,7 +191,7 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
                 list="l2tp-thread-count-keywords"
                 value={draft.thread_count}
                 onChange={(e) => update({ thread_count: e.target.value })}
-                placeholder={tc("rangePlaceholder", { ...L2TP_RANGES.threadCount })}
+                placeholder={tc("rangePlaceholder", { ...capabilities.ranges.thread_count })}
               />
               <datalist id="l2tp-thread-count-keywords">
                 {threadKeywords.map((keyword) => <option key={keyword} value={keyword} />)}

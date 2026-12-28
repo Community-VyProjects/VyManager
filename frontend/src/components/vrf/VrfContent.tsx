@@ -22,7 +22,8 @@ import {
   vrfOptionalTabs,
   vrfService,
 } from "@/lib/api/vrf";
-import { throwIfFailed } from "@/lib/api-error";
+import type { ScreenBusy } from "@/components/ui/section-editor";
+import { answeredRun } from "@/lib/api-error";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { VrfSettingsTab } from "./VrfSettingsTab";
 import { VrfStaticRoutesTab } from "./VrfStaticRoutesTab";
@@ -37,16 +38,25 @@ import { VrfDhcpv6Tab } from "./VrfDhcpv6Tab";
 
 interface VrfContentProps {
   vrf: VrfInstance;
+  /** Every configured instance. */
+  instances: VrfInstance[];
   capabilities: VrfCapabilities;
   canWrite: boolean;
+  /** The page's busy state: true while it re-reads the device or a tab commits. */
+  screen: ScreenBusy;
+  /** The page is re-reading the device. */
+  reloading: boolean;
   onRefresh: () => Promise<void>;
   onVrfDeleted: () => void;
 }
 
 export function VrfContent({
   vrf,
+  instances,
   capabilities,
   canWrite,
+  screen,
+  reloading,
   onRefresh,
   onVrfDeleted,
 }: VrfContentProps) {
@@ -56,13 +66,6 @@ export function VrfContent({
   // The name the confirm was opened for: it names the delete, also while the dialog animates out.
   const [confirmName, setConfirmName] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
-
-  const handleRefresh = async () => {
-    setRefreshing(true);
-    await onRefresh();
-    setRefreshing(false);
-  };
 
   const openDelete = () => {
     if (!canWrite) return;
@@ -80,9 +83,7 @@ export function VrfContent({
     confirmLabel: tc("delete"),
     failedMessage: t("delete.deleteFailed"),
     destructive: true,
-    run: async () => {
-      throwIfFailed(await vrfService.deleteVrf(name));
-    },
+    run: answeredRun(() => vrfService.deleteVrf(name), t("delete.deleteFailed")),
     onSuccess: onVrfDeleted,
   });
 
@@ -93,6 +94,8 @@ export function VrfContent({
   const serviceCount = vrf.services.length;
 
   const optionalTabs = vrfOptionalTabs(capabilities.features);
+  // Leaving a tab mid-commit would unmount its form and lose a refused commit's error.
+  const committing = screen.busy && !reloading;
 
   return (
     <div className="flex flex-col h-full">
@@ -121,10 +124,10 @@ export function VrfContent({
             <Button
               variant="outline"
               size="sm"
-              onClick={handleRefresh}
-              disabled={refreshing}
+              onClick={() => void onRefresh()}
+              disabled={screen.busy}
             >
-              <RefreshCw className={`h-4 w-4 mr-2 ${refreshing ? "animate-spin" : ""}`} />
+              <RefreshCw className={`h-4 w-4 mr-2 ${reloading ? "animate-spin" : ""}`} />
               {tc("refresh")}
             </Button>
             {canWrite && (
@@ -132,7 +135,7 @@ export function VrfContent({
                 variant="outline"
                 size="sm"
                 onClick={openDelete}
-                disabled={refreshing}
+                disabled={screen.busy}
                 className="text-destructive hover:text-destructive"
               >
                 <Trash2 className="h-4 w-4 mr-2" />
@@ -195,10 +198,13 @@ export function VrfContent({
       <div className="flex-1 overflow-hidden">
         <Tabs
           value={activeTab}
-          onValueChange={setActiveTab}
+          onValueChange={(tab) => {
+            // The fieldset alone does not stop a Radix trigger, which acts on mousedown and focus.
+            if (!committing) setActiveTab(tab);
+          }}
           className="flex flex-col h-full"
         >
-          <div className="border-b border-border bg-card px-6">
+          <fieldset disabled={committing} className="border-b border-border bg-card px-6 min-w-0">
             <TabsList className="min-h-10 items-stretch justify-start bg-transparent p-0 gap-0 [&>button]:h-auto [&>button]:flex-none">
               <TabsTrigger
                 value="settings"
@@ -275,9 +281,9 @@ export function VrfContent({
                   className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none px-4"
                 >
                   RPKI
-                  {vrf.rpki && vrf.rpki.cache_servers.length > 0 && (
+                  {vrf.rpki.config.cache_servers.length > 0 && (
                     <Badge variant="secondary" className="ml-1.5 text-[10px] px-1.5 py-0">
-                      {vrf.rpki.cache_servers.length}
+                      {vrf.rpki.config.cache_servers.length}
                     </Badge>
                   )}
                 </TabsTrigger>
@@ -289,9 +295,9 @@ export function VrfContent({
                   className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none px-4"
                 >
                   {t("content.failover")}
-                  {vrf.failover && vrf.failover.routes.length > 0 && (
+                  {vrf.failover.config.routes.length > 0 && (
                     <Badge variant="secondary" className="ml-1.5 text-[10px] px-1.5 py-0">
-                      {vrf.failover.routes.length}
+                      {vrf.failover.config.routes.length}
                     </Badge>
                   )}
                 </TabsTrigger>
@@ -325,21 +331,27 @@ export function VrfContent({
                 </TabsTrigger>
               )}
             </TabsList>
-          </div>
+          </fieldset>
 
           <div className="flex-1 min-h-0 overflow-y-auto">
-            <div className="p-6">
+            {/* One lock for every tab: no control starts another change while a commit or a re-read
+                runs. The dialogs are portals, so an open one is not part of it. */}
+            <fieldset disabled={screen.busy} className="p-6 min-w-0">
               <TabsContent value="settings" className="mt-0">
                 <VrfSettingsTab
+                  key={vrf.name}
                   vrf={vrf}
+                  instances={instances}
                   capabilities={capabilities}
                   canWrite={canWrite}
+                  run={screen.run}
                   onRefresh={onRefresh}
                 />
               </TabsContent>
 
               <TabsContent value="static" className="mt-0">
                 <VrfStaticRoutesTab
+                  key={vrf.name}
                   vrf={vrf}
                   capabilities={capabilities}
                   canWrite={canWrite}
@@ -352,6 +364,7 @@ export function VrfContent({
                   vrf={vrf}
                   capabilities={capabilities}
                   canWrite={canWrite}
+                  run={screen.run}
                   onRefresh={onRefresh}
                 />
               </TabsContent>
@@ -361,6 +374,7 @@ export function VrfContent({
                   vrf={vrf}
                   capabilities={capabilities}
                   canWrite={canWrite}
+                  run={screen.run}
                   onRefresh={onRefresh}
                 />
               </TabsContent>
@@ -370,6 +384,7 @@ export function VrfContent({
                   vrf={vrf}
                   capabilities={capabilities}
                   canWrite={canWrite}
+                  run={screen.run}
                   onRefresh={onRefresh}
                 />
               </TabsContent>
@@ -379,6 +394,7 @@ export function VrfContent({
                   vrf={vrf}
                   capabilities={capabilities}
                   canWrite={canWrite}
+                  run={screen.run}
                   onRefresh={onRefresh}
                 />
               </TabsContent>
@@ -389,6 +405,7 @@ export function VrfContent({
                     vrf={vrf}
                     capabilities={capabilities}
                     canWrite={canWrite}
+                    run={screen.run}
                     onRefresh={onRefresh}
                   />
                 </TabsContent>
@@ -400,31 +417,39 @@ export function VrfContent({
                     vrf={vrf}
                     capabilities={capabilities}
                     canWrite={canWrite}
+                    run={screen.run}
                     onRefresh={onRefresh}
                   />
                 </TabsContent>
               )}
 
-              {optionalTabs.dhcp && (
+              {optionalTabs.dhcp && capabilities.dhcp && (
                 <TabsContent value="dhcp" className="mt-0">
                   <VrfDhcpTab
+                    key={vrf.name}
                     vrf={vrf}
+                    ranges={capabilities.dhcp.ranges}
+                    values={capabilities.dhcp.values}
                     canWrite={canWrite}
+                    locked={screen.busy}
                     onRefresh={onRefresh}
                   />
                 </TabsContent>
               )}
 
-              {optionalTabs.dhcpv6 && (
+              {optionalTabs.dhcpv6 && capabilities.dhcpv6 && (
                 <TabsContent value="dhcpv6" className="mt-0">
                   <VrfDhcpv6Tab
+                    key={vrf.name}
                     vrf={vrf}
+                    ranges={capabilities.dhcpv6.ranges}
                     canWrite={canWrite}
+                    locked={screen.busy}
                     onRefresh={onRefresh}
                   />
                 </TabsContent>
               )}
-            </div>
+            </fieldset>
           </div>
         </Tabs>
       </div>

@@ -16,6 +16,9 @@ from routers.vrf.vrf import VrfConfig
 from vyos_builders.vrf.vrf_batch_builder import VrfBatchBuilder
 from vyos_builders.vrf.vrf_protocol import FEATURE_BUILDERS
 from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.dhcp_server.dhcp_server_catalog import LEAF_RANGES
+from vyos_mappers.dhcp_server.dhcp_server_versions.v1_5 import DHCPServerMapperV1_5
+from vyos_mappers.dhcpv6_server.dhcpv6_server_versions.v1_5 import DHCPv6ServerMapperV1_5
 from vyos_mappers.vrf.vrf import VrfMapper
 from vyos_mappers.vrf.vrf_versions import VrfMapperV1_5, get_vrf_mapper
 
@@ -86,10 +89,10 @@ def test_rpki_presence_is_key_membership():
     # A bare ``protocols rpki`` commits on 1.5 and parses as {}; the screen
     # offers Remove only when the node is reported.
     bare = _rpki_from({"rpki": {}})
-    assert bare is not None
-    assert bare.configured is True
-    assert bare.cache_servers == [] and bare.expire_interval is None
-    assert _rpki_from({"static": {}}) is None
+    assert bare.configured is True and bare.config.configured is True
+    assert bare.config.cache_servers == [] and bare.config.expire_interval is None
+    absent = _rpki_from({"static": {}})
+    assert absent.configured is False and absent.config.configured is False
 
 
 def test_path_prefix_has_no_version_check():
@@ -133,6 +136,59 @@ def test_ops_follow_the_mapper(version):
     assert ["vrf", "name", "blue", "protocols", "static"] in paths
     if "1.4" in version:
         assert len(paths) == 1
+
+
+U32 = 4294967295
+
+
+@pytest.mark.parametrize("version", ["1.5", ROLLING])
+def test_service_ranges_match_the_lab_validators(version):
+    # `numeric --range` under `vrf name <vrf> service` on the 1.5 lab.
+    capabilities = VrfBatchBuilder(version).get_capabilities()
+    assert capabilities["dhcp"] == {
+        "ranges": {
+            "lease": {"min": 0, "max": U32},
+            "subnet_id": {"min": 1, "max": U32 - 1},
+            "client_prefix_length": {"min": 0, "max": 32},
+            "bootfile_size": {"min": 1, "max": 16},
+            "interface_mtu": {"min": 576, "max": 16000},
+            "ipv6_only_preferred": {"min": 0, "max": U32},
+            "ddns_ttl_percent": {"min": 1, "max": 100},
+            "ddns_dns_server_id": {"min": 1, "max": 999999},
+            "ddns_dns_server_port": {"min": 1, "max": 65535},
+        },
+        "values": {
+            "ddns_toggle": ["enable", "disable"],
+            "ddns_replace_client_name": ["never", "always", "when-present", "when-not-present"],
+        },
+    }
+    assert capabilities["dhcpv6"] == {
+        "ranges": {
+            "preference": {"min": 0, "max": 255},
+            "lease_time": {"min": 1, "max": U32},
+            "info_refresh_time": {"min": 1, "max": U32},
+            "subnet_id": {"min": 1, "max": U32 - 1},
+            "pd_delegated_length": {"min": 32, "max": 96},
+            "pd_prefix_length": {"min": 32, "max": 64},
+            "pd_excluded_prefix_length": {"min": 33, "max": 128},
+        }
+    }
+
+
+def test_service_ranges_are_absent_where_the_trees_are():
+    capabilities = VrfBatchBuilder("1.4").get_capabilities()
+    assert capabilities["dhcp"] is None
+    assert capabilities["dhcpv6"] is None
+
+
+def test_service_ranges_come_from_the_global_mappers(monkeypatch):
+    monkeypatch.setattr(DHCPServerMapperV1_5, "ranges", lambda self: {"lease": {"min": 7, "max": 9}})
+    monkeypatch.setitem(LEAF_RANGES, "interface-mtu", {"min": 1, "max": 2})
+    monkeypatch.setattr(DHCPv6ServerMapperV1_5, "ranges", lambda self: {"preference": {"min": 3, "max": 4}})
+    capabilities = VrfBatchBuilder("1.5").get_capabilities()
+    assert capabilities["dhcp"]["ranges"]["lease"] == {"min": 7, "max": 9}
+    assert capabilities["dhcp"]["ranges"]["interface_mtu"] == {"min": 1, "max": 2}
+    assert capabilities["dhcpv6"] == {"ranges": {"preference": {"min": 3, "max": 4}}}
 
 
 def test_a_version_string_cannot_open_a_tree_the_mapper_lacks(monkeypatch):

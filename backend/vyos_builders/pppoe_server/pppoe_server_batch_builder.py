@@ -74,6 +74,7 @@ class PPPoEServerBatchBuilder(BatchBuilder):
                 "thread_count_keywords": m.thread_count_keywords(),
                 "log_levels": m.log_levels(),
             },
+            "ranges": m.ranges(),
         }
 
     # ========================================================================

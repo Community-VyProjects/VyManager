@@ -1,4 +1,8 @@
+import { throwIfFailed } from "@/lib/api-error";
 import { apiClient } from "./client";
+import { flag, leaf, requiredSecretLeaf, secretText, wholeLeaf } from "@/lib/save-ops";
+import { firstRangeIssue, type FieldRangeIssue } from "@/lib/save-issue";
+import { wholeText, type NumberRange } from "@/lib/validators/number-range";
 
 // ============================================================================
 // TypeScript Interfaces
@@ -39,9 +43,15 @@ export interface SstpcCapabilityFeature {
   description: string;
 }
 
+/** Numeric leaves whose bounds the backend serves. */
+export type SstpcRangeKey = "port" | "default_route_distance" | "mtu";
+
+export type SstpcRanges = Record<SstpcRangeKey, NumberRange>;
+
 export interface SstpcCapabilities {
   version: string;
   features: Record<string, SstpcCapabilityFeature>;
+  ranges: SstpcRanges;
 }
 
 export interface VyOSResponse {
@@ -72,6 +82,25 @@ export interface SstpcCreateConfig {
 }
 
 // ============================================================================
+// Numeric leaves
+// ============================================================================
+
+export type SstpcNumbers = Record<SstpcRangeKey, string>;
+
+/** The typed numbers as the save check reads them and the save sends them. */
+export function sstpcNumbers(typed: SstpcNumbers): SstpcNumbers {
+  return {
+    port: wholeText(typed.port),
+    default_route_distance: wholeText(typed.default_route_distance),
+    mtu: wholeText(typed.mtu),
+  };
+}
+
+export function sstpcRangeProblem(typed: SstpcNumbers, ranges: SstpcRanges): FieldRangeIssue<SstpcRangeKey> | null {
+  return firstRangeIssue(sstpcNumbers(typed), ranges);
+}
+
+// ============================================================================
 // Operation builder helpers
 // ============================================================================
 
@@ -84,7 +113,7 @@ function buildInterfaceOps(config: SstpcCreateConfig): SstpcBatchOperation[] {
   if (config.port) ops.push({ op: "set_port", value: config.port });
 
   if (config.username) ops.push({ op: "set_authentication_username", value: config.username });
-  if (config.password) ops.push({ op: "set_authentication_password", value: config.password });
+  requiredSecretLeaf(ops, "set_authentication_password", secretText(config.password));
   if (config.ssl_ca_certificate) ops.push({ op: "set_ssl_ca_certificate", value: config.ssl_ca_certificate });
 
   if (config.default_route_distance) ops.push({ op: "set_default_route_distance", value: config.default_route_distance });
@@ -111,10 +140,7 @@ class SstpcService {
     });
   }
 
-  async refreshConfig(): Promise<VyOSResponse> {
-    return apiClient.post<VyOSResponse>("/vyos/config/refresh");
-  }
-
+  /** Sends the ops in one commit. A refused commit throws its device error. */
   async batchConfigure(
     interfaceName: string,
     operations: SstpcBatchOperation[]
@@ -123,10 +149,7 @@ class SstpcService {
       interface: interfaceName,
       operations,
     });
-    if (result.success) {
-      await this.refreshConfig();
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   async createInterface(config: SstpcCreateConfig): Promise<VyOSResponse> {
@@ -141,62 +164,34 @@ class SstpcService {
   ): Promise<VyOSResponse> {
     const ops: SstpcBatchOperation[] = [];
 
-    const setOrDeleteValue = (
-      key: keyof Pick<
-        SstpcCreateConfig,
-        | "description"
-        | "server"
-        | "port"
-        | "username"
-        | "password"
-        | "ssl_ca_certificate"
-        | "default_route_distance"
-        | "mtu"
-        | "vrf"
-      >,
-      setOp: string,
-      deleteOp: string
-    ) => {
-      const val = updated[key];
-      if (val === undefined) return;
-      if (val) ops.push({ op: setOp, value: val });
-      else ops.push({ op: deleteOp });
+    // `updated` holds only the fields the form changed.
+    const value = (setOp: string, deleteOp: string, before: string | null | undefined, after: string | undefined) => {
+      if (after !== undefined) leaf(ops, setOp, deleteOp, before, after);
+    };
+    const number = (setOp: string, deleteOp: string, before: string | null, after: string | undefined) => {
+      if (after !== undefined) wholeLeaf(ops, setOp, deleteOp, before, after);
+    };
+    const toggle = (setOp: string, deleteOp: string, before: boolean, after: boolean | undefined) => {
+      if (after !== undefined) flag(ops, setOp, deleteOp, before, after);
     };
 
-    const setOrDeleteFlag = (
-      key: keyof Pick<SstpcCreateConfig, "disabled" | "no_default_route" | "no_peer_dns">,
-      setOp: string,
-      deleteOp: string
-    ) => {
-      const val = updated[key];
-      if (val === undefined) return;
-      ops.push({ op: val ? setOp : deleteOp });
-    };
-
-    setOrDeleteValue("description", "set_interface_description", "delete_interface_description");
-    setOrDeleteFlag("disabled", "set_interface_disable", "delete_interface_disable");
-    setOrDeleteValue("server", "set_server", "delete_server");
-    setOrDeleteValue("port", "set_port", "delete_port");
-
-    // Authentication: handle username and password independently
-    if (updated.username !== undefined) {
-      if (updated.username) ops.push({ op: "set_authentication_username", value: updated.username });
-      else if (current.authentication?.username) ops.push({ op: "delete_authentication_username" });
-    }
-    if (updated.password !== undefined) {
-      if (updated.password) ops.push({ op: "set_authentication_password", value: updated.password });
-      else if (current.authentication?.password) ops.push({ op: "delete_authentication_password" });
-    }
-
-    setOrDeleteValue("ssl_ca_certificate", "set_ssl_ca_certificate", "delete_ssl_ca_certificate");
-    setOrDeleteValue("default_route_distance", "set_default_route_distance", "delete_default_route_distance");
-    setOrDeleteFlag("no_default_route", "set_no_default_route", "delete_no_default_route");
-    setOrDeleteFlag("no_peer_dns", "set_no_peer_dns", "delete_no_peer_dns");
-    setOrDeleteValue("mtu", "set_mtu", "delete_mtu");
-    setOrDeleteValue("vrf", "set_vrf", "delete_vrf");
+    value("set_interface_description", "delete_interface_description", current.description, updated.description);
+    toggle("set_interface_disable", "delete_interface_disable", current.disabled, updated.disabled);
+    value("set_server", "delete_server", current.server, updated.server);
+    number("set_port", "delete_port", current.port, updated.port);
+    value("set_authentication_username", "delete_authentication_username", current.authentication?.username, updated.username);
+    // The form loads no password: typed text replaces the stored one, sent as typed.
+    requiredSecretLeaf(ops, "set_authentication_password", secretText(updated.password));
+    value("set_ssl_ca_certificate", "delete_ssl_ca_certificate", current.ssl?.ca_certificate, updated.ssl_ca_certificate);
+    number("set_default_route_distance", "delete_default_route_distance",
+      current.default_route_distance, updated.default_route_distance);
+    toggle("set_no_default_route", "delete_no_default_route", current.no_default_route, updated.no_default_route);
+    toggle("set_no_peer_dns", "delete_no_peer_dns", current.no_peer_dns, updated.no_peer_dns);
+    number("set_mtu", "delete_mtu", current.mtu, updated.mtu);
+    value("set_vrf", "delete_vrf", current.vrf, updated.vrf);
 
     if (ops.length === 0) {
-      return { success: true, data: { message: "No changes detected" } };
+      return { success: true };
     }
 
     return this.batchConfigure(name, ops);

@@ -1,5 +1,7 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
+import type { NumberRange } from "@/lib/validators/number-range";
+import { text } from "@/lib/save-ops";
 import {
   espGroupOps,
   ikeGroupOps,
@@ -12,7 +14,6 @@ import {
   s2sPeerOps,
   settingsOps,
   SETTINGS_ITEM,
-  text,
   type AuthKeyDraft,
   type ESPGroupDraft,
   type IKEGroupDraft,
@@ -287,6 +288,31 @@ export interface IPSecConfigResponse {
   };
 }
 
+/** The numeric leaves whose bounds the capabilities serve. */
+export type IPSecRangeKey =
+  | "ike_lifetime"
+  | "esp_lifetime"
+  | "dpd_interval"
+  | "dpd_timeout"
+  | "life_bytes"
+  | "life_packets"
+  | "proposal"
+  | "tunnel"
+  | "replay_window"
+  | "ra_timeout"
+  | "port"
+  | "tunnel_priority"
+  | "radius_timeout";
+
+export type IPSecRanges = Record<IPSecRangeKey, NumberRange> & {
+  /** 1.5 only. */
+  retransmission_attempts?: NumberRange;
+  /** 1.5 only. */
+  retransmission_base?: NumberRange;
+  /** 1.5 only. */
+  retransmission_timeout?: NumberRange;
+};
+
 export interface IPSecCapabilities {
   features: {
     ipsec: { supported: boolean; description: string; psk_secret_types: string[]; log_levels: string[]; log_subsystems: string[]; ppk: boolean };
@@ -331,6 +357,7 @@ export interface IPSecCapabilities {
     pool_range: { supported: boolean; description: string };
     always_send_cert: { supported: boolean; description: string };
   };
+  ranges: IPSecRanges;
 }
 
 export interface VyOSResponse {

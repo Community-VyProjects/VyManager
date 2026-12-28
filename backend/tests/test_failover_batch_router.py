@@ -95,9 +95,11 @@ def test_capabilities_follow_the_device(monkeypatch, commit, version, supported)
     assert features["check_target_vrf"]["supported"] is supported
     assert features["check_policy"]["values"] == ["any-available", "all-available"]
     assert features["check_type"]["values"] == ["arp", "icmp", "tcp"]
-    assert (features["check_port"]["min"], features["check_port"]["max"]) == (1, 65535)
-    assert (features["check_timeout"]["min"], features["check_timeout"]["max"]) == (1, 255)
-    assert (features["metric"]["min"], features["metric"]["max"]) == (1, 255)
+    assert body["ranges"] == {
+        "check_port": {"min": 1, "max": 65535},
+        "check_timeout": {"min": 1, "max": 255},
+        "metric": {"min": 1, "max": 255},
+    }
     assert "version_info" not in body
 
 

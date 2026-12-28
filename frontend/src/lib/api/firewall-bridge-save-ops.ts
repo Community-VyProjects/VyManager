@@ -2,6 +2,9 @@ import type {
   BridgeBatchOperation,
   BridgeCapabilities,
   BridgeChain,
+  BridgeRangeKey,
+  BridgeRanges,
+  BridgeV15RangeKey,
   BridgeRule,
 } from "./firewall-bridge";
 import type { FirewallGroup, GroupsConfigResponse } from "./types/firewall-groups";
@@ -24,6 +27,7 @@ import type { NumberRange } from "../validators/number-range";
 import { isPortMulti } from "../validators/port-multi";
 import { PORT_PROTOCOLS, isPortProtocol } from "../validators/port-protocol";
 import { isRulesetName } from "../validators/tag-name";
+import { flag, invertibleText, leaf, multi, text, textList } from "../save-ops";
 
 // ============================================================================
 // Rule fields
@@ -210,12 +214,12 @@ function value(field: BridgeValueField, container = "", op: string = field): Fie
   return { field, kind: "value", container, set: `set_rule_${op}`, del: `delete_rule_${op}` };
 }
 
-function list(field: BridgeListField, op: string): FieldSpec {
+function listSpec(field: BridgeListField, op: string): FieldSpec {
   const container = field === "tcp_flags" ? "tcp/flags" : field === "tcp_flags_not" ? "tcp/flags/not" : "";
   return { field, kind: "list", container, set: `set_rule_${op}`, del: `delete_rule_${op}` };
 }
 
-function flag(field: BridgeFlagField, op: string, container = ""): FieldSpec {
+function flagSpec(field: BridgeFlagField, op: string, container = ""): FieldSpec {
   return { field, kind: "flag", container, set: `set_rule_${op}`, del: `delete_rule_${op}` };
 }
 
@@ -243,15 +247,15 @@ const FIELD_SPECS: readonly FieldSpec[] = [
   value("action"),
   value("jump_target"),
   value("queue"),
-  list("queue_options", "queue_options"),
+  listSpec("queue_options", "queue_options"),
   value("description"),
-  flag("disabled", "disable"),
-  flag("log", "log"),
+  flagSpec("disabled", "disable"),
+  flagSpec("log", "log"),
   value("log_options_level", "log-options"),
   value("log_options_group", "log-options"),
   value("log_options_queue_threshold", "log-options"),
   value("log_options_snapshot_length", "log-options"),
-  flag("last_used", "last_used"),
+  flagSpec("last_used", "last_used"),
   ...sideSpecs("source"),
   ...sideSpecs("destination"),
   value("vlan_id", "vlan"),
@@ -263,30 +267,30 @@ const FIELD_SPECS: readonly FieldSpec[] = [
   value("outbound_interface_group", "outbound-interface"),
   value("ethernet_type"),
   value("packet_type"),
-  list("state", "state"),
+  listSpec("state", "state"),
   value("connection_status_nat", "connection-status"),
   value("mark"),
-  list("connection_mark", "connection_mark"),
-  list("dscp", "dscp"),
-  list("dscp_exclude", "dscp_exclude"),
-  list("packet_length", "packet_length"),
-  list("packet_length_exclude", "packet_length_exclude"),
+  listSpec("connection_mark", "connection_mark"),
+  listSpec("dscp", "dscp"),
+  listSpec("dscp_exclude", "dscp_exclude"),
+  listSpec("packet_length", "packet_length"),
+  listSpec("packet_length_exclude", "packet_length_exclude"),
   value("ttl_eq", "ttl"),
   value("ttl_gt", "ttl"),
   value("ttl_lt", "ttl"),
   value("hop_limit_eq", "hop-limit"),
   value("hop_limit_gt", "hop-limit"),
   value("hop_limit_lt", "hop-limit"),
-  flag("fragment_match_frag", "fragment_match_frag", "fragment"),
-  flag("fragment_match_non_frag", "fragment_match_non_frag", "fragment"),
+  flagSpec("fragment_match_frag", "fragment_match_frag", "fragment"),
+  flagSpec("fragment_match_non_frag", "fragment_match_non_frag", "fragment"),
   { field: "ipsec_match_ipsec_in", kind: "keep", container: "ipsec" },
   { field: "ipsec_match_ipsec_out", kind: "keep", container: "ipsec" },
   { field: "ipsec_match_none_in", kind: "keep", container: "ipsec" },
   { field: "ipsec_match_none_out", kind: "keep", container: "ipsec" },
   value("protocol"),
   value("tcp_mss", "tcp"),
-  list("tcp_flags", "tcp_flag"),
-  list("tcp_flags_not", "tcp_flag_not"),
+  listSpec("tcp_flags", "tcp_flag"),
+  listSpec("tcp_flags_not", "tcp_flag_not"),
   value("icmp_type", "icmp"),
   value("icmp_code", "icmp"),
   value("icmp_type_name", "icmp"),
@@ -381,25 +385,6 @@ export function fieldExcluded(excluded: readonly string[], field: BridgeRuleFiel
 // Draft <-> loaded rule
 // ============================================================================
 
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
-function cleanList(values: readonly string[] | null | undefined): string[] {
-  const out: string[] = [];
-  for (const raw of values ?? []) {
-    const item = leafValue(raw);
-    if (item && !out.includes(item)) out.push(item);
-  }
-  return out;
-}
-
-/** A trimmed leaf value; a bare `!` (negation of nothing) is empty. */
-function leafValue(value: string | null | undefined): string {
-  const out = text(value);
-  return out === "!" ? "" : out;
-}
-
 /** Draft of a loaded rule (every leaf, including ones the screen hides), or a blank one. */
 export function ruleDraftFrom(rule: BridgeRule | null | undefined): BridgeRuleDraft {
   const draft = {} as BridgeRuleDraft;
@@ -414,9 +399,9 @@ export function normalizeRuleDraft(draft: BridgeRuleDraft): BridgeRuleDraft {
   const out = {} as BridgeRuleDraft;
   for (const field of VALUE_FIELDS) {
     // A description is free text, so a bare `!` is a real value there.
-    out[field] = field === "description" ? text(draft[field]) : leafValue(draft[field]);
+    out[field] = field === "description" ? text(draft[field]) : invertibleText(draft[field]);
   }
-  for (const field of LIST_FIELDS) out[field] = cleanList(draft[field]);
+  for (const field of LIST_FIELDS) out[field] = textList(draft[field]?.map(invertibleText));
   for (const field of FLAG_FIELDS) out[field] = draft[field] === true;
   return out;
 }
@@ -483,24 +468,14 @@ export function buildRuleUpdateOps(
       continue;
     }
     if (spec.kind === "list") {
-      const was = before[spec.field];
-      const now = after[spec.field];
-      for (const item of was) if (!now.includes(item)) ops.push({ op: spec.del, value: item });
-      for (const item of now) if (!was.includes(item)) ops.push({ op: spec.set, value: item });
+      multi(ops, spec.set, spec.del, before[spec.field], after[spec.field]);
     } else if (spec.kind === "flag") {
-      if (after[spec.field] && !before[spec.field]) ops.push({ op: spec.set });
-      else if (!after[spec.field] && before[spec.field]) ops.push({ op: spec.del });
+      flag(ops, spec.set, spec.del, before[spec.field], after[spec.field]);
     } else {
-      const was = before[spec.field];
-      const now = after[spec.field];
-      if (now === was) continue;
       // Every rule needs an action: a set replaces it, it is never deleted.
-      if (!now && spec.field === "action") continue;
-      if (spec.kind === "group") {
-        ops.push(now ? { op: spec.set, value: `${spec.groupType}|${now}` } : { op: spec.del, value: spec.groupType });
-      } else {
-        ops.push(now ? { op: spec.set, value: now } : { op: spec.del });
-      }
+      if (!after[spec.field] && spec.field === "action") continue;
+      leaf(ops, spec.set, spec.del, before[spec.field], after[spec.field],
+        spec.kind === "group" ? spec.groupType : undefined, "|");
     }
   }
   return ops;
@@ -515,45 +490,44 @@ export function buildRuleDeleteOps(): BridgeBatchOperation[] {
 }
 
 // ============================================================================
-// Value ranges (lab val_help)
+// Number fields (the capabilities serve their bounds)
 // ============================================================================
 
-/** Numeric leaves and their lab bounds. */
-export const RANGES = {
-  rule_number: { min: 1, max: 999999 },
-  vlan_id: { min: 0, max: 4095 },
-  vlan_priority: { min: 0, max: 7 },
-  queue: { min: 0, max: 65535 },
-  log_options_group: { min: 0, max: 65535 },
-  log_options_queue_threshold: { min: 0, max: 65535 },
-  log_options_snapshot_length: { min: 0, max: 9000 },
-  mark: { min: 0, max: 2147483647 },
-  connection_mark: { min: 0, max: 2147483647 },
-  dscp: { min: 0, max: 63 },
-  dscp_exclude: { min: 0, max: 63 },
-  packet_length: { min: 1, max: 65535 },
-  packet_length_exclude: { min: 1, max: 65535 },
-  icmp_type: { min: 0, max: 255 },
-  icmp_code: { min: 0, max: 255 },
-  icmpv6_type: { min: 0, max: 255 },
-  icmpv6_code: { min: 0, max: 255 },
-  tcp_mss: { min: 1, max: 16384 },
-  limit_burst: { min: 0, max: 4294967295 },
-  ttl_eq: { min: 0, max: 255 },
-  ttl_gt: { min: 0, max: 255 },
-  ttl_lt: { min: 0, max: 255 },
-  hop_limit_eq: { min: 0, max: 255 },
-  hop_limit_gt: { min: 0, max: 255 },
-  hop_limit_lt: { min: 0, max: 255 },
-  set_dscp: { min: 0, max: 63 },
-  set_mark: { min: 1, max: 2147483647 },
-  set_connection_mark: { min: 0, max: 2147483647 },
-  set_ttl: { min: 0, max: 255 },
-  set_hop_limit: { min: 0, max: 255 },
-  set_tcp_mss: { min: 500, max: 1460 },
-} as const satisfies Record<string, NumberRange>;
+/** Numeric value and list leaves a rule carries, in the order the save check reads them. */
+const RANGED_FIELDS = [
+  "vlan_id",
+  "vlan_priority",
+  "queue",
+  "log_options_group",
+  "log_options_queue_threshold",
+  "log_options_snapshot_length",
+  "mark",
+  "connection_mark",
+  "dscp",
+  "dscp_exclude",
+  "packet_length",
+  "packet_length_exclude",
+  "icmp_type",
+  "icmp_code",
+  "icmpv6_type",
+  "icmpv6_code",
+  "tcp_mss",
+  "limit_burst",
+  "ttl_eq",
+  "ttl_gt",
+  "ttl_lt",
+  "hop_limit_eq",
+  "hop_limit_gt",
+  "hop_limit_lt",
+  "set_dscp",
+  "set_mark",
+  "set_connection_mark",
+  "set_ttl",
+  "set_hop_limit",
+  "set_tcp_mss",
+] as const satisfies readonly (BridgeRangeKey | BridgeV15RangeKey)[];
 
-export type RangedField = keyof typeof RANGES;
+export type RangedField = (typeof RANGED_FIELDS)[number];
 
 /** Leaves that also take a range `a-b`. */
 export const SPAN_FIELDS: readonly RangedField[] = [
@@ -573,14 +547,11 @@ const NEGATABLE_FIELDS: readonly RangedField[] = ["mark"];
 
 /** Units of `limit rate` (`<n>/<unit>`). */
 export const LIMIT_RATE_UNITS = ["second", "minute", "hour", "day"] as const;
-/** Bounds of `<n>`: the commit refuses 0. */
-const LIMIT_RATE_COUNT: NumberRange = { min: 1, max: 4294967295 };
 
-/** A value the lab validator for `field` takes: a number in range, a span when allowed, `!` when allowed. */
-export function rangedValueValid(field: RangedField, raw: string): boolean {
+/** A value the lab validator for `field` takes: a number in `range`, a span when allowed, `!` when allowed. */
+export function rangedValueValid(field: RangedField, raw: string, range: NumberRange): boolean {
   let value = raw;
   if (NEGATABLE_FIELDS.includes(field) && value.startsWith("!")) value = value.slice(1);
-  const range: NumberRange = RANGES[field];
   return (SPAN_FIELDS.includes(field) ? isNumberOrSpanIn : isNumberIn)(value, range);
 }
 
@@ -655,12 +626,8 @@ const TEXT_FORMATS = [
 
 const DATE_FIELDS = ["time_startdate", "time_stopdate"] as const;
 const TIME_FIELDS = ["time_starttime", "time_stoptime"] as const;
-const RANGED_VALUE_FIELDS: readonly RangedField[] = (Object.keys(RANGES) as RangedField[]).filter(
-  (field) => field !== "rule_number",
-);
 
-function rangeProblem(field: RangedField, value: string): BridgeRuleProblem {
-  const range: NumberRange = RANGES[field];
+function rangeProblem(field: RangedField, value: string, range: NumberRange): BridgeRuleProblem {
   return {
     key: SPAN_FIELDS.includes(field) ? "rangeOrSpan" : "range",
     field: field as BridgeRuleField,
@@ -737,6 +704,7 @@ const VLAN_ETHERNET_TYPES = ["802.1q", "802.1ad"];
  */
 export function bridgeRuleProblem(
   draft: BridgeRuleDraft,
+  ranges: BridgeRanges,
   ctx: BridgeRuleContext = {},
 ): BridgeRuleProblem | null {
   const rule = normalizeRuleDraft(draft);
@@ -746,25 +714,29 @@ export function bridgeRuleProblem(
     if (fieldExcluded(ctx.excluded ?? [], field)) (rule as Record<string, unknown>)[field] = blank[field];
   }
 
-  if (ctx.ruleNumber !== undefined && !isNumberIn(String(ctx.ruleNumber), RANGES.rule_number)) {
-    return { key: "ruleNumberRange", field: "rule_number", values: { max: RANGES.rule_number.max } };
+  if (ctx.ruleNumber !== undefined && !isNumberIn(String(ctx.ruleNumber), ranges.rule_number)) {
+    return { key: "ruleNumberRange", field: "rule_number", values: { max: ranges.rule_number.max } };
   }
   const description = changedDescriptionIssue(ctx.original?.description, rule.description);
   if (description) return { key: description.problem, field: "description", values: description.params };
-  for (const field of RANGED_VALUE_FIELDS) {
+  for (const field of RANGED_FIELDS) {
+    const range = ranges[field];
+    // A leaf this device lacks: the dialog has no control for it, so the rule holds no value.
+    if (!range) continue;
     const isList = (LIST_FIELDS as readonly string[]).includes(field);
     const values = isList ? rule[field as BridgeListField] : [rule[field as BridgeValueField]].filter(Boolean);
     // A value the device already holds never blocks another change.
     const stored = isList
-      ? cleanList(ctx.original?.[field as BridgeListField])
-      : [leafValue(ctx.original?.[field as BridgeValueField])];
+      ? textList(ctx.original?.[field as BridgeListField]?.map(invertibleText))
+      : [invertibleText(ctx.original?.[field as BridgeValueField])];
     for (const item of values) {
-      if (!stored.includes(item) && !rangedValueValid(field, item)) return rangeProblem(field, item);
+      if (!stored.includes(item) && !rangedValueValid(field, item, range)) return rangeProblem(field, item, range);
     }
   }
-  const changed = (field: BridgeValueField) => rule[field] !== "" && rule[field] !== leafValue(ctx.original?.[field]);
-  if (changed("limit_rate") && !isLimitRate(rule.limit_rate, LIMIT_RATE_COUNT, LIMIT_RATE_UNITS)) {
-    return { key: "limitRateFormat", field: "limit_rate", values: { value: rule.limit_rate, ...LIMIT_RATE_COUNT } };
+  const changed = (field: BridgeValueField) => rule[field] !== "" && rule[field] !== invertibleText(ctx.original?.[field]);
+  const rateCount = ranges.limit_rate_count;
+  if (rateCount && changed("limit_rate") && !isLimitRate(rule.limit_rate, rateCount, LIMIT_RATE_UNITS)) {
+    return { key: "limitRateFormat", field: "limit_rate", values: { value: rule.limit_rate, ...rateCount } };
   }
   for (const field of DATE_FIELDS) {
     if (changed(field) && !isDate(rule[field])) return { key: "dateFormat", field, values: { value: rule[field] } };
@@ -776,7 +748,7 @@ export function bridgeRuleProblem(
     for (const { leaf, key, valid } of TEXT_FORMATS) {
       const field = `${side}_${leaf}` as const;
       const value = rule[field];
-      if (value && value !== leafValue(ctx.original?.[field]) && !valid(value)) return { key, field, values: { value } };
+      if (value && value !== invertibleText(ctx.original?.[field]) && !valid(value)) return { key, field, values: { value } };
     }
   }
 
@@ -918,15 +890,11 @@ export function buildChainUpdateOps(
   const before = normalizeChainDraft(chain, chainDraftFrom(original));
   const after = normalizeChainDraft(chain, draft);
   const ops: BridgeBatchOperation[] = [];
-  const leaf = (key: "default_action" | "default_jump_target" | "description") => {
-    if (after[key] === before[key]) return;
-    ops.push(after[key] ? { op: `set_chain_${key}`, value: after[key] } : { op: `delete_chain_${key}` });
-  };
-  leaf("default_action");
-  leaf("default_jump_target");
-  if (after.default_log && !before.default_log) ops.push({ op: "set_chain_default_log" });
-  else if (!after.default_log && before.default_log) ops.push({ op: "delete_chain_default_log" });
-  leaf("description");
+  leaf(ops, "set_chain_default_action", "delete_chain_default_action", before.default_action, after.default_action);
+  leaf(ops, "set_chain_default_jump_target", "delete_chain_default_jump_target",
+    before.default_jump_target, after.default_jump_target);
+  flag(ops, "set_chain_default_log", "delete_chain_default_log", before.default_log, after.default_log);
+  leaf(ops, "set_chain_description", "delete_chain_description", before.description, after.description);
   return ops;
 }
 
@@ -939,7 +907,6 @@ export function buildChainDeleteOps(): BridgeBatchOperation[] {
 }
 
 export type BridgeChainNameProblem = "nameRequired" | "nameInvalid" | "nameReserved" | "alreadyConfigured";
-
 
 /** Name check of a new named chain (trimmed; tag names are case-sensitive). */
 export function chainNameProblem(name: string, existing: readonly string[]): SaveIssue<BridgeChainNameProblem> | null {

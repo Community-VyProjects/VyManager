@@ -37,11 +37,11 @@ import {
 import {
   deleteProblem,
   IPSEC_X509,
-  MASKED_SECRET,
   type L2TPDeleteSubject,
 } from "@/lib/api/l2tp-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { MASKED_SECRET } from "@/lib/save-ops";
 import {
   GeneralSettingsModal,
   LocalUserModal,
@@ -185,7 +185,7 @@ function L2TPScreen({ hasWrite }: { hasWrite: boolean }) {
 
   const onSuccess = () => void reload();
 
-  if (!config) {
+  if (!config || !capabilities) {
     return (
       <AppLayout>
         {loading ? <PageLoading /> : <PageLoadFailed message={error} onRetry={retry} />}
@@ -865,6 +865,7 @@ function L2TPScreen({ hasWrite }: { hasWrite: boolean }) {
         open={showRadiusSettingsModal}
         onOpenChange={setShowRadiusSettingsModal}
         onSuccess={onSuccess}
+        capabilities={capabilities}
         currentSettings={config.authentication.radius}
       />
       <LocalUserModal
@@ -872,6 +873,7 @@ function L2TPScreen({ hasWrite }: { hasWrite: boolean }) {
         open={showUserModal}
         onOpenChange={setShowUserModal}
         onSuccess={onSuccess}
+        capabilities={capabilities}
         existingUser={editingUser}
         configuredUsers={config.authentication.local_users.map((user) => user.username)}
       />
@@ -880,6 +882,7 @@ function L2TPScreen({ hasWrite }: { hasWrite: boolean }) {
         open={showRadiusServerModal}
         onOpenChange={setShowRadiusServerModal}
         onSuccess={onSuccess}
+        capabilities={capabilities}
         existingServer={editingRadiusServer}
         configuredServers={config.authentication.radius.servers.map((srv) => srv.address)}
       />
@@ -896,6 +899,7 @@ function L2TPScreen({ hasWrite }: { hasWrite: boolean }) {
         open={showIPv6PoolModal}
         onOpenChange={setShowIPv6PoolModal}
         onSuccess={onSuccess}
+        capabilities={capabilities}
         existingPool={editingIPv6Pool}
         poolNames={config.client_ipv6_pools.map((pool) => pool.name)}
       />

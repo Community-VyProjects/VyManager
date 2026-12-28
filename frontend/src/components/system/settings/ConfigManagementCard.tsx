@@ -12,10 +12,12 @@ import {
   systemSettingsService,
   type SystemConfig,
 } from "@/lib/api/system-settings";
-import { configManagementOps, configManagementValues, maskArchiveLocation, SECRET_MASK } from "@/lib/api/system-save-ops";
+import { configManagementOps, configManagementValues, maskArchiveLocation } from "@/lib/api/system-save-ops";
 import { ArchiveRestoreModal } from "./ArchiveRestoreModal";
 import { EditableCard, TextField, useCardDraft, useSettingsSave } from "./EditableCard";
-import { firstRangeProblem, type NumberRange } from "@/lib/validators/number-range";
+import { rangeIssue } from "@/lib/save-issue";
+import type { NumberRange } from "@/lib/validators/number-range";
+import { MASKED_SECRET } from "@/lib/save-ops";
 
 interface Props {
   config: SystemConfig;
@@ -40,8 +42,8 @@ export function ConfigManagementCard({ config, commitRevisionsRange, canEdit, on
     opsOf: configManagementOps,
     save: (before, after) => systemSettingsService.saveConfigManagement(before, after),
     check: (draft) => {
-      const bad = firstRangeProblem({ commitRevisions: draft.commitRevisions }, { commitRevisions: commitRevisionsRange });
-      return bad ? tc("rangeError", { field: t("cm.commitRevisions"), ...bad.range }) : null;
+      const bad = rangeIssue("rangeError", draft.commitRevisions, commitRevisionsRange);
+      return bad ? tc("rangeError", { field: t("cm.commitRevisions"), ...bad.params }) : null;
     },
     savedToast: t("cm.saved"),
     onRefresh,
@@ -81,7 +83,7 @@ export function ConfigManagementCard({ config, commitRevisionsRange, canEdit, on
       return;
     }
     // The router needs the real URL; a masked one would store the mask as the password.
-    if (url.includes(SECRET_MASK)) {
+    if (url.includes(MASKED_SECRET)) {
       setArchiveError(t("cm.locationMask"));
       return;
     }

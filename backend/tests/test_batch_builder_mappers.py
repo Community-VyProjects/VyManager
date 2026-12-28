@@ -10,6 +10,8 @@ from vyos_mappers.base import CommandMapperRegistry
 VRF_MAPPER_KEYS = (
     "vrf",
     "static_routes",
+    "dhcp_server",
+    "dhcpv6_server",
 )
 
 

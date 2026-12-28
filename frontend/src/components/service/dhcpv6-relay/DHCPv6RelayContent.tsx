@@ -123,7 +123,7 @@ export function DHCPv6RelayContent() {
   const hopCount =
     config.max_hop_count !== null
       ? String(config.max_hop_count)
-      : t("defaultValue", { value: String(capabilities.features.max_hop_count.default) });
+      : tc("defaultPlaceholder", { value: String(capabilities.features.max_hop_count.default) });
   const toggleKind: ConfirmKind = config.disabled ? "enable" : "disable";
   // A refresh that no longer shows the state the confirm was opened for closes it.
   const confirmSubjectPresent =
@@ -131,7 +131,7 @@ export function DHCPv6RelayContent() {
   if (confirmOpen && !confirmSubjectPresent) setConfirmOpen(false);
 
   const statusBadge = !configured ? (
-    <Badge variant="secondary" className="bg-muted text-muted-foreground">{t("content.unconfigured")}</Badge>
+    <Badge variant="secondary" className="bg-muted text-muted-foreground">{tc("notConfigured")}</Badge>
   ) : config.disabled ? (
     <Badge variant="secondary" className="bg-amber-500/10 text-amber-600 dark:text-amber-400">{tc("disabled")}</Badge>
   ) : (

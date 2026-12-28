@@ -99,14 +99,14 @@ def test_capabilities_have_no_version_info(builder_cls, version):
 
 
 def test_capability_ranges_and_values_match_the_lab():
-    v4 = DHCPRelayBatchBuilder(version="1.4").get_capabilities()["features"]
-    assert v4["hop_count"]["range"] == {"min": 1, "max": 255}
+    caps = DHCPRelayBatchBuilder(version="1.4").get_capabilities()
+    assert caps["ranges"] == {"hop_count": {"min": 1, "max": 255}, "max_size": {"min": 64, "max": 1400}}
+    v4 = caps["features"]
     assert v4["hop_count"]["default"] == 10
-    assert v4["max_size"]["range"] == {"min": 64, "max": 1400}
     assert v4["max_size"]["default"] == 576
     # relay-agents-packets `allowed:` on both labs
     assert v4["relay_agents_packets"]["options"] == ["append", "replace", "forward", "discard"]
     assert v4["relay_agents_packets"]["default"] == "forward"
-    v6 = DHCPv6RelayBatchBuilder(version="1.5").get_capabilities()["features"]
-    assert v6["max_hop_count"]["range"] == {"min": 1, "max": 255}
-    assert v6["max_hop_count"]["default"] == 10
+    v6 = DHCPv6RelayBatchBuilder(version="1.5").get_capabilities()
+    assert v6["ranges"] == {"max_hop_count": {"min": 1, "max": 255}}
+    assert v6["features"]["max_hop_count"]["default"] == 10

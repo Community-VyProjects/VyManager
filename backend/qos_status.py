@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from pydantic import BaseModel
 
-from gql_show import gql_errors, gql_result, op_field
+from gql_show import gql_errors, gql_result, op_field, op_reported
 from vyos_mappers.qos.qos import QoSMapper
 
 # ``QoSMapper.stats_targets``: policy type -> [(interface, policy)].
@@ -244,18 +244,25 @@ def qos_gql_fields(key_literal: str, mapper: QoSMapper, targets: StatsTargets) -
     return fields
 
 
-def _op_reported(gql: dict, alias: str) -> bool:
-    """True when the op raised its own op-mode error, not a failed read.
+def _read_failed(gql: dict, alias: str) -> bool:
+    """True when the read failed, other than by the op's own op-mode error.
 
-    The VyOS GraphQL session (both labs) answers a ``vyos.opmode.Error`` with
-    ``errors: ["op_mode_error"]`` and the text under ``op_mode_error``; any
-    other exception carries its repr in ``errors``. For one interface,
-    ``show_shaper`` raises it only for "<if> does not exist!" and "QoS is not
-    applied to <if>!", and ``show_cake`` only for "<if> does not exist!" (a
-    policy on a dialup interface that is down commits with a warning).
+    For one interface, ``show_shaper`` raises that only for "<if> does not
+    exist!" and "QoS is not applied to <if>!", and ``show_cake`` only for "<if>
+    does not exist!" (a policy on a dialup interface that is down commits with
+    a warning).
     """
     node = gql.get(alias)
-    return isinstance(node, dict) and node.get("success") is False and gql_errors(gql, alias) == "op_mode_error"
+    if not isinstance(node, dict):
+        return True
+    return node.get("success") is not True and not op_reported(gql, alias)
+
+
+def qos_read_errors(gql: dict, targets: StatsTargets) -> str:
+    """The device's error lines of the failed reads, each once; ``""`` when it gave none."""
+    aliases = [_alias(ptype, idx) for ptype in ("shaper", "cake") for idx in range(len(targets.get(ptype, ())))]
+    errors = [gql_errors(gql, alias) for alias in aliases if _read_failed(gql, alias)]
+    return "\n".join(dict.fromkeys(error for error in errors if error))
 
 
 def _target_results(gql: dict, targets: StatsTargets, ptype: str) -> Optional[List[Tuple[str, str, Optional[dict]]]]:
@@ -266,11 +273,10 @@ def _target_results(gql: dict, targets: StatsTargets, ptype: str) -> Optional[Li
     rows: List[Tuple[str, str, Optional[dict]]] = []
     for idx, (ifname, policy) in enumerate(targets.get(ptype, ())):
         alias = _alias(ptype, idx)
-        if _op_reported(gql, alias):
-            continue
-        node = gql.get(alias)
-        if not isinstance(node, dict) or node.get("success") is not True:
+        if _read_failed(gql, alias):
             return None
+        if op_reported(gql, alias):
+            continue
         result = gql_result(gql, alias)
         rows.append((ifname, policy, result if isinstance(result, dict) else None))
     return rows

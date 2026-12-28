@@ -998,4 +998,5 @@ class IPSecBatchBuilder(BatchBuilder):
                     "description": "Always send certificate",
                 },
             },
+            "ranges": mapper.ranges(),
         }

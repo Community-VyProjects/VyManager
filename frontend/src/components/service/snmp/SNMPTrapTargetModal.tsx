@@ -14,17 +14,19 @@ import { Button } from "@/components/ui/button";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { NumberField } from "@/components/ui/number-field";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Loader2 } from "lucide-react";
 import { snmpService, SNMPCapabilities, SNMPTrapTarget } from "@/lib/api/snmp";
 import {
-  MASKED_SECRET,
+  isSnmpMaskProblem,
   normalizeTrapTargetDraft,
   snmpTrapTargetDraft,
   snmpTrapTargetProblem,
   snmpTrapTargetSaveOps,
   type SNMPTrapTargetDraft,
 } from "@/lib/api/snmp-save-ops";
+import { useSnmpMaskText } from "./useSnmpMaskText";
 import { caughtMessage } from "@/lib/api-error";
 
 interface Props {
@@ -41,9 +43,10 @@ interface Props {
 export function SNMPTrapTargetModal({ open, onOpenChange, entry, existingAddresses, capabilities, onSuccess }: Props) {
   const t = useTranslations("snmp");
   const tc = useTranslations("common");
+  const maskText = useSnmpMaskText();
   const isEdit = entry !== null;
-  const { default_port, port_range } = capabilities.features.trap_target;
-  const stored = entry?.community === MASKED_SECRET;
+  const { default_port } = capabilities.features.trap_target;
+  const stored = !!entry?.community;
   const [draft, setDraft] = useState<SNMPTrapTargetDraft>(() => snmpTrapTargetDraft(entry));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -54,6 +57,9 @@ export function SNMPTrapTargetModal({ open, onOpenChange, entry, existingAddress
   };
 
   const problem = snmpTrapTargetProblem(entry, draft, existingAddresses, capabilities);
+  const problemText = problem && (isSnmpMaskProblem(problem)
+    ? maskText(problem)
+    : t(`trap.errors.${problem.key}`, problem.values));
   const hasChanges = snmpTrapTargetSaveOps(entry, normalizeTrapTargetDraft(draft)).length > 0;
 
   const handleOpenChange = (next: boolean) => {
@@ -98,10 +104,8 @@ export function SNMPTrapTargetModal({ open, onOpenChange, entry, existingAddress
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="trap-community">{t("content.community")}</Label>
-            <Input
+            <SecretInput
               id="trap-community"
-              type="password"
-              autoComplete="new-password"
               placeholder={stored ? t("trap.communityKeep") : t("trap.communityPlaceholder")}
               value={draft.community}
               onChange={(e) => update({ community: e.target.value })}
@@ -111,14 +115,14 @@ export function SNMPTrapTargetModal({ open, onOpenChange, entry, existingAddress
             id="trap-port"
             className="space-y-1.5"
             label={tc("port")}
-            range={port_range}
-            placeholder={t("general.defaultValue", { value: default_port })}
+            range={capabilities.ranges.trap_port}
+            placeholder={tc("defaultPlaceholder", { value: default_port })}
             value={draft.port}
             onChange={(port) => update({ port })}
           />
         </fieldset>
 
-        <FormErrorLine message={problem ? t(`trap.errors.${problem.key}`, problem.values) : error} />
+        <FormErrorLine message={problemText ?? error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>

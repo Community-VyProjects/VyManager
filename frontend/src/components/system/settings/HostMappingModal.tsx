@@ -91,8 +91,6 @@ export function HostMappingModal({ open, onOpenChange, entry, existingNames, onS
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4 py-2">
-          <FormErrorLine message={error} />
-
           <div className="space-y-2">
             <Label htmlFor="host-mapping-hostname">{t("general.hostname")}</Label>
             <Input
@@ -130,6 +128,7 @@ export function HostMappingModal({ open, onOpenChange, entry, existingNames, onS
             disabled={loading}
           />
 
+          <FormErrorLine message={error} />
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
               {tc("cancel")}

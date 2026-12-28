@@ -3,6 +3,7 @@
 import { NONE_SENTINEL } from "@/lib/named-list-select-options";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -57,13 +58,10 @@ export function OspfAuthFields({ idPrefix, draft, onChange, modes }: OspfAuthFie
       {draft.mode === "plaintext-password" && (
         <div className="space-y-2">
           <Label htmlFor={`${idPrefix}-auth-plaintext`}>{t("fields.plaintextPassword")}</Label>
-          <Input
+          <SecretInput
             id={`${idPrefix}-auth-plaintext`}
-            type="password"
-            autoComplete="new-password"
             value={draft.password}
             onChange={(e) => onChange({ ...draft, password: e.target.value })}
-            maxLength={8}
           />
         </div>
       )}
@@ -76,7 +74,7 @@ export function OspfAuthFields({ idPrefix, draft, onChange, modes }: OspfAuthFie
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => onChange({ ...draft, keys: [...draft.keys, { id: "", value: "" }] })}
+              onClick={() => onChange({ ...draft, keys: [...draft.keys, { id: "", value: "", loadedId: null }] })}
             >
               <Plus className="h-3 w-3 mr-1" />
               {t("interfaceModal.addKey")}
@@ -86,22 +84,17 @@ export function OspfAuthFields({ idPrefix, draft, onChange, modes }: OspfAuthFie
             <div key={idx} className="flex items-center gap-2">
               <Input
                 aria-label={t("interfaceModal.keyId")}
-                type="number"
-                min={1}
-                max={255}
+                inputMode="numeric"
                 value={row.id}
                 onChange={(e) => setRow(idx, "id", e.target.value)}
                 placeholder={t("interfaceModal.keyId")}
                 className="w-24"
               />
-              <Input
+              <SecretInput
                 aria-label={t("interfaceModal.md5Key")}
-                type="password"
-                autoComplete="new-password"
                 value={row.value}
                 onChange={(e) => setRow(idx, "value", e.target.value)}
                 placeholder={t("interfaceModal.md5Key")}
-                maxLength={16}
                 className="flex-1"
               />
               <Button

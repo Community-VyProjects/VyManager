@@ -15,10 +15,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Loader2, Network, Plus, Trash2 } from "lucide-react";
-import { pppoeServerService, PPPoEIPv6Pool } from "@/lib/api/pppoe-server";
+import { pppoeServerService, PPPoECapabilities, PPPoEIPv6Pool } from "@/lib/api/pppoe-server";
 import {
   ipv6PoolProblem,
-  PPPOE_RANGES,
   type PPPoEIPv6DelegateRow,
   type PPPoEIPv6PrefixRow,
 } from "@/lib/api/pppoe-server-save-ops";
@@ -28,13 +27,14 @@ interface IPv6PoolModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
+  capabilities: PPPoECapabilities;
   existingPool: PPPoEIPv6Pool | null;
   /** Configured IPv6 pool names; Add rejects them. */
   poolNames: string[];
 }
 
 /** Mounted with a fresh key on every open, so the fields start from the pool on screen. */
-export function IPv6PoolModal({ open, onOpenChange, onSuccess, existingPool, poolNames }: IPv6PoolModalProps) {
+export function IPv6PoolModal({ open, onOpenChange, onSuccess, capabilities, existingPool, poolNames }: IPv6PoolModalProps) {
   const t = useTranslations("pppoeServerSettings");
   const tc = useTranslations("common");
   const isEdit = !!existingPool;
@@ -47,8 +47,8 @@ export function IPv6PoolModal({ open, onOpenChange, onSuccess, existingPool, poo
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const mask = PPPOE_RANGES.ipv6PrefixMask;
-  const delegation = PPPOE_RANGES.ipv6DelegationPrefix;
+  const mask = capabilities.ranges.ipv6_prefix_mask;
+  const delegation = capabilities.ranges.ipv6_delegation_prefix;
 
   const handleOpenChange = (next: boolean) => {
     if (!loading) onOpenChange(next);
@@ -64,7 +64,7 @@ export function IPv6PoolModal({ open, onOpenChange, onSuccess, existingPool, poo
 
   const handleSubmit = async () => {
     const draft = { name, prefixes, delegates };
-    const issue = ipv6PoolProblem(existingPool, draft, poolNames);
+    const issue = ipv6PoolProblem(existingPool, draft, capabilities.ranges, poolNames);
     if (issue) {
       const { problem, params } = issue;
       setError(problem === "poolNameRequired" || problem === "poolExists" || problem === "poolNameInvalid"

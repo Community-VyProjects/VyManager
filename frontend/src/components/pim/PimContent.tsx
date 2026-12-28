@@ -38,18 +38,18 @@ import {
   pimProblemArgs,
   pimRange,
   pimRpTimerProblem,
-  pimText,
   type PimGlobalDraft,
   type PimInterfaceDraft,
   type PimProblem,
 } from "@/lib/api/pim-save-ops";
-import { prefixListService } from "@/lib/api/prefix-list";
-import { bfdService } from "@/lib/api/bfd";
-import type { ApiError } from "@/lib/types/api";
 import { PimInterfaceModal } from "./PimInterfaceModal";
 import { PimRpAddressModal } from "./PimRpAddressModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { text } from "@/lib/save-ops";
+import { caughtMessage } from "@/lib/api-error";
+import { emptyPickLists, readPickLists } from "@/lib/pick-lists";
+import { usePickListText } from "@/hooks/usePickLists";
 
 type PimDeleteKind = "interface" | "rpAddress" | "pim";
 
@@ -70,6 +70,9 @@ const DELETE_ACTIONS: Record<PimDeleteKind, (name: string, config: PimConfig) =>
 // Main Component
 // ============================================================================
 
+/** The lists the pickers of this screen take from other features. */
+const PICKS = ["prefixLists", "bfdProfiles"] as const;
+
 export function PimContent() {
   const t = useTranslations("pim");
   const tc = useTranslations("common");
@@ -82,12 +85,11 @@ export function PimContent() {
   // A re-read after a save; the page stays mounted and every write control waits.
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const pickListText = usePickListText();
+  const [lists, setLists] = useState(() => emptyPickLists(PICKS));
   // Picker lists that failed to load (a 403 stays silent: the user may not read that feature).
   const [listErrors, setListErrors] = useState<string[]>([]);
   const [activeTab, setActiveTab] = useState("general");
-
-  const [prefixListNames, setPrefixListNames] = useState<string[]>([]);
-  const [bfdProfileNames, setBfdProfileNames] = useState<string[]>([]);
 
   // Interface search
   const [ifaceSearch, setIfaceSearch] = useState("");
@@ -123,36 +125,24 @@ export function PimContent() {
       pimService.getConfig(refresh),
       pimService.getCapabilities(),
     ]);
-    // Picker names come from features with their own permissions. A 403
-    // leaves the picker empty without a message; any other failure says so.
-    const failed: string[] = [];
-    const names = (load: Promise<string[]>, message: string) =>
-      load.catch((err: unknown) => {
-        if ((err as ApiError).status !== 403) failed.push(message);
-        return [] as string[];
-      });
-    const [prefixLists, bfdProfiles] = await Promise.all([
-      names(prefixListService.getConfig().then((c) => c.ipv4_lists.map((pl) => pl.name)), t("errors.loadPrefixListsFailed")),
-      names(bfdService.getConfig().then((c) => c.profiles.map((p) => p.name)), t("errors.loadBfdProfilesFailed")),
-    ]);
+    const picks = await readPickLists(PICKS, pickListText);
     setConfig(configData);
     setCapabilities(capsData);
-    setPrefixListNames(prefixLists);
-    setBfdProfileNames(bfdProfiles);
-    setListErrors(failed);
+    setLists(picks.lists);
+    setListErrors(picks.errors);
     setError(null);
-  }, [t]);
+  }, [pickListText]);
 
   useEffect(() => {
     fetchData(false)
-      .catch((err) => setError((err as ApiError).message || t("content.loadFailed")))
+      .catch((err) => setError(caughtMessage(err, t("content.loadFailed"))))
       .finally(() => setLoading(false));
   }, [fetchData, t]);
 
   const retry = () => {
     setLoading(true);
     fetchData(true)
-      .catch((err) => setError((err as ApiError).message || t("content.loadFailed")))
+      .catch((err) => setError(caughtMessage(err, t("content.loadFailed"))))
       .finally(() => setLoading(false));
   };
 
@@ -161,7 +151,7 @@ export function PimContent() {
     try {
       await fetchData(true);
     } catch (err) {
-      setError((err as ApiError).message || t("content.loadFailed"));
+      setError(caughtMessage(err, t("content.loadFailed")));
     } finally {
       setRefreshing(false);
     }
@@ -201,7 +191,7 @@ export function PimContent() {
       await reload();
       setGeneralEditing(false);
     } catch (err) {
-      setGeneralError((err as ApiError).message || t("content.saveFailed"));
+      setGeneralError(caughtMessage(err, t("content.saveFailed")));
     } finally {
       setGeneralSaving(false);
     }
@@ -213,7 +203,7 @@ export function PimContent() {
 
   const startEditRpTimer = () => {
     if (!config) return;
-    setRpKeepAliveTimer(pimText(config.rp?.keep_alive_timer));
+    setRpKeepAliveTimer(text(config.rp?.keep_alive_timer));
     setRpTimerEditing(true);
     setRpTimerError(null);
   };
@@ -232,7 +222,7 @@ export function PimContent() {
       await reload();
       setRpTimerEditing(false);
     } catch (err) {
-      setRpTimerError((err as ApiError).message || t("content.saveRpTimerFailed"));
+      setRpTimerError(caughtMessage(err, t("content.saveRpTimerFailed")));
     } finally {
       setRpTimerSaving(false);
     }
@@ -293,7 +283,7 @@ export function PimContent() {
       if (!config) return;
       // The last interface cannot go while other PIM config remains; the dialog shows why.
       const problem = target.kind === "interface" ? pimInterfaceDeleteProblem(config, target.name) : null;
-      if (problem) throw { message: problemText(problem) } satisfies ApiError;
+      if (problem) throw new Error(problemText(problem));
       await DELETE_ACTIONS[target.kind](target.name, config);
     },
     onSuccess: () => void reload(),
@@ -336,7 +326,7 @@ export function PimContent() {
   if (error && !config) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive">{error}</p>
+        <FormErrorLine message={error} />
         <Button variant="outline" onClick={retry}>
           {tc("retry")}
         </Button>
@@ -350,7 +340,7 @@ export function PimContent() {
       <Input
         id={id}
         inputMode="numeric"
-        value={pimText(shown?.[field] as string | null | undefined)}
+        value={text(shown?.[field] as string | null | undefined)}
         onChange={(e) => patchDraft({ [field]: e.target.value } as Partial<PimGlobalDraft>)}
         disabled={generalDisabled}
         placeholder={rangeText(key)}
@@ -563,8 +553,8 @@ export function PimContent() {
                         <Label htmlFor="pim-reg-accept">{t("content.registerAcceptList")}</Label>
                         <NamedListSelect
                           id="pim-reg-accept"
-                          value={pimText(shown?.register_accept_list_prefix_list)}
-                          names={prefixListNames}
+                          value={text(shown?.register_accept_list_prefix_list)}
+                          names={lists.prefixLists.ipv4}
                           disabled={generalDisabled}
                           onValueChange={(v) => patchDraft({ register_accept_list_prefix_list: v })}
                         />
@@ -573,8 +563,8 @@ export function PimContent() {
                         <Label htmlFor="pim-ssm">{t("content.ssmPrefixList")}</Label>
                         <NamedListSelect
                           id="pim-ssm"
-                          value={pimText(shown?.ssm_prefix_list)}
-                          names={prefixListNames}
+                          value={text(shown?.ssm_prefix_list)}
+                          names={lists.prefixLists.ipv4}
                           disabled={generalDisabled}
                           onValueChange={(v) => patchDraft({ ssm_prefix_list: v })}
                         />
@@ -602,8 +592,8 @@ export function PimContent() {
                           <Label htmlFor="pim-spt-prefix">{t("content.prefixList")}</Label>
                           <NamedListSelect
                             id="pim-spt-prefix"
-                            value={pimText(shown.spt_prefix_list)}
-                            names={prefixListNames}
+                            value={text(shown.spt_prefix_list)}
+                            names={lists.prefixLists.ipv4}
                             disabled={generalDisabled}
                             onValueChange={(v) => patchDraft({ spt_prefix_list: v })}
                           />
@@ -910,7 +900,7 @@ export function PimContent() {
         onSubmit={submitIface}
         existingInterface={editingIface}
         configuredInterfaces={config?.interfaces.map((i) => i.name) ?? []}
-        bfdProfileNames={bfdProfileNames}
+        bfdProfileNames={lists.bfdProfiles}
         capabilities={capabilities}
       />
 

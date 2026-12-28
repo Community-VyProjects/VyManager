@@ -24,7 +24,7 @@ import {
   prefixDelegationProblem,
   type PrefixDelegationDraft,
 } from "@/lib/api/dhcpv6-server-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { NumberField } from "@/components/ui/number-field";
 import { SubnetPicker, TextField, useProblemText } from "./DHCPv6ServerFields";
 
@@ -87,7 +87,7 @@ export function DHCPv6ServerPrefixDelegationModal({
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("pd.saveFailed"));
+      setError(caughtMessage(err, t("pd.saveFailed")));
     } finally {
       setSaving(false);
     }
@@ -101,8 +101,6 @@ export function DHCPv6ServerPrefixDelegationModal({
         </DialogHeader>
 
         <form noValidate onSubmit={handleSubmit} className="space-y-4">
-          <FormErrorLine message={error} />
-
           <SubnetPicker
             id="dhcpv6-pd-subnet"
             value={draft.subnet}
@@ -179,6 +177,7 @@ export function DHCPv6ServerPrefixDelegationModal({
             </div>
           ) : null}
 
+          <FormErrorLine message={error} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
               {tc("cancel")}

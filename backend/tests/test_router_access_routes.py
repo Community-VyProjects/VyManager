@@ -46,7 +46,7 @@ class Database:
         }
         self.open = 0
         self.writes = []
-        # For each read of the row: whether a run for the instance was in progress then.
+        # For each read of the row: whether a run for the router was in progress then.
         self.read_in_a_run = []
         # Called before each write to the row: an edit or a delete made in between.
         self.on_write: Any = lambda: None

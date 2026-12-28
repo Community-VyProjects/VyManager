@@ -25,6 +25,7 @@ function caps(v15: boolean): FailoverCapabilities {
   const f = (supported: boolean) => ({ supported });
   return {
     version: v15 ? "1.5" : "1.4",
+    ranges: { check_port: { min: 1, max: 65535 }, check_timeout: { min: 1, max: 255 }, metric: { min: 1, max: 255 } },
     features: {
       routes: f(true),
       next_hop: f(true),
@@ -33,9 +34,9 @@ function caps(v15: boolean): FailoverCapabilities {
       check_target_vrf: f(v15),
       check_policy: { supported: true, values: ["any-available", "all-available"] },
       check_type: { supported: true, values: ["arp", "icmp", "tcp"] },
-      check_port: { supported: true, min: 1, max: 65535 },
-      check_timeout: { supported: true, min: 1, max: 255 },
-      metric: { supported: true, min: 1, max: 255 },
+      check_port: f(true),
+      check_timeout: f(true),
+      metric: f(true),
     },
   };
 }
@@ -532,6 +533,15 @@ describe("failoverService saves", () => {
     assert.deepEqual(posted, [["10.0.0.0/24", [{ op: "set_next_hop_metric", value: "192.0.2.1,11" }]]]);
   });
 
+  it("a number typed with leading zeros is the number without them", async () => {
+    const { service, posted } = stubbed();
+    const stored = loaded();
+    const { metric } = stored.next_hops[0];
+    await service.updateRoute(stored, edit((f) => { nh(f).metric = `0${metric}`; }), CAPS15);
+    await service.updateRoute(stored, edit((f) => { nh(f).metric = "0077"; }), CAPS15);
+    assert.deepEqual(posted, [["10.0.0.0/24", []], ["10.0.0.0/24", [{ op: "set_next_hop_metric", value: "192.0.2.1,77" }]]]);
+  });
+
   it("posts the route delete", async () => {
     const { service, posted } = stubbed();
     await service.deleteRoute("10.0.0.0/24");
@@ -547,21 +557,19 @@ describe("batchConfigure", () => {
   ) {
     const log = { posts: [] as unknown[], refreshes: 0 };
     const originalPost = apiClient.post;
-    const originalRefresh = failoverService.refreshConfig;
     apiClient.post = (async (endpoint: string, body?: unknown) => {
+      if (endpoint === "/vyos/config/refresh") {
+        log.refreshes += 1;
+        if (refreshFails) throw new Error("refresh failed");
+        return { success: true };
+      }
       log.posts.push([endpoint, body]);
       return reply;
     }) as typeof apiClient.post;
-    failoverService.refreshConfig = async () => {
-      log.refreshes += 1;
-      if (refreshFails) throw new Error("refresh failed");
-      return { success: true };
-    };
     try {
       await run(log);
     } finally {
       apiClient.post = originalPost;
-      failoverService.refreshConfig = originalRefresh;
     }
   }
 

@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 import {
-  consoleSshPortRange,
   deviceDraftFrom,
   deviceOps,
   deviceProblem,
@@ -34,14 +33,6 @@ function draft(patch: Partial<ConsoleDeviceDraft> = {}, device: ConsoleDevice | 
 const originalPost = apiClient.post.bind(apiClient);
 afterEach(() => {
   apiClient.post = originalPost;
-});
-
-describe("ranges", () => {
-  it("reads the SSH port bounds from capabilities", () => {
-    assert.deepEqual(consoleSshPortRange({ features: { ssh_port: { supported: true, min: 1, max: 65535 } } }), RANGE);
-    assert.equal(consoleSshPortRange(null), null);
-    assert.equal(consoleSshPortRange({ features: {} }), null);
-  });
 });
 
 describe("deviceProblem", () => {

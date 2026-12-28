@@ -8,13 +8,17 @@ VyOS 1.5 adds:
   - timeout {icmp, other, tcp <state>, udp {other, stream}}
 """
 
-from typing import List, Tuple
+from typing import Dict, List, Tuple
 
 from ..firewall_global_options import FirewallGlobalOptionsMapper
 
 # Lab `allowed:` lines on 1.5.
 GEOIP_PROVIDER_VALUES = ("db-ip", "maxmind")
 BRIDGED_ETHERNET_TYPE_VALUES = ("arp", "dhcp", "pppoe", "802.1q", "802.1ad", "pppoe-discovery", "wol")
+# Every `timeout` leaf (lab syntax, 1.5 only).
+RANGES_V1_5: Dict[str, Dict[str, int]] = {
+    "timeout": {"min": 1, "max": 21474836},
+}
 
 
 class FirewallGlobalOptionsMapperV1_5(FirewallGlobalOptionsMapper):
@@ -23,6 +27,9 @@ class FirewallGlobalOptionsMapperV1_5(FirewallGlobalOptionsMapper):
     # ========================================================================
     # Value lists
     # ========================================================================
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {**super().ranges(), **{key: dict(bounds) for key, bounds in RANGES_V1_5.items()}}
 
     def geoip_provider_values(self) -> Tuple[str, ...]:
         return GEOIP_PROVIDER_VALUES

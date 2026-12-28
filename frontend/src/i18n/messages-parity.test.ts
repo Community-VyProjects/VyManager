@@ -8,18 +8,43 @@ import { locales } from "./config";
 
 const messagesRoot = join(dirname(fileURLToPath(import.meta.url)), "../../messages");
 
-// The same sentence everywhere. A new language translates these once.
-const SHARED_CHROME = [
-  "Save Changes",
-  "Creating...",
-  "Saving...",
-  "Optional description",
-  "Select interface",
-  "Interface name is required",
-  "Read Only",
-  "Delete Interface",
-  "Add Interface",
-] as const;
+// A lookup table keeps its own words: the screen reads the key by a computed
+// name (`labels.${id}`), so the table must hold one entry per id. A string that
+// is read by a written-out key does not belong here, it moves to common.json.
+const LOOKUP_TABLES = [
+  "appsCatalog.apps.", // apps-catalog-i18n.ts, by app and field id
+  "authentication.features.", // by feature group
+  "dhcpv6Server.problems.", // by save-check problem
+  "dnsForwarding.problems.", // by save-check problem
+  "ethernet.errors.", // by save-check problem
+  "firewallGroups.typesShort.", // by group type
+  "monitoring.log.severities.", // by syslog severity
+  "search.columns.", // by result column
+  "searchIndex.labels.", // lib/search/i18n.ts, by config path word
+  "vrfProtocols.schema.", // useSchemaText.ts, by schema path
+];
+
+// One key each, with why it is not the common string.
+const OWN_WORDS: Record<string, string> = {
+  "configChanges.banner.saveFailedTitle": "one of three toast titles in title case",
+  "firewallGlobalOptions.timeouts.close": "the TCP state",
+  "interfaces.types.input": "the Input (IFB) interface type, not the traffic direction",
+  "webproxy.period.days.all": "every day of the week",
+  // The unified view registry names these keys in data.
+  "sharedUi.unifiedView.notSet": "registry text",
+  "sharedUi.unifiedView.enabled": "registry text",
+  "sharedUi.unifiedView.disabled": "registry text",
+  "sharedUi.unifiedView.client.description": "registry text",
+};
+
+// "Default: {value}" is the one wording for a default, in a placeholder, an
+// unset select item and a shown value alike.
+const DEFAULT_VALUE = /^\(?default(?::| \()|\(default\)$/i;
+const OWN_DEFAULTS: Record<string, string> = {
+  "dhcpServer.subnetForm.leaseTimeHelp": "help text that also gives the value in hours",
+  "firewallGlobalOptions.options.notSetDefault": "names no value",
+  "pppoeServerSettings.advanced.defaultUnset": "names no value",
+};
 
 function flatten(value: unknown, prefix = ""): Record<string, string> {
   const out: Record<string, string> = {};
@@ -55,8 +80,21 @@ function versionLabels(value: string): string[] {
   return VERSION_LABELS.flatMap((pattern) => value.match(pattern)?.[0] ?? []);
 }
 
-function canonicalize(value: string): string {
-  return value.replaceAll("…", "...").toLowerCase();
+/** One text however it is typed: ellipsis glyph, argument names, the full stop, capitals after the first letter. */
+function sameText(value: string): string {
+  const text = value
+    .replaceAll("…", "...")
+    .replace(/\{\w+\}/g, "{}")
+    .replace(/(?<!\.)\.$/, "");
+  return text.slice(0, 1) + text.slice(1).toLowerCase();
+}
+
+/** The common.json key a feature string copies. `{a}: {b}` (`rowError`) is a format many rows share, not a copy. */
+function commonCopy(common: Record<string, string>, value: string): string | undefined {
+  return Object.keys(common).filter((key) => key !== "rowError").find((key) =>
+    // A grouped word (`shown.up` is "UP") is spelled for its place.
+    key.includes(".") ? common[key] === value : sameText(common[key]) === sameText(value),
+  );
 }
 
 // One plural shape: `{name, plural, one {# noun} other {# nouns}}`.
@@ -344,23 +382,58 @@ describe("message catalogs", () => {
     }
   });
 
-  it("keeps shared button text in common only", () => {
-    const english = catalogs.get("en");
-    assert.ok(english);
-    const wanted = new Set(SHARED_CHROME.map((sentence) => canonicalize(sentence)));
-    const found = new Set<string>();
-    const duplicates: string[] = [];
-    for (const [file, keys] of english) {
+  it("keeps a string common.json holds out of the feature catalogs", () => {
+    const common = catalogs.get("en")?.get("common.json") ?? {};
+    const copies: string[] = [];
+    const exempt = new Set<string>();
+    for (const [file, keys] of catalogs.get("en") ?? []) {
+      if (file === "common.json") continue;
       for (const [path, value] of Object.entries(keys)) {
-        const sentence = canonicalize(value);
-        if (!wanted.has(sentence)) continue;
-        if (file !== "common.json") duplicates.push(`${file}:${path} = ${value}`);
-        else found.add(value);
+        const key = commonCopy(common, value);
+        if (!key) continue;
+        const name = file.replace(/json$/, "") + path;
+        const row = name in OWN_WORDS ? name : LOOKUP_TABLES.find((prefix) => name.startsWith(prefix));
+        if (row) exempt.add(row);
+        else copies.push(`${name} copies common.${key}`);
       }
     }
-    assert.deepEqual(duplicates, []);
-    for (const sentence of SHARED_CHROME) {
-      assert.equal(found.has(sentence), true, sentence);
+    assert.deepEqual(copies, []);
+    // A row that exempts nothing any more goes.
+    assert.deepEqual([...exempt].sort(), [...LOOKUP_TABLES, ...Object.keys(OWN_WORDS)].sort());
+  });
+
+  it("finds a copy however it is typed", () => {
+    const common = { port: "Port", loading: "Loading...", addInterface: "Add Interface", removeValue: "Remove {value}", rangePlaceholder: "{min}–{max}", rowError: "{name}: {error}", "shown.up": "UP" };
+    for (const [copy, key] of [
+      ["Port", "port"], ["Loading…", "loading"], ["Add interface.", "addInterface"], ["Remove {country}", "removeValue"], ["{from}–{to}", "rangePlaceholder"], ["UP", "shown.up"],
+    ]) {
+      assert.equal(commonCopy(common, copy), key, copy);
+    }
+    for (const fine of ["port", "Up", "Ports", "Remove", "{label}: {value}"]) assert.equal(commonCopy(common, fine), undefined, fine);
+  });
+
+  it("gives the loading spinner the shared text when a caller names none", () => {
+    const source = readFileSync(join(messagesRoot, "../src/components/ui/loading-spinner.tsx"), "utf8");
+    assert.match(source, /\{message \?\? tc\("loading"\)\}/);
+    assert.doesNotMatch(source, /message = /);
+  });
+
+  it("words a default value one way", () => {
+    const worded: string[] = [];
+    for (const [file, keys] of catalogs.get("en") ?? []) {
+      for (const [path, value] of Object.entries(keys)) {
+        if (DEFAULT_VALUE.test(value)) worded.push(file.replace(/json$/, "") + path);
+      }
+    }
+    assert.deepEqual(worded.sort(), ["common.defaultPlaceholder", ...Object.keys(OWN_DEFAULTS)].sort());
+    for (const copy of [
+      "{value} (default)", "{value} MB (default)", "Default ({value})", "Default: {action}", "(default: {value}s)",
+      "1 (default)", "Default (100 Mbps)", "Default: 1", "Hostname (default)",
+    ]) {
+      assert.match(copy, DEFAULT_VALUE);
+    }
+    for (const fine of ["{min}–{max} (default {value})", "Default route", "Set the default action of the {chain} chain to {action}?"]) {
+      assert.doesNotMatch(fine, DEFAULT_VALUE);
     }
   });
 
@@ -467,7 +540,6 @@ describe("message catalogs", () => {
     assert.equal(pluralProblems("{ips} ips").length, 0);
     assert.ok(pluralProblems("{hours}s").includes("bolt:hours"));
     assert.equal(pluralProblems("{seconds}s").length, 0);
-    assert.equal(canonicalize("Add interface"), canonicalize("Add Interface"));
     assert.deepEqual(proseParenPlurals("<span>Route(s)</span>"), ["Route(s)"]);
     assert.deepEqual(proseParenPlurals("<span>\nRoute(s)\n</span>"), ["Route(s)"]);
     assert.deepEqual(proseParenPlurals("<p>\nDelete the selected\nroute(s) now\n</p>"), ["route(s)"]);

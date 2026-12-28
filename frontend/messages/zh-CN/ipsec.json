@@ -132,10 +132,6 @@
     "certificate": "证书",
     "examplePlaceholder": "例如 {example}",
     "leaveBlankToKeep": "留空以保留当前值",
-    "secretIsMask": "请输入真实密钥，而不是掩码",
-    "passphraseIsMask": "请输入真实口令，而不是掩码",
-    "loadPkiFailed": "加载 PKI 证书和密钥失败",
-    "noCas": "PKI 中没有 CA 证书。",
     "authMode": "认证模式",
     "preSharedKey": "预共享密钥",
     "pskRequired": "预共享密钥模式需要预共享密钥",
@@ -232,7 +228,6 @@
     "userNameInvalid": "{name} 不是有效的用户名",
     "userDuplicate": "用户 {name} 重复",
     "userPasswordRequired": "用户 {name} 需要密码",
-    "userPasswordIsMask": "请输入真实密码，而不是掩码",
     "userN": "用户 {n}",
     "usernameRow": "用户 {n} 的用户名",
     "passwordRow": "{name} 的密码"

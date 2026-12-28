@@ -23,7 +23,7 @@ import { CheckCircle2, Loader2 } from "lucide-react";
 import { firewallZonesService } from "@/lib/api/firewall-zones";
 import { zoneDraft, zoneProblem, NEW_LOCAL_ZONE, provisionCreatesLocal, type ZoneDraft } from "@/lib/api/firewall-zones-save-ops";
 import type { FirewallZone, ZonesCapabilities } from "@/lib/api/types/firewall-zones";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 
 interface CreateZoneModalProps {
   onOpenChange: (open: boolean) => void;
@@ -88,7 +88,7 @@ export function CreateZoneModal({
       );
       setDone(true);
     } catch (err) {
-      setError((err as ApiError).message || t("createZone.createFailed"));
+      setError(caughtMessage(err, t("createZone.createFailed")));
     } finally {
       setLoading(false);
     }
@@ -167,8 +167,6 @@ export function CreateZoneModal({
         </DialogHeader>
 
         <div className="space-y-5 py-2">
-          <FormErrorLine message={error} />
-
           {/* Basic */}
           <div className="space-y-4">
             <p className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">{t("zoneForm.basic")}</p>
@@ -299,6 +297,7 @@ export function CreateZoneModal({
           )}
         </div>
 
+        <FormErrorLine message={error} />
         <DialogFooter>
           <Button variant="outline" onClick={() => close(false)} disabled={loading}>
             {tc("cancel")}

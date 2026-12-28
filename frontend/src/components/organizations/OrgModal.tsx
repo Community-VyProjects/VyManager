@@ -79,7 +79,6 @@ export function OrgModal({ open, onOpenChange, existing, onSaved }: OrgModalProp
         </DialogHeader>
         <form onSubmit={handleSubmit} noValidate className="min-w-0 space-y-4">
           <fieldset disabled={saving} className="min-w-0 space-y-4">
-            <FormErrorLine message={error} />
             <div className="space-y-2">
               <Label htmlFor="org-name">{tc("name")}</Label>
               <Input
@@ -98,6 +97,7 @@ export function OrgModal({ open, onOpenChange, existing, onSaved }: OrgModalProp
               />
             </div>
           </fieldset>
+          <FormErrorLine message={error} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
               {tc("cancel")}

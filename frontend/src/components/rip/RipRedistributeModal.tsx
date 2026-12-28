@@ -10,8 +10,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import {
   Select,
   SelectContent,
@@ -22,11 +22,10 @@ import {
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { useTranslations } from "next-intl";
 import { Loader2 } from "lucide-react";
-import type { RipRedistribute } from "@/lib/api/rip";
+import type { RipRanges, RipRedistribute } from "@/lib/api/rip";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import { METRIC_RANGE } from "@/lib/api/rip-ranges";
-import { inRange } from "@/lib/validators/number-range";
+import { ripRedistributeProblem } from "@/lib/api/rip-save-ops";
 
 interface RipRedistributeModalProps {
   open: boolean;
@@ -37,6 +36,8 @@ interface RipRedistributeModalProps {
   routeMapNames: string[];
   /** Redistribute sources the device offers, from capabilities. */
   protocols: string[];
+  /** Numeric bounds, from capabilities. */
+  ranges: RipRanges;
 }
 
 /** Seeded from props on mount; the page remounts it with a new key on every open. */
@@ -48,6 +49,7 @@ export function RipRedistributeModal({
   existingProtocols,
   routeMapNames,
   protocols,
+  ranges,
 }: RipRedistributeModalProps) {
   const t = useTranslations("rip");
   const tc = useTranslations("common");
@@ -69,24 +71,17 @@ export function RipRedistributeModal({
     onOpenChange(next);
   };
 
-  const validate = (): string | null => {
-    if (!protocol) return t("validation.selectProtocol");
-    if (!inRange(metric, METRIC_RANGE)) return t("validation.metricRange", METRIC_RANGE);
-    return null;
-  };
-
   const handleSubmit = async () => {
-    const validationError = validate();
-    if (validationError) {
-      setError(validationError);
-      return;
-    }
-
     const entry: RipRedistribute = {
       protocol,
-      metric: metric.trim() ? Number(metric.trim()) : null,
+      metric,
       route_map: routeMap || null,
     };
+    const issue = ripRedistributeProblem(entry, ranges);
+    if (issue) {
+      setError(t(`validation.${issue.problem}`, { min: ranges.metric.min, max: ranges.metric.max }));
+      return;
+    }
 
     try {
       setLoading(true);
@@ -131,19 +126,15 @@ export function RipRedistributeModal({
           </div>
 
           {/* Metric */}
-          <div className="space-y-2">
-            <Label htmlFor="rip-redist-metric">{t("redistribute.metric")} <span className="text-muted-foreground text-xs">{t("redistModal.metricHint", METRIC_RANGE)}</span></Label>
-            <Input
-              id="rip-redist-metric"
-              type="number"
-              min={METRIC_RANGE.min}
-              max={METRIC_RANGE.max}
-              placeholder={tc("default")}
-              value={metric}
-              onChange={(e) => setMetric(e.target.value)}
-              disabled={loading}
-            />
-          </div>
+          <NumberField
+            id="rip-redist-metric"
+            label={`${t("redistribute.metric")} ${t("redistModal.metricHint", { min: ranges.metric.min, max: ranges.metric.max })}`}
+            value={metric}
+            onChange={setMetric}
+            range={ranges.metric}
+            placeholder={tc("default")}
+            disabled={loading}
+          />
 
           {/* Route Map */}
           <div className="space-y-2">

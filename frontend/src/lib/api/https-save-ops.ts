@@ -1,11 +1,21 @@
-import type { BatchOperation, HTTPSApiKey, HTTPSCapabilities, HTTPSConfig } from "./https";
+import type { BatchOperation, HTTPSApiKey, HTTPSCapabilities, HTTPSConfig, HTTPSRangeKey } from "./https";
 import { withPendingValue } from "../multi-value-pending";
-import { saveIssue, type SaveIssue } from "../save-issue";
-import { canonicalPrefix, isIPAddressOrCidr, isIPAddressOrLinkLocal, keyed } from "../validators/ip-address";
-import { firstRangeProblem, parseWhole, type NumberRange, type RangeProblem } from "../validators/number-range";
-
-/** API keys load from GET /config as this mask; the save never sends it. */
-export const MASKED_SECRET = "***";
+import { firstRangeIssue, saveIssue, type FieldRangeIssue, type SaveIssue } from "../save-issue";
+import { canonicalPrefix, isIPAddressOrCidr, isIPAddressOrLinkLocal } from "../validators/ip-address";
+import { parseWhole, type NumberRange } from "../validators/number-range";
+import {
+  firstDuplicate,
+  flag,
+  leaf,
+  multi,
+  requiredSecretLeaf,
+  secretMaskProblem,
+  type SecretMaskProblem,
+  secretText,
+  text,
+  textList,
+  textOrNull,
+} from "../save-ops";
 
 type Capabilities = Pick<HTTPSCapabilities, "features"> | null | undefined;
 
@@ -41,41 +51,31 @@ export function httpsTlsDefaults(capabilities: Capabilities): string[] {
 /** The numeric leaves of the form. */
 export type HttpsNumberField = "port" | "bodySize" | "expiration" | "secretLength";
 
-type Bound = "min" | "max" | "default";
-
-/** Where capabilities serve each numeric leaf: the feature and the prefix of its bound keys. */
-const NUMBER_LEAVES: Record<HttpsNumberField, { feature: string; prefix: string }> = {
-  port: { feature: "port", prefix: "" },
-  bodySize: { feature: "request_body_size_limit", prefix: "" },
-  expiration: { feature: "api_graphql_auth", prefix: "token_expiration_" },
-  secretLength: { feature: "api_graphql_auth", prefix: "secret_length_" },
-};
-
-const NUMBER_FIELDS = Object.keys(NUMBER_LEAVES) as HttpsNumberField[];
+/** The served key of each numeric leaf. */
+const NUMBER_LEAVES = {
+  port: "port",
+  bodySize: "request_body_size_limit",
+  expiration: "token_expiration",
+  secretLength: "secret_length",
+} as const satisfies Record<HttpsNumberField, HTTPSRangeKey>;
 
 export type HttpsRanges = Record<HttpsNumberField, NumberRange>;
 
-function served(capabilities: Capabilities, field: HttpsNumberField, bound: Bound): number | null {
-  const leaf = NUMBER_LEAVES[field];
-  const value = feature(capabilities, leaf.feature)?.[`${leaf.prefix}${bound}`];
-  return typeof value === "number" ? value : null;
-}
-
-/** The served bounds of every numeric leaf; null until capabilities serve them all (no save without them). */
-export function httpsRanges(capabilities: Capabilities): HttpsRanges | null {
-  const ranges: Partial<HttpsRanges> = {};
-  for (const field of NUMBER_FIELDS) {
-    const min = served(capabilities, field, "min");
-    const max = served(capabilities, field, "max");
-    if (min === null || max === null) return null;
-    ranges[field] = { min, max };
-  }
-  return ranges as HttpsRanges;
+/** The served bounds by form field; null until capabilities load (no save without them). */
+export function httpsRanges(capabilities: Pick<HTTPSCapabilities, "ranges"> | null): HttpsRanges | null {
+  if (!capabilities) return null;
+  const { ranges } = capabilities;
+  return {
+    port: ranges[NUMBER_LEAVES.port],
+    bodySize: ranges[NUMBER_LEAVES.bodySize],
+    expiration: ranges[NUMBER_LEAVES.expiration],
+    secretLength: ranges[NUMBER_LEAVES.secretLength],
+  };
 }
 
 /** The value the device uses while a numeric leaf is unset. */
-export function httpsDefault(capabilities: Capabilities, field: HttpsNumberField): number | null {
-  return served(capabilities, field, "default");
+export function httpsDefault(capabilities: Pick<HTTPSCapabilities, "defaults"> | null, field: HttpsNumberField): number | null {
+  return capabilities ? capabilities.defaults[NUMBER_LEAVES[field]] : null;
 }
 
 export interface HttpsSaveOptions {
@@ -129,8 +129,8 @@ export function httpsForm(config: HTTPSConfig): HttpsForm {
   return {
     listenAddresses: [...config.listen_addresses],
     allowClientAddresses: [...config.allow_client_addresses],
-    port: num(config.port),
-    bodySize: num(config.request_body_size_limit),
+    port: text(config.port),
+    bodySize: text(config.request_body_size_limit),
     httpRedirect: config.enable_http_redirect,
     tlsVersions: [...config.tls_versions],
     vrf: config.vrf ?? "",
@@ -144,8 +144,8 @@ export function httpsForm(config: HTTPSConfig): HttpsForm {
     graphqlEnabled: graphql.enabled,
     graphqlIntrospection: graphql.introspection,
     graphqlAuthType: graphql.authentication.auth_type ?? "",
-    expiration: num(graphql.authentication.expiration),
-    secretLength: num(graphql.authentication.secret_length),
+    expiration: text(graphql.authentication.expiration),
+    secretLength: text(graphql.authentication.secret_length),
     corsOrigins: [...graphql.cors_allow_origins],
   };
 }
@@ -167,7 +167,7 @@ export const NO_DRAFTS: HttpsDrafts = {
   keySecret: "",
 };
 
-export type HttpsKeyProblem = "keyIncomplete" | "keyIdUnique" | "keyIdComma" | "keySecretMasked";
+export type HttpsKeyProblem = "keyIncomplete" | "keyIdUnique" | "keyIdComma" | SecretMaskProblem;
 
 /**
  * Why the key in the add boxes cannot join the list; two blank boxes are no key. The batch joins
@@ -175,18 +175,18 @@ export type HttpsKeyProblem = "keyIncomplete" | "keyIdUnique" | "keyIdComma" | "
  */
 export function httpsNewKeyProblem(keys: HTTPSApiKey[], id: string, secret: string): HttpsKeyProblem | null {
   const newId = id.trim();
-  const newSecret = secret.trim();
+  const newSecret = secretText(secret);
   if (!newId && !newSecret) return null;
   if (!newId || !newSecret) return "keyIncomplete";
   if (keys.some((key) => key.id.trim() === newId)) return "keyIdUnique";
   if (newId.includes(",")) return "keyIdComma";
-  return newSecret === MASKED_SECRET ? "keySecretMasked" : null;
+  return secretMaskProblem(null, newSecret);
 }
 
 /** The keys with the one in the add boxes; unchanged while the boxes are blank or `httpsNewKeyProblem` refuses it. */
 export function httpsKeysWithTyped(keys: HTTPSApiKey[], id: string, secret: string): HTTPSApiKey[] {
   if (!id.trim() || httpsNewKeyProblem(keys, id, secret)) return keys;
-  return [...keys, { id: id.trim(), key: secret.trim() }];
+  return [...keys, { id: id.trim(), key: secret }];
 }
 
 /** The form with each pending add-box text appended to its list. */
@@ -214,7 +214,7 @@ export type HttpsAddressProblem = "listenAddressInvalid" | "allowClientInvalid";
 
 /** The first filled value of a list the lab validator of its leaf refuses. */
 function firstRefused(values: string[], valid: (value: string) => boolean): string | undefined {
-  return cleanList(values).find((value) => !valid(value));
+  return textList(values).find((value) => !valid(value));
 }
 
 /**
@@ -226,8 +226,8 @@ export function httpsProblem(
   form: HttpsForm,
   drafts: HttpsDrafts,
   ranges: HttpsRanges,
-): RangeProblem<HttpsNumberField> | SaveIssue<HttpsKeyProblem | HttpsAddressProblem> {
-  const bad = firstRangeProblem(httpsNumbers(form), ranges);
+): FieldRangeIssue<HttpsNumberField> | SaveIssue<HttpsKeyProblem | HttpsAddressProblem> | null {
+  const bad = firstRangeIssue(httpsNumbers(form), ranges);
   if (bad) return bad;
   const typed = withDrafts(form, drafts);
   const listen = firstRefused(typed.listenAddresses, isIPAddressOrLinkLocal);
@@ -235,8 +235,8 @@ export function httpsProblem(
   const client = firstRefused(typed.allowClientAddresses, isIPAddressOrCidr);
   if (client !== undefined) return saveIssue("allowClientInvalid", { address: client });
   // The save diffs the keys through a map by id.
-  const ids = form.keys.map((key) => key.id.trim());
-  if (new Set(ids).size !== ids.length) return saveIssue("keyIdUnique");
+  const ids = form.keys.map((key) => key.id);
+  if (firstDuplicate(ids) !== null) return saveIssue("keyIdUnique");
   const key = httpsNewKeyProblem(form.keys, drafts.keyId, drafts.keySecret);
   return key && saveIssue(key);
 }
@@ -274,46 +274,34 @@ export function httpsFormConfig(form: HttpsForm): HTTPSConfig {
   };
 }
 
-function cleanList(values: string[]): string[] {
-  return [...new Set(values.map((value) => value.trim()).filter(Boolean))];
-}
-
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
-function num(value: number | null | undefined): string {
-  return value == null ? "" : String(value);
-}
-
 /** Trim every field the save diffs, so the loaded and edited configs compare. */
 function normalizeHttpsConfig(config: HTTPSConfig): HTTPSConfig {
   const graphql = config.api.graphql;
   return {
-    listen_addresses: cleanList(config.listen_addresses),
-    allow_client_addresses: cleanList(config.allow_client_addresses),
+    listen_addresses: textList(config.listen_addresses),
+    allow_client_addresses: textList(config.allow_client_addresses),
     port: config.port ?? null,
     request_body_size_limit: config.request_body_size_limit ?? null,
-    tls_versions: cleanList(config.tls_versions),
-    vrf: text(config.vrf) || null,
+    tls_versions: textList(config.tls_versions),
+    vrf: textOrNull(config.vrf),
     enable_http_redirect: config.enable_http_redirect,
     certificates: {
-      certificate: text(config.certificates.certificate) || null,
-      ca_certificate: text(config.certificates.ca_certificate) || null,
-      dh_params: text(config.certificates.dh_params) || null,
+      certificate: textOrNull(config.certificates.certificate),
+      ca_certificate: textOrNull(config.certificates.ca_certificate),
+      dh_params: textOrNull(config.certificates.dh_params),
     },
     api: {
-      keys: config.api.keys.map((key) => ({ id: key.id.trim(), key: key.key.trim() })),
+      keys: config.api.keys.map((key) => ({ id: key.id.trim(), key: secretText(key.key) })),
       rest: { ...config.api.rest },
       graphql: {
         enabled: graphql.enabled,
         introspection: graphql.introspection,
         authentication: {
-          auth_type: text(graphql.authentication.auth_type) || null,
+          auth_type: textOrNull(graphql.authentication.auth_type),
           expiration: graphql.authentication.expiration ?? null,
           secret_length: graphql.authentication.secret_length ?? null,
         },
-        cors_allow_origins: cleanList(graphql.cors_allow_origins),
+        cors_allow_origins: textList(graphql.cors_allow_origins),
       },
     },
   };
@@ -346,73 +334,17 @@ export function httpsConfigured(config: HTTPSConfig): boolean {
   );
 }
 
-/** The values of a list that has one spelling per value, each under itself. */
-function exact(values: string[]): Map<string, string> {
-  return new Map(values.map((value) => [value, value]));
-}
-
-/**
- * A multi leaf: deletes for the stored values that left, sets for the new ones, and the node delete
- * when the list was emptied. Each list comes as compare key to value: `exact` for a list with one
- * spelling per value, the shared `keyed` for addresses and prefixes (`2001:DB8::1` is the stored
- * `2001:db8::1`). A delete names the stored spelling.
- */
-function diffList(
-  ops: BatchOperation[],
-  stored: Map<string, string>,
-  wanted: Map<string, string>,
-  setOp: string,
-  deleteOp: string,
-  deleteAllOp: string,
-): void {
-  if (wanted.size === 0 && stored.size > 0) {
-    ops.push({ op: deleteAllOp });
-    return;
-  }
-  for (const [key, value] of stored) {
-    if (!wanted.has(key)) ops.push({ op: deleteOp, value });
-  }
-  for (const [key, value] of wanted) {
-    if (!stored.has(key)) ops.push({ op: setOp, value });
-  }
-}
-
-function diffValue(
-  ops: BatchOperation[],
-  before: string,
-  after: string,
-  setOp: string,
-  deleteOp: string,
-): void {
-  if (before === after) return;
-  ops.push(after ? { op: setOp, value: after } : { op: deleteOp });
-}
-
-function diffFlag(
-  ops: BatchOperation[],
-  before: boolean,
-  after: boolean,
-  setOp: string,
-  deleteOp: string,
-): void {
-  if (before !== after) ops.push({ op: after ? setOp : deleteOp });
-}
-
 function diffKeys(ops: BatchOperation[], before: HTTPSConfig, after: HTTPSConfig): void {
-  const stored = new Map(before.api.keys.map((key) => [key.id, key.key]));
+  const stored = new Set(before.api.keys.map((key) => key.id));
   const edited = new Map(after.api.keys.map((key) => [key.id, key.key]));
   if (edited.size === 0 && stored.size > 0) {
     ops.push({ op: "delete_api_keys" });
     return;
   }
-  for (const id of stored.keys()) {
+  for (const id of stored) {
     if (!edited.has(id)) ops.push({ op: "delete_api_key", value: id });
   }
-  for (const [id, key] of edited) {
-    // A masked key is the stored one, unchanged.
-    if (key === MASKED_SECRET || !key || stored.get(id) === key) continue;
-    ops.push({ op: "set_api_key", value: `${id},${key}` });
-  }
+  for (const [id, key] of edited) requiredSecretLeaf(ops, "set_api_key", key, id);
 }
 
 function diffRest(
@@ -431,8 +363,8 @@ function diffRest(
     if (!now.enabled) return;
     if (!was.enabled) ops.push({ op: "set_api_rest" });
   }
-  diffFlag(ops, was.debug, now.debug, "set_api_debug", "delete_api_debug");
-  diffFlag(ops, was.strict, now.strict, "set_api_strict", "delete_api_strict");
+  flag(ops, "set_api_debug", "delete_api_debug", was.debug, now.debug);
+  flag(ops, "set_api_strict", "delete_api_strict", was.strict, now.strict);
 }
 
 function diffGraphql(
@@ -448,48 +380,22 @@ function diffGraphql(
   } else if (now.enabled) {
     if (!was.enabled) ops.push({ op: "set_api_graphql" });
     const wasAuth = was.enabled ? was.authentication : {};
-    diffValue(
-      ops,
-      text(wasAuth.auth_type),
-      text(now.authentication.auth_type),
-      "set_api_graphql_auth_type",
-      "delete_api_graphql_auth_type",
-    );
-    diffFlag(
-      ops,
-      was.enabled && was.introspection,
-      now.introspection,
-      "set_api_graphql_introspection",
-      "delete_api_graphql_introspection",
-    );
-    diffValue(
-      ops,
-      num(wasAuth.expiration),
-      num(now.authentication.expiration),
-      "set_api_graphql_auth_expiration",
-      "delete_api_graphql_auth_expiration",
-    );
-    diffValue(
-      ops,
-      num(wasAuth.secret_length),
-      num(now.authentication.secret_length),
-      "set_api_graphql_auth_secret_length",
-      "delete_api_graphql_auth_secret_length",
-    );
+    leaf(ops, "set_api_graphql_auth_type", "delete_api_graphql_auth_type",
+      wasAuth.auth_type, now.authentication.auth_type);
+    flag(ops, "set_api_graphql_introspection", "delete_api_graphql_introspection",
+      was.enabled && was.introspection, now.introspection);
+    leaf(ops, "set_api_graphql_auth_expiration", "delete_api_graphql_auth_expiration",
+      wasAuth.expiration, now.authentication.expiration);
+    leaf(ops, "set_api_graphql_auth_secret_length", "delete_api_graphql_auth_secret_length",
+      wasAuth.secret_length, now.authentication.secret_length);
   }
 
   // 1.4 CORS is an api child. 1.5 CORS lives under graphql, so it goes with
   // the graphql node and is only emitted while GraphQL is on.
   if (!corsIndependent && !now.enabled) return;
   const wasCors = corsIndependent || was.enabled ? was.cors_allow_origins : [];
-  diffList(
-    ops,
-    exact(wasCors),
-    exact(now.cors_allow_origins),
-    "set_api_cors_allow_origin",
-    "delete_api_cors_allow_origin",
-    "delete_api_cors_allow_origins",
-  );
+  multi(ops, "set_api_cors_allow_origin", "delete_api_cors_allow_origin",
+    wasCors, now.cors_allow_origins, { clearOp: "delete_api_cors_allow_origins" });
 }
 
 /**
@@ -512,24 +418,30 @@ export function buildHttpsSaveOps(
   }
 
   const ops: BatchOperation[] = [];
-  diffList(ops, keyed(before.listen_addresses), keyed(after.listen_addresses),
-    "set_listen_address", "delete_listen_address", "delete_listen_addresses");
-  diffList(ops, keyed(before.allow_client_addresses), keyed(after.allow_client_addresses),
-    "set_allow_client_address", "delete_allow_client_address", "delete_allow_client_addresses");
-  diffValue(ops, num(before.port), num(after.port), "set_port", "delete_port");
-  diffValue(ops, num(before.request_body_size_limit), num(after.request_body_size_limit),
-    "set_request_body_size_limit", "delete_request_body_size_limit");
-  diffList(ops, exact(before.tls_versions), exact(after.tls_versions),
-    "set_tls_version", "delete_tls_version", "delete_tls_versions");
-  diffValue(ops, text(before.vrf), text(after.vrf), "set_vrf", "delete_vrf");
-  diffFlag(ops, before.enable_http_redirect, after.enable_http_redirect,
-    "set_enable_http_redirect", "delete_enable_http_redirect");
-  diffValue(ops, text(before.certificates.certificate), text(after.certificates.certificate),
-    "set_certificates_certificate", "delete_certificates_certificate");
-  diffValue(ops, text(before.certificates.ca_certificate), text(after.certificates.ca_certificate),
-    "set_certificates_ca_certificate", "delete_certificates_ca_certificate");
-  diffValue(ops, text(before.certificates.dh_params), text(after.certificates.dh_params),
-    "set_certificates_dh_params", "delete_certificates_dh_params");
+  multi(ops, "set_listen_address", "delete_listen_address",
+    before.listen_addresses, after.listen_addresses, { clearOp: "delete_listen_addresses", key: canonicalPrefix });
+  multi(
+    ops,
+    "set_allow_client_address",
+    "delete_allow_client_address",
+    before.allow_client_addresses,
+    after.allow_client_addresses,
+    { clearOp: "delete_allow_client_addresses", key: canonicalPrefix },
+  );
+  leaf(ops, "set_port", "delete_port", before.port, after.port);
+  leaf(ops, "set_request_body_size_limit", "delete_request_body_size_limit",
+    before.request_body_size_limit, after.request_body_size_limit);
+  multi(ops, "set_tls_version", "delete_tls_version",
+    before.tls_versions, after.tls_versions, { clearOp: "delete_tls_versions" });
+  leaf(ops, "set_vrf", "delete_vrf", before.vrf, after.vrf);
+  flag(ops, "set_enable_http_redirect", "delete_enable_http_redirect",
+    before.enable_http_redirect, after.enable_http_redirect);
+  leaf(ops, "set_certificates_certificate", "delete_certificates_certificate",
+    before.certificates.certificate, after.certificates.certificate);
+  leaf(ops, "set_certificates_ca_certificate", "delete_certificates_ca_certificate",
+    before.certificates.ca_certificate, after.certificates.ca_certificate);
+  leaf(ops, "set_certificates_dh_params", "delete_certificates_dh_params",
+    before.certificates.dh_params, after.certificates.dh_params);
 
   if (!apiConfigured(after)) {
     if (apiConfigured(before)) ops.push({ op: "delete_api" });

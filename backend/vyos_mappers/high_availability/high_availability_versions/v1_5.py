@@ -8,13 +8,20 @@ from typing import Dict, List
 
 from ..high_availability import BASE, HighAvailabilityMapper
 
+# Bounds of the 1.5-only leaf, and the one 1.5 changed.
+RANGES_V1_5: Dict[str, Dict[str, int]] = {
+    # `numeric --positive`; the val_help is a u32.
+    "health_check_timeout": {"min": 1, "max": 4294967295},
+    # 0 disables persistent connections.
+    "persistence_timeout": {"min": 0, "max": 86400},
+}
+
 
 class HighAvailabilityMapperV1_5(HighAvailabilityMapper):
     """VyOS 1.5 high-availability mapper."""
 
-    def persistence_timeout_range(self) -> Dict[str, int]:
-        """1.5 also accepts 0 (disable persistent connections)."""
-        return {"min": 0, "max": 86400}
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {**super().ranges(), **{key: dict(bounds) for key, bounds in RANGES_V1_5.items()}}
 
     def get_vrrp_group_health_check_timeout_path(self, name: str, value: str) -> List[str]:
         return BASE + ["vrrp", "group", name, "health-check", "timeout", value]

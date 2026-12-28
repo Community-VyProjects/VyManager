@@ -11,7 +11,8 @@ device returned one value or several.
 
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-MASK = "***"
+from ..masked_secret import MASKED_SECRET
+
 
 def _dict(value: Any) -> Dict[str, Any]:
     return value if isinstance(value, dict) else {}
@@ -127,7 +128,7 @@ def _rows(pki: Dict[str, Any], kind: str) -> Dict[str, Dict[str, Any]]:
 
 
 def _masked(row: Dict[str, Any], fields: Tuple[str, ...]) -> Dict[str, Any]:
-    return {key: (MASK if key in fields and value else value) for key, value in row.items()}
+    return {key: (MASKED_SECRET if key in fields and value else value) for key, value in row.items()}
 
 
 def _x509_defaults(pki: Dict[str, Any]) -> Dict[str, Any]:

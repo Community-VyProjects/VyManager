@@ -24,7 +24,7 @@ import {
   type NTPServerDraft,
   type NTPServerProblem,
 } from "@/lib/api/ntp-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 
 interface NTPServerModalProps {
   open: boolean;
@@ -98,7 +98,7 @@ export function NTPServerModal({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(thrownMessage(err, tc("saveFailed")));
+      setError(caughtMessage(err, tc("saveFailed")));
     } finally {
       setSubmitting(false);
     }

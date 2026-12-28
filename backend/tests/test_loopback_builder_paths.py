@@ -17,6 +17,7 @@ def _run(version, method, args, op, expected_path):
     assert [(item["op"], item["path"]) for item in operations] == [(op, expected_path)]
 
 COMMON_CASES = [
+    ('set_interface', ('lo',), 'set', ['interfaces', 'loopback', 'lo']),
     ('delete_interface', ('lo',), 'delete', ['interfaces', 'loopback', 'lo']),
     ('delete_interface_address', ('lo', '192.0.2.1/32'), 'delete', ['interfaces', 'loopback', 'lo', 'address', '192.0.2.1/32']),
     ('delete_interface_description', ('lo',), 'delete', ['interfaces', 'loopback', 'lo', 'description']),

@@ -75,6 +75,7 @@ class ContainerBatchBuilder(BatchBuilder):
                 "health_check_interval_keywords": m.health_check_interval_keywords(),
                 "registry_password_max_length": m.registry_password_max_length(),
             },
+            "ranges": m.ranges(),
         }
 
     # -----------------------------------------------------------------------

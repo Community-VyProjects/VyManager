@@ -40,7 +40,7 @@ export function NetworkEventTab({ config, caps, hasWrite, onConfirm, onSuccess }
     onConfirm({
       title: t("networkEvent.removeTitle"),
       description: t("networkEvent.removeDescription"),
-      confirmLabel: t("common.remove"),
+      confirmLabel: tc("remove"),
       failedMessage: tc("operationFailed"),
       destructive: true,
       run: () => serviceMonitoringService.deleteNetworkEvent(),
@@ -99,7 +99,7 @@ export function NetworkEventTab({ config, caps, hasWrite, onConfirm, onSuccess }
                   onClick={openDelete}
                 >
                   <Trash2 className="h-4 w-4 mr-1" />
-                  {t("common.remove")}
+                  {tc("remove")}
                 </Button>
               </div>
             )}

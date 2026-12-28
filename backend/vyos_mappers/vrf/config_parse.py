@@ -15,13 +15,13 @@ from vyos_mappers.dhcpv6_server.dhcpv6_server import DHCPv6ServerMapper
 from vyos_mappers.failover.failover import FailoverMapper
 from vyos_mappers.interface_nodes import interface_nodes
 from vyos_mappers.isis.isis import IsisMapper
+from vyos_mappers.masked_secret import MASKED_SECRET
 from vyos_mappers.ospf.ospf import OspfMapper
 from vyos_mappers.ospfv3.ospfv3 import Ospfv3Mapper
 from vyos_mappers.rpki.rpki import RpkiMapper
 from vyos_mappers.static_routes.config_parse import parse_routes
 from vyos_mappers.static_routes.static_routes import StaticRoutesMapper
 
-MASKED_SECRET = "***"
 
 # Secret leaves in each raw sub-tree the response returns; "*" is a tag node.
 _SECRET_PATHS: Dict[str, Tuple[Tuple[str, ...], ...]] = {
@@ -190,31 +190,34 @@ def parse_static_config(
     }
 
 
-def parse_rpki_config(protocols_config: dict, rpki_mapper: RpkiMapper) -> Optional[Dict[str, Any]]:
-    """Summarise ``vrf name <vrf> protocols rpki``.
+def parse_rpki_summary(protocols_config: dict, rpki_mapper: RpkiMapper) -> Dict[str, Any]:
+    """RPKI under ``vrf name <vrf> protocols rpki``.
 
     The tree is the global ``protocols rpki`` tree, so the global read model
-    parses it. Presence is key membership: a bare ``protocols rpki`` parses
-    as ``{}`` and is still a node the screen can remove.
+    parses it. ``configured`` is key membership (a bare node is still one the
+    screen can remove), and an unconfigured VRF returns the same shape.
     """
-    if "rpki" not in protocols_config:
-        return None
-    parsed = rpki_mapper.parse_config({"protocols": protocols_config})
-    return {**parsed, "raw_config": protocols_config["rpki"] or {}}
+    configured = "rpki" in protocols_config
+    return {
+        "configured": configured,
+        "raw_config": (protocols_config["rpki"] or {}) if configured else None,
+        "config": rpki_mapper.parse_config({"protocols": protocols_config}),
+    }
 
 
-def parse_failover_config(
-    protocols_config: dict, failover_mapper: FailoverMapper
-) -> Optional[Dict[str, Any]]:
-    """Summarise ``vrf name <vrf> protocols failover``.
+def parse_failover_summary(protocols_config: dict, failover_mapper: FailoverMapper) -> Dict[str, Any]:
+    """Failover routes under ``vrf name <vrf> protocols failover``.
 
     The tree is the global ``protocols failover`` tree, so the global read
-    model parses it.
+    model parses it. ``configured`` is key membership, and an unconfigured
+    VRF returns the same shape.
     """
-    if "failover" not in protocols_config:
-        return None
-    parsed = failover_mapper.parse_config({"protocols": protocols_config})
-    return {**parsed, "raw_config": protocols_config["failover"] or {}}
+    configured = "failover" in protocols_config
+    return {
+        "configured": configured,
+        "raw_config": (protocols_config["failover"] or {}) if configured else None,
+        "config": failover_mapper.parse_config({"protocols": protocols_config}),
+    }
 
 
 def parse_ospf_summary(protocols_config: dict, ospf_mapper: OspfMapper) -> Dict[str, Any]:
@@ -393,9 +396,9 @@ def parse_vrf_instances(
             services = list(service_config.keys())
 
         static = parse_static_config(protocols_config, static_mapper) if isinstance(protocols_config, dict) else None
-        rpki = parse_rpki_config(protocols_config, rpki_mapper) if isinstance(protocols_config, dict) else None
-        failover = (
-            parse_failover_config(protocols_config, failover_mapper) if isinstance(protocols_config, dict) else None
+        rpki = parse_rpki_summary(protocols_config if isinstance(protocols_config, dict) else {}, rpki_mapper)
+        failover = parse_failover_summary(
+            protocols_config if isinstance(protocols_config, dict) else {}, failover_mapper
         )
         ospf = parse_ospf_summary(protocols_config if isinstance(protocols_config, dict) else {}, ospf_mapper)
         ospfv3 = parse_ospfv3_summary(protocols_config if isinstance(protocols_config, dict) else {}, ospfv3_mapper)

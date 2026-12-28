@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -12,6 +13,7 @@ import {
 } from "@/components/ui/card";
 import { Loader2, Shield } from "lucide-react";
 import { sessionService, type TwoFactorPolicy } from "@/lib/api/session";
+import { answeredMessage, caughtMessage } from "@/lib/api-error";
 import { useOrgStore } from "@/store/org-store";
 
 export function TwoFactorPolicyCard() {
@@ -31,7 +33,7 @@ export function TwoFactorPolicyCard() {
       setPolicy(await sessionService.getTwoFactorPolicy());
     } catch (err) {
       setPolicy(null);
-      setError(err instanceof Error ? err.message : t("policy.loadFailed"));
+      setError(answeredMessage(err, t("policy.loadFailed")));
     } finally {
       setLoading(false);
     }
@@ -51,7 +53,7 @@ export function TwoFactorPolicyCard() {
   }
 
   if (error && !policy) {
-    return <p className="text-sm text-destructive">{error}</p>;
+    return <FormErrorLine message={error} />;
   }
 
   if (!policy?.can_edit) return null;
@@ -64,7 +66,7 @@ export function TwoFactorPolicyCard() {
     try {
       setPolicy(await sessionService.setTwoFactorPolicy(!required));
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("policy.updateFailed"));
+      setError(caughtMessage(err, t("policy.updateFailed")));
     } finally {
       setBusy(false);
     }
@@ -85,7 +87,7 @@ export function TwoFactorPolicyCard() {
         <p className="text-sm text-muted-foreground">
           {t("policy.passwordLogins", { status: required ? t("policy.statusRequired") : t("policy.statusOptional") })}
         </p>
-        {error && <p className="text-sm text-destructive">{error}</p>}
+        <FormErrorLine message={error} />
         <Button type="button" variant={required ? "destructive" : "default"} disabled={busy} onClick={() => void toggle()}>
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : required ? t("policy.stopRequiring") : t("policy.require")}
         </Button>

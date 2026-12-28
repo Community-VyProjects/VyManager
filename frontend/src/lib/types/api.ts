@@ -6,6 +6,7 @@ export interface VyOSResponse {
 }
 
 export interface ApiError {
+  /** For logs and the bug report, often the client's own English. A screen shows `caughtMessage(err, t(...))`. */
   message: string;
   status?: number;
   details?: unknown;

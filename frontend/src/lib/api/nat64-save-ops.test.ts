@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  MATCH_MARK_RANGE,
   buildPoolCreateOps,
   buildPoolUpdateOps,
   buildRuleCreateOps,
@@ -19,6 +18,9 @@ import {
   type NAT64SourceRule,
   type NAT64TranslationPool,
 } from "./nat64";
+
+/** As the capabilities serve it. */
+const RANGES = { rule_number: { min: 1, max: 999999 }, pool_number: { min: 1, max: 999999 }, match_mark: { min: 1, max: 2147483647 } };
 
 const RULE: NAT64SourceRule = {
   rule_number: 100,
@@ -71,23 +73,22 @@ function stubbed(): { service: typeof nat64Service; sent: Sent } {
 
 describe("nat64RuleProblem", () => {
   it("requires a source prefix the lab commit needs", () => {
-    assert.equal(nat64RuleProblem({ ...ruleFields(RULE), sourcePrefix: "  " }), "sourcePrefixRequired");
-    assert.equal(nat64RuleProblem(ruleFields(RULE)), null);
+    assert.equal(nat64RuleProblem({ ...ruleFields(RULE), sourcePrefix: "  " }, RANGES), "sourcePrefixRequired");
+    assert.equal(nat64RuleProblem(ruleFields(RULE), RANGES), null);
   });
 
   it("bounds match mark to the lab val_help range", () => {
     for (const mark of ["0", "010", "2147483648", "1.5", "-1", "a"]) {
-      assert.equal(nat64RuleProblem({ ...ruleFields(RULE), matchMark: mark }), "matchMarkRange", mark);
+      assert.equal(nat64RuleProblem({ ...ruleFields(RULE), matchMark: mark }, RANGES), "matchMarkRange", mark);
     }
     for (const mark of ["", "1", " 2147483647 "]) {
-      assert.equal(nat64RuleProblem({ ...ruleFields(RULE), matchMark: mark }), null, mark);
+      assert.equal(nat64RuleProblem({ ...ruleFields(RULE), matchMark: mark }, RANGES), null, mark);
     }
   });
 
   it("match mark range edges", () => {
     const mark = (value: string, current: NAT64SourceRule | null = null) =>
-      nat64RuleProblem({ ...ruleFields(RULE), matchMark: value }, current);
-    assert.deepEqual(MATCH_MARK_RANGE, { min: 1, max: 2147483647 });
+      nat64RuleProblem({ ...ruleFields(RULE), matchMark: value }, RANGES, current);
     for (const ok of ["", "  ", "1", "2147483647", " 42 "]) assert.equal(mark(ok), null, ok);
     for (const bad of ["0", "2147483648", "+1", "-1", "1e3", "1.5", "1 0", "12345678901", "9999999999"]) {
       assert.equal(mark(bad), "matchMarkRange", bad);
@@ -96,14 +97,14 @@ describe("nat64RuleProblem", () => {
 
   it("refuses a leading zero, which the save would send as typed", () => {
     const fields = { ...ruleFields(RULE), matchMark: "07" };
-    assert.equal(nat64RuleProblem(fields), "matchMarkRange");
-    assert.equal(nat64RuleProblem({ ...fields, matchMark: "0000000001" }), "matchMarkRange");
+    assert.equal(nat64RuleProblem(fields, RANGES), "matchMarkRange");
+    assert.equal(nat64RuleProblem({ ...fields, matchMark: "0000000001" }, RANGES), "matchMarkRange");
     assert.deepEqual(buildRuleUpdateOps(RULE, fields), [{ op: "set_source_rule_match_mark", value: "07" }]);
   });
 
   it("does not check a stored mark the save leaves alone", () => {
     const stored = { ...RULE, match_mark: "010" };
-    assert.equal(nat64RuleProblem(ruleFields(stored), stored), null);
+    assert.equal(nat64RuleProblem(ruleFields(stored), RANGES, stored), null);
   });
 });
 
@@ -266,40 +267,40 @@ describe("next free numbers", () => {
     >[0];
 
   it("fills the first gap from 100 for rules and from 1 for pools", () => {
-    assert.equal(nextNAT64RuleNumber([]), 100);
-    assert.equal(nextNAT64RuleNumber([rule(100), rule(102), rule(5)]), 101);
-    assert.equal(nextNAT64PoolNumber(rule(100)), 1);
-    assert.equal(nextNAT64PoolNumber(rule(100, [1, 2, 4])), 3);
+    assert.equal(nextNAT64RuleNumber([], RANGES.rule_number), 100);
+    assert.equal(nextNAT64RuleNumber([rule(100), rule(102), rule(5)], RANGES.rule_number), 101);
+    assert.equal(nextNAT64PoolNumber(rule(100), RANGES.pool_number), 1);
+    assert.equal(nextNAT64PoolNumber(rule(100, [1, 2, 4]), RANGES.pool_number), 3);
   });
 
   it("never offers a number above the lab maximum 999999", () => {
-    assert.equal(nextNAT64RuleNumber([rule(999999)]), 100);
+    assert.equal(nextNAT64RuleNumber([rule(999999)], RANGES.rule_number), 100);
     const rules = Array.from({ length: 999999 - 99 }, (_, i) => rule(100 + i));
-    assert.equal(nextNAT64RuleNumber(rules), null);
+    assert.equal(nextNAT64RuleNumber(rules, RANGES.rule_number), null);
     const pools = Array.from({ length: 999999 }, (_, i) => i + 1);
-    assert.equal(nextNAT64PoolNumber(rule(100, pools)), null);
+    assert.equal(nextNAT64PoolNumber(rule(100, pools), RANGES.pool_number), null);
   });
 });
 
 describe("padded match mark", () => {
   it("is no change against the stored number, so nothing is checked or sent", () => {
     const padded = { ...ruleFields(RULE), matchMark: " 010 " };
-    assert.equal(nat64RuleProblem(padded, RULE), null);
+    assert.equal(nat64RuleProblem(padded, RANGES, RULE), null);
     assert.deepEqual(buildRuleUpdateOps(RULE, padded), []);
   });
 
   it("is no change when the stored mark is the padded one", () => {
     const stored = { ...RULE, match_mark: "010" };
     const plain = { ...ruleFields(stored), matchMark: "10" };
-    assert.equal(nat64RuleProblem(plain, stored), null);
+    assert.equal(nat64RuleProblem(plain, RANGES, stored), null);
     assert.deepEqual(buildRuleUpdateOps(stored, plain), []);
   });
 
   it("is still refused when the number changes", () => {
-    assert.equal(nat64RuleProblem({ ...ruleFields(RULE), matchMark: "011" }, RULE), "matchMarkRange");
-    assert.equal(nat64RuleProblem({ ...ruleFields(RULE), matchMark: "010" }), "matchMarkRange");
-    assert.equal(nat64RuleProblem({ ...ruleFields(RULE), matchMark: "11" }, RULE), null);
-    assert.equal(nat64RuleProblem({ ...ruleFields(RULE), matchMark: "02147483648" }, RULE), "matchMarkRange");
+    assert.equal(nat64RuleProblem({ ...ruleFields(RULE), matchMark: "011" }, RANGES, RULE), "matchMarkRange");
+    assert.equal(nat64RuleProblem({ ...ruleFields(RULE), matchMark: "010" }, RANGES), "matchMarkRange");
+    assert.equal(nat64RuleProblem({ ...ruleFields(RULE), matchMark: "11" }, RANGES, RULE), null);
+    assert.equal(nat64RuleProblem({ ...ruleFields(RULE), matchMark: "02147483648" }, RANGES, RULE), "matchMarkRange");
   });
 
   it("still deletes a cleared mark and sets a changed one", () => {

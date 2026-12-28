@@ -247,7 +247,7 @@ async def qos_batch_configure(http_request: Request, body: QoSBatchRequest):
             for operation in body.operations:
                 call_comma_batch_op(builder, operation.op, operation.value)
         except ValueError as e:
-            # A leaf or node this device lacks (mapper allowlist).
+            # The mapper raises ValueError for a value it refuses or a node this device lacks.
             raise HTTPException(status_code=400, detail=str(e))
 
         response = await run_in_threadpool(service.execute_batch, builder)

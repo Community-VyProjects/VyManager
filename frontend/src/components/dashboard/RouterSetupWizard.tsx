@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { Label } from "@/components/ui/label";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
@@ -34,8 +35,9 @@ import {
   type RouterSetupResult,
   type WanMode,
 } from "@/lib/api/router-setup";
-import { answeredMessage, throwIfFailed } from "@/lib/api-error";
+import { answeredMessage } from "@/lib/api-error";
 import { useSession } from "@/lib/auth-client";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 import { isSystemAdministrator } from "@/components/sites/sites-form";
 import { useSessionStore } from "@/store/session-store";
 import { useNavTitle } from "@/i18n/nav-title";
@@ -108,7 +110,10 @@ export function RouterSetupWizard({ instanceId, open, onOpenChange, offer }: Rou
   }, [open, step, portPair]);
 
   const problemText = (problem: SetupProblem): string => {
-    if (problem.key === "account") return tp(`modal.errors.${problem.problem.key}`, problem.problem.values);
+    if (problem.key === "account") {
+      const { key, values } = problem.problem;
+      return isSecretMaskProblem(key) ? tc(key, { field: tc("password") }) : tp(`modal.errors.${key}`, values);
+    }
     return t(`problems.${problem.key}`, "values" in problem ? problem.values : undefined);
   };
 
@@ -164,7 +169,7 @@ export function RouterSetupWizard({ instanceId, open, onOpenChange, offer }: Rou
 
   const keep = () =>
     run(ts("routerAccess.reasons.confirmFailed"), async () => {
-      throwIfFailed(await configService.confirmCommit());
+      await configService.confirmCommit();
       setKept(true);
     });
 
@@ -279,10 +284,8 @@ export function RouterSetupWizard({ instanceId, open, onOpenChange, offer }: Rou
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="setup-password">{tc("password")}</Label>
-                    <Input
+                    <SecretInput
                       id="setup-password"
-                      type="password"
-                      autoComplete="new-password"
                       value={draft.password}
                       onChange={(e) => update({ password: e.target.value })}
                     />

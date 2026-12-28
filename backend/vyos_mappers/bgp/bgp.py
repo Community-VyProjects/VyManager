@@ -2218,3 +2218,11 @@ class BgpMapper(BaseFeatureMapper):
 
     def get_interface_mpls_delete(self, interface: str) -> List[str]:
         return self._interface_node(interface) + ["mpls"]
+
+    # ========================================================================
+    # Op mode (dashboard status; the typed GraphQL op matches on both labs)
+    # ========================================================================
+
+    def get_summary_op(self) -> str:
+        """``show bgp summary``."""
+        return "ShowSummaryBgp"

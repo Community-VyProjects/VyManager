@@ -124,7 +124,7 @@ def test_v14_mapper_is_the_shared_class():
     assert type(mapper) is NTPMapper
     assert mapper.versioned_nodes() == frozenset()
     assert mapper.receive_filter_values() == []
-    assert mapper.value_ranges() == {}
+    assert mapper.ranges() == {}
     for methods in NTPMapper._VERSIONED_NODES.values():
         for method in methods:
             assert not hasattr(mapper, method), method
@@ -145,7 +145,7 @@ def test_v15_mapper_reports_every_versioned_node():
     assert isinstance(mapper, NTPMapperV1_5)
     assert mapper.versioned_nodes() == V15_NODES
     assert set(NTPMapper._VERSIONED_NODES) == V15_NODES
-    assert mapper.value_ranges() == {
+    assert mapper.ranges() == {
         "local_stratum": {"min": 1, "max": 15},
         "ptp_port": {"min": 1, "max": 65535},
     }

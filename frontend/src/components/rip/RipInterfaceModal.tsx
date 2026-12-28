@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -21,23 +22,25 @@ import {
 } from "@/components/ui/select";
 import { useTranslations } from "next-intl";
 import { Loader2, Plus, Trash2 } from "lucide-react";
-import type { RipInterface, RipMd5Key } from "@/lib/api/rip";
+import type { RipInterface, RipRanges } from "@/lib/api/rip";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { NONE_SENTINEL } from "@/lib/named-list-select-options";
 import {
-  MD5_KEY_ID_RANGE,
   PASSWORD_MAX_LENGTH,
   ripInterfaceProblem,
   ripNextKeyId,
   type RipAuthMode,
+  type RipInterfaceDraft,
+  type RipMd5Row,
 } from "@/lib/api/rip-save-ops";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 
 const VERSIONS = ["1", "2"];
 
 /** A key row in the editor; ``uid`` is the React key and never changes while the row lives. */
-interface KeyRow extends RipMd5Key {
+interface KeyRow extends RipMd5Row {
   uid: number;
 }
 
@@ -46,6 +49,8 @@ interface RipInterfaceModalProps {
   onOpenChange: (open: boolean) => void;
   onSubmit: (config: RipInterface) => Promise<void>;
   existingInterface?: RipInterface | null;
+  /** Numeric bounds, from capabilities. */
+  ranges: RipRanges;
   /** Interfaces RIP already configures; the Add picker leaves them out. */
   configuredInterfaces: string[];
 }
@@ -56,6 +61,7 @@ export function RipInterfaceModal({
   onOpenChange,
   onSubmit,
   existingInterface,
+  ranges,
   configuredInterfaces,
 }: RipInterfaceModalProps) {
   const t = useTranslations("rip");
@@ -67,7 +73,7 @@ export function RipInterfaceModal({
     (existingInterface?.authentication_type as RipAuthMode | null | undefined) || "",
   );
   const [md5Keys, setMd5Keys] = useState<KeyRow[]>(
-    (existingInterface?.md5_keys ?? []).map((key, uid) => ({ ...key, uid })),
+    (existingInterface?.md5_keys ?? []).map((key, uid) => ({ ...key, uid, loadedId: key.password === "" ? null : key.key_id })),
   );
   const [nextUid, setNextUid] = useState(md5Keys.length);
   const [plaintextPassword, setPlaintextPassword] = useState(existingInterface?.plaintext_password ?? "");
@@ -84,8 +90,8 @@ export function RipInterfaceModal({
   };
 
   const addMd5Key = () => {
-    const keyId = ripNextKeyId(md5Keys, existingInterface?.md5_keys);
-    setMd5Keys([...md5Keys, { uid: nextUid, key_id: keyId, password: "" }]);
+    const keyId = ripNextKeyId(md5Keys, existingInterface?.md5_keys, ranges.md5_key_id);
+    setMd5Keys([...md5Keys, { uid: nextUid, key_id: keyId, password: "", loadedId: null }]);
     setNextUid(nextUid + 1);
   };
 
@@ -98,20 +104,32 @@ export function RipInterfaceModal({
   };
 
   const handleSubmit = async () => {
-    const config: RipInterface = {
+    const config: RipInterfaceDraft = {
       name,
       authentication_type: authType || null,
-      md5_keys: authType === "md5" ? md5Keys.map(({ key_id, password }) => ({ key_id, password })) : [],
+      md5_keys: authType === "md5" ? md5Keys.map(({ key_id, password, loadedId }) => ({ key_id, password, loadedId })) : [],
       plaintext_password: authType === "plaintext" ? plaintextPassword : null,
       send_version: sendVersion || null,
       receive_version: receiveVersion || null,
       split_horizon: splitHorizon || null,
     };
 
-    const problem = ripInterfaceProblem(existingInterface ?? null, config);
-    if (problem) {
-      const max = problem === "md5KeyIdRange" ? MD5_KEY_ID_RANGE.max : PASSWORD_MAX_LENGTH;
-      setError(t(`validation.${problem}`, { min: MD5_KEY_ID_RANGE.min, max }));
+    const issue = ripInterfaceProblem(existingInterface ?? null, config, ranges);
+    if (issue) {
+      const { problem, params } = issue;
+      if (isSecretMaskProblem(problem)) {
+        const text = tc(problem, { field: tc("password") });
+        const name = params.id === undefined ? null : `${t("interfaceModal.keyId")} ${params.id}`;
+        setError(name ? tc("rowError", { name, error: text }) : text);
+        return;
+      }
+      if (problem === "md5KeyIdRange") {
+        const keyId = t("interfaceModal.keyId");
+        const text = tc("rangeError", { field: keyId, min: params.min, max: params.max });
+        setError(tc("rowError", { name: `${keyId} ${params.id}`, error: text }));
+        return;
+      }
+      setError(t(`validation.${problem}`, { max: PASSWORD_MAX_LENGTH }));
       return;
     }
 
@@ -179,22 +197,17 @@ export function RipInterfaceModal({
                 {md5Keys.map((key) => (
                   <div key={key.uid} className="flex items-center gap-2">
                     <Input
-                      type="number"
+                      inputMode="numeric"
                       aria-label={t("interfaceModal.keyId")}
                       placeholder={t("interfaceModal.keyId")}
-                      min={MD5_KEY_ID_RANGE.min}
-                      max={MD5_KEY_ID_RANGE.max}
                       value={key.key_id}
                       onChange={(e) => updateMd5Key(key.uid, "key_id", e.target.value)}
                       disabled={loading}
                       className="w-24"
                     />
-                    <Input
-                      type="password"
-                      autoComplete="new-password"
+                    <SecretInput
                       aria-label={tc("password")}
                       placeholder={tc("password")}
-                      maxLength={PASSWORD_MAX_LENGTH}
                       value={key.password}
                       onChange={(e) => updateMd5Key(key.uid, "password", e.target.value)}
                       disabled={loading}
@@ -221,12 +234,9 @@ export function RipInterfaceModal({
 
             {authType === "plaintext" && (
               <div className="pl-2 border-l-2 border-border">
-                <Input
-                  type="password"
-                  autoComplete="new-password"
+                <SecretInput
                   aria-label={tc("password")}
                   placeholder={t("interfaceModal.plaintextPlaceholder", { max: PASSWORD_MAX_LENGTH })}
-                  maxLength={PASSWORD_MAX_LENGTH}
                   value={plaintextPassword}
                   onChange={(e) => setPlaintextPassword(e.target.value)}
                   disabled={loading}

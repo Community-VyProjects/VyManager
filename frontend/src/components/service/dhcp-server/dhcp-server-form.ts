@@ -14,6 +14,7 @@ import {
   type DHCPCapabilitiesResponse,
   type DHCPConfigResponse,
   type DHCPRange,
+  type DHCPServerRanges,
   type DHCPSubnet,
   type CreateSubnetConfig,
   type UpdateSubnetConfig,
@@ -22,6 +23,9 @@ import type { VyOSResponse } from "@/lib/types/api";
 import { ipv4ToNumber, isIPv4Address } from "@/lib/validators/ipv4-address";
 import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
 import { isFqdn } from "@/lib/validators/ip-address";
+import { text, texts } from "@/lib/save-ops";
+import { firstRangeIssue } from "@/lib/save-issue";
+import { firstFreeNumber, wholeText, type NumberRange } from "@/lib/validators/number-range";
 
 export interface ServerDraft {
   mode: "new" | "existing";
@@ -29,7 +33,6 @@ export interface ServerDraft {
   selectedNetwork: string;
   description: string;
   subnet: string;
-  subnetId: string;
   defaultRouter: string;
   domainName: string;
   lease: string;
@@ -100,7 +103,6 @@ export function emptyServerDraft(): ServerDraft {
     selectedNetwork: "",
     description: "",
     subnet: "",
-    subnetId: "",
     defaultRouter: "",
     domainName: "",
     lease: "86400",
@@ -130,7 +132,6 @@ export function serverDraftFrom(network: string, subnet: DHCPSubnet): ServerDraf
     selectedNetwork: network,
     description: subnet.description ?? "",
     subnet: subnet.subnet,
-    subnetId: subnet.subnet_id != null ? String(subnet.subnet_id) : "",
     defaultRouter: subnet.default_router || "",
     domainName: subnet.domain_name || "",
     lease: subnet.lease || "",
@@ -175,8 +176,12 @@ function isValidIPRange(start: string, stop: string, subnet: string): boolean {
   return ipv4ToNumber(start) <= ipv4ToNumber(stop);
 }
 
-/** Message key (in the dhcpServer namespace) for a server-modal validation error. */
+/** A numeric field outside its range; the modal names it by its label. */
+type ServerRangeError = { key: "rangeError"; field: "lease" | "clientPrefixLength"; values: Record<string, string | number> };
+
+/** Message key (in the dhcpServer namespace) for a server-modal validation error, or a range error. */
 export type ServerFormError =
+  | ServerRangeError
   | { key: "subnetForm.errors.networkNameRequired" }
   | { key: "subnetForm.errors.selectExistingNetwork" }
   | { key: "subnetForm.errors.subnetRequired" }
@@ -190,7 +195,6 @@ export type ServerFormError =
   | { key: "subnetForm.errors.domainNameInvalid" }
   | { key: "subnetForm.errors.domainSearchInvalid"; values: { value: string } }
   | { key: "subnetForm.errors.leaseRequired" }
-  | { key: "subnetForm.errors.leasePositive" }
   | { key: "subnetForm.errors.rangeRequired" }
   | { key: "subnetForm.errors.rangeInvalid"; values: { start: string; stop: string } }
   | { key: "subnetForm.errors.excludeInvalid"; values: { value: string } }
@@ -205,11 +209,11 @@ function serverError(
   return { key };
 }
 
-function filled(values: string[]): string[] {
-  return values.map((value) => value.trim()).filter(Boolean);
-}
-
-export function validateServerShared(draft: ServerDraft, subnetCidr: string): ServerFormError | null {
+export function validateServerShared(
+  draft: ServerDraft,
+  subnetCidr: string,
+  ranges: DHCPServerRanges,
+): ServerFormError | null {
   if (!draft.defaultRouter.trim()) {
     return serverError("subnetForm.errors.defaultRouterRequired");
   }
@@ -220,7 +224,7 @@ export function validateServerShared(draft: ServerDraft, subnetCidr: string): Se
     return serverError("subnetForm.errors.defaultRouterOutside");
   }
 
-  const nameServers = filled(draft.nameServers);
+  const nameServers = texts(draft.nameServers);
   if (nameServers.length === 0) {
     return serverError("subnetForm.errors.nameServerRequired");
   }
@@ -237,7 +241,7 @@ export function validateServerShared(draft: ServerDraft, subnetCidr: string): Se
     return serverError("subnetForm.errors.domainNameInvalid");
   }
 
-  for (const ds of filled(draft.domainSearch)) {
+  for (const ds of texts(draft.domainSearch)) {
     if (!isFqdn(ds)) {
       return { key: "subnetForm.errors.domainSearchInvalid", values: { value: ds } };
     }
@@ -246,24 +250,25 @@ export function validateServerShared(draft: ServerDraft, subnetCidr: string): Se
   if (!draft.lease.trim()) {
     return serverError("subnetForm.errors.leaseRequired");
   }
-  const leaseNum = parseInt(draft.lease, 10);
-  if (isNaN(leaseNum) || leaseNum <= 0) {
-    return serverError("subnetForm.errors.leasePositive");
-  }
+  const badNumber = firstRangeIssue(
+    { lease: wholeText(draft.lease), clientPrefixLength: wholeText(draft.clientPrefixLength) },
+    { lease: ranges.lease, clientPrefixLength: ranges.client_prefix_length },
+  );
+  if (badNumber) return { key: badNumber.problem, field: badNumber.field, values: badNumber.params };
 
-  const ranges = draft.ranges.filter((range) => (range.start ?? "").trim() && (range.stop ?? "").trim());
-  if (ranges.length === 0) {
+  const pools = draft.ranges.filter((range) => text(range.start) && text(range.stop));
+  if (pools.length === 0) {
     return serverError("subnetForm.errors.rangeRequired");
   }
-  for (const range of ranges) {
-    const start = (range.start ?? "").trim();
-    const stop = (range.stop ?? "").trim();
+  for (const range of pools) {
+    const start = text(range.start);
+    const stop = text(range.stop);
     if (!isValidIPRange(start, stop, subnetCidr)) {
       return { key: "subnetForm.errors.rangeInvalid", values: { start, stop } };
     }
   }
 
-  for (const exclude of filled(draft.excludes)) {
+  for (const exclude of texts(draft.excludes)) {
     if (!isIPv4Address(exclude)) {
       return { key: "subnetForm.errors.excludeInvalid", values: { value: exclude } };
     }
@@ -272,17 +277,17 @@ export function validateServerShared(draft: ServerDraft, subnetCidr: string): Se
     }
   }
 
-  for (const ts of filled(draft.timeServers)) {
+  for (const ts of texts(draft.timeServers)) {
     if (!isIPv4Address(ts)) {
       return { key: "subnetForm.errors.timeServerInvalid", values: { value: ts } };
     }
   }
-  for (const ntp of filled(draft.ntpServers)) {
+  for (const ntp of texts(draft.ntpServers)) {
     if (!isIPv4Address(ntp)) {
       return { key: "subnetForm.errors.ntpServerInvalid", values: { value: ntp } };
     }
   }
-  for (const wins of filled(draft.winsServers)) {
+  for (const wins of texts(draft.winsServers)) {
     if (!isIPv4Address(wins)) {
       return { key: "subnetForm.errors.winsServerInvalid", values: { value: wins } };
     }
@@ -291,7 +296,7 @@ export function validateServerShared(draft: ServerDraft, subnetCidr: string): Se
   return null;
 }
 
-export function validateServerCreate(draft: ServerDraft): ServerFormError | null {
+export function validateServerCreate(draft: ServerDraft, ranges: DHCPServerRanges): ServerFormError | null {
   if (draft.mode === "new") {
     if (!draft.networkName.trim()) {
       return serverError("subnetForm.errors.networkNameRequired");
@@ -306,21 +311,21 @@ export function validateServerCreate(draft: ServerDraft): ServerFormError | null
   if (!isIPv4Prefix(draft.subnet.trim())) {
     return serverError("subnetForm.errors.subnetInvalid");
   }
-  return validateServerShared(draft, draft.subnet.trim());
+  return validateServerShared(draft, draft.subnet.trim(), ranges);
 }
 
 function filledRanges(ranges: DHCPRange[]): DHCPRange[] {
   return ranges
-    .filter((range) => (range.start ?? "").trim() && (range.stop ?? "").trim())
+    .filter((range) => text(range.start) && text(range.stop))
     .map((range) => ({
       range_id: range.range_id,
-      start: (range.start ?? "").trim(),
-      stop: (range.stop ?? "").trim(),
+      start: text(range.start),
+      stop: text(range.stop),
     }));
 }
 
 function sameList(draft: string[], stored: string[] | undefined): boolean {
-  const next = filled(draft);
+  const next = texts(draft);
   const prev = stored ?? [];
   return next.length === prev.length && next.every((value, index) => value === prev[index]);
 }
@@ -344,7 +349,7 @@ function changedText(
   stored: string | null | undefined,
 ): { set?: string; delete: boolean } | null {
   const next = draft.trim();
-  const prev = (stored ?? "").trim();
+  const prev = text(stored);
   if (next === prev) return null;
   if (next) return { set: next, delete: false };
   return { delete: true };
@@ -379,7 +384,7 @@ function assignList(
   key: "time_servers" | "ntp_servers" | "wins_servers",
 ) {
   if (!supported || sameList(draft, stored)) return;
-  payload[key] = filled(draft);
+  payload[key] = texts(draft);
 }
 
 export function buildServerCreate(
@@ -392,9 +397,9 @@ export function buildServerCreate(
     network_name: draft.mode === "new" ? draft.networkName.trim() : draft.selectedNetwork,
     subnet: draft.subnet.trim(),
     default_router: draft.defaultRouter.trim(),
-    name_servers: filled(draft.nameServers),
+    name_servers: texts(draft.nameServers),
     domain_name: draft.domainName.trim(),
-    lease: draft.lease.trim(),
+    lease: wholeText(draft.lease),
     ranges: filledRanges(draft.ranges),
   };
   if (support.hasSubnetId && subnetId !== undefined) {
@@ -402,24 +407,24 @@ export function buildServerCreate(
   }
   const description = draft.description.trim();
   if (description) config.description = description;
-  const excludes = filled(draft.excludes);
+  const excludes = texts(draft.excludes);
   if (excludes.length > 0) config.excludes = excludes;
-  const domainSearch = filled(draft.domainSearch);
+  const domainSearch = texts(draft.domainSearch);
   if (domainSearch.length > 0) config.domain_search = domainSearch;
   if (support.pingCheck && draft.pingCheck) config.ping_check = true;
   if (support.enableFailover && draft.enableFailover) config.enable_failover = true;
   if (support.bootfileName && draft.bootfileName.trim()) config.bootfile_name = draft.bootfileName.trim();
   if (support.bootfileServer && draft.bootfileServer.trim()) config.bootfile_server = draft.bootfileServer.trim();
   if (support.tftpServerName && draft.tftpServerName.trim()) config.tftp_server_name = draft.tftpServerName.trim();
-  const timeServers = support.timeServers ? filled(draft.timeServers) : [];
+  const timeServers = support.timeServers ? texts(draft.timeServers) : [];
   if (timeServers.length > 0) config.time_servers = timeServers;
-  const ntpServers = support.ntpServers ? filled(draft.ntpServers) : [];
+  const ntpServers = support.ntpServers ? texts(draft.ntpServers) : [];
   if (ntpServers.length > 0) config.ntp_servers = ntpServers;
-  const winsServers = support.winsServers ? filled(draft.winsServers) : [];
+  const winsServers = support.winsServers ? texts(draft.winsServers) : [];
   if (winsServers.length > 0) config.wins_servers = winsServers;
   if (support.timeOffset && draft.timeOffset.trim()) config.time_offset = draft.timeOffset.trim();
   if (support.clientPrefixLength && draft.clientPrefixLength.trim()) {
-    config.client_prefix_length = draft.clientPrefixLength.trim();
+    config.client_prefix_length = wholeText(draft.clientPrefixLength);
   }
   if (support.wpadUrl && draft.wpadUrl.trim()) config.wpad_url = draft.wpadUrl.trim();
   if (catalogOperations.length > 0) config.catalog_operations = catalogOperations;
@@ -446,21 +451,21 @@ export function buildServerUpdate(
   if (domain && domain !== (stored.domain_name || "")) {
     payload.domain_name = domain;
   }
-  const lease = draft.lease.trim();
-  if (lease && lease !== (stored.lease || "")) {
+  const lease = wholeText(draft.lease);
+  if (lease && lease !== wholeText(stored.lease)) {
     payload.lease = lease;
   }
   if (!sameList(draft.nameServers, stored.name_servers)) {
-    payload.name_servers = filled(draft.nameServers);
+    payload.name_servers = texts(draft.nameServers);
   }
   if (!sameRanges(draft.ranges, stored.ranges)) {
     payload.ranges = filledRanges(draft.ranges);
   }
   if (!sameList(draft.excludes, stored.excludes)) {
-    payload.excludes = filled(draft.excludes);
+    payload.excludes = texts(draft.excludes);
   }
   if (!sameList(draft.domainSearch, stored.domain_search)) {
-    payload.domain_search = filled(draft.domainSearch);
+    payload.domain_search = texts(draft.domainSearch);
   }
 
   const description = changedText(draft.description, stored.description);
@@ -474,8 +479,8 @@ export function buildServerUpdate(
   assignText(
     payload,
     support.clientPrefixLength,
-    draft.clientPrefixLength,
-    stored.client_prefix_length,
+    wholeText(draft.clientPrefixLength),
+    wholeText(stored.client_prefix_length),
     "client_prefix_length",
     "delete_client_prefix_length",
   );
@@ -527,14 +532,7 @@ export async function submitServerUpdate(
 }
 
 /** Lowest subnet-id not used by any subnet in the config. */
-export function nextSubnetId(config: DHCPConfigResponse): number {
-  const used = new Set<number>();
-  for (const network of config.shared_networks) {
-    for (const subnet of network.subnets) {
-      if (subnet.subnet_id) used.add(subnet.subnet_id);
-    }
-  }
-  let next = 1;
-  while (used.has(next)) next++;
-  return next;
+export function nextSubnetId(config: DHCPConfigResponse, range: NumberRange): number | undefined {
+  const used = config.shared_networks.flatMap((network) => network.subnets.map((subnet) => subnet.subnet_id ?? 0));
+  return firstFreeNumber(used, range.min, range) ?? undefined;
 }

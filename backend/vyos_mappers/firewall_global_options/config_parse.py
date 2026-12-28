@@ -7,8 +7,8 @@ parse reads the shape the device returned, not the version string: the
 
 from typing import Any, Dict, List, Optional
 
-# Returned instead of the stored MaxMind license key.
-MASKED_SECRET = "***"
+from ..masked_secret import mask_secret
+
 
 _TOGGLE_LEAVES = (
     "all-ping",
@@ -96,8 +96,7 @@ def _parse_timeouts(raw: Dict[str, Any]) -> Dict[str, Optional[int]]:
 
 def _parse_geoip(raw: Dict[str, Any]) -> Dict[str, Any]:
     result: Dict[str, Any] = {key: _str(raw.get(leaf)) for key, leaf in GEOIP_VALUE_LEAVES.items()}
-    if result["maxmind_license_key"]:
-        result["maxmind_license_key"] = MASKED_SECRET
+    result["maxmind_license_key"] = mask_secret(result["maxmind_license_key"])
     result["maxmind_lite"] = "maxmind-lite" in raw
     return result
 

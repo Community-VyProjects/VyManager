@@ -1,6 +1,7 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
 import { pppoeCreateOps, pppoeDeleteOps, pppoeUpdateOps, type PppoeForm } from "./pppoe-save-ops";
+import type { NumberRange } from "@/lib/validators/number-range";
 
 // ============================================================================
 // TypeScript Interfaces
@@ -87,6 +88,21 @@ export interface PppoeConfigResponse {
   total: number;
 }
 
+/** Numeric leaves whose bounds the backend serves. */
+export type PppoeRangeKey =
+  | "mtu"
+  | "mru"
+  | "default_route_distance"
+  | "holdoff"
+  | "idle_timeout"
+  | "adjust_mss"
+  | "pd_id"
+  | "pd_length"
+  | "pd_interface_address"
+  | "pd_sla_id";
+
+export type PppoeRanges = Record<PppoeRangeKey, NumberRange>;
+
 export interface PppoeCapabilities {
   version: string;
   features: Record<string, { supported: boolean; description: string }>;
@@ -94,7 +110,10 @@ export interface PppoeCapabilities {
   values: {
     address: string[];
     source_validation: string[];
+    /** `ip adjust-mss` / `ipv6 adjust-mss` keywords beside a number. */
+    adjust_mss_keywords: string[];
   };
+  ranges: PppoeRanges;
   /** The value the device uses while the leaf is unset. */
   defaults: {
     mtu: string;

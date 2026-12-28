@@ -354,10 +354,8 @@ const MERGE_SHAPES: { name: string; shape: RegExp; caught: string; clean: string
 const MERGE_SHAPE_EXEMPT: [string, string, string][] = [
   ["src/components/authentication/RoleMappingManager.tsx", "names.includes(group) ? names : [...names, group]", "a group kept in the panel's list of names, with no add box"],
   ["src/components/ospf/OspfAuthFields.tsx", "[...modes, draft.mode]", "the offered modes plus the stored one, the options of a select"],
-  ["src/components/ospf/OspfAreaModal.tsx", ".includes(areaId.trim())", "an area ID that already exists, not a chip list"],
   ["src/components/service/monitoring/BlackboxModuleModal.tsx", ".includes(name.trim())", "a module name that already exists"],
   ["src/components/vpn/ImportConfigModal.tsx", ".includes(interfaceName.trim())", "an interface name that already exists"],
-  ["src/components/vrf/CreateVrfModal.tsx", ".includes(name.trim())", "a VRF name that already exists"],
   ["src/lib/api/tunnel-save-ops.ts", ".includes(encapsulation.trim())", "an encapsulation looked up in a fixed list"],
   ["src/lib/validators/port-protocol.ts", ".includes(protocol.trim())", "a protocol looked up in a fixed list"],
 ];
@@ -377,6 +375,8 @@ const KEYED_MERGES: KeyedMerge[] = [
     "src/components/service/lldp/LLDPSettingsModal.tsx", "draft.managementAddresses", "canonicalAddress"],
   ["src/components/service/salt-minion/SaltMinionSettingsModal.tsx", "withPendingValue(draft.masters, pendingMaster, canonicalAddress)",
     "src/components/service/salt-minion/SaltMinionSettingsModal.tsx", "draft.masters", "canonicalAddress"],
+  ["src/components/service/monitoring/PrometheusExporterModal.tsx", "withPendingValue(ospfInstances, wholeText(pendingOspf), wholeText)",
+    "src/components/service/monitoring/PrometheusExporterModal.tsx", "ospfInstances", "wholeText"],
   ["src/components/service/ssh/SSHConnectionModal.tsx", "withPendingValue(ports, portDraft, wholeText)",
     "src/components/service/ssh/SSHConnectionModal.tsx", "ports", "wholeText"],
   ["src/components/service/ssh/SSHConnectionModal.tsx", "withPendingValue(listenAddresses, listenDraft, canonicalAddress)",
@@ -743,18 +743,17 @@ describe("multi-value input", () => {
 
   it("bounds and normalizes the Prometheus OSPF instance chips like the save check", () => {
     const src = read("src/components/service/monitoring/PrometheusExporterModal.tsx");
-    assert.ok(src.includes("min={OSPF_INSTANCE_RANGE.min}"));
-    assert.ok(src.includes("max={OSPF_INSTANCE_RANGE.max}"));
+    assert.match(src, /\n\s*numeric\n\s*placeholder=\{ospfRange && tc\("rangePlaceholder", ospfRange\)\}/);
     assert.ok(src.includes("normalize={wholeText}"));
-    assert.ok(src.includes("withPendingValue(ospfInstances, wholeText(pendingOspf))"));
-    assert.ok(src.includes("ospfIds.find((id) => !inRange(id, OSPF_INSTANCE_RANGE))"));
+    assert.ok(src.includes("withPendingValue(ospfInstances, wholeText(pendingOspf), wholeText)"));
+    assert.ok(src.includes("const ospfRange = caps.ranges.frr_exporter_ospf_instance;"));
+    assert.ok(src.includes("ospfIds.find((id) => !inRange(id, ospfRange))"));
   });
 
-  it("passes min, max and normalize through the shared editor", () => {
+  it("passes numeric and normalize through the shared editor", () => {
     const src = read(SHARED);
     assert.ok(src.includes("const v = normalize ? normalize(draft.trim()) : draft.trim();"));
-    assert.ok(src.includes("min={min}"));
-    assert.ok(src.includes("max={max}"));
+    assert.ok(src.includes('inputMode={numeric ? "numeric" : undefined}'));
   });
 
   it("lets the monitoring, IPoE and PPPoE list dialogs scroll instead of capping an inner body", () => {

@@ -12,6 +12,15 @@ from typing import Any, Dict, List, Tuple
 from vyos_builders.value_checks import route_map_name
 
 from ..dhcp_server import DHCPServerMapper
+from ..dhcp_server_catalog import LEAF_RANGES
+
+# Lab validators of the 1.5-only leaves.
+RANGES_V1_5: Dict[str, Dict[str, int]] = {
+    "subnet_id": {"min": 1, "max": 4294967294},
+    "ddns_ttl_percent": LEAF_RANGES["ttl-percent"],
+    "ddns_dns_server_id": {"min": 1, "max": 999999},
+    "ddns_dns_server_port": {"min": 1, "max": 65535},
+}
 
 
 class DHCPServerMapperV1_5(DHCPServerMapper):
@@ -23,6 +32,9 @@ class DHCPServerMapperV1_5(DHCPServerMapper):
     # 1.5 GraphQL ClearDhcpServerLeaseDhcp clears any lease state.
     CLEARS_INACTIVE_LEASES = True
     LEASE_CLEAR_MUTATION = "ClearDhcpServerLeaseDhcp"
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {**super().ranges(), **{key: dict(bounds) for key, bounds in RANGES_V1_5.items()}}
 
     def lease_clear_request(self, address: str) -> Tuple[str, Dict[str, Any]]:
         # Family is fixed to inet: an inet6 clear reaches the DHCPv6 server.

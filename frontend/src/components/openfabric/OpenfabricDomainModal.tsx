@@ -33,11 +33,8 @@ import {
 } from "@/lib/api/openfabric-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { pimProblemArgs } from "@/lib/api/pim-save-ops";
-import {
-  OpenfabricInterfacePick,
-  OpenfabricPasswordFields,
-  useFreeInterfaces,
-} from "./OpenfabricFormFields";
+import { isSecretMaskProblem } from "@/lib/save-ops";
+import { OpenfabricInterfacePick, OpenfabricPasswordFields } from "./OpenfabricFormFields";
 import { domainProblemTab, type DomainTab } from "./openfabric-form";
 
 interface OpenfabricDomainModalProps {
@@ -70,7 +67,6 @@ export function OpenfabricDomainModal({
   const [error, setError] = useState<string | null>(null);
 
   const usedInterfaces = config.domains.flatMap((d) => d.interfaces.map((i) => i.name));
-  const { interfaces, loadError } = useFreeInterfaces(open && !isEdit, usedInterfaces);
 
   const update = (patch: Partial<OpenfabricDomainDraft>) => {
     setDraft((prev) => ({ ...prev, ...patch }));
@@ -92,7 +88,9 @@ export function OpenfabricDomainModal({
     const problem = openfabricDomainProblem(config, existing, draft, capabilities);
     if (problem) {
       setTab(domainProblemTab(problem.key));
-      setError(t(`validation.${problem.key}`, pimProblemArgs(problem)));
+      setError(isSecretMaskProblem(problem.key)
+        ? tc(problem.key, { field: tc("password") })
+        : t(`validation.${problem.key}`, pimProblemArgs(problem)));
       return;
     }
     setSubmitting(true);
@@ -116,8 +114,6 @@ export function OpenfabricDomainModal({
         </DialogHeader>
 
         <form noValidate onSubmit={handleSubmit} className="space-y-4">
-          <FormErrorLine message={error ?? loadError} />
-
           <Tabs value={tab} onValueChange={(value) => setTab(value as DomainTab)}>
             <TabsList className="w-full">
               <TabsTrigger value="general" className="flex-1">{t("modal.general")}</TabsTrigger>
@@ -167,7 +163,7 @@ export function OpenfabricDomainModal({
                     idPrefix="of-domain-iface"
                     isEdit={false}
                     draft={draft.firstInterface}
-                    interfaces={interfaces}
+                    usedInterfaces={usedInterfaces}
                     onChange={updateInterface}
                   />
                 </>
@@ -252,6 +248,7 @@ export function OpenfabricDomainModal({
             </TabsContent>
           </Tabs>
 
+          <FormErrorLine message={error} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={submitting}>
               {tc("cancel")}

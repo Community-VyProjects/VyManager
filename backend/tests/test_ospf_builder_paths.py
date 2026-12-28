@@ -12,7 +12,7 @@ import pytest
 from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
 from tests.value_check_rows import check_trimmed_value_reaches_the_path
 from vyos_builders.ospf.ospf_batch_builder import OspfBatchBuilder
-from vyos_mappers.ospf.ospf import OspfMapper
+from vyos_mappers.ospf.ospf import RANGES, OspfMapper
 from vyos_mappers.ospf.ospf_versions import get_ospf_mapper
 from vyos_mappers.ospf.ospf_versions.v1_5 import OspfMapperV1_5
 
@@ -232,10 +232,10 @@ BOTH_CASES = [
     ("set_refresh_timers", ("10",), "set", ["refresh", "timers", "10"]),
     ("set_rfc1583_compatibility", (), "set", ["parameters", "rfc1583-compatibility"]),
     ("set_router_id", ("192.0.2.9",), "set", ["parameters", "router-id", "192.0.2.9"]),
-    ("set_segment_routing_global_block_high", ("10",), "set", ["segment-routing", "global-block", "high-label-value", "10"]),
-    ("set_segment_routing_global_block_low", ("10",), "set", ["segment-routing", "global-block", "low-label-value", "10"]),
-    ("set_segment_routing_local_block_high", ("10",), "set", ["segment-routing", "local-block", "high-label-value", "10"]),
-    ("set_segment_routing_local_block_low", ("10",), "set", ["segment-routing", "local-block", "low-label-value", "10"]),
+    ("set_segment_routing_global_block_high", ("16000",), "set", ["segment-routing", "global-block", "high-label-value", "16000"]),
+    ("set_segment_routing_global_block_low", ("16000",), "set", ["segment-routing", "global-block", "low-label-value", "16000"]),
+    ("set_segment_routing_local_block_high", ("16000",), "set", ["segment-routing", "local-block", "high-label-value", "16000"]),
+    ("set_segment_routing_local_block_low", ("16000",), "set", ["segment-routing", "local-block", "low-label-value", "16000"]),
     ("set_segment_routing_maximum_label_depth", ("10",), "set", ["segment-routing", "maximum-label-depth", "10"]),
     ("set_segment_routing_prefix", ("10.0.0.0/24", "5"), "set", ["segment-routing", "prefix", "10.0.0.0/24", "index", "value", "5"]),
     ("set_segment_routing_prefix_explicit_null", ("10.0.0.0/24",), "set", ["segment-routing", "prefix", "10.0.0.0/24", "index", "explicit-null"]),
@@ -254,9 +254,9 @@ V15_ONLY_CASES = [
     ("delete_interface_authentication_null", ("eth0",), "delete", ["interface", "eth0", "authentication", "null"]),
     ("delete_interface_retransmit_window", ("eth0",), "delete", ["interface", "eth0", "retransmit-window"]),
     ("set_area_virtual_link_authentication_null", ("1", "192.0.2.1"), "set", ["area", "1", "virtual-link", "192.0.2.1", "authentication", "null"]),
-    ("set_area_virtual_link_retransmit_window", ("1", "192.0.2.1", "10"), "set", ["area", "1", "virtual-link", "192.0.2.1", "retransmit-window", "10"]),
+    ("set_area_virtual_link_retransmit_window", ("1", "192.0.2.1", "50"), "set", ["area", "1", "virtual-link", "192.0.2.1", "retransmit-window", "50"]),
     ("set_interface_authentication_null", ("eth0",), "set", ["interface", "eth0", "authentication", "null"]),
-    ("set_interface_retransmit_window", ("eth0", "10"), "set", ["interface", "eth0", "retransmit-window", "10"]),
+    ("set_interface_retransmit_window", ("eth0", "50"), "set", ["interface", "eth0", "retransmit-window", "50"]),
 ]
 
 
@@ -495,3 +495,119 @@ def test_interface_name_is_checked_on_every_op(version, method, args, index):
 
 def test_every_interface_op_is_in_the_interface_rows():
     assert {row[1] for row in INTERFACE_ROWS} == interface_ops(OspfBatchBuilder)
+
+
+# (range key, lab bounds, the set ops whose last or key-id argument it checks, their leading arguments)
+RANGED_OPS = [
+    ("reference_bandwidth", 1, 4294967, ["set_auto_cost_reference_bandwidth"], ()),
+    ("metric", 0, 16777214, ["set_default_metric", "set_default_information_originate_metric"], ()),
+    ("metric", 0, 16777214, ["set_redistribute_metric"], ("bgp",)),
+    ("metric", 0, 16777214, ["set_redistribute_table_metric"], ("100",)),
+    ("maximum_paths", 1, 64, ["set_maximum_paths"], ()),
+    ("distance", 1, 255, [
+        "set_distance_global", "set_distance_ospf_external", "set_distance_ospf_inter_area", "set_distance_ospf_intra_area",
+    ], ()),
+    ("area_cost", 0, 16777215, ["set_area_type_stub_default_cost", "set_area_type_nssa_default_cost"], ("1",)),
+    ("area_cost", 0, 16777215, ["set_area_range_cost"], ("1", "10.0.0.0/24")),
+    ("cost", 1, 65535, ["set_interface_cost"], ("eth0",)),
+    ("priority", 0, 255, ["set_interface_priority"], ("eth0",)),
+    ("priority", 0, 255, ["set_neighbor_priority"], ("192.0.2.1",)),
+    ("bandwidth", 1, 100000, ["set_interface_bandwidth"], ("eth0",)),
+    ("dead_interval", 1, 65535, ["set_interface_dead_interval"], ("eth0",)),
+    ("dead_interval", 1, 65535, ["set_area_virtual_link_dead_interval"], ("1", "192.0.2.1")),
+    ("hello_interval", 1, 65535, ["set_interface_hello_interval"], ("eth0",)),
+    ("hello_interval", 1, 65535, ["set_area_virtual_link_hello_interval"], ("1", "192.0.2.1")),
+    ("hello_multiplier", 1, 10, ["set_interface_hello_multiplier"], ("eth0",)),
+    ("retransmit_interval", 1, 65535, ["set_interface_retransmit_interval"], ("eth0",)),
+    ("retransmit_interval", 1, 65535, ["set_area_virtual_link_retransmit_interval"], ("1", "192.0.2.1")),
+    ("retransmit_window", 20, 1000, ["set_interface_retransmit_window"], ("eth0",)),
+    ("retransmit_window", 20, 1000, ["set_area_virtual_link_retransmit_window"], ("1", "192.0.2.1")),
+    ("transmit_delay", 1, 65535, ["set_interface_transmit_delay"], ("eth0",)),
+    ("transmit_delay", 1, 65535, ["set_area_virtual_link_transmit_delay"], ("1", "192.0.2.1")),
+    ("md5_key_id", 1, 255, ["set_interface_authentication_md5_key_id"], ("eth0",)),
+    ("ldp_sync_holddown", 0, 10000, ["set_ldp_sync_holddown"], ()),
+    ("ldp_sync_holddown", 0, 10000, ["set_interface_ldp_sync_holddown"], ("eth0",)),
+    ("poll_interval", 1, 65535, ["set_neighbor_poll_interval"], ("192.0.2.1",)),
+    ("summary_tag", 1, 4294967295, ["set_summary_address_tag"], ("10.0.0.0/8",)),
+    ("spf_timer", 0, 600000, [
+        "set_timers_throttle_spf_delay", "set_timers_throttle_spf_initial_holdtime", "set_timers_throttle_spf_max_holdtime",
+    ], ()),
+    ("max_metric_on_shutdown", 5, 100, ["set_max_metric_router_lsa_on_shutdown"], ()),
+    ("max_metric_on_startup", 5, 86400, ["set_max_metric_router_lsa_on_startup"], ()),
+    ("grace_period", 5, 1800, ["set_graceful_restart_grace_period"], ()),
+    ("supported_grace_time", 10, 1800, ["set_graceful_restart_helper_supported_grace_time"], ()),
+    ("refresh_timers", 10, 1800, ["set_refresh_timers"], ()),
+    ("aggregation_timer", 5, 1800, ["set_aggregation_timer"], ()),
+    ("sr_label", 16, 1048575, [
+        "set_segment_routing_global_block_low", "set_segment_routing_global_block_high",
+        "set_segment_routing_local_block_low", "set_segment_routing_local_block_high",
+    ], ()),
+    ("sr_label_depth", 1, 16, ["set_segment_routing_maximum_label_depth"], ()),
+    ("sr_prefix_index", 0, 65535, ["set_segment_routing_prefix"], ("10.0.0.1/32",)),
+]
+
+
+@pytest.mark.parametrize(
+    "key, low, high, op, lead",
+    [(key, low, high, op, lead) for key, low, high, ops, lead in RANGED_OPS for op in ops],
+)
+def test_numeric_ops_take_the_lab_range_only(key, low, high, op, lead):
+    assert OspfBatchBuilder(version="1.5").get_capabilities()["ranges"][key] == {"min": low, "max": high}
+    for value in (str(low), str(high), f"0{high}"[-10:]):
+        assert _run("1.5", op, (*lead, value))[0][1][-1] == value
+    for bad in ("", "abc", "50abc", "1e2", "20.9", "-1", str(high + 1), *([str(low - 1)] if low else [])):
+        builder = OspfBatchBuilder(version="1.5")
+        with pytest.raises(ValueError, match=f"^{key} must be a number from {low} to {high}$"):
+            getattr(builder, op)(*lead, bad)
+        assert builder.is_empty()
+
+
+@pytest.mark.parametrize("op, lead", [
+    ("set_interface_authentication_md5_key_id_md5_key", ("eth0",)),
+    ("set_area_virtual_link_authentication_md5_key_id_md5_key", ("1", "192.0.2.1")),
+])
+def test_md5_key_ops_check_the_key_id_and_keep_the_stored_spelling(op, lead):
+    assert _run("1.5", op, (*lead, "007", "secret"))[0][1][-3:] == ["007", "md5-key", "secret"]
+    builder = OspfBatchBuilder(version="1.5")
+    with pytest.raises(ValueError, match="^md5_key_id must be a number from 1 to 255$"):
+        getattr(builder, op)(*lead, "256", "secret")
+    assert builder.is_empty()
+
+
+def _area_ops():
+    """(op, leading arguments, trailing arguments) of every set op that names an area."""
+    for name, method in inspect.getmembers(OspfBatchBuilder, inspect.isfunction):
+        parameters = list(inspect.signature(method).parameters)[1:]
+        if name.startswith("set_") and "area_id" in parameters:
+            row = next(args for op, args, *_ in BOTH_CASES + V15_ONLY_CASES if op == name)
+            yield name, (), row[1:]
+    yield "set_interface_area", ("eth0",), ()
+
+
+@pytest.mark.parametrize("op, lead, rest", list(_area_ops()), ids=lambda value: value if isinstance(value, str) else "")
+def test_area_id_is_a_number_in_range_or_an_ipv4_address(op, lead, rest):
+    for area in ("0", "01", "4294967295", "0.0.0.1"):
+        assert area in _run("1.5", op, (*lead, area, *rest))[0][1]
+    for bad in ("", "64e", "1e3", "-1", "4294967296", "1.2.3"):
+        builder = OspfBatchBuilder(version="1.5")
+        with pytest.raises(ValueError, match="^area_id must be 0-4294967295 or an IPv4 address$"):
+            getattr(builder, op)(*lead, bad, *rest)
+        assert builder.is_empty()
+
+
+def test_capabilities_serve_every_range_on_both_versions():
+    v14, v15 = (OspfBatchBuilder(version=version).get_capabilities()["ranges"] for version in ("1.4", "1.5"))
+    assert {key for key, *_ in RANGED_OPS} | {"area_id", "access_list"} == set(v15)
+    assert RANGES["area_id"] == RANGES["access_list"] == {"min": 0, "max": 4294967295}
+    # retransmit-window is a 1.5 leaf, and so is its bound.
+    assert v14 == RANGES
+    assert v15 == {**RANGES, "retransmit_window": {"min": 20, "max": 1000}}
+
+
+@pytest.mark.parametrize("op, lead", [
+    ("set_interface_retransmit_window", ("eth0",)),
+    ("set_area_virtual_link_retransmit_window", ("1", "192.0.2.1")),
+])
+def test_retransmit_window_is_refused_as_a_missing_leaf_on_1_4(op, lead):
+    with pytest.raises(ValueError, match="retransmit-window is not supported on this device"):
+        getattr(OspfBatchBuilder(version="1.4"), op)(*lead, "50")

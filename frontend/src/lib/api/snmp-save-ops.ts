@@ -17,9 +17,19 @@ import { canonicalPrefix, isIPAddress, isIPPrefix } from "@/lib/validators/ip-ad
 import { inRange, wholeOrNull, type NumberRange } from "@/lib/validators/number-range";
 import { utf8Length } from "@/lib/validators/utf8-length";
 import { withPendingValue } from "@/lib/multi-value-pending";
-
-/** What GET /config returns for a stored secret. Never sent back. */
-export const MASKED_SECRET = "***";
+import {
+  isSecretMask,
+  isSecretMaskProblem,
+  leaf,
+  multi,
+  requiredSecretLeaf,
+  secretMaskProblem,
+  type SecretMaskProblem,
+  secretText,
+  text,
+  textList,
+  textOrNull,
+} from "@/lib/save-ops";
 
 // Tag-name regexes from the lab node.def, minus the comma the batch splits on.
 /** `community <name>`: `[[:alnum:]-_!@*#]{1,100}` (the length comes from capabilities). */
@@ -43,32 +53,6 @@ const ENCRYPTED_KEY = /^[0-9a-f]+$/;
 
 export type SecretMode = "plaintext" | "encrypted";
 export const SECRET_MODES: readonly SecretMode[] = ["plaintext", "encrypted"];
-
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
-function orNull(value: string): string | null {
-  return value === "" ? null : value;
-}
-
-/** A typed secret: blank is null ("keep" when one is stored); not trimmed. */
-function secret(value: string): string | null {
-  return text(value) === "" ? null : value;
-}
-
-/** Trimmed, blank-free values, de-duplicated by `key` (the first spelling wins). */
-function uniqueValues(values: readonly string[], key: (value: string) => string = (value) => value): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const raw of values) {
-    const value = text(raw);
-    if (!value || seen.has(key(value))) continue;
-    seen.add(key(value));
-    out.push(value);
-  }
-  return out;
-}
 
 function codePoints(value: string): number {
   return [...value].length;
@@ -102,7 +86,7 @@ function secretDraft(credential: SNMPv3Credential | null | undefined): SecretDra
 }
 
 function normalizeSecret(draft: SecretDraft): SecretSetting {
-  return { mode: draft.mode, value: secret(draft.value) };
+  return { mode: draft.mode, value: secretText(draft.value) || null };
 }
 
 /** New keys for one user while the engine id changes (the stored keys were derived from the old one). */
@@ -179,16 +163,16 @@ export function snmpGeneralDraft(config: SNMPConfig): SNMPGeneralDraft {
  */
 export function normalizeGeneralDraft(draft: SNMPGeneralDraft): SNMPGeneralSettings {
   return {
-    contact: orNull(text(draft.contact)),
-    description: orNull(text(draft.description)),
-    location: orNull(text(draft.location)),
-    protocol: orNull(text(draft.protocol)),
-    trap_source: orNull(text(draft.trapSource)),
-    vrf: orNull(text(draft.vrf)),
-    engineid: orNull(text(draft.engineid)),
-    smux_peers: uniqueValues(draft.smuxPeers),
-    oid_enable: uniqueValues(draft.oidEnable),
-    mib_interfaces: uniqueValues(draft.mibInterfaces),
+    contact: textOrNull(draft.contact),
+    description: textOrNull(draft.description),
+    location: textOrNull(draft.location),
+    protocol: textOrNull(draft.protocol),
+    trap_source: textOrNull(draft.trapSource),
+    vrf: textOrNull(draft.vrf),
+    engineid: textOrNull(draft.engineid),
+    smux_peers: textList(draft.smuxPeers),
+    oid_enable: textList(draft.oidEnable),
+    mib_interfaces: textList(draft.mibInterfaces),
     mib_interface_max: wholeOrNull(draft.mibInterfaceMax),
     rekeys: draft.rekeys.map((row) => ({
       name: row.name,
@@ -236,9 +220,9 @@ export function snmpCommunityDraft(entry: SNMPCommunity | null): SNMPCommunityDr
 export function normalizeCommunityDraft(draft: SNMPCommunityDraft): SNMPCommunity {
   return {
     name: text(draft.name),
-    authorization: orNull(text(draft.authorization)),
-    clients: uniqueValues(draft.clients, canonicalPrefix),
-    networks: uniqueValues(draft.networks, canonicalPrefix),
+    authorization: textOrNull(draft.authorization),
+    clients: textList(draft.clients, canonicalPrefix),
+    networks: textList(draft.networks, canonicalPrefix),
   };
 }
 
@@ -255,7 +239,11 @@ export function snmpTrapTargetDraft(entry: SNMPTrapTarget | null): SNMPTrapTarge
 
 /** `community` null keeps the stored one. */
 export function normalizeTrapTargetDraft(draft: SNMPTrapTargetDraft): SNMPTrapTarget {
-  return { address: text(draft.address), community: secret(draft.community), port: wholeOrNull(draft.port) };
+  return {
+    address: text(draft.address),
+    community: secretText(draft.community) || null,
+    port: wholeOrNull(draft.port),
+  };
 }
 
 export interface SNMPScriptExtensionDraft {
@@ -268,7 +256,7 @@ export function snmpScriptExtensionDraft(entry: SNMPScriptExtension | null): SNM
 }
 
 export function normalizeScriptExtensionDraft(draft: SNMPScriptExtensionDraft): SNMPScriptExtension {
-  return { name: text(draft.name), script: orNull(text(draft.script)) };
+  return { name: text(draft.name), script: textOrNull(draft.script) };
 }
 
 export interface SNMPv3GroupDraft {
@@ -292,9 +280,9 @@ export function snmpV3GroupDraft(entry: SNMPv3Group | null): SNMPv3GroupDraft {
 export function normalizeV3GroupDraft(draft: SNMPv3GroupDraft): SNMPv3Group {
   return {
     name: text(draft.name),
-    mode: orNull(text(draft.mode)),
-    seclevel: orNull(text(draft.seclevel)),
-    view: orNull(text(draft.view)),
+    mode: textOrNull(draft.mode),
+    seclevel: textOrNull(draft.seclevel),
+    view: textOrNull(draft.view),
   };
 }
 
@@ -320,7 +308,7 @@ export function snmpV3ViewDraft(entry: SNMPv3View | null): SNMPv3ViewDraft {
 
 /** A row's excluded OIDs with the text still in its add box. */
 function viewRowExcludes(row: SNMPv3ViewOidDraft): string[] {
-  return uniqueValues(withPendingValue(row.exclude, row.pendingExclude ?? ""));
+  return textList(withPendingValue(row.exclude, row.pendingExclude ?? ""));
 }
 
 function viewRowBlank(row: SNMPv3ViewOidDraft): boolean {
@@ -333,7 +321,7 @@ export function normalizeV3ViewDraft(draft: SNMPv3ViewDraft): SNMPv3View {
     name: text(draft.name),
     oids: draft.oids
       .filter((row) => !viewRowBlank(row))
-      .map((row) => ({ oid: text(row.oid), mask: orNull(text(row.mask)), exclude: viewRowExcludes(row) })),
+      .map((row) => ({ oid: text(row.oid), mask: textOrNull(row.mask), exclude: viewRowExcludes(row) })),
   };
 }
 
@@ -354,7 +342,7 @@ function credentialDraft(credential: SNMPv3Credential | null | undefined): Crede
 }
 
 function normalizeCredential(draft: CredentialDraft): CredentialSetting {
-  return { type: orNull(text(draft.type)), secret: normalizeSecret(draft.secret) };
+  return { type: textOrNull(draft.type), secret: normalizeSecret(draft.secret) };
 }
 
 export interface SNMPv3UserDraft {
@@ -388,8 +376,8 @@ export function snmpV3UserDraft(entry: SNMPv3User | null): SNMPv3UserDraft {
 export function normalizeV3UserDraft(draft: SNMPv3UserDraft): SNMPv3UserSettings {
   return {
     name: text(draft.name),
-    group: orNull(text(draft.group)),
-    mode: orNull(text(draft.mode)),
+    group: textOrNull(draft.group),
+    mode: textOrNull(draft.mode),
     auth: normalizeCredential(draft.auth),
     privacy: normalizeCredential(draft.privacy),
   };
@@ -434,9 +422,9 @@ export function snmpV3TrapTargetDraft(entry: SNMPv3TrapTarget | null): SNMPv3Tra
 export function normalizeV3TrapTargetDraft(draft: SNMPv3TrapTargetDraft): SNMPv3TrapTargetSettings {
   return {
     address: text(draft.address),
-    user: orNull(text(draft.user)),
-    type: orNull(text(draft.type)),
-    protocol: orNull(text(draft.protocol)),
+    user: textOrNull(draft.user),
+    type: textOrNull(draft.type),
+    protocol: textOrNull(draft.protocol),
     port: wholeOrNull(draft.port),
     auth: normalizeCredential(draft.auth),
     privacy: normalizeCredential(draft.privacy),
@@ -464,7 +452,26 @@ function untouched<S, U>(
 }
 
 /** Why a typed secret cannot be sent. */
-export type SecretIssue = "Required" | "Masked" | "TooShort" | "KeyInvalid";
+export type SecretIssue = "Required" | "TooShort" | "KeyInvalid";
+
+/** The label of a refused secret; a key of the `snmp` namespace. */
+export type SNMPSecretLabel = "content.community" | "credential.authTitle" | "credential.privacyTitle";
+
+/** A typed mask, with the user it was typed for when the form lists several. */
+export interface SNMPMaskProblem {
+  key: SecretMaskProblem;
+  values: { field: SNMPSecretLabel; name?: string };
+}
+
+/** Every SNMP secret loads blank, so only the mask alone is refused. */
+function maskIssue(field: SNMPSecretLabel, typed: string | null, name?: string): SNMPMaskProblem | null {
+  const key = secretMaskProblem(null, typed);
+  return key && { key, values: { field, name } };
+}
+
+export function isSnmpMaskProblem(problem: { key: string }): problem is SNMPMaskProblem {
+  return isSecretMaskProblem(problem.key);
+}
 
 /**
  * `required`: a value must be typed (nothing stored, or the stored leaf no
@@ -474,7 +481,6 @@ export type SecretIssue = "Required" | "Masked" | "TooShort" | "KeyInvalid";
 function secretIssue(setting: SecretSetting, required: boolean, min: number): SecretIssue | null {
   const value = setting.value;
   if (value === null) return required ? "Required" : null;
-  if (value === MASKED_SECRET) return "Masked";
   if (setting.mode === "plaintext") return utf8Length(value) < min ? "TooShort" : null;
   return ENCRYPTED_KEY.test(value) ? null : "KeyInvalid";
 }
@@ -530,7 +536,8 @@ export type SNMPGeneralProblem =
   | { key: "engineIdInUse"; values: NoValues }
   | { key: "mibInterfaceMaxRange"; values: NumberRange }
   | { key: `rekeyAuth${SecretIssue}`; values: { name: string; min: number } }
-  | { key: `rekeyPrivacy${SecretIssue}`; values: { name: string; min: number } };
+  | { key: `rekeyPrivacy${SecretIssue}`; values: { name: string; min: number } }
+  | SNMPMaskProblem;
 
 /** The first reason the lab would reject the general settings, or null. An untouched save is never blocked. */
 export function snmpGeneralProblem(
@@ -556,7 +563,7 @@ export function snmpGeneralProblem(
   if (updated.engineid === null && original.v3.engineid !== null && original.v3.users.length > 0) {
     return { key: "engineIdInUse", values: {} };
   }
-  const range = capabilities.features.mib.interface_max_range;
+  const range = capabilities.ranges.mib_interface_max;
   if (!inRange(updated.mib_interface_max ?? "", range)) {
     return { key: "mibInterfaceMaxRange", values: { min: range.min, max: range.max } };
   }
@@ -564,6 +571,9 @@ export function snmpGeneralProblem(
     const min = capabilities.features.v3.password_min_length;
     for (const user of original.v3.users) {
       const row = updated.rekeys.find((rekey) => rekey.name === user.name);
+      const mask = row && (maskIssue("credential.authTitle", row.auth.value, user.name)
+        ?? maskIssue("credential.privacyTitle", row.privacy.value, user.name));
+      if (mask) return mask;
       const auth = row ? secretIssue(row.auth, true, min) : "Required";
       if (auth) return { key: `rekeyAuth${auth}`, values: { name: user.name, min } };
       const privacy = row ? secretIssue(row.privacy, true, min) : "Required";
@@ -595,7 +605,7 @@ export function snmpListenAddressProblem(
   if (original === null && existing.some((address) => canonicalPrefix(address) === canonicalPrefix(updated.address))) {
     return { key: "addressExists", values: { address: updated.address } };
   }
-  const range = capabilities.features.listen_address.port_range;
+  const range = capabilities.ranges.listen_port;
   if (!inRange(updated.port ?? "", range)) return { key: "portRange", values: { min: range.min, max: range.max } };
   return null;
 }
@@ -680,7 +690,7 @@ export type SNMPTrapTargetProblem =
   | { key: "addressInvalid"; values: { value: string } }
   | { key: "addressExists"; values: { address: string } }
   | { key: "communityRequired"; values: NoValues }
-  | { key: "communityMasked"; values: NoValues }
+  | SNMPMaskProblem
   | { key: "portRange"; values: NumberRange };
 
 export function snmpTrapTargetProblem(
@@ -692,16 +702,17 @@ export function snmpTrapTargetProblem(
   const updated = normalizeTrapTargetDraft(draft);
   const blank = normalizeTrapTargetDraft(snmpTrapTargetDraft(null));
   // A typed mask sends nothing but is still an edit to reject.
-  if (updated.community !== MASKED_SECRET && untouched(original, updated, blank, snmpTrapTargetSaveOps)) return null;
+  if (!isSecretMask(updated.community) && untouched(original, updated, blank, snmpTrapTargetSaveOps)) return null;
   if (!updated.address) return { key: "addressRequired", values: {} };
   if (!isIPAddress(updated.address)) return { key: "addressInvalid", values: { value: updated.address } };
   if (original === null && existing.some((address) => canonicalPrefix(address) === canonicalPrefix(updated.address))) {
     return { key: "addressExists", values: { address: updated.address } };
   }
   // The lab needs a community on every v1/v2c trap target.
-  if (updated.community === null && original?.community !== MASKED_SECRET) return { key: "communityRequired", values: {} };
-  if (updated.community === MASKED_SECRET) return { key: "communityMasked", values: {} };
-  const range = capabilities.features.trap_target.port_range;
+  if (updated.community === null && !original?.community) return { key: "communityRequired", values: {} };
+  const mask = maskIssue("content.community", updated.community);
+  if (mask) return mask;
+  const range = capabilities.ranges.trap_port;
   if (!inRange(updated.port ?? "", range)) return { key: "portRange", values: { min: range.min, max: range.max } };
   return null;
 }
@@ -791,7 +802,8 @@ export function snmpV3ViewProblem(
 
 export type CredentialProblem =
   | { key: `auth${SecretIssue}`; values: { min: number } }
-  | { key: `privacy${SecretIssue}`; values: { min: number } };
+  | { key: `privacy${SecretIssue}`; values: { min: number } }
+  | SNMPMaskProblem;
 
 export type SNMPv3UserProblem =
   | { key: "nameRequired"; values: NoValues }
@@ -818,7 +830,7 @@ export function snmpV3UserProblem(
   const updated = normalizeV3UserDraft(draft);
   const blank = normalizeV3UserDraft(snmpV3UserDraft(null));
   // A typed mask sends nothing but is still an edit to reject.
-  const masked = updated.auth.secret.value === MASKED_SECRET || updated.privacy.secret.value === MASKED_SECRET;
+  const masked = isSecretMask(updated.auth.secret.value) || isSecretMask(updated.privacy.secret.value);
   if (!masked && untouched(original, updated, blank, snmpV3UserSaveOps)) return null;
   if (!updated.name) return { key: "nameRequired", values: {} };
   if (!V3_USER_VIEW_NAME.test(updated.name)) return { key: "nameInvalid", values: { value: updated.name } };
@@ -831,6 +843,9 @@ export function snmpV3UserProblem(
   if (retype && (updated.auth.secret.value === null || updated.privacy.secret.value === null)) {
     return { key: "authTypeNeedsKeys", values: {} };
   }
+  const mask = maskIssue("credential.authTitle", updated.auth.secret.value)
+    ?? maskIssue("credential.privacyTitle", updated.privacy.secret.value);
+  if (mask) return mask;
   const auth = secretIssue(updated.auth.secret, storedSecretMode(original?.auth) === null, min);
   if (auth) return { key: `auth${auth}`, values: { min } };
   const privacy = secretIssue(updated.privacy.secret, storedSecretMode(original?.privacy) === null, min);
@@ -862,7 +877,7 @@ export function snmpV3TrapTargetProblem(
   const blank = normalizeV3TrapTargetDraft(snmpV3TrapTargetDraft(null));
   // A typed mask, or a mode switch with no new value, sends nothing but is still an edit to reject.
   const pending = (credential: CredentialSetting, stored: SNMPv3Credential | null | undefined) =>
-    credential.secret.value === MASKED_SECRET ||
+    isSecretMask(credential.secret.value) ||
     (storedSecretMode(stored) !== null && storedSecretMode(stored) !== credential.secret.mode);
   const edited = pending(updated.auth, original?.auth) || pending(updated.privacy, original?.privacy);
   if (!edited && untouched(original, updated, blank, snmpV3TrapTargetSaveOps)) return null;
@@ -872,9 +887,8 @@ export function snmpV3TrapTargetProblem(
     return { key: "addressExists", values: { address: updated.address } };
   }
   const v3 = capabilities.features.v3;
-  if (!inRange(updated.port ?? "", v3.port_range)) {
-    return { key: "portRange", values: { min: v3.port_range.min, max: v3.port_range.max } };
-  }
+  const range = capabilities.ranges.v3_trap_port;
+  if (!inRange(updated.port ?? "", range)) return { key: "portRange", values: { min: range.min, max: range.max } };
   const min = v3.password_min_length;
   // A changed auth type invalidates a stored encrypted key: it must be typed again.
   const rekeys = snmpV3TrapTargetRekeys(original, updated.auth.type, capabilities);
@@ -884,6 +898,9 @@ export function snmpV3TrapTargetProblem(
   if (rekeys.privacy && updated.privacy.secret.value === null) {
     return { key: "privacyRekeyRequired", values: { address: updated.address } };
   }
+  const mask = maskIssue("credential.authTitle", updated.auth.secret.value)
+    ?? maskIssue("credential.privacyTitle", updated.privacy.secret.value);
+  if (mask) return mask;
   const auth = secretIssue(updated.auth.secret, storedSecretMode(original?.auth) !== updated.auth.secret.mode, min);
   if (auth) return { key: `auth${auth}`, values: { min } };
   const privacy = secretIssue(
@@ -900,54 +917,6 @@ export function snmpV3TrapTargetProblem(
 // ---------------------------------------------------------------------------
 
 /**
- * A single-value leaf: a set replaces the stored value, a cleared leaf is
- * deleted (only when one is stored). `target` is the op's leading arguments
- * (`name` or `view,oid`), or null for a global leaf. Text leaves compare as
- * stored; a whole-number leaf passes its stored side through `wholeOrNull`
- * at the call, as the draft normalizer did for the typed side.
- */
-function leaf(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  target: string | null,
-  before: string | null | undefined,
-  after: string | null,
-): void {
-  const was = before ?? null;
-  if (was === after) return;
-  if (after !== null) ops.push({ op: setOp, value: target === null ? after : `${target},${after}` });
-  else if (target === null) ops.push({ op: deleteOp });
-  else ops.push({ op: deleteOp, value: target });
-}
-
-/**
- * A `multi:` leaf diffed by `key`: removed values deleted one by one (the bulk
- * delete when the list is emptied), added values set. Deletes name the stored
- * text.
- */
-function listOps(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  deleteAllOp: string,
-  target: string | null,
-  before: readonly string[],
-  after: readonly string[],
-  key: (value: string) => string = (value) => value,
-): void {
-  const arg = (value: string) => (target === null ? value : `${target},${value}`);
-  const kept = new Set(after.map(key));
-  const had = new Set(before.map(key));
-  if (before.length > 0 && after.length === 0) {
-    ops.push(target === null ? { op: deleteAllOp } : { op: deleteAllOp, value: target });
-  } else {
-    for (const value of before) if (!kept.has(key(value))) ops.push({ op: deleteOp, value: arg(value) });
-  }
-  for (const value of after) if (!had.has(key(value))) ops.push({ op: setOp, value: arg(value) });
-}
-
-/**
  * The general settings. `mib` goes as one section delete when the save leaves
  * it with no interface and no interface-max (deleting the last leaf leaves a
  * bare node). A changed engine id while users exist re-sets every user's keys
@@ -955,13 +924,13 @@ function listOps(
  */
 export function snmpGeneralSaveOps(original: SNMPConfig, updated: SNMPGeneralSettings): BatchOperation[] {
   const ops: BatchOperation[] = [];
-  leaf(ops, "set_contact", "delete_contact", null, original.contact, updated.contact);
-  leaf(ops, "set_description", "delete_description", null, original.description, updated.description);
-  leaf(ops, "set_location", "delete_location", null, original.location, updated.location);
-  leaf(ops, "set_protocol", "delete_protocol", null, original.protocol, updated.protocol);
-  leaf(ops, "set_trap_source", "delete_trap_source", null, original.trap_source, updated.trap_source);
-  leaf(ops, "set_vrf", "delete_vrf", null, original.vrf, updated.vrf);
-  leaf(ops, "set_v3_engineid", "delete_v3_engineid", null, original.v3.engineid, updated.engineid);
+  leaf(ops, "set_contact", "delete_contact", original.contact, updated.contact);
+  leaf(ops, "set_description", "delete_description", original.description, updated.description);
+  leaf(ops, "set_location", "delete_location", original.location, updated.location);
+  leaf(ops, "set_protocol", "delete_protocol", original.protocol, updated.protocol);
+  leaf(ops, "set_trap_source", "delete_trap_source", original.trap_source, updated.trap_source);
+  leaf(ops, "set_vrf", "delete_vrf", original.vrf, updated.vrf);
+  leaf(ops, "set_v3_engineid", "delete_v3_engineid", original.v3.engineid, updated.engineid);
   if (snmpEngineIdRekeyed(original, updated.engineid)) {
     for (const user of original.v3.users) {
       const row = updated.rekeys.find((rekey) => rekey.name === user.name);
@@ -970,38 +939,19 @@ export function snmpGeneralSaveOps(original: SNMPConfig, updated: SNMPGeneralSet
       userSecretOps(ops, "v3_user_privacy", user.name, user.privacy, row.privacy);
     }
   }
-  listOps(ops, "set_smux_peer", "delete_smux_peer", "delete_all_smux_peers", null, original.smux_peers, updated.smux_peers);
-  listOps(
-    ops,
-    "set_oid_enable",
-    "delete_oid_enable",
-    "delete_all_oid_enable",
-    null,
-    original.oid_enable,
-    updated.oid_enable,
-  );
+  multi(ops, "set_smux_peer", "delete_smux_peer",
+    original.smux_peers, updated.smux_peers, { clearOp: "delete_all_smux_peers" });
+  multi(ops, "set_oid_enable", "delete_oid_enable",
+    original.oid_enable, updated.oid_enable, { clearOp: "delete_all_oid_enable" });
   const hadMib = original.mib_interfaces.length > 0 || original.mib_interface_max !== null;
   const hasMib = updated.mib_interfaces.length > 0 || updated.mib_interface_max !== null;
   if (hadMib && !hasMib) {
     ops.push({ op: "delete_mib" });
   } else {
-    listOps(
-      ops,
-      "set_mib_interface",
-      "delete_mib_interface",
-      "delete_all_mib_interfaces",
-      null,
-      original.mib_interfaces,
-      updated.mib_interfaces,
-    );
-    leaf(
-      ops,
-      "set_mib_interface_max",
-      "delete_mib_interface_max",
-      null,
-      wholeOrNull(original.mib_interface_max),
-      updated.mib_interface_max,
-    );
+    multi(ops, "set_mib_interface", "delete_mib_interface",
+      original.mib_interfaces, updated.mib_interfaces, { clearOp: "delete_all_mib_interfaces" });
+    leaf(ops, "set_mib_interface_max", "delete_mib_interface_max",
+      wholeOrNull(original.mib_interface_max), updated.mib_interface_max);
   }
   return ops;
 }
@@ -1014,7 +964,7 @@ export function snmpListenAddressSaveOps(
   const address = updated.address;
   if (!address) return ops;
   if (original === null) ops.push({ op: "set_listen_address", value: address });
-  leaf(ops, "set_listen_address_port", "delete_listen_address_port", address, wholeOrNull(original?.port), updated.port);
+  leaf(ops, "set_listen_address_port", "delete_listen_address_port", wholeOrNull(original?.port), updated.port, address);
   return ops;
 }
 
@@ -1023,33 +973,17 @@ export function snmpCommunitySaveOps(original: SNMPCommunity | null, updated: SN
   const name = updated.name;
   if (!name) return ops;
   if (original === null) ops.push({ op: "set_community", value: name });
-  leaf(
-    ops,
-    "set_community_authorization",
-    "delete_community_authorization",
-    name,
-    original?.authorization,
-    updated.authorization,
-  );
-  listOps(
-    ops,
-    "set_community_client",
-    "delete_community_client",
-    "delete_all_community_clients",
-    name,
-    original?.clients ?? [],
-    updated.clients,
-    canonicalPrefix,
-  );
-  listOps(
+  leaf(ops, "set_community_authorization", "delete_community_authorization",
+    original?.authorization, updated.authorization, name);
+  multi(ops, "set_community_client", "delete_community_client",
+    original?.clients ?? [], updated.clients, { clearOp: "delete_all_community_clients", key: canonicalPrefix, target: name });
+  multi(
     ops,
     "set_community_network",
     "delete_community_network",
-    "delete_all_community_networks",
-    name,
     original?.networks ?? [],
     updated.networks,
-    canonicalPrefix,
+    { clearOp: "delete_all_community_networks", key: canonicalPrefix, target: name },
   );
   return ops;
 }
@@ -1060,10 +994,8 @@ export function snmpTrapTargetSaveOps(original: SNMPTrapTarget | null, updated: 
   const address = updated.address;
   if (!address) return ops;
   if (original === null) ops.push({ op: "set_trap_target", value: address });
-  if (updated.community !== null && updated.community !== MASKED_SECRET) {
-    ops.push({ op: "set_trap_target_community", value: `${address},${updated.community}` });
-  }
-  leaf(ops, "set_trap_target_port", "delete_trap_target_port", address, wholeOrNull(original?.port), updated.port);
+  requiredSecretLeaf(ops, "set_trap_target_community", updated.community, address);
+  leaf(ops, "set_trap_target_port", "delete_trap_target_port", wholeOrNull(original?.port), updated.port, address);
   return ops;
 }
 
@@ -1075,7 +1007,7 @@ export function snmpScriptExtensionSaveOps(
   const name = updated.name;
   if (!name) return ops;
   if (original === null) ops.push({ op: "set_script_extension", value: name });
-  leaf(ops, "set_script_extension_script", "delete_script_extension_script", name, original?.script, updated.script);
+  leaf(ops, "set_script_extension_script", "delete_script_extension_script", original?.script, updated.script, name);
   return ops;
 }
 
@@ -1084,9 +1016,9 @@ export function snmpV3GroupSaveOps(original: SNMPv3Group | null, updated: SNMPv3
   const name = updated.name;
   if (!name) return ops;
   if (original === null) ops.push({ op: "set_v3_group", value: name });
-  leaf(ops, "set_v3_group_mode", "delete_v3_group_mode", name, original?.mode, updated.mode);
-  leaf(ops, "set_v3_group_seclevel", "delete_v3_group_seclevel", name, original?.seclevel, updated.seclevel);
-  leaf(ops, "set_v3_group_view", "delete_v3_group_view", name, original?.view, updated.view);
+  leaf(ops, "set_v3_group_mode", "delete_v3_group_mode", original?.mode, updated.mode, name);
+  leaf(ops, "set_v3_group_seclevel", "delete_v3_group_seclevel", original?.seclevel, updated.seclevel, name);
+  leaf(ops, "set_v3_group_view", "delete_v3_group_view", original?.view, updated.view, name);
   return ops;
 }
 
@@ -1107,16 +1039,9 @@ export function snmpV3ViewSaveOps(original: SNMPv3View | null, updated: SNMPv3Vi
     const stored = before.get(row.oid);
     const target = `${name},${row.oid}`;
     if (!stored) ops.push({ op: "set_v3_view_oid", value: target });
-    leaf(ops, "set_v3_view_oid_mask", "delete_v3_view_oid_mask", target, stored?.mask, row.mask);
-    listOps(
-      ops,
-      "set_v3_view_oid_exclude",
-      "delete_v3_view_oid_exclude",
-      "delete_all_v3_view_oid_excludes",
-      target,
-      stored?.exclude ?? [],
-      row.exclude,
-    );
+    leaf(ops, "set_v3_view_oid_mask", "delete_v3_view_oid_mask", stored?.mask, row.mask, target);
+    multi(ops, "set_v3_view_oid_exclude", "delete_v3_view_oid_exclude",
+      stored?.exclude ?? [], row.exclude, { clearOp: "delete_all_v3_view_oid_excludes", target });
   }
   return ops;
 }
@@ -1135,9 +1060,9 @@ function secretOps(
   stored: SecretMode | null,
   setting: SecretSetting,
 ): void {
-  if (setting.value === null || setting.value === MASKED_SECRET) return;
+  if (setting.value === null || isSecretMask(setting.value)) return;
   if (stored !== null && stored !== setting.mode) ops.push({ op: `delete_${prefix}_${stored}_password`, value: target });
-  ops.push({ op: `set_${prefix}_${setting.mode}_password`, value: `${target},${setting.value}` });
+  requiredSecretLeaf(ops, `set_${prefix}_${setting.mode}_password`, setting.value, target);
 }
 
 /**
@@ -1153,7 +1078,7 @@ function userSecretOps(
   stored: SNMPv3Credential | null | undefined,
   setting: SecretSetting,
 ): void {
-  if (setting.value === null || setting.value === MASKED_SECRET) return;
+  if (setting.value === null || isSecretMask(setting.value)) return;
   if (setting.mode === "encrypted" && stored?.plaintext_password) {
     ops.push({ op: `delete_${prefix}_plaintext_password`, value: name });
   }
@@ -1165,18 +1090,11 @@ export function snmpV3UserSaveOps(original: SNMPv3User | null, updated: SNMPv3Us
   const name = updated.name;
   if (!name) return ops;
   if (original === null) ops.push({ op: "set_v3_user", value: name });
-  leaf(ops, "set_v3_user_group", "delete_v3_user_group", name, original?.group, updated.group);
-  leaf(ops, "set_v3_user_mode", "delete_v3_user_mode", name, original?.mode, updated.mode);
-  leaf(ops, "set_v3_user_auth_type", "delete_v3_user_auth_type", name, original?.auth?.type, updated.auth.type);
+  leaf(ops, "set_v3_user_group", "delete_v3_user_group", original?.group, updated.group, name);
+  leaf(ops, "set_v3_user_mode", "delete_v3_user_mode", original?.mode, updated.mode, name);
+  leaf(ops, "set_v3_user_auth_type", "delete_v3_user_auth_type", original?.auth?.type, updated.auth.type, name);
   userSecretOps(ops, "v3_user_auth", name, original?.auth, updated.auth.secret);
-  leaf(
-    ops,
-    "set_v3_user_privacy_type",
-    "delete_v3_user_privacy_type",
-    name,
-    original?.privacy?.type,
-    updated.privacy.type,
-  );
+  leaf(ops, "set_v3_user_privacy_type", "delete_v3_user_privacy_type", original?.privacy?.type, updated.privacy.type, name);
   userSecretOps(ops, "v3_user_privacy", name, original?.privacy, updated.privacy.secret);
   return ops;
 }
@@ -1189,34 +1107,15 @@ export function snmpV3TrapTargetSaveOps(
   const address = updated.address;
   if (!address) return ops;
   if (original === null) ops.push({ op: "set_v3_trap_target", value: address });
-  leaf(ops, "set_v3_trap_target_user", "delete_v3_trap_target_user", address, original?.user, updated.user);
-  leaf(ops, "set_v3_trap_target_type", "delete_v3_trap_target_type", address, original?.type, updated.type);
-  leaf(
-    ops,
-    "set_v3_trap_target_protocol",
-    "delete_v3_trap_target_protocol",
-    address,
-    original?.protocol,
-    updated.protocol,
-  );
-  leaf(ops, "set_v3_trap_target_port", "delete_v3_trap_target_port", address, wholeOrNull(original?.port), updated.port);
-  leaf(
-    ops,
-    "set_v3_trap_target_auth_type",
-    "delete_v3_trap_target_auth_type",
-    address,
-    original?.auth?.type,
-    updated.auth.type,
-  );
+  leaf(ops, "set_v3_trap_target_user", "delete_v3_trap_target_user", original?.user, updated.user, address);
+  leaf(ops, "set_v3_trap_target_type", "delete_v3_trap_target_type", original?.type, updated.type, address);
+  leaf(ops, "set_v3_trap_target_protocol", "delete_v3_trap_target_protocol", original?.protocol, updated.protocol, address);
+  leaf(ops, "set_v3_trap_target_port", "delete_v3_trap_target_port", wholeOrNull(original?.port), updated.port, address);
+  leaf(ops, "set_v3_trap_target_auth_type", "delete_v3_trap_target_auth_type",
+    original?.auth?.type, updated.auth.type, address);
   secretOps(ops, "v3_trap_target_auth", address, storedSecretMode(original?.auth), updated.auth.secret);
-  leaf(
-    ops,
-    "set_v3_trap_target_privacy_type",
-    "delete_v3_trap_target_privacy_type",
-    address,
-    original?.privacy?.type,
-    updated.privacy.type,
-  );
+  leaf(ops, "set_v3_trap_target_privacy_type", "delete_v3_trap_target_privacy_type",
+    original?.privacy?.type, updated.privacy.type, address);
   secretOps(ops, "v3_trap_target_privacy", address, storedSecretMode(original?.privacy), updated.privacy.secret);
   return ops;
 }

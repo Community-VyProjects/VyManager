@@ -19,7 +19,7 @@ from rbac_permissions import FeatureGroup
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.route import RouteBatchBuilder
 from vyos_mappers.base import CommandMapperRegistry
-from vyos_mappers.route.route import RouteMapper
+from vyos_mappers.route.route import RANGES, RouteMapper
 
 logger = logging.getLogger(__name__)
 
@@ -140,7 +140,7 @@ class RouteBatchRequest(BaseModel):
     """One commit on one policy. Rule ops need rule_number; policy ops take none."""
     policy_type: PolicyType
     name: str = Field(..., min_length=1)
-    rule_number: Optional[int] = Field(None, ge=1, le=999999)
+    rule_number: Optional[int] = Field(None, ge=RANGES["rule"]["min"], le=RANGES["rule"]["max"])
     operations: List[RouteBatchOperation]
 
     @field_validator("name")

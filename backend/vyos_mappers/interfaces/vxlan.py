@@ -31,9 +31,25 @@ Config tree:
 
 from typing import Any, Dict, FrozenSet, List, Tuple
 from ..base import BaseFeatureMapper
+from .ip_ranges import ADJUST_MSS_RANGE, DAD_TRANSMITS_RANGE
 
 # The lab tag regex for `interfaces vxlan <name>` (same on 1.4 and 1.5).
 VXLAN_NAME_PATTERN = r"vxlan[0-9]+"
+
+# Numeric bounds from the lab validators (same on 1.4 and 1.5).
+RANGES: Dict[str, Dict[str, int]] = {
+    "mtu": {"min": 1200, "max": 16000},
+    # ``vni`` and ``vlan-to-vni <id> vni``.
+    "vni": {"min": 0, "max": 16777214},
+    "vlan_id": {"min": 0, "max": 4094},
+    "port": {"min": 1, "max": 65535},
+    "parameters_ip_tos": {"min": 0, "max": 99},
+    "parameters_ip_ttl": {"min": 0, "max": 255},
+    "adjust_mss": ADJUST_MSS_RANGE,
+    "arp_cache_timeout": {"min": 1, "max": 86400},
+    "base_reachable_time": {"min": 1, "max": 86400},
+    "dup_addr_detect_transmits": DAD_TRANSMITS_RANGE,
+}
 
 
 class VxlanInterfaceMapper(BaseFeatureMapper):
@@ -78,6 +94,12 @@ class VxlanInterfaceMapper(BaseFeatureMapper):
 
     def source_validation_values(self) -> List[str]:
         return ["strict", "loose", "disable"]
+
+    def adjust_mss_keywords(self) -> List[str]:
+        return ["clamp-mss-to-pmtu"]
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def address_allows_ipv6_network(self) -> bool:
         """1.4 validates ``address`` as ``ip-host``: an IPv6 address whose host

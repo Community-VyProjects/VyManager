@@ -18,15 +18,11 @@ from rbac_permissions import FeatureGroup
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.nat64 import NAT64BatchBuilder
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.nat64 import NAT64Mapper
+from vyos_mappers.nat64.nat64 import RANGES, NAT64Mapper
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/vyos/nat64", tags=["nat64"])
-
-# ``nat64 source rule`` and ``translation pool`` tags: u32 1-999999 on both labs.
-NUMBER_MIN = 1
-NUMBER_MAX = 999999
 
 
 # ==================== Request/Response Models ====================
@@ -39,9 +35,9 @@ class NAT64BatchOperation(BaseModel):
 
 class NAT64BatchRequest(BaseModel):
     """Model for batch NAT64 rule configuration."""
-    rule_number: int = Field(..., ge=NUMBER_MIN, le=NUMBER_MAX, description="NAT64 rule number")
+    rule_number: int = Field(..., ge=RANGES["rule_number"]["min"], le=RANGES["rule_number"]["max"], description="NAT64 rule number")
     pool_number: Optional[int] = Field(
-        None, ge=NUMBER_MIN, le=NUMBER_MAX, description="Translation pool number (for pool operations)"
+        None, ge=RANGES["pool_number"]["min"], le=RANGES["pool_number"]["max"], description="Translation pool number (for pool operations)"
     )
     operations: List[NAT64BatchOperation] = Field(..., description="List of operations to perform")
 
@@ -103,7 +99,7 @@ class NAT64ConfigResponse(BaseModel):
 class NAT64PoolData(BaseModel):
     """One translation pool of a recreated rule (the reorder body)."""
     model_config = ConfigDict(extra="forbid")
-    pool_number: int = Field(..., ge=NUMBER_MIN, le=NUMBER_MAX)
+    pool_number: int = Field(..., ge=RANGES["pool_number"]["min"], le=RANGES["pool_number"]["max"])
     address: Optional[str] = None
     description: Optional[str] = None
     disable: bool = False
@@ -130,8 +126,8 @@ class NAT64RuleData(BaseModel):
 
 class ReorderRuleItem(BaseModel):
     """Single rule item for reordering."""
-    old_number: int = Field(..., ge=NUMBER_MIN, le=NUMBER_MAX)
-    new_number: Optional[int] = Field(None, ge=NUMBER_MIN, le=NUMBER_MAX)  # None = delete-only
+    old_number: int = Field(..., ge=RANGES["rule_number"]["min"], le=RANGES["rule_number"]["max"])
+    new_number: Optional[int] = Field(None, ge=RANGES["rule_number"]["min"], le=RANGES["rule_number"]["max"])  # None = delete-only
     rule_data: Optional[NAT64RuleData] = None
 
     @model_validator(mode="after")

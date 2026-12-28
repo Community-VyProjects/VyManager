@@ -16,7 +16,6 @@
     },
     "interfaceName": "Interface Name",
     "ipAddresses": "IP Addresses",
-    "addressesHint": "One address per line, IPv4 or IPv6 CIDR notation",
     "ipSettings": "IP Settings",
     "sourceValidation": "Source Validation",
     "sourceValidationStrict": "Strict",

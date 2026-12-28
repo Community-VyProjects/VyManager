@@ -7,7 +7,6 @@
     "updateFailed": "Failed to update rule",
     "createFailed": "Failed to create rule",
     "createRule": "Create Rule",
-    "listsFailed": "Failed to load the groups, flowtables or VRFs to pick from",
     "titleView": "Firewall Rule",
     "newInChain": "New rule in the {chain} chain"
   },

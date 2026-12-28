@@ -23,6 +23,7 @@ import { ValueChecks } from "@/components/network/ValueFieldControls";
 import { Loader2 } from "lucide-react";
 import { snmpService, SNMPConfig, SNMPCapabilities } from "@/lib/api/snmp";
 import {
+  isSnmpMaskProblem,
   normalizeGeneralDraft,
   snmpEngineIdRekeyed,
   snmpGeneralDraft,
@@ -31,6 +32,7 @@ import {
   type SNMPGeneralDraft,
   type SNMPUserRekeyDraft,
 } from "@/lib/api/snmp-save-ops";
+import { useSnmpMaskText } from "./useSnmpMaskText";
 import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
 import { caughtMessage } from "@/lib/api-error";
 import { SNMPSecretField } from "./SNMPv3CredentialFields";
@@ -46,6 +48,7 @@ interface Props {
 export function SNMPGeneralSettingsModal({ open, onOpenChange, config, capabilities, onSuccess }: Props) {
   const t = useTranslations("snmp");
   const tc = useTranslations("common");
+  const maskText = useSnmpMaskText();
   const { features } = capabilities;
   const minLength = features.v3.password_min_length;
   const protocolLabels = Object.fromEntries((features.protocol.values || []).map((p) => [p, p.toUpperCase()]));
@@ -73,6 +76,9 @@ export function SNMPGeneralSettingsModal({ open, onOpenChange, config, capabilit
   const submitted: SNMPGeneralDraft = { ...draft, smuxPeers: withPendingValue(draft.smuxPeers, pendingSmuxPeer) };
   const normalized = normalizeGeneralDraft(submitted);
   const problem = snmpGeneralProblem(config, submitted, capabilities);
+  const problemText = problem && (isSnmpMaskProblem(problem)
+    ? maskText(problem)
+    : t(`general.errors.${problem.key}`, problem.values));
   const hasChanges = snmpGeneralSaveOps(config, normalized).length > 0;
   const rekeyed = snmpEngineIdRekeyed(config, normalized.engineid);
 
@@ -143,7 +149,7 @@ export function SNMPGeneralSettingsModal({ open, onOpenChange, config, capabilit
               names={features.protocol.values || []}
               labels={protocolLabels}
               onValueChange={(protocol) => update({ protocol })}
-              noneLabel={t("general.defaultValue", { value: features.protocol.default.toUpperCase() })}
+              noneLabel={tc("defaultPlaceholder", { value: features.protocol.default.toUpperCase() })}
               disabled={saving}
             />
           </div>
@@ -240,7 +246,7 @@ export function SNMPGeneralSettingsModal({ open, onOpenChange, config, capabilit
             id="snmp-mib-max"
             className="space-y-1.5"
             label={t("content.maxIfMibInterfaces")}
-            range={features.mib.interface_max_range}
+            range={capabilities.ranges.mib_interface_max}
             placeholder={t("general.maxIfMibPlaceholder")}
             value={draft.mibInterfaceMax}
             onChange={(mibInterfaceMax) => update({ mibInterfaceMax })}
@@ -259,7 +265,7 @@ export function SNMPGeneralSettingsModal({ open, onOpenChange, config, capabilit
           />
         </fieldset>
 
-        <FormErrorLine message={problem ? t(`general.errors.${problem.key}`, problem.values) : error} />
+        <FormErrorLine message={problemText ?? error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>

@@ -3,7 +3,6 @@
 import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import type { PageConfirmAction } from "@/components/ui/page-confirm-dialog";
-import { throwIfFailed } from "@/lib/api-error";
 import { bondingService, type BondingInterface } from "@/lib/api/bonding";
 import { bridgeService, type BridgeInterface } from "@/lib/api/bridge";
 import { dummyService, type DummyInterface } from "@/lib/api/dummy";
@@ -207,7 +206,7 @@ export function useInterfaceDeleteActions() {
           details={[iface.redirect ? tInput("delete.redirect", { redirect: iface.redirect }) : null, iface.description]}
         />,
         tInput("delete.failed"),
-        async () => throwIfFailed(await inputService.deleteInterface(iface.name)),
+        () => inputService.deleteInterface(iface.name),
       ),
 
     l2tpv3: (iface: L2TPv3Interface) =>
@@ -237,7 +236,7 @@ export function useInterfaceDeleteActions() {
           ]}
         />,
         tLoopback("delete.failed"),
-        async () => throwIfFailed(await loopbackService.deleteInterface(iface.name)),
+        () => loopbackService.deleteInterface(iface.name),
       ),
 
     macsec: (iface: MacsecInterface) => {
@@ -315,7 +314,7 @@ export function useInterfaceDeleteActions() {
           ]}
         />,
         tSstpc("delete.failed"),
-        async () => throwIfFailed(await sstpcService.deleteInterface(iface.name)),
+        () => sstpcService.deleteInterface(iface.name),
       );
     },
 

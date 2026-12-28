@@ -301,7 +301,7 @@ async def apply_router_access(request: Request, instance_id: str, body: RouterAc
     first step fails with ``busy``.
     """
     try:
-        # Who may not is turned away before the instance's turn is taken, so such a call holds up nobody's run.
+        # Who may not is turned away before the router's turn is taken, so such a call holds up nobody's run.
         await _target(request, instance_id)
         if body.wan is not None:
             _refuse_on_appliance()

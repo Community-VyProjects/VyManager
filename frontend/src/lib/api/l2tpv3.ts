@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
+import type { NumberRange } from "@/lib/validators/number-range";
 import { l2tpv3CreateOps, l2tpv3DeleteOps, l2tpv3UpdateOps, type L2TPv3Form } from "./l2tpv3-save-ops";
 
 // ============================================================================
@@ -59,6 +60,22 @@ export interface L2TPv3ConfigResponse {
   by_vrf: Record<string, number>;
 }
 
+/** The numeric leaves whose bounds the capabilities serve. */
+export type L2TPv3RangeKey =
+  | "mtu"
+  | "tunnel_id"
+  | "peer_tunnel_id"
+  | "session_id"
+  | "peer_session_id"
+  | "destination_port"
+  | "source_port"
+  | "adjust_mss"
+  | "arp_cache_timeout"
+  | "base_reachable_time"
+  | "dup_addr_detect_transmits";
+
+export type L2TPv3Ranges = Record<L2TPv3RangeKey, NumberRange>;
+
 export interface L2TPv3Capabilities {
   version: string;
   features: Record<string, { supported: boolean; description: string }>;
@@ -67,6 +84,7 @@ export interface L2TPv3Capabilities {
     encapsulation: string[];
     source_validation: string[];
     ipv6_accept_dad: string[];
+    adjust_mss_keywords: string[];
   };
   /** The value the device uses while the leaf is unset. */
   defaults: {
@@ -75,6 +93,7 @@ export interface L2TPv3Capabilities {
     destination_port: string;
     source_port: string;
   };
+  ranges: L2TPv3Ranges;
 }
 
 export interface VyOSResponse {

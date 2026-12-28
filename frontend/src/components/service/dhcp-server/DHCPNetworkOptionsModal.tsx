@@ -21,7 +21,7 @@ import {
   type DHCPSharedNetwork,
 } from "@/lib/api/dhcp-server";
 import { DhcpCatalogFields } from "./DhcpCatalogFields";
-import { catalogDraftFrom, catalogOps, type CatalogDraft } from "./dhcp-catalog";
+import { catalogDraftFrom, catalogOps, catalogRangeProblem, type CatalogDraft } from "./dhcp-catalog";
 import {
   networkSettingsDraft,
   networkSettingsOps,
@@ -70,6 +70,11 @@ export function DHCPNetworkOptionsModal({
   const domainSearch = listField("domainSearch");
 
   const handleSubmit = async () => {
+    const badOption = catalogRangeProblem(leaves, catalogDraft);
+    if (badOption) {
+      setError(tc("rangeError", badOption));
+      return;
+    }
     const operations = [
       ...networkSettingsOps(network, draft),
       ...catalogOps(

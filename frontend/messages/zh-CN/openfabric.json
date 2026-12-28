@@ -10,7 +10,6 @@
     "netAddress": "NET 地址",
     "fabricTier": "Fabric 层级",
     "flags": "标志",
-    "password": "密码",
     "addressFamily": "地址族",
     "ipv4": "IPv4",
     "ipv6": "IPv6",
@@ -66,8 +65,7 @@
     "general": "常规",
     "timers": "计时器",
     "authentication": "认证",
-    "passwordType": "密码类型",
-    "interfacesLoadFailed": "加载接口失败"
+    "passwordType": "密码类型"
   },
   "domainModal": {
     "editTitle": "编辑 OpenFabric 域",
@@ -114,7 +112,6 @@
     "psnpIntervalRange": "PSNP 间隔必须是 {min} 到 {max} 之间的整数",
     "metricRange": "度量值必须是 {min} 到 {max} 之间的整数",
     "passwordRequired": "请输入密码",
-    "passwordMask": "请输入新密码；*** 代表已保存的密码",
     "domainPasswordRemove": "已保存的域密码不能单独移除。请删除该域以清除密码。"
   }
 }

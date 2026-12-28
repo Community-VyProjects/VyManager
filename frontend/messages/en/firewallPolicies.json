@@ -18,8 +18,7 @@
     "hideChains": "Hide chains",
     "loadFailed": "Failed to load firewall configuration",
     "reorderFailed": "Failed to save reordered rules",
-    "countersFailed": "Failed to load the rule counters",
-    "groupsFailed": "Failed to load the firewall groups"
+    "countersFailed": "Failed to load the rule counters"
   },
   "columns": {
     "srcPort": "Src Port",

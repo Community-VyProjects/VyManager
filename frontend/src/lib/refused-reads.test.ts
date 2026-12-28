@@ -123,7 +123,7 @@ describe("the interfaces page after a load that failed", () => {
     assert.match(shown, /setLoading\(true\);\s*void loadData\(\);/);
     assert.match(shown, /disabled=\{loading\}/);
     // Whatever else the page holds is of an earlier load: the box may use these names and no other.
-    const may = "if error return AppLayout div className AlertCircle h3 p t Button variant size disabled loading onClick setLoading true void loadData RefreshCw".split(" ");
+    const may = "if error return AppLayout div className FormErrorLine message t Button variant size disabled loading onClick setLoading true void loadData RefreshCw".split(" ");
     const names = shown.replace(/"[^"]*"/g, "").replace(/`[^`$]*\$\{([^}]*)\}[^`]*`/g, "$1").match(/[A-Za-z_]\w*/g) ?? [];
     assert.deepEqual([...new Set(names)].filter((name) => !may.includes(name)), []);
     // Nothing between the two returns but the end of the guard.

@@ -1,8 +1,7 @@
 {
   "reorderBanner": {
     "title": "Reorder Pending",
-    "count": "{count, plural, one {# rule will be reordered} other {# rules will be reordered}}",
-    "saveOrder": "Save Order"
+    "count": "{count, plural, one {# rule will be reordered} other {# rules will be reordered}}"
   },
   "separatorBar": {
     "drag": "Drag separator {label}",
@@ -43,8 +42,7 @@
     "placeholderOne": "Select country...",
     "selected": "{count, plural, one {# country selected} other {# countries selected}}",
     "searchPlaceholder": "Search countries...",
-    "noResults": "No countries found",
-    "remove": "Remove {country}"
+    "noResults": "No countries found"
   },
   "separators": {
     "loadFailed": "Failed to load the separators",

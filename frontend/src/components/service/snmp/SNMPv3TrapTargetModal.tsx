@@ -19,6 +19,7 @@ import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Loader2 } from "lucide-react";
 import { snmpService, SNMPCapabilities, SNMPv3TrapTarget } from "@/lib/api/snmp";
 import {
+  isSnmpMaskProblem,
   normalizeV3TrapTargetDraft,
   snmpV3TrapTargetDraft,
   snmpV3TrapTargetProblem,
@@ -27,6 +28,7 @@ import {
   storedSecretMode,
   type SNMPv3TrapTargetDraft,
 } from "@/lib/api/snmp-save-ops";
+import { useSnmpMaskText } from "./useSnmpMaskText";
 import { caughtMessage } from "@/lib/api-error";
 import { SNMPv3CredentialFields } from "./SNMPv3CredentialFields";
 
@@ -54,6 +56,7 @@ export function SNMPv3TrapTargetModal({
 }: Props) {
   const t = useTranslations("snmp");
   const tc = useTranslations("common");
+  const maskText = useSnmpMaskText();
   const isEdit = entry !== null;
   const v3 = capabilities.features.v3;
   const typeLabels: Record<string, string> = { inform: t("values.inform"), trap: t("values.trap") };
@@ -68,6 +71,9 @@ export function SNMPv3TrapTargetModal({
   };
 
   const problem = snmpV3TrapTargetProblem(entry, draft, existingAddresses, capabilities);
+  const problemText = problem && (isSnmpMaskProblem(problem)
+    ? maskText(problem)
+    : t(`v3Trap.errors.${problem.key}`, problem.values));
   const normalized = normalizeV3TrapTargetDraft(draft);
   const hasChanges = snmpV3TrapTargetSaveOps(entry, normalized).length > 0;
   // A changed auth type invalidates a stored encrypted key: it cannot be kept.
@@ -136,7 +142,7 @@ export function SNMPv3TrapTargetModal({
                 names={v3.trap_type_values || []}
                 labels={typeLabels}
                 onValueChange={(type) => update({ type })}
-                noneLabel={t("general.defaultValue", {
+                noneLabel={tc("defaultPlaceholder", {
                   value: typeLabels[v3.default_trap_type] ?? v3.default_trap_type,
                 })}
                 disabled={saving}
@@ -150,7 +156,7 @@ export function SNMPv3TrapTargetModal({
                 names={v3.trap_protocol_values || []}
                 labels={protocolLabels}
                 onValueChange={(protocol) => update({ protocol })}
-                noneLabel={t("general.defaultValue", { value: v3.default_trap_protocol.toUpperCase() })}
+                noneLabel={tc("defaultPlaceholder", { value: v3.default_trap_protocol.toUpperCase() })}
                 disabled={saving}
               />
             </div>
@@ -158,8 +164,8 @@ export function SNMPv3TrapTargetModal({
               id="v3trap-port"
               className="space-y-1.5"
               label={tc("port")}
-              range={v3.port_range}
-              placeholder={t("general.defaultValue", { value: v3.default_trap_port })}
+              range={capabilities.ranges.v3_trap_port}
+              placeholder={tc("defaultPlaceholder", { value: v3.default_trap_port })}
               value={draft.port}
               onChange={(port) => update({ port })}
             />
@@ -190,7 +196,7 @@ export function SNMPv3TrapTargetModal({
           />
         </fieldset>
 
-        <FormErrorLine message={problem ? t(`v3Trap.errors.${problem.key}`, problem.values) : error} />
+        <FormErrorLine message={problemText ?? error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>

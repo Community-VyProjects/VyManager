@@ -12,26 +12,29 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NumberField } from "@/components/ui/number-field";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Loader2, User } from "lucide-react";
-import { pppoeServerService, PPPoELocalUser } from "@/lib/api/pppoe-server";
-import { localUserProblem, PPPOE_RANGES, type PPPoELocalUserDraft } from "@/lib/api/pppoe-server-save-ops";
+import { pppoeServerService, PPPoECapabilities, PPPoELocalUser } from "@/lib/api/pppoe-server";
+import { localUserProblem, type PPPoELocalUserDraft } from "@/lib/api/pppoe-server-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 
 interface LocalUserModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
+  capabilities: PPPoECapabilities;
   existingUser: PPPoELocalUser | null;
   /** Configured usernames; Add rejects them. */
   configuredUsers: string[];
 }
 
 /** Mounted with a fresh key on every open, so the fields start from the user on screen. */
-export function LocalUserModal({ open, onOpenChange, onSuccess, existingUser, configuredUsers }: LocalUserModalProps) {
+export function LocalUserModal({ open, onOpenChange, onSuccess, capabilities, existingUser, configuredUsers }: LocalUserModalProps) {
   const t = useTranslations("pppoeServerSettings");
   const tc = useTranslations("common");
   const isEdit = !!existingUser;
@@ -54,9 +57,11 @@ export function LocalUserModal({ open, onOpenChange, onSuccess, existingUser, co
   };
 
   const handleSubmit = async () => {
-    const issue = localUserProblem(existingUser, draft, configuredUsers);
+    const issue = localUserProblem(existingUser, draft, capabilities.ranges, configuredUsers);
     if (issue) {
-      setError(t(`localUser.${issue.problem}`, issue.params));
+      setError(isSecretMaskProblem(issue.problem)
+        ? tc(issue.problem, { field: tc("password") })
+        : t(`localUser.${issue.problem}`, issue.params));
       return;
     }
     setLoading(true);
@@ -96,10 +101,8 @@ export function LocalUserModal({ open, onOpenChange, onSuccess, existingUser, co
           </div>
           <div className="space-y-2">
             <Label htmlFor="pppoe-user-password">{tc("password")}</Label>
-            <Input
+            <SecretInput
               id="pppoe-user-password"
-              type="password"
-              autoComplete="new-password"
               value={draft.password}
               onChange={(e) => update({ password: e.target.value })}
               placeholder={existingUser?.password ? t("leaveBlankToKeep") : t("localUser.enterPassword")}
@@ -120,14 +123,14 @@ export function LocalUserModal({ open, onOpenChange, onSuccess, existingUser, co
               label={t("localUser.rateDownload")}
               value={draft.rate_download}
               onChange={(rate_download) => update({ rate_download })}
-              range={PPPOE_RANGES.rateLimit}
+              range={capabilities.ranges.rate_limit}
             />
             <NumberField
               id="pppoe-user-up"
               label={t("localUser.rateUpload")}
               value={draft.rate_upload}
               onChange={(rate_upload) => update({ rate_upload })}
-              range={PPPOE_RANGES.rateLimit}
+              range={capabilities.ranges.rate_limit}
             />
           </div>
           <div className="flex items-center gap-2">

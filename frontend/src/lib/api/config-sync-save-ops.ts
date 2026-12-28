@@ -1,28 +1,6 @@
-import type { BatchOperation, ConfigSyncCapabilities, ConfigSyncConfig } from "./config-sync";
-import { inRange, type NumberRange } from "../validators/number-range";
-
-/** What the config response returns for a stored secondary key. */
-export const MASKED_SECRET = "***";
-
-export interface ConfigSyncRanges {
-  port: NumberRange;
-  timeout: NumberRange;
-}
-
-function range(value: { min?: unknown; max?: unknown } | undefined): NumberRange | null {
-  return typeof value?.min === "number" && typeof value?.max === "number"
-    ? { min: value.min, max: value.max }
-    : null;
-}
-
-/** The secondary port and timeout bounds from capabilities, or null when they are missing. */
-export function configSyncRanges(
-  capabilities: Pick<ConfigSyncCapabilities, "features"> | null | undefined,
-): ConfigSyncRanges | null {
-  const port = range(capabilities?.features?.secondary?.port?.range);
-  const timeout = range(capabilities?.features?.secondary?.timeout?.range);
-  return port && timeout ? { port, timeout } : null;
-}
+import type { BatchOperation, ConfigSyncConfig, ConfigSyncRanges } from "./config-sync";
+import { inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { leaf, requiredSecretLeaf, secretMaskProblem, type SecretMaskProblem, secretText, text, wholeLeaf } from "../save-ops";
 
 /**
  * The modal's raw field values. `key` "" keeps the stored key; the response
@@ -43,8 +21,8 @@ export function draftFromConfig(config: ConfigSyncConfig): ConfigSyncDraft {
     mode: config.mode ?? "",
     address: config.secondary.address ?? "",
     key: "",
-    port: config.secondary.port !== null ? String(config.secondary.port) : "",
-    timeout: config.secondary.timeout !== null ? String(config.secondary.timeout) : "",
+    port: text(config.secondary.port),
+    timeout: text(config.secondary.timeout),
     sections: Object.fromEntries(
       Object.entries(config.sections).map(([name, children]) => [name, [...children]]),
     ),
@@ -85,18 +63,14 @@ export function withSectionChild(
   return next;
 }
 
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
 /** The one normalizer the save check and the emit both read. */
 export function normalizeDraft(draft: ConfigSyncDraft): ConfigSyncDraft {
   return {
     mode: text(draft.mode),
     address: text(draft.address),
-    key: text(draft.key),
-    port: text(draft.port),
-    timeout: text(draft.timeout),
+    key: secretText(draft.key),
+    port: wholeText(draft.port),
+    timeout: wholeText(draft.timeout),
     sections: Object.fromEntries(
       Object.entries(draft.sections).map(([name, children]) => [name, [...new Set(children)].sort()]),
     ),
@@ -107,7 +81,7 @@ export type ConfigSyncProblem =
   | { key: "modeRequired" }
   | { key: "addressRequired" }
   | { key: "keyRequired" }
-  | { key: "keyIsMask" }
+  | { key: SecretMaskProblem }
   | { key: "portRange"; values: NumberRange }
   | { key: "timeoutRange"; values: NumberRange }
   | { key: "sectionRequired" };
@@ -125,7 +99,8 @@ export function configSyncProblem(
   const updated = normalizeDraft(draft);
   if (!updated.mode) return { key: "modeRequired" };
   if (!updated.address) return { key: "addressRequired" };
-  if (updated.key === MASKED_SECRET) return { key: "keyIsMask" };
+  const mask = secretMaskProblem(null, updated.key);
+  if (mask) return { key: mask };
   if (!updated.key && original.secondary.key === null) return { key: "keyRequired" };
   if (!inRange(updated.port, ranges.port)) {
     return { key: "portRange", values: { ...ranges.port } };
@@ -135,20 +110,6 @@ export function configSyncProblem(
   }
   if (Object.keys(updated.sections).length === 0) return { key: "sectionRequired" };
   return null;
-}
-
-/** A single-value leaf: set when changed to a value, delete when cleared. */
-function leaf(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  before: string | null,
-  after: string,
-): void {
-  const stored = text(before);
-  if (after === stored) return;
-  if (after) ops.push({ op: setOp, value: after });
-  else ops.push({ op: deleteOp });
 }
 
 /** `system login` is the 1.5-only node with its own ops; every other child goes through section_sub. */
@@ -171,21 +132,19 @@ export function configSyncOps(original: ConfigSyncConfig, draft: ConfigSyncDraft
 
   leaf(ops, "set_mode", "delete_mode", original.mode, updated.mode);
   leaf(ops, "set_secondary_address", "delete_secondary_address", original.secondary.address, updated.address);
-  if (updated.key && updated.key !== MASKED_SECRET) {
-    ops.push({ op: "set_secondary_key", value: updated.key });
-  }
-  leaf(
+  requiredSecretLeaf(ops, "set_secondary_key", updated.key);
+  wholeLeaf(
     ops,
     "set_secondary_port",
     "delete_secondary_port",
-    original.secondary.port !== null ? String(original.secondary.port) : null,
+    original.secondary.port,
     updated.port,
   );
-  leaf(
+  wholeLeaf(
     ops,
     "set_secondary_timeout",
     "delete_secondary_timeout",
-    original.secondary.timeout !== null ? String(original.secondary.timeout) : null,
+    original.secondary.timeout,
     updated.timeout,
   );
 

@@ -29,6 +29,13 @@ from ..base import BaseFeatureMapper
 CHECK_POLICIES = ("any-available", "all-available")
 CHECK_TYPES = ("arp", "icmp", "tcp")
 
+# Lab syntax bounds, the same on 1.4 and 1.5.
+RANGES: Dict[str, Dict[str, int]] = {
+    "check_port": {"min": 1, "max": 65535},
+    "check_timeout": {"min": 1, "max": 255},
+    "metric": {"min": 1, "max": 255},
+}
+
 
 class FailoverMapper(BaseFeatureMapper):
     """Failover paths shared by VyOS 1.4 and 1.5."""
@@ -115,6 +122,9 @@ class FailoverMapper(BaseFeatureMapper):
         from .config_parse import parse_config as parse_failover_config
 
         return parse_failover_config(self, full_config)
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     # ========================================================================
     # Route Paths

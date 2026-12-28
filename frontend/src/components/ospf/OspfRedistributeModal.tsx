@@ -11,7 +11,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -21,10 +20,13 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
+import { NumberField } from "@/components/ui/number-field";
 import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import type { OspfRedistribute, OspfCapabilities } from "@/lib/api/ospf";
+import { ospfRange, ospfRedistributeProblem } from "@/lib/api/ospf-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { useOspfProblemText } from "./useOspfProblemText";
 import { useTranslations } from "next-intl";
 
 interface OspfRedistributeModalProps {
@@ -52,6 +54,7 @@ export function OspfRedistributeModal({
 }: OspfRedistributeModalProps) {
   const t = useTranslations("ospf");
   const tc = useTranslations("common");
+  const problemText = useOspfProblemText();
   const isEditMode = !!existingEntry;
   const [protocol, setProtocol] = useState(existingEntry?.protocol ?? "");
   const [metric, setMetric] = useState(existingEntry?.metric ?? "");
@@ -85,18 +88,24 @@ export function OspfRedistributeModal({
       setError(validationError);
       return;
     }
+    const entry: OspfRedistribute = {
+      protocol,
+      metric: metric.trim() || null,
+      metric_type: metricType || null,
+      route_map: routeMap || null,
+      table: protocol === "table" ? tableId.trim() : null,
+    };
+    const problem = ospfRedistributeProblem(entry, capabilities);
+    if (problem) {
+      setError(problemText(problem));
+      return;
+    }
 
     setLoading(true);
     setError(null);
 
     try {
-      await onSubmit({
-        protocol,
-        metric: metric.trim() || null,
-        metric_type: metricType || null,
-        route_map: routeMap || null,
-        table: protocol === "table" ? tableId.trim() : null,
-      });
+      await onSubmit(entry);
       handleClose();
     } catch (err: unknown) {
       setError(caughtMessage(err, tc("operationFailed")));
@@ -148,16 +157,14 @@ export function OspfRedistributeModal({
           )}
 
           <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="ospf-redist-metric">{t("fields.metric")}</Label>
-              <Input
-                id="ospf-redist-metric"
-                type="number"
-                value={metric}
-                onChange={(e) => setMetric(e.target.value)}
-                placeholder={t("redistributeModal.metricPlaceholder")}
-              />
-            </div>
+            <NumberField
+              id="ospf-redist-metric"
+              label={t("fields.metric")}
+              value={metric}
+              onChange={setMetric}
+              range={ospfRange(capabilities, "metric")}
+              placeholder={t("redistributeModal.metricPlaceholder")}
+            />
             <div className="space-y-2">
               <Label htmlFor="ospf-redist-metric-type">{t("fields.metricType")}</Label>
               <Select value={metricType || NONE_SENTINEL} onValueChange={(v) => setMetricType(v === NONE_SENTINEL ? "" : v)}>

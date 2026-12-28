@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
+import type { NumberRange } from "@/lib/validators/number-range";
 import { vtiCreateOps, vtiDeleteOps, vtiUpdateOps, type VtiForm } from "./vti-save-ops";
 
 // ============================================================================
@@ -51,6 +52,16 @@ export interface VtiConfigResponse {
   by_vrf: Record<string, number>;
 }
 
+/** The numeric leaves whose bounds the capabilities serve. */
+export type VtiRangeKey =
+  | "mtu"
+  | "adjust_mss"
+  | "arp_cache_timeout"
+  | "base_reachable_time"
+  | "dup_addr_detect_transmits";
+
+export type VtiRanges = Record<VtiRangeKey, NumberRange>;
+
 export interface VtiCapabilities {
   version: string;
   features: Record<string, { supported: boolean; description: string }>;
@@ -58,11 +69,13 @@ export interface VtiCapabilities {
   values: {
     source_validation: string[];
     ipv6_accept_dad: string[];
+    adjust_mss_keywords: string[];
   };
   /** The value the device uses while a leaf is unset. */
   defaults: {
     mtu: string;
   };
+  ranges: VtiRanges;
 }
 
 export interface VyOSResponse {

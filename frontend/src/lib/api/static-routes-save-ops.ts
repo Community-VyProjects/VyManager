@@ -14,22 +14,21 @@
 
 import { isIPv4Address } from "@/lib/validators/ipv4-address";
 import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
-import { inRange, wholeText, type NumberRange } from "@/lib/validators/number-range";
+import { inRange, wholeText } from "@/lib/validators/number-range";
 import type {
   ArpEntry,
   MulticastRoute,
   StaticRoute,
+  StaticRouteLeafRanges,
+  StaticRouteRanges,
   StaticRoutesBatchOperation,
 } from "./static-routes";
 import { isIPv6Address } from "@/lib/validators/ipv6-address";
 import { canonicalAddress, canonicalPrefix, isFamilyAddress, isFamilyPrefix, isIPAddress } from "@/lib/validators/ip-address";
 import { isMacAddress } from "@/lib/validators/mac-address";
 import { utf8Length } from "@/lib/validators/utf8-length";
+import { byKey, flag, leaf, multi, op, requiredLeaf, text, texts, wholeLeaf, type SaveOp } from "@/lib/save-ops";
 
-/** Lab `val_help` ranges under `protocols static` (1.4 and 1.5). */
-export const DISTANCE_RANGE = { min: 1, max: 255 } as const;
-export const TAG_RANGE = { min: 1, max: 4294967295 } as const;
-export const TABLE_RANGE = { min: 1, max: 200 } as const;
 const DESCRIPTION_MAX = 255;
 
 export type RouteFamily = "ipv4" | "ipv6";
@@ -54,65 +53,14 @@ export type StaticRouteScope =
   | { kind: "vrf"; vrf: string };
 
 // ============================================================================
-// Normalising and validating values
+// Range checks
 // ============================================================================
-
-/** Every value as both the save check and the emit read it. */
-export function text(value: string | number | null | undefined): string {
-  return value === null || value === undefined ? "" : String(value).trim();
-}
 
 type RangeField = "distance" | "tag";
 
-const RANGES: Record<RangeField, NumberRange> = {
-  distance: DISTANCE_RANGE,
-  tag: TAG_RANGE,
-};
-
-function rangeProblem(value: string, field: RangeField, name?: string) {
-  if (inRange(value, RANGES[field])) return null;
-  return { key: "range" as const, field, ...RANGES[field], name };
-}
-
-// ============================================================================
-// Leaf ops
-// ============================================================================
-
-/** One builder op without its scope: `leaf` is the op suffix ("" for the node). */
-interface LeafOp {
-  verb: "set" | "delete";
-  leaf: string;
-  args: string[];
-}
-
-function set(leaf: string, ...args: string[]): LeafOp {
-  return { verb: "set", leaf, args };
-}
-
-function del(leaf: string, ...args: string[]): LeafOp {
-  return { verb: "delete", leaf, args };
-}
-
-/** A single-value leaf: a set replaces it, a cleared field deletes it. */
-function leaf(ops: LeafOp[], name: string, keys: string[], before: string, after: string): void {
-  if (before === after) return;
-  ops.push(after ? set(name, ...keys, after) : del(name, ...keys));
-}
-
-/** A presence leaf. */
-function flag(ops: LeafOp[], name: string, keys: string[], before: boolean, after: boolean): void {
-  if (before === after) return;
-  ops.push(after ? set(name, ...keys) : del(name, ...keys));
-}
-
-/** A multi leaf: delete the removed values, set the added ones. */
-function multi(ops: LeafOp[], name: string, keys: string[], before: string[], after: string[]): void {
-  for (const value of before) if (!after.includes(value)) ops.push(del(name, ...keys, value));
-  for (const value of after) if (!before.includes(value)) ops.push(set(name, ...keys, value));
-}
-
-function byName<T>(rows: T[], name: (row: T) => string): Map<string, T> {
-  return new Map(rows.map((row) => [name(row), row]));
+function rangeProblem(ranges: StaticRouteLeafRanges, value: string, field: RangeField, name?: string) {
+  if (inRange(value, ranges[field])) return null;
+  return { key: "range" as const, field, ...ranges[field], name };
 }
 
 // ============================================================================
@@ -214,7 +162,7 @@ export function staticRouteFields(route: StaticRoute | null | undefined): Static
     reject: route?.reject ?? false,
     rejectDistance: text(route?.reject_distance),
     rejectTag: text(route?.reject_tag),
-    dhcpInterfaces: (route?.dhcp_interfaces ?? []).map(text).filter(Boolean),
+    dhcpInterfaces: texts(route?.dhcp_interfaces),
   };
 }
 
@@ -225,7 +173,7 @@ function hasSegments(family: RouteFamily, features: StaticRouteFeatures): boolea
 function normalizeNextHop(nh: NextHopFields): NextHopFields {
   return {
     address: text(nh.address),
-    distance: text(nh.distance),
+    distance: wholeText(nh.distance),
     disable: nh.disable,
     interface: text(nh.interface),
     vrf: text(nh.vrf),
@@ -242,7 +190,7 @@ function normalizeNextHop(nh: NextHopFields): NextHopFields {
 function normalizeInterface(iface: InterfaceFields): InterfaceFields {
   return {
     interface: text(iface.interface),
-    distance: text(iface.distance),
+    distance: wholeText(iface.distance),
     disable: iface.disable,
     vrf: text(iface.vrf),
     segments: text(iface.segments),
@@ -260,7 +208,7 @@ function interfaceHasData(iface: InterfaceFields): boolean {
   return Boolean(iface.distance || iface.disable || iface.vrf || iface.segments);
 }
 
-/** The route as the emit reads it: trimmed, blank new rows dropped. */
+/** The route as the check and the emit read it: trimmed, numbers without padding, blank new rows dropped. */
 function normalizeRoute(route: StaticRouteFields): StaticRouteFields {
   return {
     destination: text(route.destination),
@@ -272,12 +220,12 @@ function normalizeRoute(route: StaticRouteFields): StaticRouteFields {
       .map(normalizeInterface)
       .filter((iface) => iface.interface || interfaceHasData(iface)),
     blackhole: route.blackhole,
-    blackholeDistance: text(route.blackholeDistance),
-    blackholeTag: text(route.blackholeTag),
+    blackholeDistance: wholeText(route.blackholeDistance),
+    blackholeTag: wholeText(route.blackholeTag),
     reject: route.reject,
-    rejectDistance: text(route.rejectDistance),
-    rejectTag: text(route.rejectTag),
-    dhcpInterfaces: route.dhcpInterfaces.map(text).filter(Boolean),
+    rejectDistance: wholeText(route.rejectDistance),
+    rejectTag: wholeText(route.rejectTag),
+    dhcpInterfaces: texts(route.dhcpInterfaces),
   };
 }
 
@@ -308,6 +256,7 @@ export function staticRouteProblem(
   family: RouteFamily,
   configured: string[],
   features: StaticRouteFeatures,
+  ranges: StaticRouteLeafRanges,
 ): StaticRouteProblem | null {
   const r = normalizeRoute(route);
   if (!original) {
@@ -324,7 +273,7 @@ export function staticRouteProblem(
     if (!isFamilyAddress(nh.address, family)) return { key: "nextHopAddressInvalid", name: nh.address };
     if (hops.has(canonicalAddress(nh.address))) return { key: "nextHopDuplicate", name: nh.address };
     hops.add(canonicalAddress(nh.address));
-    const range = rangeProblem(nh.distance, "distance", nh.address);
+    const range = rangeProblem(ranges, nh.distance, "distance", nh.address);
     if (range) return range;
     if (nh.bfd && nh.multiHop) {
       const sources = new Set<string>();
@@ -346,24 +295,24 @@ export function staticRouteProblem(
     if (!iface.interface) return { key: "interfaceRequired" };
     if (ifaces.has(iface.interface)) return { key: "interfaceDuplicate", name: iface.interface };
     ifaces.add(iface.interface);
-    const range = rangeProblem(iface.distance, "distance", iface.interface);
+    const range = rangeProblem(ranges, iface.distance, "distance", iface.interface);
     if (range) return range;
   }
 
   if (r.blackhole && r.reject) return { key: "blackholeAndReject" };
   if (r.blackhole) {
-    const range = rangeProblem(r.blackholeDistance, "distance") ?? rangeProblem(r.blackholeTag, "tag");
+    const range = rangeProblem(ranges, r.blackholeDistance, "distance") ?? rangeProblem(ranges, r.blackholeTag, "tag");
     if (range) return range;
   }
   if (r.reject) {
-    const range = rangeProblem(r.rejectDistance, "distance") ?? rangeProblem(r.rejectTag, "tag");
+    const range = rangeProblem(ranges, r.rejectDistance, "distance") ?? rangeProblem(ranges, r.rejectTag, "tag");
     if (range) return range;
   }
   return null;
 }
 
 function bfdSourceOps(
-  ops: LeafOp[],
+  ops: SaveOp[],
   key: string,
   before: BfdSourceFields[],
   after: BfdSourceFields[],
@@ -374,92 +323,93 @@ function bfdSourceOps(
     const was = before[0]?.address ?? "";
     const now = after[0]?.address ?? "";
     if (canonicalAddress(was) === canonicalAddress(now)) return;
-    ops.push(now ? set("next_hop_bfd_multi_hop_source", key, now) : del("next_hop_bfd_multi_hop_source", key, was));
+    ops.push(now ? op("set_next_hop_bfd_multi_hop_source", [key, now]) : op("delete_next_hop_bfd_multi_hop_source", [key, was]));
     return;
   }
   // 1.4: each source is a tag with its own profile; a kept one keeps its stored spelling.
-  const oldSources = byName(before, (src) => canonicalAddress(src.address));
-  const newSources = byName(after, (src) => canonicalAddress(src.address));
+  const oldSources = byKey(before, (src) => canonicalAddress(src.address));
+  const newSources = byKey(after, (src) => canonicalAddress(src.address));
   for (const [k, src] of oldSources) {
-    if (!newSources.has(k)) ops.push(del("next_hop_bfd_multi_hop_source", key, src.address));
+    if (!newSources.has(k)) ops.push(op("delete_next_hop_bfd_multi_hop_source", [key, src.address]));
   }
   for (const [k, src] of newSources) {
     const was = oldSources.get(k);
     const address = was ? was.address : src.address;
-    if (!was) ops.push(set("next_hop_bfd_multi_hop_source", key, address));
-    leaf(ops, "next_hop_bfd_multi_hop_source_profile", [key, address], was?.profile ?? "", src.profile);
+    if (!was) ops.push(op("set_next_hop_bfd_multi_hop_source", [key, address]));
+    leaf(ops, "set_next_hop_bfd_multi_hop_source_profile", "delete_next_hop_bfd_multi_hop_source_profile",
+      was?.profile, src.profile, [key, address]);
   }
 }
 
 function nextHopOps(
-  ops: LeafOp[],
+  ops: SaveOp[],
   before: NextHopFields | null,
   after: NextHopFields,
   family: RouteFamily,
   features: StaticRouteFeatures,
 ): void {
   const key = after.address;
-  if (!before) ops.push(set("next_hop", key));
-  leaf(ops, "next_hop_distance", [key], before?.distance ?? "", after.distance);
-  flag(ops, "next_hop_disable", [key], before?.disable ?? false, after.disable);
-  leaf(ops, "next_hop_interface", [key], before?.interface ?? "", after.interface);
-  leaf(ops, "next_hop_vrf", [key], before?.vrf ?? "", after.vrf);
+  if (!before) ops.push(op("set_next_hop", key));
+  leaf(ops, "set_next_hop_distance", "delete_next_hop_distance", before?.distance, after.distance, key);
+  flag(ops, "set_next_hop_disable", "delete_next_hop_disable", before?.disable ?? false, after.disable, key);
+  leaf(ops, "set_next_hop_interface", "delete_next_hop_interface", before?.interface, after.interface, key);
+  leaf(ops, "set_next_hop_vrf", "delete_next_hop_vrf", before?.vrf, after.vrf, key);
   if (hasSegments(family, features)) {
-    leaf(ops, "next_hop_segments", [key], before?.segments ?? "", after.segments);
+    leaf(ops, "set_next_hop_segments", "delete_next_hop_segments", before?.segments, after.segments, key);
   }
 
   // `bfd` holds profile and multi-hop; its delete takes them with it.
   const hadBfd = before?.bfd ?? false;
   if (hadBfd && !after.bfd) {
-    ops.push(del("next_hop_bfd", key));
+    ops.push(op("delete_next_hop_bfd", key));
     return;
   }
   if (!after.bfd) return;
-  if (!hadBfd) ops.push(set("next_hop_bfd", key));
+  if (!hadBfd) ops.push(op("set_next_hop_bfd", key));
   const was = hadBfd ? before : null;
-  leaf(ops, "next_hop_bfd_profile", [key], was?.bfdProfile ?? "", after.bfdProfile);
+  leaf(ops, "set_next_hop_bfd_profile", "delete_next_hop_bfd_profile", was?.bfdProfile, after.bfdProfile, key);
   const hadMultiHop = was?.multiHop ?? false;
   if (hadMultiHop && !after.multiHop) {
-    ops.push(del("next_hop_bfd_multi_hop", key));
+    ops.push(op("delete_next_hop_bfd_multi_hop", key));
     return;
   }
   if (!after.multiHop) return;
-  if (!hadMultiHop) ops.push(set("next_hop_bfd_multi_hop", key));
+  if (!hadMultiHop) ops.push(op("set_next_hop_bfd_multi_hop", key));
   bfdSourceOps(ops, key, hadMultiHop && was ? was.sources : [], after.sources, features);
 }
 
 function interfaceOps(
-  ops: LeafOp[],
+  ops: SaveOp[],
   before: InterfaceFields | null,
   after: InterfaceFields,
   family: RouteFamily,
   features: StaticRouteFeatures,
 ): void {
   const key = after.interface;
-  if (!before) ops.push(set("interface", key));
-  leaf(ops, "interface_distance", [key], before?.distance ?? "", after.distance);
-  flag(ops, "interface_disable", [key], before?.disable ?? false, after.disable);
-  leaf(ops, "interface_vrf", [key], before?.vrf ?? "", after.vrf);
+  if (!before) ops.push(op("set_interface", key));
+  leaf(ops, "set_interface_distance", "delete_interface_distance", before?.distance, after.distance, key);
+  flag(ops, "set_interface_disable", "delete_interface_disable", before?.disable ?? false, after.disable, key);
+  leaf(ops, "set_interface_vrf", "delete_interface_vrf", before?.vrf, after.vrf, key);
   if (hasSegments(family, features)) {
-    leaf(ops, "interface_segments", [key], before?.segments ?? "", after.segments);
+    leaf(ops, "set_interface_segments", "delete_interface_segments", before?.segments, after.segments, key);
   }
 }
 
 function targetOps(
-  ops: LeafOp[],
+  ops: SaveOp[],
   name: "blackhole" | "reject",
   before: { on: boolean; distance: string; tag: string },
   after: { on: boolean; distance: string; tag: string },
 ): void {
   if (before.on && !after.on) {
-    ops.push(del(name));
+    ops.push(op(`delete_${name}`));
     return;
   }
   if (!after.on) return;
-  if (!before.on) ops.push(set(name));
+  if (!before.on) ops.push(op(`set_${name}`));
   const was = before.on ? before : { distance: "", tag: "" };
-  leaf(ops, `${name}_distance`, [], was.distance, after.distance);
-  leaf(ops, `${name}_tag`, [], was.tag, after.tag);
+  leaf(ops, `set_${name}_distance`, `delete_${name}_distance`, was.distance, after.distance);
+  leaf(ops, `set_${name}_tag`, `delete_${name}_tag`, was.tag, after.tag);
 }
 
 /**
@@ -471,25 +421,25 @@ function staticRouteLeafOps(
   updated: StaticRouteFields,
   family: RouteFamily,
   features: StaticRouteFeatures,
-): LeafOp[] {
+): SaveOp[] {
   const before = original ? normalizeRoute(original) : null;
   const after = normalizeRoute(updated);
-  const ops: LeafOp[] = [];
-  if (!before) ops.push(set(""));
-  leaf(ops, "description", [], before?.description ?? "", after.description);
+  const ops: SaveOp[] = [];
+  if (!before) ops.push(op("set"));
+  leaf(ops, "set_description", "delete_description", before?.description, after.description);
 
   // Next-hops compare on their address key; a kept one keeps its stored spelling in the ops.
-  const oldHops = byName(before?.nextHops ?? [], (nh) => canonicalAddress(nh.address));
-  const newHops = byName(after.nextHops, (nh) => canonicalAddress(nh.address));
-  for (const [k, nh] of oldHops) if (!newHops.has(k)) ops.push(del("next_hop", nh.address));
+  const oldHops = byKey(before?.nextHops ?? [], (nh) => canonicalAddress(nh.address));
+  const newHops = byKey(after.nextHops, (nh) => canonicalAddress(nh.address));
+  for (const [k, nh] of oldHops) if (!newHops.has(k)) ops.push(op("delete_next_hop", nh.address));
   for (const [k, nh] of newHops) {
     const was = oldHops.get(k) ?? null;
     nextHopOps(ops, was, was ? { ...nh, address: was.address } : nh, family, features);
   }
 
-  const oldIfaces = byName(before?.interfaces ?? [], (i) => i.interface);
-  const newIfaces = byName(after.interfaces, (i) => i.interface);
-  for (const name of oldIfaces.keys()) if (!newIfaces.has(name)) ops.push(del("interface", name));
+  const oldIfaces = byKey(before?.interfaces ?? [], (i) => i.interface);
+  const newIfaces = byKey(after.interfaces, (i) => i.interface);
+  for (const name of oldIfaces.keys()) if (!newIfaces.has(name)) ops.push(op("delete_interface", name));
   for (const [name, iface] of newIfaces) interfaceOps(ops, oldIfaces.get(name) ?? null, iface, family, features);
 
   targetOps(
@@ -508,27 +458,23 @@ function staticRouteLeafOps(
   if (family === "ipv4") {
     const was = before?.dhcpInterfaces ?? [];
     if (features.dhcpInterfaceMulti) {
-      multi(ops, "dhcp_interface", [], was, after.dhcpInterfaces);
+      multi(ops, "set_dhcp_interface", "delete_dhcp_interface", was, after.dhcpInterfaces);
     } else if ((was[0] ?? "") !== (after.dhcpInterfaces[0] ?? "")) {
       // 1.4 holds one value: a set replaces it, a clear deletes it.
       const now = after.dhcpInterfaces[0];
-      ops.push(now ? set("dhcp_interface", now) : del("dhcp_interface", was[0]));
+      ops.push(now ? op("set_dhcp_interface", now) : op("delete_dhcp_interface", was[0]));
     }
   }
   return ops;
 }
 
-function scopedOp(scope: StaticRouteScope, family: RouteFamily, destination: string, op: LeafOp) {
-  const suffix = op.leaf ? `_${op.leaf}` : "";
-  const args = [destination, ...op.args];
-  if (scope.kind === "vrf") {
-    const node = family === "ipv4" ? "route" : "route6";
-    return { op: `${op.verb}_vrf_static_${node}${suffix}`, value: [scope.vrf, ...args].join(",") };
-  }
-  if (scope.kind === "table") {
-    return { op: `${op.verb}_table_${family}_route${suffix}`, value: [String(scope.tableId), ...args].join(",") };
-  }
-  return { op: `${op.verb}_${family}_route${suffix}`, value: args.join(",") };
+/** A leaf op (`set_next_hop`, or `set` for the route itself) under the route node of its scope. */
+function scopedOp(scope: StaticRouteScope, family: RouteFamily, destination: string, leafOp: SaveOp) {
+  const under = (node: string, ...args: string[]) =>
+    op(leafOp.op.replace(/^(set|delete)/, `$1_${node}`), [...args, destination, ...(leafOp.value == null ? [] : [leafOp.value])]);
+  if (scope.kind === "vrf") return under(`vrf_static_${family === "ipv4" ? "route" : "route6"}`, scope.vrf);
+  if (scope.kind === "table") return under(`table_${family}_route`, String(scope.tableId));
+  return under(`${family}_route`);
 }
 
 /** Batch ops (global and table routers, or the VRF router) for one route save. */
@@ -540,8 +486,8 @@ export function staticRouteSaveOps(
   features: StaticRouteFeatures,
 ): StaticRoutesBatchOperation[] {
   const destination = text(original ? original.destination : updated.destination);
-  return staticRouteLeafOps(original, updated, family, features).map((op) =>
-    scopedOp(scope, family, destination, op),
+  return staticRouteLeafOps(original, updated, family, features).map((leafOp) =>
+    scopedOp(scope, family, destination, leafOp),
   );
 }
 
@@ -550,7 +496,7 @@ export function deleteStaticRouteOps(
   family: RouteFamily,
   destination: string,
 ): StaticRoutesBatchOperation[] {
-  return [scopedOp(scope, family, text(destination), del(""))];
+  return [scopedOp(scope, family, text(destination), op("delete"))];
 }
 
 // ============================================================================
@@ -572,11 +518,12 @@ export function routingTableProblem(
   original: RoutingTableFields | null,
   updated: RoutingTableFields,
   configured: number[],
+  ranges: StaticRouteRanges,
 ): RoutingTableProblem | null {
-  const id = text(updated.tableId);
+  const id = wholeText(updated.tableId);
   if (!original) {
     if (!id) return { key: "tableIdRequired" };
-    if (!inRange(id, TABLE_RANGE)) return { key: "tableIdRange", ...TABLE_RANGE };
+    if (!inRange(id, ranges.table)) return { key: "tableIdRange", ...ranges.table };
     if (configured.includes(Number(id))) return { key: "tableExists", name: id };
   }
   if (utf8Length(text(updated.description)) > DESCRIPTION_MAX) {
@@ -593,13 +540,7 @@ export function routingTableSaveOps(
   const id = original ? text(original.tableId) : wholeText(updated.tableId);
   const ops: StaticRoutesBatchOperation[] = [];
   if (!original) ops.push({ op: "set_table", value: id });
-  const before = text(original?.description);
-  const after = text(updated.description);
-  if (before !== after) {
-    ops.push(after
-      ? { op: "set_table_description", value: `${id},${after}` }
-      : { op: "delete_table_description", value: id });
-  }
+  leaf(ops, "set_table_description", "delete_table_description", original?.description, updated.description, id);
   return ops;
 }
 
@@ -608,10 +549,9 @@ export function deleteRoutingTableOps(tableId: number): StaticRoutesBatchOperati
 }
 
 export function routeMapSaveOps(before: string, after: string): StaticRoutesBatchOperation[] {
-  const was = text(before);
-  const now = text(after);
-  if (was === now) return [];
-  return now ? [{ op: "set_route_map", value: now }] : [{ op: "delete_route_map" }];
+  const ops: StaticRoutesBatchOperation[] = [];
+  leaf(ops, "set_route_map", "delete_route_map", before, after);
+  return ops;
 }
 
 // ============================================================================
@@ -667,15 +607,9 @@ export function arpSaveOps(original: ArpFields | null, updated: ArpFields): Stat
   const address = text(original ? original.address : updated.address);
   const ops: StaticRoutesBatchOperation[] = [];
   if (!original) ops.push({ op: "set_arp_interface", value: iface });
-  const mac = text(updated.mac);
-  if (mac !== text(original?.mac)) ops.push({ op: "set_arp_entry", value: `${iface},${address},${mac}` });
-  const before = text(original?.description);
-  const after = text(updated.description);
-  if (before !== after) {
-    ops.push(after
-      ? { op: "set_arp_entry_description", value: `${iface},${address},${after}` }
-      : { op: "delete_arp_entry_description", value: `${iface},${address}` });
-  }
+  requiredLeaf(ops, "set_arp_entry", original?.mac, updated.mac, [iface, address]);
+  leaf(ops, "set_arp_entry_description", "delete_arp_entry_description",
+    original?.description, updated.description, [iface, address]);
   return ops;
 }
 
@@ -733,7 +667,7 @@ export function mrouteFields(route: MulticastRoute | null | undefined): MrouteFi
 
 function normalizeTargets(rows: MrouteTargetFields[]): MrouteTargetFields[] {
   return rows
-    .map((row) => ({ name: text(row.name), distance: text(row.distance), disable: row.disable }))
+    .map((row) => ({ name: text(row.name), distance: wholeText(row.distance), disable: row.disable }))
     .filter((row) => row.name || row.distance || row.disable);
 }
 
@@ -754,6 +688,7 @@ export function mrouteProblem(
   updated: MrouteFields,
   configured: string[],
   features: MrouteFeatures,
+  ranges: StaticRouteRanges,
 ): MrouteProblem | null {
   const prefix = text(updated.prefix);
   const hops = normalizeTargets(updated.nextHops);
@@ -772,8 +707,8 @@ export function mrouteProblem(
     if (!isIPv4Address(nh.name)) return { key: "nextHopAddressInvalid", name: nh.name };
     if (seenHops.has(nh.name)) return { key: "nextHopDuplicate", name: nh.name };
     seenHops.add(nh.name);
-    if (!inRange(nh.distance, DISTANCE_RANGE)) {
-      return { key: "range", field: "distance", ...DISTANCE_RANGE, name: nh.name };
+    if (!inRange(nh.distance, ranges.distance)) {
+      return { key: "range", field: "distance", ...ranges.distance, name: nh.name };
     }
   }
   const seenIfaces = new Set<string>();
@@ -781,8 +716,8 @@ export function mrouteProblem(
     if (!iface.name) return { key: "interfaceRequired" };
     if (seenIfaces.has(iface.name)) return { key: "interfaceDuplicate", name: iface.name };
     seenIfaces.add(iface.name);
-    if (!inRange(iface.distance, DISTANCE_RANGE)) {
-      return { key: "range", field: "distance", ...DISTANCE_RANGE, name: iface.name };
+    if (!inRange(iface.distance, ranges.distance)) {
+      return { key: "range", field: "distance", ...ranges.distance, name: iface.name };
     }
   }
   return null;
@@ -797,8 +732,8 @@ function mrouteTargetOps(
   rootConfigured: boolean,
   features: MrouteFeatures,
 ): void {
-  const oldRows = byName(before, (row) => row.name);
-  const newRows = byName(after, (row) => row.name);
+  const oldRows = byKey(before, (row) => row.name);
+  const newRows = byKey(after, (row) => row.name);
   if (after.length === 0 && before.length > 0 && rootConfigured) {
     // Removing the last one deletes the node that holds the list, so 1.4
     // does not keep an empty `multicast route <prefix>`.
@@ -811,17 +746,10 @@ function mrouteTargetOps(
   for (const [name, row] of newRows) {
     const was = oldRows.get(name);
     if (!was) ops.push({ op: `set_mroute_${kind}`, value: `${prefix},${name}` });
-    const distanceBefore = was?.distance ?? "";
-    if (distanceBefore !== row.distance) {
-      ops.push(row.distance
-        ? { op: `set_mroute_${kind}_distance`, value: `${prefix},${name},${row.distance}` }
-        : { op: `delete_mroute_${kind}_distance`, value: `${prefix},${name}` });
-    }
+    wholeLeaf(ops, `set_mroute_${kind}_distance`, `delete_mroute_${kind}_distance`, was?.distance, row.distance, [prefix, name]);
     const disableBefore = features.mroute ? (was?.disable ?? false) : false;
     const disableAfter = features.mroute ? row.disable : false;
-    if (disableBefore !== disableAfter) {
-      ops.push({ op: `${disableAfter ? "set" : "delete"}_mroute_${kind}_disable`, value: `${prefix},${name}` });
-    }
+    flag(ops, `set_mroute_${kind}_disable`, `delete_mroute_${kind}_disable`, disableBefore, disableAfter, [prefix, name]);
   }
 }
 
@@ -892,7 +820,7 @@ export function neighborProxyProblem(
     if (taken) return { key: "neighborProxyExists", name: address };
   }
   // VyOS verify refuses an entry without an interface.
-  if (updated.interfaces.map(text).filter(Boolean).length === 0) return { key: "interfaceRequired" };
+  if (texts(updated.interfaces).length === 0) return { key: "interfaceRequired" };
   return null;
 }
 
@@ -902,15 +830,9 @@ export function neighborProxySaveOps(
 ): StaticRoutesBatchOperation[] {
   const kind = original ? original.kind : updated.kind;
   const address = text(original ? original.address : updated.address);
-  const before = (original?.interfaces ?? []).map(text).filter(Boolean);
-  const after = updated.interfaces.map(text).filter(Boolean);
   const ops: StaticRoutesBatchOperation[] = [];
-  for (const iface of before) {
-    if (!after.includes(iface)) ops.push({ op: `delete_neighbor_proxy_${kind}_interface`, value: `${address},${iface}` });
-  }
-  for (const iface of after) {
-    if (!before.includes(iface)) ops.push({ op: `set_neighbor_proxy_${kind}`, value: `${address},${iface}` });
-  }
+  multi(ops, `set_neighbor_proxy_${kind}`, `delete_neighbor_proxy_${kind}_interface`,
+    original?.interfaces, updated.interfaces, { target: address });
   return ops;
 }
 

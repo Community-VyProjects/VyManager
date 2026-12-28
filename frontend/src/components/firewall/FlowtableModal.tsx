@@ -94,8 +94,6 @@ export function FlowtableModal({
 
         <form noValidate onSubmit={handleSubmit}>
           <fieldset disabled={loading} className="min-w-0 space-y-4 py-4">
-            <FormErrorLine message={error} />
-
             <div className="space-y-2">
               <Label htmlFor="name">
                 {tc("name")} {isEdit ? null : <span className="text-destructive">*</span>}
@@ -143,6 +141,7 @@ export function FlowtableModal({
               />
             </div>
 
+            <FormErrorLine message={error} />
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => close(false)}>
                 {tc("cancel")}

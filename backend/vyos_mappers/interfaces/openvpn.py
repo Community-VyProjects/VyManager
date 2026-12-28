@@ -13,6 +13,8 @@ The config walk is ``openvpn_config_parse``.
 
 from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
+from gql_show import EnumValue
+
 from ..base import BaseFeatureMapper
 from .ip_ranges import ADJUST_MSS_RANGE, DAD_TRANSMITS_RANGE
 
@@ -747,3 +749,11 @@ class OpenvpnInterfaceMapper(BaseFeatureMapper):
 
     def get_mirror_egress_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["mirror", "egress"]
+
+    # ========================================================================
+    # Op mode (dashboard status; the typed GraphQL op matches on both labs)
+    # ========================================================================
+
+    def get_status_op(self, mode: str) -> Tuple[str, Dict[str, Any]]:
+        """``show openvpn <mode>``."""
+        return "ShowOpenvpn", {"mode": EnumValue(mode)}

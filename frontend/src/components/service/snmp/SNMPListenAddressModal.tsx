@@ -41,7 +41,7 @@ export function SNMPListenAddressModal({ open, onOpenChange, entry, existingAddr
   const t = useTranslations("snmp");
   const tc = useTranslations("common");
   const isEdit = entry !== null;
-  const { default_port, port_range } = capabilities.features.listen_address;
+  const { default_port } = capabilities.features.listen_address;
   const [draft, setDraft] = useState<SNMPListenAddressDraft>(() => snmpListenAddressDraft(entry));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -98,8 +98,8 @@ export function SNMPListenAddressModal({ open, onOpenChange, entry, existingAddr
             id="listen-port"
             className="space-y-1.5"
             label={tc("port")}
-            range={port_range}
-            placeholder={t("general.defaultValue", { value: default_port })}
+            range={capabilities.ranges.listen_port}
+            placeholder={tc("defaultPlaceholder", { value: default_port })}
             value={draft.port}
             onChange={(port) => update({ port })}
           />
