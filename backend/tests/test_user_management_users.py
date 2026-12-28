@@ -242,6 +242,19 @@ def test_a_restore_does_not_add_a_user_under_the_email_of_another_in_other_capit
     assert found == [("uc_later", "jane.doe@example.com")]
 
 
+@requires_db
+def test_a_replace_restore_keeps_both_users_whose_emails_differ_in_capitals_only(client):
+    _sql("UPDATE users SET email = 'Kim@example.com' WHERE id = 'uc_instance'")
+    _sql("UPDATE users SET email = 'kIM@example.com' WHERE id = 'uc_overlap'")
+    backup = client.post("/session/backup", json={"passphrase": "pw"})
+
+    restored = client.post(
+        "/session/restore", files={"file": ("b.vymgr", backup.content)},
+        data={"passphrase": "pw", "mode": "replace", "confirm": "replace"})
+    assert (restored.status_code, restored.json()["data"]["skipped"]) == (200, {})
+    assert _emails("uc_instance", "uc_overlap") == ["Kim@example.com", "kIM@example.com"]
+
+
 async def _collect(conn, found):
     rows = await conn.fetch("SELECT id, email FROM users WHERE lower(email) = 'jane.doe@example.com'")
     found.extend((row["id"], row["email"]) for row in rows)
