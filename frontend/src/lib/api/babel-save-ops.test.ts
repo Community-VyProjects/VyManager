@@ -6,7 +6,6 @@ import { fileURLToPath } from "node:url";
 import {
   babelDeleteOps,
   babelDeleteSubjectPresent,
-  babelFormText,
   babelDistributeListGlobalsOps,
   babelDistributeListGlobalsProblem,
   babelDistributeListInterfaceEmpty,
@@ -29,6 +28,7 @@ import {
   type BabelConfig,
   type BabelInterface,
 } from "./babel";
+import { text } from "../save-ops";
 
 const CAPS: Pick<BabelCapabilities, "ranges" | "features"> = {
   ranges: {
@@ -93,13 +93,13 @@ function ifaceForm(over: Partial<BabelInterfaceDraft> = {}, from: BabelInterface
     channel: from.channel ?? "",
     split_horizon: from.split_horizon ?? "",
     enable_timestamps: from.enable_timestamps,
-    hello_interval: babelFormText(from.hello_interval),
-    update_interval: babelFormText(from.update_interval),
-    rxcost: babelFormText(from.rxcost),
-    max_rtt_penalty: babelFormText(from.max_rtt_penalty),
-    rtt_decay: babelFormText(from.rtt_decay),
-    rtt_min: babelFormText(from.rtt_min),
-    rtt_max: babelFormText(from.rtt_max),
+    hello_interval: text(from.hello_interval),
+    update_interval: text(from.update_interval),
+    rxcost: text(from.rxcost),
+    max_rtt_penalty: text(from.max_rtt_penalty),
+    rtt_decay: text(from.rtt_decay),
+    rtt_min: text(from.rtt_min),
+    rtt_max: text(from.rtt_max),
     ...over,
   };
 }

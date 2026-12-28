@@ -52,6 +52,7 @@ import { isMacAddress } from "../validators/mac-address";
 import { isDhcpOptionText, isDuid } from "../validators/dhcp-option";
 import { isHostName } from "../validators/host-name";
 import { utf8Length } from "../validators/utf8-length";
+import { firstDuplicate, multi, rawText, text, textList, type SaveOp } from "../save-ops";
 
 // ============================================================================
 // Leaf lists
@@ -327,14 +328,12 @@ export interface VlanForm extends SubForm {
   protocol: string;
 }
 
-const s = (value: string | null | undefined): string => value ?? "";
-
 function flagsOf<K extends string>(keys: readonly K[], source: Partial<Record<K, boolean>> | null | undefined) {
   return Object.fromEntries(keys.map((k) => [k, source?.[k] ?? false])) as Record<K, boolean>;
 }
 
 function valuesOf<K extends string>(keys: readonly K[], source: Partial<Record<K, string | null>> | null | undefined) {
-  return Object.fromEntries(keys.map((k) => [k, s(source?.[k])])) as Record<K, string>;
+  return Object.fromEntries(keys.map((k) => [k, rawText(source?.[k])])) as Record<K, string>;
 }
 
 function dhcpForm(d: DHCPOptionsConfig | null | undefined): DhcpForm {
@@ -344,11 +343,11 @@ function dhcpForm(d: DHCPOptionsConfig | null | undefined): DhcpForm {
 function dhcpv6Form(d: DHCPv6OptionsConfig | null | undefined): Dhcpv6Form {
   return {
     ...flagsOf(DHCPV6_FLAGS, d),
-    duid: s(d?.duid),
+    duid: rawText(d?.duid),
     pd: (d?.pd ?? []).map((p) => ({
       id: p.id,
-      length: s(p.length),
-      interfaces: p.interfaces.map((i) => ({ name: i.name, address: s(i.address), sla_id: s(i.sla_id) })),
+      length: rawText(p.length),
+      interfaces: p.interfaces.map((i) => ({ name: i.name, address: rawText(i.address), sla_id: rawText(i.sla_id) })),
     })),
   };
 }
@@ -371,16 +370,16 @@ export type SubFormSource = Pick<
 /** The shared leaves of a loaded interface or VLAN, or the empty form. A leaf the level lacks stays unset. */
 export function subForm(c: SubFormSource | null): SubForm {
   return {
-    description: s(c?.description),
+    description: rawText(c?.description),
     addresses: [...(c?.addresses ?? [])],
-    mtu: s(c?.mtu),
-    mac: s(c?.mac),
-    vrf: s(c?.vrf),
+    mtu: rawText(c?.mtu),
+    mac: rawText(c?.mac),
+    vrf: rawText(c?.vrf),
     disable: c?.disable ?? false,
     disable_link_detect: c?.disable_link_detect ?? false,
-    redirect: s(c?.redirect),
-    mirror_ingress: s(c?.mirror?.ingress),
-    mirror_egress: s(c?.mirror?.egress),
+    redirect: rawText(c?.redirect),
+    mirror_ingress: rawText(c?.mirror?.ingress),
+    mirror_egress: rawText(c?.mirror?.egress),
     dhcp_options: dhcpForm(c?.dhcp_options),
     dhcpv6_options: dhcpv6Form(c?.dhcpv6_options),
     ip: ipForm(c?.ip),
@@ -418,14 +417,14 @@ export function ethernetForm(existing: EthernetInterface | null, name = ""): Eth
   return {
     ...subForm(existing),
     name: existing ? existing.name : name,
-    hw_id: s(existing?.hw_id),
-    duplex: s(existing?.duplex),
-    speed: s(existing?.speed),
+    hw_id: rawText(existing?.hw_id),
+    duplex: rawText(existing?.duplex),
+    speed: rawText(existing?.speed),
     disable_flow_control: existing?.disable_flow_control ?? false,
     switchdev: existing?.switchdev ?? false,
     evpn_uplink: existing?.evpn?.uplink ?? false,
     offload: flagsOf(OFFLOAD_FLAGS, existing?.offload),
-    ring_buffer: { rx: s(existing?.ring_buffer?.rx), tx: s(existing?.ring_buffer?.tx) },
+    ring_buffer: { rx: rawText(existing?.ring_buffer?.rx), tx: rawText(existing?.ring_buffer?.tx) },
     interrupt_coalescing: { ...flagsOf(COALESCE_FLAGS, ic), ...valuesOf(COALESCE_VALUES, ic) },
     eapol: eapolForm(existing?.eapol),
   };
@@ -435,8 +434,8 @@ export function ethernetForm(existing: EthernetInterface | null, name = ""): Eth
 export function eapolForm(e: EAPoLConfig | null | undefined): EapolForm {
   return {
     ca_certificate: [...(e?.ca_certificate ?? [])],
-    certificate: s(e?.certificate),
-    passphrase: s(e?.passphrase),
+    certificate: rawText(e?.certificate),
+    passphrase: rawText(e?.passphrase),
   };
 }
 
@@ -453,11 +452,11 @@ export function vlanForm(existing: VlanConfig | null, place: VlanPlace = { paren
   return {
     ...subForm(existing),
     parent: place.parent,
-    s_vlan_id: s(place.sVlanId),
-    vlan_id: s(existing?.vlan_id),
-    egress_qos: s(vif?.egress_qos),
-    ingress_qos: s(vif?.ingress_qos),
-    protocol: s(vifS?.protocol),
+    s_vlan_id: rawText(place.sVlanId),
+    vlan_id: rawText(existing?.vlan_id),
+    egress_qos: rawText(vif?.egress_qos),
+    ingress_qos: rawText(vif?.ingress_qos),
+    protocol: rawText(vifS?.protocol),
   };
 }
 
@@ -499,18 +498,6 @@ export function newPdRow(rows: PdForm[], stored: PdForm[]): PdForm {
 // Normalizer (read by both the save check and the emit)
 // ============================================================================
 
-const text = (value: string | null | undefined): string => (value ?? "").trim();
-
-/** Trimmed, non-empty, de-duplicated list in input order. */
-export function normalizeList(values: string[]): string[] {
-  const out: string[] = [];
-  for (const value of values) {
-    const v = text(value);
-    if (v && !out.includes(v)) out.push(v);
-  }
-  return out;
-}
-
 function trimValues<T extends object>(obj: T): T {
   const out: Record<string, unknown> = { ...(obj as Record<string, unknown>) };
   for (const [k, v] of Object.entries(obj)) if (typeof v === "string") out[k] = v.trim();
@@ -533,11 +520,11 @@ export function normalizeSub<F extends SubForm>(f: F): F {
   const trimmed: F = trimValues(f);
   return {
     ...trimmed,
-    addresses: normalizeList(f.addresses),
-    dhcp_options: { ...trimValues(f.dhcp_options), reject: normalizeList(f.dhcp_options.reject) },
+    addresses: textList(f.addresses),
+    dhcp_options: { ...trimValues(f.dhcp_options), reject: textList(f.dhcp_options.reject) },
     dhcpv6_options: { ...trimValues(f.dhcpv6_options), pd: normalizePd(f.dhcpv6_options.pd) },
     ip: trimValues(f.ip),
-    ipv6: { ...trimValues(f.ipv6), address_eui64: normalizeList(f.ipv6.address_eui64) },
+    ipv6: { ...trimValues(f.ipv6), address_eui64: textList(f.ipv6.address_eui64) },
   };
 }
 
@@ -554,7 +541,7 @@ function normalizeEthernet(f: EthernetForm): EthernetForm {
 /** The `eapol` leaves as the check and the emit read them. */
 export function normalizeEapol(f: EapolForm): EapolForm {
   // The passphrase is sent as typed; only the mask check reads it as a whole.
-  return { ...f, certificate: text(f.certificate), ca_certificate: normalizeList(f.ca_certificate) };
+  return { ...f, certificate: text(f.certificate), ca_certificate: textList(f.ca_certificate) };
 }
 
 function normalizeVlan(f: VlanForm): VlanForm {
@@ -591,24 +578,29 @@ export class Emitter {
     this.ops.push({ op: `delete_${this.name(leaf)}`, args: [...this.ids, ...args] });
   }
 
-  /** Single-value leaf: set when changed, delete when cleared. */
-  leaf(leaf: string, before: string, after: string): void {
+  /** Single-value leaf, under `tags`: set when changed, delete when cleared. */
+  leaf(leaf: string, before: string, after: string, ...tags: string[]): void {
     if (before === after) return;
-    if (after) this.set(leaf, after);
-    else this.del(leaf);
+    if (after) this.set(leaf, ...tags, after);
+    else this.del(leaf, ...tags);
   }
 
-  /** Valueless leaf: set when turned on, delete when turned off. */
-  flag(leaf: string, before: boolean, after: boolean): void {
+  /** Valueless leaf, under `tags`: set when turned on, delete when turned off. */
+  flag(leaf: string, before: boolean, after: boolean, ...tags: string[]): void {
     if (before === after) return;
-    if (after) this.set(leaf);
-    else this.del(leaf);
+    if (after) this.set(leaf, ...tags);
+    else this.del(leaf, ...tags);
   }
 
-  /** `multi:` leaf diffed by value. */
-  multi(leaf: string, before: string[], after: string[]): void {
-    for (const v of before) if (!after.includes(v)) this.del(leaf, v);
-    for (const v of after) if (!before.includes(v)) this.set(leaf, v);
+  /** `multi:` leaf diffed by value; `all` names the node that goes when a stored list ends empty. */
+  multi(leaf: string, before: string[], after: string[], all?: string): void {
+    const changes: SaveOp[] = [];
+    multi(changes, "set", "delete", before, after, { clearOp: all && "clear" });
+    for (const { op, value } of changes) {
+      if (op === "clear") this.del(all ?? leaf);
+      else if (op === "set") this.set(leaf, value ?? "");
+      else this.del(leaf, value ?? "");
+    }
   }
 
   /** A section the edit empties is deleted as one node; otherwise its leaves are diffed. */
@@ -671,25 +663,15 @@ function pdOps(e: Emitter, before: PdForm[], after: PdForm[], pdNeedsInterface: 
       e.del("dhcpv6_options_pd", p.id);
       continue;
     }
-    if (old.length !== p.length) {
-      if (p.length) e.set("dhcpv6_options_pd_length", p.id, p.length);
-      else e.del("dhcpv6_options_pd_length", p.id);
-    }
+    e.leaf("dhcpv6_options_pd_length", old.length, p.length, p.id);
     const oldIfaces = new Map(old.interfaces.map((i) => [i.name, i]));
     const keptIfaces = new Set(p.interfaces.map((i) => i.name));
     for (const i of old.interfaces) if (!keptIfaces.has(i.name)) e.del("dhcpv6_options_pd_interface", p.id, i.name);
     for (const i of p.interfaces) {
       const was = oldIfaces.get(i.name);
       if (!was) e.set("dhcpv6_options_pd_interface", p.id, i.name);
-      const pairs: [string, string, string][] = [
-        ["dhcpv6_options_pd_interface_address", was?.address ?? "", i.address],
-        ["dhcpv6_options_pd_interface_sla_id", was?.sla_id ?? "", i.sla_id],
-      ];
-      for (const [leaf, from, to] of pairs) {
-        if (from === to) continue;
-        if (to) e.set(leaf, p.id, i.name, to);
-        else e.del(leaf, p.id, i.name);
-      }
+      e.leaf("dhcpv6_options_pd_interface_address", was?.address ?? "", i.address, p.id, i.name);
+      e.leaf("dhcpv6_options_pd_interface_sla_id", was?.sla_id ?? "", i.sla_id, p.id, i.name);
     }
   }
 }
@@ -1006,8 +988,8 @@ function setMtu(mtu: string | null | undefined): number | null {
 function repeatedSlaId(interfaces: readonly { name: string; sla_id: string }[]): { sla: string; unset?: string } | null {
   const byName = [...interfaces].sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }));
   const ids = byName.map((i, position) => wholeText(i.sla_id) || String(position));
-  const sla = ids.find((id, n) => ids.indexOf(id) !== n);
-  if (sla === undefined) return null;
+  const sla = firstDuplicate(ids);
+  if (sla === null) return null;
   return { sla, unset: byName.find((i, n) => ids[n] === sla && !i.sla_id)?.name };
 }
 

@@ -15,7 +15,6 @@ import {
   conntrackTcpValues,
   conntrackTimeoutsOps,
   conntrackTimeoutsValues,
-  deletesFirst,
   faSflowServerRemovesSflow,
   flowAccountingOps,
   flowAccountingSetupOps,
@@ -38,6 +37,7 @@ import {
   netflowValues,
   operatorGroupOps,
   proxyOps,
+  proxyValues,
   radiusGlobalOps,
   radiusServerOps,
   sflowOps,
@@ -85,6 +85,7 @@ import {
   type TacacsServer,
   type TaskSchedulerTask,
 } from "./system-settings";
+import { deletesFirst } from "../save-ops";
 
 // Every op of the contract sections this screen owns (Options / kernel, Console, Sysctl, Watchdog,
 // Wireless, FRR, IP / IPv6, LCD, Logs, Proxy, Update check, Acceleration, Config management).
@@ -293,6 +294,8 @@ describe("advanced settings emits", () => {
     const stored = { url: "http://p", port: "3128", username: "u", password: SECRET_MASK };
     assert.deepEqual(proxyOps(stored, PROXY), [{ op: "delete_proxy" }]);
     assert.deepEqual(lcdOps(LCD, LCD), []);
+    const loaded = proxyValues({ proxy: { url: " u ", password: " p " } } as unknown as SystemConfig);
+    assert.deepEqual([loaded.url, loaded.password], ["u", " p "]);
     assert.deepEqual(proxyOps(PROXY, PROXY), []);
   });
 

@@ -32,6 +32,7 @@ import { PORT_RANGE } from "../validators/port-multi";
 import { isHostName } from "../validators/host-name";
 // The client-ip-pool range leaf has the same lab validator on PPPoE and L2TP (accel-ppp).
 import { isPoolRange } from "./pppoe-server-save-ops";
+import { addedValues, changedValue, firstDuplicate, flag, leaf, multi, requiredLeaf, text, textList } from "../save-ops";
 
 /** Request item for global ops (and RADIUS server ops); the builder ignores it. */
 export const GLOBAL_ITEM = "l2tp";
@@ -98,11 +99,6 @@ const INTERFACE_ID = /^\d+(:\d+){3}$/;
 // Normalizers and emit helpers
 // ============================================================================
 
-/** Text leaf as both the save checks and the emit read it. */
-export function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
 /**
  * Secret as both the save checks and the emit read it: never trimmed, and a
  * blank one counts as not typed (the router rejects a blank value).
@@ -110,62 +106,6 @@ export function text(value: string | null | undefined): string {
 function secret(value: string | null | undefined): string {
   const v = value ?? "";
   return v.trim() ? v : "";
-}
-
-/** Trimmed, non-empty, de-duplicated list in input order. */
-function list(values: (string | null | undefined)[] | null | undefined): string[] {
-  const out: string[] = [];
-  for (const value of values ?? []) {
-    const v = text(value);
-    if (v && !out.includes(v)) out.push(v);
-  }
-  return out;
-}
-
-/** Single-value leaf: set when changed, delete when cleared. */
-function leaf(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  before: string | null | undefined,
-  after: string | null | undefined,
-): void {
-  const b = text(before);
-  const a = text(after);
-  if (a === b) return;
-  ops.push(a ? { op: setOp, value: a } : { op: deleteOp });
-}
-
-/** Valueless leaf: set when turned on, delete when turned off. */
-function flag(ops: BatchOperation[], setOp: string, deleteOp: string, before: boolean, after: boolean): void {
-  if (before === after) return;
-  ops.push({ op: after ? setOp : deleteOp });
-}
-
-/**
- * `multi:` leaf: delete each removed value and set each added one. With
- * `deleteAllOp`, an emptied list deletes the node once instead.
- */
-function multi(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  before: string[] | null | undefined,
-  after: string[],
-  deleteAllOp?: string,
-): void {
-  const b = list(before);
-  const a = list(after);
-  if (deleteAllOp && a.length === 0 && b.length > 0) {
-    ops.push({ op: deleteAllOp });
-  } else {
-    for (const v of b) {
-      if (!a.includes(v)) ops.push({ op: deleteOp, value: v });
-    }
-  }
-  for (const v of a) {
-    if (!b.includes(v)) ops.push({ op: setOp, value: v });
-  }
 }
 
 /**
@@ -216,26 +156,6 @@ function optionalSecret(
 /** A typed secret equal to the mask while nothing is stored would never be sent. */
 function typedMask(stored: string | null | undefined, draft: string): boolean {
   return !stored && draft === MASKED_SECRET;
-}
-
-/**
- * A leaf value the save adds or changes. Format checks read only these: a stored value a newer
- * check would refuse must not block an unrelated edit.
- */
-function changedValue(before: string | null | undefined, after: string | null | undefined): string | null {
-  const a = text(after);
-  return a && a !== text(before) ? a : null;
-}
-
-/** The trimmed entries of a `multi:` leaf the save adds (not stored before). */
-function addedValues(before: string[] | null | undefined, after: string[]): string[] {
-  const stored = list(before);
-  return list(after).filter((value) => !stored.includes(value));
-}
-
-/** First trimmed value that appears twice, or null. */
-function firstDuplicate(values: string[]): string | null {
-  return values.find((value, index) => values.indexOf(value) !== index) ?? null;
 }
 
 // ============================================================================
@@ -315,14 +235,14 @@ export function generalProblem(
       ...L2TP_RANGES.threadCount,
     });
   }
-  const servers = list(draft.name_servers);
+  const servers = textList(draft.name_servers);
   if (servers.filter((s) => !s.includes(":")).length > NAME_SERVER_LIMITS.ipv4) {
     return saveIssue("tooManyIpv4NameServers", { max: NAME_SERVER_LIMITS.ipv4 });
   }
   if (servers.filter((s) => s.includes(":")).length > NAME_SERVER_LIMITS.ipv6) {
     return saveIssue("tooManyIpv6NameServers", { max: NAME_SERVER_LIMITS.ipv6 });
   }
-  if (list(draft.wins_servers).length > NAME_SERVER_LIMITS.wins) {
+  if (textList(draft.wins_servers).length > NAME_SERVER_LIMITS.wins) {
     return saveIssue("tooManyWinsServers", { max: NAME_SERVER_LIMITS.wins });
   }
   return null;
@@ -484,12 +404,8 @@ export function localUserOps(current: L2TPLocalUser | null, draft: L2TPLocalUser
     if (hadRate) ops.push({ op: "delete_local_user_rate_limit" });
   } else {
     // Both directions are set here (the save check refuses one alone): a changed one is set.
-    if (download !== text(current?.rate_limit.download)) {
-      ops.push({ op: "set_local_user_rate_limit_download", value: download });
-    }
-    if (upload !== text(current?.rate_limit.upload)) {
-      ops.push({ op: "set_local_user_rate_limit_upload", value: upload });
-    }
+    requiredLeaf(ops, "set_local_user_rate_limit_download", current?.rate_limit.download, download);
+    requiredLeaf(ops, "set_local_user_rate_limit_upload", current?.rate_limit.upload, upload);
   }
   flag(ops, "set_local_user_disable", "delete_local_user_disable", !!current?.disabled, draft.disabled);
   return ops;
@@ -663,9 +579,7 @@ export function radiusSettingsOps(current: L2TPRadiusSettings, draft: L2TPRadius
   // whole when the server is cleared or nothing is left; the server and key never go alone.
   const dae = current.dynamic_author;
   if (text(draft.dae_server)) {
-    if (text(draft.dae_server) !== text(dae.server)) {
-      ops.push({ op: "set_radius_dae_server", value: text(draft.dae_server) });
-    }
+    requiredLeaf(ops, "set_radius_dae_server", dae.server, draft.dae_server);
     leaf(ops, "set_radius_dae_port", "delete_radius_dae_port", dae.port, draft.dae_port);
     // The key is required beside a server (see the save check): the mask keeps it, new text sets it.
     const key = secret(draft.dae_key);
@@ -761,7 +675,7 @@ export function ipsecProblem(
     if (typedMask(null, draft.psk)) return saveIssue("secretIsMask");
     if (!auth.pre_shared_secret && !secret(draft.psk)) return saveIssue("pskRequired");
   } else if (mode === IPSEC_X509) {
-    if (list(draft.ca_certificates).length === 0) return saveIssue("caRequired");
+    if (textList(draft.ca_certificates).length === 0) return saveIssue("caRequired");
     if (!text(draft.certificate)) return saveIssue("certificateRequired");
     if (typedMask(auth.x509.passphrase, draft.passphrase)) return saveIssue("passphraseIsMask");
   }
@@ -784,7 +698,7 @@ export function ipsecOps(current: L2TPIPSecSettings, draft: L2TPIPSecDraft): Bat
   const auth = current.authentication;
   const before = text(auth.mode);
   const mode = text(draft.mode);
-  if (mode !== before) ops.push({ op: "set_ipsec_auth_mode", value: mode });
+  requiredLeaf(ops, "set_ipsec_auth_mode", before, mode);
   // The other mode's leaves go whatever mode was stored: the dialog shows only the target mode's
   // fields, so a leaf left from a third state (no mode, or both) could never be cleared.
   if (mode === IPSEC_PSK) {
@@ -797,9 +711,7 @@ export function ipsecOps(current: L2TPIPSecSettings, draft: L2TPIPSecDraft): Bat
     if (auth.pre_shared_secret) ops.push({ op: "delete_ipsec_psk" });
     multi(ops, "set_ipsec_x509_ca_certificate", "delete_ipsec_x509_ca_certificate_value",
       auth.x509.ca_certificates, draft.ca_certificates);
-    if (text(draft.certificate) !== text(auth.x509.certificate)) {
-      ops.push({ op: "set_ipsec_x509_certificate", value: text(draft.certificate) });
-    }
+    requiredLeaf(ops, "set_ipsec_x509_certificate", auth.x509.certificate, draft.certificate);
     optionalSecret(ops, "set_ipsec_x509_passphrase", "delete_ipsec_x509_passphrase",
       auth.x509.passphrase, draft.passphrase);
   }
@@ -865,7 +777,7 @@ export function ipPoolProblem(
   const loop = nextPoolLoop(name, text(draft.next_pool), pools);
   if (loop) return saveIssue("nextPoolLoop", { pools: loop.join(POOL_CHAIN_SEPARATOR) });
   // Lab verify: a pool with next-pool must contain a range.
-  if (text(draft.next_pool) && list(draft.ranges).length === 0) return saveIssue("nextPoolWithoutRange");
+  if (text(draft.next_pool) && textList(draft.ranges).length === 0) return saveIssue("nextPoolWithoutRange");
   return null;
 }
 
@@ -873,8 +785,8 @@ export function ipPoolProblem(
 export function ipPoolOps(current: L2TPClientIPPool | null, draft: L2TPIPPoolDraft): BatchOperation[] {
   const ops: BatchOperation[] = [];
   if (!current) ops.push({ op: "create_client_ip_pool" });
-  multi(ops, "set_client_ip_pool_range", "delete_client_ip_pool_range_value", current?.ranges, draft.ranges,
-    "delete_client_ip_pool_range");
+  multi(ops, "set_client_ip_pool_range", "delete_client_ip_pool_range_value",
+    current?.ranges, draft.ranges, { clearOp: "delete_client_ip_pool_range" });
   leaf(ops, "set_client_ip_pool_next_pool", "delete_client_ip_pool_next_pool", current?.next_pool, draft.next_pool);
   return ops;
 }

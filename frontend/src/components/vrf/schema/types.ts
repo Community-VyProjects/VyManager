@@ -16,13 +16,12 @@ export interface FieldSpec {
   op: string;
   /** Display label. */
   label: string;
+  /** A `list` op has one delete, for the whole leaf: a changed list is cleared and set again. */
   type: FieldType;
   /** Keys into the feature raw_config to read the current value/presence. */
   path: string[];
   /** Fixed args inserted after the context and before the value (e.g. ["name-server"] for a DHCP option). */
   args?: string[];
-  /** For `list` fields: the delete op clears the whole leaf (no per-value delete), so save = clear + re-add. */
-  listClearAll?: boolean;
   /** The `number` takes a minus sign (the DHCP time offset). */
   signed?: boolean;
   /** Options for `select`. */

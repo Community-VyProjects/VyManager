@@ -17,6 +17,7 @@ import { isMacAddress } from "../validators/mac-address";
 import { inRange } from "../validators/number-range";
 import { utf8Length } from "../validators/utf8-length";
 import { withPendingValue } from "../multi-value-pending";
+import { flag, leaf, multi, op, rawText, text, textList } from "../save-ops";
 
 // ============================================================================
 // Lab bounds (node.def on 1.4 and 1.5)
@@ -60,27 +61,25 @@ export function dummySupports(caps: Caps, flag: DummyVersionedFeature): boolean 
   return caps?.features?.[flag]?.supported === true;
 }
 
-const s = (value: string | null | undefined): string => value ?? "";
-
 /** The dialog's starting form: the loaded interface, or a new one. */
 export function dummyForm(existing: DummyInterface | null, existingNames: string[] = []): DummyForm {
   return {
     name: existing ? existing.name : firstFreeName("dum", existingNames),
-    description: s(existing?.description),
+    description: rawText(existing?.description),
     addresses: [...(existing?.addresses ?? [])],
-    mtu: s(existing?.mtu),
-    vrf: s(existing?.vrf),
+    mtu: rawText(existing?.mtu),
+    vrf: rawText(existing?.vrf),
     disable: existing?.disable ?? false,
     ip_disable_forwarding: existing?.ip_disable_forwarding ?? false,
-    ip_source_validation: s(existing?.ip_source_validation),
+    ip_source_validation: rawText(existing?.ip_source_validation),
     ipv6_disable_forwarding: existing?.ipv6_disable_forwarding ?? false,
     ipv6_address_eui64: [...(existing?.ipv6_address_eui64 ?? [])],
     ipv6_address_no_default_link_local: existing?.ipv6_address_no_default_link_local ?? false,
-    mirror_ingress: s(existing?.mirror_ingress),
-    mirror_egress: s(existing?.mirror_egress),
-    redirect: s(existing?.redirect),
-    mac: s(existing?.mac),
-    netns: s(existing?.netns),
+    mirror_ingress: rawText(existing?.mirror_ingress),
+    mirror_egress: rawText(existing?.mirror_egress),
+    redirect: rawText(existing?.redirect),
+    mac: rawText(existing?.mac),
+    netns: rawText(existing?.netns),
   };
 }
 
@@ -105,30 +104,16 @@ export function withDrafts(form: DummyForm, drafts: DummyDrafts): DummyForm {
 // Normalizer (read by both the save check and the emit)
 // ============================================================================
 
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
-/** Trimmed, non-empty, de-duplicated list in input order. */
-function list(values: string[]): string[] {
-  const out: string[] = [];
-  for (const value of values) {
-    const v = text(value);
-    if (v && !out.includes(v)) out.push(v);
-  }
-  return out;
-}
-
 function normalize(f: DummyForm, caps: Caps): DummyForm {
   return {
     ...f,
     name: text(f.name),
     description: text(f.description),
-    addresses: list(f.addresses),
+    addresses: textList(f.addresses),
     mtu: text(f.mtu),
     vrf: text(f.vrf),
     ip_source_validation: text(f.ip_source_validation),
-    ipv6_address_eui64: list(f.ipv6_address_eui64),
+    ipv6_address_eui64: textList(f.ipv6_address_eui64),
     mirror_ingress: text(f.mirror_ingress),
     mirror_egress: text(f.mirror_egress),
     redirect: text(f.redirect),
@@ -141,31 +126,6 @@ function normalize(f: DummyForm, caps: Caps): DummyForm {
 // ============================================================================
 // Emit helpers
 // ============================================================================
-
-/** One op; `value` is the one extra argument (none for a name-only op). */
-function op(name: string, value?: string): DummyBatchOperation {
-  return value === undefined ? { op: name } : { op: name, value };
-}
-
-/** Single-value leaf: set when changed, delete when cleared. */
-function leaf(ops: DummyBatchOperation[], setOp: string, deleteOp: string, before: string, after: string): void {
-  if (before === after) return;
-  ops.push(after ? op(setOp, after) : op(deleteOp));
-}
-
-/** Valueless leaf: set when turned on, delete when turned off. */
-function flag(ops: DummyBatchOperation[], setOp: string, deleteOp: string, before: boolean, after: boolean): void {
-  if (before !== after) ops.push(op(after ? setOp : deleteOp));
-}
-
-/**
- * `multi:` leaf diffed by value: removed values deleted, added ones set. The
- * builder has no bulk delete, so an emptied list deletes each value.
- */
-function multi(ops: DummyBatchOperation[], setOp: string, deleteOp: string, before: string[], after: string[]): void {
-  for (const v of before) if (!after.includes(v)) ops.push(op(deleteOp, v));
-  for (const v of after) if (!before.includes(v)) ops.push(op(setOp, v));
-}
 
 /** Diff the mirror leaves; `mirrorNode` is true when the device holds a `mirror` node (maybe bare). */
 function mirrorOps(ops: DummyBatchOperation[], before: DummyForm, after: DummyForm, mirrorNode: boolean): void {

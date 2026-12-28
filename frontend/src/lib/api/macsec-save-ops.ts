@@ -31,6 +31,7 @@ import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import { isMacAddress } from "@/lib/validators/mac-address";
 import { isDhcpOptionText, isDuid } from "@/lib/validators/dhcp-option";
 import { isHostName } from "@/lib/validators/host-name";
+import { flag, leaf, multi, op, rawText, requiredLeaf, text, textList } from "../save-ops";
 
 /** Keys load from GET /config as this mask; the save never sends it. */
 export const MASKED_SECRET = "***";
@@ -216,8 +217,6 @@ export function nextPdId(rows: MacsecPdDraft[], original: MacsecInterface | null
   return String(n);
 }
 
-const s = (value: string | null | undefined): string => value ?? "";
-
 function emptyIp(): MacsecIpDraft {
   return {
     adjust_mss: "",
@@ -289,32 +288,32 @@ export function macsecDraft(
   const addresses = existing?.addresses ?? [];
   return {
     name: existing ? existing.name : firstFreeName("macsec", existingNames),
-    source_interface: s(existing?.source_interface),
-    description: s(existing?.description),
-    mtu: s(existing?.mtu),
-    vrf: s(existing?.vrf),
+    source_interface: rawText(existing?.source_interface),
+    description: rawText(existing?.description),
+    mtu: rawText(existing?.mtu),
+    vrf: rawText(existing?.vrf),
     disabled: existing?.disabled ?? false,
     addresses: addresses.filter((a) => a !== "dhcp" && a !== "dhcpv6"),
     dhcp: addresses.includes("dhcp"),
     dhcpv6: addresses.includes("dhcpv6"),
-    cipher: existing ? s(sec?.cipher) : macsecValues(caps, "cipher")[0] || "",
+    cipher: existing ? rawText(sec?.cipher) : macsecValues(caps, "cipher")[0] || "",
     encrypt: existing ? sec?.encrypt ?? false : true,
-    replay_window: s(sec?.replay_window),
+    replay_window: rawText(sec?.replay_window),
     mode: sec?.static ? "static" : "mka",
-    mka_cak: s(sec?.mka?.cak),
-    mka_ckn: s(sec?.mka?.ckn),
-    mka_priority: s(sec?.mka?.priority),
-    static_key: s(sec?.static?.key),
+    mka_cak: rawText(sec?.mka?.cak),
+    mka_ckn: rawText(sec?.mka?.ckn),
+    mka_priority: rawText(sec?.mka?.priority),
+    static_key: rawText(sec?.static?.key),
     peers: (sec?.static?.peers ?? []).map((peer) => ({
       name: peer.name,
-      key: s(peer.key),
-      mac: s(peer.mac),
+      key: rawText(peer.key),
+      mac: rawText(peer.mac),
       disable: peer.disable,
     })),
     ip: ip
       ? {
-          adjust_mss: s(ip.adjust_mss),
-          arp_cache_timeout: s(ip.arp_cache_timeout),
+          adjust_mss: rawText(ip.adjust_mss),
+          arp_cache_timeout: rawText(ip.arp_cache_timeout),
           disable_arp_filter: ip.disable_arp_filter,
           disable_forwarding: ip.disable_forwarding,
           enable_arp_accept: ip.enable_arp_accept,
@@ -323,38 +322,38 @@ export function macsecDraft(
           enable_directed_broadcast: ip.enable_directed_broadcast,
           enable_proxy_arp: ip.enable_proxy_arp,
           proxy_arp_pvlan: ip.proxy_arp_pvlan,
-          source_validation: s(ip.source_validation),
+          source_validation: rawText(ip.source_validation),
         }
       : emptyIp(),
     ipv6: ipv6
       ? {
-          accept_dad: s(ipv6.accept_dad),
+          accept_dad: rawText(ipv6.accept_dad),
           address_autoconf: ipv6.address_autoconf,
           address_eui64: [...(ipv6.address_eui64 ?? [])],
           address_no_default_link_local: ipv6.address_no_default_link_local,
-          address_interface_identifier: s(ipv6.address_interface_identifier),
-          adjust_mss: s(ipv6.adjust_mss),
-          base_reachable_time: s(ipv6.base_reachable_time),
+          address_interface_identifier: rawText(ipv6.address_interface_identifier),
+          adjust_mss: rawText(ipv6.adjust_mss),
+          base_reachable_time: rawText(ipv6.base_reachable_time),
           disable_forwarding: ipv6.disable_forwarding,
-          dup_addr_detect_transmits: s(ipv6.dup_addr_detect_transmits),
-          source_validation: s(ipv6.source_validation),
+          dup_addr_detect_transmits: rawText(ipv6.dup_addr_detect_transmits),
+          source_validation: rawText(ipv6.source_validation),
         }
       : emptyIpv6(),
     dhcp_options: dhcp
       ? {
-          client_id: s(dhcp.client_id),
-          default_route_distance: s(dhcp.default_route_distance),
-          host_name: s(dhcp.host_name),
+          client_id: rawText(dhcp.client_id),
+          default_route_distance: rawText(dhcp.default_route_distance),
+          host_name: rawText(dhcp.host_name),
           mtu: dhcp.mtu,
           no_default_route: dhcp.no_default_route,
           reject: [...(dhcp.reject ?? [])],
-          user_class: s(dhcp.user_class),
-          vendor_class_id: s(dhcp.vendor_class_id),
+          user_class: rawText(dhcp.user_class),
+          vendor_class_id: rawText(dhcp.vendor_class_id),
         }
       : emptyMacsecDhcp(),
     dhcpv6_options: dhcpv6
       ? {
-          duid: s(dhcpv6.duid),
+          duid: rawText(dhcpv6.duid),
           no_release: dhcpv6.no_release,
           no_request_dns: dhcpv6.no_request_dns,
           no_request_domain_name: dhcpv6.no_request_domain_name,
@@ -363,18 +362,18 @@ export function macsecDraft(
           temporary: dhcpv6.temporary,
           pd: Object.entries(dhcpv6.pd ?? {}).map(([id, pd]) => ({
             id,
-            length: s(pd.length),
+            length: rawText(pd.length),
             interfaces: Object.entries(pd.interfaces ?? {}).map(([name, iface]) => ({
               name,
-              address: s(iface.address),
-              sla_id: s(iface.sla_id),
+              address: rawText(iface.address),
+              sla_id: rawText(iface.sla_id),
             })),
           })),
         }
       : emptyMacsecDhcpv6(),
-    mirror_ingress: s(existing?.mirror_ingress),
-    mirror_egress: s(existing?.mirror_egress),
-    redirect: s(existing?.redirect),
+    mirror_ingress: rawText(existing?.mirror_ingress),
+    mirror_egress: rawText(existing?.mirror_egress),
+    redirect: rawText(existing?.redirect),
   };
 }
 
@@ -400,21 +399,6 @@ export function withDrafts(draft: MacsecDraft, drafts: MacsecDrafts): MacsecDraf
 // ============================================================================
 // Normalizer (read by both the save check and the emit)
 // ============================================================================
-
-/** Every text value, trimmed. A secret equal to MASKED_SECRET is the stored key. */
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
-/** Trimmed, non-empty, de-duplicated list in input order. */
-function list(values: string[]): string[] {
-  const out: string[] = [];
-  for (const value of values) {
-    const v = text(value);
-    if (v && !out.includes(v)) out.push(v);
-  }
-  return out;
-}
 
 interface PeerRow {
   /** Position of the row in the draft (what the screen numbers). */
@@ -487,7 +471,7 @@ interface Norm {
 }
 
 function normalize(d: MacsecDraft, caps: Caps): Norm {
-  const addresses = list(d.addresses).filter((a) => a !== "dhcp" && a !== "dhcpv6");
+  const addresses = textList(d.addresses).filter((a) => a !== "dhcp" && a !== "dhcpv6");
   if (d.dhcp) addresses.push("dhcp");
   if (d.dhcpv6) addresses.push("dhcpv6");
   const peers = new Map<string, Omit<PeerRow, "name" | "index">>();
@@ -532,7 +516,7 @@ function normalize(d: MacsecDraft, caps: Caps): Norm {
     ipv6: {
       ...v6,
       accept_dad: text(v6.accept_dad),
-      address_eui64: list(v6.address_eui64),
+      address_eui64: textList(v6.address_eui64),
       // A 1.5-only leaf the device lacks is never read or sent.
       address_interface_identifier: macsecSupports(caps, "ipv6_address_interface_identifier")
         ? text(v6.address_interface_identifier)
@@ -547,7 +531,7 @@ function normalize(d: MacsecDraft, caps: Caps): Norm {
       client_id: text(d.dhcp_options.client_id),
       default_route_distance: text(d.dhcp_options.default_route_distance),
       host_name: text(d.dhcp_options.host_name),
-      reject: list(d.dhcp_options.reject),
+      reject: textList(d.dhcp_options.reject),
       user_class: text(d.dhcp_options.user_class),
       vendor_class_id: text(d.dhcp_options.vendor_class_id),
     },
@@ -580,40 +564,11 @@ function normalizedOriginal(original: MacsecInterface | null, caps: Caps): Norm 
 // Emit helpers
 // ============================================================================
 
-const join = (...parts: string[]): string => parts.join(":");
-
-/** One op; `parts` become the colon-joined value (none for a bare op). */
-function op(name: string, ...parts: string[]): MacsecBatchOperation {
-  return parts.length ? { op: name, value: join(...parts) } : { op: name };
-}
-
-/** Single-value leaf: set when changed, delete when cleared. */
-function leaf(ops: MacsecBatchOperation[], setOp: string, deleteOp: string, prefix: string[], before: string, after: string): void {
-  if (before === after) return;
-  ops.push(after ? op(setOp, ...prefix, after) : op(deleteOp, ...prefix));
-}
-
-/** A leaf the lab requires: a change is a set; it is never deleted alone. */
-function required(ops: MacsecBatchOperation[], setOp: string, before: string, after: string): void {
-  if (after && after !== before) ops.push(op(setOp, after));
-}
-
-/** Valueless leaf: set when turned on, delete when turned off. */
-function flag(ops: MacsecBatchOperation[], setOp: string, deleteOp: string, prefix: string[], before: boolean, after: boolean): void {
-  if (before !== after) ops.push(op(after ? setOp : deleteOp, ...prefix));
-}
-
 /** Secret leaf: the mask is the stored key (no op); new text is set; cleared is deleted. */
 function secret(ops: MacsecBatchOperation[], setOp: string, deleteOp: string | null, prefix: string[], before: string, after: string): void {
   if (after === MASKED_SECRET || before === after) return;
-  if (after) ops.push(op(setOp, ...prefix, after));
-  else if (deleteOp) ops.push(op(deleteOp, ...prefix));
-}
-
-/** `multi:` leaf diffed by value: removed values deleted, added ones set. */
-function multi(ops: MacsecBatchOperation[], setOp: string, deleteOp: string, before: string[], after: string[]): void {
-  for (const v of before) if (!after.includes(v)) ops.push(op(deleteOp, v));
-  for (const v of after) if (!before.includes(v)) ops.push(op(setOp, v));
+  if (after) ops.push(op(setOp, [...prefix, after], ":"));
+  else if (deleteOp) ops.push(op(deleteOp, prefix, ":"));
 }
 
 /** A section's leaf ops, or its one delete when the edit leaves it without a leaf. */
@@ -654,55 +609,63 @@ function dhcpv6Empty(o: Norm["dhcpv6Options"], pd: Norm["pd"]): boolean {
 
 function ipOps(before: MacsecIpDraft, after: MacsecIpDraft): MacsecBatchOperation[] {
   const ops: MacsecBatchOperation[] = [];
-  leaf(ops, "set_ip_adjust_mss", "delete_ip_adjust_mss", [], before.adjust_mss, after.adjust_mss);
-  leaf(ops, "set_ip_arp_cache_timeout", "delete_ip_arp_cache_timeout", [], before.arp_cache_timeout, after.arp_cache_timeout);
-  flag(ops, "set_ip_disable_arp_filter", "delete_ip_disable_arp_filter", [], before.disable_arp_filter, after.disable_arp_filter);
-  flag(ops, "set_ip_disable_forwarding", "delete_ip_disable_forwarding", [], before.disable_forwarding, after.disable_forwarding);
-  flag(ops, "set_ip_enable_arp_accept", "delete_ip_enable_arp_accept", [], before.enable_arp_accept, after.enable_arp_accept);
-  flag(ops, "set_ip_enable_arp_announce", "delete_ip_enable_arp_announce", [], before.enable_arp_announce, after.enable_arp_announce);
-  flag(ops, "set_ip_enable_arp_ignore", "delete_ip_enable_arp_ignore", [], before.enable_arp_ignore, after.enable_arp_ignore);
-  flag(ops, "set_ip_enable_directed_broadcast", "delete_ip_enable_directed_broadcast", [], before.enable_directed_broadcast, after.enable_directed_broadcast);
-  flag(ops, "set_ip_enable_proxy_arp", "delete_ip_enable_proxy_arp", [], before.enable_proxy_arp, after.enable_proxy_arp);
-  flag(ops, "set_ip_proxy_arp_pvlan", "delete_ip_proxy_arp_pvlan", [], before.proxy_arp_pvlan, after.proxy_arp_pvlan);
-  leaf(ops, "set_ip_source_validation", "delete_ip_source_validation", [], before.source_validation, after.source_validation);
+  leaf(ops, "set_ip_adjust_mss", "delete_ip_adjust_mss", before.adjust_mss, after.adjust_mss);
+  leaf(ops, "set_ip_arp_cache_timeout", "delete_ip_arp_cache_timeout", before.arp_cache_timeout, after.arp_cache_timeout);
+  flag(ops, "set_ip_disable_arp_filter", "delete_ip_disable_arp_filter", before.disable_arp_filter, after.disable_arp_filter);
+  flag(ops, "set_ip_disable_forwarding", "delete_ip_disable_forwarding", before.disable_forwarding, after.disable_forwarding);
+  flag(ops, "set_ip_enable_arp_accept", "delete_ip_enable_arp_accept", before.enable_arp_accept, after.enable_arp_accept);
+  flag(ops, "set_ip_enable_arp_announce", "delete_ip_enable_arp_announce",
+    before.enable_arp_announce, after.enable_arp_announce);
+  flag(ops, "set_ip_enable_arp_ignore", "delete_ip_enable_arp_ignore", before.enable_arp_ignore, after.enable_arp_ignore);
+  flag(ops, "set_ip_enable_directed_broadcast", "delete_ip_enable_directed_broadcast",
+    before.enable_directed_broadcast, after.enable_directed_broadcast);
+  flag(ops, "set_ip_enable_proxy_arp", "delete_ip_enable_proxy_arp", before.enable_proxy_arp, after.enable_proxy_arp);
+  flag(ops, "set_ip_proxy_arp_pvlan", "delete_ip_proxy_arp_pvlan", before.proxy_arp_pvlan, after.proxy_arp_pvlan);
+  leaf(ops, "set_ip_source_validation", "delete_ip_source_validation", before.source_validation, after.source_validation);
   return ops;
 }
 
 function ipv6Ops(before: MacsecIpv6Draft, after: MacsecIpv6Draft): MacsecBatchOperation[] {
   const ops: MacsecBatchOperation[] = [];
-  leaf(ops, "set_ipv6_accept_dad", "delete_ipv6_accept_dad", [], before.accept_dad, after.accept_dad);
-  flag(ops, "set_ipv6_address_autoconf", "delete_ipv6_address_autoconf", [], before.address_autoconf, after.address_autoconf);
+  leaf(ops, "set_ipv6_accept_dad", "delete_ipv6_accept_dad", before.accept_dad, after.accept_dad);
+  flag(ops, "set_ipv6_address_autoconf", "delete_ipv6_address_autoconf", before.address_autoconf, after.address_autoconf);
   multi(ops, "set_ipv6_address_eui64", "delete_ipv6_address_eui64", before.address_eui64, after.address_eui64);
-  flag(ops, "set_ipv6_address_no_default_link_local", "delete_ipv6_address_no_default_link_local", [],
+  flag(ops, "set_ipv6_address_no_default_link_local", "delete_ipv6_address_no_default_link_local",
     before.address_no_default_link_local, after.address_no_default_link_local);
-  leaf(ops, "set_ipv6_address_interface_identifier", "delete_ipv6_address_interface_identifier", [],
+  leaf(ops, "set_ipv6_address_interface_identifier", "delete_ipv6_address_interface_identifier",
     before.address_interface_identifier, after.address_interface_identifier);
-  leaf(ops, "set_ipv6_adjust_mss", "delete_ipv6_adjust_mss", [], before.adjust_mss, after.adjust_mss);
-  leaf(ops, "set_ipv6_base_reachable_time", "delete_ipv6_base_reachable_time", [], before.base_reachable_time, after.base_reachable_time);
-  flag(ops, "set_ipv6_disable_forwarding", "delete_ipv6_disable_forwarding", [], before.disable_forwarding, after.disable_forwarding);
-  leaf(ops, "set_ipv6_dup_addr_detect_transmits", "delete_ipv6_dup_addr_detect_transmits", [],
+  leaf(ops, "set_ipv6_adjust_mss", "delete_ipv6_adjust_mss", before.adjust_mss, after.adjust_mss);
+  leaf(ops, "set_ipv6_base_reachable_time", "delete_ipv6_base_reachable_time",
+    before.base_reachable_time, after.base_reachable_time);
+  flag(ops, "set_ipv6_disable_forwarding", "delete_ipv6_disable_forwarding",
+    before.disable_forwarding, after.disable_forwarding);
+  leaf(ops, "set_ipv6_dup_addr_detect_transmits", "delete_ipv6_dup_addr_detect_transmits",
     before.dup_addr_detect_transmits, after.dup_addr_detect_transmits);
-  leaf(ops, "set_ipv6_source_validation", "delete_ipv6_source_validation", [], before.source_validation, after.source_validation);
+  leaf(ops, "set_ipv6_source_validation", "delete_ipv6_source_validation", before.source_validation, after.source_validation);
   return ops;
 }
 
 function dhcpOps(before: MacsecDhcpDraft, after: MacsecDhcpDraft): MacsecBatchOperation[] {
   const ops: MacsecBatchOperation[] = [];
-  leaf(ops, "set_dhcp_options_client_id", "delete_dhcp_options_client_id", [], before.client_id, after.client_id);
-  leaf(ops, "set_dhcp_options_default_route_distance", "delete_dhcp_options_default_route_distance", [],
+  leaf(ops, "set_dhcp_options_client_id", "delete_dhcp_options_client_id", before.client_id, after.client_id);
+  leaf(ops, "set_dhcp_options_default_route_distance", "delete_dhcp_options_default_route_distance",
     before.default_route_distance, after.default_route_distance);
-  leaf(ops, "set_dhcp_options_host_name", "delete_dhcp_options_host_name", [], before.host_name, after.host_name);
-  flag(ops, "set_dhcp_options_mtu", "delete_dhcp_options_mtu", [], before.mtu, after.mtu);
-  flag(ops, "set_dhcp_options_no_default_route", "delete_dhcp_options_no_default_route", [], before.no_default_route, after.no_default_route);
+  leaf(ops, "set_dhcp_options_host_name", "delete_dhcp_options_host_name", before.host_name, after.host_name);
+  flag(ops, "set_dhcp_options_mtu", "delete_dhcp_options_mtu", before.mtu, after.mtu);
+  flag(ops, "set_dhcp_options_no_default_route", "delete_dhcp_options_no_default_route",
+    before.no_default_route, after.no_default_route);
   multi(ops, "set_dhcp_options_reject", "delete_dhcp_options_reject", before.reject, after.reject);
-  leaf(ops, "set_dhcp_options_user_class", "delete_dhcp_options_user_class", [], before.user_class, after.user_class);
-  leaf(ops, "set_dhcp_options_vendor_class_id", "delete_dhcp_options_vendor_class_id", [], before.vendor_class_id, after.vendor_class_id);
+  leaf(ops, "set_dhcp_options_user_class", "delete_dhcp_options_user_class", before.user_class, after.user_class);
+  leaf(ops, "set_dhcp_options_vendor_class_id", "delete_dhcp_options_vendor_class_id",
+    before.vendor_class_id, after.vendor_class_id);
   return ops;
 }
 
 function pdInterfaceLeaves(ops: MacsecBatchOperation[], id: string, name: string, before: { address: string; sla_id: string }, after: { address: string; sla_id: string }): void {
-  leaf(ops, "set_dhcpv6_options_pd_interface_address", "delete_dhcpv6_options_pd_interface_address", [id, name], before.address, after.address);
-  leaf(ops, "set_dhcpv6_options_pd_interface_sla_id", "delete_dhcpv6_options_pd_interface_sla_id", [id, name], before.sla_id, after.sla_id);
+  leaf(ops, "set_dhcpv6_options_pd_interface_address", "delete_dhcpv6_options_pd_interface_address",
+    before.address, after.address, [id, name], ":");
+  leaf(ops, "set_dhcpv6_options_pd_interface_sla_id", "delete_dhcpv6_options_pd_interface_sla_id",
+    before.sla_id, after.sla_id, [id, name], ":");
 }
 
 const NO_PD_INTERFACE = { address: "", sla_id: "" };
@@ -714,14 +677,14 @@ function pdOps(ops: MacsecBatchOperation[], before: Norm["pd"], after: Norm["pd"
   for (const [id, now] of after) {
     const was = before.get(id);
     if (!was) ops.push(op("set_dhcpv6_options_pd", id));
-    leaf(ops, "set_dhcpv6_options_pd_length", "delete_dhcpv6_options_pd_length", [id], was?.length ?? "", now.length);
+    leaf(ops, "set_dhcpv6_options_pd_length", "delete_dhcpv6_options_pd_length", was?.length, now.length, id, ":");
     const wasIfaces = was?.interfaces ?? new Map<string, { address: string; sla_id: string }>();
     for (const name of wasIfaces.keys()) {
-      if (!now.interfaces.has(name)) ops.push(op("delete_dhcpv6_options_pd_interface", id, name));
+      if (!now.interfaces.has(name)) ops.push(op("delete_dhcpv6_options_pd_interface", [id, name], ":"));
     }
     for (const [name, iface] of now.interfaces) {
       const wasIface = wasIfaces.get(name);
-      if (!wasIface) ops.push(op("set_dhcpv6_options_pd_interface", id, name));
+      if (!wasIface) ops.push(op("set_dhcpv6_options_pd_interface", [id, name], ":"));
       pdInterfaceLeaves(ops, id, name, wasIface ?? NO_PD_INTERFACE, iface);
     }
   }
@@ -731,14 +694,15 @@ function dhcpv6Ops(before: Norm, after: Norm): MacsecBatchOperation[] {
   const ops: MacsecBatchOperation[] = [];
   const b = before.dhcpv6Options;
   const a = after.dhcpv6Options;
-  leaf(ops, "set_dhcpv6_options_duid", "delete_dhcpv6_options_duid", [], b.duid, a.duid);
-  flag(ops, "set_dhcpv6_options_no_release", "delete_dhcpv6_options_no_release", [], b.no_release, a.no_release);
-  flag(ops, "set_dhcpv6_options_no_request_dns", "delete_dhcpv6_options_no_request_dns", [], b.no_request_dns, a.no_request_dns);
-  flag(ops, "set_dhcpv6_options_no_request_domain_name", "delete_dhcpv6_options_no_request_domain_name", [],
+  leaf(ops, "set_dhcpv6_options_duid", "delete_dhcpv6_options_duid", b.duid, a.duid);
+  flag(ops, "set_dhcpv6_options_no_release", "delete_dhcpv6_options_no_release", b.no_release, a.no_release);
+  flag(ops, "set_dhcpv6_options_no_request_dns", "delete_dhcpv6_options_no_request_dns", b.no_request_dns, a.no_request_dns);
+  flag(ops, "set_dhcpv6_options_no_request_domain_name", "delete_dhcpv6_options_no_request_domain_name",
     b.no_request_domain_name, a.no_request_domain_name);
-  flag(ops, "set_dhcpv6_options_parameters_only", "delete_dhcpv6_options_parameters_only", [], b.parameters_only, a.parameters_only);
-  flag(ops, "set_dhcpv6_options_rapid_commit", "delete_dhcpv6_options_rapid_commit", [], b.rapid_commit, a.rapid_commit);
-  flag(ops, "set_dhcpv6_options_temporary", "delete_dhcpv6_options_temporary", [], b.temporary, a.temporary);
+  flag(ops, "set_dhcpv6_options_parameters_only", "delete_dhcpv6_options_parameters_only",
+    b.parameters_only, a.parameters_only);
+  flag(ops, "set_dhcpv6_options_rapid_commit", "delete_dhcpv6_options_rapid_commit", b.rapid_commit, a.rapid_commit);
+  flag(ops, "set_dhcpv6_options_temporary", "delete_dhcpv6_options_temporary", b.temporary, a.temporary);
   pdOps(ops, before.pd, after.pd);
   return ops;
 }
@@ -751,15 +715,16 @@ function peerOps(ops: MacsecBatchOperation[], before: Norm["peers"], after: Norm
     const was = before.get(name);
     if (!was) ops.push(op("set_security_static_peer", name));
     secret(ops, "set_security_static_peer_key", "delete_security_static_peer_key", [name], was?.key ?? "", now.key);
-    leaf(ops, "set_security_static_peer_mac", "delete_security_static_peer_mac", [name], was?.mac ?? "", now.mac);
-    flag(ops, "set_security_static_peer_disable", "delete_security_static_peer_disable", [name], was?.disable ?? false, now.disable);
+    leaf(ops, "set_security_static_peer_mac", "delete_security_static_peer_mac", was?.mac, now.mac, name, ":");
+    flag(ops, "set_security_static_peer_disable", "delete_security_static_peer_disable",
+      was?.disable ?? false, now.disable, name);
   }
 }
 
 function securityOps(ops: MacsecBatchOperation[], original: MacsecInterface | null, before: Norm, after: Norm): void {
-  required(ops, "set_security_cipher", before.cipher, after.cipher);
-  flag(ops, "set_security_encrypt", "delete_security_encrypt", [], before.encrypt, after.encrypt);
-  leaf(ops, "set_security_replay_window", "delete_security_replay_window", [], before.replay, after.replay);
+  requiredLeaf(ops, "set_security_cipher", before.cipher, after.cipher);
+  flag(ops, "set_security_encrypt", "delete_security_encrypt", before.encrypt, after.encrypt);
+  leaf(ops, "set_security_replay_window", "delete_security_replay_window", before.replay, after.replay);
   // The other mode's node is dropped in the same commit, before the new sets,
   // whenever the device has it (a device may hold both).
   if (after.mode === "static" && original?.security?.mka) ops.push(op("delete_security_mka"));
@@ -767,8 +732,8 @@ function securityOps(ops: MacsecBatchOperation[], original: MacsecInterface | nu
   // The new mode diffs against its own loaded node (blank when it is absent).
   if (after.mode === "mka") {
     secret(ops, "set_security_mka_cak", "delete_security_mka_cak", [], before.cak, after.cak);
-    leaf(ops, "set_security_mka_ckn", "delete_security_mka_ckn", [], before.ckn, after.ckn);
-    leaf(ops, "set_security_mka_priority", "delete_security_mka_priority", [], before.priority, after.priority);
+    leaf(ops, "set_security_mka_ckn", "delete_security_mka_ckn", before.ckn, after.ckn);
+    leaf(ops, "set_security_mka_priority", "delete_security_mka_priority", before.priority, after.priority);
   } else {
     // The static key is required while `static` exists: never deleted alone.
     secret(ops, "set_security_static_key", null, [], before.staticKey, after.staticKey);
@@ -785,11 +750,11 @@ export function macsecSaveOps(original: MacsecInterface | null, draft: MacsecDra
   const after = normalize(draft, caps);
   const ops: MacsecBatchOperation[] = [];
 
-  required(ops, "set_source_interface", before.source, after.source);
-  leaf(ops, "set_interface_description", "delete_interface_description", [], before.description, after.description);
-  leaf(ops, "set_mtu", "delete_mtu", [], before.mtu, after.mtu);
-  leaf(ops, "set_vrf", "delete_vrf", [], before.vrf, after.vrf);
-  flag(ops, "set_interface_disable", "delete_interface_disable", [], before.disabled, after.disabled);
+  requiredLeaf(ops, "set_source_interface", before.source, after.source);
+  leaf(ops, "set_interface_description", "delete_interface_description", before.description, after.description);
+  leaf(ops, "set_mtu", "delete_mtu", before.mtu, after.mtu);
+  leaf(ops, "set_vrf", "delete_vrf", before.vrf, after.vrf);
+  flag(ops, "set_interface_disable", "delete_interface_disable", before.disabled, after.disabled);
   multi(ops, "set_interface_address", "delete_interface_address", before.addresses, after.addresses);
 
   securityOps(ops, original, before, after);
@@ -817,10 +782,10 @@ export function macsecSaveOps(original: MacsecInterface | null, draft: MacsecDra
   if (!after.mirrorIngress && !after.mirrorEgress && original?.mirror_configured) {
     ops.push(op("delete_mirror"));
   } else {
-    leaf(ops, "set_mirror_ingress", "delete_mirror_ingress", [], before.mirrorIngress, after.mirrorIngress);
-    leaf(ops, "set_mirror_egress", "delete_mirror_egress", [], before.mirrorEgress, after.mirrorEgress);
+    leaf(ops, "set_mirror_ingress", "delete_mirror_ingress", before.mirrorIngress, after.mirrorIngress);
+    leaf(ops, "set_mirror_egress", "delete_mirror_egress", before.mirrorEgress, after.mirrorEgress);
   }
-  leaf(ops, "set_redirect", "delete_redirect", [], before.redirect, after.redirect);
+  leaf(ops, "set_redirect", "delete_redirect", before.redirect, after.redirect);
 
   return ops;
 }

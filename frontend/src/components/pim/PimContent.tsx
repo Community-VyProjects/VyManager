@@ -38,7 +38,6 @@ import {
   pimProblemArgs,
   pimRange,
   pimRpTimerProblem,
-  pimText,
   type PimGlobalDraft,
   type PimInterfaceDraft,
   type PimProblem,
@@ -50,6 +49,7 @@ import { PimInterfaceModal } from "./PimInterfaceModal";
 import { PimRpAddressModal } from "./PimRpAddressModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { text } from "@/lib/save-ops";
 
 type PimDeleteKind = "interface" | "rpAddress" | "pim";
 
@@ -213,7 +213,7 @@ export function PimContent() {
 
   const startEditRpTimer = () => {
     if (!config) return;
-    setRpKeepAliveTimer(pimText(config.rp?.keep_alive_timer));
+    setRpKeepAliveTimer(text(config.rp?.keep_alive_timer));
     setRpTimerEditing(true);
     setRpTimerError(null);
   };
@@ -350,7 +350,7 @@ export function PimContent() {
       <Input
         id={id}
         inputMode="numeric"
-        value={pimText(shown?.[field] as string | null | undefined)}
+        value={text(shown?.[field] as string | null | undefined)}
         onChange={(e) => patchDraft({ [field]: e.target.value } as Partial<PimGlobalDraft>)}
         disabled={generalDisabled}
         placeholder={rangeText(key)}
@@ -563,7 +563,7 @@ export function PimContent() {
                         <Label htmlFor="pim-reg-accept">{t("content.registerAcceptList")}</Label>
                         <NamedListSelect
                           id="pim-reg-accept"
-                          value={pimText(shown?.register_accept_list_prefix_list)}
+                          value={text(shown?.register_accept_list_prefix_list)}
                           names={prefixListNames}
                           disabled={generalDisabled}
                           onValueChange={(v) => patchDraft({ register_accept_list_prefix_list: v })}
@@ -573,7 +573,7 @@ export function PimContent() {
                         <Label htmlFor="pim-ssm">{t("content.ssmPrefixList")}</Label>
                         <NamedListSelect
                           id="pim-ssm"
-                          value={pimText(shown?.ssm_prefix_list)}
+                          value={text(shown?.ssm_prefix_list)}
                           names={prefixListNames}
                           disabled={generalDisabled}
                           onValueChange={(v) => patchDraft({ ssm_prefix_list: v })}
@@ -602,7 +602,7 @@ export function PimContent() {
                           <Label htmlFor="pim-spt-prefix">{t("content.prefixList")}</Label>
                           <NamedListSelect
                             id="pim-spt-prefix"
-                            value={pimText(shown.spt_prefix_list)}
+                            value={text(shown.spt_prefix_list)}
                             names={prefixListNames}
                             disabled={generalDisabled}
                             onValueChange={(v) => patchDraft({ spt_prefix_list: v })}

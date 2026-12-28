@@ -34,6 +34,7 @@ import {
   sstpcModalIsEdit,
   sstpcWriteKind,
 } from "./sstpc-modal-mode";
+import { text } from "@/lib/save-ops";
 
 interface SstpcModalProps {
   open: boolean;
@@ -183,20 +184,18 @@ export function SstpcModal({
       try {
         const updated: Partial<SstpcCreateConfig> = {};
 
-        const trimOrNull = (v: string) => v.trim() || "";
-
-        const descVal = trimOrNull(description);
+        const descVal = text(description);
         if (descVal !== (existing.description ?? "")) updated.description = descVal;
 
         if (disabled !== existing.disabled) updated.disabled = disabled;
 
-        const serverVal = trimOrNull(server);
+        const serverVal = text(server);
         if (serverVal !== (existing.server ?? "")) updated.server = serverVal;
 
-        const portVal = trimOrNull(port);
+        const portVal = text(port);
         if (portVal !== (existing.port ?? "")) updated.port = portVal;
 
-        const usernameVal = trimOrNull(username);
+        const usernameVal = text(username);
         if (usernameVal !== (existing.authentication?.username ?? "")) updated.username = usernameVal;
 
         // Password: only send if user typed something new
@@ -205,16 +204,16 @@ export function SstpcModal({
         const caVal = sslCaCertificate;
         if (caVal !== (existing.ssl?.ca_certificate ?? "")) updated.ssl_ca_certificate = caVal;
 
-        const drdVal = trimOrNull(defaultRouteDistance);
+        const drdVal = text(defaultRouteDistance);
         if (drdVal !== (existing.default_route_distance ?? "")) updated.default_route_distance = drdVal;
 
         if (noDefaultRoute !== existing.no_default_route) updated.no_default_route = noDefaultRoute;
         if (noPeerDns !== existing.no_peer_dns) updated.no_peer_dns = noPeerDns;
 
-        const mtuVal = trimOrNull(mtu);
+        const mtuVal = text(mtu);
         if (mtuVal !== (existing.mtu ?? "")) updated.mtu = mtuVal;
 
-        const vrfVal = trimOrNull(vrf);
+        const vrfVal = text(vrf);
         if (vrfVal !== (existing.vrf ?? "")) updated.vrf = vrfVal;
 
         await sstpcService.updateInterface(write.name, existing, updated);

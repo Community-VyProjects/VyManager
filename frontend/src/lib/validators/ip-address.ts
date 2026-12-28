@@ -1,3 +1,4 @@
+import { texts } from "../save-ops";
 import { isIPv4Address } from "./ipv4-address";
 import { isIPv4Prefix, isIPv4WithLength } from "./ipv4-prefix";
 import { ipv6Groups, isIPv6Address } from "./ipv6-address";
@@ -90,9 +91,8 @@ export function canonicalPrefix(value: string): string {
  */
 export function keyed(values: (string | number | null | undefined)[]): Map<string, string> {
   const map = new Map<string, string>();
-  for (const value of values) {
-    const text = value == null ? "" : String(value).trim();
-    if (text && !map.has(canonicalPrefix(text))) map.set(canonicalPrefix(text), text);
+  for (const value of texts(values)) {
+    if (!map.has(canonicalPrefix(value))) map.set(canonicalPrefix(value), value);
   }
   return map;
 }

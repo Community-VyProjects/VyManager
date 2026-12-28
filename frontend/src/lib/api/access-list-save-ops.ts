@@ -11,6 +11,7 @@ import { canonicalPrefix } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { inRange, wholeText } from "../validators/number-range";
+import { flag, leaf, requiredLeaf, text } from "../save-ops";
 
 type Caps = AccessListCapabilitiesResponse;
 type Op = AccessListBatchOperation;
@@ -74,8 +75,6 @@ export function emptyRuleForm(ruleNumber: string = "", action: string = ""): Acc
   };
 }
 
-const str = (value: string | number | null | undefined): string => (value == null ? "" : String(value));
-
 /** The device may hold two source leaves (any + network); FRR uses `any`, so any > host > network. */
 function choiceOf(any: boolean, host: string | null, network: string | null): EndpointChoice | "" {
   if (any) return "any";
@@ -88,22 +87,22 @@ function choiceOf(any: boolean, host: string | null, network: string | null): En
 export function ruleFormFrom(rule: AccessListRule): AccessListRuleForm {
   return {
     rule_number: String(rule.rule_number),
-    action: str(rule.action),
-    description: str(rule.description),
+    action: text(rule.action),
+    description: text(rule.description),
     source: choiceOf(rule.source_any, rule.source_host, rule.source_network),
-    source_host: str(rule.source_host),
-    source_network: str(rule.source_network),
-    source_inverse_mask: str(rule.source_inverse_mask),
+    source_host: text(rule.source_host),
+    source_network: text(rule.source_network),
+    source_inverse_mask: text(rule.source_inverse_mask),
     source_exact_match: rule.source_exact_match,
     destination: choiceOf(rule.destination_any, rule.destination_host, rule.destination_network) || "none",
-    destination_host: str(rule.destination_host),
-    destination_network: str(rule.destination_network),
-    destination_inverse_mask: str(rule.destination_inverse_mask),
+    destination_host: text(rule.destination_host),
+    destination_network: text(rule.destination_network),
+    destination_inverse_mask: text(rule.destination_inverse_mask),
   };
 }
 
 export function listFormFrom(list: AccessList): AccessListForm {
-  return { name: list.number, description: str(list.description) };
+  return { name: list.number, description: text(list.description) };
 }
 
 // ============================================================================
@@ -185,19 +184,18 @@ const NO_LEAVES: RuleLeaves = {
 
 /** The leaves the device holds, every one of them (two source leaves included). */
 function storedLeaves(rule: AccessListRule): RuleLeaves {
-  const t = (value: string | null) => str(value).trim();
   const leaves = {
-    action: t(rule.action),
-    description: t(rule.description),
+    action: text(rule.action),
+    description: text(rule.description),
     source_any: rule.source_any,
-    source_host: t(rule.source_host),
-    source_network: t(rule.source_network),
-    source_inverse_mask: t(rule.source_inverse_mask),
+    source_host: text(rule.source_host),
+    source_network: text(rule.source_network),
+    source_inverse_mask: text(rule.source_inverse_mask),
     source_exact_match: rule.source_exact_match,
     destination_any: rule.destination_any,
-    destination_host: t(rule.destination_host),
-    destination_network: t(rule.destination_network),
-    destination_inverse_mask: t(rule.destination_inverse_mask),
+    destination_host: text(rule.destination_host),
+    destination_network: text(rule.destination_network),
+    destination_inverse_mask: text(rule.destination_inverse_mask),
   };
   const destination =
     leaves.destination_any || !!(leaves.destination_host || leaves.destination_network || leaves.destination_inverse_mask);
@@ -257,37 +255,17 @@ function formLeaves(f: AccessListRuleForm): RuleLeaves {
   };
 }
 
-const same = (value: string) => value;
-
-/** Single-value leaf: change = one set (replaces), clear = delete with no value. */
-function leaf(setOp: string, deleteOp: string, before: string, after: string, key: (v: string) => string = same): Op[] {
-  if (after && (!before || key(after) !== key(before))) return [{ op: setOp, value: after }];
-  if (!after && before) return [{ op: deleteOp }];
-  return [];
-}
-
-/** Valueless flag leaf. */
-function flag(setOp: string, deleteOp: string, before: boolean, after: boolean): Op[] {
-  if (after && !before) return [{ op: setOp }];
-  if (!after && before) return [{ op: deleteOp }];
-  return [];
-}
-
-/** Action is required by the lab verify, so it is only ever replaced. */
-function required(setOp: string, before: string, after: string): Op[] {
-  return after && after !== before ? [{ op: setOp, value: after }] : [];
-}
-
 export function listCreateOps(form: AccessListForm): Op[] {
-  return [
-    { op: "create_access_list" },
-    ...leaf("set_access_list_description", "delete_access_list_description", "", form.description.trim()),
-  ];
+  const ops: Op[] = [{ op: "create_access_list" }];
+  leaf(ops, "set_access_list_description", "delete_access_list_description", "", form.description);
+  return ops;
 }
 
 export function listUpdateOps(original: AccessList, updated: AccessListForm): Op[] {
-  const before = listFormFrom(original).description.trim();
-  return leaf("set_access_list_description", "delete_access_list_description", before, updated.description.trim());
+  const before = listFormFrom(original).description;
+  const ops: Op[] = [];
+  leaf(ops, "set_access_list_description", "delete_access_list_description", before, updated.description);
+  return ops;
 }
 
 export function listDeleteOps(): Op[] {
@@ -301,22 +279,13 @@ export function ruleDeleteOps(): Op[] {
 function destinationOps(b: RuleLeaves, a: RuleLeaves): Op[] {
   // "none" on a standard list: the whole node goes, whatever leaves it held.
   if (!a.destination) return b.destination ? [{ op: "delete_rule_destination" }] : [];
-  return [
-    ...flag("set_rule_destination_any", "delete_rule_destination_any", b.destination_any, a.destination_any),
-    ...leaf("set_rule_destination_host", "delete_rule_destination_host", b.destination_host, a.destination_host),
-    ...leaf(
-      "set_rule_destination_network",
-      "delete_rule_destination_network",
-      b.destination_network,
-      a.destination_network,
-    ),
-    ...leaf(
-      "set_rule_destination_inverse_mask",
-      "delete_rule_destination_inverse_mask",
-      b.destination_inverse_mask,
-      a.destination_inverse_mask,
-    ),
-  ];
+  const ops: Op[] = [];
+  flag(ops, "set_rule_destination_any", "delete_rule_destination_any", b.destination_any, a.destination_any);
+  leaf(ops, "set_rule_destination_host", "delete_rule_destination_host", b.destination_host, a.destination_host);
+  leaf(ops, "set_rule_destination_network", "delete_rule_destination_network", b.destination_network, a.destination_network);
+  leaf(ops, "set_rule_destination_inverse_mask", "delete_rule_destination_inverse_mask",
+    b.destination_inverse_mask, a.destination_inverse_mask);
+  return ops;
 }
 
 /**
@@ -331,25 +300,26 @@ export function ruleSaveOps(listType: AccessListType, original: AccessListRule |
   const f = normalizeRuleForm(listType, updated);
   const a = original ? keepHidden(b, formLeaves(f), original, f) : formLeaves(f);
   if (listType === "ipv6") {
-    return [
-      ...(original ? [] : [{ op: "create_rule" }]),
-      ...required("set_rule_action", b.action, a.action),
-      ...leaf("set_rule_description", "delete_rule_description", b.description, a.description),
-      ...flag("set_rule_source_any", "delete_rule_source_any", b.source_any, a.source_any),
-      ...leaf("set_rule_source_network", "delete_rule_source_network", b.source_network, a.source_network, canonicalPrefix),
-      ...flag("set_rule_source_exact_match", "delete_rule_source_exact_match", b.source_exact_match, a.source_exact_match),
-    ];
+    const ops: Op[] = original ? [] : [{ op: "create_rule" }];
+    requiredLeaf(ops, "set_rule_action", b.action, a.action);
+    leaf(ops, "set_rule_description", "delete_rule_description", b.description, a.description);
+    flag(ops, "set_rule_source_any", "delete_rule_source_any", b.source_any, a.source_any);
+    // Another spelling of the stored prefix is no change.
+    if (canonicalPrefix(a.source_network) !== canonicalPrefix(b.source_network)) {
+      leaf(ops, "set_rule_source_network", "delete_rule_source_network", b.source_network, a.source_network);
+    }
+    flag(ops, "set_rule_source_exact_match", "delete_rule_source_exact_match", b.source_exact_match, a.source_exact_match);
+    return ops;
   }
-  return [
-    ...(original ? [] : [{ op: "create_rule" }]),
-    ...required("set_rule_action", b.action, a.action),
-    ...leaf("set_rule_description", "delete_rule_description", b.description, a.description),
-    ...flag("set_rule_source_any", "delete_rule_source_any", b.source_any, a.source_any),
-    ...leaf("set_rule_source_host", "delete_rule_source_host", b.source_host, a.source_host),
-    ...leaf("set_rule_source_network", "delete_rule_source_network", b.source_network, a.source_network),
-    ...leaf("set_rule_source_inverse_mask", "delete_rule_source_inverse_mask", b.source_inverse_mask, a.source_inverse_mask),
-    ...destinationOps(b, a),
-  ];
+  const ops: Op[] = original ? [] : [{ op: "create_rule" }];
+  requiredLeaf(ops, "set_rule_action", b.action, a.action);
+  leaf(ops, "set_rule_description", "delete_rule_description", b.description, a.description);
+  flag(ops, "set_rule_source_any", "delete_rule_source_any", b.source_any, a.source_any);
+  leaf(ops, "set_rule_source_host", "delete_rule_source_host", b.source_host, a.source_host);
+  leaf(ops, "set_rule_source_network", "delete_rule_source_network", b.source_network, a.source_network);
+  leaf(ops, "set_rule_source_inverse_mask", "delete_rule_source_inverse_mask", b.source_inverse_mask, a.source_inverse_mask);
+  ops.push(...destinationOps(b, a));
+  return ops;
 }
 
 // ============================================================================

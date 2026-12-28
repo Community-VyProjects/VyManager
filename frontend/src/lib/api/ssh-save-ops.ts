@@ -1,6 +1,7 @@
 import type { BatchOperation, SSHCapabilities, SSHConfig } from "./ssh";
 import { canonicalAddress, canonicalPrefix, isIPAddress, isIPAddressOrLinkLocal, isIPPrefix } from "../validators/ip-address";
 import { inRange, wholeOrNull, wholeText, type NumberRange } from "../validators/number-range";
+import { firstDuplicate, flag, leaf, multi, textList, textOrNull, texts } from "../save-ops";
 
 export type SSHRangeField =
   | "port"
@@ -36,38 +37,30 @@ export function sshRanges(capabilities: Pick<SSHCapabilities, "ranges"> | null |
   return out;
 }
 
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
-function list(values: string[]): string[] {
-  return values.map(text).filter(Boolean);
-}
-
 /** The one normalizer the save check and the emit both read. Ports and the numeric leaves are read as `wholeText`. */
 export function normalizeConfig(config: SSHConfig): SSHConfig {
   return {
     ...config,
-    ports: list(config.ports).map(wholeText),
-    listen_addresses: list(config.listen_addresses),
-    vrfs: list(config.vrfs),
-    loglevel: text(config.loglevel) || null,
+    ports: texts(config.ports).map(wholeText),
+    listen_addresses: texts(config.listen_addresses),
+    vrfs: texts(config.vrfs),
+    loglevel: textOrNull(config.loglevel),
     client_keepalive_interval: wholeOrNull(config.client_keepalive_interval),
-    ciphers: list(config.ciphers),
-    macs: list(config.macs),
-    key_exchanges: list(config.key_exchanges),
-    hostkey_algorithms: list(config.hostkey_algorithms),
-    pubkey_accepted_algorithms: list(config.pubkey_accepted_algorithms),
-    trusted_user_ca: text(config.trusted_user_ca) || null,
+    ciphers: texts(config.ciphers),
+    macs: texts(config.macs),
+    key_exchanges: texts(config.key_exchanges),
+    hostkey_algorithms: texts(config.hostkey_algorithms),
+    pubkey_accepted_algorithms: texts(config.pubkey_accepted_algorithms),
+    trusted_user_ca: textOrNull(config.trusted_user_ca),
     access_control: {
-      allow_users: list(config.access_control.allow_users),
-      allow_groups: list(config.access_control.allow_groups),
-      deny_users: list(config.access_control.deny_users),
-      deny_groups: list(config.access_control.deny_groups),
+      allow_users: texts(config.access_control.allow_users),
+      allow_groups: texts(config.access_control.allow_groups),
+      deny_users: texts(config.access_control.deny_users),
+      deny_groups: texts(config.access_control.deny_groups),
     },
     dynamic_protection: {
       enabled: config.dynamic_protection.enabled,
-      allow_from: list(config.dynamic_protection.allow_from),
+      allow_from: texts(config.dynamic_protection.allow_from),
       block_time: wholeOrNull(config.dynamic_protection.block_time),
       detect_time: wholeOrNull(config.dynamic_protection.detect_time),
       threshold: wholeOrNull(config.dynamic_protection.threshold),
@@ -107,16 +100,6 @@ export type SSHProblem =
   | { key: "duplicate"; values: { value: string } }
   | { key: RangeKey; values: NumberRange }
   | { key: "rekeyDataRequired" };
-
-function firstDuplicate(values: string[], canonical: (value: string) => string = (v) => v): string | null {
-  const seen = new Set<string>();
-  for (const value of values) {
-    const key = canonical(value);
-    if (seen.has(key)) return value;
-    seen.add(key);
-  }
-  return null;
-}
 
 /** Blocks a save the lab validators or verify would reject. */
 export function sshProblem(config: SSHConfig, ranges: SSHRanges): SSHProblem | null {
@@ -177,38 +160,6 @@ export function sshProblem(config: SSHConfig, ranges: SSHRanges): SSHProblem | n
 // ============================================================================
 
 /**
- * A multi-value leaf: delete removed values, append new ones. An emptied list
- * deletes the leaf with `deleteAllOp` when given (a list under a parent the
- * caller deletes as a whole passes null). `key` is what a stored value is compared by; a delete
- * names the value as stored (`before` is the loaded list), so it addresses the stored node.
- */
-function multi(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  deleteAllOp: string | null,
-  before: string[],
-  after: string[],
-  key: (value: string) => string = (value) => value,
-): void {
-  const stored = list(before);
-  const wanted = [...new Set(after)];
-  if (deleteAllOp && wanted.length === 0 && stored.length > 0) {
-    ops.push({ op: deleteAllOp });
-    return;
-  }
-  // One stored spelling is kept per wanted key; a second spelling of it (`022` beside `22`) is deleted.
-  const kept = new Set<string>();
-  for (const value of stored) {
-    if (wanted.includes(key(value)) && !kept.has(key(value))) kept.add(key(value));
-    else ops.push({ op: deleteOp, value });
-  }
-  for (const value of wanted) {
-    if (!kept.has(value)) ops.push({ op: setOp, value });
-  }
-}
-
-/**
  * An algorithm list sshd reads in preference order. VyOS appends a new value,
  * so when the kept values change order (or a pick lands before a kept one) the
  * list is deleted and set again in the wanted order.
@@ -221,32 +172,18 @@ function ordered(
   before: string[],
   after: string[],
 ): void {
-  const stored = list(before);
+  const stored = textList(before);
   const wanted = [...new Set(after)];
   const appended = [
     ...stored.filter((value) => wanted.includes(value)),
     ...wanted.filter((value) => !stored.includes(value)),
   ];
   if (wanted.length === 0 || appended.every((value, i) => value === wanted[i])) {
-    multi(ops, setOp, deleteOp, deleteAllOp, before, after);
+    multi(ops, setOp, deleteOp, before, after, { clearOp: deleteAllOp });
     return;
   }
   ops.push({ op: deleteAllOp });
   for (const value of wanted) ops.push({ op: setOp, value });
-}
-
-/** A single-value leaf: set when changed to a value, delete when cleared. */
-function leaf(ops: BatchOperation[], setOp: string, deleteOp: string, before: string | null, after: string | null): void {
-  const stored = text(before);
-  const wanted = after ?? "";
-  if (wanted === stored) return;
-  if (wanted) ops.push({ op: setOp, value: wanted });
-  else ops.push({ op: deleteOp });
-}
-
-/** A valueless leaf. */
-function flag(ops: BatchOperation[], setOp: string, deleteOp: string, before: boolean, after: boolean): void {
-  if (before !== after) ops.push({ op: after ? setOp : deleteOp });
 }
 
 type SSHFeatures = SSHCapabilities["features"];
@@ -263,16 +200,10 @@ export function sshOps(original: SSHConfig, updated: SSHConfig, features: SSHFea
   const ops: BatchOperation[] = [];
 
   // A stored port is compared as a number and deleted as stored (`022` is port 22, deleted as `022`).
-  multi(ops, "set_port", "delete_port", "delete_all_ports", original.ports, after.ports, wholeText);
-  multi(
-    ops,
-    "set_listen_address",
-    "delete_listen_address",
-    "delete_all_listen_addresses",
-    before.listen_addresses,
-    after.listen_addresses,
-  );
-  multi(ops, "set_vrf", "delete_vrf", "delete_all_vrfs", before.vrfs, after.vrfs);
+  multi(ops, "set_port", "delete_port", original.ports, after.ports, { clearOp: "delete_all_ports", key: wholeText });
+  multi(ops, "set_listen_address", "delete_listen_address",
+    before.listen_addresses, after.listen_addresses, { clearOp: "delete_all_listen_addresses", key: canonicalAddress });
+  multi(ops, "set_vrf", "delete_vrf", before.vrfs, after.vrfs, { clearOp: "delete_all_vrfs" });
   leaf(ops, "set_loglevel", "delete_loglevel", before.loglevel, after.loglevel);
   leaf(
     ops,
@@ -339,14 +270,14 @@ export function sshOps(original: SSHConfig, updated: SSHConfig, features: SSHFea
     if (allowBefore && !allowAfter) {
       ops.push({ op: "delete_access_control_allow" });
     } else {
-      multi(ops, "set_access_control_allow_user", "delete_access_control_allow_user", null, b.allow_users, a.allow_users);
-      multi(ops, "set_access_control_allow_group", "delete_access_control_allow_group", null, b.allow_groups, a.allow_groups);
+      multi(ops, "set_access_control_allow_user", "delete_access_control_allow_user", b.allow_users, a.allow_users);
+      multi(ops, "set_access_control_allow_group", "delete_access_control_allow_group", b.allow_groups, a.allow_groups);
     }
     if (denyBefore && !denyAfter) {
       ops.push({ op: "delete_access_control_deny" });
     } else {
-      multi(ops, "set_access_control_deny_user", "delete_access_control_deny_user", null, b.deny_users, a.deny_users);
-      multi(ops, "set_access_control_deny_group", "delete_access_control_deny_group", null, b.deny_groups, a.deny_groups);
+      multi(ops, "set_access_control_deny_user", "delete_access_control_deny_user", b.deny_users, a.deny_users);
+      multi(ops, "set_access_control_deny_group", "delete_access_control_deny_group", b.deny_groups, a.deny_groups);
     }
   }
   if (features.trusted_user_ca) {
@@ -376,14 +307,8 @@ export function sshOps(original: SSHConfig, updated: SSHConfig, features: SSHFea
     if (db.enabled) ops.push({ op: "delete_dynamic_protection" });
   } else {
     if (!db.enabled) ops.push({ op: "set_dynamic_protection" });
-    multi(
-      ops,
-      "set_dynamic_protection_allow_from",
-      "delete_dynamic_protection_allow_from",
-      "delete_all_dynamic_protection_allow_from",
-      db.allow_from,
-      da.allow_from,
-    );
+    multi(ops, "set_dynamic_protection_allow_from", "delete_dynamic_protection_allow_from",
+      db.allow_from, da.allow_from, { clearOp: "delete_all_dynamic_protection_allow_from", key: canonicalPrefix });
     leaf(ops, "set_dynamic_protection_block_time", "delete_dynamic_protection_block_time", db.block_time, da.block_time);
     leaf(ops, "set_dynamic_protection_detect_time", "delete_dynamic_protection_detect_time", db.detect_time, da.detect_time);
     leaf(ops, "set_dynamic_protection_threshold", "delete_dynamic_protection_threshold", db.threshold, da.threshold);

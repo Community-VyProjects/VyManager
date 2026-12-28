@@ -11,6 +11,7 @@ import { PORT_RANGE, isPortOrRange } from "../validators/port-multi";
 import { isIPv4WithLength } from "../validators/ipv4-prefix";
 import { isTagName } from "../validators/tag-name";
 import { withPendingValue } from "../multi-value-pending";
+import { flag, leaf, multi, requiredLeaf, text, texts } from "../save-ops";
 
 /** Lab `val_help` bounds of the CGNAT numeric leaves (ports use the shared `PORT_RANGE`). */
 export const CGNAT_SEQ_RANGE: NumberRange = { min: 1, max: 999999 };
@@ -67,26 +68,8 @@ export interface CGNATProblem {
   values?: Record<string, string | number>;
 }
 
-/** Text leaf as both the save check and the emit read it. */
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
 function problem(key: CGNATProblemKey, values?: Record<string, string | number>): CGNATProblem {
   return values ? { key, values } : { key };
-}
-
-/** Optional value leaf: a set replaces it, a cleared field deletes it. */
-function leaf(
-  ops: NATBatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  before: string | null | undefined,
-  after: string,
-): void {
-  const value = text(after);
-  if (value === text(before)) return;
-  ops.push(value ? { op: setOp, value } : { op: deleteOp });
 }
 
 /**
@@ -168,7 +151,7 @@ export function internalPoolWithDraft(fields: CGNATInternalPoolFields, typed: st
 
 /** Internal pool values as the check and the emit read them. */
 export function internalRanges(ranges: readonly string[]): string[] {
-  return ranges.map(text).filter(Boolean);
+  return texts(ranges);
 }
 
 export function internalPoolProblem(
@@ -209,12 +192,8 @@ export function externalPoolOps(
     if (was === undefined) {
       ops.push({ op: "set_cgnat_pool_external_range", value: range });
       if (seq) ops.push({ op: "set_cgnat_pool_external_range_seq", value: `${range}|${seq}` });
-    } else if (seq !== was) {
-      ops.push(
-        seq
-          ? { op: "set_cgnat_pool_external_range_seq", value: `${range}|${seq}` }
-          : { op: "delete_cgnat_pool_external_range_seq", value: range },
-      );
+    } else {
+      leaf(ops, "set_cgnat_pool_external_range_seq", "delete_cgnat_pool_external_range_seq", was, seq, range, "|");
     }
   }
   return ops;
@@ -225,14 +204,8 @@ export function internalPoolOps(
   fields: CGNATInternalPoolFields,
 ): NATBatchOperation[] {
   const ops: NATBatchOperation[] = original ? [] : [{ op: "set_cgnat_pool_internal" }];
-  const before = new Set((original?.ranges ?? []).map(text));
-  const after = new Set(internalRanges(fields.ranges));
-  for (const range of before) {
-    if (!after.has(range)) ops.push({ op: "delete_cgnat_pool_internal_range", value: range });
-  }
-  for (const range of after) {
-    if (!before.has(range)) ops.push({ op: "set_cgnat_pool_internal_range", value: range });
-  }
+  multi(ops, "set_cgnat_pool_internal_range", "delete_cgnat_pool_internal_range",
+    original?.ranges, internalRanges(fields.ranges));
   return ops;
 }
 
@@ -255,12 +228,8 @@ export function ruleProblem(fields: CGNATRuleFields, ruleNumber: number | null):
 
 export function ruleOps(original: CGNATRule | null, fields: CGNATRuleFields): NATBatchOperation[] {
   const ops: NATBatchOperation[] = original ? [] : [{ op: "set_cgnat_rule" }];
-  const source = text(fields.sourcePool);
-  const translation = text(fields.translationPool);
-  if (source !== text(original?.source_pool)) ops.push({ op: "set_cgnat_rule_source_pool", value: source });
-  if (translation !== text(original?.translation_pool)) {
-    ops.push({ op: "set_cgnat_rule_translation_pool", value: translation });
-  }
+  requiredLeaf(ops, "set_cgnat_rule_source_pool", original?.source_pool, fields.sourcePool);
+  requiredLeaf(ops, "set_cgnat_rule_translation_pool", original?.translation_pool, fields.translationPool);
   return ops;
 }
 
@@ -276,8 +245,8 @@ export function poolsUsedByOtherRules(
 ): { internal: Set<string>; external: Set<string> } {
   const others = rules.filter((rule) => rule.rule_number !== ruleNumber);
   return {
-    internal: new Set(others.map((rule) => text(rule.source_pool)).filter(Boolean)),
-    external: new Set(others.map((rule) => text(rule.translation_pool)).filter(Boolean)),
+    internal: new Set(texts(others.map((rule) => rule.source_pool))),
+    external: new Set(texts(others.map((rule) => rule.translation_pool))),
   };
 }
 
@@ -297,8 +266,9 @@ export function ruleDeleteProblem(config: CGNATConfig, ruleNumber: number): CGNA
 }
 
 export function logAllocationOps(before: boolean, after: boolean): NATBatchOperation[] {
-  if (after === before) return [];
-  return [{ op: after ? "set_cgnat_log_allocation" : "delete_cgnat_log_allocation" }];
+  const ops: NATBatchOperation[] = [];
+  flag(ops, "set_cgnat_log_allocation", "delete_cgnat_log_allocation", before, after);
+  return ops;
 }
 
 /** `delete nat cgnat`: every pool, rule and the log flag in one commit. */

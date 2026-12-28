@@ -7,8 +7,9 @@ import type {
 import { withPendingValue } from "../multi-value-pending";
 import { familyLabel } from "../rule-list";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
-import { canonicalPrefix, isFamilyAddress, isFamilyPrefix, keyed } from "../validators/ip-address";
+import { canonicalPrefix, isFamilyAddress, isFamilyPrefix } from "../validators/ip-address";
 import { wholeText } from "../validators/number-range";
+import { addedValues, leaf, multi, texts } from "../save-ops";
 
 type Caps = LocalRouteCapabilitiesResponse;
 type Op = LocalRouteBatchOperation;
@@ -93,12 +94,11 @@ export function withDrafts(form: LocalRouteRuleForm, drafts: LocalRouteRuleDraft
 // ============================================================================
 
 export function normalizeRuleForm(form: LocalRouteRuleForm): LocalRouteRuleForm {
-  const addresses = (values: string[]) => values.map((value) => value.trim()).filter(Boolean);
   return {
     rule_number: wholeText(form.rule_number),
-    source_addresses: addresses(form.source_addresses),
+    source_addresses: texts(form.source_addresses),
     source_port: wholeText(form.source_port),
-    destination_addresses: addresses(form.destination_addresses),
+    destination_addresses: texts(form.destination_addresses),
     destination_port: wholeText(form.destination_port),
     inbound_interface: form.inbound_interface.trim(),
     protocol: wholeText(form.protocol),
@@ -116,19 +116,6 @@ export function normalizeRuleForm(form: LocalRouteRuleForm): LocalRouteRuleForm 
 /** The rule ops of a family: `set_local_route_rule...` for IPv4, `set_local_route6_rule...` for IPv6. */
 const ruleIdent = (ruleType: LocalRouteType): string => (ruleType === "ipv6" ? "local_route6_rule" : "local_route_rule");
 
-/** Single-value leaf: change = one set (replaces), clear = delete with no value. */
-function leaf(ident: string, name: string, before: string, after: string): Op[] {
-  if (after && after !== before) return [{ op: `set_${ident}_${name}`, value: after }];
-  if (!after && before) return [{ op: `delete_${ident}_${name}` }];
-  return [];
-}
-
-/** The addresses an edit adds, once each: another spelling of a stored address that stays is not new. */
-function addedAddresses(before: string[], after: string[]): string[] {
-  const kept = keyed(before.filter((value) => after.includes(value)));
-  return [...keyed(after)].filter(([key]) => !kept.has(key)).map(([, value]) => value);
-}
-
 /**
  * The source or destination match. A side left with neither address nor port goes as a whole: an
  * empty node left behind passes the device's check for a match and matches all traffic.
@@ -141,15 +128,11 @@ function sideOps(ident: string, side: "source" | "destination", b: LocalRouteRul
   if (after.length === 0 && !portAfter) {
     return before.length > 0 || portBefore ? [{ op: `delete_${ident}_${side}_node` }] : [];
   }
-  const removed =
-    after.length === 0 && before.length > 0
-      ? [{ op: `delete_${ident}_${side}` }]
-      : before.filter((value) => !after.includes(value)).map((value) => ({ op: `delete_${ident}_${side}_address`, value }));
-  return [
-    ...removed,
-    ...addedAddresses(before, after).map((value) => ({ op: `set_${ident}_${side}`, value })),
-    ...leaf(ident, `${side}_port`, portBefore, portAfter),
-  ];
+  const ops: Op[] = [];
+  multi(ops, `set_${ident}_${side}`, `delete_${ident}_${side}_address`, before, after,
+    { clearOp: `delete_${ident}_${side}`, key: canonicalPrefix });
+  leaf(ops, `set_${ident}_${side}_port`, `delete_${ident}_${side}_port`, portBefore, portAfter);
+  return ops;
 }
 
 /** Ops for one rule: create (original null) or the diff of an edit. */
@@ -157,16 +140,15 @@ export function ruleSaveOps(ruleType: LocalRouteType, original: LocalRouteRule |
   const ident = ruleIdent(ruleType);
   const b = normalizeRuleForm(original ? ruleFormFrom(original) : emptyRuleForm());
   const a = normalizeRuleForm(updated);
-  return [
-    ...(original ? [] : [{ op: `set_${ident}` }]),
-    ...sideOps(ident, "source", b, a),
-    ...sideOps(ident, "destination", b, a),
-    ...leaf(ident, "inbound_interface", b.inbound_interface, a.inbound_interface),
-    ...leaf(ident, "protocol", b.protocol, a.protocol),
-    ...leaf(ident, "fwmark", b.fwmark, a.fwmark),
-    ...leaf(ident, "set_table", b.table, a.table),
-    ...leaf(ident, "set_vrf", b.vrf, a.vrf),
-  ];
+  const ops: Op[] = original ? [] : [{ op: `set_${ident}` }];
+  ops.push(...sideOps(ident, "source", b, a));
+  ops.push(...sideOps(ident, "destination", b, a));
+  leaf(ops, `set_${ident}_inbound_interface`, `delete_${ident}_inbound_interface`, b.inbound_interface, a.inbound_interface);
+  leaf(ops, `set_${ident}_protocol`, `delete_${ident}_protocol`, b.protocol, a.protocol);
+  leaf(ops, `set_${ident}_fwmark`, `delete_${ident}_fwmark`, b.fwmark, a.fwmark);
+  leaf(ops, `set_${ident}_set_table`, `delete_${ident}_set_table`, b.table, a.table);
+  leaf(ops, `set_${ident}_set_vrf`, `delete_${ident}_set_vrf`, b.vrf, a.vrf);
+  return ops;
 }
 
 export function ruleDeleteOps(ruleType: LocalRouteType): Op[] {
@@ -239,7 +221,7 @@ export function localRouteRuleProblem(
   }
 
   const address = (problem: LocalRouteProblemKey, key: "source_addresses" | "destination_addresses") => {
-    const refused = addedAddresses(stored[key], f[key]).find((value) => !isRuleAddress(value, ruleType));
+    const refused = addedValues(stored[key], f[key], canonicalPrefix).find((value) => !isRuleAddress(value, ruleType));
     return refused === undefined ? null : saveIssue(problem, { value: refused, type: familyLabel(ruleType) });
   };
   const range = (

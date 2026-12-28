@@ -24,6 +24,7 @@ import type { NumberRange } from "../validators/number-range";
 import { isPortMulti } from "../validators/port-multi";
 import { PORT_PROTOCOLS, isPortProtocol } from "../validators/port-protocol";
 import { isRulesetName } from "../validators/tag-name";
+import { flag, invertibleText, leaf, multi, text, textList } from "../save-ops";
 
 // ============================================================================
 // Rule fields
@@ -210,12 +211,12 @@ function value(field: BridgeValueField, container = "", op: string = field): Fie
   return { field, kind: "value", container, set: `set_rule_${op}`, del: `delete_rule_${op}` };
 }
 
-function list(field: BridgeListField, op: string): FieldSpec {
+function listSpec(field: BridgeListField, op: string): FieldSpec {
   const container = field === "tcp_flags" ? "tcp/flags" : field === "tcp_flags_not" ? "tcp/flags/not" : "";
   return { field, kind: "list", container, set: `set_rule_${op}`, del: `delete_rule_${op}` };
 }
 
-function flag(field: BridgeFlagField, op: string, container = ""): FieldSpec {
+function flagSpec(field: BridgeFlagField, op: string, container = ""): FieldSpec {
   return { field, kind: "flag", container, set: `set_rule_${op}`, del: `delete_rule_${op}` };
 }
 
@@ -243,15 +244,15 @@ const FIELD_SPECS: readonly FieldSpec[] = [
   value("action"),
   value("jump_target"),
   value("queue"),
-  list("queue_options", "queue_options"),
+  listSpec("queue_options", "queue_options"),
   value("description"),
-  flag("disabled", "disable"),
-  flag("log", "log"),
+  flagSpec("disabled", "disable"),
+  flagSpec("log", "log"),
   value("log_options_level", "log-options"),
   value("log_options_group", "log-options"),
   value("log_options_queue_threshold", "log-options"),
   value("log_options_snapshot_length", "log-options"),
-  flag("last_used", "last_used"),
+  flagSpec("last_used", "last_used"),
   ...sideSpecs("source"),
   ...sideSpecs("destination"),
   value("vlan_id", "vlan"),
@@ -263,30 +264,30 @@ const FIELD_SPECS: readonly FieldSpec[] = [
   value("outbound_interface_group", "outbound-interface"),
   value("ethernet_type"),
   value("packet_type"),
-  list("state", "state"),
+  listSpec("state", "state"),
   value("connection_status_nat", "connection-status"),
   value("mark"),
-  list("connection_mark", "connection_mark"),
-  list("dscp", "dscp"),
-  list("dscp_exclude", "dscp_exclude"),
-  list("packet_length", "packet_length"),
-  list("packet_length_exclude", "packet_length_exclude"),
+  listSpec("connection_mark", "connection_mark"),
+  listSpec("dscp", "dscp"),
+  listSpec("dscp_exclude", "dscp_exclude"),
+  listSpec("packet_length", "packet_length"),
+  listSpec("packet_length_exclude", "packet_length_exclude"),
   value("ttl_eq", "ttl"),
   value("ttl_gt", "ttl"),
   value("ttl_lt", "ttl"),
   value("hop_limit_eq", "hop-limit"),
   value("hop_limit_gt", "hop-limit"),
   value("hop_limit_lt", "hop-limit"),
-  flag("fragment_match_frag", "fragment_match_frag", "fragment"),
-  flag("fragment_match_non_frag", "fragment_match_non_frag", "fragment"),
+  flagSpec("fragment_match_frag", "fragment_match_frag", "fragment"),
+  flagSpec("fragment_match_non_frag", "fragment_match_non_frag", "fragment"),
   { field: "ipsec_match_ipsec_in", kind: "keep", container: "ipsec" },
   { field: "ipsec_match_ipsec_out", kind: "keep", container: "ipsec" },
   { field: "ipsec_match_none_in", kind: "keep", container: "ipsec" },
   { field: "ipsec_match_none_out", kind: "keep", container: "ipsec" },
   value("protocol"),
   value("tcp_mss", "tcp"),
-  list("tcp_flags", "tcp_flag"),
-  list("tcp_flags_not", "tcp_flag_not"),
+  listSpec("tcp_flags", "tcp_flag"),
+  listSpec("tcp_flags_not", "tcp_flag_not"),
   value("icmp_type", "icmp"),
   value("icmp_code", "icmp"),
   value("icmp_type_name", "icmp"),
@@ -381,25 +382,6 @@ export function fieldExcluded(excluded: readonly string[], field: BridgeRuleFiel
 // Draft <-> loaded rule
 // ============================================================================
 
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
-function cleanList(values: readonly string[] | null | undefined): string[] {
-  const out: string[] = [];
-  for (const raw of values ?? []) {
-    const item = leafValue(raw);
-    if (item && !out.includes(item)) out.push(item);
-  }
-  return out;
-}
-
-/** A trimmed leaf value; a bare `!` (negation of nothing) is empty. */
-function leafValue(value: string | null | undefined): string {
-  const out = text(value);
-  return out === "!" ? "" : out;
-}
-
 /** Draft of a loaded rule (every leaf, including ones the screen hides), or a blank one. */
 export function ruleDraftFrom(rule: BridgeRule | null | undefined): BridgeRuleDraft {
   const draft = {} as BridgeRuleDraft;
@@ -414,9 +396,9 @@ export function normalizeRuleDraft(draft: BridgeRuleDraft): BridgeRuleDraft {
   const out = {} as BridgeRuleDraft;
   for (const field of VALUE_FIELDS) {
     // A description is free text, so a bare `!` is a real value there.
-    out[field] = field === "description" ? text(draft[field]) : leafValue(draft[field]);
+    out[field] = field === "description" ? text(draft[field]) : invertibleText(draft[field]);
   }
-  for (const field of LIST_FIELDS) out[field] = cleanList(draft[field]);
+  for (const field of LIST_FIELDS) out[field] = textList(draft[field]?.map(invertibleText));
   for (const field of FLAG_FIELDS) out[field] = draft[field] === true;
   return out;
 }
@@ -483,24 +465,14 @@ export function buildRuleUpdateOps(
       continue;
     }
     if (spec.kind === "list") {
-      const was = before[spec.field];
-      const now = after[spec.field];
-      for (const item of was) if (!now.includes(item)) ops.push({ op: spec.del, value: item });
-      for (const item of now) if (!was.includes(item)) ops.push({ op: spec.set, value: item });
+      multi(ops, spec.set, spec.del, before[spec.field], after[spec.field]);
     } else if (spec.kind === "flag") {
-      if (after[spec.field] && !before[spec.field]) ops.push({ op: spec.set });
-      else if (!after[spec.field] && before[spec.field]) ops.push({ op: spec.del });
+      flag(ops, spec.set, spec.del, before[spec.field], after[spec.field]);
     } else {
-      const was = before[spec.field];
-      const now = after[spec.field];
-      if (now === was) continue;
       // Every rule needs an action: a set replaces it, it is never deleted.
-      if (!now && spec.field === "action") continue;
-      if (spec.kind === "group") {
-        ops.push(now ? { op: spec.set, value: `${spec.groupType}|${now}` } : { op: spec.del, value: spec.groupType });
-      } else {
-        ops.push(now ? { op: spec.set, value: now } : { op: spec.del });
-      }
+      if (!after[spec.field] && spec.field === "action") continue;
+      leaf(ops, spec.set, spec.del, before[spec.field], after[spec.field],
+        spec.kind === "group" ? spec.groupType : undefined, "|");
     }
   }
   return ops;
@@ -756,13 +728,13 @@ export function bridgeRuleProblem(
     const values = isList ? rule[field as BridgeListField] : [rule[field as BridgeValueField]].filter(Boolean);
     // A value the device already holds never blocks another change.
     const stored = isList
-      ? cleanList(ctx.original?.[field as BridgeListField])
-      : [leafValue(ctx.original?.[field as BridgeValueField])];
+      ? textList(ctx.original?.[field as BridgeListField]?.map(invertibleText))
+      : [invertibleText(ctx.original?.[field as BridgeValueField])];
     for (const item of values) {
       if (!stored.includes(item) && !rangedValueValid(field, item)) return rangeProblem(field, item);
     }
   }
-  const changed = (field: BridgeValueField) => rule[field] !== "" && rule[field] !== leafValue(ctx.original?.[field]);
+  const changed = (field: BridgeValueField) => rule[field] !== "" && rule[field] !== invertibleText(ctx.original?.[field]);
   if (changed("limit_rate") && !isLimitRate(rule.limit_rate, LIMIT_RATE_COUNT, LIMIT_RATE_UNITS)) {
     return { key: "limitRateFormat", field: "limit_rate", values: { value: rule.limit_rate, ...LIMIT_RATE_COUNT } };
   }
@@ -776,7 +748,7 @@ export function bridgeRuleProblem(
     for (const { leaf, key, valid } of TEXT_FORMATS) {
       const field = `${side}_${leaf}` as const;
       const value = rule[field];
-      if (value && value !== leafValue(ctx.original?.[field]) && !valid(value)) return { key, field, values: { value } };
+      if (value && value !== invertibleText(ctx.original?.[field]) && !valid(value)) return { key, field, values: { value } };
     }
   }
 
@@ -918,15 +890,11 @@ export function buildChainUpdateOps(
   const before = normalizeChainDraft(chain, chainDraftFrom(original));
   const after = normalizeChainDraft(chain, draft);
   const ops: BridgeBatchOperation[] = [];
-  const leaf = (key: "default_action" | "default_jump_target" | "description") => {
-    if (after[key] === before[key]) return;
-    ops.push(after[key] ? { op: `set_chain_${key}`, value: after[key] } : { op: `delete_chain_${key}` });
-  };
-  leaf("default_action");
-  leaf("default_jump_target");
-  if (after.default_log && !before.default_log) ops.push({ op: "set_chain_default_log" });
-  else if (!after.default_log && before.default_log) ops.push({ op: "delete_chain_default_log" });
-  leaf("description");
+  leaf(ops, "set_chain_default_action", "delete_chain_default_action", before.default_action, after.default_action);
+  leaf(ops, "set_chain_default_jump_target", "delete_chain_default_jump_target",
+    before.default_jump_target, after.default_jump_target);
+  flag(ops, "set_chain_default_log", "delete_chain_default_log", before.default_log, after.default_log);
+  leaf(ops, "set_chain_description", "delete_chain_description", before.description, after.description);
   return ops;
 }
 
@@ -939,7 +907,6 @@ export function buildChainDeleteOps(): BridgeBatchOperation[] {
 }
 
 export type BridgeChainNameProblem = "nameRequired" | "nameInvalid" | "nameReserved" | "alreadyConfigured";
-
 
 /** Name check of a new named chain (trimmed; tag names are case-sensitive). */
 export function chainNameProblem(name: string, existing: readonly string[]): SaveIssue<BridgeChainNameProblem> | null {

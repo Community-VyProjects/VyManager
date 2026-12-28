@@ -18,6 +18,7 @@ import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { isMacAddress } from "../validators/mac-address";
 import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { isPortOrRange, isServiceName } from "../validators/port-multi";
+import { addedValues, leaf, multi, requiredLeaf, text, texts } from "../save-ops";
 
 type Caps = FirewallGroupsCapabilities;
 type Op = GroupBatchOperation;
@@ -262,30 +263,14 @@ export function joinInterfaceMembers(names: string[], patterns: string[]): strin
 // ============================================================================
 
 export function normalizeGroupDraft(draft: GroupDraft): GroupDraft {
-  const trimmed = (values: string[]) => values.map((value) => value.trim()).filter(Boolean);
   return {
     type: draft.type,
-    name: draft.name.trim(),
-    description: draft.description.trim(),
-    members: trimmed(draft.members),
-    url: draft.url.trim(),
+    name: text(draft.name),
+    description: text(draft.description),
+    members: texts(draft.members),
+    url: text(draft.url),
     interval: wholeText(draft.interval),
-    included_groups: trimmed(draft.included_groups),
-  };
-}
-
-/**
- * What an edit adds to and removes from a list. Typing a stored value again in another spelling is
- * no change; of two stored spellings of one value, the one taken off the list is removed.
- */
-function listChanges(before: string[], after: string[], key: (value: string) => string) {
-  const stored = new Set(before.map(key));
-  const kept = new Set(before.filter((value) => after.includes(value)).map(key));
-  const wanted = new Map<string, string>();
-  for (const value of after) if (!wanted.has(key(value))) wanted.set(key(value), value);
-  return {
-    removed: before.filter((value) => !after.includes(value) && (kept.has(key(value)) || !wanted.has(key(value)))),
-    added: [...wanted].filter(([k]) => !stored.has(k)).map(([, value]) => value),
+    included_groups: texts(draft.included_groups),
   };
 }
 
@@ -293,39 +278,23 @@ function listChanges(before: string[], after: string[], key: (value: string) => 
 // Emits
 // ============================================================================
 
-/** Single-value leaf: change = one set (replaces), clear = delete with no value. */
-function leaf(name: string, before: string, after: string): Op[] {
-  if (after && after !== before) return [{ op: `set_${name}`, value: after }];
-  if (!after && before) return [{ op: `delete_${name}` }];
-  return [];
-}
-
-function listOps(name: string, before: string[], after: string[], key: (value: string) => string): Op[] {
-  const { removed, added } = listChanges(before, after, key);
-  return [
-    ...removed.map((value) => ({ op: `delete_${name}`, value })),
-    ...added.map((value) => ({ op: `set_${name}`, value })),
-  ];
-}
-
 /** Ops for one group: create (original null) or the diff of an edit. */
 export function groupSaveOps(original: FirewallGroup | null, draft: GroupDraft): Op[] {
   const { type, key, members } = groupTypeEntry(original?.type ?? draft.type);
   const b = normalizeGroupDraft(groupDraft(original));
   const a = normalizeGroupDraft(draft);
-  return [
-    ...(original ? [] : [{ op: `set_${key}` }]),
-    ...leaf(`${key}_description`, b.description, a.description),
-    ...(members ? listOps(`${key}_${members.op}`, b.members, a.members, members.key) : []),
-    ...(type === "remote-group"
-      ? [
-          // The device needs a URL, so an emptied one is a problem of the save check, never a delete.
-          ...(a.url ? leaf(`${key}_url`, b.url, a.url) : []),
-          ...leaf(`${key}_interval`, b.interval, a.interval),
-        ]
-      : []),
-    ...listOps(`${key}_include`, b.included_groups, a.included_groups, asTyped),
-  ];
+  const ops: Op[] = original ? [] : [{ op: `set_${key}` }];
+  leaf(ops, `set_${key}_description`, `delete_${key}_description`, b.description, a.description);
+  if (members) {
+    multi(ops, `set_${key}_${members.op}`, `delete_${key}_${members.op}`, b.members, a.members, { key: members.key });
+  }
+  if (type === "remote-group") {
+    // The device needs a URL, so an emptied one is a problem of the save check, never a delete.
+    requiredLeaf(ops, `set_${key}_url`, b.url, a.url);
+    leaf(ops, `set_${key}_interval`, `delete_${key}_interval`, b.interval, a.interval);
+  }
+  multi(ops, `set_${key}_include`, `delete_${key}_include`, b.included_groups, a.included_groups);
+  return ops;
 }
 
 export function groupDeleteOps(type: GroupType): Op[] {
@@ -436,7 +405,7 @@ export function groupProblem(
     if (description) return description;
   }
   if (members) {
-    const refused = listChanges(b.members, a.members, members.key).added.find((value) => !members.valid(value));
+    const refused = addedValues(b.members, a.members, members.key).find((value) => !members.valid(value));
     if (refused !== undefined) return saveIssue(members.problem, { value: refused });
   }
   if (type === "remote-group") {

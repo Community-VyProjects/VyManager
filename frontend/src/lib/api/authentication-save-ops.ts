@@ -7,6 +7,7 @@
  * node. The config response returns the mask in place of a stored password;
  * the mask is never sent back.
  */
+import { requiredLeaf } from "../save-ops";
 
 /** What the config response returns in place of a stored password. */
 export const MASKED_SECRET = "***";
@@ -95,7 +96,7 @@ export function authenticationOps(b: AuthenticationForm, a: AuthenticationForm):
     return b.username || b.password ? [{ op: "delete_authentication" }] : [];
   }
   const ops: AuthenticationOp[] = [];
-  if (a.username && a.username !== b.username) ops.push({ op: "set_authentication_username", value: a.username });
+  requiredLeaf(ops, "set_authentication_username", b.username, a.username);
   if (a.password && a.password !== MASKED_SECRET) ops.push({ op: "set_authentication_password", value: a.password });
   return ops;
 }

@@ -25,6 +25,7 @@ import { utf8Length } from "../validators/utf8-length";
 import { withPendingValue } from "../multi-value-pending";
 import { canonicalAddress, canonicalPrefix, isIPAddress } from "../validators/ip-address";
 import { isMacAddress, isMulticastMac } from "../validators/mac-address";
+import { flag, leaf, multi, op, text, textList } from "../save-ops";
 
 // ============================================================================
 // Lab bounds (node.def on 1.5; 1.4 has no `interfaces vpp`)
@@ -222,29 +223,12 @@ export function withDrafts(form: VppForm, drafts: VppDrafts): VppForm {
 // Normalizer (read by both the save check and the emit)
 // ============================================================================
 
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
-/** Trimmed, non-empty, de-duplicated (by `key`) list in input order. */
-function list(values: string[], key: (v: string) => string = (v) => v): string[] {
-  const out: string[] = [];
-  const seen = new Set<string>();
-  for (const value of values) {
-    const v = text(value);
-    if (!v || seen.has(key(v))) continue;
-    seen.add(key(v));
-    out.push(v);
-  }
-  return out;
-}
-
 function normalizeVif(v: VppVifForm): VppVifForm {
   return {
     vlan_id: wholeText(v.vlan_id),
     description: text(v.description),
     disable: v.disable,
-    addresses: list(v.addresses, canonicalPrefix),
+    addresses: textList(v.addresses, canonicalPrefix),
     mtu: wholeText(v.mtu),
   };
 }
@@ -279,8 +263,8 @@ function normalize(subType: VppSubType, f: VppForm): VppForm {
     tunnel_type: t("tunnel_type"),
     key: n("key"),
     vni: n("vni"),
-    addresses: has("addresses") ? list(f.addresses, canonicalPrefix) : [],
-    members: has("members") ? list(f.members) : [],
+    addresses: has("addresses") ? textList(f.addresses, canonicalPrefix) : [],
+    members: has("members") ? textList(f.members) : [],
     bridge_members: bridgeMembers,
     // A row the user added and never filled is dropped; one with data but no id is a problem.
     vifs: has("vifs") ? f.vifs.map(normalizeVif).filter((v) => !vifIsBlank(v)) : [],
@@ -291,62 +275,14 @@ function normalize(subType: VppSubType, f: VppForm): VppForm {
 // Emit helpers
 // ============================================================================
 
-function op(name: string, value?: string): VppBatchOperation {
-  return value === undefined ? { op: name } : { op: name, value };
-}
-
-/** `"<vlan>:<value>"` for a vif op, else the value itself. */
-function scoped(scope: string | undefined, value: string): string {
-  return scope === undefined ? value : `${scope}:${value}`;
-}
-
-/** Single-value leaf: set replaces, delete only when cleared. */
-function leaf(ops: VppBatchOperation[], setOp: string, deleteOp: string, before: string, after: string, scope?: string): void {
-  if (before === after) return;
-  ops.push(after ? op(setOp, scoped(scope, after)) : op(deleteOp, scope));
-}
-
-/** Valueless leaf: set when turned on, delete when turned off. */
-function flag(ops: VppBatchOperation[], setOp: string, deleteOp: string, before: boolean, after: boolean, scope?: string): void {
-  if (before !== after) ops.push(op(after ? setOp : deleteOp, scope));
-}
-
-/**
- * `multi:` leaf diffed by key: removed values deleted, added ones set. A list
- * that had entries and ends empty sends the one bulk delete.
- */
-function multi(
-  ops: VppBatchOperation[],
-  names: { set: string; delete: string; bulk: string },
-  before: string[],
-  after: string[],
-  key: (v: string) => string = (v) => v,
-  scope?: string,
-): void {
-  if (before.length > 0 && after.length === 0) {
-    ops.push(op(names.bulk, scope));
-    return;
-  }
-  const beforeKeys = new Set(before.map(key));
-  const afterKeys = new Set(after.map(key));
-  for (const v of before) if (!afterKeys.has(key(v))) ops.push(op(names.delete, scoped(scope, v)));
-  for (const v of after) if (!beforeKeys.has(key(v))) ops.push(op(names.set, scoped(scope, v)));
-}
-
 /** `v` is the VLAN id the ops name: the stored text of a loaded vif, the normalized id of a new one. */
 function vifLeafOps(t: VppSubType, before: VppVifForm, after: VppVifForm, v: string): VppBatchOperation[] {
   const ops: VppBatchOperation[] = [];
-  leaf(ops, `set_${t}_vif_description`, `delete_${t}_vif_description`, before.description, after.description, v);
+  leaf(ops, `set_${t}_vif_description`, `delete_${t}_vif_description`, before.description, after.description, v, ":");
   flag(ops, `set_${t}_vif_disable`, `delete_${t}_vif_disable`, before.disable, after.disable, v);
-  leaf(ops, `set_${t}_vif_mtu`, `delete_${t}_vif_mtu`, before.mtu, after.mtu, v);
-  multi(
-    ops,
-    { set: `set_${t}_vif_address`, delete: `delete_${t}_vif_address`, bulk: `delete_${t}_vif_addresses` },
-    before.addresses,
-    after.addresses,
-    canonicalPrefix,
-    v,
-  );
+  leaf(ops, `set_${t}_vif_mtu`, `delete_${t}_vif_mtu`, before.mtu, after.mtu, v, ":");
+  multi(ops, `set_${t}_vif_address`, `delete_${t}_vif_address`,
+    before.addresses, after.addresses, { clearOp: `delete_${t}_vif_addresses`, key: canonicalPrefix, target: v, separator: ":" });
   return ops;
 }
 
@@ -405,12 +341,12 @@ function diffOps(t: VppSubType, before: VppForm, after: VppForm, storedIds: Map<
   }
   if (vppHas(t, "disable")) flag(ops, `set_${t}_disable`, `delete_${t}_disable`, before.disable, after.disable);
   if (vppHas(t, "addresses")) {
-    multi(ops, { set: `set_${t}_address`, delete: `delete_${t}_address`, bulk: `delete_${t}_addresses` },
-      before.addresses, after.addresses, canonicalPrefix);
+    multi(ops, `set_${t}_address`, `delete_${t}_address`,
+      before.addresses, after.addresses, { clearOp: `delete_${t}_addresses`, key: canonicalPrefix });
   }
   if (vppHas(t, "members")) {
-    multi(ops, { set: `set_${t}_member`, delete: `delete_${t}_member`, bulk: `delete_${t}_members` },
-      before.members, after.members);
+    multi(ops, `set_${t}_member`, `delete_${t}_member`,
+      before.members, after.members, { clearOp: `delete_${t}_members` });
   }
   if (vppHas(t, "bridge_members")) bridgeMemberOps(ops, before.bridge_members, after.bridge_members);
   if (vppHas(t, "vifs")) vifOps(ops, t, before.vifs, after.vifs, storedIds);
@@ -491,8 +427,8 @@ export function vppRemovalHold(
   }
   const owner = vppMemberOwner(name, name, ctx.rows);
   if (owner) return { kind: "member", owner };
-  const holds = (list: string[], vlans: boolean) =>
-    list.find((i) => i === name || (vlans && i.startsWith(`${name}.`))) ?? null;
+  const holds = (names: string[], vlans: boolean) =>
+    names.find((i) => i === name || (vlans && i.startsWith(`${name}.`))) ?? null;
   if (FEATURE_CHECKED.has(subType)) {
     const held = holds(ctx.featureInterfaces, FEATURE_MATCHES_VLANS.has(subType));
     if (held) return { kind: "feature", held };

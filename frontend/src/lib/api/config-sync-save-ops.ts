@@ -1,5 +1,6 @@
 import type { BatchOperation, ConfigSyncCapabilities, ConfigSyncConfig } from "./config-sync";
 import { inRange, type NumberRange } from "../validators/number-range";
+import { leaf, text } from "../save-ops";
 
 /** What the config response returns for a stored secondary key. */
 export const MASKED_SECRET = "***";
@@ -43,8 +44,8 @@ export function draftFromConfig(config: ConfigSyncConfig): ConfigSyncDraft {
     mode: config.mode ?? "",
     address: config.secondary.address ?? "",
     key: "",
-    port: config.secondary.port !== null ? String(config.secondary.port) : "",
-    timeout: config.secondary.timeout !== null ? String(config.secondary.timeout) : "",
+    port: text(config.secondary.port),
+    timeout: text(config.secondary.timeout),
     sections: Object.fromEntries(
       Object.entries(config.sections).map(([name, children]) => [name, [...children]]),
     ),
@@ -83,10 +84,6 @@ export function withSectionChild(
   else if (children.length > 0) next[name] = children;
   else delete next[name];
   return next;
-}
-
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
 }
 
 /** The one normalizer the save check and the emit both read. */
@@ -137,20 +134,6 @@ export function configSyncProblem(
   return null;
 }
 
-/** A single-value leaf: set when changed to a value, delete when cleared. */
-function leaf(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  before: string | null,
-  after: string,
-): void {
-  const stored = text(before);
-  if (after === stored) return;
-  if (after) ops.push({ op: setOp, value: after });
-  else ops.push({ op: deleteOp });
-}
-
 /** `system login` is the 1.5-only node with its own ops; every other child goes through section_sub. */
 function childOp(action: "set" | "delete", section: string, child: string): BatchOperation {
   if (section === "system" && child === "login") {
@@ -178,14 +161,14 @@ export function configSyncOps(original: ConfigSyncConfig, draft: ConfigSyncDraft
     ops,
     "set_secondary_port",
     "delete_secondary_port",
-    original.secondary.port !== null ? String(original.secondary.port) : null,
+    original.secondary.port,
     updated.port,
   );
   leaf(
     ops,
     "set_secondary_timeout",
     "delete_secondary_timeout",
-    original.secondary.timeout !== null ? String(original.secondary.timeout) : null,
+    original.secondary.timeout,
     updated.timeout,
   );
 

@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
+import { text } from "@/lib/save-ops";
 import {
   espGroupOps,
   ikeGroupOps,
@@ -12,7 +13,6 @@ import {
   s2sPeerOps,
   settingsOps,
   SETTINGS_ITEM,
-  text,
   type AuthKeyDraft,
   type ESPGroupDraft,
   type IKEGroupDraft,

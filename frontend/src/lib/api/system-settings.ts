@@ -10,7 +10,6 @@ import {
   conntrackTcpOps,
   conntrackTimeoutsOps,
   configManagementOps,
-  deletesFirst,
   faSflowServerRemovesSflow,
   flowAccountingOps,
   flowAccountingSetupOps,
@@ -89,6 +88,7 @@ import {
   type UpdateCheckValues,
   type WatchdogValues,
 } from "./system-save-ops";
+import { deletesFirst } from "../save-ops";
 
 // ============================================================================
 // Response types

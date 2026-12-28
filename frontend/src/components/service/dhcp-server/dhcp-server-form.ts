@@ -22,6 +22,7 @@ import type { VyOSResponse } from "@/lib/types/api";
 import { ipv4ToNumber, isIPv4Address } from "@/lib/validators/ipv4-address";
 import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
 import { isFqdn } from "@/lib/validators/ip-address";
+import { text, texts } from "@/lib/save-ops";
 
 export interface ServerDraft {
   mode: "new" | "existing";
@@ -130,7 +131,7 @@ export function serverDraftFrom(network: string, subnet: DHCPSubnet): ServerDraf
     selectedNetwork: network,
     description: subnet.description ?? "",
     subnet: subnet.subnet,
-    subnetId: subnet.subnet_id != null ? String(subnet.subnet_id) : "",
+    subnetId: text(subnet.subnet_id),
     defaultRouter: subnet.default_router || "",
     domainName: subnet.domain_name || "",
     lease: subnet.lease || "",
@@ -205,10 +206,6 @@ function serverError(
   return { key };
 }
 
-function filled(values: string[]): string[] {
-  return values.map((value) => value.trim()).filter(Boolean);
-}
-
 export function validateServerShared(draft: ServerDraft, subnetCidr: string): ServerFormError | null {
   if (!draft.defaultRouter.trim()) {
     return serverError("subnetForm.errors.defaultRouterRequired");
@@ -220,7 +217,7 @@ export function validateServerShared(draft: ServerDraft, subnetCidr: string): Se
     return serverError("subnetForm.errors.defaultRouterOutside");
   }
 
-  const nameServers = filled(draft.nameServers);
+  const nameServers = texts(draft.nameServers);
   if (nameServers.length === 0) {
     return serverError("subnetForm.errors.nameServerRequired");
   }
@@ -237,7 +234,7 @@ export function validateServerShared(draft: ServerDraft, subnetCidr: string): Se
     return serverError("subnetForm.errors.domainNameInvalid");
   }
 
-  for (const ds of filled(draft.domainSearch)) {
+  for (const ds of texts(draft.domainSearch)) {
     if (!isFqdn(ds)) {
       return { key: "subnetForm.errors.domainSearchInvalid", values: { value: ds } };
     }
@@ -251,19 +248,19 @@ export function validateServerShared(draft: ServerDraft, subnetCidr: string): Se
     return serverError("subnetForm.errors.leasePositive");
   }
 
-  const ranges = draft.ranges.filter((range) => (range.start ?? "").trim() && (range.stop ?? "").trim());
+  const ranges = draft.ranges.filter((range) => text(range.start) && text(range.stop));
   if (ranges.length === 0) {
     return serverError("subnetForm.errors.rangeRequired");
   }
   for (const range of ranges) {
-    const start = (range.start ?? "").trim();
-    const stop = (range.stop ?? "").trim();
+    const start = text(range.start);
+    const stop = text(range.stop);
     if (!isValidIPRange(start, stop, subnetCidr)) {
       return { key: "subnetForm.errors.rangeInvalid", values: { start, stop } };
     }
   }
 
-  for (const exclude of filled(draft.excludes)) {
+  for (const exclude of texts(draft.excludes)) {
     if (!isIPv4Address(exclude)) {
       return { key: "subnetForm.errors.excludeInvalid", values: { value: exclude } };
     }
@@ -272,17 +269,17 @@ export function validateServerShared(draft: ServerDraft, subnetCidr: string): Se
     }
   }
 
-  for (const ts of filled(draft.timeServers)) {
+  for (const ts of texts(draft.timeServers)) {
     if (!isIPv4Address(ts)) {
       return { key: "subnetForm.errors.timeServerInvalid", values: { value: ts } };
     }
   }
-  for (const ntp of filled(draft.ntpServers)) {
+  for (const ntp of texts(draft.ntpServers)) {
     if (!isIPv4Address(ntp)) {
       return { key: "subnetForm.errors.ntpServerInvalid", values: { value: ntp } };
     }
   }
-  for (const wins of filled(draft.winsServers)) {
+  for (const wins of texts(draft.winsServers)) {
     if (!isIPv4Address(wins)) {
       return { key: "subnetForm.errors.winsServerInvalid", values: { value: wins } };
     }
@@ -311,16 +308,16 @@ export function validateServerCreate(draft: ServerDraft): ServerFormError | null
 
 function filledRanges(ranges: DHCPRange[]): DHCPRange[] {
   return ranges
-    .filter((range) => (range.start ?? "").trim() && (range.stop ?? "").trim())
+    .filter((range) => text(range.start) && text(range.stop))
     .map((range) => ({
       range_id: range.range_id,
-      start: (range.start ?? "").trim(),
-      stop: (range.stop ?? "").trim(),
+      start: text(range.start),
+      stop: text(range.stop),
     }));
 }
 
 function sameList(draft: string[], stored: string[] | undefined): boolean {
-  const next = filled(draft);
+  const next = texts(draft);
   const prev = stored ?? [];
   return next.length === prev.length && next.every((value, index) => value === prev[index]);
 }
@@ -344,7 +341,7 @@ function changedText(
   stored: string | null | undefined,
 ): { set?: string; delete: boolean } | null {
   const next = draft.trim();
-  const prev = (stored ?? "").trim();
+  const prev = text(stored);
   if (next === prev) return null;
   if (next) return { set: next, delete: false };
   return { delete: true };
@@ -379,7 +376,7 @@ function assignList(
   key: "time_servers" | "ntp_servers" | "wins_servers",
 ) {
   if (!supported || sameList(draft, stored)) return;
-  payload[key] = filled(draft);
+  payload[key] = texts(draft);
 }
 
 export function buildServerCreate(
@@ -392,7 +389,7 @@ export function buildServerCreate(
     network_name: draft.mode === "new" ? draft.networkName.trim() : draft.selectedNetwork,
     subnet: draft.subnet.trim(),
     default_router: draft.defaultRouter.trim(),
-    name_servers: filled(draft.nameServers),
+    name_servers: texts(draft.nameServers),
     domain_name: draft.domainName.trim(),
     lease: draft.lease.trim(),
     ranges: filledRanges(draft.ranges),
@@ -402,20 +399,20 @@ export function buildServerCreate(
   }
   const description = draft.description.trim();
   if (description) config.description = description;
-  const excludes = filled(draft.excludes);
+  const excludes = texts(draft.excludes);
   if (excludes.length > 0) config.excludes = excludes;
-  const domainSearch = filled(draft.domainSearch);
+  const domainSearch = texts(draft.domainSearch);
   if (domainSearch.length > 0) config.domain_search = domainSearch;
   if (support.pingCheck && draft.pingCheck) config.ping_check = true;
   if (support.enableFailover && draft.enableFailover) config.enable_failover = true;
   if (support.bootfileName && draft.bootfileName.trim()) config.bootfile_name = draft.bootfileName.trim();
   if (support.bootfileServer && draft.bootfileServer.trim()) config.bootfile_server = draft.bootfileServer.trim();
   if (support.tftpServerName && draft.tftpServerName.trim()) config.tftp_server_name = draft.tftpServerName.trim();
-  const timeServers = support.timeServers ? filled(draft.timeServers) : [];
+  const timeServers = support.timeServers ? texts(draft.timeServers) : [];
   if (timeServers.length > 0) config.time_servers = timeServers;
-  const ntpServers = support.ntpServers ? filled(draft.ntpServers) : [];
+  const ntpServers = support.ntpServers ? texts(draft.ntpServers) : [];
   if (ntpServers.length > 0) config.ntp_servers = ntpServers;
-  const winsServers = support.winsServers ? filled(draft.winsServers) : [];
+  const winsServers = support.winsServers ? texts(draft.winsServers) : [];
   if (winsServers.length > 0) config.wins_servers = winsServers;
   if (support.timeOffset && draft.timeOffset.trim()) config.time_offset = draft.timeOffset.trim();
   if (support.clientPrefixLength && draft.clientPrefixLength.trim()) {
@@ -451,16 +448,16 @@ export function buildServerUpdate(
     payload.lease = lease;
   }
   if (!sameList(draft.nameServers, stored.name_servers)) {
-    payload.name_servers = filled(draft.nameServers);
+    payload.name_servers = texts(draft.nameServers);
   }
   if (!sameRanges(draft.ranges, stored.ranges)) {
     payload.ranges = filledRanges(draft.ranges);
   }
   if (!sameList(draft.excludes, stored.excludes)) {
-    payload.excludes = filled(draft.excludes);
+    payload.excludes = texts(draft.excludes);
   }
   if (!sameList(draft.domainSearch, stored.domain_search)) {
-    payload.domain_search = filled(draft.domainSearch);
+    payload.domain_search = texts(draft.domainSearch);
   }
 
   const description = changedText(draft.description, stored.description);

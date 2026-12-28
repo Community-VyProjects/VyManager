@@ -15,6 +15,7 @@ import { isFqdn } from "../validators/ip-address";
 import { isPortMulti, isPortOrRange } from "../validators/port-multi";
 import { isPortProtocol } from "../validators/port-protocol";
 import { utf8Length } from "../validators/utf8-length";
+import { changedValue, flag, invertibleText, leaf, multi, requiredLeaf, textList } from "../save-ops";
 
 /** Lab `val_help` bounds read by the save checks and the inputs. */
 export const NAT_RANGES = {
@@ -121,12 +122,6 @@ export type NATProblem =
 
 export type NATIssue = SaveIssue<NATProblem>;
 
-/** Text of a leaf as both the save check and the emit read it: trimmed, and a bare `!` is nothing. */
-export function text(value: string | null | undefined): string {
-  const trimmed = (value ?? "").trim();
-  return trimmed === "!" ? "" : trimmed;
-}
-
 /** Whether a stored value carries the `!` inversion. */
 export function inverted(value: string): boolean {
   return value.trim().startsWith("!");
@@ -199,10 +194,10 @@ export function sideMatch(
   side: NATSideFields,
   groupTypes: readonly string[],
 ): { type: "address" | "group" | "fqdn"; groupType: string } {
-  const groupType = groupTypes.find((type) => text(side.groups[type])) ?? groupTypes[0] ?? "";
-  if (text(side.address)) return { type: "address", groupType };
-  if (text(side.groups[groupType])) return { type: "group", groupType };
-  if (text(side.fqdn)) return { type: "fqdn", groupType };
+  const groupType = groupTypes.find((type) => invertibleText(side.groups[type])) ?? groupTypes[0] ?? "";
+  if (invertibleText(side.address)) return { type: "address", groupType };
+  if (invertibleText(side.groups[groupType])) return { type: "group", groupType };
+  if (invertibleText(side.fqdn)) return { type: "fqdn", groupType };
   return { type: "address", groupType };
 }
 
@@ -234,8 +229,8 @@ export function withGroupType(side: NATSideFields, from: string, to: string): NA
 
 /** The backend rows with the backend still typed in the add row, once. */
 export function withPendingBackend(rows: NATBackendRow[], name: string, weight: string): NATBackendRow[] {
-  const typed = text(name);
-  if (!typed || rows.some((row) => text(row.name) === typed)) return rows;
+  const typed = invertibleText(name);
+  if (!typed || rows.some((row) => invertibleText(row.name) === typed)) return rows;
   return [...rows, { name: typed, weight }];
 }
 
@@ -265,8 +260,7 @@ function isStaticAddress(value: string): boolean {
 
 /** The value the save sends when it differs from the stored one; null when the leaf is unchanged or cleared. */
 function changed(before: string | null | undefined, after: string): string | null {
-  const value = text(after);
-  return value && value !== text(before) ? value : null;
+  return changedValue(invertibleText(before), invertibleText(after));
 }
 
 function descriptionIssue(before: string | null | undefined, after: string): NATIssue | null {
@@ -278,7 +272,7 @@ function descriptionIssue(before: string | null | undefined, after: string): NAT
 
 /** Port values the emit sends: blank when the protocol has no ports. */
 function effectivePort(fields: NATRuleFields, value: string): string {
-  return isPortProtocol(fields.protocol) ? text(value) : "";
+  return isPortProtocol(fields.protocol) ? invertibleText(value) : "";
 }
 
 /** The redirect port the emit sends: blank while the redirect is off or the protocol has no ports. */
@@ -287,7 +281,7 @@ function effectiveRedirectPort(fields: NATRuleFields): string {
 }
 
 function effectiveGroup(fields: NATRuleFields, type: string, value: string | null | undefined): string {
-  return type === PORT_GROUP && !isPortProtocol(fields.protocol) ? "" : text(value);
+  return type === PORT_GROUP && !isPortProtocol(fields.protocol) ? "" : invertibleText(value);
 }
 
 function sideIssue(
@@ -314,13 +308,13 @@ function portIssue(before: string | null | undefined, after: string): NATIssue |
 /** Backend rows as the check and the emit read them: trimmed, a blank row dropped. */
 export function backendRows(rows: readonly NATBackendRow[]): NATBackendRow[] {
   return rows
-    .map((row) => ({ name: text(row.name), weight: text(row.weight) }))
+    .map((row) => ({ name: invertibleText(row.name), weight: invertibleText(row.weight) }))
     .filter((row) => row.name || row.weight);
 }
 
 /** Hash values as the check and the emit read them: trimmed, once each. */
 function hashValues(values: readonly string[] | null | undefined): string[] {
-  return [...new Set((values ?? []).map(text).filter(Boolean))];
+  return textList((values ?? []).map(invertibleText));
 }
 
 /**
@@ -349,7 +343,7 @@ export function natRuleProblem(
     const redirect = portIssue(original?.translation?.redirect?.port, effectiveRedirectPort(fields));
     if (redirect) return redirect;
   }
-  const stored = new Map((original?.load_balance?.backends ?? []).map((b) => [text(b.name), text(b.weight)]));
+  const stored = new Map((original?.load_balance?.backends ?? []).map((b) => [invertibleText(b.name), invertibleText(b.weight)]));
   const seen = new Set<string>();
   for (const row of backendRows(fields.backends)) {
     if (seen.has(row.name)) return saveIssue("backendDuplicate", { value: row.name });
@@ -361,13 +355,13 @@ export function natRuleProblem(
       return saveIssue("weightRange", { name: row.name, ...NAT_RANGES.weight });
     }
   }
-  const protocol = text(fields.protocol);
+  const protocol = invertibleText(fields.protocol);
   const portHash = hashValues(fields.hashes).find((hash) => PORT_HASHES.includes(hash));
   if (portHash && !PORT_HASH_PROTOCOLS_ALLOWED.includes(protocol)) {
     return saveIssue("hashPortsNeedProtocol", { value: portHash });
   }
   const translates =
-    text(fields.translationAddress) ||
+    invertibleText(fields.translationAddress) ||
     effectivePort(fields, fields.translationPort) ||
     (kind === "destination" && fields.redirect) ||
     seen.size > 0;
@@ -378,8 +372,8 @@ export function natRuleProblem(
 export function staticRuleProblem(original: StaticNATRule | null, fields: StaticRuleFields): NATIssue | null {
   const description = descriptionIssue(original?.description, fields.description);
   if (description) return description;
-  if (!text(fields.destinationAddress)) return saveIssue("staticDestinationRequired");
-  if (!text(fields.inboundInterface)) return saveIssue("staticInterfaceRequired");
+  if (!invertibleText(fields.destinationAddress)) return saveIssue("staticDestinationRequired");
+  if (!invertibleText(fields.inboundInterface)) return saveIssue("staticInterfaceRequired");
   for (const [before, after] of [
     [original?.destination?.address, fields.destinationAddress],
     [original?.translation?.address, fields.translationAddress],
@@ -392,24 +386,6 @@ export function staticRuleProblem(original: StaticNATRule | null, fields: Static
 
 // ==================== Emit ====================
 
-/** Optional value leaf: a set replaces it, a cleared field deletes it. */
-function leaf(
-  ops: NATBatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  before: string | null | undefined,
-  after: string,
-): void {
-  const value = text(after);
-  if (value === text(before)) return;
-  ops.push(value ? { op: setOp, value } : { op: deleteOp });
-}
-
-function flag(ops: NATBatchOperation[], setOp: string, deleteOp: string, before: boolean, after: boolean): void {
-  if (after && !before) ops.push({ op: setOp });
-  else if (!after && before) ops.push({ op: deleteOp });
-}
-
 function sideOps(
   ops: NATBatchOperation[],
   prefix: string,
@@ -418,15 +394,14 @@ function sideOps(
   after: NATSideFields,
   options: NATRuleOptions,
 ): void {
-  leaf(ops, `set_${prefix}_address`, `delete_${prefix}_address`, before?.address, after.address);
-  leaf(ops, `set_${prefix}_port`, `delete_${prefix}_port`, before?.port, effectivePort(fields, after.port));
-  if (options.fqdnSupported) leaf(ops, `set_${prefix}_fqdn`, `delete_${prefix}_fqdn`, before?.fqdn, after.fqdn);
+  leaf(ops, `set_${prefix}_address`, `delete_${prefix}_address`, invertibleText(before?.address), invertibleText(after.address));
+  leaf(ops, `set_${prefix}_port`, `delete_${prefix}_port`, invertibleText(before?.port), effectivePort(fields, after.port));
+  if (options.fqdnSupported) leaf(ops, `set_${prefix}_fqdn`, `delete_${prefix}_fqdn`, invertibleText(before?.fqdn), invertibleText(after.fqdn));
   const types = new Set([...Object.keys(before?.group ?? {}), ...Object.keys(after.groups)]);
   for (const type of types) {
-    const was = text(before?.group?.[type]);
+    const was = invertibleText(before?.group?.[type]);
     const now = effectiveGroup(fields, type, after.groups[type] ?? before?.group?.[type]);
-    if (now === was) continue;
-    ops.push(now ? { op: `set_${prefix}_group`, value: `${type}|${now}` } : { op: `delete_${prefix}_group`, value: type });
+    leaf(ops, `set_${prefix}_group`, `delete_${prefix}_group`, was, now, type, "|");
   }
 }
 
@@ -442,9 +417,9 @@ function interfaceOps(
   fields: NATRuleFields,
 ): void {
   const kind = fields.interfaceKind;
-  const value = text(kind === "name" ? fields.interfaceName : fields.interfaceGroup);
-  const stored = Object.entries(before ?? {}).filter(([, v]) => text(v));
-  const same = stored.length === 1 && stored[0][0] === kind && text(stored[0][1]) === value;
+  const value = invertibleText(kind === "name" ? fields.interfaceName : fields.interfaceGroup);
+  const stored = Object.entries(before ?? {}).filter(([, v]) => invertibleText(v));
+  const same = stored.length === 1 && stored[0][0] === kind && invertibleText(stored[0][1]) === value;
   if (same || (stored.length === 0 && !value)) return;
   if (stored.length > 0 && (!value || stored.some(([k]) => k !== kind))) ops.push({ op: `delete_${prefix}` });
   if (value) ops.push({ op: `set_${prefix}_${kind}`, value });
@@ -466,7 +441,7 @@ function redirectOps(
     if (stored) ops.push({ op: `delete_${r}_translation_redirect` });
     return;
   }
-  const wasPort = text(before?.port);
+  const wasPort = invertibleText(before?.port);
   const port = effectiveRedirectPort(fields);
   if (port) {
     if (port !== wasPort) ops.push({ op: `set_${r}_translation_redirect_port`, value: port });
@@ -485,17 +460,9 @@ function loadBalanceOps(
 ): void {
   const wasHashes = hashValues(before?.hash);
   const nowHashes = hashValues(fields.hashes);
-  if (nowHashes.length === 0) {
-    if (wasHashes.length > 0) ops.push({ op: `delete_${r}_load_balance_hash` });
-  } else {
-    for (const value of wasHashes) {
-      if (!nowHashes.includes(value)) ops.push({ op: `delete_${r}_load_balance_hash_value`, value });
-    }
-    for (const value of nowHashes) {
-      if (!wasHashes.includes(value)) ops.push({ op: `set_${r}_load_balance_hash`, value });
-    }
-  }
-  const was = new Map((before?.backends ?? []).map((b) => [text(b.name), text(b.weight)]));
+  multi(ops, `set_${r}_load_balance_hash`, `delete_${r}_load_balance_hash_value`, wasHashes, nowHashes,
+    { clearOp: `delete_${r}_load_balance_hash` });
+  const was = new Map((before?.backends ?? []).map((b) => [invertibleText(b.name), invertibleText(b.weight)]));
   const now = new Map(backendRows(fields.backends).filter((row) => row.name).map((row) => [row.name, row.weight]));
   for (const name of was.keys()) {
     if (!now.has(name)) ops.push({ op: `delete_${r}_load_balance_backend`, value: name });
@@ -504,7 +471,7 @@ function loadBalanceOps(
   for (const [name, weight] of now) {
     const stored = was.get(name);
     if (stored === undefined) ops.push({ op: `set_${r}_load_balance_backend`, value: name });
-    if (weight && weight !== stored) ops.push({ op: `set_${r}_load_balance_backend_weight`, value: `${name}|${weight}` });
+    requiredLeaf(ops, `set_${r}_load_balance_backend_weight`, stored, weight, name, "|");
   }
 }
 
@@ -517,9 +484,9 @@ export function natRuleOps(
 ): NATBatchOperation[] {
   const r = `${kind}_rule`;
   const ops: NATBatchOperation[] = original ? [] : [{ op: `set_${r}` }];
-  leaf(ops, `set_${r}_description`, `delete_${r}_description`, original?.description, fields.description);
-  leaf(ops, `set_${r}_protocol`, `delete_${r}_protocol`, original?.protocol, fields.protocol);
-  leaf(ops, `set_${r}_packet_type`, `delete_${r}_packet_type`, original?.packet_type, fields.packetType);
+  leaf(ops, `set_${r}_description`, `delete_${r}_description`, invertibleText(original?.description), invertibleText(fields.description));
+  leaf(ops, `set_${r}_protocol`, `delete_${r}_protocol`, invertibleText(original?.protocol), invertibleText(fields.protocol));
+  leaf(ops, `set_${r}_packet_type`, `delete_${r}_packet_type`, invertibleText(original?.packet_type), invertibleText(fields.packetType));
   const iface = kind === "source"
     ? (original as SourceNATRule | null)?.outbound_interface
     : (original as DestinationNATRule | null)?.inbound_interface;
@@ -527,29 +494,15 @@ export function natRuleOps(
   sideOps(ops, `${r}_source`, original?.source, fields, fields.source, options);
   sideOps(ops, `${r}_destination`, original?.destination, fields, fields.destination, options);
   const translation = original?.translation;
-  leaf(ops, `set_${r}_translation_address`, `delete_${r}_translation_address`, translation?.address, fields.translationAddress);
-  leaf(
-    ops,
-    `set_${r}_translation_port`,
-    `delete_${r}_translation_port`,
-    translation?.port,
-    effectivePort(fields, fields.translationPort),
-  );
+  leaf(ops, `set_${r}_translation_address`, `delete_${r}_translation_address`,
+    invertibleText(translation?.address), invertibleText(fields.translationAddress));
+  leaf(ops, `set_${r}_translation_port`, `delete_${r}_translation_port`,
+    invertibleText(translation?.port), effectivePort(fields, fields.translationPort));
   if (kind === "destination") redirectOps(ops, r, translation?.redirect, fields);
-  leaf(
-    ops,
-    `set_${r}_translation_options_address_mapping`,
-    `delete_${r}_translation_options_address_mapping`,
-    translation?.options?.address_mapping,
-    fields.addressMapping,
-  );
-  leaf(
-    ops,
-    `set_${r}_translation_options_port_mapping`,
-    `delete_${r}_translation_options_port_mapping`,
-    translation?.options?.port_mapping,
-    fields.portMapping,
-  );
+  leaf(ops, `set_${r}_translation_options_address_mapping`, `delete_${r}_translation_options_address_mapping`,
+    invertibleText(translation?.options?.address_mapping), invertibleText(fields.addressMapping));
+  leaf(ops, `set_${r}_translation_options_port_mapping`, `delete_${r}_translation_options_port_mapping`,
+    invertibleText(translation?.options?.port_mapping), invertibleText(fields.portMapping));
   loadBalanceOps(ops, r, original?.load_balance, fields);
   flag(ops, `set_${r}_disable`, `delete_${r}_disable`, original?.disable ?? false, fields.disable);
   flag(ops, `set_${r}_exclude`, `delete_${r}_exclude`, original?.exclude ?? false, fields.exclude);
@@ -575,26 +528,18 @@ export function destinationRuleOps(
 
 export function staticRuleOps(original: StaticNATRule | null, fields: StaticRuleFields): NATBatchOperation[] {
   const ops: NATBatchOperation[] = original ? [] : [{ op: "set_static_rule" }];
-  leaf(ops, "set_static_rule_description", "delete_static_rule_description", original?.description, fields.description);
+  leaf(ops, "set_static_rule_description", "delete_static_rule_description",
+    invertibleText(original?.description), invertibleText(fields.description));
   // Set only: a static rule without a destination address or an inbound interface fails the commit,
   // and the save check requires both.
-  const destinationAddress = text(fields.destinationAddress);
-  if (destinationAddress && destinationAddress !== text(original?.destination?.address)) {
-    ops.push({ op: "set_static_rule_destination_address", value: destinationAddress });
-  }
-  const inboundInterface = text(fields.inboundInterface);
-  if (inboundInterface && inboundInterface !== text(original?.inbound_interface)) {
-    ops.push({ op: "set_static_rule_inbound_interface", value: inboundInterface });
-  }
+  requiredLeaf(ops, "set_static_rule_destination_address",
+    invertibleText(original?.destination?.address), invertibleText(fields.destinationAddress));
+  requiredLeaf(ops, "set_static_rule_inbound_interface",
+    invertibleText(original?.inbound_interface), invertibleText(fields.inboundInterface));
   // The translation is optional. Clearing it deletes the node: deleting only the address leaves an
   // empty `translation` the commit rejects.
-  leaf(
-    ops,
-    "set_static_rule_translation_address",
-    "delete_static_rule_translation",
-    original?.translation?.address,
-    fields.translationAddress,
-  );
+  leaf(ops, "set_static_rule_translation_address", "delete_static_rule_translation",
+    invertibleText(original?.translation?.address), invertibleText(fields.translationAddress));
   flag(ops, "set_static_rule_log", "delete_static_rule_log", original?.log ?? false, fields.log);
   return ops;
 }

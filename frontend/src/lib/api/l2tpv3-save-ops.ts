@@ -22,6 +22,7 @@ import { withPendingValue } from "../multi-value-pending";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import { canonicalAddress, isIPAddress } from "@/lib/validators/ip-address";
 import { PORT_RANGE } from "@/lib/validators/port-multi";
+import { flag, leaf, multi, op, rawText, requiredLeaf, text, textList } from "../save-ops";
 
 // ============================================================================
 // Lab bounds (node.def val_help on 1.4 and 1.5)
@@ -114,28 +115,26 @@ export interface L2TPv3Form {
   mirror_egress: string;
 }
 
-const s = (value: string | null | undefined): string => value ?? "";
-
 /** The dialog's starting form: the loaded interface, or a new one. */
 export function l2tpv3Form(existing: L2TPv3Interface | null, existingNames: string[] = []): L2TPv3Form {
   return {
     name: existing ? existing.name : firstFreeName("l2tpeth", existingNames),
-    description: s(existing?.description),
-    remote: s(existing?.remote),
-    source_address: s(existing?.source_address),
-    tunnel_id: s(existing?.tunnel_id),
-    peer_tunnel_id: s(existing?.peer_tunnel_id),
-    session_id: s(existing?.session_id),
-    peer_session_id: s(existing?.peer_session_id),
-    encapsulation: s(existing?.encapsulation),
-    destination_port: s(existing?.destination_port),
-    source_port: s(existing?.source_port),
-    mtu: s(existing?.mtu),
-    vrf: s(existing?.vrf),
+    description: rawText(existing?.description),
+    remote: rawText(existing?.remote),
+    source_address: rawText(existing?.source_address),
+    tunnel_id: rawText(existing?.tunnel_id),
+    peer_tunnel_id: rawText(existing?.peer_tunnel_id),
+    session_id: rawText(existing?.session_id),
+    peer_session_id: rawText(existing?.peer_session_id),
+    encapsulation: rawText(existing?.encapsulation),
+    destination_port: rawText(existing?.destination_port),
+    source_port: rawText(existing?.source_port),
+    mtu: rawText(existing?.mtu),
+    vrf: rawText(existing?.vrf),
     disable: existing?.disable ?? false,
     addresses: [...(existing?.addresses ?? [])],
-    ip_adjust_mss: s(existing?.ip_adjust_mss),
-    ip_arp_cache_timeout: s(existing?.ip_arp_cache_timeout),
+    ip_adjust_mss: rawText(existing?.ip_adjust_mss),
+    ip_arp_cache_timeout: rawText(existing?.ip_arp_cache_timeout),
     ip_disable_arp_filter: existing?.ip_disable_arp_filter ?? false,
     ip_disable_forwarding: existing?.ip_disable_forwarding ?? false,
     ip_enable_arp_accept: existing?.ip_enable_arp_accept ?? false,
@@ -144,19 +143,19 @@ export function l2tpv3Form(existing: L2TPv3Interface | null, existingNames: stri
     ip_enable_directed_broadcast: existing?.ip_enable_directed_broadcast ?? false,
     ip_enable_proxy_arp: existing?.ip_enable_proxy_arp ?? false,
     ip_proxy_arp_pvlan: existing?.ip_proxy_arp_pvlan ?? false,
-    ip_source_validation: s(existing?.ip_source_validation),
-    ipv6_accept_dad: s(existing?.ipv6_accept_dad),
-    ipv6_adjust_mss: s(existing?.ipv6_adjust_mss),
-    ipv6_base_reachable_time: s(existing?.ipv6_base_reachable_time),
+    ip_source_validation: rawText(existing?.ip_source_validation),
+    ipv6_accept_dad: rawText(existing?.ipv6_accept_dad),
+    ipv6_adjust_mss: rawText(existing?.ipv6_adjust_mss),
+    ipv6_base_reachable_time: rawText(existing?.ipv6_base_reachable_time),
     ipv6_disable_forwarding: existing?.ipv6_disable_forwarding ?? false,
-    ipv6_dup_addr_detect_transmits: s(existing?.ipv6_dup_addr_detect_transmits),
-    ipv6_source_validation: s(existing?.ipv6_source_validation),
+    ipv6_dup_addr_detect_transmits: rawText(existing?.ipv6_dup_addr_detect_transmits),
+    ipv6_source_validation: rawText(existing?.ipv6_source_validation),
     ipv6_address_autoconf: existing?.ipv6_address_autoconf ?? false,
     ipv6_address_eui64: [...(existing?.ipv6_address_eui64 ?? [])],
     ipv6_address_no_default_link_local: existing?.ipv6_address_no_default_link_local ?? false,
-    ipv6_address_interface_identifier: s(existing?.ipv6_address_interface_identifier),
-    mirror_ingress: s(existing?.mirror_ingress),
-    mirror_egress: s(existing?.mirror_egress),
+    ipv6_address_interface_identifier: rawText(existing?.ipv6_address_interface_identifier),
+    mirror_ingress: rawText(existing?.mirror_ingress),
+    mirror_egress: rawText(existing?.mirror_egress),
   };
 }
 
@@ -181,20 +180,6 @@ export function withDrafts(form: L2TPv3Form, drafts: L2TPv3Drafts): L2TPv3Form {
 // Normalizer (read by both the save check and the emit)
 // ============================================================================
 
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
-/** Trimmed, non-empty, de-duplicated list in input order. */
-function list(values: string[]): string[] {
-  const out: string[] = [];
-  for (const value of values) {
-    const v = text(value);
-    if (v && !out.includes(v)) out.push(v);
-  }
-  return out;
-}
-
 function normalize(f: L2TPv3Form, caps: Caps): L2TPv3Form {
   return {
     ...f,
@@ -211,7 +196,7 @@ function normalize(f: L2TPv3Form, caps: Caps): L2TPv3Form {
     source_port: text(f.source_port),
     mtu: text(f.mtu),
     vrf: text(f.vrf),
-    addresses: list(f.addresses),
+    addresses: textList(f.addresses),
     ip_adjust_mss: text(f.ip_adjust_mss),
     ip_arp_cache_timeout: text(f.ip_arp_cache_timeout),
     ip_source_validation: text(f.ip_source_validation),
@@ -220,7 +205,7 @@ function normalize(f: L2TPv3Form, caps: Caps): L2TPv3Form {
     ipv6_base_reachable_time: text(f.ipv6_base_reachable_time),
     ipv6_dup_addr_detect_transmits: text(f.ipv6_dup_addr_detect_transmits),
     ipv6_source_validation: text(f.ipv6_source_validation),
-    ipv6_address_eui64: list(f.ipv6_address_eui64),
+    ipv6_address_eui64: textList(f.ipv6_address_eui64),
     // A 1.5-only leaf the device lacks is never read or sent.
     ipv6_address_interface_identifier: l2tpv3Supports(caps, "ipv6_address_interface_identifier")
       ? text(f.ipv6_address_interface_identifier)
@@ -233,40 +218,6 @@ function normalize(f: L2TPv3Form, caps: Caps): L2TPv3Form {
 // ============================================================================
 // Emit helpers
 // ============================================================================
-
-/** One op; `value` is the one extra argument (none for a name-only op). */
-function op(name: string, value?: string): L2TPv3BatchOperation {
-  return value === undefined ? { op: name } : { op: name, value };
-}
-
-/** Single-value leaf: set when changed, delete when cleared. */
-function leaf(ops: L2TPv3BatchOperation[], setOp: string, deleteOp: string, before: string, after: string): void {
-  if (before === after) return;
-  ops.push(after ? op(setOp, after) : op(deleteOp));
-}
-
-/** Valueless leaf: set when turned on, delete when turned off. */
-function flag(ops: L2TPv3BatchOperation[], setOp: string, deleteOp: string, before: boolean, after: boolean): void {
-  if (before !== after) ops.push(op(after ? setOp : deleteOp));
-}
-
-/**
- * `multi:` leaf diffed by value: removed values deleted, added ones set. The
- * builder has no bulk delete, so an emptied list deletes each value.
- */
-function multi(ops: L2TPv3BatchOperation[], setOp: string, deleteOp: string, before: string[], after: string[]): void {
-  for (const v of before) if (!after.includes(v)) ops.push(op(deleteOp, v));
-  for (const v of after) if (!before.includes(v)) ops.push(op(setOp, v));
-}
-
-/**
- * The six tunnel leaves are required: deleting any of them fails the commit,
- * so they are only ever set (the save check keeps them filled) and their
- * delete ops are never sent.
- */
-function required(ops: L2TPv3BatchOperation[], setOp: string, before: string, after: string): void {
-  if (after && before !== after) ops.push(op(setOp, after));
-}
 
 /** Diff the mirror leaves. */
 function mirrorOps(ops: L2TPv3BatchOperation[], before: L2TPv3Form, after: L2TPv3Form): void {
@@ -287,12 +238,12 @@ function mirrorOps(ops: L2TPv3BatchOperation[], before: L2TPv3Form, after: L2TPv
  * an existing interface (the apply fails), so those two are sent on create only.
  */
 function tunnelOps(ops: L2TPv3BatchOperation[], b: L2TPv3Form, a: L2TPv3Form, create: boolean): void {
-  required(ops, "set_source_address", b.source_address, a.source_address);
-  required(ops, "set_remote", b.remote, a.remote);
-  if (create) required(ops, "set_tunnel_id", b.tunnel_id, a.tunnel_id);
-  required(ops, "set_peer_tunnel_id", b.peer_tunnel_id, a.peer_tunnel_id);
-  if (create) required(ops, "set_session_id", b.session_id, a.session_id);
-  required(ops, "set_peer_session_id", b.peer_session_id, a.peer_session_id);
+  requiredLeaf(ops, "set_source_address", b.source_address, a.source_address);
+  requiredLeaf(ops, "set_remote", b.remote, a.remote);
+  if (create) requiredLeaf(ops, "set_tunnel_id", b.tunnel_id, a.tunnel_id);
+  requiredLeaf(ops, "set_peer_tunnel_id", b.peer_tunnel_id, a.peer_tunnel_id);
+  if (create) requiredLeaf(ops, "set_session_id", b.session_id, a.session_id);
+  requiredLeaf(ops, "set_peer_session_id", b.peer_session_id, a.peer_session_id);
   leaf(ops, "set_encapsulation", "delete_encapsulation", b.encapsulation, a.encapsulation);
   leaf(ops, "set_destination_port", "delete_destination_port", b.destination_port, a.destination_port);
   leaf(ops, "set_source_port", "delete_source_port", b.source_port, a.source_port);

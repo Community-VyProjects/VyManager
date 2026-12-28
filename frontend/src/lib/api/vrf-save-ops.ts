@@ -2,6 +2,7 @@ import type { VrfBatchOperation, VrfCapabilities, VrfInstance } from "./vrf";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { wholeText } from "../validators/number-range";
+import { flag, leaf, text } from "../save-ops";
 
 // ============================================================================
 // Instance form (create and settings). The save check and the emit read every
@@ -37,10 +38,10 @@ export function vrfInstanceForm(vrf: VrfInstance | null): VrfInstanceForm {
 function normalize(form: VrfInstanceForm): VrfInstanceForm {
   return {
     ...form,
-    name: form.name.trim(),
+    name: text(form.name),
     table: wholeText(form.table),
     vni: wholeText(form.vni),
-    description: form.description.trim(),
+    description: text(form.description),
   };
 }
 
@@ -128,24 +129,15 @@ export function vrfInstanceOps(original: VrfInstance | null, form: VrfInstanceFo
   const name = original ? original.name : after.name;
   const ops: VrfBatchOperation[] = [];
 
-  /** Optional value leaf: a set replaces it, a cleared field deletes it. */
-  const leaf = (op: string, was: string, now: string) => {
-    if (now === was) return;
-    ops.push(now ? { op: `set_${op}`, value: `${name},${now}` } : { op: `delete_${op}`, value: name });
-  };
-  const flag = (op: string, was: boolean, now: boolean) => {
-    if (now !== was) ops.push({ op: `${now ? "set" : "delete"}_${op}`, value: name });
-  };
-
   if (!original) ops.push({ op: "set_vrf", value: name });
   // Required on the instance and fixed once set: it goes with the instance.
   if (!vrfTableLocked(original) && after.table) ops.push({ op: "set_vrf_table", value: `${name},${after.table}` });
-  leaf("vrf_description", before.description, after.description);
-  leaf("vrf_vni", before.vni, after.vni);
-  flag("vrf_disable", before.disabled, after.disabled);
-  flag("vrf_ip_disable_forwarding", before.ipDisableForwarding, after.ipDisableForwarding);
-  flag("vrf_ip_nht_no_resolve_via_default", before.ipNhtNoResolve, after.ipNhtNoResolve);
-  flag("vrf_ipv6_disable_forwarding", before.ipv6DisableForwarding, after.ipv6DisableForwarding);
-  flag("vrf_ipv6_nht_no_resolve_via_default", before.ipv6NhtNoResolve, after.ipv6NhtNoResolve);
+  leaf(ops, "set_vrf_description", "delete_vrf_description", before.description, after.description, name);
+  leaf(ops, "set_vrf_vni", "delete_vrf_vni", before.vni, after.vni, name);
+  flag(ops, "set_vrf_disable", "delete_vrf_disable", before.disabled, after.disabled, name);
+  flag(ops, "set_vrf_ip_disable_forwarding", "delete_vrf_ip_disable_forwarding", before.ipDisableForwarding, after.ipDisableForwarding, name);
+  flag(ops, "set_vrf_ip_nht_no_resolve_via_default", "delete_vrf_ip_nht_no_resolve_via_default", before.ipNhtNoResolve, after.ipNhtNoResolve, name);
+  flag(ops, "set_vrf_ipv6_disable_forwarding", "delete_vrf_ipv6_disable_forwarding", before.ipv6DisableForwarding, after.ipv6DisableForwarding, name);
+  flag(ops, "set_vrf_ipv6_nht_no_resolve_via_default", "delete_vrf_ipv6_nht_no_resolve_via_default", before.ipv6NhtNoResolve, after.ipv6NhtNoResolve, name);
   return ops;
 }

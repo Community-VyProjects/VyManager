@@ -11,6 +11,7 @@ import type {
   QoSTrafficMatchGroup,
 } from "./qos";
 import { inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { deletesFirst, flag, leaf, multi, op, text, textList } from "../save-ops";
 
 // ============================================================================
 // Lab facts the capabilities do not carry
@@ -84,10 +85,6 @@ export interface QoSBindingDraft {
 // Normalizers. The save checks and the emits read every value through these.
 // ============================================================================
 
-function text(value: string | null | undefined): string {
-  return value == null ? "" : String(value).trim();
-}
-
 function setValue(values: QoSLeafValues, leaf: string, value: string | null | undefined): void {
   const trimmed = text(value);
   if (trimmed) values[leaf] = trimmed;
@@ -108,17 +105,8 @@ function normalizeValues(values: QoSLeafValues, table?: QoSLeafTable): QoSLeafVa
   return out;
 }
 
-function unique(values: readonly string[]): string[] {
-  const out: string[] = [];
-  for (const raw of values) {
-    const value = text(raw);
-    if (value && !out.includes(value)) out.push(value);
-  }
-  return out;
-}
-
 function normalizeMatchDraft(draft: QoSMatchDraft, table?: QoSLeafTable): QoSMatchDraft {
-  return { name: text(draft.name), values: normalizeValues(draft.values, table), flags: unique(draft.flags) };
+  return { name: text(draft.name), values: normalizeValues(draft.values, table), flags: textList(draft.flags) };
 }
 
 function blankMatch(match: QoSMatchDraft): boolean {
@@ -135,7 +123,7 @@ function normalizeClassDraft(draft: QoSClassDraft, table?: QoSLeafTable, matchTa
   return {
     id: wholeText(draft.id),
     values: normalizeValues(draft.values, table),
-    matchGroups: unique(draft.matchGroups),
+    matchGroups: textList(draft.matchGroups),
     matches: normalizeMatches(draft.matches, matchTable),
   };
 }
@@ -154,8 +142,8 @@ export function normalizePolicyDraft(draft: QoSPolicyDraft, caps?: QoSCapabiliti
     type: text(draft.type),
     name: text(draft.name),
     values: normalizeValues(draft.values, leaves?.policy[type]),
-    flags: unique(draft.flags),
-    flowIsolationModes: unique(draft.flowIsolationModes),
+    flags: textList(draft.flags),
+    flowIsolationModes: textList(draft.flowIsolationModes),
     flowIsolationNat: draft.flowIsolationNat,
     classes: draft.classes
       .map((cls) => normalizeClassDraft(cls, leaves?.class[type], leaves?.match))
@@ -174,7 +162,7 @@ function normalizeTmgDraft(draft: QoSTmgDraft, table?: QoSLeafTable): QoSTmgDraf
   return {
     name: text(draft.name),
     description: text(draft.description),
-    matchGroups: unique(draft.matchGroups),
+    matchGroups: textList(draft.matchGroups),
     matches: normalizeMatches(draft.matches, table),
   };
 }
@@ -344,15 +332,6 @@ export function qosNextId(range: NumberRange, used: readonly string[]): string {
 
 type Op = BatchOperation;
 
-function push(ops: Op[], op: string, ...args: string[]): void {
-  ops.push(args.length === 0 ? { op } : { op, value: args.join(",") });
-}
-
-/** Deletes run before sets in the one batch. */
-function deletesFirst(ops: Op[]): Op[] {
-  return [...ops.filter((op) => op.op.startsWith("delete_")), ...ops.filter((op) => !op.op.startsWith("delete_"))];
-}
-
 /** Every plain container above a leaf (`ip/tcp/ack` -> `ip`, `ip/tcp`), shallowest first. */
 function containersOf(names: readonly string[]): string[] {
   const found = new Set<string>();
@@ -444,11 +423,6 @@ function diffFlagTree(
   for (const flag of added) if (!added.some((other) => other.startsWith(`${flag}/`))) set(flag);
 }
 
-function diffNames(before: readonly string[], after: readonly string[], set: (n: string) => void, del: (n: string) => void) {
-  for (const name of before) if (!after.includes(name)) del(name);
-  for (const name of after) if (!before.includes(name)) set(name);
-}
-
 interface MatchEmit {
   add: (rule: string) => void;
   remove: (rule: string) => void;
@@ -497,24 +471,17 @@ function flowIsolationOps(
   const aNat = after.flowIsolationNat;
   if (single) {
     // 1.5: one value (a set replaces it); NAT is the sibling flag.
-    const b = bModes[0] ?? "";
-    const a = aModes[0] ?? "";
-    if (a !== b) {
-      if (a) push(ops, "set_cake_flow_isolation", name, a);
-      else push(ops, "delete_cake_flow_isolation", name);
-    }
+    leaf(ops, "set_cake_flow_isolation", "delete_cake_flow_isolation", bModes[0], aModes[0], name);
   } else {
     // 1.4: each mode and nat are valueless children of flow-isolation.
     const had = bModes.length > 0 || bNat;
     if (had && aModes.length === 0 && !aNat) {
-      push(ops, "delete_cake_flow_isolation", name);
+      ops.push(op("delete_cake_flow_isolation", name));
       return;
     }
-    for (const mode of bModes) if (!aModes.includes(mode)) push(ops, "delete_cake_flow_isolation_mode", name, mode);
-    for (const mode of aModes) if (!bModes.includes(mode)) push(ops, "set_cake_flow_isolation", name, mode);
+    multi(ops, "set_cake_flow_isolation", "delete_cake_flow_isolation_mode", bModes, aModes, { target: name });
   }
-  if (aNat && !bNat) push(ops, "set_cake_flow_isolation_nat", name);
-  if (bNat && !aNat) push(ops, "delete_cake_flow_isolation_nat", name);
+  flag(ops, "set_cake_flow_isolation_nat", "delete_cake_flow_isolation_nat", bNat, aNat, name);
 }
 
 function classOps(
@@ -528,31 +495,27 @@ function classOps(
   caps: QoSCapabilities,
 ): void {
   if (before && !after) {
-    push(ops, "delete_class", type, name, cls);
+    ops.push(op("delete_class", [type, name, cls]));
     return;
   }
   if (!after) return;
-  if (!before) push(ops, "set_class", type, name, cls);
+  if (!before) ops.push(op("set_class", [type, name, cls]));
   diffLeaves(before?.values ?? {}, after.values, [], [], table, [], {
-    set: (leaf, value) => push(ops, "set_class_field", type, name, cls, leaf, value),
-    del: (leaf) => push(ops, "delete_class_field", type, name, cls, leaf),
+    set: (leaf, value) => ops.push(op("set_class_field", [type, name, cls, leaf, value])),
+    del: (leaf) => ops.push(op("delete_class_field", [type, name, cls, leaf])),
   });
   if (cls === "default") return;
   if (caps.features.class_match_group) {
-    diffNames(
-      before?.matchGroups ?? [],
-      after.matchGroups,
-      (group) => push(ops, "set_class_match_group", type, name, cls, group),
-      (group) => push(ops, "delete_class_match_group", type, name, cls, group),
-    );
+    multi(ops, "set_class_match_group", "delete_class_match_group",
+      before?.matchGroups, after.matchGroups, { target: [type, name, cls] });
   }
   diffMatches(before?.matches ?? [], after.matches, caps.leaves.match, caps.leaves.match_flags, {
-    add: (rule) => push(ops, "set_class_match", type, name, cls, rule),
-    remove: (rule) => push(ops, "delete_class_match", type, name, cls, rule),
-    set: (rule, leaf, value) => push(ops, "set_class_match_field", type, name, cls, rule, leaf, value),
-    del: (rule, leaf) => push(ops, "delete_class_match_field", type, name, cls, rule, leaf),
-    setFlag: (rule, leaf) => push(ops, "set_class_match_flag", type, name, cls, rule, leaf),
-    delFlag: (rule, leaf) => push(ops, "delete_class_match_flag", type, name, cls, rule, leaf),
+    add: (rule) => ops.push(op("set_class_match", [type, name, cls, rule])),
+    remove: (rule) => ops.push(op("delete_class_match", [type, name, cls, rule])),
+    set: (rule, leaf, value) => ops.push(op("set_class_match_field", [type, name, cls, rule, leaf, value])),
+    del: (rule, leaf) => ops.push(op("delete_class_match_field", [type, name, cls, rule, leaf])),
+    setFlag: (rule, leaf) => ops.push(op("set_class_match_flag", [type, name, cls, rule, leaf])),
+    delFlag: (rule, leaf) => ops.push(op("delete_class_match_flag", [type, name, cls, rule, leaf])),
   });
 }
 
@@ -574,18 +537,18 @@ export function qosPolicySaveOps(original: QoSPolicy | null, updated: QoSPolicyD
   const precedenceIds = spelled(original ? qosPolicyDraft(original).precedences : []);
   const classIds = spelled(original ? qosPolicyDraft(original).classes : []);
   const ops: Op[] = [];
-  if (!before) push(ops, "set_policy", type, name);
+  if (!before) ops.push(op("set_policy", [type, name]));
 
   diffLeaves(before?.values ?? {}, after.values, [], [], caps.leaves.policy[type] ?? {}, [], {
-    set: (leaf, value) => push(ops, "set_policy_field", type, name, leaf, value),
-    del: (leaf) => push(ops, "delete_policy_field", type, name, leaf),
+    set: (leaf, value) => ops.push(op("set_policy_field", [type, name, leaf, value])),
+    del: (leaf) => ops.push(op("delete_policy_field", [type, name, leaf])),
   });
   diffFlagTree(
     before?.flags ?? [],
     after.flags,
     caps.leaves.policy_flags[type] ?? [],
-    (flag) => push(ops, "set_policy_flag", type, name, flag),
-    (flag) => push(ops, "delete_policy_flag", type, name, flag),
+    (flag) => ops.push(op("set_policy_flag", [type, name, flag])),
+    (flag) => ops.push(op("delete_policy_flag", [type, name, flag])),
   );
 
   if (type === QOS_CAKE) flowIsolationOps(ops, name, before, after, caps.features.cake_flow_isolation_single);
@@ -594,15 +557,15 @@ export function qosPolicySaveOps(original: QoSPolicy | null, updated: QoSPolicyD
     const stored = new Map((before?.precedences ?? []).map((p) => [p.id, p]));
     const kept = new Set(after.precedences.map((p) => p.id));
     for (const p of before?.precedences ?? []) {
-      if (!kept.has(p.id)) push(ops, "delete_precedence", name, precedenceIds.get(p.id) ?? p.id);
+      if (!kept.has(p.id)) ops.push(op("delete_precedence", [name, precedenceIds.get(p.id) ?? p.id]));
     }
     for (const p of after.precedences) {
       const old = stored.get(p.id);
       const id = precedenceIds.get(p.id) ?? p.id;
-      if (!old) push(ops, "set_precedence", name, id);
+      if (!old) ops.push(op("set_precedence", [name, id]));
       diffLeaves(old?.values ?? {}, p.values, [], [], caps.leaves.precedence, [], {
-        set: (leaf, value) => push(ops, "set_precedence_field", name, id, leaf, value),
-        del: (leaf) => push(ops, "delete_precedence_field", name, id, leaf),
+        set: (leaf, value) => ops.push(op("set_precedence_field", [name, id, leaf, value])),
+        del: (leaf) => ops.push(op("delete_precedence_field", [name, id, leaf])),
       });
     }
   }
@@ -663,11 +626,11 @@ export function qosDeletePolicyOps(
   for (const iface of qosPolicyBindings(policy.name, interfaces)) {
     const keepIngress = !!iface.ingress && iface.ingress !== policy.name;
     const keepEgress = !!iface.egress && iface.egress !== policy.name;
-    if (!keepIngress && !keepEgress) push(ops, "delete_interface", iface.name);
-    else if (!keepIngress) push(ops, "delete_interface_ingress", iface.name);
-    else push(ops, "delete_interface_egress", iface.name);
+    if (!keepIngress && !keepEgress) ops.push(op("delete_interface", iface.name));
+    else if (!keepIngress) ops.push(op("delete_interface_ingress", iface.name));
+    else ops.push(op("delete_interface_egress", iface.name));
   }
-  push(ops, "delete_policy", policy.type, policy.name);
+  ops.push(op("delete_policy", [policy.type, policy.name]));
   return ops;
 }
 
@@ -682,15 +645,11 @@ export function qosBindingSaveOps(original: QoSInterface | null, updated: QoSBin
   const ifname = original?.name ?? after.name;
   const ops: Op[] = [];
   if ((before.ingress || before.egress) && !after.ingress && !after.egress) {
-    push(ops, "delete_interface", ifname);
+    ops.push(op("delete_interface", ifname));
     return ops;
   }
   for (const direction of QOS_DIRECTIONS) {
-    const b = before[direction];
-    const a = after[direction];
-    if (a === b) continue;
-    if (a) push(ops, `set_interface_${direction}`, ifname, a);
-    else push(ops, `delete_interface_${direction}`, ifname);
+    leaf(ops, `set_interface_${direction}`, `delete_interface_${direction}`, before[direction], after[direction], ifname);
   }
   return deletesFirst(ops);
 }
@@ -708,25 +667,16 @@ export function qosTmgSaveOps(original: QoSTrafficMatchGroup | null, updated: Qo
   const after = normalizeTmgDraft(updated, caps.leaves.tmg_match);
   const group = original?.name ?? after.name;
   const ops: Op[] = [];
-  if (!before) push(ops, "set_tmg", group);
-  const bDesc = before?.description ?? "";
-  if (after.description !== bDesc) {
-    if (after.description) push(ops, "set_tmg_description", group, after.description);
-    else push(ops, "delete_tmg_description", group);
-  }
-  diffNames(
-    before?.matchGroups ?? [],
-    after.matchGroups,
-    (ref) => push(ops, "set_tmg_match_group", group, ref),
-    (ref) => push(ops, "delete_tmg_match_group", group, ref),
-  );
+  if (!before) ops.push(op("set_tmg", group));
+  leaf(ops, "set_tmg_description", "delete_tmg_description", before?.description, after.description, group);
+  multi(ops, "set_tmg_match_group", "delete_tmg_match_group", before?.matchGroups, after.matchGroups, { target: group });
   diffMatches(before?.matches ?? [], after.matches, caps.leaves.tmg_match, caps.leaves.tmg_match_flags, {
-    add: (rule) => push(ops, "set_tmg_match", group, rule),
-    remove: (rule) => push(ops, "delete_tmg_match", group, rule),
-    set: (rule, leaf, value) => push(ops, "set_tmg_match_field", group, rule, leaf, value),
-    del: (rule, leaf) => push(ops, "delete_tmg_match_field", group, rule, leaf),
-    setFlag: (rule, leaf) => push(ops, "set_tmg_match_flag", group, rule, leaf),
-    delFlag: (rule, leaf) => push(ops, "delete_tmg_match_flag", group, rule, leaf),
+    add: (rule) => ops.push(op("set_tmg_match", [group, rule])),
+    remove: (rule) => ops.push(op("delete_tmg_match", [group, rule])),
+    set: (rule, leaf, value) => ops.push(op("set_tmg_match_field", [group, rule, leaf, value])),
+    del: (rule, leaf) => ops.push(op("delete_tmg_match_field", [group, rule, leaf])),
+    setFlag: (rule, leaf) => ops.push(op("set_tmg_match_flag", [group, rule, leaf])),
+    delFlag: (rule, leaf) => ops.push(op("delete_tmg_match_flag", [group, rule, leaf])),
   });
   return deletesFirst(ops);
 }

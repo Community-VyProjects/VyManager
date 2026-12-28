@@ -1,5 +1,6 @@
 import { throwIfFailed } from "@/lib/api-error";
 import { apiClient } from "./client";
+import { leaf, multi } from "@/lib/save-ops";
 
 // ============================================================================
 // TypeScript Interfaces
@@ -105,36 +106,24 @@ class LoopbackService {
   ): Promise<VyOSResponse> {
     const operations: LoopbackBatchOperation[] = [];
 
-    // Simple string fields
-    const stringFields: { key: keyof typeof updated; setOp: string; deleteOp: string; currentVal: string | null }[] = [
-      { key: "description", setOp: "set_interface_description", deleteOp: "delete_interface_description", currentVal: current.description },
-      { key: "ip_source_validation", setOp: "set_ip_source_validation", deleteOp: "delete_ip_source_validation", currentVal: current.ip_source_validation },
-      { key: "mirror_ingress", setOp: "set_mirror_ingress", deleteOp: "delete_mirror_ingress", currentVal: current.mirror_ingress },
-      { key: "mirror_egress", setOp: "set_mirror_egress", deleteOp: "delete_mirror_egress", currentVal: current.mirror_egress },
-      { key: "redirect", setOp: "set_redirect", deleteOp: "delete_redirect", currentVal: current.redirect },
-    ];
-
-    for (const field of stringFields) {
-      if (field.key in updated) {
-        const newVal = updated[field.key] as string | null | undefined;
-        if ((newVal || null) === (field.currentVal || null)) continue;
-        if (newVal) {
-          operations.push({ op: field.setOp, value: newVal });
-        } else if (field.currentVal) {
-          operations.push({ op: field.deleteOp });
-        }
-      }
+    // A field left out of `updated` is not edited.
+    const { description, addresses, ip_source_validation, mirror_ingress, mirror_egress, redirect } = updated;
+    if (description !== undefined) {
+      leaf(operations, "set_interface_description", "delete_interface_description", current.description, description);
     }
-
-    // Array: addresses
-    if (updated.addresses !== undefined) {
-      const { addresses } = updated;
-      for (const addr of current.addresses.filter((a) => !addresses.includes(a))) {
-        operations.push({ op: "delete_interface_address", value: addr });
-      }
-      for (const addr of addresses.filter((a) => !current.addresses.includes(a))) {
-        operations.push({ op: "set_interface_address", value: addr });
-      }
+    if (ip_source_validation !== undefined) {
+      leaf(operations, "set_ip_source_validation", "delete_ip_source_validation",
+        current.ip_source_validation, ip_source_validation);
+    }
+    if (mirror_ingress !== undefined) {
+      leaf(operations, "set_mirror_ingress", "delete_mirror_ingress", current.mirror_ingress, mirror_ingress);
+    }
+    if (mirror_egress !== undefined) {
+      leaf(operations, "set_mirror_egress", "delete_mirror_egress", current.mirror_egress, mirror_egress);
+    }
+    if (redirect !== undefined) leaf(operations, "set_redirect", "delete_redirect", current.redirect, redirect);
+    if (addresses !== undefined) {
+      multi(operations, "set_interface_address", "delete_interface_address", current.addresses, addresses);
     }
 
     if (operations.length === 0) return { success: true };

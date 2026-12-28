@@ -16,98 +16,17 @@ import type {
   WebProxyAuthentication,
   WebProxyConfig,
 } from "./webproxy";
+import { flag, leaf, multi, op, rawLeaf, text, textList, textOrNull } from "../save-ops";
 
 /** GET /config returns a configured LDAP bind password as this mask. */
 export const MASKED_SECRET = "***";
-
-type Scalar = number | string | null | undefined;
-
-/** Every non-secret value the save reads goes through this: trimmed, null and undefined become "". */
-export function normalizeValue(value: Scalar): string {
-  return value === null || value === undefined ? "" : String(value).trim();
-}
-
-/** Trimmed, non-empty, first occurrence kept. */
-export function normalizeList(values: readonly string[] | null | undefined): string[] {
-  const out: string[] = [];
-  for (const value of values ?? []) {
-    const v = normalizeValue(value);
-    if (v && !out.includes(v)) out.push(v);
-  }
-  return out;
-}
-
-/** The batch router splits value on "," into the builder arguments after the key. */
-function keyed(key: string | undefined, ...rest: string[]): string | undefined {
-  const parts = key === undefined ? rest : [key, ...rest];
-  return parts.length === 0 ? undefined : parts.join(",");
-}
-
-function push(ops: BatchOperation[], op: string, value: string | undefined): void {
-  ops.push(value === undefined ? { op } : { op, value });
-}
-
-/** A changed single-value leaf is set; a cleared one is deleted. */
-function scalarOps(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  before: Scalar,
-  after: Scalar,
-  key?: string,
-): void {
-  const b = normalizeValue(before);
-  const a = normalizeValue(after);
-  if (a === b) return;
-  if (a) push(ops, setOp, keyed(key, a));
-  else push(ops, deleteOp, keyed(key));
-}
-
-function flagOps(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  before: boolean | undefined,
-  after: boolean | undefined,
-  key?: string,
-): void {
-  if (!!before === !!after) return;
-  push(ops, after ? setOp : deleteOp, keyed(key));
-}
-
-/** A multi leaf deletes only the removed values; clearing every value deletes the leaf. */
-function listOps(
-  ops: BatchOperation[],
-  addOp: string,
-  deleteOp: string,
-  deleteAllOp: string,
-  before: readonly string[] | undefined,
-  after: readonly string[] | undefined,
-  key?: string,
-): void {
-  const b = normalizeList(before);
-  const a = normalizeList(after);
-  if (a.length === 0) {
-    if (b.length > 0) push(ops, deleteAllOp, keyed(key));
-    return;
-  }
-  for (const v of b) if (!a.includes(v)) push(ops, deleteOp, keyed(key, v));
-  for (const v of a) if (!b.includes(v)) push(ops, addOp, keyed(key, v));
-}
 
 /**
  * Unchanged mask keeps the stored secret, a blank field deletes it, and any
  * other text is sent exactly as typed (a password may start or end with a space).
  */
-function secretOps(ops: BatchOperation[], setOp: string, deleteOp: string, before: Scalar, after: Scalar): void {
-  const raw = after === null || after === undefined ? "" : String(after);
-  const a = raw.trim();
-  if (a === MASKED_SECRET) return;
-  if (!a) {
-    if (normalizeValue(before)) push(ops, deleteOp, undefined);
-    return;
-  }
-  if (raw !== String(before ?? "")) push(ops, setOp, raw);
+function secretOps(ops: BatchOperation[], setOp: string, deleteOp: string, before: string | null | undefined, after: string | null | undefined): void {
+  if (text(after) !== MASKED_SECRET) rawLeaf(ops, setOp, deleteOp, before, after);
 }
 
 // ----- Global settings ------------------------------------------------------
@@ -134,11 +53,11 @@ const LIST_SETTINGS = [
 export function settingsOps(original: WebProxyConfig, updated: WebProxyConfig): BatchOperation[] {
   const ops: BatchOperation[] = [];
   for (const field of SCALAR_SETTINGS) {
-    scalarOps(ops, `set_${field}`, `delete_${field}`, original[field], updated[field]);
+    leaf(ops, `set_${field}`, `delete_${field}`, original[field], updated[field]);
   }
-  flagOps(ops, "set_disable_access_log", "delete_disable_access_log", original.disable_access_log, updated.disable_access_log);
+  flag(ops, "set_disable_access_log", "delete_disable_access_log", original.disable_access_log, updated.disable_access_log);
   for (const [field, op] of LIST_SETTINGS) {
-    listOps(ops, `add_${op}`, `delete_${op}`, `delete_${op}_all`, original[field], updated[field]);
+    multi(ops, `add_${op}`, `delete_${op}`, original[field], updated[field], { clearOp: `delete_${op}_all` });
   }
   return ops;
 }
@@ -147,23 +66,25 @@ export function settingsOps(original: WebProxyConfig, updated: WebProxyConfig): 
 
 export function authenticationOps(original: WebProxyAuthentication, updated: WebProxyAuthentication): BatchOperation[] {
   const ops: BatchOperation[] = [];
-  scalarOps(ops, "set_authentication_children", "delete_authentication_children", original.children, updated.children);
-  scalarOps(ops, "set_authentication_credentials_ttl", "delete_authentication_credentials_ttl", original.credentials_ttl, updated.credentials_ttl);
-  scalarOps(ops, "set_authentication_method", "delete_authentication_method", original.method, updated.method);
-  scalarOps(ops, "set_authentication_realm", "delete_authentication_realm", original.realm, updated.realm);
+  leaf(ops, "set_authentication_children", "delete_authentication_children", original.children, updated.children);
+  leaf(ops, "set_authentication_credentials_ttl", "delete_authentication_credentials_ttl",
+    original.credentials_ttl, updated.credentials_ttl);
+  leaf(ops, "set_authentication_method", "delete_authentication_method", original.method, updated.method);
+  leaf(ops, "set_authentication_realm", "delete_authentication_realm", original.realm, updated.realm);
 
   const b = original.ldap;
   const a = updated.ldap;
-  scalarOps(ops, "set_ldap_server", "delete_ldap_server", b.server, a.server);
-  scalarOps(ops, "set_ldap_base_dn", "delete_ldap_base_dn", b.base_dn, a.base_dn);
-  scalarOps(ops, "set_ldap_bind_dn", "delete_ldap_bind_dn", b.bind_dn, a.bind_dn);
-  scalarOps(ops, "set_ldap_filter_expression", "delete_ldap_filter_expression", b.filter_expression, a.filter_expression);
+  leaf(ops, "set_ldap_server", "delete_ldap_server", b.server, a.server);
+  leaf(ops, "set_ldap_base_dn", "delete_ldap_base_dn", b.base_dn, a.base_dn);
+  leaf(ops, "set_ldap_bind_dn", "delete_ldap_bind_dn", b.bind_dn, a.bind_dn);
+  leaf(ops, "set_ldap_filter_expression", "delete_ldap_filter_expression", b.filter_expression, a.filter_expression);
   secretOps(ops, "set_ldap_password", "delete_ldap_password", b.password, a.password);
-  scalarOps(ops, "set_ldap_username_attribute", "delete_ldap_username_attribute", b.username_attribute, a.username_attribute);
-  scalarOps(ops, "set_ldap_port", "delete_ldap_port", b.port, a.port);
-  scalarOps(ops, "set_ldap_version", "delete_ldap_version", b.version, a.version);
-  flagOps(ops, "set_ldap_persistent_connection", "delete_ldap_persistent_connection", b.persistent_connection, a.persistent_connection);
-  flagOps(ops, "set_ldap_use_ssl", "delete_ldap_use_ssl", b.use_ssl, a.use_ssl);
+  leaf(ops, "set_ldap_username_attribute", "delete_ldap_username_attribute", b.username_attribute, a.username_attribute);
+  leaf(ops, "set_ldap_port", "delete_ldap_port", b.port, a.port);
+  leaf(ops, "set_ldap_version", "delete_ldap_version", b.version, a.version);
+  flag(ops, "set_ldap_persistent_connection", "delete_ldap_persistent_connection",
+    b.persistent_connection, a.persistent_connection);
+  flag(ops, "set_ldap_use_ssl", "delete_ldap_use_ssl", b.use_ssl, a.use_ssl);
   return ops;
 }
 
@@ -171,14 +92,14 @@ export function authenticationOps(original: WebProxyAuthentication, updated: Web
 
 export function cachePeerOps(peer: CachePeer, original: CachePeer | null): BatchOperation[] {
   const ops: BatchOperation[] = [];
-  const name = normalizeValue(original?.name ?? peer.name);
+  const name = text(original?.name ?? peer.name);
   const before: Partial<CachePeer> = original ?? {};
-  if (!original) push(ops, "set_cache_peer", name);
-  scalarOps(ops, "set_cache_peer_address", "delete_cache_peer_address", before.address, peer.address, name);
-  scalarOps(ops, "set_cache_peer_http_port", "delete_cache_peer_http_port", before.http_port, peer.http_port, name);
-  scalarOps(ops, "set_cache_peer_icp_port", "delete_cache_peer_icp_port", before.icp_port, peer.icp_port, name);
-  scalarOps(ops, "set_cache_peer_options", "delete_cache_peer_options", before.options, peer.options, name);
-  scalarOps(ops, "set_cache_peer_type", "delete_cache_peer_type", before.type, peer.type, name);
+  if (!original) ops.push(op("set_cache_peer", name));
+  leaf(ops, "set_cache_peer_address", "delete_cache_peer_address", before.address, peer.address, name);
+  leaf(ops, "set_cache_peer_http_port", "delete_cache_peer_http_port", before.http_port, peer.http_port, name);
+  leaf(ops, "set_cache_peer_icp_port", "delete_cache_peer_icp_port", before.icp_port, peer.icp_port, name);
+  leaf(ops, "set_cache_peer_options", "delete_cache_peer_options", before.options, peer.options, name);
+  leaf(ops, "set_cache_peer_type", "delete_cache_peer_type", before.type, peer.type, name);
   return ops;
 }
 
@@ -186,17 +107,11 @@ export function cachePeerOps(peer: CachePeer, original: CachePeer | null): Batch
 
 export function listenAddressOps(addr: ListenAddress, original: ListenAddress | null): BatchOperation[] {
   const ops: BatchOperation[] = [];
-  const address = normalizeValue(original?.address ?? addr.address);
-  if (!original) push(ops, "set_listen_address", address);
-  scalarOps(ops, "set_listen_address_port", "delete_listen_address_port", original?.port, addr.port, address);
-  flagOps(
-    ops,
-    "set_listen_address_disable_transparent",
-    "delete_listen_address_disable_transparent",
-    original?.disable_transparent,
-    addr.disable_transparent,
-    address,
-  );
+  const address = text(original?.address ?? addr.address);
+  if (!original) ops.push(op("set_listen_address", address));
+  leaf(ops, "set_listen_address_port", "delete_listen_address_port", original?.port, addr.port, address);
+  flag(ops, "set_listen_address_disable_transparent", "delete_listen_address_disable_transparent",
+    original?.disable_transparent, addr.disable_transparent, address);
   return ops;
 }
 
@@ -216,45 +131,41 @@ const SQUIDGUARD_LISTS = [
 export function squidGuardGlobalOps(original: SquidGuard, updated: SquidGuard): BatchOperation[] {
   const ops: BatchOperation[] = [];
   for (const [field, op] of SQUIDGUARD_LISTS) {
-    listOps(
-      ops,
-      `add_squidguard_${op}`,
-      `delete_squidguard_${op}`,
-      `delete_squidguard_${op}_all`,
-      original[field],
-      updated[field],
-    );
+    multi(ops, `add_squidguard_${op}`, `delete_squidguard_${op}`,
+      original[field], updated[field], { clearOp: `delete_squidguard_${op}_all` });
   }
-  flagOps(ops, "set_squidguard_allow_ipaddr_url", "delete_squidguard_allow_ipaddr_url", original.allow_ipaddr_url, updated.allow_ipaddr_url);
-  flagOps(ops, "set_squidguard_enable_safe_search", "delete_squidguard_enable_safe_search", original.enable_safe_search, updated.enable_safe_search);
-  scalarOps(ops, "set_squidguard_default_action", "delete_squidguard_default_action", original.default_action, updated.default_action);
-  scalarOps(ops, "set_squidguard_redirect_url", "delete_squidguard_redirect_url", original.redirect_url, updated.redirect_url);
-  scalarOps(ops, "set_squidguard_auto_update_hour", "delete_squidguard_auto_update", original.auto_update_hour, updated.auto_update_hour);
+  flag(ops, "set_squidguard_allow_ipaddr_url", "delete_squidguard_allow_ipaddr_url",
+    original.allow_ipaddr_url, updated.allow_ipaddr_url);
+  flag(ops, "set_squidguard_enable_safe_search", "delete_squidguard_enable_safe_search",
+    original.enable_safe_search, updated.enable_safe_search);
+  leaf(ops, "set_squidguard_default_action", "delete_squidguard_default_action",
+    original.default_action, updated.default_action);
+  leaf(ops, "set_squidguard_redirect_url", "delete_squidguard_redirect_url", original.redirect_url, updated.redirect_url);
+  leaf(ops, "set_squidguard_auto_update_hour", "delete_squidguard_auto_update",
+    original.auto_update_hour, updated.auto_update_hour);
   return ops;
 }
 
 export function ruleOps(rule: SquidGuardRule, original: SquidGuardRule | null): BatchOperation[] {
   const ops: BatchOperation[] = [];
-  const n = normalizeValue(original?.number ?? rule.number);
+  const n = text(original?.number ?? rule.number);
   const before: Partial<SquidGuardRule> = original ?? {};
-  if (!original) push(ops, "set_squidguard_rule", n);
+  if (!original) ops.push(op("set_squidguard_rule", n));
   for (const [field, op] of SQUIDGUARD_LISTS) {
-    listOps(
-      ops,
-      `add_squidguard_rule_${op}`,
-      `delete_squidguard_rule_${op}`,
-      `delete_squidguard_rule_${op}_all`,
-      before[field],
-      rule[field],
-      n,
-    );
+    multi(ops, `add_squidguard_rule_${op}`, `delete_squidguard_rule_${op}`,
+      before[field], rule[field], { clearOp: `delete_squidguard_rule_${op}_all`, target: n });
   }
-  flagOps(ops, "set_squidguard_rule_allow_ipaddr_url", "delete_squidguard_rule_allow_ipaddr_url", before.allow_ipaddr_url, rule.allow_ipaddr_url, n);
-  flagOps(ops, "set_squidguard_rule_enable_safe_search", "delete_squidguard_rule_enable_safe_search", before.enable_safe_search, rule.enable_safe_search, n);
-  scalarOps(ops, "set_squidguard_rule_default_action", "delete_squidguard_rule_default_action", before.default_action, rule.default_action, n);
-  scalarOps(ops, "set_squidguard_rule_redirect_url", "delete_squidguard_rule_redirect_url", before.redirect_url, rule.redirect_url, n);
-  scalarOps(ops, "set_squidguard_rule_source_group", "delete_squidguard_rule_source_group", before.source_group, rule.source_group, n);
-  scalarOps(ops, "set_squidguard_rule_time_period", "delete_squidguard_rule_time_period", before.time_period, rule.time_period, n);
+  flag(ops, "set_squidguard_rule_allow_ipaddr_url", "delete_squidguard_rule_allow_ipaddr_url",
+    before.allow_ipaddr_url, rule.allow_ipaddr_url, n);
+  flag(ops, "set_squidguard_rule_enable_safe_search", "delete_squidguard_rule_enable_safe_search",
+    before.enable_safe_search, rule.enable_safe_search, n);
+  leaf(ops, "set_squidguard_rule_default_action", "delete_squidguard_rule_default_action",
+    before.default_action, rule.default_action, n);
+  leaf(ops, "set_squidguard_rule_redirect_url", "delete_squidguard_rule_redirect_url",
+    before.redirect_url, rule.redirect_url, n);
+  leaf(ops, "set_squidguard_rule_source_group", "delete_squidguard_rule_source_group",
+    before.source_group, rule.source_group, n);
+  leaf(ops, "set_squidguard_rule_time_period", "delete_squidguard_rule_time_period", before.time_period, rule.time_period, n);
   return ops;
 }
 
@@ -262,60 +173,48 @@ const SOURCE_GROUP_LISTS = ["address", "domain", "ldap_ip_search", "ldap_user_se
 
 export function sourceGroupOps(group: SquidGuardSourceGroup, original: SquidGuardSourceGroup | null): BatchOperation[] {
   const ops: BatchOperation[] = [];
-  const name = normalizeValue(original?.name ?? group.name);
+  const name = text(original?.name ?? group.name);
   const before: Partial<SquidGuardSourceGroup> = original ?? {};
-  if (!original) push(ops, "set_squidguard_source_group", name);
+  if (!original) ops.push(op("set_squidguard_source_group", name));
   for (const field of SOURCE_GROUP_LISTS) {
-    listOps(
-      ops,
-      `add_squidguard_source_group_${field}`,
-      `delete_squidguard_source_group_${field}`,
-      `delete_squidguard_source_group_${field}_all`,
-      before[field],
-      group[field],
-      name,
-    );
+    multi(ops, `add_squidguard_source_group_${field}`, `delete_squidguard_source_group_${field}`,
+      before[field], group[field], { clearOp: `delete_squidguard_source_group_${field}_all`, target: name });
   }
-  scalarOps(ops, "set_squidguard_source_group_description", "delete_squidguard_source_group_description", before.description, group.description, name);
-  scalarOps(ops, "set_squidguard_source_group_user", "delete_squidguard_source_group_user", before.user, group.user, name);
+  leaf(ops, "set_squidguard_source_group_description", "delete_squidguard_source_group_description",
+    before.description, group.description, name);
+  leaf(ops, "set_squidguard_source_group_user", "delete_squidguard_source_group_user", before.user, group.user, name);
   return ops;
 }
 
 function dayMap(period: SquidGuardTimePeriod | null): Map<string, string> {
   const days = new Map<string, string>();
   for (const d of period?.days ?? []) {
-    const day = normalizeValue(d.day);
-    if (day) days.set(day, normalizeValue(d.time));
+    const day = text(d.day);
+    if (day) days.set(day, text(d.time));
   }
   return days;
 }
 
 export function timePeriodOps(period: SquidGuardTimePeriod, original: SquidGuardTimePeriod | null): BatchOperation[] {
   const ops: BatchOperation[] = [];
-  const name = normalizeValue(original?.name ?? period.name);
-  if (!original) push(ops, "set_squidguard_time_period", name);
-  scalarOps(
-    ops,
-    "set_squidguard_time_period_description",
-    "delete_squidguard_time_period_description",
-    original?.description,
-    period.description,
-    name,
-  );
+  const name = text(original?.name ?? period.name);
+  if (!original) ops.push(op("set_squidguard_time_period", name));
+  leaf(ops, "set_squidguard_time_period_description", "delete_squidguard_time_period_description",
+    original?.description, period.description, name);
 
   const before = dayMap(original);
   const after = dayMap(period);
   for (const day of before.keys()) {
-    if (!after.has(day)) push(ops, "delete_squidguard_time_period_day", keyed(name, day));
+    if (!after.has(day)) ops.push(op("delete_squidguard_time_period_day", [name, day]));
   }
   for (const [day, time] of after) {
     const had = before.get(day);
     if (time) {
-      if (time !== had) push(ops, "set_squidguard_time_period_day_time", keyed(name, day, time));
+      if (time !== had) ops.push(op("set_squidguard_time_period_day_time", [name, day, time]));
     } else if (had === undefined) {
-      push(ops, "set_squidguard_time_period_day", keyed(name, day));
+      ops.push(op("set_squidguard_time_period_day", [name, day]));
     } else if (had) {
-      push(ops, "delete_squidguard_time_period_day_time", keyed(name, day));
+      ops.push(op("delete_squidguard_time_period_day_time", [name, day]));
     }
   }
   return ops;
@@ -417,7 +316,7 @@ export const DESCRIPTION_MAX_BYTES = 255;
 
 /** A description over the lab byte limit (blank is unset). */
 function descriptionProblem(description: string | null | undefined): WebProxyProblem<"description", "tooLong"> | null {
-  const value = (description ?? "").trim();
+  const value = text(description);
   return utf8Length(value) > DESCRIPTION_MAX_BYTES ? problem("tooLong", "description", { max: DESCRIPTION_MAX_BYTES }) : null;
 }
 
@@ -438,16 +337,12 @@ function listValueProblem<F extends string, K extends ProblemKey>(
   values: readonly string[],
   ok: (value: string) => boolean,
 ): WebProxyProblem<F, K> | null {
-  const bad = normalizeList([...values]).find((value) => !ok(value));
+  const bad = textList([...values]).find((value) => !ok(value));
   return bad === undefined ? null : problem(key, field, { value: bad });
 }
 
 /** `source-group <name>`: the lab regex, matched whole. */
 const SOURCE_GROUP_NAME = /^[^0-9][a-zA-Z_][a-zA-Z0-9][\w.-]*$/;
-
-function numberText(value: number | null | undefined): string {
-  return value === null || value === undefined ? "" : String(value);
-}
 
 /** The shared range check as a keyed problem: the first field outside its lab range (blank passes). */
 function rangeProblem<F extends string>(
@@ -465,7 +360,7 @@ function portListProblem<F extends string>(
   range: NumberRange,
   defaults: readonly number[],
 ): WebProxyProblem<F> | null {
-  for (const port of normalizeList([...ports])) {
+  for (const port of textList([...ports])) {
     if (!inRange(port, range)) return problem("listRange", field, { value: port, ...range });
     if (defaults.includes(Number(port))) return problem("portDefault", field, { value: port });
   }
@@ -484,7 +379,7 @@ function nameProblem<F extends string>(
 ): WebProxyProblem<F, NameProblemKey> | null {
   if (!name) return problem("required", field);
   if (name.includes(",")) return problem("comma", field, { value: name });
-  if (!isEdit && existing.some((other) => normalizeValue(other) === name)) return problem("exists", field, { value: name });
+  if (!isEdit && existing.some((other) => text(other) === name)) return problem("exists", field, { value: name });
   return null;
 }
 
@@ -525,12 +420,12 @@ export type WebProxySettingsField =
 export function webProxySettingsDraft(config: WebProxyConfig): WebProxySettingsDraft {
   return {
     appendDomain: config.append_domain ?? "",
-    defaultPort: numberText(config.default_port),
-    cacheSize: numberText(config.cache_size),
-    memCacheSize: numberText(config.mem_cache_size),
-    maxObjectSize: numberText(config.maximum_object_size),
-    minObjectSize: numberText(config.minimum_object_size),
-    replyBodyMaxSize: numberText(config.reply_body_max_size),
+    defaultPort: text(config.default_port),
+    cacheSize: text(config.cache_size),
+    memCacheSize: text(config.mem_cache_size),
+    maxObjectSize: text(config.maximum_object_size),
+    minObjectSize: text(config.minimum_object_size),
+    replyBodyMaxSize: text(config.reply_body_max_size),
     outgoingAddress: config.outgoing_address ?? "",
     disableAccessLog: config.disable_access_log,
     domainBlock: [...config.domain_block],
@@ -579,14 +474,14 @@ function appendDomainProblem(value: string): WebProxyProblem<"appendDomain"> | n
 export function webProxySettingsFromDraft(config: WebProxyConfig, draft: WebProxySettingsDraft): WebProxyConfig {
   return {
     ...config,
-    append_domain: draft.appendDomain.trim() || null,
+    append_domain: textOrNull(draft.appendDomain),
     default_port: parseWhole(draft.defaultPort),
     cache_size: parseWhole(draft.cacheSize),
     mem_cache_size: parseWhole(draft.memCacheSize),
     maximum_object_size: parseWhole(draft.maxObjectSize),
     minimum_object_size: parseWhole(draft.minObjectSize),
     reply_body_max_size: parseWhole(draft.replyBodyMaxSize),
-    outgoing_address: draft.outgoingAddress.trim() || null,
+    outgoing_address: textOrNull(draft.outgoingAddress),
     disable_access_log: draft.disableAccessLog,
     domain_block: draft.domainBlock,
     domain_noncache: draft.domainNoncache,
@@ -621,10 +516,10 @@ export function webProxyAuthDraft(auth: WebProxyAuthentication): WebProxyAuthDra
   return {
     method: auth.method ?? "",
     realm: auth.realm ?? "",
-    children: numberText(auth.children),
-    credentialsTtl: numberText(auth.credentials_ttl),
+    children: text(auth.children),
+    credentialsTtl: text(auth.credentials_ttl),
     server: auth.ldap.server ?? "",
-    port: numberText(auth.ldap.port),
+    port: text(auth.ldap.port),
     version: auth.ldap.version ?? "",
     baseDn: auth.ldap.base_dn ?? "",
     bindDn: auth.ldap.bind_dn ?? "",
@@ -647,18 +542,18 @@ export function webProxyAuthProblem(draft: WebProxyAuthDraft): WebProxyProblem<W
 export function webProxyAuthFromDraft(draft: WebProxyAuthDraft): WebProxyAuthentication {
   return {
     method: draft.method || null,
-    realm: draft.realm.trim() || null,
+    realm: textOrNull(draft.realm),
     children: parseWhole(draft.children),
     credentials_ttl: parseWhole(draft.credentialsTtl),
     ldap: {
-      server: draft.server.trim() || null,
+      server: textOrNull(draft.server),
       port: parseWhole(draft.port),
       version: draft.version || null,
-      base_dn: draft.baseDn.trim() || null,
-      bind_dn: draft.bindDn.trim() || null,
+      base_dn: textOrNull(draft.baseDn),
+      bind_dn: textOrNull(draft.bindDn),
       password: draft.password || null,
-      filter_expression: draft.filterExpression.trim() || null,
-      username_attribute: draft.usernameAttribute.trim() || null,
+      filter_expression: textOrNull(draft.filterExpression),
+      username_attribute: textOrNull(draft.usernameAttribute),
       persistent_connection: draft.persistentConnection,
       use_ssl: draft.useSsl,
     },
@@ -683,8 +578,8 @@ export function cachePeerDraft(peer: CachePeer | null): CachePeerDraft {
     name: peer?.name ?? "",
     address: peer?.address ?? "",
     type: peer?.type ?? "",
-    httpPort: numberText(peer?.http_port),
-    icpPort: numberText(peer?.icp_port),
+    httpPort: text(peer?.http_port),
+    icpPort: text(peer?.icp_port),
     options: peer?.options ?? "",
   };
 }
@@ -713,7 +608,7 @@ export function cachePeerFromDraft(draft: CachePeerDraft): CachePeer {
     type: draft.type || null,
     http_port: parseWhole(draft.httpPort),
     icp_port: parseWhole(draft.icpPort),
-    options: draft.options.trim() || null,
+    options: textOrNull(draft.options),
   };
 }
 
@@ -730,7 +625,7 @@ export type ListenAddressField = "address" | "port";
 export function listenAddressDraft(addr: ListenAddress | null): ListenAddressDraft {
   return {
     address: addr?.address ?? "",
-    port: numberText(addr?.port),
+    port: text(addr?.port),
     disableTransparent: addr?.disable_transparent ?? false,
   };
 }
@@ -774,7 +669,7 @@ export function squidGuardDraft(sg: SquidGuard): SquidGuardDraft {
     local_block_url: [...sg.local_block_url],
     local_ok: [...sg.local_ok],
     local_ok_url: [...sg.local_ok_url],
-    autoUpdateHour: numberText(auto_update_hour),
+    autoUpdateHour: text(auto_update_hour),
   };
 }
 
@@ -801,7 +696,7 @@ export function squidGuardFromDraft(draft: SquidGuardDraft): SquidGuard {
   return {
     ...rest,
     default_action: draft.default_action || null,
-    redirect_url: draft.redirect_url?.trim() || null,
+    redirect_url: textOrNull(draft.redirect_url),
     auto_update_hour: parseWhole(autoUpdateHour),
   };
 }
@@ -817,7 +712,7 @@ export function ruleProblem(
   const number = rule.number.trim();
   if (!number) return problem("required", "number");
   if (!inRange(number, WEBPROXY_RANGES.ruleNumber)) return problem("range", "number", { ...WEBPROXY_RANGES.ruleNumber });
-  if (!isEdit && existing.some((other) => normalizeValue(other) === number)) {
+  if (!isEdit && existing.some((other) => text(other) === number)) {
     return problem("exists", "number", { value: number });
   }
   return localSitesProblem(rule);
@@ -869,5 +764,5 @@ export function timePeriodProblem(
  * is read with `Object.hasOwn`, so a day token such as `__proto__` reads nothing.
  */
 export function withTypedTimes(days: readonly TimePeriodDay[], typed: Readonly<Record<string, string>>): TimePeriodDay[] {
-  return days.map((d) => (Object.hasOwn(typed, d.day) ? { day: d.day, time: typed[d.day].trim() || null } : { ...d }));
+  return days.map((d) => (Object.hasOwn(typed, d.day) ? { day: d.day, time: textOrNull(typed[d.day]) } : { ...d }));
 }

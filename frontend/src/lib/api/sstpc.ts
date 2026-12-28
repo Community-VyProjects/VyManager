@@ -1,5 +1,6 @@
 import { throwIfFailed } from "@/lib/api-error";
 import { apiClient } from "./client";
+import { flag, leaf } from "@/lib/save-ops";
 
 // ============================================================================
 // TypeScript Interfaces
@@ -136,59 +137,28 @@ class SstpcService {
   ): Promise<VyOSResponse> {
     const ops: SstpcBatchOperation[] = [];
 
-    const setOrDeleteValue = (
-      key: keyof Pick<
-        SstpcCreateConfig,
-        | "description"
-        | "server"
-        | "port"
-        | "username"
-        | "password"
-        | "ssl_ca_certificate"
-        | "default_route_distance"
-        | "mtu"
-        | "vrf"
-      >,
-      setOp: string,
-      deleteOp: string
-    ) => {
-      const val = updated[key];
-      if (val === undefined) return;
-      if (val) ops.push({ op: setOp, value: val });
-      else ops.push({ op: deleteOp });
+    // `updated` holds only the fields the form changed.
+    const value = (setOp: string, deleteOp: string, before: string | null | undefined, after: string | undefined) => {
+      if (after !== undefined) leaf(ops, setOp, deleteOp, before, after);
+    };
+    const toggle = (setOp: string, deleteOp: string, before: boolean, after: boolean | undefined) => {
+      if (after !== undefined) flag(ops, setOp, deleteOp, before, after);
     };
 
-    const setOrDeleteFlag = (
-      key: keyof Pick<SstpcCreateConfig, "disabled" | "no_default_route" | "no_peer_dns">,
-      setOp: string,
-      deleteOp: string
-    ) => {
-      const val = updated[key];
-      if (val === undefined) return;
-      ops.push({ op: val ? setOp : deleteOp });
-    };
-
-    setOrDeleteValue("description", "set_interface_description", "delete_interface_description");
-    setOrDeleteFlag("disabled", "set_interface_disable", "delete_interface_disable");
-    setOrDeleteValue("server", "set_server", "delete_server");
-    setOrDeleteValue("port", "set_port", "delete_port");
-
-    // Authentication: handle username and password independently
-    if (updated.username !== undefined) {
-      if (updated.username) ops.push({ op: "set_authentication_username", value: updated.username });
-      else if (current.authentication?.username) ops.push({ op: "delete_authentication_username" });
-    }
-    if (updated.password !== undefined) {
-      if (updated.password) ops.push({ op: "set_authentication_password", value: updated.password });
-      else if (current.authentication?.password) ops.push({ op: "delete_authentication_password" });
-    }
-
-    setOrDeleteValue("ssl_ca_certificate", "set_ssl_ca_certificate", "delete_ssl_ca_certificate");
-    setOrDeleteValue("default_route_distance", "set_default_route_distance", "delete_default_route_distance");
-    setOrDeleteFlag("no_default_route", "set_no_default_route", "delete_no_default_route");
-    setOrDeleteFlag("no_peer_dns", "set_no_peer_dns", "delete_no_peer_dns");
-    setOrDeleteValue("mtu", "set_mtu", "delete_mtu");
-    setOrDeleteValue("vrf", "set_vrf", "delete_vrf");
+    value("set_interface_description", "delete_interface_description", current.description, updated.description);
+    toggle("set_interface_disable", "delete_interface_disable", current.disabled, updated.disabled);
+    value("set_server", "delete_server", current.server, updated.server);
+    value("set_port", "delete_port", current.port, updated.port);
+    value("set_authentication_username", "delete_authentication_username", current.authentication?.username, updated.username);
+    // The form loads no password: typed text replaces the stored one, sent as typed.
+    if (updated.password) ops.push({ op: "set_authentication_password", value: updated.password });
+    value("set_ssl_ca_certificate", "delete_ssl_ca_certificate", current.ssl?.ca_certificate, updated.ssl_ca_certificate);
+    value("set_default_route_distance", "delete_default_route_distance",
+      current.default_route_distance, updated.default_route_distance);
+    toggle("set_no_default_route", "delete_no_default_route", current.no_default_route, updated.no_default_route);
+    toggle("set_no_peer_dns", "delete_no_peer_dns", current.no_peer_dns, updated.no_peer_dns);
+    value("set_mtu", "delete_mtu", current.mtu, updated.mtu);
+    value("set_vrf", "delete_vrf", current.vrf, updated.vrf);
 
     if (ops.length === 0) {
       return { success: true };

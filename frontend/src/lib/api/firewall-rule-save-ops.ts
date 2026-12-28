@@ -26,6 +26,7 @@ import { isIPv6Address } from "../validators/ipv6-address";
 import { isMacAddress } from "../validators/mac-address";
 import { firstFreeNumber, type NumberRange } from "../validators/number-range";
 import { isPortMulti } from "../validators/port-multi";
+import { flag, leaf, textList } from "../save-ops";
 
 type Caps = FirewallCapabilitiesResponse;
 type Op = FirewallBatchOperation;
@@ -160,7 +161,7 @@ export function normalizeRule(draft: RuleNodes, offered: readonly string[]): Rul
   const rule: RuleNodes = {};
   for (const [node, raw] of Object.entries(draft)) {
     if (!allowed.has(node)) continue;
-    const values = [...new Set(raw.map((value) => value.trim()).filter(Boolean))];
+    const values = textList(raw);
     if (raw.length > 0 && values.length === 0) continue;
     rule[node] = values;
   }
@@ -542,10 +543,11 @@ export function buildChainOps(
   const prefix = isCustom ? "custom_chain" : "base_chain";
   const ops: Op[] = original ? [] : [{ op: "set_custom_chain" }];
   for (const [field, node] of CHAIN_LEAVES) {
-    const next = after[field];
-    if (!offered.includes(node) || next === before[field]) continue;
-    if (!next) ops.push({ op: `delete_${prefix}_${field}` });
-    else ops.push({ op: `set_${prefix}_${field}`, ...(typeof next === "string" ? { value: next } : {}) });
+    if (!offered.includes(node)) continue;
+    const [setOp, deleteOp] = [`set_${prefix}_${field}`, `delete_${prefix}_${field}`];
+    const [was, next] = [before[field], after[field]];
+    if (typeof next === "boolean") flag(ops, setOp, deleteOp, was === true, next);
+    else leaf(ops, setOp, deleteOp, typeof was === "string" ? was : "", next);
   }
   return ops;
 }

@@ -25,6 +25,7 @@ import { utf8Length } from "../validators/utf8-length";
 import { isIPv4WithLength } from "../validators/ipv4-prefix";
 import { isPlainName, isTagName } from "../validators/tag-name";
 import { PORT_RANGE } from "../validators/port-multi";
+import { addedValues, changedValue, firstDuplicate, flag, leaf, multi, requiredLeaf, text, textList } from "../save-ops";
 
 /** Request item for global ops; the builder ignores it. */
 export const GLOBAL_ITEM = "pppoe";
@@ -106,11 +107,6 @@ export function isPoolRange(value: string): boolean {
 // Normalizers and emit helpers
 // ============================================================================
 
-/** Text leaf as both the save checks and the emit read it. */
-export function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
 /**
  * Secret as both the save checks and the emit read it: never trimmed, and a
  * blank one counts as not typed (the router rejects a blank value).
@@ -118,62 +114,6 @@ export function text(value: string | null | undefined): string {
 function secret(value: string | null | undefined): string {
   const v = value ?? "";
   return v.trim() ? v : "";
-}
-
-/** Trimmed, non-empty, de-duplicated list in input order. */
-function list(values: (string | null | undefined)[] | null | undefined): string[] {
-  const out: string[] = [];
-  for (const value of values ?? []) {
-    const v = text(value);
-    if (v && !out.includes(v)) out.push(v);
-  }
-  return out;
-}
-
-/** Single-value leaf: set when changed, delete when cleared. */
-function leaf(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  before: string | null | undefined,
-  after: string | null | undefined,
-): void {
-  const b = text(before);
-  const a = text(after);
-  if (a === b) return;
-  ops.push(a ? { op: setOp, value: a } : { op: deleteOp });
-}
-
-/** Valueless leaf: set when turned on, delete when turned off. */
-function flag(ops: BatchOperation[], setOp: string, deleteOp: string, before: boolean, after: boolean): void {
-  if (before === after) return;
-  ops.push({ op: after ? setOp : deleteOp });
-}
-
-/**
- * `multi:` leaf: delete each removed value and set each added one. With
- * `deleteAllOp`, an emptied list deletes the node once instead.
- */
-function multi(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  before: string[] | null | undefined,
-  after: string[],
-  deleteAllOp?: string,
-): void {
-  const b = list(before);
-  const a = list(after);
-  if (deleteAllOp && a.length === 0 && b.length > 0) {
-    ops.push({ op: deleteAllOp });
-  } else {
-    for (const v of b) {
-      if (!a.includes(v)) ops.push({ op: deleteOp, value: v });
-    }
-  }
-  for (const v of a) {
-    if (!b.includes(v)) ops.push({ op: setOp, value: v });
-  }
 }
 
 /**
@@ -219,26 +159,6 @@ function optionalSecret(
 /** A typed secret equal to the mask while nothing is stored would never be sent. */
 function typedMask(stored: string | null | undefined, draft: string): boolean {
   return !stored && draft === MASKED_SECRET;
-}
-
-/**
- * A leaf value the save adds or changes. Format checks read only these: a stored value a newer
- * check would refuse must not block an unrelated edit.
- */
-function changedValue(before: string | null | undefined, after: string | null | undefined): string | null {
-  const a = text(after);
-  return a && a !== text(before) ? a : null;
-}
-
-/** The trimmed entries of a `multi:` leaf the save adds (not stored before). */
-function addedValues(before: string[] | null | undefined, after: string[]): string[] {
-  const stored = list(before);
-  return list(after).filter((value) => !stored.includes(value));
-}
-
-/** First trimmed value that appears twice, or null. */
-function firstDuplicate(values: string[]): string | null {
-  return values.find((value, index) => values.indexOf(value) !== index) ?? null;
 }
 
 // ============================================================================
@@ -310,14 +230,14 @@ export function generalProblem(
   if (threads && !threadCountKeywords.includes(threads) && !inRange(threads, PPPOE_RANGES.threadCount)) {
     return saveIssue("threadCountInvalid", { ...PPPOE_RANGES.threadCount });
   }
-  const servers = list(draft.name_servers);
+  const servers = textList(draft.name_servers);
   if (servers.filter((s) => !s.includes(":")).length > NAME_SERVER_LIMITS.ipv4) {
     return saveIssue("tooManyIpv4NameServers", { max: NAME_SERVER_LIMITS.ipv4 });
   }
   if (servers.filter((s) => s.includes(":")).length > NAME_SERVER_LIMITS.ipv6) {
     return saveIssue("tooManyIpv6NameServers", { max: NAME_SERVER_LIMITS.ipv6 });
   }
-  if (list(draft.wins_servers).length > NAME_SERVER_LIMITS.wins) {
+  if (textList(draft.wins_servers).length > NAME_SERVER_LIMITS.wins) {
     return saveIssue("tooManyWinsServers", { max: NAME_SERVER_LIMITS.wins });
   }
   return null;
@@ -372,7 +292,8 @@ export function authProblem(current: PPPoEAuthentication, draft: PPPoEAuthDraft)
 export function authOps(current: PPPoEAuthentication, draft: PPPoEAuthDraft, anyLoginSupported: boolean): BatchOperation[] {
   const ops: BatchOperation[] = [];
   leaf(ops, "set_auth_mode", "delete_auth_mode", current.mode, draft.mode);
-  multi(ops, "set_auth_protocol", "delete_auth_protocol", current.protocols, draft.protocols, "delete_all_auth_protocols");
+  multi(ops, "set_auth_protocol", "delete_auth_protocol",
+    current.protocols, draft.protocols, { clearOp: "delete_all_auth_protocols" });
   if (anyLoginSupported) {
     flag(ops, "set_auth_any_login", "delete_auth_any_login", current.any_login, draft.any_login);
   }
@@ -671,7 +592,7 @@ export function ipPoolProblem(
   const range = addedValues(current?.ranges, draft.ranges).find((value) => !isPoolRange(value));
   if (range) return saveIssue("rangeInvalid", { value: range });
   // Lab verify: a pool with next-pool must contain a range.
-  if (text(draft.next_pool) && list(draft.ranges).length === 0) return saveIssue("nextPoolWithoutRange");
+  if (text(draft.next_pool) && textList(draft.ranges).length === 0) return saveIssue("nextPoolWithoutRange");
   return null;
 }
 
@@ -799,9 +720,7 @@ export function ipv6PoolOps(current: PPPoEIPv6Pool | null, draft: PPPoEIPv6PoolD
     if (!delegatesAfter.has(prefix)) ops.push({ op: "delete_ipv6_pool_delegate", value: prefix });
   }
   for (const [prefix, length] of delegatesAfter) {
-    if (delegatesBefore.get(prefix) !== length) {
-      ops.push({ op: "set_ipv6_pool_delegate", value: `${prefix}|${length}` });
-    }
+    requiredLeaf(ops, "set_ipv6_pool_delegate", delegatesBefore.get(prefix), length, prefix, "|");
   }
   return ops;
 }
@@ -834,7 +753,7 @@ export function interfaceProblem(
   vlanMonSupported: boolean,
 ): SaveIssue<PPPoEInterfaceProblem> | null {
   if (!text(draft.interface)) return saveIssue("interfaceRequired");
-  const vlans = list(draft.vlans);
+  const vlans = textList(draft.vlans);
   const bad = addedValues(current?.vlans, draft.vlans).find((vlan) => !isVlanValue(vlan));
   if (bad) return saveIssue("vlanInvalid", { vlan: bad, ...PPPOE_RANGES.vlan });
   if (vlanMonSupported && draft.vlan_mon && vlans.length === 0) return saveIssue("vlanMonWithoutVlan");
@@ -849,7 +768,8 @@ export function interfaceOps(
 ): BatchOperation[] {
   const ops: BatchOperation[] = [];
   if (!current) ops.push({ op: "create_interface" });
-  multi(ops, "set_interface_vlan", "delete_interface_vlan", current?.vlans, draft.vlans, "delete_interface_all_vlans");
+  multi(ops, "set_interface_vlan", "delete_interface_vlan",
+    current?.vlans, draft.vlans, { clearOp: "delete_interface_all_vlans" });
   if (vlanMonSupported) {
     flag(ops, "set_interface_vlan_mon", "delete_interface_vlan_mon", !!current?.vlan_mon, draft.vlan_mon);
   }

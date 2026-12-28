@@ -45,7 +45,6 @@ import {
 import {
   babelDeleteSubjectPresent,
   babelDistributeListGlobalsProblem,
-  babelFormText,
   babelParametersProblem,
   babelRange,
   babelRedistributeProblem,
@@ -71,6 +70,7 @@ import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import type { NumberRange } from "@/lib/validators/number-range";
+import { text } from "@/lib/save-ops";
 
 /** Access-list or prefix-list names per address family. */
 type FamilyNames = Record<BabelAddressFamily, string[]>;
@@ -213,9 +213,9 @@ export function BabelContent() {
     const p = config.parameters;
     setParamsDraft({
       diversity: p.diversity,
-      diversity_factor: babelFormText(p.diversity_factor),
-      resend_delay: babelFormText(p.resend_delay),
-      smoothing_half_life: babelFormText(p.smoothing_half_life),
+      diversity_factor: text(p.diversity_factor),
+      resend_delay: text(p.resend_delay),
+      smoothing_half_life: text(p.smoothing_half_life),
     });
     setParamsError(null);
     setEditingParams(true);
@@ -440,7 +440,7 @@ export function BabelContent() {
         type="text"
         inputMode="numeric"
         placeholder={range ? tc("rangePlaceholder", range) : ""}
-        value={editingParams ? (paramsDraft?.[field] ?? "") : babelFormText(config?.parameters[field])}
+        value={editingParams ? (paramsDraft?.[field] ?? "") : text(config?.parameters[field])}
         disabled={!editingParams || savingParams}
         onChange={(e) => paramsDraft && setParamsDraft({ ...paramsDraft, [field]: e.target.value })}
       />

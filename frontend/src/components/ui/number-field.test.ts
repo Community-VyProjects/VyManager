@@ -175,7 +175,7 @@ describe("shared range check", () => {
     assert.match(rip, /if \(!inRange\(row\.key_id, MD5_KEY_ID_RANGE\) \|\| row\.key_id\.startsWith\("0"\)\) return "md5KeyIdRange";/);
     const ripng = read("src/lib/api/ripng-save-ops.ts");
     assert.match(ripng, /import \{ inRange, type NumberRange \} from "\.\.\/validators\/number-range";/);
-    assert.match(ripng, /if \(text === null \|\| !range \|\| inRange\(text, range\)\) return null;/);
+    assert.match(ripng, /if \(trimmed === null \|\| !range \|\| inRange\(trimmed, range\)\) return null;/);
     for (const [file, source] of [["rip-save-ops.ts", rip], ["ripng-save-ops.ts", ripng]]) {
       assert.doesNotMatch(source, /\\d\{|n < range\.min|id < MD5_KEY_ID_RANGE|\{ min: number; max: number \}/, file);
     }
@@ -269,7 +269,7 @@ describe("shared whole-number normalizer", () => {
   // `12:05`) with one: a parse of a fixed two-digit field, not a typed whole number.
   const ZERO_STRIP = COPIES[2];
   // The one home of each helper.
-  const HOMES = ["src/lib/validators/number-range.ts", "src/lib/api/pim-save-ops.ts"];
+  const HOMES = ["src/lib/validators/number-range.ts", "src/lib/save-ops.ts"];
 
   /** Every source file under `dir`, tests left out. */
   function sources(dir: string): string[] {
@@ -298,9 +298,9 @@ describe("shared whole-number normalizer", () => {
     // The homes hold exactly their own declarations.
     const shared = read("src/lib/validators/number-range.ts");
     assert.equal(shared.match(/(function|const) (wholeText|wholeOrNull|wholeLeaf)\b/g)?.join(), "function wholeText,function wholeOrNull");
-    const pim = read("src/lib/api/pim-save-ops.ts");
-    assert.equal(pim.match(/(function|const) (wholeText|wholeOrNull|wholeLeaf)\b/g)?.join(), "function wholeLeaf");
-    for (const copy of COPIES.slice(0, -1)) assert.doesNotMatch(pim, copy);
+    const saveOps = read("src/lib/save-ops.ts");
+    assert.equal(saveOps.match(/(function|const) (wholeText|wholeOrNull|wholeLeaf)\b/g)?.join(), "function wholeLeaf");
+    for (const copy of COPIES.slice(0, -1)) assert.doesNotMatch(saveOps, copy);
   });
 
   it("the copy shapes catch the copies this replaced", () => {

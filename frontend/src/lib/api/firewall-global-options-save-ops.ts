@@ -7,6 +7,7 @@ import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { quoteIn } from "../validators/config-value";
 import { isIPAddress } from "../validators/ip-address";
 import type { NumberRange } from "../validators/number-range";
+import { flag, leaf, multi, requiredLeaf, text, textList } from "../save-ops";
 
 /** A stored MaxMind license key loads as this mask; the save never sends it. */
 export const MASKED_SECRET = "***";
@@ -75,14 +76,6 @@ export interface GlobalOptionsDraft {
   timeouts: Record<TimeoutKey, string>;
 }
 
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
-function num(value: number | null | undefined): string {
-  return value == null ? "" : String(value);
-}
-
 function stateDraft(state: StatePolicyState | null | undefined): StateDraft {
   return { action: text(state?.action), log: state?.log === true, log_level: text(state?.log_level) };
 }
@@ -92,12 +85,12 @@ export function draftFromConfig(config: FirewallGlobalOptionsConfig): GlobalOpti
   const toggles = {} as Record<ToggleKey, string>;
   for (const key of TOGGLE_KEYS) toggles[key] = text(config[key]);
   const timeouts = {} as Record<TimeoutKey, string>;
-  for (const key of TIMEOUT_KEYS) timeouts[key] = num(config.timeouts?.[key]);
+  for (const key of TIMEOUT_KEYS) timeouts[key] = text(config.timeouts?.[key]);
   const geoip = config.geoip;
   return {
     toggles,
     resolver_cache: config.resolver_cache === true,
-    resolver_interval: num(config.resolver_interval),
+    resolver_interval: text(config.resolver_interval),
     states: {
       established: stateDraft(config.state_policy?.established),
       invalid: stateDraft(config.state_policy?.invalid),
@@ -138,7 +131,7 @@ function normalize(draft: GlobalOptionsDraft): GlobalOptionsDraft {
     offload_target: text(draft.offload_target),
     bridged_ipv4: draft.bridged_ipv4,
     bridged_ipv6: draft.bridged_ipv6,
-    bridged_ethernet_types: [...new Set(draft.bridged_ethernet_types.map(text).filter(Boolean))],
+    bridged_ethernet_types: textList(draft.bridged_ethernet_types),
     geoip: {
       provider: text(draft.geoip.provider),
       maxmind_account_id: text(draft.geoip.maxmind_account_id),
@@ -199,19 +192,6 @@ export function globalOptionsProblem(
 // ==================== Emit ====================
 
 type Ops = GlobalOptionsBatchOperation[];
-
-/** A single-value leaf: set when changed, delete when cleared. */
-function leaf(ops: Ops, setOp: string, deleteOp: string, before: string, after: string): void {
-  if (before === after) return;
-  if (after) ops.push({ op: setOp, value: after });
-  else ops.push({ op: deleteOp });
-}
-
-/** A valueless flag. */
-function flag(ops: Ops, setOp: string, deleteOp: string, before: boolean, after: boolean): void {
-  if (before === after) return;
-  ops.push({ op: after ? setOp : deleteOp });
-}
 
 function stateEmpty(state: StateDraft): boolean {
   return !state.action && !state.log && !state.log_level;
@@ -279,9 +259,7 @@ function emitStatePolicy(ops: Ops, before: GlobalOptionsDraft, after: GlobalOpti
     }
     // offload-target is required under offload: a clear deletes offload.
     section(ops, !before.offload_target, !after.offload_target, "delete_state_policy_offload", () => {
-      if (before.offload_target !== after.offload_target) {
-        ops.push({ op: "set_state_policy_offload_target", value: after.offload_target });
-      }
+      requiredLeaf(ops, "set_state_policy_offload_target", before.offload_target, after.offload_target);
     });
   });
 }
@@ -293,12 +271,8 @@ function emitBridged(ops: Ops, before: GlobalOptionsDraft, after: GlobalOptionsD
     const b = before.bridged_ethernet_types;
     const a = after.bridged_ethernet_types;
     section(ops, b.length === 0, a.length === 0, "delete_apply_to_bridged_traffic_accept_invalid", () => {
-      for (const type of b) {
-        if (!a.includes(type)) ops.push({ op: "delete_apply_to_bridged_traffic_accept_invalid_ethernet_type", value: type });
-      }
-      for (const type of a) {
-        if (!b.includes(type)) ops.push({ op: "set_apply_to_bridged_traffic_accept_invalid_ethernet_type", value: type });
-      }
+      multi(ops, "set_apply_to_bridged_traffic_accept_invalid_ethernet_type",
+        "delete_apply_to_bridged_traffic_accept_invalid_ethernet_type", b, a);
     });
   });
 }

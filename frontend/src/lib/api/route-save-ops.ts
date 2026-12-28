@@ -12,7 +12,7 @@ import { descriptionIssue, type DescriptionProblemKey } from "../validators/desc
 import { inRange, type NumberRange } from "../validators/number-range";
 import { isPortProtocol } from "../validators/port-protocol";
 import { isRulesetName } from "../validators/tag-name";
-
+import { flag, leaf, multi, rawList, rawText, text, textList, texts } from "../save-ops";
 
 type Caps = RouteCapabilitiesResponse;
 
@@ -115,33 +115,31 @@ export function emptyRuleForm(ruleNumber: string = ""): RouteRuleForm {
   return form;
 }
 
-const str = (value: string | null | undefined): string => value ?? "";
-const list = (value: string[] | null | undefined): string[] => [...(value ?? [])];
 
 /** The editable form of a loaded rule. */
 export function ruleFormFrom(rule: PolicyRouteRule): RouteRuleForm {
   const m = rule.match;
   const s = rule.set;
   const form = emptyRuleForm(String(rule.rule_number));
-  form.description = str(rule.description);
+  form.description = rawText(rule.description);
   form.disable = rule.disable === true;
   form.log = rule.log === true;
-  form.action = str(rule.action);
+  form.action = rawText(rule.action);
   for (const key of SINGLE_KEYS) {
     if (key.startsWith("set_")) continue;
-    form[key] = str((m as unknown as Record<string, string | null>)[key]);
+    form[key] = rawText((m as unknown as Record<string, string | null>)[key]);
   }
-  form.set_connection_mark = str(s.connection_mark);
-  form.set_dscp = str(s.dscp);
-  form.set_mark = str(s.mark);
-  form.set_table = str(s.table);
-  form.set_tcp_mss = str(s.tcp_mss);
-  form.set_vrf = str(s.vrf);
-  form.source_geoip_country_code = list(m.source_geoip?.country_code);
-  form.source_geoip_asn = list(m.source_geoip?.asn);
+  form.set_connection_mark = rawText(s.connection_mark);
+  form.set_dscp = rawText(s.dscp);
+  form.set_mark = rawText(s.mark);
+  form.set_table = rawText(s.table);
+  form.set_tcp_mss = rawText(s.tcp_mss);
+  form.set_vrf = rawText(s.vrf);
+  form.source_geoip_country_code = rawList(m.source_geoip?.country_code);
+  form.source_geoip_asn = rawList(m.source_geoip?.asn);
   form.source_geoip_inverse = m.source_geoip?.inverse_match === true;
-  form.destination_geoip_country_code = list(m.destination_geoip?.country_code);
-  form.destination_geoip_asn = list(m.destination_geoip?.asn);
+  form.destination_geoip_country_code = rawList(m.destination_geoip?.country_code);
+  form.destination_geoip_asn = rawList(m.destination_geoip?.asn);
   form.destination_geoip_inverse = m.destination_geoip?.inverse_match === true;
   for (const key of [
     "tcp_flags",
@@ -155,12 +153,9 @@ export function ruleFormFrom(rule: PolicyRouteRule): RouteRuleForm {
     "state",
     "connection_mark",
   ] as const) {
-    form[key] = list(m[key]);
+    form[key] = rawList(m[key]);
   }
-  form.time_weekdays = str(m.time_weekdays)
-    .split(",")
-    .map((day) => day.trim())
-    .filter(Boolean);
+  form.time_weekdays = texts(rawText(m.time_weekdays).split(","));
   form.time_utc = m.time_utc === true;
   return form;
 }
@@ -168,9 +163,9 @@ export function ruleFormFrom(rule: PolicyRouteRule): RouteRuleForm {
 export function policyFormFrom(policy: PolicyRoute): PolicyForm {
   return {
     name: policy.name,
-    description: str(policy.description),
+    description: rawText(policy.description),
     default_log: policy.default_log === true,
-    interfaces: list(policy.interfaces),
+    interfaces: rawList(policy.interfaces),
   };
 }
 
@@ -213,10 +208,6 @@ export function withInterfaceDraft(form: PolicyForm, pattern: string): PolicyFor
 // Normalizer (read by both the save check and the emit)
 // ============================================================================
 
-function uniqueTrimmed(values: string[]): string[] {
-  return [...new Set(values.map((v) => v.trim()).filter(Boolean))];
-}
-
 /** Weekdays in capability order; a name the list lacks keeps its place at the end. */
 function orderedWeekdays(days: string[], caps: Caps): string[] {
   const order = caps.values.weekdays;
@@ -227,11 +218,11 @@ function orderedWeekdays(days: string[], caps: Caps): string[] {
 /** Trim every field and dedupe every list, so the check and the emit see the same value. */
 export function normalizeRuleForm(form: RouteRuleForm, caps: Caps): RouteRuleForm {
   const out = { ...form } as RouteRuleForm;
-  out.rule_number = form.rule_number.trim();
-  out.description = form.description.trim();
-  out.action = form.action.trim();
-  for (const key of SINGLE_KEYS) out[key] = (form[key] ?? "").trim();
-  for (const key of LIST_KEYS) out[key] = uniqueTrimmed(form[key] ?? []);
+  out.rule_number = text(form.rule_number);
+  out.description = text(form.description);
+  out.action = text(form.action);
+  for (const key of SINGLE_KEYS) out[key] = text(form[key]);
+  for (const key of LIST_KEYS) out[key] = textList(form[key]);
   for (const key of FLAG_KEYS) out[key] = form[key] === true;
   out.source_geoip_country_code = out.source_geoip_country_code.map((c) => c.toLowerCase());
   out.destination_geoip_country_code = out.destination_geoip_country_code.map((c) => c.toLowerCase());
@@ -244,9 +235,9 @@ export function normalizeRuleForm(form: RouteRuleForm, caps: Caps): RouteRuleFor
 export function normalizePolicyForm(form: PolicyForm): PolicyForm {
   return {
     name: form.name.trim(),
-    description: form.description.trim(),
+    description: text(form.description),
     default_log: form.default_log === true,
-    interfaces: uniqueTrimmed(form.interfaces),
+    interfaces: textList(form.interfaces),
   };
 }
 
@@ -255,28 +246,6 @@ export function normalizePolicyForm(form: PolicyForm): PolicyForm {
 // ============================================================================
 
 type Op = RouteBatchOperation;
-
-/** Single-value leaf: change = one set (replaces), clear = delete with no value. */
-function leaf(setOp: string, deleteOp: string, before: string, after: string): Op[] {
-  if (after && after !== before) return [{ op: setOp, value: after }];
-  if (!after && before) return [{ op: deleteOp }];
-  return [];
-}
-
-/** `multi:` leaf: delete only removed values, set only added values. */
-function multi(setOp: string, deleteOp: string, before: string[], after: string[]): Op[] {
-  return [
-    ...before.filter((v) => !after.includes(v)).map((value) => ({ op: deleteOp, value })),
-    ...after.filter((v) => !before.includes(v)).map((value) => ({ op: setOp, value })),
-  ];
-}
-
-/** Valueless flag. */
-function flag(setOp: string, deleteOp: string, before: boolean, after: boolean): Op[] {
-  if (after && !before) return [{ op: setOp }];
-  if (!after && before) return [{ op: deleteOp }];
-  return [];
-}
 
 /** One field of a rule, as an emit node. */
 type Node =
@@ -309,24 +278,24 @@ function nodeHasValue(node: Node, form: RouteRuleForm): boolean {
 }
 
 function emitNode(node: Node, before: RouteRuleForm, after: RouteRuleForm): Op[] {
+  const ops: Op[] = [];
   switch (node.kind) {
     case "single": {
-      const ops = leaf(`set_${node.op}`, `delete_${node.op}`, before[node.key], after[node.key]);
+      leaf(ops, `set_${node.op}`, `delete_${node.op}`, before[node.key], after[node.key]);
       return node.noSet ? ops.filter((o) => o.op.startsWith("delete_")) : ops;
     }
-    case "compare": {
-      const b = before[node.key];
-      const a = after[node.key];
-      if (a && a !== b) return [{ op: `set_${node.op}`, value: `${node.cmp}|${a}` }];
-      if (!a && b) return [{ op: `delete_${node.op}`, value: node.cmp }];
-      return [];
-    }
+    case "compare":
+      leaf(ops, `set_${node.op}`, `delete_${node.op}`, before[node.key], after[node.key], node.cmp, "|");
+      return ops;
     case "list":
-      return multi(`set_${node.op}`, `delete_${node.op}`, before[node.key], after[node.key]);
+      multi(ops, `set_${node.op}`, `delete_${node.op}`, before[node.key], after[node.key]);
+      return ops;
     case "joined":
-      return leaf(`set_${node.op}`, `delete_${node.op}`, before[node.key].join(","), after[node.key].join(","));
+      leaf(ops, `set_${node.op}`, `delete_${node.op}`, before[node.key].join(","), after[node.key].join(","));
+      return ops;
     case "flag":
-      return flag(`set_${node.op}`, `delete_${node.op}`, before[node.key], after[node.key]);
+      flag(ops, `set_${node.op}`, `delete_${node.op}`, before[node.key], after[node.key]);
+      return ops;
     case "readonly":
     case "gated":
       return [];
@@ -486,22 +455,21 @@ function ruleTree(policyType: RoutePolicyType, caps: Caps): Node[] {
 
 export function policyCreateOps(form: PolicyForm): Op[] {
   const f = normalizePolicyForm(form);
-  return [
-    { op: "create_policy" },
-    ...leaf("set_policy_description", "delete_policy_description", "", f.description),
-    ...flag("set_policy_default_log", "delete_policy_default_log", false, f.default_log),
-    ...multi("set_interface_policy", "delete_interface_policy", [], f.interfaces),
-  ];
+  const ops: Op[] = [{ op: "create_policy" }];
+  leaf(ops, "set_policy_description", "delete_policy_description", "", f.description);
+  flag(ops, "set_policy_default_log", "delete_policy_default_log", false, f.default_log);
+  multi(ops, "set_interface_policy", "delete_interface_policy", [], f.interfaces);
+  return ops;
 }
 
 export function policyUpdateOps(original: PolicyRoute, updated: PolicyForm): Op[] {
   const b = normalizePolicyForm(policyFormFrom(original));
   const a = normalizePolicyForm(updated);
-  return [
-    ...leaf("set_policy_description", "delete_policy_description", b.description, a.description),
-    ...flag("set_policy_default_log", "delete_policy_default_log", b.default_log, a.default_log),
-    ...multi("set_interface_policy", "delete_interface_policy", b.interfaces, a.interfaces),
-  ];
+  const ops: Op[] = [];
+  leaf(ops, "set_policy_description", "delete_policy_description", b.description, a.description);
+  flag(ops, "set_policy_default_log", "delete_policy_default_log", b.default_log, a.default_log);
+  multi(ops, "set_interface_policy", "delete_interface_policy", b.interfaces, a.interfaces);
+  return ops;
 }
 
 export function policyDeleteOps(): Op[] {
@@ -521,14 +489,13 @@ export function ruleSaveOps(
 ): Op[] {
   const before = normalizeRuleForm(original ? ruleFormFrom(original) : emptyRuleForm(), caps);
   const after = normalizeRuleForm(updated, caps);
-  return [
-    ...(original ? [] : [{ op: "create_rule" }]),
-    ...leaf("set_rule_description", "delete_rule_description", before.description, after.description),
-    ...flag("set_rule_disable", "delete_rule_disable", before.disable, after.disable),
-    ...flag("set_rule_log", "delete_rule_log", before.log, after.log),
-    ...leaf("set_rule_action", "delete_rule_action", before.action, after.action),
-    ...ruleTree(policyType, caps).flatMap((node) => emitNode(node, before, after)),
-  ];
+  const ops: Op[] = original ? [] : [{ op: "create_rule" }];
+  leaf(ops, "set_rule_description", "delete_rule_description", before.description, after.description);
+  flag(ops, "set_rule_disable", "delete_rule_disable", before.disable, after.disable);
+  flag(ops, "set_rule_log", "delete_rule_log", before.log, after.log);
+  leaf(ops, "set_rule_action", "delete_rule_action", before.action, after.action);
+  ops.push(...ruleTree(policyType, caps).flatMap((node) => emitNode(node, before, after)));
+  return ops;
 }
 
 // ============================================================================

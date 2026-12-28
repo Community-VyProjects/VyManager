@@ -1,4 +1,5 @@
 import type { DHCPBatchOperation, DHCPClientClass } from "@/lib/api/dhcp-server";
+import { flag, leaf } from "@/lib/save-ops";
 
 export interface ClientClassDraft {
   name: string;
@@ -20,23 +21,13 @@ export function clientClassOperations(
     operations.push({ op: "delete_client_class", value: previous });
   }
   operations.push({ op: "set_client_class", value: name });
-  if (draft.disable) {
-    operations.push({ op: "set_client_class_disable", value: name });
-  } else if (!renaming && stored?.disable) {
-    operations.push({ op: "delete_client_class_disable", value: name });
-  }
-  const circuit = draft.circuitId.trim();
-  if (circuit) {
-    operations.push({ op: "set_client_class_circuit_id", value: `${name}|${circuit}` });
-  } else if (!renaming && stored?.circuit_id) {
-    operations.push({ op: "delete_client_class_circuit_id", value: name });
-  }
-  const remote = draft.remoteId.trim();
-  if (remote) {
-    operations.push({ op: "set_client_class_remote_id", value: `${name}|${remote}` });
-  } else if (!renaming && stored?.remote_id) {
-    operations.push({ op: "delete_client_class_remote_id", value: name });
-  }
+  // A rename creates the class anew, so nothing is stored under the new name.
+  const before = renaming ? undefined : stored;
+  flag(operations, "set_client_class_disable", "delete_client_class_disable", before?.disable, draft.disable, name);
+  leaf(operations, "set_client_class_circuit_id", "delete_client_class_circuit_id",
+    before?.circuit_id, draft.circuitId, name, "|");
+  leaf(operations, "set_client_class_remote_id", "delete_client_class_remote_id",
+    before?.remote_id, draft.remoteId, name, "|");
   return operations;
 }
 

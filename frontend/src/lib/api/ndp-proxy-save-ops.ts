@@ -8,6 +8,7 @@ import { isIPv6Address } from "../validators/ipv6-address";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { canonicalPrefix } from "../validators/ip-address";
 import { inRange, parseWhole, type NumberRange } from "../validators/number-range";
+import { flag, leaf, text, textOrNull } from "../save-ops";
 
 /** `prefix <p> mode` allowed: on both labs; static is the lab default. */
 export const PREFIX_MODES = ["static", "auto", "interface"] as const;
@@ -15,10 +16,6 @@ export type PrefixMode = (typeof PREFIX_MODES)[number];
 
 function isPrefixMode(value: string | null): value is PrefixMode {
   return (PREFIX_MODES as readonly string[]).includes(value ?? "");
-}
-
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
 }
 
 // ---------------------------------------------------------------------------
@@ -56,8 +53,8 @@ export function interfaceDraft(iface: NdpProxyInterface | null): InterfaceDraft 
     name: iface?.name ?? "",
     disabled: iface?.disabled ?? false,
     enableRouterBit: iface?.enable_router_bit ?? false,
-    timeout: iface?.timeout != null ? String(iface.timeout) : "",
-    ttl: iface?.ttl != null ? String(iface.ttl) : "",
+    timeout: text(iface?.timeout),
+    ttl: text(iface?.ttl),
     prefixes: (iface?.prefixes ?? []).map(prefixDraft),
   };
 }
@@ -68,7 +65,7 @@ export function normalizePrefixDraft(draft: PrefixDraft): NdpProxyPrefix {
     prefix: text(draft.prefix),
     disabled: draft.disabled,
     mode: draft.mode === "static" ? null : draft.mode,
-    interface: text(draft.interface) || null,
+    interface: textOrNull(draft.interface),
   };
 }
 
@@ -160,31 +157,10 @@ export function interfaceProblem(
 // Emits
 // ---------------------------------------------------------------------------
 
-function flag(ops: BatchOperation[], set: string, del: string, before: boolean, after: boolean) {
-  if (after && !before) ops.push({ op: set });
-  else if (!after && before) ops.push({ op: del });
-}
-
-function leaf(
-  ops: BatchOperation[],
-  set: string,
-  del: string,
-  before: string | null,
-  after: string | null
-) {
-  if (after === before) return;
-  if (after !== null) ops.push({ op: set, value: after });
-  else ops.push({ op: del });
-}
-
-function numberText(value: number | null): string | null {
-  return value === null ? null : String(value);
-}
-
 /** The global route-refresh change (a set replaces the value; clearing deletes it). */
 export function routeRefreshGroups(before: number | null, after: number | null): NdpProxyBatchGroup[] {
   const ops: BatchOperation[] = [];
-  leaf(ops, "set_route_refresh", "delete_route_refresh", numberText(before), numberText(after));
+  leaf(ops, "set_route_refresh", "delete_route_refresh", before, after);
   return ops.length ? [{ interface: null, prefix: null, operations: ops }] : [];
 }
 
@@ -195,7 +171,7 @@ function prefixOps(before: NdpProxyPrefix | null, after: NdpProxyPrefix): BatchO
   // A loaded explicit `static` and an unset mode are the same lab default.
   const beforeMode = before?.mode && before.mode !== "static" ? before.mode : null;
   leaf(ops, "set_prefix_mode", "delete_prefix_mode", beforeMode, after.mode);
-  leaf(ops, "set_prefix_interface", "delete_prefix_interface", before?.interface ?? null, after.interface);
+  leaf(ops, "set_prefix_interface", "delete_prefix_interface", before?.interface, after.interface);
   return ops;
 }
 
@@ -220,8 +196,8 @@ export function interfaceSaveGroups(
     original?.enable_router_bit ?? false,
     updated.enable_router_bit
   );
-  leaf(ifaceOps, "set_interface_timeout", "delete_interface_timeout", numberText(original?.timeout ?? null), numberText(updated.timeout));
-  leaf(ifaceOps, "set_interface_ttl", "delete_interface_ttl", numberText(original?.ttl ?? null), numberText(updated.ttl));
+  leaf(ifaceOps, "set_interface_timeout", "delete_interface_timeout", original?.timeout, updated.timeout);
+  leaf(ifaceOps, "set_interface_ttl", "delete_interface_ttl", original?.ttl, updated.ttl);
   if (ifaceOps.length) groups.push({ interface: name, prefix: null, operations: ifaceOps });
 
   const before = new Map((original?.prefixes ?? []).map((p) => [p.prefix, p]));

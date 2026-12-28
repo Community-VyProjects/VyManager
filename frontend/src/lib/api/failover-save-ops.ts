@@ -20,6 +20,7 @@ import type { FailoverBatchOperation, FailoverCapabilities, FailoverRoute } from
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv4Prefix } from "../validators/ipv4-prefix";
 import { inRange, type NumberRange, wholeText } from "../validators/number-range";
+import { flag, leaf, op, requiredLeaf, text } from "../save-ops";
 
 // ============================================================================
 // Lab defaults (an unset leaf behaves as these)
@@ -81,7 +82,7 @@ export function failoverSupports(caps: Caps, flag: FailoverVersionedFeature): bo
 
 /** The check type the device applies: the set value, or the lab default. */
 export function failoverEffectiveCheckType(type: string | null | undefined): string {
-  return (type ?? "").trim() || DEFAULT_CHECK_TYPE;
+  return text(type) || DEFAULT_CHECK_TYPE;
 }
 
 export function emptyTargetRow(): FailoverTargetRow {
@@ -100,18 +101,16 @@ export function emptyDhcpRow(): FailoverDhcpRow {
   return { name: "", interface: "", metric: "", onlink: false, check: emptyCheck() };
 }
 
-const s = (value: string | number | null | undefined): string => (value == null ? "" : String(value));
-
 function checkForm(check: FailoverRoute["next_hops"][number]["check"] | undefined): FailoverCheckForm {
   return {
-    policy: s(check?.policy),
-    type: s(check?.type),
-    port: s(check?.port),
-    timeout: s(check?.timeout),
+    policy: text(check?.policy),
+    type: text(check?.type),
+    port: text(check?.port),
+    timeout: text(check?.timeout),
     targets: (check?.targets ?? []).map((t) => ({
       address: t.address,
-      interface: s(t.interface),
-      vrf: s(t.vrf),
+      interface: text(t.interface),
+      vrf: text(t.vrf),
     })),
   };
 }
@@ -125,15 +124,15 @@ export function failoverForm(existing: FailoverRoute | null): FailoverForm {
     destination: existing.destination,
     next_hops: existing.next_hops.map((nh) => ({
       address: nh.address,
-      interface: s(nh.interface),
-      metric: s(nh.metric),
+      interface: text(nh.interface),
+      metric: text(nh.metric),
       onlink: nh.onlink,
       check: checkForm(nh.check),
     })),
     dhcp_interfaces: existing.dhcp_interfaces.map((d) => ({
       name: d.name,
-      interface: s(d.interface),
-      metric: s(d.metric),
+      interface: text(d.interface),
+      metric: text(d.metric),
       onlink: d.onlink,
       check: checkForm(d.check),
     })),
@@ -143,10 +142,6 @@ export function failoverForm(existing: FailoverRoute | null): FailoverForm {
 // ============================================================================
 // Normalizer (read by both the save check and the emit)
 // ============================================================================
-
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
 
 interface NormTarget {
   /** Position of the row in the form (what the screen numbers). */
@@ -237,13 +232,13 @@ function normalize(form: FailoverForm, caps: Caps): Norm {
   };
 }
 
-function byKey<T extends { key: string }>(rows: T[]): Map<string, T> {
+function firstByKey<T extends { key: string }>(rows: T[]): Map<string, T> {
   const map = new Map<string, T>();
   for (const row of rows) if (row.key && !map.has(row.key)) map.set(row.key, row);
   return map;
 }
 
-function byAddress(rows: NormTarget[]): Map<string, NormTarget> {
+function firstByAddress(rows: NormTarget[]): Map<string, NormTarget> {
   const map = new Map<string, NormTarget>();
   for (const row of rows) if (row.address && !map.has(row.address)) map.set(row.address, row);
   return map;
@@ -369,34 +364,10 @@ export function failoverProblem(
 
 type Kind = "next_hop" | "dhcp_interface";
 
-/** One op; `parts` become the `,`-joined value (none for a destination-only op). */
-function op(name: string, ...parts: string[]): FailoverBatchOperation {
-  return parts.length ? { op: name, value: parts.join(",") } : { op: name };
-}
-
-/** Single-value leaf: set when changed, delete when cleared. */
-function leaf(
-  ops: FailoverBatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  owner: string[],
-  before: string,
-  after: string,
-): void {
-  if (before === after) return;
-  ops.push(after ? op(setOp, ...owner, after) : op(deleteOp, ...owner));
-}
-
-/** Valueless leaf: set when turned on, delete when turned off. */
-function flag(ops: FailoverBatchOperation[], setOp: string, deleteOp: string, owner: string[], before: boolean, after: boolean): void {
-  if (before === after) return;
-  ops.push(op(after ? setOp : deleteOp, ...owner));
-}
-
 function targetCreateOps(ops: FailoverBatchOperation[], kind: Kind, key: string, t: NormTarget): void {
-  ops.push(op(`set_${kind}_check_target`, key, t.address));
-  if (t.interface) ops.push(op(`set_${kind}_check_target_interface`, key, t.address, t.interface));
-  if (t.vrf) ops.push(op(`set_${kind}_check_target_vrf`, key, t.address, t.vrf));
+  ops.push(op(`set_${kind}_check_target`, [key, t.address]));
+  if (t.interface) ops.push(op(`set_${kind}_check_target_interface`, [key, t.address, t.interface]));
+  if (t.vrf) ops.push(op(`set_${kind}_check_target_vrf`, [key, t.address, t.vrf]));
 }
 
 const EMPTY_GATEWAY: Omit<NormGateway, "index" | "key"> = {
@@ -419,20 +390,20 @@ function gatewayOps(kind: Kind, before: NormGateway | null, after: NormGateway):
   if (!before) ops.push(op(`set_${kind}`, key));
 
   if (kind === "next_hop") {
-    if (after.interface && after.interface !== b.interface) ops.push(op("set_next_hop_interface", key, after.interface));
+    requiredLeaf(ops, "set_next_hop_interface", b.interface, after.interface, key);
   } else {
-    leaf(ops, "set_dhcp_interface_interface", "delete_dhcp_interface_interface", owner, b.interface, after.interface);
+    leaf(ops, "set_dhcp_interface_interface", "delete_dhcp_interface_interface", b.interface, after.interface, owner);
   }
-  leaf(ops, `set_${kind}_metric`, `delete_${kind}_metric`, owner, b.metric, after.metric);
-  flag(ops, `set_${kind}_onlink`, `delete_${kind}_onlink`, owner, b.onlink, after.onlink);
+  leaf(ops, `set_${kind}_metric`, `delete_${kind}_metric`, b.metric, after.metric, owner);
+  flag(ops, `set_${kind}_onlink`, `delete_${kind}_onlink`, b.onlink, after.onlink, owner);
   for (const name of ["policy", "type", "port", "timeout"] as const) {
-    leaf(ops, `set_${kind}_check_${name}`, `delete_${kind}_check_${name}`, owner, b.check[name], after.check[name]);
+    leaf(ops, `set_${kind}_check_${name}`, `delete_${kind}_check_${name}`, b.check[name], after.check[name], owner);
   }
 
-  const oldTargets = byAddress(b.check.targets);
-  const newTargets = byAddress(after.check.targets);
+  const oldTargets = firstByAddress(b.check.targets);
+  const newTargets = firstByAddress(after.check.targets);
   for (const address of oldTargets.keys()) {
-    if (!newTargets.has(address)) ops.push(op(`delete_${kind}_check_target`, key, address));
+    if (!newTargets.has(address)) ops.push(op(`delete_${kind}_check_target`, [key, address]));
   }
   for (const [address, t] of newTargets) {
     const old = oldTargets.get(address);
@@ -441,16 +412,17 @@ function gatewayOps(kind: Kind, before: NormGateway | null, after: NormGateway):
       continue;
     }
     const target = [key, address];
-    leaf(ops, `set_${kind}_check_target_interface`, `delete_${kind}_check_target_interface`, target, old.interface, t.interface);
-    leaf(ops, `set_${kind}_check_target_vrf`, `delete_${kind}_check_target_vrf`, target, old.vrf, t.vrf);
+    leaf(ops, `set_${kind}_check_target_interface`, `delete_${kind}_check_target_interface`,
+      old.interface, t.interface, target);
+    leaf(ops, `set_${kind}_check_target_vrf`, `delete_${kind}_check_target_vrf`, old.vrf, t.vrf, target);
   }
   return ops;
 }
 
 function gatewaysOps(kind: Kind, before: NormGateway[], after: NormGateway[]): FailoverBatchOperation[] {
   const ops: FailoverBatchOperation[] = [];
-  const oldMap = byKey(before);
-  const newMap = byKey(after);
+  const oldMap = firstByKey(before);
+  const newMap = firstByKey(after);
   for (const key of oldMap.keys()) {
     if (!newMap.has(key)) ops.push(op(`delete_${kind}`, key));
   }

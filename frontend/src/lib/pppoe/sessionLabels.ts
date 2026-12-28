@@ -9,6 +9,7 @@ import {
 } from "@/lib/api/pppoe-server";
 import { saveIssue, type SaveIssue } from "@/lib/save-issue";
 import { decimalInRange, type NumberRange } from "@/lib/validators/number-range";
+import { firstDuplicate } from "@/lib/save-ops";
 
 /** A ratio factor the backend accepts: any finite number of 0 or more. */
 const FACTOR_RANGE: NumberRange = { min: 0, max: Number.MAX_VALUE };
@@ -113,7 +114,7 @@ export function sessionLabelsProblem(drafts: SessionLabelDraft[]): SaveIssue<Ses
     return named ? saveIssue("labelIncomplete", { label: named }) : saveIssue("labelUnnamed");
   }
   const codes = drafts.map((label) => label.code.trim());
-  const duplicate = codes.find((code, index) => codes.indexOf(code) !== index);
+  const duplicate = firstDuplicate(codes);
   if (duplicate) return saveIssue("labelDuplicateCode", { code: duplicate });
   const badFactor = drafts.find((label) => {
     const factor = label.rules.factor.trim();

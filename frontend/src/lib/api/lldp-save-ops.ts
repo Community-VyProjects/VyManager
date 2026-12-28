@@ -1,37 +1,6 @@
 import type { BatchOperation, LLDPCapabilities, LLDPConfig, LLDPInterface } from "./lldp";
 import { canonicalAddress, isIPAddress } from "../validators/ip-address";
-
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
-/** A single-value leaf: set when changed to a value, delete when cleared. */
-function leaf(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  name: string,
-  before: string | null | undefined,
-  after: string,
-): void {
-  if (after === text(before)) return;
-  if (after) ops.push({ op: setOp, value: `${name},${after}` });
-  else ops.push({ op: deleteOp, value: name });
-}
-
-/** A valueless leaf: set when turned on, delete when turned off. */
-function flag(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  before: boolean,
-  after: boolean,
-  value?: string,
-): void {
-  if (before === after) return;
-  const op = after ? setOp : deleteOp;
-  ops.push(value === undefined ? { op } : { op, value });
-}
+import { flag, leaf, multi, text, texts } from "../save-ops";
 
 // ============================================================================
 // Global settings
@@ -56,7 +25,7 @@ export function settingsDraftFromConfig(config: LLDPConfig): LLDPSettingsDraft {
 /** The one normalizer the save check and the emit both read. */
 export function normalizeSettings(draft: LLDPSettingsDraft): LLDPSettingsDraft {
   return {
-    managementAddresses: draft.managementAddresses.map(text).filter(Boolean),
+    managementAddresses: texts(draft.managementAddresses),
     snmpEnabled: draft.snmpEnabled,
     legacyProtocols: { ...draft.legacyProtocols },
   };
@@ -93,18 +62,8 @@ export function lldpSettingsOps(original: LLDPConfig, draft: LLDPSettingsDraft):
   const updated = normalizeSettings(draft);
   const ops: BatchOperation[] = [];
 
-  const stored = original.management_addresses.map(text);
-  const wanted = [...new Set(updated.managementAddresses)];
-  if (wanted.length === 0 && stored.length > 0) {
-    ops.push({ op: "delete_all_management_addresses" });
-  } else {
-    for (const address of stored) {
-      if (!wanted.includes(address)) ops.push({ op: "delete_management_address", value: address });
-    }
-    for (const address of wanted) {
-      if (!stored.includes(address)) ops.push({ op: "set_management_address", value: address });
-    }
-  }
+  multi(ops, "set_management_address", "delete_management_address",
+    original.management_addresses, updated.managementAddresses, { clearOp: "delete_all_management_addresses" });
 
   flag(ops, "set_snmp", "delete_snmp", original.snmp_enabled, updated.snmpEnabled);
 
@@ -223,7 +182,7 @@ export function lldpInterfaceOps(
   if (!original) ops.push({ op: "set_interface", value: name });
 
   if (features.interface_mode) {
-    leaf(ops, "set_interface_mode", "delete_interface_mode", name, before.mode, d.mode);
+    leaf(ops, "set_interface_mode", "delete_interface_mode", before.mode, d.mode, name);
   }
   if (features.interface_disable) {
     flag(ops, "set_interface_disable", "delete_interface_disable", before.disable, d.disable, name);
@@ -242,40 +201,16 @@ export function lldpInterfaceOps(
   if (!coordinateAfter && coordinateBefore) {
     ops.push({ op: "delete_interface_location_coordinate_based", value: name });
   } else if (coordinateAfter) {
-    leaf(
-      ops,
-      "set_interface_location_coordinate_latitude",
-      "delete_interface_location_coordinate_latitude",
-      name,
-      before.latitude,
-      d.latitude,
-    );
-    leaf(
-      ops,
-      "set_interface_location_coordinate_longitude",
-      "delete_interface_location_coordinate_longitude",
-      name,
-      before.longitude,
-      d.longitude,
-    );
-    leaf(
-      ops,
-      "set_interface_location_coordinate_altitude",
-      "delete_interface_location_coordinate_altitude",
-      name,
-      before.altitude,
-      d.altitude,
-    );
-    leaf(
-      ops,
-      "set_interface_location_coordinate_datum",
-      "delete_interface_location_coordinate_datum",
-      name,
-      before.datum,
-      d.datum,
-    );
+    leaf(ops, "set_interface_location_coordinate_latitude", "delete_interface_location_coordinate_latitude",
+      before.latitude, d.latitude, name);
+    leaf(ops, "set_interface_location_coordinate_longitude", "delete_interface_location_coordinate_longitude",
+      before.longitude, d.longitude, name);
+    leaf(ops, "set_interface_location_coordinate_altitude", "delete_interface_location_coordinate_altitude",
+      before.altitude, d.altitude, name);
+    leaf(ops, "set_interface_location_coordinate_datum", "delete_interface_location_coordinate_datum",
+      before.datum, d.datum, name);
   }
-  leaf(ops, "set_interface_location_elin", "delete_interface_location_elin", name, before.elin, d.elin);
+  leaf(ops, "set_interface_location_elin", "delete_interface_location_elin", before.elin, d.elin, name);
   return ops;
 }
 
