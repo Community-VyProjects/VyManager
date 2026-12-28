@@ -110,10 +110,10 @@ describe("VRF schema number fields", () => {
   it("takes whole numbers inside the served bounds", () => {
     for (const text of ["", "7", " 007 "]) assert.equal(idProblem(text), null, text);
     for (const text of ["-7", "1e3", "1.5", "x", "0"]) {
-      assert.deepEqual(idProblem(text), { field: ID, range: DHCP_RANGES.subnet_id }, text);
+      assert.deepEqual(idProblem(text), { problem: "rangeError", params: DHCP_RANGES.subnet_id, field: ID }, text);
     }
     const narrow = { min: 1, max: 5 };
-    assert.deepEqual(idProblem("7", { ...DHCP_RANGES, subnet_id: narrow }), { field: ID, range: narrow });
+    assert.deepEqual(idProblem("7", { ...DHCP_RANGES, subnet_id: narrow }), { problem: "rangeError", params: narrow, field: ID });
   });
 
   it("takes a minus sign and any whole number on the time offset only", () => {

@@ -23,8 +23,8 @@ from typing import Any, Dict, Iterator, List, Set, Tuple
 import pytest
 
 import vyos_builders
-import vyos_mappers
 from vyos_mappers import CommandMapperRegistry
+from vyos_mappers import __path__ as MAPPERS_PATH
 
 VERSIONS = ["1.4", "2026.09.23-0027-rolling"]
 
@@ -111,7 +111,7 @@ def _own_mappers(builder: Any) -> List[Any]:
 def _classes_with_ranges() -> Set[type]:
     """Every mapper class whose own body defines ``ranges()``."""
     found = set()
-    for info in pkgutil.walk_packages(vyos_mappers.__path__, "vyos_mappers."):
+    for info in pkgutil.walk_packages(MAPPERS_PATH, "vyos_mappers."):
         module = importlib.import_module(info.name)
         for _, cls in inspect.getmembers(module, inspect.isclass):
             if cls.__module__ == info.name and "ranges" in vars(cls):

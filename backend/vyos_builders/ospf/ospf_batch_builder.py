@@ -61,11 +61,6 @@ class OspfBatchBuilder(BatchBuilder):
         mapper.require_node(node)
         return getattr(mapper, method)(*args)
 
-    def _versioned_number(self, node: str, key: str, value: str) -> str:
-        """A number inside the bounds of a leaf only one VyOS version has; ValueError elsewhere."""
-        self.m.require_node(node)
-        return padded_number(key, str(value).strip(), self.m.ranges()[key])
-
     def _metric_type(self, value: str) -> str:
         return choice("metric_type", str(value).strip(), tuple(self.m.metric_types()))
 
@@ -247,10 +242,11 @@ class OspfBatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_area_virtual_link_transmit_delay_delete(area_id, address))
 
     def set_area_virtual_link_retransmit_window(self, area_id: str, address: str, value: str) -> "OspfBatchBuilder":
-        node = "virtual-link retransmit-window"
-        return self.add_set(self._versioned_path(
-            node, "get_area_virtual_link_retransmit_window", _area_id(area_id), address,
-            self._versioned_number(node, "retransmit_window", value)))
+        path = self._versioned_path(
+            "virtual-link retransmit-window", "get_area_virtual_link_retransmit_window", _area_id(area_id), address, str(value).strip())
+        # After the gate: a version without the leaf has no bounds for it.
+        padded_number("retransmit_window", path[-1], self.m.ranges()["retransmit_window"])
+        return self.add_set(path)
 
     def delete_area_virtual_link_retransmit_window(self, area_id: str, address: str) -> "OspfBatchBuilder":
         return self.add_delete(self._versioned_path(
@@ -340,10 +336,11 @@ class OspfBatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_interface_retransmit_interval_delete(iface))
 
     def set_interface_retransmit_window(self, iface: str, value: str) -> "OspfBatchBuilder":
-        node = "interface retransmit-window"
-        return self.add_set(self._versioned_path(
-            node, "get_interface_retransmit_window", iface,
-            self._versioned_number(node, "retransmit_window", value)))
+        path = self._versioned_path(
+            "interface retransmit-window", "get_interface_retransmit_window", iface, str(value).strip())
+        # After the gate: a version without the leaf has no bounds for it.
+        padded_number("retransmit_window", path[-1], self.m.ranges()["retransmit_window"])
+        return self.add_set(path)
 
     def delete_interface_retransmit_window(self, iface: str) -> "OspfBatchBuilder":
         return self.add_delete(self._versioned_path(
