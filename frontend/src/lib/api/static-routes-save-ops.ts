@@ -485,7 +485,7 @@ function staticRouteLeafOps(
 /** A leaf op (`set_next_hop`, or `set` for the route itself) under the route node of its scope. */
 function scopedOp(scope: StaticRouteScope, family: RouteFamily, destination: string, leafOp: SaveOp) {
   const under = (node: string, ...args: string[]) =>
-    op(leafOp.op.replace(/^(set|delete)/, `$1_${node}`), [...args, destination, ...(leafOp.value ? [leafOp.value] : [])]);
+    op(leafOp.op.replace(/^(set|delete)/, `$1_${node}`), [...args, destination, ...(leafOp.value == null ? [] : [leafOp.value])]);
   if (scope.kind === "vrf") return under(`vrf_static_${family === "ipv4" ? "route" : "route6"}`, scope.vrf);
   if (scope.kind === "table") return under(`table_${family}_route`, String(scope.tableId));
   return under(`${family}_route`);

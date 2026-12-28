@@ -11,7 +11,7 @@ import type {
 import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { canonicalAddress, canonicalPrefix } from "../validators/ip-address";
 import { withPendingValue } from "../multi-value-pending";
-import { flag, leaf, multi, op, requiredLeaf, text, textList } from "../save-ops";
+import { flag, leaf, multi, op, requiredLeaf, text, texts } from "../save-ops";
 
 // ============================================================================
 // Core helpers
@@ -36,7 +36,7 @@ function filled(row: object): boolean {
 
 /** A list with `pending`, the add-box text typed but not added; compared by the list's `key`. */
 function list(values: string[], pending = "", key: (value: string) => string = exactKey): string[] {
-  return textList(withPendingValue(values, pending, key), key);
+  return texts(withPendingValue(values, pending, key));
 }
 
 /** One spelling per address or prefix (`canonicalPrefix`: IPv6 lowercased and expanded; a leading `!` kept). */

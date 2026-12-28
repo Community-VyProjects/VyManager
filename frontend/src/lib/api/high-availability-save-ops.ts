@@ -695,19 +695,18 @@ export function virtualServerSaveOps(original: VirtualServer | null, draft: Virt
   }
   for (const [address, item] of now) {
     const old = was.get(address);
-    const prefix = `${address}|`;
     if (!old) ops.push({ op: "set_virtual_server_real_server", value: address });
     // port is required on a real server: it is replaced, never deleted.
     if (item.port && item.port !== old?.port) {
-      ops.push({ op: "set_virtual_server_real_server_port", value: `${prefix}${item.port}` });
+      ops.push({ op: "set_virtual_server_real_server_port", value: `${address}|${item.port}` });
     }
     leaf(
       ops, "set_virtual_server_real_server_connection_timeout", "delete_virtual_server_real_server_connection_timeout",
-      old?.connection_timeout ?? "", item.connection_timeout, prefix,
+      old?.connection_timeout ?? "", item.connection_timeout, address, "|",
     );
     leaf(
       ops, "set_virtual_server_real_server_health_check_script", "delete_virtual_server_real_server_health_check",
-      old?.health_check_script ?? "", item.health_check_script, prefix,
+      old?.health_check_script ?? "", item.health_check_script, address, "|",
     );
   }
   return ops;

@@ -30,6 +30,11 @@ export function textOrNull(value: Scalar): string | null {
   return text(value) || null;
 }
 
+/** The trimmed, non-blank values of a list, repeats kept: what a duplicate check reads. */
+export function texts(values: Iterable<Scalar> | null | undefined): string[] {
+  return Array.from(values ?? [], text).filter(Boolean);
+}
+
 const sameText = (value: string): string => value;
 
 /**
@@ -38,10 +43,7 @@ const sameText = (value: string): string => value;
  */
 export function textList(values: Iterable<Scalar> | null | undefined, key: (value: string) => string = sameText): string[] {
   const out = new Map<string, string>();
-  for (const value of values ?? []) {
-    const v = text(value);
-    if (v && !out.has(key(v))) out.set(key(v), v);
-  }
+  for (const value of texts(values)) if (!out.has(key(value))) out.set(key(value), value);
   return [...out.values()];
 }
 
@@ -114,6 +116,8 @@ export interface MultiOptions {
   clearOp?: string | null;
   /** The compare key of a value with more than one spelling. A delete names the value as stored. */
   key?: (value: string) => string;
+  /** Also delete a second stored spelling of a kept value (`022` beside `22`). */
+  onePerKey?: boolean;
   target?: Target;
   separator?: string;
 }
@@ -121,7 +125,7 @@ export interface MultiOptions {
 /** A `multi:` leaf: each removed value is deleted, then each added one is set. */
 export function multi(
   ops: SaveOp[], setOp: string, deleteOp: string, before: Iterable<Scalar> | null | undefined,
-  after: Iterable<Scalar> | null | undefined, { clearOp, key = sameText, target, separator }: MultiOptions = {},
+  after: Iterable<Scalar> | null | undefined, { clearOp, key = sameText, onePerKey, target, separator }: MultiOptions = {},
 ): void {
   const stored = textList(before);
   const wanted = textList(after, key);
@@ -129,8 +133,12 @@ export function multi(
     ops.push(op(clearOp, target, separator));
     return;
   }
-  const storedKeys = new Set(stored.map(key));
   const wantedKeys = new Set(wanted.map(key));
-  for (const value of stored) if (!wantedKeys.has(key(value))) ops.push(op(deleteOp, under(target, value), separator));
-  for (const value of wanted) if (!storedKeys.has(key(value))) ops.push(op(setOp, under(target, value), separator));
+  const kept = new Set<string>();
+  for (const value of stored) {
+    const k = key(value);
+    if (!wantedKeys.has(k) || (onePerKey && kept.has(k))) ops.push(op(deleteOp, under(target, value), separator));
+    else kept.add(k);
+  }
+  for (const value of wanted) if (!kept.has(key(value))) ops.push(op(setOp, under(target, value), separator));
 }

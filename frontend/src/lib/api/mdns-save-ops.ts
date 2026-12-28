@@ -1,7 +1,7 @@
 import type { BatchOperation, MdnsCapabilities, MdnsConfig } from "./mdns";
 import { isFqdn } from "../validators/ip-address";
 import { inRange, wholeText, type NumberRange } from "../validators/number-range";
-import { flag, leaf, multi, text, textList, wholeLeaf } from "../save-ops";
+import { flag, leaf, multi, text, texts, wholeLeaf } from "../save-ops";
 
 /** A repeater that is not disabled fails the commit with fewer interfaces. */
 export const MDNS_MIN_INTERFACES = 2;
@@ -44,9 +44,9 @@ export function normalizeDraft(draft: MdnsDraft): MdnsDraft {
   return {
     disable: draft.disable,
     vrrpDisable: draft.vrrpDisable,
-    interfaces: textList(draft.interfaces),
-    allowServices: textList(draft.allowServices),
-    browseDomains: textList(draft.browseDomains),
+    interfaces: texts(draft.interfaces),
+    allowServices: texts(draft.allowServices),
+    browseDomains: texts(draft.browseDomains),
     cacheEntries: wholeText(draft.cacheEntries),
     ipVersion: text(draft.ipVersion),
   };

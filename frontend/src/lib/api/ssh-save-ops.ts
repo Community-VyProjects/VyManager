@@ -1,7 +1,7 @@
 import type { BatchOperation, SSHCapabilities, SSHConfig } from "./ssh";
 import { canonicalAddress, canonicalPrefix, isIPAddress, isIPAddressOrLinkLocal, isIPPrefix } from "../validators/ip-address";
 import { inRange, wholeOrNull, wholeText, type NumberRange } from "../validators/number-range";
-import { flag, leaf, multi, text, textList } from "../save-ops";
+import { flag, leaf, multi, text, textList, texts } from "../save-ops";
 
 export type SSHRangeField =
   | "port"
@@ -41,26 +41,26 @@ export function sshRanges(capabilities: Pick<SSHCapabilities, "ranges"> | null |
 export function normalizeConfig(config: SSHConfig): SSHConfig {
   return {
     ...config,
-    ports: textList(config.ports).map(wholeText),
-    listen_addresses: textList(config.listen_addresses),
-    vrfs: textList(config.vrfs),
+    ports: texts(config.ports).map(wholeText),
+    listen_addresses: texts(config.listen_addresses),
+    vrfs: texts(config.vrfs),
     loglevel: text(config.loglevel) || null,
     client_keepalive_interval: wholeOrNull(config.client_keepalive_interval),
-    ciphers: textList(config.ciphers),
-    macs: textList(config.macs),
-    key_exchanges: textList(config.key_exchanges),
-    hostkey_algorithms: textList(config.hostkey_algorithms),
-    pubkey_accepted_algorithms: textList(config.pubkey_accepted_algorithms),
+    ciphers: texts(config.ciphers),
+    macs: texts(config.macs),
+    key_exchanges: texts(config.key_exchanges),
+    hostkey_algorithms: texts(config.hostkey_algorithms),
+    pubkey_accepted_algorithms: texts(config.pubkey_accepted_algorithms),
     trusted_user_ca: text(config.trusted_user_ca) || null,
     access_control: {
-      allow_users: textList(config.access_control.allow_users),
-      allow_groups: textList(config.access_control.allow_groups),
-      deny_users: textList(config.access_control.deny_users),
-      deny_groups: textList(config.access_control.deny_groups),
+      allow_users: texts(config.access_control.allow_users),
+      allow_groups: texts(config.access_control.allow_groups),
+      deny_users: texts(config.access_control.deny_users),
+      deny_groups: texts(config.access_control.deny_groups),
     },
     dynamic_protection: {
       enabled: config.dynamic_protection.enabled,
-      allow_from: textList(config.dynamic_protection.allow_from),
+      allow_from: texts(config.dynamic_protection.allow_from),
       block_time: wholeOrNull(config.dynamic_protection.block_time),
       detect_time: wholeOrNull(config.dynamic_protection.detect_time),
       threshold: wholeOrNull(config.dynamic_protection.threshold),
@@ -210,7 +210,7 @@ export function sshOps(original: SSHConfig, updated: SSHConfig, features: SSHFea
   const ops: BatchOperation[] = [];
 
   // A stored port is compared as a number and deleted as stored (`022` is port 22, deleted as `022`).
-  multi(ops, "set_port", "delete_port", original.ports, after.ports, { clearOp: "delete_all_ports", key: wholeText });
+  multi(ops, "set_port", "delete_port", original.ports, after.ports, { clearOp: "delete_all_ports", key: wholeText, onePerKey: true });
   multi(ops, "set_listen_address", "delete_listen_address",
     before.listen_addresses, after.listen_addresses, { clearOp: "delete_all_listen_addresses" });
   multi(ops, "set_vrf", "delete_vrf", before.vrfs, after.vrfs, { clearOp: "delete_all_vrfs" });
