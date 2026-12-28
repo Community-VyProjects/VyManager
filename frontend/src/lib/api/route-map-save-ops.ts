@@ -15,7 +15,7 @@ import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv6Address } from "../validators/ipv6-address";
 import { inRange, type NumberRange } from "../validators/number-range";
 import { isTagName } from "../validators/tag-name";
-import { flag, leaf, multi, text, textList } from "../save-ops";
+import { flag, leaf, multi, requiredLeaf, text, textList } from "../save-ops";
 
 type Caps = RouteMapCapabilities;
 type Op = RouteMapBatchOperation;
@@ -515,12 +515,10 @@ export function ruleDeleteOps(): Op[] {
 export function ruleSaveOps(original: RouteMapRule | null, updated: RouteMapRuleForm, caps: Caps): Op[] {
   const before = normalizeRuleForm(original ? ruleFormFrom(original) : emptyRuleForm());
   const after = normalizeRuleForm(updated);
-  return [
-    ...(original ? [] : [{ op: "set_rule" }]),
-    // Action is required by the lab verify, so it is only ever replaced.
-    ...(after.action && after.action !== before.action ? [{ op: "set_rule_action", value: after.action }] : []),
-    ...ruleTree(caps).flatMap((node) => emitNode(node, before, after)),
-  ];
+  const ops: Op[] = original ? [] : [{ op: "set_rule" }];
+  // Action is required by the lab verify, so it is only ever replaced.
+  requiredLeaf(ops, "set_rule_action", before.action, after.action);
+  return [...ops, ...ruleTree(caps).flatMap((node) => emitNode(node, before, after))];
 }
 
 // ============================================================================
