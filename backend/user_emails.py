@@ -25,8 +25,8 @@ LOWER_CASE_EMAILS = """
       )
 """
 
-# How long the lower-casing waits for the table, and so about how long a save,
-# a sign-in or a grant that came after it can wait behind it.
+# How long the lower-casing waits for the table, and so about how long a save of
+# a user, a sign-in or a new grant that came after it can wait behind it.
 LOCK_WAIT_MS = 500
 
 
@@ -37,9 +37,10 @@ def lower_case_emails_once_committed(request: Request) -> None:
     backup, and a user left alone with an address by a delete or an edit.
 
     On a connection of its own, which first takes the users table in EXCLUSIVE
-    mode: nothing else writes users or a row that references a user (a session,
-    a grant) until the statement is through; plain reads go on. It waits for
-    that at most LOCK_WAIT_MS and then gives up. The mode is the point:
+    mode: until the statement is through nothing else writes users, adds a row
+    that references a user (a new session, a new grant) or points such a row at
+    another user; reads go on, and so do changes and deletes of those rows. It
+    waits for that at most LOCK_WAIT_MS and then gives up. The mode is the point:
 
     - It is the only thing the lower-casing waits for, and it holds no row
       while it waits. Waiting for one user's row while holding another's is how
