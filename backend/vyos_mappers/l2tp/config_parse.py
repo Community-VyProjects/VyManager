@@ -4,7 +4,7 @@ Mappers own VyOS tree shape. The router returns this dict unchanged as the
 config response. Secrets come back as ``***`` when set.
 """
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 from ..masked_secret import mask_secret
 

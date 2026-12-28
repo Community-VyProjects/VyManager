@@ -14,7 +14,7 @@ tree has no ``mtu``) and no sub-interface list. The stored WPA passphrase,
 RADIUS keys and WEP keys never leave the backend.
 """
 
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List
 
 from ..masked_secret import MASKED_SECRET, mask_secret
 from .ethernet_config_parse import (

@@ -618,6 +618,11 @@ describe("edit", () => {
     assert.deepEqual(macsecSaveProblem(st, edit(st, (d) => { d.static_key = around; }), CAPS15), { key: "secretContainsMask", field: "localKey" });
     assert.deepEqual(macsecSaveProblem(st, edit(st, (d) => { d.peers[0].key = around; }), CAPS15),
       { key: "secretContainsMask", field: "peerKey", values: { name: "p1" } });
+    // Also when a new cipher or a new peer name means the stored key cannot be kept.
+    const recipher = (d: MacsecDraft) => { d.cipher = "gcm-aes-256"; };
+    assert.equal(macsecSaveProblem(iface(), edit(iface(), (d) => { recipher(d); d.mka_cak = around; }), CAPS15)?.key, "secretContainsMask");
+    assert.equal(macsecSaveProblem(encrypted, edit(encrypted, (d) => { recipher(d); d.static_key = around; }), CAPS15)?.key, "secretContainsMask");
+    assert.equal(macsecSaveProblem(st, edit(st, (d) => { d.peers[0].name = "p9"; d.peers[0].key = around; }), CAPS15)?.key, "secretContainsMask");
     assert.deepEqual(macsecSaveOps(noCak, typed, CAPS15), []);
     // a mode switch drops the old node whatever its masks hold
     assert.equal(macsecSaveProblem(st, edit(st, (d) => { d.mode = "mka"; d.mka_cak = MASKED_SECRET; d.mka_ckn = "ab"; }), CAPS15)?.key, "secretIsMask");

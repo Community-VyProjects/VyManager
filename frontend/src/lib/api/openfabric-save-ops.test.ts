@@ -389,6 +389,9 @@ describe("interface", () => {
     for (const typed of ["***new", "new***"]) {
       assert.deepEqual(openfabricInterfaceProblem(ETH0, iface({ password: typed }), CAPS), { key: "secretContainsMask" }, typed);
       assert.deepEqual(openfabricDomainProblem(CONFIGURED, FAB, domain({ password: typed }), CAPS), { key: "secretContainsMask" }, typed);
+      // The field still shows the mask after a type switch.
+      const switched = { passwordType: "plaintext", password: typed };
+      assert.deepEqual(openfabricInterfaceProblem(ETH0, iface(switched), CAPS), { key: "secretContainsMask" }, typed);
     }
     assert.deepEqual(openfabricInterfaceProblem(null, iface({ name: " " }, null), CAPS), { key: "interfaceRequired" });
   });

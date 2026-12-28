@@ -5,7 +5,7 @@ config response: names are listed in config order, proposals and tunnels by
 number. Secrets come back as ``MASKED_SECRET`` when set, never in plaintext.
 """
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 
 from ..masked_secret import mask_secret
 
