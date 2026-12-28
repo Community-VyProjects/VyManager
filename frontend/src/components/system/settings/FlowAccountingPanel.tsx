@@ -207,7 +207,6 @@ function CollectorModal({
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
         <div className="space-y-4 py-2">
-          <FormErrorLine message={error} />
           {create && (
             <div className="space-y-1">
               <Label htmlFor="collector-flow-interfaces" className="text-xs">{t("flow.interfaces")}</Label>
@@ -264,6 +263,7 @@ function CollectorModal({
             </div>
           )}
         </div>
+        <FormErrorLine message={error} />
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>{tc("cancel")}</Button>
           <Button onClick={submit} disabled={saving}>{saving ? tc("saving") : tc("save")}</Button>

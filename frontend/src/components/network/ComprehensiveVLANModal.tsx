@@ -144,8 +144,6 @@ export function ComprehensiveVLANModal({
           <DialogDescription>{isEdit ? t(`${lk}.editDescription`) : t(`${lk}.createDescription`)}</DialogDescription>
         </DialogHeader>
 
-        <FormErrorLine message={error} />
-
         <Tabs value={tab} onValueChange={(v) => setTab(v as VlanTab)}>
           <TabsList className="grid w-full grid-cols-4">
             <TabsTrigger value="basic">{te("modal.tabs.basic")}</TabsTrigger>
@@ -344,6 +342,7 @@ export function ComprehensiveVLANModal({
           </TabsContent>
         </Tabs>
 
+        <FormErrorLine message={error} />
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
             {tc("cancel")}

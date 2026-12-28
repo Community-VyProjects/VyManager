@@ -207,7 +207,6 @@ export function OpenvpnWizard({ open, onOpenChange, onSuccess, capabilities, exi
 
           <Progress value={((step + 1) / STEPS.length) * 100} className="h-1" />
 
-          <FormErrorLine message={error} />
           <FormErrorLine message={pkiError} />
 
           <div className="min-h-[320px] space-y-4">
@@ -293,6 +292,7 @@ export function OpenvpnWizard({ open, onOpenChange, onSuccess, capabilities, exi
             )}
           </div>
 
+          <FormErrorLine message={error} />
           <DialogFooter className="flex-row justify-between sm:justify-between">
             <Button
               type="button"

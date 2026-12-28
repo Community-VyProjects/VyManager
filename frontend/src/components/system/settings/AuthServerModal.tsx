@@ -110,8 +110,6 @@ export function AuthServerModal({ protocol, open, onOpenChange, server, servers,
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4 py-2">
-          <FormErrorLine message={error} />
-
           <div className="space-y-2">
             <Label htmlFor="auth-server-address">{t("auth.serverAddress")}</Label>
             <Input
@@ -182,6 +180,7 @@ export function AuthServerModal({ protocol, open, onOpenChange, server, servers,
             <Label htmlFor="auth-server-disable">{t("auth.disableServer")}</Label>
           </div>
 
+          <FormErrorLine message={error} />
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
               {tc("cancel")}

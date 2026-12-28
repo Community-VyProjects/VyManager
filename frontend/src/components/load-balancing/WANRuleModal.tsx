@@ -6,6 +6,8 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter,
   DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { caughtMessage } from "@/lib/api-error";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { InterfaceSelect } from "@/components/ui/interface-select";
@@ -18,7 +20,7 @@ import {
 import {
   Collapsible, CollapsibleContent, CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import { AlertCircle, ChevronDown, Loader2, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, Loader2, Plus, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { lbService, WANRule, WANRuleInterface, WANInterfaceHealth, LBCapabilities } from "@/lib/api/load-balancing";
 
@@ -223,7 +225,7 @@ export function WANRuleModal({ open, onOpenChange, rule, interfaceHealth, capabi
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setLoading(false);
     }
@@ -233,7 +235,7 @@ export function WANRuleModal({ open, onOpenChange, rule, interfaceHealth, capabi
   const healthInterfaceOptions = interfaceHealth.map((i) => ({ name: i.interface, type: "", description: null }));
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(next) => { if (next || !loading) onOpenChange(next); }}>
       <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{isEdit ? t("ruleModal.editTitle") : t("ruleModal.addTitle")}</DialogTitle>
@@ -242,289 +244,286 @@ export function WANRuleModal({ open, onOpenChange, rule, interfaceHealth, capabi
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 py-2">
-          {/* Basic */}
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <Label>{t("ruleModal.ruleId")} <span className="text-destructive">*</span></Label>
-              <Input
-                value={form.rule_id}
-                onChange={(e) => set("rule_id", e.target.value)}
-                placeholder="10"
-                type="number"
-                disabled={isEdit}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label>{tc("description")}</Label>
-              <Input
-                value={form.description}
-                onChange={(e) => set("description", e.target.value)}
-                placeholder={tc("optionalDescription")}
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <Label>{t("ruleModal.inboundInterface")}</Label>
-              <InterfaceSelect
-                value={form.inbound_interface}
-                onValueChange={(v) => set("inbound_interface", v)}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label>{t("ruleModal.protocol")}</Label>
-              <Select
-                value={form.protocol || "_any"}
-                onValueChange={(v) => set("protocol", v === "_any" ? "" : v)}
-              >
-                <SelectTrigger><SelectValue placeholder={t("ruleModal.any")} /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="_any">{t("ruleModal.any")}</SelectItem>
-                  <SelectItem value="tcp">TCP</SelectItem>
-                  <SelectItem value="udp">UDP</SelectItem>
-                  <SelectItem value="tcp_udp">TCP + UDP</SelectItem>
-                  <SelectItem value="icmp">ICMP</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-
-          {/* Flags */}
-          <div className="flex flex-wrap gap-4">
-            <label className="flex items-center gap-2 text-sm cursor-pointer">
-              <Checkbox checked={form.failover} onCheckedChange={(c) => set("failover", !!c)} />
-              {t("ruleModal.failoverMode")}
-            </label>
-            <label className="flex items-center gap-2 text-sm cursor-pointer">
-              <Checkbox
-                checked={form.per_packet_balancing}
-                onCheckedChange={(c) => set("per_packet_balancing", !!c)}
-              />
-              {t("ruleModal.perPacketBalancing")}
-            </label>
-            <label className="flex items-center gap-2 text-sm cursor-pointer">
-              <Checkbox checked={form.exclude} onCheckedChange={(c) => set("exclude", !!c)} />
-              {t("ruleModal.exclude")}
-            </label>
-          </div>
-
-          <Separator />
-
-          {/* Outbound Interfaces */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <Label className="text-sm font-semibold">{t("outboundInterfaces")}</Label>
-              <Button type="button" variant="outline" size="sm" onClick={addIface}>
-                <Plus className="h-3.5 w-3.5 mr-1" /> {tc("add")}
-              </Button>
+        <fieldset disabled={loading} className="min-w-0">
+          <div className="space-y-4 py-2">
+            {/* Basic */}
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <Label>{t("ruleModal.ruleId")} <span className="text-destructive">*</span></Label>
+                <Input
+                  value={form.rule_id}
+                  onChange={(e) => set("rule_id", e.target.value)}
+                  placeholder="10"
+                  type="number"
+                  disabled={isEdit}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>{tc("description")}</Label>
+                <Input
+                  value={form.description}
+                  onChange={(e) => set("description", e.target.value)}
+                  placeholder={tc("optionalDescription")}
+                />
+              </div>
             </div>
 
-            {form.interfaces.map((iface, idx) => (
-              <div key={idx} className="flex items-end gap-2">
-                <div className="flex-1 space-y-1">
-                  <Label className="text-xs">{t("interface")}</Label>
-                  <InterfaceSelect
-                    className="h-8 text-sm"
-                    value={iface.interface}
-                    onValueChange={(v) => setIface(idx, "interface", v)}
-                    interfaces={healthInterfaceOptions}
-                  />
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <Label>{t("ruleModal.inboundInterface")}</Label>
+                <InterfaceSelect
+                  value={form.inbound_interface}
+                  onValueChange={(v) => set("inbound_interface", v)}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>{t("ruleModal.protocol")}</Label>
+                <Select
+                  value={form.protocol || "_any"}
+                  onValueChange={(v) => set("protocol", v === "_any" ? "" : v)}
+                >
+                  <SelectTrigger><SelectValue placeholder={t("ruleModal.any")} /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="_any">{t("ruleModal.any")}</SelectItem>
+                    <SelectItem value="tcp">TCP</SelectItem>
+                    <SelectItem value="udp">UDP</SelectItem>
+                    <SelectItem value="tcp_udp">TCP + UDP</SelectItem>
+                    <SelectItem value="icmp">ICMP</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            {/* Flags */}
+            <div className="flex flex-wrap gap-4">
+              <label className="flex items-center gap-2 text-sm cursor-pointer">
+                <Checkbox checked={form.failover} onCheckedChange={(c) => set("failover", !!c)} />
+                {t("ruleModal.failoverMode")}
+              </label>
+              <label className="flex items-center gap-2 text-sm cursor-pointer">
+                <Checkbox
+                  checked={form.per_packet_balancing}
+                  onCheckedChange={(c) => set("per_packet_balancing", !!c)}
+                />
+                {t("ruleModal.perPacketBalancing")}
+              </label>
+              <label className="flex items-center gap-2 text-sm cursor-pointer">
+                <Checkbox checked={form.exclude} onCheckedChange={(c) => set("exclude", !!c)} />
+                {t("ruleModal.exclude")}
+              </label>
+            </div>
+
+            <Separator />
+
+            {/* Outbound Interfaces */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <Label className="text-sm font-semibold">{t("outboundInterfaces")}</Label>
+                <Button type="button" variant="outline" size="sm" onClick={addIface}>
+                  <Plus className="h-3.5 w-3.5 mr-1" /> {tc("add")}
+                </Button>
+              </div>
+
+              {form.interfaces.map((iface, idx) => (
+                <div key={idx} className="flex items-end gap-2">
+                  <div className="flex-1 space-y-1">
+                    <Label className="text-xs">{t("interface")}</Label>
+                    <InterfaceSelect
+                      className="h-8 text-sm"
+                      value={iface.interface}
+                      onValueChange={(v) => setIface(idx, "interface", v)}
+                      interfaces={healthInterfaceOptions}
+                    />
+                  </div>
+                  <div className="w-20 space-y-1">
+                    <Label className="text-xs">{t("ruleModal.weight")}</Label>
+                    <Input
+                      className="h-8 text-sm"
+                      value={iface.weight}
+                      onChange={(e) => setIface(idx, "weight", e.target.value)}
+                      placeholder="1"
+                      type="number"
+                    />
+                  </div>
+                  {form.interfaces.length > 1 && (
+                    <Button
+                      type="button" variant="ghost" size="sm"
+                      className="h-8 w-8 p-0 text-destructive hover:text-destructive mb-0"
+                      onClick={() => removeIface(idx)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  )}
                 </div>
-                <div className="w-20 space-y-1">
-                  <Label className="text-xs">{t("ruleModal.weight")}</Label>
+              ))}
+            </div>
+
+            <Separator />
+
+            <div className="space-y-3">
+              <Label className="text-sm font-semibold">{t("ruleModal.rateLimit")}</Label>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label className="text-sm">{t("ruleModal.burst")}</Label>
                   <Input
-                    className="h-8 text-sm"
-                    value={iface.weight}
-                    onChange={(e) => setIface(idx, "weight", e.target.value)}
-                    placeholder="1"
-                    type="number"
+                    value={form.limit_burst}
+                    onChange={(e) => set("limit_burst", e.target.value)}
+                    placeholder={tc("optional")}
                   />
                 </div>
-                {form.interfaces.length > 1 && (
-                  <Button
-                    type="button" variant="ghost" size="sm"
-                    className="h-8 w-8 p-0 text-destructive hover:text-destructive mb-0"
-                    onClick={() => removeIface(idx)}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </Button>
+                <div className="space-y-1.5">
+                  <Label className="text-sm">{t("ruleModal.period")}</Label>
+                  <Input
+                    value={form.limit_period}
+                    onChange={(e) => set("limit_period", e.target.value)}
+                    placeholder={tc("optional")}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-sm">{t("ruleModal.rate")}</Label>
+                  <Input
+                    value={form.limit_rate}
+                    onChange={(e) => set("limit_rate", e.target.value)}
+                    placeholder={tc("optional")}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-sm">{t("ruleModal.threshold")}</Label>
+                  <Input
+                    value={form.limit_threshold}
+                    onChange={(e) => set("limit_threshold", e.target.value)}
+                    placeholder={tc("optional")}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <Separator />
+
+            {/* Match criteria */}
+            <Collapsible open={matchOpen} onOpenChange={setMatchOpen}>
+              <CollapsibleTrigger className="flex w-full items-center justify-between py-1 text-sm font-semibold hover:text-foreground text-muted-foreground transition-colors">
+                {t("ruleModal.matchCriteria")}
+                <ChevronDown className={cn("h-4 w-4 transition-transform", matchOpen && "rotate-180")} />
+              </CollapsibleTrigger>
+              <CollapsibleContent className="space-y-3 pt-3">
+                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">{t("ruleModal.source")}</p>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label className="text-sm">{t("ruleModal.addressNetwork")}</Label>
+                    <Input
+                      value={form.source_address}
+                      onChange={(e) => set("source_address", e.target.value)}
+                      placeholder="192.168.1.0/24"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-sm">{t("ruleModal.port")}</Label>
+                    <Input
+                      value={form.source_port}
+                      onChange={(e) => set("source_port", e.target.value)}
+                      placeholder="1024-65535"
+                    />
+                  </div>
+                </div>
+                {groupsSupported && (
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label className="text-sm">{t("ruleModal.addressGroup")}</Label>
+                      <Input
+                        value={form.source_address_group}
+                        onChange={(e) => set("source_address_group", e.target.value)}
+                        placeholder={t("ruleModal.groupName")}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label className="text-sm">{t("ruleModal.networkGroup")}</Label>
+                      <Input
+                        value={form.source_network_group}
+                        onChange={(e) => set("source_network_group", e.target.value)}
+                        placeholder={t("ruleModal.groupName")}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label className="text-sm">{t("ruleModal.domainGroup")}</Label>
+                      <Input
+                        value={form.source_domain_group}
+                        onChange={(e) => set("source_domain_group", e.target.value)}
+                        placeholder={t("ruleModal.groupName")}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label className="text-sm">{t("ruleModal.portGroup")}</Label>
+                      <Input
+                        value={form.source_port_group}
+                        onChange={(e) => set("source_port_group", e.target.value)}
+                        placeholder={t("ruleModal.groupName")}
+                      />
+                    </div>
+                  </div>
                 )}
-              </div>
-            ))}
-          </div>
 
-          <Separator />
-
-          <div className="space-y-3">
-            <Label className="text-sm font-semibold">{t("ruleModal.rateLimit")}</Label>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label className="text-sm">{t("ruleModal.burst")}</Label>
-                <Input
-                  value={form.limit_burst}
-                  onChange={(e) => set("limit_burst", e.target.value)}
-                  placeholder={tc("optional")}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label className="text-sm">{t("ruleModal.period")}</Label>
-                <Input
-                  value={form.limit_period}
-                  onChange={(e) => set("limit_period", e.target.value)}
-                  placeholder={tc("optional")}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label className="text-sm">{t("ruleModal.rate")}</Label>
-                <Input
-                  value={form.limit_rate}
-                  onChange={(e) => set("limit_rate", e.target.value)}
-                  placeholder={tc("optional")}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label className="text-sm">{t("ruleModal.threshold")}</Label>
-                <Input
-                  value={form.limit_threshold}
-                  onChange={(e) => set("limit_threshold", e.target.value)}
-                  placeholder={tc("optional")}
-                />
-              </div>
-            </div>
-          </div>
-
-          <Separator />
-
-          {/* Match criteria */}
-          <Collapsible open={matchOpen} onOpenChange={setMatchOpen}>
-            <CollapsibleTrigger className="flex w-full items-center justify-between py-1 text-sm font-semibold hover:text-foreground text-muted-foreground transition-colors">
-              {t("ruleModal.matchCriteria")}
-              <ChevronDown className={cn("h-4 w-4 transition-transform", matchOpen && "rotate-180")} />
-            </CollapsibleTrigger>
-            <CollapsibleContent className="space-y-3 pt-3">
-              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">{t("ruleModal.source")}</p>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label className="text-sm">{t("ruleModal.addressNetwork")}</Label>
-                  <Input
-                    value={form.source_address}
-                    onChange={(e) => set("source_address", e.target.value)}
-                    placeholder="192.168.1.0/24"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label className="text-sm">{t("ruleModal.port")}</Label>
-                  <Input
-                    value={form.source_port}
-                    onChange={(e) => set("source_port", e.target.value)}
-                    placeholder="1024-65535"
-                  />
-                </div>
-              </div>
-              {groupsSupported && (
+                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide pt-1">{t("ruleModal.destination")}</p>
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1.5">
-                    <Label className="text-sm">{t("ruleModal.addressGroup")}</Label>
+                    <Label className="text-sm">{t("ruleModal.addressNetwork")}</Label>
                     <Input
-                      value={form.source_address_group}
-                      onChange={(e) => set("source_address_group", e.target.value)}
-                      placeholder={t("ruleModal.groupName")}
+                      value={form.destination_address}
+                      onChange={(e) => set("destination_address", e.target.value)}
+                      placeholder="0.0.0.0/0"
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <Label className="text-sm">{t("ruleModal.networkGroup")}</Label>
+                    <Label className="text-sm">{t("ruleModal.port")}</Label>
                     <Input
-                      value={form.source_network_group}
-                      onChange={(e) => set("source_network_group", e.target.value)}
-                      placeholder={t("ruleModal.groupName")}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-sm">{t("ruleModal.domainGroup")}</Label>
-                    <Input
-                      value={form.source_domain_group}
-                      onChange={(e) => set("source_domain_group", e.target.value)}
-                      placeholder={t("ruleModal.groupName")}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-sm">{t("ruleModal.portGroup")}</Label>
-                    <Input
-                      value={form.source_port_group}
-                      onChange={(e) => set("source_port_group", e.target.value)}
-                      placeholder={t("ruleModal.groupName")}
+                      value={form.destination_port}
+                      onChange={(e) => set("destination_port", e.target.value)}
+                      placeholder="80,443"
                     />
                   </div>
                 </div>
-              )}
-
-              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide pt-1">{t("ruleModal.destination")}</p>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label className="text-sm">{t("ruleModal.addressNetwork")}</Label>
-                  <Input
-                    value={form.destination_address}
-                    onChange={(e) => set("destination_address", e.target.value)}
-                    placeholder="0.0.0.0/0"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label className="text-sm">{t("ruleModal.port")}</Label>
-                  <Input
-                    value={form.destination_port}
-                    onChange={(e) => set("destination_port", e.target.value)}
-                    placeholder="80,443"
-                  />
-                </div>
-              </div>
-              {groupsSupported && (
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1.5">
-                    <Label className="text-sm">{t("ruleModal.addressGroup")}</Label>
-                    <Input
-                      value={form.destination_address_group}
-                      onChange={(e) => set("destination_address_group", e.target.value)}
-                      placeholder={t("ruleModal.groupName")}
-                    />
+                {groupsSupported && (
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label className="text-sm">{t("ruleModal.addressGroup")}</Label>
+                      <Input
+                        value={form.destination_address_group}
+                        onChange={(e) => set("destination_address_group", e.target.value)}
+                        placeholder={t("ruleModal.groupName")}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label className="text-sm">{t("ruleModal.networkGroup")}</Label>
+                      <Input
+                        value={form.destination_network_group}
+                        onChange={(e) => set("destination_network_group", e.target.value)}
+                        placeholder={t("ruleModal.groupName")}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label className="text-sm">{t("ruleModal.domainGroup")}</Label>
+                      <Input
+                        value={form.destination_domain_group}
+                        onChange={(e) => set("destination_domain_group", e.target.value)}
+                        placeholder={t("ruleModal.groupName")}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label className="text-sm">{t("ruleModal.portGroup")}</Label>
+                      <Input
+                        value={form.destination_port_group}
+                        onChange={(e) => set("destination_port_group", e.target.value)}
+                        placeholder={t("ruleModal.groupName")}
+                      />
+                    </div>
                   </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-sm">{t("ruleModal.networkGroup")}</Label>
-                    <Input
-                      value={form.destination_network_group}
-                      onChange={(e) => set("destination_network_group", e.target.value)}
-                      placeholder={t("ruleModal.groupName")}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-sm">{t("ruleModal.domainGroup")}</Label>
-                    <Input
-                      value={form.destination_domain_group}
-                      onChange={(e) => set("destination_domain_group", e.target.value)}
-                      placeholder={t("ruleModal.groupName")}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-sm">{t("ruleModal.portGroup")}</Label>
-                    <Input
-                      value={form.destination_port_group}
-                      onChange={(e) => set("destination_port_group", e.target.value)}
-                      placeholder={t("ruleModal.groupName")}
-                    />
-                  </div>
-                </div>
-              )}
-            </CollapsibleContent>
-          </Collapsible>
-        </div>
-
-        {error && (
-          <div className="flex gap-2 rounded-md bg-destructive/10 border border-destructive/20 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-            <pre className="whitespace-pre-wrap font-sans">{error}</pre>
+                )}
+              </CollapsibleContent>
+            </Collapsible>
           </div>
-        )}
+        </fieldset>
+
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>

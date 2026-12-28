@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { ChevronDown, ChevronRight, History, Loader2, RefreshCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -115,7 +116,11 @@ export function CommitHistoryPanel() {
         </Button>
       </CardHeader>
       <CardContent>
-        {failed && <p className="text-sm text-destructive mb-3">{t("loadFailed")}</p>}
+        {failed && (
+          <div className="mb-3">
+            <FormErrorLine message={t("loadFailed")} />
+          </div>
+        )}
         {entries !== null && entries.length === 0 && <p className="text-sm text-muted-foreground">{t("none")}</p>}
         <ul className="space-y-2">
           {(entries ?? []).map((entry) => {

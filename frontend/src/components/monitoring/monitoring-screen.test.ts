@@ -6,8 +6,7 @@ const page = readFileSync("src/app/monitoring/page.tsx", "utf8");
 
 describe("the monitoring screen", () => {
   it("shows why a run failed once it is no longer running", () => {
-    assert.match(page, /\{\(isRunning \|\| error\) && \(/);
-    assert.match(page, /\{error && <span className="text-destructive">\{error\}<\/span>\}/);
+    assert.match(page, /^ *<FormErrorLine message=\{error\} \/>$/m);
   });
 
   it("starts a run without the last one's output", () => {

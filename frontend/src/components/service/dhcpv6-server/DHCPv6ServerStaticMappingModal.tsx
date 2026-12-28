@@ -241,8 +241,6 @@ export function DHCPv6ServerStaticMappingModal({
         </DialogHeader>
 
         <form noValidate onSubmit={handleSubmit} className="space-y-4">
-          <FormErrorLine message={error} />
-
           {hasOptions ? (
             <Tabs value={tab} onValueChange={setTab}>
               <TabsList>
@@ -266,6 +264,7 @@ export function DHCPv6ServerStaticMappingModal({
             basic
           )}
 
+          <FormErrorLine message={error} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
               {tc("cancel")}

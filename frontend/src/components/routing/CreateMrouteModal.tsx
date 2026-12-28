@@ -168,8 +168,6 @@ export function CreateMrouteModal({
         </DialogHeader>
 
         <div className="space-y-4 py-4">
-          <FormErrorLine message={error} />
-
           <div className="space-y-2">
             <Label htmlFor="prefix">{t("mrouteModal.prefixCidr")}</Label>
             <Input
@@ -254,6 +252,7 @@ export function CreateMrouteModal({
           </div>
         </div>
 
+        <FormErrorLine message={error} />
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
             {tc("cancel")}

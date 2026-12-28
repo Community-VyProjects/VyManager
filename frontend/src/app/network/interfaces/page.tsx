@@ -7,6 +7,7 @@ import { PageLoading } from "@/components/layout/PageStates";
 import { ReadGate, type Granted } from "@/components/layout/ReadGate";
 import { PAGE_FEATURES } from "@/lib/page-features";
 import { useNavTitle } from "@/i18n/nav-title";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
@@ -22,7 +23,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Plus, RefreshCw, AlertCircle, Search, Cable, Pencil, Trash2, Network, ChevronRight, ChevronDown, Shield, Boxes, Waypoints, Link2, GitMerge, Box, Layers, ArrowDownToLine, Repeat, Lock, ArrowLeftRight, Wifi, Signal } from "lucide-react";
+import { Plus, RefreshCw, Search, Cable, Pencil, Trash2, Network, ChevronRight, ChevronDown, Shield, Boxes, Waypoints, Link2, GitMerge, Box, Layers, ArrowDownToLine, Repeat, Lock, ArrowLeftRight, Wifi, Signal } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useTranslations } from "next-intl";
 import { Fragment, Suspense } from "react";
@@ -1391,26 +1392,20 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
     return (
       <AppLayout>
         <div className="p-6">
-          <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-4 flex items-start gap-3">
-            <AlertCircle className="h-5 w-5 text-destructive mt-0.5" />
-            <div className="flex-1">
-              <h3 className="font-semibold text-destructive">{t("page.failedToLoadInterfaces")}</h3>
-              <p className="text-sm text-destructive/90 mt-1">{error}</p>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={loading}
-                onClick={() => {
-                  setLoading(true);
-                  void loadData();
-                }}
-                className="mt-3"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 mr-2 ${loading ? "animate-spin" : ""}`} />
-                {t("page.tryAgain")}
-              </Button>
-            </div>
-          </div>
+          <FormErrorLine message={error} />
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={loading}
+            onClick={() => {
+              setLoading(true);
+              void loadData();
+            }}
+            className="mt-3"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 mr-2 ${loading ? "animate-spin" : ""}`} />
+            {t("page.tryAgain")}
+          </Button>
         </div>
       </AppLayout>
     );

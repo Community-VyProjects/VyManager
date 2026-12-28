@@ -4,8 +4,9 @@ import { useState, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
-import { RefreshCw, Pencil, RefreshCwOff, Key, CheckCircle2, Trash2, AlertTriangle } from "lucide-react";
+import { RefreshCw, Pencil, RefreshCwOff, Key, CheckCircle2, Trash2 } from "lucide-react";
 import { PageConfirmDialog } from "@/components/ui/page-confirm-dialog";
 import {
   configSyncService,
@@ -86,7 +87,7 @@ export function ConfigSyncContent() {
   if (!config || !capabilities || !ranges) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive whitespace-pre-wrap">{error ?? t("content.loadFailed")}</p>
+        <FormErrorLine message={error ?? t("content.loadFailed")} />
         <Button variant="outline" onClick={retry}>
           {tc("retry")}
         </Button>
@@ -143,9 +144,8 @@ export function ConfigSyncContent() {
           </div>
 
           {error && (
-            <div className="mt-4 flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-              <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-              <span className="whitespace-pre-wrap">{error}</span>
+            <div className="mt-4">
+              <FormErrorLine message={error} />
             </div>
           )}
         </div>

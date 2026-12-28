@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -268,7 +269,7 @@ export function SuricataEditor({
                 {tc("add")}
               </Button>
             </div>
-            {prefixError ? <p className="text-sm text-destructive">{prefixError}</p> : null}
+            <FormErrorLine message={prefixError} />
             <p className="text-sm text-muted-foreground">
               {externalIsDefault
                 ? t("externalNetDefault")

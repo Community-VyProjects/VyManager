@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
-import { AlertTriangle, CheckCircle2, CircleAlert, Loader2, RefreshCw, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, CircleAlert, Loader2, RefreshCw } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -93,7 +94,7 @@ export function TransceiverDiagnosticsDialog({
         </DialogHeader>
 
         {loading && !status ? <div className="flex items-center gap-2 py-8 text-muted-foreground"><Loader2 className="animate-spin" /> {t("transceiver.reading")}</div> : null}
-        {error !== null ? <div className="flex items-center gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"><XCircle className="size-4" />{error || t("transceiver.loadFailed")}</div> : null}
+        <FormErrorLine message={error === null ? null : error || t("transceiver.loadFailed")} />
         {status ? (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-2">

@@ -9,6 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -20,7 +21,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { Loader2, AlertCircle } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import type { IsisCapabilities, IsisRedistributeEntry } from "@/lib/api/isis";
 import { caughtMessage } from "@/lib/api-error";
 import {
@@ -112,13 +113,6 @@ export function IsisRedistributeModal({
           <DialogDescription>{t("redistributeModal.description")}</DialogDescription>
         </DialogHeader>
 
-        {error && (
-          <div className="flex items-start gap-2 p-3 rounded-md bg-destructive/10 text-destructive text-sm">
-            <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
-            <pre className="whitespace-pre-wrap font-sans">{error}</pre>
-          </div>
-        )}
-
         <div className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="isis-redist-family">{t("fields.addressFamily")}</Label>
@@ -190,6 +184,7 @@ export function IsisRedistributeModal({
           </div>
         </div>
 
+        <FormErrorLine message={error} />
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
             {tc("cancel")}

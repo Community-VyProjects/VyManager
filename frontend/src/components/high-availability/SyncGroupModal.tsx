@@ -123,8 +123,6 @@ export function SyncGroupModal({
 
         <div className="flex-1 min-h-0 overflow-y-auto -mx-6 px-6">
           <div className="space-y-5 py-2">
-            <FormErrorLine message={error} />
-
             <div className="space-y-1.5">
               <Label htmlFor="sync-name">{t("syncModal.name")} <span className="text-destructive">*</span></Label>
               <Input
@@ -202,6 +200,7 @@ export function SyncGroupModal({
           </div>
         </div>
 
+        <FormErrorLine message={error} />
         <DialogFooter className="shrink-0">
           <Button variant="outline" onClick={() => close(false)} disabled={loading}>
             {tc("cancel")}

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -51,7 +52,7 @@ export function TwoFactorPolicyCard() {
   }
 
   if (error && !policy) {
-    return <p className="text-sm text-destructive">{error}</p>;
+    return <FormErrorLine message={error} />;
   }
 
   if (!policy?.can_edit) return null;
@@ -85,7 +86,7 @@ export function TwoFactorPolicyCard() {
         <p className="text-sm text-muted-foreground">
           {t("policy.passwordLogins", { status: required ? t("policy.statusRequired") : t("policy.statusOptional") })}
         </p>
-        {error && <p className="text-sm text-destructive">{error}</p>}
+        <FormErrorLine message={error} />
         <Button type="button" variant={required ? "destructive" : "default"} disabled={busy} onClick={() => void toggle()}>
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : required ? t("policy.stopRequiring") : t("policy.require")}
         </Button>

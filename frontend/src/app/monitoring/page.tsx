@@ -11,6 +11,7 @@ import { PageLoading } from "@/components/layout/PageStates";
 import { ReadGate } from "@/components/layout/ReadGate";
 import { useNavTitle } from "@/i18n/nav-title";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -224,15 +225,7 @@ function MonitoringScreen({ hasWrite }: { hasWrite: boolean }) {
 
         {/* Error / No Session states */}
         {loadError ? (
-          <div className="rounded-lg border border-destructive/20 bg-destructive/10 p-4">
-            <div className="flex items-start gap-2">
-              <AlertCircle className="h-5 w-5 text-destructive flex-shrink-0 mt-0.5" />
-              <div>
-                <p className="text-sm font-medium text-destructive">{t("page.error")}</p>
-                <p className="text-sm text-destructive/80">{loadError}</p>
-              </div>
-            </div>
-          </div>
+          <FormErrorLine message={loadError} />
         ) : !session ? (
           <Card>
             <CardContent className="py-12 text-center space-y-2">
@@ -323,29 +316,26 @@ function MonitoringScreen({ hasWrite }: { hasWrite: boolean }) {
                     </Button>
                   )}
 
-                  {/* Live status, and why a run failed */}
-                  {(isRunning || error) && (
+                  {isRunning && (
                     <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                      {isRunning && (
-                        <>
-                          <div
-                            className={cn(
-                              "h-2 w-2 rounded-full animate-pulse",
-                              status === "running" ? "bg-green-500" : "bg-yellow-500"
-                            )}
-                          />
-                          <span>{statusLabel}</span>
-                          {statusMessage && (
-                            <span className="text-muted-foreground/70 truncate max-w-[200px]">
-                              — {statusMessage}
-                            </span>
-                          )}
-                        </>
+                      <div
+                        className={cn(
+                          "h-2 w-2 rounded-full animate-pulse",
+                          status === "running" ? "bg-green-500" : "bg-yellow-500"
+                        )}
+                      />
+                      <span>{statusLabel}</span>
+                      {statusMessage && (
+                        <span className="text-muted-foreground/70 truncate max-w-[200px]">
+                          — {statusMessage}
+                        </span>
                       )}
-                      {error && <span className="text-destructive">{error}</span>}
                     </div>
                   )}
                 </div>
+
+                {/* Why a run failed */}
+                <FormErrorLine message={error} />
 
                 {/* Row 2: monitor_traffic — interface + filter bar */}
                 {selectedCommand === "monitor_traffic" && (

@@ -29,16 +29,17 @@ describe("router advertisement dialogs", () => {
     });
   }
 
-  it("the interface modal scrolls inside its height cap and renders one shared error line above the tabs", () => {
+  it("the interface modal scrolls inside its height cap and renders one shared error line between the fields and the buttons", () => {
     const source = read("RouterAdvertInterfaceModal.tsx");
     assert.match(source, /<DialogContent className="[^"]*max-h-\[85vh\] overflow-y-auto"/);
     assert.match(source, /<form onSubmit=\{handleSubmit\} noValidate /);
     const modal = source.slice(0, source.indexOf("// ---- Module-level pieces"));
     const errorLine = modal.indexOf("<FormErrorLine message={error} />");
-    const tabs = modal.indexOf("<Tabs ");
+    const tabsEnd = modal.indexOf("</Tabs>");
+    const footer = modal.indexOf("<DialogFooter>");
     assert.notEqual(errorLine, -1);
-    assert.notEqual(tabs, -1);
-    assert.ok(errorLine < tabs);
+    assert.notEqual(tabsEnd, -1);
+    assert.ok(tabsEnd < errorLine && errorLine < footer);
     assert.equal(modal.split("<FormErrorLine").length, 2);
   });
 

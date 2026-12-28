@@ -116,8 +116,6 @@ export function DHCPv6ServerNetworkModal({ open, onOpenChange, network, config, 
         </DialogHeader>
 
         <form noValidate onSubmit={handleSubmit} className="space-y-4">
-          <FormErrorLine message={error} />
-
           <Tabs value={tab} onValueChange={setTab}>
             {hasOptions && (
               <TabsList>
@@ -181,6 +179,7 @@ export function DHCPv6ServerNetworkModal({ open, onOpenChange, network, config, 
             )}
           </Tabs>
 
+          <FormErrorLine message={error} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
               {tc("cancel")}

@@ -171,8 +171,6 @@ export function ZonePolicyModal({
         </DialogHeader>
 
         <div className="space-y-4 py-2">
-          <FormErrorLine message={error} />
-
           {isIntraZone && (
             <div className="space-y-2">
               <Label htmlFor="policy-mode">{t("policy.mode")}</Label>
@@ -220,6 +218,7 @@ export function ZonePolicyModal({
           )}
         </div>
 
+        <FormErrorLine message={error} />
         <DialogFooter className="flex justify-between">
           {canEdit && hasExisting && (
             <Button

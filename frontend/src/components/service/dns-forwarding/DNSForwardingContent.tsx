@@ -172,7 +172,7 @@ export function DNSForwardingContent() {
   if (!config || !caps) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive whitespace-pre-wrap">{error ?? t("content.loadFailed")}</p>
+        <FormErrorLine message={error ?? t("content.loadFailed")} />
         <Button variant="outline" onClick={retry}>{tc("retry")}</Button>
       </div>
     );

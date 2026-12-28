@@ -106,8 +106,6 @@ export function CGNATExternalPoolDialog({
         <form onSubmit={handleSave} noValidate className="flex flex-col flex-1 min-h-0 gap-4">
           <div className="flex-1 min-h-0 overflow-y-auto pr-4">
             <div className="space-y-4">
-              <FormErrorLine message={error} />
-
               <div className="space-y-2">
                 <Label htmlFor="cgnat-ext-name">{t("cgnat.poolName")}</Label>
                 <Input
@@ -207,6 +205,7 @@ export function CGNATExternalPoolDialog({
             </div>
           </div>
 
+          <FormErrorLine message={error} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
               {tc("cancel")}

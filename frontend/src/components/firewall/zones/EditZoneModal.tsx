@@ -126,8 +126,6 @@ export function EditZoneModal({
         </DialogHeader>
 
         <div className="space-y-5 py-2">
-          <FormErrorLine message={error} />
-
           {/* Basic */}
           <div className="space-y-4">
             <p className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">{t("zoneForm.basic")}</p>
@@ -246,6 +244,7 @@ export function EditZoneModal({
           )}
         </div>
 
+        <FormErrorLine message={error} />
         <DialogFooter className="flex justify-between">
           {/* The local zone goes with the last zone's deprovision */}
           {canDelete && !zone.local_zone && (

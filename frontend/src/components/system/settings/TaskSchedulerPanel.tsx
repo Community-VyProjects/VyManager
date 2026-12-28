@@ -93,7 +93,6 @@ function TaskModal({ open, onOpenChange, task, existingNames, onSuccess }: TaskM
           <DialogTitle>{task ? t("scheduler.editTask") : t("scheduler.addTask")}</DialogTitle>
         </DialogHeader>
         <div className="space-y-4 py-2">
-          <FormErrorLine message={error} />
           <div className="space-y-2">
             <Label htmlFor="task-name">{t("scheduler.taskName")}</Label>
             <Input
@@ -150,6 +149,7 @@ function TaskModal({ open, onOpenChange, task, existingNames, onSuccess }: TaskM
             />
           </div>
         </div>
+        <FormErrorLine message={error} />
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>{tc("cancel")}</Button>
           <Button onClick={handleSave} disabled={saving}>

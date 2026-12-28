@@ -6,6 +6,7 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter,
   DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
+import { caughtMessage } from "@/lib/api-error";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -24,7 +25,6 @@ import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { cn } from "@/lib/utils";
 import { lbService, LBService, LBBackend, LBCapabilities } from "@/lib/api/load-balancing";
 import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
-import type { ApiError } from "@/lib/types/api";
 
 interface FormState {
   name: string;
@@ -169,7 +169,7 @@ export function HAProxyServiceModal({ open, onOpenChange, service, backends, cap
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setLoading(false);
     }

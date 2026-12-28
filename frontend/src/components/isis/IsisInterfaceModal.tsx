@@ -9,6 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -18,7 +19,7 @@ import { Separator } from "@/components/ui/separator";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
-import { Loader2, AlertCircle } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import type { IsisCapabilities, IsisInterface } from "@/lib/api/isis";
 import type { InterfaceName } from "@/lib/api/show";
 import { caughtMessage } from "@/lib/api-error";
@@ -151,13 +152,6 @@ export function IsisInterfaceModal({
           <DialogTitle>{isEdit ? t("interfaceModal.titleEdit") : t("interfaceModal.titleAdd")}</DialogTitle>
           <DialogDescription>{t("interfaceModal.description")}</DialogDescription>
         </DialogHeader>
-
-        {error && (
-          <div className="flex items-start gap-2 p-3 rounded-md bg-destructive/10 text-destructive text-sm">
-            <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
-            <pre className="whitespace-pre-wrap font-sans">{error}</pre>
-          </div>
-        )}
 
         <Tabs defaultValue="basic">
           <TabsList className="w-full">
@@ -362,6 +356,7 @@ export function IsisInterfaceModal({
           )}
         </Tabs>
 
+        <FormErrorLine message={error} />
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
             {tc("cancel")}

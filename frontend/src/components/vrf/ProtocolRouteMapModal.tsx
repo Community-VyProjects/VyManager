@@ -180,7 +180,7 @@ export function ProtocolRouteMapModal({
               onValueChange={setRouteMap}
               disabled={saving}
             />
-            {listError && <p className="text-xs text-destructive">{listError}</p>}
+            <FormErrorLine message={listError} />
           </div>
         </div>
 

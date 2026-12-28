@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -170,7 +171,7 @@ export function HardwareSensorsCard({
         {snapshot === null ? (
           <CardWaiting live={autoRefresh} error={streamError} />
         ) : snapshot.error ? (
-          <p className="py-8 text-sm text-destructive">{snapshot.error}</p>
+          <FormErrorLine message={snapshot.error} />
         ) : sensors.length === 0 ? (
           <p className="py-8 text-sm text-muted-foreground">
             {t("hardwareSensors.noSensors")}

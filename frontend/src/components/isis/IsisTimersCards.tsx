@@ -3,6 +3,7 @@
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SectionCard, type ScreenBusy } from "@/components/ui/section-editor";
 import { useTranslations } from "next-intl";
 import type { IsisCapabilities, IsisGlobalConfig, IsisWriteService, IsisSpfDelayIetf } from "@/lib/api/isis";
 import {
@@ -23,7 +24,6 @@ import {
 } from "@/lib/api/isis-save-ops";
 import type { NumberRange } from "@/lib/validators/number-range";
 import { isisLdpSyncSupported, isisLspRefreshRange } from "@/lib/isis-feature-flags";
-import { IsisSectionCard } from "./IsisSectionCard";
 import { useIsisSection } from "./useIsisSection";
 
 interface CardProps {
@@ -32,6 +32,8 @@ interface CardProps {
   canEdit: boolean;
   /** Blocks the save (IS-IS not configured yet); the page also passes canEdit false then. */
   setupProblem: IsisProblem | null;
+  /** The page's one busy state. */
+  screen: ScreenBusy;
   onSaved: () => Promise<void>;
 }
 
@@ -41,12 +43,14 @@ export function IsisTimersCard({
   service,
   canEdit,
   setupProblem,
+  screen,
   onSaved,
 }: CardProps & { global: IsisGlobalConfig; capabilities: IsisCapabilities | null }) {
   const t = useTranslations("isis");
   const tc = useTranslations("common");
-  const section = useIsisSection<IsisTimersForm>(t("page.saveTimersFailed"));
+  const section = useIsisSection<IsisTimersForm>(t("page.saveTimersFailed"), screen);
   const shown = section.form ?? isisTimersForm(global);
+  const off = !section.editing || section.saving;
   const lspRefresh = isisLspRefreshRange(capabilities);
   const ldpSync = isisLdpSyncSupported(capabilities?.features);
   const defaults = capabilities?.lsp_timer_defaults;
@@ -66,11 +70,12 @@ export function IsisTimersCard({
   ];
 
   return (
-    <IsisSectionCard
+    <SectionCard
       title={t("advanced.lspTimers")}
       canEdit={canEdit}
       editing={section.editing}
       saving={section.saving}
+      busy={section.busy}
       error={section.error}
       onEdit={() => section.start(isisTimersForm(global))}
       onCancel={section.cancel}
@@ -92,7 +97,7 @@ export function IsisTimersCard({
               id={`isis-timer-${key}`}
               type="number"
               value={shown[key]}
-              disabled={!section.editing}
+              disabled={off}
               onChange={(e) => section.update({ [key]: e.target.value })}
               placeholder={placeholder}
               min={range.min}
@@ -106,7 +111,7 @@ export function IsisTimersCard({
               <Checkbox
                 id="isis-ldp-sync"
                 checked={shown.ldp_sync}
-                disabled={!section.editing}
+                disabled={off}
                 onCheckedChange={(c) => section.update({ ldp_sync: c === true })}
               />
               <Label htmlFor="isis-ldp-sync" className="text-sm">{t("advanced.ldpSync")}</Label>
@@ -117,7 +122,7 @@ export function IsisTimersCard({
                 id="isis-timer-ldp_sync_holddown"
                 type="number"
                 value={shown.ldp_sync_holddown}
-                disabled={!section.editing || !shown.ldp_sync}
+                disabled={off || !shown.ldp_sync}
                 onChange={(e) => section.update({ ldp_sync_holddown: e.target.value })}
                 placeholder={tc("notSet")}
                 min={ISIS_LDP_SYNC_HOLDDOWN.min}
@@ -127,7 +132,7 @@ export function IsisTimersCard({
           </>
         )}
       </div>
-    </IsisSectionCard>
+    </SectionCard>
   );
 }
 
@@ -136,19 +141,22 @@ export function IsisSpfDelayCard({
   service,
   canEdit,
   setupProblem,
+  screen,
   onSaved,
 }: CardProps & { spfDelay: IsisSpfDelayIetf }) {
   const t = useTranslations("isis");
   const tc = useTranslations("common");
-  const section = useIsisSection<IsisSpfDelayForm>(t("page.saveSpfDelayFailed"));
+  const section = useIsisSection<IsisSpfDelayForm>(t("page.saveSpfDelayFailed"), screen);
   const shown = section.form ?? isisSpfDelayForm(spfDelay);
+  const off = !section.editing || section.saving;
 
   return (
-    <IsisSectionCard
+    <SectionCard
       title={t("advanced.spfDelayIetf")}
       canEdit={canEdit}
       editing={section.editing}
       saving={section.saving}
+      busy={section.busy}
       error={section.error}
       onEdit={() => section.start(isisSpfDelayForm(spfDelay))}
       onCancel={section.cancel}
@@ -169,7 +177,7 @@ export function IsisSpfDelayCard({
               id={`isis-spf-${key}`}
               type="number"
               value={shown[key]}
-              disabled={!section.editing}
+              disabled={off}
               onChange={(e) => section.update({ [key]: e.target.value })}
               placeholder={tc("notSet")}
               min={ISIS_SPF_DELAY.min}
@@ -179,6 +187,6 @@ export function IsisSpfDelayCard({
           </div>
         ))}
       </div>
-    </IsisSectionCard>
+    </SectionCard>
   );
 }

@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -20,7 +21,9 @@ import { Repeat, Loader2 } from "lucide-react";
 import { loopbackService, type LoopbackInterface, type LoopbackCapabilities } from "@/lib/api/loopback";
 import { showService, type InterfaceName } from "@/lib/api/show";
 import { InterfaceSelect } from "@/components/ui/interface-select";
-import { ApiError } from "@/lib/types/api";
+import { answeredMessage, caughtMessage } from "@/lib/api-error";
+import { DESCRIPTION_MAX } from "@/lib/api/vti-save-ops";
+import { utf8Length } from "@/lib/validators/utf8-length";
 
 interface LoopbackModalProps {
   open: boolean;
@@ -39,6 +42,8 @@ export function LoopbackModal({
 }: LoopbackModalProps) {
   const t = useTranslations("loopback");
   const tc = useTranslations("common");
+  const ti = useTranslations("interfaces");
+  const te = useTranslations("ethernet");
   const isEdit = !!existing;
   const [description, setDescription] = useState("");
   const [addresses, setAddresses] = useState("");
@@ -48,6 +53,8 @@ export function LoopbackModal({
   const [redirect, setRedirect] = useState("");
 
   const [availableInterfaces, setAvailableInterfaces] = useState<InterfaceName[]>([]);
+  /** The interface list did not load: the pickers offer nothing, and the dialog says why. */
+  const [listError, setListError] = useState<string | null>(null);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -74,13 +81,32 @@ export function LoopbackModal({
 
   useEffect(() => {
     if (!open) return;
-    showService.getAllInterfaces().then((res) => setAvailableInterfaces(res.interfaces)).catch(() => {});
+    let active = true;
+    showService.getAllInterfaces().then(
+      (res) => {
+        if (!active) return;
+        setAvailableInterfaces(res.interfaces);
+        setListError(null);
+      },
+      (err) => {
+        if (active) setListError(answeredMessage(err, ti("page.failedToLoadInterfaces")));
+      },
+    );
     if (existing) {
       populateForm(existing);
     } else {
       resetForm();
     }
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the message is resolved once, when the load fails
   }, [open, existing]);
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next && loading) return;
+    onOpenChange(next);
+  };
 
   const submitUpdate = async () => {
     if (!existing) return;
@@ -91,7 +117,7 @@ export function LoopbackModal({
     try {
       const addrList = addresses.split(/[\n,]/).map((a) => a.trim()).filter(Boolean);
 
-      const result = await loopbackService.updateInterface(existing.name, existing, {
+      await loopbackService.updateInterface(existing.name, existing, {
         description: description.trim() || null,
         addresses: addrList,
         ip_source_validation: ipSourceValidation || null,
@@ -100,21 +126,20 @@ export function LoopbackModal({
         redirect: redirect.trim() || null,
       });
 
-      if (result.success) {
-        onOpenChange(false);
-        onSuccess();
-      } else {
-        setError(result.error || t("modal.errors.updateFailed"));
-      }
+      onOpenChange(false);
+      onSuccess();
     } catch (err) {
-      const msg = (err as ApiError).message;
-      setError(typeof msg === "string" ? msg : JSON.stringify(msg, null, 2));
+      setError(caughtMessage(err, t("modal.errors.updateFailed")));
     } finally {
       setLoading(false);
     }
   };
 
   const handleSubmit = async () => {
+    if (utf8Length(description.trim()) > DESCRIPTION_MAX) {
+      setError(te("errors.descriptionTooLong", { max: DESCRIPTION_MAX }));
+      return;
+    }
     if (isEdit) {
       await submitUpdate();
       return;
@@ -137,24 +162,19 @@ export function LoopbackModal({
       if (mirrorEgress.trim()) config.mirror_egress = mirrorEgress.trim();
       if (redirect.trim()) config.redirect = redirect.trim();
 
-      const result = await loopbackService.createInterface(config);
+      await loopbackService.createInterface(config);
 
-      if (result.success) {
-        onOpenChange(false);
-        onSuccess();
-      } else {
-        setError(result.error || t("modal.errors.configureFailed"));
-      }
+      onOpenChange(false);
+      onSuccess();
     } catch (err) {
-      const msg = (err as ApiError).message;
-      setError(typeof msg === "string" ? msg : JSON.stringify(msg, null, 2));
+      setError(caughtMessage(err, t("modal.errors.configureFailed")));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -179,111 +199,110 @@ export function LoopbackModal({
           </DialogDescription>
         </DialogHeader>
 
-        <Tabs defaultValue="general" className="mt-2">
-          <TabsList className="grid w-full grid-cols-2">
-            <TabsTrigger value="general">{t("modal.tabs.general")}</TabsTrigger>
-            <TabsTrigger value="advanced">{t("modal.tabs.advanced")}</TabsTrigger>
-          </TabsList>
+        <FormErrorLine message={listError} />
 
-          {/* General Tab */}
-          <TabsContent value="general" className="space-y-4 mt-4">
-            <div className="space-y-2">
-              <Label>{t("modal.interfaceName")}</Label>
-              <code className="block rounded bg-muted px-3 py-2 font-mono text-sm text-foreground">
-                {isEdit ? existing.name : "lo"}
-              </code>
-            </div>
+        <fieldset disabled={loading} className="min-w-0">
+          <Tabs defaultValue="general" className="mt-2">
+            <TabsList className="grid w-full grid-cols-2">
+              <TabsTrigger value="general">{t("modal.tabs.general")}</TabsTrigger>
+              <TabsTrigger value="advanced">{t("modal.tabs.advanced")}</TabsTrigger>
+            </TabsList>
 
-            <div className="space-y-2">
-              <Label htmlFor="description">{tc("description")}</Label>
-              <Input
-                id="description"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder={tc("optionalDescription")}
-              />
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="addresses">{t("modal.ipAddresses")}</Label>
-              <Textarea
-                id="addresses"
-                value={addresses}
-                onChange={(e) => setAddresses(e.target.value)}
-                placeholder={"10.0.0.1/32\n192.168.1.1/24"}
-                rows={4}
-              />
-              <p className="text-xs text-muted-foreground">{t("modal.addressesHint")}</p>
-            </div>
-          </TabsContent>
-
-          {/* Advanced Tab */}
-          <TabsContent value="advanced" className="space-y-4 mt-4">
-            <div className="space-y-3">
-              <h4 className="text-sm font-medium text-foreground">{t("modal.ipSettings")}</h4>
+            {/* General Tab */}
+            <TabsContent value="general" className="space-y-4 mt-4">
               <div className="space-y-2">
-                <Label htmlFor="sourceValidation">{t("modal.sourceValidation")}</Label>
-                <NamedListSelect
-                  id="sourceValidation"
-                  value={ipSourceValidation}
-                  names={capabilities?.values.source_validation ?? []}
-                  labels={{
-                    strict: t("modal.sourceValidationStrict"),
-                    loose: t("modal.sourceValidationLoose"),
-                    disable: t("modal.sourceValidationDisable"),
-                  }}
-                  onValueChange={setIpSourceValidation}
+                <Label>{t("modal.interfaceName")}</Label>
+                <code className="block rounded bg-muted px-3 py-2 font-mono text-sm text-foreground">
+                  {isEdit ? existing.name : "lo"}
+                </code>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="description">{tc("description")}</Label>
+                <Input
+                  id="description"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder={tc("optionalDescription")}
                 />
               </div>
-            </div>
 
-            <div className="space-y-3">
-              <h4 className="text-sm font-medium text-foreground">{t("modal.trafficMirroring")}</h4>
               <div className="space-y-2">
-                <Label htmlFor="mirrorIngress">{t("modal.mirrorIngress")}</Label>
-                <InterfaceSelect
-                  id="mirrorIngress"
-                  value={mirrorIngress || "none"}
-                  onValueChange={(v) => setMirrorIngress(v === "none" ? "" : v)}
-                  interfaces={availableInterfaces}
-                  noneOption={{ label: tc("none"), value: "none" }}
-                  placeholder={tc("none")}
+                <Label htmlFor="addresses">{t("modal.ipAddresses")}</Label>
+                <Textarea
+                  id="addresses"
+                  value={addresses}
+                  onChange={(e) => setAddresses(e.target.value)}
+                  placeholder={"192.0.2.1/32\n2001:db8::1/128"}
+                  rows={4}
                 />
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="mirrorEgress">{t("modal.mirrorEgress")}</Label>
-                <InterfaceSelect
-                  id="mirrorEgress"
-                  value={mirrorEgress || "none"}
-                  onValueChange={(v) => setMirrorEgress(v === "none" ? "" : v)}
-                  interfaces={availableInterfaces}
-                  noneOption={{ label: tc("none"), value: "none" }}
-                  placeholder={tc("none")}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="redirect">{t("modal.redirectTo")}</Label>
-                <InterfaceSelect
-                  id="redirect"
-                  value={redirect || "none"}
-                  onValueChange={(v) => setRedirect(v === "none" ? "" : v)}
-                  interfaces={availableInterfaces}
-                  noneOption={{ label: tc("none"), value: "none" }}
-                  placeholder={tc("none")}
-                />
-              </div>
-            </div>
-          </TabsContent>
-        </Tabs>
+            </TabsContent>
 
-        {error && (
-          <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-3 mt-4">
-            <pre className="text-sm text-destructive whitespace-pre-wrap">{error}</pre>
-          </div>
-        )}
+            {/* Advanced Tab */}
+            <TabsContent value="advanced" className="space-y-4 mt-4">
+              <div className="space-y-3">
+                <h4 className="text-sm font-medium text-foreground">{t("modal.ipSettings")}</h4>
+                <div className="space-y-2">
+                  <Label htmlFor="sourceValidation">{t("modal.sourceValidation")}</Label>
+                  <NamedListSelect
+                    id="sourceValidation"
+                    value={ipSourceValidation}
+                    names={capabilities?.values.source_validation ?? []}
+                    labels={{
+                      strict: t("modal.sourceValidationStrict"),
+                      loose: t("modal.sourceValidationLoose"),
+                      disable: t("modal.sourceValidationDisable"),
+                    }}
+                    onValueChange={setIpSourceValidation}
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                <h4 className="text-sm font-medium text-foreground">{t("modal.trafficMirroring")}</h4>
+                <div className="space-y-2">
+                  <Label htmlFor="mirrorIngress">{t("modal.mirrorIngress")}</Label>
+                  <InterfaceSelect
+                    id="mirrorIngress"
+                    value={mirrorIngress || "none"}
+                    onValueChange={(v) => setMirrorIngress(v === "none" ? "" : v)}
+                    interfaces={availableInterfaces}
+                    noneOption={{ label: tc("none"), value: "none" }}
+                    placeholder={tc("none")}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="mirrorEgress">{t("modal.mirrorEgress")}</Label>
+                  <InterfaceSelect
+                    id="mirrorEgress"
+                    value={mirrorEgress || "none"}
+                    onValueChange={(v) => setMirrorEgress(v === "none" ? "" : v)}
+                    interfaces={availableInterfaces}
+                    noneOption={{ label: tc("none"), value: "none" }}
+                    placeholder={tc("none")}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="redirect">{t("modal.redirectTo")}</Label>
+                  <InterfaceSelect
+                    id="redirect"
+                    value={redirect || "none"}
+                    onValueChange={(v) => setRedirect(v === "none" ? "" : v)}
+                    interfaces={availableInterfaces}
+                    noneOption={{ label: tc("none"), value: "none" }}
+                    placeholder={tc("none")}
+                  />
+                </div>
+              </div>
+            </TabsContent>
+          </Tabs>
+        </fieldset>
+
+        <FormErrorLine message={error} />
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
             {tc("cancel")}
           </Button>
           <Button onClick={handleSubmit} disabled={loading}>

@@ -101,8 +101,6 @@ export function DHCPv6ServerPrefixDelegationModal({
         </DialogHeader>
 
         <form noValidate onSubmit={handleSubmit} className="space-y-4">
-          <FormErrorLine message={error} />
-
           <SubnetPicker
             id="dhcpv6-pd-subnet"
             value={draft.subnet}
@@ -179,6 +177,7 @@ export function DHCPv6ServerPrefixDelegationModal({
             </div>
           ) : null}
 
+          <FormErrorLine message={error} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
               {tc("cancel")}

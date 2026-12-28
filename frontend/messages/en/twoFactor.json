@@ -14,7 +14,6 @@
     "daysAgo": "{count, plural, one {# day} other {# days}} ago",
     "ip": "IP: {ip}",
     "signedIn": "Signed in {when}",
-    "error": "Error",
     "revokeFailed": "Failed to revoke other sessions",
     "signingOut": "Signing out other {count, plural, one {session} other {sessions}}...",
     "continue": "Continue & Sign Out Other {count, plural, one {Session} other {Sessions}}"

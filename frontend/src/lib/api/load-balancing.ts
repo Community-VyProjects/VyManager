@@ -3,6 +3,7 @@
  * Covers HAProxy (reverse proxy) and WAN load balancing for VyOS
  */
 
+import { throwIfFailed } from "@/lib/api-error";
 import { apiClient } from "./client";
 import {
   buildWanGlobalsOps,
@@ -283,10 +284,7 @@ class LoadBalancingService {
       "/vyos/load-balancing/batch",
       { item_name: itemName, operations }
     );
-    if (!result.success) {
-      throw new Error(result.error || "Operation failed");
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   async getCapabilities(): Promise<LBCapabilities> {
@@ -749,10 +747,7 @@ class LoadBalancingService {
       item_name: "",
       operations: ops,
     });
-    if (!result.success) {
-      throw new Error(result.error || "Quick setup failed");
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   async updateWANGlobals(settings: WANGlobalsSettings): Promise<VyOSResponse> {

@@ -7,7 +7,6 @@
     "statusStopping": "Stopping…",
     "title": "Monitoring",
     "subtitle": "Real-time monitoring via SSH",
-    "error": "Error",
     "noInstance": "No Active Instance",
     "noInstanceHelp": "Connect to a VyOS instance to start monitoring.",
     "selectCommand": "Select command…",

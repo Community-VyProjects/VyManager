@@ -140,10 +140,6 @@ export function WwanModal({ open, onOpenChange, onSuccess, capabilities, others,
             <DialogDescription>{isEdit ? t("edit.description") : t("create.description")}</DialogDescription>
           </DialogHeader>
 
-          <div className="mt-4">
-            <FormErrorLine message={error} />
-          </div>
-
           <Tabs value={tab} onValueChange={(v) => setTab(v as WwanTab)} className="mt-2">
             <TabsList className="grid w-full grid-cols-5">
               <TabsTrigger value="connection">{t("tabs.connection")}</TabsTrigger>
@@ -302,6 +298,9 @@ export function WwanModal({ open, onOpenChange, onSuccess, capabilities, others,
             </TabsContent>
           </Tabs>
 
+          <div className="mt-4 empty:hidden">
+            <FormErrorLine message={error} />
+          </div>
           <DialogFooter className="mt-4">
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
               {tc("cancel")}

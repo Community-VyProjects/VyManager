@@ -284,10 +284,8 @@ describe("page confirm dialog", () => {
     assert.doesNotMatch(page, /: ApiError = \{/);
 
     const actions = read("src/components/interfaces/useInterfaceDeleteActions.tsx");
-    // These clients return a rejected commit instead of throwing it.
-    for (const service of ["inputService", "loopbackService", "sstpcService"]) {
-      assert.match(actions, new RegExp(`async \\(\\) => throwIfFailed\\(await ${service}\\.deleteInterface\\(iface\\.name\\)\\),`), service);
-    }
+    // Every client throws a rejected commit itself.
+    assert.doesNotMatch(actions, /throwIfFailed/);
     // A pair the device cannot delete is said when the confirm opens, and Apply does not post.
     assert.match(actions, /warning=\{refused\}/);
     assert.match(actions, /if \(refused\) throw new Error\(refused\);\n\s*return virtualEthernetService\.deleteInterface\(iface, others\);/);

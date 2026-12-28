@@ -116,8 +116,7 @@ export function OpenfabricDomainModal({
         </DialogHeader>
 
         <form noValidate onSubmit={handleSubmit} className="space-y-4">
-          <FormErrorLine message={error ?? loadError} />
-
+          <FormErrorLine message={loadError} />
           <Tabs value={tab} onValueChange={(value) => setTab(value as DomainTab)}>
             <TabsList className="w-full">
               <TabsTrigger value="general" className="flex-1">{t("modal.general")}</TabsTrigger>
@@ -252,6 +251,7 @@ export function OpenfabricDomainModal({
             </TabsContent>
           </Tabs>
 
+          <FormErrorLine message={error} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={submitting}>
               {tc("cancel")}

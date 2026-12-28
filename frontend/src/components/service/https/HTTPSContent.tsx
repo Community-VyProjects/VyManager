@@ -78,7 +78,7 @@ export function HTTPSContent() {
   if (error && !config) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive">{error}</p>
+        <FormErrorLine message={error} />
         <Button variant="outline" onClick={() => loadData()}>{tc("retry")}</Button>
       </div>
     );

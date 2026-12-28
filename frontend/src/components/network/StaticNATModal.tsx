@@ -96,8 +96,6 @@ export function StaticNATModal({ open, onOpenChange, existing, ruleNumber, onSuc
         <form noValidate onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 gap-4">
           <div className="flex-1 min-h-0 overflow-y-auto pr-4">
             <fieldset disabled={saving} className="space-y-4">
-              <FormErrorLine message={error} />
-
               <div className="flex items-center gap-2 bg-muted/30 border border-muted rounded-md px-3 py-2">
                 <span className="text-xs text-muted-foreground">
                   {isEdit ? t("form.ruleNumber") : t("form.ruleNumberAuto")}
@@ -162,6 +160,7 @@ export function StaticNATModal({ open, onOpenChange, existing, ruleNumber, onSuc
             </fieldset>
           </div>
 
+          <FormErrorLine message={error} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
               {tc("cancel")}

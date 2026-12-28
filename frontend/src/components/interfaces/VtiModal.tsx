@@ -187,10 +187,6 @@ export function VtiModal({ open, onOpenChange, onSuccess, capabilities, others, 
             </DialogDescription>
           </DialogHeader>
 
-          <div className="mt-4">
-            <FormErrorLine message={error} />
-          </div>
-
           <Tabs value={tab} onValueChange={(v) => setTab(v as VtiTab)} className="mt-2">
             <TabsList className="grid w-full grid-cols-5">
               <TabsTrigger value="general">{t("tabs.general")}</TabsTrigger>
@@ -418,6 +414,9 @@ export function VtiModal({ open, onOpenChange, onSuccess, capabilities, others, 
             </TabsContent>
           </Tabs>
 
+          <div className="mt-4 empty:hidden">
+            <FormErrorLine message={error} />
+          </div>
           <DialogFooter className="mt-4">
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
               {tc("cancel")}

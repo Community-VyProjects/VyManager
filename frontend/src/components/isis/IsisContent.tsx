@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -28,10 +29,9 @@ import {
   Save,
   Loader2,
   Search,
-  X,
-  AlertCircle,
   Settings2,
   Shield,
+  X,
 } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import {
@@ -73,6 +73,7 @@ import { IsisDefaultInfoModal } from "./IsisDefaultInfoModal";
 import { IsisTimersCard, IsisSpfDelayCard } from "./IsisTimersCards";
 import { IsisSegmentRoutingCard, IsisTrafficEngineeringCard } from "./IsisAdvancedCards";
 import { IsisFrrCard } from "./IsisFrrCard";
+import { useScreenBusy } from "@/components/ui/section-editor";
 import { useIsisSection } from "./useIsisSection";
 import { useIsisProblemText } from "./useIsisProblemText";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -159,7 +160,9 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
     setConfirmOpen(true);
   };
 
-  const general = useIsisSection<IsisGeneralForm>(t("page.saveConfigFailed"));
+  // One busy state for the screen: every commit runs through it, and nothing else starts while one (or a reload) does.
+  const screen = useScreenBusy(loading);
+  const general = useIsisSection<IsisGeneralForm>(t("page.saveConfigFailed"), screen);
   /** A page action the lab would reject (shown above the tabs). */
   const [actionError, setActionError] = useState<string | null>(null);
   const problemText = useIsisProblemText();
@@ -381,7 +384,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
   if (error && !config) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive">{error}</p>
+        <FormErrorLine message={error} />
         <Button variant="outline" onClick={() => loadData()}>
           {tc("retry")}
         </Button>
@@ -394,7 +397,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
   const redistCount = allRedist.length;
   const netValue = g?.net ?? null;
   const shownGeneral = general.form ?? (g ? isisGeneralForm(g) : null);
-  const generalOff = !general.editing;
+  const generalOff = !general.editing || general.saving;
 
   const passwordFields = (
     id: string,
@@ -451,13 +454,13 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
                 <Badge variant="secondary">{tc("readOnly")}</Badge>
               )}
               {hasWritePermission && config?.enabled && (
-                <Button variant="outline" size="sm" className="text-destructive hover:text-destructive" onClick={confirmDeleteIsis}>
+                <Button variant="outline" size="sm" className="text-destructive hover:text-destructive" onClick={confirmDeleteIsis} disabled={screen.busy}>
                   <Trash2 className="h-4 w-4 mr-2" />
                   {t("delete.isisTitle")}
                 </Button>
               )}
               {!scoped && (
-                <Button variant="outline" size="sm" onClick={() => loadData(true)} disabled={loading}>
+                <Button variant="outline" size="sm" onClick={() => loadData(true)} disabled={screen.busy}>
                   <RefreshCw className="h-4 w-4 mr-2" />
                   {tc("refresh")}
                 </Button>
@@ -465,33 +468,20 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
             </div>
           </div>
 
-          {error && (
-            <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm flex items-start gap-2">
-              <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
-              <pre className="whitespace-pre-wrap font-sans">{error}</pre>
-            </div>
-          )}
-
-          {listErrors.length > 0 && (
-            <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm space-y-1">
-              {listErrors.map((message) => (
-                <p key={message} className="flex items-start gap-2">
-                  <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
-                  {message}
-                </p>
-              ))}
-            </div>
-          )}
-
-          {actionError && (
-            <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm flex items-start gap-2">
-              <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
-              <pre className="whitespace-pre-wrap font-sans flex-1">{actionError}</pre>
-              <button type="button" aria-label={tc("close")} onClick={() => setActionError(null)}>
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-          )}
+          <div className="mb-4 space-y-2 empty:hidden">
+            <FormErrorLine message={error} />
+            <FormErrorLine message={listErrors.join("\n")} />
+            {actionError && (
+              <div className="flex items-start gap-2">
+                <div className="min-w-0 flex-1">
+                  <FormErrorLine message={actionError} />
+                </div>
+                <Button variant="ghost" size="icon" aria-label={tc("close")} onClick={() => setActionError(null)}>
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
+            )}
+          </div>
 
           {/* Stats */}
           <div className="grid grid-cols-4 gap-4">
@@ -554,16 +544,16 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
         <div className={scoped ? "pt-4" : "flex-1 p-6 pt-4 overflow-auto"}>
           <Tabs value={activeTab} onValueChange={setActiveTab}>
             <TabsList className="mb-4">
-              <TabsTrigger value="overview">{t("tabs.overview")}</TabsTrigger>
-              <TabsTrigger value="interfaces">
+              <TabsTrigger value="overview" disabled={screen.busy}>{t("tabs.overview")}</TabsTrigger>
+              <TabsTrigger value="interfaces" disabled={screen.busy}>
                 {t("tabs.interfaces")}
                 {ifaceCount > 0 && <Badge variant="secondary" className="ml-2">{ifaceCount}</Badge>}
               </TabsTrigger>
-              <TabsTrigger value="redistribute">
+              <TabsTrigger value="redistribute" disabled={screen.busy}>
                 {t("tabs.redistribute")}
                 {redistCount > 0 && <Badge variant="secondary" className="ml-2">{redistCount}</Badge>}
               </TabsTrigger>
-              <TabsTrigger value="advanced">{t("tabs.advanced")}</TabsTrigger>
+              <TabsTrigger value="advanced" disabled={screen.busy}>{t("tabs.advanced")}</TabsTrigger>
             </TabsList>
 
             {/* Overview Tab */}
@@ -574,14 +564,14 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
                 </p>
                 {canChange && g && (
                   !general.editing ? (
-                    <Button size="sm" variant="outline" onClick={startEditGeneral}>
+                    <Button size="sm" variant="outline" onClick={startEditGeneral} disabled={screen.busy}>
                       <Pencil className="h-4 w-4 mr-2" />
                       {t("overview.editSettings")}
                     </Button>
                   ) : (
                     <div className="flex gap-2">
                       <Button size="sm" variant="outline" onClick={general.cancel} disabled={general.saving}>{tc("cancel")}</Button>
-                      <Button size="sm" onClick={saveGeneral} disabled={general.saving}>
+                      <Button size="sm" onClick={saveGeneral} disabled={general.busy}>
                         {general.saving ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Save className="h-4 w-4 mr-2" />}
                         {tc("save")}
                       </Button>
@@ -591,9 +581,8 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
               </div>
 
               {general.error && (
-                <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm flex items-start gap-2">
-                  <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
-                  <pre className="whitespace-pre-wrap font-sans">{general.error}</pre>
+                <div className="mb-4">
+                  <FormErrorLine message={general.error} />
                 </div>
               )}
 
@@ -682,7 +671,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
                       <div className="flex items-center justify-between mb-4">
                         <h3 className="font-semibold">{t("overview.defaultInformation")}</h3>
                         {canChange && (
-                          <Button size="sm" variant="outline" onClick={() => setDefaultInfoModal({ key: nextKey(), existing: null })}>
+                          <Button size="sm" variant="outline" onClick={() => setDefaultInfoModal({ key: nextKey(), existing: null })} disabled={screen.busy}>
                             <Plus className="h-4 w-4 mr-2" />
                             {tc("add")}
                           </Button>
@@ -710,6 +699,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
                                     size="icon"
                                     className="h-7 w-7"
                                     aria-label={tc("edit")}
+                                    disabled={screen.busy}
                                     onClick={() => setDefaultInfoModal({ key: nextKey(), existing: { family, entry } })}
                                   >
                                     <Pencil className="h-3.5 w-3.5" />
@@ -719,6 +709,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
                                     size="icon"
                                     className="h-7 w-7 text-destructive hover:text-destructive"
                                     aria-label={tc("delete")}
+                                    disabled={screen.busy}
                                     onClick={() => confirmDeleteDefaultInfo(family, entry)}
                                   >
                                     <Trash2 className="h-3.5 w-3.5" />
@@ -753,7 +744,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
                   )}
                 </div>
                 {hasWritePermission && (
-                  <Button size="sm" onClick={() => setIfaceModal({ key: nextKey(), existing: null })}>
+                  <Button size="sm" onClick={() => setIfaceModal({ key: nextKey(), existing: null })} disabled={screen.busy}>
                     <Plus className="h-4 w-4 mr-2" />
                     {tc("addInterface")}
                   </Button>
@@ -769,7 +760,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
                       {t("interfaces.emptyHint")}
                     </p>
                     {hasWritePermission && (
-                      <Button size="sm" onClick={() => setIfaceModal({ key: nextKey(), existing: null })}>
+                      <Button size="sm" onClick={() => setIfaceModal({ key: nextKey(), existing: null })} disabled={screen.busy}>
                         <Plus className="h-4 w-4 mr-2" />
                         {tc("addInterface")}
                       </Button>
@@ -847,6 +838,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
                                       size="icon"
                                       className="h-8 w-8"
                                       aria-label={tc("edit")}
+                                      disabled={screen.busy}
                                       onClick={() => setIfaceModal({ key: nextKey(), existing: iface })}
                                     >
                                       <Pencil className="h-4 w-4" />
@@ -856,6 +848,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
                                       size="icon"
                                       className="h-8 w-8 text-destructive hover:text-destructive"
                                       aria-label={tc("delete")}
+                                      disabled={screen.busy}
                                       onClick={() => confirmDeleteInterface(iface)}
                                     >
                                       <Trash2 className="h-4 w-4" />
@@ -880,7 +873,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
                   {t("redistribute.description")}
                 </p>
                 {canChange && (
-                  <Button size="sm" onClick={() => setRedistModal({ key: nextKey(), existing: null })}>
+                  <Button size="sm" onClick={() => setRedistModal({ key: nextKey(), existing: null })} disabled={screen.busy}>
                     <Plus className="h-4 w-4 mr-2" />
                     {t("fields.addRedistribute")}
                   </Button>
@@ -896,7 +889,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
                       {t("redistribute.emptyHint")}
                     </p>
                     {canChange && (
-                      <Button size="sm" onClick={() => setRedistModal({ key: nextKey(), existing: null })}>
+                      <Button size="sm" onClick={() => setRedistModal({ key: nextKey(), existing: null })} disabled={screen.busy}>
                         <Plus className="h-4 w-4 mr-2" />
                         {t("fields.addRedistribute")}
                       </Button>
@@ -949,6 +942,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
                                     size="icon"
                                     className="h-8 w-8"
                                     aria-label={tc("edit")}
+                                    disabled={screen.busy}
                                     onClick={() => setRedistModal({ key: nextKey(), existing: { family, entry } })}
                                   >
                                     <Pencil className="h-4 w-4" />
@@ -958,6 +952,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
                                     size="icon"
                                     className="h-8 w-8 text-destructive hover:text-destructive"
                                     aria-label={tc("delete")}
+                                    disabled={screen.busy}
                                     onClick={() => confirmDeleteRedistribute(family, entry)}
                                   >
                                     <Trash2 className="h-4 w-4" />
@@ -988,6 +983,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
                     service={service}
                     canEdit={canChange}
                     setupProblem={setupProblem}
+                    screen={screen}
                     onSaved={reload}
                   />
                   <IsisSpfDelayCard
@@ -995,6 +991,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
                     service={service}
                     canEdit={canChange}
                     setupProblem={setupProblem}
+                    screen={screen}
                     onSaved={reload}
                   />
                   <IsisSegmentRoutingCard
@@ -1004,6 +1001,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
                     service={service}
                     canEdit={canChange}
                     setupProblem={setupProblem}
+                    screen={screen}
                     onSaved={reload}
                   />
                   {capabilities && (
@@ -1015,6 +1013,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
                       canEdit={canChange}
                       setupProblem={setupProblem}
                       onConfirm={openConfirm}
+                      busy={screen.busy}
                       reload={reload}
                     />
                   )}
@@ -1024,6 +1023,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
                     service={service}
                     canEdit={canChange}
                     setupProblem={setupProblem}
+                    screen={screen}
                     onSaved={reload}
                   />
                 </div>

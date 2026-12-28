@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -191,9 +192,9 @@ export function GroupDialog({
           </div>
 
           <p className="rounded-md bg-muted px-3 py-2 font-mono text-xs">{name ? groupPreview(draft) : t("nameGroupToPreview")}</p>
-          {error ? <p className="text-sm text-destructive">{error}</p> : null}
         </div>
 
+        <FormErrorLine message={error} />
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             {tc("cancel")}

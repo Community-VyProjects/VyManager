@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Badge } from "@/components/ui/badge";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -15,10 +16,11 @@ import {
 } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
-  AlertCircle, ArrowLeft, Globe, Loader2, Pencil, Plus, RefreshCw,
+  ArrowLeft, Globe, Loader2, Pencil, Plus, RefreshCw,
   Shield, Trash2,
 } from "lucide-react";
 import { lbService, LBConfig, LBCapabilities, LBServiceRule } from "@/lib/api/load-balancing";
+import { caughtMessage } from "@/lib/api-error";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { HAProxyServiceModal } from "./HAProxyServiceModal";
@@ -75,25 +77,20 @@ function DeleteRuleDialog({
   useEffect(() => { if (open) setError(null); }, [open]);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(next) => { if (next || !loading) onOpenChange(next); }}>
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>{t("deleteRuleTitle", { id: ruleId })}</DialogTitle>
           <DialogDescription>{t("deleteRuleDescription")}</DialogDescription>
         </DialogHeader>
-        {error && (
-          <div className="flex gap-2 rounded-md bg-destructive/10 border border-destructive/20 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-            <pre className="whitespace-pre-wrap font-sans">{error}</pre>
-          </div>
-        )}
+        <FormErrorLine message={error} />
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
           <Button variant="destructive" disabled={loading} onClick={async () => {
             setLoading(true);
             setError(null);
             try { await onConfirm(); onOpenChange(false); }
-            catch (err) { setError(err instanceof Error ? err.message : t("deleteFailed")); }
+            catch (err) { setError(caughtMessage(err, t("deleteFailed"))); }
             finally { setLoading(false); }
           }}>
             {loading && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
@@ -140,7 +137,7 @@ export function HAProxyServiceDetail({ serviceName }: Props) {
       setConfig(cfg);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("failedToLoad"));
+      setError(caughtMessage(err, t("failedToLoad")));
     } finally {
       setLoading(false);
     }
@@ -169,10 +166,7 @@ export function HAProxyServiceDetail({ serviceName }: Props) {
         <Button variant="ghost" size="sm" onClick={() => router.push("/load-balancing/haproxy")}>
           <ArrowLeft className="h-4 w-4 mr-1.5" /> HAProxy
         </Button>
-        <div className="flex gap-2 rounded-md bg-destructive/10 border border-destructive/20 p-4 text-sm text-destructive">
-          <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-          {t("serviceDetail.notFound", { name: serviceName })}
-        </div>
+        <FormErrorLine message={error ?? t("serviceDetail.notFound", { name: serviceName })} />
       </div>
     );
   }
@@ -211,12 +205,7 @@ export function HAProxyServiceDetail({ serviceName }: Props) {
         </div>
       </div>
 
-      {error && (
-        <div className="flex gap-2 rounded-md bg-destructive/10 border border-destructive/20 p-3 text-sm text-destructive">
-          <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-          {error}
-        </div>
-      )}
+      <FormErrorLine message={error} />
 
       <Tabs defaultValue="config">
         <TabsList>

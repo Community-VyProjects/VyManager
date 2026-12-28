@@ -224,7 +224,6 @@ export function BridgeModal({
 
           <div className="mt-4 space-y-2">
             <FormErrorLine message={shownError} />
-            <FormErrorLine message={error} />
           </div>
 
           <Tabs value={tab} onValueChange={(v) => setTab(v as BridgeTab)} className="mt-2">
@@ -546,6 +545,9 @@ export function BridgeModal({
             </TabsContent>
           </Tabs>
 
+          <div className="mt-4 empty:hidden">
+            <FormErrorLine message={error} />
+          </div>
           <DialogFooter className="mt-4">
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
               {tc("cancel")}

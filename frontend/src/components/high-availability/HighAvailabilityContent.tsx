@@ -236,8 +236,6 @@ function GlobalSettingsPanel({
 
           <div className="flex-1 min-h-0 overflow-y-auto -mx-6 px-6">
           <div className="space-y-4 py-2">
-            <FormErrorLine message={error} />
-
             <div className="space-y-1.5">
               <Label htmlFor="ha-globals-version">{t("globals.vrrpVersion")}</Label>
               <NamedListSelect
@@ -295,6 +293,7 @@ function GlobalSettingsPanel({
           </div>
           </div>
 
+          <FormErrorLine message={error} />
           <DialogFooter className="shrink-0">
             <Button variant="outline" onClick={() => setDialogOpen(false)} disabled={loading}>
               {tc("cancel")}

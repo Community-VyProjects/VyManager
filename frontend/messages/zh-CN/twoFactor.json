@@ -14,7 +14,6 @@
     "daysAgo": "{count} 天前",
     "ip": "IP：{ip}",
     "signedIn": "登录时间：{when}",
-    "error": "错误",
     "revokeFailed": "退出其他会话失败",
     "signingOut": "正在退出其他会话...",
     "continue": "继续并退出其他会话"

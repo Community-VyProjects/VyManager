@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { RefreshCw, ShieldAlert } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { PageConfirmDialog } from "@/components/ui/page-confirm-dialog";
@@ -117,7 +118,7 @@ export function SuricataContent() {
   if (error && !original) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-4">
-        <p className="text-destructive">{error}</p>
+        <FormErrorLine message={error} />
         <Button variant="outline" onClick={() => void load(true)}>{tc("retry")}</Button>
       </div>
     );
@@ -183,11 +184,11 @@ export function SuricataContent() {
             </Button>
           </div>
         </div>
-        {dirty && saveBlocked.length > 0 ? (
-          <p className="mt-3 text-sm text-destructive">{issueText(saveBlocked[0])}</p>
-        ) : null}
-        {error ? <p className="mt-3 text-sm text-destructive whitespace-pre-wrap">{error}</p> : null}
-        {interfacesError ? <p className="mt-3 text-sm text-destructive whitespace-pre-wrap">{interfacesError}</p> : null}
+        <div className="mt-3 space-y-2 empty:hidden">
+          <FormErrorLine message={dirty && saveBlocked.length > 0 ? issueText(saveBlocked[0]) : null} />
+          <FormErrorLine message={error} />
+          <FormErrorLine message={interfacesError} />
+        </div>
       </div>
 
       <div className="flex-1 space-y-6 overflow-auto p-6">

@@ -7,11 +7,6 @@ import { fileURLToPath } from "node:url";
 const dir = dirname(fileURLToPath(import.meta.url));
 const clients = readdirSync(dir).filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"));
 
-/** Clients that still check `success` by hand, each waiting on its open issue. */
-const LEFTOVERS: Record<string, string> = {
-  "load-balancing.ts": "#1340",
-};
-
 const API_ERROR_MODULES = new Set(["@/lib/api-error", "../api-error"]);
 const HAND_CHECK =
   /(?:if \(\s*!\s*\w+\.success\s*\)|\.success === false\s*\))\s*(?:\{(?:[^{}]|\{[^{}]*\})*?)?throw\b/;
@@ -28,19 +23,13 @@ describe("API clients throw a rejected commit through the shared helper", () => 
   for (const file of clients) {
     it(`${file} keeps no copy of the batch failure helper`, () => {
       const source = readFileSync(join(dir, file), "utf8");
-      if (!(file in LEFTOVERS)) assert.doesNotMatch(source, HAND_CHECK);
+      assert.doesNotMatch(source, HAND_CHECK);
       for (const name of ["throwIfFailed", "rejectedCommit"]) {
         for (const from of importsOf(source, name)) {
           assert.ok(API_ERROR_MODULES.has(from), `${name} is imported from ${from}`);
         }
       }
       if (source.includes("throwIfFailed(")) assert.equal(importsOf(source, "throwIfFailed").length, 1);
-    });
-  }
-
-  for (const [file, issue] of Object.entries(LEFTOVERS)) {
-    it(`${file} still checks by hand (${issue}); drop it from the list once it uses throwIfFailed`, () => {
-      assert.match(readFileSync(join(dir, file), "utf8"), HAND_CHECK);
     });
   }
 

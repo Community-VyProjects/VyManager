@@ -1,3 +1,4 @@
+import { throwIfFailed } from "@/lib/api-error";
 import { apiClient } from "./client";
 
 // ============================================================================
@@ -111,10 +112,7 @@ class SstpcService {
     });
   }
 
-  async refreshConfig(): Promise<VyOSResponse> {
-    return apiClient.post<VyOSResponse>("/vyos/config/refresh");
-  }
-
+  /** Sends the ops in one commit. A refused commit throws its device error. */
   async batchConfigure(
     interfaceName: string,
     operations: SstpcBatchOperation[]
@@ -123,10 +121,7 @@ class SstpcService {
       interface: interfaceName,
       operations,
     });
-    if (result.success) {
-      await this.refreshConfig();
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   async createInterface(config: SstpcCreateConfig): Promise<VyOSResponse> {
@@ -196,7 +191,7 @@ class SstpcService {
     setOrDeleteValue("vrf", "set_vrf", "delete_vrf");
 
     if (ops.length === 0) {
-      return { success: true, data: { message: "No changes detected" } };
+      return { success: true };
     }
 
     return this.batchConfigure(name, ops);

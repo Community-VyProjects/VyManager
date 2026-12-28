@@ -156,8 +156,6 @@ export function SyslogRemoteModal({
         </DialogHeader>
 
         <form onSubmit={submit} className="space-y-4 py-2">
-          <FormErrorLine message={error} />
-
           <div className="grid grid-cols-3 gap-3">
             <div className={remote ? "col-span-2 space-y-2" : "col-span-3 space-y-2"}>
               <Label htmlFor="syslog-target-name">{nameLabel}</Label>
@@ -273,6 +271,7 @@ export function SyslogRemoteModal({
             </div>
           )}
 
+          <FormErrorLine message={error} />
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
               {tc("cancel")}

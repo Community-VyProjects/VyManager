@@ -118,8 +118,6 @@ export function NAT64PoolDialog({
         <form noValidate onSubmit={handleSave} className="flex flex-col flex-1 min-h-0 gap-4">
           <div className="flex-1 min-h-0 overflow-y-auto pr-4">
             <fieldset disabled={saving} className="space-y-4">
-              <FormErrorLine message={error} />
-
               <div className="space-y-2">
                 <p className="text-sm font-medium">{t("poolDialog.poolNumber")}</p>
                 <div className="flex items-center h-10 px-3 rounded-md border bg-muted/50 font-mono text-sm">
@@ -193,6 +191,7 @@ export function NAT64PoolDialog({
             </fieldset>
           </div>
 
+          <FormErrorLine message={error} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
               {tc("cancel")}

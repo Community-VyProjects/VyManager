@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -23,7 +24,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { AlertCircle, CheckCircle2, ExternalLink, Github, Loader2, ShieldCheck } from "lucide-react";
+import { CheckCircle2, ExternalLink, Github, Loader2, ShieldCheck } from "lucide-react";
 import {
   browserDiagnostics,
   bugReportService,
@@ -256,13 +257,6 @@ export function BugReportModal({ open, onOpenChange }: BugReportModalProps) {
           </DialogDescription>
         </DialogHeader>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-            <span>{error}</span>
-          </div>
-        )}
-
         {step === "loading" && (
           <div className="flex items-center justify-center py-10 text-muted-foreground">
             <Loader2 className="h-5 w-5 animate-spin" />
@@ -431,6 +425,7 @@ export function BugReportModal({ open, onOpenChange }: BugReportModalProps) {
           </div>
         )}
 
+        <FormErrorLine message={error} />
         <DialogFooter>
           {step === "form" && (
             <>

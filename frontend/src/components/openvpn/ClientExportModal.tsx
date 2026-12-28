@@ -157,7 +157,6 @@ export function ClientExportModal({ open, onOpenChange, interfaceData }: ClientE
             </DialogDescription>
           </DialogHeader>
 
-          <FormErrorLine message={error} />
           <FormErrorLine message={loadError} />
 
           {!result ? (
@@ -275,6 +274,7 @@ export function ClientExportModal({ open, onOpenChange, interfaceData }: ClientE
             </div>
           )}
 
+          <FormErrorLine message={error} />
           <DialogFooter>
             {!result ? (
               <>

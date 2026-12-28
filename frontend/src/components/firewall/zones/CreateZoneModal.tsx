@@ -167,8 +167,6 @@ export function CreateZoneModal({
         </DialogHeader>
 
         <div className="space-y-5 py-2">
-          <FormErrorLine message={error} />
-
           {/* Basic */}
           <div className="space-y-4">
             <p className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">{t("zoneForm.basic")}</p>
@@ -299,6 +297,7 @@ export function CreateZoneModal({
           )}
         </div>
 
+        <FormErrorLine message={error} />
         <DialogFooter>
           <Button variant="outline" onClick={() => close(false)} disabled={loading}>
             {tc("cancel")}
