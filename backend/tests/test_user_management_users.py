@@ -304,8 +304,20 @@ def test_a_restore_stands_when_another_save_stops_the_lower_casing(client, monke
 
 
 @requires_db
+def test_the_wait_limit_of_the_lower_casing_ends_with_it():
+    waits = []
+
+    async def lower_case(conn):
+        async with conn.transaction():
+            await user_emails.lower_case_emails(conn)
+            waits.append(await conn.fetchval("SHOW lock_timeout"))
+
+    _run(lower_case)
+    assert waits == ["0"]
+
+
+@requires_db
 def test_a_refused_edit_lower_cases_nothing(client):
-    # What waits for the commit is dropped with the handler's writes.
     _twins()
     refused = client.put("/user-management/users/uc_overlap", json={"email": "other@example.com", "password": "correct-horse-battery-1"})
     assert refused.status_code == 400
