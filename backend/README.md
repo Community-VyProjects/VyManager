@@ -314,6 +314,8 @@ class DummyMapper_v1_5(DummyInterfaceMapper):
         return self._base(interface) + ["mac"]
 ```
 
+The bound of a number only one version has, or that the versions limit differently, goes on the subclass too: a `RANGES_V1_5` table in the version file, and a `ranges()` that returns `{**super().ranges(), ...}` with copies of its rows. `vyos_mappers/ospf/ospf_versions/v1_5.py` is an example. The shared `RANGES` never holds the bound of a command one of the versions does not have.
+
 The factory is the only place that decides by the version string:
 
 **File:** `vyos_mappers/interfaces/dummy_versions/__init__.py`

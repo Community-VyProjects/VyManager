@@ -666,7 +666,7 @@ export function routeRuleProblem(
   const negated = unnegatable.find((value) => value.startsWith("!"));
   if (negated) return saveIssue("negationNotAllowed", { value: negated });
   const tcpMss = caps.ranges.tcp_mss;
-  if (tcpMssOn && !matchNumberInRange(f.tcp_mss, tcpMss)) return saveIssue("tcpMssRange", tcpMss);
+  if (tcpMssOn && tcpMss && !matchNumberInRange(f.tcp_mss, tcpMss)) return saveIssue("tcpMssRange", { ...tcpMss });
   const packetLength = caps.ranges.packet_length;
   for (const value of [...f.packet_length, ...f.packet_length_exclude]) {
     if (!matchNumberInRange(value, packetLength)) return saveIssue("packetLengthRange", { ...packetLength, value });
@@ -707,7 +707,7 @@ export function routeRuleProblem(
     for (const side of ["source", "destination"] as const) {
       const unknown = f[`${side}_geoip_country_code`].find((code) => !codes.includes(code));
       if (unknown) return saveIssue("geoipCountryUnknown", { value: unknown });
-      const badAsn = f[`${side}_geoip_asn`].find((value) => !numberInRange(value, asn));
+      const badAsn = asn && f[`${side}_geoip_asn`].find((value) => !numberInRange(value, asn));
       if (badAsn) return saveIssue("geoipAsnRange", { ...asn, value: badAsn });
       // Lab: "Only one of asn or country-code can be specified".
       if (f[`${side}_geoip_asn`].length > 0 && f[`${side}_geoip_country_code`].length > 0) {

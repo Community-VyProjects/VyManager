@@ -1,20 +1,11 @@
 import type {
   BatchOperation,
-  TFTPServerCapabilities,
   TFTPServerConfig,
   TFTPServerListenAddress,
 } from "./tftp-server";
 import { canonicalAddress, isIPAddress } from "../validators/ip-address";
 import { inRange, wholeOrNull, type NumberRange } from "../validators/number-range";
 import { flag, leaf, requiredLeaf, text, textOrNull, wholeLeaf } from "../save-ops";
-
-/** The port bounds from capabilities, or null when they are missing. */
-export function tftpPortRange(
-  capabilities: Pick<TFTPServerCapabilities, "features"> | null | undefined,
-): NumberRange | null {
-  const port = capabilities?.features?.port;
-  return typeof port?.min === "number" && typeof port?.max === "number" ? { min: port.min, max: port.max } : null;
-}
 
 /** The settings modal's raw field values. */
 export interface TFTPServerGeneralDraft {

@@ -335,7 +335,7 @@ function textProblem(node: string, value: string, caps: Caps): RuleProblemKey | 
     case "time stoptime":
       return check(isClockTime(value), "timeFormat");
     case "limit rate":
-      return check(isLimitRate(value, caps.limit_rate_count, caps.limit_rate_units), "limitRateFormat");
+      return check(isLimitRate(value, caps.ranges.limit_rate_count, caps.limit_rate_units), "limitRateFormat");
     case "add-address-to-group source-address timeout":
     case "add-address-to-group destination-address timeout":
       return check(
@@ -383,7 +383,7 @@ export function ruleProblem(
       const text = textProblem(node, item, caps);
       if (text) {
         const bounds =
-          text === "limitRateFormat" ? caps.limit_rate_count : text === "timeoutFormat" ? timeoutRange(item, caps) : {};
+          text === "limitRateFormat" ? caps.ranges.limit_rate_count : text === "timeoutFormat" ? timeoutRange(item, caps) : {};
         return problem(text, node, { value: item, ...bounds });
       }
     }

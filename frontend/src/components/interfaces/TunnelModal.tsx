@@ -451,7 +451,7 @@ export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, other
                         none: defaultText(tunnelDefault(capabilities, "parameters_ipv6_encaplimit")) ?? tc("default"),
                         custom: t("parameters.encapLimitCustom"),
                       }}
-                      placeholder={rangeText(ranges?.parameters_ipv6_encaplimit) ?? ""}
+                      placeholder={rangeText(ranges?.parameters_ipv6_encaplimit)}
                       value={form.parameters_ipv6_encaplimit}
                       onChange={(parameters_ipv6_encaplimit) => update({ parameters_ipv6_encaplimit })}
                       inputMode="numeric"

@@ -45,7 +45,7 @@ export function SNMPTrapTargetModal({ open, onOpenChange, entry, existingAddress
   const tc = useTranslations("common");
   const maskText = useSnmpMaskText();
   const isEdit = entry !== null;
-  const { default_port, port_range } = capabilities.features.trap_target;
+  const { default_port } = capabilities.features.trap_target;
   const stored = !!entry?.community;
   const [draft, setDraft] = useState<SNMPTrapTargetDraft>(() => snmpTrapTargetDraft(entry));
   const [saving, setSaving] = useState(false);
@@ -115,7 +115,7 @@ export function SNMPTrapTargetModal({ open, onOpenChange, entry, existingAddress
             id="trap-port"
             className="space-y-1.5"
             label={tc("port")}
-            range={port_range}
+            range={capabilities.ranges.trap_port}
             placeholder={tc("defaultPlaceholder", { value: default_port })}
             value={draft.port}
             onChange={(port) => update({ port })}

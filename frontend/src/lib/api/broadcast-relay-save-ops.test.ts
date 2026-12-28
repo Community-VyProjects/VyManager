@@ -7,7 +7,6 @@ import {
   broadcastRelayDeleteInstanceOps,
   broadcastRelayInstanceActive,
   broadcastRelayProblem,
-  broadcastRelayRanges,
   broadcastRelayUpdateOps,
   draftFromInstance,
   normalizeBroadcastRelayDraft,
@@ -21,7 +20,7 @@ import {
 } from "./broadcast-relay";
 import { apiClient } from "./client";
 
-const RANGES = { id: { min: 1, max: 99 }, port: { min: 1, max: 65535 } };
+const RANGES = { instance_id: { min: 1, max: 99 }, port: { min: 1, max: 65535 } };
 
 const STORED: BroadcastRelayInstance = {
   id: "5",
@@ -67,26 +66,6 @@ describe("service state", () => {
     assert.equal(broadcastRelayInstanceActive(CONFIG, STORED), true);
     assert.equal(broadcastRelayInstanceActive(CONFIG, { disabled: true }), false);
     assert.equal(broadcastRelayInstanceActive({ globally_disabled: true }, STORED), false);
-  });
-});
-
-describe("ranges", () => {
-  it("reads the id and port bounds from capabilities", () => {
-    const caps = {
-      features: {
-        instance_id_range: { supported: true, description: "", min: 1, max: 99 },
-        port: { supported: true, description: "", min: 1, max: 65535 },
-      },
-    } as unknown as Parameters<typeof broadcastRelayRanges>[0];
-    assert.deepEqual(broadcastRelayRanges(caps), RANGES);
-  });
-
-  it("is null when capabilities lack a bound", () => {
-    assert.equal(broadcastRelayRanges(null), null);
-    const caps = {
-      features: { instance_id_range: { min: 1, max: 99 }, port: { supported: true } },
-    } as unknown as Parameters<typeof broadcastRelayRanges>[0];
-    assert.equal(broadcastRelayRanges(caps), null);
   });
 });
 

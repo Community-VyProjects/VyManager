@@ -329,6 +329,11 @@ export function BridgeRuleModal({
     </div>
   );
 
+  const rangePlaceholder = (field: RangedField) => {
+    const range = capabilities.ranges[field];
+    return range && tc("rangePlaceholder", range);
+  };
+
   const rangedField = (field: RangedField & BridgeValueField, label: string) => (
     <div className="space-y-2" key={field}>
       <Label htmlFor={`bridge-${field}`}>{label}</Label>
@@ -337,7 +342,7 @@ export function BridgeRuleModal({
         value={draft[field]}
         onChange={(e) => set(field, e.target.value)}
         inputMode={numericField(field) ? "numeric" : undefined}
-        placeholder={tc("rangePlaceholder", capabilities.ranges[field])}
+        placeholder={rangePlaceholder(field)}
         className="font-mono"
       />
     </div>
@@ -366,7 +371,7 @@ export function BridgeRuleModal({
       onChange={(values) => set(field, values)}
       draft={pending[field] ?? ""}
       onDraftChange={(text) => setPending((current) => ({ ...current, [field]: text }))}
-      placeholder={tc("rangePlaceholder", capabilities.ranges[field])}
+      placeholder={rangePlaceholder(field)}
       addLabel={tc("addValue", { label })}
       removeLabel={(value) => tc("removeValue", { value })}
     />

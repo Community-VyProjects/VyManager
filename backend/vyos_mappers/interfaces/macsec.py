@@ -25,6 +25,8 @@ RANGES: Dict[str, Dict[str, int]] = {
     "base_reachable_time": {"min": 1, "max": 86400},
     "dup_addr_detect_transmits": DAD_TRANSMITS_RANGE,
     "dhcp_default_route_distance": {"min": 1, "max": 255},
+    # `numeric --non-negative` with no upper bound; 4294967295 is a chosen maximum,
+    # as for pd_interface_address.
     "pd_id": {"min": 0, "max": 4294967295},
     "pd_length": {"min": 32, "max": 64},
     "pd_interface_address": {"min": 0, "max": 4294967295},

@@ -998,8 +998,8 @@ function dhcpv6Problem(draft: MacsecDraft, after: Norm, ranges: MacsecRanges): M
   return null;
 }
 
-/** 1.4 (`ip-host`) refuses an IPv6 network address below /127; 1.5 takes it. Unknown capabilities get the 1.4 rule. */
-function ipv6NetworkRefused(value: string, caps: Caps): boolean {
+/** 1.4 (`ip-host`) refuses an IPv6 network address below /127; 1.5 takes it. */
+function ipv6NetworkRefused(value: string, caps: MacsecCapabilities): boolean {
   return !macsecSupports(caps, "address_ipv6_network") && ipv6NetworkBelowHostRoute(value);
 }
 

@@ -23,15 +23,19 @@ import {
   type ServerFieldSupport,
 } from "./dhcp-server-form";
 
-/** As the backend serves them. */
-const RANGES: DHCPServerRanges = {
+/** As the backend serves them on 1.4. */
+const RANGES_1_4: DHCPServerRanges = {
   lease: { min: 0, max: 4294967295 },
-  subnet_id: { min: 1, max: 4294967294 },
   client_prefix_length: { min: 0, max: 32 },
+};
+/** 1.5 adds the bounds of its own leaves. */
+const RANGES = {
+  ...RANGES_1_4,
+  subnet_id: { min: 1, max: 4294967294 },
   ddns_ttl_percent: { min: 1, max: 100 },
   ddns_dns_server_id: { min: 1, max: 999999 },
   ddns_dns_server_port: { min: 1, max: 65535 },
-};
+} satisfies DHCPServerRanges;
 
 const ok: VyOSResponse = { success: true };
 
@@ -185,6 +189,7 @@ describe("dhcp server form", () => {
       { key: "subnetForm.errors.rangeInvalid", values: { start: "192.168.1.100", stop: "192.168.1.020" } },
     );
     assert.equal(validateServerCreate(filledCreate(), RANGES), null);
+    assert.equal(validateServerCreate(filledCreate(), RANGES_1_4), null);
   });
 
   it("create emits only the fields the operator filled in", async () => {

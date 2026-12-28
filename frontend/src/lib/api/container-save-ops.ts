@@ -743,9 +743,8 @@ export function containerProblem(
   if (c.gid && !inRange(c.gid, ranges.gid)) return problem("gidRange", { ...ranges.gid });
   if (c.gid && !c.uid) return problem("gidNeedsUid");
   if (c.hostName && !isHostName(c.hostName)) return problem("hostNameInvalid");
-  if (features.stop_timeout && c.stopTimeout && !inRange(c.stopTimeout, ranges.stop_timeout)) {
-    return problem("stopTimeoutRange", { ...ranges.stop_timeout });
-  }
+  const stopRange = ranges.stop_timeout;
+  if (features.stop_timeout && stopRange && !inRange(c.stopTimeout, stopRange)) return problem("stopTimeoutRange", { ...stopRange });
 
   if (!c.network && !c.allowHostNetworks) return problem("networkRequired");
   if (c.network && c.allowHostNetworks) return problem("networkAndHost");
@@ -785,19 +784,16 @@ export function containerProblem(
     if (net && !net.no_name_server) return problem("nameServerNeedsNoNameServer", { network: attached });
   }
 
-  if (features.health_check && context.intervalInSeconds && !c.health?.interval) {
-    return problem("healthIntervalRange", { ...ranges.health_check_interval });
+  const { health_check_interval: interval, health_check_retry: retry, health_check_timeout: timeout } = ranges;
+  if (features.health_check && interval && context.intervalInSeconds && !c.health?.interval) {
+    return problem("healthIntervalRange", { ...interval });
   }
   if (features.health_check && c.health) {
     const h = c.health;
     const keyword = !context.intervalInSeconds && intervalKeywords.includes(h.interval);
-    if (!keyword && !inRange(h.interval, ranges.health_check_interval)) {
-      return problem("healthIntervalRange", { ...ranges.health_check_interval });
-    }
-    if (h.retry && !inRange(h.retry, ranges.health_check_retry)) return problem("healthRetryRange", { ...ranges.health_check_retry });
-    if (h.timeout && !inRange(h.timeout, ranges.health_check_timeout)) {
-      return problem("healthTimeoutRange", { ...ranges.health_check_timeout });
-    }
+    if (interval && !keyword && !inRange(h.interval, interval)) return problem("healthIntervalRange", { ...interval });
+    if (retry && !inRange(h.retry, retry)) return problem("healthRetryRange", { ...retry });
+    if (timeout && !inRange(h.timeout, timeout)) return problem("healthTimeoutRange", { ...timeout });
   }
 
   return (
@@ -848,7 +844,8 @@ function entryProblem(c: NormalizedContainer, features: ContainerFeatures, range
   if (features.tmpfs) {
     for (const [name, t] of c.tmpfs) {
       if (!t.destination) return problem("tmpfsDestinationRequired", { name });
-      if (!t.size || !inRange(t.size, ranges.tmpfs_size)) return problem("tmpfsSizeRange", { name, ...ranges.tmpfs_size });
+      const size = ranges.tmpfs_size;
+      if (size && (!t.size || !inRange(t.size, size))) return problem("tmpfsSizeRange", { name, ...size });
     }
   }
   for (const [name, v] of c.volumes) {
@@ -1019,9 +1016,8 @@ export function networkProblem(
       if (!prefix || !prefixContains(prefix, ip)) return problem("gatewayNotInPrefix", { gateway });
     }
   }
-  if (features.network_mtu && net.mtu && !inRange(net.mtu, context.ranges.network_mtu)) {
-    return problem("mtuRange", { ...context.ranges.network_mtu });
-  }
+  const mtu = context.ranges.network_mtu;
+  if (features.network_mtu && mtu && !inRange(net.mtu, mtu)) return problem("mtuRange", { ...mtu });
   if (features.network_type && net.type === "macvlan") {
     if (!net.macvlanMode) return problem("macvlanModeRequired");
     if (!net.macvlanParent) return problem("macvlanParentRequired");
@@ -1185,9 +1181,8 @@ export function registryProblem(
     if (m.address && !isIPAddressOrLinkLocal(m.address)) return problem("mirrorAddressInvalid");
     if (m.hostName && !isFqdn(m.hostName)) return problem("mirrorHostNameInvalid");
     if (m.path && !m.path.startsWith("/")) return problem("mirrorPathInvalid");
-    if (m.port && !inRange(m.port, context.ranges.registry_mirror_port)) {
-      return problem("mirrorPortRange", { ...context.ranges.registry_mirror_port });
-    };
+    const port = context.ranges.registry_mirror_port;
+    if (port && !inRange(m.port, port)) return problem("mirrorPortRange", { ...port });
   }
   return null;
 }

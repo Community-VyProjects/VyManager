@@ -20,21 +20,21 @@ export interface ConfigSyncConfig {
   sections: Record<string, string[]>;
 }
 
-interface ConfigSyncRangeCapability {
-  range: NumberRange;
-  default: number;
-}
+export type ConfigSyncRangeKey = "port" | "timeout";
+
+export type ConfigSyncRanges = Record<ConfigSyncRangeKey, NumberRange>;
 
 export interface ConfigSyncCapabilities {
   version: string;
+  ranges: ConfigSyncRanges;
   features: {
     config_sync: { supported: boolean; description: string };
     mode: { supported: boolean; description: string; values: string[] };
     secondary: {
       supported: boolean;
       description: string;
-      port: ConfigSyncRangeCapability;
-      timeout: ConfigSyncRangeCapability;
+      port: { default: number };
+      timeout: { default: number };
     };
     /** Every section this device has and the children that narrow each. */
     sections: { supported: boolean; description: string; tree: Record<string, string[]> };

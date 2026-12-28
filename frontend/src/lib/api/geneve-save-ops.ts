@@ -25,7 +25,7 @@ import { isMacAddress } from "@/lib/validators/mac-address";
 import { flag, leaf, multi, op, rawText, requiredLeaf, text, textList } from "../save-ops";
 
 // ============================================================================
-// Lab bounds (node.def val_help on 1.4 and 1.5)
+// Lab lengths and syntax (node.def on 1.4 and 1.5)
 // ============================================================================
 
 /** `description` is `.{0,255}`, counted in UTF-8 bytes. */

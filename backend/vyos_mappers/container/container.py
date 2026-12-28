@@ -26,16 +26,6 @@ RANGES: Dict[str, Dict[str, int]] = {
     "shared_memory": {"min": 0, "max": 8192},
     "uid": {"min": 0, "max": 65535},
     "gid": {"min": 0, "max": 65535},
-    # Seconds, as the health-check interval and timeout.
-    "stop_timeout": {"min": 1, "max": 60},
-    "health_check_interval": {"min": 1, "max": 16384},
-    "health_check_timeout": {"min": 1, "max": 16384},
-    # val_help starts at 1; the validator takes 0.
-    "health_check_retry": {"min": 0, "max": 255},
-    # MB. val_help says 65536, which the validator refuses.
-    "tmpfs_size": {"min": 1, "max": 65535},
-    "network_mtu": {"min": 68, "max": 16000},
-    "registry_mirror_port": {"min": 1, "max": 65535},
 }
 
 

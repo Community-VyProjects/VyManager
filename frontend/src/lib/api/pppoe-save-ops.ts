@@ -16,7 +16,7 @@ import { authenticationOps, authenticationProblem, type AuthenticationProblemKey
 import { firstFreeName } from "../free-name";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isInterfaceIdentifier } from "../validators/interface-identifier";
-import { ANY_WHOLE, firstFreeId, inRange, type NumberRange } from "../validators/number-range";
+import { firstFreeId, inRange, type NumberRange } from "../validators/number-range";
 import { adjustMssProblem } from "../validators/adjust-mss";
 import { utf8Length } from "../validators/utf8-length";
 import { isDuid } from "../validators/dhcp-option";
@@ -196,10 +196,13 @@ export function pppoeForm(existing: PppoeInterface | null, existingNames: string
  * The id of a new prefix-delegation row: the lowest number that neither a
  * current row nor a loaded instance uses. A loaded instance the edit removed
  * keeps its id reserved, or the diff would treat the new row as an edit of the
- * stored instance instead of a delete plus a create.
+ * stored instance instead of a delete plus a create. Blank until capabilities
+ * load.
  */
-export function nextPdInstance(rows: PppoePdInstanceForm[], loaded: PppoePdInstanceForm[] = []): string {
-  return firstFreeId([...rows, ...loaded].map((row) => row.instance), 0, ANY_WHOLE);
+export function nextPdInstance(rows: PppoePdInstanceForm[], loaded: PppoePdInstanceForm[], caps: Caps): string {
+  const range = caps?.ranges.pd_id;
+  if (!range) return "";
+  return firstFreeId([...rows, ...loaded].map((row) => row.instance), range.min, range);
 }
 
 // ============================================================================
@@ -479,12 +482,12 @@ export type PppoeProblemKey =
   | "interfaceIdentifierInvalid"
   | "duidInvalid"
   | "pdInstanceRequired"
-  | "pdInstanceInvalid"
+  | "pdInstanceRange"
   | "pdInstanceDuplicate"
   | "pdLengthRange"
   | "pdInterfaceRequired"
   | "pdInterfaceDuplicate"
-  | "pdAddressInvalid"
+  | "pdAddressRange"
   | "pdSlaIdRange"
   | "mirrorSelf"
   | "mirrorWithRedirect";
@@ -547,7 +550,8 @@ function pdProblem(rows: PppoePdInstanceForm[], ranges: PppoeRanges): PppoeProbl
     const instance = row.instance;
     // A row whose id was cleared still holds data: refuse it rather than drop it.
     if (!instance) return problem("pdInstanceRequired");
-    if (!DIGITS_RE.test(instance)) return problem("pdInstanceInvalid", { instance });
+    const id = rangeProblem(instance, ranges.pd_id, "pdInstanceRange", { instance });
+    if (id) return id;
     if (seen.has(instance)) return problem("pdInstanceDuplicate", { instance });
     seen.add(instance);
     const length = rangeProblem(row.length, ranges.pd_length, "pdLengthRange", { instance });
@@ -558,9 +562,11 @@ function pdProblem(rows: PppoePdInstanceForm[], ranges: PppoeRanges): PppoeProbl
       if (!name) return problem("pdInterfaceRequired", { instance });
       if (names.has(name)) return problem("pdInterfaceDuplicate", { instance, name });
       names.add(name);
-      if (iface.address && !DIGITS_RE.test(iface.address)) return problem("pdAddressInvalid", { instance, name });
-      const sla = rangeProblem(iface.sla_id, ranges.pd_sla_id, "pdSlaIdRange", { instance, name });
-      if (sla) return sla;
+      const issue = first(
+        rangeProblem(iface.address, ranges.pd_interface_address, "pdAddressRange", { instance, name }),
+        rangeProblem(iface.sla_id, ranges.pd_sla_id, "pdSlaIdRange", { instance, name }),
+      );
+      if (issue) return issue;
     }
   }
   return null;

@@ -28,14 +28,6 @@ RANGES: Dict[str, Dict[str, int]] = {
     "zabbix_buffer_size": {"min": 2, "max": 65535},
     # MB.
     "zabbix_log_size": {"min": 0, "max": 1024},
-    "node_exporter_port": {"min": 1, "max": 65535},
-    "frr_exporter_port": {"min": 1, "max": 65535},
-    "frr_exporter_ospf_instance": {"min": 1, "max": 65535},
-    "blackbox_exporter_port": {"min": 1, "max": 65535},
-    # Seconds, for the ICMP and the DNS modules.
-    "blackbox_module_timeout": {"min": 1, "max": 60},
-    # The validator takes 1; val_help starts at 100.
-    "network_event_queue_size": {"min": 100, "max": 2147483647},
 }
 
 

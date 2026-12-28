@@ -31,18 +31,21 @@ import {
   type SchemaValue,
 } from "@/lib/api/vrf-schema-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import type { NumberRange } from "@/lib/validators/number-range";
 import { usePickLists } from "@/hooks/usePickLists";
 import { FieldSpec, SectionSpec } from "./types";
 import { useSchemaText } from "./useSchemaText";
 
 const PICKS = ["pki"] as const;
 
-interface SchemaEditorProps {
+interface SchemaEditorProps<K extends string> {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
   vrfName: string;
-  sections: SectionSpec[];
+  sections: SectionSpec<K>[];
+  /** The served bounds the number fields name. */
+  ranges: Record<K, NumberRange>;
   rawConfig: SchemaRaw;
   /** Extra path args inserted between the VRF name and the value (e.g. a neighbor). */
   contextArgs?: string[];
@@ -56,12 +59,13 @@ interface SchemaEditorProps {
   scope?: string;
 }
 
-export function SchemaEditor({
+export function SchemaEditor<K extends string>({
   open,
   onOpenChange,
   title,
   vrfName,
   sections,
+  ranges,
   rawConfig,
   contextArgs = [],
   createOp,
@@ -69,7 +73,7 @@ export function SchemaEditor({
   canWrite,
   onSaved,
   scope,
-}: SchemaEditorProps) {
+}: SchemaEditorProps<K>) {
   const tc = useTranslations("common");
   const st = useSchemaText();
   const loadedValues = () =>
@@ -103,9 +107,9 @@ export function SchemaEditor({
   const { lists: { pki }, error: pkiError } = usePickLists(PICKS, open && allFields.some((f) => f.pki));
 
   const handleSave = async () => {
-    const badNumber = schemaNumberProblem(allFields, values);
+    const badNumber = schemaNumberProblem(allFields, values, ranges);
     if (badNumber) {
-      setError(tc("wholeNumber", { field: st.field(scope, badNumber) }));
+      setError(tc(badNumber.problem, { field: st.field(scope, badNumber.field), ...badNumber.params }));
       return;
     }
     const ops = [
@@ -155,6 +159,7 @@ export function SchemaEditor({
                     <FieldControl
                       key={schemaFieldKey(field)}
                       field={field}
+                      range={field.type === "number" ? ranges[field.rangeKey] : null}
                       scope={scope}
                       names={field.pki ? pki[field.pki] : field.clientClass ? clientClasses : undefined}
                       value={values[schemaFieldKey(field)]}
@@ -189,6 +194,7 @@ export function SchemaEditor({
 
 function FieldControl({
   field,
+  range,
   scope,
   names,
   value,
@@ -197,7 +203,9 @@ function FieldControl({
   pending,
   onPendingChange,
 }: {
-  field: FieldSpec;
+  field: FieldSpec<string>;
+  /** The bounds of a `number` field. */
+  range: NumberRange | null;
   scope?: string;
   /** The configured objects the field picks from. */
   names?: string[];
@@ -296,15 +304,15 @@ function FieldControl({
     );
   }
 
-  if (field.type === "number") {
+  if (field.type === "number" || field.type === "signed") {
     return (
       <NumberField
         id={id}
         label={label}
         value={(value as string) || ""}
         onChange={onChange}
-        range={null}
-        signed={field.signed}
+        range={range}
+        signed={field.type === "signed"}
         disabled={disabled}
         className="space-y-1.5"
         labelClassName="text-xs"

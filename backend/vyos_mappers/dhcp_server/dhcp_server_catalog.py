@@ -558,6 +558,15 @@ def catalog_payload(key: VersionKey) -> Dict[str, List[Dict[str, Any]]]:
     return payload
 
 
+def option_ranges(key: VersionKey) -> Dict[str, Dict[str, int]]:
+    """Bounds of the 1.5 ``option`` leaves, which every scope has; none on 1.4."""
+    return {
+        leaf.token.replace("-", "_"): dict(LEAF_RANGES[leaf.token])
+        for leaf in leaves_for(key, "range")
+        if leaf.token in LEAF_RANGES
+    }
+
+
 def _anchor(scope: str, anchors: Sequence[str]) -> List[str]:
     base = ["service", "dhcp-server"]
     if scope == "global":

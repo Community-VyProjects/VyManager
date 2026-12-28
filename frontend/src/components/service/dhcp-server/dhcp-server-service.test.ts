@@ -7,7 +7,7 @@ import { apiClient } from "@/lib/api/client";
 import { dhcpServerService, type DHCPDdnsConfig, type DdnsForm, type DHCPGlobalConfig, type DHCPServerRanges } from "@/lib/api/dhcp-server";
 import { caughtMessage } from "@/lib/api-error";
 
-/** As the backend serves them. */
+/** As the backend serves them on 1.5. */
 const RANGES: DHCPServerRanges = {
   lease: { min: 0, max: 4294967295 },
   subnet_id: { min: 1, max: 4294967294 },

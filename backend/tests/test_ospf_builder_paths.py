@@ -11,7 +11,8 @@ import pytest
 
 from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
 from tests.value_check_rows import check_trimmed_value_reaches_the_path
-from vyos_builders.ospf.ospf_batch_builder import RANGES, OspfBatchBuilder
+from vyos_builders.ospf.ospf_batch_builder import OspfBatchBuilder
+from vyos_mappers.ospf.ospf import RANGES
 from vyos_mappers.ospf.ospf import OspfMapper
 from vyos_mappers.ospf.ospf_versions import get_ospf_mapper
 from vyos_mappers.ospf.ospf_versions.v1_5 import OspfMapperV1_5
@@ -552,7 +553,7 @@ RANGED_OPS = [
     [(key, low, high, op, lead) for key, low, high, ops, lead in RANGED_OPS for op in ops],
 )
 def test_numeric_ops_take_the_lab_range_only(key, low, high, op, lead):
-    assert RANGES[key] == {"min": low, "max": high}
+    assert OspfBatchBuilder(version="1.5").get_capabilities()["ranges"][key] == {"min": low, "max": high}
     for value in (str(low), str(high), f"0{high}"[-10:]):
         assert _run("1.5", op, (*lead, value))[0][1][-1] == value
     for bad in ("", "abc", "50abc", "1e2", "20.9", "-1", str(high + 1), *([str(low - 1)] if low else [])):
@@ -596,7 +597,18 @@ def test_area_id_is_a_number_in_range_or_an_ipv4_address(op, lead, rest):
 
 
 def test_capabilities_serve_every_range_on_both_versions():
-    assert {key for key, *_ in RANGED_OPS} | {"area_id"} == set(RANGES)
+    v14, v15 = (OspfBatchBuilder(version=version).get_capabilities()["ranges"] for version in ("1.4", "1.5"))
+    assert {key for key, *_ in RANGED_OPS} | {"area_id"} == set(v15)
     assert RANGES["area_id"] == {"min": 0, "max": 4294967295}
-    for version in ("1.4", "1.5"):
-        assert OspfBatchBuilder(version=version).get_capabilities()["ranges"] is RANGES
+    # retransmit-window is a 1.5 leaf, and so is its bound.
+    assert v14 == RANGES
+    assert v15 == {**RANGES, "retransmit_window": {"min": 20, "max": 1000}}
+
+
+@pytest.mark.parametrize("op, lead", [
+    ("set_interface_retransmit_window", ("eth0",)),
+    ("set_area_virtual_link_retransmit_window", ("1", "192.0.2.1")),
+])
+def test_retransmit_window_is_refused_as_a_missing_leaf_on_1_4(op, lead):
+    with pytest.raises(ValueError, match="retransmit-window is not supported on this device"):
+        getattr(OspfBatchBuilder(version="1.4"), op)(*lead, "50")

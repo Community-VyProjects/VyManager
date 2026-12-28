@@ -1,21 +1,10 @@
 import type {
   BatchOperation,
-  SaltMinionCapabilities,
   SaltMinionConfig,
 } from "./salt-minion";
 import { canonicalAddress, isIPAddressOrFqdn } from "../validators/ip-address";
 import { inRange, type NumberRange } from "../validators/number-range";
 import { leaf, multi, text, texts } from "../save-ops";
-
-/** The interval bounds from capabilities, or null when they are missing. */
-export function saltMinionIntervalRange(
-  capabilities: Pick<SaltMinionCapabilities, "features"> | null | undefined,
-): NumberRange | null {
-  const range = capabilities?.features?.interval?.range;
-  return typeof range?.min === "number" && typeof range?.max === "number"
-    ? { min: range.min, max: range.max }
-    : null;
-}
 
 /** The settings modal's raw field values. `hash` and `sourceInterface` "" = unset. */
 export interface SaltMinionDraft {

@@ -23,6 +23,7 @@ import {
   type RouteCapabilitiesResponse,
   type RoutePolicyType,
   type RouteRangeKey,
+  type RouteV15RangeKey,
 } from "@/lib/api/route";
 import {
   NO_DRAFTS,
@@ -182,10 +183,13 @@ export function RouteRuleModal({
     onOpenChange(next);
   };
 
-  const rangeHint = (key: RouteRangeKey): string => tc("rangePlaceholder", ranges[key]);
+  const rangeHint = (key: RouteRangeKey | RouteV15RangeKey): string | undefined => {
+    const range = ranges[key];
+    return range && tc("rangePlaceholder", { ...range });
+  };
 
   // A text leaf; `rangeKey` shows the bounds of a leaf that also takes a range or a `!` (match mark, tcp mss).
-  const textField = (key: SingleKey, label: string, placeholder?: string, rangeKey?: RouteRangeKey) => (
+  const textField = (key: SingleKey, label: string, placeholder?: string, rangeKey?: RouteRangeKey | RouteV15RangeKey) => (
     <div className="space-y-2">
       <Label htmlFor={`rr-${key}`}>{label}</Label>
       <Input
@@ -209,7 +213,7 @@ export function RouteRuleModal({
     />
   );
 
-  const listField = (key: ChipKey, label: string, rangeKey: RouteRangeKey) => (
+  const listField = (key: ChipKey, label: string, rangeKey: RouteRangeKey | RouteV15RangeKey) => (
     <MultiValueInput
       label={label}
       values={form[key]}

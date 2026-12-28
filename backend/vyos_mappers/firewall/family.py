@@ -321,13 +321,23 @@ class FirewallFamilyMapper(BaseFeatureMapper):
         return ()
 
     def ranges(self) -> Dict[str, Dict[str, int]]:
-        """Bounds of each numeric rule leaf, keyed by node."""
+        """Bounds of each numeric rule leaf, keyed by node.
+
+        ``rule_number`` is the rule's own tag, and ``limit_rate_count`` the
+        ``<n>`` of ``limit rate <n>/<unit>``, whose leaf is no plain number.
+        """
         bounds = {
+            "rule_number": RULE_NUMBER,
+            "limit_rate_count": LIMIT_RATE_COUNT,
             **RULE_RANGES,
             **{f"{self.hop_leaf} {child}": BYTE_RANGE for child in ("eq", "gt", "lt")},
             **{f"{self.icmp_leaf} {child}": BYTE_RANGE for child in ("code", "type")},
         }
         return {node: dict(pair) for node, pair in bounds.items()}
+
+    def timeout_ranges(self) -> Dict[str, Dict[str, int]]:
+        """Bounds of ``<n>`` in an add-to-group ``timeout <n><unit>``, keyed by unit."""
+        return {unit: dict(pair) for unit, pair in TIMEOUT_RANGES.items()}
 
     # ========================================================================
     # Paths

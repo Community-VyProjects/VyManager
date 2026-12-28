@@ -165,6 +165,8 @@ def test_capabilities_read_mapper_lists(monkeypatch):
         "authentication_methods": ["m"],
         "time_period_days": ["d"],
         "reply_block_mimes": ["x/y"],
+        "default_safe_ports": [7],
+        "default_ssl_safe_ports": [8],
     }
     for name, value in lists.items():
         monkeypatch.setattr(WebProxyMapper, name, lambda self, value=value: value)
@@ -181,7 +183,18 @@ def test_capabilities_read_mapper_lists(monkeypatch):
             "reply_block_mime": ["x/y"],
         }
         assert caps["ranges"] == {"safe_port": {"min": 7, "max": 9}}
+        assert caps["defaults"] == {"safe_ports": [7], "ssl_safe_ports": [8]}
         assert "version_info" not in caps
+
+
+def test_default_ports_are_the_ones_the_lab_validators_refuse():
+    """node.def on both labs: `--range 1-20 --range 22-69 ...` and `--range 1-442 --range 444-65535`."""
+    for version in ("1.4", "1.5"):
+        mapper = WebProxyMapper(version)
+        assert mapper.default_safe_ports() == [21, 70, 80, 210, 280, 443, 488, 591, 777, 873]
+        assert mapper.default_ssl_safe_ports() == [443]
+        mapper.default_safe_ports().clear()
+        assert mapper.default_safe_ports()
 
 
 def test_ranges_match_the_lab_validators():

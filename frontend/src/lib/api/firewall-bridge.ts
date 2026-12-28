@@ -150,7 +150,7 @@ export interface BridgeFeatureFlag {
   description: string;
 }
 
-/** The numeric leaves whose bounds the capabilities serve; `limit_rate_count` is the `<n>` of `limit rate <n>/<unit>`. */
+/** The numeric leaves whose bounds the capabilities serve. */
 export type BridgeRangeKey =
   | "rule_number"
   | "vlan_id"
@@ -158,7 +158,13 @@ export type BridgeRangeKey =
   | "queue"
   | "log_options_group"
   | "log_options_queue_threshold"
-  | "log_options_snapshot_length"
+  | "log_options_snapshot_length";
+
+/**
+ * The ones of leaves 1.4 lacks; a device without the leaf serves no bounds for it.
+ * `limit_rate_count` is the `<n>` of `limit rate <n>/<unit>`.
+ */
+export type BridgeV15RangeKey =
   | "mark"
   | "connection_mark"
   | "dscp"
@@ -185,7 +191,7 @@ export type BridgeRangeKey =
   | "set_tcp_mss"
   | "limit_rate_count";
 
-export type BridgeRanges = Record<BridgeRangeKey, NumberRange>;
+export type BridgeRanges = Record<BridgeRangeKey, NumberRange> & Partial<Record<BridgeV15RangeKey, NumberRange>>;
 
 export interface BridgeCapabilities {
   version: string;

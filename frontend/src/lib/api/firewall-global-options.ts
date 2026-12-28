@@ -83,10 +83,16 @@ interface ValueFeature extends FeatureFlag {
   values: string[];
 }
 
-type RangeFeature = FeatureFlag & NumberRange;
+export type FirewallGlobalOptionsRangeKey = "resolver_interval";
+
+/** The leaves only 1.5 has. */
+export type FirewallGlobalOptionsV15RangeKey = "timeout";
+
+export type FirewallGlobalOptionsRanges = Record<FirewallGlobalOptionsRangeKey, NumberRange> & Partial<Record<FirewallGlobalOptionsV15RangeKey, NumberRange>>;
 
 export interface FirewallGlobalOptionsCapabilities {
   version: string;
+  ranges: FirewallGlobalOptionsRanges;
   features: {
     all_ping: ValueFeature;
     broadcast_ping: ValueFeature;
@@ -102,12 +108,12 @@ export interface FirewallGlobalOptionsCapabilities {
     syn_cookies: ValueFeature;
     twa_hazards_protection: ValueFeature;
     resolver_cache: FeatureFlag;
-    resolver_interval: RangeFeature;
+    resolver_interval: FeatureFlag;
     state_policy: FeatureFlag & { actions: string[]; log_levels: string[] };
     state_policy_offload: FeatureFlag;
     bridged_traffic: FeatureFlag & { ethernet_types: string[] };
     geoip: FeatureFlag & { providers: string[] };
-    timeouts: RangeFeature;
+    timeouts: FeatureFlag;
   };
   instance_name?: string;
   instance_id?: string;

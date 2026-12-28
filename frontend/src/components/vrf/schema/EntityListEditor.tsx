@@ -20,14 +20,17 @@ import { SchemaEditor } from "./SchemaEditor";
 import { groupScope } from "./messageKeys";
 import { useSchemaText } from "./useSchemaText";
 import { caughtMessage } from "@/lib/api-error";
+import type { NumberRange } from "@/lib/validators/number-range";
 
 type Raw = Record<string, unknown> | null | undefined;
 
-interface EntityListEditorProps {
+interface EntityListEditorProps<K extends string> {
   vrfName: string;
   /** Accumulated path args from ancestor entities. */
   contextArgs?: string[];
-  group: EntityGroupSpec;
+  group: EntityGroupSpec<K>;
+  /** The served bounds the number fields name. */
+  ranges: Record<K, NumberRange>;
   /** Raw config object whose [group.rawKey] holds the entity map. */
   rawParent: Raw;
   /** The server's client classes, for the fields that name one. */
@@ -50,17 +53,18 @@ function entityMap(rawParent: Raw, key: string | string[]): Record<string, Raw> 
   return {};
 }
 
-export function EntityListEditor({
+export function EntityListEditor<K extends string>({
   vrfName,
   contextArgs = [],
   group,
+  ranges,
   rawParent,
   clientClasses,
   canWrite,
   locked,
   onRefresh,
   onBusyChange,
-}: EntityListEditorProps) {
+}: EntityListEditorProps<K>) {
   const t = useTranslations("vrfProtocols");
   const tc = useTranslations("common");
   const st = useSchemaText();
@@ -208,6 +212,7 @@ export function EntityListEditor({
           title={t("entityList.editTitle", { label: groupLabel, id: editId, vrf: vrfName })}
           vrfName={vrfName}
           sections={group.schema}
+          ranges={ranges}
           scope={groupScope(group)}
           rawConfig={Object.hasOwn(entities, editId) ? entities[editId] : undefined}
           contextArgs={[...contextArgs, editId]}
@@ -239,6 +244,7 @@ export function EntityListEditor({
               vrfName={vrfName}
               contextArgs={[...contextArgs, childCtx.id]}
               group={group.children[childCtx.index]}
+              ranges={ranges}
               rawParent={entities[childCtx.id]}
               clientClasses={clientClasses}
               canWrite={canWrite}

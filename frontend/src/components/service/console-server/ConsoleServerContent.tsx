@@ -22,8 +22,6 @@ import {
   ConsoleServerCapabilities,
   ConsoleServerConfig,
 } from "@/lib/api/console-server";
-import { consoleSshPortRange } from "@/lib/api/console-server-save-ops";
-import type { NumberRange } from "@/lib/validators/number-range";
 import { caughtMessage } from "@/lib/api-error";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
@@ -58,7 +56,6 @@ export function ConsoleServerContent() {
 
   const [config, setConfig] = useState<ConsoleServerConfig | null>(null);
   const [capabilities, setCapabilities] = useState<ConsoleServerCapabilities | null>(null);
-  const [portRange, setPortRange] = useState<NumberRange | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -80,14 +77,8 @@ export function ConsoleServerContent() {
           consoleServerService.getConfig(refreshData),
           consoleServerService.getCapabilities(),
         ]);
-        const range = consoleSshPortRange(caps);
-        if (!range) {
-          setError(t("content.loadFailed"));
-          return;
-        }
         setConfig(data);
         setCapabilities(caps);
-        setPortRange(range);
         setError(null);
       } catch (err) {
         setError(caughtMessage(err, t("content.loadFailed")));
@@ -147,7 +138,7 @@ export function ConsoleServerContent() {
     return <PageLoading />;
   }
 
-  if (!config || !capabilities || !portRange) {
+  if (!config || !capabilities) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
         <FormErrorLine message={error ?? t("content.loadFailed")} />
@@ -327,7 +318,7 @@ export function ConsoleServerContent() {
           device={deviceModal.edit}
           devices={config.devices}
           capabilities={capabilities}
-          portRange={portRange}
+          portRange={capabilities.ranges.ssh_port}
           onSuccess={() => void refresh()}
         />
       )}

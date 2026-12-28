@@ -4,26 +4,17 @@
 // the feature's raw_config used to read the current value. The generic
 // SchemaEditor renders these and emits the right batch operations.
 
-export type FieldType = "text" | "number" | "select" | "toggle" | "list";
+import type { SchemaField } from "@/lib/api/vrf-schema-save-ops";
 
 export interface SelectOption {
   value: string;
   label: string;
 }
 
-export interface FieldSpec {
-  /** Base op name; the editor prefixes `set_`/`delete_`. e.g. "vrf_dhcp_subnet_id". */
-  op: string;
+/** A field with its control. `K` is the service's range keys: a `number` field names the one that bounds it. */
+export type FieldSpec<K extends string> = SchemaField<K> & {
   /** Display label. */
   label: string;
-  /** A `list` op has one delete, for the whole leaf: a changed list is cleared and set again. */
-  type: FieldType;
-  /** Keys into the feature raw_config to read the current value/presence. */
-  path: string[];
-  /** Fixed args inserted after the context and before the value (e.g. ["name-server"] for a DHCP option). */
-  args?: string[];
-  /** The `number` takes a minus sign (the DHCP time offset). */
-  signed?: boolean;
   /** Options for `select`. */
   options?: SelectOption[];
   /** The value of a `text` field is a router interface name: it renders a picker. */
@@ -32,18 +23,18 @@ export interface FieldSpec {
   clientClass?: boolean;
   /** The value of a `text` field names a PKI object of this list: it renders a picker. */
   pki?: "cas" | "storedCertificates";
-}
+};
 
-export interface SectionSpec {
+export interface SectionSpec<K extends string> {
   title: string;
-  fields: FieldSpec[];
+  fields: FieldSpec<K>[];
 }
 
 /**
  * A named, repeatable entity (DHCP subnet, DHCPv6 shared network, …).
  * Entities may nest child groups (e.g. subnet → range).
  */
-export interface EntityGroupSpec {
+export interface EntityGroupSpec<K extends string> {
   /** Singular label, e.g. "Subnet". */
   label: string;
   /** Key (or nested key path) into the parent raw_config holding the entity map, e.g. "subnet" or ["prefix-delegation","prefix"]. */
@@ -51,9 +42,9 @@ export interface EntityGroupSpec {
   /** Base op for creating/deleting an entity: set_<createOp> / delete_<createOp>. */
   createOp: string;
   /** Per-entity flat fields. */
-  schema: SectionSpec[];
+  schema: SectionSpec<K>[];
   /** Placeholder for the new-entity id input. */
   idPlaceholder: string;
   /** Optional nested entity groups (e.g. subnet → range + static-mapping). */
-  children?: EntityGroupSpec[];
+  children?: EntityGroupSpec<K>[];
 }

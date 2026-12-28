@@ -18,19 +18,7 @@ import {
 } from "./dhcpv6-relay";
 import { apiClient } from "./client";
 
-const FLAG = { supported: true, description: "" };
-const CAPS: Pick<DHCPv6RelayCapabilities, "features"> = {
-  features: {
-    dhcpv6_relay: FLAG,
-    disable: FLAG,
-    max_hop_count: { ...FLAG, range: { min: 1, max: 255 }, default: 10 },
-    use_interface_id_option: FLAG,
-    listen_interface: FLAG,
-    listen_interface_address: FLAG,
-    upstream_interface: FLAG,
-    upstream_interface_address: FLAG,
-  },
-};
+const CAPS: Pick<DHCPv6RelayCapabilities, "ranges"> = { ranges: { max_hop_count: { min: 1, max: 255 } } };
 
 /** Every op the backend builder takes (brief op list). */
 const ALL_OPS = [

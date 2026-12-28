@@ -206,7 +206,10 @@ export type ServiceMonitoringRangeKey =
   | "zabbix_timeout"
   | "zabbix_buffer_flush_interval"
   | "zabbix_buffer_size"
-  | "zabbix_log_size"
+  | "zabbix_log_size";
+
+/** The ones of leaves 1.4 lacks; a device without the leaf serves no bounds for it. */
+export type ServiceMonitoringV15RangeKey =
   | "node_exporter_port"
   | "frr_exporter_port"
   | "frr_exporter_ospf_instance"
@@ -214,7 +217,8 @@ export type ServiceMonitoringRangeKey =
   | "blackbox_module_timeout"
   | "network_event_queue_size";
 
-export type ServiceMonitoringRanges = Record<ServiceMonitoringRangeKey, NumberRange>;
+export type ServiceMonitoringRanges = Record<ServiceMonitoringRangeKey, NumberRange> &
+  Partial<Record<ServiceMonitoringV15RangeKey, NumberRange>>;
 
 export interface ServiceMonitoringCapabilities {
   features: {

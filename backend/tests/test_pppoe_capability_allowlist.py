@@ -115,7 +115,9 @@ def test_ranges_match_the_lab():
         "idle_timeout": {"min": 0, "max": 86400},
         # 65535 passes the validator and fails at apply.
         "adjust_mss": {"min": 536, "max": 65534},
+        "pd_id": {"min": 0, "max": 4294967295},
         "pd_length": {"min": 32, "max": 64},
+        "pd_interface_address": {"min": 0, "max": 4294967295},
         "pd_sla_id": {"min": 0, "max": 65535},
     }
     assert get_pppoe_mapper("1.4.3").adjust_mss_keywords() == ["clamp-mss-to-pmtu"]

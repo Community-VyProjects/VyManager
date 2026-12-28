@@ -1,7 +1,7 @@
 import type {
   BatchOperation,
+  ConntrackSyncCapabilities,
   ConntrackSyncConfig,
-  ConntrackSyncFeatures,
 } from "./conntrack-sync";
 import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { byKey, flag, leaf, multi, requiredLeaf, text, textList, type Scalar, wholeLeaf } from "../save-ops";
@@ -92,7 +92,7 @@ export interface ConntrackSyncProblem {
 
 export function conntrackSyncProblem(
   draft: ConntrackSyncDraft,
-  features: ConntrackSyncFeatures,
+  { features, ranges }: Pick<ConntrackSyncCapabilities, "features" | "ranges">,
 ): ConntrackSyncProblem | null {
   // verify: `Interface not defined!`
   if (draft.interfaces.length === 0) return { key: "interfaceRequired" };
@@ -104,8 +104,8 @@ export function conntrackSyncProblem(
     if (seen.includes(name)) return { key: "duplicateInterface", values: { name } };
     seen.push(name);
     const port = wholeText(row.port);
-    if (!inRange(port, features.interface_port)) {
-      const { min, max } = features.interface_port;
+    if (!inRange(port, ranges.interface_port)) {
+      const { min, max } = ranges.interface_port;
       return { key: "portRange", values: { name, min, max } };
     }
     const peer = text(row.peer);
@@ -127,14 +127,14 @@ export function conntrackSyncProblem(
   const expect = textList(draft.expect_sync);
   if (expect.length > 1 && expect.includes("all")) return { key: "expectSyncAll" };
 
-  const ranges: [Scalar, ConntrackSyncProblemKey, NumberRange, boolean][] = [
-    [draft.event_listen_queue_size, "eventQueueRange", features.event_listen_queue_size, true],
-    [draft.sync_queue_size, "syncQueueRange", features.sync_queue_size, true],
-    [draft.purge_timeout, "purgeTimeoutRange", features.purge_timeout, features.purge_timeout.supported],
+  // purge-timeout has a range, a field and a stored value on 1.5 only.
+  const numbers: [Scalar, ConntrackSyncProblemKey, NumberRange | undefined][] = [
+    [draft.event_listen_queue_size, "eventQueueRange", ranges.event_listen_queue_size],
+    [draft.sync_queue_size, "syncQueueRange", ranges.sync_queue_size],
+    [draft.purge_timeout, "purgeTimeoutRange", ranges.purge_timeout],
   ];
-  for (const [value, key, range, supported] of ranges) {
-    const trimmed = wholeText(value);
-    if (supported && !inRange(trimmed, range)) {
+  for (const [value, key, range] of numbers) {
+    if (range && !inRange(wholeText(value), range)) {
       return { key, values: { min: range.min, max: range.max } };
     }
   }

@@ -30,8 +30,12 @@ BASE = ["protocols", "traffic-engineering"]
 _GROUP_NAME = re.compile(r"[-a-zA-Z0-9]+\Z", re.ASCII)
 
 # Lab val_help ranges.
-BIT_POSITION_RANGE: Dict[str, int] = {"min": 0, "max": 31}
-U32_RANGE: Dict[str, int] = {"min": 1, "max": 4294967295}
+RANGES_V1_5: Dict[str, Dict[str, int]] = {
+    "bit_position": {"min": 0, "max": 31},
+    "max_bandwidth": {"min": 1, "max": 4294967295},
+    "max_reservable_bandwidth": {"min": 1, "max": 4294967295},
+    "metric": {"min": 1, "max": 4294967295},
+}
 
 
 class TrafficEngineeringMapperV1_5(TrafficEngineeringMapper):
@@ -41,13 +45,8 @@ class TrafficEngineeringMapperV1_5(TrafficEngineeringMapper):
     # Value ranges
     # ------------------------------------------------------------------
 
-    def value_ranges(self) -> Dict[str, Dict[str, int]]:
-        return {
-            "bit_position": dict(BIT_POSITION_RANGE),
-            "max_bandwidth": dict(U32_RANGE),
-            "max_reservable_bandwidth": dict(U32_RANGE),
-            "metric": dict(U32_RANGE),
-        }
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {**super().ranges(), **{key: dict(bounds) for key, bounds in RANGES_V1_5.items()}}
 
     # ------------------------------------------------------------------
     # Whole tree
@@ -69,7 +68,7 @@ class TrafficEngineeringMapperV1_5(TrafficEngineeringMapper):
     def get_admin_group_bit_position(self, name: str, bit: str) -> List[str]:
         return self.get_admin_group(name) + [
             "bit-position",
-            padded_number("Bit position", bit, BIT_POSITION_RANGE),
+            padded_number("Bit position", bit, RANGES_V1_5["bit_position"]),
         ]
 
     def get_admin_group_bit_position_delete(self, name: str) -> List[str]:
@@ -94,7 +93,7 @@ class TrafficEngineeringMapperV1_5(TrafficEngineeringMapper):
     def get_interface_max_bandwidth(self, iface: str, value: str) -> List[str]:
         return self.get_interface(iface) + [
             "max-bandwidth",
-            padded_number("Max bandwidth", value, U32_RANGE),
+            padded_number("Max bandwidth", value, RANGES_V1_5["max_bandwidth"]),
         ]
 
     def get_interface_max_bandwidth_delete(self, iface: str) -> List[str]:
@@ -103,14 +102,14 @@ class TrafficEngineeringMapperV1_5(TrafficEngineeringMapper):
     def get_interface_max_reservable_bandwidth(self, iface: str, value: str) -> List[str]:
         return self.get_interface(iface) + [
             "max-reservable-bandwidth",
-            padded_number("Max reservable bandwidth", value, U32_RANGE),
+            padded_number("Max reservable bandwidth", value, RANGES_V1_5["max_reservable_bandwidth"]),
         ]
 
     def get_interface_max_reservable_bandwidth_delete(self, iface: str) -> List[str]:
         return self.get_interface(iface) + ["max-reservable-bandwidth"]
 
     def get_interface_metric(self, iface: str, value: str) -> List[str]:
-        return self.get_interface(iface) + ["metric", padded_number("Metric", value, U32_RANGE)]
+        return self.get_interface(iface) + ["metric", padded_number("Metric", value, RANGES_V1_5["metric"])]
 
     def get_interface_metric_delete(self, iface: str) -> List[str]:
         return self.get_interface(iface) + ["metric"]

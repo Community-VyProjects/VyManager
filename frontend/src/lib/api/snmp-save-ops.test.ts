@@ -81,16 +81,17 @@ const F = { supported: true, description: "" };
 
 const CAPS: SNMPCapabilities = {
   version: "1.4",
+  ranges: { listen_port: PORTS, trap_port: PORTS, v3_trap_port: PORTS, mib_interface_max: { min: 1, max: 4294967295 } },
   features: {
     snmp: { ...F, text_max_length: 255 },
     protocol: { ...F, values: ["udp", "tcp"], default: "udp" },
     oid_enable: { ...F, multi_value: true, values: ["ip-forward", "ip-route-table"] },
     smux_peer: { ...F, multi_value: true },
-    listen_address: { ...F, default_port: "161", port_range: PORTS },
+    listen_address: { ...F, default_port: "161" },
     community: { ...F, authorization_values: ["ro", "rw"], default_authorization: "ro", name_max_length: 100 },
-    mib: { ...F, interface_prefixes: ["eth", "bond"], interface_max_range: { min: 1, max: 4294967295 } },
+    mib: { ...F, interface_prefixes: ["eth", "bond"] },
     script_extensions: F,
-    trap_target: { ...F, default_port: "162", port_range: PORTS },
+    trap_target: { ...F, default_port: "162" },
     v3: {
       ...F,
       auth_types: ["md5", "sha"],
@@ -106,7 +107,6 @@ const CAPS: SNMPCapabilities = {
       trap_protocol_values: ["udp", "tcp"],
       default_trap_protocol: "udp",
       default_trap_port: "162",
-      port_range: PORTS,
       password_min_length: 8,
     },
   },

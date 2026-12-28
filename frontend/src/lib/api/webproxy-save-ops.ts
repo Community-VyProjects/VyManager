@@ -13,6 +13,7 @@ import type {
   SquidGuardTimePeriod,
   TimePeriodDay,
   WebProxyAuthentication,
+  WebProxyCapabilities,
   WebProxyConfig,
   WebProxyRanges,
 } from "./webproxy";
@@ -249,12 +250,6 @@ function problem<F extends string, K extends ProblemKey>(
   return { key, field, values };
 }
 
-/** Ports squid allows by default; the `safe-ports` validator refuses them. */
-export const SAFE_PORT_DEFAULTS: readonly number[] = [21, 70, 80, 210, 280, 443, 488, 591, 777, 873];
-
-/** The port squid allows for CONNECT by default; the `ssl-safe-ports` validator refuses it. */
-const SSL_SAFE_PORT_DEFAULTS: readonly number[] = [443];
-
 /** `time-period <name> days <day> time`: the lab regex, matched whole (no spaces). */
 const TIME_PERIOD_TIME = /^(\d\d:\d\d)-(\d\d:\d\d)$/;
 
@@ -387,7 +382,7 @@ export function webProxySettingsDraft(config: WebProxyConfig): WebProxySettingsD
  */
 export function webProxySettingsProblem(
   draft: WebProxySettingsDraft,
-  ranges: WebProxyRanges,
+  { ranges, defaults }: Pick<WebProxyCapabilities, "ranges" | "defaults">,
   storedOutgoing = "",
 ): WebProxyProblem<WebProxySettingsField> | null {
   const outgoing = draft.outgoingAddress.trim();
@@ -400,8 +395,8 @@ export function webProxySettingsProblem(
       minObjectSize: ranges.minimum_object_size,
       replyBodyMaxSize: ranges.reply_body_max_size,
     }) ??
-    portListProblem<WebProxySettingsField>("safePorts", draft.safePorts, ranges.safe_port, SAFE_PORT_DEFAULTS) ??
-    portListProblem<WebProxySettingsField>("sslSafePorts", draft.sslSafePorts, ranges.ssl_safe_port, SSL_SAFE_PORT_DEFAULTS) ??
+    portListProblem<WebProxySettingsField>("safePorts", draft.safePorts, ranges.safe_port, defaults.safe_ports) ??
+    portListProblem<WebProxySettingsField>("sslSafePorts", draft.sslSafePorts, ranges.ssl_safe_port, defaults.ssl_safe_ports) ??
     appendDomainProblem(draft.appendDomain.trim()) ??
     (outgoing === storedOutgoing.trim() ? null : ipv4Problem("outgoingAddress", outgoing))
   );

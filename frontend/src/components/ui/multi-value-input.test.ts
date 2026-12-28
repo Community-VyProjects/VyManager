@@ -743,10 +743,11 @@ describe("multi-value input", () => {
 
   it("bounds and normalizes the Prometheus OSPF instance chips like the save check", () => {
     const src = read("src/components/service/monitoring/PrometheusExporterModal.tsx");
-    assert.match(src, /\n\s*numeric\n\s*placeholder=\{tc\("rangePlaceholder", caps\.ranges\.frr_exporter_ospf_instance\)\}/);
+    assert.match(src, /\n\s*numeric\n\s*placeholder=\{ospfRange && tc\("rangePlaceholder", ospfRange\)\}/);
     assert.ok(src.includes("normalize={wholeText}"));
     assert.ok(src.includes("withPendingValue(ospfInstances, wholeText(pendingOspf), wholeText)"));
-    assert.ok(src.includes("ospfIds.find((id) => !inRange(id, caps.ranges.frr_exporter_ospf_instance))"));
+    assert.ok(src.includes("const ospfRange = caps.ranges.frr_exporter_ospf_instance;"));
+    assert.ok(src.includes("ospfIds.find((id) => !inRange(id, ospfRange))"));
   });
 
   it("passes numeric and normalize through the shared editor", () => {

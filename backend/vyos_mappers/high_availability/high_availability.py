@@ -24,10 +24,9 @@ RANGES: Dict[str, Dict[str, int]] = {
     "garp_master_refresh": {"min": 1, "max": 255},
     "garp_master_refresh_repeat": {"min": 1, "max": 255},
     "garp_master_repeat": {"min": 1, "max": 255},
-    # `numeric --positive` on a u32, as the next two.
+    # `numeric --positive` and no val_help on both labs, so the lab names no upper bound; u32 here.
     "health_check_failure_count": {"min": 1, "max": 4294967295},
     "health_check_interval": {"min": 1, "max": 4294967295},
-    "health_check_timeout": {"min": 1, "max": 4294967295},
     # The virtual server's and the real server's port.
     "port": {"min": 0, "max": 65535},
     # val_help says 1-600; the validator takes 1-3600.

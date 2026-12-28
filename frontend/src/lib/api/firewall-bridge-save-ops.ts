@@ -4,6 +4,7 @@ import type {
   BridgeChain,
   BridgeRangeKey,
   BridgeRanges,
+  BridgeV15RangeKey,
   BridgeRule,
 } from "./firewall-bridge";
 import type { FirewallGroup, GroupsConfigResponse } from "./types/firewall-groups";
@@ -524,7 +525,7 @@ const RANGED_FIELDS = [
   "set_ttl",
   "set_hop_limit",
   "set_tcp_mss",
-] as const satisfies readonly BridgeRangeKey[];
+] as const satisfies readonly (BridgeRangeKey | BridgeV15RangeKey)[];
 
 export type RangedField = (typeof RANGED_FIELDS)[number];
 
@@ -719,6 +720,9 @@ export function bridgeRuleProblem(
   const description = changedDescriptionIssue(ctx.original?.description, rule.description);
   if (description) return { key: description.problem, field: "description", values: description.params };
   for (const field of RANGED_FIELDS) {
+    const range = ranges[field];
+    // A leaf this device lacks: the dialog has no control for it, so the rule holds no value.
+    if (!range) continue;
     const isList = (LIST_FIELDS as readonly string[]).includes(field);
     const values = isList ? rule[field as BridgeListField] : [rule[field as BridgeValueField]].filter(Boolean);
     // A value the device already holds never blocks another change.
@@ -726,12 +730,13 @@ export function bridgeRuleProblem(
       ? textList(ctx.original?.[field as BridgeListField]?.map(invertibleText))
       : [invertibleText(ctx.original?.[field as BridgeValueField])];
     for (const item of values) {
-      if (!stored.includes(item) && !rangedValueValid(field, item, ranges[field])) return rangeProblem(field, item, ranges[field]);
+      if (!stored.includes(item) && !rangedValueValid(field, item, range)) return rangeProblem(field, item, range);
     }
   }
   const changed = (field: BridgeValueField) => rule[field] !== "" && rule[field] !== invertibleText(ctx.original?.[field]);
-  if (changed("limit_rate") && !isLimitRate(rule.limit_rate, ranges.limit_rate_count, LIMIT_RATE_UNITS)) {
-    return { key: "limitRateFormat", field: "limit_rate", values: { value: rule.limit_rate, ...ranges.limit_rate_count } };
+  const rateCount = ranges.limit_rate_count;
+  if (rateCount && changed("limit_rate") && !isLimitRate(rule.limit_rate, rateCount, LIMIT_RATE_UNITS)) {
+    return { key: "limitRateFormat", field: "limit_rate", values: { value: rule.limit_rate, ...rateCount } };
   }
   for (const field of DATE_FIELDS) {
     if (changed(field) && !isDate(rule[field])) return { key: "dateFormat", field, values: { value: rule[field] } };

@@ -22,7 +22,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { VrfSelect } from "@/components/ui/vrf-select";
 import { Plus, Trash2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import type { StaticRoute, StaticRouteRanges } from "@/lib/api/static-routes";
+import type { StaticRoute, StaticRouteLeafRanges } from "@/lib/api/static-routes";
 import {
   emptyBfdSource,
   emptyInterface,
@@ -55,7 +55,7 @@ interface StaticRouteModalProps {
   existing?: StaticRoute | null;
   features: StaticRouteFeatures;
   /** Numeric bounds, from capabilities. */
-  ranges: StaticRouteRanges;
+  ranges: StaticRouteLeafRanges;
   /** Destinations this scope and family already have. */
   configured: string[];
 }

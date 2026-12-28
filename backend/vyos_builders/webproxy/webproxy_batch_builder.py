@@ -652,4 +652,8 @@ class WebProxyBatchBuilder(BatchBuilder):
                 "reply_block_mime": self.m.reply_block_mimes(),
             },
             "ranges": self.m.ranges(),
+            "defaults": {
+                "safe_ports": self.m.default_safe_ports(),
+                "ssl_safe_ports": self.m.default_ssl_safe_ports(),
+            },
         }

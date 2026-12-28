@@ -810,10 +810,8 @@ export function isWireGuardKey(value: string, bytes: number): boolean {
   return new RegExp(`^(?:${c}{4}){${groups}}${tail}$`).test(value);
 }
 
-/** A key is checked once capabilities give the lab size. */
-function keyOk(value: string, caps: Caps): boolean {
-  const bytes = caps?.limits?.key_bytes;
-  return bytes === undefined || isWireGuardKey(value, bytes);
+function keyOk(value: string, caps: WireGuardCapabilities): boolean {
+  return isWireGuardKey(value, caps.limits.key_bytes);
 }
 
 /** The capability range a numeric leaf is outside of, or null (also for a leaf this device does not have). */
@@ -825,13 +823,13 @@ function refusingRange(value: string, caps: WireGuardCapabilities, key: RangeKey
 /** Description `.{0,N}`, counted in code points. */
 function descriptionProblem(
   value: string,
-  caps: Caps,
+  caps: WireGuardCapabilities,
   tooLong: WireGuardProblemKey,
   name?: string,
 ): WireGuardProblem | null {
-  const max = caps?.limits?.description_max;
+  const max = caps.limits.description_max;
   const named: Record<string, string | number> = name === undefined ? {} : { name };
-  if (max !== undefined && [...value].length > max) return problem(tooLong, { ...named, max });
+  if ([...value].length > max) return problem(tooLong, { ...named, max });
   return null;
 }
 
@@ -855,7 +853,7 @@ function listenPortProblem(port: string, caps: WireGuardCapabilities, others: Wi
  * The first interface address the save adds that the lab refuses: `interface-address` (1.5),
  * and on 1.4 (`ip-host`) also an IPv6 network address below /127. A stored one is not checked.
  */
-function addressProblem(addresses: string[], stored: string[], caps: Caps): WireGuardProblem | null {
+function addressProblem(addresses: string[], stored: string[], caps: WireGuardCapabilities): WireGuardProblem | null {
   const ipv6Network = wireguardSupports(caps, "address_ipv6_network");
   for (const value of addresses) {
     if (stored.includes(value)) continue;
@@ -905,7 +903,7 @@ export function interfaceProblem(
   const mask = secretMaskProblem(original?.private_key, n.privateKey);
   if (mask) return problem(mask);
   if (n.privateKey && !isSecretMask(n.privateKey) && !keyOk(n.privateKey, caps)) {
-    return problem("privateKeyInvalid", { size: caps?.limits?.key_bytes ?? "" });
+    return problem("privateKeyInvalid", { size: caps.limits.key_bytes });
   }
   const address = addressProblem(n.addresses, stored.addresses, caps);
   if (address) return address;
@@ -1001,12 +999,12 @@ export function peerProblem(
   if (!original) {
     if (!n.name) return problem("peerNameRequired");
     if (n.name.includes(" ")) return problem("peerNameSpaces", { name });
-    const max = caps?.limits?.peer_name_max;
-    if (max !== undefined && [...n.name].length > max) return problem("peerNameTooLong", { name, max });
+    const max = caps.limits.peer_name_max;
+    if ([...n.name].length > max) return problem("peerNameTooLong", { name, max });
     if (others.some((p) => p.name === n.name)) return problem("peerExists", { name });
   }
   if (!n.publicKey) return problem("publicKeyRequired", { name });
-  if (!keyOk(n.publicKey, caps)) return problem("publicKeyInvalid", { name, size: caps?.limits?.key_bytes ?? "" });
+  if (!keyOk(n.publicKey, caps)) return problem("publicKeyInvalid", { name, size: caps.limits.key_bytes });
   const twin = others.find((p) => text(p.public_key) === n.publicKey);
   if (twin) return problem("publicKeyDuplicate", { name, other: twin.name });
   if (!n.disabled && interfacePublicKey && n.publicKey === text(interfacePublicKey)) {
@@ -1018,7 +1016,7 @@ export function peerProblem(
   const mask = secretMaskProblem(original?.preshared_key, n.presharedKey);
   if (mask) return problem(mask, { name });
   if (n.presharedKey && !isSecretMask(n.presharedKey) && !keyOk(n.presharedKey, caps)) {
-    return problem("presharedKeyInvalid", { name, size: caps?.limits?.key_bytes ?? "" });
+    return problem("presharedKeyInvalid", { name, size: caps.limits.key_bytes });
   }
   const description = descriptionProblem(n.description, caps, "peerDescriptionTooLong", name);
   if (description) return description;
@@ -1197,11 +1195,12 @@ export function quickSetupServerProblem(
 /** The wizard's client step (its key is generated at the end). */
 export function quickSetupClientProblem(input: QuickSetupInput, caps: Caps): WireGuardProblem | null {
   if (!input.createClient) return null;
+  if (!caps) return problem("capabilitiesMissing");
   const name = text(input.clientName);
   if (!name) return problem("peerNameRequired");
   if (name.includes(" ")) return problem("peerNameSpaces", { name });
-  const max = caps?.limits?.peer_name_max;
-  if (max !== undefined && [...name].length > max) return problem("peerNameTooLong", { name, max });
+  const max = caps.limits.peer_name_max;
+  if ([...name].length > max) return problem("peerNameTooLong", { name, max });
   if (!text(input.clientAddress)) return problem("clientAddressRequired");
   return clientAddressProblem(input.clientAddress);
 }

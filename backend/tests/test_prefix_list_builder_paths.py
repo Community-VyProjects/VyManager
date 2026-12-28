@@ -11,9 +11,9 @@ import pytest
 from tests.value_check_rows import check_padded_number_reaches_the_path
 from vyos_builders.prefix_list.prefix_list_batch_builder import (
     DESCRIPTION_MAX_LENGTH,
-    RANGES,
     PrefixListBatchBuilder,
 )
+from vyos_mappers.prefix_list.prefix_list import RANGES
 
 VERSIONS = ("1.4", "1.5", "2026.09.23-0027-rolling")
 V4 = ["policy", "prefix-list", "PL"]
@@ -173,7 +173,7 @@ def test_capabilities_do_not_branch_on_version():
         caps_v.pop("version")
     assert caps["1.4"] == caps["1.5"] == caps["2026.09.23-0027-rolling"]
     assert "version_info" not in caps["1.5"]
-    assert caps["1.5"]["ranges"] is RANGES
+    assert caps["1.5"]["ranges"] == RANGES
     assert caps["1.5"]["values"] == {"rule_actions": ["permit", "deny"]}
     assert caps["1.5"]["description_max_length"] == 255
 

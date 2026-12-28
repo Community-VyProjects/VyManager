@@ -83,6 +83,7 @@ export function PrometheusExporterModal({
 
   const frrCaps = caps.features.prometheus.exporters.frr_exporter;
   const portRange = caps.ranges[`${type}_exporter_port`];
+  const ospfRange = caps.ranges.frr_exporter_ospf_instance;
 
   const toggle = (setter: (fn: (prev: string[]) => string[]) => void, value: string) => {
     setter((prev) => (prev.includes(value) ? prev.filter((v) => v !== value) : [...prev, value]));
@@ -101,9 +102,9 @@ export function PrometheusExporterModal({
     }
     // A pending id is normalized like an added chip; each id must be a whole number in range.
     const ospfIds = withPendingValue(ospfInstances, wholeText(pendingOspf), wholeText);
-    const badOspf = ospfIds.find((id) => !inRange(id, caps.ranges.frr_exporter_ospf_instance));
+    const badOspf = ospfRange && ospfIds.find((id) => !inRange(id, ospfRange));
     if (type === "frr" && badOspf !== undefined) {
-      setError(t("exporter.ospfInstanceRange", { id: badOspf, ...caps.ranges.frr_exporter_ospf_instance }));
+      setError(t("exporter.ospfInstanceRange", { id: badOspf, ...ospfRange }));
       return;
     }
     setSubmitting(true);
@@ -250,7 +251,7 @@ export function PrometheusExporterModal({
                 label={t("exporter.ospfInstances")}
                 values={ospfInstances}
                 numeric
-                placeholder={tc("rangePlaceholder", caps.ranges.frr_exporter_ospf_instance)}
+                placeholder={ospfRange && tc("rangePlaceholder", ospfRange)}
                 normalize={wholeText}
                 compareKey={wholeText}
                 onChange={setOspfInstances}

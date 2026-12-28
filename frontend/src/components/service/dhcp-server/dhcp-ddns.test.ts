@@ -4,15 +4,19 @@ import { describe, it } from "node:test";
 import { ddnsProblem, dhcpServerService, type DHCPBatchRequest, type DHCPDdnsConfig, type DHCPServerRanges, type DdnsForm } from "@/lib/api/dhcp-server";
 import { caughtMessage } from "@/lib/api-error";
 
-/** As the backend serves them. */
-const RANGES: DHCPServerRanges = {
+/** As the backend serves them on 1.4. */
+const RANGES_1_4: DHCPServerRanges = {
   lease: { min: 0, max: 4294967295 },
-  subnet_id: { min: 1, max: 4294967294 },
   client_prefix_length: { min: 0, max: 32 },
+};
+/** 1.5 adds the bounds of its own leaves. */
+const RANGES = {
+  ...RANGES_1_4,
+  subnet_id: { min: 1, max: 4294967294 },
   ddns_ttl_percent: { min: 1, max: 100 },
   ddns_dns_server_id: { min: 1, max: 999999 },
   ddns_dns_server_port: { min: 1, max: 65535 },
-};
+} satisfies DHCPServerRanges;
 
 const base = (): DHCPDdnsConfig => ({
   present: true,
@@ -24,7 +28,7 @@ const base = (): DHCPDdnsConfig => ({
 /** What the modal submits untouched: secrets load blank. */
 const form = (): DdnsForm => ({ ...base(), tsig_keys: base().tsig_keys.map((key) => ({ ...key, secret: "", loaded_name: key.name })) });
 
-const problemKey = (original: DHCPDdnsConfig, updated: DdnsForm, ranges = RANGES) => ddnsProblem(original, updated, ranges)?.problem ?? null;
+const problemKey = (original: DHCPDdnsConfig, updated: DdnsForm, ranges: DHCPServerRanges = RANGES) => ddnsProblem(original, updated, ranges)?.problem ?? null;
 
 describe("ddnsProblem", () => {
   it("keeps a configured key with a blank secret", () => {
@@ -219,6 +223,22 @@ describe("ddns DNS server ids", () => {
 });
 
 describe("saveDdns", () => {
+  it("sends no Kea leaf on 1.4, which serves no bounds for them", async () => {
+    const sent: DHCPBatchRequest[] = [];
+    const service = Object.create(dhcpServerService) as typeof dhcpServerService;
+    service.batchConfigure = async (request: DHCPBatchRequest) => {
+      sent.push(request);
+      return { success: true };
+    };
+    const next: DdnsForm = {
+      ...form(),
+      ttl_percent: "64e",
+      forward_domains: [{ name: "example.com", key_name: "", dns_servers: [{ id: "64e", address: "192.0.2.1", port: "64e" }] }],
+    };
+    await service.saveDdns({ ...base(), present: false }, next, true, false, RANGES_1_4, ({ problem }) => problem);
+    assert.deepEqual(sent.map((request) => request.operations), [[{ op: "set_dynamic_dns_update" }]]);
+  });
+
   it("emits the trimmed names it validated", async () => {
     let sent: DHCPBatchRequest | undefined;
     const service = Object.create(dhcpServerService) as typeof dhcpServerService;

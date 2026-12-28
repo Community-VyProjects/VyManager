@@ -27,11 +27,7 @@ from vyos_mappers import CommandMapperRegistry
 from vyos_builders.base import BatchBuilder
 from vyos_mappers.config_sync.config_sync import (
     PORT_DEFAULT,
-    PORT_MAX,
-    PORT_MIN,
     TIMEOUT_DEFAULT,
-    TIMEOUT_MAX,
-    TIMEOUT_MIN,
     ConfigSyncMapper,
 )
 from vyos_mappers.masked_secret import MASKED_SECRET
@@ -59,6 +55,7 @@ class ConfigSyncBatchBuilder(BatchBuilder):
 
         return {
             "version": self.version,
+            "ranges": self.m.ranges(),
             "features": {
                 "config_sync": {
                     "supported": True,
@@ -72,11 +69,8 @@ class ConfigSyncBatchBuilder(BatchBuilder):
                 "secondary": {
                     "supported": True,
                     "description": "Secondary router connection settings",
-                    "port": {"range": {"min": PORT_MIN, "max": PORT_MAX}, "default": PORT_DEFAULT},
-                    "timeout": {
-                        "range": {"min": TIMEOUT_MIN, "max": TIMEOUT_MAX},
-                        "default": TIMEOUT_DEFAULT,
-                    },
+                    "port": {"default": PORT_DEFAULT},
+                    "timeout": {"default": TIMEOUT_DEFAULT},
                 },
                 "sections": {
                     "supported": True,

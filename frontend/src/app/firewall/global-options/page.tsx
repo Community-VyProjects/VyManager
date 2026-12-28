@@ -141,8 +141,7 @@ function FirewallGlobalOptionsScreen({ hasWrite }: { hasWrite: boolean }) {
     });
   }, [searchParams, loaded]);
 
-  const features = capabilities?.features;
-  const problem = original && draft && features ? globalOptionsProblem(original, draft, features) : null;
+  const problem = original && draft && capabilities ? globalOptionsProblem(original, draft, capabilities.ranges) : null;
   // A draft the save check rejects (the mask typed as a new key) emits no op
   // but must still reach Save so the check can report it.
   const hasChanges =
@@ -200,7 +199,7 @@ function FirewallGlobalOptionsScreen({ hasWrite }: { hasWrite: boolean }) {
   }
 
   // The first load failed: there is no form to show, only the reason and a retry.
-  if (!draft || !features) {
+  if (!draft || !capabilities) {
     return (
       <AppLayout>
         <div className="flex h-full items-center justify-center">
@@ -217,6 +216,7 @@ function FirewallGlobalOptionsScreen({ hasWrite }: { hasWrite: boolean }) {
       </AppLayout>
     );
   }
+  const { features, ranges } = capabilities;
 
   // Lock the form while a load or save is in flight so a reload cannot
   // overwrite edits made mid-request; a reader sees the values only.
@@ -320,7 +320,7 @@ function FirewallGlobalOptionsScreen({ hasWrite }: { hasWrite: boolean }) {
           label={t(TIMEOUT_LABEL_KEYS[key])}
           value={draft.timeouts[key]}
           onChange={(value) => update((next) => (next.timeouts[key] = value))}
-          range={features.timeouts}
+          range={ranges.timeout}
           disabled={formLocked}
           className="space-y-1"
           labelClassName="text-xs text-muted-foreground"
@@ -460,7 +460,7 @@ function FirewallGlobalOptionsScreen({ hasWrite }: { hasWrite: boolean }) {
                       id={id}
                       disabled={formLocked}
                       inputMode="numeric"
-                      placeholder={tc("rangePlaceholder", { min: features.resolver_interval.min, max: features.resolver_interval.max })}
+                      placeholder={tc("rangePlaceholder", { ...ranges.resolver_interval })}
                       value={draft.resolver_interval}
                       onChange={(e) => update((next) => (next.resolver_interval = e.target.value))}
                       className="h-8 text-xs"

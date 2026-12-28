@@ -20,7 +20,7 @@ import { withPendingValue } from "../multi-value-pending";
 import { flag, leaf, multi, op, rawText, text, textList } from "../save-ops";
 
 // ============================================================================
-// Lab bounds (node.def on 1.4 and 1.5)
+// Lab lengths and syntax (node.def on 1.4 and 1.5)
 // ============================================================================
 
 /** UTF-8 bytes. */

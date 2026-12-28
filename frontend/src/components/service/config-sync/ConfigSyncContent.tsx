@@ -13,7 +13,6 @@ import {
   type ConfigSyncCapabilities,
   type ConfigSyncConfig,
 } from "@/lib/api/config-sync";
-import { configSyncRanges, type ConfigSyncRanges } from "@/lib/api/config-sync-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { ConfigSyncModal } from "./ConfigSyncModal";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -28,7 +27,6 @@ export function ConfigSyncContent() {
 
   const [config, setConfig] = useState<ConfigSyncConfig | null>(null);
   const [capabilities, setCapabilities] = useState<ConfigSyncCapabilities | null>(null);
-  const [ranges, setRanges] = useState<ConfigSyncRanges | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,14 +41,8 @@ export function ConfigSyncContent() {
           configSyncService.getConfig(refresh),
           configSyncService.getCapabilities(),
         ]);
-        const bounds = configSyncRanges(caps);
-        if (!bounds) {
-          setError(t("content.loadFailed"));
-          return;
-        }
         setConfig(data);
         setCapabilities(caps);
-        setRanges(bounds);
         setError(null);
       } catch (err) {
         setError(caughtMessage(err, t("content.loadFailed")));
@@ -84,7 +76,7 @@ export function ConfigSyncContent() {
     return <PageLoading />;
   }
 
-  if (!config || !capabilities || !ranges) {
+  if (!config || !capabilities) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
         <FormErrorLine message={error ?? t("content.loadFailed")} />
@@ -271,7 +263,6 @@ export function ConfigSyncContent() {
           onOpenChange={setModalOpen}
           config={config}
           capabilities={capabilities}
-          ranges={ranges}
           onSuccess={() => void refresh()}
         />
       )}

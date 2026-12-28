@@ -24,7 +24,7 @@ import {
   type WANRule,
 } from "./load-balancing";
 
-/** As the backend serves them. */
+/** As the backend serves them on 1.5. */
 const RANGES: LBRanges = {
   rp_server_port: { min: 1, max: 65535 },
   rp_server_check_port: { min: 1, max: 65535 },

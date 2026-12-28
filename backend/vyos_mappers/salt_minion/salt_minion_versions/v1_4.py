@@ -15,16 +15,21 @@ Leaves under ``service salt-minion``:
 
 from __future__ import annotations
 
-from typing import List
+from typing import Dict, List
 
 from vyos_builders.value_checks import choice, fqdn, interface_name, ip_address, padded_number, secret
 
-from ..salt_minion import INTERVAL_MAX, INTERVAL_MIN, SaltMinionMapper
+from ..salt_minion import SaltMinionMapper
 
 BASE = ["service", "salt-minion"]
 
 # Lab `allowed:` line for hash.
 HASH_VALUES = ("md5", "sha1", "sha224", "sha256", "sha384", "sha512")
+
+# Lab `numeric --range` on interval, in minutes.
+RANGES_V1_4: Dict[str, Dict[str, int]] = {
+    "interval": {"min": 1, "max": 1440},
+}
 
 
 def _is_ip_address(value: str) -> bool:
@@ -49,6 +54,9 @@ class SaltMinionMapperV1_4(SaltMinionMapper):
 
     def hash_values(self) -> List[str]:
         return list(HASH_VALUES)
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {**super().ranges(), **{key: dict(bounds) for key, bounds in RANGES_V1_4.items()}}
 
     # ------------------------------------------------------------------
     # Service
@@ -77,7 +85,7 @@ class SaltMinionMapperV1_4(SaltMinionMapper):
         return BASE + ["id"]
 
     def get_interval(self, value: str) -> List[str]:
-        return BASE + ["interval", padded_number("Interval in minutes", value, {"min": INTERVAL_MIN, "max": INTERVAL_MAX})]
+        return BASE + ["interval", padded_number("Interval in minutes", value, RANGES_V1_4["interval"])]
 
     def get_interval_delete(self) -> List[str]:
         return BASE + ["interval"]

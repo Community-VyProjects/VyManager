@@ -39,7 +39,6 @@ export interface BatchOperation {
 /** The numeric leaves whose bounds the capabilities serve. */
 export type LBRangeKey =
   | "rp_server_port"
-  | "rp_server_check_port"
   | "rp_expect_status"
   | "rp_service_port"
   | "wan_failure_count"
@@ -50,7 +49,10 @@ export type LBRangeKey =
   | "wan_burst"
   | "wan_rate";
 
-export type LBRanges = Record<LBRangeKey, NumberRange>;
+/** The one of a leaf 1.4 lacks; a device without the leaf serves no bounds for it. */
+export type LBV15RangeKey = "rp_server_check_port";
+
+export type LBRanges = Record<LBRangeKey, NumberRange> & Partial<Record<LBV15RangeKey, NumberRange>>;
 
 export interface LBCapabilities {
   version: string;

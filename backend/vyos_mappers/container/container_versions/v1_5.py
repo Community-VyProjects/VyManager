@@ -8,17 +8,34 @@ adds the ``chown`` and ``sys-rawio`` capabilities. Path methods do not re-check
 the node: the builder already called ``require_node``.
 """
 
-from typing import List
+from typing import Dict, List
 
 from ..container import ContainerMapper
+
+# Lab validators of the 1.5-only leaves.
+RANGES_V1_5: Dict[str, Dict[str, int]] = {
+    # Seconds, as the health-check interval and timeout.
+    "stop_timeout": {"min": 1, "max": 60},
+    "health_check_interval": {"min": 1, "max": 16384},
+    "health_check_timeout": {"min": 1, "max": 16384},
+    # val_help starts at 1; the validator takes 0.
+    "health_check_retry": {"min": 0, "max": 255},
+    # MB. val_help says 65536, which the validator refuses.
+    "tmpfs_size": {"min": 1, "max": 65535},
+    "network_mtu": {"min": 68, "max": 16000},
+    "registry_mirror_port": {"min": 1, "max": 65535},
+}
 
 
 class ContainerMapperV1_5(ContainerMapper):
     """VyOS 1.5 container mapper with the 1.5-only leaves."""
 
     # ========================================================================
-    # Allowed values
+    # Allowed values and numeric bounds
     # ========================================================================
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {**super().ranges(), **{key: dict(bounds) for key, bounds in RANGES_V1_5.items()}}
 
     def capability_values(self) -> List[str]:
         return [

@@ -85,7 +85,7 @@ export function WebProxySettingsModal({ open, onOpenChange, config, caps, onSubm
       domainBlock: withPendingValue(draft.domainBlock, pending.domainBlock),
       domainNoncache: withPendingValue(draft.domainNoncache, pending.domainNoncache),
     };
-    const problem = webProxySettingsProblem(submitted, caps.ranges, config.outgoing_address ?? "");
+    const problem = webProxySettingsProblem(submitted, caps, config.outgoing_address ?? "");
     if (problem) {
       setError(
         problem.key === "range"

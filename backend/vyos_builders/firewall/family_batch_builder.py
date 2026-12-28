@@ -15,15 +15,12 @@ from typing import Any, Dict, List, Literal, Mapping, Self, Tuple, cast
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.firewall.family import (
     CHAIN_NAME_PATTERN,
-    LIMIT_RATE_COUNT,
     LIMIT_RATE_UNITS,
     NAMED_CHAIN,
     NEGATED_NUMBER_NODES,
-    RULE_NUMBER,
     SPAN_NODES,
     STATES,
     TCP_FLAGS,
-    TIMEOUT_RANGES,
     WEEKDAYS,
     FirewallFamilyMapper,
 )
@@ -66,7 +63,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
         return cast(FirewallFamilyMapper, self.mappers[self.mapper_key])
 
     def _set_rule(self, chain: str, rule_number: int, is_custom: bool, node: str = "", *value: str) -> Self:
-        number("rule number", str(rule_number), RULE_NUMBER)
+        number("rule number", str(rule_number), self._m().ranges()["rule_number"])
         return self.add_set(self._m().rule_path(chain, rule_number, is_custom, node, *value))
 
     def _delete_rule(self, chain: str, rule_number: int, is_custom: bool, node: str = "", *value: str) -> Self:
@@ -75,7 +72,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
         The value is only checked to be one CLI word: a stored value the set
         check would refuse must stay deletable.
         """
-        number("rule number", str(rule_number), RULE_NUMBER)
+        number("rule number", str(rule_number), self._m().ranges()["rule_number"])
         for part in value:
             word(node, part)
         return self.add_delete(self._m().rule_path(chain, rule_number, is_custom, node, *value))
@@ -85,7 +82,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
 
     def restore_rule(self, chain: str, is_custom: bool, rule_number: int, tree: Any) -> Self:
         """Recreate a rule from the config subtree the device returned (reorder)."""
-        number("rule number", str(rule_number), RULE_NUMBER)
+        number("rule number", str(rule_number), self._m().ranges()["rule_number"])
         for path in self._m().rule_tree_paths(chain, rule_number, is_custom, tree):
             self.add_set(path)
         return self
@@ -200,22 +197,24 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
         return value
 
     def _limit_rate(self, value: str) -> str:
+        bounds = self._m().ranges()["limit_rate_count"]
         count, _, unit = value.partition("/")
         try:
-            number("limit rate", count, LIMIT_RATE_COUNT)
+            number("limit rate", count, bounds)
             choice("limit rate", unit, LIMIT_RATE_UNITS)
         except ValueError:
             raise ValueError(
-                f"limit rate must be a number from {LIMIT_RATE_COUNT['min']} to {LIMIT_RATE_COUNT['max']}, "
+                f"limit rate must be a number from {bounds['min']} to {bounds['max']}, "
                 f"a slash and one of: {', '.join(LIMIT_RATE_UNITS)}"
             ) from None
         return value
 
     def _timeout(self, value: str) -> str:
         """A number and one unit (``30m``), in the unit's own bounds."""
-        bounds = TIMEOUT_RANGES.get(value[-1:])
+        units = self._m().timeout_ranges()
+        bounds = units.get(value[-1:])
         if bounds is None:
-            raise ValueError(f"timeout must be a number and one of the units {', '.join(TIMEOUT_RANGES)}, such as 30m")
+            raise ValueError(f"timeout must be a number and one of the units {', '.join(units)}, such as 30m")
         number(f"timeout in {value[-1]}", value[:-1], bounds)
         return value
 
@@ -1552,12 +1551,10 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
             "states": list(STATES),
             "tcp_flags": list(TCP_FLAGS),
             "weekdays": list(WEEKDAYS),
-            "limit_rate_count": LIMIT_RATE_COUNT,
             "limit_rate_units": list(LIMIT_RATE_UNITS),
-            "timeout_ranges": TIMEOUT_RANGES,
+            "timeout_ranges": mapper.timeout_ranges(),
             "values": {node: list(values) for node, values in mapper.rule_values().items()},
             "ranges": mapper.ranges(),
             "span_nodes": list(SPAN_NODES),
             "chain_name_pattern": CHAIN_NAME_PATTERN,
-            "rule_number": dict(RULE_NUMBER),
         }

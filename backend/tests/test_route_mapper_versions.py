@@ -7,7 +7,7 @@ import pytest
 from vyos_builders.route.route_batch_builder import RouteBatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.route import route_versions
-from vyos_mappers.route.route import RouteMapper
+from vyos_mappers.route.route import RANGES, RouteMapper
 from vyos_mappers.route.route_versions.v1_5 import RouteMapperV1_5
 
 VERSIONS_DIR = Path(route_versions.__file__).parent
@@ -62,6 +62,14 @@ def test_capabilities_follow_the_allowlist(version, expected):
     assert features["geoip_matching"]["supported"] is expected
     assert features["tcp_mss_matching"]["supported"] is expected
     assert features["vrf_routing"]["supported"] is expected
+
+
+def test_ranges_by_version():
+    """The bounds of the tcp mss match and the GeoIP ASN are served only where the leaves exist (1.5)."""
+    v14 = RouteBatchBuilder("1.4").get_capabilities()["ranges"]
+    v15 = RouteBatchBuilder("1.5").get_capabilities()["ranges"]
+    assert v14 == RANGES
+    assert v15 == {**RANGES, "tcp_mss": {"min": 1, "max": 16384}, "geoip_asn": {"min": 1, "max": 4294967294}}
 
 
 def test_capabilities_read_the_mapper_not_the_version_string(monkeypatch):

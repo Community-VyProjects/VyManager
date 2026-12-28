@@ -10,7 +10,7 @@ names every path method under each one, and the builder checks
 
 from typing import Any, Dict, FrozenSet, List, Mapping, Tuple
 from ..base import BaseFeatureMapper
-from .family import BYTE_RANGE, LIMIT_RATE_COUNT, RULE_NUMBER, RULE_RANGES, SET_RANGES
+from .family import RULE_NUMBER, RULE_RANGES
 
 # Every base chain name on any version. A name outside this set is a named
 # chain (``firewall bridge name <chain>``).
@@ -27,44 +27,16 @@ RULE_ACTIONS = ("accept", "continue", "jump", "return", "drop", "queue")
 LOG_LEVEL_VALUES = ("emerg", "alert", "crit", "err", "warn", "notice", "info", "debug")
 QUEUE_OPTION_VALUES = ("bypass", "fanout")
 
-# Numeric rule leaves whose bounds are the ipv4/ipv6 ones.
-_FAMILY_NODES = (
-    "connection-mark",
-    "dscp",
-    "dscp-exclude",
-    "limit burst",
-    "log-options group",
-    "log-options queue-threshold",
-    "log-options snapshot-length",
-    "mark",
-    "packet-length",
-    "packet-length-exclude",
-    "queue",
-    "tcp mss",
-)
-_BYTE_NODES = (
-    *(f"{leaf} {child}" for leaf in ("ttl", "hop-limit") for child in ("eq", "gt", "lt")),
-    *(f"{leaf} {child}" for leaf in ("icmp", "icmpv6") for child in ("type", "code")),
-    "set ttl",
-    "set hop-limit",
-)
-
-# Bounds from the lab validators, keyed by the rule field.
+# Bounds from the lab validators, keyed by the rule field; queue and log-options have the ipv4/ipv6 ones.
 RANGES: Dict[str, Mapping[str, int]] = {
     "rule_number": RULE_NUMBER,
     # val_help says 4096, which the validator refuses.
     "vlan_id": {"min": 0, "max": 4095},
     "vlan_priority": {"min": 0, "max": 7},
-    # ``<n>`` of ``limit rate <n>/<unit>``.
-    "limit_rate_count": LIMIT_RATE_COUNT,
-    **{
-        node.replace(" ", "_").replace("-", "_"): bounds
-        for node, bounds in (
-            *((node, RULE_RANGES[node]) for node in _FAMILY_NODES),
-            *((node, BYTE_RANGE) for node in _BYTE_NODES),
-            *SET_RANGES.items(),
-        )
-    },
+    "queue": RULE_RANGES["queue"],
+    "log_options_group": RULE_RANGES["log-options group"],
+    "log_options_queue_threshold": RULE_RANGES["log-options queue-threshold"],
+    "log_options_snapshot_length": RULE_RANGES["log-options snapshot-length"],
 }
 
 

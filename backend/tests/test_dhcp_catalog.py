@@ -3,7 +3,6 @@
 import pytest
 
 from vyos_builders.dhcp_server.dhcp_server_batch_builder import DHCPServerBatchBuilder
-from vyos_mappers.dhcp_server.dhcp_server import DHCPServerMapper
 from vyos_mappers.dhcp_server.dhcp_server_versions import get_dhcp_server_mapper
 from vyos_mappers.dhcp_server.dhcp_server_catalog import parse_scope
 
@@ -352,18 +351,22 @@ def test_every_numeric_catalog_leaf_carries_its_lab_range(version):
 
 
 def test_ranges_match_the_lab_validators():
-    for version in ("1.4", "1.5"):
-        assert DHCPServerBatchBuilder(version).get_capabilities()["ranges"] == {
-            "lease": {"min": 0, "max": 4294967295},
-            "subnet_id": {"min": 1, "max": 4294967294},
-            "client_prefix_length": {"min": 0, "max": 32},
-            "ddns_ttl_percent": {"min": 1, "max": 100},
-            "ddns_dns_server_id": {"min": 1, "max": 999999},
-            "ddns_dns_server_port": {"min": 1, "max": 65535},
-        }
+    old = DHCPServerBatchBuilder("1.4").get_capabilities()["ranges"]
+    assert old == {
+        "lease": {"min": 0, "max": 4294967295},
+        "client_prefix_length": {"min": 0, "max": 32},
+    }
+    # The 1.5-only leaves.
+    assert DHCPServerBatchBuilder("1.5").get_capabilities()["ranges"] == {
+        **old,
+        "subnet_id": {"min": 1, "max": 4294967294},
+        "ddns_ttl_percent": {"min": 1, "max": 100},
+        "ddns_dns_server_id": {"min": 1, "max": 999999},
+        "ddns_dns_server_port": {"min": 1, "max": 65535},
+    }
 
 
 def test_capabilities_serve_the_mapper_ranges(monkeypatch):
-    monkeypatch.setattr(DHCPServerMapper, "ranges", lambda self: {"lease": {"min": 7, "max": 9}})
     for version in ("1.4", "1.5"):
+        monkeypatch.setattr(type(get_dhcp_server_mapper(version)), "ranges", lambda self: {"lease": {"min": 7, "max": 9}})
         assert DHCPServerBatchBuilder(version).get_capabilities()["ranges"] == {"lease": {"min": 7, "max": 9}}

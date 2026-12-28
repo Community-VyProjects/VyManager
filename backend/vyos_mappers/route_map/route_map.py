@@ -40,11 +40,45 @@ COMMUNITY_WELL_KNOWN: Tuple[str, ...] = (
 )
 # ``match evpn route-type`` on 1.4.
 EVPN_ROUTE_TYPES: Tuple[str, ...] = ("macip", "multicast", "prefix")
-# ``match evpn vni``: the node.def takes 0-16777214 on both builds and FRR's
-# grammar takes 1-16777215, so only the overlap commits.
-EVPN_VNI_RANGE: Tuple[int, int] = (1, 16777214)
-# ``set table`` on 1.4.
-TABLE_RANGE: Tuple[int, int] = (1, 200)
+
+# Lab syntax bounds.
+RANGES: Dict[str, Dict[str, int]] = {
+    "rule": {"min": 1, "max": 65535},
+    "continue": {"min": 1, "max": 65535},
+    "on_match_goto": {"min": 1, "max": 65535},
+    "match_local_preference": {"min": 0, "max": 4294967295},
+    "match_metric": {"min": 1, "max": 65535},
+    "match_tag": {"min": 1, "max": 65535},
+    "ip_prefix_len": {"min": 0, "max": 32},
+    "ipv6_prefix_len": {"min": 0, "max": 128},
+    "aggregator_as": {"min": 1, "max": 4294967295},
+    "as_number": {"min": 1, "max": 4294967295},
+    "as_path_prepend_last_as": {"min": 1, "max": 10},
+    "distance": {"min": 0, "max": 255},
+    "local_preference": {"min": 0, "max": 4294967295},
+    "weight": {"min": 0, "max": 4294967295},
+    "metric": {"min": 0, "max": 4294967295},
+    "tag": {"min": 1, "max": 65535},
+    "extcommunity_bandwidth": {"min": 1, "max": 25600},
+    "community_part": {"min": 0, "max": 65535},
+    "large_community_part": {"min": 0, "max": 4294967295},
+    "extcommunity_asn": {"min": 0, "max": 65535},
+    "extcommunity_asn_value": {"min": 0, "max": 4294967295},
+    "extcommunity_ip_value": {"min": 0, "max": 65535},
+    # ``match ip address|nexthop|route-source access-list``: an IPv4
+    # access-list is a u32 tag. The val_help ranges are a hint; the labs
+    # commit numbers outside them (500, 2700).
+    "ip_access_list": {"min": 0, "max": 4294967295},
+    # ``match evpn rd`` four-byte form ASN4:NN; the two-byte ASN:NN and IPv4:NN
+    # forms use the extcommunity_* bounds above (the same lab checks).
+    "evpn_rd_asn4": {"min": 65536, "max": 4294967295},
+    "evpn_rd_asn4_value": {"min": 0, "max": 65535},
+    # The node.def takes 0-16777214 on both builds and FRR's grammar takes
+    # 1-16777215, so only the overlap commits.
+    "evpn_vni": {"min": 1, "max": 16777214},
+    # ``set table``; 1.5 takes more.
+    "table": {"min": 1, "max": 200},
+}
 
 
 class RouteMapMapper(BaseFeatureMapper):
@@ -107,13 +141,6 @@ class RouteMapMapper(BaseFeatureMapper):
         """Values this device accepts for ``match evpn route-type``."""
         return EVPN_ROUTE_TYPES
 
-    def evpn_vni_range(self) -> Tuple[int, int]:
-        return EVPN_VNI_RANGE
-
-    def table_range(self) -> Tuple[int, int]:
-        """Range this device accepts for ``set table``."""
-        return TABLE_RANGE
-
     def as_path_prepend_exclusive(self) -> bool:
         """Whether ``set as-path prepend`` and ``prepend-last-as`` fail together."""
         return False
@@ -126,6 +153,9 @@ class RouteMapMapper(BaseFeatureMapper):
         from .config_parse import parse_config as parse_route_map_config
 
         return parse_route_map_config(self, full_config)
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def rule_trees(self, full_config: Dict[str, Any], name: str) -> Optional[Dict[int, Any]]:
         """Raw rule subtrees of one route-map (reorder), or None when it is absent."""

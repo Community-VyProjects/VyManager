@@ -141,14 +141,16 @@ export type HARangeKey =
   | "garp_master_repeat"
   | "health_check_failure_count"
   | "health_check_interval"
-  | "health_check_timeout"
   | "port"
   | "delay_loop"
   | "fwmark"
   | "connection_timeout"
   | "persistence_timeout";
 
-export type HARanges = Record<HARangeKey, NumberRange>;
+/** The one of a leaf 1.4 lacks; a device without the leaf serves no bounds for it. */
+export type HAV15RangeKey = "health_check_timeout";
+
+export type HARanges = Record<HARangeKey, NumberRange> & Partial<Record<HAV15RangeKey, NumberRange>>;
 
 export interface HACapabilities {
   forward_methods: string[];

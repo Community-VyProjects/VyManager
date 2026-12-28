@@ -55,7 +55,7 @@ class TrafficEngineeringBatchBuilder(BatchBuilder):
                 },
             },
             # Lab val_help bounds; empty where the node does not exist.
-            "ranges": self.m.value_ranges(),
+            "ranges": self.m.ranges(),
         }
 
     # -----------------------------------------------------------------------

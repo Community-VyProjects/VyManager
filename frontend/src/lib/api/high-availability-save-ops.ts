@@ -3,6 +3,7 @@ import type {
   HAConfig,
   HARangeKey,
   HARanges,
+  HAV15RangeKey,
   VirtualServer,
   VrrpGarp,
   VrrpGroup,
@@ -28,7 +29,7 @@ import {
 type Op = BatchOperation;
 
 /** The fields an out-of-range problem names; ha-field-labels.ts maps each to its label key. */
-export type HAField = HARangeKey;
+export type HAField = HARangeKey | HAV15RangeKey;
 
 /** The VRRP password validator accepts at most this many characters. */
 export const HA_PASSWORD_MAX = 8;
@@ -55,7 +56,9 @@ function rangeProblem(field: HAField, value: string, range: NumberRange): HAProb
   return ok ? null : { key: "outOfRange", field, min: range.min, max: range.max };
 }
 
-function firstRange(checks: Array<[HAField, string, NumberRange]>): HAProblem<never> | null {
+type RangeCheck = [field: HAField, value: string, range: NumberRange];
+
+function firstRange(checks: RangeCheck[]): HAProblem<never> | null {
   for (const [field, value, range] of checks) {
     const problem = rangeProblem(field, value, range);
     if (problem) return problem;
@@ -63,15 +66,16 @@ function firstRange(checks: Array<[HAField, string, NumberRange]>): HAProblem<ne
   return null;
 }
 
-function healthCheckRanges(value: HAHealthCheckDraft, ranges: HARanges): Array<[HAField, string, NumberRange]> {
+/** Where the script timeout has no bounds the save keeps the stored one (`keepHiddenTimeout`), so there is nothing to check. */
+function healthCheckRanges(value: HAHealthCheckDraft, ranges: HARanges): RangeCheck[] {
   return [
     ["health_check_failure_count", value.failure_count, ranges.health_check_failure_count],
     ["health_check_interval", value.interval, ranges.health_check_interval],
-    ["health_check_timeout", value.timeout, ranges.health_check_timeout],
+    ...(ranges.health_check_timeout ? [["health_check_timeout", value.timeout, ranges.health_check_timeout] satisfies RangeCheck] : []),
   ];
 }
 
-function garpRanges(value: HAGarpDraft, ranges: HARanges): Array<[HAField, string, NumberRange]> {
+function garpRanges(value: HAGarpDraft, ranges: HARanges): RangeCheck[] {
   return [
     ["garp_interval", value.interval, ranges.garp_interval],
     ["garp_master_delay", value.master_delay, ranges.garp_master_delay],

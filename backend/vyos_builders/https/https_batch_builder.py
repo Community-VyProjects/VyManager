@@ -39,6 +39,8 @@ class HTTPSBatchBuilder(BatchBuilder):
     def get_capabilities(self) -> Dict[str, Any]:
         return {
             "version": self.version,
+            "ranges": self.m.ranges(),
+            "defaults": self.m.defaults(),
             "features": {
                 "listen_address": {
                     "supported": True,
@@ -50,17 +52,11 @@ class HTTPSBatchBuilder(BatchBuilder):
                 },
                 "port": {
                     "supported": True,
-                    "description": "HTTPS listening port (default: 443)",
-                    "default": 443,
-                    "min": 1,
-                    "max": 65535,
+                    "description": "HTTPS listening port",
                 },
                 "request_body_size_limit": {
                     "supported": True,
-                    "description": "Maximum request body size in megabytes (default: 1)",
-                    "default": 1,
-                    "min": 1,
-                    "max": 256,
+                    "description": "Maximum request body size in megabytes",
                 },
                 "tls_version": {
                     "supported": True,
@@ -92,12 +88,6 @@ class HTTPSBatchBuilder(BatchBuilder):
                     "supported": True,
                     "description": "GraphQL authentication (key or JWT token)",
                     "auth_types": self.m.graphql_auth_types(),
-                    "token_expiration_default": 3600,
-                    "token_expiration_min": 60,
-                    "token_expiration_max": 31536000,
-                    "secret_length_default": 32,
-                    "secret_length_min": 16,
-                    "secret_length_max": 65535,
                 },
                 "api_graphql_introspection": {
                     "supported": True,

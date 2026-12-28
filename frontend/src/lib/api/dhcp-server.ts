@@ -286,15 +286,12 @@ export function ddnsProblem(original: DHCPDdnsConfig, updated: DdnsForm, ranges:
 }
 
 /** The numeric leaves whose bounds the capabilities serve; a catalog leaf carries its own `range`. */
-export type DHCPServerRangeKey =
-  | "lease"
-  | "subnet_id"
-  | "client_prefix_length"
-  | "ddns_ttl_percent"
-  | "ddns_dns_server_id"
-  | "ddns_dns_server_port";
+export type DHCPServerRangeKey = "lease" | "client_prefix_length";
 
-export type DHCPServerRanges = Record<DHCPServerRangeKey, NumberRange>;
+/** The ones of leaves 1.4 lacks; a device without the leaf serves no bounds for it. */
+export type DHCPServerV15RangeKey = "subnet_id" | "ddns_ttl_percent" | "ddns_dns_server_id" | "ddns_dns_server_port";
+
+export type DHCPServerRanges = Record<DHCPServerRangeKey, NumberRange> & Partial<Record<DHCPServerV15RangeKey, NumberRange>>;
 
 export interface DHCPCapabilitiesResponse {
   fields: {

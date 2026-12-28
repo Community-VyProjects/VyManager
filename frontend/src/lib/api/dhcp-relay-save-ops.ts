@@ -86,7 +86,7 @@ export type DHCPRelayProblem =
 export function dhcpRelayProblem(
   original: DHCPRelayConfig,
   draft: DHCPRelayDraft,
-  capabilities: Pick<DHCPRelayCapabilities, "features">,
+  capabilities: Pick<DHCPRelayCapabilities, "ranges">,
   unchecked = "",
 ): DHCPRelayProblem | null {
   const updated = normalizeDhcpRelayDraft(draft);
@@ -99,12 +99,12 @@ export function dhcpRelayProblem(
     if (seen.has(addr)) return { key: "serverDuplicate", values: { addr } };
     seen.add(addr);
   }
-  const { hop_count, max_size } = capabilities.features;
-  if (!inRange(draft.hopCount, hop_count.range)) {
-    return { key: "hopCountRange", values: hop_count.range };
+  const { hop_count, max_size } = capabilities.ranges;
+  if (!inRange(draft.hopCount, hop_count)) {
+    return { key: "hopCountRange", values: hop_count };
   }
-  if (!inRange(draft.maxSize, max_size.range)) {
-    return { key: "maxSizeRange", values: max_size.range };
+  if (!inRange(draft.maxSize, max_size)) {
+    return { key: "maxSizeRange", values: max_size };
   }
 
   if (updated.disabled) return null;
@@ -132,7 +132,7 @@ export function dhcpRelayTypedCheck(
   original: DHCPRelayConfig,
   draft: DHCPRelayDraft,
   typed: string,
-  capabilities: Pick<DHCPRelayCapabilities, "features">,
+  capabilities: Pick<DHCPRelayCapabilities, "ranges">,
 ): DHCPRelayTypedCheck {
   const submitted: DHCPRelayDraft = { ...draft, servers: withPendingValue(draft.servers, typed) };
   // Text equal to a server already in the list adds nothing, so that server is checked as usual.

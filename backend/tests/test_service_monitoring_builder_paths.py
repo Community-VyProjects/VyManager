@@ -322,7 +322,8 @@ def test_shared_lists_match_the_lab():
 
 
 def test_ranges_match_the_lab_validators():
-    assert ServiceMonitoringBatchBuilder("1.4").m.ranges() == ServiceMonitoringBatchBuilder("1.5").m.ranges() == {
+    old = ServiceMonitoringBatchBuilder("1.4").m.ranges()
+    assert old == {
         "telegraf_influxdb_port": {"min": 1, "max": 65535},
         "telegraf_loki_port": {"min": 1, "max": 65535},
         "telegraf_prometheus_client_port": {"min": 1, "max": 65535},
@@ -332,6 +333,10 @@ def test_ranges_match_the_lab_validators():
         "zabbix_buffer_flush_interval": {"min": 1, "max": 3600},
         "zabbix_buffer_size": {"min": 2, "max": 65535},
         "zabbix_log_size": {"min": 0, "max": 1024},
+    }
+    # The 1.5-only leaves.
+    assert ServiceMonitoringBatchBuilder("1.5").m.ranges() == {
+        **old,
         "node_exporter_port": {"min": 1, "max": 65535},
         "frr_exporter_port": {"min": 1, "max": 65535},
         "frr_exporter_ospf_instance": {"min": 1, "max": 65535},
@@ -342,9 +347,10 @@ def test_ranges_match_the_lab_validators():
 
 
 def test_capabilities_serve_the_mapper_ranges_once(monkeypatch):
-    monkeypatch.setattr(ServiceMonitoringMapper, "ranges", lambda self: {"zabbix_port": {"min": 7, "max": 9}})
     for version in ("1.4", "1.5"):
-        caps = ServiceMonitoringBatchBuilder(version).get_capabilities()
+        builder = ServiceMonitoringBatchBuilder(version)
+        monkeypatch.setattr(type(builder.m), "ranges", lambda self: {"zabbix_port": {"min": 7, "max": 9}})
+        caps = builder.get_capabilities()
         assert caps["ranges"] == {"zabbix_port": {"min": 7, "max": 9}}
         zabbix = caps["features"]["zabbix_agent"]
         assert zabbix["defaults"] == {"timeout": 3, "buffer_flush_interval": 5, "buffer_size": 100}

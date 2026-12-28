@@ -5,7 +5,6 @@ from ..base import BaseFeatureMapper
 # Numeric bounds from the lab validators; `rp_*` are the leaves of `reverse-proxy` (1.4) and `haproxy` (1.5).
 RANGES: Dict[str, Dict[str, int]] = {
     "rp_server_port": {"min": 1, "max": 65535},
-    "rp_server_check_port": {"min": 1, "max": 65535},
     "rp_expect_status": {"min": 200, "max": 399},
     "rp_service_port": {"min": 1, "max": 65535},
     "wan_failure_count": {"min": 1, "max": 10},

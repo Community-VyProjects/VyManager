@@ -88,7 +88,7 @@ export type DHCPv6RelayProblem =
 export function dhcpv6RelayProblem(
   original: DHCPv6RelayConfig,
   draft: DHCPv6RelayDraft,
-  capabilities: Pick<DHCPv6RelayCapabilities, "features">,
+  capabilities: Pick<DHCPv6RelayCapabilities, "ranges">,
   unchecked: Readonly<Record<string, string>> = {},
 ): DHCPv6RelayProblem | null {
   const updated = normalizeDhcpv6RelayDraft(draft);
@@ -109,7 +109,7 @@ export function dhcpv6RelayProblem(
       seen.add(canonicalPrefix(addr));
     }
   }
-  const range = capabilities.features.max_hop_count.range;
+  const range = capabilities.ranges.max_hop_count;
   if (!inRange(draft.maxHopCount, range)) return { key: "hopCountRange", values: range };
 
   if (updated.disabled) return null;
@@ -137,7 +137,7 @@ export function dhcpv6RelayTypedCheck(
   original: DHCPv6RelayConfig,
   draft: DHCPv6RelayDraft,
   typed: Readonly<Record<string, string>>,
-  capabilities: Pick<DHCPv6RelayCapabilities, "features">,
+  capabilities: Pick<DHCPv6RelayCapabilities, "ranges">,
 ): DHCPv6RelayTypedCheck {
   const submitted: DHCPv6RelayDraft = {
     ...draft,

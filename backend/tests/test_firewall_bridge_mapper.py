@@ -183,7 +183,7 @@ def test_connection_status_nat_delete_is_the_value_leaf():
 
 
 def test_ranges_match_the_lab_validators():
-    expected = {
+    old = {
         "rule_number": {"min": 1, "max": 999999},
         "vlan_id": {"min": 0, "max": 4095},
         "vlan_priority": {"min": 0, "max": 7},
@@ -191,6 +191,10 @@ def test_ranges_match_the_lab_validators():
         "log_options_group": {"min": 0, "max": 65535},
         "log_options_queue_threshold": {"min": 0, "max": 65535},
         "log_options_snapshot_length": {"min": 0, "max": 9000},
+    }
+    # The 1.5-only leaves.
+    new = {
+        **old,
         "mark": {"min": 0, "max": 2147483647},
         "connection_mark": {"min": 0, "max": 2147483647},
         "dscp": {"min": 0, "max": 63},
@@ -217,13 +221,14 @@ def test_ranges_match_the_lab_validators():
         "set_tcp_mss": {"min": 500, "max": 1460},
         "limit_rate_count": {"min": 1, "max": 4294967295},
     }
-    for version in ("1.4", "1.5"):
+    for version, expected in (("1.4", old), ("1.5", new)):
         assert get_bridge_firewall_mapper(version).ranges() == expected
         assert BridgeFirewallBatchBuilder(version=version).get_capabilities()["ranges"] == expected
 
 
 def test_capabilities_serve_the_mapper_ranges(monkeypatch):
-    monkeypatch.setattr(BridgeFirewallMapper, "ranges", lambda self: {"queue": {"min": 7, "max": 9}})
     for version in ("1.4", "1.5"):
+        mapper = type(get_bridge_firewall_mapper(version))
+        monkeypatch.setattr(mapper, "ranges", lambda self: {"queue": {"min": 7, "max": 9}})
         caps = BridgeFirewallBatchBuilder(version=version).get_capabilities()
         assert caps["ranges"] == {"queue": {"min": 7, "max": 9}}

@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   DESCRIPTION_MAX_BYTES,
-  SAFE_PORT_DEFAULTS,
   authenticationOps,
   cachePeerDraft,
   cachePeerFromDraft,
@@ -42,6 +41,7 @@ import type {
   VyOSResponse,
   WebProxyAuthentication,
   WebProxyConfig,
+  WebProxyCapabilities,
   WebProxyRanges,
 } from "./webproxy";
 import { MASKED_SECRET } from "../save-ops";
@@ -64,6 +64,10 @@ const RANGES: WebProxyRanges = {
   ssl_safe_port: { min: 1, max: 65535 },
   auto_update_hour: { min: 0, max: 23 },
   rule_number: { min: 1, max: 1024 },
+};
+const CAPS: Pick<WebProxyCapabilities, "ranges" | "defaults"> = {
+  ranges: RANGES,
+  defaults: { safe_ports: [21, 70, 80, 210, 280, 443, 488, 591, 777, 873], ssl_safe_ports: [443] },
 };
 
 function squidguard(overrides: Partial<SquidGuard> = {}): SquidGuard {
@@ -342,7 +346,7 @@ describe("save checks", () => {
         values: { ...RANGES.cache_peer_http_port },
       });
       assert.deepEqual(webProxyAuthProblem({ ...webProxyAuthDraft(auth()), port: bad }, RANGES)?.field, "port");
-      assert.deepEqual(webProxySettingsProblem({ ...webProxySettingsDraft(config()), cacheSize: bad }, RANGES)?.field, "cacheSize");
+      assert.deepEqual(webProxySettingsProblem({ ...webProxySettingsDraft(config()), cacheSize: bad }, CAPS)?.field, "cacheSize");
     }
     assert.equal(cachePeerProblem({ ...cachePeerDraft(null), name: "up", address: "a", httpPort: " 3128 ", icpPort: "" }, RANGES, [], false), null);
     assert.deepEqual(cachePeerFromDraft({ ...cachePeerDraft(null), name: " up ", address: " a ", httpPort: "08", icpPort: "" }), {
@@ -359,13 +363,13 @@ describe("save checks", () => {
   it("checks a safe port typed into the add box but not added", () => {
     const draft = webProxySettingsDraft(config({ safe_ports: ["81"] }));
     const typed = { ...draft, safePorts: withPendingValue(draft.safePorts, " 80x ") };
-    assert.deepEqual(webProxySettingsProblem(typed, RANGES), {
+    assert.deepEqual(webProxySettingsProblem(typed, CAPS), {
       key: "listRange",
       field: "safePorts",
       values: { value: "80x", ...RANGES.safe_port },
     });
     const good = { ...draft, sslSafePorts: withPendingValue(draft.sslSafePorts, " 8443 ") };
-    assert.equal(webProxySettingsProblem(good, RANGES), null);
+    assert.equal(webProxySettingsProblem(good, CAPS), null);
     assert.deepEqual(settingsOps(config({ safe_ports: ["81"] }), webProxySettingsFromDraft(config({ safe_ports: ["81"] }), good)), [
       { op: "add_ssl_safe_port", value: "8443" },
     ]);
@@ -413,7 +417,7 @@ describe("lab bounds", () => {
   const listen = (port: string) => listenAddressProblem({ ...listenAddressDraft(null), address: "192.0.2.1", port }, RANGES, [], false);
   const authAt = (patch: Partial<ReturnType<typeof webProxyAuthDraft>>) => webProxyAuthProblem({ ...webProxyAuthDraft(auth()), ...patch }, RANGES);
   const settings = (patch: Partial<ReturnType<typeof webProxySettingsDraft>>) =>
-    webProxySettingsProblem({ ...webProxySettingsDraft(config()), ...patch }, RANGES);
+    webProxySettingsProblem({ ...webProxySettingsDraft(config()), ...patch }, CAPS);
 
   it("takes each numeric leaf at its lab bounds and refuses one past either end", () => {
     const leaves: [string, (value: string) => { key: string; field: string; values: object } | null, { min: number; max: number }][] = [
@@ -446,8 +450,7 @@ describe("lab bounds", () => {
   });
 
   it("refuses safe ports outside 1-1024 and the ports squid allows by default", () => {
-    assert.deepEqual(SAFE_PORT_DEFAULTS, [21, 70, 80, 210, 280, 443, 488, 591, 777, 873]);
-    for (const port of SAFE_PORT_DEFAULTS) {
+    for (const port of CAPS.defaults.safe_ports) {
       assert.deepEqual(settings({ safePorts: [String(port)] }), { key: "portDefault", field: "safePorts", values: { value: String(port) } });
     }
     for (const port of ["1", "20", "22", "69", "71", "79", "81", "209", "211", "279", "281", "442", "444", "487", "489", "590", "592", "776", "778", "872", "874", "1024"]) {
@@ -460,6 +463,16 @@ describe("lab bounds", () => {
         values: { value: port, ...RANGES.safe_port },
       });
     }
+  });
+
+  it("takes the refused ports from the capabilities", () => {
+    const served = { ranges: RANGES, defaults: { safe_ports: [22], ssl_safe_ports: [444] } };
+    const check = (patch: Partial<ReturnType<typeof webProxySettingsDraft>>) =>
+      webProxySettingsProblem({ ...webProxySettingsDraft(config()), ...patch }, served)?.key;
+    assert.equal(check({ safePorts: ["22"] }), "portDefault");
+    assert.equal(check({ safePorts: ["21"] }), undefined);
+    assert.equal(check({ sslSafePorts: ["444"] }), "portDefault");
+    assert.equal(check({ sslSafePorts: ["443"] }), undefined);
   });
 
   it("refuses SSL safe port 443, which squid allows by default, and ports outside 1-65535", () => {
@@ -487,7 +500,7 @@ describe("lab text validators", () => {
   const group = (patch: Partial<SquidGuardSourceGroup>) =>
     sourceGroupProblem({ name: "lan", address: [], domain: [], ldap_ip_search: [], ldap_user_search: [], ...patch }, [], false);
   const period = (patch: Partial<SquidGuardTimePeriod>) => timePeriodProblem({ name: "work", days: [], ...patch }, [], false);
-  const settings = (appendDomain: string) => webProxySettingsProblem({ ...webProxySettingsDraft(config()), appendDomain }, RANGES);
+  const settings = (appendDomain: string) => webProxySettingsProblem({ ...webProxySettingsDraft(config()), appendDomain }, CAPS);
   const peer = (address: string) => cachePeerProblem({ ...cachePeerDraft(null), name: "up", address }, RANGES, [], false);
 
   it("takes a source-group or time-period description of at most 255 UTF-8 bytes", () => {
@@ -549,7 +562,7 @@ describe("lab text validators", () => {
 describe("IPv4 address leaves", () => {
   it("takes only an IPv4 address as the listen address and the outgoing address", () => {
     const listen = (address: string) => listenAddressProblem({ ...listenAddressDraft(null), address }, RANGES, [], false);
-    const outgoing = (outgoingAddress: string) => webProxySettingsProblem({ ...webProxySettingsDraft(config()), outgoingAddress }, RANGES);
+    const outgoing = (outgoingAddress: string) => webProxySettingsProblem({ ...webProxySettingsDraft(config()), outgoingAddress }, CAPS);
     assert.equal(listen("192.0.2.1"), null);
     assert.equal(outgoing(" 192.0.2.1 "), null);
     assert.equal(outgoing(""), null);
@@ -563,8 +576,8 @@ describe("IPv4 address leaves", () => {
     const stored = { ...listenAddressDraft(null), address: "host.example", port: "3128" };
     assert.equal(listenAddressProblem(stored, RANGES, ["host.example"], true), null);
     const draft = { ...webProxySettingsDraft(config()), outgoingAddress: "host.example" };
-    assert.equal(webProxySettingsProblem(draft, RANGES, "host.example"), null);
-    assert.deepEqual(webProxySettingsProblem({ ...draft, outgoingAddress: "other.example" }, RANGES, "host.example")?.key, "ipv4");
+    assert.equal(webProxySettingsProblem(draft, CAPS, "host.example"), null);
+    assert.deepEqual(webProxySettingsProblem({ ...draft, outgoingAddress: "other.example" }, CAPS, "host.example")?.key, "ipv4");
   });
 });
 

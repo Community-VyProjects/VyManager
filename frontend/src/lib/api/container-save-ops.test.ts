@@ -31,12 +31,13 @@ import {
   type ContainerFeatures,
   type ContainerInstance,
   type ContainerNetworkConfig,
+  type ContainerRanges,
   type ContainerRegistry,
   type ContainerValues,
 } from "./container";
 import { MASKED_SECRET } from "../save-ops";
 import { APP_CATALOG, type AppField } from "../apps-catalog";
-import { appFieldValues, appNumberProblem } from "../../components/container/container-form";
+import { appFieldValues, appNumberProblem, appNumberRange } from "../../components/container/container-form";
 
 const ON: ContainerFeatures = {
   allow_host_cgroups: true,
@@ -66,12 +67,16 @@ const VALUES: ContainerValues = {
   network_mac_keywords: ["auto"],
   health_check_interval_keywords: ["disable"],
 };
-/** As the backend serves them. */
-const RANGES: ContainerRanges = {
+/** As the backend serves them on 1.4. */
+const RANGES_1_4: ContainerRanges = {
   memory: { min: 0, max: 16384 },
   shared_memory: { min: 0, max: 8192 },
   uid: { min: 0, max: 65535 },
   gid: { min: 0, max: 65535 },
+};
+/** 1.5 adds the bounds of its own leaves. */
+const RANGES = {
+  ...RANGES_1_4,
   stop_timeout: { min: 1, max: 60 },
   health_check_interval: { min: 1, max: 16384 },
   health_check_timeout: { min: 1, max: 16384 },
@@ -79,7 +84,7 @@ const RANGES: ContainerRanges = {
   tmpfs_size: { min: 1, max: 65535 },
   network_mtu: { min: 68, max: 16000 },
   registry_mirror_port: { min: 1, max: 65535 },
-};
+} satisfies ContainerRanges;
 const RULES_15 = { name_server_needs_no_name_server: true, unique_attachment_addresses: true };
 const RULES_14 = { name_server_needs_no_name_server: false, unique_attachment_addresses: false };
 const NO_KEYWORDS: ContainerValues = { ...VALUES, network_mac_keywords: [], health_check_interval_keywords: [] };
@@ -264,6 +269,23 @@ describe("containerOps", () => {
       tmpfs_mounts: [{ name: "t", destination: "/t", size: "1" }],
     }), OFF);
     assert.deepEqual(names(ops), ["set_name", "set_name_image", "set_name_network"]);
+  });
+
+  it("neither checks nor sends a 1.5-only number on a device that serves no bounds for it", () => {
+    const typed = web({
+      stop_timeout: "64e",
+      health_check: { interval: "64e", retry: "64e", timeout: "64e" },
+      tmpfs_mounts: [{ name: "t", destination: "/t", size: "64e" }],
+    });
+    assert.equal(containerProblem(null, typed, ctx({ features: OFF, ranges: RANGES_1_4, values: NO_KEYWORDS, rules: RULES_14 })), null);
+    assert.deepEqual(containerOps(web(), typed, OFF), []);
+    const net = { ...NET, mtu: "64e" };
+    assert.equal(networkProblem(NET, net, { features: OFF, ranges: RANGES_1_4, existingNames: [], rules: RULES_14, containers: [] }), null);
+    assert.deepEqual(networkOps(NET, net, OFF), []);
+    const registry: ContainerRegistry = { name: "r", disabled: false, insecure: false, authentication: null, mirror: null };
+    const mirrored = { ...registry, mirror: { address: null, host_name: null, path: null, port: "64e" } };
+    assert.equal(registryProblem(registry, mirrored, { features: OFF, ranges: RANGES_1_4, values: NO_KEYWORDS, existingNames: [] }), null);
+    assert.deepEqual(registryOps(registry, mirrored, OFF), []);
   });
 
   it("trims names so a padded row matches the stored entry", () => {
@@ -644,13 +666,19 @@ describe("container numeric leaves", () => {
 
   it("reads the app wizard's number fields the same way", () => {
     const fields: AppField[] = [
-      { name: "memory", label: "Memory", type: "number", range: { min: 0, max: 1024 } },
+      { name: "memory", label: "Memory", type: "number", rangeKey: "memory" },
+      { name: "queue", label: "Queue", type: "number", range: { min: 0, max: 9 } },
       { name: "password", label: "Password", type: "text" },
     ];
-    const values = (memory: string) => ({ memory, password: "007" });
-    for (const bad of [...NOT_WHOLE, "1025"]) assert.equal(appNumberProblem(fields, values(bad))?.name, "memory", bad);
-    for (const ok of ["", "512", " 0512 "]) assert.equal(appNumberProblem(fields, values(ok)), null, ok);
-    assert.deepEqual(appFieldValues(fields, values(" 0512 ")), { memory: "512", password: "007" });
+    const values = (memory: string, queue = "") => ({ memory, queue, password: "007" });
+    // A field that names a container leaf follows the served bounds, the other its own.
+    const served: ContainerRanges = { ...RANGES_1_4, memory: { min: 0, max: 1024 } };
+    for (const bad of [...NOT_WHOLE, "1025"]) assert.equal(appNumberProblem(fields, values(bad), served)?.name, "memory", bad);
+    for (const ok of ["", "512", " 0512 "]) assert.equal(appNumberProblem(fields, values(ok), served), null, ok);
+    assert.equal(appNumberProblem(fields, values("1025"), RANGES_1_4), null);
+    assert.equal(appNumberProblem(fields, values("512", "10"), served)?.name, "queue");
+    assert.deepEqual(fields.map((field) => field.type === "number" && appNumberRange(field, served)), [{ min: 0, max: 1024 }, { min: 0, max: 9 }, false]);
+    assert.deepEqual(appFieldValues(fields, values(" 0512 ")), { memory: "512", queue: "", password: "007" });
   });
 
   it("follows the served bounds", () => {
@@ -671,11 +699,11 @@ describe("container numeric leaves", () => {
     for (const app of APP_CATALOG) {
       const fields = app.installConfig?.fields ?? [];
       const defaults = Object.fromEntries(fields.map((field) => [field.name, String(field.default ?? "")]));
-      assert.equal(appNumberProblem(fields, defaults), null, app.id);
+      assert.equal(appNumberProblem(fields, defaults, RANGES_1_4), null, app.id);
       for (const field of fields) {
         if (field.type !== "number") continue;
         checked += 1;
-        assert.equal(appNumberProblem(fields, { ...defaults, [field.name]: "99999" }), field, `${app.id} ${field.name}`);
+        assert.equal(appNumberProblem(fields, { ...defaults, [field.name]: "99999" }, RANGES_1_4), field, `${app.id} ${field.name}`);
       }
     }
     assert.ok(checked > 0);

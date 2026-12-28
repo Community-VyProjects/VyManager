@@ -15,7 +15,7 @@ redistribute source the lab has no node for.
 from typing import Any, Dict, cast
 
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.ospfv3.ospfv3 import Ospfv3Mapper
+from vyos_mappers.ospfv3.ospfv3 import RANGES, Ospfv3Mapper
 from vyos_builders.base import BatchBuilder
 from vyos_builders.value_checks import (
     bfd_profile_name,
@@ -27,24 +27,6 @@ from vyos_builders.value_checks import (
     route_map_name,
     word,
 )
-
-# Lab syntax bounds (protocols ospfv3, identical on 1.4 and 1.5).
-RANGES: Dict[str, Dict[str, int]] = {
-    "area_id": {"min": 0, "max": 4294967295},
-    "reference_bandwidth": {"min": 1, "max": 4294967},
-    "metric": {"min": 0, "max": 16777214},
-    "distance": {"min": 1, "max": 255},
-    "grace_period": {"min": 5, "max": 1800},
-    "supported_grace_time": {"min": 10, "max": 1800},
-    "cost": {"min": 1, "max": 65535},
-    "dead_interval": {"min": 1, "max": 65535},
-    "hello_interval": {"min": 1, "max": 65535},
-    "ifmtu": {"min": 1, "max": 65535},
-    "retransmit_interval": {"min": 1, "max": 65535},
-    "transmit_delay": {"min": 1, "max": 65535},
-    "instance_id": {"min": 0, "max": 255},
-    "priority": {"min": 0, "max": 255},
-}
 
 
 def _ranged_number(key: str, value: str) -> str:
@@ -495,5 +477,5 @@ class Ospfv3BatchBuilder(BatchBuilder):
                     "description": "Auto-cost reference bandwidth",
                 },
             },
-            "ranges": RANGES,
+            "ranges": mapper.ranges(),
         }

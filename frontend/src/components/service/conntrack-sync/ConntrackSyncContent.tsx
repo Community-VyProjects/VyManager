@@ -104,7 +104,7 @@ export function ConntrackSyncContent() {
     );
   }
 
-  const features = capabilities.features;
+  const { defaults } = capabilities;
   const configured = config.configured;
 
   return (
@@ -299,14 +299,14 @@ export function ConntrackSyncContent() {
                   <div className="space-y-2 text-sm">
                     <div className="flex items-center gap-2">
                       <span className="text-muted-foreground w-28 shrink-0">{t("content.multicastGroup")}</span>
-                      <span className="font-mono text-xs">{config.mcast_group ?? features.mcast_group.default}</span>
+                      <span className="font-mono text-xs">{config.mcast_group ?? defaults.mcast_group}</span>
                     </div>
                     <div className="flex items-center gap-2">
                       <span className="text-muted-foreground w-28 shrink-0">{t("content.eventQueue")}</span>
                       <span className="font-mono text-xs">
                         {config.event_listen_queue_size != null
                           ? t("content.sizeMb", { value: config.event_listen_queue_size })
-                          : tc("defaultPlaceholder", { value: t("content.sizeMb", { value: features.event_listen_queue_size.default }) })}
+                          : tc("defaultPlaceholder", { value: t("content.sizeMb", { value: defaults.event_listen_queue_size }) })}
                       </span>
                     </div>
                     <div className="flex items-center gap-2">
@@ -314,16 +314,16 @@ export function ConntrackSyncContent() {
                       <span className="font-mono text-xs">
                         {config.sync_queue_size != null
                           ? t("content.sizeMb", { value: config.sync_queue_size })
-                          : tc("defaultPlaceholder", { value: t("content.sizeMb", { value: features.sync_queue_size.default }) })}
+                          : tc("defaultPlaceholder", { value: t("content.sizeMb", { value: defaults.sync_queue_size }) })}
                       </span>
                     </div>
-                    {features.purge_timeout.supported && (
+                    {defaults.purge_timeout !== undefined && (
                       <div className="flex items-center gap-2">
                         <span className="text-muted-foreground w-28 shrink-0">{t("content.purgeTimeout")}</span>
                         <span className="font-mono text-xs">
                           {config.purge_timeout != null
                             ? t("content.seconds", { value: config.purge_timeout })
-                            : tc("defaultPlaceholder", { value: t("content.seconds", { value: features.purge_timeout.default }) })}
+                            : tc("defaultPlaceholder", { value: t("content.seconds", { value: defaults.purge_timeout }) })}
                         </span>
                       </div>
                     )}
@@ -378,7 +378,7 @@ export function ConntrackSyncContent() {
       {modalOpen && (
         <ConntrackSyncModal
           config={config}
-          features={features}
+          capabilities={capabilities}
           onClose={() => setModalOpen(false)}
           onSubmit={handleSave}
         />

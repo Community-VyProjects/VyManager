@@ -80,7 +80,7 @@ def test_ranges_match_the_lab_validators():
         "rule_number": {"min": 1, "max": 999999},
         "backend_weight": {"min": 1, "max": 100},
     }
-    # The 1.5-only leaves, and the bounds 1.5 changed.
+    # The 1.5-only leaves; 1.5 keeps the 1.4 bounds.
     assert NATBatchBuilder("1.5").get_capabilities()["ranges"] == {**old, **{
         "cgnat_rule_number": {"min": 1, "max": 999999},
         "cgnat_range_seq": {"min": 1, "max": 999999},

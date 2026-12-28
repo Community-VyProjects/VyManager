@@ -149,11 +149,12 @@ export function DHCPDdnsModal({
   };
 
   const addServer = (kind: "forward_domains" | "reverse_domains", index: number) => {
+    const idRange = capabilities.ranges.ddns_dns_server_id;
+    if (!idRange) return;
     setForm((prev) => ({
       ...prev,
       [kind]: prev[kind].map((d, i) => {
         if (i !== index) return d;
-        const idRange = capabilities.ranges.ddns_dns_server_id;
         const nextId = firstFreeId(d.dns_servers.map((s) => s.id), idRange.min, idRange);
         return {
           ...d,

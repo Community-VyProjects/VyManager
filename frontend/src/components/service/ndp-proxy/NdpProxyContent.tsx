@@ -478,7 +478,7 @@ export function NdpProxyContent() {
           open={globalModalOpen}
           onOpenChange={setGlobalModalOpen}
           config={config}
-          routeRefresh={features.route_refresh}
+          capabilities={capabilities}
           onSuccess={() => void reload()}
         />
       )}
@@ -489,8 +489,7 @@ export function NdpProxyContent() {
           onOpenChange={setInterfaceModalOpen}
           existing={editingInterface}
           existingNames={existingNames}
-          timeout={features.interface_timeout}
-          ttl={features.interface_ttl}
+          capabilities={capabilities}
           onSuccess={() => void reload()}
         />
       )}

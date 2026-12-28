@@ -96,7 +96,9 @@ export type PppoeRangeKey =
   | "holdoff"
   | "idle_timeout"
   | "adjust_mss"
+  | "pd_id"
   | "pd_length"
+  | "pd_interface_address"
   | "pd_sla_id";
 
 export type PppoeRanges = Record<PppoeRangeKey, NumberRange>;

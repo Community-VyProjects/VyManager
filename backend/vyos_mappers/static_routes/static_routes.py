@@ -72,6 +72,11 @@ class StaticRoutesMapper(BaseFeatureMapper):
     def ranges(self) -> Dict[str, Dict[str, int]]:
         return {key: dict(bounds) for key, bounds in RANGES.items()}
 
+    def route_ranges(self) -> Dict[str, Dict[str, int]]:
+        """Bounds of the route leaves: a VRF's static tree has no ``table``."""
+        ranges = self.ranges()
+        return {key: ranges[key] for key in ("distance", "tag")}
+
     def parse_config(self, full_config: Any) -> Dict[str, Any]:
         from .config_parse import parse_config as parse_static_config
 

@@ -19,6 +19,7 @@ import type {
   ArpEntry,
   MulticastRoute,
   StaticRoute,
+  StaticRouteLeafRanges,
   StaticRouteRanges,
   StaticRoutesBatchOperation,
 } from "./static-routes";
@@ -57,7 +58,7 @@ export type StaticRouteScope =
 
 type RangeField = "distance" | "tag";
 
-function rangeProblem(ranges: StaticRouteRanges, value: string, field: RangeField, name?: string) {
+function rangeProblem(ranges: StaticRouteLeafRanges, value: string, field: RangeField, name?: string) {
   if (inRange(value, ranges[field])) return null;
   return { key: "range" as const, field, ...ranges[field], name };
 }
@@ -255,7 +256,7 @@ export function staticRouteProblem(
   family: RouteFamily,
   configured: string[],
   features: StaticRouteFeatures,
-  ranges: StaticRouteRanges,
+  ranges: StaticRouteLeafRanges,
 ): StaticRouteProblem | null {
   const r = normalizeRoute(route);
   if (!original) {

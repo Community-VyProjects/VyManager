@@ -1,12 +1,12 @@
 import type {
   FirewallGlobalOptionsConfig,
+  FirewallGlobalOptionsRanges,
   GlobalOptionsBatchOperation,
   StatePolicyState,
 } from "./firewall-global-options";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { quoteIn } from "../validators/config-value";
 import { isIPAddress } from "../validators/ip-address";
-import type { NumberRange } from "../validators/number-range";
 import { flag, leaf, multi, requiredLeaf, secretLeaf, secretMaskProblem, type SecretMaskProblem, secretText, text, textList } from "../save-ops";
 
 /** Single-value leaves whose builder ops are `set_<key>` / `delete_<key>`. */
@@ -157,14 +157,14 @@ export type GlobalOptionsProblemKey =
 export function globalOptionsProblem(
   originalDraft: GlobalOptionsDraft,
   updatedDraft: GlobalOptionsDraft,
-  ranges: { resolver_interval: NumberRange; timeouts: NumberRange },
+  ranges: FirewallGlobalOptionsRanges,
 ): SaveIssue<GlobalOptionsProblemKey> | null {
   const original = normalize(originalDraft);
   const updated = normalize(updatedDraft);
   const interval = rangeIssue("resolverIntervalRange", updated.resolver_interval, ranges.resolver_interval);
   if (interval) return interval;
   for (const key of TIMEOUT_KEYS) {
-    const timeout = rangeIssue("timeoutRange", updated.timeouts[key], ranges.timeouts, { timeout: key });
+    const timeout = rangeIssue("timeoutRange", updated.timeouts[key], ranges.timeout, { timeout: key });
     if (timeout) return timeout;
   }
   const geoip = updated.geoip;

@@ -765,6 +765,10 @@ describe("interfaceProblem", () => {
     assert.deepEqual(createProblem(interfaceForm(null), [], null, []), missing);
     const client = { name: "c", privateKey: K1, publicKey: K2, address: "10.0.0.9/32", endpoint: "vpn.example.com", endpointPort: "99999" };
     assert.deepEqual(clientConfigProblem(iface({ port: null }), client, null, null), missing);
+    assert.deepEqual(quickSetupClientProblem({
+      interfaceName: "wg5", serverAddress: "10.10.0.1/24", listenPort: "51820", publicEndpoint: "vpn.example.com",
+      createClient: true, clientName: "c", clientAddress: "10.10.0.2/32",
+    }, null), missing);
     assert.deepEqual(quickSetupServerProblem({
       interfaceName: "wg5", serverAddress: "10.10.0.1/24", listenPort: "99999", publicEndpoint: "",
       createClient: false, clientName: "", clientAddress: "",

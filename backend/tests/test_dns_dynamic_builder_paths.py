@@ -10,6 +10,7 @@ import inspect
 import pytest
 
 from vyos_builders.dns_dynamic.dns_dynamic_batch_builder import DNSDynamicBatchBuilder
+from vyos_mappers.dns_dynamic import DNSDynamicMapper
 
 BASE = ["service", "dns", "dynamic"]
 NAME = BASE + ["name", "home"]
@@ -108,6 +109,15 @@ def test_capabilities_ranges(version):
     }
     assert caps["defaults"] == {"interval": 300}
     assert caps["values"]["ip_versions"] == ["ipv4", "ipv6", "both"]
+
+
+def test_capabilities_ranges_and_defaults_come_from_the_mapper(monkeypatch):
+    monkeypatch.setattr(DNSDynamicMapper, "ranges", lambda self: {"ttl": {"min": 7, "max": 9}})
+    monkeypatch.setattr(DNSDynamicMapper, "defaults", lambda self: {"interval": 8})
+    for version in ("1.4", "rolling"):
+        caps = DNSDynamicBatchBuilder(version=version).get_capabilities()
+        assert caps["ranges"] == {"ttl": {"min": 7, "max": 9}}
+        assert caps["defaults"] == {"interval": 8}
 
 
 def test_capabilities_values_follow_the_version():

@@ -34,7 +34,7 @@ import type { WizardProps } from "@/lib/apps-catalog";
 import { useAppsCatalogText, useLocalizedInstallConfig } from "@/lib/apps-catalog-i18n";
 import { cn } from "@/lib/utils";
 import { AttachmentMacSelect } from "./AttachmentMacSelect";
-import { appFieldValues, appNumberProblem, SECTION_LABEL_KEYS } from "./container-form";
+import { appFieldValues, appNumberProblem, appNumberRange, SECTION_LABEL_KEYS } from "./container-form";
 import { caughtMessage, throwIfFailed } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 
@@ -186,8 +186,8 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
     for (const f of ic.fields ?? []) {
       if (f.required && !fieldValues[f.name]?.trim()) return t("wizard.fieldRequired", { label: f.label });
     }
-    const badNumber = appNumberProblem(ic.fields ?? [], fieldValues);
-    return badNumber && tc("rangeError", { field: badNumber.label, ...badNumber.range });
+    const badNumber = appNumberProblem(ic.fields ?? [], fieldValues, capabilities.ranges);
+    return badNumber && tc("rangeError", { field: badNumber.label, ...appNumberRange(badNumber, capabilities.ranges) });
   };
 
   const step2Error = (): string | null => {
@@ -465,7 +465,7 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
                     required={f.required}
                     value={fieldValues[f.name] ?? ""}
                     onChange={v => setFieldValues(prev => ({ ...prev, [f.name]: v }))}
-                    range={f.range}
+                    range={appNumberRange(f, capabilities.ranges)}
                     placeholder={f.placeholder}
                   />
                 ) : (

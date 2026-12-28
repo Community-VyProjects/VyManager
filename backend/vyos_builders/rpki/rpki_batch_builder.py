@@ -10,18 +10,10 @@ import re
 from typing import Any, Dict, List, cast
 
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.rpki.rpki import RpkiMapper
+from vyos_mappers.rpki.rpki import RANGES, RpkiMapper
 from vyos_builders.base import BatchBuilder
 from vyos_builders.value_checks import fqdn, ipv4_address, ipv6_address, padded_number
 
-# Lab syntax bounds (protocols rpki, identical on 1.4 and 1.5).
-RANGES: Dict[str, Dict[str, int]] = {
-    "expire_interval": {"min": 600, "max": 172800},
-    "polling_period": {"min": 1, "max": 86400},
-    "retry_interval": {"min": 1, "max": 7200},
-    "port": {"min": 1, "max": 65535},
-    "preference": {"min": 1, "max": 255},
-}
 
 # Lab defaults from the node.def help text (applied when the leaf is unset).
 DEFAULTS: Dict[str, int] = {
@@ -117,7 +109,7 @@ class RpkiBatchBuilder(BatchBuilder):
                     "description": "SSH transport for cache server connections using PKI keys",
                 },
             },
-            "ranges": RANGES,
+            "ranges": self.m.ranges(),
             "defaults": DEFAULTS,
         }
 

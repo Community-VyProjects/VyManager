@@ -175,6 +175,11 @@ export interface WebProxyCapabilities {
     reply_block_mime: string[];
   };
   ranges: WebProxyRanges;
+  /** The ports squid allows by default; the device refuses them in the port lists. */
+  defaults: {
+    safe_ports: number[];
+    ssl_safe_ports: number[];
+  };
 }
 
 export interface BatchOperation {

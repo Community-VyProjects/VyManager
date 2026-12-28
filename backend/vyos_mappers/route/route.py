@@ -56,6 +56,29 @@ ICMPV6_TYPES = (
 )
 IPSEC_LEAVES = ("match-ipsec", "match-none")
 
+# Lab syntax bounds (the same on 1.4 and 1.5).
+RANGES: Dict[str, Dict[str, int]] = {
+    "rule": {"min": 1, "max": 999999},
+    "protocol": {"min": 0, "max": 255},
+    "ttl": {"min": 0, "max": 255},
+    "icmp_code": {"min": 0, "max": 255},
+    "icmp_type": {"min": 0, "max": 255},
+    "icmpv6_type": {"min": 0, "max": 255},
+    "packet_length": {"min": 1, "max": 65535},
+    "dscp": {"min": 0, "max": 63},
+    "mark": {"min": 0, "max": 2147483647},
+    "connection_mark": {"min": 0, "max": 2147483647},
+    "limit_burst": {"min": 0, "max": 4294967295},
+    "limit_rate": {"min": 0, "max": 4294967295},
+    "recent_count": {"min": 1, "max": 255},
+    "recent_time": {"min": 0, "max": 4294967295},
+    "set_connection_mark": {"min": 0, "max": 2147483647},
+    "set_dscp": {"min": 0, "max": 63},
+    "set_mark": {"min": 1, "max": 2147483647},
+    "set_table": {"min": 1, "max": 200},
+    "set_tcp_mss": {"min": 500, "max": 1460},
+}
+
 
 class RouteMapper(BaseFeatureMapper):
     """Policy route paths shared by VyOS 1.4 and 1.5."""
@@ -158,6 +181,9 @@ class RouteMapper(BaseFeatureMapper):
         from .config_parse import parse_config as parse_route_config
 
         return parse_route_config(self, full_config)
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def rule_trees(self, full_config: Dict[str, Any], policy_type: str, name: str) -> Optional[Dict[int, Any]]:
         """Raw rule subtrees of one policy (reorder), or None when the policy is absent."""

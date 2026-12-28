@@ -6,7 +6,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Server, Settings2 } from "lucide-react";
-import { VrfInstance } from "@/lib/api/vrf";
+import { VrfInstance, type VrfDhcpRanges } from "@/lib/api/vrf";
 import { VrfDeleteService } from "./VrfDeleteService";
 import { VrfRawConfig } from "./VrfRawConfig";
 import { SchemaEditor } from "./schema/SchemaEditor";
@@ -16,13 +16,14 @@ import { DHCP_SHARED_NETWORK_GROUP, DHCP_CLIENT_CLASS_GROUP } from "./schema/dhc
 
 interface VrfDhcpTabProps {
   vrf: VrfInstance;
+  ranges: VrfDhcpRanges;
   canWrite: boolean;
   /** The VRF screen commits or re-reads the device. */
   locked: boolean;
   onRefresh: () => void;
 }
 
-export function VrfDhcpTab({ vrf, canWrite, locked, onRefresh }: VrfDhcpTabProps) {
+export function VrfDhcpTab({ vrf, ranges, canWrite, locked, onRefresh }: VrfDhcpTabProps) {
   const t = useTranslations("vrfProtocols");
   const tc = useTranslations("common");
   const [editOpen, setEditOpen] = useState(false);
@@ -35,6 +36,7 @@ export function VrfDhcpTab({ vrf, canWrite, locked, onRefresh }: VrfDhcpTabProps
       title={t("dhcp.settingsTitle", { vrf: vrf.name })}
       vrfName={vrf.name}
       sections={DHCP_SCHEMA}
+      ranges={ranges}
       scope="dhcp"
       rawConfig={dhcp?.raw_config}
       createOp={dhcp?.configured ? undefined : "vrf_dhcp"}
@@ -106,6 +108,7 @@ export function VrfDhcpTab({ vrf, canWrite, locked, onRefresh }: VrfDhcpTabProps
           key={group.label}
           vrfName={vrf.name}
           group={group}
+          ranges={ranges}
           rawParent={dhcp.raw_config}
           clientClasses={Object.keys(dhcp.raw_config?.["client-class"] ?? {})}
           canWrite={canWrite}

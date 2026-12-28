@@ -112,7 +112,9 @@ export function NetworkEventModal({ open, onOpenChange, original, caps, onSucces
               onChange={setQueueSize}
               range={queueSizeRange}
             />
-            <p className="text-xs text-muted-foreground">{t("networkEvent.minimum", { min: String(queueSizeRange.min) })}</p>
+            {queueSizeRange && (
+              <p className="text-xs text-muted-foreground">{t("networkEvent.minimum", { min: String(queueSizeRange.min) })}</p>
+            )}
           </div>
 
           <div className="space-y-3">

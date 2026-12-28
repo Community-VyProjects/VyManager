@@ -38,15 +38,18 @@ const RANGES: HARanges = {
   garp_master_repeat: { min: 1, max: 255 },
   health_check_failure_count: { min: 1, max: 4294967295 },
   health_check_interval: { min: 1, max: 4294967295 },
-  health_check_timeout: { min: 1, max: 4294967295 },
   port: { min: 0, max: 65535 },
   delay_loop: { min: 1, max: 3600 },
   fwmark: { min: 1, max: 2147483647 },
   connection_timeout: { min: 1, max: 86400 },
   persistence_timeout: { min: 1, max: 86400 },
 };
-/** 1.5 also takes a persistence timeout of 0. */
-const RANGES_1_5: HARanges = { ...RANGES, persistence_timeout: { min: 0, max: 86400 } };
+/** 1.5 adds the script timeout and takes a persistence timeout of 0. */
+const RANGES_1_5: HARanges = {
+  ...RANGES,
+  health_check_timeout: { min: 1, max: 4294967295 },
+  persistence_timeout: { min: 0, max: 86400 },
+};
 
 const EMPTY_HC = { failure_count: null, interval: null, ping: null, script: null, timeout: null };
 const EMPTY_TS = { backup: null, fault: null, master: null, stop: null };
@@ -658,9 +661,10 @@ describe("HA leading zeros", () => {
     assert.equal(group({ vrid: "0255" }), null);
     assert.deepEqual(group({ vrid: "0256" }), out("vrid"));
     assert.deepEqual(group({ vrid: "000" }), out("vrid"));
-    const hc = (timeout: string) => group({ health_check: { ...loadedGroup.health_check, timeout } });
+    const hc = (timeout: string, ranges = RANGES_1_5) =>
+      vrrpGroupProblem(GROUP, { ...loadedGroup, health_check: { ...loadedGroup.health_check, timeout } }, [], [], ranges);
     assert.equal(hc("04294967295"), null);
-    assert.deepEqual(hc("04294967296"), out("health_check_timeout"));
+    assert.deepEqual(hc("04294967296"), { key: "outOfRange", field: "health_check_timeout", min: 1, max: 4294967295 });
     const master = (master_delay: string) => group({ garp: { ...loadedGroup.garp, master_delay } });
     assert.equal(master("01000"), null);
     assert.deepEqual(master("01001"), out("garp_master_delay"));
@@ -674,6 +678,18 @@ describe("HA leading zeros", () => {
     const globals = (startup_delay: string) => haGlobalsProblem({ ...haGlobalsDraft(CONFIG), startup_delay }, RANGES);
     assert.equal(globals("00000000600"), null);
     assert.deepEqual(globals("0601"), out("startup_delay"));
+  });
+
+  it("neither checks nor sends the script timeout on 1.4, which serves no bounds for it", () => {
+    const group = { ...loadedGroup, health_check: { ...loadedGroup.health_check, timeout: "64e" } };
+    assert.equal(vrrpGroupProblem(GROUP, group, [], [], RANGES), null);
+    assert.equal(vrrpGroupProblem(GROUP, group, [], [], RANGES_1_5)?.key, "outOfRange");
+    assert.deepEqual(vrrpGroupSaveOps(GROUP, group, V14), []);
+    const loaded = vrrpSyncGroupDraft(SYNC);
+    const sync = { ...loaded, health_check: { ...loaded.health_check, timeout: "64e" } };
+    assert.equal(vrrpSyncGroupProblem(SYNC, sync, [], [], RANGES), null);
+    assert.equal(vrrpSyncGroupProblem(SYNC, sync, [], [], RANGES_1_5)?.key, "outOfRange");
+    assert.deepEqual(vrrpSyncGroupSaveOps(SYNC, sync, V14), []);
   });
 
   it("sends text and the decimal garp interval with a leading zero as typed", () => {

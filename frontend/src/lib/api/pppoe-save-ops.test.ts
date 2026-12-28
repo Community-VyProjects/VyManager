@@ -62,7 +62,9 @@ const RANGES: PppoeRanges = {
   holdoff: { min: 0, max: 86400 },
   idle_timeout: { min: 0, max: 86400 },
   adjust_mss: { min: 536, max: 65534 },
+  pd_id: { min: 0, max: 4294967295 },
   pd_length: { min: 32, max: 64 },
+  pd_interface_address: { min: 0, max: 4294967295 },
   pd_sla_id: { min: 0, max: 65535 },
 };
 
@@ -244,11 +246,16 @@ describe("form", () => {
 
   it("gives a new PD row the lowest id no current or loaded row uses", () => {
     const row = (instance: string) => ({ instance, length: "", interfaces: [] });
-    assert.equal(nextPdInstance([]), "0");
-    assert.equal(nextPdInstance([row("0"), row("2")]), "1");
-    assert.equal(nextPdInstance([row(" 0 "), row("x")]), "1");
+    assert.equal(nextPdInstance([], [], CAPS15), "0");
+    assert.equal(nextPdInstance([row("0"), row("2")], [], CAPS15), "1");
+    assert.equal(nextPdInstance([row(" 0 "), row("x")], [], CAPS15), "1");
     // Instance 0 was loaded and removed in this edit: its id stays reserved.
-    assert.equal(nextPdInstance([row("1")], [row("0"), row("1")]), "2");
+    assert.equal(nextPdInstance([row("1")], [row("0"), row("1")], CAPS15), "2");
+    // The id starts at the served minimum; none is offered while the range is full or unknown.
+    const ids = (min: number, max: number) => ({ ...CAPS15, ranges: { ...RANGES, pd_id: { min, max } } });
+    assert.equal(nextPdInstance([], [], ids(5, 9)), "5");
+    assert.equal(nextPdInstance([row("5")], [], ids(5, 5)), "");
+    assert.equal(nextPdInstance([], [], null), "");
   });
 });
 
@@ -727,9 +734,16 @@ describe("dhcpv6 options and prefix delegation", () => {
     assert.equal(key(null, pd([{ instance: " ", length: "56", interfaces: [] }])), "pdInstanceRequired");
     assert.equal(key(null, pd([{ instance: "", length: "", interfaces: [iface("eth1")] }])), "pdInstanceRequired");
     assert.equal(key(null, pd([{ instance: "", length: "", interfaces: [iface("")] }])), null);
-    assert.equal(key(null, pd([{ instance: "a", length: "", interfaces: [] }])), "pdInstanceInvalid");
-    assert.equal(key(null, pd([{ instance: "-1", length: "", interfaces: [] }])), "pdInstanceInvalid");
-    assert.equal(key(null, pd([{ instance: "0", length: "", interfaces: [] }])), null);
+    for (const [instance, ok] of [["0", true], ["4294967295", true], ["4294967296", false], ["a", false], ["-1", false]] as const) {
+      assert.equal(key(null, pd([{ instance, length: "", interfaces: [] }])), ok ? null : "pdInstanceRange", instance);
+    }
+    assert.deepEqual(pppoeProblem(null, pd([{ instance: "4294967296", length: "", interfaces: [] }]), CAPS15), {
+      key: "pdInstanceRange",
+      values: { instance: "4294967296", ...RANGES.pd_id },
+    });
+    const narrow = { ...CAPS15, ranges: { ...RANGES, pd_id: { min: 2, max: 3 }, pd_interface_address: { min: 4, max: 5 } } };
+    assert.equal(pppoeProblem(null, pd([{ instance: "1", length: "", interfaces: [] }]), narrow)?.key, "pdInstanceRange");
+    assert.equal(pppoeProblem(null, pd([{ instance: "2", length: "", interfaces: [iface("eth1", "3")] }]), narrow)?.key, "pdAddressRange");
     assert.deepEqual(
       pppoeProblem(null, pd([{ instance: "1", length: "", interfaces: [] }, { instance: " 1 ", length: "", interfaces: [] }]), CAPS15),
       { key: "pdInstanceDuplicate", values: { instance: "1" } },
@@ -752,8 +766,13 @@ describe("dhcpv6 options and prefix delegation", () => {
       { instance: "1", length: "", interfaces: [iface("eth1", "0", "5"), iface("eth2", "0", "5")] },
       { instance: "2", length: "", interfaces: [iface("eth1")] },
     ])), null);
-    assert.equal(key(null, pd([{ instance: "1", length: "", interfaces: [iface("eth1", "x")] }])), "pdAddressInvalid");
-    assert.equal(key(null, pd([{ instance: "1", length: "", interfaces: [iface("eth1", "-1")] }])), "pdAddressInvalid");
+    for (const [address, ok] of [["0", true], ["4294967295", true], ["4294967296", false], ["x", false], ["-1", false]] as const) {
+      assert.equal(key(null, pd([{ instance: "1", length: "", interfaces: [iface("eth1", address)] }])), ok ? null : "pdAddressRange", address);
+    }
+    assert.deepEqual(pppoeProblem(null, pd([{ instance: "1", length: "", interfaces: [iface("eth1", "x")] }]), CAPS15), {
+      key: "pdAddressRange",
+      values: { instance: "1", name: "eth1", ...RANGES.pd_interface_address },
+    });
     for (const [sla, ok] of [["0", true], ["65535", true], ["65536", false], ["1e1", false]] as const) {
       assert.equal(key(null, pd([{ instance: "1", length: "", interfaces: [iface("eth1", "", sla)] }])), ok ? null : "pdSlaIdRange", sla);
     }

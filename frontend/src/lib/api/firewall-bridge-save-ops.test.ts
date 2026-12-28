@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
   FLAG_FIELDS,
@@ -33,8 +34,8 @@ import {
 } from "./firewall-bridge";
 import type { GroupsConfigResponse } from "./types/firewall-groups";
 
-/** As the backend serves them. */
-const RANGES: BridgeRanges = {
+/** As the backend serves them on 1.4. */
+const RANGES_1_4: BridgeRanges = {
   rule_number: { min: 1, max: 999999 },
   vlan_id: { min: 0, max: 4095 },
   vlan_priority: { min: 0, max: 7 },
@@ -42,6 +43,10 @@ const RANGES: BridgeRanges = {
   log_options_group: { min: 0, max: 65535 },
   log_options_queue_threshold: { min: 0, max: 65535 },
   log_options_snapshot_length: { min: 0, max: 9000 },
+};
+/** 1.5 adds the bounds of its own leaves. */
+const RANGES = {
+  ...RANGES_1_4,
   mark: { min: 0, max: 2147483647 },
   connection_mark: { min: 0, max: 2147483647 },
   dscp: { min: 0, max: 63 },
@@ -67,7 +72,7 @@ const RANGES: BridgeRanges = {
   set_hop_limit: { min: 0, max: 255 },
   set_tcp_mss: { min: 500, max: 1460 },
   limit_rate_count: { min: 1, max: 4294967295 },
-};
+} satisfies BridgeRanges;
 
 function rule(fields: Partial<BridgeRule> = {}): BridgeRule {
   return {
@@ -766,6 +771,21 @@ describe("bridgeRuleProblem", () => {
       const list = (LIST_FIELDS as readonly string[]).includes(field);
       assert.match(key({ [field]: list ? ["x"] : "x" }) ?? "", /^range/, field);
     }
+  });
+
+  it("has a control for a leaf 1.4 lacks only behind its feature flag, and still checks the shared leaves there", () => {
+    const modal = readFileSync("src/components/firewall/BridgeRuleModal.tsx", "utf8");
+    const newer = Object.keys(RANGES).filter((field) => !(field in RANGES_1_4) && field !== "limit_rate_count");
+    for (const field of newer.filter((name) => !name.startsWith("set_"))) {
+      const at = modal.search(new RegExp(`(?:ranged|multi)Field\\("${field}"`));
+      const guard = [...modal.slice(0, at).matchAll(/show\.(\w+) && /g)].at(-1)?.[1] ?? "";
+      assert.match(modal, new RegExp(`\\n    ${guard}: has\\("`), field);
+      assert.ok(at > 0 && !["groups", "description"].includes(guard), field);
+    }
+    assert.match(modal, /\{show\.limit && \([\s\S]*id="bridge-limit_rate"/);
+    assert.match(modal, /\.filter\(\(field\) => has\("packet_modifications"\) && on\(field\)\);/);
+    assert.equal(bridgeRuleProblem(ok({ vlan_id: "4095" }), RANGES_1_4), null);
+    assert.equal(bridgeRuleProblem(ok({ vlan_id: "4096" }), RANGES_1_4)?.key, "rangeOrSpan");
   });
 
   it("refuses a span that runs backwards, which only the commit refuses", () => {

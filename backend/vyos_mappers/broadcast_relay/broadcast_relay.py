@@ -7,6 +7,12 @@ from ..base import BaseFeatureMapper
 
 BASE = ["service", "broadcast-relay"]
 
+# Numeric bounds from the lab val_help, the same on 1.4 and 1.5.
+RANGES: Dict[str, Dict[str, int]] = {
+    "instance_id": {"min": 1, "max": 99},
+    "port": {"min": 1, "max": 65535},
+}
+
 
 class BroadcastRelayMapper(BaseFeatureMapper):
     """Mapper for service broadcast-relay. Identical on VyOS 1.4 and 1.5."""
@@ -15,6 +21,9 @@ class BroadcastRelayMapper(BaseFeatureMapper):
         from .config_parse import parse_config as parse_broadcast_relay_config
 
         return parse_broadcast_relay_config(self, full_config)
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def _id(self, relay_id: str) -> List[str]:
         return BASE + ["id", relay_id]

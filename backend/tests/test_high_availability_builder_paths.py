@@ -280,7 +280,6 @@ HA_RANGES_1_4 = {
     "garp_master_repeat": {"min": 1, "max": 255},
     "health_check_failure_count": {"min": 1, "max": 4294967295},
     "health_check_interval": {"min": 1, "max": 4294967295},
-    "health_check_timeout": {"min": 1, "max": 4294967295},
     "port": {"min": 0, "max": 65535},
     "delay_loop": {"min": 1, "max": 3600},
     "fwmark": {"min": 1, "max": 2147483647},
@@ -292,7 +291,9 @@ HA_RANGES_1_4 = {
 def test_ranges_match_the_lab_validators():
     assert HighAvailabilityBatchBuilder(version="1.4").m.ranges() == HA_RANGES_1_4
     assert HighAvailabilityBatchBuilder(version="1.5").m.ranges() == {
-        **HA_RANGES_1_4, "persistence_timeout": {"min": 0, "max": 86400},
+        **HA_RANGES_1_4,
+        "health_check_timeout": {"min": 1, "max": 4294967295},
+        "persistence_timeout": {"min": 0, "max": 86400},
     }
 
 

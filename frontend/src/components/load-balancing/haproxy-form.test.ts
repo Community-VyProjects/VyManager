@@ -20,10 +20,9 @@ import {
   type BackendServerForm,
 } from "./haproxy-form";
 
-/** As the backend serves them. */
-const RANGES: LBRanges = {
+/** As the backend serves them on 1.4. */
+const RANGES_1_4: LBRanges = {
   rp_server_port: { min: 1, max: 65535 },
-  rp_server_check_port: { min: 1, max: 65535 },
   rp_expect_status: { min: 200, max: 399 },
   rp_service_port: { min: 1, max: 65535 },
   wan_failure_count: { min: 1, max: 10 },
@@ -34,6 +33,11 @@ const RANGES: LBRanges = {
   wan_burst: { min: 0, max: 4294967295 },
   wan_rate: { min: 0, max: 4294967295 },
 };
+/** 1.5 adds the bounds of its own leaves. */
+const RANGES = {
+  ...RANGES_1_4,
+  rp_server_check_port: { min: 1, max: 65535 },
+} satisfies LBRanges;
 
 const NOT_WHOLE = ["64e", "1e3", "2.5", "-1", "50abc"];
 const BAD_PORTS = [...NOT_WHOLE, "0", "65536"];
@@ -84,7 +88,7 @@ describe("HAProxy backend dialog", () => {
     for (const [check, supported] of [[false, true], [true, false], [false, false]] as const) {
       const data = backend({ servers: [server({ check, check_port: "64e" })] }, supported);
       assert.equal(data.servers[0].check_port, null);
-      assert.equal(backendRangeProblem(data, RANGES), null);
+      assert.equal(backendRangeProblem(data, supported ? RANGES : RANGES_1_4), null);
       await lbService.createBackend(data);
     }
     assert.deepEqual(posts.flat().filter((op) => op.op.includes("check_port")), []);

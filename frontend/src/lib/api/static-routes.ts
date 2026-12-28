@@ -145,6 +145,9 @@ export type StaticRouteRangeKey = "distance" | "tag" | "table";
 
 export type StaticRouteRanges = Record<StaticRouteRangeKey, NumberRange>;
 
+/** Bounds of a route's own leaves: all a VRF has, whose static tree has no `table`. */
+export type StaticRouteLeafRanges = Pick<StaticRouteRanges, "distance" | "tag">;
+
 export interface StaticRoutesCapabilities {
   version: string;
   features: {

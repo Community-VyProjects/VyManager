@@ -198,11 +198,10 @@ export interface ContainerVerifyRules {
 }
 
 /** The numeric leaves whose bounds the capabilities serve. */
-export type ContainerRangeKey =
-  | "memory"
-  | "shared_memory"
-  | "uid"
-  | "gid"
+export type ContainerRangeKey = "memory" | "shared_memory" | "uid" | "gid";
+
+/** The ones of leaves 1.4 lacks; a device without the leaf serves no bounds for it. */
+export type ContainerV15RangeKey =
   | "stop_timeout"
   | "health_check_interval"
   | "health_check_timeout"
@@ -211,7 +210,7 @@ export type ContainerRangeKey =
   | "network_mtu"
   | "registry_mirror_port";
 
-export type ContainerRanges = Record<ContainerRangeKey, NumberRange>;
+export type ContainerRanges = Record<ContainerRangeKey, NumberRange> & Partial<Record<ContainerV15RangeKey, NumberRange>>;
 
 export interface ContainerCapabilities extends ContainerVerifyRules {
   version: string;

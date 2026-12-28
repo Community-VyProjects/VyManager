@@ -50,8 +50,8 @@ export function SLASettingsModal({
     setApiError(null);
   };
 
-  const owampProblem = portProblem(draft.owampEnabled, draft.owampPort, owamp.range);
-  const twampProblem = portProblem(draft.twampEnabled, draft.twampPort, twamp.range);
+  const owampProblem = portProblem(draft.owampEnabled, draft.owampPort, capabilities.ranges.owamp_port);
+  const twampProblem = portProblem(draft.twampEnabled, draft.twampPort, capabilities.ranges.twamp_port);
   const hasPortError = !!(owampProblem || twampProblem);
 
   const handleOpenChange = (next: boolean) => {
@@ -106,7 +106,7 @@ export function SLASettingsModal({
                 className="space-y-1.5"
                 labelClassName={!draft.owampEnabled ? "text-muted-foreground" : undefined}
                 label={tc("port")}
-                range={owamp.range}
+                range={capabilities.ranges.owamp_port}
                 placeholder={tc("defaultPlaceholder", { value: String(owamp.default) })}
                 value={draft.owampPort}
                 onChange={(value) => update({ owampPort: value })}
@@ -139,7 +139,7 @@ export function SLASettingsModal({
                 className="space-y-1.5"
                 labelClassName={!draft.twampEnabled ? "text-muted-foreground" : undefined}
                 label={tc("port")}
-                range={twamp.range}
+                range={capabilities.ranges.twamp_port}
                 placeholder={tc("defaultPlaceholder", { value: String(twamp.default) })}
                 value={draft.twampPort}
                 onChange={(value) => update({ twampPort: value })}

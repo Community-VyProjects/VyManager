@@ -79,12 +79,12 @@ const PROBLEM_TAB: Record<Exclude<PppoeProblemKey, "capabilitiesMissing">, Pppoe
   interfaceIdentifierInvalid: "ipv6",
   duidInvalid: "dhcpv6",
   pdInstanceRequired: "dhcpv6",
-  pdInstanceInvalid: "dhcpv6",
+  pdInstanceRange: "dhcpv6",
   pdInstanceDuplicate: "dhcpv6",
   pdLengthRange: "dhcpv6",
   pdInterfaceRequired: "dhcpv6",
   pdInterfaceDuplicate: "dhcpv6",
-  pdAddressInvalid: "dhcpv6",
+  pdAddressRange: "dhcpv6",
   pdSlaIdRange: "dhcpv6",
   mirrorSelf: "mirror",
   mirrorWithRedirect: "mirror",
@@ -523,7 +523,7 @@ export function PppoeModal({
                   onClick={() =>
                     setForm((f) => ({
                       ...f,
-                      pd: [...f.pd, { instance: nextPdInstance(f.pd, loaded.pd), length: "", interfaces: [] }],
+                      pd: [...f.pd, { instance: nextPdInstance(f.pd, loaded.pd, capabilities), length: "", interfaces: [] }],
                     }))
                   }
                 >
@@ -539,7 +539,7 @@ export function PppoeModal({
                 <div key={idx} className="rounded-lg border p-3 space-y-3 bg-muted/20">
                   <div className="grid grid-cols-[1fr_1fr_auto] gap-3 items-end">
                     {numberField(`pppoe-pd-${idx}-instance`, t("dhcpv6.instance"), pd.instance,
-                      (instance) => updatePd(idx, { instance }), "")}
+                      (instance) => updatePd(idx, { instance }), rangeText(ranges?.pd_id))}
                     {numberField(`pppoe-pd-${idx}-length`, t("dhcpv6.prefixLength"), pd.length,
                       (length) => updatePd(idx, { length }), defaultText("dhcpv6_pd_length", ranges?.pd_length))}
                     <Button
@@ -583,7 +583,7 @@ export function PppoeModal({
                           />
                         </div>
                         {numberField(`pppoe-pd-${idx}-if-${ifaceIdx}-address`, t("dhcpv6.address"), di.address,
-                          (address) => updatePdInterface(idx, ifaceIdx, { address }), "", "text-xs")}
+                          (address) => updatePdInterface(idx, ifaceIdx, { address }), rangeText(ranges?.pd_interface_address), "text-xs")}
                         {numberField(`pppoe-pd-${idx}-if-${ifaceIdx}-sla`, "SLA ID", di.sla_id,
                           (sla_id) => updatePdInterface(idx, ifaceIdx, { sla_id }), rangeText(ranges?.pd_sla_id), "text-xs")}
                         <Button

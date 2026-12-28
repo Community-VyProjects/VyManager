@@ -17,6 +17,38 @@ from vyos_builders.value_checks import interface_name
 
 from ..base import BaseFeatureMapper
 
+# Lab syntax bounds (protocols ospf, identical on 1.4 and 1.5).
+RANGES: Dict[str, Dict[str, int]] = {
+    "area_id": {"min": 0, "max": 4294967295},
+    "reference_bandwidth": {"min": 1, "max": 4294967},
+    "metric": {"min": 0, "max": 16777214},
+    "maximum_paths": {"min": 1, "max": 64},
+    "distance": {"min": 1, "max": 255},
+    "area_cost": {"min": 0, "max": 16777215},
+    "cost": {"min": 1, "max": 65535},
+    "priority": {"min": 0, "max": 255},
+    "bandwidth": {"min": 1, "max": 100000},
+    "dead_interval": {"min": 1, "max": 65535},
+    "hello_interval": {"min": 1, "max": 65535},
+    "hello_multiplier": {"min": 1, "max": 10},
+    "retransmit_interval": {"min": 1, "max": 65535},
+    "transmit_delay": {"min": 1, "max": 65535},
+    "md5_key_id": {"min": 1, "max": 255},
+    "ldp_sync_holddown": {"min": 0, "max": 10000},
+    "poll_interval": {"min": 1, "max": 65535},
+    "summary_tag": {"min": 1, "max": 4294967295},
+    "spf_timer": {"min": 0, "max": 600000},
+    "max_metric_on_shutdown": {"min": 5, "max": 100},
+    "max_metric_on_startup": {"min": 5, "max": 86400},
+    "grace_period": {"min": 5, "max": 1800},
+    "supported_grace_time": {"min": 10, "max": 1800},
+    "refresh_timers": {"min": 10, "max": 1800},
+    "aggregation_timer": {"min": 5, "max": 1800},
+    "sr_label": {"min": 16, "max": 1048575},
+    "sr_label_depth": {"min": 1, "max": 16},
+    "sr_prefix_index": {"min": 0, "max": 65535},
+}
+
 
 class OspfMapper(BaseFeatureMapper):
     """Shared OSPF commands. 1.5-only path methods live on the subclass."""
@@ -54,6 +86,9 @@ class OspfMapper(BaseFeatureMapper):
         from .config_parse import parse_config as parse_ospf_config
 
         return parse_ospf_config(self, full_config)
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def redistribute_protocol_list(self) -> List[str]:
         """Sorted ``redistribute`` sources this device has."""

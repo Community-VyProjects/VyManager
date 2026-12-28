@@ -114,9 +114,9 @@ def test_rolling_capabilities_do_not_read_a_version_string():
 
 
 def test_ranges_match_the_lab_validators():
-    assert get_load_balancing_mapper("1.4").ranges() == get_load_balancing_mapper("1.5").ranges() == {
+    old = get_load_balancing_mapper("1.4").ranges()
+    assert old == {
         "rp_server_port": {"min": 1, "max": 65535},
-        "rp_server_check_port": {"min": 1, "max": 65535},
         "rp_expect_status": {"min": 200, "max": 399},
         "rp_service_port": {"min": 1, "max": 65535},
         "wan_failure_count": {"min": 1, "max": 10},
@@ -127,11 +127,14 @@ def test_ranges_match_the_lab_validators():
         "wan_burst": {"min": 0, "max": 4294967295},
         "wan_rate": {"min": 0, "max": 4294967295},
     }
+    # The 1.5-only leaf.
+    assert get_load_balancing_mapper("1.5").ranges() == {**old, "rp_server_check_port": {"min": 1, "max": 65535}}
 
 
 def test_capabilities_serve_the_mapper_ranges(monkeypatch):
-    monkeypatch.setattr(LoadBalancingMapper, "ranges", lambda self: {"wan_weight": {"min": 7, "max": 9}})
     for version in ("1.4", "1.5"):
+        mapper = type(get_load_balancing_mapper(version))
+        monkeypatch.setattr(mapper, "ranges", lambda self: {"wan_weight": {"min": 7, "max": 9}})
         assert LoadBalancingBatchBuilder(version=version).get_capabilities()["ranges"] == {
             "wan_weight": {"min": 7, "max": 9},
         }

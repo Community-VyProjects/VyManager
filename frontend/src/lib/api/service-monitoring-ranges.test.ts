@@ -24,7 +24,7 @@ describe("service monitoring ranges", () => {
       ]],
       ["PrometheusExporterModal", [
         "caps.ranges[`${type}_exporter_port`]", "rangeIssue(\"rangeError\", port, portRange)",
-        "inRange(id, caps.ranges.frr_exporter_ospf_instance)",
+        "const ospfRange = caps.ranges.frr_exporter_ospf_instance;", "inRange(id, ospfRange)",
       ]],
       ["TelegrafPrometheusClientModal", ["rangeIssue(\"rangeError\", port, caps.ranges.telegraf_prometheus_client_port)"]],
       ["TelegrafInfluxDBModal", ["rangeIssue(\"rangeError\", port, caps.ranges.telegraf_influxdb_port)"]],

@@ -19,7 +19,7 @@
 import type { FailoverBatchOperation, FailoverCapabilities, FailoverRoute } from "./failover";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv4Prefix } from "../validators/ipv4-prefix";
-import { inRange, type NumberRange, wholeText } from "../validators/number-range";
+import { inRange, wholeText } from "../validators/number-range";
 import { flag, leaf, op, requiredLeaf, text } from "../save-ops";
 
 // ============================================================================
@@ -281,19 +281,12 @@ export interface FailoverSaveContext {
   destinations: string[];
 }
 
-function range(caps: FailoverCapabilities, leaf: "metric" | "check_port" | "check_timeout"): NumberRange {
-  const { min, max } = caps.features[leaf];
-  return { min, max };
-}
-
 function gatewayProblem(g: NormGateway, caps: FailoverCapabilities): FailoverProblem | null {
   const name = g.key;
-  const metric = range(caps, "metric");
+  const { check_port: port, check_timeout: timeout, metric } = caps.ranges;
   if (!inRange(g.metric, metric)) return { key: "metricRange", values: { name, ...metric } };
   const c = g.check;
-  const port = range(caps, "check_port");
   if (!inRange(c.port, port)) return { key: "portRange", values: { name, ...port } };
-  const timeout = range(caps, "check_timeout");
   if (!inRange(c.timeout, timeout)) return { key: "timeoutRange", values: { name, ...timeout } };
   const type = failoverEffectiveCheckType(c.type);
   if (type === "tcp" && !c.port) return { key: "tcpPortRequired", values: { name } };

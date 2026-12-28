@@ -210,8 +210,9 @@ export function DHCPServerModal({
           dhcpServerService,
         );
       } else {
-        const subnetId = support.hasSubnetId
-          ? nextSubnetId(await dhcpServerService.getConfig(), capabilities.ranges.subnet_id)
+        const idRange = capabilities.ranges.subnet_id;
+        const subnetId = support.hasSubnetId && idRange
+          ? nextSubnetId(await dhcpServerService.getConfig(), idRange)
           : undefined;
         await submitServerCreate(
           draft,

@@ -1,4 +1,4 @@
-import type { BatchOperation, HTTPSApiKey, HTTPSCapabilities, HTTPSConfig } from "./https";
+import type { BatchOperation, HTTPSApiKey, HTTPSCapabilities, HTTPSConfig, HTTPSRangeKey } from "./https";
 import { withPendingValue } from "../multi-value-pending";
 import { firstRangeIssue, saveIssue, type FieldRangeIssue, type SaveIssue } from "../save-issue";
 import { canonicalPrefix, isIPAddressOrCidr, isIPAddressOrLinkLocal } from "../validators/ip-address";
@@ -51,41 +51,31 @@ export function httpsTlsDefaults(capabilities: Capabilities): string[] {
 /** The numeric leaves of the form. */
 export type HttpsNumberField = "port" | "bodySize" | "expiration" | "secretLength";
 
-type Bound = "min" | "max" | "default";
-
-/** Where capabilities serve each numeric leaf: the feature and the prefix of its bound keys. */
-const NUMBER_LEAVES: Record<HttpsNumberField, { feature: string; prefix: string }> = {
-  port: { feature: "port", prefix: "" },
-  bodySize: { feature: "request_body_size_limit", prefix: "" },
-  expiration: { feature: "api_graphql_auth", prefix: "token_expiration_" },
-  secretLength: { feature: "api_graphql_auth", prefix: "secret_length_" },
-};
-
-const NUMBER_FIELDS = Object.keys(NUMBER_LEAVES) as HttpsNumberField[];
+/** The served key of each numeric leaf. */
+const NUMBER_LEAVES = {
+  port: "port",
+  bodySize: "request_body_size_limit",
+  expiration: "token_expiration",
+  secretLength: "secret_length",
+} as const satisfies Record<HttpsNumberField, HTTPSRangeKey>;
 
 export type HttpsRanges = Record<HttpsNumberField, NumberRange>;
 
-function served(capabilities: Capabilities, field: HttpsNumberField, bound: Bound): number | null {
-  const leaf = NUMBER_LEAVES[field];
-  const value = feature(capabilities, leaf.feature)?.[`${leaf.prefix}${bound}`];
-  return typeof value === "number" ? value : null;
-}
-
-/** The served bounds of every numeric leaf; null until capabilities serve them all (no save without them). */
-export function httpsRanges(capabilities: Capabilities): HttpsRanges | null {
-  const ranges: Partial<HttpsRanges> = {};
-  for (const field of NUMBER_FIELDS) {
-    const min = served(capabilities, field, "min");
-    const max = served(capabilities, field, "max");
-    if (min === null || max === null) return null;
-    ranges[field] = { min, max };
-  }
-  return ranges as HttpsRanges;
+/** The served bounds by form field; null until capabilities load (no save without them). */
+export function httpsRanges(capabilities: Pick<HTTPSCapabilities, "ranges"> | null): HttpsRanges | null {
+  if (!capabilities) return null;
+  const { ranges } = capabilities;
+  return {
+    port: ranges[NUMBER_LEAVES.port],
+    bodySize: ranges[NUMBER_LEAVES.bodySize],
+    expiration: ranges[NUMBER_LEAVES.expiration],
+    secretLength: ranges[NUMBER_LEAVES.secretLength],
+  };
 }
 
 /** The value the device uses while a numeric leaf is unset. */
-export function httpsDefault(capabilities: Capabilities, field: HttpsNumberField): number | null {
-  return served(capabilities, field, "default");
+export function httpsDefault(capabilities: Pick<HTTPSCapabilities, "defaults"> | null, field: HttpsNumberField): number | null {
+  return capabilities ? capabilities.defaults[NUMBER_LEAVES[field]] : null;
 }
 
 export interface HttpsSaveOptions {

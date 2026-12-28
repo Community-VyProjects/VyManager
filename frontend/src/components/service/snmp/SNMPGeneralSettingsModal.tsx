@@ -246,7 +246,7 @@ export function SNMPGeneralSettingsModal({ open, onOpenChange, config, capabilit
             id="snmp-mib-max"
             className="space-y-1.5"
             label={t("content.maxIfMibInterfaces")}
-            range={features.mib.interface_max_range}
+            range={capabilities.ranges.mib_interface_max}
             placeholder={t("general.maxIfMibPlaceholder")}
             value={draft.mibInterfaceMax}
             onChange={(mibInterfaceMax) => update({ mibInterfaceMax })}

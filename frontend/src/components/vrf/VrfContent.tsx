@@ -423,11 +423,12 @@ export function VrfContent({
                 </TabsContent>
               )}
 
-              {optionalTabs.dhcp && (
+              {optionalTabs.dhcp && capabilities.dhcp && (
                 <TabsContent value="dhcp" className="mt-0">
                   <VrfDhcpTab
                     key={vrf.name}
                     vrf={vrf}
+                    ranges={capabilities.dhcp.ranges}
                     canWrite={canWrite}
                     locked={screen.busy}
                     onRefresh={onRefresh}
@@ -435,11 +436,12 @@ export function VrfContent({
                 </TabsContent>
               )}
 
-              {optionalTabs.dhcpv6 && (
+              {optionalTabs.dhcpv6 && capabilities.dhcpv6 && (
                 <TabsContent value="dhcpv6" className="mt-0">
                   <VrfDhcpv6Tab
                     key={vrf.name}
                     vrf={vrf}
+                    ranges={capabilities.dhcpv6.ranges}
                     canWrite={canWrite}
                     locked={screen.busy}
                     onRefresh={onRefresh}

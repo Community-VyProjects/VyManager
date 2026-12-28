@@ -1,4 +1,4 @@
-import type { ContainerConfig, ContainerCapabilities } from "./api/container";
+import type { ContainerConfig, ContainerCapabilities, ContainerRangeKey } from "./api/container";
 import type { NumberRange } from "./validators/number-range";
 import { PORT_RANGE } from "./validators/port-multi";
 
@@ -24,7 +24,9 @@ import { PORT_RANGE } from "./validators/port-multi";
 //       description: "e.g. America/New_York, Europe/London, UTC" },
 //     { name: "password", label: "Admin Password", type: "text", required: true },
 //     { name: "port",     label: "Web Port",        type: "number", default: 8080,
-//       range: PORT_RANGE }, // every number field needs its bounds
+//       range: PORT_RANGE }, // every number field needs its bounds...
+//     { name: "memory",   label: "Memory (MB)",     type: "number", default: 512,
+//       rangeKey: "memory" }, // ...or the served container leaf it fills
 //     { name: "mode",     label: "Mode",            type: "select",
 //       default: "bridge", options: ["bridge", "host", "none"] },
 //     { name: "debug",    label: "Enable Debug",    type: "checkbox", default: false },
@@ -148,11 +150,11 @@ interface AppFieldBase {
   required?: boolean;
 }
 
-export interface AppNumberField extends AppFieldBase {
-  type: "number";
-  /** The values the app and the container leaf it fills take. */
-  range: NumberRange;
-}
+/** A number field has the values the app takes, or names the container leaf it fills: the device serves those bounds. */
+export type AppNumberField = AppFieldBase & { type: "number" } & (
+  | { range: NumberRange; rangeKey?: undefined }
+  | { rangeKey: ContainerRangeKey; range?: undefined }
+);
 
 export type AppField = AppNumberField | (AppFieldBase & { type: "text" | "select" | "checkbox" | "interface" });
 
@@ -254,8 +256,6 @@ export interface WizardProps {
   app: AppDef;
 }
 
-/** `container name <name> memory`, in MB; 0 is no limit. */
-const MEMORY_MB_RANGE: NumberRange = { min: 0, max: 16384 };
 /** Netfilter queue numbers are 16 bits. */
 const NFQUEUE_RANGE: NumberRange = { min: 0, max: 65535 };
 
@@ -277,7 +277,7 @@ export const APP_CATALOG: AppDef[] = [
           name: "memory",
           label: "Memory (MB)",
           type: "number",
-          range: MEMORY_MB_RANGE,
+          rangeKey: "memory",
           default: 2048,
           placeholder: "2048",
         },
@@ -320,7 +320,7 @@ export const APP_CATALOG: AppDef[] = [
           name: "memory",
           label: "Memory (MB)",
           type: "number",
-          range: MEMORY_MB_RANGE,
+          rangeKey: "memory",
           default: 128,
           placeholder: "128",
           description:
@@ -434,7 +434,7 @@ export const APP_CATALOG: AppDef[] = [
           name: "memory",
           label: "Memory (MB)",
           type: "number",
-          range: MEMORY_MB_RANGE,
+          rangeKey: "memory",
           default: 512,
           placeholder: "512",
           description: "Memory limit. Increase for high-traffic environments.",
@@ -494,7 +494,7 @@ export const APP_CATALOG: AppDef[] = [
           name: "memory",
           label: "Memory (MB)",
           type: "number",
-          range: MEMORY_MB_RANGE,
+          rangeKey: "memory",
           default: 1024,
           placeholder: "1024",
           description:
@@ -583,7 +583,7 @@ export const APP_CATALOG: AppDef[] = [
           name: "memory",
           label: "Memory (MB)",
           type: "number",
-          range: MEMORY_MB_RANGE,
+          rangeKey: "memory",
           default: 512,
           placeholder: "512",
         },

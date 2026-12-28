@@ -17,15 +17,6 @@ from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.mpls import MplsMapper
 from vyos_builders.base import BatchBuilder
 
-# val_help on both labs. ttl-security also allows `disable`, but that value
-# fails at apply on both labs (the FRR template reads it as a dict), so the
-# screen offers only a hop count.
-MAXIMUM_TTL_RANGE = {"min": 1, "max": 255}
-TIMER_RANGE = {"min": 1, "max": 65535}
-SESSION_HOLDTIME_RANGE = {"min": 15, "max": 65535}
-TTL_SECURITY_HOPS_RANGE = {"min": 1, "max": 254}
-ACCESS_LIST_RANGE = {"min": 1, "max": 2699}
-
 
 class MplsBatchBuilder(BatchBuilder):
     def __init__(self, version: str):
@@ -77,13 +68,7 @@ class MplsBatchBuilder(BatchBuilder):
                     "description": "MPLS parameters (maximum TTL, TTL propagation)",
                 },
             },
-            "ranges": {
-                "maximum_ttl": dict(MAXIMUM_TTL_RANGE),
-                "hello_timer": dict(TIMER_RANGE),
-                "session_holdtime": dict(SESSION_HOLDTIME_RANGE),
-                "ttl_security_hops": dict(TTL_SECURITY_HOPS_RANGE),
-                "access_list": dict(ACCESS_LIST_RANGE),
-            },
+            "ranges": self.m.ranges(),
         }
 
     # -----------------------------------------------------------------------
