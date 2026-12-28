@@ -32,7 +32,8 @@ export interface TrafficEntry {
   raw: string;
 }
 
-// Well-known service names that tcpdump uses instead of port numbers
+// Service names tcpdump prints instead of a port number. Only used where the
+// line itself does not say whether a port is there (see splitIpPort).
 const KNOWN_SERVICES = new Set([
   "http", "https", "ftp", "ftps", "ssh", "telnet", "smtp", "smtps",
   "pop3", "pop3s", "imap", "imaps", "dns", "domain", "ntp", "snmp",
@@ -44,42 +45,39 @@ const KNOWN_SERVICES = new Set([
 // IPv4 complete address: exactly 4 numeric octets
 const IPV4_RE = /^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/;
 
-function splitIpPort(addr: string): { ip: string; port: string } {
+// tcpdump prints "Flags [" (TCP) and "UDP," only after it has printed both
+// ports, so on these lines each address is certain to end in one.
+const PORTS_PRINTED_RE = /^(?:Flags\s*\[|UDP,)/;
+
+// tcpdump writes the port after the address as ".port". `monitor traffic`
+// resolves names unless the capture is numeric, so the address can be a
+// hostname and the port a service name ("fileserver.lan.microsoft-ds").
+function splitIpPort(addr: string, hasPort: boolean): { ip: string; port: string } {
+  const whole = { ip: addr, port: "" };
   const lastDot = addr.lastIndexOf(".");
-  if (lastDot === -1) return { ip: addr, port: "" };
+  const ip = addr.slice(0, lastDot);
+  const port = addr.slice(lastDot + 1);
+  if (lastDot < 1 || !port) return whole;
 
-  const potentialPort = addr.slice(lastDot + 1);
-  const potentialIp  = addr.slice(0, lastDot);
+  const split = { ip, port };
+  if (hasPort) return split;
 
-  if (!potentialIp.length) return { ip: addr, port: "" };
+  // The line does not say, so go by the shape of the address.
+  // "192.168.1.1.80" has a full address before the last dot; "192.168.99.110" has not.
+  if (IPV4_RE.test(ip)) return split;
 
-  // After a complete address, whatever follows the last dot is the port:
-  // tcpdump prints the service name ("microsoft-ds", "tftp") unless run with -n.
-  // IPv6 addresses contain colons; the port is appended with a trailing dot.
-  // e.g. "::1.443" or "2001:db8::1.https"
-  // IPv4 needs all 4 octets: "192.168.99.110" has only 3 before the last dot.
-  if (potentialIp.includes(":") || IPV4_RE.test(potentialIp)) {
-    return { ip: potentialIp, port: potentialPort };
+  // IPv6 has no dot of its own ("2001:db8::1.https"), unless it ends in an
+  // IPv4 address ("::ffff:192.168.1.10").
+  if (ip.includes(":")) {
+    return IPV4_RE.test(addr.slice(addr.lastIndexOf(":") + 1)) ? whole : split;
   }
 
-  const isValidPort =
-    /^\d{1,5}$/.test(potentialPort) ||
-    KNOWN_SERVICES.has(potentialPort.toLowerCase());
+  // A hostname ending in a service name cannot be told from a plain hostname
+  // ("host.example.com"), so only a number or a listed service is a port.
+  if (!/^\d{1,5}$/.test(port) && !KNOWN_SERVICES.has(port.toLowerCase())) return whole;
 
-  if (!isValidPort) return { ip: addr, port: "" };
-
-  // Hostname: only split when the last label of potentialIp is non-numeric
-  // (i.e. it really is a TLD/label, not an IP octet that got left behind).
-  // e.g. "google.com.443"       → last label "com"  → non-numeric → split ✓
-  //      "lcmiaa-aa-in-f14.1e100.net.443" → last label "net" → split ✓
-  //      "192.168.1"  (partial) → last label "1"    → numeric   → no split ✓
-  const lastLabel = potentialIp.slice(potentialIp.lastIndexOf(".") + 1);
-  if (!/^\d+$/.test(lastLabel)) {
-    return { ip: potentialIp, port: potentialPort };
-  }
-
-  // Looks like a partial/bare IP with no port — return the whole thing as-is.
-  return { ip: addr, port: "" };
+  // "192.168.99.110": the label before the last dot is an octet, not a host label.
+  return /^\d+$/.test(ip.slice(ip.lastIndexOf(".") + 1)) ? whole : split;
 }
 
 function detectProto(netProto: string, info: string): string {
@@ -97,10 +95,14 @@ function detectProto(netProto: string, info: string): string {
 //   "HH:MM:SS.µs IP src > dst: ..."          (single interface)
 //   "HH:MM:SS.µs eth0  IP src > dst: ..."    (any interface, iface column)
 //   "HH:MM:SS.µs In eth0 IP src > dst: ..."  (any interface with direction)
+//   "HH:MM:SS.µs ARP, Request who-has ..."   (ARP is followed by a comma)
 // The {0,2} optional-prefix group captures 0-2 non-proto tokens before IP/IP6/ARP.
 const TCPDUMP_RE =
-  /^(\d{1,2}:\d{2}:\d{2}[.,]\d+)\s+(?:(?!IP6?\b|ARP\b)\S+\s+){0,2}(IP6?|ARP)\s+(.*)/;
+  /^(\d{1,2}:\d{2}:\d{2}[.,]\d+)\s+(?:(?!IP6?\b|ARP\b)\S+\s+){0,2}(IP6?|ARP),?\s+(.*)/;
 const IP_TRAFFIC_RE = /^(\S+)\s+>\s+(\S+):\s*(.*)/;
+// "Request who-has 10.0.0.1 tell 10.0.0.2", "Reply 10.0.0.1 is-at 52:54:00:..."
+const ARP_REQUEST_RE = /^Request who-has (\S+)(?: \(\S+\))? tell ([^\s,]+)/;
+const ARP_REPLY_RE = /^Reply (\S+) is-at /;
 const FLAGS_RE = /Flags\s*\[([^\]]*)\]/;
 const LENGTH_RE = /length\s+(\d+)/;
 
@@ -127,12 +129,17 @@ export function parseTrafficLine(line: string, id: number): TrafficEntry | null 
 
   if (netProto === "ARP") {
     info = rest;
+    const request = rest.match(ARP_REQUEST_RE);
+    const reply = rest.match(ARP_REPLY_RE);
+    if (request) [, dstIp, srcIp] = request;
+    else if (reply) srcIp = reply[1];
   } else {
     const tm = rest.match(IP_TRAFFIC_RE);
     if (!tm) return null;
     const [, srcAddr, dstAddr, infoStr] = tm;
-    const src = splitIpPort(srcAddr);
-    const dst = splitIpPort(dstAddr);
+    const hasPort = PORTS_PRINTED_RE.test(infoStr);
+    const src = splitIpPort(srcAddr, hasPort);
+    const dst = splitIpPort(dstAddr, hasPort);
     srcIp = src.ip;
     srcPort = src.port;
     dstIp = dst.ip;
