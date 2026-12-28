@@ -30,6 +30,7 @@ import {
   type SchemaRaw,
   type SchemaValue,
 } from "@/lib/api/vrf-schema-save-ops";
+import type { VrfDhcpValues } from "@/lib/api/vrf";
 import { caughtMessage } from "@/lib/api-error";
 import type { NumberRange } from "@/lib/validators/number-range";
 import { usePickLists } from "@/hooks/usePickLists";
@@ -46,6 +47,8 @@ interface SchemaEditorProps<K extends string> {
   sections: SectionSpec<K>[];
   /** The served bounds the number fields name. */
   ranges: Record<K, NumberRange>;
+  /** The served value lists the `valuesKey` fields offer. */
+  valueLists?: VrfDhcpValues;
   rawConfig: SchemaRaw;
   /** Extra path args inserted between the VRF name and the value (e.g. a neighbor). */
   contextArgs?: string[];
@@ -66,6 +69,7 @@ export function SchemaEditor<K extends string>({
   vrfName,
   sections,
   ranges,
+  valueLists,
   rawConfig,
   contextArgs = [],
   createOp,
@@ -161,7 +165,7 @@ export function SchemaEditor<K extends string>({
                       field={field}
                       range={field.type === "number" ? ranges[field.rangeKey] : null}
                       scope={scope}
-                      names={field.pki ? pki[field.pki] : field.clientClass ? clientClasses : undefined}
+                      names={field.valuesKey ? valueLists?.[field.valuesKey] : field.pki ? pki[field.pki] : field.clientClass ? clientClasses : undefined}
                       value={values[schemaFieldKey(field)]}
                       disabled={!canWrite || saving}
                       onChange={(v) => setField(schemaFieldKey(field), v)}
@@ -207,7 +211,7 @@ function FieldControl({
   /** The bounds of a `number` field. */
   range: NumberRange | null;
   scope?: string;
-  /** The configured objects the field picks from. */
+  /** The configured objects or served values the field picks from. */
   names?: string[];
   value: SchemaValue;
   disabled: boolean;
@@ -243,7 +247,7 @@ function FieldControl({
     );
   }
 
-  if (field.type === "text" && names) {
+  if ((field.type === "text" || field.type === "select") && names) {
     return (
       <div className="space-y-1.5">
         <Label htmlFor={id} className="text-xs">{label}</Label>

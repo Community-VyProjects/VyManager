@@ -215,6 +215,8 @@ export type VrfDhcpRangeKey = keyof DHCPServerRanges | "bootfile_size" | "interf
 export type VrfDhcpv6RangeKey = Exclude<DHCPv6RangeKey, "pd_start_prefix_length">;
 
 export type VrfDhcpRanges = Record<VrfDhcpRangeKey, NumberRange>;
+/** The CLI values of the dynamic DNS leaves that take a fixed set. */
+export type VrfDhcpValues = Record<"ddns_toggle" | "ddns_replace_client_name", string[]>;
 export type VrfDhcpv6Ranges = Record<VrfDhcpv6RangeKey, NumberRange>;
 
 export interface VrfCapabilities {
@@ -258,7 +260,7 @@ export interface VrfCapabilities {
   /** VRF static routes run the global route ops: these are the global bounds. */
   static: { ranges: StaticRouteLeafRanges };
   /** Null where a VRF has no DHCP server. */
-  dhcp: { ranges: VrfDhcpRanges } | null;
+  dhcp: { ranges: VrfDhcpRanges; values: VrfDhcpValues } | null;
   /** Null where a VRF has no DHCPv6 server. */
   dhcpv6: { ranges: VrfDhcpv6Ranges } | null;
   /** VRF OSPF runs the global OSPF builder: its capabilities as they hold below a VRF. */

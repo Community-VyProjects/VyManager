@@ -315,7 +315,13 @@ class VrfBatchBuilder(BatchBuilder):
             "static": {"ranges": static_mapper.route_ranges()},
             # The VRF DHCP and DHCPv6 trees are the global ones; None where the device has no such tree.
             "dhcp": (
-                {"ranges": {**dhcp_mapper.option_ranges(), **dhcp_mapper.ranges()}}
+                {
+                    "ranges": {**dhcp_mapper.option_ranges(), **dhcp_mapper.ranges()},
+                    "values": {
+                        "ddns_toggle": dhcp_mapper.ddns_toggle_values(),
+                        "ddns_replace_client_name": dhcp_mapper.ddns_replace_client_name_values(),
+                    },
+                }
                 if vrf_mapper.supports_feature("dhcp")
                 else None
             ),

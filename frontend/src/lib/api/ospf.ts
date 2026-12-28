@@ -256,7 +256,8 @@ export type OspfRangeKey =
   | "aggregation_timer"
   | "sr_label"
   | "sr_label_depth"
-  | "sr_prefix_index";
+  | "sr_prefix_index"
+  | "access_list";
 
 export interface OspfCapabilities {
   version: string;

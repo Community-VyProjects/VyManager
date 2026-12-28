@@ -14,7 +14,7 @@ import {
 import { apiClient } from "./client";
 import { MASKED_SECRET } from "../save-ops";
 
-/** The bounds capabilities serve (backend RESOLVER_INTERVAL_RANGE and TIMEOUT_RANGE). */
+/** The bounds capabilities serve (`ranges()` of the backend mapper). */
 const RANGES = { resolver_interval: { min: 10, max: 3600 }, timeout: { min: 1, max: 21474836 } };
 
 function emptyConfig(): FirewallGlobalOptionsConfig {

@@ -37,6 +37,8 @@ GEOIP_COUNTRY_CODES = (
 RANGES_V1_5: Dict[str, Dict[str, int]] = {
     "tcp_mss": {"min": 1, "max": 16384},
     "geoip_asn": {"min": 1, "max": 4294967294},
+    # The ``<n>`` of ``<n>/<unit>``: the commit refuses 0, which the validator takes.
+    "limit_rate": {"min": 1, "max": 4294967295},
 }
 
 

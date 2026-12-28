@@ -429,6 +429,7 @@ export function VrfContent({
                     key={vrf.name}
                     vrf={vrf}
                     ranges={capabilities.dhcp.ranges}
+                    values={capabilities.dhcp.values}
                     canWrite={canWrite}
                     locked={screen.busy}
                     onRefresh={onRefresh}

@@ -47,6 +47,8 @@ RANGES: Dict[str, Dict[str, int]] = {
     "sr_label": {"min": 16, "max": 1048575},
     "sr_label_depth": {"min": 1, "max": 16},
     "sr_prefix_index": {"min": 0, "max": 65535},
+    # The number of an access list: area export-list and import-list, and the access-list tag.
+    "access_list": {"min": 0, "max": 4294967295},
 }
 
 

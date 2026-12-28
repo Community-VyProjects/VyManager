@@ -65,11 +65,16 @@ def test_capabilities_follow_the_allowlist(version, expected):
 
 
 def test_ranges_by_version():
-    """The bounds of the tcp mss match and the GeoIP ASN are served only where the leaves exist (1.5)."""
+    """The tcp mss match and the GeoIP ASN exist on 1.5 only; 1.5 also refuses a limit rate of 0 at commit."""
     v14 = RouteBatchBuilder("1.4").get_capabilities()["ranges"]
     v15 = RouteBatchBuilder("1.5").get_capabilities()["ranges"]
     assert v14 == RANGES
-    assert v15 == {**RANGES, "tcp_mss": {"min": 1, "max": 16384}, "geoip_asn": {"min": 1, "max": 4294967294}}
+    assert v15 == {
+        **RANGES,
+        "tcp_mss": {"min": 1, "max": 16384},
+        "geoip_asn": {"min": 1, "max": 4294967294},
+        "limit_rate": {"min": 1, "max": 4294967295},
+    }
 
 
 def test_capabilities_read_the_mapper_not_the_version_string(monkeypatch):

@@ -156,7 +156,11 @@ def test_service_ranges_match_the_lab_validators(version):
             "ddns_ttl_percent": {"min": 1, "max": 100},
             "ddns_dns_server_id": {"min": 1, "max": 999999},
             "ddns_dns_server_port": {"min": 1, "max": 65535},
-        }
+        },
+        "values": {
+            "ddns_toggle": ["enable", "disable"],
+            "ddns_replace_client_name": ["never", "always", "when-present", "when-not-present"],
+        },
     }
     assert capabilities["dhcpv6"] == {
         "ranges": {

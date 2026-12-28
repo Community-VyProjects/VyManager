@@ -107,6 +107,18 @@ describe("VRF schema number fields", () => {
     });
   }
 
+  it("offers the served values of the dynamic DNS leaves with a fixed set", () => {
+    const picks = sectionFields(schemas.DHCP_SCHEMA).filter((f) => f.valuesKey).map((f) => `${f.args?.[0]} ${f.type} ${f.valuesKey}`);
+    assert.deepEqual(picks, [
+      "send-updates select ddns_toggle",
+      "conflict-resolution select ddns_toggle",
+      "update-on-renew select ddns_toggle",
+      "replace-client-name select ddns_replace_client_name",
+      "override-client-update select ddns_toggle",
+      "override-no-update select ddns_toggle",
+    ]);
+  });
+
   it("takes whole numbers inside the served bounds", () => {
     for (const text of ["", "7", " 007 "]) assert.equal(idProblem(text), null, text);
     for (const text of ["-7", "1e3", "1.5", "x", "0"]) {

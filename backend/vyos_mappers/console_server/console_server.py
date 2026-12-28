@@ -25,7 +25,7 @@ class ConsoleServerMapper(BaseFeatureMapper):
         return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     # ========================================================================
-    # Allowed values (lab ``allowed:`` lists and ``val_help`` ranges)
+    # Allowed values (lab ``allowed:`` lists)
     # ========================================================================
 
     def speed_values(self) -> List[str]:

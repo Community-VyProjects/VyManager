@@ -18,7 +18,7 @@ from rbac_permissions import FeatureGroup
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.local_route import LocalRouteBatchBuilder
 from vyos_mappers.base import CommandMapperRegistry
-from vyos_mappers.local_route import LocalRouteMapper
+from vyos_mappers.local_route.local_route import RANGES, LocalRouteMapper
 
 logger = logging.getLogger(__name__)
 
@@ -75,7 +75,7 @@ class LocalRouteBatchOperation(BaseModel):
 class LocalRouteBatchRequest(BaseModel):
     """Model for batch configuration."""
 
-    rule_number: int = Field(..., ge=1, le=32765, description="Rule number")
+    rule_number: int = Field(..., ge=RANGES["rule"]["min"], le=RANGES["rule"]["max"], description="Rule number")
     rule_type: RuleType = Field(..., description="Rule type: 'ipv4' or 'ipv6'")
     operations: List[LocalRouteBatchOperation]
 

@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Literal, Mapping, Self, Tuple, cast
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.firewall.family import (
     CHAIN_NAME_PATTERN,
+    ETHERTYPE,
     LIMIT_RATE_UNITS,
     NAMED_CHAIN,
     NEGATED_NUMBER_NODES,
@@ -40,8 +41,6 @@ from vyos_builders.value_checks import (
     port_list,
     word,
 )
-
-_ETHERTYPE = {"min": 0, "max": 65535}
 
 
 class FirewallFamilyBatchBuilder(BatchBuilder):
@@ -189,7 +188,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
         if re.fullmatch(r"0x[0-9a-fA-F]{1,4}", value):
             return value
         if value.isdecimal():
-            return number("gre inner-proto", value, _ETHERTYPE)
+            return number("gre inner-proto", value, ETHERTYPE)
         return self._choice("gre inner-proto", value)
 
     def _route_type(self, value: str) -> str:

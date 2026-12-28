@@ -198,6 +198,8 @@ RULE_RANGES: Mapping[str, Mapping[str, int]] = {
 
 # ttl, hop-limit, and the ICMP type and code.
 BYTE_RANGE: Mapping[str, int] = {"min": 0, "max": 255}
+# The numeric form of ``gre inner-proto``. Not in ``ranges()``: the leaf takes names and hex text too.
+ETHERTYPE: Mapping[str, int] = {"min": 0, "max": 65535}
 
 # The ``set`` leaves both families and the bridge have on 1.5; ``set ttl|hop-limit`` takes BYTE_RANGE.
 SET_RANGES: Mapping[str, Mapping[str, int]] = {

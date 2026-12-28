@@ -4,6 +4,7 @@
 // the feature's raw_config used to read the current value. The generic
 // SchemaEditor renders these and emits the right batch operations.
 
+import type { VrfDhcpValues } from "@/lib/api/vrf";
 import type { SchemaField } from "@/lib/api/vrf-schema-save-ops";
 
 export interface SelectOption {
@@ -17,6 +18,8 @@ export type FieldSpec<K extends string> = SchemaField<K> & {
   label: string;
   /** Options for `select`. */
   options?: SelectOption[];
+  /** The served value list a `select` offers instead of `options`; the items are the CLI values. */
+  valuesKey?: keyof VrfDhcpValues;
   /** The value of a `text` field is a router interface name: it renders a picker. */
   interface?: boolean;
   /** The value of a `text` field names a client class of the same DHCP server: it renders a picker. */

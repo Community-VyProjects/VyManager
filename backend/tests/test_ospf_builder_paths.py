@@ -598,8 +598,8 @@ def test_area_id_is_a_number_in_range_or_an_ipv4_address(op, lead, rest):
 
 def test_capabilities_serve_every_range_on_both_versions():
     v14, v15 = (OspfBatchBuilder(version=version).get_capabilities()["ranges"] for version in ("1.4", "1.5"))
-    assert {key for key, *_ in RANGED_OPS} | {"area_id"} == set(v15)
-    assert RANGES["area_id"] == {"min": 0, "max": 4294967295}
+    assert {key for key, *_ in RANGED_OPS} | {"area_id", "access_list"} == set(v15)
+    assert RANGES["area_id"] == RANGES["access_list"] == {"min": 0, "max": 4294967295}
     # retransmit-window is a 1.5 leaf, and so is its bound.
     assert v14 == RANGES
     assert v15 == {**RANGES, "retransmit_window": {"min": 20, "max": 1000}}
