@@ -582,7 +582,7 @@ export function WebProxyContent() {
                 </div>
                 <CardContent className="pt-4">
                   <div className="grid grid-cols-2 gap-x-8 gap-y-2 text-sm">
-                    <Row label={t("content.defaultAction")} value={sg.default_action ?? tc("defaultPlaceholder", { value: "allow" })} />
+                    <Row label={t("content.defaultAction")} value={sg.default_action ?? tc("defaultPlaceholder", { value: tc("shown.allow") })} />
                     <Row label={t("content.redirectUrl")} value={sg.redirect_url ?? tc("defaultPlaceholder", { value: "block.vyos.net" })} />
                     <Row label={t("content.autoUpdateHour")} value={sg.auto_update_hour ?? "—"} />
                     <Row label={t("content.safeSearch")} value={sg.enable_safe_search ? tc("enabled") : tc("disabled")} />

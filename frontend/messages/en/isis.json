@@ -17,8 +17,6 @@
     "addRedistribute": "Add Redistribute"
   },
   "values": {
-    "auto": "auto",
-    "default": "default",
     "inherit": "inherit",
     "yes": "Yes",
     "no": "No",
@@ -57,7 +55,6 @@
     "netPlaceholder": "e.g. 49.0001.1921.6800.1001.00",
     "levelPlaceholder": "Auto (L1-2)",
     "metricStyle": "Metric Style",
-    "metricStylePlaceholder": "Default (wide)",
     "topology": "Topology",
     "options": "Options",
     "dynamicHostname": "Dynamic Hostname",

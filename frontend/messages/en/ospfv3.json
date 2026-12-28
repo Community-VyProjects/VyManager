@@ -24,8 +24,6 @@
     "adding": "Adding..."
   },
   "values": {
-    "auto": "auto",
-    "default": "default",
     "yes": "Yes",
     "no": "No",
     "type": "Type {type}"
@@ -60,7 +58,6 @@
     "parameters": "Parameters",
     "routerIdPlaceholder": "Auto-detected",
     "referenceBandwidth": "Reference Bandwidth",
-    "referenceBandwidthPlaceholder": "Default (100 Mbps)",
     "logAdjacencyChanges": "Log Adjacency Changes",
     "logAdjacencyChangesDetail": "Log Adjacency Changes (Detail)",
     "always": "Always",
@@ -95,7 +92,6 @@
     "gracefulRestart": "Graceful Restart",
     "enableGracefulRestart": "Enable Graceful Restart",
     "gracePeriod": "Grace Period (seconds)",
-    "gracePeriodPlaceholder": "Default (120)",
     "enableHelper": "Enable Helper",
     "helperRouterIds": "Helper Router IDs",
     "disableLsaCheck": "Disable LSA Check",

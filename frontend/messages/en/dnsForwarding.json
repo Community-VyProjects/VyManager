@@ -79,7 +79,6 @@
     "title": "DNS Forwarding",
     "subtitle": "PowerDNS Recursor — forwarding, local zones, and zone cache",
     "configured": "Configured",
-    "unconfigured": "Unconfigured",
     "editSettings": "Edit Settings",
     "tabForwarding": "Forwarding",
     "tabLocalDns": "Local DNS",

@@ -1652,7 +1652,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2 mb-1">
-                        <span className="font-medium text-sm text-foreground">{t("types.input")}</span>
+                        <span className="font-medium text-sm text-foreground">{tc("shown.input")}</span>
                         {selectedType === "input" && (
                           <ChevronRight className="h-4 w-4 text-primary flex-shrink-0" />
                         )}
@@ -2220,7 +2220,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
             <div className="flex items-start justify-between mb-4">
               <div className="flex-1">
                 <h1 className="text-2xl font-bold text-foreground">
-                  {selectedType === "ethernet" ? t("titles.ethernet") : selectedType === "vlan" ? t("titles.vlan") : selectedType === "vxlan" ? t("titles.vxlan") : selectedType === "tunnel" ? t("titles.tunnel") : selectedType === "l2tpv3" ? t("titles.l2tpv3") : selectedType === "dummy" ? t("titles.dummy") : selectedType === "geneve" ? t("titles.geneve") : selectedType === "input" ? t("titles.input") : selectedType === "loopback" ? t("titles.loopback") : selectedType === "macsec" ? t("titles.macsec") : selectedType === "bonding" ? t("titles.bonding") : selectedType === "bridge" ? t("titles.bridge") : selectedType === "pppoe" ? t("titles.pppoe") : selectedType === "pseudo-ethernet" ? t("titles.pseudoEthernet") : selectedType === "sstpc" ? t("titles.sstpc") : selectedType === "virtual-ethernet" ? t("titles.virtualEthernet") : selectedType === "vpp" ? t("titles.vpp") : selectedType === "vti" ? t("titles.vti") : selectedType === "wireless" ? t("titles.wireless") : selectedType === "wwan" ? t("titles.wwan") : t("titles.wireguard")}
+                  {selectedType === "ethernet" ? t("titles.ethernet") : selectedType === "vlan" ? tc("shown.vlans") : selectedType === "vxlan" ? t("titles.vxlan") : selectedType === "tunnel" ? t("titles.tunnel") : selectedType === "l2tpv3" ? t("titles.l2tpv3") : selectedType === "dummy" ? t("titles.dummy") : selectedType === "geneve" ? t("titles.geneve") : selectedType === "input" ? t("titles.input") : selectedType === "loopback" ? t("titles.loopback") : selectedType === "macsec" ? t("titles.macsec") : selectedType === "bonding" ? t("titles.bonding") : selectedType === "bridge" ? t("titles.bridge") : selectedType === "pppoe" ? t("titles.pppoe") : selectedType === "pseudo-ethernet" ? t("titles.pseudoEthernet") : selectedType === "sstpc" ? t("titles.sstpc") : selectedType === "virtual-ethernet" ? t("titles.virtualEthernet") : selectedType === "vpp" ? t("titles.vpp") : selectedType === "vti" ? t("titles.vti") : selectedType === "wireless" ? t("titles.wireless") : selectedType === "wwan" ? t("titles.wwan") : t("titles.wireguard")}
                 </h1>
                 <p className="text-sm text-muted-foreground mt-2">
                   {selectedType === "ethernet"
@@ -2474,7 +2474,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                           <TableHead>{t("table.addresses")}</TableHead>
                           <TableHead>VRF</TableHead>
                           <TableHead>{t("table.macHwId")}</TableHead>
-                          <TableHead>{t("table.vlans")}</TableHead>
+                          <TableHead>{tc("shown.vlans")}</TableHead>
                           <TableHead>{t("table.optic")}</TableHead>
                           <TableHead className="w-[80px]"></TableHead>
                         </TableRow>

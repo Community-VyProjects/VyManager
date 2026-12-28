@@ -209,7 +209,7 @@ export function IgmpProxyInterfaceModal({
             value={threshold}
             onChange={setThreshold}
             range={IGMP_THRESHOLD}
-            placeholder={t("thresholdPlaceholder")}
+            placeholder={tc("defaultPlaceholder", { value: "1" })}
             disabled={loading}
           />
 

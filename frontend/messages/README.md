@@ -28,9 +28,10 @@ messages/
    ```
    Use `useTranslations("common")` for every string `common.json` already has
    (Save Changes, Port, Password, `defaultPlaceholder` for a default value).
-   Do not copy it into a feature file. Keep a feature key only when another
-   language needs a different word there, or when the screen reads it by a
-   computed name (`labels.${id}`, listed in `messages-parity.test.ts`).
+   Do not copy it into a feature file. Keep a feature key only when the screen
+   reads it by a computed name (`labels.${id}`), or when the word means
+   something else there and another language may need a different one (the TCP
+   state Close). Both are listed in `messages-parity.test.ts`.
 3. Add `messages/<locale>/<feature>.json` with the same keys. `npm test`
    runs the parity test and fails if a locale is missing a key, if a
    string from `common.json` was copied into a feature file, or if a counted noun is not a

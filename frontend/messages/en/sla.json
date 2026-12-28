@@ -2,7 +2,6 @@
   "content": {
     "title": "SLA",
     "configured": "Configured",
-    "unconfigured": "Unconfigured",
     "portCustom": "{port} (custom)",
     "loadFailed": "Failed to load SLA configuration",
     "subtitle": "Service Level Agreement — OWAMP and TWAMP measurement servers",

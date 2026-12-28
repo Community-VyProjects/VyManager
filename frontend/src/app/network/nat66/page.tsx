@@ -278,7 +278,7 @@ function NAT66Screen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGr
           </code>
         )}
         {portGroup && (
-          <GroupBadgeWithTooltip label={t("page.groupLabels.port")} groupName={portGroup} groupType="port" />
+          <GroupBadgeWithTooltip label={tc("shown.port")} groupName={portGroup} groupType="port" />
         )}
       </div>
     );

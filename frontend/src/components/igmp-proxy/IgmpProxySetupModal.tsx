@@ -183,7 +183,7 @@ export function IgmpProxySetupModal({
               value={upstreamThreshold}
               onChange={setUpstreamThreshold}
               range={IGMP_THRESHOLD}
-              placeholder={t("thresholdPlaceholder")}
+              placeholder={tc("defaultPlaceholder", { value: "1" })}
               disabled={loading}
             />
 
@@ -237,7 +237,7 @@ export function IgmpProxySetupModal({
               value={downstreamThreshold}
               onChange={setDownstreamThreshold}
               range={IGMP_THRESHOLD}
-              placeholder={t("thresholdPlaceholder")}
+              placeholder={tc("defaultPlaceholder", { value: "1" })}
               disabled={loading}
             />
 

@@ -608,7 +608,7 @@ export function WANContent() {
                         </span>
                       </TableCell>
                       <TableCell>
-                        <span className="text-sm font-mono">{rule.inbound_interface ?? t("rules.any")}</span>
+                        <span className="text-sm font-mono">{rule.inbound_interface ?? tc("shown.any")}</span>
                       </TableCell>
                       <TableCell>
                         <div className="flex flex-wrap gap-1">

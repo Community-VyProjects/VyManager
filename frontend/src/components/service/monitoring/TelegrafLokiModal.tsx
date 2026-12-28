@@ -70,7 +70,7 @@ export function TelegrafLokiModal({ open, onOpenChange, original, caps, onSucces
     }
     const bad = firstRangeProblem({ port }, { port: PORT_RANGE });
     if (bad) {
-      setError(t("common.fieldRange", { field: tc("port"), min: bad.range.min, max: bad.range.max }));
+      setError(tc("rangeError", { field: tc("port"), min: bad.range.min, max: bad.range.max }));
       return;
     }
     setSubmitting(true);

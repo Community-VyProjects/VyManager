@@ -237,7 +237,7 @@ export function ConntrackSyncContent() {
                             </Badge>
                           ))
                         ) : (
-                          <span className="text-xs text-muted-foreground">{t("content.allDefault")}</span>
+                          <span className="text-xs text-muted-foreground">{tc("defaultPlaceholder", { value: tc("shown.all") })}</span>
                         )}
                       </div>
                     </div>

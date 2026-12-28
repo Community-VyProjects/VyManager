@@ -14,19 +14,36 @@ const messagesRoot = join(dirname(fileURLToPath(import.meta.url)), "../../messag
 const LOOKUP_TABLES = [
   "appsCatalog.apps.", // apps-catalog-i18n.ts, by app and field id
   "authentication.features.", // by feature group
-  "console.status.", // by socket status
-  "firewallGlobalOptions.timeouts.", // by conntrack timeout leaf ("Close" is the TCP state)
+  "dhcpv6Server.problems.", // by save-check problem
+  "dnsForwarding.problems.", // by save-check problem
+  "ethernet.errors.", // by save-check problem
   "firewallGroups.typesShort.", // by group type
   "monitoring.log.severities.", // by syslog severity
   "search.columns.", // by result column
   "searchIndex.labels.", // lib/search/i18n.ts, by config path word
-  "sharedUi.unifiedView.", // unified view registry, by text key
   "vrfProtocols.schema.", // useSchemaText.ts, by schema path
 ];
 
+// One key each, with why it is not the common string.
+const OWN_WORDS: Record<string, string> = {
+  "configChanges.banner.saveFailedTitle": "one of three toast titles in title case",
+  "firewallGlobalOptions.timeouts.close": "the TCP state",
+  "webproxy.period.days.all": "every day of the week",
+  // The unified view registry names these keys in data.
+  "sharedUi.unifiedView.notSet": "registry text",
+  "sharedUi.unifiedView.enabled": "registry text",
+  "sharedUi.unifiedView.disabled": "registry text",
+  "sharedUi.unifiedView.client.description": "registry text",
+};
+
 // "Default: {value}" is the one wording for a default, in a placeholder, an
 // unset select item and a shown value alike.
-const DEFAULT_VALUE = /^(?:\{\w+\}[^{}()]*\(default\)|\(?default:? \(?\{\w+\}\w*\)?)$/i;
+const DEFAULT_VALUE = /^\(?default(?::| \()|\(default\)$/i;
+const OWN_DEFAULTS: Record<string, string> = {
+  "dhcpServer.subnetForm.leaseTimeHelp": "help text that also gives the value in hours",
+  "firewallGlobalOptions.options.notSetDefault": "names no value",
+  "pppoeServerSettings.advanced.defaultUnset": "names no value",
+};
 
 function flatten(value: unknown, prefix = ""): Record<string, string> {
   const out: Record<string, string> = {};
@@ -62,9 +79,22 @@ function versionLabels(value: string): string[] {
   return VERSION_LABELS.flatMap((pattern) => value.match(pattern)?.[0] ?? []);
 }
 
-/** One text however it is typed: ellipsis glyph, spaces around a placeholder. */
+/** One text however it is typed: ellipsis glyph, argument names, the full stop, capitals after the first letter. */
 function sameText(value: string): string {
-  return value.replaceAll("…", "...").replace(/\s*(\{\w+\})\s*/g, "$1");
+  const text = value
+    .replaceAll("…", "...")
+    .replace(/\{\w+\}/g, "{}")
+    .replace(/(?<!\.)\.$/, "");
+  return text.slice(0, 1) + text.slice(1).toLowerCase();
+}
+
+/** The common.json key a feature string copies. `{a}: {b}` holds no words, so it is a format, not a copy. */
+function commonCopy(common: Record<string, string>, value: string): string | undefined {
+  if (!/[a-z]/i.test(value.replace(/\{\w+\}/g, ""))) return undefined;
+  return Object.keys(common).find((key) =>
+    // A grouped word (`shown.up` is "UP") is spelled for its place.
+    key.includes(".") ? common[key] === value : sameText(common[key]) === sameText(value),
+  );
 }
 
 // One plural shape: `{name, plural, one {# noun} other {# nouns}}`.
@@ -353,28 +383,33 @@ describe("message catalogs", () => {
   });
 
   it("keeps a string common.json holds out of the feature catalogs", () => {
-    const topLevel = (locale: string) =>
-      Object.entries(catalogs.get(locale)?.get("common.json") ?? {}).filter(([key]) => !key.includes("."));
-    const shared = new Map(topLevel("en").map(([key, value]) => [sameText(value), key]));
+    const common = catalogs.get("en")?.get("common.json") ?? {};
     const copies: string[] = [];
-    const tablesHit = new Set<string>();
+    const exempt = new Set<string>();
     for (const [file, keys] of catalogs.get("en") ?? []) {
       if (file === "common.json") continue;
       for (const [path, value] of Object.entries(keys)) {
-        const key = shared.get(sameText(value));
-        // A locale that needs another word here keeps its own key.
-        if (!key || !locales.every((locale) => {
-          const catalog = catalogs.get(locale);
-          return sameText(catalog?.get(file)?.[path] ?? "") === sameText(catalog?.get("common.json")?.[key] ?? "");
-        })) continue;
-        const name = `${file.replace(/json$/, "")}${path}`;
-        const table = LOOKUP_TABLES.find((prefix) => name.startsWith(prefix));
-        if (table) tablesHit.add(table);
+        const key = commonCopy(common, value);
+        if (!key) continue;
+        const name = file.replace(/json$/, "") + path;
+        const row = name in OWN_WORDS ? name : LOOKUP_TABLES.find((prefix) => name.startsWith(prefix));
+        if (row) exempt.add(row);
         else copies.push(`${name} copies common.${key}`);
       }
     }
     assert.deepEqual(copies, []);
-    assert.deepEqual([...tablesHit].sort(), [...LOOKUP_TABLES].sort());
+    // A row that exempts nothing any more goes.
+    assert.deepEqual([...exempt].sort(), [...LOOKUP_TABLES, ...Object.keys(OWN_WORDS)].sort());
+  });
+
+  it("finds a copy however it is typed", () => {
+    const common = { port: "Port", loading: "Loading...", addInterface: "Add Interface", removeValue: "Remove {value}", rowError: "{name}: {error}", "shown.up": "UP" };
+    for (const [copy, key] of [
+      ["Port", "port"], ["Loading…", "loading"], ["Add interface.", "addInterface"], ["Remove {country}", "removeValue"], ["UP", "shown.up"],
+    ]) {
+      assert.equal(commonCopy(common, copy), key, copy);
+    }
+    for (const fine of ["port", "Up", "Ports", "Remove", "{label}: {value}"]) assert.equal(commonCopy(common, fine), undefined, fine);
   });
 
   it("gives the loading spinner the shared text when a caller names none", () => {
@@ -383,21 +418,18 @@ describe("message catalogs", () => {
     assert.doesNotMatch(source, /message = /);
   });
 
-  it("compares strings without the ellipsis glyph and the spaces around a placeholder", () => {
-    assert.equal(sameText("Loading…"), sameText("Loading..."));
-    assert.equal(sameText("{field} 必须是 {min}"), sameText("{field}必须是 {min}"));
-    assert.notEqual(sameText("default"), sameText("Default"));
-  });
-
   it("words a default value one way", () => {
     const worded: string[] = [];
     for (const [file, keys] of catalogs.get("en") ?? []) {
       for (const [path, value] of Object.entries(keys)) {
-        if (DEFAULT_VALUE.test(value)) worded.push(`${file}:${path} = ${value}`);
+        if (DEFAULT_VALUE.test(value)) worded.push(file.replace(/json$/, "") + path);
       }
     }
-    assert.deepEqual(worded, ["common.json:defaultPlaceholder = Default: {value}"]);
-    for (const copy of ["{value} (default)", "{value} MB (default)", "Default ({value})", "Default: {action}", "(default: {value}s)"]) {
+    assert.deepEqual(worded.sort(), ["common.defaultPlaceholder", ...Object.keys(OWN_DEFAULTS)].sort());
+    for (const copy of [
+      "{value} (default)", "{value} MB (default)", "Default ({value})", "Default: {action}", "(default: {value}s)",
+      "1 (default)", "Default (100 Mbps)", "Default: 1", "Hostname (default)",
+    ]) {
       assert.match(copy, DEFAULT_VALUE);
     }
     for (const fine of ["{min}–{max} (default {value})", "Default route", "Set the default action of the {chain} chain to {action}?"]) {

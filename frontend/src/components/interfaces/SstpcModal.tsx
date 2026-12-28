@@ -169,7 +169,7 @@ export function SstpcModal({
 
   const validateCreate = (): string | null => {
     const n = name.trim();
-    if (!n) return t("validation.nameRequired");
+    if (!n) return tc("interfaceNameRequired");
     if (!SSTPC_NAME_RE.test(n)) return t("validation.nameFormat");
     if (existingInterfaces.includes(n)) return t("validation.nameExists", { name: n });
     return validateShared();

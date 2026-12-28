@@ -96,7 +96,7 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
   const activePortProblem = () =>
     firstRangeProblem({ activePort: activePortInput }, { activePort: PORT_RANGE });
   const rangeError = (field: string, range: NumberRange) =>
-    t("common.fieldRange", { field, min: range.min, max: range.max });
+    tc("rangeError", { field, min: range.min, max: range.max });
 
   const addActiveServer = () => {
     const bad = activePortProblem();

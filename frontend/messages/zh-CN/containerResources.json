@@ -117,7 +117,6 @@
       "basic": "基本"
     },
     "fieldRequired": "{label}为必填项。",
-    "fieldNumber": "{label}必须是整数。",
     "selectNetwork": "请选择网络。",
     "subnetRequired": "子网前缀为必填项。",
     "taskCreateNetwork": "创建网络“{name}”",

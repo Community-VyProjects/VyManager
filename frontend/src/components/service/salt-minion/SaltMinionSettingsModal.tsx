@@ -123,7 +123,7 @@ export function SaltMinionSettingsModal({
             </Label>
             <Input
               id="sm-id"
-              placeholder={t("settings.minionIdPlaceholder")}
+              placeholder={tc("defaultPlaceholder", { value: t("content.hostname") })}
               value={draft.id}
               onChange={(e) => update({ id: e.target.value })}
             />

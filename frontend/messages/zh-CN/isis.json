@@ -17,8 +17,6 @@
     "addRedistribute": "添加重分发"
   },
   "values": {
-    "auto": "自动",
-    "default": "默认",
     "inherit": "继承",
     "yes": "是",
     "no": "否",
@@ -57,7 +55,6 @@
     "netPlaceholder": "例如 49.0001.1921.6800.1001.00",
     "levelPlaceholder": "自动 (L1-2)",
     "metricStyle": "度量值样式",
-    "metricStylePlaceholder": "默认 (wide)",
     "topology": "拓扑",
     "options": "选项",
     "dynamicHostname": "动态主机名",

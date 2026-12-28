@@ -19,7 +19,6 @@
     "configureTitle": "Configure {name}",
     "secondsValue": "{value}s",
     "fieldRequired": "{field} is required",
-    "fieldRange": "{field} must be a whole number between {min} and {max}",
     "secretKeep": "Leave blank to keep the current secret",
     "url": "URL"
   },

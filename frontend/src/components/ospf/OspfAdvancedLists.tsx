@@ -113,7 +113,7 @@ export function OspfAdvancedLists({
             <h3 className="font-semibold">{t("advanced.accessLists")}</h3>
             {addButton(() => onAccessListsChange([...accessLists, { acl: "", export: [] }]))}
           </div>
-          {accessLists.length === 0 && <p className="text-sm text-muted-foreground">{t("values.none")}</p>}
+          {accessLists.length === 0 && <p className="text-sm text-muted-foreground">{tc("shown.none")}</p>}
           {accessLists.map((entry, idx) => (
             <div key={idx} className="space-y-2 rounded-md border p-3">
               <div className="flex items-center gap-2">
@@ -160,7 +160,7 @@ export function OspfAdvancedLists({
             <h3 className="font-semibold">{t("advanced.neighbors")}</h3>
             {addButton(() => onNeighborsChange([...neighbors, { address: "", poll_interval: null, priority: null }]))}
           </div>
-          {neighbors.length === 0 && <p className="text-sm text-muted-foreground">{t("values.none")}</p>}
+          {neighbors.length === 0 && <p className="text-sm text-muted-foreground">{tc("shown.none")}</p>}
           {neighbors.map((n, idx) => (
             <div key={idx} className="grid grid-cols-[1fr_7rem_7rem_auto] items-center gap-2">
               <Input
@@ -203,7 +203,7 @@ export function OspfAdvancedLists({
               onSummaryAddressesChange([...summaryAddresses, { prefix: "", tag: null, no_advertise: false }]),
             )}
           </div>
-          {summaryAddresses.length === 0 && <p className="text-sm text-muted-foreground">{t("values.none")}</p>}
+          {summaryAddresses.length === 0 && <p className="text-sm text-muted-foreground">{tc("shown.none")}</p>}
           {summaryAddresses.map((s, idx) => (
             <div key={idx} className="grid grid-cols-[1fr_7rem_auto_auto] items-center gap-2">
               <Input

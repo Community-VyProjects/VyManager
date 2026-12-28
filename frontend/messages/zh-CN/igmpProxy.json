@@ -5,7 +5,6 @@
   "downstream": "下游",
   "interface": "接口",
   "ttlThreshold": "TTL 阈值",
-  "thresholdPlaceholder": "1（默认）",
   "alternateSubnets": "替代子网",
   "whitelist": "组播组白名单",
   "altSubnetPlaceholder": "例如 10.0.0.0/8",

@@ -117,7 +117,6 @@
       "basic": "Basic"
     },
     "fieldRequired": "{label} is required.",
-    "fieldNumber": "{label} must be a whole number.",
     "selectNetwork": "Select a network.",
     "subnetRequired": "Subnet prefix is required.",
     "taskCreateNetwork": "Create network \"{name}\"",

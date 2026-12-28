@@ -240,7 +240,7 @@ export function VirtualEthernetModal({
               <TabsList className={`grid w-full ${isEdit ? "grid-cols-3" : "grid-cols-2"}`}>
                 <TabsTrigger value="basic">{te("modal.tabs.basic")}</TabsTrigger>
                 <TabsTrigger value="dhcp">{te("modal.tabs.dhcp")}</TabsTrigger>
-                {isEdit && <TabsTrigger value="vlans">{ti("table.vlans")}</TabsTrigger>}
+                {isEdit && <TabsTrigger value="vlans">{tc("shown.vlans")}</TabsTrigger>}
               </TabsList>
 
               <TabsContent value="basic" className="mt-4 space-y-4">

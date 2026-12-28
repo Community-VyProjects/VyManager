@@ -83,7 +83,7 @@ export function BlackboxModuleModal({
       return t("common.fieldRequired", { field: t("blackbox.queryNameFqdn") });
     }
     const bad = firstRangeProblem({ timeout }, { timeout: BLACKBOX_TIMEOUT_RANGE });
-    if (bad) return t("common.fieldRange", { field: t("blackbox.timeoutSeconds"), min: bad.range.min, max: bad.range.max });
+    if (bad) return tc("rangeError", { field: t("blackbox.timeoutSeconds"), min: bad.range.min, max: bad.range.max });
     return null;
   };
 

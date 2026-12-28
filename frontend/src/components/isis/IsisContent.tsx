@@ -515,7 +515,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
                   </div>
                   <div>
                     <p className="text-sm font-medium">{t("fields.level")}</p>
-                    <div className="mt-0.5">{levelBadge(g?.level ?? null, t("values.auto"))}</div>
+                    <div className="mt-0.5">{levelBadge(g?.level ?? null, tc("shown.auto"))}</div>
                   </div>
                 </div>
               </CardContent>
@@ -645,7 +645,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
                             names={capabilities?.metric_style_values || []}
                             onValueChange={(v) => general.update({ metric_style: v })}
                             disabled={generalOff}
-                            noneLabel={t("overview.metricStylePlaceholder")}
+                            noneLabel={tc("defaultPlaceholder", { value: "wide" })}
                           />
                         </div>
                         <div className="space-y-2">
@@ -822,7 +822,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
                                 {iface.metric != null ? (
                                   <span className="font-mono text-sm">{iface.metric}</span>
                                 ) : (
-                                  <span className="text-muted-foreground text-sm">{t("values.default")}</span>
+                                  <span className="text-muted-foreground text-sm">{tc("shown.default")}</span>
                                 )}
                               </TableCell>
                               <TableCell>
@@ -946,7 +946,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
                               {entry.metric != null ? (
                                 <span className="font-mono text-sm">{entry.metric}</span>
                               ) : (
-                                <span className="text-muted-foreground text-sm">{t("values.default")}</span>
+                                <span className="text-muted-foreground text-sm">{tc("shown.default")}</span>
                               )}
                             </TableCell>
                             <TableCell>

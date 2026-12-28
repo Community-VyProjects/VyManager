@@ -16,7 +16,6 @@
     "colMode": "Mode",
     "colLocation": "Location",
     "editInterface": "Edit {name}",
-    "removeInterface": "Remove {name}",
     "emptyTitle": "No interface overrides",
     "emptyHint": "All interfaces use default LLDP behaviour"
   },

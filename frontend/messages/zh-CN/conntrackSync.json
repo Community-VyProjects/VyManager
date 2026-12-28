@@ -13,7 +13,6 @@
     "multicastMode": "组播模式",
     "protocols": "协议",
     "acceptProtocols": "接受的协议",
-    "allDefault": "全部（默认）",
     "expectSync": "期望连接同步",
     "failoverMechanism": "故障转移机制",
     "vrrpSyncGroup": "VRRP 同步组",

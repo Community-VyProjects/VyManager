@@ -13,7 +13,6 @@
     "bridge": "网桥",
     "dummy": "虚拟 (Dummy)",
     "ethernet": "以太网",
-    "input": "Input",
     "loopback": "环回",
     "pseudoEthernet": "伪以太网",
     "tunnel": "隧道",
@@ -27,7 +26,6 @@
   },
   "titles": {
     "ethernet": "以太网接口",
-    "vlan": "VLAN",
     "vxlan": "VXLAN 接口",
     "tunnel": "隧道接口",
     "l2tpv3": "L2TPv3 接口",
@@ -215,7 +213,6 @@
     "parent": "父接口",
     "addresses": "地址",
     "macHwId": "MAC / 硬件 ID",
-    "vlans": "VLAN",
     "optic": "光模块",
     "source": "源",
     "remotes": "远端",

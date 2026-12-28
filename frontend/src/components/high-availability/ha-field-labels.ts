@@ -1,7 +1,7 @@
 import type { useTranslations } from "next-intl";
 import type { HAField } from "@/lib/api/high-availability-save-ops";
 
-/** The highAvailability message key that labels each range-checked field. */
+/** The highAvailability message key that labels each range-checked field; the port label is in `common`. */
 const HA_FIELD_LABELS = {
   vrid: "vrid",
   priority: "priority",

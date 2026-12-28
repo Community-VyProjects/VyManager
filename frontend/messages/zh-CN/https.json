@@ -9,7 +9,6 @@
     "notConfiguredHelp": "配置 HTTPS 管理接口以启用安全访问。",
     "network": "网络",
     "listenAddresses": "监听地址",
-    "allDefault": "全部（默认）",
     "allowedClients": "允许的客户端",
     "httpRedirect": "HTTP 重定向",
     "tlsVersions": "TLS 版本",

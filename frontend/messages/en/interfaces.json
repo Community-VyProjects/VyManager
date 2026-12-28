@@ -13,7 +13,6 @@
     "bridge": "Bridge",
     "dummy": "Dummy",
     "ethernet": "Ethernet",
-    "input": "Input",
     "loopback": "Loopback",
     "pseudoEthernet": "Pseudo-Ethernet",
     "tunnel": "Tunnel",
@@ -27,7 +26,6 @@
   },
   "titles": {
     "ethernet": "Ethernet Interfaces",
-    "vlan": "VLANs",
     "vxlan": "VXLAN Interfaces",
     "tunnel": "Tunnel Interfaces",
     "l2tpv3": "L2TPv3 Interfaces",
@@ -215,7 +213,6 @@
     "parent": "Parent",
     "addresses": "Addresses",
     "macHwId": "MAC / HW ID",
-    "vlans": "VLANs",
     "optic": "Optic",
     "source": "Source",
     "remotes": "Remotes",

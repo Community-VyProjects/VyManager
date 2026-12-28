@@ -25,7 +25,6 @@
     "masterServers": "Master Servers",
     "masterServersPlaceholder": "e.g. salt-master.example.com or 10.0.0.1",
     "minionId": "Minion ID",
-    "minionIdPlaceholder": "Hostname (default)",
     "interval": "Update Interval",
     "minutes": "minutes",
     "hash": "Hash Algorithm",

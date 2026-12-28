@@ -3,7 +3,6 @@
     "loadFailed": "加载 DHCP 中继配置失败",
     "statusFailed": "更新服务状态失败",
     "deleteFailed": "删除 DHCP 中继服务失败",
-    "unconfigured": "未配置",
     "active": "活动",
     "title": "DHCP 中继",
     "subtitle": "将客户端的 DHCP 请求转发到集中式 DHCP 服务器",

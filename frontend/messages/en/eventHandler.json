@@ -3,7 +3,6 @@
     "loadFailed": "Failed to load event handler configuration",
     "title": "Event Handler",
     "configured": "Configured",
-    "unconfigured": "Unconfigured",
     "subtitle": "systemd-journal event triggers",
     "addEvent": "Add Event",
     "removeService": "Remove Event Handler",

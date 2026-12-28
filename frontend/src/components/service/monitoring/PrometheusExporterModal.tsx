@@ -96,7 +96,7 @@ export function PrometheusExporterModal({
     }
     const badField = firstRangeProblem({ port }, { port: PORT_RANGE });
     if (badField) {
-      setError(t("common.fieldRange", { field: tc("port"), min: badField.range.min, max: badField.range.max }));
+      setError(tc("rangeError", { field: tc("port"), min: badField.range.min, max: badField.range.max }));
       return;
     }
     // A pending id is normalized like an added chip; each id must be a whole number in the lab range.

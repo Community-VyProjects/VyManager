@@ -179,7 +179,7 @@ export function SLAContent() {
                     variant={config.configured ? "default" : "secondary"}
                     className={config.configured ? "bg-green-500/10 text-green-600 border-green-500/20" : ""}
                   >
-                    {config.configured ? t("content.configured") : t("content.unconfigured")}
+                    {config.configured ? t("content.configured") : tc("notConfigured")}
                   </Badge>
                   {!hasWrite && <Badge variant="secondary">{tc("readOnly")}</Badge>}
                 </div>

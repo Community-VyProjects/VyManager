@@ -79,7 +79,6 @@
     "title": "DNS 转发",
     "subtitle": "PowerDNS Recursor — 转发、本地区域和区域缓存",
     "configured": "已配置",
-    "unconfigured": "未配置",
     "editSettings": "编辑设置",
     "tabForwarding": "转发",
     "tabLocalDns": "本地 DNS",

@@ -74,7 +74,7 @@ export function TelegrafPrometheusClientModal({
     const secret = secretText(password);
     const bad = firstRangeProblem({ port }, { port: PORT_RANGE });
     if (bad) {
-      setError(t("common.fieldRange", { field: tc("port"), min: bad.range.min, max: bad.range.max }));
+      setError(tc("rangeError", { field: tc("port"), min: bad.range.min, max: bad.range.max }));
       return;
     }
     const mask = secretMaskProblem(original?.authentication?.password, secret);

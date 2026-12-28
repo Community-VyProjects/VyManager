@@ -98,7 +98,6 @@
     "nextHopN": "下一跳 #{n}",
     "address": "地址",
     "distanceMetric": "距离（度量值）",
-    "defaultOne": "默认：1",
     "enableBfd": "启用 BFD 监测",
     "bfdProfile": "BFD 配置文件",
     "disableNextHop": "禁用此下一跳",

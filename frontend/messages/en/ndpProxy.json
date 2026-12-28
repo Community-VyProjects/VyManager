@@ -3,7 +3,6 @@
     "loadFailed": "Failed to load NDP proxy configuration",
     "title": "NDP Proxy",
     "configured": "Configured",
-    "unconfigured": "Unconfigured",
     "subtitle": "Neighbor Discovery Protocol Proxy — forward NDP between interfaces",
     "editSettings": "Edit Settings",
     "removeService": "Remove NDP Proxy",

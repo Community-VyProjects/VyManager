@@ -25,7 +25,6 @@
     "masterServers": "Master 服务器",
     "masterServersPlaceholder": "例如 salt-master.example.com 或 10.0.0.1",
     "minionId": "Minion ID",
-    "minionIdPlaceholder": "主机名（默认）",
     "interval": "更新间隔",
     "minutes": "分钟",
     "hash": "哈希算法",

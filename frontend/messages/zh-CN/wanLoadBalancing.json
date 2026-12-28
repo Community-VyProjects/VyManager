@@ -51,7 +51,6 @@
     "rule": "规则",
     "inbound": "入站",
     "flags": "标志",
-    "any": "任意",
     "flagFailover": "故障转移",
     "flagPerPacket": "逐包",
     "flagExclude": "排除",

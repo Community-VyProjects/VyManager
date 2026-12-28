@@ -3,7 +3,6 @@
     "loadFailed": "Failed to load DHCP relay configuration",
     "statusFailed": "Failed to update service status",
     "deleteFailed": "Failed to delete the DHCP relay service",
-    "unconfigured": "Unconfigured",
     "active": "Active",
     "title": "DHCP Relay",
     "subtitle": "Forward DHCP requests from clients to a centralized DHCP server",

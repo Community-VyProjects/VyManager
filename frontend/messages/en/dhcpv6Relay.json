@@ -4,7 +4,6 @@
     "loadFailed": "Failed to load DHCPv6 relay configuration",
     "statusFailed": "Failed to update service status",
     "deleteFailed": "Failed to delete the DHCPv6 relay service",
-    "unconfigured": "Unconfigured",
     "active": "Active",
     "title": "DHCPv6 Relay",
     "subtitle": "Forward DHCPv6 requests from clients to a centralized DHCPv6 server",

@@ -51,7 +51,6 @@
     "rule": "Rule",
     "inbound": "Inbound",
     "flags": "Flags",
-    "any": "any",
     "flagFailover": "failover",
     "flagPerPacket": "per-pkt",
     "flagExclude": "exclude",

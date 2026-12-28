@@ -175,7 +175,7 @@ export function HTTPSContent() {
                             <Badge key={a} variant="secondary" className="font-mono text-xs">{a}</Badge>
                           ))
                         ) : (
-                          <span className="text-xs text-muted-foreground">{t("content.allDefault")}</span>
+                          <span className="text-xs text-muted-foreground">{tc("defaultPlaceholder", { value: tc("shown.all") })}</span>
                         )}
                       </div>
                     </div>
@@ -187,7 +187,7 @@ export function HTTPSContent() {
                             <Badge key={a} variant="outline" className="font-mono text-xs">{a}</Badge>
                           ))
                         ) : (
-                          <span className="text-xs text-muted-foreground">{t("content.allDefault")}</span>
+                          <span className="text-xs text-muted-foreground">{tc("defaultPlaceholder", { value: tc("shown.all") })}</span>
                         )}
                       </div>
                     </div>

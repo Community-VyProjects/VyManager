@@ -186,7 +186,7 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
       if (f.required && !fieldValues[f.name]?.trim()) return t("wizard.fieldRequired", { label: f.label });
     }
     const notWhole = appNumberProblem(ic.fields ?? [], fieldValues);
-    return notWhole && t("wizard.fieldNumber", { label: notWhole.label });
+    return notWhole && tc("wholeNumber", { value: notWhole.label });
   };
 
   const step2Error = (): string | null => {

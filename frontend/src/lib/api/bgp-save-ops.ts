@@ -74,9 +74,10 @@ import {
 } from "../save-ops";
 
 /**
- * A save check result: a `bgp` message key and its values. `fieldKey` is the
- * message key of the field label (the `{field}` value); `lists` are values the
- * screen joins with the catalog separator.
+ * A save check result: a message key and its values. `fieldKey` is the message
+ * key of the field label (the `{field}` value); `lists` are values the screen
+ * joins with the catalog separator. Keys are from the `bgp` catalog, except
+ * `rangeError` and the label `port`, which `bgpProblemText` reads from `common`.
  */
 export interface BgpSaveProblem<K extends string, F extends string = never> {
   key: K;
