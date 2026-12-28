@@ -28,7 +28,6 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { NONE_SENTINEL } from "@/lib/named-list-select-options";
 import {
-  MD5_KEY_ID_RANGE,
   PASSWORD_MAX_LENGTH,
   ripInterfaceProblem,
   ripNextKeyId,
@@ -121,8 +120,13 @@ export function RipInterfaceModal({
         setError(name ? tc("rowError", { name, error: text }) : text);
         return;
       }
-      const max = problem === "md5KeyIdRange" ? MD5_KEY_ID_RANGE.max : PASSWORD_MAX_LENGTH;
-      setError(t(`validation.${problem}`, { min: MD5_KEY_ID_RANGE.min, max }));
+      if (problem === "md5KeyIdRange") {
+        const keyId = t("interfaceModal.keyId");
+        const text = tc("rangeError", { field: keyId, min: params.min, max: params.max });
+        setError(tc("rowError", { name: `${keyId} ${params.id}`, error: text }));
+        return;
+      }
+      setError(t(`validation.${problem}`, { max: PASSWORD_MAX_LENGTH }));
       return;
     }
 

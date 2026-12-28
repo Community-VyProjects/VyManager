@@ -641,7 +641,7 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
                   {(ic.fields ?? []).map(f => (
                     <div key={f.name} className="flex justify-between">
                       <span>{f.label}</span>
-                      <span className="font-mono text-foreground">{fieldValues[f.name] || "—"}</span>
+                      <span className="font-mono text-foreground">{resolvedValues[f.name] || "—"}</span>
                     </div>
                   ))}
                   {hasNetwork && (

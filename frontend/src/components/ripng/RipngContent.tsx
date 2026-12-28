@@ -54,6 +54,7 @@ import {
   type RipNgDeleteKind,
   type RipNgDeleteSubject,
   type RipNgListKind,
+  type RipNgSettingsProblem,
 } from "@/lib/api/ripng-save-ops";
 import { routeMapService } from "@/lib/api/route-map";
 import { accessListService } from "@/lib/api/access-list";
@@ -67,6 +68,14 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+
+/** The label of each overview field a range error names. */
+const OVERVIEW_LABELS = {
+  default_metric: "overview.defaultMetric",
+  update: "overview.updateInterval",
+  timeout: "overview.timeoutInterval",
+  garbage_collection: "overview.garbageCollection",
+} as const satisfies Record<RipNgSettingsProblem["key"], string>;
 
 const LIST_KINDS: readonly RipNgListKind[] = ["network", "aggregateAddress", "route", "passiveInterface"];
 const isListKind = (kind: RipNgDeleteKind): kind is RipNgListKind =>
@@ -237,7 +246,7 @@ export function RipngContent() {
     };
     const problem = ripngSettingsProblem(draft, capabilities);
     if (problem) {
-      setOverviewError(t(`validation.${problem.key}`, ripngProblemArgs(problem)));
+      setOverviewError(tc("rangeError", { field: t(OVERVIEW_LABELS[problem.key]), ...ripngProblemArgs(problem) }));
       return;
     }
     try {

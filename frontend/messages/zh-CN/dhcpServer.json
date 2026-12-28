@@ -117,7 +117,7 @@
     "overrideNoUpdate": "覆盖 no-update",
     "updateOnRenew": "续约时更新",
     "replaceClientName": "替换客户端名称",
-    "ttlPercent": "TTL 百分比（1-100）",
+    "ttlPercent": "TTL 百分比",
     "generatedPrefix": "生成前缀",
     "qualifyingSuffix": "限定后缀",
     "hostnameCharSet": "主机名字符集",

@@ -118,6 +118,8 @@ export interface OspfProblem {
   min?: number;
   max?: number;
   name?: string;
+  /** The segment-routing label block an `srBlock*` problem is about. */
+  block?: "global" | "local";
 }
 
 type Caps = Pick<OspfCapabilities, "ranges"> | null | undefined;
@@ -960,9 +962,9 @@ function segmentRoutingProblem(sr: OspfSegmentRouting, caps: Caps): OspfProblem 
   for (const block of ["global", "local"] as const) {
     const low = textOrNull(sr[`${block}_block_low`]);
     const high = textOrNull(sr[`${block}_block_high`]);
-    if ((low === null) !== (high === null)) return { key: "srBlockPair" };
+    if ((low === null) !== (high === null)) return { key: "srBlockPair", block };
     // Both labs refuse a block of one label ("Invalid SRGB range"), so low equal to high fails too.
-    if (low !== null && high !== null && Number(low) >= Number(high)) return { key: "srBlockOrder" };
+    if (low !== null && high !== null && Number(low) >= Number(high)) return { key: "srBlockOrder", block };
   }
   if (textOrNull(sr.local_block_low) !== null && textOrNull(sr.global_block_low) === null) return { key: "srLocalNeedsGlobal" };
   return null;

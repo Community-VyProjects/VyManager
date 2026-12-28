@@ -689,6 +689,8 @@ export interface ContainerProblemContext {
   networks: ContainerNetworkConfig[];
   /** Keyword values the MAC and health-check interval accept besides an address or a number. */
   values: Pick<ContainerValues, "network_mac_keywords" | "health_check_interval_keywords">;
+  /** The health-check interval was typed as seconds: only a number is valid, not a keyword or a blank. */
+  intervalInSeconds?: boolean;
   /** Verify rules that differ by version (capabilities). */
   rules: ContainerVerifyRules;
   /** Every configured container (the one being edited is skipped by name). */
@@ -796,9 +798,13 @@ export function containerProblem(
     if (net && !net.no_name_server) return problem("nameServerNeedsNoNameServer", { network: attached });
   }
 
+  if (features.health_check && context.intervalInSeconds && !c.health?.interval) {
+    return problem("healthIntervalRange", { ...HEALTH_INTERVAL_RANGE });
+  }
   if (features.health_check && c.health) {
     const h = c.health;
-    if (h.interval && !intervalKeywords.includes(h.interval) && !inRange(h.interval, HEALTH_INTERVAL_RANGE)) {
+    const keyword = !context.intervalInSeconds && intervalKeywords.includes(h.interval);
+    if (!keyword && !inRange(h.interval, HEALTH_INTERVAL_RANGE)) {
       return problem("healthIntervalRange", { ...HEALTH_INTERVAL_RANGE });
     }
     if (h.retry && !inRange(h.retry, HEALTH_RETRY_RANGE)) return problem("healthRetryRange", { ...HEALTH_RETRY_RANGE });

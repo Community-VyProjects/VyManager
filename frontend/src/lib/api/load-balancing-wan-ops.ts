@@ -40,6 +40,11 @@ export function wanRuleRangeProblem(
   ]);
 }
 
+/** Whether a new rule's number is a configured one, in any padding: its save would merge into that rule. */
+export function wanRuleIdTaken(ruleId: string, existingIds: readonly string[]): boolean {
+  return existingIds.some((id) => wholeText(id) === wholeText(ruleId));
+}
+
 export function wanInterfaceRangeProblem(iface: WANInterfaceHealth): WanRangeProblem<"failure_count" | "success_count"> | null {
   return firstWanProblem([
     ["failure_count", iface.failure_count],

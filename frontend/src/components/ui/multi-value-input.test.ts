@@ -375,6 +375,8 @@ const KEYED_MERGES: KeyedMerge[] = [
     "src/components/service/lldp/LLDPSettingsModal.tsx", "draft.managementAddresses", "canonicalAddress"],
   ["src/components/service/salt-minion/SaltMinionSettingsModal.tsx", "withPendingValue(draft.masters, pendingMaster, canonicalAddress)",
     "src/components/service/salt-minion/SaltMinionSettingsModal.tsx", "draft.masters", "canonicalAddress"],
+  ["src/components/service/monitoring/PrometheusExporterModal.tsx", "withPendingValue(ospfInstances, wholeText(pendingOspf), wholeText)",
+    "src/components/service/monitoring/PrometheusExporterModal.tsx", "ospfInstances", "wholeText"],
   ["src/components/service/ssh/SSHConnectionModal.tsx", "withPendingValue(ports, portDraft, wholeText)",
     "src/components/service/ssh/SSHConnectionModal.tsx", "ports", "wholeText"],
   ["src/components/service/ssh/SSHConnectionModal.tsx", "withPendingValue(listenAddresses, listenDraft, canonicalAddress)",
@@ -743,7 +745,7 @@ describe("multi-value input", () => {
     const src = read("src/components/service/monitoring/PrometheusExporterModal.tsx");
     assert.match(src, /\n\s*numeric\n\s*placeholder=\{tc\("rangePlaceholder", OSPF_INSTANCE_RANGE\)\}/);
     assert.ok(src.includes("normalize={wholeText}"));
-    assert.ok(src.includes("withPendingValue(ospfInstances, wholeText(pendingOspf))"));
+    assert.ok(src.includes("withPendingValue(ospfInstances, wholeText(pendingOspf), wholeText)"));
     assert.ok(src.includes("ospfIds.find((id) => !inRange(id, OSPF_INSTANCE_RANGE))"));
   });
 

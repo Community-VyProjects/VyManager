@@ -166,6 +166,7 @@ export function ContainerModal({
       existingNames: containers.map((c) => c.name),
       networks: availableNetworks,
       values,
+      intervalInSeconds: intervalSeconds,
       rules: capabilities,
       containers,
     });

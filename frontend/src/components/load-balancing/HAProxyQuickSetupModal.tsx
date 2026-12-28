@@ -28,48 +28,12 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { Database, Globe, Info, Loader2, Plus, Trash2 } from "lucide-react";
-import { lbService, LBBackend, LBService, rpServerPortProblem } from "@/lib/api/load-balancing";
-import { inRange, wholeText } from "@/lib/validators/number-range";
+import { lbService } from "@/lib/api/load-balancing";
 import { PORT_RANGE } from "@/lib/validators/port-multi";
-
-// ============================================================================
-// Form types
-// ============================================================================
-
-interface ServerForm {
-  name: string;
-  address: string;
-  port: string;
-  check: boolean;
-}
-
-interface FormState {
-  // Backend
-  backendName: string;
-  backendMode: string;
-  backendBalance: string;
-  servers: ServerForm[];
-  // Service
-  serviceName: string;
-  serviceMode: string;
-  servicePort: string;
-  listenAddress: string;
-  sslCert: string;
-}
-
-const emptyServer = (): ServerForm => ({ name: "", address: "", port: "", check: false });
-
-const emptyForm = (): FormState => ({
-  backendName: "backend1",
-  backendMode: "http",
-  backendBalance: "round-robin",
-  servers: [emptyServer()],
-  serviceName: "frontend1",
-  serviceMode: "http",
-  servicePort: "80",
-  listenAddress: "",
-  sslCert: "",
-});
+import {
+  backendRangeProblem, emptyQuickSetupForm, emptyQuickSetupServer, quickSetupObjects, servicePortProblem,
+  type QuickSetupForm, type QuickSetupServerForm,
+} from "./haproxy-form";
 
 // ============================================================================
 // Props
@@ -88,28 +52,28 @@ interface Props {
 export function HAProxyQuickSetupModal({ open, onOpenChange, onSuccess }: Props) {
   const t = useTranslations("haproxy");
   const tc = useTranslations("common");
-  const [form, setForm] = useState<FormState>(emptyForm);
+  const [form, setForm] = useState<QuickSetupForm>(emptyQuickSetupForm);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (open) {
-      setForm(emptyForm());
+      setForm(emptyQuickSetupForm());
       setError(null);
     }
   }, [open]);
 
-  const set = <K extends keyof FormState>(key: K, val: FormState[K]) =>
+  const set = <K extends keyof QuickSetupForm>(key: K, val: QuickSetupForm[K]) =>
     setForm((f) => ({ ...f, [key]: val }));
 
-  const setServer = <K extends keyof ServerForm>(idx: number, key: K, val: ServerForm[K]) =>
+  const setServer = <K extends keyof QuickSetupServerForm>(idx: number, key: K, val: QuickSetupServerForm[K]) =>
     setForm((f) => {
       const servers = [...f.servers];
       servers[idx] = { ...servers[idx], [key]: val };
       return { ...f, servers };
     });
 
-  const addServer = () => setForm((f) => ({ ...f, servers: [...f.servers, emptyServer()] }));
+  const addServer = () => setForm((f) => ({ ...f, servers: [...f.servers, emptyQuickSetupServer()] }));
   const removeServer = (idx: number) =>
     setForm((f) => ({ ...f, servers: f.servers.filter((_, i) => i !== idx) }));
 
@@ -117,60 +81,12 @@ export function HAProxyQuickSetupModal({ open, onOpenChange, onSuccess }: Props)
     if (!form.backendName.trim()) { setError(t("backendModal.nameRequired")); return; }
     if (!form.serviceName.trim()) { setError(t("serviceModal.nameRequired")); return; }
     if (!form.servicePort.trim()) { setError(t("quickSetupModal.servicePortRequired")); return; }
-    if (!inRange(wholeText(form.servicePort), PORT_RANGE)) {
-      setError(tc("rangeError", { field: t("port"), ...PORT_RANGE }));
+    const { backend, service } = quickSetupObjects(form);
+    const problem = servicePortProblem(form.servicePort) ?? backendRangeProblem(backend);
+    if (problem) {
+      setError(tc("rangeError", { field: problem.server ? `${problem.server}: ${t("port")}` : t("port"), ...problem.range }));
       return;
     }
-
-    const backend: LBBackend = {
-      name: form.backendName.trim(),
-      description: null,
-      mode: form.backendMode,
-      balance: form.backendBalance,
-      health_check: null,
-      http_check: null,
-      ssl: null,
-      timeout: { check: null, connect: null, server: null },
-      servers: form.servers
-        .filter((s) => s.name.trim())
-        .map((s) => ({
-          name: s.name.trim(),
-          address: s.address || null,
-          port: s.port || null,
-          backup: false,
-          check: s.check,
-          check_port: null,
-          send_proxy: false,
-          send_proxy_v2: false,
-        })),
-      rules: [],
-    };
-
-    const badPort = rpServerPortProblem(backend.servers);
-    if (badPort) {
-      setError(tc("rangeError", { field: `${badPort.server}: ${t("port")}`, ...PORT_RANGE }));
-      return;
-    }
-
-    const hasSsl = !!form.sslCert.trim();
-    const service: LBService = {
-      name: form.serviceName.trim(),
-      description: null,
-      mode: form.serviceMode,
-      port: form.servicePort,
-      listen_addresses: form.listenAddress.trim()
-        ? [{ address: form.listenAddress.trim(), accept_proxy: false }]
-        : [],
-      backends: [form.backendName.trim()],
-      redirect_http_to_https: false,
-      ssl: hasSsl ? { certificates: [form.sslCert.trim()] } : null,
-      http_compression: null,
-      http_response_headers: {},
-      logging: {},
-      tcp_request: null,
-      timeout: { client: null },
-      rules: [],
-    };
 
     setLoading(true);
     setError(null);

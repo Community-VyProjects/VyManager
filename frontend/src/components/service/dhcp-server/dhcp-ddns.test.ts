@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { ddnsProblem, dhcpServerService, type DHCPBatchRequest, type DHCPDdnsConfig, type DdnsForm } from "@/lib/api/dhcp-server";
 import { caughtMessage } from "@/lib/api-error";
@@ -123,11 +124,34 @@ describe("ddns numeric fields", () => {
         problem: "dnsServerPortRange", params: { min: 1, max: 65535, name: "example.com" },
       }, bad);
     }
+    // Only a domain with several servers names the one that is wrong.
+    const second = (server: { id: string; port?: string }): DdnsForm => ({
+      ...form(),
+      forward_domains: [{ name: "example.com", dns_servers: [{ id: "1", address: "192.0.2.1" }, { address: "192.0.2.2", ...server }] }],
+    });
+    assert.deepEqual(ddnsProblem(base(), second({ id: "2", port: "64e" })), {
+      problem: "dnsServerPortRange", params: { min: 1, max: 65535, name: "example.com", server: "2" },
+    });
+    assert.deepEqual(ddnsProblem(base(), second({ id: "64e" })), {
+      problem: "dnsServerIdRange", params: { min: 1, max: 999999, name: "example.com", server: "64e" },
+    });
     assert.equal(problemKey(base(), { ...form(), ttl_percent: "101" }), "ttlPercentRange");
     assert.equal(problemKey(base(), withServer({ id: "1000000" })), "dnsServerIdRange");
     assert.equal(problemKey(base(), withServer({ id: "1", port: "65536" })), "dnsServerPortRange");
     for (const ttl_percent of ["", "1", "100"]) assert.equal(problemKey(base(), { ...form(), ttl_percent }), null);
     assert.equal(problemKey(base(), withServer({ id: "999999", port: "65535" })), null);
+  });
+
+  it("shows the server and the TTL range in the dialog, not in the label", () => {
+    const modal = readFileSync("src/components/service/dhcp-server/DHCPDdnsModal.tsx", "utf8");
+    assert.match(modal, /params\.server === undefined \? error : tc\("rowError", \{ name: `\$\{t\("ddns\.dnsServerId"\)\} \$\{params\.server\}`, error \}\)/);
+    const ttl = /<NumberField\b(?:(?!\/>)[\s\S])*?id="ddns-ttl-percent"(?:(?!\/>)[\s\S])*\/>/.exec(modal)?.[0] ?? "";
+    assert.match(ttl, /range=\{DDNS_TTL_PERCENT_RANGE\}/);
+    assert.doesNotMatch(ttl, /placeholder/);
+    for (const locale of ["en", "zh-CN"]) {
+      const { ddns } = JSON.parse(readFileSync(`messages/${locale}/dhcpServer.json`, "utf8")) as { ddns: { ttlPercent: string } };
+      assert.doesNotMatch(ddns.ttlPercent, /\d/, locale);
+    }
   });
 
   it("sends the number without padding, keeps a stored padded one and deletes only a cleared one", async () => {

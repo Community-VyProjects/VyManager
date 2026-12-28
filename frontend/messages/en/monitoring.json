@@ -124,6 +124,7 @@
     },
     "ipPlaceholder": "{host} or {network}",
     "conditions": "Conditions",
+    "conditionN": "Condition {n}",
     "addCondition": "Add Condition",
     "where": "where",
     "selectProtocol": "Select protocol…",

@@ -26,13 +26,10 @@ describe("the monitoring screen", () => {
     assert.doesNotMatch(page, /type="number"/);
   });
 
-  it("refuses a filter port that is no port, and builds the filter from the text the check read", () => {
+  it("names the condition whose filter port is refused, before the filter is applied", () => {
     const modal = readFileSync("src/components/monitoring/FilterBuilderModal.tsx", "utf8");
-    const apply = modal.slice(modal.indexOf("const handleApply ="), modal.indexOf("const handleClose ="));
-    assert.match(apply, /type === "port" && !inRange\(c\.value, PORT_RANGE\)/);
-    assert.ok(apply.indexOf("return;") > 0 && apply.indexOf("return;") < apply.indexOf("onApply(bpf);"));
-    assert.match(modal, /\.type === "port" \? wholeText\(cond\.value\) : cond\.value\.trim\(\)/);
-    assert.match(modal, /<FormErrorLine message=\{error\} \/>/);
+    const named = modal.indexOf('setError(tc("rowError", { name: t("filter.conditionN", { n: bad.position }), error }));');
+    assert.ok(named > modal.indexOf("const bad = filterPortProblem(conditions);") && named < modal.indexOf("onApply(bpf);"));
   });
 
   it("starts a run without the last one's output", () => {

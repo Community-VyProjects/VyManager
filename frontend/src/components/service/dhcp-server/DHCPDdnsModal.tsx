@@ -96,13 +96,18 @@ export function DHCPDdnsModal({
       return tc("rowError", { name: params.name, error: tc(problem, { field: t("ddns.tsigSecret") }) });
     }
     const rangeError = (field: string) => tc("rangeError", { field, min: params.min, max: params.max });
+    const serverError = (field: string) => {
+      const error = rangeError(field);
+      const row = params.server === undefined ? error : tc("rowError", { name: `${t("ddns.dnsServerId")} ${params.server}`, error });
+      return tc("rowError", { name: params.name, error: row });
+    };
     switch (problem) {
       case "ttlPercentRange":
         return rangeError(t("ddns.ttlPercent"));
       case "dnsServerIdRange":
-        return tc("rowError", { name: params.name, error: rangeError(t("ddns.dnsServerId")) });
+        return serverError(t("ddns.dnsServerId"));
       case "dnsServerPortRange":
-        return tc("rowError", { name: params.name, error: rangeError(tc("port")) });
+        return serverError(tc("port"));
       default:
         return t(`ddns.errors.${problem}`);
     }
@@ -399,7 +404,6 @@ export function DHCPDdnsModal({
                       value={form.ttl_percent ?? ""}
                       onChange={(ttl_percent) => setForm((prev) => ({ ...prev, ttl_percent }))}
                       range={DDNS_TTL_PERCENT_RANGE}
-                      placeholder={t("unset")}
                     />
                   </div>
                   <div className="grid grid-cols-2 gap-3">

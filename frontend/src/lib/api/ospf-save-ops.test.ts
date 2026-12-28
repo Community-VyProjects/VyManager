@@ -475,11 +475,12 @@ describe("advanced lists", () => {
         prefixes: [], global_block_low: "16000", global_block_high: "23999",
         [`${name}_block_low`]: low, [`${name}_block_high`]: high,
       },
-    })?.key ?? null;
+    });
     for (const name of ["global", "local"] as const) {
-      assert.equal(block(name, "16000", "16000"), "srBlockOrder", name);
-      assert.equal(block(name, "016000", "16000"), "srBlockOrder", name);
-      assert.equal(block(name, "16001", "16000"), "srBlockOrder", name);
+      assert.deepEqual(block(name, "16000", ""), { key: "srBlockPair", block: name });
+      assert.deepEqual(block(name, "16000", "16000"), { key: "srBlockOrder", block: name });
+      assert.deepEqual(block(name, "016000", "16000"), { key: "srBlockOrder", block: name });
+      assert.deepEqual(block(name, "16001", "16000"), { key: "srBlockOrder", block: name });
       assert.equal(block(name, "9999", "10000"), null, name);
     }
   });
@@ -1074,6 +1075,14 @@ describe("numeric fields of the screens", () => {
     ]) {
       assert.ok(page.includes(check), check);
       assert.ok(page.indexOf(check) < page.indexOf(save), save);
+    }
+  });
+
+  it("name the low and high field in a label block error, in both locales", () => {
+    assert.match(read("src/components/ospf/useOspfProblemText.ts"), /t\(MESSAGE\[key\], \{ \.\.\.bounds, low, high \}\)/);
+    for (const locale of ["en", "zh-CN"]) {
+      const { advanced } = JSON.parse(read(`messages/${locale}/ospf.json`)) as Record<string, Record<string, string>>;
+      for (const text of [advanced.srBlockPair, advanced.srBlockOrder]) assert.match(text, /\{low\}.*\{high\}/, locale);
     }
   });
 

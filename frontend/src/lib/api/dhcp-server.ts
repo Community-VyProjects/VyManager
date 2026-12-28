@@ -233,7 +233,10 @@ export interface DdnsTsigKeyForm extends DHCPDdnsTsigKey {
 
 export type DdnsForm = Omit<DHCPDdnsConfig, "tsig_keys"> & { tsig_keys: DdnsTsigKeyForm[] };
 
-/** A numeric field outside its range; the issue holds `min`, `max` and, for a DNS server, its domain's `name`. */
+/**
+ * A numeric field outside its range; the issue holds `min`, `max` and, for a DNS server, its domain's `name` and,
+ * when the domain lists several, the `server` id.
+ */
 export type DdnsRangeProblem = "ttlPercentRange" | "dnsServerIdRange" | "dnsServerPortRange";
 
 export type DdnsProblem = DdnsRangeProblem | "tsigKeyIncomplete" | "dnsServerAddress" | "unknownKey" | "duplicateName" | "missingName" | SecretMaskProblem;
@@ -273,8 +276,9 @@ export function ddnsProblem(original: DHCPDdnsConfig, updated: DdnsForm): SaveIs
     }
     const name = domain.name.trim();
     for (const server of domain.dns_servers) {
-      const bad = rangeIssue("dnsServerIdRange", server.id, DDNS_DNS_SERVER_ID_RANGE, { name })
-        ?? rangeIssue("dnsServerPortRange", server.port, PORT_RANGE, { name });
+      const row: Record<string, string> = domain.dns_servers.length > 1 ? { name, server: server.id.trim() } : { name };
+      const bad = rangeIssue("dnsServerIdRange", server.id, DDNS_DNS_SERVER_ID_RANGE, row)
+        ?? rangeIssue("dnsServerPortRange", server.port, PORT_RANGE, row);
       if (bad) return bad;
     }
     if (firstDuplicate(domain.dns_servers.map((s) => wholeText(s.id))) !== null) return saveIssue("duplicateName");

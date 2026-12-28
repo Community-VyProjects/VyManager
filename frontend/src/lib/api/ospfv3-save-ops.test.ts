@@ -209,7 +209,7 @@ describe("distance", () => {
 
   it("checks 1-255", () => {
     assert.equal(ospfv3DistanceProblem(loaded, CAPS), null);
-    assert.deepEqual(ospfv3DistanceProblem({ ospfv3: { intra_area: 0 } }, CAPS), { key: "distanceRange", min: 1, max: 255 });
+    assert.deepEqual(ospfv3DistanceProblem({ ospfv3: { intra_area: 0 } }, CAPS), { key: "intra_area", min: 1, max: 255 });
   });
 });
 
@@ -644,10 +644,11 @@ describe("numeric fields read as text", () => {
       for (const field of ["cost", "priority", "hello_interval", "dead_interval", "retransmit_interval", "transmit_delay", "ifmtu", "instance_id"]) {
         assert.match(ospfv3InterfaceProblem(iface({ [field]: value }), CAPS)?.key ?? "", /Range$/, `${field} ${bad}`);
       }
-      for (const distance of [
-        { global_value: value, ospfv3: {} }, { ospfv3: { external: value } }, { ospfv3: { inter_area: value } }, { ospfv3: { intra_area: value } },
-      ]) {
-        assert.deepEqual(ospfv3DistanceProblem(distance, CAPS), { key: "distanceRange", min: 1, max: 255 }, bad);
+      for (const [key, distance] of [
+        ["global_value", { global_value: value, ospfv3: {} }], ["external", { ospfv3: { external: value } }],
+        ["inter_area", { ospfv3: { inter_area: value } }], ["intra_area", { ospfv3: { intra_area: value } }],
+      ] as const) {
+        assert.deepEqual(ospfv3DistanceProblem(distance, CAPS), { key, min: 1, max: 255 }, `${key} ${bad}`);
       }
       assert.equal(ospfv3GracefulRestartProblem({ ...off, enabled: true, grace_period: value }, CAPS)?.key, "gracePeriodRange", bad);
       assert.equal(ospfv3GracefulRestartProblem({ ...off, enabled: true, helper: { ...off.helper, supported_grace_time: value } }, CAPS)?.key,

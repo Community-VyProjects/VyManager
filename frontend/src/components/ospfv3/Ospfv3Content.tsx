@@ -60,6 +60,7 @@ import {
   ospfv3Range,
   ospfv3RouterIdsWithDraft,
   type Ospfv3DeleteSubject,
+  type Ospfv3DistanceProblem,
   type Ospfv3Problem,
 } from "@/lib/api/ospfv3-save-ops";
 import { parseWhole } from "@/lib/validators/number-range";
@@ -76,6 +77,14 @@ import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { useTranslations } from "next-intl";
+
+/** The label of each distance field a range error names. */
+const DISTANCE_LABELS = {
+  global_value: "advanced.globalDistance",
+  external: "advanced.external",
+  inter_area: "advanced.interArea",
+  intra_area: "advanced.intraArea",
+} as const satisfies Record<Ospfv3DistanceProblem["key"], string>;
 
 /**
  * A host that shows this screen for its own copy of the OSPFv3 tree (a VRF).
@@ -485,8 +494,13 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
         supported_grace_time: parseWhole(grHelperGraceTime),
       },
     };
-    const problem = ospfv3DistanceProblem(distance, capabilities)
-      ?? ospfv3GracefulRestartProblem(gracefulRestart, capabilities);
+    const distanceProblem = ospfv3DistanceProblem(distance, capabilities);
+    if (distanceProblem) {
+      const field = t(DISTANCE_LABELS[distanceProblem.key]);
+      setAdvancedError(tc("rangeError", { field, ...ospfv3ProblemArgs(distanceProblem) }));
+      return;
+    }
+    const problem = ospfv3GracefulRestartProblem(gracefulRestart, capabilities);
     if (problem) {
       setAdvancedError(problemText(problem));
       return;

@@ -21,7 +21,6 @@ type Op = RipNgBatchOperation;
 
 export type RipNgProblemKey =
   | "metricRange"
-  | "timerRange"
   | "prefixInvalid"
   | "prefixExists"
   | "selectInterface"
@@ -37,7 +36,7 @@ export interface RipNgProblem {
 }
 
 /** Values for a ``validation.*`` message; a range key always has min and max. */
-export function ripngProblemArgs(problem: RipNgProblem): { min: string; max: string } {
+export function ripngProblemArgs(problem: Pick<RipNgProblem, "min" | "max">): { min: string; max: string } {
   return { min: String(problem.min ?? ""), max: String(problem.max ?? "") };
 }
 
@@ -49,14 +48,16 @@ export function ripngRange(caps: Caps, key: RipNgRangeKey): NumberRange | null {
 }
 
 /** A blank value passes; otherwise a plain decimal inside the served range. Without capabilities the builder's own check answers. */
-function rangeProblem(caps: Caps, key: RipNgRangeKey, problem: RipNgProblemKey, value: Scalar): RipNgProblem | null {
+function rangeProblem<P extends string>(
+  caps: Caps, key: RipNgRangeKey, problem: P, value: Scalar,
+): { key: P; min: number; max: number } | null {
   const trimmed = wholeOrNull(value);
   const range = ripngRange(caps, key);
   if (trimmed === null || !range || inRange(trimmed, range)) return null;
   return { key: problem, min: range.min, max: range.max };
 }
 
-function first(...problems: (RipNgProblem | null)[]): RipNgProblem | null {
+function first<P>(...problems: (P | null)[]): P | null {
   return problems.find((p) => p !== null) ?? null;
 }
 
@@ -78,12 +79,19 @@ export interface RipNgSettingsDraft {
   timers: RipNgTimersDraft;
 }
 
-export function ripngSettingsProblem(draft: RipNgSettingsDraft, caps: Caps): RipNgProblem | null {
-  return first(
-    rangeProblem(caps, "metric", "metricRange", draft.default_metric),
-    rangeProblem(caps, "timer", "timerRange", draft.timers.update),
-    rangeProblem(caps, "timer", "timerRange", draft.timers.timeout),
-    rangeProblem(caps, "timer", "timerRange", draft.timers.garbage_collection),
+/** An overview number outside its served range; `key` is the field it is in. */
+export interface RipNgSettingsProblem {
+  key: "default_metric" | keyof RipNgTimersDraft;
+  min: number;
+  max: number;
+}
+
+export function ripngSettingsProblem(draft: RipNgSettingsDraft, caps: Caps): RipNgSettingsProblem | null {
+  return first<RipNgSettingsProblem>(
+    rangeProblem(caps, "metric", "default_metric", draft.default_metric),
+    rangeProblem(caps, "timer", "update", draft.timers.update),
+    rangeProblem(caps, "timer", "timeout", draft.timers.timeout),
+    rangeProblem(caps, "timer", "garbage_collection", draft.timers.garbage_collection),
   );
 }
 

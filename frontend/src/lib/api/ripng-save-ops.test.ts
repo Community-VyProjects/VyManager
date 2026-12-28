@@ -105,15 +105,15 @@ describe("settings", () => {
     assert.equal(ripngSettingsProblem(draft(), CAPS), null);
     assert.equal(ripngSettingsProblem(draft({ default_metric: "" }), CAPS), null);
     for (const bad of ["0", "17", "64e", "1e3", "2.5", "1e1", "3.0", "-1", "3abc", "0x3", "٣", "３"]) {
-      assert.deepEqual(ripngSettingsProblem(draft({ default_metric: bad }), CAPS), { key: "metricRange", min: 1, max: 16 }, bad);
+      assert.deepEqual(ripngSettingsProblem(draft({ default_metric: bad }), CAPS), { key: "default_metric", min: 1, max: 16 }, bad);
     }
     assert.deepEqual(
       ripngSettingsProblem(draft({ timers: { update: "4", timeout: "", garbage_collection: "" } }), CAPS),
-      { key: "timerRange", min: 5, max: 2147483647 },
+      { key: "update", min: 5, max: 2147483647 },
     );
     assert.deepEqual(
       ripngSettingsProblem(draft({ timers: { update: "30", timeout: "2147483648", garbage_collection: "" } }), CAPS)?.key,
-      "timerRange",
+      "timeout",
     );
     assert.deepEqual(ripngProblemArgs({ key: "metricRange", min: 1, max: 16 }), { min: "1", max: "16" });
   });
@@ -122,7 +122,7 @@ describe("settings", () => {
     const blank = { update: "", timeout: "", garbage_collection: "" };
     for (const field of ["update", "timeout", "garbage_collection"] as const) {
       for (const bad of ["64e", "1e3", "2.5", "-1", "50abc"]) {
-        assert.equal(ripngSettingsProblem(draft({ timers: { ...blank, [field]: bad } }), CAPS)?.key, "timerRange", `${field} ${bad}`);
+        assert.equal(ripngSettingsProblem(draft({ timers: { ...blank, [field]: bad } }), CAPS)?.key, field, `${field} ${bad}`);
       }
     }
   });

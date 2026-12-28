@@ -104,6 +104,7 @@ import {
   type SessionLabelDraft,
   type SessionWithRates,
 } from "@/lib/pppoe/sessionLabels";
+import { sessionFilterProblem, sessionInNumberFilters, type SessionNumberFilters } from "@/lib/pppoe/sessionFilters";
 
 /** What a page confirm was opened for. */
 type ConfirmSubject =
@@ -507,31 +508,20 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
 
   const onSuccess = () => void reload();
 
-  const parseOptionalNumber = (value: string) => {
-    const parsed = Number(value);
-    return value.trim() === "" || !Number.isFinite(parsed) ? null : parsed;
+  const numberFilters: SessionNumberFilters = {
+    minPps, maxPps, mtu: mtuFilter, minRxBytes, maxRxBytes, minTxBytes, maxTxBytes,
   };
+  const badFilter = sessionFilterProblem(numberFilters);
+  const filterError = badFilter
+    && tc("wholeNumber", { field: badFilter === "mtu" ? ts("general.mtu") : t(`sessions.${badFilter}`) });
 
   const filteredSessions = sessions.filter((session) => {
     const search = sessionSearch.trim().toLowerCase();
     const haystack = `${session.username} ${session.interface} ${session.ip ?? ""} ${session.ipv6 ?? ""} ${session.calling_sid ?? ""}`.toLowerCase();
-    const pps = Math.max(session.rxPps ?? 0, session.txPps ?? 0);
-    const minimum = parseOptionalNumber(minPps);
-    const maximum = parseOptionalNumber(maxPps);
-    const minRx = parseOptionalNumber(minRxBytes);
-    const maxRx = parseOptionalNumber(maxRxBytes);
-    const minTx = parseOptionalNumber(minTxBytes);
-    const maxTx = parseOptionalNumber(maxTxBytes);
     if (search && !haystack.includes(search)) return false;
-    if (minimum !== null && pps < minimum) return false;
-    if (maximum !== null && pps > maximum) return false;
-    if (minRx !== null && session.rx_bytes < minRx) return false;
-    if (maxRx !== null && session.rx_bytes > maxRx) return false;
-    if (minTx !== null && session.tx_bytes < minTx) return false;
-    if (maxTx !== null && session.tx_bytes > maxTx) return false;
+    if (!sessionInNumberFilters(session, numberFilters)) return false;
     if (ipv6Filter === "yes" && !session.ipv6) return false;
     if (ipv6Filter === "no" && session.ipv6) return false;
-    if (mtuFilter && String(session.mtu ?? "") !== mtuFilter.trim()) return false;
     if (sessionLabelFilter && !sessionRecognizedLabels(session, sessionLabels).some((label) => label.name === sessionLabelFilter)) return false;
     return true;
   });
@@ -927,6 +917,11 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
                       <span className="ml-auto text-xs text-muted-foreground">{t("sessions.matching", { count: String(filteredSessions.length) })}</span>
                     )}
                   </div>
+                  {filterError && (
+                    <div className="mb-4">
+                      <FormErrorLine message={filterError} />
+                    </div>
+                  )}
                   {labelsLoad.state === "failed" && (
                     <div className="mb-4 flex items-start gap-2">
                       <div className="flex-1">

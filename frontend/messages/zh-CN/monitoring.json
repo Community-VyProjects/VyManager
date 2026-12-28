@@ -124,6 +124,7 @@
     },
     "ipPlaceholder": "{host} 或 {network}",
     "conditions": "条件",
+    "conditionN": "条件 {n}",
     "addCondition": "添加条件",
     "where": "当",
     "selectProtocol": "选择协议…",

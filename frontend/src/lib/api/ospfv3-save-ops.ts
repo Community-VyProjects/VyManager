@@ -16,7 +16,7 @@ import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { canonicalPrefix } from "../validators/ip-address";
 import { wholeText, type NumberRange } from "../validators/number-range";
 import { isOspfAreaId } from "../validators/ospf-area-id";
-import { pimRange, rangeProblem } from "./pim-save-ops";
+import { first, pimRange, rangeProblem } from "./pim-save-ops";
 import { byKey, firstDuplicate, flag, leaf, multi, text, textOrNull, type Scalar, wholeLeaf } from "../save-ops";
 
 type Op = Ospfv3BatchOperation;
@@ -33,7 +33,6 @@ export type Ospfv3ProblemKey =
   | "routerIdInvalid"
   | "referenceBandwidthRange"
   | "metricRange"
-  | "distanceRange"
   | "gracePeriodRange"
   | "supportedGraceTimeRange"
   | "helperRouterIdInvalid"
@@ -63,7 +62,7 @@ export interface Ospfv3Problem {
 }
 
 /** Values for a ``validation.*`` message; a range key always has min and max. */
-export function ospfv3ProblemArgs(problem: Ospfv3Problem): { min: string; max: string } {
+export function ospfv3ProblemArgs(problem: Pick<Ospfv3Problem, "min" | "max">): { min: string; max: string } {
   return { min: String(problem.min ?? ""), max: String(problem.max ?? "") };
 }
 
@@ -72,10 +71,6 @@ type Caps = Pick<Ospfv3Capabilities, "ranges"> | null | undefined;
 /** The served range of a key (the generic lookup PIM, PIMv6, NHRP and OpenFabric share). */
 export function ospfv3Range(caps: Caps, key: Ospfv3RangeKey): NumberRange | null {
   return pimRange<Ospfv3RangeKey>(caps, key);
-}
-
-function first(...problems: (Ospfv3Problem | null)[]): Ospfv3Problem | null {
-  return problems.find((p) => p !== null) ?? null;
 }
 
 /** The area ID problem with the served bounds, for the keyed message. */
@@ -153,10 +148,15 @@ export function ospfv3DefaultInformationOps(original: Ospfv3DefaultInformation, 
 
 const DISTANCE_FIELDS = ["external", "inter_area", "intra_area"] as const;
 
-export function ospfv3DistanceProblem(updated: Ospfv3Distance, caps: Caps): Ospfv3Problem | null {
+/** A distance outside the served range; `key` names which of the four. */
+export interface Ospfv3DistanceProblem extends Pick<Ospfv3Problem, "min" | "max"> {
+  key: "global_value" | (typeof DISTANCE_FIELDS)[number];
+}
+
+export function ospfv3DistanceProblem(updated: Ospfv3Distance, caps: Caps): Ospfv3DistanceProblem | null {
   return first(
-    rangeProblem(caps, "distance", "distanceRange", updated.global_value),
-    ...DISTANCE_FIELDS.map((f) => rangeProblem(caps, "distance", "distanceRange", updated.ospfv3[f])),
+    rangeProblem(caps, "distance", "global_value", updated.global_value),
+    ...DISTANCE_FIELDS.map((f) => rangeProblem(caps, "distance", f, updated.ospfv3[f])),
   );
 }
 

@@ -145,6 +145,10 @@ describe("shared NumberField", () => {
     assert.doesNotMatch(read("src/components/rpki/RpkiCacheServerModal.tsx"), /rangeText/);
   });
 
+  it("holds the Zabbix timeout", () => {
+    assert.match(read("src/components/service/monitoring/ZabbixModal.tsx"), /<NumberField\s+id="z-timeout"/);
+  });
+
   it("keeps the decimal keypad for the HA GARP interval", () => {
     assert.match(read("src/components/ui/number-field.tsx"), /inputMode=\{signed \? "text" : decimal \? "decimal" : "numeric"\}/);
     assert.match(read("src/components/high-availability/HaSectionFields.tsx"), /range=\{HA_RANGES\.garp_interval\}\s+decimal/);
@@ -211,6 +215,8 @@ describe("shared NumberField", () => {
 describe("number inputs", () => {
   /** An element that renders `type="number"`, written out or picked by an expression. */
   const NUMBER_TYPE = /\btype=(?:["']number["']|\{[^{}]*["']number["'][^{}]*\})/g;
+  /** An input that takes its type from a field definition, which may say "number". A comparison with it picks a literal. */
+  const DEFINED_TYPE = /<[Ii]nput\b(?:(?!\/>)[\s\S])*?\btype=\{[^{}]*\w\??\.type\b(?!\s*[!=]==)[^{}]*\}/g;
   /** Not an input: the scale of a chart axis. */
   const EXEMPT: Record<string, number> = { "src/components/dashboard/NetworkSpeedCard.tsx": 1 };
 
@@ -229,6 +235,7 @@ describe("number inputs", () => {
       return count === (EXEMPT[file] ?? 0) ? [] : [`${file}: ${count}`];
     });
     assert.deepEqual(found, []);
+    assert.deepEqual(files.filter((file) => read(file).match(DEFINED_TYPE)), []);
     assert.match(read("src/components/dashboard/NetworkSpeedCard.tsx"), /<XAxis\b(?:(?!\/>)[\s\S])*?type="number"/);
   });
 
@@ -238,6 +245,17 @@ describe("number inputs", () => {
     }
     for (const fine of ['<Input inputMode="numeric" />', '<Input type="text" />', '<Row type={kind} label="number" />', 'if (typeof type === "number") return;']) {
       assert.equal(fine.match(NUMBER_TYPE), null, fine);
+    }
+    for (const copy of [
+      "<Input type={f.type} />", "<input type={field.type} />", '<Input\n  onChange={(e) => set(e.target.value)}\n  type={field?.type ?? "text"}\n/>',
+    ]) {
+      assert.equal(copy.match(DEFINED_TYPE)?.length, 1, copy);
+    }
+    for (const fine of [
+      "<input type={type} />", '<Input type={show ? "text" : "password"} />', '<Input type={f.type === "password" ? "password" : "text"} />',
+      '<Input type="text" /><TypePill type={iface.type} />',
+    ]) {
+      assert.equal(fine.match(DEFINED_TYPE), null, fine);
     }
   });
 });
@@ -257,8 +275,8 @@ describe("shared range check", () => {
 
   it("is the only range check in the RIP and RIPng save-ops", () => {
     const rip = read("src/lib/api/rip-save-ops.ts");
-    assert.match(rip, /import \{ inRange, wholeText, type NumberRange \} from "\.\.\/validators\/number-range";/);
-    assert.match(rip, /if \(!inRange\(wholeText\(row\.key_id\), MD5_KEY_ID_RANGE\)\) return saveIssue\("md5KeyIdRange"\);/);
+    assert.match(rip, /import \{ wholeText, type NumberRange \} from "\.\.\/validators\/number-range";/);
+    assert.match(rip, /rangeIssue\("md5KeyIdRange", wholeText\(row\.key_id\), MD5_KEY_ID_RANGE, \{ id: row\.key_id \}\)/);
     const ripng = read("src/lib/api/ripng-save-ops.ts");
     assert.match(ripng, /import \{ inRange, wholeOrNull, type NumberRange \} from "\.\.\/validators\/number-range";/);
     assert.match(ripng, /if \(trimmed === null \|\| !range \|\| inRange\(trimmed, range\)\) return null;/);
@@ -351,9 +369,6 @@ describe("shared whole-number normalizer", () => {
     // the helpers declared again, as a function or an arrow.
     /(function|const) (wholeText|wholeOrNull|wholeLeaf)\b/,
   ];
-  // The zero-stripping regex shape. power-schedule.ts reads the minutes of a clock time (`05` of
-  // `12:05`) with one: a parse of a fixed two-digit field, not a typed whole number.
-  const ZERO_STRIP = COPIES[2];
   // The one home of each helper.
   const HOMES = ["src/lib/validators/number-range.ts", "src/lib/save-ops.ts"];
 
@@ -377,7 +392,6 @@ describe("shared whole-number normalizer", () => {
       if (HOMES.includes(file)) continue;
       const source = read(file);
       for (const copy of COPIES) {
-        if (copy === ZERO_STRIP && file === "src/lib/api/power-schedule.ts") continue;
         assert.doesNotMatch(source, copy, file);
       }
     }

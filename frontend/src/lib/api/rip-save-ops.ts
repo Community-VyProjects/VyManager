@@ -10,7 +10,7 @@ import type {
 } from "./rip";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { isIPv4Prefix } from "../validators/ipv4-prefix";
-import { inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { wholeText, type NumberRange } from "../validators/number-range";
 import { DISTANCE_RANGE, METRIC_RANGE } from "./rip-ranges";
 import {
   flag,
@@ -148,7 +148,7 @@ function passwordInvalid(value: string): boolean {
   return /\s/.test(value) || value.length > PASSWORD_MAX_LENGTH;
 }
 
-/** Why the lab would reject an interface (a `validation.*` key), or null. A mask problem of an md5 key names its `id`. */
+/** Why the lab would reject an interface (a `validation.*` key), or null. A range or mask problem of an md5 key names its `id`. */
 export function ripInterfaceProblem(
   original: RipInterface | null,
   updated: RipInterfaceDraft,
@@ -162,7 +162,8 @@ export function ripInterfaceProblem(
     const seen = new Set<string>();
     for (const row of rows) {
       if (!row.key_id) return saveIssue("md5KeyIdRequired");
-      if (!inRange(wholeText(row.key_id), MD5_KEY_ID_RANGE)) return saveIssue("md5KeyIdRange");
+      const range = rangeIssue("md5KeyIdRange", wholeText(row.key_id), MD5_KEY_ID_RANGE, { id: row.key_id });
+      if (range) return range;
       if (seen.has(row.key_id)) return saveIssue("md5KeyIdDuplicate");
       seen.add(row.key_id);
       if (!row.password) {

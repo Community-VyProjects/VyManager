@@ -153,8 +153,8 @@
     "srPrefixDuplicate": "每个前缀 SID 的前缀只能使用一次",
     "summaryTagNoAdvertise": "汇总地址不能同时设置标签和 no-advertise",
     "srIndexRequired": "每个前缀 SID 都需要索引",
-    "srBlockPair": "请同时设置块的下限和上限标签值",
-    "srBlockOrder": "下限标签值必须小于上限标签值",
+    "srBlockPair": "请同时设置{low}和{high}",
+    "srBlockOrder": "{low}必须小于{high}",
     "srLocalNeedsGlobal": "本地块需要先配置全局块",
     "routerIdInvalid": "请输入点分十进制 IPv4 格式的路由器 ID",
     "routerIdDuplicate": "该路由器 ID 已在列表中"

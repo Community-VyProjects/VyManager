@@ -23,8 +23,9 @@ import {
 } from "@/components/ui/collapsible";
 import { ChevronDown, Loader2, Plus, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { wholeText } from "@/lib/validators/number-range";
 import { lbService, WANRule, WANRuleInterface, WANInterfaceHealth, LBCapabilities } from "@/lib/api/load-balancing";
-import { WAN_RANGES, wanRuleRangeProblem } from "@/lib/api/load-balancing-wan-ops";
+import { WAN_RANGES, wanRuleIdTaken, wanRuleRangeProblem } from "@/lib/api/load-balancing-wan-ops";
 
 // ============================================================================
 // Form types
@@ -172,6 +173,8 @@ interface Props {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   rule?: WANRule | null;
+  /** The configured rule numbers, which a new rule may not reuse. */
+  existingIds: string[];
   interfaceHealth: WANInterfaceHealth[];
   capabilities: LBCapabilities | null;
   onSuccess: () => void;
@@ -181,7 +184,7 @@ interface Props {
 // Component
 // ============================================================================
 
-export function WANRuleModal({ open, onOpenChange, rule, interfaceHealth, capabilities, onSuccess }: Props) {
+export function WANRuleModal({ open, onOpenChange, rule, existingIds, interfaceHealth, capabilities, onSuccess }: Props) {
   const t = useTranslations("wanLoadBalancing");
   const tc = useTranslations("common");
   const isEdit = !!rule;
@@ -226,6 +229,10 @@ export function WANRuleModal({ open, onOpenChange, rule, interfaceHealth, capabi
     if (problem) {
       const label = t(RANGE_LABELS[problem.field]);
       setError(tc("rangeError", { field: problem.interface ? `${problem.interface}: ${label}` : label, ...problem.range }));
+      return;
+    }
+    if (!rule && wanRuleIdTaken(data.rule_id, existingIds)) {
+      setError(tc("alreadyConfigured", { name: `${t("ruleModal.ruleId")} ${wholeText(data.rule_id)}` }));
       return;
     }
 

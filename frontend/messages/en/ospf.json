@@ -153,8 +153,8 @@
     "srPrefixDuplicate": "Each prefix SID prefix can only be used once",
     "summaryTagNoAdvertise": "A summary address cannot have both a tag and no-advertise",
     "srIndexRequired": "Each prefix SID needs an index",
-    "srBlockPair": "Set both the low and high label value of a block",
-    "srBlockOrder": "The low label value must be below the high label value",
+    "srBlockPair": "Set both {low} and {high}",
+    "srBlockOrder": "{low} must be below {high}",
     "srLocalNeedsGlobal": "A local block needs a global block",
     "routerIdInvalid": "Enter a router ID in IPv4 dotted form",
     "routerIdDuplicate": "This router ID is already listed"

@@ -79,15 +79,19 @@ import {
   METRIC_RANGE,
   TIMER_RANGE,
   overviewProblem,
+  type RipOverviewField,
 } from "@/lib/api/rip-ranges";
 
 const VERSIONS = ["1", "2"];
 
-const PROBLEM_RANGE = {
-  distanceRange: DISTANCE_RANGE,
-  metricRange: METRIC_RANGE,
-  timerRange: TIMER_RANGE,
-};
+/** The label of each overview field a range error names. */
+const OVERVIEW_LABELS = {
+  default_distance: "overview.defaultDistance",
+  default_metric: "overview.defaultMetric",
+  update: "overview.updateInterval",
+  timeout: "overview.timeoutInterval",
+  garbage_collection: "overview.garbageCollection",
+} as const satisfies Record<RipOverviewField, string>;
 
 /** The commit each delete dialog runs, by the kind of object it removes. */
 const DELETE_ACTIONS: Record<RipDeleteKind, (name: string) => Promise<unknown>> = {
@@ -254,13 +258,10 @@ export function RipContent() {
 
   const saveOverview = async () => {
     if (!config) return;
-    const problem = overviewProblem(
-      ovDefaultDistance,
-      ovDefaultMetric,
-      [ovTimerUpdate, ovTimerTimeout, ovTimerGc],
-    );
+    const timers = { update: ovTimerUpdate, timeout: ovTimerTimeout, garbage_collection: ovTimerGc };
+    const problem = overviewProblem({ default_distance: ovDefaultDistance, default_metric: ovDefaultMetric, ...timers });
     if (problem) {
-      setOverviewError(t(`validation.${problem}`, PROBLEM_RANGE[problem]));
+      setOverviewError(tc("rangeError", { field: t(OVERVIEW_LABELS[problem.field]), ...problem.range }));
       return;
     }
     try {
@@ -273,7 +274,7 @@ export function RipContent() {
         default_metric: ovDefaultMetric,
         route_map: ovRouteMap,
         default_information_originate: ovOriginate,
-        timers: { update: ovTimerUpdate, timeout: ovTimerTimeout, garbage_collection: ovTimerGc },
+        timers,
       });
       await reload();
       setOverviewEditing(false);

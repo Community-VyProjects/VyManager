@@ -294,6 +294,11 @@ describe("containerProblem", () => {
       "healthIntervalRange",
     );
     assert.equal(containerProblem(null, web({ health_check: { interval: "disable", retry: "0" } }), ctx()), null);
+    // Typed as seconds, only a whole number is valid.
+    const seconds = (interval: string) =>
+      containerProblem(null, web({ health_check: { interval } }), { ...ctx(), intervalInSeconds: true })?.key ?? null;
+    for (const bad of ["disable", "", " ", "0", "16385", "64e"]) assert.equal(seconds(bad), "healthIntervalRange", bad);
+    for (const ok of ["1", "030", "16384"]) assert.equal(seconds(ok), null, ok);
     // The keyword comes only from the capability list.
     assert.equal(
       containerProblem(null, web({ health_check: { interval: "disable" } }), ctx({ values: NO_KEYWORDS }))?.key,

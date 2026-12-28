@@ -1194,14 +1194,14 @@ describe("shared range check", () => {
     assert.equal(block("16", "1048575"), null);
     assert.equal(block(" 016 ", "17"), null);
     for (const bad of ["15", "1048576", ...NOT_WHOLE]) {
-      assert.deepEqual(block(bad, "1048575"), { key: "range", label: "globalBlock", ...ISIS_SR_LABEL }, `low ${bad}`);
-      assert.deepEqual(block("16", bad), { key: "range", label: "globalBlock", ...ISIS_SR_LABEL }, `high ${bad}`);
+      assert.deepEqual(block(bad, "1048575"), { key: "range", label: "globalBlockLow", ...ISIS_SR_LABEL }, `low ${bad}`);
+      assert.deepEqual(block("16", bad), { key: "range", label: "globalBlockHigh", ...ISIS_SR_LABEL }, `high ${bad}`);
     }
     assert.deepEqual(
       isisSegmentRoutingProblem({
         ...form, global_block_low: "16", global_block_high: "99", local_block_low: "100", local_block_high: "1048576",
       }, NO_SRV6),
-      { key: "range", label: "localBlock", ...ISIS_SR_LABEL },
+      { key: "range", label: "localBlockHigh", ...ISIS_SR_LABEL },
     );
   });
 

@@ -252,6 +252,8 @@ describe("interface save check", () => {
     for (const id of ["0", "00", "256", "0256", "1.5", "1e1", "-1", "0x1", "99999999999", ...BAD_NUMBERS]) {
       assert.equal(interfaceProblem(null, md5([{ key_id: id, password: "K" }])), "md5KeyIdRange", id);
     }
+    const rows = md5([{ key_id: "1", password: "A" }, { key_id: "64e", password: "B" }]);
+    assert.deepEqual(ripInterfaceProblem(null, rows), { problem: "md5KeyIdRange", params: { min: 1, max: 255, id: "64e" } });
     assert.equal(
       interfaceProblem(null, md5([{ key_id: "1", password: "A" }, { key_id: " 1 ", password: "B" }])),
       "md5KeyIdDuplicate",

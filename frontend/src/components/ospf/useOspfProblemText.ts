@@ -67,17 +67,24 @@ const MESSAGE = {
   srLocalNeedsGlobal: "advanced.srLocalNeedsGlobal",
 } as const satisfies Record<Exclude<OspfProblemKey, keyof typeof RANGE_FIELD>, string>;
 
+/** The labels of the low and high field of a label block. */
+const BLOCK_LABELS = {
+  global: ["advanced.globalBlockLow", "advanced.globalBlockHigh"],
+  local: ["advanced.localBlockLow", "advanced.localBlockHigh"],
+} as const;
+
 const isFieldRange = (key: OspfProblemKey): key is keyof typeof RANGE_FIELD => key in RANGE_FIELD;
 
 /** The text of a failed OSPF save check; a problem of a list row is named by its row. */
 export function useOspfProblemText(): (problem: OspfProblem) => string {
   const t = useTranslations("ospf");
   const tc = useTranslations("common");
-  return ({ key, min, max, name }) => {
+  return ({ key, min, max, name, block }) => {
     const bounds = { min: String(min ?? ""), max: String(max ?? "") };
+    const [low, high] = block ? BLOCK_LABELS[block].map((label) => t(label)) : ["", ""];
     const error = isFieldRange(key)
       ? tc("rangeError", { field: t(RANGE_FIELD[key]), ...bounds })
-      : t(MESSAGE[key], bounds);
+      : t(MESSAGE[key], { ...bounds, low, high });
     return name ? tc("rowError", { name, error }) : error;
   };
 }

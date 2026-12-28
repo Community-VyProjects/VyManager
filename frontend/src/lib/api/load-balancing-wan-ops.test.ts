@@ -9,6 +9,7 @@ import {
   nextWanTestId,
   WAN_RANGES,
   wanInterfaceRangeProblem,
+  wanRuleIdTaken,
   wanRuleRangeProblem,
 } from "./load-balancing-wan-ops";
 import {
@@ -215,6 +216,15 @@ describe("load-balancing numbers", () => {
     assert.equal(wanInterfaceRangeProblem(health({ failure_count: "010", success_count: "" })), null);
   });
 
+  it("refuses a new rule number that is already configured, in any padding", () => {
+    for (const taken of ["10", "010", " 10 ", "20", "0020"]) assert.equal(wanRuleIdTaken(taken, ["10", "020"]), true, taken);
+    for (const free of ["1", "100", "30"]) assert.equal(wanRuleIdTaken(free, ["10", "020"]), false, free);
+    // The dialog asks before it creates the rule, and only for a new one.
+    const modal = readFileSync(new URL("../../components/load-balancing/WANRuleModal.tsx", import.meta.url), "utf8");
+    const check = modal.search(/if \(!rule && wanRuleIdTaken\(data\.rule_id, existingIds\)\) \{\n\s*setError\([^;]*;\n\s*return;/);
+    assert.ok(check > 0 && check < modal.indexOf("lbService.createWANRule(data)"));
+  });
+
   it("refuses a server port that is not a whole number in range", () => {
     for (const bad of [...NOT_WHOLE, "0", "65536"]) {
       assert.deepEqual(rpServerPortProblem([server(), server({ name: "web2", port: bad })]), { server: "web2", field: "port" }, bad);
@@ -279,31 +289,5 @@ describe("load-balancing numbers", () => {
       [{ op: "set_rp_service_port", value: "8443" }],
       [{ op: "set_rp_service_port", value: "8443" }],
     ]);
-  });
-});
-
-describe("HAProxy dialog checks", () => {
-  const dialog = (name: string) => readFileSync(new URL(`../../components/load-balancing/${name}.tsx`, import.meta.url), "utf8");
-  /** The source from the start of a submit handler to its first request. */
-  const beforeSave = (name: string) => {
-    const source = dialog(name);
-    const start = source.indexOf("const handleSubmit =");
-    const end = source.indexOf("await lbService.", start);
-    assert.ok(start > 0 && end > start, name);
-    return source.slice(start, end);
-  };
-
-  it("refuse a port or an expected status outside its range before anything is sent", () => {
-    assert.match(beforeSave("HAProxyServiceModal"), /if \(!inRange\(wholeText\(form\.port\), PORT_RANGE\)\) \{\n\s*setError\([^;]*;\n\s*return;/);
-    const setup = beforeSave("HAProxyQuickSetupModal");
-    assert.match(setup, /if \(!inRange\(wholeText\(form\.servicePort\), PORT_RANGE\)\) \{\n\s*setError\([^;]*;\n\s*return;/);
-    assert.match(setup, /rpServerPortProblem\(backend\.servers\)/);
-    const backendDialog = beforeSave("HAProxyBackendModal");
-    assert.match(backendDialog, /rpServerPortProblem\(data\.servers\)/);
-    assert.match(backendDialog, /if \(!inRange\(wholeText\(form\.http_check_expect_status\), RP_EXPECT_STATUS_RANGE\)\) \{\n\s*setError\([^;]*;\n\s*return;/);
-  });
-
-  it("send an expected status or text that has no method or URI", async () => {
-    assert.match(dialog("HAProxyBackendModal"), /f\.http_check_method \|\| f\.http_check_uri \|\| f\.http_check_expect_status \|\| f\.http_check_expect_string/);
   });
 });

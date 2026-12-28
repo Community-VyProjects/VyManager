@@ -673,6 +673,7 @@ export function WANContent() {
         open={ruleModalOpen}
         onOpenChange={setRuleModalOpen}
         rule={editRule}
+        existingIds={rules.map((r) => r.rule_id)}
         interfaceHealth={interfaceHealth}
         capabilities={capabilities}
         onSuccess={() => loadData(true)}

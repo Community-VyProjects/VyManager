@@ -117,7 +117,7 @@
     "overrideNoUpdate": "Override no-update",
     "updateOnRenew": "Update on renew",
     "replaceClientName": "Replace client name",
-    "ttlPercent": "TTL percent (1-100)",
+    "ttlPercent": "TTL percent",
     "generatedPrefix": "Generated prefix",
     "qualifyingSuffix": "Qualifying suffix",
     "hostnameCharSet": "Hostname char set",

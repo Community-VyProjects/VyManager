@@ -22,110 +22,18 @@ import {
 } from "@/components/ui/collapsible";
 import { ChevronDown, Loader2, Plus, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import {
-  lbService, LBBackend, LBCapabilities, RP_EXPECT_STATUS_RANGE, rpServerPortProblem,
-} from "@/lib/api/load-balancing";
-import { inRange, wholeText } from "@/lib/validators/number-range";
+import { lbService, LBBackend, LBCapabilities, RP_EXPECT_STATUS_RANGE } from "@/lib/api/load-balancing";
 import { PORT_RANGE } from "@/lib/validators/port-multi";
+import {
+  backendRangeProblem, backendToForm, emptyBackendForm, emptyBackendServer, formToBackend,
+  type BackendForm, type BackendServerForm,
+} from "./haproxy-form";
 
-interface ServerForm {
-  name: string;
-  address: string;
-  port: string;
-  backup: boolean;
-  check: boolean;
-  check_port: string;
-  send_proxy: boolean;
-}
-
-interface FormState {
-  name: string;
-  description: string;
-  mode: string;
-  balance: string;
-  health_check: string;
-  http_check_method: string;
-  http_check_uri: string;
-  http_check_expect_status: string;
-  http_check_expect_string: string;
-  ssl_ca_certificate: string;
-  ssl_no_verify: boolean;
-  servers: ServerForm[];
-}
-
-const emptyServer = (): ServerForm => ({
-  name: "", address: "", port: "", backup: false, check: false,
-  check_port: "", send_proxy: false,
-});
-
-const emptyForm = (): FormState => ({
-  name: "", description: "", mode: "http", balance: "round-robin",
-  health_check: "", http_check_method: "", http_check_uri: "",
-  http_check_expect_status: "", http_check_expect_string: "",
-  ssl_ca_certificate: "", ssl_no_verify: false,
-  servers: [emptyServer()],
-});
-
-function backendToForm(b: LBBackend): FormState {
-  return {
-    name: b.name,
-    description: b.description ?? "",
-    mode: b.mode ?? "http",
-    balance: b.balance ?? "round-robin",
-    health_check: b.health_check ?? "",
-    http_check_method: b.http_check?.method ?? "",
-    http_check_uri: b.http_check?.uri ?? "",
-    http_check_expect_status: b.http_check?.expect?.status ?? "",
-    http_check_expect_string: b.http_check?.expect?.string ?? "",
-    ssl_ca_certificate: b.ssl?.ca_certificate ?? "",
-    ssl_no_verify: b.ssl?.no_verify ?? false,
-    servers: b.servers.length > 0
-      ? b.servers.map((s) => ({
-          name: s.name, address: s.address ?? "", port: s.port ?? "",
-          backup: s.backup, check: s.check, check_port: s.check_port ?? "",
-          send_proxy: s.send_proxy,
-        }))
-      : [emptyServer()],
-  };
-}
-
-function formToBackend(f: FormState, existingRules: LBBackend["rules"]): LBBackend {
-  // The expected status or text is a leaf of its own: both labs commit it with no method or URI.
-  const hasHttpCheck = !!(
-    f.http_check_method || f.http_check_uri || f.http_check_expect_status || f.http_check_expect_string
-  );
-  const hasSsl = !!(f.ssl_ca_certificate || f.ssl_no_verify);
-  return {
-    name: f.name.trim(),
-    description: f.description || null,
-    mode: f.mode || null,
-    balance: f.balance || null,
-    health_check: f.health_check || null,
-    http_check: hasHttpCheck ? {
-      method: f.http_check_method || null,
-      uri: f.http_check_uri || null,
-      expect: {
-        status: f.http_check_expect_status || null,
-        string: f.http_check_expect_string || null,
-      },
-    } : null,
-    ssl: hasSsl ? { ca_certificate: f.ssl_ca_certificate || null, no_verify: f.ssl_no_verify } : null,
-    timeout: { check: null, connect: null, server: null },
-    servers: f.servers
-      .filter((s) => s.name.trim())
-      .map((s) => ({
-        name: s.name.trim(),
-        address: s.address || null,
-        port: s.port || null,
-        backup: s.backup,
-        check: s.check,
-        check_port: s.check_port || null,
-        send_proxy: s.send_proxy,
-        send_proxy_v2: false,
-      })),
-    rules: existingRules,
-  };
-}
+const RANGE_LABELS = {
+  port: "port",
+  check_port: "checkPort",
+  expect_status: "backendModal.expectStatus",
+} as const;
 
 interface Props {
   open: boolean;
@@ -141,44 +49,40 @@ export function HAProxyBackendModal({ open, onOpenChange, backend, capabilities,
   const isEdit = !!backend;
   const isV15 = capabilities?.features.server_check_port.supported ?? false;
 
-  const [form, setForm] = useState<FormState>(emptyForm);
+  const [form, setForm] = useState<BackendForm>(emptyBackendForm);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
   useEffect(() => {
     if (open) {
-      setForm(backend ? backendToForm(backend) : emptyForm());
+      setForm(backend ? backendToForm(backend) : emptyBackendForm());
       setError(null);
       setAdvancedOpen(false);
     }
   }, [open, backend]);
 
-  const set = <K extends keyof FormState>(key: K, val: FormState[K]) =>
+  const set = <K extends keyof BackendForm>(key: K, val: BackendForm[K]) =>
     setForm((f) => ({ ...f, [key]: val }));
 
-  const setServer = <K extends keyof ServerForm>(idx: number, key: K, val: ServerForm[K]) =>
+  const setServer = <K extends keyof BackendServerForm>(idx: number, key: K, val: BackendServerForm[K]) =>
     setForm((f) => {
       const servers = [...f.servers];
       servers[idx] = { ...servers[idx], [key]: val };
       return { ...f, servers };
     });
 
-  const addServer = () => setForm((f) => ({ ...f, servers: [...f.servers, emptyServer()] }));
+  const addServer = () => setForm((f) => ({ ...f, servers: [...f.servers, emptyBackendServer()] }));
   const removeServer = (idx: number) =>
     setForm((f) => ({ ...f, servers: f.servers.filter((_, i) => i !== idx) }));
 
   const handleSubmit = async () => {
     if (!form.name.trim()) { setError(t("backendModal.nameRequired")); return; }
-    const data = formToBackend(form, backend?.rules ?? []);
-    const badPort = rpServerPortProblem(data.servers);
-    if (badPort) {
-      const label = badPort.field === "port" ? t("port") : t("checkPort");
-      setError(tc("rangeError", { field: `${badPort.server}: ${label}`, ...PORT_RANGE }));
-      return;
-    }
-    if (!inRange(wholeText(form.http_check_expect_status), RP_EXPECT_STATUS_RANGE)) {
-      setError(tc("rangeError", { field: t("backendModal.expectStatus"), ...RP_EXPECT_STATUS_RANGE }));
+    const data = formToBackend(form, backend?.rules ?? [], isV15);
+    const problem = backendRangeProblem(data);
+    if (problem) {
+      const label = t(RANGE_LABELS[problem.field]);
+      setError(tc("rangeError", { field: problem.server ? `${problem.server}: ${label}` : label, ...problem.range }));
       return;
     }
 

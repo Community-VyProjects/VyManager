@@ -139,7 +139,7 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
     if (bad) {
       const labels = {
         port: t("common.port"),
-        timeout: t("prometheus.timeout"),
+        timeout: t("blackbox.timeoutSeconds"),
         bufferFlushInterval: t("zabbix.flushInterval"),
         bufferSize: t("zabbix.bufferSize"),
         logSize: t("zabbix.logSizeMb"),
@@ -246,25 +246,16 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
           <Separator />
 
           {/* Timeout */}
-          <div className="space-y-2">
-            <Label htmlFor="z-timeout" className="text-sm font-semibold">{t("prometheus.timeout")}</Label>
-            <div className="flex items-center gap-3">
-              <Input
-                id="z-timeout"
-                inputMode="numeric"
-                placeholder={String(timeoutRange.default)}
-                value={timeout}
-                onChange={(e) => setTimeout(e.target.value)}
-                className="max-w-[120px]"
-              />
-              <span className="text-sm text-muted-foreground">
-                {t("zabbix.secondsRange", {
-                  min: String(timeoutRange.min),
-                  max: String(timeoutRange.max),
-                })}
-              </span>
-            </div>
-          </div>
+          <NumberField
+            id="z-timeout"
+            label={t("blackbox.timeoutSeconds")}
+            labelClassName="text-sm font-semibold"
+            inputClassName="max-w-[120px]"
+            value={timeout}
+            onChange={setTimeout}
+            range={timeoutRange}
+            placeholder={String(timeoutRange.default)}
+          />
 
           <Separator />
 

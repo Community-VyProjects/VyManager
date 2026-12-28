@@ -100,7 +100,7 @@ export function PrometheusExporterModal({
       return;
     }
     // A pending id is normalized like an added chip; each id must be a whole number in the lab range.
-    const ospfIds = withPendingValue(ospfInstances, wholeText(pendingOspf));
+    const ospfIds = withPendingValue(ospfInstances, wholeText(pendingOspf), wholeText);
     const badOspf = ospfIds.find((id) => !inRange(id, OSPF_INSTANCE_RANGE));
     if (type === "frr" && badOspf !== undefined) {
       setError(t("exporter.ospfInstanceRange", { id: badOspf, ...OSPF_INSTANCE_RANGE }));
@@ -252,6 +252,7 @@ export function PrometheusExporterModal({
                 numeric
                 placeholder={tc("rangePlaceholder", OSPF_INSTANCE_RANGE)}
                 normalize={wholeText}
+                compareKey={wholeText}
                 onChange={setOspfInstances}
                 draft={pendingOspf}
                 onDraftChange={setPendingOspf}
