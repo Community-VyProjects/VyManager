@@ -149,7 +149,9 @@ export default function Home() {
   const [saving, setSaving] = useState(false);
   // An unread layout is not an empty one: nothing may be edited, or saved over it.
   const [layoutLoaded, setLayoutLoaded] = useState(false);
-  const [layoutError, setLayoutError] = useState<string | null>(null);
+  // `text` is the backend's own, "" when it gave none. Translated where it is shown: a language
+  // switch must not read the layout again over unsaved cards.
+  const [layoutError, setLayoutError] = useState<{ failed: "load" | "save"; text: string } | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [canEditDashboard, setCanEditDashboard] = useState(false);
   const [versionInfo, setVersionInfo] = useState<VersionCheckResponse | null>(null);
@@ -184,10 +186,10 @@ export default function Home() {
       setLayoutError(null);
       return true;
     } catch (err) {
-      setLayoutError(answeredMessage(err, t("page.loadFailed")));
+      setLayoutError({ failed: "load", text: answeredMessage(err, "") });
       return false;
     }
-  }, [t]);
+  }, []);
 
   useEffect(() => {
     const checkAndRedirect = async () => {
@@ -448,7 +450,7 @@ export default function Home() {
       await dashboardService.saveLayout(layout);
       setHasUnsavedChanges(false);
     } catch (err) {
-      setLayoutError(answeredMessage(err, tc("saveFailed")));
+      setLayoutError({ failed: "save", text: answeredMessage(err, "") });
     } finally {
       setSaving(false);
     }
@@ -665,7 +667,9 @@ export default function Home() {
 
         {layoutError && (
           <div className="mb-6">
-            <FormErrorLine message={layoutError} />
+            <FormErrorLine
+              message={layoutError.text || (layoutError.failed === "load" ? t("page.loadFailed") : tc("saveFailed"))}
+            />
           </div>
         )}
 

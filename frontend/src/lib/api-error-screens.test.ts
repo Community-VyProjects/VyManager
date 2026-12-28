@@ -28,6 +28,7 @@ const TAKES_FAILURE = new Set([
 /** Files that use a caught failure in another way: how many places, and why. */
 const USES_FAILURE: Record<string, [number, string]> = {
   "src/app/api/internal/create-user/route.ts": [8, "a server route: what it caught is no API answer"],
+  "src/components/config/PendingChangesBanner.tsx": [1, "the comparison's failure: the backend's text says no more than the translated one"],
   "src/components/sites/router-access.ts": [3, "kept in the stop, whose text answeredMessage gives"],
   "src/lib/api/client.ts": [3, "makes the ApiError out of what fetch threw"],
   "src/lib/backend-proxy.ts": [4, "a server route: writes the proxy's own error answer"],
@@ -91,7 +92,14 @@ function handUsed(file: ts.SourceFile): number[] {
   for (const { name, body, handler } of catches(file)) {
     // A handler by name hides what it does with the failure; a destructured one reads it.
     if (handler || (name && !ts.isIdentifier(name))) lines.push(lineOf(handler ?? name!));
-    if (!name || !ts.isIdentifier(name)) continue;
+    if (!name) {
+      // Nothing is bound, so what the backend said is dropped from the text shown.
+      walk(body, (node) => {
+        if (ts.isCallExpression(node) && /^(set\w*Error|showError|fail|toast\.error)$/.test(node.expression.getText())) lines.push(lineOf(node));
+      });
+      continue;
+    }
+    if (!ts.isIdentifier(name)) continue;
     walk(body, (node) => {
       if (!ts.isIdentifier(node) || node.text !== name.text) return;
       if (ts.isPropertyAccessExpression(node.parent) && node.parent.name === node) return; // another object's
@@ -192,6 +200,9 @@ describe("the scans", () => {
     }
     assert.equal(count(handUsed, "try { a(); } catch ({ message }) { setError(message); }"), 1);
     assert.equal(count(handUsed, "a().catch(showFailure);"), 1);
+    assert.equal(count(handUsed, "try { a(); } catch { setLoadError(t('x')); }"), 1);
+    assert.equal(count(handUsed, "a().catch(() => toast.error(t('x')));"), 1);
+    assert.equal(count(handUsed, "a().catch(() => null);"), 0);
   });
 
   it("leave the helpers, a status, a rethrow and another object's message", () => {
@@ -265,7 +276,7 @@ describe("the shared pickers", () => {
     for (const path of ["ospf/OspfInterfaceModal", "ospfv3/Ospfv3InterfaceModal"]) {
       assert.match(
         read(`src/components/${path}.tsx`),
-        /filter=\{\(iface\) =>\n\s*!configuredInterfaces\.includes\(iface\.name\) &&\n\s*\(memberInterfaces === undefined \|\| memberInterfaces\.includes\(iface\.name\)\)\n\s*\}/,
+        /filter=\{\(iface\) =>\n\s*isEditMode \|\|\n\s*\(!configuredInterfaces\.includes\(iface\.name\) &&\n\s*\(memberInterfaces === undefined \|\| memberInterfaces\.includes\(iface\.name\)\)\)\n\s*\}/,
         path,
       );
     }
@@ -302,11 +313,11 @@ describe("what a failure does on a screen", () => {
 
   it("keeps an unread dashboard layout from being edited, and a failed save unsaved", () => {
     const page = read("src/app/page.tsx");
-    assert.match(page, /setLayoutError\(answeredMessage\(err, t\("page\.loadFailed"\)\)\);\n\s*return false;/);
-    assert.match(page, /setLayoutError\(answeredMessage\(err, tc\("saveFailed"\)\)\);/);
+    assert.match(page, /setLayoutError\(\{ failed: "load", text: answeredMessage\(err, ""\) \}\);\n\s*return false;\n\s*\}\n\s*\}, \[\]\);/);
+    assert.match(page, /setLayoutError\(\{ failed: "save", text: answeredMessage\(err, ""\) \}\);/);
     assert.match(page, /if \(await loadDashboard\(\)\) setHasUnsavedChanges\(false\);/);
     assert.match(page, /onClick=\{\(\) => setEditMode\(!editMode\)\}\n\s*disabled=\{!layoutLoaded\}/);
-    assert.match(page, /<FormErrorLine message=\{layoutError\} \/>/);
+    assert.match(page, /message=\{layoutError\.text \|\| \(layoutError\.failed === "load" \? t\("page\.loadFailed"\) : tc\("saveFailed"\)\)\}/);
   });
 
   it("is said in the config banner's line and in its toast", () => {

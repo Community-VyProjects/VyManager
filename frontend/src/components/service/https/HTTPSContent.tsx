@@ -46,15 +46,16 @@ export function HTTPSContent() {
     try {
       setLoading(true);
       setError(null);
-      const [data, caps] = await Promise.all([
+      const [data, read] = await Promise.all([
         httpsService.getConfig(refresh),
-        httpsService.getCapabilities().catch((err: unknown) => {
-          setError(answeredMessage(err, t("content.loadFailed")));
-          return null;
-        }),
+        httpsService.getCapabilities().then(
+          (caps) => ({ caps, failure: null }),
+          (err: unknown) => ({ caps: null, failure: answeredMessage(err, t("content.loadFailed")) }),
+        ),
       ]);
       setConfig(data);
-      setCapabilities(caps);
+      setCapabilities(read.caps);
+      setError(read.failure);
     } catch (err) {
       setError(caughtMessage(err, t("content.loadFailed")));
     } finally {

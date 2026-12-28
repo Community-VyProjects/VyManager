@@ -595,7 +595,7 @@ describe("screens", () => {
 
   it("the interface modal offers only unconfigured interfaces on Add and picks area and BFD profile", () => {
     const modal = read("Ospfv3InterfaceModal.tsx");
-    assert.match(modal, /!configuredInterfaces\.includes\(iface\.name\) &&\s+\(memberInterfaces === undefined \|\| memberInterfaces\.includes\(iface\.name\)\)/);
+    assert.match(modal, /isEditMode \|\|\s+\(!configuredInterfaces\.includes\(iface\.name\) &&\s+\(memberInterfaces === undefined \|\| memberInterfaces\.includes\(iface\.name\)\)\)/);
     assert.match(modal, /<NamedListSelect id="ospfv3-iface-area" value=\{area\} names=\{areaIds\}/);
     assert.match(modal, /id="ospfv3-iface-bfd-profile"\s+value=\{bfdProfile\}\s+names=\{bfdProfileNames\}/);
     assert.doesNotMatch(modal, /id="ospfv3-iface-(area|bfd-profile)"[^>]*onChange=/);

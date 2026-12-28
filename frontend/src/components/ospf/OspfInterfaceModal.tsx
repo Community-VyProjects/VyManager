@@ -226,8 +226,9 @@ export function OspfInterfaceModal({
                   id="ospf-iface-name"
                   className={isEditMode ? "bg-muted" : ""}
                   filter={(iface) =>
-                    !configuredInterfaces.includes(iface.name) &&
-                    (memberInterfaces === undefined || memberInterfaces.includes(iface.name))
+                    isEditMode ||
+                    (!configuredInterfaces.includes(iface.name) &&
+                      (memberInterfaces === undefined || memberInterfaces.includes(iface.name)))
                   }
                 />
               </div>
