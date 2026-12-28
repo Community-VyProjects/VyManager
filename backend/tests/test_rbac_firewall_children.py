@@ -1,9 +1,10 @@
 """FIREWALL_BRIDGE / FIREWALL_FLOWTABLES must sit on the live grant paths.
 
 Both groups gate their routers, but the live grant paths once left them
-out, so any non-site-ADMIN (instance-ADMIN grant, org ADMIN/OWNER
-under enforcement, FIREWALL=WRITE operator) resolved them to NONE and got a
-hard 403 on the whole bridge-firewall and flowtables pages (audit finding, Domain 2 Medium).
+out, so any non-site-ADMIN (instance-ADMIN grant, org ADMIN/OWNER under
+enforcement, FIREWALL=WRITE operator) resolved them to NONE and got a
+hard 403 on the whole bridge-firewall and flowtables pages (audit
+finding, Domain 2 Medium).
 """
 
 from rbac_permissions import (

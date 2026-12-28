@@ -40,7 +40,7 @@ async def _acquire(db: DbSource):
 
 
 # ============================================================================
-# Enums (match Prisma schema)
+# Enums
 # ============================================================================
 
 class FeatureGroup(str, Enum):
@@ -549,28 +549,6 @@ async def is_super_admin(db_pool: DbSource, user_id: str) -> bool:
 # ============================================================================
 # Helper Functions
 # ============================================================================
-
-def _merge_permissions(
-    target: Dict[FeatureGroup, PermissionLevel],
-    source: Dict[FeatureGroup, PermissionLevel]
-) -> None:
-    """
-    Merge permissions from source into target.
-    Higher permission level wins (WRITE > READ > NONE).
-
-    Modifies target in place.
-    """
-    permission_order = {
-        PermissionLevel.NONE: 0,
-        PermissionLevel.READ: 1,
-        PermissionLevel.WRITE: 2,
-    }
-
-    for feature, level in source.items():
-        current_level = target.get(feature, PermissionLevel.NONE)
-        if permission_order[level] > permission_order[current_level]:
-            target[feature] = level
-
 
 def _apply_derived_permissions(permissions: Dict[FeatureGroup, PermissionLevel]) -> None:
     """
