@@ -35,9 +35,12 @@ let answer: () => Response | Promise<Response> = signedIn;
 let byHook: (() => Response) | null = null;
 const asked: string[] = [];
 const realFetch = globalThis.fetch;
-globalThis.fetch = (async (input: unknown) => {
+const signals: AbortSignal[] = [];
+globalThis.fetch = (async (input: unknown, init?: { signal?: AbortSignal | null }) => {
   const url = String((input as { url?: string }).url ?? input);
   asked.push(url);
+  const signal = init?.signal ?? (input as { signal?: AbortSignal }).signal;
+  if (signal) signals.push(signal);
   return byHook && !url.includes("disableRefresh") ? byHook() : answer();
 }) as typeof fetch;
 
@@ -148,6 +151,8 @@ describe("SessionWatch", () => {
       "http://localhost:3000/api/auth/get-session?disableRefresh=true",
     ]);
     assert.deepEqual(went, []);
+    // An answered question leaves no timer behind.
+    assert.equal(waits.size, 0);
   });
 
   it("goes to the login page at the check after the login is gone", async () => {
@@ -302,8 +307,12 @@ describe("SessionWatch", () => {
     await aMinutePasses();
     await signal();
     assert.deepEqual(went, []);
+    assert.equal(waits.size, 1);
+    assert.equal(signals.at(-1)?.aborted, false);
     answer = signedOut;
     await theQuestionTimesOut();
+    // The request left hanging is ended, and the page stays: no answer is not a sign-out.
+    assert.equal(signals.at(-1)?.aborted, true);
     assert.deepEqual(went, []);
     await aMinutePasses();
     assert.deepEqual(went, [SIGNED_OUT_LOGIN]);

@@ -200,7 +200,7 @@ export default function Home() {
       // useSession can be empty for a tick after sign-in, so the server is asked. A login that
       // is gone leaves nothing to load, and SessionWatch sends the page to the login page; an
       // ask that failed loads on, and each read below reports its own failure.
-      if (!session?.user && (await askLogin(() => authClient.getSession())) === "out") {
+      if (!session?.user && (await askLogin((signal) => authClient.getSession({ fetchOptions: { signal } }))) === "out") {
         return;
       }
 

@@ -9,19 +9,24 @@ export const SESSION_ASK_MS = 20_000;
 /**
  * Asks the server whether this browser is logged in. Only an empty answer or a 401 says the
  * login is gone: a failed request (unreachable server, 5xx, 429), a body that is no session
- * (a proxy's error page) and a request left hanging say nothing.
+ * (a proxy's error page) and a request left hanging say nothing. A request not answered in
+ * time is ended through the signal it was given, so hanging ones do not pile up.
  */
 export async function askLogin(
-  getSession: () => Promise<SessionAnswer>,
+  getSession: (signal: AbortSignal) => Promise<SessionAnswer>,
   withinMs: number = SESSION_ASK_MS,
 ): Promise<Login> {
+  const request = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const tooLate = new Promise<Login>((resolve) => {
-    timer = setTimeout(() => resolve("unknown"), withinMs);
+    timer = setTimeout(() => {
+      request.abort();
+      resolve("unknown");
+    }, withinMs);
   });
   const answered = (async (): Promise<Login> => {
     try {
-      const { data, error } = (await getSession()) ?? {};
+      const { data, error } = (await getSession(request.signal)) ?? {};
       if (data != null) return (data as { user?: unknown }).user ? "in" : "unknown";
       return error == null || error.status === 401 ? "out" : "unknown";
     } catch {

@@ -30,7 +30,7 @@ export function SessionWatch() {
   const ask = useCallback(() => {
     if (asking.current) return;
     asking.current = true;
-    void askLogin(() => authClient.getSession(CHECK)).then((answer) => {
+    void askLogin((signal) => authClient.getSession({ ...CHECK, fetchOptions: { signal } })).then((answer) => {
       asking.current = false;
       // The page may have moved on since the question was asked, or must still be read (holdPage).
       if (answer !== "out" || isPublicRoute(window.location.pathname) || pageHeld()) return;

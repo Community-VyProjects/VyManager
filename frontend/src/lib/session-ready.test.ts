@@ -40,12 +40,26 @@ describe("the check", () => {
     assert.equal(SESSION_ASK_MS, 20_000);
   });
 
-  it("has no answer when the request is left hanging", async () => {
+  it("has no answer when the request is left hanging, and ends that request", async () => {
     // Raced against a second, so that a question which waits forever fails here instead of hanging the run.
     const within = (ms: number) => new Promise<string>((resolve) => setTimeout(() => resolve("still waiting"), ms));
-    assert.equal(await Promise.race([askLogin(() => new Promise(() => {}), 30), within(1000)]), "unknown");
-    // An answer in time is taken, and its timer does not keep the process waiting.
-    assert.equal(await askLogin(async () => ({ data: null, error: null }), 60_000), "out");
+    let given: AbortSignal | undefined;
+    const hanging = (signal: AbortSignal) => {
+      given = signal;
+      return new Promise<never>(() => {});
+    };
+    assert.equal(await Promise.race([askLogin(hanging, 30), within(1000)]), "unknown");
+    assert.equal(given?.aborted, true);
+  });
+
+  it("leaves an answered request alone", async () => {
+    let given: AbortSignal | undefined;
+    const answer = await askLogin(async (signal) => {
+      given = signal;
+      return { data: null, error: null };
+    }, 60_000);
+    assert.equal(answer, "out");
+    assert.equal(given?.aborted, false);
   });
 });
 
@@ -141,7 +155,7 @@ describe("going to the login page", () => {
     const dashboard = code(join(src, "app/page.tsx"));
     assert.match(
       dashboard,
-      /if \(!session\?\.user && \(await askLogin\(\(\) => authClient\.getSession\(\)\)\) === "out"\) \{\s*return;\s*\}\s*await loadSession\(\);/,
+      /if \(!session\?\.user && \(await askLogin\(\(signal\) => authClient\.getSession\(\{ fetchOptions: \{ signal \} \}\)\)\) === "out"\) \{\s*return;\s*\}\s*await loadSession\(\);/,
     );
     // Its permission read goes through the API client, which raises the login signal.
     assert.match(dashboard, /setCanEditDashboard\(\(await dashboardService\.getPermissions\(\)\)\["DASHBOARD"\] === "WRITE"\);/);
