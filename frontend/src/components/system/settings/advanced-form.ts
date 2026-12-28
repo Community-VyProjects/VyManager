@@ -1,7 +1,7 @@
 // Save checks of the Advanced and IP settings cards: value shapes. Numeric bounds come from the
 // capabilities `ranges`.
 
-import { secretMaskProblem, type SecretMaskProblem } from "@/lib/save-ops";
+import { secretMaskProblem, type SecretMaskProblem, secretText } from "@/lib/save-ops";
 import type { NumberRange } from "@/lib/validators/number-range";
 
 /** The resource-limit value that lets the kernel decide. */
@@ -71,8 +71,9 @@ export function proxyProblem(
   const url = draft.url.trim();
   const port = draft.port.trim();
   const username = draft.username.trim();
-  if ((url || port || username || draft.password) && !(url && port)) return "urlPortRequired";
-  if (!username !== !draft.password) return "credentialsTogether";
+  const password = secretText(draft.password);
+  if ((url || port || username || password) && !(url && port)) return "urlPortRequired";
+  if (!username !== !password) return "credentialsTogether";
   return null;
 }
 

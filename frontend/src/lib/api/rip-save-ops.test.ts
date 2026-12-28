@@ -229,7 +229,7 @@ describe("interface save check", () => {
     ({ ...iface({ authentication_type: "md5" }), md5_keys: keys.map((key) => ({ ...key, loadedId: null })) });
 
   it("requires an interface", () => {
-    assert.equal(interfaceProblem(null, iface({ name: " " })), "selectInterface");
+    assert.equal(interfaceProblem(null, { ...md5([]), name: " " }), "selectInterface");
   });
 
   it("checks md5 rows through the same normalizer as the emit", () => {
@@ -284,7 +284,7 @@ describe("interface save check", () => {
   });
 
   it("checks the plaintext password and its mask", () => {
-    const plain = (password: string) => iface({ authentication_type: "plaintext", plaintext_password: password });
+    const plain = (password: string) => ({ ...md5([]), authentication_type: "plaintext", plaintext_password: password });
     assert.equal(interfaceProblem(null, plain(" ")), "plaintextRequired");
     assert.equal(interfaceProblem(null, plain(MASKED_SECRET)), "secretIsMask");
     assert.equal(interfaceProblem(MD5_STORED, plain(MASKED_SECRET)), "secretIsMask");

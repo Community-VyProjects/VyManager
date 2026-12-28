@@ -462,7 +462,7 @@ describe("site-to-site peers", () => {
     assert.equal(s2sPeerProblem(stored, peerDraft({ auth_mode: IPSEC_X509, ca_certificates: ["CA"], certificate: "c",
       x509_passphrase: MASKED_SECRET }), s2sContext())?.problem, "secretIsMask");
     for (const [mode, field] of [[IPSEC_X509, "x509"], [IPSEC_RSA, "rsa"]] as const) {
-      const authentication = { ...stored.authentication, [field]: { ...stored.authentication[field], passphrase: MASKED_SECRET } };
+      const authentication = { ...stored.authentication!, [field]: { ...stored.authentication![field], passphrase: MASKED_SECRET } };
       const typed = peerDraft({ auth_mode: mode, ca_certificates: ["CA"], certificate: "c", rsa_local_key: "a", rsa_remote_key: "b",
         [`${field}_passphrase`]: `${MASKED_SECRET}x` });
       assert.equal(s2sPeerProblem({ ...stored, authentication }, typed, s2sContext())?.problem, "secretContainsMask", mode);

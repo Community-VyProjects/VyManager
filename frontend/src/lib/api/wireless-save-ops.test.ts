@@ -755,8 +755,8 @@ describe("the RADIUS servers", () => {
 
   it("adds a server with its key and removes one by name, never re-creating a kept one", () => {
     const added = edit(wpa, (f) => {
-      f.wpa.radius_servers.push({ server: " 192.0.2.3 ", key: "key3", port: "", accounting: true, disable: false });
-      f.wpa.radius_servers.push({ server: "", key: "", port: " ", accounting: false, disable: false });
+      f.wpa.radius_servers.push({ server: " 192.0.2.3 ", key: "key3", port: "", accounting: true, disable: false, loadedServer: null });
+      f.wpa.radius_servers.push({ server: "", key: "", port: " ", accounting: false, disable: false, loadedServer: null });
     });
     assert.equal(wirelessProblem(wpa, added, CAPS15, NO_OTHERS), null);
     assert.deepEqual(ops(wpa, added), [
@@ -786,7 +786,7 @@ describe("the RADIUS servers", () => {
       wirelessProblem(
         wpa,
         edit(wpa, (f) => {
-          f.wpa.radius_servers.push({ server: "192.0.2.3", key: "key3", port: "", accounting: false, disable: false });
+          f.wpa.radius_servers.push({ server: "192.0.2.3", key: "key3", port: "", accounting: false, disable: false, loadedServer: null });
           change(f.wpa.radius_servers[2]);
         }),
         CAPS15,
@@ -1329,7 +1329,7 @@ describe("wirelessService", () => {
         f.addresses = [" 2001:db8::1/64 "];
         f.security_kind = "wpa";
         f.wpa.passphrase = "pa:ss:phrase";
-        f.wpa.radius_servers = [{ server: " 192.0.2.1 ", key: "ke:y", port: " 1813 ", accounting: false, disable: false }];
+        f.wpa.radius_servers = [{ server: " 192.0.2.1 ", key: "ke:y", port: " 1813 ", accounting: false, disable: false, loadedServer: null }];
         f.station.accept_mac = ["00:11:22:33:44:55"];
       });
       await wirelessService.saveInterface(null, form, CAPS15);

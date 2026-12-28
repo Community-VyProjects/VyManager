@@ -377,7 +377,7 @@ describe("create", () => {
       mode: "static" as const,
       static_key: K128,
       peers: [
-        { name: "p1", key: K128B, mac: "00:11:22:33:44:55", disable: false },
+        { name: "p1", key: K128B, mac: "00:11:22:33:44:55", disable: false, loadedName: null },
         { name: "p2", key: "", mac: "", disable: true, loadedName: null },
       ],
     };
@@ -538,7 +538,7 @@ describe("edit", () => {
         encrypt: false,
         replay_window: null,
         mka: { cak: MASKED_SECRET, ckn: "abcd", priority: null },
-        static: { key: MASKED_SECRET, peers: [{ name: "p1", key: MASKED_SECRET, mac: "00:11:22:33:44:55", disable: false, loadedName: "p1" }] },
+        static: { key: MASKED_SECRET, peers: [{ name: "p1", key: MASKED_SECRET, mac: "00:11:22:33:44:55", disable: false }] },
       },
     });
     // the draft opens in static mode: an untouched save still drops mka
@@ -563,7 +563,7 @@ describe("edit", () => {
     const toStatic = edit(iface(), (d) => {
       d.mode = "static";
       d.static_key = K128;
-      d.peers = [{ name: "p1", key: K128B, mac: "00:11:22:33:44:55", disable: false }];
+      d.peers = [{ name: "p1", key: K128B, mac: "00:11:22:33:44:55", disable: false, loadedName: null }];
     });
     assert.equal(macsecSaveProblem(iface(), toStatic, CAPS15), null);
     assert.deepEqual(macsecSaveOps(iface(), toStatic, CAPS15), [
@@ -625,7 +625,7 @@ describe("edit", () => {
     assert.equal(macsecSaveProblem(st, edit(st, (d) => { d.peers[0].name = "p9"; d.peers[0].key = around; }), CAPS15)?.key, "secretContainsMask");
     // A peer stored without a key loads blank, so it never showed the mask.
     const keyless = staticIface();
-    keyless.security.static!.peers[0].key = null as never;
+    keyless.security!.static!.peers[0].key = null;
     assert.equal(macsecSaveProblem(keyless, edit(keyless, (d) => { d.peers[0].key = "a***b"; }), CAPS15)?.key, "peerKeyInvalid");
     // p1 renamed to the removed p2 would keep the key of p2.
     const swapped = edit(st, (d) => { d.peers = [{ ...d.peers[0], name: "p2" }]; });
@@ -856,9 +856,9 @@ describe("save checks", () => {
     ...validCreate(),
     mode: "static",
     static_key: K128,
-    peers: [{ name: "p1", key: K128B, mac: "00:11:22:33:44:55", disable: false }],
+    peers: [{ name: "p1", key: K128B, mac: "00:11:22:33:44:55", disable: false, loadedName: null }],
   });
-  const peer = (patch: Partial<MacsecDraft["peers"][number]>) => ({ name: "p1", key: K128B, mac: "00:11:22:33:44:55", disable: false, ...patch });
+  const peer = (patch: Partial<MacsecDraft["peers"][number]>) => ({ name: "p1", key: K128B, mac: "00:11:22:33:44:55", disable: false, loadedName: null, ...patch });
   const pd = (patch: Partial<MacsecDraft["dhcpv6_options"]["pd"][number]>) => ({ id: "0", length: "56", interfaces: [], ...patch });
   const withDhcpv6 = (pds: MacsecDraft["dhcpv6_options"]["pd"], duid = ""): Partial<MacsecDraft> => ({
     dhcpv6: true,
@@ -1237,7 +1237,7 @@ describe("service", () => {
         d.description = "  uplink ";
         d.peers[0].name = " p1 ";
         d.peers[1].key = "";
-        d.peers.push({ name: " p3 ", key: ` ${K128} `, mac: "00:11:22:33:44:99", disable: false });
+        d.peers.push({ name: " p3 ", key: ` ${K128} `, mac: "00:11:22:33:44:99", disable: false, loadedName: null });
         d.peers.push({ name: "", key: "", mac: "", disable: false, loadedName: null });
         d.static_key = MASKED_SECRET;
       }),

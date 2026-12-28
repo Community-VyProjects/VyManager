@@ -47,6 +47,13 @@ describe("advanced settings save checks", () => {
     assert.equal(proxyProblem(MASKED_SECRET, { ...reachable, username: "", password: MASKED_SECRET }), "credentialsTogether");
   });
 
+  it("reads a password of only spaces as none, as the save does", () => {
+    const draft = { url: "http://proxy", port: "3128", username: "u", password: "  " };
+    for (const stored of ["", MASKED_SECRET]) assert.equal(proxyProblem(stored, draft), "credentialsTogether");
+    assert.equal(proxyProblem("", { ...draft, username: "" }), null);
+    assert.equal(proxyProblem("", { url: "", port: "", username: "", password: "  " }), null);
+  });
+
   it("refuses a proxy password that is the mask with none stored, or text typed around the loaded one", () => {
     const draft = { url: "http://proxy", port: "3128", username: "u", password: MASKED_SECRET };
     assert.equal(proxyProblem("", draft), "secretIsMask");

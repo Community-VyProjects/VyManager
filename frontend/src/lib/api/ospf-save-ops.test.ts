@@ -127,7 +127,7 @@ describe("authentication", () => {
       draft.keys = [{ id: "1", value, loadedId: null }];
       assert.equal(authProblem(md5, draft), "md5KeyInvalid", value);
     }
-    draft.keys = [{ id: "1", value: "a", loadedId: null }, { id: " 1", value: "b" }];
+    draft.keys = [{ id: "1", value: "a", loadedId: null }, { id: " 1", value: "b", loadedId: null }];
     assert.equal(authProblem(md5, draft), "md5KeyIdDuplicate");
     draft.keys = [{ id: "", value: "a", loadedId: null }];
     assert.equal(authProblem(md5, draft), "md5KeyIdRequired");
@@ -593,7 +593,7 @@ describe("shared range check", () => {
   const keyId = (id: string) => {
     const draft = ospfAuthDraft(null);
     draft.mode = "md5";
-    draft.keys = [{ id, value: "secret" }];
+    draft.keys = [{ id, value: "secret", loadedId: null }];
     return authProblem(null, draft);
   };
 
@@ -620,7 +620,7 @@ describe("shared range check", () => {
   it("reads a padded key id as the same key as its unpadded form", () => {
     const draft = ospfAuthDraft(null);
     draft.mode = "md5";
-    draft.keys = [{ id: "1", value: "a", loadedId: null }, { id: "01", value: "b" }];
+    draft.keys = [{ id: "1", value: "a", loadedId: null }, { id: "01", value: "b", loadedId: null }];
     assert.equal(authProblem(null, draft), "md5KeyIdDuplicate");
     draft.keys = [{ id: "007", value: "a", loadedId: null }];
     assert.equal(authProblem(null, draft), null);
