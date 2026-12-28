@@ -118,6 +118,8 @@ describe("SessionWatch", () => {
   it("asks every minute without moving the session's expiry, and stays while the login is good", async () => {
     await open("/network/nat", signedIn);
     assert.deepEqual([...minutes.values()], [60_000]);
+    // While the hook is still reading the session, the watch does not ask beside it.
+    assert.deepEqual(asked.filter((url) => url.includes("disableRefresh")), []);
     asked.length = 0;
     await aMinutePasses();
     await aMinutePasses();
