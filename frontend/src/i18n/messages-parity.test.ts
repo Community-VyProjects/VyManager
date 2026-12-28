@@ -28,6 +28,7 @@ const LOOKUP_TABLES = [
 const OWN_WORDS: Record<string, string> = {
   "configChanges.banner.saveFailedTitle": "one of three toast titles in title case",
   "firewallGlobalOptions.timeouts.close": "the TCP state",
+  "interfaces.types.input": "the Input (IFB) interface type, not the traffic direction",
   "webproxy.period.days.all": "every day of the week",
   // The unified view registry names these keys in data.
   "sharedUi.unifiedView.notSet": "registry text",

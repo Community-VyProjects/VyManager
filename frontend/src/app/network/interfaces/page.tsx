@@ -1652,7 +1652,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2 mb-1">
-                        <span className="font-medium text-sm text-foreground">{tc("shown.input")}</span>
+                        <span className="font-medium text-sm text-foreground">{t("types.input")}</span>
                         {selectedType === "input" && (
                           <ChevronRight className="h-4 w-4 text-primary flex-shrink-0" />
                         )}

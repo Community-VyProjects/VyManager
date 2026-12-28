@@ -13,6 +13,7 @@
     "bridge": "网桥",
     "dummy": "虚拟 (Dummy)",
     "ethernet": "以太网",
+    "input": "Input",
     "loopback": "环回",
     "pseudoEthernet": "伪以太网",
     "tunnel": "隧道",

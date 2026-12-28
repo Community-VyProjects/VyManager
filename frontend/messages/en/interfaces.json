@@ -13,6 +13,7 @@
     "bridge": "Bridge",
     "dummy": "Dummy",
     "ethernet": "Ethernet",
+    "input": "Input",
     "loopback": "Loopback",
     "pseudoEthernet": "Pseudo-Ethernet",
     "tunnel": "Tunnel",
