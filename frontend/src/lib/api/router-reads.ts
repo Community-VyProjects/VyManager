@@ -29,15 +29,16 @@ interface Waiting {
  * GitHub, or (the updates of a site) from every router of the site, whichever the session is on.
  */
 const NOT_THE_ROUTER = [
-  "/vyos/permissions", "/vyos/config/pending", "/vyos/config/pending/history", "/vyos/config/commit-confirm/status",
-  "/vyos/console/status", "/vyos/monitoring/status", "/vyos/monitoring/commands", "/vyos/pppoe-server/labels",
-  "/vyos/bug-report/status", "/vyos/version/check",
+  /\/capabilities$/, // from the version stored with the instance
+  /^\/vyos\/(sites|monitoring)\//,
+  /^\/vyos\/(permissions|version\/check|console\/status|bug-report\/status|pppoe-server\/labels|firewall\/separators)$/,
+  /^\/vyos\/config\/(pending|pending\/history|commit-confirm\/status)$/,
 ];
 
 /** Whether a request asks the session's router: those take a turn. */
 export function readsRouter(endpoint: string, method: string): boolean {
   const path = endpoint.split("?", 1)[0];
-  return method === "GET" && path.startsWith("/vyos/") && !path.startsWith("/vyos/sites/") && !NOT_THE_ROUTER.includes(path);
+  return method === "GET" && path.startsWith("/vyos/") && !NOT_THE_ROUTER.some((answered) => answered.test(path));
 }
 
 /** Whether a read failed only because the session turned to another router before its turn. */

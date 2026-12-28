@@ -32,6 +32,8 @@ describe("the search index", { timeout: 20_000 }, () => {
     assert.equal(apiClient.pageShows(), false);
     // The page always finds a turn beside the index (router-reads.ts).
     assert.equal(most, 2);
+    // Asked together, so that a switch of routers drops them together.
+    assert.deepEqual(asked.slice(0, 2), ["/api/vyos/ethernet/config?refresh=false", "/api/vyos/show/all-interfaces"]);
 
     // The same client does take a page's own read for the page's.
     await apiClient.get("/vyos/ntp/config");

@@ -76,11 +76,13 @@ describe("the reads of the router", { timeout: 20_000 }, () => {
     const others = [
       "/user-management/my-permissions", "/session/current", "/vyos/permissions", "/vyos/version/check",
       "/vyos/sites/one/updates?refresh=false", "/vyos/config/pending", "/vyos/config/pending/history?limit=5",
-      "/vyos/config/commit-confirm/status", "/vyos/bug-report/status",
+      "/vyos/config/commit-confirm/status", "/vyos/bug-report/status", "/vyos/console/status",
+      "/vyos/monitoring/status", "/vyos/monitoring/commands", "/vyos/monitoring/instances/one/ssh-key/status",
+      "/vyos/pppoe-server/labels", "/vyos/firewall/separators", "/vyos/vpn/ipsec/capabilities",
     ];
     ask(...others);
-    // These two do ask it.
-    ask("/vyos/config/pending/diff", "/vyos/config/diff");
+    // These do ask it.
+    ask("/vyos/config/pending/diff", "/vyos/config/diff", "/vyos/pppoe-server/config", "/vyos/power/status");
     assert.deepEqual(sent.slice(3), ["/vyos/ntp/batch", ...others]);
   });
 
@@ -106,8 +108,8 @@ describe("the reads of the router", { timeout: 20_000 }, () => {
     ask("/vyos/ntp/config");
     await answer("/vyos/ntp/config");
     assert.deepEqual(sent, ["/vyos/index/1", "/vyos/index/2", "/vyos/ntp/config"]);
-    ask("/vyos/ntp/capabilities");
-    assert.equal(sent.at(-1), "/vyos/ntp/capabilities");
+    ask("/vyos/snmp/config");
+    assert.equal(sent.at(-1), "/vyos/snmp/config");
   });
 
   it("are not sent to another router than the one they were asked of", async () => {
@@ -144,7 +146,7 @@ describe("the reads of the router", { timeout: 20_000 }, () => {
   it("belong to who asked, however long they waited", async () => {
     const revision = () => new Response("{}", { headers: { "X-VyManager-Config-Revision": "a".repeat(32) } });
     globals.fetch = async () => revision();
-    const early = ask("/vyos/config/diff", "/vyos/config/pending", "/vyos/config/pending/diff");
+    const early = ask("/vyos/config/diff", "/vyos/power/status", "/vyos/config/pending/diff");
     const index = client.whenFree(() => client.get("/vyos/dhcp-server/config"));
     const page = client.get("/vyos/ntp/config");
     await Promise.all([...early, index, page]);
