@@ -55,8 +55,9 @@ describe("safeIndex", () => {
     const old = ["old-1", "old-2", "old-3", "old-4"].map(read);
     dropWaitingReads();
     const next = ["new-1", "new-2"].map(read);
-    assert.deepEqual(await Promise.all(old.slice(2)), [[], []]);
+    await new Promise(setImmediate);
     assert.deepEqual(asked, ["old-1", "old-2"]);
+    assert.deepEqual(await Promise.all(old.slice(2)), [[], []]);
 
     settle[0]();
     settle[1]();

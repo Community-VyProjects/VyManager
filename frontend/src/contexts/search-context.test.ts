@@ -162,10 +162,15 @@ describe("the search while its index is read", () => {
       assert.deepEqual(networks(), []);
       await answer();
     }
-    assert.equal(asked.filter((url) => url.includes("/dhcp-server/config")).length, 1);
+    // The first and the last source: A's were waiting too.
+    assert.equal(asked.filter((url) => url.includes("/ethernet/config")).length, 1);
+    assert.equal(asked.filter((url) => url.includes("/vxlan/config")).length, 1);
     assert.deepEqual(networks(), ["lan-of-B"]);
     assert.equal(search.indexReady, true);
     assert.equal(search.isIndexing, false);
+
+    await connect("C");
+    assert.deepEqual(networks(), [], "nothing of B while C is read");
   });
 
   it("keeps the next router's index when a read of the last one ends after it", async () => {
