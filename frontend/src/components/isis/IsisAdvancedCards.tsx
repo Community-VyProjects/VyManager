@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { SectionCard, type ScreenBusy } from "@/components/ui/section-editor";
 import {
   Select,
@@ -29,8 +30,6 @@ import type { InterfaceName } from "@/lib/api/show";
 import {
   ISIS_SR_LABEL,
   ISIS_SR_MAX_LABEL_DEPTH,
-  ISIS_SR_PREFIX_ABSOLUTE,
-  ISIS_SR_PREFIX_INDEX,
   ISIS_SRV6_NODE_MSD,
   emptyIsisSrPrefix,
   isisSegmentRoutingForm,
@@ -84,20 +83,18 @@ export function IsisSegmentRoutingCard({
     section.update({ prefixes: shown.prefixes.map((row, i) => (i === idx ? { ...row, ...patch } : row)) });
 
   const blockField = (key: keyof IsisSegmentRoutingForm, label: string) => (
-    <div className="space-y-1">
-      <Label htmlFor={`isis-sr-${key}`} className="text-xs text-muted-foreground">{label}</Label>
-      <Input
-        id={`isis-sr-${key}`}
-        type="number"
-        value={shown[key] as string}
-        disabled={off}
-        onChange={(e) => section.update({ [key]: e.target.value } as Partial<IsisSegmentRoutingForm>)}
-        placeholder={tc("notSet")}
-        min={ISIS_SR_LABEL.min}
-        max={ISIS_SR_LABEL.max}
-        className="h-8 text-sm"
-      />
-    </div>
+    <NumberField
+      id={`isis-sr-${key}`}
+      label={label}
+      value={shown[key] as string}
+      onChange={(v) => section.update({ [key]: v } as Partial<IsisSegmentRoutingForm>)}
+      range={ISIS_SR_LABEL}
+      placeholder={tc("notSet")}
+      disabled={off}
+      className="space-y-1"
+      labelClassName="text-xs text-muted-foreground"
+      inputClassName="h-8 text-sm"
+    />
   );
 
   return (
@@ -126,20 +123,18 @@ export function IsisSegmentRoutingCard({
           {blockField("global_block_high", t("advanced.srgbHigh"))}
           {blockField("local_block_low", t("advanced.srlbLow"))}
           {blockField("local_block_high", t("advanced.srlbHigh"))}
-          <div className="space-y-1">
-            <Label htmlFor="isis-sr-depth" className="text-xs text-muted-foreground">{t("segmentRouting.maximumLabelDepth")}</Label>
-            <Input
-              id="isis-sr-depth"
-              type="number"
-              value={shown.maximum_label_depth}
-              disabled={off}
-              onChange={(e) => section.update({ maximum_label_depth: e.target.value })}
-              placeholder={tc("notSet")}
-              min={ISIS_SR_MAX_LABEL_DEPTH.min}
-              max={ISIS_SR_MAX_LABEL_DEPTH.max}
-              className="h-8 text-sm"
-            />
-          </div>
+          <NumberField
+            id="isis-sr-depth"
+            label={t("segmentRouting.maximumLabelDepth")}
+            value={shown.maximum_label_depth}
+            onChange={(v) => section.update({ maximum_label_depth: v })}
+            range={ISIS_SR_MAX_LABEL_DEPTH}
+            placeholder={tc("notSet")}
+            disabled={off}
+            className="space-y-1"
+            labelClassName="text-xs text-muted-foreground"
+            inputClassName="h-8 text-sm"
+          />
         </div>
 
         <div className="space-y-2">
@@ -168,7 +163,6 @@ export function IsisSegmentRoutingCard({
               </TableHeader>
               <TableBody>
                 {shown.prefixes.map((row, idx) => {
-                  const range = row.kind === "index" ? ISIS_SR_PREFIX_INDEX : ISIS_SR_PREFIX_ABSOLUTE;
                   return (
                     <TableRow key={idx}>
                       <TableCell>
@@ -195,12 +189,10 @@ export function IsisSegmentRoutingCard({
                       <TableCell>
                         <Input
                           aria-label={t("segmentRouting.value")}
-                          type="number"
+                          inputMode="numeric"
                           value={row.value}
                           disabled={off}
                           onChange={(e) => setRow(idx, { value: e.target.value })}
-                          min={range.min}
-                          max={range.max}
                           className="h-8 w-32 text-sm"
                         />
                       </TableCell>
@@ -273,20 +265,19 @@ export function IsisSegmentRoutingCard({
                 <p className="text-xs text-muted-foreground">{t("segmentRouting.nodeMsd")}</p>
                 <div className="grid grid-cols-4 gap-3">
                   {opts.msdTypes.map((type) => (
-                    <div key={type} className="space-y-1">
-                      <Label htmlFor={`isis-msd-${type}`} className="text-xs font-mono">{type}</Label>
-                      <Input
-                        id={`isis-msd-${type}`}
-                        type="number"
-                        value={shown.srv6_node_msd[type] ?? ""}
-                        disabled={off}
-                        onChange={(e) => section.update({ srv6_node_msd: { ...shown.srv6_node_msd, [type]: e.target.value } })}
-                        placeholder={tc("notSet")}
-                        min={ISIS_SRV6_NODE_MSD.min}
-                        max={ISIS_SRV6_NODE_MSD.max}
-                        className="h-8 text-sm"
-                      />
-                    </div>
+                    <NumberField
+                      key={type}
+                      id={`isis-msd-${type}`}
+                      label={type}
+                      value={shown.srv6_node_msd[type] ?? ""}
+                      onChange={(v) => section.update({ srv6_node_msd: { ...shown.srv6_node_msd, [type]: v } })}
+                      range={ISIS_SRV6_NODE_MSD}
+                      placeholder={tc("notSet")}
+                      disabled={off}
+                      className="space-y-1"
+                      labelClassName="text-xs font-mono"
+                      inputClassName="h-8 text-sm"
+                    />
                   ))}
                 </div>
               </div>

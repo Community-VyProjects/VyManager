@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import {
   Select,
   SelectContent,
@@ -202,19 +203,15 @@ export function IgmpProxyInterfaceModal({
           </div>
 
           {/* Threshold */}
-          <div className="space-y-2">
-            <Label htmlFor="igmp-iface-threshold">{t("ttlThreshold")}</Label>
-            <Input
-              id="igmp-iface-threshold"
-              type="number"
-              value={threshold}
-              onChange={(e) => setThreshold(e.target.value)}
-              placeholder={t("thresholdPlaceholder")}
-              min={IGMP_THRESHOLD.min}
-              max={IGMP_THRESHOLD.max}
-              disabled={loading}
-            />
-          </div>
+          <NumberField
+            id="igmp-iface-threshold"
+            label={t("ttlThreshold")}
+            value={threshold}
+            onChange={setThreshold}
+            range={IGMP_THRESHOLD}
+            placeholder={t("thresholdPlaceholder")}
+            disabled={loading}
+          />
 
           <MultiValueInput
             label={t("alternateSubnets")}

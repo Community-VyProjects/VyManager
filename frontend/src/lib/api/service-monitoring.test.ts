@@ -326,6 +326,14 @@ describe("frr exporter collectors", () => {
     ]);
   });
 
+  it("keeps a stored padded OSPF instance when its number is typed again, and deletes it as stored", async () => {
+    const { service, sent } = stubbed();
+    const padded = { ...frr, ospf_instances: ["010", "2"] };
+    await service.savePrometheusFrrExporter(padded, { ...frr, ospf_instances: ["010", "2", "10"] });
+    await service.savePrometheusFrrExporter(padded, { ...frr, ospf_instances: ["2"] });
+    assert.deepEqual(sent, [[{ op: "delete_prometheus_frr_exporter_ospf_instance", value: "010" }]]);
+  });
+
   it("deletes telegraf frr-metrics in the same batch as the exporter", async () => {
     const { service, sent } = stubbed();
     await service.deletePrometheusFrrExporter(true);

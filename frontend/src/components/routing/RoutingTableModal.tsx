@@ -12,6 +12,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { useTranslations } from "next-intl";
@@ -119,20 +120,16 @@ export function RoutingTableModal({
         </DialogHeader>
 
         <div className="space-y-4 py-4">
-          <div className="space-y-2">
-            <Label htmlFor="table-id">{t("routingTableModal.tableId", { min: TABLE_RANGE.min, max: TABLE_RANGE.max })}</Label>
-            <Input
-              id="table-id"
-              type="number"
-              min={TABLE_RANGE.min}
-              max={TABLE_RANGE.max}
-              placeholder={ts("modal.example", { value: "100" })}
-              value={lockedTableId.value}
-              disabled={lockedTableId.disabled}
-              className={lockedTableId.disabled ? "bg-muted" : undefined}
-              onChange={(e) => patch({ tableId: e.target.value })}
-            />
-          </div>
+          <NumberField
+            id="table-id"
+            label={t("routingTableModal.tableId", { min: TABLE_RANGE.min, max: TABLE_RANGE.max })}
+            value={lockedTableId.value}
+            onChange={(v) => patch({ tableId: v })}
+            range={TABLE_RANGE}
+            placeholder={ts("modal.example", { value: "100" })}
+            disabled={lockedTableId.disabled}
+            inputClassName={lockedTableId.disabled ? "bg-muted" : undefined}
+          />
 
           <div className="space-y-2">
             <Label htmlFor="description">{t("shared.descriptionOptional")}</Label>

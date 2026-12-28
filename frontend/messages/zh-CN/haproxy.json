@@ -32,6 +32,7 @@
   "balanceSourceHash": "源地址哈希",
   "addServer": "添加服务器",
   "serverN": "服务器 {n}",
+  "serverNameRequired": "服务器名称为必填项",
   "serverHealthCheck": "健康检查",
   "checkPort": "检查端口",
   "backup": "备用",

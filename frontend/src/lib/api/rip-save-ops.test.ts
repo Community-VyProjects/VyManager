@@ -8,14 +8,19 @@ import {
   ripInterfaceOps,
   ripInterfaceProblem,
   ripNetworkDistanceOps,
+  ripNetworkDistanceProblem,
   ripNextKeyId,
   ripRedistributeOps,
+  ripRedistributeProblem,
   ripSettingsOps,
   ripTimersOps,
 } from "./rip-save-ops";
 import { apiClient } from "./client";
 import { ripService, type RipBatchOperation, type RipConfig, type RipInterface } from "./rip";
 import { MASKED_SECRET } from "../save-ops";
+
+/** Text a number input reported as "" or a parse turned into another number. */
+const BAD_NUMBERS = ["64e", "1e3", "2.5", "-1", "50abc"];
 
 const CONFIG: RipConfig = {
   configured: true,
@@ -96,6 +101,14 @@ describe("global settings and timers", () => {
         { op: "set_timers_garbage_collection", value: "120" },
       ],
     );
+  });
+
+  it("a padded number equal to the stored one is no change; a new one loses its padding", () => {
+    const padded = {
+      ...SETTINGS, default_distance: "0120", timers: { update: "030", timeout: "0180", garbage_collection: "" },
+    };
+    assert.deepEqual(ripSettingsOps(CONFIG, padded), []);
+    assert.deepEqual(ripSettingsOps(CONFIG, { ...padded, default_metric: "007" }), [{ op: "set_default_metric", value: "7" }]);
   });
 
   it("clearing every timer deletes the timers node", () => {
@@ -236,9 +249,11 @@ describe("interface save check", () => {
     assert.equal(interfaceProblem(null, md5([])), "md5KeyRequired");
     assert.equal(interfaceProblem(null, md5([{ key_id: "", password: "" }])), "md5KeyRequired");
     assert.equal(interfaceProblem(null, md5([{ key_id: "", password: "K" }])), "md5KeyIdRequired");
-    for (const id of ["0", "256", "01", "1.5", "1e1", "-1", "0x1", "99999999999"]) {
+    for (const id of ["0", "00", "256", "0256", "1.5", "1e1", "-1", "0x1", "99999999999", ...BAD_NUMBERS]) {
       assert.equal(interfaceProblem(null, md5([{ key_id: id, password: "K" }])), "md5KeyIdRange", id);
     }
+    const rows = md5([{ key_id: "1", password: "A" }, { key_id: "64e", password: "B" }]);
+    assert.deepEqual(ripInterfaceProblem(null, rows), { problem: "md5KeyIdRange", params: { min: 1, max: 255, id: "64e" } });
     assert.equal(
       interfaceProblem(null, md5([{ key_id: "1", password: "A" }, { key_id: " 1 ", password: "B" }])),
       "md5KeyIdDuplicate",
@@ -297,6 +312,47 @@ describe("interface save check", () => {
   });
 });
 
+describe("zero-padded md5 key ids", () => {
+  const stored = iface({ authentication_type: "md5", md5_keys: [{ key_id: "01", password: MASKED_SECRET }] });
+  const rows = (...keys: [id: string, password: string, loadedId: string | null][]) => ({
+    ...stored, md5_keys: keys.map(([key_id, password, loadedId]) => ({ key_id, password, loadedId })),
+  });
+
+  it("a new id is its number", () => {
+    const added = { ...iface({ authentication_type: "md5" }), md5_keys: [{ key_id: "07", password: "K", loadedId: null }] };
+    assert.equal(interfaceProblem(null, added), null);
+    assert.deepEqual(ripInterfaceOps(iface(), added), [{ op: "set_interface_authentication_md5_key", value: "eth0,7,K" }]);
+    const twice = { ...added, md5_keys: [...added.md5_keys, { key_id: "7", password: "L", loadedId: null }] };
+    assert.equal(interfaceProblem(null, twice), "md5KeyIdDuplicate");
+  });
+
+  it("a stored id keeps its spelling, however it is typed again", () => {
+    for (const id of ["01", "1", "001"]) {
+      const kept = rows([id, MASKED_SECRET, "01"]);
+      assert.equal(interfaceProblem(stored, kept), null, id);
+      assert.deepEqual(ripInterfaceOps(stored, kept), [], id);
+      assert.deepEqual(ripInterfaceOps(stored, rows([id, "NEW", "01"])),
+        [{ op: "set_interface_authentication_md5_key", value: "eth0,01,NEW" }], id);
+    }
+    assert.equal(interfaceProblem(stored, rows(["01", MASKED_SECRET, "01"], ["1", "K", null])), "md5KeyIdDuplicate");
+    assert.deepEqual(ripInterfaceOps(stored, rows(["2", "K", null])), [
+      { op: "delete_interface_authentication_md5", value: "eth0,01" },
+      { op: "set_interface_authentication_md5_key", value: "eth0,2,K" },
+    ]);
+  });
+
+  it("two stored spellings of one number stay two keys", () => {
+    const both = iface({ ...stored, md5_keys: [...stored.md5_keys, { key_id: "1", password: MASKED_SECRET }] });
+    const kept = rows(["01", MASKED_SECRET, "01"], ["1", MASKED_SECRET, "1"]);
+    assert.equal(interfaceProblem(both, kept), null);
+    assert.deepEqual(ripInterfaceOps(both, kept), []);
+  });
+
+  it("the next free id skips the number of a padded one", () => {
+    assert.equal(ripNextKeyId([], stored.md5_keys), "2");
+  });
+});
+
 describe("next md5 key id", () => {
   it("skips ids used by a row or a stored key", () => {
     assert.equal(ripNextKeyId([], []), "1");
@@ -328,7 +384,48 @@ describe("redistribute", () => {
   });
 });
 
+describe("redistribute save check", () => {
+  it("needs a protocol and a whole metric in 1-16", () => {
+    assert.deepEqual(ripRedistributeProblem({ protocol: "", metric: "" }), { problem: "selectProtocol", params: {} });
+    for (const metric of [...BAD_NUMBERS, "0", "17"]) {
+      assert.deepEqual(ripRedistributeProblem({ protocol: "bgp", metric }), { problem: "metricRange", params: { min: 1, max: 16 } }, metric);
+    }
+    for (const metric of ["", " ", null, "1", "16", "016"]) {
+      assert.equal(ripRedistributeProblem({ protocol: "bgp", metric }), null, String(metric));
+    }
+  });
+
+  it("a padded metric is compared and sent as its number", () => {
+    const stored = { protocol: "bgp", metric: 3 };
+    assert.deepEqual(ripRedistributeOps(stored, { protocol: "bgp", metric: "03" }), []);
+    assert.deepEqual(ripRedistributeOps(stored, { protocol: "bgp", metric: " 05 " }), [{ op: "set_redistribute_metric", value: "bgp,5" }]);
+  });
+});
+
 describe("network distance", () => {
+  it("needs a new, valid prefix and a whole distance in 1-255", () => {
+    const problem = (prefix: string, distance: string) => ripNetworkDistanceProblem(null, { prefix, distance }, ["10.0.0.0/8"])?.problem;
+    assert.equal(problem(" ", "5"), "prefixRequired");
+    assert.equal(problem("10.0.0.1/8", "5"), "prefixInvalid");
+    assert.equal(problem(" 10.0.0.0/8 ", "5"), "prefixExists");
+    assert.equal(problem("10.1.0.0/16", " "), "distanceRequired");
+    for (const distance of [...BAD_NUMBERS, "0", "256"]) {
+      assert.deepEqual(ripNetworkDistanceProblem(null, { prefix: "10.1.0.0/16", distance }, []),
+        { problem: "distanceRange", params: { min: 1, max: 255 } }, distance);
+    }
+    for (const distance of ["1", "255", "0255"]) assert.equal(problem("10.1.0.0/16", distance), undefined, distance);
+    const stored = { prefix: "10.0.0.0/8", distance: 50 };
+    assert.equal(ripNetworkDistanceProblem(stored, { ...stored, distance: "60" }, ["10.0.0.0/8"]), null);
+  });
+
+  it("a padded distance is compared and sent as its number", () => {
+    const stored = { prefix: "10.0.0.0/8", distance: 50 };
+    assert.deepEqual(ripNetworkDistanceOps(stored, { ...stored, distance: "050" }), []);
+    assert.deepEqual(ripNetworkDistanceOps(stored, { ...stored, distance: "060" }), [
+      { op: "set_network_distance_value", value: "10.0.0.0/8,60" },
+    ]);
+  });
+
   it("creates and edits leaves in place", () => {
     assert.deepEqual(ripNetworkDistanceOps(null, { prefix: "10.0.0.0/8", distance: 50, access_list: "10" }), [
       { op: "set_network_distance", value: "10.0.0.0/8" },

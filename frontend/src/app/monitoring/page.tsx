@@ -15,6 +15,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { NumberField } from "@/components/ui/number-field";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -42,6 +43,11 @@ import { FilterBuilderModal } from "@/components/monitoring/FilterBuilderModal";
 import { SSHNotConfigured } from "@/components/console/SSHNotConfigured";
 import { answeredMessage } from "@/lib/api-error";
 import { cn } from "@/lib/utils";
+import { inRange, wholeText, type NumberRange } from "@/lib/validators/number-range";
+
+/** What the backend takes as `lines` (LINES_PATTERN in monitoring_commands.py), and its default for none. */
+const LOG_LINES_RANGE: NumberRange = { min: 1, max: 99999 };
+const LOG_LINES_DEFAULT = "50";
 
 // Commands that use the parsed table views
 const TABLE_COMMANDS = {
@@ -69,7 +75,8 @@ function MonitoringScreen({ hasWrite }: { hasWrite: boolean }) {
   const [sshStatus, setSSHStatus] = useState<MonitoringStatus | null>(null);
   const [commands, setCommands] = useState<MonitoringCommand[]>([]);
   const [selectedCommand, setSelectedCommand] = useState<string>("");
-  const [logLines, setLogLines] = useState("50");
+  const [logLines, setLogLines] = useState(LOG_LINES_DEFAULT);
+  const [linesError, setLinesError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -144,7 +151,12 @@ function MonitoringScreen({ hasWrite }: { hasWrite: boolean }) {
       if (captureFilter.trim()) params.filter = captureFilter.trim();
       startSession("monitor_traffic", params);
     } else if (selectedCommand === "show_log_tail") {
-      startSession("show_log_tail", { lines: logLines || "50" });
+      const lines = wholeText(logLines);
+      if (!inRange(lines, LOG_LINES_RANGE)) {
+        setLinesError(t("page.linesRange", LOG_LINES_RANGE));
+        return;
+      }
+      startSession("show_log_tail", { lines: lines || LOG_LINES_DEFAULT });
     } else {
       startSession(selectedCommand, {});
     }
@@ -252,6 +264,7 @@ function MonitoringScreen({ hasWrite }: { hasWrite: boolean }) {
                       onValueChange={(v) => {
                         setSelectedCommand(v);
                         setIfaceError(false);
+                        setLinesError(null);
                       }}
                       disabled={isRunning}
                     >
@@ -269,19 +282,20 @@ function MonitoringScreen({ hasWrite }: { hasWrite: boolean }) {
 
                     {/* Inline param for show_log_tail */}
                     {selectedCommand === "show_log_tail" && !isRunning && (
-                      <div className="flex items-center gap-2">
-                        <Label className="text-sm text-muted-foreground whitespace-nowrap">
-                          {t("page.lines")}
-                        </Label>
-                        <Input
-                          type="number"
-                          value={logLines}
-                          onChange={(e) => setLogLines(e.target.value)}
-                          className="w-20 h-9"
-                          min="1"
-                          max="9999"
-                        />
-                      </div>
+                      <NumberField
+                        id="monitoring-log-lines"
+                        className="flex items-center gap-2"
+                        labelClassName="text-sm text-muted-foreground whitespace-nowrap"
+                        inputClassName="w-20 h-9"
+                        label={t("page.lines")}
+                        value={logLines}
+                        onChange={(value) => {
+                          setLogLines(value);
+                          setLinesError(null);
+                        }}
+                        range={LOG_LINES_RANGE}
+                        placeholder={LOG_LINES_DEFAULT}
+                      />
                     )}
 
                     {/* Command description */}
@@ -336,6 +350,7 @@ function MonitoringScreen({ hasWrite }: { hasWrite: boolean }) {
 
                 {/* Why a run failed */}
                 <FormErrorLine message={error} />
+                <FormErrorLine message={linesError} />
 
                 {/* Row 2: monitor_traffic — interface + filter bar */}
                 {selectedCommand === "monitor_traffic" && (

@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Select,
@@ -78,15 +79,19 @@ import {
   METRIC_RANGE,
   TIMER_RANGE,
   overviewProblem,
+  type RipOverviewField,
 } from "@/lib/api/rip-ranges";
 
 const VERSIONS = ["1", "2"];
 
-const PROBLEM_RANGE = {
-  distanceRange: DISTANCE_RANGE,
-  metricRange: METRIC_RANGE,
-  timerRange: TIMER_RANGE,
-};
+/** The label of each overview field a range error names. */
+const OVERVIEW_LABELS = {
+  default_distance: "overview.defaultDistance",
+  default_metric: "overview.defaultMetric",
+  update: "overview.updateInterval",
+  timeout: "overview.timeoutInterval",
+  garbage_collection: "overview.garbageCollection",
+} as const satisfies Record<RipOverviewField, string>;
 
 /** The commit each delete dialog runs, by the kind of object it removes. */
 const DELETE_ACTIONS: Record<RipDeleteKind, (name: string) => Promise<unknown>> = {
@@ -253,13 +258,10 @@ export function RipContent() {
 
   const saveOverview = async () => {
     if (!config) return;
-    const problem = overviewProblem(
-      ovDefaultDistance,
-      ovDefaultMetric,
-      [ovTimerUpdate, ovTimerTimeout, ovTimerGc],
-    );
+    const timers = { update: ovTimerUpdate, timeout: ovTimerTimeout, garbage_collection: ovTimerGc };
+    const problem = overviewProblem({ default_distance: ovDefaultDistance, default_metric: ovDefaultMetric, ...timers });
     if (problem) {
-      setOverviewError(t(`validation.${problem}`, PROBLEM_RANGE[problem]));
+      setOverviewError(tc("rangeError", { field: t(OVERVIEW_LABELS[problem.field]), ...problem.range }));
       return;
     }
     try {
@@ -272,7 +274,7 @@ export function RipContent() {
         default_metric: ovDefaultMetric,
         route_map: ovRouteMap,
         default_information_originate: ovOriginate,
-        timers: { update: ovTimerUpdate, timeout: ovTimerTimeout, garbage_collection: ovTimerGc },
+        timers,
       });
       await reload();
       setOverviewEditing(false);
@@ -809,34 +811,26 @@ export function RipContent() {
                       </div>
 
                       {/* Default Distance */}
-                      <div className="space-y-2">
-                        <Label htmlFor="rip-default-distance">{t("overview.defaultDistance")}</Label>
-                        <Input
-                          id="rip-default-distance"
-                          type="number"
-                          min={DISTANCE_RANGE.min}
-                          max={DISTANCE_RANGE.max}
-                          placeholder="120"
-                          value={overviewEditing ? ovDefaultDistance : (config?.default_distance ?? "")}
-                          disabled={!overviewEditing || overviewSaving}
-                          onChange={(e) => setOvDefaultDistance(e.target.value)}
-                        />
-                      </div>
+                      <NumberField
+                        id="rip-default-distance"
+                        label={t("overview.defaultDistance")}
+                        value={overviewEditing ? ovDefaultDistance : String(config?.default_distance ?? "")}
+                        onChange={setOvDefaultDistance}
+                        range={DISTANCE_RANGE}
+                        placeholder="120"
+                        disabled={!overviewEditing || overviewSaving}
+                      />
 
                       {/* Default Metric */}
-                      <div className="space-y-2">
-                        <Label htmlFor="rip-default-metric">{t("overview.defaultMetric")}</Label>
-                        <Input
-                          id="rip-default-metric"
-                          type="number"
-                          min={METRIC_RANGE.min}
-                          max={METRIC_RANGE.max}
-                          placeholder="1"
-                          value={overviewEditing ? ovDefaultMetric : (config?.default_metric ?? "")}
-                          disabled={!overviewEditing || overviewSaving}
-                          onChange={(e) => setOvDefaultMetric(e.target.value)}
-                        />
-                      </div>
+                      <NumberField
+                        id="rip-default-metric"
+                        label={t("overview.defaultMetric")}
+                        value={overviewEditing ? ovDefaultMetric : String(config?.default_metric ?? "")}
+                        onChange={setOvDefaultMetric}
+                        range={METRIC_RANGE}
+                        placeholder="1"
+                        disabled={!overviewEditing || overviewSaving}
+                      />
 
                       {/* Route Map */}
                       <div className="space-y-2">
@@ -870,45 +864,33 @@ export function RipContent() {
                   <CardContent className="p-6">
                     <h3 className="font-semibold mb-4">{t("overview.timers")}</h3>
                     <div className="space-y-4">
-                      <div className="space-y-2">
-                        <Label htmlFor="rip-update-interval">{t("overview.updateInterval")}</Label>
-                        <Input
-                          id="rip-update-interval"
-                          type="number"
-                          min={TIMER_RANGE.min}
-                          max={TIMER_RANGE.max}
-                          placeholder="30"
-                          value={overviewEditing ? ovTimerUpdate : (config?.timers.update ?? "")}
-                          disabled={!overviewEditing || overviewSaving}
-                          onChange={(e) => setOvTimerUpdate(e.target.value)}
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="rip-timeout-interval">{t("overview.timeoutInterval")}</Label>
-                        <Input
-                          id="rip-timeout-interval"
-                          type="number"
-                          min={TIMER_RANGE.min}
-                          max={TIMER_RANGE.max}
-                          placeholder="180"
-                          value={overviewEditing ? ovTimerTimeout : (config?.timers.timeout ?? "")}
-                          disabled={!overviewEditing || overviewSaving}
-                          onChange={(e) => setOvTimerTimeout(e.target.value)}
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="rip-gc-interval">{t("overview.garbageCollection")}</Label>
-                        <Input
-                          id="rip-gc-interval"
-                          type="number"
-                          min={TIMER_RANGE.min}
-                          max={TIMER_RANGE.max}
-                          placeholder="120"
-                          value={overviewEditing ? ovTimerGc : (config?.timers.garbage_collection ?? "")}
-                          disabled={!overviewEditing || overviewSaving}
-                          onChange={(e) => setOvTimerGc(e.target.value)}
-                        />
-                      </div>
+                      <NumberField
+                        id="rip-update-interval"
+                        label={t("overview.updateInterval")}
+                        value={overviewEditing ? ovTimerUpdate : String(config?.timers.update ?? "")}
+                        onChange={setOvTimerUpdate}
+                        range={TIMER_RANGE}
+                        placeholder="30"
+                        disabled={!overviewEditing || overviewSaving}
+                      />
+                      <NumberField
+                        id="rip-timeout-interval"
+                        label={t("overview.timeoutInterval")}
+                        value={overviewEditing ? ovTimerTimeout : String(config?.timers.timeout ?? "")}
+                        onChange={setOvTimerTimeout}
+                        range={TIMER_RANGE}
+                        placeholder="180"
+                        disabled={!overviewEditing || overviewSaving}
+                      />
+                      <NumberField
+                        id="rip-gc-interval"
+                        label={t("overview.garbageCollection")}
+                        value={overviewEditing ? ovTimerGc : String(config?.timers.garbage_collection ?? "")}
+                        onChange={setOvTimerGc}
+                        range={TIMER_RANGE}
+                        placeholder="120"
+                        disabled={!overviewEditing || overviewSaving}
+                      />
                     </div>
                   </CardContent>
                 </Card>

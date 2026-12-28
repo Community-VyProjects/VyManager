@@ -19,9 +19,12 @@ import {
   type OspfMiscDraft,
   type OspfParametersDraft,
 } from "./ospf-save-ops";
+import type { Scalar } from "../save-ops";
+import type { NumberRange } from "../validators/number-range";
 
 // ============================================================================
-// TypeScript Interfaces (matching backend Pydantic models)
+// TypeScript Interfaces (matching backend Pydantic models). A numeric leaf is a
+// `Scalar`: a number in the config response, the typed text in a form's draft.
 // ============================================================================
 
 export interface OspfParameters {
@@ -33,7 +36,7 @@ export interface OspfParameters {
 
 export interface OspfAreaRange {
   prefix: string;
-  cost?: number | null;
+  cost?: Scalar;
   not_advertise: boolean;
   substitute?: string | null;
 }
@@ -47,11 +50,11 @@ export interface OspfAuthentication {
 
 export interface OspfVirtualLink {
   address: string;
-  dead_interval?: number | null;
-  hello_interval?: number | null;
-  retransmit_interval?: number | null;
-  retransmit_window?: number | null;
-  transmit_delay?: number | null;
+  dead_interval?: Scalar;
+  hello_interval?: Scalar;
+  retransmit_interval?: Scalar;
+  retransmit_window?: Scalar;
+  transmit_delay?: Scalar;
   authentication: OspfAuthentication;
 }
 
@@ -61,7 +64,7 @@ export interface OspfArea {
   configured?: boolean;
   area_type?: string | null;
   area_type_no_summary: boolean;
-  area_type_default_cost?: number | null;
+  area_type_default_cost?: Scalar;
   area_type_translate?: string | null;
   networks: string[];
   ranges: OspfAreaRange[];
@@ -75,25 +78,25 @@ export interface OspfArea {
 export interface OspfInterface {
   name: string;
   area?: string | null;
-  cost?: number | null;
-  priority?: number | null;
-  hello_interval?: number | null;
-  dead_interval?: number | null;
-  retransmit_interval?: number | null;
-  retransmit_window?: number | null;
-  transmit_delay?: number | null;
+  cost?: Scalar;
+  priority?: Scalar;
+  hello_interval?: Scalar;
+  dead_interval?: Scalar;
+  retransmit_interval?: Scalar;
+  retransmit_window?: Scalar;
+  transmit_delay?: Scalar;
   network?: string | null;
   passive?: boolean | null;
   passive_disable: boolean;
   bfd: boolean;
   bfd_profile?: string | null;
   mtu_ignore: boolean;
-  bandwidth?: number | null;
-  hello_multiplier?: number | null;
+  bandwidth?: Scalar;
+  hello_multiplier?: Scalar;
   authentication: OspfAuthentication;
   ldp_sync: boolean;
   ldp_sync_disable: boolean;
-  ldp_sync_holddown?: number | null;
+  ldp_sync_holddown?: Scalar;
 }
 
 export interface OspfRedistribute {
@@ -107,32 +110,32 @@ export interface OspfRedistribute {
 export interface OspfDefaultInformation {
   enabled: boolean;
   always: boolean;
-  metric?: number | null;
-  metric_type?: number | null;
+  metric?: Scalar;
+  metric_type?: Scalar;
   route_map?: string | null;
 }
 
 export interface OspfDistanceOspf {
-  external?: number | null;
-  inter_area?: number | null;
-  intra_area?: number | null;
+  external?: Scalar;
+  inter_area?: Scalar;
+  intra_area?: Scalar;
 }
 
 export interface OspfDistance {
-  global_value?: number | null;
+  global_value?: Scalar;
   ospf: OspfDistanceOspf;
 }
 
 export interface OspfTimersThrottleSpf {
-  delay?: number | null;
-  initial_holdtime?: number | null;
-  max_holdtime?: number | null;
+  delay?: Scalar;
+  initial_holdtime?: Scalar;
+  max_holdtime?: Scalar;
 }
 
 export interface OspfMaxMetricRouterLsa {
   administrative: boolean;
-  on_shutdown?: number | null;
-  on_startup?: number | null;
+  on_shutdown?: Scalar;
+  on_startup?: Scalar;
 }
 
 export interface OspfGracefulRestartHelper {
@@ -140,19 +143,19 @@ export interface OspfGracefulRestartHelper {
   router_ids: string[];
   no_strict_lsa_checking: boolean;
   planned_only: boolean;
-  supported_grace_time?: number | null;
+  supported_grace_time?: Scalar;
 }
 
 export interface OspfGracefulRestart {
   enabled: boolean;
-  grace_period?: number | null;
+  grace_period?: Scalar;
   helper: OspfGracefulRestartHelper;
 }
 
 export interface OspfNeighbor {
   address: string;
-  poll_interval?: number | null;
-  priority?: number | null;
+  poll_interval?: Scalar;
+  priority?: Scalar;
 }
 
 export interface OspfAccessList {
@@ -168,22 +171,22 @@ export interface OspfMplsTe {
 export interface OspfSummaryAddress {
   prefix: string;
   no_advertise: boolean;
-  tag?: number | null;
+  tag?: Scalar;
 }
 
 export interface OspfSegmentRoutingPrefix {
   prefix: string;
-  index_value?: number | null;
+  index_value?: Scalar;
   explicit_null: boolean;
   no_php_flag: boolean;
 }
 
 export interface OspfSegmentRouting {
-  global_block_low?: number | null;
-  global_block_high?: number | null;
-  local_block_low?: number | null;
-  local_block_high?: number | null;
-  maximum_label_depth?: number | null;
+  global_block_low?: Scalar;
+  global_block_high?: Scalar;
+  local_block_low?: Scalar;
+  local_block_high?: Scalar;
+  maximum_label_depth?: Scalar;
   prefixes: OspfSegmentRoutingPrefix[];
 }
 
@@ -201,20 +204,20 @@ export interface OspfConfig {
   graceful_restart: OspfGracefulRestart;
   neighbors: OspfNeighbor[];
   access_lists: OspfAccessList[];
-  default_metric?: number | null;
+  default_metric?: Scalar;
   mpls_te: OspfMplsTe;
   summary_addresses: OspfSummaryAddress[];
   segment_routing: OspfSegmentRouting;
-  auto_cost_reference_bandwidth?: number | null;
+  auto_cost_reference_bandwidth?: Scalar;
   log_adjacency_changes?: boolean | null;
   log_adjacency_changes_detail: boolean;
   passive_interface_default: boolean;
-  maximum_paths?: number | null;
+  maximum_paths?: Scalar;
   /** Router-level bare `ldp-sync` node (key membership). */
   ldp_sync: boolean;
-  ldp_sync_holddown?: number | null;
-  refresh_timers?: number | null;
-  aggregation_timer?: number | null;
+  ldp_sync_holddown?: Scalar;
+  refresh_timers?: Scalar;
+  aggregation_timer?: Scalar;
   capability_opaque: boolean;
 }
 
@@ -222,6 +225,38 @@ interface OspfFeature {
   supported: boolean;
   description: string;
 }
+
+/** Keys of the builder RANGES table (lab syntax bounds). */
+export type OspfRangeKey =
+  | "area_id"
+  | "reference_bandwidth"
+  | "metric"
+  | "maximum_paths"
+  | "distance"
+  | "area_cost"
+  | "cost"
+  | "priority"
+  | "bandwidth"
+  | "dead_interval"
+  | "hello_interval"
+  | "hello_multiplier"
+  | "retransmit_interval"
+  | "retransmit_window"
+  | "transmit_delay"
+  | "md5_key_id"
+  | "ldp_sync_holddown"
+  | "poll_interval"
+  | "summary_tag"
+  | "spf_timer"
+  | "max_metric_on_shutdown"
+  | "max_metric_on_startup"
+  | "grace_period"
+  | "supported_grace_time"
+  | "refresh_timers"
+  | "aggregation_timer"
+  | "sr_label"
+  | "sr_label_depth"
+  | "sr_prefix_index";
 
 export interface OspfCapabilities {
   version: string;
@@ -253,6 +288,7 @@ export interface OspfCapabilities {
     /** parameters opaque-lsa and capability opaque; off below a VRF. */
     opaque_lsa: OspfFeature;
   };
+  ranges: Partial<Record<OspfRangeKey, NumberRange>>;
   instance_name?: string;
   instance_id?: string;
 }

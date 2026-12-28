@@ -10,6 +10,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { caughtMessage } from "@/lib/api-error";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumberField } from "@/components/ui/number-field";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -22,7 +23,9 @@ import {
 } from "@/components/ui/collapsible";
 import { ChevronDown, Loader2, Plus, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { wholeText } from "@/lib/validators/number-range";
 import { lbService, WANRule, WANRuleInterface, WANInterfaceHealth, LBCapabilities } from "@/lib/api/load-balancing";
+import { WAN_RANGES, wanRuleIdTaken, wanRuleRangeProblem, weightWithoutInterface } from "@/lib/api/load-balancing-wan-ops";
 
 // ============================================================================
 // Form types
@@ -155,6 +158,13 @@ function formToRule(f: FormState): WANRule {
   };
 }
 
+const RANGE_LABELS = {
+  rule_id: "ruleModal.ruleId",
+  weight: "ruleModal.weight",
+  burst: "ruleModal.burst",
+  rate: "ruleModal.rate",
+} as const;
+
 // ============================================================================
 // Props
 // ============================================================================
@@ -163,6 +173,8 @@ interface Props {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   rule?: WANRule | null;
+  /** The configured rule numbers, which a new rule may not reuse. */
+  existingIds: string[];
   interfaceHealth: WANInterfaceHealth[];
   capabilities: LBCapabilities | null;
   onSuccess: () => void;
@@ -172,7 +184,7 @@ interface Props {
 // Component
 // ============================================================================
 
-export function WANRuleModal({ open, onOpenChange, rule, interfaceHealth, capabilities, onSuccess }: Props) {
+export function WANRuleModal({ open, onOpenChange, rule, existingIds, interfaceHealth, capabilities, onSuccess }: Props) {
   const t = useTranslations("wanLoadBalancing");
   const tc = useTranslations("common");
   const isEdit = !!rule;
@@ -212,11 +224,26 @@ export function WANRuleModal({ open, onOpenChange, rule, interfaceHealth, capabi
     if (form.interfaces.filter((i) => i.interface.trim()).length === 0 && !form.exclude) {
       setError(t("ruleModal.interfaceRequired")); return;
     }
+    const loose = weightWithoutInterface(form.interfaces);
+    if (loose) {
+      setError(tc("rowError", { name: `${t("ruleModal.weight")} ${loose}`, error: tc("interfaceNameRequired") }));
+      return;
+    }
+    const data = formToRule(form);
+    const problem = wanRuleRangeProblem(rule ?? null, data);
+    if (problem) {
+      const label = t(RANGE_LABELS[problem.field]);
+      setError(tc("rangeError", { field: problem.interface ? `${problem.interface}: ${label}` : label, ...problem.range }));
+      return;
+    }
+    if (!rule && wanRuleIdTaken(data.rule_id, existingIds)) {
+      setError(tc("alreadyConfigured", { name: `${t("ruleModal.ruleId")} ${wholeText(data.rule_id)}` }));
+      return;
+    }
 
     setLoading(true);
     setError(null);
     try {
-      const data = formToRule(form);
       if (isEdit && rule) {
         await lbService.updateWANRule(rule, data);
       } else {
@@ -248,16 +275,17 @@ export function WANRuleModal({ open, onOpenChange, rule, interfaceHealth, capabi
           <div className="space-y-4 py-2">
             {/* Basic */}
             <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <Label>{t("ruleModal.ruleId")} <span className="text-destructive">*</span></Label>
-                <Input
-                  value={form.rule_id}
-                  onChange={(e) => set("rule_id", e.target.value)}
-                  placeholder="10"
-                  type="number"
-                  disabled={isEdit}
-                />
-              </div>
+              <NumberField
+                id="wan-rule-id"
+                className="space-y-1.5"
+                label={t("ruleModal.ruleId")}
+                required
+                value={form.rule_id}
+                onChange={(value) => set("rule_id", value)}
+                range={WAN_RANGES.rule_id}
+                placeholder="10"
+                disabled={isEdit}
+              />
               <div className="space-y-1.5">
                 <Label>{tc("description")}</Label>
                 <Input
@@ -338,16 +366,17 @@ export function WANRuleModal({ open, onOpenChange, rule, interfaceHealth, capabi
                       interfaces={healthInterfaceOptions}
                     />
                   </div>
-                  <div className="w-20 space-y-1">
-                    <Label className="text-xs">{t("ruleModal.weight")}</Label>
-                    <Input
-                      className="h-8 text-sm"
-                      value={iface.weight}
-                      onChange={(e) => setIface(idx, "weight", e.target.value)}
-                      placeholder="1"
-                      type="number"
-                    />
-                  </div>
+                  <NumberField
+                    id={`wan-rule-weight-${idx}`}
+                    className="w-20 space-y-1"
+                    labelClassName="text-xs"
+                    inputClassName="h-8 text-sm"
+                    label={t("ruleModal.weight")}
+                    value={iface.weight}
+                    onChange={(value) => setIface(idx, "weight", value)}
+                    range={WAN_RANGES.weight}
+                    placeholder="1"
+                  />
                   {form.interfaces.length > 1 && (
                     <Button
                       type="button" variant="ghost" size="sm"
@@ -366,14 +395,16 @@ export function WANRuleModal({ open, onOpenChange, rule, interfaceHealth, capabi
             <div className="space-y-3">
               <Label className="text-sm font-semibold">{t("ruleModal.rateLimit")}</Label>
               <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label className="text-sm">{t("ruleModal.burst")}</Label>
-                  <Input
-                    value={form.limit_burst}
-                    onChange={(e) => set("limit_burst", e.target.value)}
-                    placeholder={tc("optional")}
-                  />
-                </div>
+                <NumberField
+                  id="wan-rule-burst"
+                  className="space-y-1.5"
+                  labelClassName="text-sm"
+                  label={t("ruleModal.burst")}
+                  value={form.limit_burst}
+                  onChange={(value) => set("limit_burst", value)}
+                  range={WAN_RANGES.burst}
+                  placeholder={tc("optional")}
+                />
                 <div className="space-y-1.5">
                   <Label className="text-sm">{t("ruleModal.period")}</Label>
                   <Input
@@ -382,14 +413,16 @@ export function WANRuleModal({ open, onOpenChange, rule, interfaceHealth, capabi
                     placeholder={tc("optional")}
                   />
                 </div>
-                <div className="space-y-1.5">
-                  <Label className="text-sm">{t("ruleModal.rate")}</Label>
-                  <Input
-                    value={form.limit_rate}
-                    onChange={(e) => set("limit_rate", e.target.value)}
-                    placeholder={tc("optional")}
-                  />
-                </div>
+                <NumberField
+                  id="wan-rule-rate"
+                  className="space-y-1.5"
+                  labelClassName="text-sm"
+                  label={t("ruleModal.rate")}
+                  value={form.limit_rate}
+                  onChange={(value) => set("limit_rate", value)}
+                  range={WAN_RANGES.rate}
+                  placeholder={tc("optional")}
+                />
                 <div className="space-y-1.5">
                   <Label className="text-sm">{t("ruleModal.threshold")}</Label>
                   <Input

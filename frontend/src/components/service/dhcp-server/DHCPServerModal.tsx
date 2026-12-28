@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NamedListSelect } from "@/components/ui/named-list-select";
@@ -33,6 +34,8 @@ import {
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import {
+  DHCP_CLIENT_PREFIX_LENGTH_RANGE,
+  DHCP_LEASE_RANGE,
   emptyServerDraft,
   nextSubnetId,
   serverDraftFrom,
@@ -93,7 +96,6 @@ export function DHCPServerModal({
   const [selectedNetwork, setSelectedNetwork] = useState(initial.selectedNetwork);
   const [description, setDescription] = useState(initial.description);
   const [subnet, setSubnet] = useState(initial.subnet);
-  const subnetId = initial.subnetId;
   const [defaultRouter, setDefaultRouter] = useState(initial.defaultRouter);
   const [domainName, setDomainName] = useState(initial.domainName);
   const [lease, setLease] = useState(initial.lease);
@@ -132,7 +134,6 @@ export function DHCPServerModal({
     selectedNetwork,
     description,
     subnet,
-    subnetId,
     defaultRouter,
     domainName,
     lease,
@@ -175,6 +176,11 @@ export function DHCPServerModal({
       ? validateServerShared(draft, existing.subnet.subnet)
       : validateServerCreate(draft);
     if (validationError) {
+      if (validationError.key === "rangeError") {
+        const labels = { lease: t("subnetForm.leaseTime"), clientPrefixLength: t("subnetForm.clientPrefixLength") };
+        setError(tc("rangeError", { field: labels[validationError.field], ...validationError.range }));
+        return;
+      }
       setError("values" in validationError ? t(validationError.key, validationError.values) : t(validationError.key));
       return;
     }
@@ -199,16 +205,13 @@ export function DHCPServerModal({
           dhcpServerService,
         );
       } else {
-        let calculatedSubnetId: number | undefined;
-        if (support.hasSubnetId) {
-          calculatedSubnetId = subnetId
-            ? parseInt(subnetId, 10)
-            : nextSubnetId(await dhcpServerService.getConfig());
-        }
+        const subnetId = support.hasSubnetId
+          ? nextSubnetId(await dhcpServerService.getConfig())
+          : undefined;
         await submitServerCreate(
           draft,
           support,
-          calculatedSubnetId,
+          subnetId,
           catalogCreateOps("set_subnet_catalog", subnetLeaves, catalogDraft),
           dhcpServerService,
         );
@@ -461,14 +464,14 @@ export function DHCPServerModal({
                 </div>
 
                 <div>
-                  <Label htmlFor="lease" className="required">
-                    {t("subnetForm.leaseTime")}
-                  </Label>
-                  <Input
+                  <NumberField
+                    className=""
+                    labelClassName="required"
                     id="lease"
-                    type="number"
+                    label={t("subnetForm.leaseTime")}
                     value={lease}
-                    onChange={(e) => setLease(e.target.value)}
+                    onChange={setLease}
+                    range={DHCP_LEASE_RANGE}
                     placeholder={t("examplePlaceholder", { example: "86400" })}
                   />
                   <p className="text-xs text-muted-foreground mt-1">
@@ -796,15 +799,15 @@ export function DHCPServerModal({
                 )}
 
                 {capabilities?.fields.client_prefix_length.supported && (
-                  <div>
-                    <Label htmlFor="clientPrefixLength">{t("subnetForm.clientPrefixLength")}</Label>
-                    <Input
-                      id="clientPrefixLength"
-                      value={clientPrefixLength}
-                      onChange={(e) => setClientPrefixLength(e.target.value)}
-                      placeholder={t("examplePlaceholder", { example: "24" })}
-                    />
-                  </div>
+                  <NumberField
+                    className=""
+                    id="clientPrefixLength"
+                    label={t("subnetForm.clientPrefixLength")}
+                    value={clientPrefixLength}
+                    onChange={setClientPrefixLength}
+                    range={DHCP_CLIENT_PREFIX_LENGTH_RANGE}
+                    placeholder={t("examplePlaceholder", { example: "24" })}
+                  />
                 )}
 
                 {capabilities?.fields.wpad_url.supported && (

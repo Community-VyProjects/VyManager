@@ -1108,7 +1108,7 @@ describe("batchConfigure", () => {
 });
 
 describe("shared range check", () => {
-  const NOT_WHOLE = ["+5", "-5", "1e2", "1.5", "5 5", "0x10", "12345678901"];
+  const NOT_WHOLE = ["64e", "1e3", "2.5", "-1", "50abc", "+5", "-5", "1e2", "1.5", "5 5", "0x10", "12345678901"];
   const base = { ...isisInterfaceForm(null), name: "eth0" };
   const hello = (value: string) => isisInterfaceProblem(null, { ...base, hello_interval: value }, NO_FRR);
   const metric = (value: string) => isisInterfaceProblem(null, { ...base, metric: value }, NO_FRR);
@@ -1124,6 +1124,32 @@ describe("shared range check", () => {
     }
     for (const bad of ["16777216", ...NOT_WHOLE]) {
       assert.deepEqual(metric(bad), { key: "range", label: "metric", min: 0, max: 16777215 }, bad);
+    }
+  });
+
+  it("refuses text that is not a whole number in every interface and timer field", () => {
+    const timerFields = {
+      lsp_mtu: "lspMtu", lsp_gen_interval: "lspGenInterval", lsp_refresh_interval: "lspRefreshInterval",
+      max_lsp_lifetime: "maxLspLifetime", spf_interval: "spfInterval", ldp_sync_holddown: "ldpSyncHolddown",
+    };
+    const blankTimers = {
+      lsp_mtu: "", lsp_gen_interval: "", lsp_refresh_interval: "", max_lsp_lifetime: "", spf_interval: "",
+      ldp_sync: true, ldp_sync_holddown: "",
+    };
+    for (const bad of NOT_WHOLE) {
+      for (const [field, label] of Object.entries({
+        priority: "priority", hello_multiplier: "helloMultiplier", psnp_interval: "psnpInterval", ldp_sync_holddown: "ldpSyncHolddown",
+      })) {
+        const problem = isisInterfaceProblem(null, { ...base, [field]: bad }, NO_FRR);
+        assert.deepEqual([problem?.key, problem?.label], ["range", label], `${field} ${bad}`);
+      }
+      const level1 = { ...base.level1, lfa: true, remoteLfa: true, remoteMaxMetric: bad };
+      const remote = isisInterfaceProblem(null, { ...base, level1 }, { fastReroute: true });
+      assert.deepEqual([remote?.key, remote?.label], ["rowRange", "remoteLfaMaxMetric"], bad);
+      for (const [field, label] of Object.entries(timerFields)) {
+        const problem = isisTimersProblem({ ...blankTimers, [field]: bad }, { min: 1, max: 65235 }, null);
+        assert.deepEqual([problem?.key, problem?.label], ["range", label], `${field} ${bad}`);
+      }
     }
   });
 
@@ -1168,14 +1194,14 @@ describe("shared range check", () => {
     assert.equal(block("16", "1048575"), null);
     assert.equal(block(" 016 ", "17"), null);
     for (const bad of ["15", "1048576", ...NOT_WHOLE]) {
-      assert.deepEqual(block(bad, "1048575"), { key: "range", label: "globalBlock", ...ISIS_SR_LABEL }, `low ${bad}`);
-      assert.deepEqual(block("16", bad), { key: "range", label: "globalBlock", ...ISIS_SR_LABEL }, `high ${bad}`);
+      assert.deepEqual(block(bad, "1048575"), { key: "range", label: "globalBlockLow", ...ISIS_SR_LABEL }, `low ${bad}`);
+      assert.deepEqual(block("16", bad), { key: "range", label: "globalBlockHigh", ...ISIS_SR_LABEL }, `high ${bad}`);
     }
     assert.deepEqual(
       isisSegmentRoutingProblem({
         ...form, global_block_low: "16", global_block_high: "99", local_block_low: "100", local_block_high: "1048576",
       }, NO_SRV6),
-      { key: "range", label: "localBlock", ...ISIS_SR_LABEL },
+      { key: "range", label: "localBlockHigh", ...ISIS_SR_LABEL },
     );
   });
 
@@ -1242,10 +1268,15 @@ describe("shared range check", () => {
     const client = readFileSync(join(SRC, "lib/api/isis.ts"), "utf8");
     assert.doesNotMatch(client, /\{ min: number; max: number \}/);
     assert.match(client, /import type \{ NumberRange \} from "\.\.\/validators\/number-range";/);
-    for (const screen of ["IsisTimersCards.tsx", "IsisInterfaceModal.tsx"]) {
+    const timers = readFileSync(join(SRC, "components/isis/IsisTimersCards.tsx"), "utf8");
+    assert.match(timers, /import type \{ NumberRange \} from "@\/lib\/validators\/number-range";/);
+    for (const screen of [
+      "IsisAdvancedCards.tsx", "IsisDefaultInfoModal.tsx", "IsisFrrCard.tsx", "IsisInterfaceModal.tsx",
+      "IsisRedistributeModal.tsx", "IsisTimersCards.tsx",
+    ]) {
       const source = readFileSync(join(SRC, "components/isis", screen), "utf8");
-      assert.doesNotMatch(source, /IsisRange\b/, screen);
-      assert.match(source, /import type \{ NumberRange \} from "@\/lib\/validators\/number-range";/, screen);
+      assert.doesNotMatch(source, /IsisRange\b|type="number"|const numberField\b/, screen);
+      assert.match(source, /<NumberField\b/, screen);
     }
   });
 });

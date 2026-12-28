@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Loader2 } from "lucide-react";
@@ -23,7 +24,7 @@ import {
   serviceMonitoringService,
 } from "@/lib/api/service-monitoring";
 import { caughtMessage } from "@/lib/api-error";
-import { firstRangeProblem } from "@/lib/validators/number-range";
+import { firstRangeProblem, parseWhole } from "@/lib/validators/number-range";
 import { BLACKBOX_TIMEOUT_RANGE } from "@/lib/api/service-monitoring-ranges";
 
 interface BlackboxModuleModalProps {
@@ -97,7 +98,7 @@ export function BlackboxModuleModal({
         name: name.trim(),
         preferred_ip_protocol: preferredIpProtocol || null,
         ip_protocol_fallback: ipProtocolFallback,
-        timeout: timeout ? parseInt(timeout, 10) : null,
+        timeout: parseWhole(timeout),
       };
 
       if (moduleType === "icmp") {
@@ -168,18 +169,14 @@ export function BlackboxModuleModal({
             </Label>
           </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="mod-timeout">{t("blackbox.timeoutSeconds")}</Label>
-            <Input
-              id="mod-timeout"
-              type="number"
-              placeholder="5"
-              min={BLACKBOX_TIMEOUT_RANGE.min}
-              max={BLACKBOX_TIMEOUT_RANGE.max}
-              value={timeout}
-              onChange={(e) => setTimeout(e.target.value)}
-            />
-          </div>
+          <NumberField
+            id="mod-timeout"
+            label={t("blackbox.timeoutSeconds")}
+            value={timeout}
+            onChange={setTimeout}
+            range={BLACKBOX_TIMEOUT_RANGE}
+            placeholder="5"
+          />
 
           {moduleType === "dns" && (
             <>

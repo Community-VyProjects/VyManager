@@ -14,8 +14,9 @@ import type {
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { canonicalPrefix } from "../validators/ip-address";
-import { ANY_WHOLE, inRange, wholeText, type NumberRange } from "../validators/number-range";
-import { pimRange, rangeProblem } from "./pim-save-ops";
+import { wholeText, type NumberRange } from "../validators/number-range";
+import { isOspfAreaId } from "../validators/ospf-area-id";
+import { first, pimRange, rangeProblem } from "./pim-save-ops";
 import { byKey, firstDuplicate, flag, leaf, multi, text, textOrNull, type Scalar, wholeLeaf } from "../save-ops";
 
 type Op = Ospfv3BatchOperation;
@@ -32,7 +33,6 @@ export type Ospfv3ProblemKey =
   | "routerIdInvalid"
   | "referenceBandwidthRange"
   | "metricRange"
-  | "distanceRange"
   | "gracePeriodRange"
   | "supportedGraceTimeRange"
   | "helperRouterIdInvalid"
@@ -62,7 +62,7 @@ export interface Ospfv3Problem {
 }
 
 /** Values for a ``validation.*`` message; a range key always has min and max. */
-export function ospfv3ProblemArgs(problem: Ospfv3Problem): { min: string; max: string } {
+export function ospfv3ProblemArgs(problem: Pick<Ospfv3Problem, "min" | "max">): { min: string; max: string } {
   return { min: String(problem.min ?? ""), max: String(problem.max ?? "") };
 }
 
@@ -73,20 +73,10 @@ export function ospfv3Range(caps: Caps, key: Ospfv3RangeKey): NumberRange | null
   return pimRange<Ospfv3RangeKey>(caps, key);
 }
 
-function first(...problems: (Ospfv3Problem | null)[]): Ospfv3Problem | null {
-  return problems.find((p) => p !== null) ?? null;
-}
-
 /** The area ID problem with the served bounds, for the keyed message. */
 function areaIdProblem(caps: Caps, key: "areaIdInvalid" | "interfaceAreaInvalid"): Ospfv3Problem {
   const range = ospfv3Range(caps, "area_id");
   return { key, min: range?.min, max: range?.max };
-}
-
-/** Area ID as the lab takes it: a decimal in range or an IPv4 address. The callers check a blank first. */
-function areaIdOk(caps: Caps, value: string): boolean {
-  // A dotted address is never a whole number and a whole number never an address.
-  return inRange(value, ospfv3Range(caps, "area_id") ?? ANY_WHOLE) || isIPv4Address(value);
 }
 
 // ============================================================================
@@ -158,10 +148,15 @@ export function ospfv3DefaultInformationOps(original: Ospfv3DefaultInformation, 
 
 const DISTANCE_FIELDS = ["external", "inter_area", "intra_area"] as const;
 
-export function ospfv3DistanceProblem(updated: Ospfv3Distance, caps: Caps): Ospfv3Problem | null {
+/** A distance outside the served range; `key` names which of the four. */
+export interface Ospfv3DistanceProblem extends Pick<Ospfv3Problem, "min" | "max"> {
+  key: "global_value" | (typeof DISTANCE_FIELDS)[number];
+}
+
+export function ospfv3DistanceProblem(updated: Ospfv3Distance, caps: Caps): Ospfv3DistanceProblem | null {
   return first(
-    rangeProblem(caps, "distance", "distanceRange", updated.global_value),
-    ...DISTANCE_FIELDS.map((f) => rangeProblem(caps, "distance", "distanceRange", updated.ospfv3[f])),
+    rangeProblem(caps, "distance", "global_value", updated.global_value),
+    ...DISTANCE_FIELDS.map((f) => rangeProblem(caps, "distance", f, updated.ospfv3[f])),
   );
 }
 
@@ -259,7 +254,7 @@ export function ospfv3AreaProblem(
 ): Ospfv3Problem | null {
   const id = wholeText(updated.area_id);
   if (!id) return { key: "areaIdRequired" };
-  if (!areaIdOk(caps, id)) return areaIdProblem(caps, "areaIdInvalid");
+  if (!isOspfAreaId(id, ospfv3Range(caps, "area_id"))) return areaIdProblem(caps, "areaIdInvalid");
   // `01` is area `1`: an all-digit ID that pads a loaded one exists. Dotted IDs compare as typed.
   if (opts.existingIds?.some((existing) => wholeText(existing) === id)) return { key: "areaIdExists" };
   const seen = new Set<string>();
@@ -378,7 +373,7 @@ const INTERFACE_RANGES: [keyof Ospfv3Interface, Ospfv3RangeKey, Ospfv3ProblemKey
 export function ospfv3InterfaceProblem(updated: Ospfv3Interface, caps: Caps): Ospfv3Problem | null {
   if (!text(updated.name)) return { key: "interfaceRequired" };
   const area = text(updated.area);
-  if (area && !areaIdOk(caps, area)) return areaIdProblem(caps, "interfaceAreaInvalid");
+  if (area && !isOspfAreaId(area, ospfv3Range(caps, "area_id"))) return areaIdProblem(caps, "interfaceAreaInvalid");
   return first(...INTERFACE_RANGES.map(([field, key, problem]) =>
     rangeProblem(caps, key, problem, updated[field] as Scalar)));
 }

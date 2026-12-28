@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Select,
@@ -24,6 +25,7 @@ import {
 } from "@/components/ui/select";
 import { Plus, X } from "lucide-react";
 import {
+  DDNS_TTL_PERCENT_RANGE,
   dhcpServerService,
   type DHCPCapabilitiesResponse,
   type DHCPDdnsConfig,
@@ -35,6 +37,7 @@ import {
 import type { SaveIssue } from "@/lib/save-issue";
 import { caughtMessage } from "@/lib/api-error";
 import { isSecretMaskProblem } from "@/lib/save-ops";
+import { wholeText } from "@/lib/validators/number-range";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 
 interface DHCPDdnsModalProps {
@@ -88,10 +91,27 @@ export function DHCPDdnsModal({
   const kea = keaCaps?.supported ?? false;
   const toggleValues = keaCaps?.toggle_values || [];
   const replaceClientNameValues = keaCaps?.replace_client_name_values || [];
-  const problemText = ({ problem, params }: SaveIssue<DdnsProblem>) =>
-    isSecretMaskProblem(problem)
-      ? tc("rowError", { name: params.name, error: tc(problem, { field: t("ddns.tsigSecret") }) })
-      : t(`ddns.errors.${problem}`);
+  const problemText = ({ problem, params }: SaveIssue<DdnsProblem>) => {
+    if (isSecretMaskProblem(problem)) {
+      return tc("rowError", { name: params.name, error: tc(problem, { field: t("ddns.tsigSecret") }) });
+    }
+    const rangeError = (field: string) => tc("rangeError", { field, min: params.min, max: params.max });
+    const serverError = (field: string) => {
+      const error = rangeError(field);
+      const row = params.server === undefined ? error : tc("rowError", { name: `${t("ddns.dnsServerId")} ${params.server}`, error });
+      return tc("rowError", { name: params.name, error: row });
+    };
+    switch (problem) {
+      case "ttlPercentRange":
+        return rangeError(t("ddns.ttlPercent"));
+      case "dnsServerIdRange":
+        return serverError(t("ddns.dnsServerId"));
+      case "dnsServerPortRange":
+        return serverError(tc("port"));
+      default:
+        return t(`ddns.errors.${problem}`);
+    }
+  };
   const algorithms = keaCaps?.tsig_algorithms || [];
   const keyNames = Array.from(new Set(form.tsig_keys.map((k) => k.name.trim()).filter(Boolean)));
 
@@ -134,7 +154,7 @@ export function DHCPDdnsModal({
       ...prev,
       [kind]: prev[kind].map((d, i) => {
         if (i !== index) return d;
-        const used = new Set(d.dns_servers.map((s) => s.id.trim()));
+        const used = new Set(d.dns_servers.map((s) => wholeText(s.id)));
         let n = 1;
         while (used.has(String(n))) n += 1;
         const nextId = String(n);
@@ -218,6 +238,7 @@ export function DHCPDdnsModal({
             <div key={sidx} className="flex gap-2">
               <Input
                 className="w-16 font-mono"
+                inputMode="numeric"
                 aria-label={t("ddns.dnsServerId")}
                 value={server.id}
                 onChange={(e) => {
@@ -241,6 +262,7 @@ export function DHCPDdnsModal({
               />
               <Input
                 className="w-20 font-mono"
+                inputMode="numeric"
                 placeholder={t("examplePlaceholder", { example: "53" })}
                 aria-label={tc("port")}
                 value={server.port ?? ""}
@@ -375,20 +397,14 @@ export function DHCPDdnsModal({
                         </Select>
                       </div>
                     ))}
-                    <div className="space-y-1">
-                      <Label htmlFor="ddns-ttl-percent">{t("ddns.ttlPercent")}</Label>
-                      <Input
-                        id="ddns-ttl-percent"
-                        type="number"
-                        min={1}
-                        max={100}
-                        placeholder={t("unset")}
-                        value={form.ttl_percent ?? ""}
-                        onChange={(e) =>
-                          setForm((prev) => ({ ...prev, ttl_percent: e.target.value }))
-                        }
-                      />
-                    </div>
+                    <NumberField
+                      className="space-y-1"
+                      id="ddns-ttl-percent"
+                      label={t("ddns.ttlPercent")}
+                      value={form.ttl_percent ?? ""}
+                      onChange={(ttl_percent) => setForm((prev) => ({ ...prev, ttl_percent }))}
+                      range={DDNS_TTL_PERCENT_RANGE}
+                    />
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     {(

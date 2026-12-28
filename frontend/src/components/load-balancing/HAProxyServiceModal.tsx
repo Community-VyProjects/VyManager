@@ -9,6 +9,7 @@ import {
 import { caughtMessage } from "@/lib/api-error";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumberField } from "@/components/ui/number-field";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
@@ -24,20 +25,9 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { cn } from "@/lib/utils";
 import { lbService, LBService, LBBackend, LBCapabilities } from "@/lib/api/load-balancing";
+import { PORT_RANGE } from "@/lib/validators/port-multi";
 import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
-
-interface FormState {
-  name: string;
-  description: string;
-  mode: string;
-  port: string;
-  listen_addresses: string[];
-  backends: string[];
-  redirect_http_to_https: boolean;
-  ssl_certificates: string[];
-  http_compression_algorithm: string;
-  http_compression_mime_types: string[];
-}
+import { emptyServiceForm, formToService, servicePortProblem, serviceToForm, type ServiceForm } from "./haproxy-form";
 
 /** Text in each chip list's add box; a save merges it into its list. */
 interface PendingValues {
@@ -47,51 +37,6 @@ interface PendingValues {
 }
 
 const NO_PENDING: PendingValues = { address: "", cert: "", mime: "" };
-
-const emptyForm = (): FormState => ({
-  name: "", description: "", mode: "http", port: "", listen_addresses: [],
-  backends: [], redirect_http_to_https: false, ssl_certificates: [],
-  http_compression_algorithm: "", http_compression_mime_types: [],
-});
-
-function serviceToForm(s: LBService): FormState {
-  return {
-    name: s.name,
-    description: s.description ?? "",
-    mode: s.mode ?? "http",
-    port: s.port ?? "",
-    listen_addresses: s.listen_addresses.map((la) => la.address),
-    backends: [...s.backends],
-    redirect_http_to_https: s.redirect_http_to_https,
-    ssl_certificates: s.ssl?.certificates ?? [],
-    http_compression_algorithm: s.http_compression?.algorithm ?? "",
-    http_compression_mime_types: s.http_compression?.mime_types ?? [],
-  };
-}
-
-function formToService(f: FormState, existingRules: LBService["rules"]): LBService {
-  const hasSsl = f.ssl_certificates.length > 0;
-  const hasCompression = !!(f.http_compression_algorithm || f.http_compression_mime_types.length);
-  return {
-    name: f.name.trim(),
-    description: f.description || null,
-    mode: f.mode || null,
-    port: f.port || null,
-    listen_addresses: f.listen_addresses.map((a) => ({ address: a, accept_proxy: false })),
-    backends: [...f.backends],
-    redirect_http_to_https: f.redirect_http_to_https,
-    ssl: hasSsl ? { certificates: f.ssl_certificates } : null,
-    http_compression: hasCompression ? {
-      algorithm: f.http_compression_algorithm || null,
-      mime_types: f.http_compression_mime_types,
-    } : null,
-    http_response_headers: {},
-    logging: {},
-    tcp_request: null,
-    timeout: { client: null },
-    rules: existingRules,
-  };
-}
 
 interface Props {
   open: boolean;
@@ -108,7 +53,7 @@ export function HAProxyServiceModal({ open, onOpenChange, service, backends, cap
   const isEdit = !!service;
   const isV15 = capabilities?.features.http_compression.supported ?? false;
 
-  const [form, setForm] = useState<FormState>(emptyForm);
+  const [form, setForm] = useState<ServiceForm>(emptyServiceForm);
   const [pending, setPending] = useState<PendingValues>(NO_PENDING);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -117,7 +62,7 @@ export function HAProxyServiceModal({ open, onOpenChange, service, backends, cap
 
   useEffect(() => {
     if (open) {
-      setForm(service ? serviceToForm(service) : emptyForm());
+      setForm(service ? serviceToForm(service) : emptyServiceForm());
       setPending(NO_PENDING);
       setError(null);
       setSslOpen(false);
@@ -125,7 +70,7 @@ export function HAProxyServiceModal({ open, onOpenChange, service, backends, cap
     }
   }, [open, service]);
 
-  const set = <K extends keyof FormState>(key: K, val: FormState[K]) =>
+  const set = <K extends keyof ServiceForm>(key: K, val: ServiceForm[K]) =>
     setForm((f) => ({ ...f, [key]: val }));
 
   /** A list edit (chip added or removed, add-box text typed) clears the last save error. */
@@ -146,10 +91,15 @@ export function HAProxyServiceModal({ open, onOpenChange, service, backends, cap
 
   const handleSubmit = async () => {
     if (!form.name.trim()) { setError(t("serviceModal.nameRequired")); return; }
-    if (!form.port) { setError(t("portRequired")); return; }
+    if (!form.port.trim()) { setError(t("portRequired")); return; }
+    const badPort = servicePortProblem(form.port);
+    if (badPort) {
+      setError(tc("rangeError", { field: t("port"), ...badPort.range }));
+      return;
+    }
 
     // A value typed but not added with + is saved too, not dropped.
-    const saved: FormState = {
+    const saved: ServiceForm = {
       ...form,
       listen_addresses: withPendingValue(form.listen_addresses, pending.address),
       ssl_certificates: withPendingValue(form.ssl_certificates, pending.cert),
@@ -221,17 +171,17 @@ export function HAProxyServiceModal({ open, onOpenChange, service, backends, cap
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="haproxy-service-port">{t("port")} <span className="text-destructive">*</span></Label>
-              <Input
-                id="haproxy-service-port"
-                disabled={loading}
-                value={form.port}
-                onChange={(e) => set("port", e.target.value)}
-                placeholder="443"
-                type="number"
-              />
-            </div>
+            <NumberField
+              id="haproxy-service-port"
+              className="space-y-1.5"
+              disabled={loading}
+              label={t("port")}
+              required
+              value={form.port}
+              onChange={(value) => set("port", value)}
+              range={PORT_RANGE}
+              placeholder="443"
+            />
           </div>
 
           <MultiValueInput

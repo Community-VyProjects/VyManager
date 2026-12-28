@@ -50,7 +50,7 @@ export type IsisFamily = "ipv4" | "ipv6";
 export const ISIS_FAMILIES: readonly IsisFamily[] = ["ipv4", "ipv6"];
 
 // ============================================================================
-// Ranges (lab val_help). The checks and the inputs' min/max read these.
+// Ranges (lab val_help). The checks and the inputs read these.
 // ============================================================================
 
 export const ISIS_HELLO_INTERVAL: NumberRange = { min: 1, max: 600 };
@@ -96,6 +96,10 @@ export type IsisLabel =
   | "timeToLearn"
   | "globalBlock"
   | "localBlock"
+  | "globalBlockLow"
+  | "globalBlockHigh"
+  | "localBlockLow"
+  | "localBlockHigh"
   | "maximumLabelDepth"
   | "prefixIndex"
   | "prefixAbsolute"
@@ -923,7 +927,7 @@ export function isisSegmentRoutingProblem(
     const high = textOrNull(form[`${block}_block_high`]);
     if ((low === null) !== (high === null)) return { key: "srBlockPair", label };
     if (low === null || high === null) continue;
-    const range = rangeProblem(low, label, ISIS_SR_LABEL) ?? rangeProblem(high, label, ISIS_SR_LABEL);
+    const range = rangeProblem(low, `${label}Low`, ISIS_SR_LABEL) ?? rangeProblem(high, `${label}High`, ISIS_SR_LABEL);
     if (range) return range;
     if (Number(low) >= Number(high)) return { key: "srBlockOrder", label };
     blocks[block] = [Number(low), Number(high)];

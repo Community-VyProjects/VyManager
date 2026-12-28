@@ -193,6 +193,18 @@ def padded_number(label: str, value: str, bounds: Mapping[str, int]) -> str:
     return value
 
 
+def ospf_area_id(value: str, bounds: Mapping[str, int]) -> str:
+    """An OSPF or OSPFv3 area ID as both labs take it: a decimal in the bounds or an IPv4 address."""
+    text = str(value).strip()
+    try:
+        # Only an address has a dot.
+        if "." in text:
+            return ipv4_address("area_id", text)
+        return padded_number("area_id", text, bounds)
+    except ValueError:
+        raise ValueError(f"area_id must be {bounds['min']}-{bounds['max']} or an IPv4 address") from None
+
+
 def number_or_span(label: str, value: str, bounds: Mapping[str, int]) -> str:
     """A number, or two joined by ``-`` with the first not above the second.
 

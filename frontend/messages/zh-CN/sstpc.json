@@ -17,9 +17,9 @@
   },
   "validation": {
     "serverRequired": "服务器地址为必填项。",
-    "portRange": "端口必须是 1 到 65535 之间的整数。",
-    "defaultRouteDistanceRange": "默认路由距离必须在 1 到 255 之间。",
-    "mtuRange": "MTU 必须在 68 到 1500 之间。",
+    "portRange": "端口必须是 {min} 到 {max} 之间的整数。",
+    "defaultRouteDistanceRange": "默认路由距离必须在 {min} 到 {max} 之间。",
+    "mtuRange": "MTU 必须在 {min} 到 {max} 之间。",
     "nameRequired": "接口名称为必填项。",
     "nameFormat": "接口名称格式必须为 'sstpcN'（例如 sstpc0）。",
     "nameExists": "接口 ''{name}'' 已存在。"

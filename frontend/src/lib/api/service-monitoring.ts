@@ -1,6 +1,6 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
-import type { NumberRange } from "@/lib/validators/number-range";
+import { parseWhole, wholeText, type NumberRange } from "@/lib/validators/number-range";
 import { flag, leaf, multi, requiredLeaf, requiredSecretLeaf, secretLeaf, secretText } from "@/lib/save-ops";
 
 // ============================================================================
@@ -107,6 +107,18 @@ export interface ZabbixLog {
 export interface ZabbixServerActive {
   address: string;
   port?: number | null;
+}
+
+/**
+ * The active servers with the typed address (and optional port) appended once; a blank address changes
+ * nothing, and a port typed for a listed address becomes that server's port.
+ */
+export function withActiveServer(list: ZabbixServerActive[], address: string, port: string): ZabbixServerActive[] {
+  const addr = address.trim();
+  if (!addr) return list;
+  const typed = parseWhole(port);
+  if (!list.some((s) => s.address === addr)) return [...list, { address: addr, port: typed }];
+  return typed === null ? list : list.map((s) => (s.address === addr ? { ...s, port: typed } : s));
 }
 
 export interface ZabbixConfig {
@@ -599,7 +611,8 @@ class ServiceMonitoringService {
       original?.bgp_peer_description, data.bgp_peer_description);
 
     multi(ops, "set_prometheus_frr_exporter_ospf_instance", "delete_prometheus_frr_exporter_ospf_instance",
-      original?.ospf_instances, data.ospf_instances, { clearOp: "delete_prometheus_frr_exporter_all_ospf_instances" });
+      original?.ospf_instances, data.ospf_instances,
+      { clearOp: "delete_prometheus_frr_exporter_all_ospf_instances", key: wholeText });
 
     return this.batch(ops);
   }

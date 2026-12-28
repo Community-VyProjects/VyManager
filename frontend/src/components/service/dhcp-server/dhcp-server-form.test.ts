@@ -9,6 +9,9 @@ import {
 import type { VyOSResponse } from "@/lib/types/api";
 import {
   buildServerCreate,
+  buildServerUpdate,
+  DHCP_CLIENT_PREFIX_LENGTH_RANGE,
+  DHCP_LEASE_RANGE,
   emptyServerDraft,
   isIPInSubnet,
   nextSubnetId,
@@ -314,6 +317,67 @@ describe("dhcp server form", () => {
     assert.deepEqual(service.calls[0].operations, [
       { op: "set_subnet_default_router", value: "192.168.1.2" },
     ]);
+  });
+});
+
+describe("numeric fields", () => {
+  const BAD = ["12abc", "64e", "1e3", "2.5", "-1", "+1"];
+
+  it("holds the lab bounds", () => {
+    assert.deepEqual(DHCP_LEASE_RANGE, { min: 0, max: 4294967295 });
+    assert.deepEqual(DHCP_CLIENT_PREFIX_LENGTH_RANGE, { min: 0, max: 32 });
+  });
+
+  it("refuses a lease that is not a whole number in range, on create and edit", () => {
+    const stored = subnet();
+    const problem = { key: "rangeError", field: "lease", range: DHCP_LEASE_RANGE };
+    for (const lease of [...BAD, "4294967296"]) {
+      assert.deepEqual(validateServerCreate(filledCreate({ lease })), problem, lease);
+      assert.deepEqual(validateServerShared({ ...serverDraftFrom("LAN", stored), lease }, stored.subnet), problem, lease);
+    }
+    for (const lease of ["0", "010", " 60 ", "4294967295"]) {
+      assert.equal(validateServerCreate(filledCreate({ lease })), null, lease);
+    }
+    assert.equal(validateServerCreate(filledCreate({ lease: " " }))?.key, "subnetForm.errors.leaseRequired");
+  });
+
+  it("refuses a client prefix length that is not a whole number in range", () => {
+    for (const clientPrefixLength of [...BAD, "33"]) {
+      assert.deepEqual(
+        validateServerCreate(filledCreate({ clientPrefixLength })),
+        { key: "rangeError", field: "clientPrefixLength", range: DHCP_CLIENT_PREFIX_LENGTH_RANGE },
+        clientPrefixLength,
+      );
+    }
+    for (const clientPrefixLength of ["", "0", "32"]) {
+      assert.equal(validateServerCreate(filledCreate({ clientPrefixLength })), null, clientPrefixLength);
+    }
+  });
+
+  it("sends 0 as 0 and 010 as 10", async () => {
+    const sent = async (lease: string) => {
+      const service = new RecordingDhcpService(configFor(subnet()));
+      await submitServerCreate(filledCreate({ lease }), allOn, 1, [], service);
+      return service.calls[0].operations.find((op) => op.op === "set_subnet_lease")?.value;
+    };
+    assert.equal(await sent("0"), "0");
+    assert.equal(await sent("010"), "10");
+    assert.equal(buildServerCreate(filledCreate({ clientPrefixLength: " 024 " }), allOn, 1, []).client_prefix_length, "24");
+
+    const stored = subnet({ client_prefix_length: "24" });
+    const service = new RecordingDhcpService(configFor(stored));
+    const draft = { ...serverDraftFrom("LAN", stored), lease: "0", clientPrefixLength: "" };
+    await submitServerUpdate({ network: "LAN", subnet: stored }, draft, allOn, [], service);
+    assert.deepEqual(service.calls[0].operations, [
+      { op: "set_subnet_lease", value: "0" },
+      { op: "delete_subnet_client_prefix_length" },
+    ]);
+  });
+
+  it("reads a padded stored number as the same number", () => {
+    const stored = subnet({ lease: "010", client_prefix_length: "024" });
+    const draft = { ...serverDraftFrom("LAN", stored), lease: "10", clientPrefixLength: "24" };
+    assert.equal(buildServerUpdate({ network: "LAN", subnet: stored }, draft, allOn, []), null);
   });
 });
 

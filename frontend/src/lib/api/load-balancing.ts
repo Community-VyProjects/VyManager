@@ -4,8 +4,11 @@
  */
 
 import { throwIfFailed } from "@/lib/api-error";
+import { inRange, wholeOrNull, wholeText, type NumberRange } from "@/lib/validators/number-range";
+import { PORT_RANGE } from "@/lib/validators/port-multi";
 import { apiClient } from "./client";
 import {
+  appendWanCountOps,
   buildWanGlobalsOps,
   buildWanRuleCreateOps,
   buildWanRuleUpdateOps,
@@ -228,6 +231,33 @@ export interface LBConfig {
 }
 
 // ============================================================================
+// Numeric checks
+// ============================================================================
+
+/** Lab bounds of `http-check expect status`, the same on 1.4 and 1.5. */
+export const RP_EXPECT_STATUS_RANGE: NumberRange = { min: 200, max: 399 };
+
+/** The first server port outside the lab range; a blank port is unset and passes. */
+export function rpServerPortProblem(servers: LBServer[]): { server: string; field: "port" | "check_port" } | null {
+  for (const server of servers) {
+    for (const field of ["port", "check_port"] as const) {
+      if (!inRange(wholeText(server[field]), PORT_RANGE)) return { server: server.name, field };
+    }
+  }
+  return null;
+}
+
+/** A server with its two ports as they are sent. */
+function wholeServer(server: LBServer): LBServer {
+  return { ...server, port: wholeOrNull(server.port), check_port: wholeOrNull(server.check_port) };
+}
+
+/** The HTTP check with its status as it is compared and sent. */
+function wholeHttpCheck(check: LBBackend["http_check"]): LBBackend["http_check"] {
+  return check && { ...check, expect: { ...check.expect, status: wholeOrNull(check.expect?.status) } };
+}
+
+// ============================================================================
 // Service
 // ============================================================================
 
@@ -313,15 +343,16 @@ class LoadBalancingService {
     if (backend.health_check)
       ops.push({ op: "set_rp_backend_health_check", value: backend.health_check });
 
-    if (backend.http_check) {
-      if (backend.http_check.method)
-        ops.push({ op: "set_rp_backend_http_check_method", value: backend.http_check.method });
-      if (backend.http_check.uri)
-        ops.push({ op: "set_rp_backend_http_check_uri", value: backend.http_check.uri });
-      if (backend.http_check.expect?.status)
-        ops.push({ op: "set_rp_backend_http_check_expect_status", value: backend.http_check.expect.status });
-      if (backend.http_check.expect?.string)
-        ops.push({ op: "set_rp_backend_http_check_expect_string", value: backend.http_check.expect.string });
+    const httpCheck = wholeHttpCheck(backend.http_check);
+    if (httpCheck) {
+      if (httpCheck.method)
+        ops.push({ op: "set_rp_backend_http_check_method", value: httpCheck.method });
+      if (httpCheck.uri)
+        ops.push({ op: "set_rp_backend_http_check_uri", value: httpCheck.uri });
+      if (httpCheck.expect?.status)
+        ops.push({ op: "set_rp_backend_http_check_expect_status", value: httpCheck.expect.status });
+      if (httpCheck.expect?.string)
+        ops.push({ op: "set_rp_backend_http_check_expect_string", value: httpCheck.expect.string });
     }
 
     if (backend.ssl?.ca_certificate)
@@ -329,7 +360,7 @@ class LoadBalancingService {
     if (backend.ssl?.no_verify)
       ops.push({ op: "set_rp_backend_ssl_no_verify" });
 
-    for (const srv of backend.servers) {
+    for (const srv of backend.servers.map(wholeServer)) {
       ops.push({ op: "create_rp_backend_server", value: srv.name });
       if (srv.address)
         ops.push({ op: "set_rp_backend_server_address", value: `${srv.name}|${srv.address}` });
@@ -387,17 +418,18 @@ class LoadBalancingService {
     }
 
     // HTTP check
-    if (JSON.stringify(updated.http_check) !== JSON.stringify(original.http_check)) {
+    const httpCheck = wholeHttpCheck(updated.http_check);
+    if (JSON.stringify(httpCheck) !== JSON.stringify(wholeHttpCheck(original.http_check))) {
       ops.push({ op: "delete_rp_backend_http_check" });
-      if (updated.http_check) {
-        if (updated.http_check.method)
-          ops.push({ op: "set_rp_backend_http_check_method", value: updated.http_check.method });
-        if (updated.http_check.uri)
-          ops.push({ op: "set_rp_backend_http_check_uri", value: updated.http_check.uri });
-        if (updated.http_check.expect?.status)
-          ops.push({ op: "set_rp_backend_http_check_expect_status", value: updated.http_check.expect.status });
-        if (updated.http_check.expect?.string)
-          ops.push({ op: "set_rp_backend_http_check_expect_string", value: updated.http_check.expect.string });
+      if (httpCheck) {
+        if (httpCheck.method)
+          ops.push({ op: "set_rp_backend_http_check_method", value: httpCheck.method });
+        if (httpCheck.uri)
+          ops.push({ op: "set_rp_backend_http_check_uri", value: httpCheck.uri });
+        if (httpCheck.expect?.status)
+          ops.push({ op: "set_rp_backend_http_check_expect_status", value: httpCheck.expect.status });
+        if (httpCheck.expect?.string)
+          ops.push({ op: "set_rp_backend_http_check_expect_string", value: httpCheck.expect.string });
       }
     }
 
@@ -414,7 +446,7 @@ class LoadBalancingService {
     for (const srv of original.servers)
       ops.push({ op: "delete_rp_backend_server", value: srv.name });
 
-    for (const srv of updated.servers) {
+    for (const srv of updated.servers.map(wholeServer)) {
       ops.push({ op: "create_rp_backend_server", value: srv.name });
       if (srv.address)
         ops.push({ op: "set_rp_backend_server_address", value: `${srv.name}|${srv.address}` });
@@ -482,7 +514,7 @@ class LoadBalancingService {
     if (service.mode)
       ops.push({ op: "set_rp_service_mode", value: service.mode });
     if (service.port)
-      ops.push({ op: "set_rp_service_port", value: service.port });
+      ops.push({ op: "set_rp_service_port", value: wholeText(service.port) });
 
     for (const la of service.listen_addresses)
       ops.push({ op: "set_rp_service_listen_address", value: la.address });
@@ -526,9 +558,9 @@ class LoadBalancingService {
         ops.push({ op: "set_rp_service_mode", value: updated.mode });
     }
 
-    if (updated.port !== original.port) {
+    if (wholeText(updated.port) !== wholeText(original.port)) {
       if (updated.port)
-        ops.push({ op: "set_rp_service_port", value: updated.port });
+        ops.push({ op: "set_rp_service_port", value: wholeText(updated.port) });
     }
 
     // Listen addresses: remove old, add new
@@ -619,10 +651,7 @@ class LoadBalancingService {
 
     if (iface.nexthop)
       ops.push({ op: "set_wan_interface_health_nexthop", value: iface.nexthop });
-    if (iface.failure_count)
-      ops.push({ op: "set_wan_interface_health_failure_count", value: iface.failure_count });
-    if (iface.success_count)
-      ops.push({ op: "set_wan_interface_health_success_count", value: iface.success_count });
+    appendWanCountOps(ops, null, iface);
 
     for (const test of iface.tests) {
       ops.push({ op: "create_wan_interface_health_test", value: test.test_id });
@@ -640,18 +669,7 @@ class LoadBalancingService {
 
     if (updated.nexthop !== original.nexthop && updated.nexthop)
       ops.push({ op: "set_wan_interface_health_nexthop", value: updated.nexthop });
-    if (updated.failure_count !== original.failure_count) {
-      if (updated.failure_count)
-        ops.push({ op: "set_wan_interface_health_failure_count", value: updated.failure_count });
-      else
-        ops.push({ op: "delete_wan_interface_health_failure_count" });
-    }
-    if (updated.success_count !== original.success_count) {
-      if (updated.success_count)
-        ops.push({ op: "set_wan_interface_health_success_count", value: updated.success_count });
-      else
-        ops.push({ op: "delete_wan_interface_health_success_count" });
-    }
+    appendWanCountOps(ops, original, updated);
 
     // Tests: remove old, add new
     for (const t of original.tests)
@@ -676,11 +694,11 @@ class LoadBalancingService {
   // -------------------------------------------------------------------------
 
   async createWANRule(rule: WANRule): Promise<VyOSResponse> {
-    return this.batchConfigure(rule.rule_id, buildWanRuleCreateOps(rule));
+    return this.batchConfigure(wholeText(rule.rule_id), buildWanRuleCreateOps(rule));
   }
 
   async updateWANRule(original: WANRule, updated: WANRule): Promise<VyOSResponse> {
-    return this.batchConfigure(updated.rule_id, buildWanRuleUpdateOps(original, updated));
+    return this.batchConfigure(original.rule_id, buildWanRuleUpdateOps(original, updated));
   }
 
   async deleteWANRule(ruleId: string): Promise<VyOSResponse> {
@@ -710,7 +728,7 @@ class LoadBalancingService {
     if (backend.health_check)
       ops.push({ op: "set_rp_backend_health_check", item_name: backend.name, value: backend.health_check });
 
-    for (const srv of backend.servers) {
+    for (const srv of backend.servers.map(wholeServer)) {
       ops.push({ op: "create_rp_backend_server", item_name: backend.name, value: srv.name });
       if (srv.address)
         ops.push({ op: "set_rp_backend_server_address", item_name: backend.name, value: `${srv.name}|${srv.address}` });
@@ -731,7 +749,7 @@ class LoadBalancingService {
     if (service.mode)
       ops.push({ op: "set_rp_service_mode", item_name: service.name, value: service.mode });
     if (service.port)
-      ops.push({ op: "set_rp_service_port", item_name: service.name, value: service.port });
+      ops.push({ op: "set_rp_service_port", item_name: service.name, value: wholeText(service.port) });
     for (const la of service.listen_addresses)
       ops.push({ op: "set_rp_service_listen_address", item_name: service.name, value: la.address });
     for (const be of service.backends)

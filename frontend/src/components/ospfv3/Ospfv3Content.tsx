@@ -17,6 +17,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
+import { NumberField } from "@/components/ui/number-field";
 import { NONE_SENTINEL } from "@/lib/named-list-select-options";
 import {
   Table,
@@ -59,6 +60,7 @@ import {
   ospfv3Range,
   ospfv3RouterIdsWithDraft,
   type Ospfv3DeleteSubject,
+  type Ospfv3DistanceProblem,
   type Ospfv3Problem,
 } from "@/lib/api/ospfv3-save-ops";
 import { parseWhole } from "@/lib/validators/number-range";
@@ -75,6 +77,14 @@ import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { useTranslations } from "next-intl";
+
+/** The label of each distance field a range error names. */
+const DISTANCE_LABELS = {
+  global_value: "advanced.globalDistance",
+  external: "advanced.external",
+  inter_area: "advanced.interArea",
+  intra_area: "advanced.intraArea",
+} as const satisfies Record<Ospfv3DistanceProblem["key"], string>;
 
 /**
  * A host that shows this screen for its own copy of the OSPFv3 tree (a VRF).
@@ -237,10 +247,6 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
   ) ?? [];
 
   const problemText = (problem: Ospfv3Problem) => t(`validation.${problem.key}`, ospfv3ProblemArgs(problem));
-  const rangeProps = (key: Parameters<typeof ospfv3Range>[1]) => {
-    const range = ospfv3Range(capabilities, key);
-    return { min: range?.min, max: range?.max };
-  };
 
   // ==========================================================================
   // Area handlers
@@ -488,8 +494,13 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
         supported_grace_time: parseWhole(grHelperGraceTime),
       },
     };
-    const problem = ospfv3DistanceProblem(distance, capabilities)
-      ?? ospfv3GracefulRestartProblem(gracefulRestart, capabilities);
+    const distanceProblem = ospfv3DistanceProblem(distance, capabilities);
+    if (distanceProblem) {
+      const field = t(DISTANCE_LABELS[distanceProblem.key]);
+      setAdvancedError(tc("rangeError", { field, ...ospfv3ProblemArgs(distanceProblem) }));
+      return;
+    }
+    const problem = ospfv3GracefulRestartProblem(gracefulRestart, capabilities);
     if (problem) {
       setAdvancedError(problemText(problem));
       return;
@@ -719,18 +730,17 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                           placeholder={t("overview.routerIdPlaceholder")}
                         />
                       </div>
-                      <div>
-                        <Label htmlFor="ospfv3-ref-bandwidth" className="text-sm">{t("overview.referenceBandwidth")}</Label>
-                        <Input
-                          id="ospfv3-ref-bandwidth"
-                          type="number"
-                          value={overviewEditing ? refBandwidth : (config?.auto_cost_reference_bandwidth != null ? String(config.auto_cost_reference_bandwidth) : "")}
-                          disabled={!overviewEditing}
-                          onChange={(e) => setRefBandwidth(e.target.value)}
-                          {...rangeProps("reference_bandwidth")}
-                          placeholder={t("overview.referenceBandwidthPlaceholder")}
-                        />
-                      </div>
+                      <NumberField
+                        id="ospfv3-ref-bandwidth"
+                        label={t("overview.referenceBandwidth")}
+                        value={overviewEditing ? refBandwidth : String(config?.auto_cost_reference_bandwidth ?? "")}
+                        onChange={setRefBandwidth}
+                        range={ospfv3Range(capabilities, "reference_bandwidth")}
+                        placeholder={t("overview.referenceBandwidthPlaceholder")}
+                        disabled={!overviewEditing}
+                        className=""
+                        labelClassName="text-sm"
+                      />
                     </div>
                   </CardContent>
                 </Card>
@@ -812,18 +822,17 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                         />
                         <Label htmlFor="ospfv3-di-always">{t("overview.always")}</Label>
                       </div>
-                      <div>
-                        <Label htmlFor="ospfv3-di-metric" className="text-sm">{t("fields.metric")}</Label>
-                        <Input
-                          id="ospfv3-di-metric"
-                          type="number"
-                          value={diEditing ? diMetric : (config?.default_information.metric != null ? String(config.default_information.metric) : "")}
-                          disabled={!diEditing || !diEnabled}
-                          onChange={(e) => setDiMetric(e.target.value)}
-                          {...rangeProps("metric")}
-                          placeholder={tc("default")}
-                        />
-                      </div>
+                      <NumberField
+                        id="ospfv3-di-metric"
+                        label={t("fields.metric")}
+                        value={diEditing ? diMetric : String(config?.default_information.metric ?? "")}
+                        onChange={setDiMetric}
+                        range={ospfv3Range(capabilities, "metric")}
+                        placeholder={tc("default")}
+                        disabled={!diEditing || !diEnabled}
+                        className=""
+                        labelClassName="text-sm"
+                      />
                       <div>
                         <Label htmlFor="ospfv3-di-metric-type" className="text-sm">{t("fields.metricType")}</Label>
                         <Select
@@ -1276,54 +1285,50 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                   <CardContent className="p-6">
                     <h3 className="font-semibold mb-4">{t("advanced.administrativeDistance")}</h3>
                     <div className="space-y-4">
-                      <div>
-                        <Label htmlFor="ospfv3-dist-global" className="text-sm">{t("advanced.globalDistance")}</Label>
-                        <Input
-                          id="ospfv3-dist-global"
-                          type="number"
-                          value={advancedEditing ? distGlobal : (config?.distance.global_value != null ? String(config.distance.global_value) : "")}
-                          disabled={!advancedEditing}
-                          onChange={(e) => setDistGlobal(e.target.value)}
-                          placeholder="110"
-                          {...rangeProps("distance")}
-                        />
-                      </div>
-                      <div>
-                        <Label htmlFor="ospfv3-dist-external" className="text-sm">{t("advanced.external")}</Label>
-                        <Input
-                          id="ospfv3-dist-external"
-                          type="number"
-                          value={advancedEditing ? distExternal : (config?.distance.ospfv3.external != null ? String(config.distance.ospfv3.external) : "")}
-                          disabled={!advancedEditing}
-                          onChange={(e) => setDistExternal(e.target.value)}
-                          placeholder={tc("default")}
-                          {...rangeProps("distance")}
-                        />
-                      </div>
-                      <div>
-                        <Label htmlFor="ospfv3-dist-inter-area" className="text-sm">{t("advanced.interArea")}</Label>
-                        <Input
-                          id="ospfv3-dist-inter-area"
-                          type="number"
-                          value={advancedEditing ? distInterArea : (config?.distance.ospfv3.inter_area != null ? String(config.distance.ospfv3.inter_area) : "")}
-                          disabled={!advancedEditing}
-                          onChange={(e) => setDistInterArea(e.target.value)}
-                          placeholder={tc("default")}
-                          {...rangeProps("distance")}
-                        />
-                      </div>
-                      <div>
-                        <Label htmlFor="ospfv3-dist-intra-area" className="text-sm">{t("advanced.intraArea")}</Label>
-                        <Input
-                          id="ospfv3-dist-intra-area"
-                          type="number"
-                          value={advancedEditing ? distIntraArea : (config?.distance.ospfv3.intra_area != null ? String(config.distance.ospfv3.intra_area) : "")}
-                          disabled={!advancedEditing}
-                          onChange={(e) => setDistIntraArea(e.target.value)}
-                          placeholder={tc("default")}
-                          {...rangeProps("distance")}
-                        />
-                      </div>
+                      <NumberField
+                        id="ospfv3-dist-global"
+                        label={t("advanced.globalDistance")}
+                        value={advancedEditing ? distGlobal : String(config?.distance.global_value ?? "")}
+                        onChange={setDistGlobal}
+                        range={ospfv3Range(capabilities, "distance")}
+                        placeholder="110"
+                        disabled={!advancedEditing}
+                        className=""
+                        labelClassName="text-sm"
+                      />
+                      <NumberField
+                        id="ospfv3-dist-external"
+                        label={t("advanced.external")}
+                        value={advancedEditing ? distExternal : String(config?.distance.ospfv3.external ?? "")}
+                        onChange={setDistExternal}
+                        range={ospfv3Range(capabilities, "distance")}
+                        placeholder={tc("default")}
+                        disabled={!advancedEditing}
+                        className=""
+                        labelClassName="text-sm"
+                      />
+                      <NumberField
+                        id="ospfv3-dist-inter-area"
+                        label={t("advanced.interArea")}
+                        value={advancedEditing ? distInterArea : String(config?.distance.ospfv3.inter_area ?? "")}
+                        onChange={setDistInterArea}
+                        range={ospfv3Range(capabilities, "distance")}
+                        placeholder={tc("default")}
+                        disabled={!advancedEditing}
+                        className=""
+                        labelClassName="text-sm"
+                      />
+                      <NumberField
+                        id="ospfv3-dist-intra-area"
+                        label={t("advanced.intraArea")}
+                        value={advancedEditing ? distIntraArea : String(config?.distance.ospfv3.intra_area ?? "")}
+                        onChange={setDistIntraArea}
+                        range={ospfv3Range(capabilities, "distance")}
+                        placeholder={tc("default")}
+                        disabled={!advancedEditing}
+                        className=""
+                        labelClassName="text-sm"
+                      />
                     </div>
                   </CardContent>
                 </Card>
@@ -1342,18 +1347,17 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                         />
                         <Label htmlFor="ospfv3-gr-enabled">{t("advanced.enableGracefulRestart")}</Label>
                       </div>
-                      <div>
-                        <Label htmlFor="ospfv3-gr-period" className="text-sm">{t("advanced.gracePeriod")}</Label>
-                        <Input
-                          id="ospfv3-gr-period"
-                          type="number"
-                          value={advancedEditing ? grPeriod : (config?.graceful_restart.grace_period != null ? String(config.graceful_restart.grace_period) : "")}
-                          disabled={!advancedEditing || !grEnabled}
-                          onChange={(e) => setGrPeriod(e.target.value)}
-                          {...rangeProps("grace_period")}
-                          placeholder={t("advanced.gracePeriodPlaceholder")}
-                        />
-                      </div>
+                      <NumberField
+                        id="ospfv3-gr-period"
+                        label={t("advanced.gracePeriod")}
+                        value={advancedEditing ? grPeriod : String(config?.graceful_restart.grace_period ?? "")}
+                        onChange={setGrPeriod}
+                        range={ospfv3Range(capabilities, "grace_period")}
+                        placeholder={t("advanced.gracePeriodPlaceholder")}
+                        disabled={!advancedEditing || !grEnabled}
+                        className=""
+                        labelClassName="text-sm"
+                      />
                       <div className="flex items-center gap-3">
                         <Checkbox
                           id="ospfv3-gr-helper"
@@ -1433,18 +1437,17 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                         />
                         <Label htmlFor="ospfv3-gr-planned">{t("advanced.plannedOnly")}</Label>
                       </div>
-                      <div>
-                        <Label htmlFor="ospfv3-gr-grace-time" className="text-sm">{t("advanced.supportedGraceTime")}</Label>
-                        <Input
-                          id="ospfv3-gr-grace-time"
-                          type="number"
-                          value={advancedEditing ? grHelperGraceTime : (config?.graceful_restart.helper.supported_grace_time != null ? String(config.graceful_restart.helper.supported_grace_time) : "")}
-                          disabled={!advancedEditing || !grEnabled}
-                          onChange={(e) => setGrHelperGraceTime(e.target.value)}
-                          {...rangeProps("supported_grace_time")}
-                          placeholder={tc("default")}
-                        />
-                      </div>
+                      <NumberField
+                        id="ospfv3-gr-grace-time"
+                        label={t("advanced.supportedGraceTime")}
+                        value={advancedEditing ? grHelperGraceTime : String(config?.graceful_restart.helper.supported_grace_time ?? "")}
+                        onChange={setGrHelperGraceTime}
+                        range={ospfv3Range(capabilities, "supported_grace_time")}
+                        placeholder={tc("default")}
+                        disabled={!advancedEditing || !grEnabled}
+                        className=""
+                        labelClassName="text-sm"
+                      />
                     </div>
                   </CardContent>
                 </Card>

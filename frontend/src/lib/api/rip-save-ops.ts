@@ -8,8 +8,10 @@ import type {
   RipNetworkDistance,
   RipRedistribute,
 } from "./rip";
-import { saveIssue, type SaveIssue } from "../save-issue";
-import { inRange, type NumberRange } from "../validators/number-range";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
+import { isIPv4Prefix } from "../validators/ipv4-prefix";
+import { wholeText, type NumberRange } from "../validators/number-range";
+import { DISTANCE_RANGE, METRIC_RANGE } from "./rip-ranges";
 import {
   flag,
   isSecretMask,
@@ -23,6 +25,7 @@ import {
   secretText,
   text,
   textOrNull,
+  wholeLeaf,
 } from "../save-ops";
 
 /** Lab bounds for the interface authentication leaves (same on 1.4 and 1.5). */
@@ -60,9 +63,9 @@ export function ripTimersOps(original: RipTimersDraft, updated: RipTimersDraft):
     if (before.some((v) => v !== null)) ops.push({ op: "delete_timers" });
     return ops;
   }
-  leaf(ops, "set_timers_update", "delete_timers_update", original.update, updated.update);
-  leaf(ops, "set_timers_timeout", "delete_timers_timeout", original.timeout, updated.timeout);
-  leaf(ops, "set_timers_garbage_collection", "delete_timers_garbage_collection",
+  wholeLeaf(ops, "set_timers_update", "delete_timers_update", original.update, updated.update);
+  wholeLeaf(ops, "set_timers_timeout", "delete_timers_timeout", original.timeout, updated.timeout);
+  wholeLeaf(ops, "set_timers_garbage_collection", "delete_timers_garbage_collection",
     original.garbage_collection, updated.garbage_collection);
   return ops;
 }
@@ -70,8 +73,8 @@ export function ripTimersOps(original: RipTimersDraft, updated: RipTimersDraft):
 export function ripSettingsOps(original: RipConfig, updated: RipSettingsDraft): Op[] {
   const ops: Op[] = [];
   leaf(ops, "set_version", "delete_version", original.version, updated.version);
-  leaf(ops, "set_default_distance", "delete_default_distance", original.default_distance, updated.default_distance);
-  leaf(ops, "set_default_metric", "delete_default_metric", original.default_metric, updated.default_metric);
+  wholeLeaf(ops, "set_default_distance", "delete_default_distance", original.default_distance, updated.default_distance);
+  wholeLeaf(ops, "set_default_metric", "delete_default_metric", original.default_metric, updated.default_metric);
   leaf(ops, "set_route_map", "delete_route_map", original.route_map, updated.route_map);
   flag(
     ops,
@@ -106,9 +109,23 @@ export function ripMd5Rows<K extends RipMd5Key>(keys: K[] | null | undefined): K
     .filter((key) => key.key_id !== "" || key.password !== "");
 }
 
+/**
+ * The edited rows, each under the id the device has or gets: a stored id keeps its spelling (`01`),
+ * another spelling of it means the same key, and a new id is its number (`01` is `1`).
+ * The lab commits `01` as its own tag beside `1`, so two stored spellings stay two keys.
+ */
+function ripEditedKeys<K extends RipMd5Key>(original: RipInterface | null, keys: K[] | null | undefined): K[] {
+  const stored = ripMd5Rows(original?.md5_keys).map((key) => key.key_id);
+  return ripMd5Rows(keys).map((key) => {
+    if (stored.includes(key.key_id)) return key;
+    const number = wholeText(key.key_id);
+    return { ...key, key_id: stored.find((id) => wholeText(id) === number) ?? number };
+  });
+}
+
 /** Next key id used by neither a draft row nor a stored key. */
 export function ripNextKeyId(rows: RipMd5Key[], stored: RipMd5Key[] | null | undefined): string {
-  const used = new Set([...rows, ...(stored || [])].map((key) => text(key.key_id)));
+  const used = new Set([...rows, ...(stored || [])].map((key) => wholeText(key.key_id)));
   for (let id = MD5_KEY_ID_RANGE.min; id <= MD5_KEY_ID_RANGE.max; id++) {
     if (!used.has(String(id))) return String(id);
   }
@@ -131,7 +148,7 @@ function passwordInvalid(value: string): boolean {
   return /\s/.test(value) || value.length > PASSWORD_MAX_LENGTH;
 }
 
-/** Why the lab would reject an interface (a `validation.*` key), or null. A mask problem of an md5 key names its `id`. */
+/** Why the lab would reject an interface (a `validation.*` key), or null. A range or mask problem of an md5 key names its `id`. */
 export function ripInterfaceProblem(
   original: RipInterface | null,
   updated: RipInterfaceDraft,
@@ -139,14 +156,14 @@ export function ripInterfaceProblem(
   if (!text(updated.name)) return saveIssue("selectInterface");
   const mode = (updated.authentication_type || "") as RipAuthMode;
   if (mode === "md5") {
-    const rows = ripMd5Rows(updated.md5_keys);
+    const rows = ripEditedKeys(original, updated.md5_keys);
     if (rows.length === 0) return saveIssue("md5KeyRequired");
     const stored = new Map(ripMd5Rows(original?.md5_keys).map((key) => [key.key_id, key.password]));
     const seen = new Set<string>();
     for (const row of rows) {
       if (!row.key_id) return saveIssue("md5KeyIdRequired");
-      // The lab commits `01` as its own tag beside `1`; only the plain number is offered.
-      if (!inRange(row.key_id, MD5_KEY_ID_RANGE) || row.key_id.startsWith("0")) return saveIssue("md5KeyIdRange");
+      const range = rangeIssue("md5KeyIdRange", wholeText(row.key_id), MD5_KEY_ID_RANGE, { id: row.key_id });
+      if (range) return range;
       if (seen.has(row.key_id)) return saveIssue("md5KeyIdDuplicate");
       seen.add(row.key_id);
       if (!row.password) {
@@ -198,7 +215,7 @@ export function ripInterfaceOps(original: RipInterface | null, updated: RipInter
     if (mode !== "plaintext" && storedPlaintext) {
       ops.push({ op: "delete_interface_authentication_plaintext", value: name });
     }
-    const rows = mode === "md5" ? ripMd5Rows(updated.md5_keys) : [];
+    const rows = mode === "md5" ? ripEditedKeys(original, updated.md5_keys) : [];
     const kept = new Set(rows.map((row) => row.key_id));
     for (const key of storedKeys) {
       if (!kept.has(key.key_id)) {
@@ -233,11 +250,19 @@ export function ripInterfaceOps(original: RipInterface | null, updated: RipInter
 // Redistribute
 // ============================================================================
 
+export type RipRedistributeProblem = "selectProtocol" | "metricRange";
+
+/** Why a redistribute entry cannot be saved (a `validation.*` key), or null. */
+export function ripRedistributeProblem(updated: RipRedistribute): SaveIssue<RipRedistributeProblem> | null {
+  if (!text(updated.protocol)) return saveIssue("selectProtocol");
+  return rangeIssue("metricRange", wholeText(updated.metric), METRIC_RANGE);
+}
+
 export function ripRedistributeOps(original: RipRedistribute | null, updated: RipRedistribute): Op[] {
   const ops: Op[] = [];
   const proto = text(updated.protocol);
   if (original === null) ops.push({ op: "set_redistribute", value: proto });
-  leaf(ops, "set_redistribute_metric", "delete_redistribute_metric", original?.metric, updated.metric, proto);
+  wholeLeaf(ops, "set_redistribute_metric", "delete_redistribute_metric", original?.metric, updated.metric, proto);
   leaf(ops, "set_redistribute_route_map", "delete_redistribute_route_map", original?.route_map, updated.route_map, proto);
   return ops;
 }
@@ -246,12 +271,36 @@ export function ripRedistributeOps(original: RipRedistribute | null, updated: Ri
 // Network distance
 // ============================================================================
 
+export type RipNetworkDistanceProblem =
+  | "prefixRequired"
+  | "prefixInvalid"
+  | "prefixExists"
+  | "distanceRequired"
+  | "distanceRange";
+
+/** Why a network distance cannot be saved (a `validation.*` key), or null. `configured` holds the stored prefixes. */
+export function ripNetworkDistanceProblem(
+  original: RipNetworkDistance | null,
+  updated: RipNetworkDistance,
+  configured: string[],
+): SaveIssue<RipNetworkDistanceProblem> | null {
+  const prefix = text(updated.prefix);
+  if (!prefix) return saveIssue("prefixRequired");
+  if (original === null) {
+    if (!isIPv4Prefix(prefix)) return saveIssue("prefixInvalid");
+    if (configured.includes(prefix)) return saveIssue("prefixExists");
+  }
+  const distance = wholeText(updated.distance);
+  if (!distance) return saveIssue("distanceRequired");
+  return rangeIssue("distanceRange", distance, DISTANCE_RANGE);
+}
+
 export function ripNetworkDistanceOps(original: RipNetworkDistance | null, updated: RipNetworkDistance): Op[] {
   const ops: Op[] = [];
   const prefix = text(updated.prefix);
   if (original === null) ops.push({ op: "set_network_distance", value: prefix });
   // The screen requires a distance, so it is only ever replaced.
-  requiredLeaf(ops, "set_network_distance_value", original?.distance, updated.distance, prefix);
+  requiredLeaf(ops, "set_network_distance_value", wholeText(original?.distance), wholeText(updated.distance), prefix);
   leaf(ops, "set_network_distance_access_list", "delete_network_distance_access_list",
     original?.access_list, updated.access_list, prefix);
   return ops;

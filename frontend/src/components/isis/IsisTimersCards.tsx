@@ -1,8 +1,8 @@
 "use client";
 
 import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { SectionCard, type ScreenBusy } from "@/components/ui/section-editor";
 import { useTranslations } from "next-intl";
 import type { IsisCapabilities, IsisGlobalConfig, IsisWriteService, IsisSpfDelayIetf } from "@/lib/api/isis";
@@ -91,19 +91,18 @@ export function IsisTimersCard({
     >
       <div className="space-y-4">
         {fields.map(({ key, label, range, placeholder }) => (
-          <div key={key} className="space-y-1">
-            <Label htmlFor={`isis-timer-${key}`} className="text-sm">{label}</Label>
-            <Input
-              id={`isis-timer-${key}`}
-              type="number"
-              value={shown[key]}
-              disabled={off}
-              onChange={(e) => section.update({ [key]: e.target.value })}
-              placeholder={placeholder}
-              min={range.min}
-              max={range.max}
-            />
-          </div>
+          <NumberField
+            key={key}
+            id={`isis-timer-${key}`}
+            label={label}
+            value={shown[key]}
+            onChange={(v) => section.update({ [key]: v })}
+            range={range}
+            placeholder={placeholder}
+            disabled={off}
+            className="space-y-1"
+            labelClassName="text-sm"
+          />
         ))}
         {ldpSync && (
           <>
@@ -116,19 +115,17 @@ export function IsisTimersCard({
               />
               <Label htmlFor="isis-ldp-sync" className="text-sm">{t("advanced.ldpSync")}</Label>
             </div>
-            <div className="space-y-1">
-              <Label htmlFor="isis-timer-ldp_sync_holddown" className="text-sm">{t("fields.ldpSyncHolddown")}</Label>
-              <Input
-                id="isis-timer-ldp_sync_holddown"
-                type="number"
-                value={shown.ldp_sync_holddown}
-                disabled={off || !shown.ldp_sync}
-                onChange={(e) => section.update({ ldp_sync_holddown: e.target.value })}
-                placeholder={tc("notSet")}
-                min={ISIS_LDP_SYNC_HOLDDOWN.min}
-                max={ISIS_LDP_SYNC_HOLDDOWN.max}
-              />
-            </div>
+            <NumberField
+              id="isis-timer-ldp_sync_holddown"
+              label={t("fields.ldpSyncHolddown")}
+              value={shown.ldp_sync_holddown}
+              onChange={(v) => section.update({ ldp_sync_holddown: v })}
+              range={ISIS_LDP_SYNC_HOLDDOWN}
+              placeholder={tc("notSet")}
+              disabled={off || !shown.ldp_sync}
+              className="space-y-1"
+              labelClassName="text-sm"
+            />
           </>
         )}
       </div>
@@ -171,20 +168,19 @@ export function IsisSpfDelayCard({
     >
       <div className="space-y-3">
         {ISIS_SPF_DELAY_FIELDS.map(([key, label]) => (
-          <div key={key} className="space-y-1">
-            <Label htmlFor={`isis-spf-${key}`} className="text-xs text-muted-foreground">{t(`advanced.${label}`)}</Label>
-            <Input
-              id={`isis-spf-${key}`}
-              type="number"
-              value={shown[key]}
-              disabled={off}
-              onChange={(e) => section.update({ [key]: e.target.value })}
-              placeholder={tc("notSet")}
-              min={ISIS_SPF_DELAY.min}
-              max={ISIS_SPF_DELAY.max}
-              className="h-8 text-sm"
-            />
-          </div>
+          <NumberField
+            key={key}
+            id={`isis-spf-${key}`}
+            label={t(`advanced.${label}`)}
+            value={shown[key]}
+            onChange={(v) => section.update({ [key]: v })}
+            range={ISIS_SPF_DELAY}
+            placeholder={tc("notSet")}
+            disabled={off}
+            className="space-y-1"
+            labelClassName="text-xs text-muted-foreground"
+            inputClassName="h-8 text-sm"
+          />
         ))}
       </div>
     </SectionCard>

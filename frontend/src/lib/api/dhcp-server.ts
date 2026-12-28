@@ -1,7 +1,9 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
 import { VyOSResponse } from "../types/api";
-import { saveIssue, type SaveIssue } from "../save-issue";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
+import { wholeText, type NumberRange } from "../validators/number-range";
+import { PORT_RANGE } from "../validators/port-multi";
 import {
   firstDuplicate,
   flag,
@@ -13,7 +15,13 @@ import {
   secretMaskProblem,
   type SecretMaskProblem,
   text,
+  wholeLeaf,
 } from "../save-ops";
+
+/** Lab `dynamic-dns-update ttl-percent` (1.5 only): u32:1-100. */
+export const DDNS_TTL_PERCENT_RANGE: NumberRange = { min: 1, max: 100 };
+/** Lab `dynamic-dns-update forward-domain|reverse-domain <name> dns-server` tag (1.5 only): u32:1-999999. */
+export const DDNS_DNS_SERVER_ID_RANGE: NumberRange = { min: 1, max: 999999 };
 
 // ============================================================================
 // TypeScript Interfaces
@@ -225,11 +233,19 @@ export interface DdnsTsigKeyForm extends DHCPDdnsTsigKey {
 
 export type DdnsForm = Omit<DHCPDdnsConfig, "tsig_keys"> & { tsig_keys: DdnsTsigKeyForm[] };
 
-export type DdnsProblem = "tsigKeyIncomplete" | "dnsServerAddress" | "unknownKey" | "duplicateName" | "missingName" | SecretMaskProblem;
+/**
+ * A numeric field outside its range; the issue holds `min`, `max` and, for a DNS server, its domain's `name` and,
+ * when the domain lists several, the `server` id.
+ */
+export type DdnsRangeProblem = "ttlPercentRange" | "dnsServerIdRange" | "dnsServerPortRange";
 
-/** Why the lab commit would reject a Kea dynamic-dns-update edit, or null. A mask problem names its TSIG key. */
+export type DdnsProblem = DdnsRangeProblem | "tsigKeyIncomplete" | "dnsServerAddress" | "unknownKey" | "duplicateName" | "missingName" | SecretMaskProblem;
+
+/** Why the lab commit would reject a Kea dynamic-dns-update edit, or null. A mask problem names its TSIG key, a range problem its bounds. */
 export function ddnsProblem(original: DHCPDdnsConfig, updated: DdnsForm): SaveIssue<DdnsProblem> | null {
   if (!updated.present) return null;
+  const ttl = rangeIssue("ttlPercentRange", updated.ttl_percent, DDNS_TTL_PERCENT_RANGE);
+  if (ttl) return ttl;
   const configured = new Set(original.tsig_keys.map((k) => k.name));
   const names = new Set<string>();
   for (const key of updated.tsig_keys) {
@@ -258,7 +274,14 @@ export function ddnsProblem(original: DHCPDdnsConfig, updated: DdnsForm): SaveIs
     if (domain.dns_servers.some((s) => !s.id.trim() && (text(s.address) || text(s.port)))) {
       return saveIssue("missingName");
     }
-    if (firstDuplicate(domain.dns_servers.map((s) => s.id)) !== null) return saveIssue("duplicateName");
+    const name = domain.name.trim();
+    for (const server of domain.dns_servers) {
+      const row: Record<string, string> = domain.dns_servers.length > 1 ? { name, server: server.id.trim() } : { name };
+      const bad = rangeIssue("dnsServerIdRange", server.id, DDNS_DNS_SERVER_ID_RANGE, row)
+        ?? rangeIssue("dnsServerPortRange", server.port, PORT_RANGE, row);
+      if (bad) return bad;
+    }
+    if (firstDuplicate(domain.dns_servers.map((s) => wholeText(s.id))) !== null) return saveIssue("duplicateName");
     if (domain.dns_servers.some((s) => s.id.trim() && !text(s.address))) {
       return saveIssue("dnsServerAddress");
     }
@@ -1147,7 +1170,8 @@ export class DHCPServerService {
           ["hostname_char_set", "hostname-char-set"],
         ];
         for (const [tsField, node] of scalarFields) {
-          leaf(operations, "set_ddns_scalar", "delete_ddns_scalar",
+          const scalar = tsField === "ttl_percent" ? wholeLeaf : leaf;
+          scalar(operations, "set_ddns_scalar", "delete_ddns_scalar",
             original[tsField] as string | undefined, updated[tsField] as string | undefined, node, "|");
         }
         const origKeys = new Map(original.tsig_keys.map((k) => [k.name, k]));
@@ -1175,21 +1199,23 @@ export class DHCPServerService {
             if (!prev) operations.push({ op: "set_ddns_domain", value: `${kind}|${name}` });
             leaf(operations, "set_ddns_domain_key_name", "delete_ddns_domain_key_name",
               prev?.key_name, domain.key_name, [kind, name], "|");
-            const origServers = new Map((prev?.dns_servers ?? []).map((s) => [s.id, s]));
+            // An id is a number (`01` is server `1`); a stored one is named as the router holds it.
+            const origServers = new Map((prev?.dns_servers ?? []).map((s) => [wholeText(s.id), s]));
             const nextServers = new Map(
-              domain.dns_servers.filter((s) => s.id.trim()).map((s) => [s.id.trim(), s])
+              domain.dns_servers.filter((s) => s.id.trim()).map((s) => [wholeText(s.id), s])
             );
-            for (const id of origServers.keys()) {
+            for (const [id, stored] of origServers) {
               if (!nextServers.has(id)) {
-                operations.push({ op: "delete_ddns_domain_dns_server", value: `${kind}|${name}|${id}` });
+                operations.push({ op: "delete_ddns_domain_dns_server", value: `${kind}|${name}|${stored.id}` });
               }
             }
             for (const [id, server] of nextServers) {
               const prevS = origServers.get(id);
+              const target = [kind, name, prevS?.id ?? id];
               requiredLeaf(operations, "set_ddns_domain_dns_server_address",
-                prevS?.address, server.address, [kind, name, id], "|");
-              leaf(operations, "set_ddns_domain_dns_server_port", "delete_ddns_domain_dns_server_port",
-                prevS?.port, server.port, [kind, name, id], "|");
+                prevS?.address, server.address, target, "|");
+              wholeLeaf(operations, "set_ddns_domain_dns_server_port", "delete_ddns_domain_dns_server_port",
+                prevS?.port, server.port, target, "|");
             }
           }
         };

@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { NumberField } from "@/components/ui/number-field";
 import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { Label } from "@/components/ui/label";
@@ -295,18 +296,14 @@ export function StaticRouteModal({
                           onChange={(e) => updateNextHop(index, { address: e.target.value })}
                         />
                       </div>
-                      <div className="space-y-2">
-                        <Label htmlFor={`nh-${index}-distance`}>{t("modal.distanceMetric")}</Label>
-                        <Input
-                          id={`nh-${index}-distance`}
-                          type="number"
-                          min={DISTANCE_RANGE.min}
-                          max={DISTANCE_RANGE.max}
-                          placeholder={t("modal.defaultOne")}
-                          value={nh.distance}
-                          onChange={(e) => updateNextHop(index, { distance: e.target.value })}
-                        />
-                      </div>
+                      <NumberField
+                        id={`nh-${index}-distance`}
+                        label={t("modal.distanceMetric")}
+                        value={nh.distance}
+                        onChange={(v) => updateNextHop(index, { distance: v })}
+                        range={DISTANCE_RANGE}
+                        placeholder={t("modal.defaultOne")}
+                      />
                       <div className="space-y-2">
                         <Label htmlFor={`nh-${index}-interface`}>{t("modal.nextHopInterface")}</Label>
                         <InterfaceSelect
@@ -495,18 +492,14 @@ export function StaticRouteModal({
                           placeholder={tc("selectInterface")}
                         />
                       </div>
-                      <div className="space-y-2">
-                        <Label htmlFor={`iface-${index}-distance`}>{t("modal.distanceMetric")}</Label>
-                        <Input
-                          id={`iface-${index}-distance`}
-                          type="number"
-                          min={DISTANCE_RANGE.min}
-                          max={DISTANCE_RANGE.max}
-                          placeholder={t("modal.defaultOne")}
-                          value={row.distance}
-                          onChange={(e) => updateInterface(index, { distance: e.target.value })}
-                        />
-                      </div>
+                      <NumberField
+                        id={`iface-${index}-distance`}
+                        label={t("modal.distanceMetric")}
+                        value={row.distance}
+                        onChange={(v) => updateInterface(index, { distance: v })}
+                        range={DISTANCE_RANGE}
+                        placeholder={t("modal.defaultOne")}
+                      />
                       <div className="space-y-2">
                         <Label htmlFor={`iface-${index}-vrf`}>{tc("vrf")}</Label>
                         <VrfSelect
@@ -557,32 +550,24 @@ export function StaticRouteModal({
                 </Label>
               </div>
               <div className="ml-6 grid grid-cols-2 gap-3">
-                <div className="space-y-2">
-                  <Label htmlFor="blackhole-distance">{t("modal.distanceMetric")}</Label>
-                  <Input
-                    id="blackhole-distance"
-                    type="number"
-                    min={DISTANCE_RANGE.min}
-                    max={DISTANCE_RANGE.max}
-                    placeholder={t("modal.defaultOne")}
-                    value={draft.blackholeDistance}
-                    disabled={!draft.blackhole}
-                    onChange={(e) => patch({ blackholeDistance: e.target.value })}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="blackhole-tag">{t("modal.tag")}</Label>
-                  <Input
-                    id="blackhole-tag"
-                    type="number"
-                    min={TAG_RANGE.min}
-                    max={TAG_RANGE.max}
-                    placeholder={tc("optional")}
-                    value={draft.blackholeTag}
-                    disabled={!draft.blackhole}
-                    onChange={(e) => patch({ blackholeTag: e.target.value })}
-                  />
-                </div>
+                <NumberField
+                  id="blackhole-distance"
+                  label={t("modal.distanceMetric")}
+                  value={draft.blackholeDistance}
+                  onChange={(v) => patch({ blackholeDistance: v })}
+                  range={DISTANCE_RANGE}
+                  placeholder={t("modal.defaultOne")}
+                  disabled={!draft.blackhole}
+                />
+                <NumberField
+                  id="blackhole-tag"
+                  label={t("modal.tag")}
+                  value={draft.blackholeTag}
+                  onChange={(v) => patch({ blackholeTag: v })}
+                  range={TAG_RANGE}
+                  placeholder={tc("optional")}
+                  disabled={!draft.blackhole}
+                />
               </div>
             </div>
 
@@ -600,32 +585,24 @@ export function StaticRouteModal({
                 </Label>
               </div>
               <div className="ml-6 grid grid-cols-2 gap-3">
-                <div className="space-y-2">
-                  <Label htmlFor="reject-distance">{t("modal.distanceMetric")}</Label>
-                  <Input
-                    id="reject-distance"
-                    type="number"
-                    min={DISTANCE_RANGE.min}
-                    max={DISTANCE_RANGE.max}
-                    placeholder={t("modal.defaultOne")}
-                    value={draft.rejectDistance}
-                    disabled={!draft.reject}
-                    onChange={(e) => patch({ rejectDistance: e.target.value })}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="reject-tag">{t("modal.tag")}</Label>
-                  <Input
-                    id="reject-tag"
-                    type="number"
-                    min={TAG_RANGE.min}
-                    max={TAG_RANGE.max}
-                    placeholder={tc("optional")}
-                    value={draft.rejectTag}
-                    disabled={!draft.reject}
-                    onChange={(e) => patch({ rejectTag: e.target.value })}
-                  />
-                </div>
+                <NumberField
+                  id="reject-distance"
+                  label={t("modal.distanceMetric")}
+                  value={draft.rejectDistance}
+                  onChange={(v) => patch({ rejectDistance: v })}
+                  range={DISTANCE_RANGE}
+                  placeholder={t("modal.defaultOne")}
+                  disabled={!draft.reject}
+                />
+                <NumberField
+                  id="reject-tag"
+                  label={t("modal.tag")}
+                  value={draft.rejectTag}
+                  onChange={(v) => patch({ rejectTag: v })}
+                  range={TAG_RANGE}
+                  placeholder={tc("optional")}
+                  disabled={!draft.reject}
+                />
               </div>
             </div>
           </TabsContent>

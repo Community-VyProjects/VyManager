@@ -103,7 +103,6 @@
     "selectList": "Select at least one access list or prefix list",
     "md5KeyRequired": "Add at least one MD5 key",
     "md5KeyIdRequired": "All MD5 keys must have a key ID",
-    "md5KeyIdRange": "MD5 key ID must be between {min} and {max}",
     "md5KeyIdDuplicate": "Each MD5 key ID can be used only once",
     "md5PasswordRequired": "All MD5 keys must have a password",
     "md5PasswordInvalid": "MD5 key passwords must be up to {max} characters with no spaces",
@@ -116,8 +115,7 @@
     "distanceRequired": "Distance is required",
     "distanceRange": "Distance must be between {min} and {max}",
     "selectProtocol": "Please select a protocol",
-    "metricRange": "Metric must be between {min} and {max}",
-    "timerRange": "Timers must be between {min} and {max} seconds"
+    "metricRange": "Metric must be between {min} and {max}"
   },
   "interfaceModal": {
     "editTitle": "Edit RIP Interface",

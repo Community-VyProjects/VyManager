@@ -25,7 +25,7 @@ import { isIPv4Address } from "../validators/ipv4-address";
 import { ipv6Groups } from "../validators/ipv6-address";
 import { isFqdn, isIPAddressOrLinkLocal, isIPPrefix } from "../validators/ip-address";
 import { isMacAddress } from "../validators/mac-address";
-import { inRange, type NumberRange } from "../validators/number-range";
+import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { isPortRangeValue, PORT_RANGE } from "../validators/port-multi";
 import { isHostName } from "../validators/host-name";
 import { isPlainName } from "../validators/tag-name";
@@ -351,9 +351,9 @@ function healthFields(health: ContainerHealthCheck | null | undefined): HealthFi
   if (!health) return null;
   const fields = {
     command: text(health.command),
-    interval: text(health.interval),
-    retry: text(health.retry),
-    timeout: text(health.timeout),
+    interval: wholeText(health.interval),
+    retry: wholeText(health.retry),
+    timeout: wholeText(health.timeout),
   };
   return fields.command || fields.interval || fields.retry || fields.timeout ? fields : null;
 }
@@ -383,14 +383,14 @@ function normalizeContainer(c: ContainerInstance): NormalizedContainer {
     command: text(c.command),
     entrypoint: text(c.entrypoint),
     cpuQuota: text(c.cpu_quota),
-    memory: text(c.memory),
-    sharedMemory: text(c.shared_memory),
-    uid: text(c.uid),
-    gid: text(c.gid),
+    memory: wholeText(c.memory),
+    sharedMemory: wholeText(c.shared_memory),
+    uid: wholeText(c.uid),
+    gid: wholeText(c.gid),
     hostName: text(c.host_name),
     logDriver: text(c.log_driver),
     restart: text(c.restart),
-    stopTimeout: text(c.stop_timeout),
+    stopTimeout: wholeText(c.stop_timeout),
     health: healthFields(c.health_check),
     capabilities: textList(c.capabilities),
     nameServers: textList(c.name_servers),
@@ -407,7 +407,7 @@ function normalizeContainer(c: ContainerInstance): NormalizedContainer {
       listen: textList(p.listen_addresses),
     })),
     sysctl: byName(c.sysctl_params, (s) => rawText(s.value)),
-    tmpfs: byName(c.tmpfs_mounts, (t) => ({ destination: text(t.destination), size: text(t.size) })),
+    tmpfs: byName(c.tmpfs_mounts, (t) => ({ destination: text(t.destination), size: wholeText(t.size) })),
     volumes: byName(c.volumes, (v) => ({
       source: text(v.source),
       destination: text(v.destination),
@@ -689,6 +689,8 @@ export interface ContainerProblemContext {
   networks: ContainerNetworkConfig[];
   /** Keyword values the MAC and health-check interval accept besides an address or a number. */
   values: Pick<ContainerValues, "network_mac_keywords" | "health_check_interval_keywords">;
+  /** The health-check interval was typed as seconds: only a number is valid, not a keyword or a blank. */
+  intervalInSeconds?: boolean;
   /** Verify rules that differ by version (capabilities). */
   rules: ContainerVerifyRules;
   /** Every configured container (the one being edited is skipped by name). */
@@ -796,9 +798,13 @@ export function containerProblem(
     if (net && !net.no_name_server) return problem("nameServerNeedsNoNameServer", { network: attached });
   }
 
+  if (features.health_check && context.intervalInSeconds && !c.health?.interval) {
+    return problem("healthIntervalRange", { ...HEALTH_INTERVAL_RANGE });
+  }
   if (features.health_check && c.health) {
     const h = c.health;
-    if (h.interval && !intervalKeywords.includes(h.interval) && !inRange(h.interval, HEALTH_INTERVAL_RANGE)) {
+    const keyword = !context.intervalInSeconds && intervalKeywords.includes(h.interval);
+    if (!keyword && !inRange(h.interval, HEALTH_INTERVAL_RANGE)) {
       return problem("healthIntervalRange", { ...HEALTH_INTERVAL_RANGE });
     }
     if (h.retry && !inRange(h.retry, HEALTH_RETRY_RANGE)) return problem("healthRetryRange", { ...HEALTH_RETRY_RANGE });
@@ -887,7 +893,7 @@ function normalizeNetwork(net: ContainerNetworkConfig | null): NormalizedNetwork
     description: text(net?.description),
     prefixes: textList(net?.prefixes),
     gateways: textList(net?.gateways),
-    mtu: text(net?.mtu),
+    mtu: wholeText(net?.mtu),
     vrf: text(net?.vrf),
     noNameServer: net?.no_name_server ?? false,
     type,
@@ -1082,7 +1088,7 @@ function normalizeRegistry(reg: ContainerRegistry | null): NormalizedRegistry {
           address: text(mirror.address),
           hostName: text(mirror.host_name),
           path: text(mirror.path),
-          port: text(mirror.port),
+          port: wholeText(mirror.port),
         }
       : null,
   };

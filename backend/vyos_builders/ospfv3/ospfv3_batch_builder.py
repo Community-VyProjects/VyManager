@@ -21,6 +21,7 @@ from vyos_builders.value_checks import (
     bfd_profile_name,
     choice,
     ipv4_address,
+    ospf_area_id,
     padded_number,
     prefix as prefix_value,
     route_map_name,
@@ -55,15 +56,7 @@ def _ipv4(label: str, value: str) -> str:
 
 
 def _area_id(value: str) -> str:
-    """Area ID: 0-4294967295 or an IPv4 address (lab: numeric or ip-address)."""
-    text = str(value).strip()
-    try:
-        # Only an address has a dot.
-        if "." in text:
-            return ipv4_address("area_id", text)
-        return padded_number("area_id", text, RANGES["area_id"])
-    except ValueError:
-        raise ValueError("area_id must be 0-4294967295 or an IPv4 address") from None
+    return ospf_area_id(value, RANGES["area_id"])
 
 
 def _ipv6_prefix(value: str) -> str:

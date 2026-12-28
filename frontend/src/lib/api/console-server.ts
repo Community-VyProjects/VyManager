@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
+import type { NumberRange } from "@/lib/validators/number-range";
 import { deviceOps, type ConsoleDeviceValues } from "./console-server-save-ops";
 
 export interface ConsoleDeviceSsh {
@@ -37,7 +38,7 @@ export interface ConsoleServerCapabilities {
     data_bits?: ConsoleServerValueFeature;
     parity?: ConsoleServerValueFeature;
     stop_bits?: ConsoleServerValueFeature;
-    ssh_port?: { supported: boolean; min?: number; max?: number };
+    ssh_port?: { supported: boolean } & Partial<NumberRange>;
   };
 }
 

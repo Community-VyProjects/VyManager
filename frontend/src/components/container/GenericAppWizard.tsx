@@ -33,7 +33,7 @@ import type { WizardProps } from "@/lib/apps-catalog";
 import { useAppsCatalogText, useLocalizedInstallConfig } from "@/lib/apps-catalog-i18n";
 import { cn } from "@/lib/utils";
 import { AttachmentMacSelect } from "./AttachmentMacSelect";
-import { SECTION_LABEL_KEYS } from "./container-form";
+import { appFieldValues, appNumberProblem, SECTION_LABEL_KEYS } from "./container-form";
 import { caughtMessage, throwIfFailed } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 
@@ -184,10 +184,9 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
     if (nameIssue) return tm(`problems.${nameIssue.key}`, nameIssue.values);
     for (const f of ic.fields ?? []) {
       if (f.required && !fieldValues[f.name]?.trim()) return t("wizard.fieldRequired", { label: f.label });
-      if (f.type === "number" && fieldValues[f.name] && isNaN(Number(fieldValues[f.name])))
-        return t("wizard.fieldNumber", { label: f.label });
     }
-    return null;
+    const notWhole = appNumberProblem(ic.fields ?? [], fieldValues);
+    return notWhole && t("wizard.fieldNumber", { label: notWhole.label });
   };
 
   const step2Error = (): string | null => {
@@ -209,7 +208,7 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
   // ── Deploy ─────────────────────────────────────────────────────────────────
 
   const name = containerName.trim();
-  const resolvedValues: Record<string, string> = { ...fieldValues, containerName: name };
+  const resolvedValues: Record<string, string> = { ...appFieldValues(ic.fields ?? [], fieldValues), containerName: name };
   const basePath = `/config/containers/${name}`;
 
   const buildNetwork = (): ContainerNetworkConfig => ({
@@ -495,7 +494,7 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
                 {(f.type === "text" || f.type === "number") && (
                   <Input
                     id={`wiz-field-${f.name}`}
-                    type={f.type}
+                    inputMode={f.type === "number" ? "numeric" : undefined}
                     value={fieldValues[f.name] ?? ""}
                     onChange={e => setFieldValues(prev => ({ ...prev, [f.name]: e.target.value }))}
                     placeholder={f.placeholder}
@@ -642,7 +641,7 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
                   {(ic.fields ?? []).map(f => (
                     <div key={f.name} className="flex justify-between">
                       <span>{f.label}</span>
-                      <span className="font-mono text-foreground">{fieldValues[f.name] || "—"}</span>
+                      <span className="font-mono text-foreground">{resolvedValues[f.name] || "—"}</span>
                     </div>
                   ))}
                   {hasNetwork && (

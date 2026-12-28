@@ -179,7 +179,6 @@
     "identity": "标识",
     "hostName": "主机名",
     "directory": "目录",
-    "secondsRange": "秒（{min}–{max}）",
     "passiveServers": "被动服务器",
     "serverPlaceholder": "例如 192.168.1.10",
     "activeServers": "主动服务器",

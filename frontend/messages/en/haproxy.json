@@ -32,6 +32,7 @@
   "balanceSourceHash": "Source Hash",
   "addServer": "Add Server",
   "serverN": "Server {n}",
+  "serverNameRequired": "Server name is required",
   "serverHealthCheck": "Health check",
   "checkPort": "Check port",
   "backup": "Backup",

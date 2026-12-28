@@ -10,8 +10,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import {
   Select,
   SelectContent,
@@ -26,7 +26,7 @@ import type { RipRedistribute } from "@/lib/api/rip";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { METRIC_RANGE } from "@/lib/api/rip-ranges";
-import { inRange } from "@/lib/validators/number-range";
+import { ripRedistributeProblem } from "@/lib/api/rip-save-ops";
 
 interface RipRedistributeModalProps {
   open: boolean;
@@ -69,24 +69,17 @@ export function RipRedistributeModal({
     onOpenChange(next);
   };
 
-  const validate = (): string | null => {
-    if (!protocol) return t("validation.selectProtocol");
-    if (!inRange(metric, METRIC_RANGE)) return t("validation.metricRange", METRIC_RANGE);
-    return null;
-  };
-
   const handleSubmit = async () => {
-    const validationError = validate();
-    if (validationError) {
-      setError(validationError);
-      return;
-    }
-
     const entry: RipRedistribute = {
       protocol,
-      metric: metric.trim() ? Number(metric.trim()) : null,
+      metric,
       route_map: routeMap || null,
     };
+    const issue = ripRedistributeProblem(entry);
+    if (issue) {
+      setError(t(`validation.${issue.problem}`, { min: METRIC_RANGE.min, max: METRIC_RANGE.max }));
+      return;
+    }
 
     try {
       setLoading(true);
@@ -131,19 +124,15 @@ export function RipRedistributeModal({
           </div>
 
           {/* Metric */}
-          <div className="space-y-2">
-            <Label htmlFor="rip-redist-metric">{t("redistribute.metric")} <span className="text-muted-foreground text-xs">{t("redistModal.metricHint", METRIC_RANGE)}</span></Label>
-            <Input
-              id="rip-redist-metric"
-              type="number"
-              min={METRIC_RANGE.min}
-              max={METRIC_RANGE.max}
-              placeholder={tc("default")}
-              value={metric}
-              onChange={(e) => setMetric(e.target.value)}
-              disabled={loading}
-            />
-          </div>
+          <NumberField
+            id="rip-redist-metric"
+            label={`${t("redistribute.metric")} ${t("redistModal.metricHint", METRIC_RANGE)}`}
+            value={metric}
+            onChange={setMetric}
+            range={METRIC_RANGE}
+            placeholder={tc("default")}
+            disabled={loading}
+          />
 
           {/* Route Map */}
           <div className="space-y-2">

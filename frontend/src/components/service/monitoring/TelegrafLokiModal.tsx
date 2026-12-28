@@ -14,6 +14,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
 import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Loader2 } from "lucide-react";
 import {
   TelegrafLoki,
@@ -21,7 +22,7 @@ import {
   serviceMonitoringService,
 } from "@/lib/api/service-monitoring";
 import { caughtMessage } from "@/lib/api-error";
-import { firstRangeProblem } from "@/lib/validators/number-range";
+import { firstRangeProblem, parseWhole } from "@/lib/validators/number-range";
 import { PORT_RANGE } from "@/lib/validators/port-multi";
 import { secretMaskProblem, secretText } from "@/lib/save-ops";
 
@@ -77,7 +78,7 @@ export function TelegrafLokiModal({ open, onOpenChange, original, caps, onSucces
     try {
       await serviceMonitoringService.saveTelegrafLoki(original, {
         url: url.trim(),
-        port: port ? parseInt(port, 10) : null,
+        port: parseWhole(port),
         metric_name_label: metricNameLabel.trim() || null,
         authentication: {
           username: name || null,
@@ -109,18 +110,14 @@ export function TelegrafLokiModal({ open, onOpenChange, original, caps, onSucces
               onChange={(e) => setUrl(e.target.value)}
             />
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="loki-port">{t("common.port")}</Label>
-            <Input
-              id="loki-port"
-              type="number"
-              min={PORT_RANGE.min}
-              max={PORT_RANGE.max}
-              placeholder={String(caps.features.telegraf.outputs.loki.default_port)}
-              value={port}
-              onChange={(e) => setPort(e.target.value)}
-            />
-          </div>
+          <NumberField
+            id="loki-port"
+            label={t("common.port")}
+            value={port}
+            onChange={setPort}
+            range={PORT_RANGE}
+            placeholder={String(caps.features.telegraf.outputs.loki.default_port)}
+          />
           <div className="space-y-2">
             <Label htmlFor="loki-label">{t("telegraf.loki.metricNameLabel")}</Label>
             <Input

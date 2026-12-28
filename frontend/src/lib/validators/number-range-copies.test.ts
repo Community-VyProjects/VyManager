@@ -233,18 +233,6 @@ const EXEMPT: Row[] = [
     ["src/lib/api/wireless-save-ops.ts", "Number(he.channel_set_width) >= HE_6GHZ_FIRST_CLASS"],
     ["src/lib/validators/ipv6-min-mtu.ts", "Number(state.mtu) >= IPV6_MIN_MTU"],
   ]),
-  // Known leftovers: copies still to move onto the shared check, each under the issue in its reason.
-  ...(
-    [
-      ["src/components/interfaces/SstpcModal.tsx", "literalOutside", "< 1 || p > 65535", "#2300"],
-      ["src/components/interfaces/SstpcModal.tsx", "literalOutside", "< 1 || d > 255", "#2300"],
-      ["src/components/interfaces/SstpcModal.tsx", "literalOutside", "< 68 || m > 1500", "#2300"],
-      ["src/components/ospf/OspfInterfaceModal.tsx", "literalOutside", "< 1 || config.cost > 65535", "#2210"],
-      ["src/components/ospf/OspfInterfaceModal.tsx", "literalOutside", "< 0 || config.priority > 255", "#2210"],
-      ["src/components/ospf/OspfInterfaceModal.tsx", "literalOutside", "< 0 || config.ldp_sync_holddown > 10000", "#2210"],
-      ["src/components/service/dhcp-server/dhcp-server-form.ts", "floor", "isNaN(leaseNum) || leaseNum <= 0", "#2301"],
-    ] satisfies [string, Shape, string, string][]
-  ).flatMap(([file, shape, text, issue]) => rows(shape, `a copy still to move onto the shared check: ${issue}`, [[file, text]])),
 ];
 
 /** Every source file under `dir`, tests left out. */

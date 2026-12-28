@@ -1,6 +1,6 @@
 import type { BatchOperation, ConfigSyncCapabilities, ConfigSyncConfig } from "./config-sync";
-import { inRange, type NumberRange } from "../validators/number-range";
-import { leaf, requiredSecretLeaf, secretMaskProblem, type SecretMaskProblem, secretText, text } from "../save-ops";
+import { inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { leaf, requiredSecretLeaf, secretMaskProblem, type SecretMaskProblem, secretText, text, wholeLeaf } from "../save-ops";
 
 export interface ConfigSyncRanges {
   port: NumberRange;
@@ -89,8 +89,8 @@ export function normalizeDraft(draft: ConfigSyncDraft): ConfigSyncDraft {
     mode: text(draft.mode),
     address: text(draft.address),
     key: secretText(draft.key),
-    port: text(draft.port),
-    timeout: text(draft.timeout),
+    port: wholeText(draft.port),
+    timeout: wholeText(draft.timeout),
     sections: Object.fromEntries(
       Object.entries(draft.sections).map(([name, children]) => [name, [...new Set(children)].sort()]),
     ),
@@ -153,14 +153,14 @@ export function configSyncOps(original: ConfigSyncConfig, draft: ConfigSyncDraft
   leaf(ops, "set_mode", "delete_mode", original.mode, updated.mode);
   leaf(ops, "set_secondary_address", "delete_secondary_address", original.secondary.address, updated.address);
   requiredSecretLeaf(ops, "set_secondary_key", updated.key);
-  leaf(
+  wholeLeaf(
     ops,
     "set_secondary_port",
     "delete_secondary_port",
     original.secondary.port,
     updated.port,
   );
-  leaf(
+  wholeLeaf(
     ops,
     "set_secondary_timeout",
     "delete_secondary_timeout",

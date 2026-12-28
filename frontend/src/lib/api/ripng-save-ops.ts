@@ -10,8 +10,8 @@ import type {
 } from "./ripng";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { canonicalPrefix } from "../validators/ip-address";
-import { inRange, type NumberRange } from "../validators/number-range";
-import { flag, leaf, multi, text, textOrNull, type Scalar } from "../save-ops";
+import { inRange, wholeOrNull, type NumberRange } from "../validators/number-range";
+import { flag, leaf, multi, text, textOrNull, wholeLeaf, type Scalar } from "../save-ops";
 
 type Op = RipNgBatchOperation;
 
@@ -21,7 +21,6 @@ type Op = RipNgBatchOperation;
 
 export type RipNgProblemKey =
   | "metricRange"
-  | "timerRange"
   | "prefixInvalid"
   | "prefixExists"
   | "selectInterface"
@@ -37,7 +36,7 @@ export interface RipNgProblem {
 }
 
 /** Values for a ``validation.*`` message; a range key always has min and max. */
-export function ripngProblemArgs(problem: RipNgProblem): { min: string; max: string } {
+export function ripngProblemArgs(problem: Pick<RipNgProblem, "min" | "max">): { min: string; max: string } {
   return { min: String(problem.min ?? ""), max: String(problem.max ?? "") };
 }
 
@@ -49,14 +48,16 @@ export function ripngRange(caps: Caps, key: RipNgRangeKey): NumberRange | null {
 }
 
 /** A blank value passes; otherwise a plain decimal inside the served range. Without capabilities the builder's own check answers. */
-function rangeProblem(caps: Caps, key: RipNgRangeKey, problem: RipNgProblemKey, value: Scalar): RipNgProblem | null {
-  const trimmed = textOrNull(value);
+function rangeProblem<P extends string>(
+  caps: Caps, key: RipNgRangeKey, problem: P, value: Scalar,
+): { key: P; min: number; max: number } | null {
+  const trimmed = wholeOrNull(value);
   const range = ripngRange(caps, key);
   if (trimmed === null || !range || inRange(trimmed, range)) return null;
   return { key: problem, min: range.min, max: range.max };
 }
 
-function first(...problems: (RipNgProblem | null)[]): RipNgProblem | null {
+function first<P>(...problems: (P | null)[]): P | null {
   return problems.find((p) => p !== null) ?? null;
 }
 
@@ -78,12 +79,19 @@ export interface RipNgSettingsDraft {
   timers: RipNgTimersDraft;
 }
 
-export function ripngSettingsProblem(draft: RipNgSettingsDraft, caps: Caps): RipNgProblem | null {
-  return first(
-    rangeProblem(caps, "metric", "metricRange", draft.default_metric),
-    rangeProblem(caps, "timer", "timerRange", draft.timers.update),
-    rangeProblem(caps, "timer", "timerRange", draft.timers.timeout),
-    rangeProblem(caps, "timer", "timerRange", draft.timers.garbage_collection),
+/** An overview number outside its served range; `key` is the field it is in. */
+export interface RipNgSettingsProblem {
+  key: "default_metric" | keyof RipNgTimersDraft;
+  min: number;
+  max: number;
+}
+
+export function ripngSettingsProblem(draft: RipNgSettingsDraft, caps: Caps): RipNgSettingsProblem | null {
+  return first<RipNgSettingsProblem>(
+    rangeProblem(caps, "metric", "default_metric", draft.default_metric),
+    rangeProblem(caps, "timer", "update", draft.timers.update),
+    rangeProblem(caps, "timer", "timeout", draft.timers.timeout),
+    rangeProblem(caps, "timer", "garbage_collection", draft.timers.garbage_collection),
   );
 }
 
@@ -96,16 +104,16 @@ export function ripngTimersOps(original: RipNgTimersDraft, updated: RipNgTimersD
     if (before.some((v) => v !== null)) ops.push({ op: "delete_timers" });
     return ops;
   }
-  leaf(ops, "set_timers_update", "delete_timers_update", original.update, updated.update);
-  leaf(ops, "set_timers_timeout", "delete_timers_timeout", original.timeout, updated.timeout);
-  leaf(ops, "set_timers_garbage_collection", "delete_timers_garbage_collection",
+  wholeLeaf(ops, "set_timers_update", "delete_timers_update", original.update, updated.update);
+  wholeLeaf(ops, "set_timers_timeout", "delete_timers_timeout", original.timeout, updated.timeout);
+  wholeLeaf(ops, "set_timers_garbage_collection", "delete_timers_garbage_collection",
     original.garbage_collection, updated.garbage_collection);
   return ops;
 }
 
 export function ripngSettingsOps(original: RipNgConfig, updated: RipNgSettingsDraft): Op[] {
   const ops: Op[] = [];
-  leaf(ops, "set_default_metric", "delete_default_metric", original.default_metric, updated.default_metric);
+  wholeLeaf(ops, "set_default_metric", "delete_default_metric", original.default_metric, updated.default_metric);
   leaf(ops, "set_route_map", "delete_route_map", original.route_map, updated.route_map);
   flag(ops, "set_default_information_originate", "delete_default_information_originate",
     original.default_information_originate, updated.default_information_originate);
@@ -214,7 +222,7 @@ export function ripngRedistributeOps(original: RipNgRedistribute | null, updated
   const ops: Op[] = [];
   const proto = text(original?.protocol ?? updated.protocol);
   if (original === null) ops.push({ op: "set_redistribute", value: proto });
-  leaf(ops, "set_redistribute_metric", "delete_redistribute_metric", original?.metric, updated.metric, proto);
+  wholeLeaf(ops, "set_redistribute_metric", "delete_redistribute_metric", original?.metric, updated.metric, proto);
   leaf(ops, "set_redistribute_route_map", "delete_redistribute_route_map", original?.route_map, updated.route_map, proto);
   return ops;
 }

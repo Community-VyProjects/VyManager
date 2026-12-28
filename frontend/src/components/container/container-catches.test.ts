@@ -27,6 +27,16 @@ describe("the container screens' catches", () => {
   });
 });
 
+describe("the container dialogs' numbers", () => {
+  it("are checked by the interval mode shown, and reviewed as they are deployed", () => {
+    assert.match(readFileSync(`${DIR}/ContainerModal.tsx`, "utf8"), /intervalInSeconds: intervalSeconds,/);
+    const wizard = readFileSync(`${DIR}/GenericAppWizard.tsx`, "utf8");
+    const review = wizard.slice(wizard.indexOf('t("wizard.review")'));
+    assert.match(review, /\{resolvedValues\[f\.name\] \|\| "—"\}/);
+    assert.doesNotMatch(review, /fieldValues/);
+  });
+});
+
 describe("the container dialogs while a save runs", () => {
   it("lock their fields", () => {
     for (const name of ["ContainerModal.tsx", "NetworkModal.tsx", "RegistryModal.tsx"]) {

@@ -13,6 +13,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumberField } from "@/components/ui/number-field";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -51,7 +52,6 @@ import {
   removableVolumeDirs,
   SHARED_MEMORY_RANGE,
   STOP_TIMEOUT_RANGE,
-  TMPFS_SIZE_RANGE,
   VOLUME_BASE,
   type ContainerDrafts,
   type ContainerForm,
@@ -166,6 +166,7 @@ export function ContainerModal({
       existingNames: containers.map((c) => c.name),
       networks: availableNetworks,
       values,
+      intervalInSeconds: intervalSeconds,
       rules: capabilities,
       containers,
     });
@@ -436,34 +437,58 @@ export function ContainerModal({
                     <Label htmlFor="c-cpu">{t("modal.cpuQuota")}</Label>
                     <Input id="c-cpu" value={draft.cpu_quota ?? ""} onChange={(e) => set({ cpu_quota: e.target.value })} placeholder={t("modal.cpuQuotaPlaceholder")} className="font-mono" />
                   </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="c-mem">{t("modal.memory")}</Label>
-                    <Input id="c-mem" type="number" min={MEMORY_RANGE.min} max={MEMORY_RANGE.max} value={draft.memory ?? ""} onChange={(e) => set({ memory: e.target.value })} placeholder={t("modal.memoryPlaceholder")} className="font-mono" />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="c-shmem">{t("modal.sharedMemory")}</Label>
-                    <Input id="c-shmem" type="number" min={SHARED_MEMORY_RANGE.min} max={SHARED_MEMORY_RANGE.max} value={draft.shared_memory ?? ""} onChange={(e) => set({ shared_memory: e.target.value })} placeholder={t("modal.sharedMemoryPlaceholder")} className="font-mono" />
-                  </div>
+                  <NumberField
+                    id="c-mem"
+                    label={t("modal.memory")}
+                    value={draft.memory ?? ""}
+                    onChange={(value) => set({ memory: value })}
+                    range={MEMORY_RANGE}
+                    placeholder={t("modal.memoryPlaceholder")}
+                    mono
+                  />
+                  <NumberField
+                    id="c-shmem"
+                    label={t("modal.sharedMemory")}
+                    value={draft.shared_memory ?? ""}
+                    onChange={(value) => set({ shared_memory: value })}
+                    range={SHARED_MEMORY_RANGE}
+                    placeholder={t("modal.sharedMemoryPlaceholder")}
+                    mono
+                  />
                 </div>
                 <div className="grid grid-cols-3 gap-3">
-                  <div className="space-y-2">
-                    <Label htmlFor="c-uid">{t("modal.uid")}</Label>
-                    <Input id="c-uid" type="number" min={ID_RANGE.min} max={ID_RANGE.max} value={draft.uid ?? ""} onChange={(e) => set({ uid: e.target.value })} placeholder={t("modal.idPlaceholder")} className="font-mono" />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="c-gid">{t("modal.gid")}</Label>
-                    <Input id="c-gid" type="number" min={ID_RANGE.min} max={ID_RANGE.max} value={draft.gid ?? ""} onChange={(e) => set({ gid: e.target.value })} placeholder={t("modal.idPlaceholder")} className="font-mono" />
-                  </div>
+                  <NumberField
+                    id="c-uid"
+                    label={t("modal.uid")}
+                    value={draft.uid ?? ""}
+                    onChange={(value) => set({ uid: value })}
+                    range={ID_RANGE}
+                    placeholder={t("modal.idPlaceholder")}
+                    mono
+                  />
+                  <NumberField
+                    id="c-gid"
+                    label={t("modal.gid")}
+                    value={draft.gid ?? ""}
+                    onChange={(value) => set({ gid: value })}
+                    range={ID_RANGE}
+                    placeholder={t("modal.idPlaceholder")}
+                    mono
+                  />
                   <div className="space-y-2">
                     <Label htmlFor="c-hn">{t("modal.hostname")}</Label>
                     <Input id="c-hn" value={draft.host_name ?? ""} onChange={(e) => set({ host_name: e.target.value })} placeholder="container-host" className="font-mono" />
                   </div>
                 </div>
                 {features.stop_timeout && (
-                  <div className="space-y-2">
-                    <Label htmlFor="c-stop">{t("modal.stopTimeout")}</Label>
-                    <Input id="c-stop" type="number" min={STOP_TIMEOUT_RANGE.min} max={STOP_TIMEOUT_RANGE.max} value={draft.stop_timeout ?? ""} onChange={(e) => set({ stop_timeout: e.target.value })} className="font-mono" />
-                  </div>
+                  <NumberField
+                    id="c-stop"
+                    label={t("modal.stopTimeout")}
+                    value={draft.stop_timeout ?? ""}
+                    onChange={(value) => set({ stop_timeout: value })}
+                    range={STOP_TIMEOUT_RANGE}
+                    mono
+                  />
                 )}
 
                 {features.health_check && (
@@ -495,21 +520,33 @@ export function ContainerModal({
                         </Select>
                       </div>
                       {intervalSeconds && (
-                        <div className="space-y-2">
-                          <Label htmlFor="c-hc-seconds">{t("modal.healthIntervalSeconds")}</Label>
-                          <Input id="c-hc-seconds" type="number" min={HEALTH_INTERVAL_RANGE.min} max={HEALTH_INTERVAL_RANGE.max} value={health.interval ?? ""} onChange={(e) => setHealth({ interval: e.target.value })} className="font-mono" />
-                        </div>
+                        <NumberField
+                          id="c-hc-seconds"
+                          label={t("modal.healthIntervalSeconds")}
+                          value={health.interval ?? ""}
+                          onChange={(value) => setHealth({ interval: value })}
+                          range={HEALTH_INTERVAL_RANGE}
+                          mono
+                        />
                       )}
                     </div>
                     <div className="grid grid-cols-2 gap-3">
-                      <div className="space-y-2">
-                        <Label htmlFor="c-hc-retry">{t("modal.healthRetry")}</Label>
-                        <Input id="c-hc-retry" type="number" min={HEALTH_RETRY_RANGE.min} max={HEALTH_RETRY_RANGE.max} value={health.retry ?? ""} onChange={(e) => setHealth({ retry: e.target.value })} className="font-mono" />
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="c-hc-timeout">{t("modal.healthTimeout")}</Label>
-                        <Input id="c-hc-timeout" type="number" min={HEALTH_TIMEOUT_RANGE.min} max={HEALTH_TIMEOUT_RANGE.max} value={health.timeout ?? ""} onChange={(e) => setHealth({ timeout: e.target.value })} className="font-mono" />
-                      </div>
+                      <NumberField
+                        id="c-hc-retry"
+                        label={t("modal.healthRetry")}
+                        value={health.retry ?? ""}
+                        onChange={(value) => setHealth({ retry: value })}
+                        range={HEALTH_RETRY_RANGE}
+                        mono
+                      />
+                      <NumberField
+                        id="c-hc-timeout"
+                        label={t("modal.healthTimeout")}
+                        value={health.timeout ?? ""}
+                        onChange={(value) => setHealth({ timeout: value })}
+                        range={HEALTH_TIMEOUT_RANGE}
+                        mono
+                      />
                     </div>
                   </div>
                 )}
@@ -687,7 +724,7 @@ export function ContainerModal({
                       <>
                         <Input aria-label={t("modal.mountName")} value={row.name} onChange={(e) => update({ name: e.target.value })} placeholder={t("modal.mountName")} className="font-mono" />
                         <Input aria-label={t("modal.mountPath")} value={row.destination ?? ""} onChange={(e) => update({ destination: e.target.value })} placeholder={t("modal.mountPath")} className="font-mono" />
-                        <Input aria-label={t("modal.sizeMb")} type="number" min={TMPFS_SIZE_RANGE.min} max={TMPFS_SIZE_RANGE.max} value={row.size ?? ""} onChange={(e) => update({ size: e.target.value })} placeholder={t("modal.sizeMb")} className="font-mono" />
+                        <Input aria-label={t("modal.sizeMb")} inputMode="numeric" value={row.size ?? ""} onChange={(e) => update({ size: e.target.value })} placeholder={t("modal.sizeMb")} className="font-mono" />
                       </>
                     )}
                   </RowList>

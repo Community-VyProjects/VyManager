@@ -10,6 +10,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { caughtMessage } from "@/lib/api-error";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumberField } from "@/components/ui/number-field";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
@@ -18,6 +19,7 @@ import {
 } from "@/components/ui/select";
 import { Loader2, Plus, Trash2 } from "lucide-react";
 import { lbService, WANInterfaceHealth, WANHealthTest } from "@/lib/api/load-balancing";
+import { nextWanTestId, WAN_RANGES, wanInterfaceRangeProblem } from "@/lib/api/load-balancing-wan-ops";
 
 // ============================================================================
 // Form types
@@ -75,6 +77,11 @@ function formToIface(f: FormState): WANInterfaceHealth {
   };
 }
 
+const COUNT_LABELS = {
+  failure_count: "interfaceModal.failureCount",
+  success_count: "interfaceModal.successCount",
+} as const;
+
 // ============================================================================
 // Props
 // ============================================================================
@@ -117,7 +124,8 @@ export function WANInterfaceModal({ open, onOpenChange, iface, onSuccess }: Prop
     });
 
   const addTest = () => {
-    const nextId = Math.max(0, ...form.tests.map((t) => parseInt(t.test_id) || 0)) + 1;
+    const nextId = nextWanTestId(form.tests.map((test) => test.test_id));
+    if (nextId === null) return;
     setForm((f) => ({ ...f, tests: [...f.tests, emptyTest(nextId)] }));
   };
 
@@ -127,11 +135,16 @@ export function WANInterfaceModal({ open, onOpenChange, iface, onSuccess }: Prop
   const handleSubmit = async () => {
     if (!form.interface.trim()) { setError(tc("interfaceNameRequired")); return; }
     if (!form.nexthop.trim()) { setError(t("interfaceModal.nexthopRequired")); return; }
+    const data = formToIface(form);
+    const problem = wanInterfaceRangeProblem(data);
+    if (problem) {
+      setError(tc("rangeError", { field: t(COUNT_LABELS[problem.field]), ...problem.range }));
+      return;
+    }
 
     setLoading(true);
     setError(null);
     try {
-      const data = formToIface(form);
       if (isEdit && iface) {
         await lbService.updateInterfaceHealth(iface, data);
       } else {
@@ -178,24 +191,24 @@ export function WANInterfaceModal({ open, onOpenChange, iface, onSuccess }: Prop
             </div>
 
             <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <Label>{t("interfaceModal.failureCount")}</Label>
-                <Input
-                  value={form.failure_count}
-                  onChange={(e) => set("failure_count", e.target.value)}
-                  placeholder="5"
-                  type="number"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label>{t("interfaceModal.successCount")}</Label>
-                <Input
-                  value={form.success_count}
-                  onChange={(e) => set("success_count", e.target.value)}
-                  placeholder="5"
-                  type="number"
-                />
-              </div>
+              <NumberField
+                id="wan-failure-count"
+                className="space-y-1.5"
+                label={t(COUNT_LABELS.failure_count)}
+                value={form.failure_count}
+                onChange={(value) => set("failure_count", value)}
+                range={WAN_RANGES.failure_count}
+                placeholder="5"
+              />
+              <NumberField
+                id="wan-success-count"
+                className="space-y-1.5"
+                label={t(COUNT_LABELS.success_count)}
+                value={form.success_count}
+                onChange={(value) => set("success_count", value)}
+                range={WAN_RANGES.success_count}
+                placeholder="5"
+              />
             </div>
 
             <Separator />

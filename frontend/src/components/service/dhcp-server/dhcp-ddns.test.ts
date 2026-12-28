@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { ddnsProblem, dhcpServerService, type DHCPBatchRequest, type DHCPDdnsConfig, type DdnsForm } from "@/lib/api/dhcp-server";
 import { caughtMessage } from "@/lib/api-error";
@@ -104,6 +105,99 @@ describe("ddnsProblem", () => {
       reverse_domains: [{ name: "2.0.192.in-addr.arpa", dns_servers: [{ id: "1", port: "53" }] }],
     };
     assert.equal(problemKey(base(), next), "dnsServerAddress");
+  });
+});
+
+describe("ddns numeric fields", () => {
+  const withServer = (server: { id: string; port?: string }): DdnsForm => ({
+    ...form(),
+    forward_domains: [{ name: "example.com", dns_servers: [{ address: "192.0.2.1", ...server }] }],
+  });
+
+  it("refuses text that is not a whole number in the lab range, and names the bounds", () => {
+    for (const bad of ["12abc", "64e", "1e3", "2.5", "-1", "0"]) {
+      assert.deepEqual(ddnsProblem(base(), { ...form(), ttl_percent: bad }), { problem: "ttlPercentRange", params: { min: 1, max: 100 } }, bad);
+      assert.deepEqual(ddnsProblem(base(), withServer({ id: bad })), {
+        problem: "dnsServerIdRange", params: { min: 1, max: 999999, name: "example.com" },
+      }, bad);
+      assert.deepEqual(ddnsProblem(base(), withServer({ id: "1", port: bad })), {
+        problem: "dnsServerPortRange", params: { min: 1, max: 65535, name: "example.com" },
+      }, bad);
+    }
+    // Only a domain with several servers names the one that is wrong.
+    const second = (server: { id: string; port?: string }): DdnsForm => ({
+      ...form(),
+      forward_domains: [{ name: "example.com", dns_servers: [{ id: "1", address: "192.0.2.1" }, { address: "192.0.2.2", ...server }] }],
+    });
+    assert.deepEqual(ddnsProblem(base(), second({ id: "2", port: "64e" })), {
+      problem: "dnsServerPortRange", params: { min: 1, max: 65535, name: "example.com", server: "2" },
+    });
+    assert.deepEqual(ddnsProblem(base(), second({ id: "64e" })), {
+      problem: "dnsServerIdRange", params: { min: 1, max: 999999, name: "example.com", server: "64e" },
+    });
+    assert.equal(problemKey(base(), { ...form(), ttl_percent: "101" }), "ttlPercentRange");
+    assert.equal(problemKey(base(), withServer({ id: "1000000" })), "dnsServerIdRange");
+    assert.equal(problemKey(base(), withServer({ id: "1", port: "65536" })), "dnsServerPortRange");
+    for (const ttl_percent of ["", "1", "100"]) assert.equal(problemKey(base(), { ...form(), ttl_percent }), null);
+    assert.equal(problemKey(base(), withServer({ id: "999999", port: "65535" })), null);
+  });
+
+  it("shows the server and the TTL range in the dialog, not in the label", () => {
+    const modal = readFileSync("src/components/service/dhcp-server/DHCPDdnsModal.tsx", "utf8");
+    assert.match(modal, /params\.server === undefined \? error : tc\("rowError", \{ name: `\$\{t\("ddns\.dnsServerId"\)\} \$\{params\.server\}`, error \}\)/);
+    const ttl = /<NumberField\b(?:(?!\/>)[\s\S])*?id="ddns-ttl-percent"(?:(?!\/>)[\s\S])*\/>/.exec(modal)?.[0] ?? "";
+    assert.match(ttl, /range=\{DDNS_TTL_PERCENT_RANGE\}/);
+    assert.doesNotMatch(ttl, /placeholder/);
+    for (const locale of ["en", "zh-CN"]) {
+      const { ddns } = JSON.parse(readFileSync(`messages/${locale}/dhcpServer.json`, "utf8")) as { ddns: { ttlPercent: string } };
+      assert.doesNotMatch(ddns.ttlPercent, /\d/, locale);
+    }
+  });
+
+  it("sends the number without padding, keeps a stored padded one and deletes only a cleared one", async () => {
+    const sent: DHCPBatchRequest[] = [];
+    const service = Object.create(dhcpServerService) as typeof dhcpServerService;
+    service.batchConfigure = async (request: DHCPBatchRequest) => {
+      sent.push(request);
+      return { success: true };
+    };
+    const save = (original: DHCPDdnsConfig, next: DdnsForm) =>
+      service.saveDdns(original, next, false, true, ({ problem }) => problem);
+    const stored = { ...base(), ttl_percent: "010", forward_domains: withServer({ id: "1", port: "053" }).forward_domains };
+    await save(stored, { ...withServer({ id: "1", port: "53" }), ttl_percent: "10" });
+    assert.deepEqual(sent, []);
+    await save(stored, { ...withServer({ id: "1", port: "054" }), ttl_percent: "" });
+    assert.deepEqual(sent[0].operations, [
+      { op: "delete_ddns_scalar", value: "ttl-percent" },
+      { op: "set_ddns_domain_dns_server_port", value: "forward-domain|example.com|1|54" },
+    ]);
+    await assert.rejects(save(stored, { ...form(), ttl_percent: "64e" }));
+    assert.equal(sent.length, 1);
+  });
+});
+
+describe("ddns DNS server ids", () => {
+  const servers = (...ids: string[]) => ({
+    forward_domains: [{ name: "example.com", dns_servers: ids.map((id) => ({ id, address: "192.0.2.1", port: "" })) }],
+  });
+
+  it("reads `01` as server `1`: a duplicate beside it, sent as its number when new, named as stored when loaded", async () => {
+    assert.equal(problemKey(base(), { ...form(), ...servers("1", "01") }), "duplicateName");
+    const sent: DHCPBatchRequest[] = [];
+    const service = Object.create(dhcpServerService) as typeof dhcpServerService;
+    service.batchConfigure = async (request: DHCPBatchRequest) => {
+      sent.push(request);
+      return { success: true };
+    };
+    const save = (original: DHCPDdnsConfig, next: DdnsForm) => service.saveDdns(original, next, false, true, ({ problem }) => problem);
+    const stored = { ...base(), ...servers("01") };
+    await save(stored, { ...form(), ...servers("1") });
+    assert.deepEqual(sent, []);
+    await save(stored, { ...form(), ...servers("002") });
+    assert.deepEqual(sent[0].operations, [
+      { op: "delete_ddns_domain_dns_server", value: "forward-domain|example.com|01" },
+      { op: "set_ddns_domain_dns_server_address", value: "forward-domain|example.com|2|192.0.2.1" },
+    ]);
   });
 });
 

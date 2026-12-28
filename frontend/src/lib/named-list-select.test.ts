@@ -325,9 +325,9 @@ describe("named list select", () => {
 
   it("validates RIP metric and distance with the shared lab ranges", () => {
     const redist = readFileSync(join(FRONTEND, "src/components/rip/RipRedistributeModal.tsx"), "utf8");
-    assert.match(redist, /inRange\(metric, METRIC_RANGE\)/);
+    assert.match(redist, /ripRedistributeProblem\(/);
     const nd = readFileSync(join(FRONTEND, "src/components/rip/RipNetworkDistanceModal.tsx"), "utf8");
-    assert.match(nd, /inRange\(distance, DISTANCE_RANGE\)/);
+    assert.match(nd, /ripNetworkDistanceProblem\(/);
     for (const src of [redist, nd]) assert.doesNotMatch(src, /parseInt\([^)]*\)[^;]*(<|>) ?\d/);
   });
 

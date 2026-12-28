@@ -11,7 +11,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -22,9 +21,10 @@ import {
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NamedListSelect } from "@/components/ui/named-list-select";
+import { NumberField } from "@/components/ui/number-field";
 import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import type { Ospfv3Interface, Ospfv3Capabilities, Ospfv3RangeKey } from "@/lib/api/ospfv3";
+import type { Ospfv3Interface, Ospfv3Capabilities } from "@/lib/api/ospfv3";
 import { ospfv3InterfaceProblem, ospfv3ProblemArgs, ospfv3Range } from "@/lib/api/ospfv3-save-ops";
 import { parseWhole } from "@/lib/validators/number-range";
 import { caughtMessage } from "@/lib/api-error";
@@ -127,31 +127,6 @@ export function Ospfv3InterfaceModal({
     }
   };
 
-  const numberField = (
-    id: string,
-    label: string,
-    value: string,
-    setValue: (v: string) => void,
-    rangeKey: Ospfv3RangeKey,
-    placeholder?: string,
-  ) => {
-    const range = ospfv3Range(capabilities, rangeKey);
-    return (
-      <div className="space-y-2">
-        <Label htmlFor={id}>{label}</Label>
-        <Input
-          id={id}
-          type="number"
-          min={range?.min}
-          max={range?.max}
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          placeholder={placeholder ?? (range ? `${range.min}-${range.max}` : undefined)}
-        />
-      </div>
-    );
-  };
-
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-lg max-h-[85vh] flex flex-col overflow-hidden">
@@ -209,25 +184,73 @@ export function Ospfv3InterfaceModal({
             <div className="space-y-3">
               <h4 className="text-sm font-medium">{t("interfaceModal.costAndPriority")}</h4>
               <div className="grid grid-cols-2 gap-4">
-                {numberField("ospfv3-iface-cost", t("fields.cost"), cost, setCost, "cost")}
-                {numberField("ospfv3-iface-priority", t("fields.priority"), priority, setPriority, "priority")}
-                {numberField("ospfv3-iface-ifmtu", t("interfaceModal.interfaceMtu"), ifmtu, setIfmtu, "ifmtu",
-                  t("interfaceModal.interfaceMtuPlaceholder"))}
-                {numberField("ospfv3-iface-instance-id", t("fields.instanceId"), instanceId, setInstanceId, "instance_id")}
+                <NumberField
+                  id="ospfv3-iface-cost"
+                  label={t("fields.cost")}
+                  value={cost}
+                  onChange={setCost}
+                  range={ospfv3Range(capabilities, "cost")}
+                />
+                <NumberField
+                  id="ospfv3-iface-priority"
+                  label={t("fields.priority")}
+                  value={priority}
+                  onChange={setPriority}
+                  range={ospfv3Range(capabilities, "priority")}
+                />
+                <NumberField
+                  id="ospfv3-iface-ifmtu"
+                  label={t("interfaceModal.interfaceMtu")}
+                  value={ifmtu}
+                  onChange={setIfmtu}
+                  range={ospfv3Range(capabilities, "ifmtu")}
+                  placeholder={t("interfaceModal.interfaceMtuPlaceholder")}
+                />
+                <NumberField
+                  id="ospfv3-iface-instance-id"
+                  label={t("fields.instanceId")}
+                  value={instanceId}
+                  onChange={setInstanceId}
+                  range={ospfv3Range(capabilities, "instance_id")}
+                />
               </div>
             </div>
 
             <div className="space-y-3">
               <h4 className="text-sm font-medium">{t("interfaceModal.timers")}</h4>
               <div className="grid grid-cols-2 gap-4">
-                {numberField("ospfv3-iface-hello", t("interfaceModal.helloInterval"), helloInterval, setHelloInterval,
-                  "hello_interval", t("interfaceModal.seconds"))}
-                {numberField("ospfv3-iface-dead", t("interfaceModal.deadInterval"), deadInterval, setDeadInterval,
-                  "dead_interval", t("interfaceModal.seconds"))}
-                {numberField("ospfv3-iface-retransmit", t("interfaceModal.retransmitInterval"), retransmitInterval,
-                  setRetransmitInterval, "retransmit_interval", t("interfaceModal.seconds"))}
-                {numberField("ospfv3-iface-transmit-delay", t("interfaceModal.transmitDelay"), transmitDelay,
-                  setTransmitDelay, "transmit_delay", t("interfaceModal.seconds"))}
+                <NumberField
+                  id="ospfv3-iface-hello"
+                  label={t("interfaceModal.helloInterval")}
+                  value={helloInterval}
+                  onChange={setHelloInterval}
+                  range={ospfv3Range(capabilities, "hello_interval")}
+                  placeholder={t("interfaceModal.seconds")}
+                />
+                <NumberField
+                  id="ospfv3-iface-dead"
+                  label={t("interfaceModal.deadInterval")}
+                  value={deadInterval}
+                  onChange={setDeadInterval}
+                  range={ospfv3Range(capabilities, "dead_interval")}
+                  placeholder={t("interfaceModal.seconds")}
+                />
+                <NumberField
+                  id="ospfv3-iface-retransmit"
+                  label={t("interfaceModal.retransmitInterval")}
+                  value={retransmitInterval}
+                  onChange={setRetransmitInterval}
+                  range={ospfv3Range(capabilities, "retransmit_interval")}
+                  placeholder={t("interfaceModal.seconds")}
+                />
+                <NumberField
+                  id="ospfv3-iface-transmit-delay"
+                  label={t("interfaceModal.transmitDelay")}
+                  value={transmitDelay}
+                  onChange={setTransmitDelay}
+                  range={ospfv3Range(capabilities, "transmit_delay")}
+                  placeholder={t("interfaceModal.seconds")}
+                />
               </div>
             </div>
 

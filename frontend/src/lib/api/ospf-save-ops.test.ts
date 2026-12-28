@@ -4,8 +4,6 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   EMPTY_AUTH,
-  OSPF_MD5_KEY_ID,
-  OSPF_RETRANSMIT_WINDOW,
   ospfAccessListOps,
   ospfAdvancedProblem,
   ospfAreaModeProblem,
@@ -16,8 +14,10 @@ import {
   ospfAuthOps,
   ospfAuthProblem,
   ospfDefaultInformationOps,
+  ospfDefaultInformationProblem,
   ospfDeleteSubjectPresent,
   ospfDistanceOps,
+  ospfFreeTableIds,
   ospfGracefulRestartOps,
   ospfInterfaceOps,
   ospfInterfaceProblem,
@@ -27,7 +27,10 @@ import {
   ospfNeighborOps,
   ospfNetworksWithDraft,
   ospfParametersOps,
+  ospfParametersProblem,
+  ospfRange,
   ospfRedistributeOps,
+  ospfRedistributeProblem,
   ospfRouterIdsWithDraft,
   ospfSegmentRoutingOps,
   ospfSummaryAddressOps,
@@ -37,8 +40,10 @@ import { apiClient } from "./client";
 import { caughtMessage } from "../api-error";
 import {
   ospfService,
+  type OspfAdvancedDraft,
   type OspfArea,
   type OspfBatchOperation,
+  type OspfCapabilities,
   type OspfConfig,
   type OspfInterface,
   type OspfSegmentRouting,
@@ -47,6 +52,42 @@ import { MASKED_SECRET } from "../save-ops";
 
 const RW = { retransmitWindow: true };
 const NO_RW = { retransmitWindow: false };
+const SHOWN = { retransmitWindow: true, ldpSync: true };
+
+// The builder RANGES table as GET /capabilities serves it.
+const CAPS: Pick<OspfCapabilities, "ranges"> = {
+  ranges: {
+    area_id: { min: 0, max: 4294967295 },
+    reference_bandwidth: { min: 1, max: 4294967 },
+    metric: { min: 0, max: 16777214 },
+    maximum_paths: { min: 1, max: 64 },
+    distance: { min: 1, max: 255 },
+    area_cost: { min: 0, max: 16777215 },
+    cost: { min: 1, max: 65535 },
+    priority: { min: 0, max: 255 },
+    bandwidth: { min: 1, max: 100000 },
+    dead_interval: { min: 1, max: 65535 },
+    hello_interval: { min: 1, max: 65535 },
+    hello_multiplier: { min: 1, max: 10 },
+    retransmit_interval: { min: 1, max: 65535 },
+    retransmit_window: { min: 20, max: 1000 },
+    transmit_delay: { min: 1, max: 65535 },
+    md5_key_id: { min: 1, max: 255 },
+    ldp_sync_holddown: { min: 0, max: 10000 },
+    poll_interval: { min: 1, max: 65535 },
+    summary_tag: { min: 1, max: 4294967295 },
+    spf_timer: { min: 0, max: 600000 },
+    max_metric_on_shutdown: { min: 5, max: 100 },
+    max_metric_on_startup: { min: 5, max: 86400 },
+    grace_period: { min: 5, max: 1800 },
+    supported_grace_time: { min: 10, max: 1800 },
+    refresh_timers: { min: 10, max: 1800 },
+    aggregation_timer: { min: 5, max: 1800 },
+    sr_label: { min: 16, max: 1048575 },
+    sr_label_depth: { min: 1, max: 16 },
+    sr_prefix_index: { min: 0, max: 65535 },
+  },
+};
 
 function iface(partial: Partial<OspfInterface> = {}): OspfInterface {
   return {
@@ -100,7 +141,29 @@ function config(partial: Partial<OspfConfig> = {}): OspfConfig {
   };
 }
 
-const authProblem = (...args: Parameters<typeof ospfAuthProblem>) => ospfAuthProblem(...args)?.problem ?? null;
+type AuthArgs = Parameters<typeof ospfAuthProblem>;
+const authIssue = (original: AuthArgs[0], draft: AuthArgs[1]) => ospfAuthProblem(original, draft, CAPS);
+const authProblem = (original: AuthArgs[0], draft: AuthArgs[1]) => authIssue(original, draft)?.problem ?? null;
+const ifaceProblem = (partial: Partial<OspfInterface>) => ospfInterfaceProblem(iface(partial), CAPS, SHOWN);
+const areaProblem = (partial: Partial<OspfArea>) => ospfAreaProblem(area(partial), CAPS, RW);
+
+function advanced(partial: Partial<OspfAdvancedDraft> = {}): OspfAdvancedDraft {
+  return {
+    timers: {},
+    distance: { ospf: {} },
+    maxMetric: { administrative: false },
+    gracefulRestart: config().graceful_restart,
+    mplsTe: { enable: false },
+    misc: { ldp_sync: false, capability_opaque: false },
+    accessLists: [],
+    neighbors: [],
+    summaryAddresses: [],
+    segmentRouting: { prefixes: [] },
+    ...partial,
+  };
+}
+const advancedProblem = (partial: Partial<OspfAdvancedDraft>, shown = { segmentRouting: true, ldpSync: true }) =>
+  ospfAdvancedProblem(advanced(partial), CAPS, shown);
 
 describe("authentication", () => {
   const md5 = { md5_key_ids: { "1": MASKED_SECRET, "2": MASKED_SECRET }, plaintext_password: null, null: false };
@@ -141,7 +204,7 @@ describe("authentication", () => {
     const refused = (stored: Parameters<typeof ospfAuthProblem>[0], change: (d: ReturnType<typeof ospfAuthDraft>) => void) => {
       const draft = ospfAuthDraft(md5);
       change(draft);
-      return ospfAuthProblem(stored, draft);
+      return authIssue(stored, draft);
     };
     assert.deepEqual(refused(md5, (d) => { d.keys[0].value = "***new"; }), { problem: "secretContainsMask", params: { id: "1" } });
     assert.deepEqual(refused(md5, (d) => { d.keys[0] = { ...d.keys[0], id: "9", value: "***new" }; }),
@@ -157,7 +220,7 @@ describe("authentication", () => {
     const bare = { ...md5, md5_key_ids: { "1": "" } };
     const typedKey = ospfAuthDraft(bare);
     typedKey.keys[0].value = "a***b";
-    assert.equal(ospfAuthProblem(bare, typedKey), null);
+    assert.equal(authProblem(bare, typedKey), null);
 
     const plain = { md5_key_ids: {}, plaintext_password: MASKED_SECRET, null: false };
     const typed = (password: string) => ({ ...ospfAuthDraft(plain), password });
@@ -228,15 +291,17 @@ describe("interfaces", () => {
   });
 
   it("rejects hello-multiplier with dead-interval", () => {
-    assert.equal(ospfInterfaceProblem(iface({ hello_multiplier: 5, dead_interval: 40 })), "helloMultiplierDeadInterval");
+    assert.equal(ifaceProblem({ hello_multiplier: 5, dead_interval: 40 })?.key, "helloMultiplierDeadInterval");
   });
 
   it("rejects a retransmit-window outside the lab range 20-1000", () => {
-    assert.equal(ospfInterfaceProblem(iface({ retransmit_window: 19 })), "retransmitWindowRange");
-    assert.equal(ospfInterfaceProblem(iface({ retransmit_window: 1001 })), "retransmitWindowRange");
-    assert.equal(ospfInterfaceProblem(iface({ retransmit_window: 20 })), null);
+    assert.deepEqual(ifaceProblem({ retransmit_window: 19 }), { key: "retransmitWindowRange", min: 20, max: 1000 });
+    assert.equal(ifaceProblem({ retransmit_window: 1001 })?.key, "retransmitWindowRange");
+    assert.equal(ifaceProblem({ retransmit_window: 20 }), null);
     const vl = { address: "192.0.2.1", retransmit_window: 5, authentication: { ...EMPTY_AUTH } };
-    assert.equal(ospfAreaProblem(area({ virtual_links: [vl] })), "retransmitWindowRange");
+    assert.deepEqual(areaProblem({ virtual_links: [vl] }), {
+      key: "retransmitWindowRange", min: 20, max: 1000, name: "192.0.2.1",
+    });
   });
 });
 
@@ -279,7 +344,7 @@ describe("areas", () => {
       { prefix: "10.0.0.0/16", not_advertise: false },
       { prefix: "10.0.0.0/16 ", not_advertise: false },
     ];
-    assert.equal(ospfAreaProblem(area({ ranges })), "rangeDuplicate");
+    assert.deepEqual(areaProblem({ ranges }), { key: "rangeDuplicate" });
   });
 });
 
@@ -392,14 +457,32 @@ describe("advanced lists", () => {
   });
 
   it("rejects combinations the lab rejects", () => {
-    const base = { accessLists: [], neighbors: [], summaryAddresses: [], segmentRouting: { prefixes: [] } };
-    assert.equal(
-      ospfAdvancedProblem({ ...base, summaryAddresses: [{ prefix: "10.0.0.0/8", tag: 1, no_advertise: true }] }),
-      "summaryTagNoAdvertise",
+    const sr = (segmentRouting: Partial<OspfSegmentRouting>) =>
+      advancedProblem({ segmentRouting: { prefixes: [], ...segmentRouting } })?.key ?? null;
+    assert.deepEqual(
+      advancedProblem({ summaryAddresses: [{ prefix: "10.0.0.0/8", tag: 1, no_advertise: true }] }),
+      { key: "summaryTagNoAdvertise" },
     );
-    assert.equal(ospfAdvancedProblem({ ...base, segmentRouting: { prefixes: [], local_block_low: 1, local_block_high: 2 } }), "srLocalNeedsGlobal");
-    assert.equal(ospfAdvancedProblem({ ...base, segmentRouting: { prefixes: [], global_block_low: 1 } }), "srBlockPair");
-    assert.equal(ospfAdvancedProblem({ ...base, neighbors: [{ address: "", priority: 1 }] }), "neighborAddressRequired");
+    assert.equal(sr({ local_block_low: 16, local_block_high: 17 }), "srLocalNeedsGlobal");
+    assert.equal(sr({ global_block_low: 16 }), "srBlockPair");
+    assert.equal(sr({ prefixes: [{ prefix: "10.0.0.1/32", explicit_null: false, no_php_flag: false }] }), "srIndexRequired");
+    assert.deepEqual(advancedProblem({ neighbors: [{ address: "", priority: 1 }] }), { key: "neighborAddressRequired" });
+  });
+
+  it("refuses a label block whose low is not below its high, as both labs do", () => {
+    const block = (name: "global" | "local", low: string, high: string) => advancedProblem({
+      segmentRouting: {
+        prefixes: [], global_block_low: "16000", global_block_high: "23999",
+        [`${name}_block_low`]: low, [`${name}_block_high`]: high,
+      },
+    });
+    for (const name of ["global", "local"] as const) {
+      assert.deepEqual(block(name, "16000", ""), { key: "srBlockPair", block: name });
+      assert.deepEqual(block(name, "16000", "16000"), { key: "srBlockOrder", block: name });
+      assert.deepEqual(block(name, "016000", "16000"), { key: "srBlockOrder", block: name });
+      assert.deepEqual(block(name, "16001", "16000"), { key: "srBlockOrder", block: name });
+      assert.equal(block(name, "9999", "10000"), null, name);
+    }
   });
 });
 
@@ -597,8 +680,7 @@ describe("shared range check", () => {
     return authProblem(null, draft);
   };
 
-  it("takes an md5 key id at both edges of 1-255, with spaces or a leading zero as before", () => {
-    assert.deepEqual(OSPF_MD5_KEY_ID, { min: 1, max: 255 });
+  it("takes an md5 key id at both edges of the served range, with spaces or a leading zero as before", () => {
     for (const ok of ["1", "255", " 7 ", "007", "0000000255"]) assert.equal(keyId(ok), null, ok);
   });
 
@@ -606,6 +688,8 @@ describe("shared range check", () => {
     for (const bad of ["0", "256", "+5", "-5", "1e2", "1.5", "5 5", "0x10", "12345678901", "0256", "000"]) {
       assert.equal(keyId(bad), "md5KeyIdRange", bad);
     }
+    const draft = { ...ospfAuthDraft(null), mode: "md5" as const, keys: [{ id: "64e", value: "secret", loadedId: null }] };
+    assert.deepEqual(authIssue(null, draft), { problem: "md5KeyIdRange", params: { min: 1, max: 255, id: "64e" } });
     // Padding is not part of the number: eleven digits that read as 5 are key 5.
     for (const ok of ["0255", "00000000005"]) assert.equal(keyId(ok), null, ok);
   });
@@ -627,27 +711,26 @@ describe("shared range check", () => {
     assert.deepEqual(ospfAuthFromDraft(draft).md5_key_ids, { "7": "a" });
   });
 
-  it("takes an unset retransmit-window and both edges of 20-1000", () => {
-    assert.deepEqual(OSPF_RETRANSMIT_WINDOW, { min: 20, max: 1000 });
+  it("takes an unset retransmit-window and both edges of the served range", () => {
     for (const ok of [null, undefined, 20, 21, 999, 1000]) {
-      assert.equal(ospfInterfaceProblem(iface({ retransmit_window: ok })), null, String(ok));
+      assert.equal(ifaceProblem({ retransmit_window: ok }), null, String(ok));
     }
   });
 
   it("refuses a retransmit-window outside the range or not a whole number", () => {
     for (const bad of [0, 19, 1001, -50, 20.5, 1e21, 12345678901, NaN, Infinity]) {
-      assert.equal(ospfInterfaceProblem(iface({ retransmit_window: bad })), "retransmitWindowRange", String(bad));
+      assert.equal(ifaceProblem({ retransmit_window: bad })?.key, "retransmitWindowRange", String(bad));
       const link = { address: "192.0.2.1", retransmit_window: bad, authentication: { ...EMPTY_AUTH } };
-      assert.equal(ospfAreaProblem(area({ virtual_links: [link] })), "retransmitWindowRange", String(bad));
+      assert.equal(areaProblem({ virtual_links: [link] })?.key, "retransmitWindowRange", String(bad));
     }
     const edge = { address: "192.0.2.1", retransmit_window: 1000, authentication: { ...EMPTY_AUTH } };
-    assert.equal(ospfAreaProblem(area({ virtual_links: [edge] })), null);
+    assert.equal(areaProblem({ virtual_links: [edge] }), null);
   });
 
   it("is the shared helper, with no private digit check", () => {
     const ops = readFileSync(fileURLToPath(new URL("./ospf-save-ops.ts", import.meta.url)), "utf8");
-    assert.match(ops, /import \{ inRange, wholeText, type NumberRange \} from "\.\.\/validators\/number-range";/);
-    assert.match(ops, /export const OSPF_RETRANSMIT_WINDOW: NumberRange = /);
+    assert.match(ops, /import \{ first, pimRange, rangeProblem \} from "\.\/pim-save-ops";/);
+    assert.doesNotMatch(ops, /OSPF_MD5_KEY_ID|OSPF_RETRANSMIT_WINDOW|NumberRange = /);
     assert.doesNotMatch(ops, /\\d\+\$|\\d\{1,10\}|Number\.isInteger|id < 1|id > 255|\{ min: number; max: number \}/);
   });
 });
@@ -718,11 +801,6 @@ describe("zero-padded whole numbers", () => {
     assert.deepEqual(ospfRedistributeOps(before, { ...before, route_map: "007" }), [
       { op: "set_redistribute_route_map", value: "static,007" },
     ]);
-    // The table is a pick of a configured table: it is named as stored, only its metric is a typed number.
-    assert.deepEqual(ospfRedistributeOps(null, { protocol: "table", table: "010", metric: "05" }), [
-      { op: "set_redistribute_table", value: "010" },
-      { op: "set_redistribute_table_metric", value: "010,5" },
-    ]);
   });
 
   it("names a stored md5 key by its stored id in the delete and the set", () => {
@@ -755,5 +833,269 @@ describe("zero-padded whole numbers", () => {
     assert.deepEqual(ospfInterfaceOps(iface({ bfd: true }), iface({ bfd: true, bfd_profile: "007" }), NO_RW), [
       { op: "set_interface_bfd_profile", value: "eth0,007" },
     ]);
+  });
+});
+
+describe("numeric fields read as text", () => {
+  const BAD = ["64e", "1e3", "2.5", "-1", "50abc", "99999999999"];
+  const link = { address: "192.0.2.1", authentication: { ...EMPTY_AUTH } };
+  const gr = (partial: Partial<OspfConfig["graceful_restart"]>, helper = {}) => {
+    const { graceful_restart: off } = config();
+    return { ...off, enabled: true, ...partial, helper: { ...off.helper, ...helper } };
+  };
+  const misc = { ldp_sync: true, capability_opaque: false };
+  const parameters = {
+    opaque_lsa: false, rfc1583_compatibility: false, passive_interface_default: false,
+    log_adjacency_changes: false, log_adjacency_changes_detail: false,
+  };
+  const sid = { prefix: "10.0.0.1/32", explicit_null: false, no_php_flag: false };
+
+  // [problem key, range key, row name, the problem of a form that holds the text in that field]
+  type Row = [string, keyof OspfCapabilities["ranges"], string | undefined, (value: string) => object | null];
+  const FIELDS: Row[] = [
+    ["maximumPathsRange", "maximum_paths", undefined, (v) => ospfParametersProblem({ ...parameters, maximum_paths: v }, CAPS)],
+    ["referenceBandwidthRange", "reference_bandwidth", undefined,
+      (v) => ospfParametersProblem({ ...parameters, auto_cost_reference_bandwidth: v }, CAPS)],
+    ["defaultMetricRange", "metric", undefined, (v) => ospfParametersProblem({ ...parameters, default_metric: v }, CAPS)],
+    ["metricRange", "metric", undefined, (v) => ospfDefaultInformationProblem({ enabled: true, always: false, metric: v }, CAPS)],
+    ["metricRange", "metric", undefined, (v) => ospfRedistributeProblem({ protocol: "bgp", metric: v }, CAPS)],
+    ["spfDelayRange", "spf_timer", undefined, (v) => advancedProblem({ timers: { delay: v } })],
+    ["spfInitialHoldtimeRange", "spf_timer", undefined, (v) => advancedProblem({ timers: { initial_holdtime: v } })],
+    ["spfMaxHoldtimeRange", "spf_timer", undefined, (v) => advancedProblem({ timers: { max_holdtime: v } })],
+    ["distanceGlobalRange", "distance", undefined, (v) => advancedProblem({ distance: { global_value: v, ospf: {} } })],
+    ["distanceExternalRange", "distance", undefined, (v) => advancedProblem({ distance: { ospf: { external: v } } })],
+    ["distanceInterAreaRange", "distance", undefined, (v) => advancedProblem({ distance: { ospf: { inter_area: v } } })],
+    ["distanceIntraAreaRange", "distance", undefined, (v) => advancedProblem({ distance: { ospf: { intra_area: v } } })],
+    ["onShutdownRange", "max_metric_on_shutdown", undefined,
+      (v) => advancedProblem({ maxMetric: { administrative: false, on_shutdown: v } })],
+    ["onStartupRange", "max_metric_on_startup", undefined,
+      (v) => advancedProblem({ maxMetric: { administrative: false, on_startup: v } })],
+    ["gracePeriodRange", "grace_period", undefined, (v) => advancedProblem({ gracefulRestart: gr({ grace_period: v }) })],
+    ["supportedGraceTimeRange", "supported_grace_time", undefined,
+      (v) => advancedProblem({ gracefulRestart: gr({}, { supported_grace_time: v }) })],
+    ["ldpSyncHolddownRange", "ldp_sync_holddown", undefined, (v) => advancedProblem({ misc: { ...misc, ldp_sync_holddown: v } })],
+    ["refreshTimersRange", "refresh_timers", undefined, (v) => advancedProblem({ misc: { ...misc, refresh_timers: v } })],
+    ["aggregationTimerRange", "aggregation_timer", undefined, (v) => advancedProblem({ misc: { ...misc, aggregation_timer: v } })],
+    ["pollIntervalRange", "poll_interval", "192.0.2.9",
+      (v) => advancedProblem({ neighbors: [{ address: "192.0.2.8" }, { address: "192.0.2.9", poll_interval: v }] })],
+    ["priorityRange", "priority", "192.0.2.9", (v) => advancedProblem({ neighbors: [{ address: "192.0.2.9", priority: v }] })],
+    ["summaryTagRange", "summary_tag", "10.0.0.0/8",
+      (v) => advancedProblem({ summaryAddresses: [{ prefix: "10.0.0.0/8", tag: v, no_advertise: false }] })],
+    ["globalBlockLowRange", "sr_label", undefined,
+      (v) => advancedProblem({ segmentRouting: { prefixes: [], global_block_low: v, global_block_high: "1048575" } })],
+    ["globalBlockHighRange", "sr_label", undefined, (v) => advancedProblem({ segmentRouting: { prefixes: [], global_block_high: v } })],
+    ["localBlockLowRange", "sr_label", undefined, (v) => advancedProblem({ segmentRouting: { prefixes: [], local_block_low: v } })],
+    ["localBlockHighRange", "sr_label", undefined, (v) => advancedProblem({ segmentRouting: { prefixes: [], local_block_high: v } })],
+    ["labelDepthRange", "sr_label_depth", undefined, (v) => advancedProblem({ segmentRouting: { prefixes: [], maximum_label_depth: v } })],
+    ["srIndexRange", "sr_prefix_index", "10.0.0.1/32",
+      (v) => advancedProblem({ segmentRouting: { prefixes: [{ ...sid, index_value: v }] } })],
+    ["defaultCostRange", "area_cost", undefined, (v) => areaProblem({ area_type: "stub", area_type_default_cost: v })],
+    ["defaultCostRange", "area_cost", undefined, (v) => areaProblem({ area_type: "nssa", area_type_default_cost: v })],
+    ["costRange", "area_cost", "10.0.0.0/16",
+      (v) => areaProblem({ ranges: [{ prefix: "10.0.0.0/16", cost: v, not_advertise: false }] })],
+    ["deadIntervalRange", "dead_interval", "192.0.2.1", (v) => areaProblem({ virtual_links: [{ ...link, dead_interval: v }] })],
+    ["helloIntervalRange", "hello_interval", "192.0.2.1", (v) => areaProblem({ virtual_links: [{ ...link, hello_interval: v }] })],
+    ["retransmitIntervalRange", "retransmit_interval", "192.0.2.1",
+      (v) => areaProblem({ virtual_links: [{ ...link, retransmit_interval: v }] })],
+    ["retransmitWindowRange", "retransmit_window", "192.0.2.1",
+      (v) => areaProblem({ virtual_links: [{ ...link, retransmit_window: v }] })],
+    ["transmitDelayRange", "transmit_delay", "192.0.2.1", (v) => areaProblem({ virtual_links: [{ ...link, transmit_delay: v }] })],
+    ["costRange", "cost", undefined, (v) => ifaceProblem({ cost: v })],
+    ["priorityRange", "priority", undefined, (v) => ifaceProblem({ priority: v })],
+    ["bandwidthRange", "bandwidth", undefined, (v) => ifaceProblem({ bandwidth: v })],
+    ["helloIntervalRange", "hello_interval", undefined, (v) => ifaceProblem({ hello_interval: v })],
+    ["deadIntervalRange", "dead_interval", undefined, (v) => ifaceProblem({ dead_interval: v })],
+    ["helloMultiplierRange", "hello_multiplier", undefined, (v) => ifaceProblem({ hello_multiplier: v })],
+    ["retransmitIntervalRange", "retransmit_interval", undefined, (v) => ifaceProblem({ retransmit_interval: v })],
+    ["retransmitWindowRange", "retransmit_window", undefined, (v) => ifaceProblem({ retransmit_window: v })],
+    ["transmitDelayRange", "transmit_delay", undefined, (v) => ifaceProblem({ transmit_delay: v })],
+    ["ldpSyncHolddownRange", "ldp_sync_holddown", undefined, (v) => ifaceProblem({ ldp_sync: true, ldp_sync_holddown: v })],
+  ];
+
+  it("refuses bad text and both sides of the served range in every field, naming the row of a list", () => {
+    for (const [key, rangeKey, name, check] of FIELDS) {
+      const range = CAPS.ranges[rangeKey];
+      assert.ok(range, rangeKey);
+      const expected = { key, ...range, ...(name && { name }) };
+      for (const bad of [...BAD, String(range.min - 1), String(range.max + 1)]) {
+        assert.deepEqual(check(bad), expected, `${key} ${rangeKey} ${bad}`);
+      }
+      // Both edges of the range itself pass; another rule (a block without its pair) may still speak.
+      for (const ok of [String(range.min), ` 0${range.max} `]) {
+        assert.notDeepEqual(check(ok), expected, `${key} ${rangeKey} ${ok}`);
+      }
+    }
+    const covered = new Set<string>(FIELDS.map(([, rangeKey]) => rangeKey).concat("md5_key_id", "area_id"));
+    assert.deepEqual(Object.keys(CAPS.ranges).filter((rangeKey) => !covered.has(rangeKey)), []);
+  });
+
+  it("still needs a whole number where no range is served", () => {
+    for (const caps of [null, undefined, { ranges: {} }]) {
+      assert.equal(ospfRange(caps, "metric"), null);
+      assert.equal(ospfRedistributeProblem({ protocol: "bgp", metric: "16777215" }, caps), null);
+      assert.equal(ospfRedistributeProblem({ protocol: "bgp", metric: "64e" }, caps)?.key, "metricRange");
+    }
+  });
+
+  it("does not let a hidden field or a section that is off block the save, and does not send it", () => {
+    assert.equal(ospfDefaultInformationProblem({ enabled: false, always: false, metric: "64e" }, CAPS), null);
+    assert.deepEqual(ospfDefaultInformationOps({ enabled: false, always: false }, { enabled: false, always: false, metric: "64e" }), []);
+    const off = gr({ enabled: false, grace_period: "64e" }, { supported_grace_time: "64e" });
+    assert.equal(advancedProblem({ gracefulRestart: off }), null);
+    assert.deepEqual(ospfGracefulRestartOps(config().graceful_restart, off), []);
+    const noSync = { ldp_sync: false, ldp_sync_holddown: "64e", capability_opaque: false };
+    assert.equal(advancedProblem({ misc: noSync }), null);
+    assert.deepEqual(ospfMiscOps(config(), noSync), []);
+    assert.equal(ifaceProblem({ ldp_sync: false, ldp_sync_holddown: "64e" }), null);
+    // The default cost is shown on a stub or nssa area only.
+    for (const area_type of [null, "normal"]) {
+      const plain = area({ area_type, area_type_default_cost: "64e" });
+      assert.equal(ospfAreaProblem(plain, CAPS, RW), null);
+      assert.deepEqual(ospfAreaOps(area({ area_type }), plain, RW), []);
+    }
+    // Leaves this version or tree does not have.
+    assert.equal(ospfInterfaceProblem(iface({ retransmit_window: "64e" }), CAPS, { retransmitWindow: false, ldpSync: true }), null);
+    assert.equal(ospfInterfaceProblem(iface({ ldp_sync: true, ldp_sync_holddown: "64e" }), CAPS, { retransmitWindow: true, ldpSync: false }), null);
+    assert.equal(ospfAreaProblem(area({ virtual_links: [{ ...link, retransmit_window: "64e" }] }), CAPS, NO_RW), null);
+    const inVrf = { segmentRouting: false, ldpSync: false };
+    assert.equal(advancedProblem({ segmentRouting: { prefixes: [], global_block_low: "64e" } }, inVrf), null);
+    assert.equal(advancedProblem({ misc: { ...misc, ldp_sync_holddown: "64e" } }, inVrf), null);
+  });
+
+  it("sends nothing for a stored number typed padded, and a new one without its zeros", () => {
+    assert.deepEqual(ospfInterfaceOps(iface({ cost: 10 }), iface({ cost: " 010 " }), RW), []);
+    assert.deepEqual(ospfInterfaceOps(iface({ cost: 10 }), iface({ cost: "0020" }), RW), [
+      { op: "set_interface_cost", value: "eth0,20" },
+    ]);
+    const range = { prefix: "10.0.0.0/16", not_advertise: false };
+    assert.deepEqual(ospfAreaOps(
+      area({ area_type: "stub", area_type_default_cost: 5, ranges: [{ ...range, cost: 5 }], virtual_links: [{ ...link, dead_interval: 40, retransmit_window: 50 }] }),
+      area({ area_type: "stub", area_type_default_cost: "05", ranges: [{ ...range, cost: "05" }], virtual_links: [{ ...link, dead_interval: "040", retransmit_window: "050" }] }),
+      RW,
+    ), []);
+    const stored = config({
+      timers_throttle_spf: { delay: 50 },
+      distance: { global_value: 110, ospf: { external: 120 } },
+      max_metric_router_lsa: { administrative: false, on_startup: 60 },
+      refresh_timers: 10,
+    });
+    assert.deepEqual([
+      ...ospfTimersOps(stored.timers_throttle_spf, { delay: "050", initial_holdtime: "", max_holdtime: "" }),
+      ...ospfDistanceOps(stored.distance, { global_value: "0110", ospf: { external: "0120", inter_area: "", intra_area: " " } }),
+      ...ospfMaxMetricOps(stored.max_metric_router_lsa, { administrative: false, on_shutdown: "", on_startup: "060" }),
+      ...ospfMiscOps(stored, { ldp_sync: false, capability_opaque: false, refresh_timers: "010" }),
+      ...ospfNeighborOps([{ address: "192.0.2.9", priority: 1 }], [{ address: "192.0.2.9", priority: "01", poll_interval: "" }]),
+      ...ospfSummaryAddressOps([{ prefix: "10.0.0.0/8", tag: 7, no_advertise: false }], [{ prefix: "10.0.0.0/8", tag: "07", no_advertise: false }]),
+    ], []);
+    assert.deepEqual(ospfSegmentRoutingOps(
+      { global_block_low: 16000, global_block_high: 23999, prefixes: [{ ...sid, index_value: 5 }] },
+      { global_block_low: "016000", global_block_high: "24000", prefixes: [{ ...sid, index_value: "05" }] },
+    ).second, [{ op: "set_segment_routing_global_block_high", value: "24000" }]);
+    assert.deepEqual(ospfDistanceOps(stored.distance, { global_value: " ", ospf: { external: "" } }), [
+      { op: "delete_distance_global" }, { op: "delete_distance_ospf" },
+    ]);
+  });
+});
+
+describe("area and table ids", () => {
+  const exists = (area_id: string, existingIds: string[]) =>
+    ospfAreaProblem(area({ area_id }), CAPS, { ...RW, existingIds })?.key ?? null;
+
+  it("finds an existing area whatever the padding, and compares a dotted id as typed", () => {
+    assert.equal(exists("1", ["01"]), "areaIdExists");
+    assert.equal(exists(" 001 ", ["0", "1"]), "areaIdExists");
+    assert.equal(exists("1", ["10"]), null);
+    assert.equal(exists("0.0.0.1", ["0.0.0.1"]), "areaIdExists");
+    assert.equal(exists("0.0.0.1", ["1"]), null);
+    assert.equal(exists("  ", []), "areaIdRequired");
+  });
+
+  it("refuses an area id that is no number in range and no address", () => {
+    for (const area_id of ["64e", "1e3", "2.5", "-1", "4294967296", "1.2.3"]) {
+      assert.deepEqual(ospfAreaProblem(area({ area_id }), CAPS, RW), { key: "areaIdInvalid", min: 0, max: 4294967295 }, area_id);
+    }
+  });
+
+  it("creates an area as its number and names a stored one as stored", () => {
+    assert.deepEqual(ospfAreaOps(null, area({ area_id: " 007 ", networks: ["10.0.0.0/24"] }), RW), [
+      { op: "set_area", value: "7" },
+      { op: "set_area_network", value: "7,10.0.0.0/24" },
+    ]);
+    assert.deepEqual(ospfAreaOps(null, area({ area_id: "0.0.0.7" }), RW), [{ op: "set_area", value: "0.0.0.7" }]);
+    const stored = area({ area_id: "007" });
+    assert.deepEqual(ospfAreaOps(stored, { ...stored, import_list: "10" }, RW), [{ op: "set_area_import_list", value: "007,10" }]);
+  });
+
+  it("creates a redistributed table as its number and names a stored one as stored", async () => {
+    assert.deepEqual(ospfRedistributeOps(null, { protocol: "table", table: "0100", metric: "05" }), [
+      { op: "set_redistribute_table", value: "100" },
+      { op: "set_redistribute_table_metric", value: "100,5" },
+    ]);
+    const stored = { protocol: "table", table: "0100", metric: "10" };
+    assert.deepEqual(ospfRedistributeOps(stored, { ...stored, metric: "20" }), [
+      { op: "set_redistribute_table_metric", value: "0100,20" },
+    ]);
+    const sent: OspfBatchOperation[][] = [];
+    const service = Object.create(ospfService) as typeof ospfService;
+    service.batchConfigure = async (ops: OspfBatchOperation[]) => {
+      sent.push(ops);
+      return { success: true };
+    };
+    await service.removeRedistribute(stored);
+    assert.deepEqual(sent, [[{ op: "delete_redistribute_table", value: "0100" }]]);
+  });
+
+  it("does not offer a table that is already redistributed under another padding", () => {
+    const redistribute = [{ protocol: "table", table: "0100" }, { protocol: "static" }];
+    assert.deepEqual(ospfFreeTableIds(["100", "200"], redistribute), ["200"]);
+    assert.deepEqual(ospfFreeTableIds(["100"], []), ["100"]);
+  });
+});
+
+describe("numeric fields of the screens", () => {
+  const FRONTEND = new URL("../../../", import.meta.url);
+  const read = (file: string) => readFileSync(fileURLToPath(new URL(file, FRONTEND)), "utf8");
+  const SCREENS = ["OspfAdvancedLists", "OspfAreaModal", "OspfAuthFields", "OspfContent", "OspfInterfaceModal", "OspfRedistributeModal"];
+
+  it("are text, with no parse that drops or changes what was typed", () => {
+    for (const screen of SCREENS) {
+      const source = read(`src/components/ospf/${screen}.tsx`);
+      assert.doesNotMatch(source, /type="number"|parseInt|parseWhole|\bNumber\(|\btoInt\b/, screen);
+      // A label directly over a numeric input is the shared NumberField.
+      assert.doesNotMatch(source, /<\/Label>\s*<Input\b(?:(?!\/>)[\s\S])*?inputMode="numeric"/, screen);
+    }
+  });
+
+  it("are checked against the served ranges before each save, on the draft it sends", () => {
+    const page = read("src/components/ospf/OspfContent.tsx");
+    for (const [check, save] of [
+      ["ospfParametersProblem(draft, capabilities)", "service.updateParameters(config, draft)"],
+      ["ospfDefaultInformationProblem(draft, capabilities)", "service.updateDefaultInformation(config.default_information, draft)"],
+      ["ospfAdvancedProblem(draft, capabilities, {", "service.updateAdvanced(config, draft)"],
+    ]) {
+      assert.ok(page.includes(check), check);
+      assert.ok(page.indexOf(check) < page.indexOf(save), save);
+    }
+  });
+
+  it("name the low and high field in a label block error, in both locales", () => {
+    assert.match(read("src/components/ospf/useOspfProblemText.ts"), /t\(MESSAGE\[key\], \{ \.\.\.bounds, low, high \}\)/);
+    for (const locale of ["en", "zh-CN"]) {
+      const { advanced } = JSON.parse(read(`messages/${locale}/ospf.json`)) as Record<string, Record<string, string>>;
+      for (const text of [advanced.srBlockPair, advanced.srBlockOrder]) assert.match(text, /\{low\}.*\{high\}/, locale);
+    }
+  });
+
+  it("have the bounds in the text of each range error, in both locales", () => {
+    for (const locale of ["en", "zh-CN"]) {
+      const { interfaceModal } = JSON.parse(read(`messages/${locale}/ospf.json`)) as Record<string, Record<string, string>>;
+      for (const text of [
+        interfaceModal.costRange, interfaceModal.priorityRange, interfaceModal.ldpSyncHolddownRange,
+        interfaceModal.retransmitWindowRange,
+      ]) {
+        assert.match(text, /\{min\}.*\{max\}/, locale);
+        assert.doesNotMatch(text, /\d/, locale);
+      }
+    }
   });
 });

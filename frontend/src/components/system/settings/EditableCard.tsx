@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { NumberField } from "@/components/ui/number-field";
 import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -228,7 +229,7 @@ export function TextField({
   editing: boolean;
   onChange: (value: string) => void;
   placeholder?: string;
-  /** A whole number in these bounds: a numeric keypad (never ``type="number"``), the bounds as placeholder. */
+  /** A whole number in these bounds: the shared NumberField while editing, the bounds as placeholder. */
   bounds?: NumberRange;
   /** A banner: a text area, shown with its line breaks. */
   multiline?: boolean;
@@ -236,23 +237,36 @@ export function TextField({
   secret?: boolean;
 }) {
   const tc = useTranslations("common");
-  const hint = bounds ? tc("rangePlaceholder", { min: bounds.min, max: bounds.max }) : placeholder;
+  if (editing && bounds) {
+    return (
+      <NumberField
+        id={id}
+        className="space-y-1.5"
+        labelClassName="text-xs"
+        inputClassName="text-sm"
+        label={label}
+        value={value}
+        onChange={onChange}
+        range={bounds}
+        mono
+      />
+    );
+  }
   return (
     <div className="space-y-1.5">
       <Label htmlFor={id} className="text-xs">
         {label}
       </Label>
       {editing && multiline ? (
-        <Textarea id={id} value={value} onChange={(e) => onChange(e.target.value)} placeholder={hint} rows={3} />
+        <Textarea id={id} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} rows={3} />
       ) : editing && secret ? (
-        <SecretInput id={id} value={value} onChange={(e) => onChange(e.target.value)} placeholder={hint} className="font-mono text-sm" />
+        <SecretInput id={id} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} className="font-mono text-sm" />
       ) : editing ? (
         <Input
           id={id}
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          placeholder={hint}
-          inputMode={bounds ? "numeric" : undefined}
+          placeholder={placeholder}
           className="font-mono text-sm"
         />
       ) : (

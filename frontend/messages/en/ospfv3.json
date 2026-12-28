@@ -153,7 +153,6 @@
     "routerIdInvalid": "Enter a router ID in IPv4 dotted form",
     "referenceBandwidthRange": "Reference bandwidth must be between {min} and {max}",
     "metricRange": "Metric must be between {min} and {max}",
-    "distanceRange": "Distance must be between {min} and {max}",
     "gracePeriodRange": "Grace period must be between {min} and {max}",
     "supportedGraceTimeRange": "Supported grace time must be between {min} and {max}",
     "helperRouterIdInvalid": "Enter a helper router ID in IPv4 dotted form",

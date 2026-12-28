@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumberField } from "@/components/ui/number-field";
 import { Label } from "@/components/ui/label";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Separator } from "@/components/ui/separator";
@@ -146,28 +147,24 @@ export function VirtualServerModal({
                   className="font-mono"
                 />
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="vs-port">{t("port")}</Label>
-                <Input
-                  id="vs-port"
-                  disabled={loading}
-                  type="number"
-                  {...HA_RANGES.port}
-                  value={draft.port}
-                  onChange={(e) => set("port")(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="vs-fwmark">{t("vsModal.fwMark")}</Label>
-                <Input
-                  id="vs-fwmark"
-                  disabled={loading}
-                  type="number"
-                  {...HA_RANGES.fwmark}
-                  value={draft.fwmark}
-                  onChange={(e) => set("fwmark")(e.target.value)}
-                />
-              </div>
+              <NumberField
+                id="vs-port"
+                className="space-y-1.5"
+                disabled={loading}
+                label={t("port")}
+                value={draft.port}
+                onChange={set("port")}
+                range={HA_RANGES.port}
+              />
+              <NumberField
+                id="vs-fwmark"
+                className="space-y-1.5"
+                disabled={loading}
+                label={t("vsModal.fwMark")}
+                value={draft.fwmark}
+                onChange={set("fwmark")}
+                range={HA_RANGES.fwmark}
+              />
             </div>
 
             <div className="grid grid-cols-3 gap-4">
@@ -207,29 +204,24 @@ export function VirtualServerModal({
             </div>
 
             <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <Label htmlFor="vs-delay-loop">{t("vsModal.delayLoop")}</Label>
-                <Input
-                  id="vs-delay-loop"
-                  disabled={loading}
-                  type="number"
-                  {...HA_RANGES.delay_loop}
-                  value={draft.delay_loop}
-                  onChange={(e) => set("delay_loop")(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="vs-persistence-timeout">{t("vsModal.persistenceTimeout")}</Label>
-                <Input
-                  id="vs-persistence-timeout"
-                  disabled={loading}
-                  type="number"
-                  min={persistence.min}
-                  max={persistence.max}
-                  value={draft.persistence_timeout}
-                  onChange={(e) => set("persistence_timeout")(e.target.value)}
-                />
-              </div>
+              <NumberField
+                id="vs-delay-loop"
+                className="space-y-1.5"
+                disabled={loading}
+                label={t("vsModal.delayLoop")}
+                value={draft.delay_loop}
+                onChange={set("delay_loop")}
+                range={HA_RANGES.delay_loop}
+              />
+              <NumberField
+                id="vs-persistence-timeout"
+                className="space-y-1.5"
+                disabled={loading}
+                label={t("vsModal.persistenceTimeout")}
+                value={draft.persistence_timeout}
+                onChange={set("persistence_timeout")}
+                range={persistence}
+              />
             </div>
 
             <Separator />
@@ -286,30 +278,27 @@ export function VirtualServerModal({
                             className="font-mono"
                           />
                         </div>
-                        <div className="space-y-1.5">
-                          <Label htmlFor={`vs-rs-${idx}-port`} className="text-xs text-muted-foreground">
-                            {t("port")} <span className="text-destructive">*</span>
-                          </Label>
-                          <Input
-                            id={`vs-rs-${idx}-port`}
-                            disabled={loading}
-                            type="number"
-                            {...HA_RANGES.port}
-                            value={rs.port}
-                            onChange={(e) => setRealServer(idx, "port", e.target.value)}
-                          />
-                        </div>
-                        <div className="space-y-1.5">
-                          <Label htmlFor={`vs-rs-${idx}-connection-timeout`} className="text-xs text-muted-foreground">{t("vsModal.connectionTimeout")}</Label>
-                          <Input
-                            id={`vs-rs-${idx}-connection-timeout`}
-                            disabled={loading}
-                            type="number"
-                            {...HA_RANGES.connection_timeout}
-                            value={rs.connection_timeout}
-                            onChange={(e) => setRealServer(idx, "connection_timeout", e.target.value)}
-                          />
-                        </div>
+                        <NumberField
+                          id={`vs-rs-${idx}-port`}
+                          className="space-y-1.5"
+                          labelClassName="text-xs text-muted-foreground"
+                          disabled={loading}
+                          label={t("port")}
+                          required
+                          value={rs.port}
+                          onChange={(value) => setRealServer(idx, "port", value)}
+                          range={HA_RANGES.port}
+                        />
+                        <NumberField
+                          id={`vs-rs-${idx}-connection-timeout`}
+                          className="space-y-1.5"
+                          labelClassName="text-xs text-muted-foreground"
+                          disabled={loading}
+                          label={t("vsModal.connectionTimeout")}
+                          value={rs.connection_timeout}
+                          onChange={(value) => setRealServer(idx, "connection_timeout", value)}
+                          range={HA_RANGES.connection_timeout}
+                        />
                         <div className="space-y-1.5">
                           <Label htmlFor={`vs-rs-${idx}-health-check-script`} className="text-xs text-muted-foreground">{t("vsModal.healthCheckScript")}</Label>
                           <Input

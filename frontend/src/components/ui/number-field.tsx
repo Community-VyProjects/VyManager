@@ -23,6 +23,8 @@ interface NumberFieldProps {
   mono?: boolean;
   /** The leaf takes a fraction (`inputMode="decimal"`). */
   decimal?: boolean;
+  /** Marks the label of a field the save check requires. */
+  required?: boolean;
   /** The leaf takes a minus sign, which a numeric touch keypad does not have. */
   signed?: boolean;
 }
@@ -45,12 +47,14 @@ export function NumberField({
   mono,
   decimal,
   signed,
+  required,
 }: NumberFieldProps) {
   const tc = useTranslations("common");
   return (
     <div className={className ?? "space-y-2"}>
       <Label htmlFor={id} className={labelClassName}>
         {label}
+        {required && <span className="text-destructive"> *</span>}
       </Label>
       <Input
         id={id}
