@@ -7,6 +7,7 @@
   "orContinueWith": "or continue with",
   "twoFactorRequired": "Your administrator requires two-factor authentication before you can continue.",
   "twoFactorPrompt": "Enter a second-factor code to finish signing in.",
+  "signedOut": "You have been signed out. Sign in again to continue.",
   "backToPassword": "Back to password",
   "errors": {
     "ssoDenied": "Single sign-on was denied. Your account may not be a member of a group permitted to access VyManager. Contact your administrator.",

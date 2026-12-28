@@ -1,7 +1,10 @@
 import { signOut } from "@/lib/auth-client";
 import { sessionService } from "@/lib/api/session";
 
-/** Drop the VyOS instance session, delete the login row, then clear the cookie. */
+/**
+ * Drop the VyOS instance session, delete the login row, then clear the cookie.
+ * SessionWatch then sends the page to the login page, as for any login that is gone.
+ */
 export async function signOutFully(disconnect?: () => Promise<void>): Promise<void> {
   if (disconnect) {
     try {

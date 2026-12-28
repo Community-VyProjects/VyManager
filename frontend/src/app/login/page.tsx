@@ -20,6 +20,7 @@ import { OAuthProviderConfig } from "@/lib/api/oauth";
 import { ProviderIcon } from "@/components/authentication/ProviderIcon";
 import { WELL_KNOWN_PROVIDERS } from "@/lib/api/oauth";
 import { interpretSignInResult, leftoverPasswordSessions, mustEnrollTwoFactor, parseTwoFactorQuery } from "@/lib/two-factor";
+import { saysSignedOut } from "@/lib/session-ready";
 import { VortexCanvas, type VortexHandle } from "@/components/login/VortexCanvas";
 import styles from "@/components/login/login.module.css";
 import { answeredMessage } from "@/lib/api-error";
@@ -103,6 +104,8 @@ export default function LoginPage() {
   // Read search params on the client only so we don't call
   // `useSearchParams` during prerendering (avoids Next build error).
   const [twoFactorMethods, setTwoFactorMethods] = useState<string[] | null>(null);
+  // Sent here because the login ended (SessionWatch): the page says so.
+  const [signedOut, setSignedOut] = useState(false);
 
   useEffect(() => {
     try {
@@ -112,6 +115,7 @@ export default function LoginPage() {
         setError(t("errors.ssoDenied"));
         setErrorSeq((n) => n + 1);
       }
+      setSignedOut(saysSignedOut(window.location.search));
       const twoFactor = parseTwoFactorQuery(window.location.search);
       if (twoFactor.challenge) {
         setTwoFactorMethods(twoFactor.methods);
@@ -319,6 +323,10 @@ export default function LoginPage() {
                 <p className={styles.host}>
                   {host && t.rich("connectingTo", { host, strong: (chunks) => <strong>{chunks}</strong> })}
                 </p>
+
+                {signedOut && !error && (
+                  <p className={styles.prompt} role="status">{t("signedOut")}</p>
+                )}
 
                 {error && (
                   <div className={styles.error} role="alert">

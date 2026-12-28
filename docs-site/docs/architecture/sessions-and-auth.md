@@ -30,7 +30,7 @@ CORS is handled before all of these and allows exactly one origin: `FRONTEND_URL
 
 ## Inactivity timeout
 
-Every authenticated request updates the session's `lastActivityAt` — except a set of background polling endpoints (`/vyos/config/diff`, `/session/current`, the SSE banner stream and others), so an idle browser tab does not keep a session alive. A background task runs every `SESSION_CLEANUP_INTERVAL` minutes and deletes sessions idle longer than `SESSION_INACTIVITY_TIMEOUT` minutes (default 30). This removes both the instance connection and the login session — the user is logged out. An open page checks its login session every minute and when the user returns to the tab, and goes to the login page once the session is gone. The console and monitoring pages stay, so a running shell or capture is not cut off.
+Every authenticated request updates the session's `lastActivityAt` — except a set of background polling endpoints (`/vyos/config/diff`, `/session/current`, the SSE banner stream and others), so an idle browser tab does not keep a session alive. A background task runs every `SESSION_CLEANUP_INTERVAL` minutes and deletes sessions idle longer than `SESSION_INACTIVITY_TIMEOUT` minutes (default 30). This removes both the instance connection and the login session — the user is logged out. An open page checks its login every minute, when the user returns to the tab, and when a request is answered by the login page; once the login is gone it goes to the login page, which says the user was signed out. The check is not activity and does not extend the session.
 
 ## Instance sessions
 

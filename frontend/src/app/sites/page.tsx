@@ -490,8 +490,6 @@ export default function SitesPage() {
 
   const handleLogout = async () => {
     await signOutFully(activeSession ? () => disconnectFromInstance() : undefined);
-    router.push("/login");
-    router.refresh();
   };
 
   useEffect(() => {

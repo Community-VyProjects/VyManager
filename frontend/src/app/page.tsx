@@ -197,21 +197,8 @@ export default function Home() {
         return;
       }
 
+      // Without a login there is nothing to load; SessionWatch sends the page to the login page.
       if (!(await confirmLoggedIn(session, () => authClient.getSession()))) {
-        try {
-          const data = await sessionService.getOnboardingStatus();
-
-          if (data.needs_onboarding) {
-            console.log("[RootPage] Onboarding needed - redirecting to /onboarding");
-            router.push("/onboarding");
-          } else {
-            console.log("[RootPage] Onboarding complete - redirecting to /login");
-            router.push("/login");
-          }
-        } catch (err) {
-          console.error("[RootPage] Failed to check onboarding status:", err);
-          router.push("/login");
-        }
         return;
       }
 

@@ -67,7 +67,6 @@ export function Sidebar() {
 
   const handleLogout = async () => {
     await signOutFully(activeSession ? () => disconnectFromInstance() : undefined);
-    router.push("/login");
   };
 
   const toggleItem = (title: string) => {
